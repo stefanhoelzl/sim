@@ -279,15 +279,6 @@ class CommandTest(Work):
     def stored(self):
         return {(e["simulator"], e["benchmark"]): e for e in json.loads(self.path.read_text())}
 
-    def test_a_file_of_the_old_names_runs_nothing(self):
-        """A file written before the Embench kernels took the prefix embench- (common.RENAMED)."""
-        self.command()
-        old = [{**e, "benchmark": e["benchmark"].removeprefix("embench-")} for e in json.loads(self.path.read_text())]
-        self.assertIn("crc32", {e["benchmark"] for e in old})
-        self.path.write_text(json.dumps(old))
-        self.assertIn(f"0 of {len(reference.BENCHMARKS) * len(SIMS)} entries run", self.command())
-        self.assertEqual(self.runs, [])
-
     def test_a_second_run_runs_nothing_and_shows_the_table(self):
         self.command()
         self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))

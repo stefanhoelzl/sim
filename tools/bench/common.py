@@ -10,19 +10,9 @@ REFERENCE = ROOT / "bench/reference/reference.json"  # the entries of `./x bench
 CRCFINAL = pathlib.Path(__file__).with_name("coremark-crcfinal.toml")
 MEMBENCH_EXPECTED = ROOT / "bench/firmware/membench/expected.txt"
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS]
-# The benchmarks' names before the Embench kernels took the prefix embench- (the human, 2026-12-03): {old: new}, applied
-# where `./x bench` and the gate's speed check read a numbers file and `./x bench-reference` a reference file, so the
-# files written before (main's, 865aa8648's, and the earlier baselines) still compare. It goes once main has the new
-# names.
-RENAMED = {kernel: name for name, kernel in build.EMBENCH_KERNELS.items()}
 COMMAND_TIMEOUT = 120  # seconds
 PT_LOAD = 1
 CLOCK_HZ = 160_000_000  # a window's guest time is sim's cycles at 160 MHz
-
-
-def renamed(name):
-    """The benchmark NAME under its name of today (RENAMED)."""
-    return RENAMED.get(name, name)
 
 
 class BenchError(Exception):

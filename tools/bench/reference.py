@@ -48,11 +48,9 @@ def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
 
 
 def load(path=PATH):
-    """{(simulator, benchmark): entry} of the file PATH, empty when there is none; each benchmark under its name of
-    today (common.RENAMED)."""
+    """{(simulator, benchmark): entry} of the file PATH, empty when there is none."""
     entries = json.loads(path.read_text()) if path.exists() else []
-    return {(e["simulator"], common.renamed(e["benchmark"])): {**e, "benchmark": common.renamed(e["benchmark"])}
-            for e in entries}
+    return {(e["simulator"], e["benchmark"]): e for e in entries}
 
 
 def stale(held, keys):

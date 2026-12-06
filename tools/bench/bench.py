@@ -139,8 +139,7 @@ class NotUsable(Exception):
 
 
 def parse(text):
-    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}, of the benchmarks it holds, under their names of
-    today (common.RENAMED); NotUsable for another format, a missing key, benchmarks whose ELFs and numbers differ, or a
+    """The numbers of the file TEXT: {"tools", "elfs", "benchmarks"}, of the benchmarks it holds; NotUsable for another format, a missing key, benchmarks whose ELFs and numbers differ, or a
     count that isn't positive."""
     try:
         table = tomllib.loads(text)
@@ -149,7 +148,7 @@ def parse(text):
     if table.get("format") != FORMAT:
         raise NotUsable(f"format {table.get('format')}, not {FORMAT}")
     try:
-        elfs, benchmarks = ({common.renamed(b): v for b, v in table[part].items()} for part in ("elfs", "benchmarks"))
+        elfs, benchmarks = (dict(table[part]) for part in ("elfs", "benchmarks"))
         if odd := sorted(set(elfs) ^ set(benchmarks)):
             raise NotUsable(f"{odd[0]}: in only one of [elfs] and [benchmarks]")
         found = {"tools": {t: table["tools"][t] for t in TOOLS}, "elfs": dict(elfs),
@@ -227,7 +226,7 @@ def realtime(measured, path=common.REFERENCE):
     found = {}
     for e in entries:
         try:
-            b = common.renamed(e["benchmark"])
+            b = e["benchmark"]
             if e["simulator"] == "sim" and (n := measured["benchmarks"].get(b)):
                 factor = e["cycles"] / common.CLOCK_HZ / common.ratio_time(e["runs"])
                 found[b] = factor * e["instructions"] / window(n), e["date"][:10]

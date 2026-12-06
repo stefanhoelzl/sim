@@ -26,9 +26,11 @@ Done when:
   slicing still pass;
 - `./x gate` passes on the tip;
 - a quiet `./x bench-reference` run at the milestone's end measures sim's wall time and realtime factor against the
-  competitors; until then they are estimates scaled by instructions (the human, 2026-12-06);
+  competitors; until then they are estimates scaled by instructions (the human, 2026-12-06); done,
+  977cd1006, after a run the busy machine flagged was repeated;
 - before the merge into `main`, `common.RENAMED` and its uses are deleted: the Embench kernels' old names serve only
-  the comparisons with `main` and `865aa8648` until then (the human, 2026-12-03).
+  the comparisons with `main` and `865aa8648` until then (the human, 2026-12-03); deleted, with the
+  reference file now under the new names.
 
 The target for the fast path is within 2 % of each benchmark's baseline, on the 20 benchmarks and every membench
 benchmark; the human decides on the measurements. The baseline is `main`'s translator where it runs the benchmark (the

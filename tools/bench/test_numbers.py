@@ -25,12 +25,6 @@ class FileTest(unittest.TestCase):
     def test_what_is_written_reads_back(self):
         self.assertEqual(bench.parse(bench.text(numbers())), numbers())
 
-    def test_a_file_of_the_old_names_compares(self):
-        """A file written before the Embench kernels took the prefix embench- (common.RENAMED), as main's."""
-        old = bench.text(numbers(embench_crc32={"generated": 900_000})).replace('"embench-', '"')
-        self.assertIn('[benchmarks."crc32"]', old)
-        self.assertEqual(bench.comparable(lambda: old, numbers()), numbers(embench_crc32={"generated": 900_000}))
-
     def test_an_unknown_format_or_a_missing_key_is_unusable(self):
         good = bench.text(numbers())
         for bad in (good.replace("format = 2", "format = 1"), good.replace("format = 2\n", ""), "not toml [",
