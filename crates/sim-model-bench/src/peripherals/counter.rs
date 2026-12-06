@@ -105,6 +105,11 @@ impl BenchCounter {
     }
 
     /// The register at `register` read at the count `t`; an offset that names none reads 0.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: with BenchPeripherals::read_block's, built into the word reads, whose three pushes go on every path (callgrind, membench-registers-timebase -15.23 host instructions per access; called, the pushes stay)"
+    )]
     pub(super) fn read(&mut self, register: u32, t: AccessCount) -> u32 {
         match register {
             CTRL => self.ie | u32::from(matches!(self.counting, Counting::Running { .. })),

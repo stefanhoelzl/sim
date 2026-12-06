@@ -256,32 +256,32 @@ rust = 60118211
 
 [benchmarks."membench-registers-poll-short"]
 generated = 39773314
-rust = 61824931
+rust = 40806131
 
 [benchmarks."membench-registers-timebase"]
 generated = 71382183
-rust = 82528844
+rust = 56941844
 
 [benchmarks."membench-registers-status"]
 generated = 72980354
-rust = 90441481
+rust = 68117481
 
 [benchmarks."membench-registers-items"]
 generated = 173782168
-rust = 195124694
+rust = 169094694
 
 [benchmarks."membench-registers-writes"]
 generated = 41623478
-rust = 40319562
+rust = 40501562
 
 [benchmarks."membench-registers-config"]
 generated = 93873447
-rust = 95593987
+rust = 88406287
 
 [benchmarks."membench-registers-poll-long"]
 generated = 39367848
-rust = 63685868
+rust = 40510576
 
 [benchmarks."membench-registers"]
 generated = 53827927
-rust = 74971188
+rust = 53771293

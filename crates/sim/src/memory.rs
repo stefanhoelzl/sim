@@ -219,6 +219,16 @@ impl Width {
 /// assert_eq!(timer.read(Access::new(4, Width::W32, at)), Ok(ReadResponse::new(1000)));
 /// assert_eq!(timer.read(Access::new(8, Width::W32, at)), Err(BusFault::new()));
 /// ```
+///
+/// # Speed
+/// A model's `read` and `write` run inside every load and store that reaches its target. A model that firmware
+/// accesses often, such as a status register a driver polls or a FIFO, marks both `#[inline(always)]`, so that the
+/// compiler builds them into the access: the width test and the answer then cost nothing, and the access keeps no
+/// stack frame. The attribute is the model's choice. Without it, the compiler builds the model in or calls it, at its
+/// own choice; called, it costs about 20 host instructions more per access to it, and the reads of the chip's other
+/// targets keep a frame of 3 pushes as well. Rare work, such as a reconfiguration, may go into a function of its own
+/// marked `#[cold]`, so that the inlined part stays small; its call costs the access forms that hold it a push, and
+/// each access form the target answers holds a copy of the rest.
 pub trait MemoryMapped {
     /// The value at `access`, zero-extended from its width, in the bus's byte lanes: the byte at offset `k` of the
     /// access is the value's bits 8k to 8k + 7.

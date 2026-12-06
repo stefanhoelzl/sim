@@ -132,6 +132,11 @@ impl BenchPeripherals {
 
     /// The read of `access` in the block `block`, at its offset in the block: the bench machine's target of the
     /// block.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: with BenchCounter::read's, built into the word reads, whose three pushes go on every path (callgrind, membench-registers-poll-long -22.94 and -poll-short -19.81 host instructions per access; called, the pushes stay)"
+    )]
     pub(crate) fn read_block(
         &mut self,
         block: Block,
