@@ -24,7 +24,7 @@ Every ISA vector's expected outcome comes from an STM32U575, and every input has
 Done when:
 - `./x vectors record` (under `./x hw`, [feature 2](oracle.md)) steps a class's inputs on the board
   that have no result yet, each from a fully defined state, and writes `tests/vectors/results/<class>.txt`; a
-  difference under `--verify`, which steps every input twice, or an access outside the windows fails the call with
+  difference under `--verify`, which runs every input twice, or an access outside the windows fails the call with
   the case's id;
 - `./x vectors expect` writes `tests/vectors/expected/<class>.txt` from the inputs and the hardware results alone,
   an outcome for every input, and fails with the ids of inputs that have no result;
@@ -92,9 +92,9 @@ agents 1.7 h in all: the author 1.2 h, the verification and others 0.3 h, the tw
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
 - A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the runner's clock
   never goes below the reset clock.
-- Two stepping mechanisms: a run must give the same outcome under either. The DebugMonitor step needs halting debug
-  off (DHCSR.C_DEBUGEN 0), and a BKPT or other debug event then raises DebugMonitor instead of halting; feature 2's
-  spike settles which inputs stay with the debugger.
+- Two stepping mechanisms: a run must give the same outcome under either. The host routes to the debugger the
+  unmasked inputs the DebugMonitor step can't take ([the runner spike](spikes/runner.md)); a missed one would give a
+  wrong outcome, which `record --verify` finds by running each unmasked input on both mechanisms.
 - The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 3 may need plan work for the FP
   and stack-limit encodings.
 
@@ -111,9 +111,10 @@ The human's, 2026-12-06, each with its reason where one was given.
   2026-12-06, after feature 1).
 - `record` steps only inputs without a result line of their hash. Why: a plan edit then costs seconds on the board,
   and a changed input keeps no stale result (the human, 2026-12-06, feature 2's design read).
-- Each case runs once from a fully defined state; `record --verify` runs every input twice, and a difference fails
-  it. Why: the MCU is deterministic, and no run of 219 932 differed; a second run of every case halves a record (the
-  human, 2026-12-06, after the runner spike).
+- Each case runs once from a fully defined state; `record --verify` runs every run twice, an unmasked one on both
+  stepping mechanisms, and a difference fails it. Why: the MCU is deterministic, and no run of 219 932 differed; a
+  second run of every case halves a record; the check on both mechanisms finds a gap in the routing (the human,
+  2026-12-06, after the runner spikes).
 - The runner steps the runs with PRIMASK and FAULTMASK 0 itself (DebugMonitor), the debugger only the masked ones;
   the core runs at 160 MHz, FLASH_ACR.LATENCY its one FLASH write; the code window is read-only to the case. Why: the
   debugger's USB round trips and the runner's compare of 28 KB were the cost of a run (the human, 2026-12-06, after

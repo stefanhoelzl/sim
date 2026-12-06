@@ -39,7 +39,10 @@ DebugMonitor step, 160 MHz, the read-only code window, and one run per case.
   sets the monitor with its own LDREX, sets the registers and CONTROL, and closes its own area and the batch with
   MPU regions, leaving a 1 KiB gate; the code window is read-only to the case.
 - A run with PRIMASK and FAULTMASK 0: the runner steps it itself with the DebugMonitor step (DEMCR.MON_STEP, halting
-  debug off), and the DebugMonitor handler collects it.
+  debug off), and the DebugMonitor handler collects it, but for the inputs the host routes to the debugger by
+  decoding them: an open monitor, which the exception return into the case clears; an access within 0x24 bytes under
+  SP, where the step's frame lies; a case that sets PRIMASK or FAULTMASK (MSR, CPSID); an MSR to MSP, PSP, MSPLIM, or
+  PSPLIM ([runner.md](spikes/runner.md), 2 706 inputs).
 - A masked run stops at a BKPT at the case's pc. The debugger writes the instruction, and the xPSR where IT bits are
   set, steps once with halting debug, and pends an NMI, whose stacking frees the runner's registers; the NMI handler
   collects it. The debugger reads SP and the frame under it only where the runner asks.
@@ -48,25 +51,26 @@ DebugMonitor step, 160 MHz, the read-only code window, and one run per case.
 - A fault or an SVC is the runner's: its handlers record the exception number, CFSR, HFSR, and the stacked frame,
   clear the sticky bits, and return into the runner. A lockup, pc 0xEFFF_FFFE, records the lockup and resets the
   core, the runner and the MPU written again.
-- Each input runs with PRIMASK and FAULTMASK 0, then with its own where the first completed; `--verify` runs each
-  twice and fails on a difference.
+- Each input runs with PRIMASK and FAULTMASK 0, then with its own where the first completed. `--verify` runs each
+  run twice, an unmasked one on both stepping mechanisms where the routing allows the DebugMonitor step, and fails on
+  a difference: it checks the routing and the determinism at once.
 
 ## Incremental record
 A results line carries a hash of its input line: `<id>|<hash>|<outcome>|<outcome with the case's own>`. `record`
 steps every input without a line of its id and hash, keeps the others, and writes the file in the inputs' order; a
 line of a removed id goes.
 
-## Spike first
-The runner spike is done ([runner.md](spikes/runner.md)): every class on the board, the simulator differing only in
-the 8 `nocp` inputs of a coprocessor store with P, U, and W 0, which the board raises as UNDEFINSTR before the
-coprocessor check (DDI0553 rB.z §C2.4.215 orders them the other way); `wfi` retires when stepped and is recorded.
-Before the rest, the author measures the DebugMonitor step: the same outcomes as the halting step on two classes,
-the inputs that must stay with the debugger (BKPT, the debug events), and a full run's time at 160 MHz.
+## The spikes
+Done ([runner.md](spikes/runner.md)): every class on the board, the simulator differing only in the 8 `nocp` inputs
+of a coprocessor store with P, U, and W 0, which the board raises as UNDEFINSTR before the coprocessor check
+(DDI0553 rB.z §C2.4.215 orders them the other way); `wfi` retires when stepped and is recorded; both stepping
+mechanisms give the same outcomes with the routing above; a full run of every class takes about 140 s at 160 MHz.
 
 ## Public API, for the human word for word
 - `./x vectors record [--class C]`: the inputs of the classes (all but none left out, without `--class`) without a
-  result line of their hash, on the board under `./x hw`; `--all` records every input again; `--verify` runs each
-  input twice and fails on a difference. `--oracle` goes, and so do `conformance` and `list`'s oracle column.
+  result line of their hash, on the board under `./x hw`; `--all` records every input again; `--verify` runs each run
+  twice, an unmasked one on both stepping mechanisms, and fails on a difference. `--oracle` goes, and so do
+  `conformance` and `list`'s oracle column.
   `./x vectors gen [--class C]`: inputs, the board's self-test, record, expect. The usage text (cli.rs:27-32) and
   x's help (x:25-26) say the same.
 - `results/<class>.txt`: header `R|<class name>|stm32u575`; a line `<id>|<hash>|<outcome with PRIMASK and FAULTMASK
