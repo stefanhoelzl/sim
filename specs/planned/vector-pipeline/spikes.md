@@ -1,6 +1,7 @@
 # Feature 1: the harness's spikes
 
-Status: proposed; the design read's findings folded in, its questions answered by the human (2026-12-06).
+Status: done (reports: [baseline](spikes/baseline.md), [stop](spikes/stop.md), [layout](spikes/layout.md), [transport](spikes/transport.md)); the human dropped the guest harness after them and chose
+`mps2-an521` and Non-secure state (2026-12-06, [the milestone's decisions](README.md#decisions)).
 Milestone: [vector-pipeline](README.md).
 
 ## Goal
