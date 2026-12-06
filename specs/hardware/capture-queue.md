@@ -5,6 +5,8 @@ Questions only real silicon can settle; collected until a capture session is wor
 1. TZEN=0 behavior: does the U585 behave as a core without Security Extension or as Secure-only
    TrustZone core? Decides valid EXC_RETURN values, NSACR, AIRCR.BFHFNMINS, 0xE002xxxx alias, reset
    security state, VLLDM/VLSTM. (Also check RM0456/PM0264 once available.)
+   **Answered** on the NUCLEO-U575ZI-Q: a core without the Security Extension
+   ([report](../planned/hw-oracle/spikes/tzen0.md)).
 2. Instruction cycle costs: DWT_CYCCNT microbenchmarks per instruction class (+ FOLDCNT/LSUCNT/CPICNT
    split, [cortex-m33/ref/timing-notes.md](cortex-m33/ref/timing-notes.md)); replaces the `approx:m4` cost table.
 3. Implementation-defined exception behavior: late arrival of async IRQs, partial stacking after a
@@ -15,10 +17,16 @@ Questions only real silicon can settle; collected until a capture session is wor
 5. Any Unicorn ≠ QEMU disagreement from the ISA tests (appended by triage-divergence).
 6. TZEN=0 confirmation ([cortex-m33/ref/tzen0.md](cortex-m33/ref/tzen0.md), 11 items): most decisive = LR on exception entry
    (expect 0xFFFFFFBC); do Secure peripheral aliases 0x5xxx_xxxx respond with TZEN=0?
+   **Answered** on the NUCLEO-U575ZI-Q, all 11 items: LR 0xFFFFFFBC; the Secure aliases read the Non-secure data;
+   NSACR reads 0, not 0xCFF ([report](../planned/hw-oracle/spikes/tzen0.md)).
 7. USART-116 (ES0499 2.21.2 DMAT lock-out) trigger details: DMA transfer needed first? TE influence?
    Does clearing TE re-arm?
 8. Core config reads after power-on reset, no debugger ([cortex-m33/ref/u585-core-config.md](cortex-m33/ref/u585-core-config.md) §7): SYST_CALIB, SYST_CSR
    (+ try CLKSOURCE=0), CPUID @0xE000ED00, all ID_* / MVFR / CTR registers, FPCCR, MPU_TYPE.
+   **Answered with a debugger attached** (after a halt at reset) on the NUCLEO-U575ZI-Q: every value as modeled, and
+   SYST_CALIB, which was UNCLEAR, reads 0x001003E8 ([report](../planned/hw-oracle/spikes/board.md)). Open, outside
+   the hw-oracle milestone: the same reads after a power-on without a debugger, with the backlog item
+   `A-hw-capture-design` ([hardware-captures](../backlog/hardware-captures.md)).
 9. BKPT without debugger (power-cycled board): expect HardFault, HFSR=0x80000000 (DEBUGEVT), stacked PC = BKPT,
    DFSR.BKPT; repeat inside HardFault to observe lockup.
 10. STREX misaligned with an open monitor and FAULTMASK 0 (no ISA vector: the generator lists the case as `unexpected`,

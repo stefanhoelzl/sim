@@ -30,7 +30,7 @@ Done when:
 - the windows lie in the STM32U575's SRAM and every case's accesses stay inside them;
 - the format-2 files (`thumb/fp_*.json`, `thumb/stkof.json`) are inputs, results, and expected files too;
 - Unicorn, QEMU, the rulings, and `disagreements/` are gone; every vector is regenerated on the board;
-- the capture-queue items 1, 4, 5, 6, 8, 9, 10, 11, and 23 are answered from the board
+- the capture-queue items 1, 4, 5, 6, 9, 10, 11, and 23 are answered from the board
   ([capture queue](../../hardware/capture-queue.md));
 - `./x gate` passes on the tip.
 
@@ -47,10 +47,13 @@ which need a capture design of their own; the capture board; an emulator oracle 
   session, so the capture board's SWD driver (`hardware/fw/`) can open it instead later.
 
 ## A case on the board
-- The debugger writes the case's state, steps once with halting debug, and reads the result: the core, FP, and
-  special registers over DCRSR, the windows over the memory access port. No guest code runs but the instruction and,
-  stepped from the oracle's own area before it, the setup instructions for the state the debugger can't write: an
-  LDREX for an open monitor, an SEV for the event register.
+- A runner in the oracle's own area in SRAM2 fills the windows from the pattern, loads the case's registers, and
+  stops at a BKPT at the case's address. The debugger writes the instruction and the xPSR, steps it once with halting
+  debug, and resumes the runner, which compares the windows on the chip and keeps only the outcome. The stop after
+  one instruction stays the debugger's halting step, which masks don't block. The host moves inputs and outcomes in
+  batches ([the cost spike](spikes/cost.md): 370 ms per input when the debugger moves every byte, about 1 ms with
+  the runner).
+- Setup instructions, stepped before the case, set the state the debugger can't write: an LDREX for an open monitor.
 - Each case starts from a fully defined state: every register, the windows, fixed clocks, no interrupt or timer
   running, the caches in a fixed state. The silicon is deterministic from such a state, so two steps that differ are
   the oracle's defect, never a result.
@@ -58,8 +61,11 @@ which need a capture design of their own; the capture board; an emulator oracle 
   map's attributes). An access outside them faults, and the call fails: the plan or the layout has a defect. Stores
   into the system control space pass the MPU; the oracle reads back the MPU and SCB setup after each case and resets
   the core when a case changed it.
-- `record` is incremental: it steps only inputs that have no result, so a plan edit costs seconds; a full run, an
-  estimated 10 to 30 minutes, follows a change of the oracle's setup.
+- After each step the oracle checks for the lockup address 0xEFFF_FFFE in the pc: a halting step ends a lockup, so
+  DHCSR.S_LOCKUP reads 0 (DDI0553 rB.z §D1.2.39 p.1534).
+- `record` is incremental: it steps only inputs that have no result, so a plan edit costs seconds. A full run follows
+  a change of the oracle's setup: under 8 minutes at feature 3's target of 2 ms per run, about 3.5 runs per input
+  over 64 305 inputs.
 
 ## Features
 Proposed; each design note may split or merge them.
@@ -68,16 +74,14 @@ Proposed; each design note may split or merge them.
 |---|---|---|---|
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | in progress |
 | 2 | The layout and the plan: the windows in the U575's SRAM, every access of every case inside them (today's 94 `-platform` cases: immediate offsets past SRAM4); QEMU goes | Unicorn's access lists show no access outside the windows | proposed |
-| 3 | The hardware oracle: `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
+| 3 | The hardware oracle, after a spike of the runner (target: under 2 ms per run): `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, the rulings, and `disagreements/` go; every vector regenerated on the board | the board | proposed |
 | 4 | The format-2 files as inputs, results, and expected files, recorded on the board | the board | proposed |
-| 5 | The capture-queue items the vectors don't answer: 8 and 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
+| 5 | The capture-queue items the vectors don't answer: 9 without a debugger (a capture image in flash), and the rest of 1, 4, 5, 6, 10, 11, and 23 | the board | proposed |
 
 ## Risks
-- The cost per case is an estimate from round trips, not a measurement (feature 1). Far above it, an on-chip runner
-  comes back as a candidate, with the numbers.
-- TZEN = 0 behaving as a core without the Security Extension is the reading of
-  [tzen0.md](../../hardware/cortex-m33/ref/tzen0.md), not a capture; feature 1 checks it first, since the setup of
-  Non-secure state depends on it.
+- The runner's cost is an estimate from the cost spike's transaction times; feature 3's spike measures it.
+- A slow HCLK breaks the probe's memory access at 24 MHz SWD ([the board spike](spikes/board.md)); the oracle keeps the
+  reset clock.
 - The format-2 classes have no plan rows today (tests/vectors/README.md:31); feature 4 may need plan work for the FP
   and stack-limit encodings.
 
@@ -88,8 +92,10 @@ The human's, 2026-12-06, each with its reason where one was given.
 - The NUCLEO-U575ZI-Q stands in, named `stm32u575`. Why: each result names the silicon that gave it.
 - The on-board STLINK-V3E through probe-rs, behind a probe-rs session. Why: the board is attached now, and the capture
   board plugs in later without changing the oracle.
-- The debugger steps each case; no guest harness. Why: simplest, and the result of a halting step is unambiguous;
-  the measured cost decides whether an on-chip runner comes back.
+- A runner on the chip fills and compares the windows, and the debugger steps the instruction with halting debug.
+  Why: debugger stepping alone costs 370 ms per input, 6.6 hours a run ([the cost spike](spikes/cost.md)); the
+  halting step keeps the stop that masks can't block, which the guest harness of vector-pipeline lacked (the human,
+  2026-12-06, after feature 1).
 - `record` steps only inputs without a result. Why: a plan edit then costs seconds on the board.
 - Each case runs twice from a fully defined state; a difference fails `record`. Why: the MCU is deterministic, so a
   difference is the oracle's defect.
@@ -102,15 +108,18 @@ The human's, 2026-12-06, each with its reason where one was given.
 - Unicorn, QEMU, the rulings, and `disagreements/` go, and no emulator oracle is scored or kept. Why: unused once
   hardware decides; git history keeps them.
 - The windows may use any SRAM of the U575. Why: QEMU's AN521 no longer constrains the layout.
-- Scope: the vectors, the format-2 files, and the ISA items of the capture queue (1, 4, 5, 6, 8, 9, 10, 11, 23); the
-  peripheral and timing captures wait for a milestone of their own.
-- Items 8 and 9 use a capture image in flash; option bytes are never written. Why: they need a power-on reset
-  without a debugger.
+- Scope: the vectors, the format-2 files, and the ISA items of the capture queue (1, 4, 5, 6, 9, 10, 11, 23); the
+  peripheral and timing captures, and the characterization of the core's system blocks (item 8 among it), wait for a
+  milestone of their own. Why: their registers decide no instruction's result (the human, 2026-12-06, after
+  feature 1).
+- Item 9 uses a capture image in flash; option bytes are never written. Why: it needs a power-on reset without a
+  debugger.
 - The Arm FVP stays out until Arm answers the support case on its license (EULA for Arm Software Development Tools,
   LES-PRE-21260 v12.5, clauses 3.2(b), 3.1(e), and 7.1, and the MDK-Community supplementary terms); testing.md's
   reason follows those clauses.
-- Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: the monitor and
-  the event register (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have an open monitor and the `wfe` class needs
-  the event register set.
+- Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: an LDREX for an
+  open monitor (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have an open monitor. The `wfe` class needs no SEV: a
+  stepped WFE always retires on this core, an IMPLEMENTATION DEFINED choice (DDI0553 rB.z §B13.4.2 p.327 RTHTG, [the
+  cost spike](spikes/cost.md)).
 - A value read on the board is cited as `[NUCLEO-U575ZI-Q, DBGMCU_IDCODE <value>, <report path>]`. Why: only
   manifest documents are citations so far, and a U585 note names the U575 silicon a value was read on.

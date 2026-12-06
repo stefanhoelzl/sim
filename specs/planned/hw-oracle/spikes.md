@@ -33,7 +33,7 @@ DBGMCU_IDCODE, VTOR, the whole FLASH_OPTR (TZEN, RDP, IWDG_SW, IWDG_STOP, IWDG_S
 DBGMCU freeze bits; a hardware watchdog that runs would reset the board in the middle of a run. Decides: whether the
 U575's core matches the U585 values the simulator models; a register that differs is a finding for the human. Also:
 whether `./x hw`'s container reaches the STLINK-V3E. Capture-queue item 8 asks for these after a power-on without a
-debugger; that half stays with feature 5.
+debugger; that half waits for the characterization of the core's system blocks, outside this milestone.
 
 ## Spike 2: TZEN = 0
 The capture list of [tzen0.md](../../hardware/cortex-m33/ref/tzen0.md) (tzen0.md:93-118, items 1 to 11), capture-queue
@@ -64,14 +64,15 @@ the results against today's `expected/` lines of the two classes.
 
 ## Spike 4: the MPU
 The MPU's regions cover the code, data, and stack windows ([`layout`](../../../crates/sim-vectors/src/oracle.rs),
-oracle.rs:18-56) and the spikes' area, each read and write at any privilege, XN = 0, with the default map's
-attributes for SRAM (DDI0553 rB.z §D1.2.171 p.1747); PRIVDEFENA = 0, MemManage enabled. HFNMIENA = 1, since with 0
-the MPU is off while FAULTMASK is 1 (DDI0553 rB.z §D1.2.168 p.1744), and many inputs have FAULTMASK 1. Spike 3's two
-classes run with and without the MPU. Measured: identical results for every run that stays inside the windows;
-MemManage with the escaping address in MMFAR for the 15 `-platform` inputs of `strb-immediate` (for example `T2 008`,
-a store to 0x2800_483F); what an escape with FAULTMASK 1 shows (a MemManage at priority -1 locks the core up, DDI0553
-rB.z §E2.1.401 pp.2079-2080): S_LOCKUP, MMFAR, and how the debugger recovers; what a store into the system control
-space does to the MPU's setup. Decides: whether the MPU confines a case, and what the oracle reads back after each case.
+oracle.rs:18-56) and the spikes' area, each read and write at any privilege, XN = 0 (MPU_RBAR, DDI0553 rB.z
+§D1.2.171 p.1747), with the default map's attributes for SRAM (DDI0553 rB.z §B8.1 p.265); PRIVDEFENA = 0, MemManage
+enabled. HFNMIENA = 1, since with 0 the MPU is off while FAULTMASK is 1 (DDI0553 rB.z §D1.2.168 p.1744), and many
+inputs have FAULTMASK 1. Spike 3's two classes run with and without the MPU. Measured: identical results for every
+run that stays inside the windows; MemManage with the escaping address in MMFAR for the 15 `-platform` inputs of
+`strb-immediate` (for example `T2 008`, a store to 0x2800_483F); what an escape with FAULTMASK 1 shows (a MemManage at
+priority -1 locks the core up, DDI0553 rB.z §B3.33 p.146, IRKJB): S_LOCKUP, MMFAR, and how the debugger recovers;
+what a store into the system control space does to the MPU's setup. Decides: whether the MPU confines a case, and
+what the oracle reads back after each case.
 
 ## Risks
 - probe-rs 0.32.0 on the STLINK-V3E may not expose the access the spikes need (DCRSR per register, raw writes of the

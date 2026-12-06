@@ -36,9 +36,11 @@ systemd's `73-seat-late.rules`, for example `/etc/udev/rules.d/70-fw-probe.rules
 ```text
 SUBSYSTEM=="usb", ATTR{idVendor}=="2e8a", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0483", ATTR{idProduct}=="374e", TAG+="uaccess"
 ```
 
-The first line covers the RP2350B boot ROM (`2e8a:000f`), the second this firmware. After the file is in place,
+The first line covers the RP2350B boot ROM (`2e8a:000f`), the second this firmware, the third the STLINK-V3E of a
+NUCLEO-U575ZI-Q, through which the ISA vectors' hardware oracle steps its cases. After the file is in place,
 `sudo udevadm control --reload` and `sudo udevadm trigger --subsystem-match=usb` apply it without a reboot.
 
 ## The hardware test
