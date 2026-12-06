@@ -24,7 +24,7 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{Bus, BusFault, Chip, ExecutableMemory};
+use sim::memory::{Bus, BusFault, Chip, Peek};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
@@ -101,9 +101,9 @@ pub(crate) struct Context {
     pub(crate) end: CycleAt,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
-    /// The word of the boundary an exit after a store that changed translated code leaves.
+    /// The word of the boundary an exit after a store that wrote into translated code leaves.
     pub(crate) word: u32,
-    /// Not 0 once a store changed translated code, until the engine flushes its cache.
+    /// Not 0 once a store wrote into translated code, until the engine flushes its cache.
     pub(crate) changed: u8,
     /// The indirect table.
     pub(crate) table: [Entry; TABLE],
@@ -462,7 +462,7 @@ fn split_read<C: Chip>(
 
 /// The store at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
 /// one transfer: each transfer of `value` written in order through the core's write until a bus fault, which sets the
-/// context's `changed` where a transfer changed translated code.
+/// context's `changed` where a transfer wrote into translated code.
 ///
 /// Generic over the chip alone, a function per direction, so that one chip's tests run every arm in one instance
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -502,7 +502,7 @@ fn ended(
 ///
 /// It takes the core as a raw pointer, which `execute` makes from its reference with no reborrow, so that the
 /// context's `state`, made from the same reference, stays valid.
-pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn ExecutableMemory>) -> *mut () {
+pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn Peek>) -> *mut () {
     // SAFETY: `execute` makes `core` from the reference to the core it runs, so it points to a live core; the projection
     // computes the field's address from the bus's vtable, which the pointer carries, and reads and writes no memory of
     // the core.
@@ -596,7 +596,7 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let form = Form::<FORM>::FORM;
-    match transfers(I::align(address, form.width(), form.align())) {
+    match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
             let at = instant(context, budget, word);
             split_read::<C>(context, space.bus, &transfers, (then, address), at)
@@ -606,11 +606,12 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
 }
 
 /// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s, through the core's
-/// write: `value` written, 0 or the fault bit. Where the store changed translated code, the context's `changed` is
-/// set.
+/// write: `value` written, 0 or the fault bit. Where a target with `peek` accepted the store inside its translated
+/// range, the context's `changed` is set.
 ///
-/// Its path is an aligned store's over no marked halfword: any other leaves it by a tail call of [`write_cold`] with its
-/// own arguments, as [`read`]'s.
+/// Its path is an aligned store's: any other leaves it by a tail call of [`write_cold`] with its own arguments, as
+/// [`read`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
+/// answer is one value, so the test of the range folds into each leaf of its tree (code-tracking.md, "How it works").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -630,24 +631,44 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     };
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    if space.code.covers(transfer) {
-        // invariant-not-enforced: rare-from-scratch (route.md): up to here the store only read the marks, so
-        // `write_cold` redoes it from the same arguments and makes it once.
-        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
-        // takes them anew from `entry`.
-        // SAFETY: the caller's contract, which is `write_cold`'s.
-        return unsafe { write_cold::<I, C, FORM>(entry, address, word, value, budget) };
-    }
     let at = || edge((context.end, context.clock), budget, word);
     match space.bus.write(transfer, value, at) {
-        Ok(()) => 0,
+        Ok(Some(id)) if space.code.holds(id, transfer.addr()) => {
+            // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
+            // takes them anew from `entry`.
+            // SAFETY: the caller's contract, which is `wiped`'s.
+            unsafe { wiped::<I, C>(entry, address, word, value, budget) }
+        }
+        Ok(_) => 0,
         Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
     }
 }
 
-/// The store of [`write`] off its path, split, refused, or over a marked halfword, from the start, through the core's
-/// write: out of the aligned path, with the helper's arguments, so that [`write`] reaches it by a tail call. A store
-/// over a marked halfword is the core's write of its one transfer.
+/// The end of [`write`] where a target accepted the store inside its translated range: a change of the code, and the
+/// context's `changed` set. Out of the store's path, with the helper's arguments, so that [`write`] reaches it by a tail
+/// call and keeps no frame; the bus's write is made, so it redoes nothing.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn wiped<I: Translate, C: Chip>(
+    entry: *mut Context,
+    _: u32,
+    _: u64,
+    _: u32,
+    _: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    context.changed = 1;
+    space.code.changed();
+    // Opaque, so that the compiler doesn't fold the constant into `write`, which keeps the call a tail call there.
+    core::hint::black_box(0)
+}
+
+/// The store of [`write`] off its path, split or refused, from the start, through the core's write: out of the aligned
+/// path, with the helper's arguments, so that [`write`] reaches it by a tail call.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -663,24 +684,12 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let form = Form::<FORM>::FORM;
-    match transfers(I::align(address, form.width(), form.align())) {
+    match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
             let at = instant(context, budget, word);
             split_write::<C>(context, space, &transfers, (then, address, value), at)
         }
         Err(kind) => faulted::<FORM>(context, kind, address),
-    }
-}
-
-/// The core's alignment `alignment` as transfers and the fault after them, or its refusal: an aligned access is one
-/// transfer. Not generic, so that its three cases are one function's, whatever chip and form reach them.
-fn transfers(alignment: Alignment) -> Result<(Transfers, Option<FaultKind>), FaultKind> {
-    match alignment {
-        Alignment::Aligned(transfer) => {
-            Ok((Transfers::split(transfer.addr(), transfer.width()), None))
-        }
-        Alignment::Split { transfers, then } => Ok((transfers, then)),
-        Alignment::Refused(kind) => Err(kind),
     }
 }
 

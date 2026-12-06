@@ -38,7 +38,7 @@ mod system;
 use core::num::NonZeroUsize;
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Width};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -47,6 +47,7 @@ use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
 };
+use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 
 /// A field of the state, by its accessor.

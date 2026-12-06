@@ -1,8 +1,8 @@
 //! The transfers of an access as the core and host code take them (specs/planned/memory-access/bus.md, "Interfaces"):
 //! `Transfers::read` and `::write` assemble the value, mask each transfer's bits, and stop at the first bus fault, at
-//! the access's address; and `parts`, the cut of a window at each 16 MB line.
+//! the access's address.
 
-use sim::memory::{BusFault, Width, parts};
+use sim::memory::{BusFault, Width};
 use sim::{AccessKind, Fault, FaultKind, Transfers};
 
 /// What a read or a write saw: the transfer's address, width, and a write's bits.
@@ -122,55 +122,4 @@ fn until_stops_after_the_transfers_before_its_stop() {
     }
     let (all, then) = word.until(kind, |_| false).unwrap();
     assert_eq!((all, then), (word, None));
-}
-
-/// The parts of the window of `size` bytes at `base`, each its first and its last byte.
-fn cut(base: u32, size: u32) -> Vec<(u32, u32)> {
-    parts(base, size)
-        .map(|part| (*part.start(), *part.end()))
-        .collect()
-}
-
-/// A window inside one 16 MB is one part, from its first byte to its last.
-#[test]
-fn a_window_inside_one_16_mb_is_one_part() {
-    assert_eq!(cut(0x2000_1000, 0x100), [(0x2000_1000, 0x2000_10FF)]);
-    assert_eq!(cut(0x2000_0000, 0x100_0000), [(0x2000_0000, 0x20FF_FFFF)]);
-}
-
-/// A window across 16 MB lines is cut at each: its part below the first line, a whole 16 MB, and its part above the
-/// last.
-#[test]
-fn a_window_across_16_mb_lines_is_cut_at_each() {
-    assert_eq!(
-        cut(0x30FF_FF80, 0x100),
-        [(0x30FF_FF80, 0x30FF_FFFF), (0x3100_0000, 0x3100_007F)]
-    );
-    assert_eq!(
-        cut(0x01FF_FFFE, 0x100_0004),
-        [
-            (0x01FF_FFFE, 0x01FF_FFFF),
-            (0x0200_0000, 0x02FF_FFFF),
-            (0x0300_0000, 0x0300_0001)
-        ]
-    );
-}
-
-/// A window up to 2^32 ends at the last address, and so does one whose size reaches past it.
-#[test]
-fn a_window_up_to_2_32_ends_at_the_last_address() {
-    assert_eq!(cut(0xFFFF_FFFE, 2), [(0xFFFF_FFFE, 0xFFFF_FFFF)]);
-    assert_eq!(
-        cut(0xFEFF_FFFC, 0x200_0000),
-        [(0xFEFF_FFFC, 0xFEFF_FFFF), (0xFF00_0000, 0xFFFF_FFFF)]
-    );
-    assert_eq!(cut(0, u32::MAX).last(), Some(&(0xFF00_0000, 0xFFFF_FFFE)));
-    assert_eq!(parts(0, u32::MAX).count(), 256);
-}
-
-/// An empty window has no part.
-#[test]
-fn an_empty_window_has_no_part() {
-    assert_eq!(parts(0x2000_0010, 0).count(), 0);
-    assert_eq!(parts(0, 0).count(), 0);
 }

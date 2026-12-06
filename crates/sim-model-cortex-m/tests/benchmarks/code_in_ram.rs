@@ -5,8 +5,8 @@
 //! core state, and memory.
 
 use sim::time::Instant;
+use sim_model_bench::cpu_only::{CpuOnly, machine};
 use sim_model_cortex_m::CortexM;
-use sim_model_cortex_m::testing::{CpuOnly, machine};
 
 use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
 

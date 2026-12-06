@@ -40,7 +40,8 @@ branch, at 5de55440d:
 The compile instructions are callgrind's in `Translator::block` and what it calls: the cache's lookup, the translation,
 `finish`, and the placement, but not a stop's blocks. The sum is of the `totals:` lines over the 20 benchmarks, with the
 profile example built in the release profile (`./x cargo build --release -p sim-model-cortex-m --example profile
---features testing`, with line tables) on the ELFs of `uv run --no-project tools/bench/build.py`. Both sides must compile
+--features testing`, with line tables; since memory-access feature 14 `-p sim-model-bench --example profile`) on
+the ELFs of `uv run --no-project tools/bench/build.py`. Both sides must compile
 the same 4 752 blocks. Per benchmark, in a directory of its own:
 
 ```text

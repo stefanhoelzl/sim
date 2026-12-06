@@ -6,8 +6,7 @@
 
 use sim::Translate;
 use sim::memory::{
-    Access, Bus, Chip, ExecutableMemory, Flash, MemoryMapped, ReadResponse, Target, Width,
-    WriteResponse,
+    Access, Bus, Chip, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
@@ -15,6 +14,7 @@ use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
+use sim_model_bench::memory::Flash;
 
 use crate::isa;
 
@@ -46,14 +46,14 @@ const EVERYWHERE: &[Target<Everywhere>] = &[
         size: HALF,
         peek: None,
         read: |e, access| Ok(e.read(0, access)),
-        write: |_, _, _| Ok(WriteResponse::new()),
+        write: |_, _, _| Ok(WriteResponse::Accepted),
     },
     Target {
         base: HALF,
         size: HALF,
         peek: None,
         read: |e, access| Ok(e.read(HALF, access)),
-        write: |_, _, _| Ok(WriteResponse::new()),
+        write: |_, _, _| Ok(WriteResponse::Accepted),
     },
 ];
 

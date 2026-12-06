@@ -1,5 +1,5 @@
-//! The ELF loader on files the tests write with `object`'s writer (no binary fixtures): segments at their physical
-//! addresses, a load address apart from the run address, segments without file bytes, segments outside one region,
+//! The ELF parser on files the tests write with `object`'s writer (no binary fixtures): segments at their physical
+//! addresses, a load address apart from the run address, segments without file bytes,
 //! the header's checks, and the symbols. The ELF constants are the System V ABI's, as `object::elf` names them.
 
 use object::Endianness;
@@ -10,7 +10,7 @@ use object::elf::{
 };
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, SectionHeader, Sym, Writer};
-use sim::elf::{ElfError, Image, Region, load};
+use sim::elf::{ElfError, Image, parse};
 
 /// A program header and its file bytes.
 #[derive(Clone)]
@@ -191,69 +191,36 @@ impl File {
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
 
-/// The bytes of a flash, 0x100, and of a RAM, 0x40.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Memory {
-    flash: Vec<u8>,
-    ram: Vec<u8>,
+/// The segments of `elf` for `machine`: each one's program header index, physical address, and file bytes.
+fn parse_into(elf: &[u8], machine: u16) -> Result<Vec<(usize, u32, Vec<u8>)>, ElfError> {
+    let firmware = parse(elf, machine)?;
+    Ok(firmware
+        .segments()
+        .iter()
+        .map(|s| (s.index(), s.addr(), s.bytes().to_vec()))
+        .collect())
 }
 
-/// The flash and the RAM, both zero.
-fn memory() -> Memory {
-    Memory {
-        flash: vec![0; 0x100],
-        ram: vec![0; 0x40],
-    }
+/// The segments of `file`.
+fn loaded(file: &File) -> Vec<(usize, u32, Vec<u8>)> {
+    parse_into(&file.write(), EM_ARM).unwrap()
 }
 
-/// Loads `elf` for `machine` into the regions of `memory`.
-fn load_into(elf: &[u8], machine: u16, memory: &mut Memory) -> Result<Image, ElfError> {
-    let mut regions = [
-        Region {
-            base: FLASH,
-            bytes: &mut memory.flash,
-        },
-        Region {
-            base: RAM,
-            bytes: &mut memory.ram,
-        },
-    ];
-    load(elf, machine, &mut regions)
-}
-
-fn word(memory: &Memory, addr: u32) -> u32 {
-    let (bytes, at) = if addr >= RAM {
-        (&memory.ram, addr - RAM)
-    } else {
-        (&memory.flash, addr - FLASH)
-    };
-    let at = at as usize;
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-}
-
-/// Loads `file` into `memory()`.
-fn loaded(file: &File) -> Memory {
-    let mut memory = memory();
-    load_into(&file.write(), EM_ARM, &mut memory).unwrap();
-    memory
-}
-
-/// The error of loading `file` into `memory()`.
+/// The error of parsing `file`.
 fn error(file: &File) -> ElfError {
-    load_into(&file.write(), EM_ARM, &mut memory()).unwrap_err()
+    parse_into(&file.write(), EM_ARM).unwrap_err()
 }
 
 #[test]
-fn a_segment_is_written_at_its_physical_address_also_into_a_read_only_region() {
+fn a_segment_has_its_physical_address_and_its_file_bytes() {
     let file = File::arm(vec![
         Segment::load(FLASH, FLASH, &[1, 2, 3, 4, 5], 8),
         Segment::load(RAM + 0x20, RAM + 0x20, &[9, 9], 8),
     ]);
-    let space = loaded(&file);
-    assert_eq!(word(&space, FLASH), 0x0403_0201);
-    assert_eq!(word(&space, FLASH + 4), 0x05);
-    assert_eq!(word(&space, RAM + 0x20), 0x0909);
-    assert_eq!(word(&space, RAM + 0x24), 0);
+    assert_eq!(
+        loaded(&file),
+        [(0, FLASH, vec![1, 2, 3, 4, 5]), (1, RAM + 0x20, vec![9, 9])]
+    );
 }
 
 /// `.data` runs in RAM and is loaded in flash after the code (the benchmarks' `sections.ld`, `>RAM AT>FLASH`): its
@@ -264,12 +231,13 @@ fn a_load_address_apart_from_the_run_address_gets_the_bytes() {
         Segment::load(FLASH, FLASH, &[1, 2, 3, 4], 4),
         Segment::load(RAM, FLASH + 4, &[5, 6, 7, 8], 0x10),
     ]);
-    let space = loaded(&file);
-    assert_eq!(word(&space, FLASH), 0x0403_0201);
-    assert_eq!(word(&space, FLASH + 4), 0x0807_0605);
-    for addr in (RAM..RAM + 0x40).step_by(4) {
-        assert_eq!(word(&space, addr), 0, "{addr:#x}");
-    }
+    assert_eq!(
+        loaded(&file),
+        [
+            (0, FLASH, vec![1, 2, 3, 4]),
+            (1, FLASH + 4, vec![5, 6, 7, 8])
+        ]
+    );
 }
 
 /// A segment without file bytes, `.bss` or a heap, is skipped wherever its load address is: GNU ld may give it one
@@ -280,7 +248,7 @@ fn a_segment_without_file_bytes_is_skipped() {
         Segment::load(RAM, 0x9000_0000, &[], 0x100),
         Segment::load(RAM, RAM, &[], 0x40),
     ]);
-    assert_eq!(loaded(&file), memory());
+    assert_eq!(loaded(&file), []);
 }
 
 #[test]
@@ -288,46 +256,7 @@ fn only_load_segments_are_loaded() {
     let mut note = Segment::load(0, 0x9000_0000, &[1, 2, 3, 4], 4);
     note.p_type = PT_NOTE;
     let file = File::arm(vec![note, Segment::load(RAM, RAM, &[7], 1)]);
-    let space = loaded(&file);
-    assert_eq!(word(&space, RAM), 7);
-}
-
-#[test]
-fn a_segment_across_two_regions_is_an_error() {
-    let file = File::arm(vec![
-        Segment::load(FLASH, FLASH, &[1], 1),
-        Segment::load(FLASH + 0xFC, FLASH + 0xFC, &[0; 8], 8),
-    ]);
-    let (mut low, mut high) = (vec![0; 0x100], vec![0; 0x100]);
-    let mut regions = [
-        Region {
-            base: FLASH,
-            bytes: &mut low,
-        },
-        Region {
-            base: FLASH + 0x100,
-            bytes: &mut high,
-        },
-    ];
-    assert_eq!(
-        load(&file.write(), EM_ARM, &mut regions),
-        Err(ElfError::OutsideRegions {
-            index: 1,
-            addr: FLASH + 0xFC
-        })
-    );
-}
-
-#[test]
-fn a_segment_outside_every_region_is_an_error() {
-    for addr in [0x1000_0000, RAM + 0x3E, FLASH - 1] {
-        let file = File::arm(vec![Segment::load(addr, addr, &[0; 4], 4)]);
-        assert_eq!(
-            error(&file),
-            ElfError::OutsideRegions { index: 0, addr },
-            "{addr:#x}"
-        );
-    }
+    assert_eq!(loaded(&file), [(1, RAM, vec![7])]);
 }
 
 #[test]
@@ -353,14 +282,14 @@ fn a_segment_outside_the_file_is_an_error() {
 /// executable (`ET_EXEC`).
 #[test]
 fn a_bad_header_is_an_error() {
-    let not_elf = load_into(b"not an ELF file at all, just text", EM_ARM, &mut memory());
+    let not_elf = parse_into(b"not an ELF file at all, just text", EM_ARM);
     assert!(
         matches!(not_elf, Err(ElfError::Malformed(_))),
         "{not_elf:?}"
     );
     let mut elf64 = File::arm(Vec::new());
     elf64.is_64 = true;
-    let elf64 = load_into(&elf64.write(), EM_ARM, &mut memory());
+    let elf64 = parse_into(&elf64.write(), EM_ARM);
     assert!(matches!(elf64, Err(ElfError::Malformed(_))), "{elf64:?}");
     let mut big = File::arm(Vec::new());
     big.endian = Endianness::Big;
@@ -383,9 +312,10 @@ fn a_file_for_another_machine_is_an_error() {
             found: EM_RISCV
         }
     );
-    let mut memory = memory();
-    assert!(load_into(&file.write(), EM_RISCV, &mut memory).is_ok());
-    assert_eq!(word(&memory, RAM), 1);
+    assert_eq!(
+        parse_into(&file.write(), EM_RISCV),
+        Ok(vec![(0, RAM, vec![1])])
+    );
 }
 
 /// A function symbol's value has the Thumb bit, bit 0, set for Thumb code (the Arm ELF ABI, aaelf32, "Symbol
@@ -400,7 +330,8 @@ fn symbols_give_their_value_and_a_function_its_address() {
         Symbol::global("_estack", RAM + 0x8000, STT_NOTYPE, SHN_ABS),
         Symbol::global("puts", 0, STT_FUNC, SHN_UNDEF),
     ];
-    let image = load_into(&file.write(), EM_ARM, &mut memory()).unwrap();
+    let elf = file.write();
+    let image = parse(&elf, EM_ARM).unwrap().image().clone();
     assert_eq!(image.symbol("main"), Some(FLASH + 0x100));
     assert_eq!(image.symbol("table"), Some(RAM + 1));
     assert_eq!(image.symbol("_estack"), Some(RAM + 0x8000));
@@ -428,7 +359,8 @@ fn a_global_or_weak_symbol_wins_over_a_local_one_of_its_name() {
             ..Symbol::global("handler", FLASH + 0x21, STT_FUNC, 1)
         },
     ];
-    let image = load_into(&file.write(), EM_ARM, &mut memory()).unwrap();
+    let elf = file.write();
+    let image: Image = parse(&elf, EM_ARM).unwrap().image().clone();
     assert_eq!(image.symbol("counter"), Some(RAM + 4));
     assert_eq!(image.symbol("handler"), Some(FLASH + 0x20));
     assert_eq!(image.symbol("only_local"), Some(RAM + 8));
@@ -454,18 +386,11 @@ fn errors_say_what_is_wrong() {
             ElfError::FileSizeExceedsMemSize { index: 2 },
             "the segment of program header 2 has more bytes in the file than in memory",
         ),
-        (
-            ElfError::OutsideRegions {
-                index: 2,
-                addr: 0x10,
-            },
-            "the segment of program header 2 at 0x00000010 isn't inside one region",
-        ),
     ];
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
     }
-    let not_elf = load_into(b"no", EM_ARM, &mut memory()).unwrap_err();
+    let not_elf = parse_into(b"no", EM_ARM).unwrap_err();
     assert!(
         not_elf.to_string().starts_with("malformed ELF32 file: "),
         "{not_elf}"
@@ -502,31 +427,11 @@ fn tables_outside_the_file_are_malformed() {
     ] {
         let mut broken = bytes.clone();
         patch(&mut broken, offset, value);
-        let result = load_into(&broken, EM_ARM, &mut memory());
+        let result = parse_into(&broken, EM_ARM);
         assert!(
             matches!(result, Err(ElfError::Malformed(_))),
             "{offset}: {result:?}"
         );
     }
-    assert!(load_into(&bytes, EM_ARM, &mut memory()).is_ok());
-}
-
-/// The loader checks every segment's place before it writes one: a segment outside every region after one that fits
-/// leaves the regions as they were.
-#[test]
-fn an_error_leaves_the_regions_untouched() {
-    let file = File::arm(vec![
-        Segment::load(FLASH, FLASH, &[1, 2, 3, 4], 4),
-        Segment::load(RAM, RAM, &[5, 6, 7, 8], 4),
-        Segment::load(0x1000_0000, 0x1000_0000, &[9], 1),
-    ]);
-    let mut memory = memory();
-    assert_eq!(
-        load_into(&file.write(), EM_ARM, &mut memory),
-        Err(ElfError::OutsideRegions {
-            index: 2,
-            addr: 0x1000_0000
-        })
-    );
-    assert_eq!(memory, self::memory());
+    assert!(parse_into(&bytes, EM_ARM).is_ok());
 }

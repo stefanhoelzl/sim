@@ -19,6 +19,8 @@ sim-isa-armv8m.workspace = true
 sim-vectors-format.workspace = true
 
 [dev-dependencies]
+# The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
+sim-model-bench.workspace = true
 # The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
 # The test of the generator's own rules runs the instructions on the translator.

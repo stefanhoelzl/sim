@@ -1,7 +1,7 @@
 # Feature 14: code tracking by the target's answer
 
-Status: agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's findings are in
-([Changes](#changes-after-the-design-read)). Milestone:
+Status: built, on memory-access; agreed by the human (2026-12-05, [Decisions](#decisions)); its design read's
+findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 13's route ([route.md](route.md)) and replaces the code tracking that
 feature 5b built ([code-in-ram.md](code-in-ram.md)) and feature 12 moved into the core ([bus.md](bus.md)). The code it
 cites is c2b35af76's with feature 13 as route.md describes it. Evidence, none of it merged:
@@ -154,10 +154,16 @@ is a function of the chip's type, the tree with a visitor that answers `Leaf::<C
 reads." The type alias `Peek<S>` (memory.rs:467), a crate interface, would share the trait's name: the field's type is
 written out as `read`'s and `write`'s are, and the alias goes. `parts` goes.
 
-Private (sim-engine): `Code { key, ranges: [Range; MAX_TARGETS] }`; `Range { lo, len }`, `lo` rounded down to a word,
-and `Range::holds(addr)`; `Code::holds(id, addr)`, `Code::widen(id, addr, width)`; `wiped`, the tail-called end of a
-write that discards code. `Fetching` gets `TargetId::holding::<C>` from the generic `Core` as a
-`fn(u32) -> Option<TargetId>`, called at translation time only.
+Private (sim-engine): `Code { key, ranges: [Range; MAX_TARGETS], holding: fn(u32) -> Option<TargetId> }`;
+`Range { lo, len }`, `lo` rounded down to a word, and `Range::holds(addr)`; `Code::holds(id, addr)`,
+`Code::widen(id, addr, width)`; `wiped`, the tail-called end of a write that discards code. `Fetching` sees only
+`dyn Peek`, so `Code::new::<C>` keeps `TargetId::holding::<C>` from the generic `Core` in `holding`, called at
+translation time only.
+
+Added by the author with the lead's approval ([Changes by the author](#changes-by-the-author)): `CpuOnly::load(&mut
+self, &Firmware) -> Result<(), MachineError>` (sim-model-bench), the constructor's placement, which a test calls to see
+the models after an error; `Alignment::transfers(self) -> Result<(Transfers, Option<FaultKind>), FaultKind>` (sim), "an
+aligned access is one transfer", in place of native.rs's private `transfers`.
 
 ### RAM, flash, and the loader
 RAM and flash are concepts every chip has, but their behavior differs per chip: the U585's flash ignores a store,
@@ -310,7 +316,8 @@ constructor writes its own models' bytes.
   `TargetId::holding` gives for the same address, which runs there too.
 - `write`, `write_cold`, and `wiped` are generic over the chip and the form; one instance of `write` takes a wipe, a
   write outside the range, an ignored write, and a bus fault: forms.rs's per-form tests of feature 13 already store into
-  translated code and past it; a store that a target answers `Ignored` joins them.
+  translated code and past it, the flash's store answered `Ignored`; the rule of `Ignored` is tested in sim's
+  tests/unit/answers.rs and the engine's `a_write_to_the_flash_over_translated_code_keeps_the_key`.
 - `elf::parse` and `Firmware` aren't generic; sim's tests/unit/elf.rs reaches them, the CPU-only machine's tests the
   placement and `MachineError::OutsideMemories`.
 
@@ -437,7 +444,7 @@ Commits in the author's worktree, which the lead squashes; each compiles, passes
    tools/bench/sims/sim.py; `elf::parse` and the machine's placement; every import.
 3. `WriteResponse` as the enum, each model's answer, `ExecutableMemory` as `Peek`, the alias written out; the docs and
    their byte lanes.
-4. `MAX_TARGETS`, `TargetId` and its generated `Index` with the currency test, `TargetId::holding`, the size's
+4. `MAX_TARGETS`, `TargetId` and its generated `Index` with its `const` assertion, `TargetId::holding`, the size's
    assertion, `Bus::write`'s answer, `Transfers::write` over any answer;
    `Code`'s ranges; the core's write, `wiped`, the split's writes; the marks, their flag and areas, the cold compare,
    and `parts` deleted; every call site.
@@ -535,6 +542,38 @@ change with the code.
 4. **`membench-arrays-dot` +0.03 %** against C in the study, off the helpers' path; not chased.
 5. **What a peripheral answers**: whether the guideline is "accepted where any state changed", so that a later
    peripheral with `peek` (a buffer memory) is right by default.
+
+## Changes by the author
+The author's departures, for the diff read:
+- **`Alignment::transfers`** (sim, the lead's approval): with the covered store gone, nothing reaches the cold paths
+  with an aligned access, since a helper takes them only where `I::align` doesn't answer `Aligned`; native.rs's private
+  `transfers` kept an `Aligned` arm no test reaches, and an in-crate test doesn't count, the copies being scored apart.
+  The conversion is a method of the type, its three arms in sim's tests/unit/alignment.rs.
+- **`Code`'s third field `holding: fn(u32) -> Option<TargetId>`**: `Fetching` sees the bus only as `dyn Peek`, so
+  `Code::new::<C>` keeps `TargetId::holding::<C>` for the fetch's target.
+- **`CpuOnly::load`** (sim-model-bench, the lead's approval): the constructor's placement as a method, so that the
+  test "an error leaves the memories as they were" sees the models.
+- **The models' helpers** `load` and `store` test the width with `==` (a byte, a halfword, else a word) in place of a
+  `match`: outside sim `Width` is `#[non_exhaustive]`, and a wildcard arm is a region no test reaches. A slice copy of
+  `width.bytes()` bytes measured +9.8 % on `membench-arrays-dot` and was dropped; `array` and `set` stay.
+- **`Target.peek`** written out carries `#[expect(clippy::type_complexity)]` with its reason; `peek_at` takes the target.
+- **Other authors' tests the note didn't list** (the lead's approval): sim's compile tests of feature 13
+  (`chip_of_513_targets`, `chip_windows_out_of_order`, `chip_windows_overlap`, `chip_of_512_targets`) and sim-engine's
+  lib.rs in-crate test import `Ram` or `Flash` from sim-model-bench; tree.rs's scan expects the id of an even, peeking
+  target and none of an odd one; bus.rs:535 answers `Ok(None)`, not `TargetId::holding`'s id, since its chip has no
+  `peek`, and so does the write of `chip_of_512_targets`; `chip_of_513_targets.stderr` quotes the limit's assertion,
+  `MAX_TARGETS` in place of `tree::MOST`.
+- **The step-1 tests**: only the test of two targets in one 16 MB compiles and passes on feature 13's code; the other
+  new tests came with the step that brings their API or behavior.
+
+Measured at step 4, against feature 13's tip (347647344): over the 55, 3 729.6 M against 3 875.8 M (-3.78 %), every
+window below, `generated` equal. Per access: CoreMark 0.87, `statemate` 2.03, `arrays-dot` 0.68, `membench-code`
+6.24, `poll-short` 0.58, `writes` 4.41 fewer host instructions. The seven maps and the CPU-only machine: every benchmark
+at or below feature 13 on every map, worst regret 0.00 % (feature 13's against it 3.05 %, the G0 shape); no push
+before the route on any write form of any map, the read forms 0 0 0 3 3 on the maps and 0 on the CPU-only machine.
+The flushes: 2 and 79, the derivation in sim-model-bench's tests/benchmarks/flushes.rs. Mutants: `Code::holds` as
+`false` fails 22 engine tests, both code-in-RAM firmwares, and the flushes test; the leaf's `peek` test as `true` fails
+sim's answer and tree tests, so it is no survivor: the answer is `Bus::write`'s, visible to host code.
 
 ## Decisions
 The human's, 2026-12-05, recorded as taken; they replace [code-in-ram.md's](code-in-ram.md#decisions) Decision 1 and

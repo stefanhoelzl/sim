@@ -5,10 +5,10 @@
 
 use std::path::PathBuf;
 
-use sim::memory::{ExecutableMemory, Width};
+use sim::memory::{Peek, Width};
 use sim::time::Instant;
 
-use sim_model_cortex_m::testing::{SRAM, TestMachine, machine};
+use sim_model_bench::cpu_only::{SRAM, TestMachine, machine};
 use sim_model_cortex_m::{CortexM, StopReason};
 
 /// The picoseconds of a cycle at 160 MHz, the test machines' clock: 10^12 / (160 * 10^6) = 6 250, exact.

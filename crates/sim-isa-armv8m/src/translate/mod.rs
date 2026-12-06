@@ -442,7 +442,8 @@ impl Armv8m {
 
 /// The halfwords of the instruction at `pc` and its length in bytes; the second halfword 0 for a 16-bit one. A
 /// halfword at an execute-never address faults before any lookup, whatever target lies there: the permission check
-/// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26]. The core's fetch marks each halfword it gives.
+/// comes before the bus [DDI0553 rB.z §E2.1.48 p.1942 lines 8, 26]. The core's fetch widens its target's translated
+/// range over each halfword it gives.
 fn fetch(code: &mut dyn Fetch, pc: u32) -> Result<(u16, u16, u32), Fault> {
     let mut halfword = |addr: u32| {
         executable(addr)

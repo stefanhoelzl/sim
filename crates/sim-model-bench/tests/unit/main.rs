@@ -7,14 +7,17 @@
     reason = "test helpers: a wrong value fails its test"
 )]
 
+mod answers;
+mod cpu_only;
+mod models;
 mod path;
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, ExecutableMemory, Width};
+use sim::memory::{Bus, Chip, Peek, Width};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::BenchMachine;
-use sim_model_cortex_m::testing::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
+use sim_model_bench::cpu_only::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 
 /// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;

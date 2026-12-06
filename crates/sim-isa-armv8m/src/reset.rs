@@ -1,6 +1,6 @@
 //! `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081], and the exception a fault of the chip raises.
 
-use sim::memory::{ExecutableMemory, Width};
+use sim::memory::{Peek, Width};
 use sim::{AccessKind, Fault, FaultKind};
 
 use crate::Armv8m;
@@ -15,7 +15,7 @@ const LOCKUP_PC: u32 = 0xEFFF_FFFE;
 
 impl Armv8m {
     /// `TakeReset()` without the Security Extension: the state after a warm reset, the vector table at `vtor`,
-    /// read from `memory` by its `peek`, which marks nothing: on a bus, the content at an address.
+    /// read from `memory` by its `peek`, which widens no range: on a bus, the content at an address.
     ///
     /// R0 to R12, PSP, and the APSR flags are UNKNOWN after reset [DDI0553 rB.z §E2.1.402 p.2081 lines 36-37, 62]
     /// [DDI0553 rB.z §D1.2.4 p.1463]: the simulator's choice is 0. LR is all ones and ITSTATE 0 (lines 13-15); the
@@ -27,7 +27,7 @@ impl Armv8m {
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
     /// `HardFault` becomes active, which no field records until the exception model.
-    pub fn reset(state: &mut Armv8mState, memory: &dyn ExecutableMemory, vtor: u32) {
+    pub fn reset(state: &mut Armv8mState, memory: &dyn Peek, vtor: u32) {
         *state = Armv8mState {
             lr: u32::MAX,
             execution_state: ExecutionState::Running.into(),
@@ -53,7 +53,7 @@ impl Armv8m {
     /// `MemManage` fault, IACCVIOL, which the permission check raises before any bus access [DDI0553 rB.z §E2.1.102
     /// p.1961 lines 13-29] [§E2.1.48 p.1942 lines 8, 26] [§B8.1 p.265 RFQSD]; for a bus fault, an access no target holds
     /// or one a target refuses, a `BusFault`, IBUSERR on a fetch, PRECISERR on a data access [DDI0553 rB.z §D1.2.7
-    /// p.1469]. A fetch from a target without `peek`, which isn't executable memory, is a bus fault: IBUSERR.
+    /// p.1469]. A fetch from a target without `peek`, which gives no content to read ahead, is a bus fault: IBUSERR.
     #[must_use]
     pub const fn exception_for(fault: Fault) -> Exception {
         match (fault.kind, fault.access) {

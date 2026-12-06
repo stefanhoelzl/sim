@@ -1,8 +1,8 @@
 //! What the benchmark runners `bench` and `profile` leave for the self-check of `tools/bench/common.py`.
 
 use sim::elf::Image;
+use sim_model_bench::cpu_only::{SRAM, TestMachine};
 use sim_model_cortex_m::CortexM;
-use sim_model_cortex_m::testing::{SRAM, TestMachine};
 
 /// Writes the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes, little-endian) in the working
 /// directory; the buffer read from the SRAM's bytes of the machine `M`, with no access and no time.

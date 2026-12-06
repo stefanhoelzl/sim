@@ -3,9 +3,7 @@
 //! as a linear scan of the description finds the window (`sim_test_support::routes`), and the peek of a chip without
 //! a window. Each target records its index, so that a wrong target shows; the even ones are executable.
 
-use sim::memory::{
-    Bus, BusFault, Chip, ExecutableMemory, ReadResponse, Target, Width, WriteResponse,
-};
+use sim::memory::{Bus, BusFault, Chip, Peek, ReadResponse, Target, Width, WriteResponse};
 use sim::time::Instant;
 use sim_test_support::routes::expected;
 
@@ -37,7 +35,7 @@ const fn target<const INDEX: u32>(base: u32, size: u32) -> Target<Seen> {
         },
         write: |seen, access, value| {
             seen.push((INDEX, access.offset(), access.width(), Some(value)));
-            Ok(WriteResponse::new())
+            Ok(WriteResponse::Accepted)
         },
     }
 }
@@ -178,8 +176,11 @@ fn check<C: Chip<State = Seen>>(_: C) {
             let label = format!("{addr:#x} {width:?}");
             let read = index.map(|(index, _)| index & mask).ok_or(BusFault::new());
             assert_eq!(bus.read(transfer, || AT), read, "{label}");
-            let written = index.map(|_| ()).ok_or(BusFault::new());
-            assert_eq!(bus.write(transfer, addr, || AT), written, "{label}");
+            let written = index
+                .map(|(index, _)| index.is_multiple_of(2).then_some(index as usize))
+                .ok_or(BusFault::new());
+            let answer = bus.write(transfer, addr, || AT);
+            assert_eq!(answer.map(|id| id.map(usize::from)), written, "{label}");
             let seen = core::mem::take(bus.state_mut());
             let both = index.map(|(index, offset)| {
                 [None, Some(addr & mask)].map(|value| (index, offset, width, value))

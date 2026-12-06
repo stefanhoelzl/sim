@@ -1,8 +1,6 @@
 //! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, and a core that runs
-//! until an instant and stops as the architecture says (specs/planned/cortex-m-core/cortex-m-model.md).
-//!
-//! With the cargo feature `testing`, [`testing`] holds the test machines: the CPU-only machine, and the builder that
-//! `sim-model-bench`'s bench machine reuses.
+//! until an instant and stops as the architecture says (specs/planned/cortex-m-core/cortex-m-model.md). The test
+//! machines built on it, the CPU-only machine among them, are `sim-model-bench`'s.
 
 #![forbid(unsafe_code)]
 
@@ -13,8 +11,6 @@ use sim_test_support as _;
 #[cfg(test)]
 mod breakpoints;
 pub mod costs;
-#[cfg(feature = "testing")]
-pub mod testing;
 pub mod unpredictable;
 
 /// What only the profile uses (specs/planned/vectors-and-speed/overhead-profile.md, "Public API").
@@ -30,19 +26,6 @@ pub mod __private {
     #[must_use]
     pub const fn translator<C: Chip>(core: &CortexM<C>) -> &Translator<Armv8m, C> {
         &core.translator
-    }
-
-    /// The CPU-only machine of `elf` run by `translator`: the test seam of the host's error.
-    ///
-    /// # Errors
-    /// As `testing::machine`'s, the host's that of `translator`.
-    #[cfg(feature = "testing")]
-    pub fn cpu_only_on(
-        elf: &[u8],
-        translator: std::io::Result<Translator<Armv8m, crate::testing::CpuOnly>>,
-    ) -> Result<(CortexM<crate::testing::CpuOnly>, sim::elf::Image), crate::testing::MachineError>
-    {
-        crate::testing::machine_on::<crate::testing::CpuOnly>(elf, translator)
     }
 }
 
@@ -93,7 +76,8 @@ pub struct Stop {
 /// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
 ///
 /// ```
-/// use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
+/// use sim::memory::{Bus, Chip, Peek, MemoryMapped, Target};
+/// use sim_model_bench::memory::{Flash, Ram};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};

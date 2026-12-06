@@ -92,7 +92,9 @@ Temporary, as the concept says: the public API for building machines comes later
 - `sim::memory::{Ram, Flash}`: `new(bytes: Vec<u8>)`, `bytes()`, `bytes_mut()`. Both implement `MemoryMapped`,
   little-endian, and answer a bus fault at an offset past their bytes. `Flash` also implements `ExecutableMemory`,
   and ignores a write: it answers a `WriteResponse` and keeps its bytes. It is a generic model of read-only memory,
-  not the STM32U585's flash, and keeps no state of programming. RAM isn't executable before feature 5.
+  not the STM32U585's flash, and keeps no state of programming. RAM isn't executable before feature 5. Moved by
+  feature 14 ([code-tracking.md](code-tracking.md)) to `sim_model_bench::memory`, with the CPU-only machine:
+  `ExecutableMemory` is `Peek`, `Ram` answers `WriteResponse::Accepted`, `Flash` `WriteResponse::Ignored`.
 - `Core<I>` holds `soc: Soc` in place of `address_space` (exec/mod.rs:23) and `clock: Clock`, moved from `CortexM`
   (cortex-m lib.rs:105), whose `run_until` and `now` read the core's. `CortexMConfig.clock` stays a `Freq`;
   `CortexM::new` takes a `Soc` and returns `Result<Self, PeriodNotWhole>`, the error of `Clock::new` as it is, the

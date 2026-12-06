@@ -265,6 +265,7 @@ dependencies = [
  "dynasmrt",
  "object",
  "sim-macros",
+ "sim-model-bench",
  "sim-test-support",
  "thiserror",
  "trybuild",
@@ -279,6 +280,7 @@ dependencies = [
  "memmap2",
  "sim",
  "sim-isa-armv8m",
+ "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
  "sim-vectors",
@@ -295,6 +297,7 @@ dependencies = [
  "serde_json",
  "sim",
  "sim-engine",
+ "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
  "sim-vectors-format",
@@ -322,6 +325,7 @@ dependencies = [
  "sim-isa-armv8m",
  "sim-model-cortex-m",
  "sim-test-support",
+ "thiserror",
 ]
 
 [[package]]
@@ -332,7 +336,7 @@ dependencies = [
  "sim",
  "sim-engine",
  "sim-isa-armv8m",
- "sim-model-cortex-m",
+ "sim-model-bench",
  "sim-test-support",
  "thiserror",
 ]
@@ -353,6 +357,7 @@ dependencies = [
  "sim",
  "sim-engine",
  "sim-isa-armv8m",
+ "sim-model-bench",
  "sim-test-support",
  "sim-vectors-format",
 ]

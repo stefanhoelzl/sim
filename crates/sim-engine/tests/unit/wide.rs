@@ -6,7 +6,7 @@
 //! 6 250 ps a cycle at 160 MHz.
 
 use sim::Transfers;
-use sim::memory::{Access, Bus, Chip, ExecutableMemory, MemoryMapped, Ram, Target, Width};
+use sim::memory::{Access, Bus, Chip, MemoryMapped, Peek, Target, Width};
 use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -14,6 +14,7 @@ use sim_engine::__private::{marked, stats, write};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::Ram;
 use sim_test_support::wide::{WINDOWS, byte};
 
 use crate::{clock, isa, run};
@@ -340,23 +341,23 @@ fn written(
     (done, stats(translator).flushes != flushes)
 }
 
-/// Over a halfword a block fetched, in each target, by each way the route takes there: a write that leaves its bytes as
-/// they are keeps the code, as one beside it does; one that changes them changes it and clears the mark (moved from
-/// sim's tests/unit/wide.rs, the core's write in place of the chip's).
+/// Over a halfword a block fetched, in each target, by each way the route takes there: a write into it changes the
+/// code and clears the mark whether or not it changes its bytes; one beside it keeps the code (moved from sim's
+/// tests/unit/wide.rs, the core's write in place of the chip's; study codetrack: no rule of the same bytes).
 #[test]
 fn a_write_that_changes_a_marked_halfword_changes_the_code_in_each_target() {
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
+        let addr = base + 0x10;
+        let halfword = 0xBE00;
         let mut translator = Translator::new().unwrap();
         let mut core = marking(Wide::new(), index, &[0x10]);
-        let addr = base + 0x10;
-        translate(&mut translator, &mut core, addr);
-        let halfword = 0xBE00;
         for (write, changed) in [
-            ((addr, Width::W16, halfword), false),
-            ((addr + 1, Width::W8, halfword >> 8), false),
-            ((addr + 2, Width::W16, !halfword), false),
+            ((addr, Width::W16, halfword), true),
+            ((addr + 1, Width::W8, halfword >> 8), true),
+            ((addr - 2, Width::W16, !halfword), false),
             ((addr + 1, Width::W8, !halfword >> 8), true),
         ] {
+            translate(&mut translator, &mut core, addr);
             let ran = written(&mut translator, &mut core, write);
             assert_eq!(ran, (Ok(()), changed), "{index} {write:x?}");
         }

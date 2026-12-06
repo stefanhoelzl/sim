@@ -4,9 +4,10 @@
 //! target sees; and the bus's peek.
 
 use sim::Transfers;
-use sim::memory::{Access, Bus, BusFault, Chip, ExecutableMemory, Ram, Width};
+use sim::memory::{Access, Bus, BusFault, Chip, Peek, Width};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
+use sim_model_bench::memory::Ram;
 use sim_test_support::wide::{WINDOWS, byte};
 
 sim_test_support::wide_chip!();
@@ -214,9 +215,7 @@ impl Chip for Peeks {
         sim::memory::Target {
             base: 0,
             size: 0x10,
-            peek: Some(|rams, offset, width| {
-                sim::memory::ExecutableMemory::peek(&rams.0, offset, width)
-            }),
+            peek: Some(|rams, offset, width| sim::memory::Peek::peek(&rams.0, offset, width)),
             read: |rams, access| sim::memory::MemoryMapped::read(&mut rams.0, access),
             write: |rams, access, value| {
                 sim::memory::MemoryMapped::write(&mut rams.0, access, value)
@@ -234,7 +233,7 @@ impl Chip for Peeks {
     ];
 }
 
-/// One bus's peek, its `ExecutableMemory`: the content of executable memory, and a bus fault where no window holds the
+/// One bus's peek, its `Peek`: the content of executable memory, and a bus fault where no window holds the
 /// address, where the target has no `peek`, and where its `peek` answers a bus fault past its bytes.
 #[test]
 fn a_peek_reads_content_and_faults_without_window_peek_or_bytes() {

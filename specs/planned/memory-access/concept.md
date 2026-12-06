@@ -122,6 +122,9 @@ impl BusFault { pub fn new() -> Self; }               // Copy, Default, Error, p
   registers, an estimate from one sample compiled in release.
 
 ## Executable memory
+Built by feature 14 ([code-tracking.md](code-tracking.md)) as `Peek`, content read ahead: `ExecutableMemory` is
+renamed, and whether code may run at an address is the ISA's, by region.
+
 What can be executed implements a second trait, beside `MemoryMapped`: RAM and flash implement both, a peripheral only
 `MemoryMapped`. Agreed:
 
@@ -161,6 +164,10 @@ pub trait ExecutableMemory {
 - The flags and ITSTATE go to their state words before each access, as today.
 
 ## Code that changes
+Built by feature 14 ([code-tracking.md](code-tracking.md)) without marks: the core keeps one translated range per
+target, and a write that a target with `peek` accepts into its range discards the code, whether or not its bytes
+changed; the rule of the same bytes below is gone.
+
 Code runs from any `ExecutableMemory`, RAM included. Which bytes were translated is the framework's knowledge, never a
 model's.
 - The framework marks, per target, each halfword a block was translated from; data beside the code has no mark.

@@ -13,8 +13,8 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use sim::time::Instant;
+use sim_model_bench::cpu_only::{TestMachine, machine};
 use sim_model_cortex_m::CortexM;
-use sim_model_cortex_m::testing::{TestMachine, machine};
 
 use crate::halt::halted_at;
 use crate::results::write_results;

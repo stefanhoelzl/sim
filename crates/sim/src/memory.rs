@@ -1,6 +1,6 @@
-//! Memory: the peripheral API, RAM and flash as models of it, and the bus that leads transfers to them.
+//! Memory: the peripheral API, and the bus that leads transfers to the models of a chip.
 //!
-//! Every target answers [`MemoryMapped`], and what can be executed [`ExecutableMemory`] too, with an [`Access`] and
+//! Every target answers [`MemoryMapped`], and what gives content read ahead [`Peek`] too, with an [`Access`] and
 //! its answers; the [`Bus`] of a [`Chip`] type leads each naturally aligned [`Transfer`] by its address to a target of
 //! the chip's description, by a comparison tree over its windows that the compiler builds, and gives the content at an
 //! address by its target's `peek`. A route miss or a target's refusal is a bus fault. The core that issues the transfers
@@ -8,14 +8,56 @@
 //! (specs/planned/memory-access/bus.md, concept.md, chip-type.md, route.md).
 //!
 //! ```
-//! use sim::memory::{Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Transfer, Width};
+//! use sim::memory::{
+//!     Access, Bus, BusFault, Chip, Peek, MemoryMapped, ReadResponse, Target, Transfer, Width,
+//!     WriteResponse,
+//! };
 //! use sim::time::Instant;
 //! use sim::{AccessKind, Fault, FaultKind, Transfers};
 //!
+//! /// A memory of one word, which a write changes only where it's writable.
+//! #[derive(Clone, Debug, PartialEq)]
+//! struct Word {
+//!     value: u32,
+//!     writable: bool,
+//! }
+//!
+//! impl Word {
+//!     /// The shift and the mask of the bytes of `width` at `offset`.
+//!     fn lanes(offset: u32, width: Width) -> Result<(u32, u32), BusFault> {
+//!         match offset + width.bytes() {
+//!             ..=4 => Ok((8 * offset, u32::MAX >> (32 - 8 * width.bytes()))),
+//!             _ => Err(BusFault::new()),
+//!         }
+//!     }
+//! }
+//!
+//! impl MemoryMapped for Word {
+//!     fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
+//!         self.peek(access.offset(), access.width()).map(ReadResponse::new)
+//!     }
+//!
+//!     fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
+//!         let (shift, mask) = Word::lanes(access.offset(), access.width())?;
+//!         if !self.writable {
+//!             return Ok(WriteResponse::Ignored);
+//!         }
+//!         self.value = self.value & !(mask << shift) | (value & mask) << shift;
+//!         Ok(WriteResponse::Accepted)
+//!     }
+//! }
+//!
+//! impl Peek for Word {
+//!     fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
+//!         let (shift, mask) = Word::lanes(offset, width)?;
+//!         Ok(self.value >> shift & mask)
+//!     }
+//! }
+//!
 //! #[derive(Clone, Debug, PartialEq)]
 //! struct MyChip {
-//!     flash: Flash,
-//!     ram: Ram,
+//!     flash: Word,
+//!     ram: Word,
 //! }
 //!
 //! impl Chip for MyChip {
@@ -38,7 +80,8 @@
 //!     ];
 //! }
 //!
-//! let chip = MyChip { flash: Flash::new(vec![0x78, 0x56, 0x34, 0x12]), ram: Ram::new(vec![0; 4]) };
+//! let flash = Word { value: 0x1234_5678, writable: false };
+//! let chip = MyChip { flash, ram: Word { value: 0, writable: true } };
 //! let mut bus = Bus::<MyChip>::new(chip);
 //! let at = Instant::from_ps(0);
 //! let word = |addr| Transfer::new(addr, Width::W32).unwrap();
@@ -48,21 +91,67 @@
 //! assert_eq!(split.write(0xBEEF, |t, value| bus.write(t, value, || at)), Ok(()));
 //! assert_eq!(bus.read(word(0x2000_0000), || at), Ok(0xBEEF_0000));
 //! // The flash ignores a write; nothing is at 0x1000.
-//! assert_eq!(bus.write(word(0x0), 1, || at), Ok(()));
+//! assert_eq!(bus.write(word(0x0), 1, || at), Ok(None));
 //! assert_eq!(bus.peek(0x0, Width::W8), Ok(0x78));
 //! assert_eq!(bus.peek(0x1000, Width::W8), Err(BusFault::new()));
 //! let read = Fault { kind: FaultKind::Bus, addr: 0x1001, access: AccessKind::Read };
 //! assert_eq!(Transfers::split(0x1001, Width::W16).read(|t| bus.read(t, || at)), Err(read));
-//! assert_eq!(bus.state().ram.bytes(), [0, 0, 0xEF, 0xBE]);
+//! assert_eq!(bus.state().ram.value, 0xBEEF_0000);
 //! ```
 
 use core::fmt::Debug;
 use core::marker::PhantomData;
-use core::ops::{Range, RangeInclusive};
 
 use crate::time::Instant;
 
+mod index;
 mod tree;
+
+use index::{ALL, Index};
+
+/// The most targets a chip's description has: the length of the bus's tree, of the ids, and of the core's ranges.
+pub const MAX_TARGETS: usize = 512;
+
+/// A target of a chip's description, by its index there: what the bus answers for a write that a target with `peek`
+/// accepted, and what a fetch's address names. Only sim makes one.
+///
+/// ```
+/// use sim::memory::{BusFault, Chip, Target, TargetId, WriteResponse};
+///
+/// struct Two;
+///
+/// impl Chip for Two {
+///     type State = ();
+///     const TARGETS: &'static [Target<()>] = &[
+///         Target { base: 0x100, size: 4, peek: None, read: |_, _| Err(BusFault::new()), write: |_, _, _| Ok(WriteResponse::Ignored) },
+///         Target { base: 0x200, size: 4, peek: None, read: |_, _| Err(BusFault::new()), write: |_, _, _| Ok(WriteResponse::Ignored) },
+///     ];
+/// }
+///
+/// let id = TargetId::holding::<Two>(0x203).map(usize::from);
+/// assert_eq!(id, Some(1));
+/// assert_eq!(TargetId::holding::<Two>(0x104), None);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TargetId(Index);
+
+impl From<TargetId> for usize {
+    fn from(id: TargetId) -> Self {
+        id.0 as Self
+    }
+}
+
+impl TargetId {
+    /// The target of `C` whose window holds `addr`, by the bus's tree; none outside every window.
+    #[must_use]
+    pub fn holding<C: Chip>(addr: u32) -> Option<Self> {
+        tree::find::<All<C>, _>(addr, HoldingLeaf::<C>(addr, PhantomData))
+    }
+}
+
+// compile-time: the whole answer of a write is one u16, its None and Err in Index's niches (512, 513), so that the core's
+// test of the answer folds into each leaf of the bus's tree (code-tracking.md, Decision 9).
+const _: () = assert!(size_of::<Result<Option<TargetId>, BusFault>>() == 2);
 
 /// The width of an access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,10 +202,10 @@ impl Width {
 ///
 ///     fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
 ///         match access.offset() {
-///             0 => Ok(WriteResponse::new()),
+///             0 => Ok(WriteResponse::Ignored),
 ///             4 => {
 ///                 self.reload = value;
-///                 Ok(WriteResponse::new())
+///                 Ok(WriteResponse::Accepted)
 ///             }
 ///             _ => Err(BusFault::new()),
 ///         }
@@ -125,37 +214,56 @@ impl Width {
 ///
 /// let mut timer = Timer::default();
 /// let at = Instant::from_ps(0);
-/// timer.write(Access::new(4, Width::W32, at), 1000)?;
+/// assert_eq!(timer.write(Access::new(0, Width::W32, at), 7), Ok(WriteResponse::Ignored));
+/// assert_eq!(timer.write(Access::new(4, Width::W32, at), 1000), Ok(WriteResponse::Accepted));
 /// assert_eq!(timer.read(Access::new(4, Width::W32, at)), Ok(ReadResponse::new(1000)));
 /// assert_eq!(timer.read(Access::new(8, Width::W32, at)), Err(BusFault::new()));
-/// # Ok::<(), BusFault>(())
 /// ```
 pub trait MemoryMapped {
-    /// The value at `access`, zero-extended from its width.
+    /// The value at `access`, zero-extended from its width, in the bus's byte lanes: the byte at offset `k` of the
+    /// access is the value's bits 8k to 8k + 7.
     ///
     /// # Errors
     /// A [`BusFault`] where the target answers none.
     fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault>;
 
-    /// Writes the low bytes of `value`, of the access's width, at `access`.
+    /// Writes the low bytes of `value`, of the access's width, at `access`: [`WriteResponse::Accepted`] where the
+    /// target takes the value in, [`WriteResponse::Ignored`] where its content stays as it was. The byte at offset `k`
+    /// of the access is the value's bits 8k to 8k + 7.
     ///
     /// # Errors
     /// A [`BusFault`] where the target takes no write.
     fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault>;
 }
 
-/// What can be executed: its content, which a translator reads ahead of the run, with no instant and no effect.
+/// Content read ahead: the bytes at an offset, with no instant and no side effect.
+///
+/// A translator reads code ahead of the run through it, so a target that has it can be fetched from where the core's
+/// memory map lets it execute; it says nothing more about execution.
 ///
 /// ```
-/// use sim::memory::{ExecutableMemory, Flash, Width};
+/// use sim::memory::{BusFault, Peek, Width};
 ///
-/// let flash = Flash::new(vec![0x2A, 0x20, 0x00, 0xBE]);
-/// assert_eq!(flash.peek(0, Width::W16), Ok(0x202A));
-/// assert_eq!(flash.peek(0, Width::W32), Ok(0xBE00_202A));
-/// assert!(flash.peek(4, Width::W8).is_err());
+/// /// Two instructions in one word: MOVS r0, #42 and BKPT.
+/// struct Rom;
+///
+/// impl Peek for Rom {
+///     fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
+///         let bits = 8 * width.bytes();
+///         match offset + width.bytes() {
+///             ..=4 => Ok(0xBE00_202A_u32 >> (8 * offset) & (u32::MAX >> (32 - bits))),
+///             _ => Err(BusFault::new()),
+///         }
+///     }
+/// }
+///
+/// assert_eq!(Rom.peek(0, Width::W16), Ok(0x202A));
+/// assert_eq!(Rom.peek(0, Width::W32), Ok(0xBE00_202A));
+/// assert!(Rom.peek(4, Width::W8).is_err());
 /// ```
-pub trait ExecutableMemory {
-    /// The little-endian value of `width` at `offset`, zero-extended.
+pub trait Peek {
+    /// The value of `width` at `offset`, zero-extended, in the bus's byte lanes: the byte at `offset + k` is the
+    /// value's bits 8k to 8k + 7.
     ///
     /// # Errors
     /// A [`BusFault`] where there is no content.
@@ -164,6 +272,9 @@ pub trait ExecutableMemory {
 
 /// An access as a target sees it: its offset in the target's window, its width, and the instant it reaches the
 /// target.
+///
+/// Its value is in the bus's byte lanes: the byte at offset `k` of the access is the value's bits 8k to 8k + 7. The
+/// convention is the bus's; a big-endian core swaps the bytes in its own load and store.
 ///
 /// ```
 /// use sim::memory::{Access, Width};
@@ -237,22 +348,28 @@ impl From<u32> for ReadResponse {
     }
 }
 
-/// A target's answer to a write that it takes.
+/// A target's answer to a write that it takes: accepted, or ignored.
+///
+/// A target accepts a write whose value it takes in: RAM always, a register that changes with it. It ignores a write
+/// that changes nothing it holds: a flash outside programming, a read-only register. Either answer completes the write
+/// for the core; it sees no fault. A write the target refuses is a [`BusFault`] instead.
+///
+/// The answer is a promise about the target's content: a write it ignores leaves every byte its [`Peek::peek`] gives
+/// as it was. Code translated from the target's bytes stays valid across an ignored write; an accepted write into the
+/// bytes translated discards that code, whether or not the bytes changed.
 ///
 /// ```
 /// use sim::memory::WriteResponse;
 ///
-/// assert_eq!(WriteResponse::new(), WriteResponse::default());
+/// assert_ne!(WriteResponse::Accepted, WriteResponse::Ignored);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WriteResponse(());
-
-impl WriteResponse {
-    /// The answer.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self(())
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WriteResponse {
+    /// The target took the value in.
+    Accepted,
+    /// The target left its content as it was.
+    Ignored,
 }
 
 /// A target's answer to an access it doesn't take: the core sees a bus fault.
@@ -275,166 +392,13 @@ impl BusFault {
     }
 }
 
-/// The indices of the `N` bytes at `offset`.
-fn range<const N: usize>(offset: u32) -> Range<usize> {
-    offset as usize..offset as usize + N
-}
-
-/// The `N` bytes at `offset` of `bytes`, or a bus fault past them.
-fn array<const N: usize>(bytes: &[u8], offset: u32) -> Result<[u8; N], BusFault> {
-    bytes
-        .get(range::<N>(offset))
-        .and_then(<[u8]>::first_chunk)
-        .copied()
-        .ok_or(BusFault::new())
-}
-
-/// Writes `value` over the `N` bytes at `offset` of `bytes`, or gives a bus fault past them.
-fn set<const N: usize>(bytes: &mut [u8], offset: u32, value: [u8; N]) -> Result<(), BusFault> {
-    bytes
-        .get_mut(range::<N>(offset))
-        .and_then(<[u8]>::first_chunk_mut)
-        .map(|at| *at = value)
-        .ok_or(BusFault::new())
-}
-
-/// The little-endian value of `width` at `offset` of `bytes`.
-fn load(bytes: &[u8], offset: u32, width: Width) -> Result<u32, BusFault> {
-    match width {
-        Width::W8 => array(bytes, offset).map(u8::from_le_bytes).map(u32::from),
-        Width::W16 => array(bytes, offset).map(u16::from_le_bytes).map(u32::from),
-        Width::W32 => array(bytes, offset).map(u32::from_le_bytes),
-    }
-}
-
-/// Writes the low bytes of `value`, of `width`, little-endian, at `offset` of `bytes`.
-fn store(bytes: &mut [u8], offset: u32, width: Width, value: u32) -> Result<(), BusFault> {
-    let word @ [low, high, ..] = value.to_le_bytes();
-    match width {
-        Width::W8 => set(bytes, offset, [low]),
-        Width::W16 => set(bytes, offset, [low, high]),
-        Width::W32 => set(bytes, offset, word),
-    }
-}
-
-/// RAM: bytes that reads and writes reach, little-endian; past them a bus fault. It is executable: a peek gives its
-/// bytes as a read does.
-///
-/// ```
-/// use sim::memory::{Access, ExecutableMemory, MemoryMapped, Ram, ReadResponse, Width};
-/// use sim::time::Instant;
-///
-/// let mut ram = Ram::new(vec![0; 4]);
-/// let at = Instant::from_ps(0);
-/// ram.write(Access::new(2, Width::W16, at), 0xBEEF)?;
-/// assert_eq!(ram.read(Access::new(0, Width::W32, at)), Ok(ReadResponse::new(0xBEEF_0000)));
-/// assert_eq!(ram.peek(2, Width::W16), Ok(0xBEEF));
-/// assert_eq!(ram.bytes(), [0, 0, 0xEF, 0xBE]);
-/// assert!(ram.read(Access::new(4, Width::W8, at)).is_err());
-/// # Ok::<(), sim::memory::BusFault>(())
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ram {
-    bytes: Vec<u8>,
-}
-
-impl Ram {
-    /// The RAM of `bytes`.
-    #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
-    }
-
-    /// The bytes.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// The bytes, to load or change them without an access.
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes
-    }
-}
-
-impl MemoryMapped for Ram {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        load(&self.bytes, access.offset, access.width).map(ReadResponse::new)
-    }
-
-    fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
-        store(&mut self.bytes, access.offset, access.width, value).map(|()| WriteResponse::new())
-    }
-}
-
-impl ExecutableMemory for Ram {
-    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
-        load(&self.bytes, offset, width)
-    }
-}
-
-/// Flash: a generic model of read-only memory, executable. Reads and peeks give its bytes, little-endian; a write
-/// answers and leaves them; past them a bus fault. It keeps no state of programming.
-///
-/// ```
-/// use sim::memory::{Access, ExecutableMemory, Flash, MemoryMapped, ReadResponse, Width, WriteResponse};
-/// use sim::time::Instant;
-///
-/// let mut flash = Flash::new(vec![0x78, 0x56, 0x34, 0x12]);
-/// let at = Instant::from_ps(0);
-/// assert_eq!(flash.read(Access::new(0, Width::W32, at)), Ok(ReadResponse::new(0x1234_5678)));
-/// assert_eq!(flash.peek(2, Width::W16), Ok(0x1234));
-/// assert_eq!(flash.write(Access::new(0, Width::W8, at), 0), Ok(WriteResponse::new()));
-/// assert_eq!(flash.bytes(), [0x78, 0x56, 0x34, 0x12]);
-/// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Flash {
-    bytes: Vec<u8>,
-}
-
-impl Flash {
-    /// The flash of `bytes`.
-    #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
-    }
-
-    /// The bytes.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// The bytes, to load or change them without an access.
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes
-    }
-}
-
-impl MemoryMapped for Flash {
-    fn read(&mut self, access: Access) -> Result<ReadResponse, BusFault> {
-        self.peek(access.offset, access.width)
-            .map(ReadResponse::new)
-    }
-
-    fn write(&mut self, access: Access, _: u32) -> Result<WriteResponse, BusFault> {
-        load(&self.bytes, access.offset, access.width).map(|_| WriteResponse::new())
-    }
-}
-
-impl ExecutableMemory for Flash {
-    fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
-        load(&self.bytes, offset, width)
-    }
-}
-
 /// A chip as a type: its state struct, which holds the models, and its description, the targets that lead accesses to
 /// them.
 ///
 /// The description is constant data. It has at most 512 targets; a chip of more doesn't compile. It is sorted by base
 /// and its windows lie apart; a description that isn't doesn't compile. Each window's base and size are a multiple of 4
 /// (invariant `even-ends`, helper.md, "Invariants not enforced by types"). The compiler builds each target's functions
-/// into the chip's bus ([`Bus`]). `State` is a type of its own, so that a marker type describes a `Ram`, a `Flash`, or
+/// into the chip's bus ([`Bus`]). `State` is a type of its own, so that a marker type describes a memory model, or
 /// any other state without a wrapper. A temporary crate interface, until the public API for building machines.
 pub trait Chip: 'static {
     /// The state struct, which holds the models.
@@ -451,8 +415,13 @@ pub struct Target<S> {
     pub base: u32,
     /// The bytes of the window.
     pub size: u32,
-    /// The content at an offset, if the target is executable memory.
-    pub peek: Option<Peek<S>>,
+    /// The content at an offset read ahead without side effects, if the target gives it: what a fetch reads.
+    #[expect(
+        clippy::type_complexity,
+        reason = "written out as `read`'s and `write`'s are, so that no alias shares the trait's name `Peek` \
+                  (code-tracking.md, Interfaces)"
+    )]
+    pub peek: Option<fn(&S, u32, Width) -> Result<u32, BusFault>>,
     /// A read.
     pub read: fn(&mut S, Access) -> Result<ReadResponse, BusFault>,
     /// A write.
@@ -466,9 +435,6 @@ impl<S> Clone for Target<S> {
 }
 
 impl<S> Copy for Target<S> {}
-
-/// A target's content at an offset, of a width, in the chip's state `S`: its [`ExecutableMemory::peek`].
-pub type Peek<S> = fn(&S, u32, Width) -> Result<u32, BusFault>;
 
 /// The window of a target, as its check sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,26 +463,6 @@ impl Window {
         let end = u64::from(offset) + u64::from(width.bytes());
         (end <= reach).then_some(offset)
     }
-}
-
-/// The bytes of the window of `size` bytes at `base` in each 16 MB it touches, in ascending order.
-///
-/// Each part runs from its first byte to its last, inclusive, its 16 MB the first byte's top 8 bits; an empty window
-/// has none. A window that reaches past 2^32 ends at its last address (the clamp of bounds.md). It cuts a window for
-/// the core's marks of translated code.
-///
-/// ```
-/// use sim::memory::parts;
-///
-/// let across: Vec<_> = parts(0x01FF_FFF0, 0x20).collect();
-/// assert_eq!(across, [0x01FF_FFF0..=0x01FF_FFFF, 0x0200_0000..=0x0200_000F]);
-/// assert_eq!(parts(0xFFFF_FFFC, 8).collect::<Vec<_>>(), [0xFFFF_FFFC..=0xFFFF_FFFF]);
-/// assert_eq!(parts(0x100, 0).count(), 0);
-/// ```
-pub fn parts(base: u32, size: u32) -> impl Iterator<Item = RangeInclusive<u32>> {
-    let last = base.saturating_add(size.saturating_sub(1));
-    let regions = (base >> 24..=last >> 24).take(if size == 0 { 0 } else { 256 });
-    regions.map(move |region| (region << 24).max(base)..=(region << 24 | 0x00FF_FFFF).min(last))
 }
 
 /// One naturally aligned transfer, its address a multiple of its width: what one access of a target takes, and what the
@@ -586,17 +532,17 @@ struct All<C>(PhantomData<C>);
 
 impl<C: Chip> tree::List for All<C> {
     /// The bases of the non-empty windows in description order and their indices, computed by the compiler from the
-    /// description, which it checks: at most [`tree::MOST`] targets, sorted by base, the windows apart.
+    /// description, which it checks: at most [`MAX_TARGETS`] targets, sorted by base, the windows apart.
     const KEYS: tree::Keys = {
         let targets = C::TARGETS;
         // compile-time: the description has at most 512 targets, empty windows included, so that the keys hold them.
         assert!(
-            targets.len() <= tree::MOST,
+            targets.len() <= MAX_TARGETS,
             "a chip's description has at most 512 targets"
         );
         let mut keys = tree::Keys {
-            bases: [0; tree::MOST],
-            indices: [0; tree::MOST],
+            bases: [0; MAX_TARGETS],
+            indices: [0; MAX_TARGETS],
             len: 0,
         };
         let mut end = 0;
@@ -612,7 +558,7 @@ impl<C: Chip> tree::List for All<C> {
             end = base as u64 + size as u64;
             #[expect(
                 clippy::cast_possible_truncation,
-                reason = "below tree::MOST, asserted above, so it fits 16 bits"
+                reason = "below MAX_TARGETS, asserted above, so it fits 16 bits"
             )]
             let packed = index as u16;
             // An empty window's key is written over by the next window's.
@@ -628,8 +574,27 @@ impl<C: Chip> tree::List for All<C> {
 struct Leaf<C, N>(PhantomData<(C, N)>);
 
 impl<C: Chip, N: tree::Span> Leaf<C, N> {
-    const TARGET: Target<C::State> =
-        C::TARGETS[<N::Of as tree::List>::KEYS.indices[N::LO] as usize];
+    /// The target's index in the description.
+    const INDEX: usize = <N::Of as tree::List>::KEYS.indices[N::LO] as usize;
+    const TARGET: Target<C::State> = C::TARGETS[Self::INDEX];
+    /// The target's id.
+    const ID: TargetId = TargetId(ALL[Self::INDEX]);
+}
+
+/// The target of `C` whose window holds the address, at a leaf of the tree: its id.
+struct HoldingLeaf<C>(u32, PhantomData<C>);
+
+impl<C: Chip> tree::Visit for HoldingLeaf<C> {
+    type Out = Option<TargetId>;
+
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        let window = Window::of(&Leaf::<C, N>::TARGET);
+        window.offset(self.0, Width::W8).map(|_| Leaf::<C, N>::ID)
+    }
+
+    fn none(self) -> Self::Out {
+        None
+    }
 }
 
 /// A read of `transfer` at the instant `at` of the state `state`, at a leaf of the tree: its target's.
@@ -661,12 +626,13 @@ struct WriteLeaf<'a, C: Chip, A> {
 }
 
 impl<C: Chip, A: Fn() -> Instant> tree::Visit for WriteLeaf<'_, C, A> {
-    type Out = Result<(), BusFault>;
+    type Out = Result<Option<TargetId>, BusFault>;
 
     #[inline]
     fn leaf<N: tree::Span>(self) -> Self::Out {
         let target = &Leaf::<C, N>::TARGET;
-        write_at(self.state, target, (self.transfer, self.bits), &self.at)
+        let response = write_at(self.state, target, (self.transfer, self.bits), &self.at)?;
+        Ok(answer(response, target.peek.is_some(), Leaf::<C, N>::ID))
     }
 
     fn none(self) -> Self::Out {
@@ -686,12 +652,7 @@ impl<C: Chip> tree::Visit for PeekLeaf<'_, C> {
 
     fn leaf<N: tree::Span>(self) -> Self::Out {
         let target = &Leaf::<C, N>::TARGET;
-        peek_at(
-            target.peek,
-            Window::of(target),
-            self.state,
-            (self.addr, self.width),
-        )
+        peek_at(target, self.state, (self.addr, self.width))
     }
 
     fn none(self) -> Self::Out {
@@ -699,16 +660,23 @@ impl<C: Chip> tree::Visit for PeekLeaf<'_, C> {
     }
 }
 
-/// The content of `width` at `addr` of the state `state` by `peek`, the peek of the target of `window`: a bus fault
-/// where the target has none or its window doesn't hold the access. Generic over the state alone, so that one chip's
-/// tests take both arms.
-fn peek_at<S>(
-    peek: Option<Peek<S>>,
-    window: Window,
-    state: &S,
-    (addr, width): (u32, Width),
-) -> Result<u32, BusFault> {
-    match (peek, window.offset(addr, width)) {
+/// The bus's answer to a write that the target `id` answered `response`, where the target has `peek` if `peeks`: its id
+/// where it has `peek` and accepted the write, else none, since nothing is fetched from a target without `peek`. Not
+/// generic: it takes no state, so one test chip's targets take every arm.
+#[inline]
+fn answer(response: WriteResponse, peeks: bool, id: TargetId) -> Option<TargetId> {
+    match response {
+        WriteResponse::Accepted => peeks.then_some(id),
+        // invariant-not-enforced: ignored-keeps-content (code-tracking.md): a write the target ignores leaves every
+        // byte its `peek` gives as it was, so no code translated from them changes.
+        WriteResponse::Ignored => None,
+    }
+}
+
+/// The content of `width` at `addr` of the state `state` by the peek of `target`: a bus fault where the target has none
+/// or its window doesn't hold the access. Generic over the state alone, so that one chip's tests take both arms.
+fn peek_at<S>(target: &Target<S>, state: &S, (addr, width): (u32, Width)) -> Result<u32, BusFault> {
+    match (target.peek, Window::of(target).offset(addr, width)) {
         (Some(peek), Some(offset)) => peek(state, offset, width),
         _ => Err(BusFault(())),
     }
@@ -738,12 +706,12 @@ fn write_at<S>(
     target: &Target<S>,
     (transfer, bits): (Transfer, u32),
     at: &impl Fn() -> Instant,
-) -> Result<(), BusFault> {
+) -> Result<WriteResponse, BusFault> {
     let offset = Window::of(target)
         .offset(transfer.addr, transfer.width)
         .ok_or(BusFault(()))?;
     let access = Access::new(offset, transfer.width, at());
-    (target.write)(state, access, bits).map(|WriteResponse(())| ())
+    (target.write)(state, access, bits)
 }
 
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description, and holds
@@ -774,8 +742,8 @@ impl<C: Chip> Bus<C> {
         &mut self.state
     }
 
-    /// The little-endian value of `transfer`, zero-extended, read at the instant `at`; what its target answers above
-    /// its width is dropped.
+    /// The value of `transfer`, zero-extended, read at the instant `at`, in the bus's byte lanes: the byte at offset
+    /// `k` of the transfer is the value's bits 8k to 8k + 7; what its target answers above its width is dropped.
     ///
     /// The tree of `C`'s windows leads the transfer to its target, whose window and functions are constants the
     /// compiler builds in.
@@ -792,10 +760,12 @@ impl<C: Chip> Bus<C> {
         tree::find::<All<C>, _>(transfer.addr, leaf)
     }
 
-    /// Writes the low bytes of `value`, of `transfer`'s width, little-endian, at the instant `at`; its target sees
-    /// nothing above them.
+    /// Writes the low bytes of `value`, of `transfer`'s width, at the instant `at`, in the bus's byte lanes: the byte at
+    /// offset `k` of the transfer is the value's bits 8k to 8k + 7; its target sees nothing above them.
     ///
-    /// The tree leads the transfer as for [`Bus::read`].
+    /// The tree leads the transfer as for [`Bus::read`]. The answer is `Some` with the target's id where a target with
+    /// `peek` accepted the write ([`WriteResponse::Accepted`]), `None` where it ignored it or has no `peek`: what the core
+    /// tests against the code it translated from that target.
     ///
     /// # Errors
     /// As [`Bus::read`]'s.
@@ -805,7 +775,7 @@ impl<C: Chip> Bus<C> {
         transfer: Transfer,
         value: u32,
         at: impl Fn() -> Instant,
-    ) -> Result<(), BusFault> {
+    ) -> Result<Option<TargetId>, BusFault> {
         let leaf = WriteLeaf::<C, _> {
             state: &mut self.state,
             transfer,
@@ -819,7 +789,7 @@ impl<C: Chip> Bus<C> {
 /// The content at an address: the tree's window of the address, then its target's `peek`; an offset on the bus is an
 /// address. No window that holds the access, a target without `peek`, and a `peek` that answers one are a
 /// [`BusFault`].
-impl<C: Chip> ExecutableMemory for Bus<C> {
+impl<C: Chip> Peek for Bus<C> {
     fn peek(&self, offset: u32, width: Width) -> Result<u32, BusFault> {
         let leaf = PeekLeaf::<C> {
             state: &self.state,

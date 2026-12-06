@@ -6,11 +6,12 @@ use core::num::NonZeroUsize;
 use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Bus, Chip, Flash, Ram, Target};
+use sim::memory::{Bus, Chip, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
+use sim_model_bench::memory::{Flash, Ram};
 
 use super::{
     BlockKey, BlockOut, CHIP, CODE, Colds, Flags, HostReg, Instance, Memories, RAX, RCX, Recorder,

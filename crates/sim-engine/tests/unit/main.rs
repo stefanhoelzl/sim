@@ -29,17 +29,19 @@ mod forms;
 mod helper;
 mod instants;
 mod maps;
-mod marks;
+
 mod one_code;
+mod ranges;
 mod stops;
 mod wide;
+mod windows;
 
 use core::hint::black_box;
 use core::num::NonZeroUsize;
 use core::ops::Range;
 use std::os::unix::fs::FileExt;
 
-use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -52,6 +54,7 @@ use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
     Unpredictable,
 };
+use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_test_support::allocations;
 

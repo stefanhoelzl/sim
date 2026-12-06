@@ -7,8 +7,8 @@ use object::write::elf::{FileHeader, ProgramHeader, Writer};
 use sim::time::Instant;
 use sim_engine::__private::stats;
 use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::{FLASH, SRAM, SRAM_SIZE, TestMachine, machine};
 use sim_model_cortex_m::__private::translator;
-use sim_model_cortex_m::testing::{FLASH, SRAM, SRAM_SIZE, TestMachine, machine};
 use sim_model_cortex_m::{CortexM, StopReason};
 
 use crate::UP;

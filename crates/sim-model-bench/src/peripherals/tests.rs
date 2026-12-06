@@ -69,7 +69,7 @@ fn step(p: &mut BenchPeripherals, k: usize, op: Op, at: u64) {
     match op {
         W(offset, value) => {
             let written = p.write(access(offset, Width::W32, at), value);
-            assert_eq!(written, Ok(WriteResponse::new()), "op {k}: {op:?}");
+            assert_eq!(written, Ok(WriteResponse::Accepted), "op {k}: {op:?}");
             assert_eq!(p.count, AccessCount::new(before.get() + 1), "op {k}");
         }
         R(offset, t, value) => {

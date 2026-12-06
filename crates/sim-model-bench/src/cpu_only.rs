@@ -2,18 +2,20 @@
 //! run by the translator.
 //!
 //! [`CpuOnly`] is the CPU-only machine; a [`TestMachine`] is any machine built around its memories, such as the bench
-//! machine of `sim-model-bench` (specs/planned/memory-access/bench-peripherals.md).
+//! machine (specs/planned/memory-access/bench-peripherals.md). The constructor parses the ELF file and copies each of
+//! its segments into the memory that holds it (specs/planned/memory-access/code-tracking.md, "RAM, flash, and the
+//! loader").
 
 use std::io;
 
-use sim::elf::{ElfError, Image, Region, load};
-use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
+use sim::elf::{ElfError, Firmware, Image, parse};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
 use sim::time::Freq;
 use sim_engine::Translator;
-
 use sim_isa_armv8m::Armv8m;
+use sim_model_cortex_m::{CortexM, CortexMConfig};
 
-use crate::{CortexM, CortexMConfig};
+use crate::memory::{Flash, Ram};
 
 /// The flash: 2 MB at `0x0800_0000`; the vector table at reset.
 pub const FLASH: u32 = 0x0800_0000;
@@ -35,7 +37,7 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
 };
 
 /// A test machine: a chip whose state is the machine, with its state at reset and the flash and the SRAM in it, which
-/// the loader fills and a harness reads.
+/// the constructor fills and a harness reads.
 pub trait TestMachine: Chip<State = Self> {
     /// The state at reset, the memories zero.
     fn reset() -> Self;
@@ -56,7 +58,52 @@ pub struct CpuOnly {
     pub sram: Ram,
 }
 
-/// The CPU-only machine's description: the flash at [`FLASH`] and the SRAM at [`SRAM`], both executable.
+impl CpuOnly {
+    /// Copies each segment of `firmware` into the memory that holds all of its bytes, the flash or the SRAM, at its
+    /// physical address.
+    ///
+    /// # Errors
+    /// [`MachineError::OutsideMemories`] for the first segment that no memory holds whole. Every segment's place is
+    /// checked before the first byte is written, so an error leaves the memories as they were.
+    pub fn load(&mut self, firmware: &Firmware<'_>) -> Result<(), MachineError> {
+        let (flash, sram) = (self.flash.bytes().len(), self.sram.bytes().len());
+        let places = firmware
+            .segments()
+            .iter()
+            .map(|segment| {
+                let (addr, len) = (segment.addr(), segment.bytes().len());
+                let held = |base: u32, size: usize| {
+                    let offset = addr.checked_sub(base)? as usize;
+                    (offset + len <= size).then_some(offset..offset + len)
+                };
+                held(FLASH, flash)
+                    .map(|range| (Memory::Flash, range))
+                    .or_else(|| held(SRAM, sram).map(|range| (Memory::Sram, range)))
+                    .ok_or(MachineError::OutsideMemories {
+                        index: segment.index(),
+                        addr,
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for ((memory, range), segment) in places.into_iter().zip(firmware.segments()) {
+            let bytes = match memory {
+                Memory::Flash => self.flash.bytes_mut(),
+                Memory::Sram => self.sram.bytes_mut(),
+            };
+            bytes[range].copy_from_slice(segment.bytes());
+        }
+        Ok(())
+    }
+}
+
+/// The memory of the CPU-only machine that a segment goes into.
+#[derive(Clone, Copy, Debug)]
+enum Memory {
+    Flash,
+    Sram,
+}
+
+/// The CPU-only machine's description: the flash at [`FLASH`] and the SRAM at [`SRAM`], both with `peek`.
 pub const CPU_ONLY: &[Target<CpuOnly>] = &[
     Target {
         base: FLASH,
@@ -99,9 +146,17 @@ impl TestMachine for CpuOnly {
 /// Why a test machine can't be made.
 #[derive(Debug, thiserror::Error)]
 pub enum MachineError {
-    /// The ELF file doesn't load into the flash and the SRAM.
+    /// The ELF file can't be parsed.
     #[error("the ELF file: {0}")]
     Elf(#[from] ElfError),
+    /// No memory holds all of the file bytes of the segment of the program header at `index`.
+    #[error("the segment of program header {index} at {addr:#010x} isn't inside one memory")]
+    OutsideMemories {
+        /// The index of the program header.
+        index: usize,
+        /// The segment's physical address.
+        addr: u32,
+    },
     /// The host can't run the translator: no BMI2, or the mapping of its arena failed.
     #[error("the translator: {0}")]
     Host(#[from] io::Error),
@@ -111,8 +166,8 @@ pub enum MachineError {
 /// image.
 ///
 /// # Errors
-/// [`MachineError::Elf`] for an ELF file that doesn't load into the flash and the SRAM; [`MachineError::Host`] for a
-/// host the translator can't run on.
+/// [`MachineError::Elf`] for an ELF file that can't be parsed, [`MachineError::OutsideMemories`] for one whose segment
+/// no memory holds; [`MachineError::Host`] for a host the translator can't run on.
 ///
 /// # Panics
 /// Never: the period of 160 MHz is 6250 ps, whole (invariant-not-enforced: cpu-only-clock).
@@ -121,28 +176,21 @@ pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM<M>, Image), Machin
 }
 
 /// The test machine `M` of `elf`, run by `translator` if the host gave one: [`machine`] with the translator's error,
-/// which a host with BMI2 never gives, reachable by a test through `__private::cpu_only_on`.
-pub(crate) fn machine_on<M: TestMachine>(
+/// which a host with BMI2 never gives: the test seam of the host's error.
+///
+/// # Errors
+/// As [`machine`]'s, the host's that of `translator`.
+///
+/// # Panics
+/// As [`machine`]'s.
+pub fn machine_on<M: TestMachine>(
     elf: &[u8],
     translator: io::Result<Translator<Armv8m, M>>,
 ) -> Result<(CortexM<M>, Image), MachineError> {
     let translator = translator?;
+    let firmware = parse(elf, EM_ARM)?;
     let mut machine = M::reset();
-    let memories = machine.memories_mut();
-    let image = load(
-        elf,
-        EM_ARM,
-        &mut [
-            Region {
-                base: FLASH,
-                bytes: memories.flash.bytes_mut(),
-            },
-            Region {
-                base: SRAM,
-                bytes: memories.sram.bytes_mut(),
-            },
-        ],
-    )?;
+    machine.memories_mut().load(&firmware)?;
     let config = CortexMConfig {
         clock: CLOCK,
         vtor: FLASH,
@@ -154,7 +202,7 @@ pub(crate) fn machine_on<M: TestMachine>(
     )]
     let core =
         CortexM::new(config, Bus::new(machine), translator).expect("160 MHz has a whole period");
-    Ok((core, image))
+    Ok((core, firmware.image().clone()))
 }
 
 #[cfg(test)]

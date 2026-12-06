@@ -8,6 +8,8 @@
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 use sim_test_support as _;
 
+mod alignment;
+mod answers;
 mod budget;
 mod bus;
 mod clock;

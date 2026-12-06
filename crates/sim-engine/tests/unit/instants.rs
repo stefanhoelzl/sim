@@ -6,14 +6,14 @@
 //! each instant is the edge of its cycle (instant.md, "Tests that decide done").
 
 use sim::memory::{
-    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
-    WriteResponse,
+    Access, Bus, BusFault, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
 };
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
+use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{B_SELF, CODE, RAM, isa, run};
 
@@ -39,7 +39,7 @@ impl MemoryMapped for Recorder {
 
     fn write(&mut self, access: Access, _: u32) -> Result<WriteResponse, BusFault> {
         self.seen.push(access);
-        Ok(WriteResponse::new())
+        Ok(WriteResponse::Accepted)
     }
 }
 

@@ -5,7 +5,8 @@
 //! (specs/planned/handler-tier/translator.md).
 //!
 //! ```
-//! use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Target};
+//! use sim::memory::{Bus, Chip, Peek, MemoryMapped, Target};
+//! use sim_model_bench::memory::Flash;
 //! use sim::time::{Clock, CycleAt, Cycles1, Freq};
 //! use sim::{CycleBudget, RunEnd};
 //! use sim_engine::{Core, Translator};

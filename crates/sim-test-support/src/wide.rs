@@ -69,7 +69,7 @@ macro_rules! wide_chip {
         /// The state of the chip `Wide` (`sim_test_support::wide`): a RAM per target, and what the targets saw.
         #[derive(Clone, Debug, PartialEq, Eq)]
         struct Wide {
-            rams: [::sim::memory::Ram; 10],
+            rams: [::sim_model_bench::memory::Ram; 10],
             seen: ::std::vec::Vec<WideSeen>,
         }
 
@@ -80,7 +80,7 @@ macro_rules! wide_chip {
                     rams: ::core::array::from_fn(|index| {
                         let size = $crate::wide::WINDOWS[index].1;
                         let bytes = (0..size).map(|offset| $crate::wide::byte(index, offset));
-                        ::sim::memory::Ram::new(bytes.collect())
+                        ::sim_model_bench::memory::Ram::new(bytes.collect())
                     }),
                     seen: ::std::vec::Vec::new(),
                 }
@@ -95,7 +95,7 @@ macro_rules! wide_chip {
                 base: $crate::wide::WINDOWS[INDEX].0,
                 size: $crate::wide::WINDOWS[INDEX].1,
                 peek: Some(|wide, offset, width| {
-                    ::sim::memory::ExecutableMemory::peek(&wide.rams[INDEX], offset, width)
+                    ::sim::memory::Peek::peek(&wide.rams[INDEX], offset, width)
                 }),
                 read: |wide, access| {
                     wide.seen.push((INDEX, access, None));

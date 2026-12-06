@@ -8,7 +8,7 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::Transfers;
-use sim::memory::{Bus, Chip, ExecutableMemory, MemoryMapped, Ram, Target, Width};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
 use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{CycleBudget, RunEnd};
@@ -16,6 +16,7 @@ use sim_engine::__private::{stats, with_arena};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::Ram;
 use sim_test_support::allocations;
 
 use crate::{B_SELF, Field, RAM, clock, isa};
@@ -190,10 +191,10 @@ fn an_stm_whose_first_store_changes_code_writes_all_its_registers_first() {
     assert_eq!(s.pc, RAM + 14);
 }
 
-/// The first run takes the core's key with no flush; each pass of [`NEXT`] that changes the code flushes once, the
-/// pass that writes the bytes there none.
+/// The first run takes the core's key; each pass of [`NEXT`] writes into the translated code and flushes once, the
+/// pass that writes the bytes there too: the core keeps no rule of the same bytes (study codetrack).
 #[test]
-fn each_change_of_code_flushes_once_and_a_write_of_the_same_bytes_none() {
+fn each_write_into_translated_code_flushes_once_whatever_its_bytes() {
     let mut translator = Translator::new().unwrap();
     let mut core = core(&NEXT, &next_regs(2), 48);
     // The first pass: STRH 4, MOVS, ADDS, EORS, ADDS, CMP 1 each, BNE 20 and its refill 100.
@@ -202,10 +203,10 @@ fn each_change_of_code_flushes_once_and_a_write_of_the_same_bytes_none() {
         RunEnd::BudgetSpent
     );
     assert_eq!((core.state.pc, core.state.r[5]), (RAM, 1));
-    assert_eq!(stats(&translator).flushes, 0);
+    assert_eq!(stats(&translator).flushes, 1);
     let end = run_to_bkpt(&mut translator, &mut core, [10_000]);
     assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 14 });
-    assert_eq!(stats(&translator).flushes, 2);
+    assert_eq!(stats(&translator).flushes, 3);
 }
 
 /// `MOVS r0, #1`; `MOVS r1, #2` and `MOVS r0, #3`; `MOVS r1, #4` (T1, §C2.4.119), each with `B .`: two codes.
@@ -265,7 +266,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
     let ram = core.bus().state().bytes();
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
-    // A loop at the start, where no mark is: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
+    // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
     // byte, so that the loop's store exits no block: a warm run of eight passes enters the code twice, from the stop
     // inside the loop and where the last pass doesn't fit the budget.
@@ -312,26 +313,26 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
 }
 
 /// The core's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md, "Tests that decide
-/// done"): the marks of the halfwords a translated block fetched, through the read-only seam `__private::marked`; the
+/// done"): the translated range of each target over the halfwords a block fetched, through the read-only seam
+/// `__private::marked`; the
 /// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
 /// the next run, and those that keep it; a clone and `bus_mut`.
 mod tracking {
-    use sim::memory::{
-        Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Transfer, Width,
-    };
+    use sim::memory::{Bus, BusFault, Chip, MemoryMapped, Peek, Target, Transfer, Width};
     use sim::time::CycleAt;
     use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd, Transfers};
     use sim_engine::__private::{marked, stats, write};
     use sim_engine::Core;
     use sim_engine::Translator;
     use sim_isa_armv8m::{Armv8m, Armv8mState};
+    use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
     use crate::{clock, isa};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
-    /// The halfword of the probe, a BKPT the tests run to read the key: never written, never one they mark.
+    /// The halfword of the probe, a BKPT the tests run to read the key: never written.
     const PROBE: u32 = FLASH + 8;
     /// The RAM's window, executable.
     const RAM: u32 = 0x100;
@@ -428,7 +429,7 @@ mod tracking {
         }))
     }
 
-    /// Runs the BKPT at `pc` on `translator`, which compiles its block and marks its halfword, unless cached.
+    /// Runs the BKPT at `pc` on `translator`, which compiles its block and widens its target's range over its halfword, unless cached.
     fn translate<C: Chip>(
         translator: &mut Translator<Armv8m, C>,
         core: &mut Core<Armv8m, Bus<C>>,
@@ -456,35 +457,40 @@ mod tracking {
         stats(translator).flushes != flushes
     }
 
-    /// The addresses of the halfwords of a window of 8 bytes at `base` that are marked.
-    fn marks<B: ?Sized>(core: &Core<Armv8m, B>, base: u32) -> Vec<u32> {
+    /// The addresses of the halfwords of a window of 8 bytes at `base` that lie in a translated range.
+    fn in_range<B: ?Sized>(core: &Core<Armv8m, B>, base: u32) -> Vec<u32> {
         (base..base + 8)
             .step_by(2)
             .filter(|&addr| marked(core, addr))
             .collect()
     }
 
-    /// A translated block marks each halfword it fetched; the bus's peek reads the same and marks none.
+    /// A translated block widens its target's range over each halfword it fetched, the start down to a word, and the
+    /// range spans the gaps between them; the bus's peek reads the same and widens none (study codetrack: a range per
+    /// target).
     #[test]
-    fn a_fetch_marks_the_halfwords_it_read_and_a_peek_none() {
+    fn a_fetch_widens_its_target_s_range_and_a_peek_none() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
         assert_eq!(core.bus().peek(RAM + 4, Width::W32), Ok(0xBE00_BE00));
         assert_eq!(core.bus().peek(FLASH + 1, Width::W8), Ok(0xBE));
-        assert_eq!((marks(&core, RAM), marks(&core, FLASH)), (vec![], vec![]));
+        assert_eq!(
+            (in_range(&core, RAM), in_range(&core, FLASH)),
+            (vec![], vec![])
+        );
         for pc in [RAM + 4, RAM + 6, RAM, FLASH + 2] {
             translate(&mut translator, &mut core, pc);
         }
-        assert_eq!(marks(&core, RAM), [RAM, RAM + 4, RAM + 6]);
-        assert_eq!(marks(&core, FLASH), [FLASH + 2]);
-        // A halfword's either byte names it.
-        assert!(marked(&core, RAM + 1) && marked(&core, FLASH + 3) && !marked(&core, FLASH + 1));
+        assert_eq!(in_range(&core, RAM), [RAM, RAM + 2, RAM + 4, RAM + 6]);
+        assert_eq!(in_range(&core, FLASH), [FLASH, FLASH + 2]);
+        // A halfword's either byte is in it; the range ends at the last byte fetched.
+        assert!(marked(&core, RAM + 1) && marked(&core, FLASH + 3) && !marked(&core, FLASH + 4));
     }
 
-    /// A run whose pc lies in a target without `peek` or outside every window ends in its fetch's bus fault and marks
-    /// nothing; the bus's peek there is a bus fault.
+    /// A run whose pc lies in a target without `peek` or outside every window ends in its fetch's bus fault and widens
+    /// no range; the bus's peek there is a bus fault.
     #[test]
-    fn a_fetch_that_reads_nothing_is_a_bus_fault_and_marks_nothing() {
+    fn a_fetch_that_reads_nothing_is_a_bus_fault_and_widens_no_range() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
         for addr in [DATA, 0x80] {
@@ -507,51 +513,52 @@ mod tracking {
             );
         }
         assert!(!marked(&core, DATA) && !marked(&core, 0x80));
-        assert_eq!(marks(&core, RAM), [] as [u32; 0]);
+        assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
     }
 
-    /// A write to the halfwords beside a marked one, or to a target without `peek`, keeps the code.
+    /// A write past the range's end, or to a target without `peek`, keeps the code; one below the fetched halfword in
+    /// the range's first word wipes it (study codetrack: the range starts on a word).
     #[test]
-    fn a_write_beside_a_marked_halfword_keeps_the_key() {
-        let mut translator = Translator::new().unwrap();
-        let mut core = core();
-        translate(&mut translator, &mut core, RAM + 2);
-        for write in [
-            (RAM + 1, Width::W8, 0),
-            (RAM + 4, Width::W16, 0),
-            (RAM, Width::W16, 0),
-            (DATA + 2, Width::W16, 0),
+    fn a_write_beside_the_range_keeps_the_key() {
+        for (write, changed) in [
+            ((RAM + 4, Width::W16, 0), false),
+            ((DATA + 2, Width::W16, 0), false),
+            ((RAM + 1, Width::W8, 0), true),
+            ((RAM, Width::W16, 0), true),
         ] {
-            assert!(
-                !changes(&mut translator, &mut core, write, PROBE),
+            let mut translator = Translator::new().unwrap();
+            let mut core = core();
+            translate(&mut translator, &mut core, RAM + 2);
+            assert_eq!(
+                changes(&mut translator, &mut core, write, PROBE),
+                changed,
                 "{write:x?}"
             );
         }
-        assert_eq!(marks(&core, RAM), [RAM + 2]);
     }
 
-    /// A write over a mark that leaves its bytes keeps the code and the mark.
+    /// A write inside the range that leaves its bytes wipes the code all the same (study codetrack: no rule of the
+    /// same bytes).
     #[test]
-    fn a_write_of_the_same_bytes_keeps_the_key() {
-        let mut translator = Translator::new().unwrap();
-        let mut core = core();
-        translate(&mut translator, &mut core, RAM);
-        translate(&mut translator, &mut core, RAM + 2);
-        let same = [(RAM, Width::W32, 0xBE00_BE00), (RAM + 3, Width::W8, 0xBE)];
-        for write in same {
+    fn a_write_of_the_same_bytes_inside_the_range_wipes() {
+        for write in [(RAM, Width::W32, 0xBE00_BE00), (RAM + 3, Width::W8, 0xBE)] {
+            let mut translator = Translator::new().unwrap();
+            let mut core = core();
+            translate(&mut translator, &mut core, RAM);
+            translate(&mut translator, &mut core, RAM + 2);
             assert!(
-                !changes(&mut translator, &mut core, write, PROBE),
+                changes(&mut translator, &mut core, write, PROBE),
                 "{write:x?}"
             );
+            assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
         }
-        assert_eq!(marks(&core, RAM), [RAM, RAM + 2]);
     }
 
-    /// A byte, a halfword, and a word over a mark that change its bytes change the code, and so does each transfer of
-    /// an unaligned word: its byte, its halfword, and its last byte, each over a mark alone.
+    /// A byte, a halfword, and a word over a fetched halfword that change its bytes change the code, and so does each
+    /// transfer of an unaligned word: its byte, its halfword, and its last byte, each over a fetched halfword alone.
     #[test]
-    fn a_write_that_changes_a_marked_halfword_changes_the_key() {
-        for (mark, addr, width) in [
+    fn a_write_into_a_fetched_halfword_changes_the_key() {
+        for (fetched, addr, width) in [
             (RAM + 2, RAM + 3, Width::W8),
             (RAM + 2, RAM + 2, Width::W16),
             (RAM + 6, RAM + 4, Width::W32),
@@ -561,8 +568,8 @@ mod tracking {
         ] {
             let mut translator = Translator::new().unwrap();
             let mut core = core();
-            translate(&mut translator, &mut core, mark);
-            let label = format!("{mark:#x} {addr:#x} {width:?}");
+            translate(&mut translator, &mut core, fetched);
+            let label = format!("{fetched:#x} {addr:#x} {width:?}");
             assert!(
                 changes(&mut translator, &mut core, (addr, width, u32::MAX), PROBE),
                 "{label}"
@@ -570,9 +577,9 @@ mod tracking {
         }
     }
 
-    /// The flash ignores a write: over a mark, it keeps its bytes, the code, and the mark.
+    /// The flash ignores a write: over translated code, it keeps its bytes, the code, and the range.
     #[test]
-    fn a_write_to_the_flash_over_a_mark_keeps_the_key() {
+    fn a_write_to_the_flash_over_translated_code_keeps_the_key() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
         translate(&mut translator, &mut core, FLASH);
@@ -583,19 +590,23 @@ mod tracking {
             (FLASH, Width::W32, 0),
             PROBE
         ));
-        assert_eq!(marks(&core, FLASH), [FLASH, FLASH + 2]);
+        // The probe's block at FLASH + 8 widened the range over the halfwords between (study codetrack).
+        assert_eq!(
+            in_range(&core, FLASH),
+            [FLASH, FLASH + 2, FLASH + 4, FLASH + 6]
+        );
     }
 
-    /// A change clears every mark of every window: a later write that changes a halfword marked before keeps the code;
+    /// A change empties the range of every target: a later write that changes a halfword fetched before keeps the code;
     /// the transfers after the change are written.
     #[test]
-    fn a_change_clears_every_mark_and_every_flag() {
+    fn a_change_empties_every_range() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
         for pc in [FLASH, RAM, RAM + 4] {
             translate(&mut translator, &mut core, pc);
         }
-        // An unaligned word over both marks of the RAM: its first byte changes the code, its other transfers are
+        // An unaligned word over both fetched pieces of the RAM: its first byte changes the code, its other transfers are
         // written.
         assert!(changes(
             &mut translator,
@@ -603,7 +614,10 @@ mod tracking {
             (RAM + 1, Width::W32, 0),
             PROBE
         ));
-        assert_eq!((marks(&core, RAM), marks(&core, FLASH)), (vec![], vec![]));
+        assert_eq!(
+            (in_range(&core, RAM), in_range(&core, FLASH)),
+            (vec![], vec![])
+        );
         assert_eq!(core.bus().peek(RAM, Width::W32), Ok(0));
         assert_eq!(core.bus().peek(RAM + 4, Width::W16), Ok(0xBE00));
         assert!(!changes(
@@ -620,24 +634,27 @@ mod tracking {
         ));
     }
 
-    /// A clone has no mark and a key of its own: its first run on a translator shared with its original flushes it
-    /// once; `bus_mut` clears every mark and takes a fresh key, which the next run flushes once.
+    /// A clone has every range empty and a key of its own: its first run on a translator shared with its original flushes it
+    /// once; `bus_mut` empties every range and takes a fresh key, which the next run flushes once.
     #[test]
     fn a_clone_and_bus_mut_flush_a_shared_translator_once() {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
         translate(&mut translator, &mut core, RAM);
         let mut clone = core.clone();
-        assert_eq!((marks(&clone, RAM), marks(&core, RAM)), (vec![], vec![RAM]));
+        assert_eq!(
+            (in_range(&clone, RAM), in_range(&core, RAM)),
+            (vec![], vec![RAM])
+        );
         assert_eq!(clone.bus(), core.bus());
         translate(&mut translator, &mut clone, RAM);
         assert_eq!(stats(&translator).flushes, 1);
         translate(&mut translator, &mut core, RAM);
         assert_eq!(stats(&translator).flushes, 2);
-        // The translator holds the original's key: a change through `bus_mut` is seen by no mark, and its next run
+        // The translator holds the original's key: a change through `bus_mut` is seen by no write, and its next run
         // flushes once.
         core.bus_mut().state_mut().ram.bytes_mut()[..2].fill(0);
-        assert_eq!(marks(&core, RAM), [] as [u32; 0]);
+        assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
         translate(&mut translator, &mut core, PROBE);
         translate(&mut translator, &mut core, PROBE);
         assert_eq!(stats(&translator).flushes, 3);
@@ -664,9 +681,9 @@ mod tracking {
     // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
     sim_test_support::test_routes!(each_access_takes_its_route_to_the_rom = ROM);
 
-    /// A write over a mark that its target refuses is the write's bus fault, and changes no code.
+    /// A write over translated code that its target refuses is the write's bus fault, and changes no code.
     #[test]
-    fn a_refused_write_over_a_mark_is_a_bus_fault_and_keeps_the_key() {
+    fn a_refused_write_over_translated_code_is_a_bus_fault_and_keeps_the_key() {
         let mut translator = Translator::new().unwrap();
         let mut core = core_on(Bus::<Rom>::new(Flash::new(bkpts(8))));
         translate(&mut translator, &mut core, 0);
@@ -687,11 +704,11 @@ mod tracking {
         }
     }
 
-    /// A RAM's window based at a multiple of 4, alone in its 16 MB: the area of its marks starts at its base.
+    /// A RAM's window based at a multiple of 4, alone in its 16 MB.
     const ON_WORDS: &[Target<Ram>] = &[ram_at(0x1000_0000)];
 
-    /// The window of [`ON_WORDS`] 0x10 bytes higher, a second window below it in its 16 MB: the area of the marks
-    /// starts at the lower window's base, 0x10 bytes below the higher window's.
+    /// The window of [`ON_WORDS`] 0x10 bytes higher, a second window below it in its 16 MB: the higher window's range
+    /// is its own, apart from the lower window's.
     const BELOW: &[Target<Ram>] = &[
         Target {
             size: 0x10,
@@ -722,26 +739,26 @@ mod tracking {
         each_access_takes_its_route_to_the_ram_above_another = BELOW,
     );
 
-    /// The cases of a word over halfword 63 or 64 of an area, the last of a word of the marks' bits and the first of
-    /// the next: the marked halfword's offset in the area, the word's, its value, and whether it changes the code. The
-    /// halfwords are BKPTs, 0xBE00: the value changes only the halfwords where it holds another.
+    /// The cases of a word at halfword 63 or 64 of a window, where the marks of feature 12 split their bits: the fetched
+    /// halfword's offset in the window, the word's, its value, and whether it changes the code. The halfwords are BKPTs,
+    /// 0xBE00: some values change none of their bytes, and every case changes the code.
     const BESIDE: [(u32, u32, u32, bool); 6] = [
         (128, 126, 0xFFFF_BE00, true),
         (126, 126, 0xBE00_FFFF, true),
-        (128, 126, 0xBE00_FFFF, false),
-        (126, 126, 0xFFFF_BE00, false),
+        (128, 126, 0xBE00_FFFF, true),
+        (126, 126, 0xFFFF_BE00, true),
         (126, 124, 0xFFFF_BE00, true),
         (128, 128, 0xBE00_FFFF, true),
     ];
 
-    /// Each case of [`BESIDE`] on a core of `bus`, whose area of marks starts at `area`; its probe a BKPT at `probe`.
-    fn word_beside<C: Chip>(bus: impl Fn() -> Bus<C>, area: u32, probe: u32) {
-        for (mark, offset, value, changed) in BESIDE {
+    /// Each case of [`BESIDE`] on a core of `bus`, whose window starts at `base`; its probe a BKPT at `probe`.
+    fn word_beside<C: Chip>(bus: impl Fn() -> Bus<C>, base: u32, probe: u32) {
+        for (fetched, offset, value, changed) in BESIDE {
             let mut translator = Translator::new().unwrap();
             let mut core = core_on(bus());
-            translate(&mut translator, &mut core, area + mark);
-            let write = (area + offset, Width::W32, value);
-            let label = format!("{area:#x} {mark} {offset} {value:#x}");
+            translate(&mut translator, &mut core, base + fetched);
+            let write = (base + offset, Width::W32, value);
+            let label = format!("{base:#x} {fetched} {offset} {value:#x}");
             assert_eq!(
                 changes(&mut translator, &mut core, write, probe),
                 changed,
@@ -750,12 +767,11 @@ mod tracking {
         }
     }
 
-    /// In an area based at a multiple of 4, a word over halfword 63 or 64 changes the code where it changes a marked
-    /// halfword's bytes and keeps it where it changes only the other's: the unaligned word at offset 126 over both,
-    /// and the aligned word over each; in a window whose area starts at its base, and in one whose area starts at a
-    /// window below it in the same 16 MB.
+    /// A word over halfword 63 or 64 of a window, where feature 12's marks split their bits, wipes the code whatever its value
+    /// where a transfer of it lies in the range (study codetrack: no rule of the same bytes, so every case wipes); in a
+    /// window alone, and in one with a window below it in the same 16 MB.
     #[test]
-    fn a_word_beside_a_word_of_the_marks_changes_the_key_where_it_changes_a_marked_halfword() {
+    fn a_word_at_halfword_63_or_64_into_the_range_changes_the_key_whatever_its_value() {
         let ram = || Ram::new(bkpts(0x200));
         word_beside(|| Bus::<OnWords>::new(ram()), 0x1000_0000, 0x1000_0100);
         word_beside(|| Bus::<Below>::new(ram()), 0x1000_0000, 0x1000_0100);

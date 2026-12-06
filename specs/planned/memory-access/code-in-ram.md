@@ -1,6 +1,8 @@
 # Feature 5b: code in RAM
 
-Status: built (741e5e2e3), its marks and key reshaped by feature 12 ([bus.md](bus.md)); agreed by the human; the
+Status: built (741e5e2e3), its marks and key reshaped by feature 12 ([bus.md](bus.md)), its marks replaced by feature
+14's range per target and its rule of the same bytes dropped ([code-tracking.md](code-tracking.md)); agreed by the
+human; the
 design read's ten findings folded in, accepted by the lead (2026-12-03). Milestone: [memory-access](README.md).
 Concept: [concept.md](concept.md), whose sections "Executable memory", "The helper", and "Code that changes" this note
 builds without repeating them. It builds on feature 4's helper ([helper.md](helper.md), built in a8f587371) and runs
@@ -223,7 +225,8 @@ The human's, 2026-12-02, each as the draft recommended:
 1. **The marks live in the `Soc`**, beside its windows, not in the translator (reshaped by feature 12: the marks are
    the core's, which tests them before every write it makes, [bus.md](bus.md#decisions), 2). Why: the concept puts the
    test where a write by the translated code and one by the core in Rust meet, which is `Soc::write`; the translator's
-   marks would miss the core's own writes, such as exception stacking later.
+   marks would miss the core's own writes, such as exception stacking later. Replaced by feature 14
+   ([code-tracking.md](code-tracking.md#decisions)): no marks; the core keeps one translated range per target.
 2. **`CodeKey` replaces the invariant `translator-runs-one-code`**: a key taken fresh by a new `Soc`, a clone, a
    change, and `state_mut`, compared at each run's entry. Why: with code that changes, a core and its clone through
    one translator no longer hold the same code, and the invariant would be false in the tests that share a translator;

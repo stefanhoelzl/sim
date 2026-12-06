@@ -10,8 +10,7 @@
 //! `cost`) at 160 MHz, 6 250 ps a cycle.
 
 use sim::memory::{
-    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
-    WriteResponse,
+    Access, Bus, BusFault, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
 };
 use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Fault, FaultKind};
@@ -20,6 +19,7 @@ use sim_engine::__private::stats;
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{B_SELF, CODE, RAM, clock, isa, run};
 
@@ -149,7 +149,7 @@ impl Chip {
         value: u32,
     ) -> Result<WriteResponse, BusFault> {
         self.record(BASES[K] + access.offset(), access, Some(value))
-            .map(|()| WriteResponse::new())
+            .map(|()| WriteResponse::Accepted)
     }
 }
 

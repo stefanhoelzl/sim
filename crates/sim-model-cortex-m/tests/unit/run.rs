@@ -3,7 +3,7 @@
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
 //! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
 
-use sim::memory::{ExecutableMemory, Width};
+use sim::memory::{Peek, Width};
 use sim::time::{CycleAt, Instant};
 
 use sim_engine::__private::blocks;

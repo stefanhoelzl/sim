@@ -24,9 +24,9 @@ use std::process::ExitCode;
 use sim::time::Instant;
 use sim_engine::__private::{blocks, code_range, stats};
 use sim_isa_armv8m::Armv8mState;
+use sim_model_bench::cpu_only::{TestMachine, machine};
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::CortexM;
-use sim_model_cortex_m::testing::{TestMachine, machine};
 
 use crate::halt::halted_at;
 use crate::results::write_results;

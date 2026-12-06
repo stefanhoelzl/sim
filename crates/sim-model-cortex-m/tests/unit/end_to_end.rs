@@ -6,11 +6,10 @@ use object::Endianness;
 use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD, STB_GLOBAL, STT_FUNC, STT_OBJECT};
 use object::write::StringId;
 use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
-use sim::elf::ElfError;
-use sim::memory::{ExecutableMemory, Width};
+use sim::memory::{Peek, Width};
 use sim::time::{CycleAt, Instant};
 
-use sim_model_cortex_m::testing::{
+use sim_model_bench::cpu_only::{
     CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, machine,
 };
 use sim_model_cortex_m::{Stop, StopReason};
@@ -195,10 +194,10 @@ fn the_loaded_image_gives_the_symbols_and_the_core_the_bytes() {
     assert_eq!(words, ARRAY);
 }
 
-/// The ELF error of the CPU-only machine of `file`, if it fails with one.
-fn elf_error(file: &[u8]) -> Option<ElfError> {
+/// The segment no memory holds of the CPU-only machine of `file`, if it fails with one: its index and its address.
+fn outside_memories(file: &[u8]) -> Option<(usize, u32)> {
     match machine::<CpuOnly>(file) {
-        Err(MachineError::Elf(e)) => Some(e),
+        Err(MachineError::OutsideMemories { index, addr }) => Some((index, addr)),
         _ => None,
     }
 }
@@ -227,13 +226,7 @@ fn the_machine_has_the_u585_s_flash_and_sram() {
     );
     for end in [FLASH + FLASH_SIZE, SRAM + SRAM_SIZE] {
         let file = elf(&[(end, vec![0; 4])], &[]);
-        assert_eq!(
-            elf_error(&file),
-            Some(ElfError::OutsideRegions {
-                index: 0,
-                addr: end
-            })
-        );
+        assert_eq!(outside_memories(&file), Some((0, end)));
     }
 }
 

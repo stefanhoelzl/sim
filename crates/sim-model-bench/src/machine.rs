@@ -5,9 +5,9 @@
 //! the SVD's windows), so that an access to a block finds its route through a crowded 16 MB, as on a real chip
 //! (specs/planned/memory-access/route.md, "The bench machine"). A dummy answers every access with a bus fault.
 
-use sim::memory::{Access, BusFault, Chip, ExecutableMemory, MemoryMapped, Target};
-use sim_model_cortex_m::testing::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
+use sim::memory::{Access, BusFault, Chip, MemoryMapped, Peek, Target};
 
+use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 use crate::peripherals::{
     BENCH_PERIPHERALS, BLOCK, BenchPeripherals, Block, COUNTER, FIFO, FLAG, PORT, PORT2,
 };
@@ -17,7 +17,7 @@ use crate::peripherals::{
 /// ```
 /// use sim_model_bench::BenchMachine;
 /// use sim::memory::Chip;
-/// use sim_model_cortex_m::testing::{TestMachine, machine};
+/// use sim_model_bench::cpu_only::{TestMachine, machine};
 ///
 /// let bases: Vec<u32> = BenchMachine::TARGETS.iter().map(|t| t.base).collect();
 /// assert_eq!(bases[..2], [0x0800_0000, 0x2000_0000]);

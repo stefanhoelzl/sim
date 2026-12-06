@@ -9,10 +9,11 @@
 //! rows of its form. Every class costs a cycle, so that each deadline is another boundary.
 
 use sim::CycleBudget;
-use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target};
 use sim::time::{Clock, CycleAt, Freq};
 use sim_engine::Core;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::{Flash, Ram};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
 

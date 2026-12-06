@@ -150,11 +150,13 @@ impl MapReg {
 
 /// What a translator reads code through: the core's fetch.
 ///
-/// It reads the content at an address from the core's bus and marks the halfwords it read, so that a write of the core
-/// that changes them changes the core's code. The engine implements it; an ISA reaches code only through it. A call
-/// through `dyn` happens at a translated halfword, never at an access.
+/// It reads the content at an address from the core's bus and widens its target's translated range over the bytes it
+/// read, so that a write of the core that a target accepts into that range discards the core's code. The engine
+/// implements it; an ISA reaches code only through it. A call through `dyn` happens at a translated halfword, never at
+/// an access.
 pub trait Fetch {
-    /// The little-endian value of `width` at `addr`, zero-extended, its halfwords marked.
+    /// The value of `width` at `addr`, zero-extended, in the bus's byte lanes, its bytes in its target's translated
+    /// range.
     ///
     /// # Errors
     /// [`FaultKind::Bus`](super::FaultKind::Bus) of a [`AccessKind::Fetch`](super::AccessKind::Fetch) at `addr` where
@@ -198,7 +200,7 @@ pub unsafe trait Translate {
     fn align(addr: u32, width: Width, align: Align) -> Alignment;
 
     /// Writes the code of the block that starts at `entry` into `out`, its instructions read by `code`'s [`Fetch::fetch`],
-    /// the core's, which marks them.
+    /// the core's, which widens its target's translated range over them.
     ///
     /// # Errors
     /// The [`Fault`] of the fetch of the block's first instruction.

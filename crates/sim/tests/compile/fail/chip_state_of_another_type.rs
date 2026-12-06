@@ -1,5 +1,6 @@
 // A chip's state is its type's: no other type is taken from it (specs/planned/memory-access/chip-type.md, Decision 7).
-use sim::memory::{Chip, Flash, MemoryMapped, Ram, Bus, Target};
+use sim::memory::{Chip, MemoryMapped, Bus, Target};
+use sim_model_bench::memory::{Flash, Ram};
 
 struct Rom;
 impl Chip for Rom {

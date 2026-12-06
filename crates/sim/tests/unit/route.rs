@@ -28,7 +28,7 @@ const fn target<const INDEX: u32>(base: u32, size: u32) -> Target<Seen> {
         },
         write: |seen, access, value| {
             seen.push((INDEX, access.offset(), access.width(), Some(value)));
-            Ok(WriteResponse::new())
+            Ok(WriteResponse::Accepted)
         },
     }
 }

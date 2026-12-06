@@ -20,9 +20,10 @@ mod machine;
 mod reset;
 mod run;
 
-use sim::memory::{Bus, ExecutableMemory, MemoryMapped, Ram, Target};
+use sim::memory::{Bus, MemoryMapped, Peek, Target};
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
+use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMConfig};
 
 /// The read-only region of the vector table and the code, 4 KiB.
@@ -85,7 +86,7 @@ impl Flash {
     /// The chip of the flash and a zeroed RAM.
     fn space(self) -> Bus<Chip> {
         let chip = Chip {
-            flash: sim::memory::Flash::new(self.0),
+            flash: sim_model_bench::memory::Flash::new(self.0),
             ram: Ram::new(vec![0; RAM_SIZE]),
         };
         Bus::new(chip)
@@ -95,7 +96,7 @@ impl Flash {
 /// The test chip's state: its flash and its RAM.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
-    flash: sim::memory::Flash,
+    flash: sim_model_bench::memory::Flash,
     ram: Ram,
 }
 
@@ -140,8 +141,8 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The word at `addr` of the CPU-only machine's flash or SRAM, from the models' bytes: no access, no time; `None`
 /// outside them.
-fn word(core: &CortexM<sim_model_cortex_m::testing::CpuOnly>, addr: u32) -> Option<u32> {
-    use sim_model_cortex_m::testing::{FLASH as CPU_FLASH, SRAM};
+fn word(core: &CortexM<sim_model_bench::cpu_only::CpuOnly>, addr: u32) -> Option<u32> {
+    use sim_model_bench::cpu_only::{FLASH as CPU_FLASH, SRAM};
     let machine = core.bus().state();
     let (base, bytes) = if addr >= SRAM {
         (SRAM, machine.sram.bytes())

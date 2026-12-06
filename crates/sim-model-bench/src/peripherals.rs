@@ -165,7 +165,7 @@ impl BenchPeripherals {
             Block::Port => self.port.write(register, value),
             Block::Port2 => self.port2.write(register, value),
         }
-        Ok(WriteResponse::new())
+        Ok(WriteResponse::Accepted)
     }
 }
 

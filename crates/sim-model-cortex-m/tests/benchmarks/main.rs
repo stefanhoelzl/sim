@@ -24,7 +24,7 @@ mod code_in_ram;
 mod cycles;
 mod harness;
 
-use sim_model_cortex_m::testing::CpuOnly;
+use sim_model_bench::cpu_only::CpuOnly;
 
 use harness::{Run, membench_lines};
 

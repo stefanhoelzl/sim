@@ -21,7 +21,7 @@ Every number below comes from these commands, run on the tree of this report's c
 GNU objdump 2.42, x86-64 Zen 4), in the repository's root:
 
 ```text
-./x cargo build --release -p sim-model-cortex-m --example profile --features testing
+./x cargo build --release -p sim-model-bench --example profile
 E=$(uv run --no-project tools/bench/build.py)    # the gate build, key e33c2fad7
 D=specs/planned/vectors-and-speed/overhead
 uv run --no-project $D/overhead.py collect target/native/release/examples/profile $E target/profile

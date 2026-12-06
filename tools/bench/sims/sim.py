@@ -1,4 +1,4 @@
-"""Our simulator, sim: a runner per machine, built in the release profile: crates/sim-model-cortex-m/examples/bench.rs on
+"""Our simulator, sim: a runner per machine, built in the release profile: crates/sim-model-bench/examples/bench.rs on
 the CPU-only machine, crates/sim-model-bench/examples/bench-machine.rs on the bench machine; build.machine picks one
 per benchmark (specs/planned/memory-access/bench-peripherals.md, "The runners")."""
 import build
@@ -7,7 +7,7 @@ import core
 NAME, TARGET = "sim", "cpu-only"
 EXAMPLES = core.ROOT / "target/native/release/examples"
 # {machine: (package, example, features)}
-RUNNERS = {"cpu-only": ("sim-model-cortex-m", "bench", ["testing"]), "bench": ("sim-model-bench", "bench-machine", [])}
+RUNNERS = {"cpu-only": ("sim-model-bench", "bench", []), "bench": ("sim-model-bench", "bench-machine", [])}
 
 
 def build_runner():

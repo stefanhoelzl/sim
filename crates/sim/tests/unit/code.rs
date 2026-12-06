@@ -3,10 +3,10 @@
 //! and the key of the code are the core's: sim-engine's tests/unit/code.rs.
 
 use sim::memory::{
-    Access, Bus, BusFault, Chip as ChipType, ExecutableMemory, Flash, MemoryMapped, Ram,
-    ReadResponse, Target, Width,
+    Access, Bus, BusFault, Chip as ChipType, MemoryMapped, Peek, ReadResponse, Target, Width,
 };
 use sim::time::Instant;
+use sim_model_bench::memory::{Flash, Ram};
 
 /// The instant of the tests' accesses: any.
 const AT: Instant = Instant::from_ps(3);
@@ -94,7 +94,7 @@ fn ram_s_peek_equals_its_read_at_each_width_at_its_first_and_last_offset() {
     assert!(ram.peek(6, Width::W32).is_err());
 }
 
-/// The bus's peek, its `ExecutableMemory`, is the content at an address: a target's `peek` at the address's offset; a
+/// The bus's peek, its `Peek`, is the content at an address: a target's `peek` at the address's offset; a
 /// target without `peek`, no window, or bytes past a model's are a bus fault.
 #[test]
 fn the_bus_s_peek_is_the_content_at_an_address() {

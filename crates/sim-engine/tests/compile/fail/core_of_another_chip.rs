@@ -1,6 +1,7 @@
 // A translator of one chip type doesn't run a core of another, whose chip its code's access would take for its own
 // (specs/planned/memory-access/chip-type.md, invariant `space-is-the-core`, bus.md).
-use sim::memory::{Chip, Flash, MemoryMapped, Ram, Bus, Target};
+use sim::memory::{Chip, MemoryMapped, Bus, Target};
+use sim_model_bench::memory::{Flash, Ram};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
 use sim::CycleBudget;
 use sim_engine::Core;

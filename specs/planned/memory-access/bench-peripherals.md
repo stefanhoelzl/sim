@@ -53,7 +53,9 @@ peripherals are test hardware of the benchmarks, not an API a user writes agains
   `fn reset() -> Self` (the memories zero), and `fn memories(&self) -> &CpuOnly` and `fn memories_mut(&mut self) ->
   &mut CpuOnly`, which the loader and the harnesses use; `CpuOnly` implements it with `CPU_ONLY` and itself.
   `machine::<M>(elf) -> Result<(CortexM, Image), MachineError>` builds a machine as `cpu_only` builds the CPU-only one;
-  `MachineError` is `CpuOnlyError` renamed, its variants as they are.
+  `MachineError` is `CpuOnlyError` renamed, its variants as they are. Moved by feature 14
+  ([code-tracking.md](code-tracking.md)) with the CPU-only machine to `sim_model_bench::cpu_only`, its runners
+  `profile` and `bench` to sim-model-bench; the feature `testing` is gone.
 - **The root `Cargo.toml`**: `sim-model-bench = { path = "crates/sim-model-bench" }` in `[workspace.dependencies]`;
   `[workspace.metadata.gate.mutant-groups.sim-model-bench]` with `crates = ["sim-model-bench"]` and
   `test-packages = ["sim-model-bench"]`; the speed check's runner per machine ([The runners](#the-runners)).

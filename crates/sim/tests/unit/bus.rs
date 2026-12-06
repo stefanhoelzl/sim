@@ -45,14 +45,14 @@ const EVERYWHERE: &[Target<Everywhere>] = &[
         size: HALF,
         peek: None,
         read: |e, access| Ok(e.read(0, access)),
-        write: |_, _, _| Ok(WriteResponse::new()),
+        write: |_, _, _| Ok(WriteResponse::Accepted),
     },
     Target {
         base: HALF,
         size: HALF,
         peek: None,
         read: |e, access| Ok(e.read(HALF, access)),
-        write: |_, _, _| Ok(WriteResponse::new()),
+        write: |_, _, _| Ok(WriteResponse::Accepted),
     },
 ];
 
@@ -241,7 +241,7 @@ impl MemoryMapped for Recorder {
 
     fn write(&mut self, access: Access, value: u32) -> Result<WriteResponse, BusFault> {
         self.seen.push(Seen::Write(access, value));
-        self.answer(access).map(|()| WriteResponse::new())
+        self.answer(access).map(|()| WriteResponse::Accepted)
     }
 }
 
@@ -532,7 +532,7 @@ fn a_transfer_reaches_the_window_that_holds_it() {
         let mut bus = bus();
         let transfer = aligned(addr, width);
         assert_eq!(bus.read(transfer, || AT), Ok(read), "{addr:#x}");
-        assert_eq!(bus.write(transfer, 0xA1B2_C3D4, || AT), Ok(()));
+        assert_eq!(bus.write(transfer, 0xA1B2_C3D4, || AT), Ok(None));
         let seen = [
             Seen::Read(access(offset, width)),
             Seen::Write(access(offset, width), written),

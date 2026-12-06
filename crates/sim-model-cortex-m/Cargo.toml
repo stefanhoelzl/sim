@@ -1,16 +1,11 @@
 [package]
 name = "sim-model-cortex-m"
-description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs on the translator until an instant and stops as the architecture says; with `testing`, the CPU-only test machine."
+description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs on the translator until an instant and stops as the architecture says."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-
-[features]
-# The test machines (`testing`): the CPU-only machine, flash and SRAM, and the builder `machine::<M>` that the bench
-# machine of `sim-model-bench` reuses. Feature 4's tests enable it.
-testing = []
 
 [dependencies]
 sim.workspace = true
@@ -20,23 +15,12 @@ sim-engine.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# The unit tests use the CPU-only machine.
-sim-model-cortex-m = { path = ".", features = ["testing"] }
+# The tests run on the CPU-only machine and its memories, `Ram` and `Flash` (a dev cycle, which Cargo allows).
+sim-model-bench.workspace = true
 # The end-to-end test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
-# The test that a run allocates nothing counts the allocations.
+# The unit tests' watchdog; the test that a run allocates nothing counts the allocations.
 sim-test-support.workspace = true
-
-# The runner of `./x bench-reference` (tools/bench/) on the CPU-only machine.
-[[example]]
-name = "bench"
-required-features = ["testing"]
-
-# The runner of `./x bench`, of the gate's speed check (tools/gate/speed.py), and of the translator's profile
-# (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
-[[example]]
-name = "profile"
-required-features = ["testing"]
 
 # The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
 [[test]]

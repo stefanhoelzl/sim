@@ -288,7 +288,7 @@ Behavior is equal with and without each change, so no test fails without one. Fr
 then for `bench-machine-profile`:
 
 ```text
-./x cargo build --release -p sim-model-cortex-m --example profile --features testing
+./x cargo build --release -p sim-model-bench --example profile
 ./x cargo build --release -p sim-model-bench --example bench-machine-profile
 objdump -d -C --no-show-raw-insn target/native/release/examples/profile > target/helpers.s
 awk '/^[0-9a-f]+ <sim_engine::native::(read|write)::/ {name = $2; route = 0; n = 0; next}

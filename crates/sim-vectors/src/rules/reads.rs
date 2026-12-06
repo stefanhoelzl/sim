@@ -15,7 +15,7 @@ use core::num::NonZeroUsize;
 use sim::Transfers;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
-use sim::memory::{Bus, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Width};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
@@ -24,6 +24,7 @@ use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::facts::State;
 use sim_isa_armv8m::fields::FieldKind;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+use sim_model_bench::memory::{Flash, Ram};
 
 use crate::cases::found;
 use crate::format::Insn;

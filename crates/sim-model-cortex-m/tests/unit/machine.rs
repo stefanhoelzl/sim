@@ -2,13 +2,14 @@
 //! sorted, its ends even, and a core clock whose period isn't whole picoseconds refused.
 
 use sim::Transfers;
-use sim::memory::{Bus, Flash, Ram, Width};
+use sim::memory::{Bus, Width};
 use sim::time::{Freq, Instant, PeriodNotWhole};
 use sim_engine::Translator;
-use sim_model_cortex_m::__private::cpu_only_on;
-use sim_model_cortex_m::testing::{
+use sim_model_bench::cpu_only::machine_on;
+use sim_model_bench::cpu_only::{
     CPU_ONLY, CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE,
 };
+use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::{CortexM, CortexMConfig};
 
 fn cpu_only() -> CpuOnly {
@@ -95,6 +96,6 @@ fn the_cpu_only_flash_and_sram_answer_the_path() {
 /// A host the translator can't run on is the machine's `Host` error, before the ELF file is read.
 #[test]
 fn a_host_without_the_translator_is_the_host_error() {
-    let error = cpu_only_on(&[], Err(std::io::Error::other("no BMI2")));
+    let error = machine_on::<CpuOnly>(&[], Err(std::io::Error::other("no BMI2")));
     assert!(matches!(error, Err(MachineError::Host(e)) if e.to_string() == "no BMI2"));
 }

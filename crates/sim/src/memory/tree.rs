@@ -17,13 +17,12 @@
 
 use core::marker::PhantomData;
 
-/// The most targets a chip describes, and so the most windows of a tree.
-pub(super) const MOST: usize = 512;
+use super::MAX_TARGETS;
 
 /// The windows of a tree: `len` of them, their bases ascending, and each one's index in the description.
 pub(super) struct Keys {
-    pub(super) bases: [u32; MOST],
-    pub(super) indices: [u16; MOST],
+    pub(super) bases: [u32; MAX_TARGETS],
+    pub(super) indices: [u16; MAX_TARGETS],
     pub(super) len: usize,
 }
 

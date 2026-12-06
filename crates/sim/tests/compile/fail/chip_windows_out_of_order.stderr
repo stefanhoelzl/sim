@@ -30,7 +30,7 @@ note: erroneous constant encountered
   |     (Node::<Whole<L>, V>::FIND)(addr, visit)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-note: the above error was encountered while instantiating `fn memory::tree::find::<memory::All<OutOfOrder>, memory::ReadLeaf<'_, OutOfOrder, {closure@$DIR/tests/compile/fail/chip_windows_out_of_order.rs:18:28: 18:30}>>`
+note: the above error was encountered while instantiating `fn sim::memory::tree::find::<sim::memory::All<OutOfOrder>, sim::memory::ReadLeaf<'_, OutOfOrder, {closure@$DIR/tests/compile/fail/chip_windows_out_of_order.rs:19:28: 19:30}>>`
  --> src/memory.rs
   |
   |         tree::find::<All<C>, _>(transfer.addr, leaf)

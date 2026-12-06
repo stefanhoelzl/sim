@@ -88,6 +88,32 @@ pub enum Alignment {
     Refused(FaultKind),
 }
 
+impl Alignment {
+    /// The access as its transfers and the ISA's fault after them, or the ISA's fault before any transfer: an aligned
+    /// access is one transfer and no fault.
+    ///
+    /// ```
+    /// use sim::memory::{Transfer, Width};
+    /// use sim::{Alignment, FaultKind, Transfers};
+    ///
+    /// let word = Transfer::new(0x1000, Width::W32).unwrap();
+    /// assert_eq!(Alignment::Aligned(word).transfers(), Ok((Transfers::split(0x1000, Width::W32), None)));
+    /// assert_eq!(Alignment::Refused(FaultKind::Unaligned).transfers(), Err(FaultKind::Unaligned));
+    /// ```
+    ///
+    /// # Errors
+    /// The ISA's fault of a refused access.
+    pub fn transfers(self) -> Result<(Transfers, Option<FaultKind>), FaultKind> {
+        match self {
+            Self::Aligned(transfer) => {
+                Ok((Transfers::split(transfer.addr(), transfer.width()), None))
+            }
+            Self::Split { transfers, then } => Ok((transfers, then)),
+            Self::Refused(kind) => Err(kind),
+        }
+    }
+}
+
 /// The transfers of one access in the order the bus takes them.
 ///
 /// One to three naturally aligned transfers in ascending address order, and the access's address, their first's. Two
@@ -184,8 +210,9 @@ impl Transfers {
         self.list.iter().take(self.len).copied()
     }
 
-    /// The little-endian value of the access, zero-extended: each transfer read by `read`, in order, its value masked
-    /// to its width, until a bus fault.
+    /// The value of the access, zero-extended, in the bus's byte lanes (the byte at offset `k` of the access is the
+    /// value's bits 8k to 8k + 7): each transfer read by `read`, in order, its value masked to its width, until a bus
+    /// fault.
     ///
     /// Generic and inlined, so that the engine's split, hot where firmware reads unaligned data, makes no call per
     /// transfer. One instance, `transfers::taken`'s in sim's unit tests, runs every arm (`FAILED_APPROACHES.md`, "llvm-cov
@@ -207,19 +234,20 @@ impl Transfers {
         Ok(value)
     }
 
-    /// Writes the low bytes of `value` of the access, little-endian: each transfer's bytes by `write`, in order, its
-    /// value masked to its width, until a bus fault. The transfers written before a fault stay written.
+    /// Writes the low bytes of `value` of the access, in the bus's byte lanes: each transfer's bytes by `write`, in
+    /// order, its value masked to its width, until a bus fault. The transfers written before a fault stay written.
     ///
-    /// Generic and inlined, as [`Transfers::read`].
+    /// Generic and inlined, as [`Transfers::read`]; generic over the answer of `write` too, which it drops, so that
+    /// host code passes `|t, v| bus.write(t, v, || at)` whatever the bus answers.
     ///
     /// # Errors
     /// [`FaultKind::Bus`] of a [`AccessKind::Write`] at the access's address for the first transfer `write` answers a
     /// [`BusFault`].
     #[inline]
-    pub fn write(
+    pub fn write<T>(
         self,
         value: u32,
-        mut write: impl FnMut(Transfer, u32) -> Result<(), BusFault>,
+        mut write: impl FnMut(Transfer, u32) -> Result<T, BusFault>,
     ) -> Result<(), Fault> {
         for transfer in self.transfers() {
             let bits = value >> self.shift(transfer) & mask(transfer.width());

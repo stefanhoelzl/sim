@@ -1,27 +1,11 @@
 //! The firmware loader, an adapter at the edge: an ELF32 little-endian executable's loadable segments and symbols.
 //!
-//! The segments go into the caller's [`Region`]s, the bytes of its models, at their physical addresses.
+//! [`parse`] checks the file and hands out its segments, each at its physical address with its file bytes, borrowed
+//! from the file; a machine's constructor copies each into the model that holds it.
 
 use object::LittleEndian as LE;
 use object::elf::{ET_EXEC, FileHeader32, PT_LOAD, SHN_UNDEF, SHT_SYMTAB, STB_LOCAL, STT_FUNC};
 use object::read::elf::{FileHeader, ProgramHeader, Sym};
-
-/// Bytes the loader writes into: a model's, at the guest address `base`.
-#[derive(Debug)]
-pub struct Region<'a> {
-    /// The guest address of the first byte.
-    pub base: u32,
-    /// The bytes, as the model holds them.
-    pub bytes: &'a mut [u8],
-}
-
-impl Region<'_> {
-    /// The offset in the region of the `len` bytes at `addr`, if it holds all of them.
-    fn holds(&self, addr: u32, len: usize) -> Option<usize> {
-        let offset = addr.checked_sub(self.base)? as usize;
-        (offset + len <= self.bytes.len()).then_some(offset)
-    }
-}
 
 /// The symbols of a loaded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +25,57 @@ impl Image {
     }
 }
 
-/// Why a file can't be loaded.
+/// A `PT_LOAD` segment with file bytes: the index of its program header, its physical address, and its file bytes,
+/// borrowed from the ELF file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment<'a> {
+    index: usize,
+    addr: u32,
+    bytes: &'a [u8],
+}
+
+impl<'a> Segment<'a> {
+    /// The index of its program header.
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    /// Its physical address, where its bytes are loaded.
+    #[must_use]
+    pub const fn addr(&self) -> u32 {
+        self.addr
+    }
+
+    /// Its file bytes.
+    #[must_use]
+    pub const fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+}
+
+/// A parsed firmware: its segments, borrowed from the ELF file, and its image of symbols.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Firmware<'a> {
+    segments: Vec<Segment<'a>>,
+    image: Image,
+}
+
+impl<'a> Firmware<'a> {
+    /// Each `PT_LOAD` segment that has file bytes, in the order of the program headers.
+    #[must_use]
+    pub fn segments(&self) -> &[Segment<'a>] {
+        &self.segments
+    }
+
+    /// The symbols.
+    #[must_use]
+    pub const fn image(&self) -> &Image {
+        &self.image
+    }
+}
+
+/// Why a file can't be parsed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ElfError {
     /// Not an ELF32 file, or a part of it is malformed or lies outside the file.
@@ -73,27 +107,18 @@ pub enum ElfError {
         /// The index of the program header.
         index: usize,
     },
-    /// No region holds all of the file bytes of the program header at `index`.
-    #[error("the segment of program header {index} at {addr:#010x} isn't inside one region")]
-    OutsideRegions {
-        /// The index of the program header.
-        index: usize,
-        /// The segment's physical address.
-        addr: u32,
-    },
 }
 
-/// Loads the ELF32 little-endian executable `elf` for the machine `machine` into `regions`.
+/// Parses the ELF32 little-endian executable `elf` for the machine `machine`: its loadable segments and its symbols.
 ///
-/// The machine is the file's `e_machine`, for example `EM_ARM`. The loader writes the file bytes of each `PT_LOAD`
-/// segment at its physical address into the first of `regions` that holds all of them, and returns the symbols. A
-/// segment without file bytes is skipped; the zeros of `.bss` are the regions' bytes as they were.
+/// The machine is the file's `e_machine`, for example `EM_ARM`. The firmware has the file bytes of each `PT_LOAD`
+/// segment at its physical address; a segment without file bytes is skipped, since the zeros of `.bss` are a model's
+/// bytes as they are.
 ///
 /// # Errors
-/// An [`ElfError`] for a file that isn't an ELF32 little-endian executable for `machine`, a malformed program
-/// header, or a segment that no region holds. The loader checks the file and every segment's place before it writes
-/// the first byte, so an error leaves `regions` as they were.
-pub fn load(elf: &[u8], machine: u16, regions: &mut [Region<'_>]) -> Result<Image, ElfError> {
+/// An [`ElfError`] for a file that isn't an ELF32 little-endian executable for `machine`, or whose program headers or
+/// symbol table are malformed.
+pub fn parse(elf: &[u8], machine: u16) -> Result<Firmware<'_>, ElfError> {
     let header = FileHeader32::<LE>::parse(elf).map_err(ElfError::Malformed)?;
     if header.is_big_endian() {
         return Err(ElfError::BigEndian);
@@ -111,27 +136,10 @@ pub fn load(elf: &[u8], machine: u16, regions: &mut [Region<'_>]) -> Result<Imag
     }
     let segments = segments(header, elf)?;
     let symbols = symbols(header, elf)?;
-    let mut places = Vec::with_capacity(segments.len());
-    for &Segment { index, addr, bytes } in &segments {
-        let place = regions
-            .iter()
-            .enumerate()
-            .find_map(|(k, region)| region.holds(addr, bytes.len()).map(|offset| (k, offset)))
-            .ok_or(ElfError::OutsideRegions { index, addr })?;
-        places.push(place);
-    }
-    for ((k, offset), segment) in places.into_iter().zip(&segments) {
-        let end = offset + segment.bytes.len();
-        regions[k].bytes[offset..end].copy_from_slice(segment.bytes);
-    }
-    Ok(Image { symbols })
-}
-
-/// The file bytes of a `PT_LOAD` segment, the index of its program header, and its physical address.
-struct Segment<'a> {
-    index: usize,
-    addr: u32,
-    bytes: &'a [u8],
+    Ok(Firmware {
+        segments,
+        image: Image { symbols },
+    })
 }
 
 /// Each `PT_LOAD` segment that has file bytes, every `PT_LOAD` header checked first.

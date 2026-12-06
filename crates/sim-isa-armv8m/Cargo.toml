@@ -16,6 +16,8 @@ dynasmrt.workspace = true
 arrayvec.workspace = true
 
 [dev-dependencies]
+# The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
+sim-model-bench.workspace = true
 # The test that writing a block allocates nothing counts the allocations; the sweeps take a test per combination.
 sim-test-support.workspace = true
 # The unit tests and the ISA vectors run on the translator.

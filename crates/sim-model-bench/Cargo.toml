@@ -1,26 +1,35 @@
 [package]
 name = "sim-model-bench"
-description = "The bench machine of membench-registers: the CPU-only machine's flash and SRAM and the bench peripherals, five targets at 0x4040_0000 among the dummy windows of the STM32U585's peripherals."
+description = "The benchmarks' machines: the CPU-only machine with its flash and SRAM models, and the bench machine of membench-registers, the bench peripherals at 0x4040_0000 among the dummy windows of the STM32U585's peripherals; their runners."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
 
 [dependencies]
-# The peripheral models use only sim's API (`sim::memory`).
+# The models use only sim's API (`sim::memory`); the constructor parses the ELF file with `sim::elf`.
 sim.workspace = true
-# The machine reuses the test machines' builder and the CPU-only machine's memories.
-sim-model-cortex-m = { workspace = true, features = ["testing"] }
+# The test machines run on the translator.
+sim-engine.workspace = true
+sim-isa-armv8m.workspace = true
+# The test machines' core.
+sim-model-cortex-m.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 # `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
-# The block-entry test reads the translator's seam; the runner `bench-machine-profile` its block map.
-sim-engine.workspace = true
-# The runner `bench-machine-profile` names the state's words.
-sim-isa-armv8m.workspace = true
 # The path test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
+
+# The runner of `./x bench-reference` (tools/bench/) on the CPU-only machine.
+[[example]]
+name = "bench"
+
+# The runner of `./x bench`, of the gate's speed check (tools/gate/speed.py), and of the translator's profile
+# (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
+[[example]]
+name = "profile"
 
 # The runner of `./x bench-reference` (tools/bench/) on the bench machine.
 [[example]]

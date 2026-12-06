@@ -2,12 +2,13 @@
 //! block gets, and each emitter against its effects, read through the emitter's seam.
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::memory::{Bus, BusFault, Chip, ExecutableMemory, Flash, MemoryMapped, Ram, Target, Width};
+use sim::memory::{Bus, BusFault, Chip, MemoryMapped, Peek, Target, Width};
 use sim::time::Cycles1;
 use sim::{
     AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapReg, Translate,
 };
 use sim::{AccessKind, Align, Fault, FaultKind, Fetch};
+use sim_model_bench::memory::{Flash, Ram};
 
 use super::effects::Writes;
 use super::{Colds, Effects, Emitter, Flags, Instance, Options, Site};
@@ -77,14 +78,14 @@ pub(super) fn chip(mut code: Vec<u8>, mut ram: Vec<u8>) -> Bus<Memories> {
 /// The tests' `Fetch`: it peeks `memory`, a bus, and records the address of each halfword it fetched, in place of the
 /// engine's fetch, which marks them in a core. Its list holds a block of the cap without an allocation.
 pub(crate) struct Recorder<'a> {
-    memory: &'a dyn ExecutableMemory,
+    memory: &'a dyn Peek,
     /// The address of each fetch, in order.
     pub(crate) fetched: Vec<u32>,
 }
 
 impl<'a> Recorder<'a> {
     /// A recorder of `memory` that fetched nothing yet.
-    pub(crate) fn new(memory: &'a dyn ExecutableMemory) -> Self {
+    pub(crate) fn new(memory: &'a dyn Peek) -> Self {
         Self {
             memory,
             fetched: Vec::with_capacity(256),

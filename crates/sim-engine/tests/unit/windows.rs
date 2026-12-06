@@ -1,18 +1,19 @@
-//! The marks of the translated halfwords by address (specs/planned/memory-access/bus.md, "How it works"): two
-//! executable windows in one 16 MB, each marked by a translated block and each changed by a write, and a window across
-//! a 16 MB line, marked and changed on each side of it; and a host's write through `bus_mut` into translated code. The
-//! marks are read through the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a
-//! change of code is the flush of the next run.
+//! The translated range of each target (specs/planned/memory-access/code-tracking.md, "How it works"): two windows with
+//! `peek` in one 16 MB, each widened by a translated block and each changed by a write, and a window across a 16 MB
+//! line, widened and changed on each side of it; and a host's write through `bus_mut` into translated code. The ranges
+//! are read through the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a change of
+//! code is the flush of the next run.
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use sim::memory::{Bus, Chip, ExecutableMemory, MemoryMapped, Ram, Target, Transfer, Width};
+use sim::memory::{Bus, Chip, MemoryMapped, Peek, Target, Transfer, Width};
 use sim::time::CycleAt;
 use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{marked, stats, write};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::Ram;
 
 use crate::{clock, isa};
 
@@ -106,7 +107,7 @@ fn core() -> Core<Armv8m, Bus<Three>> {
     )
 }
 
-/// Runs the BKPT at `pc` on `translator`: its block marks its halfword.
+/// Runs the BKPT at `pc` on `translator`: its block widens its target's range over its halfword.
 fn translate(
     translator: &mut Translator<Armv8m, Three>,
     core: &mut Core<Armv8m, Bus<Three>>,
@@ -118,7 +119,7 @@ fn translate(
     assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
 }
 
-/// The halfword of the probe, a BKPT the tests run to read the key: never written, never one they mark.
+/// The halfword of the probe, a BKPT the tests run to read the key: never written.
 const PROBE: u32 = LOW + 0xF0;
 
 /// Writes the halfword `value` at `addr` as the core does, through its write, and gives whether it changed translated
@@ -156,11 +157,11 @@ fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
     assert_eq!(stats(&translator).flushes, 1);
 }
 
-/// Each of two executable windows in one 16 MB is marked by a block translated from it, the other window's halfword at
-/// the same offset not; a write that changes the other's halfword keeps the code, one that changes the marked halfword
-/// changes it and clears the mark. The area of the 16 MB starts at the lower window's base, below the higher one.
+/// Each of two windows with `peek` in one 16 MB is widened by a block translated from it, the other window's halfword at
+/// the same offset not; a write to the other's halfword or past the range keeps the code, one to the fetched halfword
+/// changes it and empties the range (a range per target, its start on a word).
 #[test]
-fn two_executable_windows_in_one_16_mb_are_each_marked_and_each_changed() {
+fn two_windows_in_one_16_mb_have_each_its_range_and_are_each_changed() {
     for (window, other) in [(LOW, HIGH), (HIGH, LOW)] {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
@@ -168,7 +169,7 @@ fn two_executable_windows_in_one_16_mb_are_each_marked_and_each_changed() {
         let label = format!("{window:#x}");
         assert!(marked(&core, window + 0x42), "{label}");
         assert!(
-            !marked(&core, window + 0x40) && !marked(&core, window + 0x44),
+            !marked(&core, window + 0x3E) && !marked(&core, window + 0x44),
             "{label}"
         );
         assert!(!marked(&core, other + 0x42), "{label}");
@@ -177,7 +178,7 @@ fn two_executable_windows_in_one_16_mb_are_each_marked_and_each_changed() {
             "{label}"
         );
         assert!(
-            !changes(&mut translator, &mut core, window + 0x40, 0),
+            !changes(&mut translator, &mut core, window + 0x3C, 0),
             "{label}"
         );
         assert!(
@@ -188,22 +189,22 @@ fn two_executable_windows_in_one_16_mb_are_each_marked_and_each_changed() {
     }
 }
 
-/// A window across a 16 MB line is marked by a block on each side of the line, the last halfword below it and the
+/// A window across a 16 MB line is widened by a block on each side of the line, the last halfword below it and the
 /// first above it, and a write that changes either changes the code; a write beside them keeps it.
 #[test]
-fn a_window_across_two_16_mb_is_marked_and_changed_on_each_side_of_the_line() {
+fn a_window_across_two_16_mb_is_widened_and_changed_on_each_side_of_the_line() {
     let line = ACROSS + 0x80;
-    for (mark, beside) in [(line - 2, line), (line, line - 2)] {
+    for (fetched, beside) in [(line - 2, line), (line, line - 2)] {
         let mut translator = Translator::new().unwrap();
         let mut core = core();
-        translate(&mut translator, &mut core, mark);
-        let label = format!("{mark:#x}");
-        assert!(marked(&core, mark) && !marked(&core, beside), "{label}");
+        translate(&mut translator, &mut core, fetched);
+        let label = format!("{fetched:#x}");
+        assert!(marked(&core, fetched) && !marked(&core, beside), "{label}");
         assert!(!changes(&mut translator, &mut core, beside, 0), "{label}");
-        assert!(changes(&mut translator, &mut core, mark, 0), "{label}");
-        assert!(!marked(&core, mark), "{label}");
+        assert!(changes(&mut translator, &mut core, fetched, 0), "{label}");
+        assert!(!marked(&core, fetched), "{label}");
     }
-    // Both sides marked: a change on either side clears the other.
+    // Both sides fetched: a change on either side empties the range of both.
     let mut translator = Translator::new().unwrap();
     let mut core = core();
     translate(&mut translator, &mut core, line - 2);
@@ -213,7 +214,7 @@ fn a_window_across_two_16_mb_is_marked_and_changed_on_each_side_of_the_line() {
     assert!(!marked(&core, line - 2) && !marked(&core, line));
 }
 
-/// A chip of one RAM without `peek`: no executable window, so no area of marks.
+/// A chip of one RAM without `peek`: nothing is fetched from it, so it has no range.
 struct DataOnly;
 
 impl Chip for DataOnly {
@@ -230,10 +231,10 @@ impl Chip for DataOnly {
 // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_data = DataOnly::TARGETS);
 
-/// A core whose chip has no executable memory has no area of marks: its writes reach the bus, and no halfword is
-/// marked, in its window's 16 MB or any other (the flags guard the areas).
+/// A core whose chip has no target with `peek` has no range: its writes reach the bus, and no byte lies in a
+/// translated range, in its window's 16 MB or any other.
 #[test]
-fn a_core_without_executable_memory_writes_and_marks_nothing() {
+fn a_core_without_peek_writes_and_widens_no_range() {
     let mut core = Core::new(
         isa(48),
         Armv8mState::default(),

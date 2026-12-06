@@ -109,7 +109,7 @@ macro_rules! test_routes {
                         },
                         write: |seen, access, _| {
                             seen.push((access.offset(), access.width().bytes()));
-                            Ok(WriteResponse::new())
+                            Ok(WriteResponse::Accepted)
                         },
                     }; WINDOWS.len()];
                     let mut k = 0;

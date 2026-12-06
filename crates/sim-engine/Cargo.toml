@@ -14,6 +14,8 @@ libc.workspace = true
 memmap2.workspace = true
 
 [dev-dependencies]
+# The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
+sim-model-bench.workspace = true
 # The tests run the Armv8-M ISA on the translator.
 sim-isa-armv8m.workspace = true
 # The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.

@@ -1,6 +1,7 @@
 // Chips of two types don't compare, even of one state and one window: the windows are the type's
 // (specs/planned/memory-access/chip-type.md, Decision 7).
-use sim::memory::{Chip, MemoryMapped, Ram, Bus, Target};
+use sim::memory::{Chip, MemoryMapped, Bus, Target};
+use sim_model_bench::memory::Ram;
 
 const WINDOW: &[Target<Ram>] = &[Target { base: 0, size: 4, peek: None, read: Ram::read, write: Ram::write }];
 

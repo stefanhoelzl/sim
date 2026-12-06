@@ -1,6 +1,7 @@
 # Feature 12: the bus and its master
 
-Status: built, on memory-access, measured ([Changes by the author](#changes-by-the-author)); agreed by the human
+Status: built, on memory-access, measured ([Changes by the author](#changes-by-the-author)); its marks replaced by
+feature 14's range per target ([code-tracking.md](code-tracking.md)); agreed by the human
 (2026-12-05; [Decisions](#decisions)); its prototype is measured ([Speed](#speed)); its design read's findings are in
 ([Changes](#changes-after-the-design-read)). Milestone: [memory-access](README.md). It
 reshapes the path of features 8 to 11 ([slow-path.md](slow-path.md), [chip-type.md](chip-type.md),
@@ -406,7 +407,9 @@ Decision 1 of code-in-ram, and `Written`. memory.rs's, native.rs's, and sim-engi
 
 ## Decisions
 The human's, 2026-12-05: 1 to 5 as the draft recommended; 6 with the name and the third case the human chose.
-1. **No hook, no answer.** The core tests its own marks before its write; the bus calls nothing of the core.
+1. **No hook, no answer.** The core tests its own marks before its write; the bus calls nothing of the core. Replaced
+   by feature 14 ([code-tracking.md](code-tracking.md#decisions)): the bus answers the id of a target with `peek` that
+   accepted the write, and the core tests its range of that target after the write.
    Recommended. Why: one writer, no route needed by address, -4.38 % over the 55 in the prototype; the hook waits for a
    second master.
 2. **The code tracking in `Core`, in sim-engine, its bus private** behind `Core::new`, `bus`, and `bus_mut`, which
@@ -416,7 +419,9 @@ The human's, 2026-12-05: 1 to 5 as the draft recommended; 6 with the name and th
    included; `Code` and `CodeKey` private to the crate that uses them; 28 literals and 75 uses of `core.soc` change.
 3. **The marks by address**, a second view of the description beside the route's, cut by the one function `parts`: a
    flag and an area per 16 MB, the bits of each area's executable parts. Recommended. Why: no route from the bus;
-   equal memory and cost for every chip today; no design without the table found at equal cost.
+   equal memory and cost for every chip today; no design without the table found at equal cost. Replaced by feature
+   14 ([code-tracking.md](code-tracking.md#decisions)): one translated range per target; the marks, their flag and
+   areas, and `parts` are gone.
 4. **The names**: `Bus`, `Transfer`, `Transfers`, `Fetch`, `parts`; `Alignment`, `Transfers`, `Align`, and the faults in
    `sim::exec`. Recommended. Why: the human's terms, one term per concept, the core's items beside `Translate::align`.
 5. **The instant as a closure** in the one `read` and `write`, for host code too. Recommended. Why: feature 10's

@@ -5,10 +5,11 @@
 //! each.
 
 use sim::Transfers;
-use sim::memory::{Bus, ExecutableMemory, Flash, MemoryMapped, Ram, Target};
+use sim::memory::{Bus, MemoryMapped, Peek, Target};
 use sim::time::{CycleAt, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Exception, ExecutionState};
+use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{CortexM, CortexMConfig, Stop, StopReason};
 

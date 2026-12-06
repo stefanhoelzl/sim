@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use sim_model_cortex_m::testing::CpuOnly;
+use sim_model_bench::cpu_only::CpuOnly;
 
 #[path = "shared/halt.rs"]
 mod halt;

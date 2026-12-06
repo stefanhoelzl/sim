@@ -4,14 +4,14 @@
 //! Each count and instant is worked out by hand from the test's costs (main.rs, `cost`) at 160 MHz, 6 250 ps a cycle.
 
 use sim::memory::{
-    Access, Bus, BusFault, ExecutableMemory, Flash, MemoryMapped, Ram, ReadResponse, Target, Width,
-    WriteResponse,
+    Access, Bus, BusFault, MemoryMapped, Peek, ReadResponse, Target, Width, WriteResponse,
 };
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_model_bench::memory::{Flash, Ram};
 use sim_test_support::allocations;
 
 use crate::{B_SELF, CODE, RAM, isa, run};

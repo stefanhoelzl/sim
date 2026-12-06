@@ -27,9 +27,9 @@ bench = true
 coverage-exempt-files = ["crates/sim-test-support/src/watchdog/abort.rs"]
 
 [workspace.metadata.gate.speed.cpu-only]
-package = "sim-model-cortex-m"
+package = "sim-model-bench"
 example = "profile"
-features = ["testing"]
+features = []
 
 [workspace.metadata.gate.speed.bench]
 package = "sim-model-bench"

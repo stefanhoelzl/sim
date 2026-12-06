@@ -1,6 +1,7 @@
 // A description is sorted by base, its windows apart: two windows that overlap don't compile once a bus reads the chip
 // (specs/planned/memory-access/route.md, Decision 7).
-use sim::memory::{Bus, Chip, MemoryMapped, Ram, Target, Transfer, Width};
+use sim::memory::{Bus, Chip, MemoryMapped, Target, Transfer, Width};
+use sim_model_bench::memory::Ram;
 use sim::time::Instant;
 
 struct Overlapping;
