@@ -321,7 +321,7 @@
  {
   "benchmark": "coremark",
   "cycles": 1306050440,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17142482,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -361,58 +361,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3314.977,
-    "load1": 13.486328125,
-    "memory": 3792896,
-    "others_percent": 640.6037184133357,
-    "siblings_percent": 201.06540066987907,
-    "temperature": 100.125,
-    "window_s": 0.6415822889975971
+    "clock_mhz": 4890.75,
+    "load1": 1.46044921875,
+    "memory": 3653632,
+    "others_percent": 15.993567259136695,
+    "siblings_percent": 0.0,
+    "temperature": 83.0,
+    "window_s": 0.2501005520025501
    },
    {
-    "clock_mhz": 3342.843,
-    "load1": 13.486328125,
-    "memory": 3780608,
-    "others_percent": 601.4702700812464,
-    "siblings_percent": 199.95687170254206,
-    "temperature": 100.125,
-    "window_s": 0.6251348049991066
+    "clock_mhz": 4765.959,
+    "load1": 1.46044921875,
+    "memory": 3706880,
+    "others_percent": 50.397879045501796,
+    "siblings_percent": 19.383799632885303,
+    "temperature": 83.125,
+    "window_s": 0.25794736298848875
    },
    {
-    "clock_mhz": 3243.624,
-    "load1": 13.486328125,
-    "memory": 3768320,
-    "others_percent": 560.8204015449872,
-    "siblings_percent": 197.38371674488374,
-    "temperature": 100.0,
-    "window_s": 0.638350528999581
+    "clock_mhz": 4890.612,
+    "load1": 1.46044921875,
+    "memory": 3706880,
+    "others_percent": 27.878756514853148,
+    "siblings_percent": 0.0,
+    "temperature": 83.375,
+    "window_s": 0.25108723899757024
    },
    {
-    "clock_mhz": 3293.57,
-    "load1": 13.486328125,
-    "memory": 3915776,
-    "others_percent": 586.8490128104842,
-    "siblings_percent": 202.36172855533937,
-    "temperature": 100.125,
-    "window_s": 0.6424139629962156
+    "clock_mhz": 4890.86,
+    "load1": 1.46044921875,
+    "memory": 3694592,
+    "others_percent": 15.459241065665122,
+    "siblings_percent": 3.8648102664162804,
+    "temperature": 83.75,
+    "window_s": 0.25874491399736144
    },
    {
-    "clock_mhz": 3407.332,
-    "load1": 13.486328125,
-    "memory": 3723264,
-    "others_percent": 581.2262957114032,
-    "siblings_percent": 171.13885373724648,
-    "temperature": 100.125,
-    "window_s": 0.619380098003603
+    "clock_mhz": 4855.114,
+    "load1": 1.46044921875,
+    "memory": 3715072,
+    "others_percent": 31.551126789214344,
+    "siblings_percent": 7.887781697303586,
+    "temperature": 84.0,
+    "window_s": 0.25355671299621463
    },
    {
-    "clock_mhz": 3144.065,
-    "load1": 13.486328125,
-    "memory": 3780608,
-    "others_percent": 539.3638467817068,
-    "siblings_percent": 197.5576880653926,
-    "temperature": 100.125,
-    "window_s": 0.6377883909954107
+    "clock_mhz": 4815.878,
+    "load1": 1.42333984375,
+    "memory": 3694592,
+    "others_percent": 48.08320144032731,
+    "siblings_percent": 8.01386690672122,
+    "temperature": 84.0,
+    "window_s": 0.24956740900233854
    }
   ],
   "simulator": "sim"
@@ -809,7 +809,7 @@
  {
   "benchmark": "embench-aha-mont64",
   "cycles": 2373030099,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 10892118,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -849,58 +849,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3268.649,
-    "load1": 13.486328125,
-    "memory": 3301376,
-    "others_percent": 575.3363921649726,
-    "siblings_percent": 202.03434805080144,
-    "temperature": 100.125,
-    "window_s": 0.9750817219974124
+    "clock_mhz": 4940.699,
+    "load1": 1.42333984375,
+    "memory": 3284992,
+    "others_percent": 22.736104993656898,
+    "siblings_percent": 2.8420131242071123,
+    "temperature": 83.875,
+    "window_s": 0.3518632589984918
    },
    {
-    "clock_mhz": 3119.388,
-    "load1": 13.046875,
-    "memory": 3325952,
-    "others_percent": 598.7403639191472,
-    "siblings_percent": 200.25781271998642,
-    "temperature": 100.125,
-    "window_s": 0.983731907006586
+    "clock_mhz": 4940.558,
+    "load1": 1.42333984375,
+    "memory": 3219456,
+    "others_percent": 25.67781009193547,
+    "siblings_percent": 0.0,
+    "temperature": 83.75,
+    "window_s": 0.3504971789952833
    },
    {
-    "clock_mhz": 3093.549,
-    "load1": 13.046875,
-    "memory": 3289088,
-    "others_percent": 557.9918966859439,
-    "siblings_percent": 198.6411224338154,
-    "temperature": 100.125,
-    "window_s": 1.0018066630000249
+    "clock_mhz": 4890.73,
+    "load1": 1.42333984375,
+    "memory": 3260416,
+    "others_percent": 45.220772176710334,
+    "siblings_percent": 2.826298261044396,
+    "temperature": 83.5,
+    "window_s": 0.3538196989975404
    },
    {
-    "clock_mhz": 3142.505,
-    "load1": 13.046875,
-    "memory": 3215360,
-    "others_percent": 580.3873274112017,
-    "siblings_percent": 201.2551503107144,
-    "temperature": 100.125,
-    "window_s": 0.9838257539959159
+    "clock_mhz": 4942.016,
+    "load1": 1.42333984375,
+    "memory": 3198976,
+    "others_percent": 23.674357133986092,
+    "siblings_percent": 0.0,
+    "temperature": 83.375,
+    "window_s": 0.38015815800463315
    },
    {
-    "clock_mhz": 3069.194,
-    "load1": 13.046875,
-    "memory": 3289088,
-    "others_percent": 587.3514163106039,
-    "siblings_percent": 198.5124995892982,
-    "temperature": 100.125,
-    "window_s": 0.9772684359995765
+    "clock_mhz": 4840.113,
+    "load1": 1.42333984375,
+    "memory": 3309568,
+    "others_percent": 31.569060935803645,
+    "siblings_percent": 0.0,
+    "temperature": 83.375,
+    "window_s": 0.38011900399578735
    },
    {
-    "clock_mhz": 3317.733,
-    "load1": 13.046875,
-    "memory": 3256320,
-    "others_percent": 591.1457562705815,
-    "siblings_percent": 127.13980419790079,
-    "temperature": 100.125,
-    "window_s": 0.9202468160001445
+    "clock_mhz": 4913.147,
+    "load1": 1.42333984375,
+    "memory": 3211264,
+    "others_percent": 14.106908017345479,
+    "siblings_percent": 2.8213816034690957,
+    "temperature": 83.5,
+    "window_s": 0.354436280002119
    }
   ],
   "simulator": "sim"
@@ -1297,7 +1297,7 @@
  {
   "benchmark": "embench-crc32",
   "cycles": 2821728032,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16394479,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -1337,58 +1337,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4217.112,
-    "load1": 5.52783203125,
-    "memory": 3059712,
-    "others_percent": 160.96293568227625,
-    "siblings_percent": 0.0,
-    "temperature": 98.0,
-    "window_s": 0.534284490000573
-   },
-   {
-    "clock_mhz": 4217.071,
-    "load1": 5.52783203125,
-    "memory": 3239936,
-    "others_percent": 155.1315917557631,
-    "siblings_percent": 5.607165967075775,
-    "temperature": 98.625,
-    "window_s": 0.5350296420001541
-   },
-   {
-    "clock_mhz": 4241.994,
-    "load1": 5.52783203125,
-    "memory": 3239936,
-    "others_percent": 181.49816338830755,
-    "siblings_percent": 21.99977738040091,
-    "temperature": 99.125,
-    "window_s": 0.5454600650045904
-   },
-   {
-    "clock_mhz": 4241.955,
-    "load1": 5.3251953125,
-    "memory": 3145728,
-    "others_percent": 271.9747479939975,
-    "siblings_percent": 7.607685258573356,
-    "temperature": 99.5,
-    "window_s": 0.5257841069978895
-   },
-   {
-    "clock_mhz": 4241.84,
-    "load1": 5.3251953125,
+    "clock_mhz": 4741.003,
+    "load1": 1.42333984375,
     "memory": 3170304,
-    "others_percent": 233.88332759727825,
-    "siblings_percent": 11.408942809623328,
-    "temperature": 99.75,
-    "window_s": 0.5259032410031068
+    "others_percent": 25.409347552951267,
+    "siblings_percent": 0.0,
+    "temperature": 84.625,
+    "window_s": 0.47226714401040226
    },
    {
-    "clock_mhz": 4288.179,
-    "load1": 5.3251953125,
-    "memory": 3227648,
-    "others_percent": 302.24754186316306,
-    "siblings_percent": 25.187295155263595,
-    "temperature": 99.875,
-    "window_s": 0.5558357860063552
+    "clock_mhz": 4815.895,
+    "load1": 1.42333984375,
+    "memory": 3092480,
+    "others_percent": 38.6419786662218,
+    "siblings_percent": 14.236518455976457,
+    "temperature": 85.625,
+    "window_s": 0.4916932480118703
+   },
+   {
+    "clock_mhz": 4790.807,
+    "load1": 1.42333984375,
+    "memory": 3063808,
+    "others_percent": 17.07274755102844,
+    "siblings_percent": 0.0,
+    "temperature": 86.625,
+    "window_s": 0.46858304300985765
+   },
+   {
+    "clock_mhz": 4737.739,
+    "load1": 1.42333984375,
+    "memory": 3108864,
+    "others_percent": 31.840324998166956,
+    "siblings_percent": 2.1226883332111304,
+    "temperature": 87.25,
+    "window_s": 0.4711007190053351
+   },
+   {
+    "clock_mhz": 4741.01,
+    "load1": 1.42333984375,
+    "memory": 3117056,
+    "others_percent": 19.174349649325837,
+    "siblings_percent": 4.260966588739075,
+    "temperature": 87.75,
+    "window_s": 0.46937706699827686
+   },
+   {
+    "clock_mhz": 4840.85,
+    "load1": 1.42333984375,
+    "memory": 3080192,
+    "others_percent": 27.704127007861473,
+    "siblings_percent": 0.0,
+    "temperature": 88.125,
+    "window_s": 0.46924416699039284
    }
   ],
   "simulator": "sim"
@@ -1785,7 +1785,7 @@
  {
   "benchmark": "embench-cubic",
   "cycles": 2868654048,
-  "date": "2026-12-06T23:20:20Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17638034,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -1825,58 +1825,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4167.071,
-    "load1": 4.45654296875,
-    "memory": 3993600,
-    "others_percent": 392.50769015145937,
-    "siblings_percent": 87.22393114476876,
-    "temperature": 98.625,
-    "window_s": 0.8483910210052272
+    "clock_mhz": 4840.833,
+    "load1": 1.38916015625,
+    "memory": 4001792,
+    "others_percent": 25.468715617124843,
+    "siblings_percent": 0.0,
+    "temperature": 87.5,
+    "window_s": 0.6282217069965554
    },
    {
-    "clock_mhz": 4142.163,
-    "load1": 4.45654296875,
-    "memory": 3969024,
-    "others_percent": 263.27697907166885,
-    "siblings_percent": 14.480233848941786,
-    "temperature": 99.25,
-    "window_s": 0.7596562399994582
+    "clock_mhz": 4765.959,
+    "load1": 1.38916015625,
+    "memory": 4050944,
+    "others_percent": 23.710766997019046,
+    "siblings_percent": 1.5807177998012698,
+    "temperature": 87.0,
+    "window_s": 0.6326239890040597
    },
    {
-    "clock_mhz": 4192.096,
-    "load1": 4.45654296875,
-    "memory": 3960832,
-    "others_percent": 314.8243603231603,
-    "siblings_percent": 18.519080019009433,
-    "temperature": 99.625,
-    "window_s": 0.7559770779989776
+    "clock_mhz": 4790.76,
+    "load1": 1.38916015625,
+    "memory": 4009984,
+    "others_percent": 20.40423290397794,
+    "siblings_percent": 1.5695563772290728,
+    "temperature": 86.625,
+    "window_s": 0.6371227019990329
    },
    {
-    "clock_mhz": 4297.65,
-    "load1": 4.45654296875,
-    "memory": 3915776,
-    "others_percent": 240.85417932098494,
-    "siblings_percent": 29.9440331047711,
-    "temperature": 99.875,
-    "window_s": 0.7680996050039539
+    "clock_mhz": 4790.631,
+    "load1": 1.38916015625,
+    "memory": 3956736,
+    "others_percent": 29.659564444012894,
+    "siblings_percent": 7.80514853789813,
+    "temperature": 86.375,
+    "window_s": 0.6406027990014991
    },
    {
-    "clock_mhz": 4182.919,
-    "load1": 4.33984375,
-    "memory": 3977216,
-    "others_percent": 264.4108907400916,
-    "siblings_percent": 8.85586715397436,
-    "temperature": 100.0,
-    "window_s": 0.7904364279966103
+    "clock_mhz": 4815.975,
+    "load1": 1.38916015625,
+    "memory": 4063232,
+    "others_percent": 23.958594259153312,
+    "siblings_percent": 0.0,
+    "temperature": 86.625,
+    "window_s": 0.6260801379976328
    },
    {
-    "clock_mhz": 4191.666,
-    "load1": 4.33984375,
-    "memory": 4059136,
-    "others_percent": 291.26873876952635,
-    "siblings_percent": 24.379321747229078,
-    "temperature": 100.125,
-    "window_s": 0.7793489989999216
+    "clock_mhz": 4815.908,
+    "load1": 1.38916015625,
+    "memory": 4124672,
+    "others_percent": 45.196109060725355,
+    "siblings_percent": 0.0,
+    "temperature": 86.25,
+    "window_s": 0.7301513489946956
    }
   ],
   "simulator": "sim"
@@ -2273,7 +2273,7 @@
  {
   "benchmark": "embench-edn",
   "cycles": 2853460845,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17970602,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -2313,58 +2313,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3469.49,
-    "load1": 11.75634765625,
+    "clock_mhz": 4715.995,
+    "load1": 1.38916015625,
+    "memory": 3256320,
+    "others_percent": 76.20965759570004,
+    "siblings_percent": 0.0,
+    "temperature": 87.375,
+    "window_s": 0.5642329510010313
+   },
+   {
+    "clock_mhz": 4808.238,
+    "load1": 1.38916015625,
+    "memory": 3264512,
+    "others_percent": 28.40677660429523,
+    "siblings_percent": 0.0,
+    "temperature": 88.125,
+    "window_s": 0.5632458839972969
+   },
+   {
+    "clock_mhz": 4749.351,
+    "load1": 1.35791015625,
+    "memory": 3354624,
+    "others_percent": 24.816440720547238,
+    "siblings_percent": 0.0,
+    "temperature": 88.75,
+    "window_s": 0.5641421409964096
+   },
+   {
+    "clock_mhz": 4812.56,
+    "load1": 1.35791015625,
     "memory": 3330048,
-    "others_percent": 382.15748232312774,
-    "siblings_percent": 141.3304298532277,
-    "temperature": 100.25,
-    "window_s": 0.8844521319988417
+    "others_percent": 14.392198746150964,
+    "siblings_percent": 1.7990248432688705,
+    "temperature": 89.0,
+    "window_s": 0.5558566929976223
    },
    {
-    "clock_mhz": 3376.431,
-    "load1": 11.75634765625,
-    "memory": 3301376,
-    "others_percent": 483.7816528776865,
-    "siblings_percent": 80.83755125205559,
-    "temperature": 100.25,
-    "window_s": 0.8040817540022545
+    "clock_mhz": 4711.505,
+    "load1": 1.35791015625,
+    "memory": 3297280,
+    "others_percent": 35.49838926539474,
+    "siblings_percent": 1.774919463269737,
+    "temperature": 89.0,
+    "window_s": 0.5634058449941222
    },
    {
-    "clock_mhz": 3567.624,
-    "load1": 11.375,
-    "memory": 3231744,
-    "others_percent": 519.6478684107648,
-    "siblings_percent": 101.0786377457348,
-    "temperature": 100.25,
-    "window_s": 0.7716764069991768
-   },
-   {
-    "clock_mhz": 3618.069,
-    "load1": 11.375,
-    "memory": 3428352,
-    "others_percent": 439.16006018727904,
-    "siblings_percent": 15.921210641230656,
-    "temperature": 100.25,
-    "window_s": 0.7537115279992577
-   },
-   {
-    "clock_mhz": 3592.773,
-    "load1": 11.375,
-    "memory": 3330048,
-    "others_percent": 479.1748270018462,
-    "siblings_percent": 92.70139704940348,
-    "temperature": 100.125,
-    "window_s": 0.7658999999985099
-   },
-   {
-    "clock_mhz": 3568.232,
-    "load1": 11.375,
-    "memory": 3428352,
-    "others_percent": 445.618456141032,
-    "siblings_percent": 105.77317200710212,
-    "temperature": 100.125,
-    "window_s": 1.0210528619936667
+    "clock_mhz": 4766.022,
+    "load1": 1.35791015625,
+    "memory": 3342336,
+    "others_percent": 26.96126296836583,
+    "siblings_percent": 1.7974175312243885,
+    "temperature": 89.125,
+    "window_s": 0.556353759006015
    }
   ],
   "simulator": "sim"
@@ -2761,7 +2761,7 @@
  {
   "benchmark": "embench-huffbench",
   "cycles": 2552286032,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 12530634,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -2801,58 +2801,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3590.97,
-    "load1": 11.375,
+    "clock_mhz": 4765.918,
+    "load1": 1.35791015625,
     "memory": 3301376,
-    "others_percent": 508.903906632035,
-    "siblings_percent": 103.78961253679661,
-    "temperature": 100.125,
-    "window_s": 0.5973622839956079
+    "others_percent": 34.27948294087936,
+    "siblings_percent": 0.0,
+    "temperature": 88.875,
+    "window_s": 0.43757952901069075
    },
    {
-    "clock_mhz": 3392.727,
-    "load1": 11.375,
-    "memory": 3235840,
-    "others_percent": 458.51734511890857,
-    "siblings_percent": 35.04591172883377,
-    "temperature": 100.125,
-    "window_s": 0.6848159689980093
+    "clock_mhz": 4815.909,
+    "load1": 1.35791015625,
+    "memory": 3395584,
+    "others_percent": 25.354316430403617,
+    "siblings_percent": 0.0,
+    "temperature": 88.5,
+    "window_s": 0.43385117599973455
    },
    {
-    "clock_mhz": 3692.499,
-    "load1": 11.375,
-    "memory": 3334144,
-    "others_percent": 428.547629683219,
-    "siblings_percent": 108.86891285254987,
-    "temperature": 100.125,
-    "window_s": 1.0103894410058274
+    "clock_mhz": 4765.419,
+    "load1": 1.35791015625,
+    "memory": 3297280,
+    "others_percent": 20.665887596200623,
+    "siblings_percent": 2.2962097329111804,
+    "temperature": 88.375,
+    "window_s": 0.4355002880038228
    },
    {
-    "clock_mhz": 3368.276,
-    "load1": 11.0244140625,
-    "memory": 3473408,
-    "others_percent": 494.6068344654069,
-    "siblings_percent": 104.72131674349008,
-    "temperature": 100.125,
-    "window_s": 0.6206950220002909
+    "clock_mhz": 4740.983,
+    "load1": 1.35791015625,
+    "memory": 3280896,
+    "others_percent": 282.2501006479053,
+    "siblings_percent": 47.40078026148028,
+    "temperature": 87.875,
+    "window_s": 0.4641273809975246
    },
    {
-    "clock_mhz": 3692.895,
-    "load1": 11.0244140625,
-    "memory": 3313664,
-    "others_percent": 391.95133387307084,
-    "siblings_percent": 106.44363635639236,
-    "temperature": 100.125,
-    "window_s": 1.0052268380022724
+    "clock_mhz": 4839.72,
+    "load1": 1.35791015625,
+    "memory": 3231744,
+    "others_percent": 34.2541300989025,
+    "siblings_percent": 4.567217346520334,
+    "temperature": 88.0,
+    "window_s": 0.43790339899715036
    },
    {
-    "clock_mhz": 3742.772,
-    "load1": 11.0244140625,
-    "memory": 3313664,
-    "others_percent": 359.17185582025735,
-    "siblings_percent": 201.216725949724,
-    "temperature": 100.125,
-    "window_s": 0.9939531570053077
+    "clock_mhz": 4741.064,
+    "load1": 1.40966796875,
+    "memory": 3284992,
+    "others_percent": 25.141187481012167,
+    "siblings_percent": 2.2855624982738334,
+    "temperature": 87.875,
+    "window_s": 0.4375290549942292
    }
   ],
   "simulator": "sim"
@@ -3249,7 +3249,7 @@
  {
   "benchmark": "embench-matmult-int",
   "cycles": 3449337632,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:58Z",
   "instructions": 19172738,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -3289,58 +3289,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3667.529,
-    "load1": 11.0244140625,
-    "memory": 3145728,
-    "others_percent": 385.70214297129013,
-    "siblings_percent": 197.66309438259972,
-    "temperature": 100.125,
-    "window_s": 1.350783264999336
+    "clock_mhz": 4691.17,
+    "load1": 1.07958984375,
+    "memory": 3198976,
+    "others_percent": 34.8875978002496,
+    "siblings_percent": 3.3226283619285333,
+    "temperature": 95.75,
+    "window_s": 0.6019331029965542
    },
    {
-    "clock_mhz": 3491.534,
-    "load1": 11.0244140625,
+    "clock_mhz": 4615.628,
+    "load1": 1.07958984375,
     "memory": 3203072,
-    "others_percent": 416.08610146374383,
-    "siblings_percent": 201.12042732748387,
-    "temperature": 100.125,
-    "window_s": 1.3723121199946036
+    "others_percent": 33.28705400929023,
+    "siblings_percent": 3.3287054009290227,
+    "temperature": 96.75,
+    "window_s": 0.6008341859997017
    },
    {
-    "clock_mhz": 3567.794,
-    "load1": 10.62158203125,
-    "memory": 3108864,
-    "others_percent": 436.65191592319826,
-    "siblings_percent": 198.15062191234244,
-    "temperature": 100.125,
-    "window_s": 1.3878331410014653
+    "clock_mhz": 4616.385,
+    "load1": 1.07958984375,
+    "memory": 3096576,
+    "others_percent": 36.2815113338886,
+    "siblings_percent": 4.947478818257536,
+    "temperature": 97.375,
+    "window_s": 0.6063694479962578
    },
    {
-    "clock_mhz": 3642.837,
-    "load1": 10.62158203125,
-    "memory": 3178496,
-    "others_percent": 285.48920325163505,
-    "siblings_percent": 123.90521257875531,
-    "temperature": 100.0,
-    "window_s": 1.3800872170031653
+    "clock_mhz": 4611.61,
+    "load1": 1.07958984375,
+    "memory": 3153920,
+    "others_percent": 39.39392175674074,
+    "siblings_percent": 8.207067032654322,
+    "temperature": 97.75,
+    "window_s": 0.609231041991734
    },
    {
-    "clock_mhz": 3617.94,
-    "load1": 10.62158203125,
-    "memory": 3239936,
-    "others_percent": 299.7361865347176,
-    "siblings_percent": 199.08947684046194,
-    "temperature": 100.0,
-    "window_s": 1.361197006997827
+    "clock_mhz": 4616.225,
+    "load1": 1.07958984375,
+    "memory": 3256320,
+    "others_percent": 41.47137031169738,
+    "siblings_percent": 3.31770962493579,
+    "temperature": 98.25,
+    "window_s": 0.6028255109995371
    },
    {
-    "clock_mhz": 3624.93,
-    "load1": 10.17138671875,
-    "memory": 3125248,
-    "others_percent": 312.99333226571054,
-    "siblings_percent": 200.31573265005474,
-    "temperature": 100.0,
-    "window_s": 1.3578564019990154
+    "clock_mhz": 4614.168,
+    "load1": 1.07958984375,
+    "memory": 3207168,
+    "others_percent": 52.749169164419044,
+    "siblings_percent": 3.2968230727761902,
+    "temperature": 98.375,
+    "window_s": 0.6066446260083467
    }
   ],
   "simulator": "sim"
@@ -3737,7 +3737,7 @@
  {
   "benchmark": "embench-minver",
   "cycles": 2752911049,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 15800600,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -3777,58 +3777,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3891.528,
-    "load1": 10.17138671875,
+    "clock_mhz": 4691.188,
+    "load1": 1.40966796875,
     "memory": 3379200,
-    "others_percent": 370.61671249347285,
-    "siblings_percent": 138.3466495266731,
-    "temperature": 100.125,
-    "window_s": 0.7878759649975109
+    "others_percent": 24.30588036531599,
+    "siblings_percent": 6.076470091328997,
+    "temperature": 91.875,
+    "window_s": 0.49370768800145015
    },
    {
-    "clock_mhz": 3916.66,
-    "load1": 10.17138671875,
-    "memory": 3248128,
-    "others_percent": 323.9369027927451,
-    "siblings_percent": 74.50548764233137,
-    "temperature": 100.125,
-    "window_s": 0.926106279999658
+    "clock_mhz": 4691.34,
+    "load1": 1.40966796875,
+    "memory": 3297280,
+    "others_percent": 23.97090809142784,
+    "siblings_percent": 3.995151348571307,
+    "temperature": 91.75,
+    "window_s": 0.5006068169896025
    },
    {
-    "clock_mhz": 3642.868,
-    "load1": 10.17138671875,
-    "memory": 3256320,
-    "others_percent": 425.25110828523214,
-    "siblings_percent": 12.84315427707077,
-    "temperature": 100.125,
-    "window_s": 0.7007624299949384
+    "clock_mhz": 4796.075,
+    "load1": 1.37646484375,
+    "memory": 3407872,
+    "others_percent": 23.554453025960992,
+    "siblings_percent": 1.8118810019969993,
+    "temperature": 91.5,
+    "window_s": 0.5519126250001136
    },
    {
-    "clock_mhz": 3542.204,
-    "load1": 10.17138671875,
-    "memory": 3391488,
-    "others_percent": 446.56155622092564,
-    "siblings_percent": 20.56533482596368,
-    "temperature": 100.25,
-    "window_s": 0.6807572120014811
+    "clock_mhz": 4716.125,
+    "load1": 1.37646484375,
+    "memory": 3297280,
+    "others_percent": 21.596477990450012,
+    "siblings_percent": 5.399119497612503,
+    "temperature": 91.5,
+    "window_s": 0.5556461569940438
    },
    {
-    "clock_mhz": 3618.113,
-    "load1": 10.17138671875,
-    "memory": 3350528,
-    "others_percent": 421.55287648963275,
-    "siblings_percent": 137.94874751671716,
-    "temperature": 100.125,
-    "window_s": 1.2975833649979904
+    "clock_mhz": 4840.846,
+    "load1": 1.37646484375,
+    "memory": 3371008,
+    "others_percent": 20.948540559763025,
+    "siblings_percent": 0.0,
+    "temperature": 91.375,
+    "window_s": 0.5728322679933626
    },
    {
-    "clock_mhz": 3579.17,
-    "load1": 9.9169921875,
-    "memory": 3461120,
-    "others_percent": 373.33038157618705,
-    "siblings_percent": 155.5543256567446,
-    "temperature": 100.125,
-    "window_s": 1.253581340002711
+    "clock_mhz": 4681.692,
+    "load1": 1.37646484375,
+    "memory": 3321856,
+    "others_percent": 43.3385688856919,
+    "siblings_percent": 1.8057737035704957,
+    "temperature": 91.5,
+    "window_s": 0.5537792459945194
    }
   ],
   "simulator": "sim"
@@ -4225,7 +4225,7 @@
  {
   "benchmark": "embench-nbody",
   "cycles": 1891732961,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 11173094,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -4265,58 +4265,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3493.022,
-    "load1": 9.9169921875,
-    "memory": 3346432,
-    "others_percent": 373.249339134167,
-    "siblings_percent": 124.41644637805564,
-    "temperature": 100.125,
-    "window_s": 0.9323526219959604
-   },
-   {
-    "clock_mhz": 3593.214,
-    "load1": 9.9169921875,
-    "memory": 3338240,
-    "others_percent": 425.0656723134955,
-    "siblings_percent": 201.72608177589618,
-    "temperature": 100.125,
-    "window_s": 0.9716145689963014
-   },
-   {
-    "clock_mhz": 3692.116,
-    "load1": 9.9169921875,
-    "memory": 3432448,
-    "others_percent": 398.04496236185736,
-    "siblings_percent": 201.63432476598024,
-    "temperature": 100.125,
-    "window_s": 0.9571782990024076
-   },
-   {
-    "clock_mhz": 3542.164,
-    "load1": 9.60302734375,
-    "memory": 3481600,
-    "others_percent": 358.2953933799831,
-    "siblings_percent": 198.80340008858,
-    "temperature": 100.125,
-    "window_s": 0.8903268249996472
-   },
-   {
-    "clock_mhz": 3588.856,
-    "load1": 9.60302734375,
+    "clock_mhz": 3398.713,
+    "load1": 1.37646484375,
     "memory": 3375104,
-    "others_percent": 408.01713342788196,
-    "siblings_percent": 200.0306837975132,
-    "temperature": 100.125,
-    "window_s": 0.8798650120006641
+    "others_percent": 15.845895891536605,
+    "siblings_percent": 0.0,
+    "temperature": 90.875,
+    "window_s": 0.4417547640041448
    },
    {
-    "clock_mhz": 3518.069,
-    "load1": 9.60302734375,
-    "memory": 3379200,
-    "others_percent": 420.11032651930725,
-    "siblings_percent": 184.9398720003472,
-    "temperature": 100.125,
-    "window_s": 0.87596037700132
+    "clock_mhz": 4740.797,
+    "load1": 1.37646484375,
+    "memory": 3362816,
+    "others_percent": 27.16621422667632,
+    "siblings_percent": 0.0,
+    "temperature": 90.5,
+    "window_s": 0.4417251480044797
+   },
+   {
+    "clock_mhz": 4740.485,
+    "load1": 1.37646484375,
+    "memory": 3366912,
+    "others_percent": 31.652747366598877,
+    "siblings_percent": 0.0,
+    "temperature": 90.0,
+    "window_s": 0.442299679009011
+   },
+   {
+    "clock_mhz": 4716.089,
+    "load1": 1.37646484375,
+    "memory": 3493888,
+    "others_percent": 19.66690024984499,
+    "siblings_percent": 2.809557178549284,
+    "temperature": 90.125,
+    "window_s": 0.3559279759938363
+   },
+   {
+    "clock_mhz": 4716.123,
+    "load1": 1.37646484375,
+    "memory": 3485696,
+    "others_percent": 50.22517340359756,
+    "siblings_percent": 0.0,
+    "temperature": 90.0,
+    "window_s": 0.35838602000148967
+   },
+   {
+    "clock_mhz": 4716.113,
+    "load1": 1.37646484375,
+    "memory": 3276800,
+    "others_percent": 16.764665590423103,
+    "siblings_percent": 2.794110931737184,
+    "temperature": 90.0,
+    "window_s": 0.35789559700060636
    }
   ],
   "simulator": "sim"
@@ -4713,7 +4713,7 @@
  {
   "benchmark": "embench-nettle-aes",
   "cycles": 2432289648,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 15649693,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -4753,58 +4753,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4366.751,
-    "load1": 5.138671875,
-    "memory": 3403776,
-    "others_percent": 131.83899735170652,
-    "siblings_percent": 2.0599843336204144,
-    "temperature": 100.125,
-    "window_s": 0.4854405849982868
-   },
-   {
-    "clock_mhz": 4342.106,
-    "load1": 5.138671875,
-    "memory": 3448832,
-    "others_percent": 182.53169916383612,
-    "siblings_percent": 4.101835936265981,
-    "temperature": 100.125,
-    "window_s": 0.48758654199627927
-   },
-   {
-    "clock_mhz": 4346.398,
-    "load1": 5.138671875,
-    "memory": 3309568,
-    "others_percent": 129.2706075081118,
+    "clock_mhz": 4716.116,
+    "load1": 1.37646484375,
+    "memory": 3440640,
+    "others_percent": 24.332858443387384,
     "siblings_percent": 0.0,
-    "temperature": 100.125,
-    "window_s": 0.47961405299429316
+    "temperature": 91.25,
+    "window_s": 0.4520636170054786
    },
    {
-    "clock_mhz": 4362.327,
-    "load1": 5.138671875,
-    "memory": 3371008,
-    "others_percent": 127.57674810118982,
-    "siblings_percent": 2.0914221000195052,
-    "temperature": 100.125,
-    "window_s": 0.4781435559998499
+    "clock_mhz": 4715.862,
+    "load1": 1.34619140625,
+    "memory": 3473408,
+    "others_percent": 32.66632259631736,
+    "siblings_percent": 8.711019359017962,
+    "temperature": 92.25,
+    "window_s": 0.4591885099944193
    },
    {
-    "clock_mhz": 4365.655,
-    "load1": 5.138671875,
-    "memory": 3477504,
-    "others_percent": 135.9246783548902,
+    "clock_mhz": 4666.15,
+    "load1": 1.34619140625,
+    "memory": 3293184,
+    "others_percent": 28.69129291074245,
     "siblings_percent": 0.0,
-    "temperature": 100.125,
-    "window_s": 0.4782060240031569
+    "temperature": 93.0,
+    "window_s": 0.45309913500386756
    },
    {
-    "clock_mhz": 4316.796,
-    "load1": 5.138671875,
-    "memory": 3432448,
-    "others_percent": 155.1051733086581,
-    "siblings_percent": 12.24514526120985,
-    "temperature": 100.125,
-    "window_s": 0.4899901039971155
+    "clock_mhz": 4766.012,
+    "load1": 1.34619140625,
+    "memory": 3444736,
+    "others_percent": 24.464804053869482,
+    "siblings_percent": 2.224073095806317,
+    "temperature": 93.875,
+    "window_s": 0.4496255100093549
+   },
+   {
+    "clock_mhz": 4666.179,
+    "load1": 1.34619140625,
+    "memory": 3321856,
+    "others_percent": 26.887297315633457,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.44630740900174715
+   },
+   {
+    "clock_mhz": 4641.076,
+    "load1": 1.34619140625,
+    "memory": 3436544,
+    "others_percent": 32.84460761596843,
+    "siblings_percent": 2.1896405077312284,
+    "temperature": 94.5,
+    "window_s": 0.45669597199594136
    }
   ],
   "simulator": "sim"
@@ -5201,7 +5201,7 @@
  {
   "benchmark": "embench-nettle-sha256",
   "cycles": 2216730037,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:58Z",
   "instructions": 11423872,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -5241,58 +5241,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4416.673,
-    "load1": 5.138671875,
-    "memory": 3461120,
-    "others_percent": 153.68695565318026,
-    "siblings_percent": 2.328590237169398,
-    "temperature": 100.125,
-    "window_s": 0.42944438400445506
+    "clock_mhz": 4616.308,
+    "load1": 1.07958984375,
+    "memory": 3538944,
+    "others_percent": 35.90344834415094,
+    "siblings_percent": 10.25812809832884,
+    "temperature": 98.375,
+    "window_s": 0.38993468999979086
    },
    {
-    "clock_mhz": 4391.208,
-    "load1": 4.88720703125,
-    "memory": 3428352,
-    "others_percent": 142.1532568555178,
-    "siblings_percent": 4.6607625198530425,
-    "temperature": 100.125,
-    "window_s": 0.4291143330046907
+    "clock_mhz": 4666.118,
+    "load1": 1.07958984375,
+    "memory": 3350528,
+    "others_percent": 33.299090257182016,
+    "siblings_percent": 2.5614684813216937,
+    "temperature": 98.25,
+    "window_s": 0.39040105599269737
    },
    {
-    "clock_mhz": 4414.008,
-    "load1": 4.88720703125,
-    "memory": 3440640,
-    "others_percent": 138.10782994041378,
+    "clock_mhz": 4616.246,
+    "load1": 1.07275390625,
+    "memory": 3497984,
+    "others_percent": 41.69630024888735,
+    "siblings_percent": 2.606018765555459,
+    "temperature": 98.375,
+    "window_s": 0.38372709100076463
+   },
+   {
+    "clock_mhz": 4641.229,
+    "load1": 1.07275390625,
+    "memory": 3436544,
+    "others_percent": 34.07062979266639,
     "siblings_percent": 0.0,
-    "temperature": 100.125,
-    "window_s": 0.42720242599898484
+    "temperature": 98.125,
+    "window_s": 0.41091110100387596
    },
    {
-    "clock_mhz": 4416.218,
-    "load1": 4.88720703125,
-    "memory": 3518464,
-    "others_percent": 149.7247544635202,
-    "siblings_percent": 7.2447461837187195,
-    "temperature": 100.125,
-    "window_s": 0.41409318200021517
+    "clock_mhz": 4612.358,
+    "load1": 1.07275390625,
+    "memory": 3465216,
+    "others_percent": 25.929136240300494,
+    "siblings_percent": 2.592913624030049,
+    "temperature": 98.125,
+    "window_s": 0.38566653001180384
    },
    {
-    "clock_mhz": 4366.687,
-    "load1": 4.88720703125,
-    "memory": 3502080,
-    "others_percent": 141.94518594374048,
-    "siblings_percent": 9.789323168533826,
-    "temperature": 100.125,
-    "window_s": 0.40860843299742555
-   },
-   {
-    "clock_mhz": 4491.497,
-    "load1": 4.88720703125,
-    "memory": 3448832,
-    "others_percent": 113.321158154065,
-    "siblings_percent": 4.6253533940434695,
-    "temperature": 100.25,
-    "window_s": 0.43239939300110564
+    "clock_mhz": 4666.177,
+    "load1": 1.07275390625,
+    "memory": 3452928,
+    "others_percent": 31.42030773626356,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.41374515199277084
    }
   ],
   "simulator": "sim"
@@ -5689,7 +5689,7 @@
  {
   "benchmark": "embench-nsichneu",
   "cycles": 2773443042,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16039846,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -5729,58 +5729,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4615.754,
-    "load1": 4.88720703125,
-    "memory": 3952640,
-    "others_percent": 40.041957063613815,
-    "siblings_percent": 1.2513111582379317,
-    "temperature": 100.0,
-    "window_s": 0.799161738003022
+    "clock_mhz": 4740.366,
+    "load1": 1.34619140625,
+    "memory": 3973120,
+    "others_percent": 29.414865929442108,
+    "siblings_percent": 2.674078720858373,
+    "temperature": 91.875,
+    "window_s": 0.7479211379977642
    },
    {
-    "clock_mhz": 4591.293,
-    "load1": 4.88720703125,
-    "memory": 4026368,
-    "others_percent": 56.42552902909803,
-    "siblings_percent": 5.015602580364269,
-    "temperature": 100.0,
-    "window_s": 0.7975113530046656
+    "clock_mhz": 4716.093,
+    "load1": 1.318359375,
+    "memory": 4038656,
+    "others_percent": 20.346725427968142,
+    "siblings_percent": 0.0,
+    "temperature": 91.125,
+    "window_s": 0.737219365008059
    },
    {
-    "clock_mhz": 4580.181,
-    "load1": 4.88720703125,
-    "memory": 4091904,
-    "others_percent": 51.34045167001934,
-    "siblings_percent": 5.265687350771214,
-    "temperature": 100.0,
-    "window_s": 0.7596349220038974
+    "clock_mhz": 4766.061,
+    "load1": 1.318359375,
+    "memory": 4087808,
+    "others_percent": 21.265944702126195,
+    "siblings_percent": 1.3291215438828872,
+    "temperature": 90.5,
+    "window_s": 0.7523766389931552
    },
    {
-    "clock_mhz": 4591.308,
-    "load1": 4.88720703125,
-    "memory": 3981312,
-    "others_percent": 45.24327943469849,
-    "siblings_percent": 1.2926651267056715,
-    "temperature": 100.125,
-    "window_s": 0.7735955579992151
+    "clock_mhz": 4740.983,
+    "load1": 1.318359375,
+    "memory": 4132864,
+    "others_percent": 21.699011968979942,
+    "siblings_percent": 1.3561882480612464,
+    "temperature": 90.25,
+    "window_s": 0.7373607619956601
    },
    {
-    "clock_mhz": 4565.966,
-    "load1": 4.57568359375,
-    "memory": 4005888,
-    "others_percent": 33.34268484499169,
-    "siblings_percent": 6.412054777883017,
-    "temperature": 100.125,
-    "window_s": 0.7797812360004173
+    "clock_mhz": 4715.517,
+    "load1": 1.318359375,
+    "memory": 4022272,
+    "others_percent": 41.07238237975873,
+    "siblings_percent": 1.3690794126586243,
+    "temperature": 90.375,
+    "window_s": 0.7304178199992748
    },
    {
-    "clock_mhz": 4566.027,
-    "load1": 4.57568359375,
-    "memory": 3997696,
-    "others_percent": 36.64003959457916,
-    "siblings_percent": 1.3570385035029315,
-    "temperature": 100.125,
-    "window_s": 0.7368987669979106
+    "clock_mhz": 4790.967,
+    "load1": 1.318359375,
+    "memory": 4063232,
+    "others_percent": 24.516018156665247,
+    "siblings_percent": 1.2903167450876447,
+    "temperature": 90.125,
+    "window_s": 0.775003504997585
    }
   ],
   "simulator": "sim"
@@ -6177,7 +6177,7 @@
  {
   "benchmark": "embench-picojpeg",
   "cycles": 2893662039,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16857422,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -6217,58 +6217,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4466.57,
-    "load1": 4.57568359375,
-    "memory": 3694592,
-    "others_percent": 42.934200226753475,
-    "siblings_percent": 1.8667043576849336,
-    "temperature": 100.125,
-    "window_s": 0.5357034689950524
-   },
-   {
-    "clock_mhz": 4466.482,
-    "load1": 4.57568359375,
-    "memory": 3633152,
-    "others_percent": 59.547437318295124,
-    "siblings_percent": 3.7217148323934452,
-    "temperature": 100.125,
-    "window_s": 0.5373866859954433
-   },
-   {
-    "clock_mhz": 4591.166,
-    "load1": 4.57568359375,
-    "memory": 3690496,
-    "others_percent": 31.676547597218402,
-    "siblings_percent": 3.726652658496282,
-    "temperature": 100.125,
-    "window_s": 0.5366746470026555
-   },
-   {
-    "clock_mhz": 4516.486,
-    "load1": 4.57568359375,
-    "memory": 3629056,
-    "others_percent": 35.51822597469673,
-    "siblings_percent": 5.608140943373168,
-    "temperature": 100.125,
-    "window_s": 0.5349366270020255
-   },
-   {
-    "clock_mhz": 4491.531,
-    "load1": 4.57568359375,
-    "memory": 3723264,
-    "others_percent": 31.937950379111967,
-    "siblings_percent": 5.636108890431523,
-    "temperature": 100.0,
-    "window_s": 0.5322821219961043
-   },
-   {
-    "clock_mhz": 4512.867,
-    "load1": 4.57568359375,
-    "memory": 3686400,
-    "others_percent": 33.862222686427565,
+    "clock_mhz": 4716.117,
+    "load1": 1.318359375,
+    "memory": 3665920,
+    "others_percent": 21.563411261479647,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.5315658149993396
+    "temperature": 91.375,
+    "window_s": 0.5101233690074878
+   },
+   {
+    "clock_mhz": 4790.939,
+    "load1": 1.29248046875,
+    "memory": 3719168,
+    "others_percent": 35.123515980822724,
+    "siblings_percent": 0.0,
+    "temperature": 92.125,
+    "window_s": 0.5124771679984406
+   },
+   {
+    "clock_mhz": 4666.287,
+    "load1": 1.29248046875,
+    "memory": 3653632,
+    "others_percent": 25.939685247758636,
+    "siblings_percent": 1.852834660554188,
+    "temperature": 92.75,
+    "window_s": 0.5397135649982374
+   },
+   {
+    "clock_mhz": 4716.148,
+    "load1": 1.29248046875,
+    "memory": 3596288,
+    "others_percent": 26.161926854298752,
+    "siblings_percent": 1.868709061021339,
+    "temperature": 93.25,
+    "window_s": 0.5351287800003774
+   },
+   {
+    "clock_mhz": 4666.257,
+    "load1": 1.29248046875,
+    "memory": 3764224,
+    "others_percent": 35.11422526859959,
+    "siblings_percent": 0.0,
+    "temperature": 93.625,
+    "window_s": 0.5126127619878389
+   },
+   {
+    "clock_mhz": 4666.135,
+    "load1": 1.29248046875,
+    "memory": 3710976,
+    "others_percent": 26.091105234595318,
+    "siblings_percent": 1.8636503738996655,
+    "temperature": 93.875,
+    "window_s": 0.5365813319949666
    }
   ],
   "simulator": "sim"
@@ -6665,7 +6665,7 @@
  {
   "benchmark": "embench-qrduino",
   "cycles": 2438457047,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 13663588,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -6705,58 +6705,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3891.086,
-    "load1": 8.30029296875,
-    "memory": 4001792,
-    "others_percent": 432.2210509361573,
-    "siblings_percent": 108.05526273403933,
-    "temperature": 100.125,
-    "window_s": 0.5830349989992101
+    "clock_mhz": 4690.746,
+    "load1": 1.29248046875,
+    "memory": 3870720,
+    "others_percent": 37.00577229860068,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.43236498000624124
    },
    {
-    "clock_mhz": 3917.381,
-    "load1": 8.30029296875,
-    "memory": 3862528,
-    "others_percent": 338.5269058940079,
-    "siblings_percent": 79.15803272148443,
-    "temperature": 100.125,
-    "window_s": 0.5937489650023053
+    "clock_mhz": 4666.111,
+    "load1": 1.29248046875,
+    "memory": 3899392,
+    "others_percent": 18.439070666304417,
+    "siblings_percent": 0.0,
+    "temperature": 94.375,
+    "window_s": 0.43386134500906337
    },
    {
-    "clock_mhz": 3690.316,
-    "load1": 8.30029296875,
-    "memory": 3956736,
-    "others_percent": 448.17015157584655,
-    "siblings_percent": 118.83299473601991,
-    "temperature": 100.125,
-    "window_s": 0.5890619869969669
+    "clock_mhz": 4791.001,
+    "load1": 1.29248046875,
+    "memory": 3993600,
+    "others_percent": 27.294225135562538,
+    "siblings_percent": 2.2745187612968785,
+    "temperature": 94.25,
+    "window_s": 0.43965344098978676
    },
    {
-    "clock_mhz": 3593.11,
-    "load1": 8.3564453125,
-    "memory": 3944448,
-    "others_percent": 348.08361102244646,
-    "siblings_percent": 151.98016819289916,
-    "temperature": 100.125,
-    "window_s": 1.0198699069951545
+    "clock_mhz": 4715.997,
+    "load1": 1.29248046875,
+    "memory": 4005888,
+    "others_percent": 43.73266968622245,
+    "siblings_percent": 0.0,
+    "temperature": 94.375,
+    "window_s": 0.4573240129975602
    },
    {
-    "clock_mhz": 3518.364,
-    "load1": 8.3564453125,
-    "memory": 4038656,
-    "others_percent": 421.71586632125593,
-    "siblings_percent": 172.0903310997053,
-    "temperature": 100.125,
-    "window_s": 1.057584112000768
+    "clock_mhz": 4666.007,
+    "load1": 1.29248046875,
+    "memory": 3915776,
+    "others_percent": 25.126687674037644,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.43778153900348116
    },
    {
-    "clock_mhz": 3668.049,
-    "load1": 8.3564453125,
-    "memory": 3989504,
-    "others_percent": 312.7034735444245,
-    "siblings_percent": 151.48746051707678,
-    "temperature": 100.125,
-    "window_s": 0.7195315019998816
+    "clock_mhz": 4765.979,
+    "load1": 1.29248046875,
+    "memory": 4042752,
+    "others_percent": 37.50136397425926,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.4533168449997902
    }
   ],
   "simulator": "sim"
@@ -7153,7 +7153,7 @@
  {
   "benchmark": "embench-sglib-combined",
   "cycles": 2387523650,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 14593017,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -7193,58 +7193,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4491.666,
-    "load1": 4.2890625,
-    "memory": 3506176,
-    "others_percent": 51.18859780730997,
-    "siblings_percent": 6.142631736877195,
-    "temperature": 100.0,
-    "window_s": 0.4883900140048354
-   },
-   {
-    "clock_mhz": 4516.481,
-    "load1": 4.2890625,
-    "memory": 3493888,
-    "others_percent": 35.15372682347026,
+    "clock_mhz": 4766.103,
+    "load1": 1.349609375,
+    "memory": 3473408,
+    "others_percent": 16.049984595857733,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.4835902630002238
+    "temperature": 94.25,
+    "window_s": 0.49844284598657396
    },
    {
-    "clock_mhz": 4491.478,
-    "load1": 4.2890625,
-    "memory": 3424256,
-    "others_percent": 66.80455153072627,
-    "siblings_percent": 12.146282096495685,
-    "temperature": 100.0,
-    "window_s": 0.4939783180016093
+    "clock_mhz": 4740.992,
+    "load1": 1.349609375,
+    "memory": 3588096,
+    "others_percent": 24.954411409225397,
+    "siblings_percent": 4.1590685682042325,
+    "temperature": 94.375,
+    "window_s": 0.4808769000082975
    },
    {
-    "clock_mhz": 4491.514,
-    "load1": 4.2890625,
-    "memory": 3497984,
-    "others_percent": 53.27011749374479,
-    "siblings_percent": 8.195402691345354,
-    "temperature": 100.0,
-    "window_s": 0.4880785179993836
+    "clock_mhz": 4690.099,
+    "load1": 1.349609375,
+    "memory": 3510272,
+    "others_percent": 21.316657090715253,
+    "siblings_percent": 0.0,
+    "temperature": 94.375,
+    "window_s": 0.46911670800182037
    },
    {
-    "clock_mhz": 4491.484,
-    "load1": 4.2890625,
-    "memory": 3518464,
-    "others_percent": 53.131617268738694,
-    "siblings_percent": 4.087047482210669,
-    "temperature": 100.0,
-    "window_s": 0.48935081099625677
+    "clock_mhz": 4715.926,
+    "load1": 1.349609375,
+    "memory": 3563520,
+    "others_percent": 29.740122187846175,
+    "siblings_percent": 1.9826748125230786,
+    "temperature": 94.125,
+    "window_s": 0.5043691449973267
    },
    {
-    "clock_mhz": 4474.406,
-    "load1": 4.2890625,
-    "memory": 3436544,
-    "others_percent": 48.827172238749334,
-    "siblings_percent": 4.068931019895778,
-    "temperature": 100.125,
-    "window_s": 0.4915295909959241
+    "clock_mhz": 4741.081,
+    "load1": 1.349609375,
+    "memory": 3510272,
+    "others_percent": 17.987992547137168,
+    "siblings_percent": 0.0,
+    "temperature": 94.25,
+    "window_s": 0.5003337630041642
+   },
+   {
+    "clock_mhz": 4666.17,
+    "load1": 1.349609375,
+    "memory": 3502080,
+    "others_percent": 40.858365267730655,
+    "siblings_percent": 0.0,
+    "temperature": 94.625,
+    "window_s": 0.46502105200488586
    }
   ],
   "simulator": "sim"
@@ -7641,7 +7641,7 @@
  {
   "benchmark": "embench-slre",
   "cycles": 2185656040,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 14346438,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -7681,58 +7681,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4516.165,
-    "load1": 4.2890625,
-    "memory": 3334144,
-    "others_percent": 81.92493562271194,
-    "siblings_percent": 5.994507484588678,
-    "temperature": 100.125,
-    "window_s": 0.5004581289977068
-   },
-   {
-    "clock_mhz": 4529.512,
-    "load1": 4.2890625,
-    "memory": 3346432,
-    "others_percent": 64.51905723565979,
-    "siblings_percent": 8.064882154457473,
-    "temperature": 100.125,
-    "window_s": 0.4959774889939581
-   },
-   {
-    "clock_mhz": 4590.921,
-    "load1": 4.2890625,
-    "memory": 3358720,
-    "others_percent": 24.449363258104118,
-    "siblings_percent": 4.074893876350687,
-    "temperature": 100.125,
-    "window_s": 0.49081032799585955
-   },
-   {
-    "clock_mhz": 4566.376,
-    "load1": 4.2890625,
-    "memory": 3383296,
-    "others_percent": 34.59921297449339,
+    "clock_mhz": 4693.86,
+    "load1": 1.349609375,
+    "memory": 3452928,
+    "others_percent": 20.278062451826838,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.49134065600082977
+    "temperature": 94.125,
+    "window_s": 0.5424581380066229
    },
    {
-    "clock_mhz": 4566.168,
-    "load1": 4.025390625,
-    "memory": 3289088,
-    "others_percent": 42.54418134707081,
-    "siblings_percent": 4.051826794959125,
-    "temperature": 100.0,
-    "window_s": 0.49360451500251656
-   },
-   {
-    "clock_mhz": 4541.282,
-    "load1": 4.025390625,
-    "memory": 3391488,
-    "others_percent": 64.95972432141727,
+    "clock_mhz": 4666.122,
+    "load1": 1.349609375,
+    "memory": 3231744,
+    "others_percent": 39.98059055983804,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.49261292799928924
+    "temperature": 94.0,
+    "window_s": 0.47523059899685904
+   },
+   {
+    "clock_mhz": 4741.049,
+    "load1": 1.349609375,
+    "memory": 3276800,
+    "others_percent": 35.70608516668639,
+    "siblings_percent": 2.100357950981552,
+    "temperature": 94.25,
+    "window_s": 0.47610932200041134
+   },
+   {
+    "clock_mhz": 4665.973,
+    "load1": 1.349609375,
+    "memory": 3395584,
+    "others_percent": 16.809673599096584,
+    "siblings_percent": 0.0,
+    "temperature": 94.375,
+    "window_s": 0.475916438997956
+   },
+   {
+    "clock_mhz": 4691.111,
+    "load1": 1.3212890625,
+    "memory": 3272704,
+    "others_percent": 36.58499380292069,
+    "siblings_percent": 1.8292496901460347,
+    "temperature": 94.125,
+    "window_s": 0.5466722259880044
+   },
+   {
+    "clock_mhz": 4691.02,
+    "load1": 1.3212890625,
+    "memory": 3231744,
+    "others_percent": 27.420771519457,
+    "siblings_percent": 3.656102869260934,
+    "temperature": 94.0,
+    "window_s": 0.5470305600028951
    }
   ],
   "simulator": "sim"
@@ -8129,7 +8129,7 @@
  {
   "benchmark": "embench-st",
   "cycles": 2455822248,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 14569002,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -8169,58 +8169,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3717.93,
-    "load1": 7.9267578125,
-    "memory": 3452928,
-    "others_percent": 409.30653822941593,
-    "siblings_percent": 201.03108736046536,
-    "temperature": 100.0,
-    "window_s": 1.1043068159997347
+    "clock_mhz": 4766.033,
+    "load1": 1.3212890625,
+    "memory": 3457024,
+    "others_percent": 11.428958445613661,
+    "siblings_percent": 5.714479222806831,
+    "temperature": 94.0,
+    "window_s": 0.5249822220066562
    },
    {
-    "clock_mhz": 3881.809,
-    "load1": 7.9267578125,
-    "memory": 3497984,
-    "others_percent": 354.56036789572585,
-    "siblings_percent": 100.96752198355108,
-    "temperature": 100.125,
-    "window_s": 0.8517590440023923
+    "clock_mhz": 4716.075,
+    "load1": 1.3212890625,
+    "memory": 3350528,
+    "others_percent": 27.990214896774372,
+    "siblings_percent": 4.306186907196057,
+    "temperature": 93.75,
+    "window_s": 0.4644480239949189
    },
    {
-    "clock_mhz": 3567.728,
-    "load1": 7.9267578125,
-    "memory": 3399680,
-    "others_percent": 374.6400892526053,
-    "siblings_percent": 32.95445229536806,
-    "temperature": 100.125,
-    "window_s": 0.5765533539961325
+    "clock_mhz": 4666.219,
+    "load1": 1.3212890625,
+    "memory": 3436544,
+    "others_percent": 37.42880012959665,
+    "siblings_percent": 2.201694125270391,
+    "temperature": 93.875,
+    "window_s": 0.4541956979956012
    },
    {
-    "clock_mhz": 3867.641,
-    "load1": 7.9267578125,
-    "memory": 3346432,
-    "others_percent": 358.49018630076597,
-    "siblings_percent": 104.92395696607785,
-    "temperature": 100.125,
-    "window_s": 0.5718427109968616
+    "clock_mhz": 4666.174,
+    "load1": 1.3212890625,
+    "memory": 3362816,
+    "others_percent": 31.224869314539,
+    "siblings_percent": 2.0816579543026,
+    "temperature": 93.875,
+    "window_s": 0.4803863179986365
    },
    {
-    "clock_mhz": 3717.457,
-    "load1": 7.9267578125,
+    "clock_mhz": 4790.453,
+    "load1": 1.3212890625,
     "memory": 3379200,
-    "others_percent": 425.21030628808774,
-    "siblings_percent": 102.5210619904085,
-    "temperature": 100.125,
-    "window_s": 0.5949996889976319
+    "others_percent": 32.013381832648115,
+    "siblings_percent": 2.134225455509874,
+    "temperature": 94.0,
+    "window_s": 0.4685540589998709
    },
    {
-    "clock_mhz": 3693.352,
-    "load1": 7.9267578125,
-    "memory": 3391488,
-    "others_percent": 359.27467219672815,
-    "siblings_percent": 157.57661061260004,
-    "temperature": 100.125,
-    "window_s": 1.1105709109979216
+    "clock_mhz": 4741.07,
+    "load1": 1.3212890625,
+    "memory": 3334144,
+    "others_percent": 27.40411268826345,
+    "siblings_percent": 0.0,
+    "temperature": 94.125,
+    "window_s": 0.4743813509994652
    }
   ],
   "simulator": "sim"
@@ -8617,7 +8617,7 @@
  {
   "benchmark": "embench-statemate",
   "cycles": 1900759233,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:58Z",
   "instructions": 9923588,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -8657,58 +8657,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4560.331,
-    "load1": 4.025390625,
-    "memory": 3309568,
-    "others_percent": 42.694959127168545,
+    "clock_mhz": 4666.184,
+    "load1": 1.07275390625,
+    "memory": 3219456,
+    "others_percent": 30.88681042005421,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.327907563005283
+    "temperature": 97.75,
+    "window_s": 0.3561390719987685
    },
    {
-    "clock_mhz": 4591.351,
-    "load1": 4.025390625,
-    "memory": 3457024,
-    "others_percent": 18.521235995404535,
-    "siblings_percent": 3.086872665900756,
-    "temperature": 100.0,
-    "window_s": 0.3239524620003067
+    "clock_mhz": 4641.333,
+    "load1": 1.07275390625,
+    "memory": 3334144,
+    "others_percent": 41.90278302993293,
+    "siblings_percent": 2.7935188686621952,
+    "temperature": 97.75,
+    "window_s": 0.3579714499937836
    },
    {
-    "clock_mhz": 4591.204,
-    "load1": 4.025390625,
-    "memory": 3256320,
-    "others_percent": 43.16507093325223,
-    "siblings_percent": 6.166438704750318,
-    "temperature": 100.0,
-    "window_s": 0.32433631399908336
-   },
-   {
-    "clock_mhz": 4641.27,
-    "load1": 4.025390625,
-    "memory": 3330048,
-    "others_percent": 18.319216021133503,
-    "siblings_percent": 3.053202670188917,
-    "temperature": 99.875,
-    "window_s": 0.32752493300358765
-   },
-   {
-    "clock_mhz": 4591.343,
-    "load1": 4.025390625,
-    "memory": 3321856,
-    "others_percent": 73.74728188565953,
+    "clock_mhz": 4765.99,
+    "load1": 1.07275390625,
+    "memory": 3334144,
+    "others_percent": 34.348433311860255,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.3254357230034657
+    "temperature": 97.75,
+    "window_s": 0.3202475029975176
    },
    {
-    "clock_mhz": 4591.371,
-    "load1": 4.025390625,
-    "memory": 3338240,
-    "others_percent": 36.7225444864719,
+    "clock_mhz": 4790.977,
+    "load1": 1.07275390625,
+    "memory": 3325952,
+    "others_percent": 33.17808982477181,
+    "siblings_percent": 2.7648408187309843,
+    "temperature": 97.625,
+    "window_s": 0.3616844750067685
+   },
+   {
+    "clock_mhz": 4711.868,
+    "load1": 1.07275390625,
+    "memory": 3354624,
+    "others_percent": 43.67929931941369,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.32677474199590506
+    "temperature": 97.75,
+    "window_s": 0.3205179620126728
+   },
+   {
+    "clock_mhz": 4666.199,
+    "load1": 1.07275390625,
+    "memory": 3411968,
+    "others_percent": 30.577600477273474,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.35974045799230225
    }
   ],
   "simulator": "sim"
@@ -9105,7 +9105,7 @@
  {
   "benchmark": "embench-ud",
   "cycles": 2739325246,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 15195981,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -9145,58 +9145,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3667.652,
-    "load1": 7.7724609375,
-    "memory": 3203072,
-    "others_percent": 490.65807742961437,
-    "siblings_percent": 100.03708374778546,
-    "temperature": 100.125,
-    "window_s": 0.629766458994709
+    "clock_mhz": 4640.983,
+    "load1": 1.29541015625,
+    "memory": 3244032,
+    "others_percent": 12.600114577902117,
+    "siblings_percent": 0.0,
+    "temperature": 94.5,
+    "window_s": 0.47618614599923603
    },
    {
-    "clock_mhz": 3800.473,
-    "load1": 7.7724609375,
-    "memory": 3141632,
-    "others_percent": 369.72419947218555,
-    "siblings_percent": 71.98170255210692,
-    "temperature": 100.125,
-    "window_s": 0.6112664530010079
+    "clock_mhz": 4616.268,
+    "load1": 1.29541015625,
+    "memory": 3293184,
+    "others_percent": 43.01255397275442,
+    "siblings_percent": 0.0,
+    "temperature": 95.0,
+    "window_s": 0.48822955301147886
    },
    {
-    "clock_mhz": 3618.605,
-    "load1": 7.55029296875,
-    "memory": 3252224,
-    "others_percent": 262.3223069844522,
-    "siblings_percent": 198.04465560415593,
-    "temperature": 100.125,
-    "window_s": 1.1512555049994262
+    "clock_mhz": 4666.231,
+    "load1": 1.29541015625,
+    "memory": 3186688,
+    "others_percent": 15.797247447048552,
+    "siblings_percent": 0.0,
+    "temperature": 95.25,
+    "window_s": 0.5064173380087595
    },
    {
-    "clock_mhz": 3770.982,
-    "load1": 7.55029296875,
-    "memory": 3203072,
-    "others_percent": 332.6972910559191,
-    "siblings_percent": 127.36068173234403,
-    "temperature": 100.125,
-    "window_s": 0.7694682430010289
+    "clock_mhz": 4790.948,
+    "load1": 1.29541015625,
+    "memory": 3174400,
+    "others_percent": 29.96053700803475,
+    "siblings_percent": 2.140038357716768,
+    "temperature": 95.625,
+    "window_s": 0.46728134399745613
    },
    {
-    "clock_mhz": 3767.697,
-    "load1": 7.55029296875,
-    "memory": 3194880,
-    "others_percent": 463.0239974582488,
-    "siblings_percent": 110.79502796322383,
-    "temperature": 100.125,
-    "window_s": 0.6047202769987052
+    "clock_mhz": 4666.191,
+    "load1": 1.29541015625,
+    "memory": 3239936,
+    "others_percent": 25.281994491442468,
+    "siblings_percent": 0.0,
+    "temperature": 95.5,
+    "window_s": 0.5141999379993649
    },
    {
-    "clock_mhz": 3410.941,
-    "load1": 7.55029296875,
-    "memory": 3272704,
-    "others_percent": 490.7176779137825,
-    "siblings_percent": 62.33872781315153,
-    "temperature": 100.125,
-    "window_s": 0.6256143069986138
+    "clock_mhz": 4590.889,
+    "load1": 1.29541015625,
+    "memory": 3211264,
+    "others_percent": 27.166132366014185,
+    "siblings_percent": 2.089702489693399,
+    "temperature": 96.0,
+    "window_s": 0.4785370189929381
    }
   ],
   "simulator": "sim"
@@ -9593,7 +9593,7 @@
  {
   "benchmark": "embench-wikisort",
   "cycles": 1577475672,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 10630193,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -9633,58 +9633,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3616.188,
-    "load1": 7.55029296875,
+    "clock_mhz": 4765.971,
+    "load1": 1.29541015625,
     "memory": 3575808,
-    "others_percent": 496.8715044700487,
-    "siblings_percent": 191.9730812725188,
-    "temperature": 100.125,
-    "window_s": 0.885540821000177
+    "others_percent": 31.682507084423072,
+    "siblings_percent": 0.0,
+    "temperature": 96.0,
+    "window_s": 0.3471947460056981
    },
    {
-    "clock_mhz": 3597.367,
-    "load1": 7.55029296875,
-    "memory": 3588096,
-    "others_percent": 491.54045031555927,
-    "siblings_percent": 198.23919104707696,
-    "temperature": 100.125,
-    "window_s": 0.8625943189981626
+    "clock_mhz": 4766.066,
+    "load1": 1.29541015625,
+    "memory": 3674112,
+    "others_percent": 42.455736124168695,
+    "siblings_percent": 2.8303824082779134,
+    "temperature": 95.875,
+    "window_s": 0.3533091489953222
    },
    {
-    "clock_mhz": 3381.248,
-    "load1": 7.505859375,
-    "memory": 3620864,
-    "others_percent": 533.4399449921051,
-    "siblings_percent": 201.07492383294425,
-    "temperature": 100.125,
-    "window_s": 0.8454559960009647
+    "clock_mhz": 4716.144,
+    "load1": 1.271484375,
+    "memory": 3579904,
+    "others_percent": 31.478004486039985,
+    "siblings_percent": 0.0,
+    "temperature": 96.0,
+    "window_s": 0.34945036000863183
    },
    {
-    "clock_mhz": 3567.895,
-    "load1": 7.505859375,
-    "memory": 3608576,
-    "others_percent": 517.780636003586,
-    "siblings_percent": 199.23298385355375,
-    "temperature": 100.125,
-    "window_s": 0.888407113001449
-   },
-   {
-    "clock_mhz": 3490.599,
-    "load1": 7.505859375,
+    "clock_mhz": 4691.151,
+    "load1": 1.271484375,
     "memory": 3571712,
-    "others_percent": 487.8861075391413,
-    "siblings_percent": 199.37653433089906,
-    "temperature": 100.125,
-    "window_s": 0.8526580149991787
+    "others_percent": 31.17293969592322,
+    "siblings_percent": 0.0,
+    "temperature": 96.0,
+    "window_s": 0.3528701530012768
    },
    {
-    "clock_mhz": 3468.194,
-    "load1": 7.505859375,
-    "memory": 3686400,
-    "others_percent": 542.5654723279303,
-    "siblings_percent": 201.65164371941557,
-    "temperature": 100.125,
-    "window_s": 0.8975875260002795
+    "clock_mhz": 4641.105,
+    "load1": 1.271484375,
+    "memory": 3567616,
+    "others_percent": 17.156250292171986,
+    "siblings_percent": 0.0,
+    "temperature": 96.25,
+    "window_s": 0.34972677000041585
+   },
+   {
+    "clock_mhz": 4641.224,
+    "load1": 1.271484375,
+    "memory": 3653632,
+    "others_percent": 17.19884128745337,
+    "siblings_percent": 0.0,
+    "temperature": 96.25,
+    "window_s": 0.34886071100481786
    }
   ],
   "simulator": "sim"
@@ -10081,7 +10081,7 @@
  {
   "benchmark": "membench-arrays",
   "cycles": 11127947404,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 261072590,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -10121,58 +10121,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4616.353,
-    "load1": 3.30078125,
-    "memory": 5246976,
-    "others_percent": 87.0283604909396,
-    "siblings_percent": 10.93550079467304,
-    "temperature": 99.0,
-    "window_s": 2.19468686899927
+    "clock_mhz": 4666.179,
+    "load1": 1.294921875,
+    "memory": 5259264,
+    "others_percent": 22.915186717683476,
+    "siblings_percent": 0.46765687178945864,
+    "temperature": 97.75,
+    "window_s": 2.1383199100091588
    },
    {
-    "clock_mhz": 4616.339,
-    "load1": 3.1162109375,
-    "memory": 5275648,
-    "others_percent": 45.15219255119909,
-    "siblings_percent": 3.2251566107999357,
-    "temperature": 99.125,
-    "window_s": 2.17043723599636
+    "clock_mhz": 4715.68,
+    "load1": 1.294921875,
+    "memory": 5230592,
+    "others_percent": 22.644382204619518,
+    "siblings_percent": 0.9057752881847807,
+    "temperature": 97.875,
+    "window_s": 2.2080531739920843
    },
    {
-    "clock_mhz": 4664.246,
-    "load1": 3.1162109375,
-    "memory": 5349376,
-    "others_percent": 47.577180157995244,
-    "siblings_percent": 3.2023102029419874,
-    "temperature": 99.625,
-    "window_s": 2.185921898999368
+    "clock_mhz": 4715.338,
+    "load1": 1.27099609375,
+    "memory": 5316608,
+    "others_percent": 190.49028604153344,
+    "siblings_percent": 25.192450822198158,
+    "temperature": 97.875,
+    "window_s": 2.2625825650029583
    },
    {
-    "clock_mhz": 4641.223,
-    "load1": 2.9462890625,
-    "memory": 5292032,
-    "others_percent": 54.455936906018025,
-    "siblings_percent": 6.353192639035436,
-    "temperature": 99.5,
-    "window_s": 2.203616480001074
+    "clock_mhz": 4740.991,
+    "load1": 1.27099609375,
+    "memory": 5316608,
+    "others_percent": 26.358574212950504,
+    "siblings_percent": 0.4467554951347544,
+    "temperature": 98.375,
+    "window_s": 2.2383608279924374
    },
    {
-    "clock_mhz": 4603.772,
-    "load1": 2.9462890625,
-    "memory": 5300224,
-    "others_percent": 77.27068953024853,
-    "siblings_percent": 18.103418689943943,
-    "temperature": 99.25,
-    "window_s": 2.2647656059998553
+    "clock_mhz": 4638.705,
+    "load1": 1.27099609375,
+    "memory": 5316608,
+    "others_percent": 28.500101957361927,
+    "siblings_percent": 1.3790371914852546,
+    "temperature": 98.625,
+    "window_s": 2.1754308139934437
    },
    {
-    "clock_mhz": 4504.981,
-    "load1": 2.7900390625,
-    "memory": 5271552,
-    "others_percent": 110.16431980670399,
-    "siblings_percent": 9.328430306212836,
-    "temperature": 99.875,
-    "window_s": 2.2511826010013465
+    "clock_mhz": 4641.384,
+    "load1": 1.2490234375,
+    "memory": 5234688,
+    "others_percent": 29.839866622627227,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 2.245318347006105
    }
   ],
   "simulator": "sim"
@@ -10569,7 +10569,7 @@
  {
   "benchmark": "membench-arrays-bignum",
   "cycles": 2439180002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 15664740,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -10609,58 +10609,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4666.287,
-    "load1": 3.30078125,
-    "memory": 3235840,
-    "others_percent": 64.00348707516332,
-    "siblings_percent": 4.129257230655699,
-    "temperature": 99.75,
-    "window_s": 0.48434860999986995
-   },
-   {
-    "clock_mhz": 4641.343,
-    "load1": 3.30078125,
-    "memory": 3297280,
-    "others_percent": 39.14439693556726,
-    "siblings_percent": 4.1204628353228685,
-    "temperature": 99.625,
-    "window_s": 0.4853823659941554
-   },
-   {
-    "clock_mhz": 4615.908,
-    "load1": 3.30078125,
-    "memory": 3104768,
-    "others_percent": 89.47083028885463,
-    "siblings_percent": 10.40358491730868,
-    "temperature": 99.625,
-    "window_s": 0.4806035649962723
-   },
-   {
-    "clock_mhz": 4641.427,
-    "load1": 3.30078125,
-    "memory": 3338240,
-    "others_percent": 27.19747439051488,
-    "siblings_percent": 2.0921134146549907,
-    "temperature": 99.5,
-    "window_s": 0.47798555900226347
-   },
-   {
-    "clock_mhz": 4616.233,
-    "load1": 3.30078125,
-    "memory": 3153920,
-    "others_percent": 39.715978662165725,
+    "clock_mhz": 4793.708,
+    "load1": 1.34912109375,
+    "memory": 3215360,
+    "others_percent": 39.96219988037093,
     "siblings_percent": 0.0,
-    "temperature": 99.5,
-    "window_s": 0.4783968729971093
+    "temperature": 98.125,
+    "window_s": 0.4754493010113947
    },
    {
-    "clock_mhz": 4616.268,
-    "load1": 3.30078125,
-    "memory": 3190784,
-    "others_percent": 29.134676730935126,
+    "clock_mhz": 4766.004,
+    "load1": 1.34912109375,
+    "memory": 3252224,
+    "others_percent": 29.359440631772788,
     "siblings_percent": 0.0,
-    "temperature": 99.375,
-    "window_s": 0.480527040999732
+    "temperature": 97.75,
+    "window_s": 0.47684832199593075
+   },
+   {
+    "clock_mhz": 4716.235,
+    "load1": 1.34912109375,
+    "memory": 3227648,
+    "others_percent": 25.15588915877708,
+    "siblings_percent": 2.0963240965647567,
+    "temperature": 97.5,
+    "window_s": 0.4770254759932868
+   },
+   {
+    "clock_mhz": 4716.104,
+    "load1": 1.34912109375,
+    "memory": 3301376,
+    "others_percent": 18.75730561905792,
+    "siblings_percent": 0.0,
+    "temperature": 97.375,
+    "window_s": 0.47981304899440147
+   },
+   {
+    "clock_mhz": 4765.944,
+    "load1": 1.34912109375,
+    "memory": 3186688,
+    "others_percent": 28.993214791413436,
+    "siblings_percent": 0.0,
+    "temperature": 97.0,
+    "window_s": 0.5173624279996147
+   },
+   {
+    "clock_mhz": 4641.159,
+    "load1": 1.32080078125,
+    "memory": 3174400,
+    "others_percent": 22.95746269968346,
+    "siblings_percent": 0.0,
+    "temperature": 97.0,
+    "window_s": 0.4791470269992715
    }
   ],
   "simulator": "sim"
@@ -11057,7 +11057,7 @@
  {
   "benchmark": "membench-arrays-biquad",
   "cycles": 2394657002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 13486130,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -11097,58 +11097,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3667.305,
-    "load1": 6.953125,
-    "memory": 3301376,
-    "others_percent": 454.83237851641167,
-    "siblings_percent": 120.52340629456965,
-    "temperature": 100.125,
-    "window_s": 0.6969600559968967
+    "clock_mhz": 4666.169,
+    "load1": 1.44921875,
+    "memory": 3309568,
+    "others_percent": 24.396555965872867,
+    "siblings_percent": 2.0330463304894058,
+    "temperature": 95.875,
+    "window_s": 0.4918727059994126
    },
    {
-    "clock_mhz": 3767.004,
-    "load1": 6.87646484375,
-    "memory": 3350528,
-    "others_percent": 397.7387444186029,
-    "siblings_percent": 201.31248489000538,
-    "temperature": 100.125,
-    "window_s": 1.023284770999453
+    "clock_mhz": 4641.204,
+    "load1": 1.44921875,
+    "memory": 3452928,
+    "others_percent": 25.54320037296911,
+    "siblings_percent": 1.9648615671514702,
+    "temperature": 96.0,
+    "window_s": 0.5089417069975752
    },
    {
-    "clock_mhz": 3592.214,
-    "load1": 6.87646484375,
-    "memory": 3428352,
-    "others_percent": 398.4514485539148,
-    "siblings_percent": 191.11245948739807,
-    "temperature": 100.125,
-    "window_s": 1.1092944990014075
+    "clock_mhz": 4716.131,
+    "load1": 1.44921875,
+    "memory": 3342336,
+    "others_percent": 20.371652898150472,
+    "siblings_percent": 2.037165289815047,
+    "temperature": 96.125,
+    "window_s": 0.49087818499538116
    },
    {
-    "clock_mhz": 3443.551,
-    "load1": 6.87646484375,
-    "memory": 3338240,
-    "others_percent": 445.4217917017426,
-    "siblings_percent": 137.77310674258106,
-    "temperature": 100.125,
-    "window_s": 0.7476059910040931
+    "clock_mhz": 4713.31,
+    "load1": 1.4130859375,
+    "memory": 3330048,
+    "others_percent": 30.621072703431558,
+    "siblings_percent": 4.082809693790875,
+    "temperature": 96.375,
+    "window_s": 0.489858736997121
    },
    {
-    "clock_mhz": 3492.593,
-    "load1": 6.87646484375,
-    "memory": 3375104,
-    "others_percent": 483.0929893603678,
-    "siblings_percent": 158.61402089693127,
-    "temperature": 100.125,
-    "window_s": 1.1033072549980716
+    "clock_mhz": 4641.267,
+    "load1": 1.4130859375,
+    "memory": 3407872,
+    "others_percent": 17.3335267291995,
+    "siblings_percent": 4.333381682299875,
+    "temperature": 96.25,
+    "window_s": 0.46153331200184766
    },
    {
-    "clock_mhz": 3617.917,
-    "load1": 6.87646484375,
-    "memory": 3387392,
-    "others_percent": 352.48708310627245,
-    "siblings_percent": 189.8007370572236,
-    "temperature": 100.125,
-    "window_s": 1.0326619539991952
+    "clock_mhz": 4616.34,
+    "load1": 1.4130859375,
+    "memory": 3354624,
+    "others_percent": 26.01434697270276,
+    "siblings_percent": 2.1678622477252305,
+    "temperature": 96.375,
+    "window_s": 0.4612839220062597
    }
   ],
   "simulator": "sim"
@@ -11545,7 +11545,7 @@
  {
   "benchmark": "membench-arrays-cipher",
   "cycles": 2419113602,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17873570,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -11585,58 +11585,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3617.151,
-    "load1": 6.755859375,
-    "memory": 3579904,
-    "others_percent": 456.8140738249922,
-    "siblings_percent": 108.6267012067922,
-    "temperature": 100.125,
-    "window_s": 1.031054047998623
+    "clock_mhz": 4690.258,
+    "load1": 1.3798828125,
+    "memory": 3641344,
+    "others_percent": 38.19948704085277,
+    "siblings_percent": 2.122193724491821,
+    "temperature": 96.75,
+    "window_s": 0.4712105160142528
    },
    {
-    "clock_mhz": 3642.501,
-    "load1": 6.77587890625,
+    "clock_mhz": 4641.131,
+    "load1": 1.3798828125,
     "memory": 3612672,
-    "others_percent": 388.92211108602186,
-    "siblings_percent": 115.59901538576973,
-    "temperature": 100.125,
-    "window_s": 1.020769940005266
+    "others_percent": 72.41097739548867,
+    "siblings_percent": 2.1297346292790786,
+    "temperature": 97.375,
+    "window_s": 0.46954206700320356
    },
    {
-    "clock_mhz": 3717.458,
-    "load1": 6.77587890625,
-    "memory": 3633152,
-    "others_percent": 366.3129610424749,
-    "siblings_percent": 103.52322812069943,
-    "temperature": 100.125,
-    "window_s": 1.0046054580016062
+    "clock_mhz": 4690.982,
+    "load1": 1.3798828125,
+    "memory": 3641344,
+    "others_percent": 292.0516340671531,
+    "siblings_percent": 30.422045215328446,
+    "temperature": 97.625,
+    "window_s": 0.4930634970078245
    },
    {
-    "clock_mhz": 3668.623,
-    "load1": 6.77587890625,
-    "memory": 3731456,
-    "others_percent": 434.10391673078453,
-    "siblings_percent": 186.60575606074448,
-    "temperature": 100.125,
-    "window_s": 1.018189384994912
+    "clock_mhz": 4616.148,
+    "load1": 1.3798828125,
+    "memory": 3588096,
+    "others_percent": 71.32322409320057,
+    "siblings_percent": 2.1613098210060775,
+    "temperature": 98.125,
+    "window_s": 0.46268239300115965
    },
    {
-    "clock_mhz": 3592.027,
-    "load1": 6.77587890625,
-    "memory": 3600384,
-    "others_percent": 431.0094589720393,
-    "siblings_percent": 199.61497984649742,
-    "temperature": 100.125,
-    "window_s": 1.0069384579983307
+    "clock_mhz": 4616.319,
+    "load1": 1.34912109375,
+    "memory": 3629056,
+    "others_percent": 28.111536560358147,
+    "siblings_percent": 2.162425889258319,
+    "temperature": 98.125,
+    "window_s": 0.4624435940058902
    },
    {
-    "clock_mhz": 3673.857,
-    "load1": 6.77587890625,
-    "memory": 3604480,
-    "others_percent": 370.6763644268632,
-    "siblings_percent": 199.7478532166206,
-    "temperature": 100.125,
-    "window_s": 1.0062686370001757
+    "clock_mhz": 4616.28,
+    "load1": 1.34912109375,
+    "memory": 3649536,
+    "others_percent": 54.522917190135814,
+    "siblings_percent": 8.723666750421732,
+    "temperature": 98.5,
+    "window_s": 0.45852278800157364
    }
   ],
   "simulator": "sim"
@@ -12033,7 +12033,7 @@
  {
   "benchmark": "membench-arrays-dot",
   "cycles": 2551224002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17222177,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -12073,58 +12073,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4616.281,
-    "load1": 3.50146484375,
-    "memory": 3543040,
-    "others_percent": 36.29342792566602,
-    "siblings_percent": 0.0,
-    "temperature": 99.75,
-    "window_s": 0.5235107589978725
+    "clock_mhz": 4790.936,
+    "load1": 1.44921875,
+    "memory": 3551232,
+    "others_percent": 19.212211933678876,
+    "siblings_percent": 3.8424423867357747,
+    "temperature": 96.25,
+    "window_s": 0.5205022739974083
    },
    {
-    "clock_mhz": 4636.551,
-    "load1": 3.50146484375,
-    "memory": 3645440,
-    "others_percent": 43.46408786248837,
+    "clock_mhz": 4666.21,
+    "load1": 1.44921875,
+    "memory": 3661824,
+    "others_percent": 22.813677595499886,
     "siblings_percent": 0.0,
-    "temperature": 99.375,
-    "window_s": 0.6672174990017083
+    "temperature": 95.75,
+    "window_s": 0.6575003059988376
    },
    {
-    "clock_mhz": 4641.264,
-    "load1": 3.50146484375,
-    "memory": 3493888,
-    "others_percent": 35.03036264503385,
-    "siblings_percent": 3.8922625161148723,
-    "temperature": 99.5,
-    "window_s": 0.5138399559946265
+    "clock_mhz": 4741.083,
+    "load1": 1.44921875,
+    "memory": 3502080,
+    "others_percent": 36.11433464659675,
+    "siblings_percent": 1.8057167323298378,
+    "temperature": 95.625,
+    "window_s": 0.5537967179989209
    },
    {
-    "clock_mhz": 4640.949,
-    "load1": 3.50146484375,
-    "memory": 3629056,
-    "others_percent": 24.04758375932668,
-    "siblings_percent": 0.0,
-    "temperature": 99.25,
-    "window_s": 0.6653475110069849
+    "clock_mhz": 4691.106,
+    "load1": 1.44921875,
+    "memory": 3588096,
+    "others_percent": 19.726163462433835,
+    "siblings_percent": 1.5173971894179874,
+    "temperature": 95.375,
+    "window_s": 0.6590232320013456
    },
    {
-    "clock_mhz": 4641.218,
-    "load1": 3.50146484375,
-    "memory": 3530752,
-    "others_percent": 25.609408875096527,
+    "clock_mhz": 4641.237,
+    "load1": 1.44921875,
+    "memory": 3489792,
+    "others_percent": 40.789569682395665,
     "siblings_percent": 0.0,
-    "temperature": 99.125,
-    "window_s": 0.663818524000817
+    "temperature": 95.75,
+    "window_s": 0.5148374980053632
    },
    {
-    "clock_mhz": 4818.222,
-    "load1": 3.50146484375,
-    "memory": 3571712,
-    "others_percent": 48.619683018113136,
+    "clock_mhz": 4659.398,
+    "load1": 1.44921875,
+    "memory": 3477504,
+    "others_percent": 28.718302448702243,
     "siblings_percent": 0.0,
-    "temperature": 99.25,
-    "window_s": 0.5141950429970166
+    "temperature": 95.625,
+    "window_s": 0.5223149950033985
    }
   ],
   "simulator": "sim"
@@ -12521,7 +12521,7 @@
  {
   "benchmark": "membench-arrays-fft",
   "cycles": 2450246402,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 17375528,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -12561,58 +12561,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4516.306,
-    "load1": 3.50146484375,
-    "memory": 3313664,
-    "others_percent": 95.39850517527859,
-    "siblings_percent": 9.93734428909152,
-    "temperature": 99.5,
-    "window_s": 0.5031525379963568
+    "clock_mhz": 4596.977,
+    "load1": 1.4130859375,
+    "memory": 3403776,
+    "others_percent": 24.546604275530118,
+    "siblings_percent": 4.091100712588354,
+    "temperature": 97.0,
+    "window_s": 0.48886598998797126
    },
    {
-    "clock_mhz": 4565.956,
-    "load1": 3.50146484375,
-    "memory": 3309568,
-    "others_percent": 57.33858345076691,
-    "siblings_percent": 2.0478065518131037,
-    "temperature": 99.75,
-    "window_s": 0.48832737599877873
+    "clock_mhz": 4666.2,
+    "load1": 1.4130859375,
+    "memory": 3424256,
+    "others_percent": 31.122857228541147,
+    "siblings_percent": 2.07485714856941,
+    "temperature": 97.5,
+    "window_s": 0.48196089098928496
    },
    {
-    "clock_mhz": 4541.351,
-    "load1": 3.30078125,
-    "memory": 3354624,
-    "others_percent": 32.723983780808645,
-    "siblings_percent": 2.0452489863005403,
-    "temperature": 99.75,
-    "window_s": 0.488938025002426
+    "clock_mhz": 4641.218,
+    "load1": 1.4130859375,
+    "memory": 3420160,
+    "others_percent": 33.4177654061089,
+    "siblings_percent": 2.088610337881806,
+    "temperature": 97.875,
+    "window_s": 0.4787872500019148
    },
    {
-    "clock_mhz": 4566.35,
-    "load1": 3.30078125,
-    "memory": 3346432,
-    "others_percent": 39.16294336872204,
-    "siblings_percent": 2.0612075457222123,
-    "temperature": 99.875,
-    "window_s": 0.48515250299533363
+    "clock_mhz": 4716.143,
+    "load1": 1.4130859375,
+    "memory": 3325952,
+    "others_percent": 27.054041190071487,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.48051970900269225
    },
    {
-    "clock_mhz": 4541.265,
-    "load1": 3.30078125,
-    "memory": 3248128,
-    "others_percent": 62.46687039344613,
-    "siblings_percent": 4.030120670544911,
-    "temperature": 99.875,
-    "window_s": 0.4962630559966783
+    "clock_mhz": 4716.115,
+    "load1": 1.4130859375,
+    "memory": 3469312,
+    "others_percent": 20.542551674086848,
+    "siblings_percent": 0.0,
+    "temperature": 98.25,
+    "window_s": 0.4867944430006901
    },
    {
-    "clock_mhz": 4566.367,
-    "load1": 3.30078125,
-    "memory": 3350528,
-    "others_percent": 45.1419617129244,
-    "siblings_percent": 4.1038147011749455,
-    "temperature": 100.0,
-    "window_s": 0.4873514389983029
+    "clock_mhz": 4740.753,
+    "load1": 1.4130859375,
+    "memory": 3469312,
+    "others_percent": 26.145759366551086,
+    "siblings_percent": 2.0112122589654677,
+    "temperature": 98.25,
+    "window_s": 0.4972125619970029
    }
   ],
   "simulator": "sim"
@@ -13009,7 +13009,7 @@
  {
   "benchmark": "membench-arrays-hash",
   "cycles": 2370326402,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 12093607,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -13049,58 +13049,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3667.491,
-    "load1": 6.71337890625,
-    "memory": 3407872,
-    "others_percent": 393.07615241310725,
-    "siblings_percent": 198.5642419406418,
-    "temperature": 100.125,
-    "window_s": 0.7403145630014478
+    "clock_mhz": 4690.488,
+    "load1": 1.34912109375,
+    "memory": 3338240,
+    "others_percent": 39.45539140410602,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.3294860230089398
    },
    {
-    "clock_mhz": 3617.75,
-    "load1": 6.71337890625,
-    "memory": 3424256,
-    "others_percent": 357.9402863492965,
-    "siblings_percent": 198.1676325809254,
-    "temperature": 100.125,
-    "window_s": 0.8073972420024802
+    "clock_mhz": 4616.251,
+    "load1": 1.34912109375,
+    "memory": 3297280,
+    "others_percent": 18.169988252764163,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.33021485300560016
    },
    {
-    "clock_mhz": 3543.261,
-    "load1": 6.71337890625,
-    "memory": 3334144,
-    "others_percent": 389.90001946380175,
-    "siblings_percent": 201.15860876794866,
-    "temperature": 100.125,
-    "window_s": 0.805334661003144
+    "clock_mhz": 4616.284,
+    "load1": 1.34912109375,
+    "memory": 3457024,
+    "others_percent": 27.74223321372417,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.32441512298828457
    },
    {
-    "clock_mhz": 3667.81,
-    "load1": 6.71337890625,
-    "memory": 3362816,
-    "others_percent": 356.9981381263598,
-    "siblings_percent": 200.89629065665875,
-    "temperature": 100.125,
-    "window_s": 0.7366985199987539
+    "clock_mhz": 4716.071,
+    "load1": 1.34912109375,
+    "memory": 3366912,
+    "others_percent": 45.560889957075766,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.329229740993469
    },
    {
-    "clock_mhz": 3667.869,
-    "load1": 6.71337890625,
-    "memory": 3354624,
-    "others_percent": 434.2780234470363,
-    "siblings_percent": 200.12184779534272,
-    "temperature": 100.125,
-    "window_s": 0.7345524819975253
+    "clock_mhz": 4616.247,
+    "load1": 1.34912109375,
+    "memory": 3321856,
+    "others_percent": 21.350836562143883,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.3278560059989104
    },
    {
-    "clock_mhz": 3542.898,
-    "load1": 6.71337890625,
-    "memory": 3416064,
-    "others_percent": 725.2244720624748,
-    "siblings_percent": 172.43099335751148,
-    "temperature": 100.125,
-    "window_s": 0.7887213159992825
+    "clock_mhz": 4641.017,
+    "load1": 1.34912109375,
+    "memory": 3391488,
+    "others_percent": 30.74996936604944,
+    "siblings_percent": 6.149993873209889,
+    "temperature": 98.625,
+    "window_s": 0.32520357600878924
    }
   ],
   "simulator": "sim"
@@ -13497,7 +13497,7 @@
  {
   "benchmark": "membench-arrays-pixels",
   "cycles": 2307996002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 13867051,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -13537,58 +13537,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3717.94,
-    "load1": 6.84423828125,
-    "memory": 3366912,
-    "others_percent": 516.6095087953026,
-    "siblings_percent": 117.41125199893241,
-    "temperature": 100.125,
-    "window_s": 0.8517071259993827
+    "clock_mhz": 4740.433,
+    "load1": 1.32080078125,
+    "memory": 3403776,
+    "others_percent": 23.7091333170159,
+    "siblings_percent": 0.0,
+    "temperature": 97.125,
+    "window_s": 0.37960054801078513
    },
    {
-    "clock_mhz": 3749.672,
-    "load1": 6.84423828125,
-    "memory": 3416064,
-    "others_percent": 406.3066257677919,
-    "siblings_percent": 116.25882802205254,
-    "temperature": 100.0,
-    "window_s": 0.8343452419940149
+    "clock_mhz": 4740.502,
+    "load1": 1.32080078125,
+    "memory": 3354624,
+    "others_percent": 23.948411672857535,
+    "siblings_percent": 0.0,
+    "temperature": 97.375,
+    "window_s": 0.3758078039973043
    },
    {
-    "clock_mhz": 3717.321,
-    "load1": 6.84423828125,
-    "memory": 3420160,
-    "others_percent": 484.1392140248511,
-    "siblings_percent": 177.75159548738498,
-    "temperature": 100.125,
-    "window_s": 0.8551259390005725
+    "clock_mhz": 4691.122,
+    "load1": 1.32080078125,
+    "memory": 3350528,
+    "others_percent": 34.36813478356011,
+    "siblings_percent": 2.64370267565847,
+    "temperature": 97.5,
+    "window_s": 0.3782573619973846
    },
    {
-    "clock_mhz": 3751.138,
-    "load1": 6.84423828125,
-    "memory": 3444736,
-    "others_percent": 437.7075682271281,
-    "siblings_percent": 154.76952688694033,
-    "temperature": 100.125,
-    "window_s": 0.8270361910035717
+    "clock_mhz": 4641.226,
+    "load1": 1.32080078125,
+    "memory": 3399680,
+    "others_percent": 31.03508221696096,
+    "siblings_percent": 0.0,
+    "temperature": 97.5,
+    "window_s": 0.3866591980040539
    },
    {
-    "clock_mhz": 3193.914,
-    "load1": 6.84423828125,
-    "memory": 3489792,
-    "others_percent": 622.0094046991503,
-    "siblings_percent": 99.16091958971963,
-    "temperature": 100.125,
-    "window_s": 0.5546539930001018
+    "clock_mhz": 4641.271,
+    "load1": 1.32080078125,
+    "memory": 3379200,
+    "others_percent": 15.986830049622666,
+    "siblings_percent": 0.0,
+    "temperature": 97.625,
+    "window_s": 0.3753089249948971
    },
    {
-    "clock_mhz": 3443.376,
-    "load1": 6.84423828125,
-    "memory": 3325952,
-    "others_percent": 777.9419013446353,
-    "siblings_percent": 92.21294089214427,
-    "temperature": 100.125,
-    "window_s": 0.5964455690045725
+    "clock_mhz": 4616.282,
+    "load1": 1.32080078125,
+    "memory": 3428352,
+    "others_percent": 39.34190694124567,
+    "siblings_percent": 0.0,
+    "temperature": 97.625,
+    "window_s": 0.3812728249904467
    }
   ],
   "simulator": "sim"
@@ -13985,7 +13985,7 @@
  {
   "benchmark": "membench-arrays-strided",
   "cycles": 2498150402,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 14332959,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -14025,58 +14025,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3576.313,
-    "load1": 6.82177734375,
-    "memory": 3330048,
-    "others_percent": 380.63128401915833,
-    "siblings_percent": 168.0405052651315,
-    "temperature": 100.125,
-    "window_s": 1.2794534249987919
+    "clock_mhz": 4666.054,
+    "load1": 1.4130859375,
+    "memory": 3346432,
+    "others_percent": 20.581556193800708,
+    "siblings_percent": 3.742101126145583,
+    "temperature": 97.625,
+    "window_s": 0.534459100003005
    },
    {
-    "clock_mhz": 3664.463,
-    "load1": 6.82177734375,
-    "memory": 3235840,
-    "others_percent": 378.92525844480144,
-    "siblings_percent": 200.6074897648949,
-    "temperature": 100.125,
-    "window_s": 1.121593217998452
+    "clock_mhz": 4690.724,
+    "load1": 1.3798828125,
+    "memory": 3239936,
+    "others_percent": 31.69695928896113,
+    "siblings_percent": 3.729054033995427,
+    "temperature": 97.125,
+    "window_s": 0.5363290480017895
    },
    {
-    "clock_mhz": 3614.184,
-    "load1": 6.82177734375,
-    "memory": 3297280,
-    "others_percent": 388.36494221537265,
-    "siblings_percent": 197.71306149146247,
-    "temperature": 100.125,
-    "window_s": 1.274574365997978
+    "clock_mhz": 4641.291,
+    "load1": 1.3798828125,
+    "memory": 3301376,
+    "others_percent": 35.939845543825655,
+    "siblings_percent": 0.0,
+    "temperature": 97.125,
+    "window_s": 0.47301260600215755
    },
    {
-    "clock_mhz": 3717.562,
-    "load1": 6.755859375,
-    "memory": 3338240,
-    "others_percent": 380.3828486656798,
-    "siblings_percent": 191.07603560880662,
-    "temperature": 100.125,
-    "window_s": 1.130440033004561
+    "clock_mhz": 4641.192,
+    "load1": 1.3798828125,
+    "memory": 3313664,
+    "others_percent": 58.035964547469874,
+    "siblings_percent": 0.0,
+    "temperature": 97.125,
+    "window_s": 0.48245945799862966
    },
    {
-    "clock_mhz": 3791.799,
-    "load1": 6.755859375,
-    "memory": 3252224,
-    "others_percent": 356.19410957911373,
-    "siblings_percent": 106.27703036393137,
-    "temperature": 100.125,
-    "window_s": 1.2043994790001307
+    "clock_mhz": 4666.16,
+    "load1": 1.3798828125,
+    "memory": 3334144,
+    "others_percent": 26.70759708246422,
+    "siblings_percent": 1.6692248176540136,
+    "temperature": 96.5,
+    "window_s": 0.5990804770117393
    },
    {
-    "clock_mhz": 3568.244,
-    "load1": 6.755859375,
-    "memory": 3284992,
-    "others_percent": 421.6363136008893,
-    "siblings_percent": 106.47381656588112,
-    "temperature": 100.125,
-    "window_s": 1.1739975519958534
+    "clock_mhz": 4715.737,
+    "load1": 1.3798828125,
+    "memory": 3317760,
+    "others_percent": 27.225562775040675,
+    "siblings_percent": 0.0,
+    "temperature": 96.25,
+    "window_s": 0.587682985002175
    }
   ],
   "simulator": "sim"
@@ -14473,7 +14473,7 @@
  {
   "benchmark": "membench-code",
   "cycles": 2196664504,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 110763658,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -14513,58 +14513,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3492.805,
-    "load1": 10.0908203125,
-    "memory": 5214208,
-    "others_percent": 503.6807877350469,
-    "siblings_percent": 163.40145956621924,
-    "temperature": 100.125,
-    "window_s": 1.7808898450020934
+    "clock_mhz": 4591.209,
+    "load1": 1.25146484375,
+    "memory": 5173248,
+    "others_percent": 16.69842033999654,
+    "siblings_percent": 3.853481616922279,
+    "temperature": 99.625,
+    "window_s": 0.7785167539987015
    },
    {
-    "clock_mhz": 3289.256,
-    "load1": 10.00341796875,
-    "memory": 5263360,
-    "others_percent": 536.1695592209018,
-    "siblings_percent": 196.65153112490754,
-    "temperature": 100.125,
-    "window_s": 1.78488312799891
+    "clock_mhz": 4576.469,
+    "load1": 1.25146484375,
+    "memory": 5193728,
+    "others_percent": 30.685513292811915,
+    "siblings_percent": 0.0,
+    "temperature": 99.75,
+    "window_s": 0.782128028004081
    },
    {
-    "clock_mhz": 3325.02,
-    "load1": 10.00341796875,
-    "memory": 5066752,
-    "others_percent": 661.8896769342763,
-    "siblings_percent": 112.25515877654185,
-    "temperature": 100.125,
-    "window_s": 1.2026173359990935
+    "clock_mhz": 4566.362,
+    "load1": 1.23095703125,
+    "memory": 5103616,
+    "others_percent": 27.056228497896818,
+    "siblings_percent": 1.2883918332331818,
+    "temperature": 99.875,
+    "window_s": 0.7761613929906162
    },
    {
-    "clock_mhz": 3468.309,
-    "load1": 10.00341796875,
-    "memory": 5230592,
-    "others_percent": 720.462586638089,
-    "siblings_percent": 102.13755317661023,
-    "temperature": 100.125,
-    "window_s": 1.2727933649948682
+    "clock_mhz": 4541.428,
+    "load1": 1.23095703125,
+    "memory": 5144576,
+    "others_percent": 24.416628592799864,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.778158209999674
    },
    {
-    "clock_mhz": 3617.1,
-    "load1": 9.9228515625,
-    "memory": 5189632,
-    "others_percent": 637.0218343066015,
-    "siblings_percent": 127.6929384736902,
-    "temperature": 100.125,
-    "window_s": 1.3861377309949603
+    "clock_mhz": 4616.388,
+    "load1": 1.23095703125,
+    "memory": 5185536,
+    "others_percent": 29.17145292527648,
+    "siblings_percent": 1.2683240402294123,
+    "temperature": 100.0,
+    "window_s": 0.7884420449991012
    },
    {
-    "clock_mhz": 3617.085,
-    "load1": 9.9228515625,
-    "memory": 5136384,
-    "others_percent": 538.4527581930911,
-    "siblings_percent": 129.0123538281868,
-    "temperature": 100.125,
-    "window_s": 1.294449679000536
+    "clock_mhz": 4591.174,
+    "load1": 1.23095703125,
+    "memory": 5197824,
+    "others_percent": 24.279336950801028,
+    "siblings_percent": 1.2778598395158436,
+    "temperature": 100.0,
+    "window_s": 0.7825584380043438
    }
   ],
   "simulator": "sim"
@@ -14961,7 +14961,7 @@
  {
   "benchmark": "membench-code-alloc",
   "cycles": 2417610002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 24029966,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -15001,58 +15001,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4465.938,
-    "load1": 2.98876953125,
-    "memory": 3371008,
-    "others_percent": 58.20104154969443,
-    "siblings_percent": 7.097687993865175,
-    "temperature": 100.125,
-    "window_s": 0.704454746999545
+    "clock_mhz": 4591.387,
+    "load1": 1.193359375,
+    "memory": 3280896,
+    "others_percent": 21.16401163841613,
+    "siblings_percent": 1.410934109227742,
+    "temperature": 99.75,
+    "window_s": 0.7087503189977724
    },
    {
-    "clock_mhz": 4466.315,
-    "load1": 2.98876953125,
-    "memory": 3293184,
-    "others_percent": 68.40198532360358,
+    "clock_mhz": 4566.376,
+    "load1": 1.193359375,
+    "memory": 3477504,
+    "others_percent": 17.283705839458143,
+    "siblings_percent": 4.320926459864536,
+    "temperature": 99.875,
+    "window_s": 0.6942955470003653
+   },
+   {
+    "clock_mhz": 4591.307,
+    "load1": 1.177734375,
+    "memory": 3313664,
+    "others_percent": 26.098253509767893,
+    "siblings_percent": 1.4499029727648831,
+    "temperature": 99.875,
+    "window_s": 0.689701324008638
+   },
+   {
+    "clock_mhz": 4566.367,
+    "load1": 1.177734375,
+    "memory": 3469312,
+    "others_percent": 17.236950701863574,
     "siblings_percent": 0.0,
-    "temperature": 100.125,
-    "window_s": 0.7017340179954772
+    "temperature": 99.875,
+    "window_s": 0.6961788199987495
    },
    {
-    "clock_mhz": 1063.454,
-    "load1": 2.98876953125,
-    "memory": 3346432,
-    "others_percent": 115.93938053890444,
-    "siblings_percent": 11.174880051942598,
-    "temperature": 100.125,
-    "window_s": 0.7158913530001882
-   },
-   {
-    "clock_mhz": 3819.44,
-    "load1": 2.8291015625,
+    "clock_mhz": 4566.297,
+    "load1": 1.177734375,
     "memory": 3375104,
-    "others_percent": 434.72908234192806,
-    "siblings_percent": 83.5072813538167,
-    "temperature": 98.75,
-    "window_s": 0.8143002490032814
+    "others_percent": 35.10302530124837,
+    "siblings_percent": 1.4041210120499348,
+    "temperature": 100.0,
+    "window_s": 0.7121893279982032
    },
    {
-    "clock_mhz": 2878.549,
-    "load1": 2.8291015625,
+    "clock_mhz": 4591.802,
+    "load1": 1.177734375,
     "memory": 3371008,
-    "others_percent": 319.32112282299204,
-    "siblings_percent": 108.7259037832887,
-    "temperature": 98.375,
-    "window_s": 1.0209158639991074
-   },
-   {
-    "clock_mhz": 4166.782,
-    "load1": 2.8291015625,
-    "memory": 3371008,
-    "others_percent": 326.0048763991363,
-    "siblings_percent": 97.22952454009328,
-    "temperature": 98.5,
-    "window_s": 0.8742200520064216
+    "others_percent": 24.677017899819845,
+    "siblings_percent": 1.4515892882246968,
+    "temperature": 100.0,
+    "window_s": 0.6889000959927216
    }
   ],
   "simulator": "sim"
@@ -15449,7 +15449,7 @@
  {
   "benchmark": "membench-code-calls",
   "cycles": 2411748002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 41186128,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -15489,58 +15489,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4366.684,
-    "load1": 3.00341796875,
-    "memory": 3416064,
-    "others_percent": 163.5984347219511,
-    "siblings_percent": 5.351350668475035,
+    "clock_mhz": 4591.256,
+    "load1": 1.32373046875,
+    "memory": 3493888,
+    "others_percent": 24.844862925488343,
+    "siblings_percent": 1.6028943822895707,
     "temperature": 100.125,
-    "window_s": 1.3080809750026674
+    "window_s": 1.2477428470010636
    },
    {
-    "clock_mhz": 4355.506,
-    "load1": 3.00341796875,
-    "memory": 3330048,
-    "others_percent": 158.88236891668893,
-    "siblings_percent": 3.8377383796301685,
+    "clock_mhz": 4568.945,
+    "load1": 1.32373046875,
+    "memory": 3526656,
+    "others_percent": 29.015772276556962,
+    "siblings_percent": 3.136840246114266,
     "temperature": 100.125,
-    "window_s": 1.302850665000733
+    "window_s": 1.27516854100395
    },
    {
-    "clock_mhz": 4391.653,
-    "load1": 2.9228515625,
-    "memory": 3411968,
-    "others_percent": 173.9604814802461,
-    "siblings_percent": 9.115833090667918,
-    "temperature": 100.125,
-    "window_s": 1.316390930005582
-   },
-   {
-    "clock_mhz": 4366.616,
-    "load1": 2.9228515625,
-    "memory": 3403776,
-    "others_percent": 194.63713311480984,
-    "siblings_percent": 17.486929928283697,
-    "temperature": 100.125,
-    "window_s": 1.3152680370039889
-   },
-   {
-    "clock_mhz": 4217.064,
-    "load1": 2.9228515625,
+    "clock_mhz": 4566.227,
+    "load1": 1.29736328125,
     "memory": 3358720,
-    "others_percent": 174.0878142015226,
-    "siblings_percent": 25.282462643374654,
+    "others_percent": 27.428360234050274,
+    "siblings_percent": 1.5673348705171588,
     "temperature": 100.125,
-    "window_s": 1.3843588140007341
+    "window_s": 1.2760514920082642
    },
    {
-    "clock_mhz": 4391.486,
-    "load1": 2.9228515625,
-    "memory": 3301376,
-    "others_percent": 157.64082689085504,
-    "siblings_percent": 9.138598660339422,
+    "clock_mhz": 4541.487,
+    "load1": 1.29736328125,
+    "memory": 3321856,
+    "others_percent": 17.781126219025428,
+    "siblings_percent": 4.041165049778507,
     "temperature": 100.125,
-    "window_s": 1.313111609997577
+    "window_s": 1.2372669609903824
+   },
+   {
+    "clock_mhz": 4591.271,
+    "load1": 1.29736328125,
+    "memory": 3276800,
+    "others_percent": 38.4158135421923,
+    "siblings_percent": 0.0,
+    "temperature": 100.125,
+    "window_s": 1.2755163949914277
+   },
+   {
+    "clock_mhz": 4610.45,
+    "load1": 1.29736328125,
+    "memory": 3461120,
+    "others_percent": 17.72229179552723,
+    "siblings_percent": 0.0,
+    "temperature": 100.125,
+    "window_s": 1.2413744369987398
    }
   ],
   "simulator": "sim"
@@ -15937,7 +15937,7 @@
  {
   "benchmark": "membench-code-copies",
   "cycles": 2390145002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 26081918,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -15977,58 +15977,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4366.677,
-    "load1": 3.00927734375,
-    "memory": 3280896,
-    "others_percent": 162.74215568682052,
-    "siblings_percent": 8.899961639122997,
-    "temperature": 100.125,
-    "window_s": 0.7865202440007124
-   },
-   {
-    "clock_mhz": 4586.405,
-    "load1": 3.00927734375,
-    "memory": 3424256,
-    "others_percent": 201.6212275799198,
-    "siblings_percent": 21.157783141102694,
-    "temperature": 100.125,
-    "window_s": 0.8034868249960709
-   },
-   {
-    "clock_mhz": 4366.447,
-    "load1": 3.00927734375,
-    "memory": 3194880,
-    "others_percent": 161.88674550646405,
-    "siblings_percent": 5.09879513406186,
-    "temperature": 100.25,
-    "window_s": 0.7844990619996679
-   },
-   {
-    "clock_mhz": 4332.047,
-    "load1": 3.00927734375,
-    "memory": 3198976,
-    "others_percent": 193.52301140227718,
-    "siblings_percent": 17.147608605265066,
-    "temperature": 100.25,
-    "window_s": 0.8164403749979101
-   },
-   {
-    "clock_mhz": 4341.779,
-    "load1": 3.00927734375,
-    "memory": 3190784,
-    "others_percent": 142.85812317774187,
-    "siblings_percent": 7.585387071384525,
-    "temperature": 100.25,
-    "window_s": 0.7909945720020914
-   },
-   {
-    "clock_mhz": 4291.846,
-    "load1": 3.00927734375,
+    "clock_mhz": 4591.353,
+    "load1": 1.2734375,
     "memory": 3305472,
-    "others_percent": 216.87244955584407,
-    "siblings_percent": 15.219119267076774,
+    "others_percent": 27.827313561504763,
+    "siblings_percent": 0.0,
     "temperature": 100.125,
-    "window_s": 0.7884818950042245
+    "window_s": 0.7546542339987354
+   },
+   {
+    "clock_mhz": 4591.276,
+    "load1": 1.2734375,
+    "memory": 3301376,
+    "others_percent": 27.896068732712603,
+    "siblings_percent": 0.0,
+    "temperature": 100.125,
+    "window_s": 0.7527942449960392
+   },
+   {
+    "clock_mhz": 4516.523,
+    "load1": 1.2734375,
+    "memory": 3289088,
+    "others_percent": 26.443657186494413,
+    "siblings_percent": 0.0,
+    "temperature": 100.125,
+    "window_s": 0.7563250370003516
+   },
+   {
+    "clock_mhz": 4541.39,
+    "load1": 1.2734375,
+    "memory": 3256320,
+    "others_percent": 26.869405214131497,
+    "siblings_percent": 0.0,
+    "temperature": 100.125,
+    "window_s": 0.7443410019914154
+   },
+   {
+    "clock_mhz": 4516.481,
+    "load1": 1.2734375,
+    "memory": 3239936,
+    "others_percent": 43.65430441621382,
+    "siblings_percent": 2.645715419164474,
+    "temperature": 100.125,
+    "window_s": 0.7559392009861767
+   },
+   {
+    "clock_mhz": 4516.49,
+    "load1": 1.2734375,
+    "memory": 3297280,
+    "others_percent": 24.071987148948505,
+    "siblings_percent": 1.337332619386028,
+    "temperature": 100.125,
+    "window_s": 0.7477571290073683
    }
   ],
   "simulator": "sim"
@@ -16425,7 +16425,7 @@
  {
   "benchmark": "membench-code-interpreter",
   "cycles": 2424720002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 20344266,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -16465,58 +16465,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4421.624,
-    "load1": 2.92822265625,
-    "memory": 3502080,
-    "others_percent": 179.65244727423197,
-    "siblings_percent": 10.567791016131293,
-    "temperature": 100.125,
-    "window_s": 0.6623900859995047
+    "clock_mhz": 4691.105,
+    "load1": 1.2734375,
+    "memory": 3477504,
+    "others_percent": 25.867783919799507,
+    "siblings_percent": 1.6167364949874692,
+    "temperature": 99.75,
+    "window_s": 0.6185299850039883
    },
    {
-    "clock_mhz": 4466.532,
-    "load1": 2.92822265625,
+    "clock_mhz": 4716.033,
+    "load1": 1.25146484375,
     "memory": 3534848,
-    "others_percent": 166.59133411499673,
-    "siblings_percent": 10.505759809053847,
-    "temperature": 100.125,
-    "window_s": 0.6663011650016415
+    "others_percent": 23.276187329717345,
+    "siblings_percent": 3.103491643962313,
+    "temperature": 99.5,
+    "window_s": 0.6444354389968794
    },
    {
-    "clock_mhz": 4368.386,
-    "load1": 2.92822265625,
-    "memory": 3387392,
-    "others_percent": 185.33703380156513,
-    "siblings_percent": 19.122074916034496,
-    "temperature": 100.125,
-    "window_s": 0.6798425409942865
+    "clock_mhz": 4666.16,
+    "load1": 1.25146484375,
+    "memory": 3354624,
+    "others_percent": 9.32525447372552,
+    "siblings_percent": 4.66262723686276,
+    "temperature": 99.375,
+    "window_s": 0.6434140769997612
    },
    {
-    "clock_mhz": 4441.42,
-    "load1": 2.92822265625,
-    "memory": 3428352,
-    "others_percent": 106.4132388913698,
-    "siblings_percent": 10.491446087881531,
-    "temperature": 100.125,
-    "window_s": 0.667210215004161
+    "clock_mhz": 4611.272,
+    "load1": 1.25146484375,
+    "memory": 3477504,
+    "others_percent": 20.892227450837375,
+    "siblings_percent": 4.821283257885548,
+    "temperature": 99.125,
+    "window_s": 0.6222409760084702
    },
    {
-    "clock_mhz": 4469.043,
-    "load1": 2.92822265625,
-    "memory": 3403776,
-    "others_percent": 109.9668586002518,
-    "siblings_percent": 13.745857325031475,
-    "temperature": 100.125,
-    "window_s": 0.6547427190016606
+    "clock_mhz": 4615.158,
+    "load1": 1.25146484375,
+    "memory": 3436544,
+    "others_percent": 46.56181627500029,
+    "siblings_percent": 4.656181627500029,
+    "temperature": 99.125,
+    "window_s": 0.6443047630018555
    },
    {
-    "clock_mhz": 4491.537,
-    "load1": 2.92822265625,
-    "memory": 3526656,
-    "others_percent": 68.80212298370859,
-    "siblings_percent": 4.691053839798313,
-    "temperature": 100.125,
-    "window_s": 0.6395151499964413
+    "clock_mhz": 4616.396,
+    "load1": 1.25146484375,
+    "memory": 3395584,
+    "others_percent": 29.62684274270272,
+    "siblings_percent": 1.5593075127738272,
+    "temperature": 99.25,
+    "window_s": 0.6413103200029582
    }
   ],
   "simulator": "sim"
@@ -16913,7 +16913,7 @@
  {
   "benchmark": "membench-code-lists",
   "cycles": 2401039202,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:58Z",
   "instructions": 26456503,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -16953,58 +16953,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4519.088,
-    "load1": 2.7265625,
-    "memory": 3297280,
-    "others_percent": 51.38226301897807,
-    "siblings_percent": 6.26612963646074,
-    "temperature": 100.0,
-    "window_s": 0.7979407210004865
+    "clock_mhz": 3266.46,
+    "load1": 1.06689453125,
+    "memory": 3334144,
+    "others_percent": 41.137253620110684,
+    "siblings_percent": 5.1421567025138355,
+    "temperature": 98.875,
+    "window_s": 0.7778837229998317
    },
    {
-    "clock_mhz": 4501.486,
-    "load1": 2.7265625,
-    "memory": 3280896,
-    "others_percent": 50.18660011531374,
-    "siblings_percent": 3.7639950086485303,
-    "temperature": 100.0,
-    "window_s": 0.7970254989995738
-   },
-   {
-    "clock_mhz": 4491.53,
-    "load1": 2.7265625,
-    "memory": 3313664,
-    "others_percent": 104.60024712553474,
-    "siblings_percent": 2.4611822853066996,
-    "temperature": 100.0,
-    "window_s": 0.8126175829966087
-   },
-   {
-    "clock_mhz": 4490.579,
-    "load1": 2.98876953125,
-    "memory": 3342336,
-    "others_percent": 61.47160752726075,
-    "siblings_percent": 5.018090410388633,
-    "temperature": 100.125,
-    "window_s": 0.7971159689986962
-   },
-   {
-    "clock_mhz": 4516.328,
-    "load1": 2.98876953125,
+    "clock_mhz": 4565.985,
+    "load1": 1.06689453125,
     "memory": 3248128,
-    "others_percent": 30.35510914709113,
-    "siblings_percent": 6.0710218294182265,
-    "temperature": 100.125,
-    "window_s": 0.8235845860035624
+    "others_percent": 52.398408451761604,
+    "siblings_percent": 3.834029886714264,
+    "temperature": 99.375,
+    "window_s": 0.7824665139924036
    },
    {
-    "clock_mhz": 4616.481,
-    "load1": 2.98876953125,
-    "memory": 3330048,
-    "others_percent": 54.54333349147723,
-    "siblings_percent": 1.136319447739109,
+    "clock_mhz": 4566.309,
+    "load1": 1.06689453125,
+    "memory": 3239936,
+    "others_percent": 41.087787929782046,
+    "siblings_percent": 1.245084482720668,
+    "temperature": 99.75,
+    "window_s": 0.8031583510019118
+   },
+   {
+    "clock_mhz": 4541.297,
+    "load1": 1.06689453125,
+    "memory": 3342336,
+    "others_percent": 48.44765484207303,
+    "siblings_percent": 5.0997531412708454,
+    "temperature": 99.875,
+    "window_s": 0.7843516909924801
+   },
+   {
+    "clock_mhz": 4600.778,
+    "load1": 1.0615234375,
+    "memory": 3325952,
+    "others_percent": 46.8620498264611,
+    "siblings_percent": 2.533083774403303,
     "temperature": 100.0,
-    "window_s": 0.8800342210015515
+    "window_s": 0.7895514630072284
+   },
+   {
+    "clock_mhz": 4473.056,
+    "load1": 1.0615234375,
+    "memory": 3280896,
+    "others_percent": 43.60953516151477,
+    "siblings_percent": 3.8479001613101262,
+    "temperature": 100.0,
+    "window_s": 0.7796460080135148
    }
   ],
   "simulator": "sim"
@@ -17401,7 +17401,7 @@
  {
   "benchmark": "membench-code-packets",
   "cycles": 2385882002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 27220406,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -17441,58 +17441,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4042.367,
-    "load1": 2.8291015625,
-    "memory": 3760128,
-    "others_percent": 271.971682626498,
-    "siblings_percent": 48.64534160799152,
-    "temperature": 98.125,
-    "window_s": 0.9045059310010402
-   },
-   {
-    "clock_mhz": 4590.847,
-    "load1": 2.8291015625,
-    "memory": 3670016,
-    "others_percent": 271.0735665135624,
-    "siblings_percent": 10.56130778624269,
-    "temperature": 98.625,
-    "window_s": 0.8521671919952496
-   },
-   {
-    "clock_mhz": 606.841,
-    "load1": 2.8291015625,
-    "memory": 3584000,
-    "others_percent": 248.96228341762367,
-    "siblings_percent": 12.857207124853806,
-    "temperature": 99.375,
-    "window_s": 0.8555512789971544
-   },
-   {
-    "clock_mhz": 4416.015,
-    "load1": 3.00341796875,
-    "memory": 3731456,
-    "others_percent": 208.88510313856403,
-    "siblings_percent": 24.506073552568964,
-    "temperature": 99.625,
-    "window_s": 0.8569304240008933
-   },
-   {
-    "clock_mhz": 4416.64,
-    "load1": 3.00341796875,
-    "memory": 3674112,
-    "others_percent": 149.73009222328162,
-    "siblings_percent": 7.1870444267175175,
-    "temperature": 99.875,
-    "window_s": 0.8348355240013916
-   },
-   {
-    "clock_mhz": 4391.697,
-    "load1": 3.00341796875,
-    "memory": 3616768,
-    "others_percent": 155.16015007146638,
-    "siblings_percent": 4.774158463737427,
+    "clock_mhz": 4570.268,
+    "load1": 1.177734375,
+    "memory": 3551232,
+    "others_percent": 31.846307822710294,
+    "siblings_percent": 1.2738523129084118,
     "temperature": 100.0,
-    "window_s": 0.8378439949956373
+    "window_s": 0.7850203590060119
+   },
+   {
+    "clock_mhz": 4566.261,
+    "load1": 1.177734375,
+    "memory": 3690496,
+    "others_percent": 31.784072134137915,
+    "siblings_percent": 1.2713628853655166,
+    "temperature": 100.0,
+    "window_s": 0.7865574900060892
+   },
+   {
+    "clock_mhz": 4491.498,
+    "load1": 1.177734375,
+    "memory": 3649536,
+    "others_percent": 37.72321514898916,
+    "siblings_percent": 6.287202524831527,
+    "temperature": 100.125,
+    "window_s": 0.7952662539901212
+   },
+   {
+    "clock_mhz": 4616.233,
+    "load1": 1.32373046875,
+    "memory": 3792896,
+    "others_percent": 25.392332614347836,
+    "siblings_percent": 1.2696166307173917,
+    "temperature": 100.0,
+    "window_s": 0.7876393360056682
+   },
+   {
+    "clock_mhz": 4566.331,
+    "load1": 1.32373046875,
+    "memory": 3661824,
+    "others_percent": 17.976532622760086,
+    "siblings_percent": 3.8521141334485893,
+    "temperature": 100.0,
+    "window_s": 0.7787931240018224
+   },
+   {
+    "clock_mhz": 4591.294,
+    "load1": 1.32373046875,
+    "memory": 3600384,
+    "others_percent": 30.692004335259714,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.7819626159907784
    }
   ],
   "simulator": "sim"
@@ -17889,7 +17889,7 @@
  {
   "benchmark": "membench-code-queue",
   "cycles": 2384424002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 25930271,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -17929,58 +17929,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3517.937,
-    "load1": 10.78271484375,
-    "memory": 3252224,
-    "others_percent": 519.4522331750411,
-    "siblings_percent": 126.01118792064028,
-    "temperature": 100.125,
-    "window_s": 1.8172989539962145
+    "clock_mhz": 4585.454,
+    "load1": 1.2490234375,
+    "memory": 3231744,
+    "others_percent": 20.569110811587596,
+    "siblings_percent": 1.2855694257242247,
+    "temperature": 99.125,
+    "window_s": 0.7778654190042289
    },
    {
-    "clock_mhz": 3268.836,
-    "load1": 10.78271484375,
-    "memory": 3284992,
-    "others_percent": 699.4442279107875,
-    "siblings_percent": 136.19899240155752,
-    "temperature": 100.125,
-    "window_s": 1.8428917540004477
+    "clock_mhz": 4566.351,
+    "load1": 1.22900390625,
+    "memory": 3248128,
+    "others_percent": 20.91172496406749,
+    "siblings_percent": 1.306982810254218,
+    "temperature": 99.5,
+    "window_s": 0.7651210040057776
    },
    {
-    "clock_mhz": 3193.87,
-    "load1": 10.78271484375,
-    "memory": 3153920,
-    "others_percent": 810.9469438776433,
-    "siblings_percent": 191.21165020370788,
-    "temperature": 100.125,
-    "window_s": 1.9088795040006517
+    "clock_mhz": 4591.32,
+    "load1": 1.22900390625,
+    "memory": 3371008,
+    "others_percent": 35.64954096464293,
+    "siblings_percent": 0.0,
+    "temperature": 99.75,
+    "window_s": 0.7854238579893718
    },
    {
-    "clock_mhz": 3229.518,
-    "load1": 10.80029296875,
-    "memory": 3256320,
-    "others_percent": 776.214999829459,
-    "siblings_percent": 151.0719888265723,
-    "temperature": 100.125,
-    "window_s": 1.9659501559945056
+    "clock_mhz": 4590.863,
+    "load1": 1.22900390625,
+    "memory": 3190784,
+    "others_percent": 23.349403703273552,
+    "siblings_percent": 0.0,
+    "temperature": 99.875,
+    "window_s": 0.7708976309950231
    },
    {
-    "clock_mhz": 2994.401,
-    "load1": 10.80029296875,
-    "memory": 3338240,
-    "others_percent": 788.8374534040596,
-    "siblings_percent": 174.41365737226855,
-    "temperature": 100.125,
-    "window_s": 1.886320171004627
+    "clock_mhz": 4565.915,
+    "load1": 1.22900390625,
+    "memory": 3215360,
+    "others_percent": 26.664615539958387,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.7875605769950198
    },
    {
-    "clock_mhz": 3343.564,
-    "load1": 11.537109375,
-    "memory": 3223552,
-    "others_percent": 780.4258102570584,
-    "siblings_percent": 176.62840413199444,
-    "temperature": 100.125,
-    "window_s": 1.8400211539992597
+    "clock_mhz": 4616.289,
+    "load1": 1.22900390625,
+    "memory": 3231744,
+    "others_percent": 40.715172244345545,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.7613869300112128
    }
   ],
   "simulator": "sim"
@@ -18377,7 +18377,7 @@
  {
   "benchmark": "membench-code-stream",
   "cycles": 2391778202,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 24934634,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -18417,58 +18417,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4560.96,
-    "load1": 2.7900390625,
-    "memory": 3448832,
-    "others_percent": 138.97011930579802,
-    "siblings_percent": 3.8963584852092907,
+    "clock_mhz": 4591.372,
+    "load1": 1.22900390625,
+    "memory": 3375104,
+    "others_percent": 30.662574398451337,
+    "siblings_percent": 1.333155408628319,
     "temperature": 100.0,
-    "window_s": 0.7699496879940853
+    "window_s": 0.7501000960037345
    },
    {
-    "clock_mhz": 4466.461,
-    "load1": 2.7900390625,
-    "memory": 3395584,
-    "others_percent": 150.6021662608746,
-    "siblings_percent": 1.3095840544423882,
+    "clock_mhz": 4616.256,
+    "load1": 1.22900390625,
+    "memory": 3366912,
+    "others_percent": 21.659734060755824,
+    "siblings_percent": 0.0,
     "temperature": 100.0,
-    "window_s": 0.7636012340008165
+    "window_s": 0.7386978969880147
    },
    {
-    "clock_mhz": 4441.568,
-    "load1": 2.7900390625,
-    "memory": 3440640,
-    "others_percent": 229.62395759968834,
-    "siblings_percent": 18.925051450523764,
+    "clock_mhz": 4616.315,
+    "load1": 1.21044921875,
+    "memory": 3379200,
+    "others_percent": 41.350115084407214,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.7496956160030095
+   },
+   {
+    "clock_mhz": 4591.565,
+    "load1": 1.21044921875,
+    "memory": 3416064,
+    "others_percent": 21.35730434469802,
+    "siblings_percent": 0.0,
+    "temperature": 100.0,
+    "window_s": 0.7491582149959868
+   },
+   {
+    "clock_mhz": 4591.356,
+    "load1": 1.21044921875,
+    "memory": 3403776,
+    "others_percent": 26.842700920493257,
+    "siblings_percent": 0.0,
     "temperature": 99.875,
-    "window_s": 0.7926002230015001
+    "window_s": 0.7450815049960511
    },
    {
-    "clock_mhz": 4490.846,
-    "load1": 2.7265625,
-    "memory": 3387392,
-    "others_percent": 74.25417325697651,
-    "siblings_percent": 12.80244366499595,
+    "clock_mhz": 4572.573,
+    "load1": 1.21044921875,
+    "memory": 3452928,
+    "others_percent": 39.82672311441834,
+    "siblings_percent": 0.0,
     "temperature": 100.0,
-    "window_s": 0.7811008789940388
-   },
-   {
-    "clock_mhz": 4466.25,
-    "load1": 2.7265625,
-    "memory": 3383296,
-    "others_percent": 53.37826946898703,
-    "siblings_percent": 2.6038180228774164,
-    "temperature": 100.0,
-    "window_s": 0.7681028330043773
-   },
-   {
-    "clock_mhz": 4516.456,
-    "load1": 2.7265625,
-    "memory": 3342336,
-    "others_percent": 52.50800591548597,
-    "siblings_percent": 6.563500739435746,
-    "temperature": 100.125,
-    "window_s": 0.7617885939980624
+    "window_s": 0.753263077000156
    }
   ],
   "simulator": "sim"
@@ -18865,7 +18865,7 @@
  {
   "benchmark": "membench-registers",
   "cycles": 100901930,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 97302600,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -18905,58 +18905,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3443.047,
-    "load1": 9.6884765625,
-    "memory": 3465216,
-    "others_percent": 602.3640465438514,
-    "siblings_percent": 154.89361196841892,
-    "temperature": 100.125,
-    "window_s": 0.11620879499969305
-   },
-   {
-    "clock_mhz": 3467.893,
-    "load1": 9.6884765625,
-    "memory": 3600384,
-    "others_percent": 458.9685351162573,
-    "siblings_percent": 194.17899562610884,
-    "temperature": 100.125,
-    "window_s": 0.11329752700112294
-   },
-   {
-    "clock_mhz": 3417.566,
-    "load1": 9.6884765625,
-    "memory": 3497984,
-    "others_percent": 619.447789898661,
-    "siblings_percent": 203.53284525241716,
-    "temperature": 100.125,
-    "window_s": 0.11300387400115142
-   },
-   {
-    "clock_mhz": 3343.286,
-    "load1": 9.6884765625,
+    "clock_mhz": 4616.287,
+    "load1": 1.29296875,
     "memory": 3485696,
-    "others_percent": 845.4340638149711,
-    "siblings_percent": 187.87423640332693,
-    "temperature": 100.125,
-    "window_s": 0.11709961100132205
+    "others_percent": 21.149017668059283,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.04728352000529412
    },
    {
-    "clock_mhz": 3243.725,
-    "load1": 9.6884765625,
-    "memory": 3506176,
-    "others_percent": 874.4349737408422,
-    "siblings_percent": 156.7383443497736,
-    "temperature": 100.125,
-    "window_s": 0.12122113499935949
+    "clock_mhz": 4585.935,
+    "load1": 1.29296875,
+    "memory": 3543040,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.049463250004919246
    },
    {
-    "clock_mhz": 3318.54,
-    "load1": 9.6884765625,
-    "memory": 3526656,
-    "others_percent": 847.5160690546434,
-    "siblings_percent": 181.02284970099177,
-    "temperature": 100.125,
-    "window_s": 0.12153161899914267
+    "clock_mhz": 4616.167,
+    "load1": 1.29296875,
+    "memory": 3514368,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.04905080399475992
+   },
+   {
+    "clock_mhz": 4591.323,
+    "load1": 1.29296875,
+    "memory": 3530752,
+    "others_percent": 21.156983611100596,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.04726571700302884
+   },
+   {
+    "clock_mhz": 4591.277,
+    "load1": 1.29296875,
+    "memory": 3452928,
+    "others_percent": 40.97064203426456,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.04881544200179633
+   },
+   {
+    "clock_mhz": 4591.423,
+    "load1": 1.29296875,
+    "memory": 3448832,
+    "others_percent": 21.464278945728772,
+    "siblings_percent": 0.0,
+    "temperature": 97.75,
+    "window_s": 0.046589032994234
    }
   ],
   "simulator": "sim"
@@ -19353,7 +19353,7 @@
  {
   "benchmark": "membench-registers-config",
   "cycles": 130587002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 110122417,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -19393,58 +19393,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4391.614,
-    "load1": 2.7734375,
+    "clock_mhz": 4591.188,
+    "load1": 1.29296875,
+    "memory": 3170304,
+    "others_percent": 18.857154248355716,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.05303027099580504
+   },
+   {
+    "clock_mhz": 4691.096,
+    "load1": 1.29296875,
     "memory": 3174400,
-    "others_percent": 57.26340916563123,
+    "others_percent": 19.963413847722055,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.05238947599718813
+    "temperature": 97.875,
+    "window_s": 0.05009163300564978
    },
    {
-    "clock_mhz": 4391.458,
-    "load1": 2.7734375,
-    "memory": 3256320,
-    "others_percent": 36.92717322537679,
-    "siblings_percent": 18.463586612688395,
-    "temperature": 99.875,
-    "window_s": 0.05416065800091019
-   },
-   {
-    "clock_mhz": 4416.637,
-    "load1": 2.7734375,
-    "memory": 3170304,
-    "others_percent": 130.5881466239108,
+    "clock_mhz": 4588.379,
+    "load1": 1.29296875,
+    "memory": 3264512,
+    "others_percent": 56.494251480895066,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.05360364000080153
+    "temperature": 98.0,
+    "window_s": 0.05310274800285697
    },
    {
-    "clock_mhz": 4391.56,
-    "load1": 2.7734375,
-    "memory": 3207168,
-    "others_percent": 174.81859366963698,
-    "siblings_percent": 19.424288185515216,
-    "temperature": 99.875,
-    "window_s": 0.05148193799686851
+    "clock_mhz": 4566.42,
+    "load1": 1.29296875,
+    "memory": 3211264,
+    "others_percent": 38.72656669932034,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.05164413400052581
    },
    {
-    "clock_mhz": 4366.792,
-    "load1": 2.7734375,
-    "memory": 3276800,
-    "others_percent": 113.58110901260787,
-    "siblings_percent": 18.930184835434645,
-    "temperature": 99.875,
-    "window_s": 0.052825685997959226
+    "clock_mhz": 4629.27,
+    "load1": 1.29296875,
+    "memory": 3215360,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 98.125,
+    "window_s": 0.053010755000286736
    },
    {
-    "clock_mhz": 4393.11,
-    "load1": 2.7734375,
-    "memory": 3170304,
-    "others_percent": 114.86067839096859,
-    "siblings_percent": 19.143446398494763,
-    "temperature": 99.875,
-    "window_s": 0.05223719800414983
+    "clock_mhz": 4641.257,
+    "load1": 1.29296875,
+    "memory": 3268608,
+    "others_percent": 20.045142458425,
+    "siblings_percent": 20.045142458425,
+    "temperature": 98.0,
+    "window_s": 0.04988739801046904
    }
   ],
   "simulator": "sim"
@@ -19841,7 +19841,7 @@
  {
   "benchmark": "membench-registers-items",
   "cycles": 265360002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 146140022,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -19881,58 +19881,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4566.379,
-    "load1": 2.7734375,
-    "memory": 3174400,
-    "others_percent": 37.28033819127154,
-    "siblings_percent": 9.320084547817885,
-    "temperature": 100.0,
-    "window_s": 0.10729516399442218
-   },
-   {
-    "clock_mhz": 4415.89,
-    "load1": 2.7734375,
-    "memory": 3162112,
-    "others_percent": 92.014015517674,
-    "siblings_percent": 13.144859359667713,
-    "temperature": 100.0,
-    "window_s": 0.07607536700379569
-   },
-   {
-    "clock_mhz": 4400.119,
-    "load1": 2.7734375,
-    "memory": 3186688,
-    "others_percent": 64.42576503977477,
-    "siblings_percent": 12.885153007954955,
-    "temperature": 99.875,
-    "window_s": 0.07760870199854253
-   },
-   {
-    "clock_mhz": 4416.701,
-    "load1": 2.7734375,
-    "memory": 3231744,
-    "others_percent": 65.42914133892644,
-    "siblings_percent": 32.71457066946322,
-    "temperature": 99.875,
-    "window_s": 0.09170225800335174
-   },
-   {
-    "clock_mhz": 4441.61,
-    "load1": 2.7734375,
-    "memory": 3174400,
-    "others_percent": 94.50602121852259,
+    "clock_mhz": 4591.343,
+    "load1": 1.23095703125,
+    "memory": 3280896,
+    "others_percent": 41.360530380535984,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.08465069100202527
+    "temperature": 98.625,
+    "window_s": 0.07253291900269687
    },
    {
-    "clock_mhz": 4591.035,
-    "load1": 2.7734375,
-    "memory": 3137536,
-    "others_percent": 8.717225791667946,
-    "siblings_percent": 8.717225791667946,
-    "temperature": 99.875,
-    "window_s": 0.1147153950005304
+    "clock_mhz": 4591.249,
+    "load1": 1.23095703125,
+    "memory": 3170304,
+    "others_percent": 25.654122398664313,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.07796018000226468
+   },
+   {
+    "clock_mhz": 4665.922,
+    "load1": 1.23095703125,
+    "memory": 3178496,
+    "others_percent": 69.71161517587842,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 0.07172405900200829
+   },
+   {
+    "clock_mhz": 4595.288,
+    "load1": 1.23095703125,
+    "memory": 3280896,
+    "others_percent": 13.826133223561692,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 0.07232680199376773
+   },
+   {
+    "clock_mhz": 4691.101,
+    "load1": 1.23095703125,
+    "memory": 3198976,
+    "others_percent": 14.320719648282914,
+    "siblings_percent": 0.0,
+    "temperature": 98.25,
+    "window_s": 0.06982889299979433
+   },
+   {
+    "clock_mhz": 4644.163,
+    "load1": 1.23095703125,
+    "memory": 3203072,
+    "others_percent": 26.075123630544596,
+    "siblings_percent": 0.0,
+    "temperature": 98.125,
+    "window_s": 0.11505218700040132
    }
   ],
   "simulator": "sim"
@@ -20329,7 +20329,7 @@
  {
   "benchmark": "membench-registers-poll-long",
   "cycles": 80709612,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 90952916,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -20369,58 +20369,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4441.341,
-    "load1": 2.7734375,
-    "memory": 3280896,
-    "others_percent": 131.0896552319837,
+    "clock_mhz": 4589.46,
+    "load1": 1.29296875,
+    "memory": 3153920,
+    "others_percent": 45.763831999453764,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.04577020199940307
+    "temperature": 98.125,
+    "window_s": 0.043702633993234485
    },
    {
-    "clock_mhz": 4441.573,
-    "load1": 2.7734375,
+    "clock_mhz": 4616.257,
+    "load1": 1.29296875,
     "memory": 3141632,
-    "others_percent": 152.10426253761275,
+    "others_percent": 22.234531255241897,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.046021063993975986
+    "temperature": 98.0,
+    "window_s": 0.044975088007049635
    },
    {
-    "clock_mhz": 4416.634,
-    "load1": 2.7734375,
-    "memory": 3112960,
-    "others_percent": 152.34292095619173,
+    "clock_mhz": 4614.974,
+    "load1": 1.29296875,
+    "memory": 3174400,
+    "others_percent": 68.89854785128561,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.04594896799972048
+    "temperature": 98.0,
+    "window_s": 0.043542282000998966
    },
    {
-    "clock_mhz": 4391.874,
-    "load1": 2.7734375,
-    "memory": 3137536,
-    "others_percent": 236.80447430787729,
+    "clock_mhz": 4618.931,
+    "load1": 1.29296875,
+    "memory": 3108864,
+    "others_percent": 21.944856792412025,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.04645182500098599
+    "temperature": 98.0,
+    "window_s": 0.045568763991468586
    },
    {
-    "clock_mhz": 4590.654,
-    "load1": 2.7734375,
-    "memory": 3211264,
-    "others_percent": 125.72307267644298,
+    "clock_mhz": 4640.895,
+    "load1": 1.29296875,
+    "memory": 3153920,
+    "others_percent": 0.0,
     "siblings_percent": 0.0,
-    "temperature": 99.875,
-    "window_s": 0.04772393700113753
+    "temperature": 97.875,
+    "window_s": 0.04396078900026623
    },
    {
-    "clock_mhz": 4441.698,
-    "load1": 2.7734375,
-    "memory": 3239936,
-    "others_percent": 167.95115711836021,
-    "siblings_percent": 20.993894639795027,
-    "temperature": 100.0,
-    "window_s": 0.04763289599941345
+    "clock_mhz": 3359.067,
+    "load1": 1.29296875,
+    "memory": 3096576,
+    "others_percent": 21.930410815984814,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.045598780998261645
    }
   ],
   "simulator": "sim"
@@ -20817,7 +20817,7 @@
  {
   "benchmark": "membench-registers-poll-short",
   "cycles": 78965002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 87736391,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -20857,58 +20857,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3517.623,
-    "load1": 9.9228515625,
-    "memory": 3137536,
-    "others_percent": 628.7700035881682,
-    "siblings_percent": 66.18631616717559,
-    "temperature": 100.125,
-    "window_s": 0.060435453000536654
+    "clock_mhz": 4616.262,
+    "load1": 1.23095703125,
+    "memory": 3149824,
+    "others_percent": 116.80513289610457,
+    "siblings_percent": 0.0,
+    "temperature": 99.875,
+    "window_s": 0.04280633800954092
    },
    {
-    "clock_mhz": 3515.654,
-    "load1": 9.9228515625,
-    "memory": 3190784,
-    "others_percent": 596.9885089784271,
-    "siblings_percent": 105.35091334913417,
-    "temperature": 100.125,
-    "window_s": 0.05695252000441542
+    "clock_mhz": 4611.412,
+    "load1": 1.23095703125,
+    "memory": 3088384,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 99.75,
+    "window_s": 0.04322228999808431
    },
    {
-    "clock_mhz": 3709.556,
-    "load1": 9.9228515625,
-    "memory": 3211264,
-    "others_percent": 422.7478423194218,
-    "siblings_percent": 105.68696057985545,
-    "temperature": 100.125,
-    "window_s": 0.10408095700404374
+    "clock_mhz": 4616.134,
+    "load1": 1.23095703125,
+    "memory": 3104768,
+    "others_percent": 47.09374825008636,
+    "siblings_percent": 0.0,
+    "temperature": 99.625,
+    "window_s": 0.042468482002732344
    },
    {
-    "clock_mhz": 3543.204,
-    "load1": 9.9228515625,
-    "memory": 3219456,
-    "others_percent": 595.1402002607675,
-    "siblings_percent": 97.56396725586353,
-    "temperature": 100.125,
-    "window_s": 0.10249685699818656
+    "clock_mhz": 4616.307,
+    "load1": 1.23095703125,
+    "memory": 3125248,
+    "others_percent": 23.383137311996503,
+    "siblings_percent": 0.0,
+    "temperature": 99.5,
+    "window_s": 0.04276586099877022
    },
    {
-    "clock_mhz": 3618.075,
-    "load1": 9.9228515625,
-    "memory": 3158016,
-    "others_percent": 430.1937986526232,
-    "siblings_percent": 63.732414615203425,
-    "temperature": 100.125,
-    "window_s": 0.06276241099840263
+    "clock_mhz": 4616.197,
+    "load1": 1.23095703125,
+    "memory": 3313664,
+    "others_percent": 46.65646803594044,
+    "siblings_percent": 0.0,
+    "temperature": 99.5,
+    "window_s": 0.04286651099391747
    },
    {
-    "clock_mhz": 3293.357,
-    "load1": 9.9228515625,
-    "memory": 3190784,
-    "others_percent": 493.3376442166218,
-    "siblings_percent": 84.57216757999232,
-    "temperature": 100.125,
-    "window_s": 0.07094532600603998
+    "clock_mhz": 4616.272,
+    "load1": 1.23095703125,
+    "memory": 3104768,
+    "others_percent": 47.41674970963092,
+    "siblings_percent": 0.0,
+    "temperature": 99.375,
+    "window_s": 0.042179187992587686
    }
   ],
   "simulator": "sim"
@@ -21305,7 +21305,7 @@
  {
   "benchmark": "membench-registers-status",
   "cycles": 128860002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 106351597,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -21345,58 +21345,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4441.745,
-    "load1": 2.92822265625,
-    "memory": 3198976,
-    "others_percent": 19.46150293735901,
-    "siblings_percent": 19.46150293735901,
-    "temperature": 100.125,
-    "window_s": 0.05138349300250411
-   },
-   {
-    "clock_mhz": 4391.626,
-    "load1": 2.92822265625,
-    "memory": 3141632,
-    "others_percent": 96.48529914035284,
+    "clock_mhz": 4591.322,
+    "load1": 1.23095703125,
+    "memory": 3194880,
+    "others_percent": 60.348881716124566,
     "siblings_percent": 0.0,
-    "temperature": 100.125,
-    "window_s": 0.051821365996147506
+    "temperature": 98.625,
+    "window_s": 0.049710945997503586
    },
    {
-    "clock_mhz": 4566.176,
-    "load1": 2.92822265625,
-    "memory": 3293184,
-    "others_percent": 77.00305496259278,
+    "clock_mhz": 4591.298,
+    "load1": 1.23095703125,
+    "memory": 3186688,
+    "others_percent": 20.54116394721914,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.05194599099922925
+    "temperature": 98.75,
+    "window_s": 0.0486827330023516
    },
    {
-    "clock_mhz": 4416.649,
-    "load1": 2.92822265625,
-    "memory": 3256320,
-    "others_percent": 38.74955496284302,
+    "clock_mhz": 4590.876,
+    "load1": 1.23095703125,
+    "memory": 3248128,
+    "others_percent": 58.361726801293926,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.05161349599802634
+    "temperature": 98.75,
+    "window_s": 0.05140355099865701
    },
    {
-    "clock_mhz": 4416.264,
-    "load1": 2.92822265625,
-    "memory": 3260416,
-    "others_percent": 19.256465131908705,
+    "clock_mhz": 4529.426,
+    "load1": 1.23095703125,
+    "memory": 3231744,
+    "others_percent": 20.112167164278407,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.05193061099998886
+    "temperature": 98.75,
+    "window_s": 0.04972114600241184
    },
    {
-    "clock_mhz": 4397.26,
-    "load1": 2.7734375,
-    "memory": 3252224,
-    "others_percent": 57.90684029089525,
-    "siblings_percent": 19.302280096965085,
-    "temperature": 100.0,
-    "window_s": 0.05180735099565936
+    "clock_mhz": 4591.256,
+    "load1": 1.23095703125,
+    "memory": 3207168,
+    "others_percent": 39.55754724717436,
+    "siblings_percent": 19.77877362358718,
+    "temperature": 98.625,
+    "window_s": 0.05055925200576894
+   },
+   {
+    "clock_mhz": 4566.314,
+    "load1": 1.23095703125,
+    "memory": 3334144,
+    "others_percent": 20.162268757719424,
+    "siblings_percent": 0.0,
+    "temperature": 98.625,
+    "window_s": 0.04959759300982114
    }
   ],
   "simulator": "sim"
@@ -21793,7 +21793,7 @@
  {
   "benchmark": "membench-registers-timebase",
   "cycles": 167160002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 109014904,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -21833,58 +21833,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3640.07,
-    "load1": 9.9228515625,
-    "memory": 3231744,
-    "others_percent": 486.093715846062,
-    "siblings_percent": 25.58387978137169,
-    "temperature": 100.125,
-    "window_s": 0.07817422600055579
+    "clock_mhz": 4566.268,
+    "load1": 1.23095703125,
+    "memory": 3239936,
+    "others_percent": 17.173555317800634,
+    "siblings_percent": 0.0,
+    "temperature": 99.25,
+    "window_s": 0.058229060989106074
    },
    {
-    "clock_mhz": 3742.853,
-    "load1": 9.9228515625,
-    "memory": 3149824,
-    "others_percent": 528.8504677204439,
-    "siblings_percent": 13.560268403088308,
-    "temperature": 100.125,
-    "window_s": 0.0737448529980611
+    "clock_mhz": 4641.194,
+    "load1": 1.23095703125,
+    "memory": 3125248,
+    "others_percent": 17.544042170073382,
+    "siblings_percent": 0.0,
+    "temperature": 99.125,
+    "window_s": 0.05699940699560102
    },
    {
-    "clock_mhz": 3642.121,
-    "load1": 9.9228515625,
-    "memory": 3174400,
-    "others_percent": 394.85170360912906,
-    "siblings_percent": 123.87504426953069,
-    "temperature": 100.125,
-    "window_s": 0.12916241600032663
+    "clock_mhz": 4665.144,
+    "load1": 1.23095703125,
+    "memory": 3293184,
+    "others_percent": 119.72479714575664,
+    "siblings_percent": 0.0,
+    "temperature": 98.875,
+    "window_s": 0.05846742000721861
    },
    {
-    "clock_mhz": 3640.628,
-    "load1": 9.9228515625,
-    "memory": 3231744,
-    "others_percent": 459.54469183083876,
-    "siblings_percent": 163.5667547194511,
-    "temperature": 100.125,
-    "window_s": 0.12838794800336473
+    "clock_mhz": 4616.314,
+    "load1": 1.23095703125,
+    "memory": 3117056,
+    "others_percent": 140.05716502806044,
+    "siblings_percent": 0.0,
+    "temperature": 98.875,
+    "window_s": 0.05711953400168568
    },
    {
-    "clock_mhz": 3193.824,
-    "load1": 9.9228515625,
-    "memory": 3149824,
-    "others_percent": 601.8240239226034,
-    "siblings_percent": 148.2754841548443,
-    "temperature": 100.125,
-    "window_s": 0.11465145500551444
+    "clock_mhz": 4616.337,
+    "load1": 1.23095703125,
+    "memory": 3235840,
+    "others_percent": 52.200563478533056,
+    "siblings_percent": 0.0,
+    "temperature": 98.75,
+    "window_s": 0.05747064399474766
    },
    {
-    "clock_mhz": 3377.862,
-    "load1": 9.9228515625,
-    "memory": 3219456,
-    "others_percent": 550.7911081440634,
-    "siblings_percent": 100.14383784437517,
-    "temperature": 100.125,
-    "window_s": 0.07988509500137297
+    "clock_mhz": 4616.24,
+    "load1": 1.23095703125,
+    "memory": 3162112,
+    "others_percent": 52.29676496569833,
+    "siblings_percent": 0.0,
+    "temperature": 98.75,
+    "window_s": 0.057364925000001676
    }
   ],
   "simulator": "sim"
@@ -22281,7 +22281,7 @@
  {
   "benchmark": "membench-registers-writes",
   "cycles": 60866002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 76298410,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -22321,58 +22321,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3518.365,
-    "load1": 9.6884765625,
-    "memory": 3186688,
-    "others_percent": 558.5652544178712,
-    "siblings_percent": 199.4875908635254,
-    "temperature": 100.125,
-    "window_s": 0.07519264699658379
-   },
-   {
-    "clock_mhz": 3468.344,
-    "load1": 9.6884765625,
-    "memory": 3133440,
-    "others_percent": 817.4588278800204,
-    "siblings_percent": 201.22063455508194,
-    "temperature": 100.125,
-    "window_s": 0.07951470799889648
-   },
-   {
-    "clock_mhz": 3392.175,
-    "load1": 9.6884765625,
-    "memory": 3182592,
-    "others_percent": 680.0146625418857,
-    "siblings_percent": 155.0910633867459,
-    "temperature": 100.125,
-    "window_s": 0.08382172200072091
-   },
-   {
-    "clock_mhz": 3430.821,
-    "load1": 9.6884765625,
-    "memory": 3182592,
-    "others_percent": 695.1199093856959,
-    "siblings_percent": 104.92375990727484,
-    "temperature": 100.125,
-    "window_s": 0.07624583799770335
-   },
-   {
-    "clock_mhz": 3517.376,
-    "load1": 9.6884765625,
-    "memory": 3149824,
-    "others_percent": 637.6666631466311,
-    "siblings_percent": 108.53900649304357,
-    "temperature": 100.125,
-    "window_s": 0.07370622100279434
-   },
-   {
-    "clock_mhz": 3572.093,
-    "load1": 9.6884765625,
+    "clock_mhz": 4591.366,
+    "load1": 1.29296875,
     "memory": 3096576,
-    "others_percent": 549.6857157667826,
-    "siblings_percent": 101.25789500967048,
-    "temperature": 100.125,
-    "window_s": 0.06913041199732106
+    "others_percent": 89.7934965082329,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.033409992000088096
+   },
+   {
+    "clock_mhz": 4616.183,
+    "load1": 1.29296875,
+    "memory": 3166208,
+    "others_percent": 92.28635855558399,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.03250751299492549
+   },
+   {
+    "clock_mhz": 4541.325,
+    "load1": 1.29296875,
+    "memory": 3092480,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.031892045997665264
+   },
+   {
+    "clock_mhz": 4589.682,
+    "load1": 1.29296875,
+    "memory": 3178496,
+    "others_percent": 29.88883446052415,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.03345730999717489
+   },
+   {
+    "clock_mhz": 4508.046,
+    "load1": 1.29296875,
+    "memory": 3084288,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.03193296300014481
+   },
+   {
+    "clock_mhz": 4594.926,
+    "load1": 1.29296875,
+    "memory": 3100672,
+    "others_percent": 0.0,
+    "siblings_percent": 0.0,
+    "temperature": 98.0,
+    "window_s": 0.03357738599879667
    }
   ],
   "simulator": "sim"
@@ -22769,7 +22769,7 @@
  {
   "benchmark": "membench-system",
   "cycles": 2196664504,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 65070473,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -22809,58 +22809,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 2914.479,
-    "load1": 7.01708984375,
+    "clock_mhz": 4616.237,
+    "load1": 1.32080078125,
+    "memory": 5185536,
+    "others_percent": 32.01559001895554,
+    "siblings_percent": 2.2868278584968245,
+    "temperature": 97.625,
+    "window_s": 0.4372869590006303
+   },
+   {
+    "clock_mhz": 4616.168,
+    "load1": 1.32080078125,
+    "memory": 5210112,
+    "others_percent": 32.04792398940974,
+    "siblings_percent": 2.289137427814981,
+    "temperature": 97.5,
+    "window_s": 0.436845768999774
+   },
+   {
+    "clock_mhz": 4640.853,
+    "load1": 1.32080078125,
+    "memory": 5132288,
+    "others_percent": 36.63547735013616,
+    "siblings_percent": 0.0,
+    "temperature": 97.5,
+    "window_s": 0.43673513100657146
+   },
+   {
+    "clock_mhz": 4616.301,
+    "load1": 1.32080078125,
     "memory": 5160960,
-    "others_percent": 987.4994201825062,
-    "siblings_percent": 194.53389637870927,
-    "temperature": 100.125,
-    "window_s": 1.1463297869995586
+    "others_percent": 27.62680979678346,
+    "siblings_percent": 0.0,
+    "temperature": 97.375,
+    "window_s": 0.43436068399751093
    },
    {
-    "clock_mhz": 3216.252,
-    "load1": 7.01708984375,
-    "memory": 5136384,
-    "others_percent": 1161.851440052018,
-    "siblings_percent": 193.3809337552887,
-    "temperature": 100.125,
-    "window_s": 1.277271730999928
+    "clock_mhz": 4616.309,
+    "load1": 1.294921875,
+    "memory": 5128192,
+    "others_percent": 34.39977678993576,
+    "siblings_percent": 2.2933184526623838,
+    "temperature": 97.25,
+    "window_s": 0.43604934100585524
    },
    {
-    "clock_mhz": 3069.235,
-    "load1": 7.01708984375,
-    "memory": 5140480,
-    "others_percent": 1037.9229354888362,
-    "siblings_percent": 183.11703441432172,
-    "temperature": 100.125,
-    "window_s": 1.2833322730002692
-   },
-   {
-    "clock_mhz": 3069.17,
-    "load1": 7.01708984375,
-    "memory": 5218304,
-    "others_percent": 1047.5528654261082,
-    "siblings_percent": 159.76377034352515,
-    "temperature": 100.125,
-    "window_s": 1.045293307994143
-   },
-   {
-    "clock_mhz": 3191.805,
-    "load1": 7.89697265625,
-    "memory": 5136384,
-    "others_percent": 1109.296973470945,
-    "siblings_percent": 176.41831385321052,
-    "temperature": 100.125,
-    "window_s": 1.1223324590027914
-   },
-   {
-    "clock_mhz": 3218.745,
-    "load1": 7.89697265625,
-    "memory": 5206016,
-    "others_percent": 1048.8530802096923,
-    "siblings_percent": 180.5851390274079,
-    "temperature": 100.125,
-    "window_s": 1.0964357369957725
+    "clock_mhz": 4716.067,
+    "load1": 1.294921875,
+    "memory": 5181440,
+    "others_percent": 24.997472017345025,
+    "siblings_percent": 2.272497456122275,
+    "temperature": 97.5,
+    "window_s": 0.44004449699423276
    }
   ],
   "simulator": "sim"
@@ -23257,7 +23257,7 @@
  {
   "benchmark": "membench-system-alloc",
   "cycles": 2417610002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:58Z",
   "instructions": 15260682,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -23297,58 +23297,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4591.289,
-    "load1": 3.78271484375,
+    "clock_mhz": 4641.307,
+    "load1": 1.07275390625,
     "memory": 3362816,
-    "others_percent": 40.29258965431029,
-    "siblings_percent": 6.7154316090517145,
-    "temperature": 100.0,
-    "window_s": 0.4467322689961293
+    "others_percent": 189.17542068810366,
+    "siblings_percent": 21.255665245854342,
+    "temperature": 97.75,
+    "window_s": 0.47046281000075396
    },
    {
-    "clock_mhz": 1745.248,
-    "load1": 3.78271484375,
-    "memory": 3305472,
-    "others_percent": 48.95570679244729,
-    "siblings_percent": 2.2252593996566947,
-    "temperature": 100.0,
-    "window_s": 0.44938581099995645
+    "clock_mhz": 4604.623,
+    "load1": 1.07275390625,
+    "memory": 3452928,
+    "others_percent": 77.87219319612825,
+    "siblings_percent": 8.652465910680917,
+    "temperature": 98.125,
+    "window_s": 0.4622959560074378
    },
    {
-    "clock_mhz": 4591.264,
-    "load1": 3.7197265625,
-    "memory": 3280896,
-    "others_percent": 92.43997884964654,
-    "siblings_percent": 1.9668080606307776,
-    "temperature": 100.0,
-    "window_s": 0.5084380219996092
+    "clock_mhz": 4591.267,
+    "load1": 1.06689453125,
+    "memory": 3317760,
+    "others_percent": 63.77041903164057,
+    "siblings_percent": 8.795919866433183,
+    "temperature": 98.25,
+    "window_s": 0.4547563030064339
    },
    {
-    "clock_mhz": 4616.194,
-    "load1": 3.7197265625,
-    "memory": 3358720,
-    "others_percent": 43.11438238366663,
-    "siblings_percent": 5.879233961409086,
-    "temperature": 100.0,
-    "window_s": 0.510270559003402
+    "clock_mhz": 4715.981,
+    "load1": 1.06689453125,
+    "memory": 3342336,
+    "others_percent": 57.793791636218536,
+    "siblings_percent": 7.971557467064628,
+    "temperature": 98.25,
+    "window_s": 0.5017840009968495
    },
    {
-    "clock_mhz": 4527.191,
-    "load1": 3.7197265625,
-    "memory": 3362816,
-    "others_percent": 47.06559243194247,
-    "siblings_percent": 2.2412186872353557,
-    "temperature": 100.0,
-    "window_s": 0.4461858209979255
-   },
-   {
-    "clock_mhz": 4616.1,
-    "load1": 3.7197265625,
-    "memory": 3358720,
-    "others_percent": 44.67009679799379,
+    "clock_mhz": 4645.12,
+    "load1": 1.06689453125,
+    "memory": 3317760,
+    "others_percent": 53.03903025029928,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.5148858329994255
+    "temperature": 98.375,
+    "window_s": 0.47135100098967087
+   },
+   {
+    "clock_mhz": 4616.256,
+    "load1": 1.06689453125,
+    "memory": 3403776,
+    "others_percent": 59.63324085904681,
+    "siblings_percent": 2.208638550335067,
+    "temperature": 98.125,
+    "window_s": 0.45276761100103613
    }
   ],
   "simulator": "sim"
@@ -23745,7 +23745,7 @@
  {
   "benchmark": "membench-system-calls",
   "cycles": 2411748002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 19842975,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -23785,58 +23785,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3717.633,
-    "load1": 7.52197265625,
+    "clock_mhz": 4690.999,
+    "load1": 1.53173828125,
+    "memory": 3375104,
+    "others_percent": 27.97548702018701,
+    "siblings_percent": 0.0,
+    "temperature": 97.375,
+    "window_s": 0.5361836950032739
+   },
+   {
+    "clock_mhz": 4641.298,
+    "load1": 1.53173828125,
+    "memory": 3387392,
+    "others_percent": 13.08969599340815,
+    "siblings_percent": 0.0,
+    "temperature": 97.625,
+    "window_s": 0.5347717780095991
+   },
+   {
+    "clock_mhz": 4615.977,
+    "load1": 1.53173828125,
     "memory": 3354624,
-    "others_percent": 277.7931179417805,
-    "siblings_percent": 146.5656941287922,
-    "temperature": 100.125,
-    "window_s": 1.1735351919996901
+    "others_percent": 45.70103556907758,
+    "siblings_percent": 1.8280414227631034,
+    "temperature": 97.875,
+    "window_s": 0.547033555994858
    },
    {
-    "clock_mhz": 3892.499,
-    "load1": 7.31982421875,
-    "memory": 3416064,
-    "others_percent": 343.75209230528935,
-    "siblings_percent": 165.12562742157405,
-    "temperature": 100.125,
-    "window_s": 0.962903229999938
+    "clock_mhz": 4741.005,
+    "load1": 1.53173828125,
+    "memory": 3346432,
+    "others_percent": 23.281323287405453,
+    "siblings_percent": 1.7908710221081117,
+    "temperature": 98.125,
+    "window_s": 0.5583875039883424
    },
    {
-    "clock_mhz": 3742.908,
-    "load1": 7.31982421875,
-    "memory": 3391488,
-    "others_percent": 410.13680310522346,
-    "siblings_percent": 111.34298091172734,
-    "temperature": 100.125,
-    "window_s": 0.7095193549976102
+    "clock_mhz": 4616.298,
+    "load1": 1.53173828125,
+    "memory": 3411968,
+    "others_percent": 24.218572708042398,
+    "siblings_percent": 0.0,
+    "temperature": 98.25,
+    "window_s": 0.536778123001568
    },
    {
-    "clock_mhz": 3791.109,
-    "load1": 7.31982421875,
-    "memory": 3321856,
-    "others_percent": 375.27046517037894,
-    "siblings_percent": 118.37390512085777,
-    "temperature": 100.125,
-    "window_s": 0.7940939339969191
-   },
-   {
-    "clock_mhz": 3925.64,
-    "load1": 7.31982421875,
-    "memory": 3330048,
-    "others_percent": 421.9116827028621,
-    "siblings_percent": 109.81262974458058,
-    "temperature": 100.125,
-    "window_s": 0.6920879699973739
-   },
-   {
-    "clock_mhz": 3842.324,
-    "load1": 7.31982421875,
-    "memory": 3317760,
-    "others_percent": 399.4138356835674,
-    "siblings_percent": 55.091563542561026,
-    "temperature": 100.125,
-    "window_s": 0.7260639819942298
+    "clock_mhz": 4691.145,
+    "load1": 1.53173828125,
+    "memory": 3256320,
+    "others_percent": 14.769001236280932,
+    "siblings_percent": 0.0,
+    "temperature": 98.5,
+    "window_s": 0.5416750849981327
    }
   ],
   "simulator": "sim"
@@ -24233,7 +24233,7 @@
  {
   "benchmark": "membench-system-copies",
   "cycles": 2390145002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 13976598,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -24273,58 +24273,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3892.002,
-    "load1": 7.31982421875,
-    "memory": 3203072,
-    "others_percent": 350.34810653616813,
-    "siblings_percent": 94.17959853122798,
-    "temperature": 100.125,
-    "window_s": 0.5309005430026446
+    "clock_mhz": 4640.987,
+    "load1": 1.53173828125,
+    "memory": 3235840,
+    "others_percent": 26.352922632670545,
+    "siblings_percent": 0.0,
+    "temperature": 98.375,
+    "window_s": 0.41741100800572895
    },
    {
-    "clock_mhz": 3518.018,
-    "load1": 7.31982421875,
-    "memory": 3141632,
-    "others_percent": 374.5727182341204,
-    "siblings_percent": 105.93975869247849,
-    "temperature": 100.125,
-    "window_s": 0.5286022989967023
+    "clock_mhz": 4641.202,
+    "load1": 1.48876953125,
+    "memory": 3362816,
+    "others_percent": 33.498747998123896,
+    "siblings_percent": 7.178303142455119,
+    "temperature": 98.0,
+    "window_s": 0.41792606699164025
    },
    {
-    "clock_mhz": 3626.731,
-    "load1": 7.2138671875,
-    "memory": 3317760,
-    "others_percent": 353.00453562097516,
-    "siblings_percent": 105.71258820735083,
-    "temperature": 100.125,
-    "window_s": 0.5297382360004121
+    "clock_mhz": 4703.745,
+    "load1": 1.48876953125,
+    "memory": 3235840,
+    "others_percent": 45.98376724219219,
+    "siblings_percent": 0.0,
+    "temperature": 98.125,
+    "window_s": 0.41318928699183743
    },
    {
-    "clock_mhz": 3891.806,
-    "load1": 7.2138671875,
-    "memory": 3239936,
-    "others_percent": 415.9593951268118,
-    "siblings_percent": 65.17336144844057,
-    "temperature": 100.125,
-    "window_s": 0.5216855359976762
+    "clock_mhz": 4641.091,
+    "load1": 1.48876953125,
+    "memory": 3280896,
+    "others_percent": 31.299297069532724,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.4153447910066461
    },
    {
-    "clock_mhz": 3742.335,
-    "load1": 7.2138671875,
-    "memory": 3137536,
-    "others_percent": 338.6605897196912,
-    "siblings_percent": 147.95851007170975,
-    "temperature": 100.125,
-    "window_s": 0.9124179469945375
+    "clock_mhz": 4666.242,
+    "load1": 1.48876953125,
+    "memory": 3252224,
+    "others_percent": 14.574962431535809,
+    "siblings_percent": 0.0,
+    "temperature": 97.875,
+    "window_s": 0.41166486899601296
    },
    {
-    "clock_mhz": 3768.054,
-    "load1": 7.2138671875,
-    "memory": 3350528,
-    "others_percent": 273.0891848695035,
-    "siblings_percent": 198.2098922439945,
-    "temperature": 100.125,
-    "window_s": 0.9081282370025292
+    "clock_mhz": 4736.985,
+    "load1": 1.48876953125,
+    "memory": 3268608,
+    "others_percent": 26.364807579890176,
+    "siblings_percent": 2.396800689080925,
+    "temperature": 97.75,
+    "window_s": 0.41722284400020726
    }
   ],
   "simulator": "sim"
@@ -24721,7 +24721,7 @@
  {
   "benchmark": "membench-system-interpreter",
   "cycles": 2424720002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16698433,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -24761,58 +24761,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4716.325,
-    "load1": 3.7197265625,
-    "memory": 3502080,
-    "others_percent": 31.022120817880953,
+    "clock_mhz": 4624.519,
+    "load1": 1.48876953125,
+    "memory": 3428352,
+    "others_percent": 15.653815034938548,
     "siblings_percent": 0.0,
-    "temperature": 99.75,
-    "window_s": 0.5802311229999759
+    "temperature": 97.375,
+    "window_s": 0.5110575270082336
    },
    {
-    "clock_mhz": 4616.308,
-    "load1": 3.7197265625,
-    "memory": 3510272,
-    "others_percent": 34.733522208212534,
-    "siblings_percent": 1.9296401226784745,
-    "temperature": 99.75,
-    "window_s": 0.5182313469995279
+    "clock_mhz": 4666.218,
+    "load1": 1.48876953125,
+    "memory": 3391488,
+    "others_percent": 32.784716333098146,
+    "siblings_percent": 5.7855381764290845,
+    "temperature": 97.0,
+    "window_s": 0.518534301998443
    },
    {
-    "clock_mhz": 4616.263,
-    "load1": 3.7197265625,
-    "memory": 3383296,
-    "others_percent": 28.829806081309506,
-    "siblings_percent": 0.0,
-    "temperature": 99.75,
-    "window_s": 0.5549811870005215
+    "clock_mhz": 4691.163,
+    "load1": 1.48876953125,
+    "memory": 3444736,
+    "others_percent": 27.286533550005586,
+    "siblings_percent": 3.8980762214293687,
+    "temperature": 97.0,
+    "window_s": 0.5130735999991884
    },
    {
-    "clock_mhz": 4615.965,
-    "load1": 3.7197265625,
+    "clock_mhz": 4766.006,
+    "load1": 1.48876953125,
+    "memory": 3436544,
+    "others_percent": 41.27561461482463,
+    "siblings_percent": 7.5046572026953875,
+    "temperature": 96.625,
+    "window_s": 0.533002359996317
+   },
+   {
+    "clock_mhz": 4641.102,
+    "load1": 1.48876953125,
     "memory": 3440640,
-    "others_percent": 19.171245897233167,
-    "siblings_percent": 0.0,
-    "temperature": 99.75,
-    "window_s": 0.5737759590047062
+    "others_percent": 25.30825483559577,
+    "siblings_percent": 1.9467888335073666,
+    "temperature": 96.625,
+    "window_s": 0.5136663940065773
    },
    {
-    "clock_mhz": 4616.111,
-    "load1": 3.7197265625,
-    "memory": 3473408,
-    "others_percent": 61.46477968871235,
-    "siblings_percent": 0.0,
-    "temperature": 99.75,
-    "window_s": 0.5206233579956461
-   },
-   {
-    "clock_mhz": 4665.95,
-    "load1": 3.7197265625,
-    "memory": 3469312,
-    "others_percent": 48.208697462344134,
-    "siblings_percent": 1.7217391950837189,
-    "temperature": 99.75,
-    "window_s": 0.580808058999537
+    "clock_mhz": 4741.095,
+    "load1": 1.48876953125,
+    "memory": 3461120,
+    "others_percent": 24.440747983089313,
+    "siblings_percent": 5.237303139233423,
+    "temperature": 96.375,
+    "window_s": 0.5728138929989655
    }
   ],
   "simulator": "sim"
@@ -25209,7 +25209,7 @@
  {
   "benchmark": "membench-system-lists",
   "cycles": 2401039202,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16135878,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -25249,58 +25249,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4566.391,
-    "load1": 3.78271484375,
-    "memory": 3342336,
-    "others_percent": 32.85643275364747,
-    "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.48696704599569784
+    "clock_mhz": 4677.373,
+    "load1": 1.24951171875,
+    "memory": 3256320,
+    "others_percent": 25.175670795706743,
+    "siblings_percent": 1.9365900612082112,
+    "temperature": 95.625,
+    "window_s": 0.5163715439994121
    },
    {
-    "clock_mhz": 4566.307,
-    "load1": 3.78271484375,
+    "clock_mhz": 4741.063,
+    "load1": 1.24951171875,
+    "memory": 3256320,
+    "others_percent": 34.808081215583826,
+    "siblings_percent": 0.0,
+    "temperature": 95.875,
+    "window_s": 0.5171212940040277
+   },
+   {
+    "clock_mhz": 4716.085,
+    "load1": 1.24951171875,
     "memory": 3338240,
-    "others_percent": 20.577756525698348,
+    "others_percent": 31.57318921579588,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.48596162499597995
+    "temperature": 96.125,
+    "window_s": 0.4750866280082846
    },
    {
-    "clock_mhz": 4591.149,
-    "load1": 3.78271484375,
-    "memory": 3399680,
-    "others_percent": 49.14332616668016,
-    "siblings_percent": 4.095277180556681,
-    "temperature": 100.0,
-    "window_s": 0.488367432000814
+    "clock_mhz": 4764.868,
+    "load1": 1.24951171875,
+    "memory": 3244032,
+    "others_percent": 54.102758025357424,
+    "siblings_percent": 1.9322413580484792,
+    "temperature": 96.25,
+    "window_s": 0.5175336899992544
    },
    {
-    "clock_mhz": 4591.298,
-    "load1": 3.78271484375,
-    "memory": 3330048,
-    "others_percent": 34.71209722264736,
-    "siblings_percent": 2.041888071920433,
-    "temperature": 100.0,
-    "window_s": 0.4897428089971072
-   },
-   {
-    "clock_mhz": 4620.927,
-    "load1": 3.78271484375,
-    "memory": 3289088,
-    "others_percent": 24.686993658770078,
+    "clock_mhz": 4665.977,
+    "load1": 1.24951171875,
+    "memory": 3358720,
+    "others_percent": 19.05252472796268,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.4860859190011979
+    "temperature": 96.375,
+    "window_s": 0.5248648220003815
    },
    {
-    "clock_mhz": 4541.441,
-    "load1": 3.78271484375,
-    "memory": 3248128,
-    "others_percent": 34.96462836275866,
-    "siblings_percent": 6.170228534604468,
-    "temperature": 100.0,
-    "window_s": 0.4862056540005142
+    "clock_mhz": 4641.056,
+    "load1": 1.24951171875,
+    "memory": 3276800,
+    "others_percent": 26.18443108806262,
+    "siblings_percent": 0.0,
+    "temperature": 96.5,
+    "window_s": 0.4964782299939543
    }
   ],
   "simulator": "sim"
@@ -25697,7 +25697,7 @@
  {
   "benchmark": "membench-system-packets",
   "cycles": 2385882002,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 16883489,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -25737,58 +25737,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3891.804,
-    "load1": 7.74169921875,
-    "memory": 3657728,
-    "others_percent": 322.429483747834,
-    "siblings_percent": 159.37579044569742,
-    "temperature": 100.125,
-    "window_s": 0.815682229003869
+    "clock_mhz": 4668.884,
+    "load1": 1.2294921875,
+    "memory": 3751936,
+    "others_percent": 17.940202041714677,
+    "siblings_percent": 1.9933557824127424,
+    "temperature": 96.375,
+    "window_s": 0.501666590993409
    },
    {
-    "clock_mhz": 3772.882,
-    "load1": 7.74169921875,
-    "memory": 3608576,
-    "others_percent": 377.4376734139292,
-    "siblings_percent": 114.42008209792343,
-    "temperature": 100.125,
-    "window_s": 0.6729587899972103
+    "clock_mhz": 4641.262,
+    "load1": 1.2294921875,
+    "memory": 3596288,
+    "others_percent": 25.88458946760567,
+    "siblings_percent": 0.0,
+    "temperature": 96.25,
+    "window_s": 0.502229329009424
    },
    {
-    "clock_mhz": 3802.488,
-    "load1": 7.52197265625,
-    "memory": 3682304,
-    "others_percent": 435.3877365003266,
-    "siblings_percent": 121.19040088153419,
-    "temperature": 100.125,
-    "window_s": 0.6683697670014226
+    "clock_mhz": 4640.969,
+    "load1": 1.2294921875,
+    "memory": 3604480,
+    "others_percent": 54.32656229058893,
+    "siblings_percent": 14.084664297560096,
+    "temperature": 96.5,
+    "window_s": 0.49699445099395234
    },
    {
-    "clock_mhz": 3692.959,
-    "load1": 7.52197265625,
-    "memory": 3678208,
-    "others_percent": 385.8430627599852,
-    "siblings_percent": 58.24046230339399,
-    "temperature": 100.125,
-    "window_s": 0.6868077350009116
+    "clock_mhz": 4641.162,
+    "load1": 1.2294921875,
+    "memory": 3624960,
+    "others_percent": 46.525989147759894,
+    "siblings_percent": 2.022869093380865,
+    "temperature": 96.75,
+    "window_s": 0.49434736200782936
    },
    {
-    "clock_mhz": 3717.217,
-    "load1": 7.52197265625,
+    "clock_mhz": 4641.241,
+    "load1": 1.53173828125,
     "memory": 3612672,
-    "others_percent": 367.42551416877535,
-    "siblings_percent": 102.9547070550039,
-    "temperature": 100.125,
-    "window_s": 1.0587179850044777
+    "others_percent": 20.21045959968875,
+    "siblings_percent": 0.0,
+    "temperature": 96.875,
+    "window_s": 0.49479330000758637
    },
    {
-    "clock_mhz": 3967.337,
-    "load1": 7.52197265625,
-    "memory": 3694592,
-    "others_percent": 345.04786312898034,
-    "siblings_percent": 108.96248309336221,
-    "temperature": 100.125,
-    "window_s": 1.0462316639968776
+    "clock_mhz": 4641.118,
+    "load1": 1.53173828125,
+    "memory": 3600384,
+    "others_percent": 27.838370089428388,
+    "siblings_percent": 0.0,
+    "temperature": 96.75,
+    "window_s": 0.5029030059959041
    }
   ],
   "simulator": "sim"
@@ -26185,7 +26185,7 @@
  {
   "benchmark": "membench-system-queue",
   "cycles": 2384424002,
-  "date": "2026-12-06T23:20:00Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 14129208,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -26225,58 +26225,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 4666.168,
-    "load1": 4.025390625,
-    "memory": 3158016,
-    "others_percent": 26.446951214474566,
-    "siblings_percent": 4.407825202412428,
-    "temperature": 99.875,
-    "window_s": 0.4537385009971331
-   },
-   {
-    "clock_mhz": 4590.647,
-    "load1": 4.025390625,
-    "memory": 3166208,
-    "others_percent": 50.36830696624372,
-    "siblings_percent": 4.379852779673367,
-    "temperature": 99.875,
-    "window_s": 0.45663635300297756
-   },
-   {
-    "clock_mhz": 4615.251,
-    "load1": 4.025390625,
-    "memory": 3260416,
-    "others_percent": 30.955544230146124,
+    "clock_mhz": 4666.191,
+    "load1": 1.271484375,
+    "memory": 3186688,
+    "others_percent": 29.725615876431515,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.4522614719971898
+    "temperature": 95.875,
+    "window_s": 0.4709742620034376
    },
    {
-    "clock_mhz": 4666.157,
-    "load1": 4.025390625,
-    "memory": 3215360,
-    "others_percent": 44.24184099787289,
+    "clock_mhz": 4666.26,
+    "load1": 1.271484375,
+    "memory": 3346432,
+    "others_percent": 17.99483451062381,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.4520607540034689
+    "temperature": 95.75,
+    "window_s": 0.444572024003719
    },
    {
-    "clock_mhz": 4591.292,
-    "load1": 3.78271484375,
-    "memory": 3178496,
-    "others_percent": 24.24467195707045,
-    "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.4537079330038978
+    "clock_mhz": 4665.844,
+    "load1": 1.271484375,
+    "memory": 3244032,
+    "others_percent": 32.07225367296698,
+    "siblings_percent": 2.1381502448644656,
+    "temperature": 95.625,
+    "window_s": 0.46769398100150283
    },
    {
-    "clock_mhz": 4616.265,
-    "load1": 3.78271484375,
-    "memory": 3350528,
-    "others_percent": 28.728393758891556,
+    "clock_mhz": 4641.03,
+    "load1": 1.271484375,
+    "memory": 3264512,
+    "others_percent": 22.480474921034038,
+    "siblings_percent": 2.248047492103404,
+    "temperature": 95.5,
+    "window_s": 0.44483045999368187
+   },
+   {
+    "clock_mhz": 4741.061,
+    "load1": 1.271484375,
+    "memory": 3362816,
+    "others_percent": 22.474241777593758,
+    "siblings_percent": 2.2474241777593758,
+    "temperature": 95.5,
+    "window_s": 0.44495383198955096
+   },
+   {
+    "clock_mhz": 4666.302,
+    "load1": 1.271484375,
+    "memory": 3276800,
+    "others_percent": 17.60050114970822,
     "siblings_percent": 0.0,
-    "temperature": 100.0,
-    "window_s": 0.45251398700202117
+    "temperature": 95.5,
+    "window_s": 0.45453251199796796
    }
   ],
   "simulator": "sim"
@@ -26673,7 +26673,7 @@
  {
   "benchmark": "membench-system-stream",
   "cycles": 2391778202,
-  "date": "2026-12-06T23:13:58Z",
+  "date": "2026-12-07T03:00:12Z",
   "instructions": 15079111,
   "key": {
    "adapter": "564cb2242e4598758b10e03acc2dc7557d22f4c9f64f2371985265aea9879db2",
@@ -26713,58 +26713,58 @@
   },
   "runs": [
    {
-    "clock_mhz": 3567.894,
-    "load1": 7.58837890625,
-    "memory": 3362816,
-    "others_percent": 496.2419152122035,
-    "siblings_percent": 178.20371182018988,
-    "temperature": 100.125,
-    "window_s": 1.172815076999541
+    "clock_mhz": 4641.36,
+    "load1": 1.271484375,
+    "memory": 3350528,
+    "others_percent": 46.29775157743752,
+    "siblings_percent": 4.208886507039774,
+    "temperature": 95.25,
+    "window_s": 0.4751850629982073
    },
    {
-    "clock_mhz": 3717.853,
-    "load1": 7.58837890625,
-    "memory": 3420160,
-    "others_percent": 406.40457111550427,
-    "siblings_percent": 193.43741600005694,
-    "temperature": 100.0,
-    "window_s": 1.0752831809950294
+    "clock_mhz": 4665.995,
+    "load1": 1.271484375,
+    "memory": 3452928,
+    "others_percent": 27.344167754386973,
+    "siblings_percent": 2.103397519568228,
+    "temperature": 95.375,
+    "window_s": 0.47542130800138693
    },
    {
-    "clock_mhz": 3742.373,
-    "load1": 7.58837890625,
-    "memory": 3465216,
-    "others_percent": 347.0037859017697,
-    "siblings_percent": 199.11637853973417,
-    "temperature": 100.0,
-    "window_s": 1.0345708450040547
+    "clock_mhz": 4652.187,
+    "load1": 1.24951171875,
+    "memory": 3354624,
+    "others_percent": 33.94301551468755,
+    "siblings_percent": 2.121438469667972,
+    "temperature": 95.5,
+    "window_s": 0.4713782720064046
    },
    {
-    "clock_mhz": 3667.72,
-    "load1": 7.58837890625,
-    "memory": 3330048,
-    "others_percent": 451.2858026529399,
-    "siblings_percent": 198.98466825836377,
-    "temperature": 100.125,
-    "window_s": 1.050332177997916
+    "clock_mhz": 4710.136,
+    "load1": 1.24951171875,
+    "memory": 3313664,
+    "others_percent": 17.188765979692704,
+    "siblings_percent": 2.148595747461588,
+    "temperature": 95.5,
+    "window_s": 0.4654202639940195
    },
    {
-    "clock_mhz": 3543.311,
-    "load1": 7.58837890625,
-    "memory": 3416064,
-    "others_percent": 504.35426495095965,
-    "siblings_percent": 198.49362842434908,
-    "temperature": 100.125,
-    "window_s": 1.1083479190056096
+    "clock_mhz": 4714.718,
+    "load1": 1.24951171875,
+    "memory": 3293184,
+    "others_percent": 27.215950935621073,
+    "siblings_percent": 2.093534687355467,
+    "temperature": 95.5,
+    "window_s": 0.47766106099879835
    },
    {
-    "clock_mhz": 3686.611,
-    "load1": 7.78173828125,
-    "memory": 3493888,
-    "others_percent": 437.59630240095555,
-    "siblings_percent": 180.8481506710587,
-    "temperature": 100.125,
-    "window_s": 1.067193661001511
+    "clock_mhz": 4666.227,
+    "load1": 1.24951171875,
+    "memory": 3403776,
+    "others_percent": 19.295052139900868,
+    "siblings_percent": 4.287789364422415,
+    "temperature": 95.375,
+    "window_s": 0.4664408230019035
    }
   ],
   "simulator": "sim"
