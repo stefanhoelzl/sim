@@ -214,8 +214,16 @@ def table(entries, why):
     return "\n".join(lines)
 
 
+def current_name(benchmark):
+    """BENCHMARK's name in BENCHMARKS: an Embench kernel's name of a file from before its "embench-" prefix gets it."""
+    prefixed = f"embench-{benchmark}"
+    return prefixed if benchmark not in BENCHMARKS and prefixed in build.EMBENCH_KERNELS else benchmark
+
+
 def compare(ours, theirs, benchmarks=BENCHMARKS):
-    """--against: sim's time per benchmark of OURS beside THEIRS (common.ratio_time each), and the change."""
+    """--against: sim's time per benchmark of OURS beside THEIRS (common.ratio_time each, an older name matched by
+    current_name), and the change."""
+    theirs = {(s, current_name(b)): e for (s, b), e in theirs.items()}
     head = f"{'benchmark':<30} {'time s':>8} {'against s':>9} {'change':>8}  {'measured':<10}  {'against':<10}"
     lines, changes = [head, "-" * len(head)], []
     for b in benchmarks:

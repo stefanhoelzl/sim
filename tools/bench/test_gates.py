@@ -23,6 +23,7 @@ class Machine:
     def __init__(self):
         self.t, self.others, self.siblings, self.own, self.temperature, self.clock_mhz = 0.0, 0.2, 0.0, 0.0, 80.0, 4800.0
         self.ticks, self.own_ticks = {c: 0.0 for c in [CPU, *SIBLINGS, *OTHERS]}, 0.0
+        self.mains = True
 
     def advance(self, dt):
         self.t += dt
@@ -34,7 +35,7 @@ class Machine:
         self.own_ticks += self.own * HZ * dt
 
     def probe(self, cpus):
-        return dict(self.ticks), self.own_ticks, self.temperature, self.clock_mhz
+        return dict(self.ticks), self.own_ticks, self.temperature, self.clock_mhz, self.mains
 
 
 def monitor(machine, max_mhz=5000.0):
@@ -116,6 +117,24 @@ class GateTest(unittest.TestCase):
         want = int(path.read_text()) / 1000 if path.exists() else None
         self.assertEqual(core.Monitor([CPU], probe=Machine().probe).max_mhz, want)
 
+    def test_going_off_mains_power_kills_the_run(self):
+        """Guards: a run measured on battery, at another EPP and clock policy."""
+        kills, reason, _ = self.watched(Machine(), mains=False)
+        self.assertEqual((len(kills), reason), (1, "off mains power"))
+
+    def test_mains_power_is_a_mains_supply_online(self):
+        root = pathlib.Path(__file__).resolve().parents[2] / "target/test-bench/mains"
+        supplies = root / "sys/class/power_supply"
+        for name, kind, online in (("ACAD", "Mains", "1"), ("BAT1", "Battery", "1"), ("USB", "USB", "1")):
+            (supplies / name).mkdir(parents=True, exist_ok=True)
+            (supplies / name / "type").write_text(f"{kind}\n")
+            (supplies / name / "online").write_text(f"{online}\n")
+        self.assertIs(core.on_mains(root), True)
+        (supplies / "ACAD/online").write_text("0\n")
+        self.assertIs(core.on_mains(root), False)  # the USB supply and the battery are not mains
+        (supplies / "ACAD/type").write_text("Battery\n")
+        self.assertIsNone(core.on_mains(root))  # no Mains supply: a machine without a battery
+
     def test_no_temperature_stops_a_run_but_it_is_recorded(self):
         """Guards: a hot run at full clock thrown away; the pre-check's limit applied during a run."""
         kills, reason, seen = self.watched(Machine(), temperature=100.0)
@@ -148,6 +167,17 @@ class PrecheckTest(unittest.TestCase):
         m.sleep = lambda dt: (machine.advance(dt), m.sample(),
                               setattr(machine, "temperature", 80.0) if machine.t > 30 else None)
         self.assertGreater(m.precheck(None), 1.0)
+
+    def test_a_run_starts_only_on_mains_power(self):
+        machine = Machine()
+        machine.mains = False
+        m = monitor(machine)
+        with self.assertRaises(core.GateExceeded) as e:
+            m.precheck(None)
+        self.assertIn("off mains power", str(e.exception))
+        m.sleep = lambda dt: (machine.advance(dt), m.sample(),
+                              setattr(machine, "mains", True) if machine.t > 70 else None)
+        self.assertGreater(m.precheck(None), core.QUIET_S)  # the whole window on mains again
 
     def test_it_fails_after_the_wait_limit_or_at_the_deadline(self):
         machine = Machine()
@@ -337,6 +367,18 @@ class AttemptTest(Work):
         self.assertEqual(lines[2].split()[:4], ["embench-crc32", "1.100", "1.000", "+10.0%"])
         self.assertIn("not in both", lines[3])
         self.assertIn("median +10.0%", lines[4])
+
+    def test_against_matches_an_embench_kernel_s_name_from_before_its_prefix(self):
+        """Guards: --against main comparing only coremark, since main's file names the kernels without "embench-"."""
+        def entry(b, t):
+            return {"simulator": "sim", "benchmark": b, "date": "2026-12-03T13", "runs": [{"window_s": t}]}
+        ours = {("sim", b): entry(b, 1.1) for b in ("coremark", "embench-aha-mont64", "embench-matmult-int")}
+        theirs = {("sim", b): entry(b, 1.0) for b in ("coremark", "aha-mont64", "matmult-int")}
+        lines = reference.compare(ours, theirs, [b for _, b in ours]).splitlines()
+        self.assertEqual([line.split()[3] for line in lines[2:5]], ["+10.0%"] * 3)
+        self.assertEqual(reference.current_name("membench-arrays"), "membench-arrays")
+        self.assertEqual(reference.current_name("crc32"), "embench-crc32")
+        self.assertEqual(reference.current_name("gem5"), "gem5")
 
     def test_against_a_revision_reads_its_committed_file(self):
         with mock.patch.object(common, "finished", return_value=types.SimpleNamespace(returncode=0, stdout="[]")) as f:

@@ -36,6 +36,9 @@ TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quie
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
 #   which CLOCK_SHARE sees.
 WAIT_LIMIT_S = 60  # the pre-check's longest wait; then the attempt fails
+# Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
+#   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
+#   supply (no battery) passes.
 
 
 class GateExceeded(RunFailed):
@@ -43,15 +46,24 @@ class GateExceeded(RunFailed):
 
 
 class Sample:
-    def __init__(self, t, ticks, own, temperature, clock, watched):
-        self.t, self.ticks, self.own, self.temperature, self.clock, self.watched = \
-            t, ticks, own, temperature, clock, watched
+    def __init__(self, t, ticks, own, temperature, clock, mains, watched):
+        self.t, self.ticks, self.own, self.temperature, self.clock, self.mains, self.watched = \
+            t, ticks, own, temperature, clock, mains, watched
 
 
 def probe(cpus):
-    """(busy ticks per CPU, this process's own CPU time in ticks, temperature, clock of CPUS) now."""
+    """(busy ticks per CPU, this process's own CPU time in ticks, temperature, clock of CPUS, on_mains()) now."""
     own = os.times()
-    return cpu_ticks(), (own.user + own.system) * os.sysconf("SC_CLK_TCK"), temperature(), clock_mhz(cpus)
+    return (cpu_ticks(), (own.user + own.system) * os.sysconf("SC_CLK_TCK"), temperature(), clock_mhz(cpus),
+            on_mains())
+
+
+def on_mains(root=pathlib.Path("/")):
+    """Whether a power supply of the type Mains (ROOT's /sys/class/power_supply) is online; None where there is none
+    (a machine without a battery)."""
+    found = [number(s / "online") for s in (root / "sys/class/power_supply").glob("*")
+             if (s / "type").exists() and (s / "type").read_text().strip() == "Mains"]
+    return any(f == 1 for f in found) if found else None
 
 
 class Monitor:
@@ -103,8 +115,8 @@ class Monitor:
                 self.check(s)
 
     def window(self, end):
-        """{"other_threads_percent", "siblings_percent", "temperature", "clock_mhz" (watched samples
-        only, else None)} of the samples within WINDOW_S up to the sample END, or None where they span no time."""
+        """{"mains" (False where a sample was off mains power), "other_threads_percent", "siblings_percent",
+        "temperature", "clock_mhz" (watched samples only, else None)} of the samples within WINDOW_S up to the sample END, or None where they span no time."""
         within = [s for s in self.samples if end.t - WINDOW_S - SAMPLE_S / 2 <= s.t <= end.t]
         first, dt = within[0], end.t - within[0].t
         if dt <= 0:
@@ -117,7 +129,9 @@ class Monitor:
         temperatures = [s.temperature for s in within if s.temperature is not None]
         run = end.watched
         clocks = [s.clock for s in within[1:] if run is not None and s.watched == run and s.clock is not None]
-        return {"other_threads_percent": share(others, end.own - first.own) / max(1, len(others)),
+        mains = [s.mains for s in within if s.mains is not None]
+        return {"mains": all(mains) if mains else None,
+                "other_threads_percent": share(others, end.own - first.own) / max(1, len(others)),
                 "siblings_percent": share(self.siblings),
                 "temperature": sum(temperatures) / len(temperatures) if temperatures else None,
                 "clock_mhz": sum(clocks) / len(clocks) if clocks else None}
@@ -125,6 +139,8 @@ class Monitor:
     def exceeded(self, w, run=True):
         """The first gate the window W exceeds, as text, or None; RUN: the run's gates (with the clock, without the
         temperature), else the pre-check's (with the temperature, without the clock)."""
+        if w.get("mains") is False:
+            return "off mains power"
         if w["other_threads_percent"] > OTHERS_LIMIT:
             return f"other threads {w['other_threads_percent']:.1f} % over {WINDOW_S:g} s (limit {OTHERS_LIMIT:g} %)"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
@@ -151,8 +167,8 @@ class Monitor:
             self.kill()
 
     def quiet(self):
-        """Why the last QUIET_S are not quiet (load gates in every window, the latest temperature under
-        TEMPERATURE_START), as text, or None."""
+        """Why the last QUIET_S are not quiet (mains power and the load gates in every window, the latest temperature
+        under TEMPERATURE_START), as text, or None."""
         with self.lock:
             if not self.samples or self.samples[-1].t - self.samples[0].t < QUIET_S + WINDOW_S:
                 return f"under {QUIET_S + WINDOW_S:g} s of samples"
