@@ -331,7 +331,7 @@ impl Plan {
     /// holds it; `None` if it doesn't stand.
     fn shown_sets(&self, row: &Row) -> Option<Vec<u32>> {
         let insn = self.word(row)?;
-        let held = self.masks(&row.levels, self.fields_of(insn.word()));
+        let held = self.masks(self.fields_of(insn.word()));
         let fields = self.field_count();
         let masked = (fields..self.columns.len()).map(|c| held[c] & 1 << row.levels[c]);
         Some(row.classes.iter().copied().chain(masked).collect())
@@ -379,7 +379,7 @@ impl Plan {
 
     /// Which columns of a row of `levels` with the word `insn` show their level.
     fn held(&self, levels: &[usize], insn: Insn) -> Vec<bool> {
-        let masks = self.masks(levels, self.fields_of(insn.word()));
+        let masks = self.masks(self.fields_of(insn.word()));
         masks
             .iter()
             .zip(levels)
@@ -387,8 +387,8 @@ impl Plan {
             .collect()
     }
 
-    /// The levels of each column that the word of `f`, of the field levels in `levels`, shows, a bit each.
-    fn masks(&self, levels: &[usize], f: Fields) -> Vec<u32> {
+    /// The levels of each column that the word of `f` shows, a bit each; of a field column, every level.
+    fn masks(&self, f: Fields) -> Vec<u32> {
         let roles = self.role_registers(f);
         // Decoded once, where a column reads them: the memory, a value where a word writes SP from a register.
         let sp = self.summary.words.sp_register;
@@ -402,7 +402,6 @@ impl Plan {
         let register = |role: usize| roles[role].is_some_and(|r| r != 13 && r != 15);
         let mask = |(c, column): (usize, &Column)| {
             let held = match *column {
-                Column::Field(_) => return levels.get(c).map_or(0, |l| 1 << l),
                 Column::Value(name) => {
                     return self.value_mask((f, facts.as_ref()), c, name, roles);
                 }

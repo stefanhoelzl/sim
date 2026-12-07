@@ -269,7 +269,7 @@ impl<'t> Cover<'t> {
 
     /// Whether `word` holds the levels of the other columns `pins` names.
     fn holds_pins(&self, word: u32, pins: &[Option<usize>]) -> bool {
-        let masks = self.plan.masks(&[], self.plan.fields_of(word));
+        let masks = self.plan.masks(self.plan.fields_of(word));
         let mut pinned = pins.iter().enumerate().skip(self.plan.field_count());
         pinned.all(|(c, pin)| pin.is_none_or(|l| masks[c] >> l & 1 == 1))
     }
@@ -479,7 +479,7 @@ impl<'t> Cover<'t> {
     /// Whether `word` holds the levels `row` shows of its masked columns.
     fn holds_row(&self, row: &TreeRow, word: u32) -> bool {
         let t = self.plan;
-        let masks = t.masks(&[], t.fields_of(word));
+        let masks = t.masks(t.fields_of(word));
         (t.field_count()..masks.len()).all(|c| row.sets[c] & !masks[c] == 0)
     }
 
@@ -567,7 +567,7 @@ impl<'t> Cover<'t> {
         let t = self.plan;
         let fields = t.field_count();
         let f = t.fields_of(word);
-        let masks = t.masks(&[], f);
+        let masks = t.masks(f);
         let mut row = TreeRow {
             levels: sets.iter().map(|s| s.trailing_zeros() as usize).collect(),
             sets: sets.to_vec(),

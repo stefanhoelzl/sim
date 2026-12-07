@@ -346,7 +346,7 @@ impl Plan {
         let mut combos = std::mem::take(&mut self.combos);
         for combo in &mut combos {
             combo.columns = self.column_sets(&combo.levels);
-            let masks = self.masks(&[], self.fields_of(combo.word));
+            let masks = self.masks(self.fields_of(combo.word));
             combo.held = masks[fields..].to_vec();
             combo.pairs = self.field_pairs(&combo.columns);
             for &i in &combo.pairs {

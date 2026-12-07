@@ -374,7 +374,7 @@ fn vector_sets(plan: &Plan, (word, s): (u32, &crate::format::State)) -> Option<V
     use crate::plan::values::{APSRS, PCS, PRIORITIES};
     let classes = plan.classify(word)?;
     let f = plan.fields_of(word);
-    let held = plan.masks(&[], f);
+    let held = plan.masks(f);
     let index = |list: &[u32], x: u32| list.iter().position(|&y| y == x).map_or(0, |l| 1 << l);
     let mut sets = plan.column_sets(&classes);
     for (c, &mask) in held.iter().enumerate().skip(plan.field_count()) {
