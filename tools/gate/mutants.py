@@ -15,7 +15,8 @@ the source tree and times one run of them with the mutants' packages, unit tests
 It passes `--timeout`, cargo-mutants' explicit test timeout, of `test_timeout()` of the timed run: 5 times it, at
 least 20 s, the multiplier and minimum of cargo-mutants' auto timeout. `--timeout`, not `--minimum-test-timeout`, so
 that no auto timeout enters; the build keeps `--build-timeout`.
-Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/. The first
+Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/, a workspace
+below the root at its depth with its path dependencies outside it linked to the source tree's (`copy_dir`, `links`). The first
 line names the job count and its inputs; then two lines per group: its test timeout with the time it comes from, and
 the caught, missed, timeout, and unviable counts with the path of the missed list. Exit 1 when a mutant was missed,
 the group's tests fail in the source tree, or cargo-mutants failed. Standard library only."""
@@ -65,6 +66,19 @@ def verdict(group, code, outcomes, missed_list):
     return True, line
 
 
+def copy_dir(tmp, ws):
+    """The TMPDIR of the runs of the workspace WS below TMP: at the workspace's depth, the directory of its parent
+    (TMP/hardware of hardware/fw), so that cargo-mutants' copy of it, a directory there, reaches the paths outside it
+    by the manifest's relative paths as the source tree does (../../crates of hardware/fw)."""
+    return tmp / pathlib.PurePosixPath(ws.dir).parent if ws.dir else tmp
+
+
+def links(ws):
+    """The top directories, relative to the root, of the path dependencies outside the workspace WS, which TMP links to
+    the source tree's: no group of WS mutates them (crates of crates/sim-test-support)."""
+    return sorted({pathlib.PurePosixPath(p).parts[0] for p in ws.outside})
+
+
 def jobs(cores, meminfo_text):
     """(jobs, test threads of each job, the run's first line) of a machine with CORES (os.cpu_count()) and
     /proc/meminfo's MEMINFO_TEXT, read once at the run's start. Half the cores, since a mutant's build is mostly one
@@ -111,6 +125,12 @@ def main(argv):
     ok = True
     for ws in wss:
         cwd = ROOT / ws.dir
+        ws_tmp = copy_dir(tmp, ws)
+        ws_tmp.mkdir(parents=True, exist_ok=True)
+        for top in links(ws):
+            if not (tmp / top).exists():
+                (tmp / top).symlink_to(ROOT / top, target_is_directory=True)
+        env = {**env, "TMPDIR": str(ws_tmp)}
         diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "--relative", argv[1]], cwd=cwd,
                               capture_output=True, text=True, timeout=600)
         if diff.returncode:

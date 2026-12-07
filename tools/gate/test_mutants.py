@@ -1,7 +1,7 @@
 """The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run. Its job count and its test
 timeout: a count too high slows every job past the test timeout, and a timeout too short makes a mutant that should be
 missed count as a timeout."""
-import pathlib, sys, unittest
+import os, pathlib, sys, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mutants  # noqa: E402
@@ -68,6 +68,29 @@ class TestTimeoutTest(unittest.TestCase):
 
     def test_at_least_twenty_seconds(self):
         self.assertEqual(mutants.test_timeout(0.08), 20)
+
+
+
+
+class CopyTest(unittest.TestCase):
+    """A workspace below the root is copied at its depth, and its path dependencies outside it resolve to the source
+    tree's: hardware/fw's ../../crates (the fw groups' copies found no crates/sim-test-support)."""
+
+    def test_the_fw_workspace_reads_its_paths_outside_it(self):
+        fw = mutants.workspace.load(mutants.ROOT, "hardware/fw")
+        self.assertEqual(fw.outside, ["crates/sim-test-support", "crates/sim-vectors-format"])
+        self.assertEqual(mutants.workspace.load(mutants.ROOT, "").outside, [])
+
+    def test_a_workspace_below_the_root_is_copied_at_its_depth(self):
+        tmp = pathlib.Path("/t")
+        fw = mutants.workspace.load(mutants.ROOT, "hardware/fw")
+        self.assertEqual(mutants.copy_dir(tmp, fw), tmp / "hardware")
+        self.assertEqual(mutants.links(fw), ["crates"])
+        root = mutants.workspace.load(mutants.ROOT, "")
+        self.assertEqual((mutants.copy_dir(tmp, root), mutants.links(root)), (tmp, []))
+        # The copy's ../../crates is TMP/crates.
+        copy = mutants.copy_dir(tmp, fw) / "cargo-mutants-fw-x.tmp"
+        self.assertEqual(os.path.normpath(copy / "../../crates"), "/t/crates")
 
 
 if __name__ == "__main__":

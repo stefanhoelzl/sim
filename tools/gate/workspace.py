@@ -43,6 +43,8 @@ class Workspace:
     coverage_exempt_files: list = dataclasses.field(default_factory=list)  # paths relative to the root
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
     speed: dict | None = None  # the speed check: {"package", "example", "features": [...]}
+    # The directories, relative to the root, of the path dependencies of [workspace.dependencies] outside the workspace.
+    outside: list = dataclasses.field(default_factory=list)
 
     @property
     def test_classes(self):
@@ -150,6 +152,15 @@ def speed_data(gate, where):
     return speed
 
 
+def outside_paths(ws_dir, table):
+    """The directories, relative to the root, of the path dependencies of TABLE's [workspace.dependencies] (the
+    manifest of the workspace in WS_DIR) that lie outside the workspace, sorted."""
+    deps = table.get("workspace", {}).get("dependencies", {})
+    paths = (rel(ws_dir, d["path"]) for d in deps.values() if isinstance(d, dict) and isinstance(d.get("path"), str))
+    inside = rel(ws_dir)
+    return sorted(p for p in paths if inside and p != inside and not p.startswith(inside + "/"))
+
+
 def load(root, ws_dir):
     """The Workspace in the directory WS_DIR ("" for the root) of the working tree ROOT."""
     path = rel(ws_dir, MANIFEST)
@@ -176,7 +187,7 @@ def load(root, ws_dir):
                    target=gate.get("target"), target_only=strings(gate, "target-only", where),
                    coverage_exempt=strings(gate, "coverage-exempt", where), mutant_groups=groups,
                    coverage_exempt_files=strings(gate, "coverage-exempt-files", where), bench=gate.get("bench", False),
-                   speed=speed_data(gate, f"{where}.speed"))
+                   speed=speed_data(gate, f"{where}.speed"), outside=outside_paths(ws_dir, table))
     named = [*ws.target_only, *ws.coverage_exempt, *(c for g in groups.values() for c in g["crates"] + g["test_packages"]),
              *([ws.speed["package"]] if ws.speed else [])]
     if missing := [c for c in named if c not in dirs]:
