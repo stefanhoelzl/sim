@@ -118,3 +118,50 @@ fn a_should_be_bit_at_its_other_value_keeps_the_route() {
         ]
     );
 }
+
+/// The input of `insn` with every register its marker, but `r` at `value`.
+fn with_register(insn: &str, (r, value): (usize, u32)) -> Input {
+    let mut file = inputs(&[("T1 000", insn, PLAIN, "")]);
+    let mut input = file.inputs.remove(0);
+    input.state.regs[r] = value;
+    input
+}
+
+/// An access that may reach the bytes under SP takes the debugger's step, where the step's frame can't overwrite what
+/// it reads; any other the `DebugMonitor` step: by the base the encoding names [DDI0553 rB.z §C2.4.78 p.667,
+/// §C2.4.224 p.911, §C2.4.76 p.659, §C2.4.144 p.794, §C2.4.147 p.798], SP or a register in the stack window
+/// (`layout::STACK`), not the pc's literal and not a base in the data window.
+#[test]
+fn an_access_from_the_stack_window_takes_the_debuggers_step() {
+    let (stack, data) = (layout::STACK + 0x100, layout::DATA + 0x100);
+    let cases = [
+        // LDR.W r0, [r1, #4] (T3), r1 in the stack window and in the data window.
+        ("f8d1 0004", 1, stack, Mode::Halting),
+        ("f8d1 0004", 1, data, Mode::Monitor),
+        // LDM.W r2, {r0, r1} (T2), r2 in the stack window and in the data window.
+        ("e892 0003", 2, stack, Mode::Halting),
+        ("e892 0003", 2, data, Mode::Monitor),
+        // LDR.W r0, [pc, #4] (literal, Rn 15): the code window, whatever r15's marker.
+        ("f8df 0004", 1, stack, Mode::Monitor),
+        // PUSH {r0}, POP {r0}: SP.
+        ("b401", 1, data, Mode::Halting),
+        ("bc01", 1, data, Mode::Halting),
+        // LDR r0, [r1] and STR r0, [r1] (T1, base bits 5:3), STR r0, [r1, r0] (register).
+        ("6808", 1, stack, Mode::Halting),
+        ("6808", 1, data, Mode::Monitor),
+        ("6008", 1, stack, Mode::Halting),
+        ("5008", 1, stack, Mode::Halting),
+        ("5008", 1, data, Mode::Monitor),
+        // LDM r1!, {r2} (T1, base bits 10:8) and STM r1!, {r2}.
+        ("c904", 1, stack, Mode::Halting),
+        ("c904", 1, data, Mode::Monitor),
+        ("c104", 1, stack, Mode::Halting),
+        // LDR r0, [r1] with r1 at the window's end, past it: outside.
+        ("6808", 1, layout::STACK_TOP, Mode::Monitor),
+        ("6808", 1, layout::STACK, Mode::Halting),
+    ];
+    for (insn, r, value, mode) in cases {
+        let input = with_register(insn, (r, value));
+        assert_eq!(route(&input), mode, "{insn} r{r} {value:x}");
+    }
+}
