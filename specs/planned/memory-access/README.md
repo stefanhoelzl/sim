@@ -73,7 +73,8 @@ Proposed; each design note may split or merge them.
 | 15 | Models inlined into the access: the public API text of `MemoryMapped`'s speed section agreed (the human, 2026-12-05); after 13 ([note](inline-models.md)) | as 3 to 6 | done |
 | 16 | Every target's view (the human, 2026-12-06): `MemoryView` in place of `MemoryMapped`, one mechanism; every view's bytes in one region the bus owns, the ranges constants of the model's type, the callbacks before the access, changing the bytes only through a view handle whose record keeps code tracking exact; RAM, flash, the bench blocks, and every test chip as views; after 15 ([note](views.md)) | as 3 to 6 | done |
 | 17 | The fast path from the memory map (the human, 2026-12-06): the chip's plain ranges with their access handed to the translator, the memories (64 KiB and more) at the site, the first inline at main's shape, the small ranges through one shared routine per direction and width, a tree over windows, then the helper; a write limit per range below its translated code; a store that changes code patches its instruction's exit; after 16 ([note](fast-path.md)) | as 3 to 6; the same observations with the map empty | done |
-| 18 and on | Open: the study's assembly stub per access form, the register map of the call site (the studies' 4a), the per-site cache, and the ideas of feature 7's reports, if a measurement after 17 asks for them | | open |
+| 18 | The fast path's site at main's wall time (the human, 2026-12-07, from feature 17's wall-time profile): the site's context words before the indirect table at 8-bit displacements, a read against its range's end as an immediate, one base word per memory; no benchmark more than 2 % slower than main in wall time ([note](site-layout.md)) | as 3 to 6; the same observations with the map empty | draft |
+| 19 and on | Open: the study's assembly stub per access form, the register map of the call site (the studies' 4a), the per-site cache, and the ideas of feature 7's reports, if a measurement after 17 asks for them | | open |
 
 Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 5a and 6a need no code of
 sim and run beside feature 4; 5b and 6b build on 4 and on them (the human, 2026-12-02,
@@ -110,6 +111,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [inline-models.md](inline-models.md): feature 15's design note, models inlined into the access
 - [views.md](views.md): feature 16's design note, every target's view
 - [fast-path.md](fast-path.md): feature 17's design note, the fast path from the memory map
+- [site-layout.md](site-layout.md): feature 18's design note, the fast path's site at main's wall time
 - [bench-board.md](bench-board.md): the bench peripherals' behavior and their firmware
 - [later.md](later.md): the access shapes, stages, and expiry, from the milestone's earlier scope; evidence
 - [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md),
