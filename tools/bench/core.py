@@ -30,11 +30,11 @@ SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.
 #   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
 CLOCK_SHARE = 0.88  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4519 MHz). Busy sim at 4000 to 4300 MHz:
 #   +18.6 % slower in the median, at 4300 to 4500: +6.5 %. 9 of 330 quiet sim runs and 252 of 660 competitor runs
-#   (2026-12-03) ended under it.
-TEMPERATURE_LIMIT = 95.0  # degrees C (k10temp's Tctl) during a run. 238 of 330 quiet sim runs and 631 of 660
-#   competitor runs ended over it: the chip runs to 100 under a sustained load.
-TEMPERATURE_START = 90.0  # degrees C, the pre-check. Quiet sim runs that ended under 90 had 4.82 GHz in the median, at
-#   99 or more 4.59 GHz.
+#   (2026-12-03) ended under it. It counts only while a run is watched: an idle CPU's clock is low.
+TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
+#   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
+#   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
+#   which CLOCK_SHARE sees.
 WAIT_LIMIT_S = 60  # the pre-check's longest wait; then the attempt fails
 
 
@@ -123,7 +123,8 @@ class Monitor:
                 "clock_mhz": sum(clocks) / len(clocks) if clocks else None}
 
     def exceeded(self, w, run=True):
-        """The first gate the window W exceeds, as text, or None; RUN: the run's gates, else the pre-check's."""
+        """The first gate the window W exceeds, as text, or None; RUN: the run's gates (with the clock, without the
+        temperature), else the pre-check's (with the temperature, without the clock)."""
         if w["other_threads_percent"] > OTHERS_LIMIT:
             return f"other threads {w['other_threads_percent']:.1f} % over {WINDOW_S:g} s (limit {OTHERS_LIMIT:g} %)"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
@@ -131,9 +132,8 @@ class Monitor:
         if run and w["clock_mhz"] is not None and self.max_mhz and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
             return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {CLOCK_SHARE:.0%} of "
                     f"{self.max_mhz:.0f} MHz)")
-        limit = TEMPERATURE_LIMIT if run else TEMPERATURE_START
-        if w["temperature"] is not None and w["temperature"] > limit:
-            return f"temperature {w['temperature']:.1f} degrees C (limit {limit:g})"
+        if not run and w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
+            return f"temperature {w['temperature']:.1f} degrees C (limit {TEMPERATURE_START:g})"
         return None
 
     def check(self, s):
