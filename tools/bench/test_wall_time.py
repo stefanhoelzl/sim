@@ -202,18 +202,12 @@ class IcountTest(Work):
 
 
 class ScheduleTest(unittest.TestCase):
-    def test_ours_runs_six_times_interleaved_and_the_rivals_three_times_rotating(self):
-        order = [s for s, _ in reference.schedule([(s, "embench-crc32") for s in SIMS])]
-        rivals = [s for s in SIMS if s != "sim"]
-        turns = [rivals[k:] + rivals[:k] for k in range(3)]
-        self.assertEqual(order, [s for t in turns for s in ("sim", t[0], "sim", *t[1:])])
-
-    def test_a_part_of_them_keeps_its_counts(self):
-        for entries in ([("sim", "embench-crc32")], [("qemu", "embench-crc32")], [("qemu", "embench-crc32"), ("unicorn", "embench-edn")],
-                        [("sim", "embench-crc32"), ("renode", "embench-crc32")]):
-            order = reference.schedule(entries)
-            self.assertEqual({e: order.count(e) for e in entries}, {e: reference.RUNS[e[0]] for e in entries})
-            self.assertEqual(len(order), sum(reference.RUNS[s] for s, _ in entries))
+    def test_one_run_each_benchmark_by_benchmark_ours_first(self):
+        """Guards: a combination run twice or left out, or the competitors of a benchmark apart from ours."""
+        entries = [(s, b) for s in reversed(SIMS) for b in ("embench-edn", "embench-crc32")]
+        order = reference.schedule(entries)
+        self.assertEqual(order, [(s, b) for b in ("embench-crc32", "embench-edn") for s in SIMS])
+        self.assertEqual(reference.RUNS, 1)
 
 
 class RatioTest(unittest.TestCase):
@@ -222,19 +216,17 @@ class RatioTest(unittest.TestCase):
         start = next(k for k, line in enumerate(lines) if line.startswith("embench-crc32"))
         return {line[16:27].strip(): line for line in lines[start:start + len(SIMS)]}
 
-    def test_the_ratio_is_best_over_our_runs_1_3_and_5(self):
-        """Guards: our check runs 2, 4, and 6 (here faster, as none may be) in the ratio, or not the best of three."""
+    def test_the_ratio_is_a_rival_s_run_over_ours(self):
+        """Guards: the ratio upside down, or the realtime factor of another time."""
+        row = self.rows({("sim", "embench-crc32"): [2.0], ("qemu", "embench-crc32"): [5.0]})["qemu"]
+        self.assertEqual(row.split()[1:4], ["2.50", "5.000", "2.00"])  # 10 s of guest time in 5 s
+
+    def test_an_entry_of_six_runs_keeps_its_best_of_runs_1_3_and_5(self):
+        """Guards: an entry from before the gates read with its check runs 2, 4, and 6 (here faster) in the ratio."""
         times = {("sim", "embench-crc32"): [2.0, 1.95, 2.1, 1.96, 2.2, 1.97], ("qemu", "embench-crc32"): [5.0, 4.0, 4.5]}
         row = self.rows(times)["qemu"]
         self.assertEqual(row.split()[1], "2.00")
         self.assertEqual(row.split()[2:4], ["4.000", "2.50"])  # 10 s of guest time in 4 s
-        self.assertIn("A/A -2.5%", self.rows(times)["sim"])
-
-    def test_a_broken_a_a_shows_a_question_mark(self):
-        for second, doubt in ((2.15, False), (1.85, False), (2.17, True), (1.83, True)):
-            times = {("sim", "embench-crc32"): [2.0, second, 2.0, second, 2.0, second], ("qemu", "embench-crc32"): [4.0] * 3}
-            with self.subTest(second):
-                self.assertEqual(self.rows(times)["qemu"].split()[1], "2.00?" if doubt else "2.00")
 
     def test_a_stale_entry_shows_its_ratio_and_the_part(self):
         times = {("sim", "embench-crc32"): [2.0] * 6, ("qemu", "embench-crc32"): [4.0] * 3}
@@ -262,12 +254,12 @@ class CommandTest(Work):
         self.path = self.dir / "reference.json"
         self.part = {s: "1" for s in SIMS}
         self.runs, self.counted = [], 0
-        self.fail = None
+        self.failing = None
 
     def context(self):
         def run_one(s, b):
             self.runs.append((s, b))
-            if (s, b) == self.fail:
+            if (s, b) == self.failing:
                 raise core.RunFailed(f"{b}: stops 12f, not 120")
             return run_of(2.0 if s == "sim" else 4.0)
         keys = {(s, b): {"machine": MACHINE, "simulator": self.part[s]} for b in reference.BENCHMARKS for s in SIMS}
@@ -289,7 +281,7 @@ class CommandTest(Work):
 
     def test_a_second_run_runs_nothing_and_shows_the_table(self):
         self.command()
-        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * len(SIMS))
         out = self.command()
         self.assertEqual(self.runs, [])
         self.assertIn("2.00", out)
@@ -309,18 +301,18 @@ class CommandTest(Work):
     def test_force_forces_the_named(self):
         self.command()
         self.command("--force", "--simulator", "unicorn", "--benchmark", "embench-st")
-        self.assertEqual(self.runs, [("unicorn", "embench-st")] * 3)
+        self.assertEqual(self.runs, [("unicorn", "embench-st")])
 
     def test_force_measures_every_entry_and_with_names_only_the_named(self):
         self.command()
         self.part["sim"] = "2"
         self.command("--force", "--simulator", "sim", "--benchmark", "embench-st")
-        self.assertEqual(self.runs, [("sim", "embench-st")] * 6)
+        self.assertEqual(self.runs, [("sim", "embench-st")])
         out = self.command("--force", "--simulator", "unicorn,sim", "--benchmark", "embench-edn")
         self.assertEqual(sorted(set(self.runs)), [("sim", "embench-edn"), ("unicorn", "embench-edn")])
         self.assertIn("stale: simulator", out)  # sim's others, not selected
         self.command("--force")
-        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * (6 + 3 * (len(SIMS) - 1)))
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * len(SIMS))
 
     def test_all_is_gone(self):
         with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
@@ -331,7 +323,7 @@ class CommandTest(Work):
         self.part["sim"] = "2"
         self.command()
         self.assertEqual(set(self.runs), {("sim", b) for b in reference.BENCHMARKS})
-        self.assertEqual(len(self.runs), len(reference.BENCHMARKS) * 6)
+        self.assertEqual(len(self.runs), len(reference.BENCHMARKS))
 
     def test_a_measured_sim_entry_stores_the_window_s_instructions_and_its_key_does_not(self):
         self.command("--simulator", "sim,qemu", "--benchmark", "embench-crc32")
@@ -357,18 +349,21 @@ class CommandTest(Work):
         self.command("--force", "--simulator", "renode,unicorn")
         self.assertEqual(self.counted, 0)
 
-    def test_a_failed_run_stores_nothing(self):
-        self.fail = ("renode", "embench-wikisort")
-        with self.assertRaises(core.RunFailed):
+    def test_a_failed_combination_stores_nothing(self):
+        """Guards: a failed run recorded, its old entry lost, or a silent exit 0."""
+        failing = ("renode", "embench-wikisort")
+        self.failing = failing
+        with self.assertRaises(common.BenchError):
             self.command()
-        self.assertFalse(self.path.exists())
-        self.fail = None
+        self.assertEqual(self.runs.count(failing), reference.ATTEMPTS)
+        self.assertNotIn(failing, self.stored())
+        self.failing = None
         self.command()
-        before = self.path.read_bytes()
-        self.part["renode"], self.fail = "2", ("renode", "embench-wikisort")
-        with self.assertRaises(core.RunFailed):
+        before = self.stored()[failing]
+        self.part["renode"], self.failing = "2", failing
+        with self.assertRaises(common.BenchError):
             self.command()
-        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.stored()[failing], before)
 
     def test_a_partial_set_is_not_written(self):
         keys = self.context().keys
@@ -380,11 +375,13 @@ class CommandTest(Work):
     def test_our_guest_cycles_are_stored_and_must_agree(self):
         self.command("--simulator", "sim", "--benchmark", "embench-crc32")
         self.assertEqual(self.stored()["sim", "embench-crc32"]["cycles"], 1_600_000_000)
-        cycles = iter(range(1, 100))
-        with self.assertRaises(core.RunFailed):
-            reference.measured([("sim", "embench-st")], lambda s, b: {**run_of(1.0), "stdout": f"cycles {next(cycles)}\n"})
-        with self.assertRaises(core.RunFailed):
-            reference.measured([("sim", "embench-st")], lambda s, b: {**run_of(1.0), "stdout": ""})
+        entry = ("sim", "embench-st")
+        with redirect_stdout(io.StringIO()):
+            results, failed = reference.measured([entry], lambda s, b: {**run_of(1.0), "stdout": ""})
+            self.assertEqual((results, set(failed)), ({}, {entry}))  # no cycles: a failed attempt
+            found = reference.checked({entry: {"runs": [run_of(1.0)], "cycles": 1}},
+                                      lambda s, b: {**run_of(1.0), "stdout": "cycles 2\n"})
+        self.assertEqual(found[entry], "guest cycles 2, not 1")  # --check's second run
 
 
 def tree_numbers():
