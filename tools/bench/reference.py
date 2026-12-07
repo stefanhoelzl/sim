@@ -14,13 +14,13 @@ gates saw, and sim's guest cycles and instructions: the window's host instructio
 key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
 inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are missing or
 whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
-alone. Each combination has at most ATTEMPTS attempts: a pre-check, then one run under the gates (core.Monitor); the
-first that passes is recorded. A combination with none, or not reached within --timeout, fails: the command writes the
-accepted ones, names the failed ones, and exits 1. --check runs each accepted combination once more and flags a time
+alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run under the gates
+(core.Monitor); the first that passes is written to the file at once. Only --timeout ends the attempts: the command then
+names each combination not accepted with its last reason and its attempts, and exits 1. --check runs each accepted combination once more and flags a time
 that differs by more than CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's committed file,
 running nothing. A failure is one line on stderr and exit 1.
 """
-import argparse, datetime, json, math, os, pathlib, re, signal, statistics, sys, time
+import argparse, datetime, json, os, pathlib, re, signal, statistics, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -36,11 +36,11 @@ from tool.install import ToolError  # noqa: E402
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
 RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
-ATTEMPTS = 5  # per combination. On the recorded probes the clock and temperature gates refuse most long runs: 238 of 330
-#   quiet sim runs and 631 of 660 competitor runs ended over 95 degrees C, 252 of the competitors' under 88 % of the
-#   maximum clock; the other threads' gate alone refuses 6 of 294 quiet sim runs.
-TIMEOUT_MIN = 60  # the whole command. Every combination's best quiet window adds up to 10.5 min (sim 0.4, qemu 1.2,
-#   qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each.
+TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
+#   10.5 min (sim 0.4, qemu 1.2, qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each. On the
+#   recorded probes the clock and temperature gates refuse most long runs (238 of 330 quiet sim runs and 631 of 660
+#   competitor runs ended over 95 degrees C, 252 of the competitors' under 88 % of the maximum clock), so the
+#   competitors may need many attempts.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
 #   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
 PATH = common.REFERENCE
@@ -113,15 +113,14 @@ def cycles_of(benchmark, r):
     return int(found[1])
 
 
-def accepted(entry, run_one, stop_at=math.inf, clock=time.monotonic):
-    """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the
-    failed attempts' reasons): at most ATTEMPTS, none from STOP_AT (CLOCK's) on."""
+def accepted(entry, run_one, stop_at, clock=time.monotonic):
+    """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the failed
+    attempts' reasons; the number of attempts): tried until one passes or STOP_AT (CLOCK's) comes. An attempt the
+    timeout cuts counts; with none, the reason is the timeout."""
     s, b = entry
-    reasons = []
-    for k in range(1, ATTEMPTS + 1):
-        if clock() >= stop_at:
-            reasons.append("the overall timeout")
-            break
+    reasons, k = [], 0
+    while clock() < stop_at:
+        k += 1
         try:
             r = run_one(s, b)
             if s == sim.NAME:
@@ -130,30 +129,32 @@ def accepted(entry, run_one, stop_at=math.inf, clock=time.monotonic):
             reasons.append(str(e))
             print(f"  {b} {s}: attempt {k} failed: {e}", flush=True)
             continue
-        return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons
-    return None, reasons
+        return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
+    return None, reasons or ["the overall timeout, not started"], k
 
 
-def measured(entries, run_one, stop_at=math.inf, clock=time.monotonic):
-    """({entry: {"runs": [the accepted run], and sim's "cycles"}}, {entry: why it failed}) of ENTRIES (accepted)."""
+def measured(entries, run_one, stop_at, clock=time.monotonic, on_accept=lambda e, r: None):
+    """({entry: {"runs": [the accepted run], and sim's "cycles"}}, {entry: (its last reason, its attempts)}) of ENTRIES
+    (accepted), each in turn; ON_ACCEPT(entry, its result) as each is accepted."""
     results, failed = {}, {}
     for e in schedule(entries):
-        run, reasons = accepted(e, run_one, stop_at, clock)
+        run, reasons, attempts = accepted(e, run_one, stop_at, clock)
         if run is None:
-            failed[e] = reasons[-1]
+            failed[e] = reasons[-1], attempts
             continue
         results[e] = {"runs": [run]}
         if "cycles" in run:
             results[e]["cycles"] = run.pop("cycles")
+        on_accept(e, results[e])
     return results, failed
 
 
-def checked(results, run_one, stop_at=math.inf, clock=time.monotonic):
+def checked(results, run_one, stop_at, clock=time.monotonic):
     """--check: {entry: the time of a second accepted run over the first, less 1, or the text why there is none} of
     RESULTS; sim's guest cycles must agree."""
     found = {}
     for e in schedule(results):
-        run, reasons = accepted(e, run_one, stop_at, clock)
+        run, reasons, _ = accepted(e, run_one, stop_at, clock)
         if run is None:
             found[e] = f"no second run: {reasons[-1]}"
         elif run.get("cycles", results[e].get("cycles")) != results[e].get("cycles"):
@@ -300,29 +301,32 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
     print(f"{len(todo)} of {len(ctx.keys)} entries run", flush=True)
     for e in todo:
         print(f"  {e[1]} {e[0]}: {why.get(e, 'forced')}", flush=True)
-    failed, check = {}, None
+    failed, check, written = {}, None, [held]
     try:
         if todo:
             numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
-            results, failed = measured(todo, ctx.run_one, stop_at, clock)
+
+            def record(e, r):  # as each is accepted: a stopped run loses none
+                if e[0] == sim.NAME:
+                    r["instructions"] = bench.window(numbers["benchmarks"][e[1]])
+                written[0] = write(written[0], ctx.keys, {e: r}, path)
+            results, failed = measured(todo, ctx.run_one, stop_at, clock, record)
             if a.check:
                 check = checked(results, ctx.run_one, stop_at, clock)
-            for (s, b), r in results.items():
-                if s == sim.NAME:
-                    r["instructions"] = bench.window(numbers["benchmarks"][b])
             if results:
-                held = write(held, ctx.keys, results, path)
                 print(f"wrote {path.relative_to(core.ROOT)} ({len(results)} entries); commit it")
     finally:
         if close := getattr(ctx, "close", None):
             close()
+    held = written[0]
     print(f"{table(held, {e: w for e, w in why.items() if e not in todo or e in failed})}\n{PRECISION}")
     if check is not None:
         print("\n".join(check_lines(check)))
     if failed:
-        for (s, b), reason in failed.items():
-            print(f"failed: {b} {s}: {reason}")
-        raise BenchError(f"{len(failed)} of {len(todo)} combinations failed, nothing recorded for them")
+        for (s, b), (reason, attempts) in failed.items():
+            print(f"not accepted: {b} {s}: {reason} ({attempts} attempts)")
+        raise BenchError(f"{len(failed)} of {len(todo)} combinations not accepted within the timeout, nothing "
+                         "recorded for them")
 
 
 def on_signal(signum, _frame):

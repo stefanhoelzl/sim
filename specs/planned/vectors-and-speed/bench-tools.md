@@ -142,11 +142,11 @@ in the median than the quiet ones), and no record refused them
 (FAILED_APPROACHES.md:486-489, "Wall clock on a loaded host").
 
 ```text
- combination ──► pre-check ──► run ──────────────► accepted: recorded
-                    │           │ monitor: a gate
-                    │           │ exceeded: killed
-                    ▼           ▼
-                 failed attempt ──► again, at most ATTEMPTS ──► failed: reported, nothing recorded
+ combination ──► pre-check ──► run ──────────────► accepted: written at once
+      ▲             │           │ monitor: a gate
+      │             │           │ exceeded: killed
+      │             ▼           ▼
+      └──────── failed attempt     the overall timeout ──► not accepted: named, nothing recorded
 ```
 
 - **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores. Each gate
@@ -154,17 +154,18 @@ in the median than the quiet ones), and no record refused them
   - the other threads (neither the run's CPUs nor their SMT siblings), their busy time less the monitor's process's,
     as a share of them: at most 8 %, so that the limit means the same on another machine;
   - the run's SMT siblings: at most 10 % of one CPU;
-  - the clock of the run's CPUs, only while a run is watched: at least 88 % of their `cpuinfo_max_freq`;
-  - the temperature: under 95 °C during a run.
+  - the clock of the run's CPUs, only while a run is watched (an idle CPU's clock is low): at least 88 % of their
+    `cpuinfo_max_freq`. It catches throttling, so no temperature stops a run; the run records its temperature.
 
   The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
 - **The pre-check** before each attempt: every window of the last 5 s meets the load gates, and the temperature is
   under 90 °C. It waits at most 60 s; then the attempt fails.
-- **Attempts:** at most `ATTEMPTS` per combination; the first accepted run is recorded, with its attempt, the
-  pre-check's wait, and the extremes the gates saw (`gates`), beside the probes over its window as before. A
-  combination without one fails: the command writes the accepted ones, names the failed ones, and exits 1.
-- **The overall timeout** (`--timeout`, minutes) ends the command the same way: the accepted runs are kept, the rest
-  fail. A run in progress at the timeout is killed.
+- **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
+  The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
+  saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
+- **The overall timeout** (`--timeout`, minutes) alone ends the attempts. A run in progress at the timeout is killed.
+  The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
+  cut counts; one never started has 0), and exits 1.
 - **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.
 - **`--check`** runs each accepted combination once more under the same gates and flags a second time that differs
   by more than `CHECK_LIMIT`; nothing of it is recorded. Not the default.

@@ -116,9 +116,11 @@ class GateTest(unittest.TestCase):
         want = int(path.read_text()) / 1000 if path.exists() else None
         self.assertEqual(core.Monitor([CPU], probe=Machine().probe).max_mhz, want)
 
-    def test_a_temperature_over_the_limit_kills_the_run(self):
-        kills, reason, _ = self.watched(Machine(), temperature=core.TEMPERATURE_LIMIT + 1)
-        self.assertIn("temperature", reason)
+    def test_no_temperature_stops_a_run_but_it_is_recorded(self):
+        """Guards: a hot run at full clock thrown away; the pre-check's limit applied during a run."""
+        kills, reason, seen = self.watched(Machine(), temperature=100.0)
+        self.assertEqual((kills, reason), ([], None))
+        self.assertEqual(seen["temperature"], 100.0)
 
     def test_the_deadline_kills_the_run(self):
         machine = Machine()
@@ -266,16 +268,32 @@ class AttemptTest(Work):
         self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"other_threads_percent": 2.0})])
         self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: other threads", out)
 
-    def test_a_combination_without_an_accepted_attempt_fails_and_the_others_are_kept(self):
-        """Guards: a combination recorded from a failed run, or the others lost with it, or a silent exit 0."""
-        fake = Fake({("renode", "embench-crc32"): 1000})
-        out, error = self.command(fake, "--benchmark", "embench-crc32,embench-edn")
-        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), reference.ATTEMPTS)
-        self.assertEqual(error, "1 of 10 combinations failed, nothing recorded for them")
-        self.assertIn("failed: embench-crc32 renode: embench-crc32: other threads", out)
-        stored = self.stored()
-        self.assertEqual(len(stored), 9)
-        self.assertNotIn(("renode", "embench-crc32"), stored)
+    def test_a_combination_is_tried_until_the_timeout_and_the_rest_are_named(self):
+        """Guards: a combination given up before the timeout, one recorded from a failed run, the accepted ones lost,
+        or a combination not accepted left unnamed, or a silent exit 0."""
+        clock = types.SimpleNamespace(t=0.0)
+        fake = Fake({("renode", "embench-crc32"): 10 ** 6}, clock=clock)
+        out, error = self.command(fake, "--benchmark", "embench-crc32,embench-edn", "--timeout", "10",
+                                  clock=lambda: clock.t)
+        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 7)  # from 180 s to 600 s, 60 s each
+        self.assertEqual(len(fake.runs), 10)
+        self.assertEqual(error, "7 of 10 combinations not accepted within the timeout, nothing recorded for them")
+        self.assertIn("not accepted: embench-crc32 renode: embench-crc32: other threads 25.0 % over 1 s (limit 8 %) "
+                      "(7 attempts)", out)
+        self.assertIn("not accepted: embench-edn sim: the overall timeout, not started (0 attempts)", out)
+        self.assertEqual(set(self.stored()), {(s, "embench-crc32") for s in ("sim", "qemu", "qemu-icount")})
+
+    def test_each_accepted_entry_is_written_at_once(self):
+        """Guards: accepted runs held back to the end, so that a stopped command loses them."""
+        class Stopped(Fake):
+            def run_one(self, s, b):
+                if (s, b) == ("qemu", "embench-crc32"):
+                    raise common.BenchError("stopped by signal 15")
+                return super().run_one(s, b)
+        out, error = self.command(Stopped(), "--benchmark", "embench-crc32")
+        self.assertEqual(error, "stopped by signal 15")
+        self.assertEqual(set(self.stored()), {("sim", "embench-crc32")})
+        self.assertEqual(self.stored()["sim", "embench-crc32"]["instructions"], 1234)
 
     def test_the_overall_timeout_keeps_the_accepted_and_fails_the_rest(self):
         clock = types.SimpleNamespace(t=0.0)
@@ -284,8 +302,8 @@ class AttemptTest(Work):
                                   clock=lambda: clock.t)
         self.assertEqual(len(fake.runs), 3)  # 60 s each
         self.assertEqual(set(self.stored()), set(fake.runs))
-        self.assertEqual(error, "7 of 10 combinations failed, nothing recorded for them")
-        self.assertIn("failed: embench-edn unicorn: the overall timeout", out)
+        self.assertEqual(error, "7 of 10 combinations not accepted within the timeout, nothing recorded for them")
+        self.assertIn("not accepted: embench-edn unicorn: the overall timeout, not started (0 attempts)", out)
 
     def test_check_flags_a_second_run_that_differs(self):
         """Guards: --check that compares nothing, or flags a difference within its limit."""
