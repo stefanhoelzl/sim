@@ -164,9 +164,9 @@ The human's, 2026-12-06, each with its reason where one was given.
   (DDI0553 rB.z §B13.4.1 RDVCR), and the oracle's self-test runs a BKPT inside the HardFault handler; items 9 and 11
   need no flash image. Why: C_DEBUGEN and MON_EN decide a BKPT's behavior, not the attached probe (the human,
   2026-12-06, feature 2's build).
-- The Arm FVP stays out until Arm answers the support case on its license (EULA for Arm Software Development Tools,
-  LES-PRE-21260 v12.5, clauses 3.2(b), 3.1(e), and 7.1, and the MDK-Community supplementary terms); testing.md's
-  reason follows those clauses.
+- The Arm FVP stays out for good, also as a check of the vectors or a source of notes (testing.md, Limits). Why: Arm
+  declined to interpret its EULA, and as the project reads clauses 3.2(b), 3.1(e), and 7.1 and the MDK-Community
+  terms, a published simulator can't be developed with it (the human, 2026-12-07).
 - Setup instructions, stepped from the oracle's own area, set the state the debugger can't write: an LDREX for a
   monitor in Exclusive state (DDI0553 rB.z §B13.4.1 p.325). Why: 876 inputs have it. The `wfe` class needs no SEV: a
   stepped WFE always retires on this core, an IMPLEMENTATION DEFINED choice (DDI0553 rB.z §B13.4.2 p.327 RTHTG, [the

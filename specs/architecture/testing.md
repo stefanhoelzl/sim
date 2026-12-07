@@ -205,17 +205,21 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 - The handler reads the name of a thread std spawned, whose handle std made, without allocating. A thread std didn't
   create, or one that has dropped its thread-locals, has no such handle: reading its name can allocate inside the signal
   handler, so its message can fail, and the watchdog's own message with the thread's `comm` follows after 1 s.
-- The Arm FVP isn't an oracle: its license terms need armlm activation, require an Arm architecture license for
-  building or testing software models of Arm IP, and ban disclosing performance or quality data and
-  redistribution. This is the project's reading of the terms, not legal advice; it's revisited only with
-  written permission from Arm.
+- The Arm Fixed Virtual Platform (FVP) is neither an oracle nor a source: not of expected outcomes, not of a check of
+  the vectors, not of notes on its behavior. Its Cortex-M models need an Arm user-based license, free only in the
+  Community edition of Arm's microcontroller tool suite. Their end user license agreement (Arm Software Development
+  Tools, version 12.5) limits a free license to internal use and bars distributing software or reports developed
+  with the tools (clause 3.2(b)); the Community edition bars any use in connection with products or services for
+  others; and the tools' performance and quality data is confidential (3.1(e), 7.1). This is the project's reading
+  of the terms, not legal advice; Arm declines to interpret them.
 
 ## Decisions
 - The authors transcribe exception logic from the architecture's pseudocode, with its function names. Why: it's
   reviewable line by line against the specification.
 - The STM32U575 is the only oracle of the ISA vectors. Why: silicon is the ground truth the emulators only
   approximate (the hw-oracle milestone).
-- The Arm FVP stays out. Why: its license forbids this use.
+- The Arm FVP stays out, also as a check or a source of notes. Why: its license bars distributing what anyone
+  develops with it.
 - Coverage counts regions, not branches. Why: branch coverage needs a nightly toolchain.
 - Only unit tests count for coverage. Why: a compile test checks the compiler's verdict, and a benchmark runs in the
   release profile.
