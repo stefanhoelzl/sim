@@ -84,7 +84,7 @@ Proposed; each design note may split or merge them.
 | 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | done (gate passed on 27a29b1b5's tree, ab89b9882) |
 | 3c1 | [The plan's columns](plan-columns.md) from 3a's fields, 3b's facts, and hints of test design; the rules keep only which words stand | `inputs/` byte-identical but for accepted differences | done (gate passed on f7af10cdb's tree, 88c882a0e) |
 | 3c2 | [The plan from the decoder](plan-from-decoder.md): which words stand by the verdict, the UNPREDICTABLE edges by probing, decoder names, the comparison, the deletions, every class recorded again on the board | the board; the comparison | done (gate passed on 09bd6e122's tree, ee690f934) |
-| 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | in progress |
+| 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | done (gate passed on eaa46e140's tree, e7a77ef47) |
 
 ## Measured
 Feature 1 (`tools/session-timing.py` from the milestone's start): the lead 1.5 h of wall time, the
@@ -99,6 +99,8 @@ Feature 3c1 (with 3c's planning): the lead 4.1 h of wall time, the agents 1.7 h,
 agent time, over the 15 % target); twelve classes recorded again on the board in 44 s.
 Feature 3c2: the lead 1.8 h of wall time, the agents 2.0 h, the read 0.2 h (10 % of agent time); every class recorded
 again in 884 s with `--verify`, no model change.
+Feature 4: the lead 3.9 h of wall time, the author 1.8 h, the board verifier 0.7 h, the four reads 0.4 h (16 % of
+agent time); 3 692 rows recorded in 53 s with `--verify`, 668 differing from the TRM, all re-measured as silicon facts.
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
