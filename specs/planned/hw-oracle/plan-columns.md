@@ -35,6 +35,20 @@ author lists and the human accepts, the new parts have their unit tests, and `./
 - **One list of foreign instructions** (TT, BXNS, BLXNS, VLLDM, VLSTM, AUTG and BXAUT on SMMLA's Rd 15), read by the
   rules and by cases.rs:175, instead of two.
 
+- **Coverage by real accesses.** A word without access facts, such as an UNDEFINED P = W = 0 load, shows no memory
+  level and no target, so the plan picks real loads to show them (the human, 2026-12-07); the inputs of the
+  immediate loads change with it.
+
+## Invariants not enforced by types
+- **`own-values-enumerated`**: an encoding with a field of values of its own (`FirstCond`, `SysM`, `MsrMask`, `Hint`,
+  `Op<N>`, `Rotate`, `RegShiftType`) varies at most `ENUMERATED` (15) bits outside its should-be fields, so its
+  accepted values come from at most 2^15 decodes; MOV, MOVS (register-shifted register) T2 is the largest, at 15.
+  No type carries it: the bound is the sum of an encoding's field widths, which the plan reads from
+  `Encoding::fields()` at run time, and a compile-time check would need the ISA crate to know which types the plan
+  enumerates. Its exit: 3c2's probing field by field, given the fields before it, replaces the enumeration of whole
+  words. The tests that check it from outside: rules/typed.rs `the_fields_are_the_rules`, plan/typed/tests.rs
+  `values_of_their_own_are_those_the_decoder_accepts`, and every `./x vectors inputs`.
+
 ## Tests that decide "done"
 - `inputs/` byte-identical (`./x vectors inputs --class all`, `git diff --exit-code`), but for differences the
   author lists with their cause, each accepted by the human.

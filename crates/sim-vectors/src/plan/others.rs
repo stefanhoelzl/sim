@@ -1,17 +1,16 @@
 //! The rows besides the design's: an aligned access's three offsets, the places in IT blocks (1 to 4 instructions left,
 //! executed and skipped, a store-exclusive's executed ones also with its monitor open), and for MOV (immediate) T1 each
 //! condition with each NZCV and every ITSTATE an IT instruction makes, passed and failed. Their levels are those of the
-//! design's rows: of a word that isn't UNDEFINED, at an offset one that raises UNALIGNED or accesses memory, and in an IT
-//! block one that has an effect, so that a skipped one shows. An encoding with an UNDEFINED word has it last in a block, where
-//! it raises UNDEFINSTR, and skipped, where it raises nothing [DDI0553 rB.z §C1.3.3 p.463 RPCJZ, §C1.2.6 p.458 RCRWM].
+//! design's rows: of a word the decoder doesn't call UNDEFINED, at an offset one that raises UNALIGNED or accesses memory,
+//! and in an IT block one that has an effect, so that a skipped one shows. An encoding with an UNDEFINED word has it last in
+//! a block, where it raises UNDEFINSTR, and skipped, where it raises nothing [DDI0553 rB.z §C1.3.3 p.463 RPCJZ, §C1.2.6 p.458 RCRWM].
 
-use super::{Column, Plan, Row, must_align};
-use crate::cases::{Position, condition_passed};
-use crate::format::{Exception, XPSR_T};
-use crate::rules::{Fields, Monitor, RULES};
+use sim::desc::Isa as _;
+use sim_isa_armv8m::Armv8m;
 
-/// The encoding whose rows hold every condition and ITSTATE.
-const CONDITIONS: (&str, &str) = ("MOV (immediate)", "T1");
+use super::{Column, Monitor, Plan, Row};
+use crate::cases::{Class, Position, condition_passed};
+use crate::format::XPSR_T;
 
 /// The word a row asks for.
 #[derive(Clone, Copy, Debug)]
@@ -28,7 +27,7 @@ impl Plan<'_> {
     /// The other rows, in this order: the offsets, the IT blocks, the conditions.
     pub(crate) fn others(&self) -> Vec<Row> {
         let mut out: Vec<Row> = Vec::new();
-        if must_align(self.rule) {
+        if self.must_align() {
             for offset in 1..4 {
                 let name = format!("unaligned{offset}");
                 out.extend(self.other(&name, out.len(), Position::Outside, Word::Offset(offset)));
@@ -50,7 +49,7 @@ impl Plan<'_> {
             let row = self.other(&name, out.len(), Position::Left(1), Word::Undefined);
             out.extend(row.map(|row| Row { executes, ..row }));
         }
-        if (self.rule.instruction, self.rule.encoding) == CONDITIONS {
+        if self.hint.conditions {
             out.extend(self.conditions());
         }
         out
@@ -59,7 +58,7 @@ impl Plan<'_> {
     /// The rows of a place in an IT block: their name, whether they execute, and whether a store-exclusive's monitor is open.
     fn places(&self) -> Vec<(&'static str, bool, bool)> {
         let mut out = vec![("run", true, false), ("skip", false, false)];
-        if matches!(self.rule.roles.monitor, Monitor::Store { .. }) {
+        if matches!(self.summary.monitor, Monitor::Store { .. }) {
             out.push(("open", true, true));
         }
         out
@@ -74,20 +73,13 @@ impl Plan<'_> {
         levels
     }
 
-    /// Whether the word of `f` is a load or store of P 0 and W 0 of the P, U, W forms: UNDEFINED, or for the dual ones another
-    /// encoding's [DDI0553 rB.z §C2.4.78, §C2.4.85, §C2.4.224, "if P == '0' && W == '0'"].
-    pub(super) fn unindexed(&self, f: Fields) -> bool {
-        let has = |c: char| self.fields.iter().any(|field| field.0 == c);
-        "PUW".chars().all(has) && f.get('P') == 0 && f.get('W') == 0
-    }
-
-    /// Its place among the encodings of the rules.
+    /// Its place among the encodings of the tables, in their order.
     pub(super) fn place(&self) -> usize {
-        let this = |r: &&crate::rules::Rule| {
-            (r.instruction, r.encoding) == (self.rule.instruction, self.rule.encoding)
+        let Class::Described(i) = self.class else {
+            return 0;
         };
-        let before = RULES.iter().take_while(|r| !this(r));
-        before.count()
+        let before = Armv8m::INSTRUCTIONS[..i].iter();
+        before.map(|entry| entry.encodings().len()).sum::<usize>() + self.encoding
     }
 
     /// The row `name` at `position`, the `k`-th of the other rows: of the first combination, from the row's number on,
@@ -118,12 +110,8 @@ impl Plan<'_> {
     /// Whether the case `case` of `row` is of the word `word` asks for.
     fn asks(&self, row: &Row, case: &crate::cases::Case, word: Word) -> bool {
         let f = self.rule.fields_of(case.insn.word());
-        // CLREX names no base.
-        let named = self.fields.iter().any(|field| field.0 == 'n');
-        let base = named && !matches!(f.get('n'), 13 | 15);
-        let ruling = self.rule.ruling(case.insn.word(), &case.state);
-        let undefined =
-            ruling.is_some_and(|r| r.exception() == &Exception::UndefInstr) || self.unindexed(f);
+        let base = self.role_registers(f)[0].is_some_and(|n| !matches!(n, 13 | 15));
+        let undefined = self.undefined(f);
         match word {
             Word::Undefined => undefined,
             // An access that isn't UNDEFINED is the one that must be aligned.

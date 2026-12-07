@@ -1,80 +1,25 @@
 //! The decoder's typed fields against the rules (specs/planned/hw-oracle/typed-fields.md), one test per encoding:
 //! each field of the decoder but a should-be one is one letter of the rule, of the same bits, and each letter one
-//! field; the field type's test values are the levels of the letter's kind; a should-be field's value is the rule's
-//! fixed bits there; and a register type's role is the letter's role in the rule.
+//! field; a should-be field's value is the rule's fixed bits there; and of a register of a value (not of an address), a
+//! type that may be the pc as a destination is the letter by which the rule writes the pc.
 
-use sim::desc::__private::{Encoding, EncodingField};
+use sim::desc::__private::Encoding;
 use sim::desc::Isa as _;
 use sim_isa_armv8m::Armv8m;
 use sim_isa_armv8m::fields::FieldKind;
 
-use super::{Bits, Kind, Rule, fixed, rule};
-use crate::plan::typed::{Column, values};
-use crate::plan::values::levels;
-
-/// What a register field is: an address's base, its index, a branch's target, or a value the instruction reads, writes
-/// as the pc, both, or neither.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Role {
-    Base,
-    Index,
-    Target,
-    Value { reads: bool, pc: bool },
-}
-
-/// The role of a register type, `None` for a type that isn't a register.
-fn role_of_type(kind: FieldKind) -> Option<Role> {
-    let value = |reads, pc| Some(Role::Value { reads, pc });
-    match kind {
-        FieldKind::Base | FieldKind::WbBase => Some(Role::Base),
-        FieldKind::Index => Some(Role::Index),
-        FieldKind::Target => Some(Role::Target),
-        FieldKind::Src | FieldKind::SrcDst => value(true, false),
-        FieldKind::Dst => value(false, false),
-        FieldKind::DstPc => value(false, true),
-        FieldKind::SrcDstPc => value(true, true),
-        _ => None,
-    }
-}
-
-/// The copy of Rm (`Rm2`) of CLZ, RBIT, and the T2 of REV, REV16, and REVSH: a register the instruction reads, which
-/// [`Rule::operands`] leaves out, as the rules' function `COPY_OF_M` makes it equal Rm (rules/table.rs).
-const COPY_OF_M: char = 'k';
-
-/// The role of the register letter `c` in `rule`: its base, index, or target, else a value it reads where it is one
-/// of [`Rule::operands`] or [`COPY_OF_M`], and writes as the pc where its `.pc(..)` depends on it ([`writes_pc_by`]).
-fn role_in_rule(rule: &Rule, c: char) -> Role {
-    let roles = &rule.roles;
-    if roles.base == Some(c) {
-        Role::Base
-    } else if roles.index == Some(c) {
-        Role::Index
-    } else if roles.target == Some(c) {
-        Role::Target
-    } else {
-        Role::Value {
-            reads: c == COPY_OF_M || rule.operands().contains(&c),
-            pc: writes_pc_by(rule, c),
-        }
-    }
-}
+use super::{Rule, fixed, rule};
+use crate::plan::typed::{Field, bits, fields};
 
 /// Whether `rule` writes the pc by its register letter `c`: with every register field 15 it does, and with `c` 0
 /// instead it doesn't.
-fn writes_pc_by(rule: &Rule, c: char) -> bool {
-    let registers = rule.fields().into_iter().filter(|f| f.1 == Kind::Reg);
-    let (all, of_c) = registers.fold((0, 0), |(all, of_c), (letter, _, bits)| {
-        (all | bits.0, if letter == c { bits.0 } else { of_c })
+fn writes_pc_by(rule: &Rule, typed: &[Field], c: char) -> bool {
+    let registers = typed.iter().filter(|f| f.is_register());
+    let (all, of_c) = registers.fold((0, 0), |(all, of_c), f| {
+        let bits = f.bits.deposit(u32::MAX);
+        (all | bits, if f.letter == c { bits } else { of_c })
     });
     (rule.writes_pc)(rule.fields_of(all)) && !(rule.writes_pc)(rule.fields_of(all & !of_c))
-}
-
-/// The bits of `field`.
-fn bits(field: &EncodingField<Armv8m>) -> Bits {
-    let parts = field.parts().iter();
-    Bits(parts.fold(0, |mask, &(lowest, width)| {
-        mask | (u32::MAX >> (32 - width)) << lowest
-    }))
 }
 
 /// The encoding named `name`, `instruction encoding`: its indices in the tables, the encoding, and its rule.
@@ -92,14 +37,15 @@ fn encoding(name: &str) -> ((usize, usize), &'static Encoding<Armv8m>, &'static 
     (at, encoding, rule(instruction, encoding.name()).unwrap())
 }
 
-/// The decoder's fields of the encoding named `name` are its rule's: each field the letter of its bits, with the
-/// levels of the letter's kind and its role, a should-be field the rule's fixed bits, and every letter a field.
+/// The decoder's fields of the encoding named `name` are its rule's: each field the letter of its bits, a should-be
+/// field the rule's fixed bits, a destination that may be the pc the letter that writes it, and every letter a field.
 fn the_fields_are_the_rules(name: &str) {
     let (at, encoding, rule) = encoding(name);
     let (_, fixed_mask, fixed_value) = fixed(rule.pattern);
-    let letters = rule.fields();
+    let letters = rule.letters.fields();
+    let typed = fields(at, rule);
     let mut found = Vec::new();
-    for (k, field) in encoding.fields().iter().enumerate() {
+    for field in encoding.fields() {
         let (here, bits) = (format!("{name}: {}", field.name()), bits(field));
         if let FieldKind::ShouldBe(v) = field.kind() {
             assert_eq!(
@@ -114,15 +60,22 @@ fn the_fields_are_the_rules(name: &str) {
             );
             continue;
         }
-        let letter = letters.iter().find(|&&(_, _, b)| b == bits);
+        let letter = letters.iter().find(|&&(_, b)| b == bits);
         assert!(letter.is_some(), "{here}: no letter of its bits");
-        let &(c, kind, _) = letter.unwrap();
+        let &(c, _) = letter.unwrap();
         found.push(c);
-        let typed = values(&Column::new(at, k));
-        let expected = Some(levels(kind, bits.len()));
-        assert_eq!(typed, expected, "{here}: the values of '{c}'");
-        if let Some(role) = role_of_type(field.kind()) {
-            assert_eq!(role, role_in_rule(rule, c), "{here}: the role of '{c}'");
+        let roles = [
+            FieldKind::Base,
+            FieldKind::WbBase,
+            FieldKind::Index,
+            FieldKind::Target,
+        ];
+        let value = typed
+            .iter()
+            .any(|f| f.letter == c && f.is_register() && !f.of(&roles));
+        if value {
+            let pc = matches!(field.kind(), FieldKind::DstPc | FieldKind::SrcDstPc);
+            assert_eq!(pc, writes_pc_by(rule, &typed, c), "{here}: the pc of '{c}'");
         }
     }
     let all: Vec<char> = letters.iter().map(|f| f.0).collect();

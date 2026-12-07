@@ -134,25 +134,39 @@ fn results_or_inputs_that_dont_match_are_errors() {
     );
 }
 
-/// Every row with a word has an outcome, so the pairs the design rows show are all its pairs but those no row can show:
-/// the counts of the committed files (`./x vectors expect`), and a class of undefined words, which has no pairs.
-#[test]
-fn the_pairs_and_triples_are_counted() {
-    let count = |shown, left| Count {
+/// A class with the pairs and the triples its rows show and those no row can show.
+type Counted = (&'static str, (usize, usize), (usize, usize));
+
+/// The check `check` of `counted`.
+fn counted(counted: Counted, check: fn(Counted)) {
+    check(counted);
+}
+
+// Every row with a word has an outcome, so the pairs the design rows show are all its pairs but those no row can show:
+// the counts of the committed files (`./x vectors expect`), and a class of undefined words, which has no pairs.
+sim_test_support::test_each!(counted; [
+    add_immediate = ("add-immediate", (1366, 2), (0, 0)),
+    ldr_immediate = ("ldr-immediate", (2449, 25), (0, 0)),
+    msr_register = ("msr-register", (1637, 66), (398, 386)),
+    undefined = ("undefined", (0, 0), (0, 0)),
+]; [
+    the_pairs_and_triples_are_counted = crate::expect::tests::the_pairs_and_triples_are_counted,
+]);
+
+/// The pairs and the triples of the class `slug` are counted as the committed files count them.
+pub(crate) fn the_pairs_and_triples_are_counted((slug, pairs, triples): Counted) {
+    let count = |(shown, left)| Count {
         shown,
         left,
         of: shown + left,
     };
-    for (slug, pairs, triples) in [
-        ("add-immediate", count(1366, 2), count(0, 0)),
-        ("ldr-immediate", count(2449, 25), count(0, 0)),
-        ("msr-register", count(1637, 66), count(398, 386)),
-        ("undefined", count(0, 0), count(0, 0)),
-    ] {
-        let i = inputs(class(slug));
-        let e = expect(class(slug), &i, &results(&i)).unwrap();
-        assert_eq!((e.pairs, e.triples), (pairs, triples), "{slug}");
-    }
+    let i = inputs(class(slug));
+    let e = expect(class(slug), &i, &results(&i)).unwrap();
+    assert_eq!(
+        (e.pairs, e.triples),
+        (count(pairs), count(triples)),
+        "{slug}"
+    );
 }
 
 /// A class whose plan wants triples counts those its rows show and names those no row can show.

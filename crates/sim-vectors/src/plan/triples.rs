@@ -1,12 +1,12 @@
 //! The triples of an operation with two edges: each level of an operation column (a shift's type, a selector, one
-//! bit, the carry of ADC and SBC) with each two values' edges, of MSR with each value and state, and a rule's corners, which pairs alone don't reach (an LSR by 32 of a value
-//! with bit 31 set). The design's rows show many; a row of its own, named `e`, shows each other one that can be.
+//! bit, the carry where every word reads it: ADC's and SBC's, not RRX's alone) with each two values' edges, of MSR with
+//! each value and state, and a hint's corners, which pairs alone don't reach (an LSR by 32 of a value with bit 31 set). The design's rows show many; a row of its own, named `e`, shows each other one that can be.
 
 use std::collections::BTreeSet;
 
-use super::{Column, EDGES, Plan, Row, listed};
+use super::{Column, EDGES, Plan, Row};
 use crate::cases::Position;
-use crate::rules::{self, Kind};
+use crate::rules;
 
 /// A triple: the operation column and its level, then two value columns, each with an edge.
 pub(crate) type Triple = (usize, usize, usize, usize, usize, usize);
@@ -23,22 +23,14 @@ pub(crate) struct Triples {
 impl Plan<'_> {
     /// The columns that choose the operation.
     pub(super) fn operations(&self) -> Vec<usize> {
-        let carry = ["ADC", "SBC"]
-            .iter()
-            .any(|i| self.rule.instruction.starts_with(i));
-        let kind = |letter: char| {
-            self.fields
-                .iter()
-                .find(|f| f.0 == letter)
-                .map(|f| (f.1, f.2.len()))
+        let operation = |letter: char| {
+            let field = self.fields.iter().find(|f| f.letter == letter);
+            field.is_some_and(super::typed::Field::is_operation)
         };
         (0..self.columns.len())
             .filter(|&c| match self.columns[c] {
-                Column::Field(letter) => matches!(
-                    kind(letter),
-                    Some((Kind::Shift(_) | Kind::Values(_), _) | (Kind::Imm, 1))
-                ),
-                Column::Carry => carry,
+                Column::Field(letter) => operation(letter),
+                Column::Carry => self.summary.words.carry,
                 _ => false,
             })
             .collect()
@@ -46,7 +38,7 @@ impl Plan<'_> {
 
     /// The value columns, of a plan that has triples: none of a store, whose values are written, not operated on.
     fn value_columns(&self) -> Vec<usize> {
-        if self.rule.instruction.starts_with("ST") {
+        if self.summary.access.store {
             return Vec::new();
         }
         (0..self.columns.len())
@@ -74,15 +66,15 @@ impl Plan<'_> {
         out
     }
 
-    /// The rule's corners as triples: each operand's column with its value's level.
-    fn corners(&self) -> Vec<Triple> {
+    /// The hint's corners as triples: each operand's column with its value's level.
+    pub(super) fn corners(&self) -> Vec<Triple> {
         let at = |&(letter, value): &(char, u32)| {
             let column = Column::Value(letter);
             let c = self.columns.iter().position(|&x| x == column);
-            let values = listed(self.rule, letter);
+            let values = self.listed(letter);
             c.zip(values.iter().position(|v| v.value == value))
         };
-        let corners = self.rule.corners.iter();
+        let corners = self.hint.corners.iter();
         corners
             .filter_map(|corner| {
                 let places: Vec<(usize, usize)> = corner.iter().filter_map(at).collect();
@@ -92,18 +84,23 @@ impl Plan<'_> {
             .collect()
     }
 
-    /// Of MSR, its `SYSm` with each special register, the value, and the column of the state whose value the write's effect
-    /// depends on [DDI0553 rB.z §C2.4.126]: SPSEL for MSP, PSP, and CONTROL, BASEPRI for BASEPRI and `BASEPRI_MAX`, the
-    /// masks for PRIMASK and FAULTMASK.
-    fn state_triples(&self) -> Vec<(usize, usize, usize, usize)> {
+    /// Of a special register field and the value written of the hint's writes ([`super::hints::Writes`], MSR's), each
+    /// special register with the value and the column of the state whose value the write's effect depends on.
+    pub(super) fn state_triples(&self) -> Vec<(usize, usize, usize, usize)> {
         let at = |c: Column| self.columns.iter().position(|&x| x == c);
-        let Some((sysm, value)) = at(Column::Field('x')).zip(at(Column::Value('n'))) else {
+        let Some(writes) = self.hint.writes else {
+            return Vec::new();
+        };
+        let columns = (Column::Field(writes.register), Column::Value(writes.value));
+        let Some((sysm, value)) = at(columns.0).zip(at(columns.1)) else {
             return Vec::new();
         };
         let state = |class: rules::Class| match class {
-            rules::Class::Pattern(8 | 9 | 20, _) => at(Column::Spsel),
-            rules::Class::Pattern(17 | 18, _) => at(Column::Basepri),
-            rules::Class::Pattern(16 | 19, _) => at(Column::Masks),
+            rules::Class::Pattern(v, _) => {
+                let states = writes.states.iter();
+                let found = states.into_iter().find(|(values, _)| values.contains(&v));
+                found.and_then(|&(_, column)| at(column))
+            }
             _ => None,
         };
         let registers = self.column_classes(sysm).into_iter().enumerate();

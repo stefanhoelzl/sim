@@ -5,7 +5,6 @@
 //! the memory under a store has no other low nibble, so every byte a store writes changes one.
 
 use crate::format::layout;
-use crate::rules::Kind;
 
 /// A value of a list and the fault it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,65 +301,6 @@ pub(crate) const PRIORITIES: [u32; 16] = [
     0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0,
 ];
 
-/// The values of a field of `kind` and `width` bits, a shift type's each with its amount: one a level, all different.
-///
-/// An immediate: 0, all ones, the lowest bit, the highest, then a few patterns ([`patterns`]) in which each bit has its own
-/// column of values, so that two bits exchanged, or one dropped, change one. A register list: all, the lowest alone, the
-/// highest alone, the patterns, and their complements (a list with gaps, its order, its count). A modified immediate
-/// `i:imm3:imm8`: each form with bytes of both signs, rotations with other low bits. A shift: LSL, LSR, and ASR of 0, 1,
-/// 31, and one of the patterns 21, 6, and 24 of an amount's 5 bits, which every type decodes alike; RRX and ROR of 1, 31,
-/// and 21.
-pub(crate) fn levels(kind: Kind, width: usize) -> Vec<(u32, u32)> {
-    let ones = (1u32 << width) - 1;
-    let top = 1 << (width - 1);
-    let mut out: Vec<(u32, u32)> = match kind {
-        Kind::Reg => (0..=ones).map(plain).collect(),
-        Kind::Amount => vec![(0, 0)],
-        Kind::Cond => (0..14).map(plain).collect(),
-        Kind::Shift(_) => [(0, 21), (1, 6), (2, 24), (3, 21)]
-            .into_iter()
-            .flat_map(|(y, pattern)| [0, 1, 31, pattern].map(|amount| (y, amount)))
-            .collect(),
-        Kind::ModImm => MODIFIED.map(plain).to_vec(),
-        Kind::Imm => [0, ones, 1, top]
-            .into_iter()
-            .chain(patterns(width))
-            .map(plain)
-            .collect(),
-        Kind::List => [ones, 1, top]
-            .into_iter()
-            .chain(patterns(width))
-            .chain(patterns(width).map(|p| ones & !p))
-            .map(plain)
-            .collect(),
-        Kind::Values(values) => values.iter().copied().map(plain).collect(),
-        Kind::Mask => (1..=ones).map(plain).collect(),
-        Kind::Number(taken) => (0..=ones)
-            .filter(|v| !taken.contains(v))
-            .map(plain)
-            .collect(),
-    };
-    let mut seen = Vec::new();
-    out.retain(|level| {
-        let new = !seen.contains(level);
-        seen.push(*level);
-        new
-    });
-    out
-}
-
-/// A field's value without an amount.
-const fn plain(v: u32) -> (u32, u32) {
-    (v, 0)
-}
-
-/// The modified immediates of [`levels`]: a byte alone, in the low, the high, and every halfword's byte, then rotated by 8,
-/// 9, 14, 21, 24, and 31, in which each bit of a rotation has its own column of values.
-const MODIFIED: [u32; 16] = [
-    0x001, 0x0FF, 0x080, 0x055, 0x180, 0x155, 0x280, 0x255, 0x380, 0x355, 0x400, 0x4FF, 0x72A,
-    0xAFF, 0xC55, 0xF80,
-];
-
 /// The patterns of `width` bits: bit b (from 0) is set in the pattern k where b + 1 has the bit k, so that each bit's
 /// values over the patterns are another number, and none is 0.
 pub(crate) fn patterns(width: usize) -> impl Iterator<Item = u32> {
@@ -434,6 +374,7 @@ pub(crate) const fn preserved(number: usize, k: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plan::typed::column;
     use std::collections::BTreeSet;
 
     const LISTS: [(&[Listed], &[Listed]); 10] = [
@@ -531,13 +472,18 @@ mod tests {
 
     #[test]
     fn a_fields_levels_are_all_different() {
-        let values: BTreeSet<_> = levels(Kind::Imm, 8).into_iter().collect();
-        let expected = [0, 0xFF, 1, 0x80, 0x55, 0x66, 0x78].map(plain);
+        let of = |instruction, encoding, name| {
+            let column = column(instruction, encoding, name);
+            super::super::typed::values(&column).unwrap()
+        };
+        let imm8 = of("ADD (immediate)", "T2", "imm8");
+        let values: BTreeSet<_> = imm8.into_iter().collect();
+        let expected = [0, 0xFF, 1, 0x80, 0x55, 0x66, 0x78].map(|v| (v, 0));
         assert_eq!(values, expected.into());
-        assert_eq!(levels(Kind::Imm, 1), [(0, 0), (1, 0)]);
-        assert_eq!(levels(Kind::Shift('i'), 2).len(), 16);
-        assert_eq!(levels(Kind::List, 13).len(), 11);
-        assert_eq!(levels(Kind::ModImm, 12).len(), 16);
+        assert_eq!(of("ADD (register)", "T3", "S"), [(0, 0), (1, 0)]);
+        assert_eq!(of("ADD (register)", "T3", "sr_type").len(), 16);
+        assert_eq!(of("LDM, LDMIA, LDMFD", "T2", "register_list").len(), 11);
+        assert_eq!(of("ADD (immediate)", "T3", "imm12").len(), 16);
     }
 
     #[test]

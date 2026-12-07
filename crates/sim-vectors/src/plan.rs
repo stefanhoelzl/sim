@@ -1,16 +1,19 @@
 //! An encoding's plan: its columns, the combinations of its fields' classes, the rows that show their pairs, and the
-//! case of a row, each part of it by a rule.
+//! case of a row, each part of it by a rule (specs/planned/hw-oracle/plan-columns.md).
 //!
-//! The columns are the encoding's fields of more than one class ([`Rule::choices`]: the rules choose the values to test,
-//! each naming its class), a value for each register it reads ([`Rule::operands`]), the memory's words for a load, a
-//! base's offset and whether the access crosses a page, an index, a branch target's low bits, the carry (the whole NZCV
-//! for a condition), the monitor of an exclusive, and the state the instruction reads ([`Reads`]). A value column has the
-//! 5 edges (0, 1, the largest, the smallest, -1; a shift amount's 0, 1, 31, 32, 33) and its list's values
-//! ([`Rule::values`]), each with the fault it shows.
+//! The columns are the encoding's fields of more than one class ([`Rule::choices`]: the rules choose the values to test
+//! from each field's type's test values, each naming its class), a value for each register it reads (the decoder's
+//! source fields, [`typed::Field::is_read`]), the memory's words for a load, a base's offset and whether the access
+//! crosses a page, an index, a branch target's low bits (the decoder's base, index, and target fields), the carry (the
+//! whole NZCV for a condition), the monitor of an exclusive, the privilege, and the state the instruction reads, from
+//! the translator's facts of its words ([`facts`]) and the hints ([`hints`]). A value column has the 5 edges (0, 1, the
+//! largest, the smallest, -1; a shift amount's 0, 1, 31, 32, 33) and its list's values ([`hints::Hint::values`]), each
+//! with the fault it shows.
 //!
 //! ```text
 //!  rules' choices ──► combinations (once: the tables find the word, the rules let it stand) ──► the pairs they show
-//!                                         │
+//!                          │
+//!                          └──► facts of their words, hints ──► the other columns
 //!  large columns ──► design ──► array rows, each the combination of most missing pairs ──► seeded rows ──► triples
 //!                                                                                                   ──► other rows
 //!  a row ──► its case: its word, the masked levels, the markers, and the state its instruction preserves
@@ -25,26 +28,34 @@
 
 mod case;
 mod cover;
+mod facts;
+mod hints;
 mod others;
 mod tree;
 mod triples;
-#[cfg(test)]
 pub(crate) mod typed;
 pub(crate) mod values;
 
+use sim::desc::__private::Encoding;
+use sim_isa_armv8m::Armv8m;
+use sim_isa_armv8m::descriptions::TABLES;
+use sim_isa_armv8m::facts::Facts;
+use sim_isa_armv8m::fields::FieldKind;
+
 use crate::cases::{Case, Class, Position, allowed};
-use crate::format::{Exception, Insn};
+use crate::format::Insn;
 use crate::items::{Pair, pairs};
-use crate::rules::{Field, Fields, Kind, Monitor, Reads, Rule, fixed};
-// The facts test reads the immediate offset under its own name: plan/tests.rs imports `immediate_offset` itself.
-#[cfg(test)]
-pub(crate) use case::immediate_offset as planned_offset;
+use crate::rules::{Fields, Rule, fixed};
 pub(crate) use case::{masks, preserved_state};
 use cover::Cover;
+pub(crate) use facts::Monitor;
+use facts::Summary;
+use hints::Hint;
 use tree::{Combo, FieldColumn, Slot};
 pub(crate) use triples::{Triple, Triples};
+use typed::Field;
 use values::{
-    AMOUNT, AMOUNTS, APSRS, EDGES, FUNCTIONS, INDEXES, LOADED_TARGETS, Listed, PCS, PRIORITIES,
+    AMOUNT, AMOUNTS, EDGES, FUNCTIONS, INDEXES, LOADED_TARGETS, Listed, PCS, PRIORITIES,
     TARGET_BITS, TARGETS,
 };
 
@@ -138,7 +149,16 @@ pub(crate) struct Plan<'r> {
     class: Class,
     encoding: usize,
     rule: &'r Rule,
+    /// The decoder's encoding, none of the undefined words.
+    described: Option<&'static Encoding<Armv8m>>,
+    /// Its hint.
+    hint: &'static Hint,
+    /// The decoder's fields but the should-be ones.
     fields: Vec<Field>,
+    /// The facts of its standing words.
+    summary: Summary,
+    /// The facts of each combination's word, none of one the decoder doesn't decode.
+    known: std::collections::BTreeMap<u32, Option<Facts>>,
     /// The field columns, then the others.
     columns: Vec<Column>,
     counts: Vec<usize>,
@@ -159,29 +179,43 @@ pub(crate) struct Plan<'r> {
 impl<'r> Plan<'r> {
     /// The plan of `rule`, the encoding `encoding` of `class`.
     pub(crate) fn new(class: Class, encoding: usize, rule: &'r Rule) -> Self {
-        let mut plan = Self::columns(class, encoding, rule);
-        plan.combinations();
-        plan
-    }
-
-    /// Its columns but the fields', before any combination.
-    fn columns(class: Class, encoding: usize, rule: &'r Rule) -> Self {
-        let fields = rule.fields();
-        let (columns, counts) = columns(rule);
-        Self {
+        let at = match class {
+            Class::Described(i) => Some((i, encoding)),
+            Class::Undefined => None,
+        };
+        let fields = at.map_or_else(Vec::new, |at| typed::fields(at, rule));
+        let mut plan = Self {
             class,
             encoding,
             rule,
+            described: at.map(|(i, e)| &TABLES.instructions()[i].encodings()[e]),
+            hint: hints::of(rule.instruction, rule.encoding),
             slots: tree::slots(rule, &fields),
             fields,
-            columns,
-            counts,
+            summary: Summary::default(),
+            known: std::collections::BTreeMap::new(),
+            columns: Vec::new(),
+            counts: Vec::new(),
             fixed: fixed(rule.pattern),
             field_columns: Vec::new(),
             combos: Vec::new(),
             offsets: Vec::new(),
             reach: Vec::new(),
-        }
+        };
+        plan.combinations();
+        plan
+    }
+
+    /// The value of the register field of a kind of `kinds` in the word of `f`, if the encoding has one.
+    fn register_of(&self, kinds: &[FieldKind], f: Fields) -> Option<u32> {
+        let field = self.fields.iter().find(|field| field.of(kinds));
+        field.map(|field| field.bits.extract(f.word()))
+    }
+
+    /// The value of the condition field in the word of `f`, 0 (EQ) of none.
+    fn condition(&self, f: Fields) -> u32 {
+        let field = self.fields.iter().find(|field| field.is_condition());
+        field.map_or(0, |field| field.bits.extract(f.word()))
     }
 
     /// Adds the column `column` of `levels`, if it has none, where a combination names its register (`named`).
@@ -192,13 +226,20 @@ impl<'r> Plan<'r> {
         }
     }
 
-    /// The fields of 4 bits that name the register `n` of [`NAMED`] where a word names it: SP, which SPSEL chooses, in any
-    /// register field, the pc as an operand (its Rd is written).
+    /// The register fields of 4 bits that name the register `n` of [`NAMED`] where a word names it: SP, which SPSEL
+    /// chooses, in any; the pc in any but an Rd a data-processing instruction reads and writes as the pc
+    /// (`SrcDstPc`).
     fn naming(&self, n: u32) -> Vec<char> {
-        let operand = |&&(c, kind, bits): &&Field| {
-            kind == Kind::Reg && bits.len() == 4 && (n == 13 || "nmtT".contains(c))
+        let operand = |field: &&Field| {
+            field.is_register()
+                && field.bits.len() == 4
+                && (n == 13 || field.kind != FieldKind::SrcDstPc)
         };
-        self.fields.iter().filter(operand).map(|f| f.0).collect()
+        self.fields
+            .iter()
+            .filter(operand)
+            .map(|f| f.letter)
+            .collect()
     }
 
     /// Its rule.
@@ -258,27 +299,18 @@ impl<'r> Plan<'r> {
     }
 
     /// The column whose level keeps the word of `f` in a row of `levels` from doing anything, so that the row shows no pair
-    /// of other columns: a condition that fails, a store-exclusive without its monitor, an unprivileged MSR of another
-    /// register than the APSR, an unprivileged MRS of MSP to FAULTMASK (0), an unprivileged CPS [DDI0553 rB.z §C1.3.3 RPCJZ,
-    /// §C2.4.230, §C2.4.126, §C2.4.125, §C2.4.43].
+    /// of other columns: a condition that fails, a store-exclusive without its monitor [DDI0553 rB.z §C1.3.3 RPCJZ,
+    /// §C2.4.230], and the unprivileged level of a word whose privilege changes what it does (the facts' `privileged`:
+    /// MSR of another register than the APSR or its views, MRS of MSP to CONTROL, CPS).
     fn without_effect(&self, levels: &[usize], f: Fields) -> Option<usize> {
+        let store = matches!(self.summary.monitor, Monitor::Store { .. });
         let masks = |&(c, l): &(usize, &usize)| match self.columns[c] {
-            Column::Flags => !holds(f.get('c'), *l),
-            Column::Monitor => *l == 0 && matches!(self.rule.roles.monitor, Monitor::Store { .. }),
-            Column::Unprivileged if *l == 1 => self.unprivileged_without_effect(f),
+            Column::Flags => !holds(self.condition(f), *l),
+            Column::Monitor => *l == 0 && store,
+            Column::Unprivileged if *l == 1 => self.privileged(f),
             _ => false,
         };
         levels.iter().enumerate().find(masks).map(|(c, _)| c)
-    }
-
-    /// Whether the word of `f` does nothing unprivileged, of an encoding with [`Column::Unprivileged`]: an MSR of
-    /// another register than the APSR, an MRS of MSP to FAULTMASK, a CPS.
-    pub(crate) fn unprivileged_without_effect(&self, f: Fields) -> bool {
-        match self.rule.instruction {
-            "MSR (register)" => f.get('x') > 3,
-            "MRS" => (8..20).contains(&f.get('x')),
-            _ => true,
-        }
     }
 
     /// The word of `row`, if it stands at its place.
@@ -320,16 +352,27 @@ impl<'r> Plan<'r> {
     /// The levels of each column that the word of `f`, of the field levels in `levels`, shows, a bit each.
     fn masks(&self, levels: &[usize], f: Fields) -> Vec<u32> {
         let roles = self.role_registers(f);
+        // Decoded once, where a column reads them: the memory, a value where a word writes SP from a register.
+        let sp = self.summary.words.sp_register;
+        let reads = |c: &Column| matches!(c, Column::Memory) || sp && matches!(c, Column::Value(_));
+        let facts = self
+            .columns
+            .iter()
+            .any(reads)
+            .then(|| self.facts(f))
+            .flatten();
         let register = |role: usize| roles[role].is_some_and(|r| r != 13 && r != 15);
         let mask = |(c, column): (usize, &Column)| {
             let held = match *column {
                 Column::Field(_) => return levels.get(c).map_or(0, |l| 1 << l),
-                Column::Value(letter) => return self.value_mask(f, c, letter, roles),
-                Column::Memory => return self.memory_mask(f, c),
+                Column::Value(letter) => {
+                    return self.value_mask((f, facts.as_ref()), c, letter, roles);
+                }
+                Column::Memory => return self.memory_mask(facts.as_ref(), c),
                 Column::Offset | Column::Crossing => register(0) && roles[0] != roles[1],
                 Column::Index => register(1) && roles[0] != roles[1],
                 Column::Target => register(2),
-                Column::Pc if (self.rule.roles.pc_aligned)(f) => {
+                Column::Pc if (self.rule.pc_aligned)(f) => {
                     let aligned = PCS
                         .iter()
                         .enumerate()
@@ -348,16 +391,22 @@ impl<'r> Plan<'r> {
         u32::MAX >> (32 - self.counts[c])
     }
 
-    /// The levels the value column `c` of the register of `letter` shows in the word of `f`, whose registers of roles are
-    /// `roles`.
-    fn value_mask(&self, f: Fields, c: usize, letter: char, roles: [Option<u32>; 3]) -> u32 {
+    /// The levels the value column `c` of the register of `letter` shows in the word of `f` of `facts`, whose registers of
+    /// roles are `roles`.
+    fn value_mask(
+        &self,
+        (f, facts): (Fields, Option<&Facts>),
+        c: usize,
+        letter: char,
+        roles: [Option<u32>; 3],
+    ) -> u32 {
         let r = f.get(letter);
         let taken = |earlier: &Column| matches!(*earlier, Column::Value(e) if f.get(e) == r);
         if r == 13 || r == 15 || roles.contains(&Some(r)) || self.columns[..c].iter().any(taken) {
             return 0;
         }
-        let register = (r as usize, self.masked(f) == Some(letter));
-        if !register.1 && self.rule.roles.fix.is_none() {
+        let register = (r as usize, facts::masked(facts) == Some(r));
+        if !register.1 && self.hint.fix.is_none() {
             return self.all(c);
         }
         (0..self.counts[c])
@@ -365,13 +414,16 @@ impl<'r> Plan<'r> {
             .fold(0, |mask, l| mask | 1 << l)
     }
 
-    /// The levels the memory column `c` shows in the word of `f`: of a load of the pc the first, a target each, and of a load of
-    /// SP those that keep their value.
-    fn memory_mask(&self, f: Fields, c: usize) -> u32 {
-        if self.loads_pc(f) {
+    /// The levels the memory column `c` shows in a word of `facts`: none of a word without an access (one the decoder doesn't
+    /// decode); of a load of the pc the first, a target each; and of a load of SP those that keep their value.
+    fn memory_mask(&self, facts: Option<&Facts>, c: usize) -> u32 {
+        if facts.and_then(|facts| facts.access).is_none() {
+            return 0;
+        }
+        if facts::loads_pc(facts) {
             return (1 << LOADED_TARGETS) - 1;
         }
-        if !self.loads_sp(f) {
+        if !facts::loads_sp(facts) {
             return self.all(c);
         }
         let functions = self.all(c) >> EDGES.len() << EDGES.len();
@@ -380,36 +432,26 @@ impl<'r> Plan<'r> {
         edges.fold(functions, |mask, (l, _)| mask | 1 << l)
     }
 
-    /// Whether the word of `f` loads the pc, as a word.
-    pub(crate) fn loads_pc(&self, f: Fields) -> bool {
-        self.rule.instruction.starts_with("LD") && (self.rule.writes_pc)(f)
-    }
-
-    /// Whether the word of `f` loads a word to SP.
-    pub(crate) fn loads_sp(&self, f: Fields) -> bool {
-        self.rule.instruction.starts_with("LD") && f.get('t') == 13
-    }
-
     /// The value of the level `l` of the register of `letter` in the word of `f`: an edge, one of its list, one relative to
-    /// the word's immediate, chosen by the rule ([`Rule::chosen`]).
+    /// the word's immediate, chosen by the hint ([`Hint::chosen`]).
     fn value_at(&self, f: Fields, letter: char, l: usize) -> u32 {
-        let listed = listed(self.rule, letter);
+        let listed = self.listed(letter);
         match listed.get(l) {
             Some(v) => v.value,
             None => self
-                .rule
+                .hint
                 .chosen
                 .map_or(0, |(_, picks)| picks[l - listed.len()](f)),
         }
     }
 
     /// Whether the register `r` in the word of `f` keeps the value `v`: a write of SP (`masked`) keeps only a multiple of
-    /// 4, and the rule's fix of the registers (MSR's of the bits the oracles keep and this ISA hasn't) only what it
+    /// 4, and the hint's fix of the registers (MSR's of the bits the board keeps and the cases don't hold) only what it
     /// doesn't change.
     fn keeps(&self, f: Fields, (r, masked): (usize, bool), v: u32) -> bool {
         let mut regs = [0; 16];
         regs[r] = v;
-        if let Some(fix) = self.rule.roles.fix {
+        if let Some(fix) = self.hint.fix {
             fix(f, &mut regs);
         }
         regs[r] == v && (!masked || v.is_multiple_of(4))
@@ -417,14 +459,7 @@ impl<'r> Plan<'r> {
 
     /// The registers of the word of `f` that hold an address: a base, an index, a target.
     fn role_registers(&self, f: Fields) -> [Option<u32>; 3] {
-        let r = &self.rule.roles;
-        [r.base, r.index, r.target].map(|c| c.map(|c| f.get(c)))
-    }
-
-    /// The register whose value is a multiple of 4: one the word writes to SP.
-    pub(crate) fn masked(&self, f: Fields) -> Option<char> {
-        let c = self.rule.roles.aligned?;
-        (!self.rule.pattern.contains('d') || f.get('d') == 13).then_some(c)
+        ROLES.map(|kinds| self.register_of(kinds, f))
     }
 
     /// The name of the level `l` of the column `c`.
@@ -432,7 +467,7 @@ impl<'r> Plan<'r> {
         match self.columns[c] {
             Column::Field(letter) => format!("{letter}={}", self.class_name(c, l)),
             Column::Value(letter) => {
-                let listed = listed(self.rule, letter);
+                let listed = self.listed(letter);
                 listed.get(l).map_or_else(
                     || format!("{letter}:rel{}", l - listed.len()),
                     |v| format!("{letter}:{:x}", v.value),
@@ -460,56 +495,99 @@ impl<'r> Plan<'r> {
     }
 }
 
-/// The columns of `rule` but its fields', and their levels; a column of one level is none.
-fn columns(rule: &Rule) -> (Vec<Column>, Vec<usize>) {
-    let mut out: Vec<(Column, usize)> = rule
-        .operands()
-        .into_iter()
-        .map(|c| {
-            let chosen = rule.chosen.filter(|(v, _)| *v == c);
-            let count = chosen.map_or(0, |(_, picks)| picks.len());
-            (Column::Value(c), listed(rule, c).len() + count)
-        })
-        .collect();
-    // A load's, and a table branch's table.
-    if ["LD", "TB"].iter().any(|i| rule.instruction.starts_with(i)) {
-        out.push((Column::Memory, EDGES.len() + FUNCTIONS.len()));
+impl Plan<'_> {
+    /// Its columns but the fields', and their levels, from its fields, the facts of its words, and its hint; a column
+    /// of one level is none.
+    fn other_columns(&self) -> (Vec<Column>, Vec<usize>) {
+        let s = &self.summary;
+        let mut out: Vec<(Column, usize)> = self
+            .operands()
+            .into_iter()
+            .map(|c| {
+                let chosen = self.hint.chosen.filter(|(v, _)| *v == c);
+                let count = chosen.map_or(0, |(_, picks)| picks.len());
+                (Column::Value(c), self.listed(c).len() + count)
+            })
+            .collect();
+        // A load's, and a table branch's table.
+        if s.access.load {
+            out.push((Column::Memory, EDGES.len() + FUNCTIONS.len()));
+        }
+        out.extend(self.address_columns());
+        if self.fields.iter().any(Field::is_condition) {
+            out.push((Column::Flags, 16));
+        } else if !s.state.iter().any(|(c, _)| *c == Column::Apsr) {
+            out.push((Column::Carry, 2));
+        }
+        match s.monitor {
+            Monitor::Open => {}
+            Monitor::Store { .. } => out.push((Column::Monitor, 2)),
+            Monitor::Anywhere => out.push((Column::Monitor, 7)),
+        }
+        if s.words.privileged {
+            out.push((Column::Unprivileged, 2));
+        }
+        out.extend(s.state.iter().copied());
+        out.retain(|&(_, n)| n > 1);
+        out.into_iter().unzip()
     }
-    out.extend(address_columns(rule));
-    if rule.fields().iter().any(|f| f.1 == Kind::Cond) {
-        out.push((Column::Flags, 16));
-    } else if !rule.state.contains(&Reads::Apsr) {
-        out.push((Column::Carry, 2));
+
+    /// The register fields whose values it reads, in their order, of 3 or 4 bits, but a base, an index, or a target,
+    /// which hold addresses, and a copy of another ([`Hint::copy`]).
+    fn operands(&self) -> Vec<char> {
+        let read = self.fields.iter().filter(|f| f.is_read());
+        let read = read.map(|f| f.letter);
+        read.filter(|&c| self.hint.copy != Some(c)).collect()
     }
-    match rule.roles.monitor {
-        Monitor::Open => {}
-        Monitor::Store { .. } => out.push((Column::Monitor, 2)),
-        Monitor::Anywhere => out.push((Column::Monitor, 7)),
+
+    /// The edges and the list of the register of `letter`: a shift's amount's, or its operands'.
+    fn listed(&self, letter: char) -> Vec<&'static Listed> {
+        let (edges, list): (&[Listed], _) = if self.hint.amounts == Some(letter) {
+            (&AMOUNTS, AMOUNT)
+        } else {
+            (&EDGES, self.hint.values)
+        };
+        edges.iter().chain(list).collect()
     }
-    if matches!(rule.instruction, "CPS" | "MRS" | "MSR (register)") {
-        out.push((Column::Unprivileged, 2));
+
+    /// Whether it has a field of a kind of `kinds`.
+    fn has(&self, kinds: &[FieldKind]) -> bool {
+        self.fields.iter().any(|f| f.of(kinds))
     }
-    out.extend(rule.state.iter().map(|r| match r {
-        Reads::Spsel => (Column::Spsel, STACKS),
-        Reads::Ge => (Column::Ge, 16),
-        Reads::Basepri => (Column::Basepri, PRIORITIES.len()),
-        Reads::Pc => (Column::Pc, PCS.len()),
-        Reads::Masks => (Column::Masks, 4),
-        Reads::Apsr => (Column::Apsr, APSRS.len()),
-    }));
-    out.retain(|&(_, n)| n > 1);
-    out.into_iter().unzip()
+
+    /// The columns of its addresses: a base's offset where it needn't be aligned, the crossing where the access can cross
+    /// a page (one that needn't be aligned, or of several words), an index, a target.
+    fn address_columns(&self) -> Vec<(Column, usize)> {
+        let base = self.has(ROLES[0]);
+        let mut out = Vec::new();
+        if base && !self.must_align() {
+            out.push((Column::Offset, 4));
+        }
+        if base && (self.summary.access.several || !self.must_align()) {
+            out.push((Column::Crossing, 2));
+        }
+        if self.has(ROLES[1]) {
+            out.push((Column::Index, INDEXES.len()));
+        }
+        if self.has(ROLES[2]) {
+            out.push((Column::Target, TARGETS.len() * TARGET_BITS.len()));
+        }
+        out
+    }
+
+    /// Whether an access from its base faults where its address isn't aligned: one of a size it must align, or an
+    /// exclusive's.
+    pub(crate) fn must_align(&self) -> bool {
+        self.has(ROLES[0]) && self.summary.align
+    }
 }
 
-/// The edges and the list of the register of `letter` of `rule`.
-fn listed(rule: &Rule, letter: char) -> Vec<&'static Listed> {
-    let (edges, list): (&[Listed], _) = if letter == 's' {
-        (&AMOUNTS, AMOUNT)
-    } else {
-        (&EDGES, rule.values)
-    };
-    edges.iter().chain(list).collect()
-}
+/// The kinds of the register fields of the roles: a base, an index, a target.
+const ROLES: [&[FieldKind]; 3] = [
+    &[FieldKind::Base, FieldKind::WbBase],
+    &[FieldKind::Index],
+    &[FieldKind::Target],
+];
 
 /// The pairs of the levels `sets` (a bit each) of the columns, or each level of the one column there is.
 fn pairs_of_sets(sets: &[u32]) -> Box<dyn Iterator<Item = Pair> + '_> {
@@ -540,29 +618,6 @@ const EVERY: usize = 256;
 /// The rows in which every two bits of the preserved state take all four pairs ([`values::preserved`]).
 const PRESERVED: usize = 32;
 
-/// The columns of the addresses of `rule`: a base's offset where it needn't be aligned, the crossing where the access can
-/// cross a page (one that needn't be aligned, or of several words), an index, a target.
-fn address_columns(rule: &Rule) -> Vec<(Column, usize)> {
-    let roles = &rule.roles;
-    let several = ["LDM", "STM", "LDRD", "STRD"]
-        .iter()
-        .any(|i| rule.instruction.starts_with(i));
-    let mut out = Vec::new();
-    if roles.base.is_some() && !must_align(rule) {
-        out.push((Column::Offset, 4));
-    }
-    if roles.base.is_some() && (several || !must_align(rule)) {
-        out.push((Column::Crossing, 2));
-    }
-    if roles.index.is_some() {
-        out.push((Column::Index, INDEXES.len()));
-    }
-    if roles.target.is_some() {
-        out.push((Column::Target, TARGETS.len() * TARGET_BITS.len()));
-    }
-    out
-}
-
 /// The next levels after `levels` of columns of `counts`, the last fastest; false after the last.
 fn next(levels: &mut [usize], counts: &[usize]) -> bool {
     for (l, &n) in levels.iter_mut().zip(counts).rev() {
@@ -580,11 +635,6 @@ fn holds(cond: u32, nzcv: usize) -> bool {
     let flags = u32::try_from(nzcv).unwrap_or(0) << 28;
     // As the last instruction of an IT block of the condition.
     crate::cases::condition_passed(flags | others::xpsr_it(cond << 4 | 8))
-}
-
-/// Whether an access of `rule` faults where its address isn't aligned: a ruling says so, or a monitor's access.
-pub(crate) fn must_align(rule: &Rule) -> bool {
-    rule.rules(&Exception::Unaligned) || rule.roles.monitor != Monitor::Open
 }
 
 #[cfg(test)]

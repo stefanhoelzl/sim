@@ -51,11 +51,5 @@ fn each_function_is_of_one_field() {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), named.len(), "{name}");
-        if let Some((letter, _)) = rule.chosen {
-            assert!(
-                rule.operands().contains(&letter),
-                "{name}: no value column {letter}"
-            );
-        }
     }
 }

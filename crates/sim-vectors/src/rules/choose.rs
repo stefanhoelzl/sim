@@ -1,11 +1,12 @@
 //! The values a rule chooses to test, each naming its class: a field's function's verdict ([`Function::verdict`]),
-//! given the exact values of the fields before it, through shared helpers by the field's kind. A register field
+//! given the exact values of the fields before it, through shared helpers by the field's type. A register field
 //! chooses one register of each group its function allows (which one, by a rotation the rows advance) and the same
-//! register as each earlier register field; another field its function's chosen values, the edges of its condition,
-//! and the patterns of its kind ([`levels`]) that the function allows. A forbidden value is no class.
+//! register as each earlier register field; a reserved hint's number one of its values, by the rotation; another field
+//! its function's chosen values, the edges of its condition, and its type's test values ([`Field::levels`]) that the
+//! function allows. A forbidden value is no class.
 
-use super::{Bits, Fields, Function, Kind, Rule, Verdict};
-use crate::plan::values::levels;
+use super::{Bits, Fields, Function, Rule, Verdict};
+use crate::plan::typed::Field;
 
 /// A register group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +89,10 @@ pub(crate) struct Choice {
 /// A field as its chooser sees it, derived once per field.
 #[derive(Clone, Debug)]
 pub(crate) struct Chooser {
-    kind: Kind,
+    /// Whether it names a register.
+    register: bool,
+    /// Whether it is a reserved hint's number, of which each row takes one value.
+    number: bool,
     bits: Bits,
     /// The bits of a shift's amount.
     amount: Bits,
@@ -97,33 +101,32 @@ pub(crate) struct Chooser {
     /// The register fields before it, in pattern order.
     earlier: Vec<(char, Bits)>,
     function: Option<Function>,
-    /// The patterns of its kind, with a shift's amount.
+    /// Its type's test values, with a shift's amount.
     patterns: Vec<(u32, u32)>,
 }
 
 impl Rule {
-    /// The chooser of each field, in pattern order.
-    pub(crate) fn choosers(&self) -> Vec<Chooser> {
+    /// The chooser of each of `fields`, the encoding's, in pattern order.
+    pub(crate) fn choosers(&self, fields: &[Field]) -> Vec<Chooser> {
+        let amount = fields.iter().find(|f| f.is_amount()).map(|f| f.bits);
         let mut earlier = Vec::new();
+        let mut before = 0;
         let mut out = Vec::new();
-        for (letter, bits, before) in self.in_order() {
-            let kind = Kind::of(letter, self.kinds);
-            let amount = match kind {
-                Kind::Shift(a) => self.letters.bits[a as usize],
-                _ => Bits::NONE,
-            };
+        for field in fields {
             out.push(Chooser {
-                kind,
-                bits,
-                amount,
+                register: field.is_register(),
+                number: field.is_number(),
+                bits: field.bits,
+                amount: amount.filter(|_| field.is_shift()).unwrap_or(Bits::NONE),
                 before,
                 earlier: earlier.clone(),
-                function: self.function(letter).copied(),
-                patterns: levels(kind, bits.len()),
+                function: self.function(field.letter).copied(),
+                patterns: field.levels.clone(),
             });
-            if kind == Kind::Reg {
-                earlier.push((letter, bits));
+            if field.is_register() {
+                earlier.push((field.letter, field.bits));
             }
+            before |= field.bits.deposit(u32::MAX);
         }
         out
     }
@@ -147,21 +150,21 @@ impl Rule {
     pub(crate) fn choices(&self, c: &Chooser, word: u32, rotation: usize, out: &mut Vec<Choice>) {
         out.clear();
         // An amount is its shift's: its patterns have it.
-        match c.kind {
-            Kind::Reg => self.registers(c, word, rotation, out),
-            Kind::Number(taken) => {
-                let free = (0..1u32 << c.bits.len()).filter(|v| !taken.contains(v));
-                let free: Vec<u32> = free
-                    .filter(|&v| !self.forbids_value(c, word, (v, 0)))
-                    .collect();
-                let value = free.get(rotation % free.len().max(1));
-                out.extend(value.map(|&value| Choice {
-                    value,
-                    amount: 0,
-                    class: Class::Number,
-                }));
-            }
-            _ => self.others(c, word, out),
+        if c.register {
+            self.registers(c, word, rotation, out);
+        } else if c.number {
+            let free = c.patterns.iter().map(|&(v, _)| v);
+            let free: Vec<u32> = free
+                .filter(|&v| !self.forbids_value(c, word, (v, 0)))
+                .collect();
+            let value = free.get(rotation % free.len().max(1));
+            out.extend(value.map(|&value| Choice {
+                value,
+                amount: 0,
+                class: Class::Number,
+            }));
+        } else {
+            self.others(c, word, out);
         }
     }
 
@@ -238,13 +241,13 @@ impl Rule {
         if verdict == Verdict::Forbidden {
             return;
         }
-        if let Kind::Number(taken) = c.kind {
-            if !taken.contains(&v) {
+        if c.number {
+            if c.patterns.contains(&(v, 0)) {
                 out.push(Class::Number);
             }
             return;
         }
-        if c.kind == Kind::Reg {
+        if c.register {
             let mut earlier = c.earlier.iter();
             let same = earlier.find(|(_, bits)| bits.extract(word) == v);
             out.push(same.map_or(Class::Group(Group::of(v)), |&(letter, _)| {
@@ -272,13 +275,18 @@ impl Rule {
 #[cfg(test)]
 mod tests {
     use super::{Class, Group};
+    use crate::plan::typed::{at, fields};
     use crate::rules::rule;
 
     /// The classes of the field `letter` of the word `word` of `instruction`'s `encoding`.
     fn classes(instruction: &str, encoding: &str, letter: char, word: u32) -> Vec<Class> {
         let rule = rule(instruction, encoding).unwrap();
-        let fields = rule.fields().into_iter().zip(rule.choosers());
-        let (_, chooser) = fields.into_iter().find(|(f, _)| f.0 == letter).unwrap();
+        let typed = fields(at(instruction, encoding), rule);
+        let fields = typed.iter().zip(rule.choosers(&typed));
+        let (_, chooser) = fields
+            .into_iter()
+            .find(|(f, _)| f.letter == letter)
+            .unwrap();
         let mut out = Vec::new();
         rule.classes_of(&chooser, word, &mut out);
         out

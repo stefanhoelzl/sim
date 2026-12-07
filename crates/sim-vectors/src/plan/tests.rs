@@ -1,8 +1,8 @@
 //! The tests of an encoding's plan: its columns, the rows that show every pair, the rows of the triples, the other
 //! rows, and the cases calculated from a row.
 
-use super::case::immediate_offset;
-use super::values::{Memory, levels};
+use super::typed::{column, values};
+use super::values::Memory;
 use super::*;
 use crate::cases::{condition_passed, found};
 use crate::format::layout;
@@ -15,6 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 fn plan(instruction: &str, encoding: &str) -> Plan<'static> {
     let (class, e) = place(instruction, encoding);
     Plan::new(class, e, rule(instruction, encoding).unwrap())
+}
+
+/// The test values of the field `name` of `instruction`'s `encoding`, its type's.
+fn of_type(instruction: &str, encoding: &str, name: &str) -> Vec<(u32, u32)> {
+    values(&column(instruction, encoding, name)).unwrap()
 }
 
 /// The class of `instruction`, and the number of its `encoding`.
@@ -540,7 +545,10 @@ fn cases(p: &Plan<'_>) -> Vec<Case> {
 /// §E2.1.399 p.2078]; every form has bytes of both signs, and the rotations' bits are told apart.
 #[test]
 fn a_modified_immediate_has_its_forms_with_a_byte_not_0_and_rotations_of_every_bit() {
-    let values: Vec<u32> = levels(Kind::ModImm, 12).into_iter().map(|l| l.0).collect();
+    let values: Vec<u32> = of_type("ADD (immediate)", "T3", "imm12")
+        .into_iter()
+        .map(|l| l.0)
+        .collect();
     for form in 0..4 {
         let bytes: Vec<u32> = values
             .iter()
@@ -765,7 +773,7 @@ fn the_pc_is_a_halfword_of_the_code_window_and_a_word_where_the_rule_says() {
         for case in cases(&p) {
             let pc = case.state.regs[15];
             assert!((layout::CODE..layout::CODE + layout::CODE_SIZE - 4).contains(&pc));
-            let aligned = (p.rule().roles.pc_aligned)(p.rule().fields_of(case.insn.word()));
+            let aligned = (p.rule().pc_aligned)(p.rule().fields_of(case.insn.word()));
             words += usize::from(aligned);
             assert!(
                 pc.is_multiple_of(if aligned { 4 } else { 2 }),
@@ -819,7 +827,10 @@ fn a_combination_has_a_word_that_stands() {
             bounds.insert(f.get('i'));
         }
     }
-    let lsbs: BTreeSet<u32> = levels(Kind::Imm, 5).into_iter().map(|l| l.0).collect();
+    let lsbs: BTreeSet<u32> = of_type("UBFX", "T1", "lsb")
+        .into_iter()
+        .map(|l| l.0)
+        .collect();
     assert_eq!(bounds, lsbs);
 }
 
@@ -912,7 +923,7 @@ fn a_rule_without_a_word_names_every_pair() {
             .all(|(_, why)| *why == "no word the rules let stand")
     );
     let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
-    assert!(!p.can_show((col(Column::Carry), 1, col(Column::Monitor), 1)));
+    assert!(!p.can_show((col(Column::Value('t')), 1, col(Column::Carry), 1)));
     let row = Row {
         name: "x".into(),
         number: 0,
@@ -956,7 +967,10 @@ fn a_rule_without_a_word_has_no_triples_row() {
 #[test]
 fn each_list_is_a_word_of_its_own() {
     let p = plan("LDM, LDMIA, LDMFD", "T1");
-    let lists: Vec<u32> = levels(Kind::List, 8).into_iter().map(|l| l.0).collect();
+    let lists: Vec<u32> = of_type("LDM, LDMIA, LDMFD", "T1", "register_list")
+        .into_iter()
+        .map(|l| l.0)
+        .collect();
     // DDI0553 rB.z §C2.4.76 p.659: "if BitCount(registers) < 1 then UNPREDICTABLE": every pattern stands.
     for list in &lists {
         let class = rules::Class::Pattern(*list, 0);
@@ -1001,20 +1015,20 @@ fn a_value_in_a_role_register_is_not_held() {
 /// No part of a field is drawn: each level is one value, the same every time.
 #[test]
 fn every_level_of_a_field_is_one_value() {
-    let shift = Kind::Shift('i');
-    for (kind, width) in [
-        (Kind::Imm, 5),
-        (Kind::List, 8),
-        (shift, 2),
-        (Kind::ModImm, 12),
-        (Kind::Mask, 4),
-        (Kind::Reg, 4),
-        (Kind::Cond, 4),
-        (Kind::Amount, 5),
-        (Kind::Values(&[1, 2]), 2),
+    for (instruction, encoding, name) in [
+        ("UBFX", "T1", "lsb"),
+        ("LDM, LDMIA, LDMFD", "T1", "register_list"),
+        ("ADD (register)", "T3", "sr_type"),
+        ("ADD (immediate)", "T3", "imm12"),
+        ("IT", "T1", "mask"),
+        ("ADD (register)", "T3", "Rn"),
+        ("B", "T1", "cond"),
+        ("ADD (register)", "T3", "imm5"),
+        ("MSR (register)", "T1", "mask"),
     ] {
-        let values: BTreeSet<_> = levels(kind, width).into_iter().collect();
-        assert_eq!(values.len(), kind.classes(width), "{kind:?}");
+        let levels = of_type(instruction, encoding, name);
+        let values: BTreeSet<_> = levels.iter().collect();
+        assert_eq!(values.len(), levels.len(), "{name}");
     }
 }
 
@@ -1068,8 +1082,8 @@ fn an_access_at_a_pages_end_begins_there_with_its_immediate() {
         ("LDM, LDMIA, LDMFD", "T1", 0xC906, 0),
         ("ADD (register)", "T1", 0x1888, 0),
     ] {
-        let rule = rule(instruction, encoding).unwrap();
-        let offset = case::immediate_offset(rule, rule.fields_of(word));
+        let p = plan(instruction, encoding);
+        let offset = p.first(p.rule().fields_of(word));
         assert_eq!(offset, added, "{instruction} {encoding}");
     }
     // STMDB's last but one word is the page's last: its base is a word after it.
@@ -1085,14 +1099,16 @@ fn an_access_at_a_pages_end_begins_there_with_its_immediate() {
 }
 
 /// A load's memory is its column's edge or function, a load's of the pc a branch target of the code window, a store's bytes
-/// no store writes; of SP without the low two bits.
+/// no store writes; of SP without the low two bits. An UNDEFINED word loads neither.
 #[test]
 fn a_loads_memory_is_its_columns_edge_or_function() {
     let p = plan("LDR (immediate)", "T4");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
         let prepared = p.case(&row).unwrap();
-        let t = p.rule().fields_of(prepared.case.insn.word()).get('t');
+        let f = p.rule().fields_of(prepared.case.insn.word());
+        // A word of P 0 and W 0 is UNDEFINED: it loads nothing.
+        let t = if p.undefined(f) { 0 } else { f.get('t') };
         let l = level_of(&p, &row, Column::Memory).unwrap();
         let expected = match (t, EDGES.get(l)) {
             (15, _) if l > 3 && l < 8 => Memory::Word(TARGETS[l - 4] | 1),
@@ -1153,7 +1169,8 @@ fn a_copy_of_rm_holds_rms_register() {
     assert!(others > 0, "{others}");
 }
 
-/// A load of the pc shows the memory column's first eight levels: a target's low two bits each, and each kind of target.
+/// A load of the pc shows the memory column's first eight levels: a target's low two bits each, and each kind of target;
+/// an UNDEFINED word shows none.
 #[test]
 fn a_load_of_the_pc_shows_its_targets() {
     let p = plan("LDR (immediate)", "T4");
@@ -1164,14 +1181,18 @@ fn a_load_of_the_pc_shows_its_targets() {
         let pairs = p.shows(&row).unwrap();
         let shown = pairs.iter().any(|&(a, _, b, _)| a == memory || b == memory);
         let level = row.levels[memory];
-        let expected = match f.get('t') {
+        // A word of P 0 and W 0 is UNDEFINED: it loads nothing, and shows no memory.
+        let undefined = p.undefined(f);
+        let t = if undefined { 0 } else { f.get('t') };
+        let expected = match t {
+            _ if undefined => false,
             15 => level < 8,
             // Of the edges only 0 and the smallest are what SP keeps of them.
             13 => matches!(level, 0 | 3 | 5..),
             _ => true,
         };
         assert_eq!(shown, expected, "{}", row.name);
-        if f.get('t') == 15 && shown {
+        if t == 15 && shown {
             seen.insert(level);
         }
     }
@@ -1280,7 +1301,22 @@ fn an_aligned_base_makes_the_address_a_multiple_of_4() {
 fn an_undefined_load_of_the_pc_keeps_its_base() {
     let p = plan("LDR (immediate)", "T4");
     let (mut kept, mut aligned) = (0, 0);
-    for row in p.design().rows {
+    let offset = p.columns.iter().position(|c| *c == Column::Offset).unwrap();
+    // An UNDEFINED word shows no memory, so no design row needs it: the first row also with each combination's word, at
+    // offset 1.
+    let design = p.design().rows;
+    let words = p.combos.iter().map(|c| Row {
+        word: p.insn(c.word),
+        levels: design[0]
+            .levels
+            .iter()
+            .enumerate()
+            .map(|(k, &l)| if k == offset { 1 } else { l })
+            .collect(),
+        ..design[0].clone()
+    });
+    let rows: Vec<Row> = design.iter().cloned().chain(words).collect();
+    for row in rows {
         let Some(prepared) = p.case(&row) else {
             continue;
         };
@@ -1290,7 +1326,7 @@ fn an_undefined_load_of_the_pc_keeps_its_base() {
             continue;
         }
         let base = prepared.case.state.regs[n];
-        let address = base.wrapping_add(immediate_offset(p.rule(), f));
+        let address = base.wrapping_add(p.first(f));
         if f.get('P') == 0 && f.get('W') == 0 {
             kept += usize::from(base % 4 != 0);
         } else {
@@ -1417,7 +1453,7 @@ fn ge_and_the_relative_values_are_their_columns() {
         let f = p.rule().fields_of(case.insn.word());
         let l = level_of(&p, &row, Column::Value('n')).unwrap();
         if let Some(k) = l.checked_sub(12) {
-            let expected = p.rule().chosen.unwrap().1[k](f);
+            let expected = p.hint.chosen.unwrap().1[k](f);
             assert_eq!(case.state.regs[f.get('n') as usize], expected);
             seen.insert(k);
         }
@@ -1439,8 +1475,8 @@ fn ge_and_the_relative_values_are_their_columns() {
 
 /// The values relative to the immediate of `word` of `instruction` `encoding`.
 fn relative(instruction: &str, encoding: &str, word: u32) -> [u32; 4] {
-    let rule = rule(instruction, encoding).unwrap();
-    std::array::from_fn(|k| rule.chosen.unwrap().1[k](rule.fields_of(word)))
+    let p = plan(instruction, encoding);
+    std::array::from_fn(|k| p.hint.chosen.unwrap().1[k](p.rule().fields_of(word)))
 }
 
 /// An operand at its immediate: equal, one below, its negative, its complement; a modified one's expanded: 0x00AB00AB,
@@ -1498,7 +1534,8 @@ fn the_values_relative_to_a_saturations_width_are_at_its_bounds() {
 }
 
 /// A row without effect shows only the pairs of the column that takes it: a failed condition, a store-exclusive without its
-/// monitor, an unprivileged MSR of MSP (not of the APSR), MRS of MSP (not of CONTROL), and CPS.
+/// monitor, an unprivileged word whose privilege changes what it does (the facts): MSR of MSP (not of the APSR or of a view
+/// without it), MRS of MSP and of CONTROL, whose value holds nPRIV, and CPS.
 #[test]
 fn a_row_without_effect_shows_no_pair_of_other_columns() {
     let check = |instruction: &str, word: u32, column: Column, level: usize, without: bool| {
@@ -1535,7 +1572,14 @@ fn a_row_without_effect_shows_no_pair_of_other_columns() {
         false,
     );
     check("MRS", 0xF3EF_8108, Column::Unprivileged, 1, true);
-    check("MRS", 0xF3EF_8114, Column::Unprivileged, 1, false);
+    check("MRS", 0xF3EF_8114, Column::Unprivileged, 1, true);
+    check(
+        "MSR (register)",
+        0xF382_8805,
+        Column::Unprivileged,
+        1,
+        false,
+    );
     check("CPS", 0xB672, Column::Unprivileged, 1, true);
     let p = plan("STREX", "T1");
     let monitor = p
@@ -1742,25 +1786,23 @@ pub(crate) fn its_rows_at_an_offset_are_accesses(name: &str) {
     let p = named(name);
     let others = p.others();
     let offsets: Vec<&Row> = others.iter().filter(|r| r.offset != 0).collect();
-    let base = must_align(p.rule) && p.rule.pattern.contains("nnn");
+    let base = p.must_align() && p.rule.pattern.contains("nnn");
     assert_eq!(offsets.len(), if base { 3 } else { 0 }, "{name}");
     for row in offsets {
         let case = p.case(row).unwrap().case;
-        let ruling = p.rule.ruling(case.insn.word(), &case.state);
-        let unaligned = ruling.is_none_or(|r| r.exception() == &Exception::Unaligned);
         let f = p.rule.fields_of(case.insn.word());
-        assert!(unaligned && !p.unindexed(f), "{name} {}", row.name);
+        assert!(!p.undefined(f), "{name} {}", row.name);
     }
 }
 
-/// The rows in IT blocks of the encoding `name` are of words that aren't UNDEFINED by a ruling and have an effect, but for a
+/// The rows in IT blocks of the encoding `name` are of words the decoder doesn't call UNDEFINED and have an effect, but for a
 /// store-exclusive's rows with its monitor open, which it has at each place, and the two of an UNDEFINED word, which an
 /// encoding with one has; a place has both, executed and skipped.
 pub(crate) fn its_rows_in_it_blocks_have_an_effect(name: &str) {
     let p = named(name);
     let others = p.others();
     let of = |kind: &str| others.iter().filter(|r| r.name.starts_with(kind)).count();
-    let store = matches!(p.rule.roles.monitor, Monitor::Store { .. });
+    let store = matches!(p.summary.monitor, Monitor::Store { .. });
     let counts = (of("it-run"), of("it-open"));
     assert_eq!(counts, (of("it-skip"), if store { 4 } else { 0 }), "{name}");
     let undefined = others.iter().filter(|r| r.name.starts_with("it-undefined"));
@@ -1798,13 +1840,7 @@ fn an_encoding_with_an_undefined_word_has_its_rows_in_it_blocks() {
 fn check_it_row(p: &Plan<'_>, row: &Row, name: &str) {
     let case = p.case(row).unwrap().case;
     let f = p.rule.fields_of(case.insn.word());
-    let outside = State {
-        xpsr: case.state.xpsr & !0x0600_FC00,
-        ..case.state.clone()
-    };
-    let ruling = p.rule.ruling(case.insn.word(), &outside);
-    let undefined =
-        ruling.is_some_and(|r| r.exception() == &Exception::UndefInstr) || p.unindexed(f);
+    let undefined = p.undefined(f);
     let at = format!("{name} {}", row.name);
     if row.name.starts_with("it-undefined") {
         assert!(undefined, "{at}");
@@ -1856,7 +1892,7 @@ fn the_stack_pointers_are_spsels_levels() {
     assert_eq!(seen, (0..3).collect());
 }
 
-/// P 0 and W 0 of a P, U, W form; LDM's P and W are others.
+/// P 0 and W 0 of a P, U, W form is UNDEFINED by the decoder; LDM's P and W are others.
 #[test]
 fn a_word_of_p_0_and_w_0_is_unindexed() {
     for (instruction, encoding, word, expected) in [
@@ -1869,7 +1905,7 @@ fn a_word_of_p_0_and_w_0_is_unindexed() {
     ] {
         let p = plan(instruction, encoding);
         let f = p.rule.fields_of(word);
-        assert_eq!(p.unindexed(f), expected, "{word:x}");
+        assert_eq!(p.undefined(f), expected, "{word:x}");
     }
 }
 
@@ -1950,44 +1986,56 @@ fn access_bytes(instruction: &str, f: Fields) -> u32 {
 /// window: SP plus what the first word of its access adds to the base ([`Plan::added`]) and the access's bytes
 /// (layout.md "Tests that decide done"). How many.
 fn sp_based_cases_inside_the_stack_window(of: fn(&str) -> bool) -> usize {
-    let stack = u64::from(layout::STACK)..=u64::from(layout::STACK_TOP);
-    let memory = |r: &Rule| of(r.instruction);
-    let mut seen = 0;
+    let encodings = sp_based_encodings(of).into_iter();
+    encodings
+        .map(|(class, e, rule)| sp_based_cases_of(class, e, rule))
+        .sum()
+}
+
+/// The encodings of a base field whose instruction `of` takes, in the tables' order: the class, the encoding's number,
+/// and its rule.
+fn sp_based_encodings(of: fn(&str) -> bool) -> Vec<(Class, usize, &'static Rule)> {
+    let mut out = Vec::new();
     for class in Class::all() {
         let rules = (0..class.encodings().len()).filter_map(|e| class.rule(e).map(|r| (e, r)));
-        for (e, rule) in rules.filter(|(_, r)| memory(r)) {
-            let Some(base) = rule.roles.base else {
+        for (e, rule) in rules.filter(|(_, r)| of(r.instruction)) {
+            let Class::Described(i) = class else {
                 continue;
             };
-            let p = Plan::new(class, e, rule);
-            let on_sp = cases(&p)
-                .into_iter()
-                .filter(|c| rule.fields_of(c.insn.word()).get(base) == 13);
-            for case in on_sp {
-                let f = rule.fields_of(case.insn.word());
-                let index = rule.roles.index.map(|c| case.state.regs[f.get(c) as usize]);
-                let first = case.state.regs[13].wrapping_add(p.added(f, index));
-                let end = u64::from(first) + u64::from(access_bytes(rule.instruction, f));
-                assert!(
-                    stack.contains(&u64::from(first)) && stack.contains(&end),
-                    "{} {} {}: SP {:#x}, {first:#x}..{end:#x}",
-                    rule.instruction,
-                    rule.encoding,
-                    case.insn,
-                    case.state.regs[13]
-                );
-                seen += 1;
+            let bases = [FieldKind::Base, FieldKind::WbBase];
+            if typed::fields((i, e), rule).iter().any(|f| f.of(&bases)) {
+                out.push((class, e, rule));
             }
         }
     }
-    seen
+    out
 }
 
-/// Every case of an SP-based LDR stays inside the stack window.
-#[test]
-fn an_sp_based_ldr_stays_inside_the_stack_window() {
-    let seen = sp_based_cases_inside_the_stack_window(|i| i.starts_with("LDR"));
-    assert!(seen > 300, "{seen}");
+/// The cases of the encoding `e` of `class` of the base SP, each checked to stay inside the stack window, as
+/// [`sp_based_cases_inside_the_stack_window`] says. How many.
+fn sp_based_cases_of(class: Class, e: usize, rule: &Rule) -> usize {
+    let stack = u64::from(layout::STACK)..=u64::from(layout::STACK_TOP);
+    let mut seen = 0;
+    let p = Plan::new(class, e, rule);
+    let on_sp = cases(&p)
+        .into_iter()
+        .filter(|c| p.role_registers(rule.fields_of(c.insn.word()))[0] == Some(13));
+    for case in on_sp {
+        let f = rule.fields_of(case.insn.word());
+        let index = p.role_registers(f)[1].map(|r| case.state.regs[r as usize]);
+        let first = case.state.regs[13].wrapping_add(p.added(f, index));
+        let end = u64::from(first) + u64::from(access_bytes(rule.instruction, f));
+        assert!(
+            stack.contains(&u64::from(first)) && stack.contains(&end),
+            "{} {} {}: SP {:#x}, {first:#x}..{end:#x}",
+            rule.instruction,
+            rule.encoding,
+            case.insn,
+            case.state.regs[13]
+        );
+        seen += 1;
+    }
+    seen
 }
 
 /// Every case of an SP-based load other than LDR stays inside the stack window.
@@ -1998,11 +2046,114 @@ fn an_sp_based_other_load_stays_inside_the_stack_window() {
     assert!(seen > 100, "{seen}");
 }
 
-/// Every case of an SP-based STR stays inside the stack window.
-#[test]
-fn an_sp_based_str_stays_inside_the_stack_window() {
-    let seen = sp_based_cases_inside_the_stack_window(|i| i.starts_with("STR"));
-    assert!(seen > 300, "{seen}");
+/// The SP-based LDR and STR encodings, each with the number of its cases inside the stack window: at least so many.
+type SpBased = (&'static str, usize);
+
+/// The check `check` of the SP-based encoding `entry`.
+fn sp_based(entry: SpBased, check: fn(SpBased)) {
+    check(entry);
+}
+
+/// A test per SP-based encoding: `stack::strd_immediate_t1::stays_inside_the_stack_window`.
+mod stack {
+    use super::{SpBased, sp_based, sp_based_encodings};
+
+    /// A prefix of the instructions' names, with the predicate of it.
+    type Prefix = (&'static str, fn(&str) -> bool);
+
+    /// The SP-based LDR and STR encodings are each [`SP_BASED`]'s, in the tables' order, and each kind's cases inside the
+    /// stack window are more than 300.
+    #[test]
+    fn every_sp_based_ldr_and_str_has_its_test() {
+        let of: [Prefix; 2] = [
+            ("LDR", |i| i.starts_with("LDR")),
+            ("STR", |i| i.starts_with("STR")),
+        ];
+        for (prefix, of) in of {
+            let encodings = sp_based_encodings(of).into_iter();
+            let names: Vec<String> = encodings
+                .map(|(_, _, r)| format!("{} {}", r.instruction, r.encoding))
+                .collect();
+            let listed: Vec<&SpBased> = SP_BASED
+                .iter()
+                .filter(|(n, _)| n.starts_with(prefix))
+                .collect();
+            assert_eq!(
+                listed.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+                names,
+                "{prefix}"
+            );
+            let seen: usize = listed.iter().map(|(_, min)| min).sum();
+            assert!(seen > 300, "{prefix}: {seen}");
+        }
+    }
+
+    sim_test_support::test_each!(sp_based; const SP_BASED: &[SpBased] = [
+        ldrex_t1 = ("LDREX T1", 21),
+        ldrexb_t1 = ("LDREXB T1", 12),
+        ldrexh_t1 = ("LDREXH T1", 12),
+        ldrt_t1 = ("LDRT T1", 14),
+        ldrbt_t1 = ("LDRBT T1", 18),
+        ldrht_t1 = ("LDRHT T1", 18),
+        ldrsbt_t1 = ("LDRSBT T1", 18),
+        ldrsht_t1 = ("LDRSHT T1", 18),
+        ldr_immediate_t1 = ("LDR (immediate) T1", 0),
+        ldr_immediate_t3 = ("LDR (immediate) T3", 13),
+        ldr_immediate_t4 = ("LDR (immediate) T4", 23),
+        ldr_register_t1 = ("LDR (register) T1", 0),
+        ldr_register_t2 = ("LDR (register) T2", 11),
+        ldrb_immediate_t1 = ("LDRB (immediate) T1", 0),
+        ldrb_immediate_t2 = ("LDRB (immediate) T2", 17),
+        ldrb_immediate_t3 = ("LDRB (immediate) T3", 27),
+        ldrb_register_t1 = ("LDRB (register) T1", 0),
+        ldrb_register_t2 = ("LDRB (register) T2", 11),
+        ldrh_immediate_t1 = ("LDRH (immediate) T1", 0),
+        ldrh_immediate_t2 = ("LDRH (immediate) T2", 17),
+        ldrh_immediate_t3 = ("LDRH (immediate) T3", 27),
+        ldrh_register_t1 = ("LDRH (register) T1", 0),
+        ldrh_register_t2 = ("LDRH (register) T2", 11),
+        ldrsb_immediate_t1 = ("LDRSB (immediate) T1", 17),
+        ldrsb_immediate_t2 = ("LDRSB (immediate) T2", 27),
+        ldrsb_register_t1 = ("LDRSB (register) T1", 0),
+        ldrsb_register_t2 = ("LDRSB (register) T2", 11),
+        ldrsh_immediate_t1 = ("LDRSH (immediate) T1", 17),
+        ldrsh_immediate_t2 = ("LDRSH (immediate) T2", 27),
+        ldrsh_register_t1 = ("LDRSH (register) T1", 0),
+        ldrsh_register_t2 = ("LDRSH (register) T2", 11),
+        ldrd_immediate_t1 = ("LDRD (immediate) T1", 21),
+        strex_t1 = ("STREX T1", 33),
+        strexb_t1 = ("STREXB T1", 21),
+        strexh_t1 = ("STREXH T1", 21),
+        strt_t1 = ("STRT T1", 24),
+        strbt_t1 = ("STRBT T1", 24),
+        strht_t1 = ("STRHT T1", 24),
+        str_immediate_t1 = ("STR (immediate) T1", 0),
+        str_immediate_t3 = ("STR (immediate) T3", 26),
+        str_immediate_t4 = ("STR (immediate) T4", 18),
+        str_register_t1 = ("STR (register) T1", 0),
+        str_register_t2 = ("STR (register) T2", 36),
+        strb_immediate_t1 = ("STRB (immediate) T1", 0),
+        strb_immediate_t2 = ("STRB (immediate) T2", 28),
+        strb_immediate_t3 = ("STRB (immediate) T3", 16),
+        strb_register_t1 = ("STRB (register) T1", 0),
+        strb_register_t2 = ("STRB (register) T2", 50),
+        strh_immediate_t1 = ("STRH (immediate) T1", 0),
+        strh_immediate_t2 = ("STRH (immediate) T2", 28),
+        strh_immediate_t3 = ("STRH (immediate) T3", 16),
+        strh_register_t1 = ("STRH (register) T1", 0),
+        strh_register_t2 = ("STRH (register) T2", 50),
+        strd_immediate_t1 = ("STRD (immediate) T1", 95),
+    ]; [
+        stays_inside_the_stack_window = crate::plan::tests::an_sp_based_encoding_stays_inside_the_stack_window,
+        ]);
+}
+
+/// Every case of the SP-based encoding `name` stays inside the stack window, at least `min` of them.
+pub(crate) fn an_sp_based_encoding_stays_inside_the_stack_window((name, min): SpBased) {
+    let (instruction, encoding) = name.rsplit_once(' ').unwrap();
+    let (class, e) = place(instruction, encoding);
+    let seen = sp_based_cases_of(class, e, rule(instruction, encoding).unwrap());
+    assert!(seen >= min, "{name}: {seen}");
 }
 
 /// Every case of an SP-based store other than STR stays inside the stack window.

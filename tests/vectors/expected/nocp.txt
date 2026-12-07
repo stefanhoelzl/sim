@@ -55,7 +55,7 @@ T1 034|0 0|!no_cp
 T1 035|0 0|!no_cp
 T1 036|0 0|!no_cp
 T1 037|0 0|!no_cp
-T1 it-run-1|0 0|!undef_instr
+T1 it-run-1|0 0|!no_cp
 T1 it-skip-1|1 0|xpsr=61010000
 T1 it-run-2|0 0|!no_cp
 T1 it-skip-2|1 1|xpsr=e1029800
@@ -63,6 +63,8 @@ T1 it-run-3|0 0|!no_cp
 T1 it-skip-3|0 0|xpsr=f9074c00
 T1 it-run-4|0 0|!no_cp
 T1 it-skip-4|0 1|xpsr=cd042800
+T1 it-undefined-run-1|0 0|!undef_instr
+T1 it-undefined-skip-1|0 1|xpsr=610d0000
 T2 000|0 0|!no_cp
 T2 001|0 0|!no_cp
 T2 002|0 0|!no_cp

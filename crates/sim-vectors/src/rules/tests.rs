@@ -7,13 +7,13 @@ use sim::memory::Width;
 use sim::time::Cycles1;
 use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
+use sim_isa_armv8m::fields::FieldKind;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 use super::*;
 use crate::design::design;
-use crate::format::Insn;
 use crate::format::layout;
-use crate::plan::values::levels;
+use crate::plan::typed::{Field, at, fields};
 use crate::rng::{Rng, hash};
 
 #[test]
@@ -125,14 +125,12 @@ fn seam_isa() -> Armv8m {
     .unwrap()
 }
 
-/// Whether the word of `f` is UNDEFINED by its encoding: a store with the pc as its base, or the P, U, W form of a
-/// single load or store with P 0 and W 0. One that is UNPREDICTABLE too is UNPREDICTABLE [DDI0553 rB.z §C1.3.4 p.463
-/// RNZWQ], and raising UNDEFINSTR, as the translator does, is one of what it may do [§C1.4.3 p.468].
-fn undefined(rule: &Rule, f: Fields) -> bool {
-    // The rules of a store with a pc base: those UNDEFINED by a ruling but not the dual accesses, UNALIGNED too.
-    let stores = rule.rules(&Exception::UndefInstr) && !rule.rules(&Exception::Unaligned);
-    let single = rule.pattern.ends_with("1 P U W iiiiiiii");
-    stores && pc(f, "n") || single && is(f, 'P', 0) && is(f, 'W', 0)
+/// Whether the decoder calls `insn` of the encoding `(i, e)` UNDEFINED. One that is UNPREDICTABLE too is
+/// UNPREDICTABLE [DDI0553 rB.z §C1.3.4 p.463 RNZWQ], and raising UNDEFINSTR, as the translator does, is one of what it
+/// may do [§C1.4.3 p.468].
+fn undefined((i, e): (usize, usize), insn: u32) -> bool {
+    let encoding = &Armv8m::INSTRUCTIONS[i].encodings()[e];
+    matches!(encoding.decode(insn), Err(sim::desc::Decode::Undefined))
 }
 
 /// Whether the rule finds one.
@@ -140,7 +138,7 @@ fn rule_finds_a_case(rule: &Rule, f: Fields, pc: u32, at: At) -> bool {
     let inside = matches!(at, At::Left(_));
     let not_last = matches!(at, At::Left(k) if k > 1);
     rule.forbids(f)
-        || (rule.roles.pc_aligned)(f) && !pc.is_multiple_of(4)
+        || (rule.pc_aligned)(f) && !pc.is_multiple_of(4)
         || inside && (rule.in_it)(f)
         || not_last && (rule.writes_pc)(f)
 }
@@ -154,33 +152,28 @@ fn word(rng: &mut Rng, rule: &Rule, fields: &[Field], row: &[usize]) -> u32 {
     let (_, _, mut word) = fixed(rule.pattern);
     let mut shift = None;
     let mut m = 0;
-    for (&(c, kind, bits), &level) in fields.iter().zip(row) {
-        let (v, amount) = match (kind, bits.len(), level) {
-            (Kind::Reg, 4, 0) | (Kind::Reg, 3, _) => (rng.below(8), None),
-            (Kind::Reg, 4, 1) => (8 + rng.below(5), None),
-            (Kind::Reg, 4, group) => (11 + u32::try_from(group).unwrap(), None),
-            _ => {
-                let (v, amount) = levels(kind, bits.len())[level];
-                (v, matches!(kind, Kind::Shift(_)).then_some(amount))
-            }
+    for (field, &level) in fields.iter().zip(row) {
+        let (v, amount) = match (field.is_register(), field.bits.len(), level) {
+            (true, 4, 0) | (true, 3, _) => (rng.below(8), 0),
+            (true, 4, 1) => (8 + rng.below(5), 0),
+            (true, 4, group) => (11 + u32::try_from(group).unwrap(), 0),
+            _ => field.levels[level],
         };
-        let v = if c == 'k' && rule.pattern.contains('m') {
+        let v = if field.letter == 'k' && rule.pattern.contains('m') {
             m
         } else {
             v
         };
-        m = if c == 'm' { v } else { m };
-        if let (Kind::Shift(letter), Some(amount)) = (kind, amount) {
-            shift = Some((letter, amount));
+        m = if field.letter == 'm' { v } else { m };
+        if field.is_shift() {
+            shift = Some(amount);
         }
-        if kind != Kind::Amount {
-            word |= bits.deposit(v);
+        if !field.is_amount() {
+            word |= field.bits.deposit(v);
         }
     }
-    for &(letter, _, bits) in fields {
-        if let Some((_, amount)) = shift.filter(|&(a, _)| a == letter) {
-            word |= bits.deposit(amount);
-        }
+    for field in fields.iter().filter(|f| f.is_amount()) {
+        word |= shift.map_or(0, |amount| field.bits.deposit(amount));
     }
     word
 }
@@ -200,16 +193,16 @@ fn words((i, e): (usize, usize), rule: &Rule) -> Vec<u32> {
         };
         found == Some((i, e))
     };
-    let fields = rule.fields();
+    let fields = fields((i, e), rule);
     let counts: Vec<usize> = fields
         .iter()
-        .map(|(c, kind, bits)| {
-            match (kind, bits.len()) {
-                _ if *c == 'k' && rule.pattern.contains('m') => 1,
+        .map(|field| {
+            match (field.is_register(), field.bits.len()) {
+                _ if field.letter == 'k' && rule.pattern.contains('m') => 1,
                 // The groups R0 to R7, R8 to R12, SP, LR, and the pc.
-                (Kind::Reg, 4) => 5,
-                (Kind::Reg, 3) => 1,
-                _ => kind.classes(bits.len()),
+                (true, 4) => 5,
+                (true, 3) => 1,
+                _ => field.levels.len(),
             }
         })
         .collect();
@@ -238,12 +231,12 @@ fn the_rule_finds_the_translators_cases(name: &str) {
         "{name}: no word of the design's rows is this encoding's"
     );
     for at in [At::Outside, At::Left(1), At::Left(2), At::Left(4)] {
-        the_rule_finds_them(rule, &words, at);
+        the_rule_finds_them((i, e), rule, &words, at);
     }
 }
 
 /// The rule and the translator find the same cases among `words` at `at`, at both alignments of the pc.
-fn the_rule_finds_them(rule: &Rule, words: &[u32], at: At) {
+fn the_rule_finds_them(encoding: (usize, usize), rule: &Rule, words: &[u32], at: At) {
     // The words that differ, by encoding and the rule's verdict, with an example.
     let mut differ: std::collections::BTreeMap<String, (usize, String)> =
         std::collections::BTreeMap::new();
@@ -251,7 +244,7 @@ fn the_rule_finds_them(rule: &Rule, words: &[u32], at: At) {
     let (width, ..) = fixed(rule.pattern);
     for &insn in words {
         let f = rule.fields_of(insn);
-        if (rule.foreign)(f) {
+        if rule.foreign(f) {
             continue;
         }
         let halfwords = match Insn::from_word(insn, width == 32) {
@@ -262,7 +255,7 @@ fn the_rule_finds_them(rule: &Rule, words: &[u32], at: At) {
         for pc in [layout::CODE, layout::CODE + 2] {
             let ours = rule_finds_a_case(rule, f, pc, at);
             let theirs = verdict(&isa, halfwords, pc, at.itstate());
-            if ours && undefined(rule, f) {
+            if ours && undefined(encoding, insn) {
                 assert_eq!(theirs, Verdict::Undefined, "{insn:08x} at {pc:#x}, {at:?}");
                 continue;
             }
@@ -619,13 +612,11 @@ fn compares_and_tests_write_no_pc() {
             .iter()
             .any(|n| r.instruction.starts_with(n))
     }) {
-        let fields = rule.fields();
+        let fields = fields(at(rule.instruction, rule.encoding), rule);
         for _ in 0..64 {
             let row: Vec<usize> = fields
                 .iter()
-                .map(|(_, kind, bits)| {
-                    rng.below(u32::try_from(kind.classes(bits.len())).unwrap()) as usize
-                })
+                .map(|field| rng.below(u32::try_from(field.levels.len()).unwrap()) as usize)
                 .collect();
             assert!(
                 !(rule.writes_pc)(rule.fields_of(word(&mut rng, rule, &fields, &row))),
@@ -643,16 +634,6 @@ fn never_and_always() {
     let f = Fields::new(0, &none);
     assert!(!never(f) && always(f));
     assert!(rule("no such", "T1").is_none());
-}
-
-#[test]
-fn bkpts_rule_sets_the_escalated_breakpoint() {
-    let rulings = rule("BKPT", "T1").unwrap().rulings;
-    let ruling = rulings[0];
-    assert_eq!(ruling.exception(), &crate::format::Exception::Bkpt);
-    let built = r("BKPT", "T1", "10111110 iiiiiiii").rulings(rulings);
-    assert_eq!(built.rulings.len(), 1);
-    assert_eq!(built.rulings[0].exception(), ruling.exception());
 }
 
 #[test]
@@ -719,29 +700,16 @@ fn a_memory_access_has_its_base_and_its_index_register() {
                 .then_some(c)
         };
         if register('n').is_some() {
-            assert_eq!(r.roles.base, Some('n'), "{name}");
-            assert_eq!(r.roles.index, register('m'), "{name}");
-            indexed += usize::from(r.roles.index.is_some());
+            let typed = fields(at(r.instruction, r.encoding), r);
+            let of = |kinds: &[FieldKind]| typed.iter().find(|f| f.of(kinds)).map(|f| f.letter);
+            assert_eq!(
+                of(&[FieldKind::Base, FieldKind::WbBase]),
+                Some('n'),
+                "{name}"
+            );
+            assert_eq!(of(&[FieldKind::Index]), register('m'), "{name}");
+            indexed += usize::from(of(&[FieldKind::Index]).is_some());
         }
     }
     assert!(indexed > 10, "{indexed}");
-}
-
-/// A rule keeps the list, the relative values, and the state it is given.
-#[test]
-fn a_rule_has_its_list_its_relative_values_and_its_state() {
-    const RELATIVE_D: &[Pick] = &[(|f| f.get('d')) as Pick; 4];
-    let rule = r("X", "T1", "0000 dddd")
-        .values(&[])
-        .chosen('d', RELATIVE_D)
-        .corners(&[[('d', 1); 3]])
-        .state(&[Reads::Pc]);
-    assert_eq!((rule.values, rule.state), (&[][..], &[Reads::Pc][..]));
-    let picks = rule.chosen.unwrap().1.iter();
-    let relative: Vec<u32> = picks.map(|pick| pick(rule.fields_of(5))).collect();
-    assert_eq!(relative, [5; 4]);
-    assert_eq!(rule.corners, [[('d', 1); 3]]);
-    let plain = r("X", "T1", "0000 dddd");
-    assert_eq!(plain.values, GENERAL);
-    assert!(plain.chosen.is_none() && plain.state.is_empty());
 }

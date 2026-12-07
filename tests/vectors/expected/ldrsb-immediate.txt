@@ -90,82 +90,93 @@ T2 006|0 0|!undef_instr
 T2 007|0 1|r14=4b
 T2 008|0 0|!undef_instr
 T2 009|0 0|!undef_instr
-T2 00a|1 0|r2=ffffffff r13=2001b894 psp=2001b894
+T2 00a|1 0|r2=0 r13=2001b9d8 psp=2001b9d8
 T2 00b|0 0|!undef_instr
-T2 00c|0 1|r14=2e
+T2 00c|0 1|r14=ffffffae
 T2 00d|0 0|!undef_instr
-T2 00e|0 0|r3=ffffff80 r14=20019fff
+T2 00e|0 0|r3=ffffffbd r14=20019fff
 T2 00f|0 0|!undef_instr
 T2 010|0 0|!undef_instr
 T2 011|0 0|!undef_instr
-T2 012|0 0|r14=70
-T2 013|1 0|r6=200199e3 r14=44
-T2 014|1 1|r4=ffffffff r8=200199d9
+T2 012|0 0|r14=0
+T2 013|1 0|r6=20019ffd r14=0
+T2 014|1 1|r4=ffffffff r8=200199d8
 T2 015|0 0|!undef_instr
 T2 016|0 0|!undef_instr
 T2 017|0 0|!undef_instr
-T2 018|1 0|r6=78
+T2 018|1 0|r6=fffffff8
 T2 019|0 0|!undef_instr
 T2 01a|0 0|!undef_instr
 T2 01b|0 0|!undef_instr
-T2 01c|0 0|!undef_instr
-T2 01d|0 0|!undef_instr
-T2 01e|0 1|r10=20019a5b r11=0
-T2 01f|0 0|!undef_instr
-T2 020|0 0|!undef_instr
-T2 021|0 0|!undef_instr
-T2 022|0 1|r7=1
-T2 023|1 1|r14=7f
-T2 024|1 0|r1=ffffffa4 r14=2001995b
-T2 025|0 0|!undef_instr
-T2 026|0 0|!undef_instr
-T2 027|0 1|r2=0 r12=200199f2
-T2 028|0 0|!undef_instr
-T2 029|0 1|r10=ffffffff
-T2 02a|1 0|r4=20019b5a r12=44
-T2 02b|0 0|r0=20019fff r14=0
-T2 02c|0 0|!undef_instr
-T2 02d|0 0|!undef_instr
-T2 02e|0 0|!undef_instr
-T2 02f|0 0|!undef_instr
-T2 030|0 0|!undef_instr
-T2 031|1 1|r6=20019fff r8=3d
-T2 032|0 0|!undef_instr
-T2 033|1 0|r9=0
+T2 01c|0 0|r7=20019ffc r9=fffffff0
+T2 01d|1 0|r10=70
+T2 01e|0 1|r1=2001995b r12=ffffffe0
+T2 01f|1 1|r0=20019b57 r14=16
+T2 020|0 0|r11=0
+T2 021|1 0|r11=20019a06 r14=0
+T2 022|0 1|r12=7f
+T2 023|1 1|r8=0
+T2 024|1 0|r9=fffffffb
+T2 025|0 0|r12=fffffff0
+T2 026|1 1|r7=0 r13=2001b7c0 msp=2001b7c0
+T2 027|0 1|r1=1
+T2 028|1 1|r0=7f r13=2001b93c msp=2001b93c
+T2 029|0 1|r8=ffffffff
+T2 02a|1 0|r14=2c
+T2 02b|0 0|r3=ffffffc5
+T2 02c|0 1|r14=0
+T2 02d|1 1|r14=0
+T2 02e|0 0|r9=ffffffff r14=200199da
+T2 02f|1 0|r12=ffffff80
+T2 030|0 1|r4=ffffffff r14=20019ffc
+T2 031|1 1|r14=ffffffbd
+T2 032|0 0|r5=ffffffe0 r14=2001995b
+T2 033|1 0|r14=ffffffbd
 T2 034|0 0|!undef_instr
-T2 035|0 1|r4=0 r13=2001b7c0 psp=2001b7c0
-T2 036|0 0|!undef_instr
-T2 037|0 0|r1=1 r13=2001b9d8 psp=2001b9d8
-T2 038|1 0|r7=ffffff98
-T2 039|0 0|r0=ffffff98 r13=2001b7e8 msp=2001b7e8
-T2 03a|1 1|r2=34 r13=2001b9d8 psp=2001b9d8
-T2 03b|0 0|!undef_instr
-T2 03c|0 0|r8=ffffffff r13=2001b7d8 msp=2001b7d8
-T2 03d|0 0|!undef_instr
-T2 03e|0 1|r12=2c r13=2001b8b8 psp=2001b8b8
-T2 03f|1 1|r8=68
-T2 040|0 0|!undef_instr
-T2 041|1 0|r9=51
-T2 042|0 0|!undef_instr
-T2 043|1 1|r13=2001b91c r14=ffffffff psp=2001b91c
-T2 044|0 0|!undef_instr
-T2 045|0 0|!undef_instr
-T2 046|1 1|r8=0
-T2 047|0 1|r2=2001a0fb r9=1
-T2 048|1 1|r0=20019a59 r10=1
-T2 049|0 1|r4=2001a07d r11=ffffffff
-T2 04a|1 0|r5=20019aaf r12=ffffffff
-T2 04b|0 0|r2=2001a065 r8=ffffff80
-T2 04c|0 1|r7=20019ad0 r10=0
-T2 04d|1 1|r11=ffffffff
-T2 04e|0 0|r12=ffffffa4
-T2 04f|1 0|r8=ffffffbd
-T2 050|0 1|r9=24
-T2 051|1 1|r10=70
-T2 052|0 0|r11=ffffffc8
-T2 053|1 0|r12=ffffffbd
-T2 054|1 1|r9=16
-T2 055|0 1|r1=20019ffd r10=fffffff0
+T2 035|0 1|r8=20019eff r14=ffffffff
+T2 036|1 0|r14=6e
+T2 037|0 0|r6=ffffffff r12=20019f97
+T2 038|1 0|r9=200199d8 r14=1
+T2 039|0 0|!undef_instr
+T2 03a|1 1|r1=20019a5c r14=ffffffff
+T2 03b|0 1|r9=0 r13=2001b740 psp=2001b740
+T2 03c|0 0|r11=0 r13=2001b740 msp=2001b740
+T2 03d|1 0|r12=0
+T2 03e|0 1|r8=0
+T2 03f|1 1|r9=7
+T2 040|0 0|r10=2e r13=2001b904 psp=2001b904
+T2 041|1 0|r11=0 r13=2001b894 psp=2001b894
+T2 042|0 1|r13=2001b7e8 r14=ffffffff msp=2001b7e8
+T2 043|1 1|r13=2001b92c r14=20 psp=2001b92c
+T2 044|1 0|r13=2001b894 r14=ffffffac psp=2001b894
+T2 045|0 0|r13=2001b894 r14=2c msp=2001b894
+T2 046|1 1|r14=ffffff8c
+T2 047|0 1|r13=2001b7d8 r14=0 psp=2001b7d8
+T2 048|1 1|r13=2001b8a4 r14=0 msp=2001b8a4
+T2 049|0 1|r7=ffffffff r14=20019f97
+T2 04a|1 0|r0=3b r14=200199f3
+T2 04b|0 0|r2=ffffffbd r14=20019f99
+T2 04c|0 1|r1=1 r14=200199e0
+T2 04d|1 1|r6=ffffffff r14=2001a074
+T2 04e|0 0|r5=16 r14=20019ad0
+T2 04f|1 0|r6=3d
+T2 050|0 1|r7=52 r14=200199e0
+T2 051|1 1|r0=0 r14=20019ffd
+T2 052|0 0|!undef_instr
+T2 053|1 0|r8=0
+T2 054|1 1|r10=0
+T2 055|0 1|r0=20019ffd r11=0
+T2 056|1 0|r0=20019a59 r12=0
+T2 057|0 0|r2=20019fff r8=7f
+T2 058|1 0|r3=20019a03 r9=7f
+T2 059|0 0|r4=20019ffd r10=0
+T2 05a|1 1|r5=200199e2 r11=ffffffff
+T2 05b|0 1|r12=ffffffff
+T2 05c|0 0|r0=20019b57 r9=ffffffd2
+T2 05d|1 0|r1=20019ffd r10=fffffff0
+T2 05e|0 1|r1=20019ada r11=ffffffd2
+T2 05f|1 1|r2=20019fff r12=ffffffbd
+T2 060|0 0|r0=20019abe r8=ffffffae
 T2 it-run-1|0 0|r1=8 xpsr=a1000000
 T2 it-skip-1|1 0|xpsr=81010000
 T2 it-run-2|0 1|r1=3b xpsr=d1034800

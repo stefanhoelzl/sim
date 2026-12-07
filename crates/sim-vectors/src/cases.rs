@@ -11,7 +11,7 @@ use sim_isa_armv8m::descriptions::TABLES;
 use crate::design::{design, pairs_of};
 use crate::format::{Insn, State};
 use crate::items::Pair;
-use crate::rules::{Fields, Rule, rule};
+use crate::rules::{Fields, Rule, foreign, rule};
 
 /// A class: a described instruction, one vector file, or the words the tables don't decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,12 +85,12 @@ pub(crate) enum Position {
     Left(u8),
 }
 
-/// Whether `rule` lets the word of `f` stand at `position`: not another extension's, not UNPREDICTABLE there, and a
-/// pc write only last in an IT block.
+/// Whether `rule` lets the word of `f` stand at `position`: not another extension's ([`foreign`]), not UNPREDICTABLE
+/// there, and a pc write only last in an IT block.
 pub(crate) fn allowed(rule: &Rule, f: Fields, position: Position) -> bool {
     let inside = position != Position::Outside;
     let not_last = matches!(position, Position::Left(2..));
-    !((rule.foreign)(f)
+    !(rule.foreign(f)
         || rule.forbids(f)
         || inside && (rule.in_it)(f)
         || not_last && (rule.writes_pc)(f))
@@ -115,7 +115,7 @@ pub(crate) fn found(insn: Insn) -> Option<(usize, usize)> {
     }
 }
 
-/// The words the tables don't decode, 16 or 32 bits, and no instruction the oracles implement ([`foreign`]): a covering of
+/// The words the tables don't decode, 16 or 32 bits, and no instruction the board implements ([`foreign`]): a covering of
 /// their halfwords' free fields. 16 bits: the words, in their order, that show a pair of values of two of their four
 /// nibbles that none before shows. 32 bits: the rows of the design of the first halfword's op (bits 12:11, 3 values), the
 /// 3 bits below it, and its two low nibbles, and the second halfword's nibbles; a pair no such row shows gets the
@@ -168,16 +168,6 @@ fn with(rows: &[Vec<usize>], (a, x, b, y): Pair) -> impl Iterator<Item = Vec<usi
         (other[a], other[b]) = (x, y);
         other
     })
-}
-
-/// The instructions the oracles implement and the tables leave out: SG, BXNS, and BLXNS, the Security Extension's,
-/// and TT and TTT, which need none [DDI0553 rB.z §C2.4.254].
-fn foreign(insn: Insn) -> bool {
-    let w = insn.word();
-    match insn {
-        Insn::Narrow(_) => w & 0xFF07 == 0x4704,
-        Insn::Wide(..) => w == 0xE97F_E97F || w & 0xFFF0_F03F == 0xE840_F000,
-    }
 }
 
 /// Whether the condition of the IT block's instruction passes: the format crate's, which the oracle routes by too.

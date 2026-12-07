@@ -1,6 +1,6 @@
 //! The case of a row: its word, and its state, each part of it by a rule of the row's levels and its number.
 //!
-//! The registers the row sets nothing of hold their markers. The roles, as the rules give them: a base at the data
+//! The registers the row sets nothing of hold their markers. The roles, as the decoder's fields and the facts give them: a base at the data
 //! window's middle, with its column's offset, or with the access at a page's end; a base that is its own index holds the
 //! address divided by 1 + 2^shift; an index of its list; a branch target in the code window with its column's low bits; a
 //! value written to SP a multiple of 4; the monitor of a store-exclusive at its own address and size where its column says
@@ -11,11 +11,15 @@ use super::values::{
     APSRS, EDGES, FUNCTIONS, INDEXES, MARKERS, Memory, PCS, PRIORITIES, TARGET_BITS, TARGETS,
     preserved,
 };
-use super::{Column, Plan, Prepared, Row};
+use sim_isa_armv8m::fields::FieldKind;
+
+use sim_isa_armv8m::facts::Facts;
+
+use super::{Column, Monitor, Plan, Prepared, Row, facts};
 use crate::cases::{Case, Position, condition_passed};
 use crate::format::layout;
 use crate::format::{Exclusive, SPSEL, State, XPSR_T};
-use crate::rules::{Fields, Monitor, Rule};
+use crate::rules::Fields;
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.
 pub(super) const MIDDLE: u32 = layout::DATA + 0x1A58;
@@ -30,6 +34,10 @@ const PSP: u32 = layout::STACK + 0x984;
 
 /// The address of a monitor that no access of its case has.
 pub(super) const ELSEWHERE: u32 = layout::DATA + 0x100;
+
+/// What a list below its base (LDMDB, STMDB) adds to the base for its first word, whatever its count: its last but
+/// one word at a page's last where the access crosses, in a list of two or more.
+const DECREMENT_BEFORE: u32 = 0u32.wrapping_sub(8);
 
 /// R0 to R14 but SP hold their markers, the state what the row `number` gives it ([`preserved`]): N, Z, C, V, Q, GE, SPSEL,
 /// nPRIV, BASEPRI, whether MSP and PSP are the same, and the pc, each two bits of which take all four pairs of values in 32 rows, and each register's bits
@@ -72,16 +80,18 @@ impl Plan<'_> {
         let f = self.rule.fields_of(insn.word());
         let mut state = preserved_state(row.number);
         self.state_columns(row, &mut state);
-        if (self.rule.roles.pc_aligned)(f) {
+        if (self.rule.pc_aligned)(f) {
             state.regs[15] &= !3;
         }
         // After the state's columns: SP is one of them.
         self.values(row, f, &mut state.regs);
-        self.roles(row, f, &mut state.regs);
-        if let Some(fix) = self.rule.roles.fix {
+        let facts = self.facts(f);
+        let w = (f, facts.as_ref());
+        self.roles(row, w, &mut state.regs);
+        if let Some(fix) = self.hint.fix {
             fix(f, &mut state.regs);
         }
-        state.exclusive = self.monitor(row, f, &state.regs);
+        state.exclusive = self.monitor(row, w, &state.regs);
         state.xpsr = self.xpsr(row, state.xpsr);
         let case = Case {
             encoding: self.rule.encoding,
@@ -90,8 +100,8 @@ impl Plan<'_> {
         };
         Some(Prepared {
             case,
-            memory: self.memory(row, f),
-            loads_sp: self.loads_sp(f),
+            memory: self.memory(row, facts.as_ref()),
+            loads_sp: facts::loads_sp(facts.as_ref()),
             masks: self
                 .level(row, Column::Masks)
                 .and_then(|l| u32::try_from(l).ok())
@@ -138,11 +148,11 @@ impl Plan<'_> {
 
     /// What memory holds: the branch targets of a load of the pc, the edge or function of a load's column, the bytes no
     /// store writes.
-    fn memory(&self, row: &Row, f: Fields) -> Memory {
+    fn memory(&self, row: &Row, facts: Option<&Facts>) -> Memory {
         let Some(l) = self.level(row, Column::Memory) else {
             return Memory::Store;
         };
-        if self.loads_pc(f) {
+        if facts::loads_pc(facts) {
             return TARGETS
                 .get(l.wrapping_sub(TARGET_BITS.len()))
                 .map_or(Memory::Targets(TARGET_BITS[l % 4]), |t| Memory::Word(t | 1));
@@ -170,41 +180,47 @@ impl Plan<'_> {
     }
 
     /// What the first word of the access of the word of `f` adds to its base: the index shifted, the immediate
-    /// ([`immediate_offset`]), or for LDMDB and STMDB what makes their last but one word a page's last.
+    /// ([`Plan::first`]), or for a list below its base (LDMDB and STMDB) what makes its last but one word a page's
+    /// last.
+    #[cfg(test)]
     pub(super) fn added(&self, f: Fields, index: Option<u32>) -> u32 {
-        if self.rule.instruction.contains("MDB") {
-            return 0u32.wrapping_sub(8);
+        self.added_of((f, self.facts(f).as_ref()), index)
+    }
+
+    /// [`Plan::added`] of the word `(f, facts)`.
+    fn added_of(&self, (_, facts): (Fields, Option<&Facts>), index: Option<u32>) -> u32 {
+        if self.below(facts) {
+            return DECREMENT_BEFORE;
         }
-        index.map_or_else(|| immediate_offset(self.rule, f), |v| v << self.shift(f))
+        index.map_or_else(|| facts::first(facts), |v| v << facts::shift(facts))
     }
 
-    /// Whether the word of `f` is UNDEFINED by its fields P and W, both 0, so that it loads nothing [DDI0553 rB.z
-    /// §C2.4.78 p.668: "if P == '0' && W == '0' then UNDEFINED"].
-    fn undefined(&self, f: Fields) -> bool {
-        let has = |c: char| self.fields.iter().any(|field| field.0 == c);
-        has('P') && has('W') && f.get('P') == 0 && f.get('W') == 0
-    }
-
-    /// The shift of the index of the word of `f`.
-    pub(crate) fn shift(&self, f: Fields) -> u32 {
-        let table = self.rule.instruction.starts_with("TB");
-        f.get(if table { 'H' } else { 'i' })
+    /// Whether the access of a word of `facts` is of a register list below its base.
+    fn below(&self, facts: Option<&Facts>) -> bool {
+        let list = self.has(&[FieldKind::RegList]);
+        list && facts::first(facts).cast_signed() < 0
     }
 
     /// The value of the base of `row`'s word `f`: the middle of the data window plus the offset of its column or its row,
     /// or, at a page's end, what makes the access begin there; a base that is its own index holds the address divided by
     /// 1 + 2^shift, the address being the base plus the base shifted.
-    fn base(&self, row: &Row, f: Fields, index: Option<u32>, own_index: bool) -> u32 {
+    fn base(
+        &self,
+        row: &Row,
+        w: (Fields, Option<&Facts>),
+        index: Option<u32>,
+        own_index: bool,
+    ) -> u32 {
         let column = self
             .level(row, Column::Offset)
             .and_then(|l| u32::try_from(l).ok());
         let offset = row.offset | column.unwrap_or(0);
         if own_index {
-            let divided = MIDDLE / (1 + (1 << self.shift(f)));
+            let divided = MIDDLE / (1 + (1 << facts::shift(w.1)));
             return (divided & !3) + offset;
         }
         if self.level(row, Column::Crossing) == Some(1) {
-            return (PAGE_END + offset).wrapping_sub(self.added(f, index));
+            return (PAGE_END + offset).wrapping_sub(self.added_of(w, index));
         }
         MIDDLE + offset
     }
@@ -212,30 +228,30 @@ impl Plan<'_> {
     /// Gives the index, the base, the target, and the value written to SP their roles. A load of the pc whose address
     /// isn't a multiple of 4 gets the base that makes it one: the base's low bits cleared where it is its own index,
     /// else what it adds taken off the address made a multiple.
-    fn roles(&self, row: &Row, f: Fields, regs: &mut [u32; 16]) {
-        let roles = &self.rule.roles;
-        let plain = |c: Option<char>| c.map(|c| f.get(c) as usize).filter(|&n| n < 13 || n == 14);
-        let mut index = None;
-        if let Some((n, l)) = plain(roles.index).zip(self.level(row, Column::Index)) {
+    fn roles(&self, row: &Row, w: (Fields, Option<&Facts>), regs: &mut [u32; 16]) {
+        let (f, facts) = w;
+        let [base, index, target] = self.role_registers(f).map(plain);
+        let mut value = None;
+        if let Some((n, l)) = index.zip(self.level(row, Column::Index)) {
             regs[n] = INDEXES[l].value;
-            index = Some(regs[n]);
+            value = Some(regs[n]);
         }
-        if let Some(n) = plain(roles.base) {
-            let own_index = plain(roles.index) == Some(n);
-            regs[n] = self.base(row, f, index, own_index);
+        if let Some(n) = base {
+            let own_index = index == Some(n);
+            regs[n] = self.base(row, w, value, own_index);
             let added = if own_index {
-                regs[n] << self.shift(f)
+                regs[n] << facts::shift(facts)
             } else {
-                self.added(f, index)
+                self.added_of(w, value)
             };
-            if self.loads_pc(f) && !self.undefined(f) {
+            if facts::loads_pc(facts) {
                 regs[n] = aligned(regs[n], added, own_index);
             }
         }
-        if let Some((n, l)) = plain(roles.target).zip(self.level(row, Column::Target)) {
+        if let Some((n, l)) = target.zip(self.level(row, Column::Target)) {
             regs[n] = TARGETS[l / 4] + TARGET_BITS[l % 4];
         }
-        if let Some(n) = plain(self.masked(f)) {
+        if let Some(n) = plain(facts::masked(facts)) {
             regs[n] &= !3;
         }
     }
@@ -243,13 +259,19 @@ impl Plan<'_> {
     /// The monitor: a store-exclusive's at its own address and size where its column's level is 1, a load-exclusive's or
     /// CLREX's open at level 0, else at the data window's middle, a load's own address without an offset, or elsewhere, with
     /// each size.
-    fn monitor(&self, row: &Row, f: Fields, regs: &[u32; 16]) -> Option<Exclusive> {
+    fn monitor(
+        &self,
+        row: &Row,
+        (f, facts): (Fields, Option<&Facts>),
+        regs: &[u32; 16],
+    ) -> Option<Exclusive> {
         let level = self.level(row, Column::Monitor)?;
-        if let Monitor::Store { size, imm } = self.rule.roles.monitor {
-            let n = f.get('n');
-            let addr = regs[n as usize].wrapping_add(imm.map_or(0, |c| f.get(c) * 4));
-            return (level == 1 && addr.is_multiple_of(u32::from(size)) && n != 15)
-                .then_some(Exclusive { addr, size });
+        if let Monitor::Store { size } = self.summary.monitor {
+            // At the store's base, of its Base or WbBase field, plus its offset.
+            let base = self.role_registers(f)[0].filter(|&n| n != 15);
+            let addr = base.map(|n| regs[n as usize].wrapping_add(facts::first(facts)));
+            let held = addr.filter(|addr| level == 1 && addr.is_multiple_of(u32::from(size)));
+            return held.map(|addr| Exclusive { addr, size });
         }
         let size = [1, 2, 4][level.checked_sub(1)? % 3];
         let addr = if level <= 3 { MIDDLE } else { ELSEWHERE };
@@ -318,37 +340,7 @@ pub(super) const fn aligned(base: u32, added: u32, own_index: bool) -> u32 {
     }
 }
 
-/// The immediate offset of a load's or store's address of `rule` in the word of `f`, 0 of none [DDI0553 rB.z §C2.4, each
-/// instruction's "Decode for this encoding"]: post-indexed none; U its sign; words for the dual, exclusive, and 16-bit forms
-/// of words, halfwords for those of halfwords.
-pub(crate) fn immediate_offset(rule: &Rule, f: Fields) -> u32 {
-    let name = rule.instruction;
-    let imm = f.get('i');
-    let letters = |c: char| rule.pattern.contains(c);
-    let several = ["LDM", "STM", "TB"].iter().any(|i| name.starts_with(i));
-    if rule.roles.base.is_none() || several {
-        return 0;
-    }
-    let scale = if ["LDRD", "STRD", "LDREX", "STREX"]
-        .iter()
-        .any(|i| name.starts_with(i))
-    {
-        4
-    } else if rule.pattern.contains("iiiii nnn ttt") {
-        match name.as_bytes() {
-            [_, _, _, b'B', ..] => 1,
-            [_, _, _, b'H', ..] => 2,
-            _ => 4,
-        }
-    } else {
-        1
-    };
-    let offset = imm * scale;
-    if letters('P') && f.get('P') == 0 {
-        0
-    } else if letters('U') && f.get('U') == 0 || rule.pattern.contains("1111 1100 iiiiiiii") {
-        0u32.wrapping_sub(offset)
-    } else {
-        offset
-    }
+/// The register `r` where it is neither SP nor the pc.
+fn plain(r: Option<u32>) -> Option<usize> {
+    r.filter(|&n| n < 13 || n == 14).map(|n| n as usize)
 }

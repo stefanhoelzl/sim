@@ -26,7 +26,7 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use crate::cases::found;
 use crate::format::Insn;
 use crate::format::layout;
-use crate::plan::typed::{Column, values};
+use crate::plan::typed::{FieldAt, values};
 use crate::rng::{Rng, hash};
 
 /// The words of an encoding at least: more where they don't yet show each value of a field of values of its own.
@@ -326,7 +326,7 @@ impl Encoded {
             .map(|k| {
                 let kind = encoding.fields()[k].kind();
                 let own = !register(kind) && !matches!(kind, FieldKind::ShouldBe(_));
-                let typed = own.then(|| values(&Column::new(at, k)));
+                let typed = own.then(|| values(&FieldAt::new(at, k)));
                 typed.flatten().unwrap_or_default()
             })
             .collect();

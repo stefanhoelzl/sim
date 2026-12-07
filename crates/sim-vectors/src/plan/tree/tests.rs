@@ -221,23 +221,23 @@ fn cases_show_their_rows(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> Vec<(Str
 /// word), of the index and the target their registers' values, of the monitor its address and size.
 fn addressed_sets(plan: &Plan<'_>, prepared: &crate::plan::Prepared, sets: &mut [u32]) {
     use crate::plan::Column;
+    use crate::plan::Monitor;
     use crate::plan::case::{ELSEWHERE, MIDDLE, PAGE_END};
     use crate::plan::values::{EDGES, INDEXES, Memory, TARGET_BITS, TARGETS};
-    use crate::rules::Monitor;
     let (word, s) = (prepared.case.insn.word(), &prepared.case.state);
     let f = plan.rule().fields_of(word);
-    let roles = &plan.rule().roles;
+    let roles = plan.role_registers(f);
     // A role's register of SP or the pc keeps its own value.
-    let register = |c: Option<char>| c.map(|c| f.get(c) as usize).filter(|&n| n < 13 || n == 14);
-    let reg = |c: Option<char>| register(c).map(|n| s.regs[n]);
-    let index = reg(roles.index);
+    let register = |r: Option<u32>| r.map(|n| n as usize).filter(|&n| n < 13 || n == 14);
+    let reg = |r: Option<u32>| register(r).map(|n| s.regs[n]);
+    let index = reg(roles[1]);
     let levels = |c: usize, at: &dyn Fn(usize) -> bool| {
         (0..plan.counts[c])
             .filter(|&l| at(l))
             .fold(0, |set, l| set | 1 << l)
     };
-    let base = reg(roles.base).unwrap_or(0);
-    let own_index = register(roles.base).is_some() && register(roles.base) == register(roles.index);
+    let base = reg(roles[0]).unwrap_or(0);
+    let own_index = register(roles[0]).is_some() && register(roles[0]) == register(roles[1]);
     // The base of an index of its own holds the address divided; of another, the middle plus the offset, or the page's
     // last word plus the offset less what the access adds.
     let crossing = !own_index && base.wrapping_sub(MIDDLE) >= 4;
@@ -268,10 +268,10 @@ fn addressed_sets(plan: &Plan<'_>, prepared: &crate::plan::Prepared, sets: &mut 
             Column::Crossing => 1 << u32::from(crossing),
             Column::Index => levels(c, &|l| index == Some(INDEXES[l].value)),
             Column::Target => {
-                let target = reg(roles.target);
+                let target = reg(roles[2]);
                 levels(c, &|l| target == Some(TARGETS[l / 4] + TARGET_BITS[l % 4]))
             }
-            Column::Monitor => match (roles.monitor, s.exclusive) {
+            Column::Monitor => match (plan.summary.monitor, s.exclusive) {
                 (Monitor::Store { .. }, e) => 1 << u32::from(e.is_some()),
                 (_, None) => 1,
                 (_, Some(e)) => {

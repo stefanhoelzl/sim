@@ -6,27 +6,27 @@ T1 003|1 1|r1=80000000 r14=80000000
 T1 004|0 0|!undef_instr
 T1 005|0 0|!undef_instr
 T1 006|0 0|!undef_instr
-T1 007|0 1|r1=724d2803 r9=8ce4bf9a
+T1 007|0 1|r1=f2cd2803 r9=8ce43f1a
 T1 008|0 0|!undef_instr
 T1 009|0 0|!undef_instr
-T1 00a|1 0|r2=ffffffff r14=ffffffff
-T1 00b|0 0|r3=f752ad08 r4=9169c41f
-T1 00c|0 1|r4=bf9a724d r10=a8835b36
-T1 00d|1 1|r10=0 r14=0
-T1 00e|0 0|!undef_instr
-T1 00f|0 0|!undef_instr
-T1 010|0 1|r4=1 r14=1
-T1 011|1 1|r5=6cc722fa r11=6de3994
+T1 00a|1 0|r2=1 r14=1
+T1 00b|0 0|r3=ffffffff r4=ffffffff
+T1 00c|0 1|r4=ca25fd58 r10=b30ee641
+T1 00d|1 1|r10=67c21df5 r14=50ab06de
+T1 00e|0 0|r4=0 r11=0
+T1 00f|1 0|r5=a883dbb6 r14=3f1a724d
+T1 010|0 0|!undef_instr
+T1 011|0 0|!undef_instr
 T1 012|0 0|!undef_instr
-T1 013|0 0|!undef_instr
-T1 014|0 0|!undef_instr
-T1 015|0 0|!undef_instr
-T1 016|0 0|!undef_instr
-T1 017|0 0|!undef_instr
-T1 018|0 0|!undef_instr
-T1 019|0 0|!undef_instr
-T1 01a|0 0|!undef_instr
-T1 01b|0 0|!undef_instr
+T1 013|1 0|r5=0 r14=0
+T1 014|1 1|r9=1 r10=1
+T1 015|0 1|r6=80000000 r8=80000000
+T1 016|1 0|r7=9c74cf2a r14=b30ee641
+T1 017|0 0|r3=9e13c97 r14=20f853ae
+T1 018|1 0|r9=7fffffff r14=7fffffff
+T1 019|0 0|r9=ffffffff r12=ffffffff
+T1 01a|1 1|r6=dab51068 r10=c39e7651
+T1 01b|0 1|r7=6d48237b r14=d6b18ce4
 T1 01c|0 0|!undef_instr
 T1 01d|0 0|!undef_instr
 T1 01e|0 0|!undef_instr
@@ -40,46 +40,73 @@ T1 025|0 0|!undef_instr
 T1 026|0 0|!undef_instr
 T1 027|0 0|!undef_instr
 T1 028|0 0|!undef_instr
-T1 029|0 1|r8=ec47a27a r14=d5308b63
+T1 029|0 0|!undef_instr
 T1 02a|0 0|!undef_instr
-T1 02b|0 0|!undef_instr
-T1 02c|0 0|!undef_instr
-T1 02d|0 0|!undef_instr
-T1 02e|0 0|!undef_instr
-T1 02f|0 0|!undef_instr
-T1 030|0 0|!undef_instr
-T1 031|0 0|!undef_instr
-T1 032|0 0|!undef_instr
-T1 033|0 0|!undef_instr
-T1 034|1 1|r0=701e95f r7=1
-T1 035|0 1|r1=a8835b36 r11=bf9a724d
+T1 02b|0 0|r6=7fffffff r7=7fffffff
+T1 02c|0 1|r10=0 r14=0
+T1 02d|1 1|r11=80000000 r14=80000000
+T1 02e|0 0|r6=77d22d88 r12=60bb16ee
+T1 02f|1 0|r8=55300b63 r11=ecc7a2fa
+T1 030|0 1|r0=1 r14=1
+T1 031|1 1|r2=ffffffff r14=e201e95f
+T1 032|0 0|r8=875fba15 r14=ed48a37b
+T1 033|1 0|r3=f6d12c07 r14=dfba156d
+T1 034|0 0|!undef_instr
+T1 035|0 0|!undef_instr
 T1 036|0 0|!undef_instr
 T1 037|0 0|!undef_instr
 T1 038|0 0|!undef_instr
 T1 039|0 0|!undef_instr
 T1 03a|0 0|!undef_instr
 T1 03b|0 0|!undef_instr
-T1 03c|0 0|!undef_instr
-T1 03d|0 0|!undef_instr
+T1 03c|0 0|r1=ffffffff r14=ffffffff
+T1 03d|1 0|r12=edc8237b r14=87df3a15
 T1 03e|0 0|!undef_instr
 T1 03f|0 0|!undef_instr
 T1 040|0 0|!undef_instr
-T1 041|1 0|r0=67421d75 r12=d0ab86de
-T1 042|0 1|r8=f7d22d08 r12=91e9441f
-T1 043|1 1|r8=80000000 r14=80000000
+T1 041|0 0|!undef_instr
+T1 042|0 0|!undef_instr
+T1 043|0 0|!undef_instr
 T1 044|0 0|!undef_instr
 T1 045|0 0|!undef_instr
 T1 046|0 0|!undef_instr
 T1 047|0 0|!undef_instr
 T1 048|0 0|!undef_instr
-T1 049|0 0|!undef_instr
-T1 04a|0 0|!undef_instr
-T1 04b|0 0|!undef_instr
-T1 04c|0 0|!undef_instr
-T1 04d|0 0|!undef_instr
-T1 04e|0 0|!undef_instr
-T1 04f|0 0|!undef_instr
-T1 050|0 0|!undef_instr
+T1 049|0 1|r3=0 r5=0
+T1 04a|1 0|r4=80000000 r6=80000000
+T1 04b|0 0|r5=df3a956d r7=f651ac07
+T1 04c|0 1|r6=1 r14=e601e95f
+T1 04d|1 1|r11=80000000 r14=eb01e95f
+T1 04e|0 0|r1=f752ad08 r2=9169c41f
+T1 04f|1 0|r2=6cc722fa r12=6de3994
+T1 050|0 1|r0=96ee4924 r14=ad88603b
+T1 051|1 1|r6=2d08603b r11=96eec9a4
+T1 052|0 0|r8=0 r10=0
+T1 053|1 0|r11=7fffffff r14=7fffffff
+T1 054|1 1|r7=ffffffff r14=ffffffff
+T1 055|0 1|r12=bf1af24d r14=a803db36
+T1 056|1 0|r1=328d65c0 r4=1bf34ea9
+T1 057|0 0|r2=cea9045c r5=b7926a45
+T1 058|1 0|r0=0 r3=0
+T1 059|0 0|r4=1 r7=1
+T1 05a|1 1|r0=7fffffff r6=7fffffff
+T1 05b|0 1|r4=ffffffff r7=ffffffff
+T1 05c|0 0|r0=1cf44faa r5=5dd3893
+T1 05d|1 0|r1=a7825a35 r6=90e8431e
+T1 05e|0 1|r1=90e8c39e r6=27025a35
+T1 05f|1 1|r1=0 r2=0
+T1 060|0 0|r0=1 r2=1
+T1 061|1 0|r2=7fffffff r3=7fffffff
+T1 062|0 1|r0=80000000 r4=80000000
+T1 063|1 1|r1=ffffffff r4=ffffffff
+T1 064|1 0|r3=724d2803 r6=8ce4bf9a
+T1 065|0 0|r1=1 r7=1
+T1 066|1 1|r2=7fffffff r5=7fffffff
+T1 067|0 1|r5=80000000 r6=80000000
+T1 068|1 1|r0=f24da803 r7=8c64bf1a
+T1 069|0 1|r0=7ad5308b r1=63be19f1
+T1 06a|1 0|r1=7a55300b r3=e3be99f1
+T1 06b|0 0|!undef_instr
 T1 it-run-1|0 0|r0=fc57b20d r1=966ec924 xpsr=11000000
 T1 it-skip-1|1 0|xpsr=c1010000
 T1 it-run-2|0 1|r0=edc8237b r1=87df3a15 xpsr=21033800

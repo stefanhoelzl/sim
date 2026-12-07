@@ -3,12 +3,13 @@
 //! rules let stand. A value of several classes has each. A field's levels are the classes its combinations have; the
 //! pairs the combinations show are those a row can show.
 
+use super::typed::Field;
 use super::values::PCS;
-use super::{Column, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
+use super::{Column, Monitor, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
 use crate::cases::{Class, Position, allowed, found};
 use crate::format::Insn;
 use crate::items::Pair;
-use crate::rules::{self, Bits, Choice, Field, Kind, Monitor, Rule};
+use crate::rules::{self, Bits, Choice, Rule};
 
 /// A field of the pass: an amount is its shift's.
 #[derive(Clone, Debug)]
@@ -114,21 +115,18 @@ pub(super) struct FieldColumn {
     levels: Vec<usize>,
 }
 
-/// The fields `fields` but the amounts, which their shifts set.
+/// The fields `fields` of `rule` but the amounts, which their shifts set.
 pub(super) fn slots(rule: &Rule, fields: &[Field]) -> Vec<Slot> {
-    let bits_of = |a: char| fields.iter().find(|f| f.0 == a).map(|f| f.2);
-    let slots = fields.iter().zip(rule.choosers());
-    let slots = slots.filter(|(f, _)| f.1 != Kind::Amount);
+    let amount = fields.iter().find(|f| f.is_amount()).map(|f| f.bits);
+    let slots = fields.iter().zip(rule.choosers(fields));
+    let slots = slots.filter(|(f, _)| !f.is_amount());
     slots
-        .map(|(&(letter, kind, bits), chooser)| Slot {
-            letter,
-            bits,
-            amount: match kind {
-                Kind::Shift(a) => bits_of(a).unwrap_or(Bits::NONE),
-                _ => Bits::NONE,
-            },
-            register: kind == Kind::Reg,
-            number: matches!(kind, Kind::Number(_)),
+        .map(|(field, chooser)| Slot {
+            letter: field.letter,
+            bits: field.bits,
+            amount: amount.filter(|_| field.is_shift()).unwrap_or(Bits::NONE),
+            register: field.is_register(),
+            number: field.is_number(),
             chooser,
             classes: Vec::new(),
         })
@@ -136,11 +134,14 @@ pub(super) fn slots(rule: &Rule, fields: &[Field]) -> Vec<Slot> {
 }
 
 impl Plan<'_> {
-    /// The combinations, then the columns: SPSEL's and the pc's where a combination names SP or the pc, and the fields of
-    /// more than one class first; the pairs the combinations show.
+    /// The combinations, then the columns: the facts of their words' and the hint's, SPSEL's and the pc's where a
+    /// combination names SP or the pc, and the fields of more than one class first; the pairs the combinations show.
     pub(super) fn combinations(&mut self) {
         let mut buffers = vec![Vec::new(); self.slots.len()];
         self.grow(0, &mut State::default(), &mut buffers);
+        self.known = self.know();
+        self.summary = self.summarize();
+        (self.columns, self.counts) = self.other_columns();
         let naming = NAMED.map(|n| (n, self.naming(n)));
         let named = self.combos.iter().fold([false; 2], |named, c| {
             names(named, &naming, self.rule.fields_of(c.word))
@@ -512,11 +513,11 @@ impl Plan<'_> {
     /// The plan's levels of the word of `f` that leave its effect: a condition's that pass, a store-exclusive's monitor
     /// set, privileged.
     pub(super) fn keeping(&self, f: rules::Fields) -> Vec<usize> {
-        let monitor = matches!(self.rule.roles.monitor, Monitor::Store { .. });
+        let monitor = matches!(self.summary.monitor, Monitor::Store { .. });
         self.columns
             .iter()
             .map(|column| match column {
-                Column::Flags => (0..16).find(|&l| holds(f.get('c'), l)).unwrap_or(0),
+                Column::Flags => (0..16).find(|&l| holds(self.condition(f), l)).unwrap_or(0),
                 Column::Monitor => usize::from(monitor),
                 _ => 0,
             })
