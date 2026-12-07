@@ -253,13 +253,14 @@ class CommandTest(Work):
         super().setUp()
         self.path = self.dir / "reference.json"
         self.part = {s: "1" for s in SIMS}
-        self.runs, self.counted = [], 0
+        self.runs, self.counted, self.t = [], 0, 0.0
         self.failing = None
 
     def context(self):
         def run_one(s, b):
             self.runs.append((s, b))
             if (s, b) == self.failing:
+                self.t += 10  # a failed attempt: 10 s of the timeout
                 raise core.RunFailed(f"{b}: stops 12f, not 120")
             return run_of(2.0 if s == "sim" else 4.0)
         keys = {(s, b): {"machine": MACHINE, "simulator": self.part[s]} for b in reference.BENCHMARKS for s in SIMS}
@@ -273,7 +274,7 @@ class CommandTest(Work):
         self.runs, self.counted = [], 0
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(core, "ROOT", self.dir):
-            reference.main(list(argv), self.context, self.path)
+            reference.main(list(argv), self.context, self.path, lambda: self.t)
         return out.getvalue()
 
     def stored(self):
@@ -354,15 +355,15 @@ class CommandTest(Work):
         failing = ("renode", "embench-wikisort")
         self.failing = failing
         with self.assertRaises(common.BenchError):
-            self.command()
-        self.assertEqual(self.runs.count(failing), reference.ATTEMPTS)
+            self.command("--timeout", "1")
+        self.assertEqual(self.runs.count(failing), 6)  # tried until the timeout
         self.assertNotIn(failing, self.stored())
         self.failing = None
         self.command()
         before = self.stored()[failing]
         self.part["renode"], self.failing = "2", failing
         with self.assertRaises(common.BenchError):
-            self.command()
+            self.command("--timeout", "1")
         self.assertEqual(self.stored()[failing], before)
 
     def test_a_partial_set_is_not_written(self):
@@ -377,10 +378,12 @@ class CommandTest(Work):
         self.assertEqual(self.stored()["sim", "embench-crc32"]["cycles"], 1_600_000_000)
         entry = ("sim", "embench-st")
         with redirect_stdout(io.StringIO()):
-            results, failed = reference.measured([entry], lambda s, b: {**run_of(1.0), "stdout": ""})
+            ticks = iter(range(100))
+            results, failed = reference.measured([entry], lambda s, b: {**run_of(1.0), "stdout": ""}, 3,
+                                                 lambda: next(ticks))
             self.assertEqual((results, set(failed)), ({}, {entry}))  # no cycles: a failed attempt
             found = reference.checked({entry: {"runs": [run_of(1.0)], "cycles": 1}},
-                                      lambda s, b: {**run_of(1.0), "stdout": "cycles 2\n"})
+                                      lambda s, b: {**run_of(1.0), "stdout": "cycles 2\n"}, float("inf"))
         self.assertEqual(found[entry], "guest cycles 2, not 1")  # --check's second run
 
 
