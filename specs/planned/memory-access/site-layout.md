@@ -1,7 +1,7 @@
 # Feature 18: the fast path's site at main's wall time
 
-Status: draft, revised after its design read on the human's Decisions 5 and 6 (2026-12-07); the public sentence and
-Decision 7 wait for the human. Milestone: [memory-access](README.md). It builds on feature 17 as built
+Status: agreed by the human (2026-12-07, [Decisions](#decisions), 1 to 7), after its design read; the public sentence
+agreed word for word. Milestone: [memory-access](README.md). It builds on feature 17 as built
 ([fast-path.md](fast-path.md)); the code it cites is memory-access's at 1efde2143. Evidence: the
 [spike](spikes/site-layout.md), its prototype on branch `feature-18-proto`.
 
@@ -141,7 +141,8 @@ The human's, 2026-12-07, recorded as taken:
 1. **The layout**: the site's context words before the indirect table, at 8-bit displacements where they fit.
 2. **Reads against a constant limit**, the range's end as an immediate.
 3. **One base word per memory**, the region's offset folded in.
-4. **The target**: no benchmark more than 2 % slower than main in wall time, measured A/B; `./x bench` no worse than
+4. **The target**: no benchmark more than 2 % slower than main in wall time, measured by `./x bench-reference` under
+   its gates against main's sim entries (the human, 2026-12-07: no A/B mode); `./x bench` no worse than
    feature 17's tip; the 22 within 2 % of main in instructions; the seven maps as accepted.
 5. **Every write limit an immediate of the code written** ("B, made complete"): memories and small ranges alike; a
    translation below a limit lowers it with an ordinary, counted flush. Why: the write limit's load was the last cost
@@ -150,10 +151,11 @@ The human's, 2026-12-07, recorded as taken:
    carried from the core's code; and :412-415, a memory-form compare that doesn't macro-fuse on Zen 4, is the cost it
    removes.
 6. **The lowered limit is kept** across later wipes. With point 3 of the design read the mark lives in the core's code:
-   kept until a new core or a clone, which the human confirms.
+   kept until a new core or a clone (confirmed by the human, 2026-12-07).
 
-New, for the human, with the author's recommendation:
-7. **The profile counts the window's flushes** (recommended): `./x bench`'s profile refuses any flush in the run, as a
+The human's, 2026-12-07, as the author recommended; with them the public sentence (Public API) and the drafted
+flush counts of other authors' tests are agreed:
+7. **The profile counts the window's flushes**: `./x bench`'s profile refuses any flush in the run, as a
    block map that isn't whole; `membench-code` lowers 3 times after `BKPT #2`, which empties the map. The profile
    writes the block map at `BKPT #2` and refuses only a flush between the triggers. Against: no change, and
    `membench-code` leaves `./x bench`.
