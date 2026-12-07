@@ -158,8 +158,11 @@ in the median than the quiet ones), and no record refused them
     `cpuinfo_max_freq`. It catches throttling, so no temperature stops a run; the run records its temperature.
 
   The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
-- **The pre-check** before each attempt: every window of the last 5 s meets the load gates, and the temperature is
-  under 90 °C. It waits at most 60 s; then the attempt fails.
+- **Mains power:** a run starts only while a power supply of the type Mains is online, and the monitor stops a run
+  that goes off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
+  afterward. A machine without a Mains supply passes.
+- **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
+  the temperature is under 90 °C. It waits at most 60 s; then the attempt fails.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
   The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
   saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
@@ -170,7 +173,8 @@ in the median than the quiet ones), and no record refused them
 - **`--check`** runs each accepted combination once more under the same gates and flags a second time that differs
   by more than `CHECK_LIMIT`; nothing of it is recorded. Not the default.
 - **`--against FILE|REF`** prints sim's time per benchmark beside that of another reference file, or of the file
-  committed at REF, and the change; it runs nothing.
+  committed at REF, and the change; it runs nothing. An Embench kernel named without its `embench-` prefix, as in a
+  file from before the prefix, matches its current name.
 - **The ratio** is a competitor's time over sim's, one run each. An entry of six runs from before keeps its ratio time,
   the best of runs 1, 3, and 5, until it is measured again. The key's number of runs is 1, so every older entry is
   stale.
