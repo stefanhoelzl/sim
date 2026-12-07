@@ -346,8 +346,7 @@ fn every_encoding_returns_self() {
 
 #[test]
 fn an_instructions_impl_holds_only_its_translation_and_encodings() {
-    let message =
-        "an instruction's `impl` holds its `emit`, `effects`, `cost`, and `#[encoding]` functions";
+    let message = "an instruction's `impl` holds its `emit`, `effects`, `cost`, `facts`, and `#[encoding]` functions";
     let (tr, t1) = (translation(), t1());
     for other in [
         quote!(

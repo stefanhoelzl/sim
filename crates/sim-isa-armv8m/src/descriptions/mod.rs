@@ -345,6 +345,7 @@ pub static TABLES: Tables<Armv8m> = Tables::new(
 
 impl Isa for Armv8m {
     type FieldKind = crate::fields::FieldKind;
+    type Facts = crate::facts::Facts;
 
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &ENTRIES;
 

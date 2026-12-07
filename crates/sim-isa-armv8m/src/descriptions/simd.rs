@@ -15,6 +15,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
+use crate::facts::{Facts, State};
 use crate::fields::{Dst, Register, Src};
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark};
 use crate::{Armv8m, CostClass};
@@ -354,6 +355,10 @@ impl Sel {
 
     fn effects(&self) -> Effects {
         Parallel::effects()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading(State::GE)
     }
 
     fn cost(&self) -> CostClass {

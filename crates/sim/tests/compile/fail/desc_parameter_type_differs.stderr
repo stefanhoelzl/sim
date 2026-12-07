@@ -1,7 +1,7 @@
 error: the parameter `v` has its field's type `Imm<8>`
-  --> tests/compile/fail/desc_parameter_type_differs.rs:62:26
+  --> tests/compile/fail/desc_parameter_type_differs.rs:63:26
    |
-62 |     fn t1(d: R, n: R, v: Imm<4>) -> Decoded<Self> {
+63 |     fn t1(d: R, n: R, v: Imm<4>) -> Decoded<Self> {
    |                          ^^^
 
 warning: unused imports: `Decode` and `Decoded`

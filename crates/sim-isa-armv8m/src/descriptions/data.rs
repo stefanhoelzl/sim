@@ -6,10 +6,11 @@
 use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
-use super::alu::{LogicOp, Second, logic};
+use super::alu::{LogicOp, Second, logic, sp_write};
 use super::emit::{Operand, add, product, rrx_reads, sets_flags, shifted, writes};
 use super::helpers::SP;
 use super::{Carry, SRType, SetFlags};
+use crate::facts::{Facts, State};
 use crate::fields::{
     Destination, Dst, DstPc, Imm, ModImm, Register, SBit, ShiftAmount, ShiftType, ShouldBe, Src,
     SrcDst, SrcDstPc,
@@ -117,6 +118,14 @@ impl AddSpImm {
         Effects {
             writes: writes(Flags::ALL, self.setflags),
             ..Effects::default()
+        }
+    }
+
+    /// SP, which the encodings name in no field, and a write of SP.
+    fn facts(&self) -> Facts {
+        Facts {
+            sp_write: sp_write(self.d, Second::constant(self.imm32)),
+            ..Facts::reading(State::SPSEL)
         }
     }
 
@@ -292,6 +301,10 @@ impl AddReg {
             writes_pc: to_pc,
             ..Effects::default()
         }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
     }
 
     fn cost(&self) -> CostClass {
@@ -485,6 +498,17 @@ impl MovReg {
                 .then_some(Unpredictable::UnshiftedMovInItBlock),
             ..Effects::default()
         }
+    }
+
+    /// The flags it reads, and a write of SP.
+    fn facts(&self) -> Facts {
+        let (m, t, n) = (self.m, self.shift_t, self.shift_n);
+        let sp_write = sp_write(self.d, Second::Reg { m, t, n });
+        Facts {
+            sp_write,
+            ..Facts::reading_flags(self.effects().reads)
+        }
+        .with_stack()
     }
 
     fn cost(&self) -> CostClass {

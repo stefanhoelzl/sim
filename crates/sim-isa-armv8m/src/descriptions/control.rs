@@ -5,6 +5,7 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
 use super::helpers::LR;
+use crate::facts::{self, Access, Facts, PcRelative, Transfer};
 use crate::fields::{Base, Flag, Imm, Index, Register, ShouldBe, Src, Target};
 use crate::translate::{Effects, Emitter, Extend, Interworking, Mark, Offset};
 use crate::{Armv8m, CostClass, Exception, Unpredictable};
@@ -34,6 +35,13 @@ impl Blx {
         Effects {
             writes_pc: true,
             ..Effects::default()
+        }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            pc_relative: Some(PcRelative::Link),
+            ..Facts::default()
         }
     }
 
@@ -79,6 +87,13 @@ impl Cbz {
         }
     }
 
+    fn facts(&self) -> Facts {
+        Facts {
+            pc_relative: Some(PcRelative::Branch),
+            ..Facts::default()
+        }
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Branch
     }
@@ -101,6 +116,21 @@ pub(crate) struct Tbb {
     halfwords: bool,
 }
 
+/// The alignment of a table's entry, `MemU[]`: none.
+const TABLE: Align = Align::Any;
+
+impl Tbb {
+    /// The width of an entry, a byte or (TBH) a halfword, and the shift of the index that addresses it: what `emit`
+    /// and `facts` read.
+    const fn entry(self) -> (Width, u8) {
+        if self.halfwords {
+            (Width::W16, 1)
+        } else {
+            (Width::W8, 0)
+        }
+    }
+}
+
 /// TBB, TBH [DDI0553 rB.z §C2.4.249 p.957]
 #[instruction(isa = Armv8m)]
 impl Tbb {
@@ -108,13 +138,9 @@ impl Tbb {
     /// `BranchWritePC(PC + 2 * entry)`, PC the instruction's address plus 4.
     fn emit(&self, x: &mut Emitter<'_>) {
         let (base, index) = (x.reg(self.n), x.reg(self.m.into()));
-        let a = x.address(base, Offset::Index(index, u8::from(self.halfwords)));
-        let width = if self.halfwords {
-            Width::W16
-        } else {
-            Width::W8
-        };
-        let entry = x.load(width, Extend::Zero, Align::Any, a);
+        let (width, shift) = self.entry();
+        let a = x.address(base, Offset::Index(index, shift));
+        let entry = x.load(width, Extend::Zero, TABLE, a);
         let pc = x.pc().wrapping_add(4).cast_signed();
         x86!(x; lea Rd(entry.id()), [Rq(entry.id()) * 2 + pc]);
         x.branch_indirect(entry, Interworking::No);
@@ -125,6 +151,28 @@ impl Tbb {
             memory: true,
             writes_pc: true,
             ..Effects::default()
+        }
+    }
+
+    /// The load of the entry, from the pc where `Rn` names it, and the branch by it.
+    fn facts(&self) -> Facts {
+        let (width, shift) = self.entry();
+        let n = self.n.number();
+        let access = Access {
+            transfer: Transfer::load(width),
+            exclusive: false,
+            align: TABLE,
+            base: RegNotPc::new(n).map_or(facts::Base::Pc, |_| facts::Base::Register(n)),
+            offset: facts::Offset::Index {
+                register: self.m.number(),
+                shift: u32::from(shift),
+            },
+            writeback: false,
+            post: false,
+        };
+        Facts {
+            pc_relative: Some(PcRelative::Branch),
+            ..Facts::accessing(access)
         }
     }
 

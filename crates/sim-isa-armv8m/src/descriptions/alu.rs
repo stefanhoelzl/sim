@@ -14,6 +14,7 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 
 use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, writes};
 use super::{Carry, SRType, SetFlags};
+use crate::facts::SpSource;
 use crate::fields::{ModImm, ShiftAmount, ShiftType};
 use crate::translate::{
     Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, FlagWord, Flags, HostFlag, Rd, mov,
@@ -422,6 +423,15 @@ pub(crate) fn compare(x: &mut Emitter, op: CompareOp, n: Reg, (m, t, amount): (R
             x.set_flags(FlagKind::Add, |f| x86!(f; add Rd(s), Rd(m)));
         }
     }
+}
+
+/// Where a write of the destination `d` of a value of `second` takes SP's value from, if `d` is SP: the second operand's
+/// register, or an immediate.
+pub(crate) fn sp_write(d: RegNotPc, second: Second) -> Option<SpSource> {
+    (d.number() == 13).then_some(match second {
+        Second::Reg { m, .. } => SpSource::Register(m.number()),
+        Second::Imm { .. } => SpSource::Immediate,
+    })
 }
 
 /// The effects of a logic instruction with `second`: N and Z written, and C unless the second operand keeps it.

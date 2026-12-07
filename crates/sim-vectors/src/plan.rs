@@ -36,6 +36,9 @@ use crate::cases::{Case, Class, Position, allowed};
 use crate::format::{Exception, Insn};
 use crate::items::{Pair, pairs};
 use crate::rules::{Field, Fields, Kind, Monitor, Reads, Rule, fixed};
+// The facts test reads the immediate offset under its own name: plan/tests.rs imports `immediate_offset` itself.
+#[cfg(test)]
+pub(crate) use case::immediate_offset as planned_offset;
 pub(crate) use case::{masks, preserved_state};
 use cover::Cover;
 use tree::{Combo, FieldColumn, Slot};
@@ -262,14 +265,20 @@ impl<'r> Plan<'r> {
         let masks = |&(c, l): &(usize, &usize)| match self.columns[c] {
             Column::Flags => !holds(f.get('c'), *l),
             Column::Monitor => *l == 0 && matches!(self.rule.roles.monitor, Monitor::Store { .. }),
-            Column::Unprivileged if *l == 1 => match self.rule.instruction {
-                "MSR (register)" => f.get('x') > 3,
-                "MRS" => (8..20).contains(&f.get('x')),
-                _ => true,
-            },
+            Column::Unprivileged if *l == 1 => self.unprivileged_without_effect(f),
             _ => false,
         };
         levels.iter().enumerate().find(masks).map(|(c, _)| c)
+    }
+
+    /// Whether the word of `f` does nothing unprivileged, of an encoding with [`Column::Unprivileged`]: an MSR of
+    /// another register than the APSR, an MRS of MSP to FAULTMASK, a CPS.
+    pub(crate) fn unprivileged_without_effect(&self, f: Fields) -> bool {
+        match self.rule.instruction {
+            "MSR (register)" => f.get('x') > 3,
+            "MRS" => (8..20).contains(&f.get('x')),
+            _ => true,
+        }
     }
 
     /// The word of `row`, if it stands at its place.
@@ -372,12 +381,12 @@ impl<'r> Plan<'r> {
     }
 
     /// Whether the word of `f` loads the pc, as a word.
-    fn loads_pc(&self, f: Fields) -> bool {
+    pub(crate) fn loads_pc(&self, f: Fields) -> bool {
         self.rule.instruction.starts_with("LD") && (self.rule.writes_pc)(f)
     }
 
     /// Whether the word of `f` loads a word to SP.
-    fn loads_sp(&self, f: Fields) -> bool {
+    pub(crate) fn loads_sp(&self, f: Fields) -> bool {
         self.rule.instruction.starts_with("LD") && f.get('t') == 13
     }
 
@@ -413,7 +422,7 @@ impl<'r> Plan<'r> {
     }
 
     /// The register whose value is a multiple of 4: one the word writes to SP.
-    fn masked(&self, f: Fields) -> Option<char> {
+    pub(crate) fn masked(&self, f: Fields) -> Option<char> {
         let c = self.rule.roles.aligned?;
         (!self.rule.pattern.contains('d') || f.get('d') == 13).then_some(c)
     }
@@ -574,7 +583,7 @@ fn holds(cond: u32, nzcv: usize) -> bool {
 }
 
 /// Whether an access of `rule` faults where its address isn't aligned: a ruling says so, or a monitor's access.
-fn must_align(rule: &Rule) -> bool {
+pub(crate) fn must_align(rule: &Rule) -> bool {
     rule.rules(&Exception::Unaligned) || rule.roles.monitor != Monitor::Open
 }
 

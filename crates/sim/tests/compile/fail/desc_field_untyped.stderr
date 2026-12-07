@@ -1,7 +1,7 @@
 error: the first part of the field `v` has its type: `v: Type[width]`
-  --> tests/compile/fail/desc_field_untyped.rs:61:57
+  --> tests/compile/fail/desc_field_untyped.rs:62:57
    |
-61 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v[4], v[4], 0b00000000)]
+62 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v[4], v[4], 0b00000000)]
    |                                                         ^
 
 warning: unused imports: `Decode` and `Decoded`

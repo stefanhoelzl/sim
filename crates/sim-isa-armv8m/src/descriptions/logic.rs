@@ -6,6 +6,7 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction};
 
 use super::SetFlags;
 use super::alu::{LogicOp, Second, logic, logic_effects};
+use crate::facts::Facts;
 use crate::fields::{Dst, ModImm, Register, SBit, ShiftAmount, ShiftType, ShouldBe, Src, SrcDst};
 use crate::translate::{Effects, Emitter};
 use crate::{Armv8m, CostClass};
@@ -112,6 +113,10 @@ impl AndReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -178,6 +183,10 @@ impl BicReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -242,6 +251,10 @@ impl OrrReg {
 
     fn effects(&self) -> Effects {
         self.0.effects()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
     }
 
     fn cost(&self) -> CostClass {
@@ -311,6 +324,10 @@ impl OrnReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -370,6 +387,10 @@ impl EorReg {
 
     fn effects(&self) -> Effects {
         self.0.effects()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
     }
 
     fn cost(&self) -> CostClass {
@@ -474,6 +495,10 @@ impl MvnReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -571,6 +596,10 @@ impl TstReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -636,6 +665,10 @@ impl TeqReg {
 
     fn effects(&self) -> Effects {
         self.0.effects()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
     }
 
     fn cost(&self) -> CostClass {

@@ -64,29 +64,32 @@ impl Pattern {
     }
 }
 
-/// One encoding of an instruction: its name, its pattern, its fields, and its decode wrapper.
+/// One encoding of an instruction: its name, its pattern, its fields, its decode wrapper, and its facts.
 #[derive(Debug)]
 pub struct Encoding<I: Isa> {
     name: &'static str,
     pattern: Pattern,
     fields: &'static [EncodingField<I>],
     decode: fn(u32) -> Decoded<Record<I>>,
+    facts: fn(u32) -> Decoded<I::Facts>,
 }
 
 impl<I: Isa> Encoding<I> {
-    /// The encoding `name` of `pattern` and `fields`, decoded by `decode`.
+    /// The encoding `name` of `pattern` and `fields`, decoded by `decode`, its words' facts given by `facts`.
     #[must_use]
     pub const fn new(
         name: &'static str,
         pattern: Pattern,
         fields: &'static [EncodingField<I>],
         decode: fn(u32) -> Decoded<Record<I>>,
+        facts: fn(u32) -> Decoded<I::Facts>,
     ) -> Self {
         Self {
             name,
             pattern,
             fields,
             decode,
+            facts,
         }
     }
 
@@ -114,6 +117,15 @@ impl<I: Isa> Encoding<I> {
     /// The [`Decode`] of an UNDEFINED or UNPREDICTABLE instance.
     pub fn decode(&self, insn: u32) -> Decoded<Record<I>> {
         (self.decode)(insn)
+    }
+
+    /// The facts of `insn`, which matches the pattern: its instruction's [`facts`](super::__private::Translation::facts)
+    /// of the instance it decodes to.
+    ///
+    /// # Errors
+    /// The [`Decode`] of an UNDEFINED or UNPREDICTABLE instance.
+    pub fn facts(&self, insn: u32) -> Decoded<I::Facts> {
+        (self.facts)(insn)
     }
 }
 

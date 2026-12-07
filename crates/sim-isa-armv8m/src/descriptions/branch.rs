@@ -4,6 +4,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::helpers::{LR, sign_extend};
+use crate::facts::{Facts, PcRelative};
 use crate::fields::{BranchOffset, Cond, FirstCond, Flag, Imm, ItMask, Register, ShouldBe, Target};
 use crate::it;
 use crate::translate::{Effects, Emitter, Flags, Interworking, cond_reads};
@@ -54,6 +55,13 @@ impl B {
             writes_pc: true,
             in_it_block: (!self.current).then_some(Unpredictable::ConditionalBranchInItBlock),
             ..Effects::default()
+        }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            pc_relative: Some(PcRelative::Branch),
+            ..Facts::reading_flags(self.effects().reads)
         }
     }
 
@@ -134,6 +142,13 @@ impl Bl {
         Effects {
             writes_pc: true,
             ..Effects::default()
+        }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            pc_relative: Some(PcRelative::Branch),
+            ..Facts::default()
         }
     }
 

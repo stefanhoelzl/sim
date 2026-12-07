@@ -1,5 +1,6 @@
-//! The translation half of `#[instruction]`: an instruction's `emit`, `effects`, and `cost`, all three, become
-//! its `Translation` implementation and a lowering per encoding; each error path at its span.
+//! The translation half of `#[instruction]`: an instruction's `emit`, `effects`, and `cost`, all three, and its `facts`
+//! where it states them become its `Translation` implementation and a lowering per encoding, and each encoding gives a
+//! word's facts; each error path at its span.
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -49,7 +50,8 @@ fn the_three_functions_become_the_translation_and_each_encoding_a_lowering() {
 
 #[test]
 fn a_translated_instruction_has_all_three_functions() {
-    let message = "an instruction has one `emit`, one `effects`, and one `cost`";
+    let message =
+        "an instruction has one `emit`, one `effects`, and one `cost`, and at most one `facts`";
     assert_eq!(
         error(&quote!(
             fn emit(&self, x: &mut Emitter) {}
@@ -63,6 +65,49 @@ fn a_translated_instruction_has_all_three_functions() {
         fn cost(&self) -> CostClass { CostClass::Alu }
     };
     assert_eq!(error(&twice), message);
+    let facts_twice = quote! {
+        fn emit(&self, x: &mut Emitter) {}
+        fn effects(&self) -> Effects { Effects }
+        fn cost(&self) -> CostClass { CostClass::Alu }
+        fn facts(&self) -> Facts { Facts }
+        fn facts(&self) -> Facts { Facts }
+    };
+    assert_eq!(error(&facts_twice), message);
+}
+
+/// The fourth function, `facts`, joins the translation where the instruction states it; each encoding gives a word's
+/// facts through a wrapper that decodes the word again, outside the lowerings, whether the instruction states them or
+/// takes the ISA's empty ones.
+#[test]
+fn the_facts_join_the_translation_and_each_encoding_gives_them() {
+    let three = quote! {
+        fn emit(&self, x: &mut Emitter) {}
+        fn effects(&self) -> Effects { Effects }
+        fn cost(&self) -> CostClass { CostClass::Alu }
+    };
+    let translation = quote!(::sim::desc::__private::Translation<Emitter, Effects, CostClass>);
+    let spaceless = |s: String| s.replace(' ', "");
+    let wrapper = quote!(|_| Nop::t1().map(|decoded| <Nop as #translation>::facts(&decoded)));
+    let wrapper = spaceless(wrapper.to_string());
+    let without = spaceless(error(&three));
+    assert!(without.contains(&wrapper), "{without}");
+    assert!(!without.contains("fnfacts"), "{without}");
+    let stated = spaceless(error(&quote! {
+        #three
+        fn facts(&self) -> Facts { Facts }
+    }));
+    assert!(stated.contains(&wrapper), "{stated}");
+    let function = spaceless(
+        quote!(
+            fn facts(&self) -> Facts {
+                Facts
+            }
+        )
+        .to_string(),
+    );
+    let lowerings = stated.find("LOWERINGS").unwrap_or(0);
+    let at = stated.find(&function).unwrap_or(usize::MAX);
+    assert!(at < lowerings, "{stated}");
 }
 
 #[test]

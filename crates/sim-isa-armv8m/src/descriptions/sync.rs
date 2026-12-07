@@ -12,6 +12,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
+use crate::facts::{self, Access, Facts, Monitor, Transfer};
 use crate::fields::{Base, Dst, Imm, Register, ShouldBe, Src};
 use crate::translate::field;
 use crate::translate::{Effects, Emitter, Extend, Offset, Rd};
@@ -21,6 +22,30 @@ use crate::{Armv8m, CostClass};
 fn address(x: &mut Emitter, n: RegNotPc, imm32: u32) -> Rd {
     let base = x.reg(n.into());
     x.address(base, Offset::Imm(imm32.cast_signed()))
+}
+
+/// The alignment of every access here, its size's (`MemA[]`, `MemO[]`).
+const ALIGN: Align = Align::Natural;
+
+/// The width of a load and whether it is exclusive.
+type Shape = (Width, bool);
+
+/// The facts of the access of `transfer` at `R[n] + imm32`, exclusive where it does `monitor` to the monitor.
+fn access(transfer: Transfer, (n, imm32): (RegNotPc, u32), monitor: Option<Monitor>) -> Facts {
+    let access = Access {
+        transfer,
+        exclusive: monitor.is_some(),
+        align: ALIGN,
+        base: facts::Base::Register(n.number()),
+        offset: facts::Offset::Immediate(imm32.cast_signed()),
+        writeback: false,
+        post: false,
+    };
+    Facts {
+        monitor,
+        ..Facts::accessing(access)
+    }
+    .with_stack()
 }
 
 /// The effects of an access.
@@ -50,16 +75,22 @@ impl Load {
         })
     }
 
-    /// The aligned load, then `R[t]`, then the monitor exclusive if `exclusive` (`SetExclusiveMonitors`
+    /// The aligned load of `width`, then `R[t]`, then the monitor exclusive if `exclusive` (`SetExclusiveMonitors`
     /// [DDI0553 rB.z §E2.1.364 p.2068]).
-    fn emit(self, x: &mut Emitter, width: Width, exclusive: bool) {
+    fn emit(self, x: &mut Emitter, (width, exclusive): Shape) {
         let a = address(x, self.n, self.imm32);
-        let data = x.load(width, Extend::Zero, Align::Natural, a);
+        let data = x.load(width, Extend::Zero, ALIGN, a);
         x.write(self.t, data);
         if exclusive {
             let monitor = field!(exclusive);
             x86!(x; mov DWORD [r14 + monitor], 1);
         }
+    }
+
+    /// The facts of the load of `width`, which sets the monitor if `exclusive`.
+    fn facts(self, (width, exclusive): Shape) -> Facts {
+        let monitor = exclusive.then_some(Monitor::Set);
+        access(Transfer::load(width), (self.n, self.imm32), monitor)
     }
 }
 
@@ -86,7 +117,12 @@ impl Store {
     fn emit(self, x: &mut Emitter, width: Width) {
         let a = address(x, self.n, self.imm32);
         let value = x.reg(self.t.into());
-        x.store(width, Align::Natural, a, value);
+        x.store(width, ALIGN, a, value);
+    }
+
+    /// The facts of the store of `width`.
+    fn facts(self, width: Width) -> Facts {
+        access(Transfer::store(width), (self.n, self.imm32), None)
     }
 }
 
@@ -109,6 +145,12 @@ impl Exclusive {
             d,
             store: Store::new(rt, rn, imm32)?,
         })
+    }
+
+    /// The facts of the store of `width`, which checks the monitor.
+    fn facts(self, width: Width) -> Facts {
+        let Store { n, imm32, .. } = self.store;
+        access(Transfer::store(width), (n, imm32), Some(Monitor::Check))
     }
 
     /// `ExclusiveMonitorsPass` [DDI0553 rB.z §E2.1.125 p.1976]: an address that isn't aligned faults UNALIGNED
@@ -138,7 +180,7 @@ impl Exclusive {
         let stores = passes(x);
         x.if_zero(stores, false, |x| {
             let value = x.reg(t.into());
-            x.store(width, Align::Natural, a, value);
+            x.store(width, ALIGN, a, value);
             status(x, d, 0);
             x86!(x; mov DWORD [r14 + monitor], 0);
         });
@@ -165,7 +207,11 @@ macro_rules! loads {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
-                    self.0.emit(x, Width::$width, $exclusive);
+                    self.0.emit(x, (Width::$width, $exclusive));
+                }
+
+                fn facts(&self) -> Facts {
+                    self.0.facts((Width::$width, $exclusive))
                 }
 
                 fn effects(&self) -> Effects {
@@ -201,11 +247,20 @@ loads! {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ldrex(Load);
 
+impl Ldrex {
+    /// A word, exclusive: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W32, true);
+}
+
 /// LDREX [DDI0553 rB.z §C2.4.87 p.687]
 #[instruction(isa = Armv8m)]
 impl Ldrex {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32, true);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -235,6 +290,10 @@ macro_rules! releases {
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width);
+                }
+
+                fn facts(&self) -> Facts {
+                    self.0.facts(Width::$width)
                 }
 
                 fn effects(&self) -> Effects {
@@ -276,6 +335,10 @@ macro_rules! exclusives {
                     self.0.emit(x, Width::$width);
                 }
 
+                fn facts(&self) -> Facts {
+                    self.0.facts(Width::$width)
+                }
+
                 fn effects(&self) -> Effects {
                     memory()
                 }
@@ -306,11 +369,20 @@ exclusives! {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Strex(Exclusive);
 
+impl Strex {
+    /// A word: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W32;
+}
+
 /// STREX [DDI0553 rB.z §C2.4.230 p.924]
 #[instruction(isa = Armv8m)]
 impl Strex {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -342,6 +414,13 @@ impl Clrex {
     fn emit(&self, x: &mut Emitter<'_>) {
         let monitor = field!(exclusive);
         x86!(x; mov DWORD [r14 + monitor], 0);
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            monitor: Some(Monitor::Clear),
+            ..Facts::default()
+        }
     }
 
     fn effects(&self) -> Effects {

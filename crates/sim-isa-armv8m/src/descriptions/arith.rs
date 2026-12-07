@@ -5,10 +5,11 @@
 
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
-use super::alu::{ArithOp, CompareOp, Second, add_second, arith, arith_effects, compare};
+use super::alu::{ArithOp, CompareOp, Second, add_second, arith, arith_effects, compare, sp_write};
 use super::emit::{shifted_by_register, writes};
 use super::helpers::SP;
 use super::{SRType, SetFlags};
+use crate::facts::{Facts, PcRelative, State};
 use crate::fields::{
     Destination, Dst, Imm, ModImm, Op, RegShiftType, Register, SBit, ShiftAmount, ShiftType,
     ShouldBe, Src, SrcDst, SrcDstPc,
@@ -88,6 +89,23 @@ impl Arith {
     fn effects(self, op: ArithOp) -> Effects {
         arith_effects(Some(op), self.second, self.setflags)
     }
+
+    /// The facts of `op`: the flags it reads, SP of the encodings of SP, which name no field for it, and a write of
+    /// SP.
+    fn facts(self, op: ArithOp) -> Facts {
+        let flags = Facts::reading_flags(self.effects(op).reads);
+        let stack = if self.n.number() == 13 {
+            State::SPSEL
+        } else {
+            State::NONE
+        };
+        Facts {
+            reads: flags.reads.or(stack),
+            sp_write: sp_write(self.d, self.second),
+            ..flags
+        }
+        .with_stack()
+    }
 }
 
 /// `n IN {13,15}`, or with `m` too: the UNPREDICTABLE registers of ADC, SBC, and RSB beside `d IN {13,15}`
@@ -124,6 +142,10 @@ impl AdcImm {
         self.0.effects(ArithOp::Adc)
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Adc)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -148,6 +170,10 @@ impl AdcReg {
 
     fn effects(&self) -> Effects {
         self.0.effects(ArithOp::Adc)
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Adc)
     }
 
     fn cost(&self) -> CostClass {
@@ -190,6 +216,10 @@ impl SbcImm {
         self.0.effects(ArithOp::Sbc)
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Sbc)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -214,6 +244,10 @@ impl SbcReg {
 
     fn effects(&self) -> Effects {
         self.0.effects(ArithOp::Sbc)
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Sbc)
     }
 
     fn cost(&self) -> CostClass {
@@ -308,6 +342,10 @@ impl SubReg {
         self.0.effects(ArithOp::Sub)
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Sub)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -386,6 +424,10 @@ impl RsbReg {
 
     fn effects(&self) -> Effects {
         self.0.effects(ArithOp::Rsb)
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Rsb)
     }
 
     fn cost(&self) -> CostClass {
@@ -467,6 +509,10 @@ impl CmpReg {
         self.0.effects()
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -512,6 +558,10 @@ impl CmnReg {
 
     fn effects(&self) -> Effects {
         self.0.effects()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(self.effects().reads)
     }
 
     fn cost(&self) -> CostClass {
@@ -568,6 +618,22 @@ impl AddSpReg {
             };
         }
         arith_effects(None, self.second, self.setflags)
+    }
+
+    /// SP, which the encodings name in no field, and a write of SP.
+    fn facts(&self) -> Facts {
+        let flags = if self.to_pc {
+            Facts::default()
+        } else {
+            Facts {
+                sp_write: sp_write(self.d, self.second),
+                ..Facts::reading_flags(self.effects().reads)
+            }
+        };
+        Facts {
+            reads: flags.reads.or(State::SPSEL),
+            ..flags
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -635,6 +701,10 @@ impl SubSpImm {
         self.0.effects(ArithOp::Sub)
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Sub)
+    }
+
     fn cost(&self) -> CostClass {
         CostClass::Alu
     }
@@ -676,6 +746,10 @@ impl SubSpReg {
 
     fn effects(&self) -> Effects {
         self.0.effects(ArithOp::Sub)
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(ArithOp::Sub)
     }
 
     fn cost(&self) -> CostClass {
@@ -720,6 +794,13 @@ impl Adr {
 
     fn effects(&self) -> Effects {
         Effects::default()
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            pc_relative: Some(PcRelative::Address),
+            ..Facts::default()
+        }
     }
 
     fn cost(&self) -> CostClass {

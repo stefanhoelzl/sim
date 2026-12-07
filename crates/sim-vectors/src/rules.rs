@@ -629,6 +629,8 @@ pub(crate) fn rule(instruction: &str, encoding: &str) -> Option<&'static Rule> {
 #[cfg(test)]
 mod dual;
 #[cfg(test)]
+mod facts;
+#[cfg(test)]
 mod functions;
 #[cfg(test)]
 mod reads;

@@ -16,6 +16,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
+use crate::facts::{Facts, State};
 use crate::fields::{Dst, Flag, Imm, MsrMask, Opaque, Register, ShouldBe, Src, SysM};
 use crate::translate::field;
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Flags, Mark, Rd, Writes};
@@ -96,6 +97,39 @@ impl Special {
     const fn apsr(self) -> bool {
         matches!(self, Self::Xpsr(sysm) if sysm & 4 == 0)
     }
+
+    /// The facts of MRS of it: the state it reads, privileged but a view of the xPSR, whose IPSR privilege hides only
+    /// in Thread mode, where it is 0. CONTROL holds nPRIV and SPSEL; MSP and PSP are banked by name, not by SPSEL.
+    const fn read(self) -> Facts {
+        let reads = match self {
+            Self::Xpsr(_) if self.apsr() => State::N
+                .or(State::Z)
+                .or(State::C)
+                .or(State::V)
+                .or(State::Q)
+                .or(State::GE),
+            Self::Basepri | Self::BasepriMax => State::BASEPRI,
+            Self::Primask | Self::Faultmask => State::MASKS,
+            Self::Control => State::SPSEL,
+            _ => State::NONE,
+        };
+        Facts {
+            privileged: !matches!(self, Self::Xpsr(_)),
+            ..Facts::reading(reads)
+        }
+    }
+
+    /// The facts of MSR of it: privileged but the APSR and the views it doesn't write; `BASEPRI_MAX` reads BASEPRI.
+    const fn write(self) -> Facts {
+        let reads = match self {
+            Self::BasepriMax => State::BASEPRI,
+            _ => State::NONE,
+        };
+        Facts {
+            privileged: !matches!(self, Self::Xpsr(_)),
+            ..Facts::reading(reads)
+        }
+    }
 }
 
 /// MRS.
@@ -135,6 +169,10 @@ impl Mrs {
             },
             ..Effects::default()
         }
+    }
+
+    fn facts(&self) -> Facts {
+        self.reg.read()
     }
 
     fn cost(&self) -> CostClass {
@@ -272,6 +310,10 @@ impl Msr {
             },
             ..Effects::default()
         }
+    }
+
+    fn facts(&self) -> Facts {
+        self.reg.write()
     }
 
     fn cost(&self) -> CostClass {
@@ -480,6 +522,14 @@ impl Cps {
             in_it_block: Some(Unpredictable::CpsInItBlock),
             mark: (!self.disable).then_some(Mark::EndsBlock),
             ..Effects::default()
+        }
+    }
+
+    /// Privileged only; it writes the masks but reads neither.
+    fn facts(&self) -> Facts {
+        Facts {
+            privileged: true,
+            ..Facts::default()
         }
     }
 

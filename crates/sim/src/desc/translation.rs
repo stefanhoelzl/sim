@@ -2,19 +2,25 @@
 //! instruction word, its effects and cost, and the function that writes its code (specs/planned/handler-tier/
 //! translator.md, specs/planned/vectors-and-speed/compile-buffers.md). The ISA names the three types in its
 //! instructions' `fn emit(&self, x: &mut X)`, `fn effects(&self) -> E`, and `fn cost(&self) -> C`; an instance
-//! writes its code through `fn(u32, &mut X)`, which decodes the word again into a value on the stack.
+//! writes its code through `fn(u32, &mut X)`, which decodes the word again into a value on the stack. An instruction
+//! may state its facts, `fn facts(&self) -> I::Facts`, which no lowering reads: each encoding gives them for a word
+//! (`Encoding::facts`), off the translator's path (specs/planned/hw-oracle/facts.md).
 
 use super::decode::Decoded;
-use super::isa::Instruction;
+use super::isa::{Instruction, Isa};
 
 /// A decoded instruction as the instruction describes it: the functions an instance of its encoding implements.
-pub trait Translation<X, E, C> {
+pub trait Translation<X, E, C>: Instruction {
     /// Writes the instance's code.
     fn emit(&self, x: &mut X);
     /// What the instance reads and writes besides its registers.
     fn effects(&self) -> E;
     /// The instance's cost class.
     fn cost(&self) -> C;
+    /// What the instance does that its fields don't say: by default the ISA's empty facts.
+    fn facts(&self) -> <Self::Isa as Isa>::Facts {
+        <Self::Isa as Isa>::Facts::default()
+    }
 }
 
 /// A decoded instance as the translator sees it, without an allocation.

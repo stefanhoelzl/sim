@@ -43,6 +43,8 @@ enum Kind {
 
 impl Isa for Probe {
     type FieldKind = Kind;
+    /// The register a word writes, 0 of a word that states none.
+    type Facts = u32;
 
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] =
         &[&<Move as Instruction>::ENTRY, &<Wide as Instruction>::ENTRY];
@@ -100,6 +102,10 @@ impl Move {
 
     fn cost(&self) -> u32 {
         1
+    }
+
+    fn facts(&self) -> u32 {
+        self.d.number()
     }
 
     #[encoding(0b01000110, Rd: R[1], Rm: R[4], Rd[3])]
@@ -168,6 +174,18 @@ fn an_encoding_gives_its_fields_and_joins_their_parts() {
     let mut out = Vec::new();
     (instance.emit())(instance.word(), &mut out);
     assert_eq!(out, [13, 10]);
+}
+
+/// An encoding gives a word's facts: those its instruction states, else the ISA's empty facts, and the decode
+/// function's verdict on a word that has no instance.
+#[test]
+fn an_encoding_gives_a_words_facts_or_the_empty_ones() {
+    let moves = &<Move as Instruction>::ENTRY.encodings()[0];
+    assert_eq!(moves.facts(0x46A5), Ok(13));
+    assert_eq!(moves.facts(0x46AF), Err(Decode::Unpredictable));
+    let wide = &<Wide as Instruction>::ENTRY.encodings()[0];
+    assert_eq!(wide.facts(0xF0F0_0123), Ok(0));
+    assert_eq!(wide.facts(0xF0F0_0000), Err(Decode::Undefined));
 }
 
 /// The lowerings decode each encoding to its instance, whose translation is the instruction's.
@@ -328,8 +346,14 @@ fn never(insn: u32) -> Decoded<Record<Probe>> {
     Err(Decode::Undefined)
 }
 
-const ANY32: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 32), &[], never);
-const ANY16: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 16), &[], never);
+/// The facts of a word that never decodes.
+fn no_facts(insn: u32) -> Decoded<u32> {
+    let _ = insn;
+    Err(Decode::Undefined)
+}
+
+const ANY32: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 32), &[], never, no_facts);
+const ANY16: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 16), &[], never, no_facts);
 static THIRTY_THREE: [Encoding<Probe>; 33] = [ANY16; 33];
 static THIRTY_TWO: [Encoding<Probe>; 32] = [ANY16; 32];
 static WIDE_EVERYWHERE: [Encoding<Probe>; 1] = [ANY32];
@@ -342,7 +366,13 @@ fn entry(encodings: &'static [Encoding<Probe>]) -> InstructionEntry<Probe> {
 /// An encoding that fixes bit `i` of the first halfword above 0xE000.
 const fn bit(i: u32) -> Encoding<Probe> {
     let bit = 0xE000 | 1 << i;
-    Encoding::new("T1", Pattern::new(bit << 16, bit << 16, 32), &[], never)
+    Encoding::new(
+        "T1",
+        Pattern::new(bit << 16, bit << 16, 32),
+        &[],
+        never,
+        no_facts,
+    )
 }
 
 static ELEVEN: [Encoding<Probe>; 11] = [
@@ -391,12 +421,12 @@ fn more_groups_than_the_tables_hold_panic() {
 #[test]
 fn the_more_specific_pattern_wins_whatever_the_order() {
     static OVERLAPPING: [Encoding<Probe>; 2] = [
-        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never),
-        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never),
+        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never, no_facts),
+        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never, no_facts),
     ];
     static REVERSED: [Encoding<Probe>; 2] = [
-        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never),
-        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never),
+        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never, no_facts),
+        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never, no_facts),
     ];
     for encodings in [&OVERLAPPING, &REVERSED] {
         let table = table16(&[&entry(encodings)]);
@@ -415,10 +445,14 @@ fn the_types_clone_and_construct_at_run_time() {
         (field.name(), field.parts(), field.kind()),
         ("Rd", &[(0, 4)][..], Kind::Register)
     );
-    let encoding = Encoding::new("T9", pattern, &[], never);
+    let encoding = Encoding::new("T9", pattern, &[], never, no_facts);
     assert_eq!(
         (encoding.name(), encoding.pattern(), encoding.fields().len()),
         ("T9", pattern, 0)
+    );
+    assert_eq!(
+        (encoding.decode(0x4600).err(), encoding.facts(0x4600)),
+        (Some(Decode::Undefined), Err(Decode::Undefined))
     );
     let built = InstructionEntry::<Probe>::new("Built", &[]);
     assert_eq!((built.name(), built.encodings().len()), ("Built", 0));

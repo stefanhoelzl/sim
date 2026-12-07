@@ -10,11 +10,23 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
 use super::helpers::SP;
+use crate::facts::{self, Access, Facts, Size, SpSource, Transfer};
 use crate::fields::{
     Base, Destination, Dst, DstPc, Flag, Hint, Imm, Index, RegList, Register, ShouldBe, Src, WbBase,
 };
-use crate::translate::{self, Effects, Emitter, Extend, Interworking, Offset, Rd};
+use crate::translate::{
+    self, Effects, Emitter, Extend, Interworking, Offset, PC_LOAD_ALIGNMENT, Rd,
+};
 use crate::{Armv8m, CostClass, Unpredictable};
+
+/// The alignment of a single load or store, `MemU[]`: none.
+const SINGLE: Align = Align::Any;
+
+/// The alignment of each word of a dual or multiple load or store, `MemA[]`: a word's.
+const SEVERAL: Align = Align::Natural;
+
+/// The width and extension of a single load.
+type Shape = (Width, Extend);
 
 /// A base register where 15 is another instruction or UNDEFINED: a SEE of the literal form, a memory hint, or the
 /// UNDEFINED base of a store.
@@ -163,6 +175,42 @@ impl Address {
             Self::Reg { .. } | Self::Literal { .. } => None,
         }
     }
+
+    /// The access of `transfer` at this address, of the alignment `align`.
+    fn access(self, transfer: Transfer, align: Align) -> Access {
+        let (base, offset, writeback, post) = match self {
+            Self::Imm(i) => (
+                facts::Base::Register(i.n.number()),
+                facts::Offset::Immediate(i.offset),
+                i.wback,
+                !i.index,
+            ),
+            Self::Reg { n, m, shift } => (
+                facts::Base::Register(n.number()),
+                facts::Offset::Index {
+                    register: m.number(),
+                    shift: u32::from(shift),
+                },
+                false,
+                false,
+            ),
+            Self::Literal { offset } => (
+                facts::Base::Pc,
+                facts::Offset::Immediate(offset),
+                false,
+                false,
+            ),
+        };
+        Access {
+            transfer,
+            exclusive: false,
+            align,
+            base,
+            offset,
+            writeback,
+            post,
+        }
+    }
 }
 
 /// The arguments of a single load: its transfer register, which may be the pc, and its address.
@@ -209,12 +257,12 @@ impl Load {
         Ok(Address::reg(n, m, imm2.value()))
     }
 
-    /// The access, then the base's writeback, then the transfer register: with writeback into it, the loaded value
-    /// stays [100230 r1p0-08 §C.11 p.126]. A load of the pc is `LoadWritePC`, its address tested where the core
-    /// doesn't execute an unaligned one.
-    fn emit(self, x: &mut Emitter, width: Width, extend: Extend) {
+    /// The access of `(width, extend)`, then the base's writeback, then the transfer register: with writeback into it,
+    /// the loaded value stays [100230 r1p0-08 §C.11 p.126]. A load of the pc is `LoadWritePC`, its address tested
+    /// where the core doesn't execute an unaligned one.
+    fn emit(self, x: &mut Emitter, (width, extend): Shape) {
         let a = self.address.emit(x);
-        let data = x.load(width, extend, Align::Any, a);
+        let data = x.load(width, extend, SINGLE, a);
         let written = self.address.offset_address(x);
         if self.to_pc {
             let at = match (self.address, written) {
@@ -240,6 +288,26 @@ impl Load {
             writes_pc: self.to_pc,
             ..Effects::default()
         }
+    }
+
+    /// The facts of the load of `(width, _)`: a load of the pc, from an address that must be a multiple of 4 where
+    /// the core doesn't execute another ([`Emitter::unless_aligned_pc_load`]), or a load into SP.
+    fn facts(self, (width, _): Shape) -> Facts {
+        let facts = Facts::accessing(self.address.access(Transfer::load(width), SINGLE));
+        let facts = if self.to_pc {
+            Facts {
+                pc_load: Some(PC_LOAD_ALIGNMENT),
+                ..facts
+            }
+        } else if self.t.number() == 13 {
+            Facts {
+                sp_write: Some(SpSource::Memory),
+                ..facts
+            }
+        } else {
+            facts
+        };
+        facts.with_stack()
     }
 }
 
@@ -280,7 +348,7 @@ impl Store {
     fn emit(self, x: &mut Emitter, width: Width) {
         let a = self.address.emit(x);
         let value = x.reg(self.t.into());
-        x.store(width, Align::Any, a, value);
+        x.store(width, SINGLE, a, value);
         if let Some((n, value)) = self.address.offset_address(x) {
             x.write(n, value);
         }
@@ -292,6 +360,12 @@ impl Store {
             case: self.case,
             ..Effects::default()
         }
+    }
+
+    /// The facts of the store of `width`.
+    fn facts(self, width: Width) -> Facts {
+        let access = self.address.access(Transfer::store(width), SINGLE);
+        Facts::accessing(access).with_stack()
     }
 }
 
@@ -325,11 +399,20 @@ fn narrow_indexed(
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrImm(Load);
 
+impl LdrImm {
+    /// A word: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W32, Extend::Zero);
+}
+
 /// LDR (immediate) [DDI0553 rB.z §C2.4.78 p.667]
 #[instruction(isa = Armv8m)]
 impl LdrImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -374,11 +457,20 @@ impl LdrImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrLit(Load);
 
+impl LdrLit {
+    /// A word: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W32, Extend::Zero);
+}
+
 /// LDR (literal) [DDI0553 rB.z §C2.4.79 p.671]
 #[instruction(isa = Armv8m)]
 impl LdrLit {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -408,11 +500,20 @@ impl LdrLit {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrReg(Load);
 
+impl LdrReg {
+    /// A word: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W32, Extend::Zero);
+}
+
 /// LDR (register) [DDI0553 rB.z §C2.4.80 p.673]
 #[instruction(isa = Armv8m)]
 impl LdrReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -442,11 +543,20 @@ impl LdrReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrbImm(Load);
 
+impl LdrbImm {
+    /// A byte, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Zero);
+}
+
 /// LDRB (immediate) [DDI0553 rB.z §C2.4.81 p.675]
 #[instruction(isa = Armv8m)]
 impl LdrbImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -480,11 +590,20 @@ impl LdrbImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrbLit(Load);
 
+impl LdrbLit {
+    /// A byte, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Zero);
+}
+
 /// LDRB (literal) [DDI0553 rB.z §C2.4.82 p.678]
 #[instruction(isa = Armv8m)]
 impl LdrbLit {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -505,11 +624,20 @@ impl LdrbLit {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrbReg(Load);
 
+impl LdrbReg {
+    /// A byte, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Zero);
+}
+
 /// LDRB (register) [DDI0553 rB.z §C2.4.83 p.680]
 #[instruction(isa = Armv8m)]
 impl LdrbReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -538,11 +666,20 @@ impl LdrbReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrhImm(Load);
 
+impl LdrhImm {
+    /// A halfword, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Zero);
+}
+
 /// LDRH (immediate) [DDI0553 rB.z §C2.4.90 p.690]
 #[instruction(isa = Armv8m)]
 impl LdrhImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -576,11 +713,20 @@ impl LdrhImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrhLit(Load);
 
+impl LdrhLit {
+    /// A halfword, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Zero);
+}
+
 /// LDRH (literal) [DDI0553 rB.z §C2.4.91 p.693]
 #[instruction(isa = Armv8m)]
 impl LdrhLit {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -601,11 +747,20 @@ impl LdrhLit {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrhReg(Load);
 
+impl LdrhReg {
+    /// A halfword, zero-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Zero);
+}
+
 /// LDRH (register) [DDI0553 rB.z §C2.4.92 p.695]
 #[instruction(isa = Armv8m)]
 impl LdrhReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Zero);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -634,11 +789,20 @@ impl LdrhReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrsbImm(Load);
 
+impl LdrsbImm {
+    /// A byte, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Sign);
+}
+
 /// LDRSB (immediate) [DDI0553 rB.z §C2.4.94 p.698]
 #[instruction(isa = Armv8m)]
 impl LdrsbImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -664,11 +828,20 @@ impl LdrsbImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrsbLit(Load);
 
+impl LdrsbLit {
+    /// A byte, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Sign);
+}
+
 /// LDRSB (literal) [DDI0553 rB.z §C2.4.95 p.700]
 #[instruction(isa = Armv8m)]
 impl LdrsbLit {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -689,11 +862,20 @@ impl LdrsbLit {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrsbReg(Load);
 
+impl LdrsbReg {
+    /// A byte, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W8, Extend::Sign);
+}
+
 /// LDRSB (register) [DDI0553 rB.z §C2.4.96 p.702]
 #[instruction(isa = Armv8m)]
 impl LdrsbReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -722,11 +904,20 @@ impl LdrsbReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrshImm(Load);
 
+impl LdrshImm {
+    /// A halfword, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Sign);
+}
+
 /// LDRSH (immediate) [DDI0553 rB.z §C2.4.98 p.705]
 #[instruction(isa = Armv8m)]
 impl LdrshImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -752,11 +943,20 @@ impl LdrshImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrshLit(Load);
 
+impl LdrshLit {
+    /// A halfword, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Sign);
+}
+
 /// LDRSH (literal) [DDI0553 rB.z §C2.4.99 p.707]
 #[instruction(isa = Armv8m)]
 impl LdrshLit {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -777,11 +977,20 @@ impl LdrshLit {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LdrshReg(Load);
 
+impl LdrshReg {
+    /// A halfword, sign-extended: the shape `emit` and `facts` read.
+    const SHAPE: Shape = (Width::W16, Extend::Sign);
+}
+
 /// LDRSH (register) [DDI0553 rB.z §C2.4.100 p.709]
 #[instruction(isa = Armv8m)]
 impl LdrshReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16, Extend::Sign);
+        self.0.emit(x, Self::SHAPE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::SHAPE)
     }
 
     fn effects(&self) -> Effects {
@@ -810,11 +1019,20 @@ impl LdrshReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrImm(Store);
 
+impl StrImm {
+    /// A word: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W32;
+}
+
 /// STR (immediate) [DDI0553 rB.z §C2.4.224 p.911]
 #[instruction(isa = Armv8m)]
 impl StrImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -862,11 +1080,20 @@ impl StrImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrReg(Store);
 
+impl StrReg {
+    /// A word: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W32;
+}
+
 /// STR (register) [DDI0553 rB.z §C2.4.225 p.914]
 #[instruction(isa = Armv8m)]
 impl StrReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W32);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -896,11 +1123,20 @@ impl StrReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrbImm(Store);
 
+impl StrbImm {
+    /// A byte: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W8;
+}
+
 /// STRB (immediate) [DDI0553 rB.z §C2.4.226 p.916]
 #[instruction(isa = Armv8m)]
 impl StrbImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -934,11 +1170,20 @@ impl StrbImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrbReg(Store);
 
+impl StrbReg {
+    /// A byte: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W8;
+}
+
 /// STRB (register) [DDI0553 rB.z §C2.4.227 p.919]
 #[instruction(isa = Armv8m)]
 impl StrbReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W8);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -967,11 +1212,20 @@ impl StrbReg {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrhImm(Store);
 
+impl StrhImm {
+    /// A halfword: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W16;
+}
+
 /// STRH (immediate) [DDI0553 rB.z §C2.4.233 p.930]
 #[instruction(isa = Armv8m)]
 impl StrhImm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -1005,11 +1259,20 @@ impl StrhImm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrhReg(Store);
 
+impl StrhReg {
+    /// A halfword: the width `emit` and `facts` read.
+    const WIDTH: Width = Width::W16;
+}
+
 /// STRH (register) [DDI0553 rB.z §C2.4.234 p.933]
 #[instruction(isa = Armv8m)]
 impl StrhReg {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.emit(x, Width::W16);
+        self.0.emit(x, Self::WIDTH);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(Self::WIDTH)
     }
 
     fn effects(&self) -> Effects {
@@ -1058,7 +1321,7 @@ impl Dual {
     /// LDRD from `first`, the address of the first word: both words staged, then the writeback of `indexed`, if
     /// any, then the two registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
     fn load(self, x: &mut Emitter, first: translate::Base, indexed: Option<Indexed>) {
-        let stage = x.load_multiple(first, 2);
+        let stage = x.load_multiple(first, 2, SEVERAL);
         if let Some((n, value)) = indexed.and_then(|i| i.offset_address(x)) {
             x.write(n, value);
             x.free(value);
@@ -1080,7 +1343,7 @@ impl Dual {
                 x.lea(a, a, k);
             }
             let value = x.reg(t.into());
-            x.store(Width::W32, Align::Natural, a, value);
+            x.store(Width::W32, SEVERAL, a, value);
         }
         if let Some((n, value)) = indexed.offset_address(x) {
             x.write(n, value);
@@ -1093,6 +1356,17 @@ impl Dual {
             case: self.case,
             ..Effects::default()
         }
+    }
+
+    /// The facts of the two words, loaded (`load`) or stored, at `address`.
+    fn facts(load: bool, address: Address) -> Facts {
+        let words = Size::Words(2);
+        let transfer = if load {
+            Transfer::Load(words)
+        } else {
+            Transfer::Store(words)
+        };
+        Facts::accessing(address.access(transfer, SEVERAL)).with_stack()
     }
 }
 
@@ -1120,6 +1394,10 @@ pub(crate) struct LdrdImm(Dual, Indexed);
 impl LdrdImm {
     fn emit(&self, x: &mut Emitter<'_>) {
         self.0.load(x, self.1.first(), Some(self.1));
+    }
+
+    fn facts(&self) -> Facts {
+        Dual::facts(true, Address::Imm(self.1))
     }
 
     fn effects(&self) -> Effects {
@@ -1159,6 +1437,10 @@ impl LdrdLit {
         self.0.load(x, translate::Base::Address(first), None);
     }
 
+    fn facts(&self) -> Facts {
+        Dual::facts(true, Address::Literal { offset: self.1 })
+    }
+
     fn effects(&self) -> Effects {
         Effects {
             unaligned: Some(Unpredictable::UnalignedLdrdLiteral),
@@ -1192,6 +1474,10 @@ pub(crate) struct StrdImm(Dual, Indexed);
 impl StrdImm {
     fn emit(&self, x: &mut Emitter<'_>) {
         self.0.store(x, self.1);
+    }
+
+    fn facts(&self) -> Facts {
+        Dual::facts(false, Address::Imm(self.1))
     }
 
     fn effects(&self) -> Effects {
@@ -1281,7 +1567,11 @@ impl Multiple {
         let registers = self.registers;
         let set_pc = registers >> 15 & 1 == 1;
         let n = self.n.number();
-        let stage = x.load_multiple(translate::Base::Reg(self.n, self.start(before)), self.count);
+        let stage = x.load_multiple(
+            translate::Base::Reg(self.n, self.start(before)),
+            self.count,
+            SEVERAL,
+        );
         let mut k = 0;
         for r in (0..15)
             .filter_map(RegNotPc::new)
@@ -1327,7 +1617,7 @@ impl Multiple {
             x.lea(a, base, offset);
             x.free(base);
             let value = x.reg(r);
-            x.store(Width::W32, Align::Natural, a, value);
+            x.store(Width::W32, SEVERAL, a, value);
             offset += 4;
         }
         if self.wback {
@@ -1357,17 +1647,52 @@ impl Multiple {
     fn count(self) -> u8 {
         u8::try_from(self.count).unwrap_or(u8::MAX)
     }
+
+    /// The facts of its words, loaded (`load`) or stored, `before` the base or from it: the base adds the words'
+    /// bytes, subtracted `before`, and a load of the pc needs a word's alignment as each word does.
+    fn facts(self, load: bool, before: bool) -> Facts {
+        let words = Size::Words(self.count);
+        let transfer = if load {
+            Transfer::Load(words)
+        } else {
+            Transfer::Store(words)
+        };
+        let access = Access {
+            transfer,
+            exclusive: false,
+            align: SEVERAL,
+            base: facts::Base::Register(self.n.number()),
+            offset: facts::Offset::Immediate(self.end(before)),
+            writeback: self.wback,
+            post: !before,
+        };
+        let pc_load = (load && self.registers >> 15 & 1 == 1).then_some(PC_LOAD_ALIGNMENT);
+        Facts {
+            pc_load,
+            ..Facts::accessing(access)
+        }
+        .with_stack()
+    }
 }
 
 /// LDM, LDMIA, LDMFD.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ldm(Multiple);
 
+impl Ldm {
+    /// From the base up: whether the words lie before the base, which `emit` and `facts` read.
+    const BEFORE: bool = false;
+}
+
 /// LDM, LDMIA, LDMFD [DDI0553 rB.z §C2.4.76 p.659]
 #[instruction(isa = Armv8m)]
 impl Ldm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.load(x, false);
+        self.0.load(x, Self::BEFORE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(true, Self::BEFORE)
     }
 
     fn effects(&self) -> Effects {
@@ -1430,11 +1755,20 @@ impl Ldm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ldmdb(Multiple);
 
+impl Ldmdb {
+    /// Below the base: whether the words lie before the base, which `emit` and `facts` read.
+    const BEFORE: bool = true;
+}
+
 /// LDMDB, LDMEA [DDI0553 rB.z §C2.4.77 p.664]
 #[instruction(isa = Armv8m)]
 impl Ldmdb {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.load(x, true);
+        self.0.load(x, Self::BEFORE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(true, Self::BEFORE)
     }
 
     fn effects(&self) -> Effects {
@@ -1472,11 +1806,20 @@ impl Ldmdb {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stm(Multiple);
 
+impl Stm {
+    /// From the base up: whether the words lie before the base, which `emit` and `facts` read.
+    const BEFORE: bool = false;
+}
+
 /// STM, STMIA, STMEA [DDI0553 rB.z §C2.4.222 p.905]
 #[instruction(isa = Armv8m)]
 impl Stm {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.store(x, false);
+        self.0.store(x, Self::BEFORE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(false, Self::BEFORE)
     }
 
     fn effects(&self) -> Effects {
@@ -1531,11 +1874,20 @@ impl Stm {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stmdb(Multiple);
 
+impl Stmdb {
+    /// Below the base: whether the words lie before the base, which `emit` and `facts` read.
+    const BEFORE: bool = true;
+}
+
 /// STMDB, STMFD [DDI0553 rB.z §C2.4.223 p.908]
 #[instruction(isa = Armv8m)]
 impl Stmdb {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.store(x, true);
+        self.0.store(x, Self::BEFORE);
+    }
+
+    fn facts(&self) -> Facts {
+        self.0.facts(false, Self::BEFORE)
     }
 
     fn effects(&self) -> Effects {
@@ -1623,7 +1975,11 @@ macro_rules! unprivileged_loads {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
-                    self.0.emit(x, Width::$width, Extend::$extend);
+                    self.0.emit(x, (Width::$width, Extend::$extend));
+                }
+
+                fn facts(&self) -> Facts {
+                    self.0.facts((Width::$width, Extend::$extend))
                 }
 
                 fn effects(&self) -> Effects {
@@ -1663,6 +2019,10 @@ macro_rules! unprivileged_stores {
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
                     self.0.emit(x, Width::$width);
+                }
+
+                fn facts(&self) -> Facts {
+                    self.0.facts(Width::$width)
                 }
 
                 fn effects(&self) -> Effects {
@@ -1711,12 +2071,70 @@ fn pld_literal(bit_21: bool) -> Decoded<()> {
     }
 }
 
-/// The memory hints, NOPs with no cache to preload: each struct, its title, and its encodings.
+/// A memory hint's address: its base and what the base adds.
+type Hinted = (facts::Base, facts::Offset);
+
+/// The facts of a memory hint's preload at `(base, offset)`, which accesses nothing.
+fn preload((base, offset): Hinted) -> Facts {
+    Facts::accessing(Access {
+        transfer: Transfer::Preload,
+        exclusive: false,
+        align: SINGLE,
+        base,
+        offset,
+        writeback: false,
+        post: false,
+    })
+    .with_stack()
+}
+
+/// The address of a memory hint's form of a base register `rn` plus `offset`; with `Rn` 15 the literal form's, whose
+/// `imm12` is the second halfword's low twelve bits `low12`, added where `add` (the form's bit 23, U of the literal
+/// form) is set ([`hint`]).
+fn hinted(rn: Base<4>, offset: facts::Offset, (add, low12): (bool, u32)) -> Hinted {
+    match RegNotPc::new(rn.number()) {
+        Some(n) => (facts::Base::Register(n.number()), offset),
+        None => (
+            facts::Base::Pc,
+            facts::Offset::Immediate(signed(low12, add)),
+        ),
+    }
+}
+
+/// The address of a literal form, `imm12` added where `add`.
+fn literal_hint(add: Flag, imm12: Imm<12>) -> Hinted {
+    let offset = signed(imm12.value(), add.is_set());
+    (facts::Base::Pc, facts::Offset::Immediate(offset))
+}
+
+/// A memory hint's index register `rm` shifted by `shift`, and the second halfword's low twelve bits.
+fn indexed_hint(shift: Imm<2>, rm: Index<4>) -> (facts::Offset, u32) {
+    let offset = facts::Offset::Index {
+        register: rm.number(),
+        shift: shift.value(),
+    };
+    (offset, shift.value() << 4 | rm.number())
+}
+
+/// A memory hint's negative immediate `imm8`, and the second halfword's low twelve bits.
+fn negative_hint(imm8: Imm<8>) -> (facts::Offset, u32) {
+    let offset = facts::Offset::Immediate(signed(imm8.value(), false));
+    (offset, 0xC00 | imm8.value())
+}
+
+/// A memory hint's positive immediate `imm12`, and the second halfword's low twelve bits.
+fn positive_hint(imm12: Imm<12>) -> (facts::Offset, u32) {
+    let offset = facts::Offset::Immediate(signed(imm12.value(), true));
+    (offset, imm12.value())
+}
+
+/// The memory hints, NOPs with no cache to preload, each holding the address it names, none for a reserved hint of no
+/// address: each struct, its title, and its encodings.
 macro_rules! memory_hints {
     ($($ty:ident, $doc:tt, { $($encoding:tt)* };)*) => {
         $(
             #[derive(Clone, Copy, Debug)]
-            pub(crate) struct $ty;
+            pub(crate) struct $ty(Option<Hinted>);
 
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
@@ -1724,6 +2142,10 @@ macro_rules! memory_hints {
                 /// Nothing but its cycles.
                 fn emit(&self, x: &mut Emitter<'_>) {
                     let _ = x;
+                }
+
+                fn facts(&self) -> Facts {
+                    self.0.map_or_else(Facts::default, preload)
                 }
 
                 fn effects(&self) -> Effects {
@@ -1744,56 +2166,55 @@ memory_hints! {
     PldLit, "PLD (literal) [DDI0553 rB.z §C2.4.139 p.787]", {
         #[encoding(0b11111000, U: Flag[1], 0b0, z: ShouldBe<0>[1], 0b11111, 0b1111, imm12: Imm<12>[12])]
         fn t1(U: Flag, z: ShouldBe<0>, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (U, imm12);
-            pld_literal(!z.holds()).map(|()| Self)
+            pld_literal(!z.holds()).map(|()| Self(Some(literal_hint(U, imm12))))
         }
     };
     PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
         /// Rn 15 is the literal form, the more specific pattern.
         #[encoding(0b1111100010, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
         fn t1(W: Flag, Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (W, Rn, imm12);
-            Ok(Self)
+            let _ = W;
+            let (offset, low12) = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
         }
 
         #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn t2(W: Flag, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let _ = imm8;
-            hint(W.is_set(), Rn, None).map(|()| Self)
+            let (offset, low12) = negative_hint(imm8);
+            hint(W.is_set(), Rn, None).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
         }
     };
     PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
         #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b000000, shift: Imm<2>[2], Rm: Index<4>[4])]
         fn t1(W: Flag, Rn: Base<4>, shift: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let _ = shift;
-            hint(W.is_set(), Rn, Some(Rm)).map(|()| Self)
+            let (offset, low12) = indexed_hint(shift, Rm);
+            hint(W.is_set(), Rn, Some(Rm)).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
         }
     };
     PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
         /// Rn 15 is the literal form T3, the more specific pattern.
         #[encoding(0b111110011001, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
         fn t1(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (Rn, imm12);
-            Ok(Self)
+            let (offset, low12) = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
         }
 
         #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn t2(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let _ = imm8;
-            hint(false, Rn, None).map(|()| Self)
+            let (offset, low12) = negative_hint(imm8);
+            hint(false, Rn, None).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
         }
 
         #[encoding(0b11111001, U: Flag[1], 0b0011111, 0b1111, imm12: Imm<12>[12])]
         fn t3(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (U, imm12);
-            Ok(Self)
+            Ok(Self(Some(literal_hint(U, imm12))))
         }
     };
     PliReg, "PLI (register) [DDI0553 rB.z §C2.4.143 p.793]", {
         #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
         fn t1(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let _ = imm2;
-            hint(false, Rn, Some(Rm)).map(|()| Self)
+            let (offset, low12) = indexed_hint(imm2, Rm);
+            hint(false, Rn, Some(Rm)).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
         }
     };
     ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {
@@ -1802,7 +2223,7 @@ memory_hints! {
         #[encoding(0b10111111, hint: Hint[4], 0b0000)]
         fn t1(hint: Hint) -> Decoded<Self> {
             let _ = hint;
-            Ok(Self)
+            Ok(Self(None))
         }
 
         /// A 32-bit hint other than NOP, YIELD, WFE, WFI, SEV, CSDB; also those of the absent PACBTI and RAS
@@ -1810,35 +2231,35 @@ memory_hints! {
         #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, hint: Hint[8])]
         fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>, hint: Hint) -> Decoded<Self> {
             let _ = (z1, z2, z3, hint);
-            Ok(Self)
+            Ok(Self(None))
         }
 
-        /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520].
+        /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520]: a preload's address.
         #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
         fn register(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let _ = (Rn, imm2, Rm);
-            Ok(Self)
+            let (offset, low12) = indexed_hint(imm2, Rm);
+            Ok(Self(Some(hinted(Rn, offset, (false, low12)))))
         }
 
         /// LDRSH (immediate) T2's negative offset with Rt 15 [DDI0553 rB.z §C2.3.7.10 p.520].
         #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn negative(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let _ = (Rn, imm8);
-            Ok(Self)
+            let (offset, low12) = negative_hint(imm8);
+            Ok(Self(Some(hinted(Rn, offset, (false, low12)))))
         }
 
-        /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521].
+        /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521]; Rn 15 is the literal form, the more
+        /// specific pattern.
         #[encoding(0b111110011011, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
         fn positive(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (Rn, imm12);
-            Ok(Self)
+            let (offset, low12) = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
         }
 
         /// LDRSH (literal) with Rt 15 [DDI0553 rB.z §C2.3.7.14 p.522].
         #[encoding(0b11111001, U: Flag[1], 0b0111111, 0b1111, imm12: Imm<12>[12])]
         fn literal(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
-            let _ = (U, imm12);
-            Ok(Self)
+            Ok(Self(Some(literal_hint(U, imm12))))
         }
     };
 }

@@ -33,80 +33,80 @@ valgrind = "valgrind-3.22.0"
 
 [benchmarks."coremark"]
 generated = 14407989
-rust = 2498108
+rust = 2513133
 
 [benchmarks."aha-mont64"]
 generated = 10850048
-rust = 40383
+rust = 40606
 
 [benchmarks."crc32"]
 generated = 16372925
-rust = 20452
+rust = 20512
 
 [benchmarks."cubic"]
 generated = 17601496
-rust = 33744
+rust = 33858
 
 [benchmarks."edn"]
 generated = 17932341
-rust = 35064
+rust = 35176
 
 [benchmarks."huffbench"]
 generated = 12493108
-rust = 34355
+rust = 34457
 
 [benchmarks."matmult-int"]
 generated = 19133748
-rust = 35771
+rust = 35897
 
 [benchmarks."minver"]
 generated = 15760696
-rust = 36808
+rust = 36918
 
 [benchmarks."nbody"]
 generated = 11155251
-rust = 17043
+rust = 17083
 
 [benchmarks."nettle-aes"]
 generated = 15606044
-rust = 39544
+rust = 39688
 
 [benchmarks."nettle-sha256"]
 generated = 11386007
-rust = 35172
+rust = 35284
 
 [benchmarks."nsichneu"]
 generated = 15993430
-rust = 41174
+rust = 41305
 
 [benchmarks."picojpeg"]
 generated = 16814126
-rust = 39215
+rust = 39347
 
 [benchmarks."qrduino"]
 generated = 13621278
-rust = 38256
+rust = 38368
 
 [benchmarks."sglib-combined"]
 generated = 14566309
-rust = 25007
+rust = 25087
 
 [benchmarks."slre"]
 generated = 14322941
-rust = 21994
+rust = 22054
 
 [benchmarks."st"]
 generated = 14517888
-rust = 47596
+rust = 47809
 
 [benchmarks."statemate"]
 generated = 9885040
-rust = 35831
+rust = 35955
 
 [benchmarks."ud"]
 generated = 15163125
-rust = 30370
+rust = 30502
 
 [benchmarks."wikisort"]
 generated = 10599110
-rust = 28635
+rust = 28707

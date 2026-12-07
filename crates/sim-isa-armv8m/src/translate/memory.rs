@@ -15,6 +15,10 @@ use super::Site;
 use super::emitter::{Emitter, Rd, asm, mov};
 use crate::{Exception, Resolution, Unpredictable};
 
+/// The alignment in bytes of the address a load of the pc needs where the core doesn't execute another
+/// ([`Emitter::unless_aligned_pc_load`], `Unpredictable::UnalignedPcLoad`): a word's.
+pub(crate) const PC_LOAD_ALIGNMENT: u32 = 4;
+
 /// How a load of a byte or a halfword fills the word: `ZeroExtend` or `SignExtend` [DDI0553 rB.z §E2.1.417 p.2085,
 /// §E2.1.382 p.2074].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +158,8 @@ impl Emitter<'_> {
 
     /// The value of `width` at the address in `addr`, which is rax, filled as `extend` says, in rax, the only scratch
     /// register in use after it. An instruction's address is its first scratch register ([`Emitter::address`]).
+    // Inlined into the loads' emits: called, it costs CoreMark's compile 4 200 host instructions (./x bench).
+    #[inline]
     pub(crate) fn load(&mut self, width: Width, extend: Extend, align: Align, addr: Rd) -> Rd {
         let in_rax = (addr.host() == HostReg::Rax).then_some(());
         #[expect(
@@ -208,9 +214,9 @@ impl Emitter<'_> {
         self.after_access(false);
     }
 
-    /// Loads the `count` words, at most 16, from `base` on into a stage, each aligned, every access before any register
-    /// write; [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
-    pub(crate) fn load_multiple(&mut self, base: Base, count: u32) -> Stage {
+    /// Loads the `count` words, at most 16, from `base` on into a stage, each of the alignment `align`, every access before
+    /// any register write; [`Emitter::staged`] reads them, [`Emitter::unstage`] ends the stage.
+    pub(crate) fn load_multiple(&mut self, base: Base, count: u32, align: Align) -> Stage {
         self.before_access();
         let stage = self.out.stage();
         for k in 0..count {
@@ -225,7 +231,7 @@ impl Emitter<'_> {
                     asm!(self; mov eax, address);
                 }
             }
-            self.load_value(Width::W32, Extend::Zero, Align::Natural);
+            self.load_value(Width::W32, Extend::Zero, align);
             asm!(self; mov DWORD [rsp + at], eax);
             self.after_access(false);
         }
@@ -260,7 +266,8 @@ impl Emitter<'_> {
             return;
         }
         let label = self.out.cold_label();
-        asm!(self ; test Rd(addr.id()), 3 ; jnz =>label.label());
+        let low = (PC_LOAD_ALIGNMENT - 1).cast_signed();
+        asm!(self ; test Rd(addr.id()), low ; jnz =>label.label());
         // Outside an IT block, ITSTATE 0 advances to 0.
         let next_it = self.itstate.advance().bits();
         self.push_cold(Cold::UnalignedPcLoad {

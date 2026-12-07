@@ -6,6 +6,7 @@ struct TestIsa;
 
 impl Isa for TestIsa {
     type FieldKind = ();
+    type Facts = ();
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &[&<Probe as Instruction>::ENTRY];
 
     fn length(_: u16) -> Width {

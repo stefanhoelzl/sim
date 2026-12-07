@@ -1,7 +1,7 @@
 error: the pattern of `t1` has 31 bits; an encoding has 16 or 32
-  --> tests/compile/fail/desc_pattern_31_bits.rs:62:8
+  --> tests/compile/fail/desc_pattern_31_bits.rs:63:8
    |
-62 |     fn t1(d: R, n: R, v: Imm<8>) -> Decoded<Self> {
+63 |     fn t1(d: R, n: R, v: Imm<8>) -> Decoded<Self> {
    |        ^^
 
 warning: unused imports: `Decode` and `Decoded`

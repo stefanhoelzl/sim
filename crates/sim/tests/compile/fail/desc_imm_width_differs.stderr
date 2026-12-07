@@ -1,12 +1,12 @@
 error[E0277]: `Imm<4>` is no field type of `TestIsa` of 8 bits
-  --> tests/compile/fail/desc_imm_width_differs.rs:61:60
+  --> tests/compile/fail/desc_imm_width_differs.rs:62:60
    |
-61 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v: Imm<4>[8], 0b00000000)]
+62 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v: Imm<4>[8], 0b00000000)]
    |                                                            ^^^^^^ a field of 8 bits
    |
 help: the trait `Field<TestIsa, 8>` is not implemented for `Imm<4>`
       but trait `Field<TestIsa, 4>` is implemented for it
-  --> tests/compile/fail/desc_imm_width_differs.rs:32:1
+  --> tests/compile/fail/desc_imm_width_differs.rs:33:1
    |
-32 | impl<const N: u32> Field<TestIsa, N> for Imm<N> {
+33 | impl<const N: u32> Field<TestIsa, N> for Imm<N> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

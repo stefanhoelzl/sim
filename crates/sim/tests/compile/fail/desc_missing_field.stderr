@@ -1,5 +1,5 @@
 error[E0063]: missing field `value` in initializer of `Probe`
-  --> tests/compile/fail/desc_missing_field.rs:64:12
+  --> tests/compile/fail/desc_missing_field.rs:65:12
    |
-64 |         Ok(Self { d: RegNotPc::new(d.0).ok_or(Decode::Unpredictable)?, n: Reg::new(n.0) })
+65 |         Ok(Self { d: RegNotPc::new(d.0).ok_or(Decode::Unpredictable)?, n: Reg::new(n.0) })
    |            ^^^^ missing `value`

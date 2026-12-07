@@ -9,6 +9,11 @@ pub trait Isa: Sized + 'static {
     /// its field types.
     type FieldKind: Copy + core::fmt::Debug + 'static;
 
+    /// What a word does that its fields don't say, as the ISA states it: the type of each instruction's
+    /// [`facts`](super::__private::Translation::facts), whose `Default` is the empty facts of an instruction that
+    /// states none.
+    type Facts: Copy + core::fmt::Debug + Default + 'static;
+
     /// Every instruction, as `#[instruction]` gives its entry.
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>];
 

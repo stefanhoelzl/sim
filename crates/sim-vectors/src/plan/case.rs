@@ -186,7 +186,7 @@ impl Plan<'_> {
     }
 
     /// The shift of the index of the word of `f`.
-    fn shift(&self, f: Fields) -> u32 {
+    pub(crate) fn shift(&self, f: Fields) -> u32 {
         let table = self.rule.instruction.starts_with("TB");
         f.get(if table { 'H' } else { 'i' })
     }
@@ -321,7 +321,7 @@ pub(super) const fn aligned(base: u32, added: u32, own_index: bool) -> u32 {
 /// The immediate offset of a load's or store's address of `rule` in the word of `f`, 0 of none [DDI0553 rB.z §C2.4, each
 /// instruction's "Decode for this encoding"]: post-indexed none; U its sign; words for the dual, exclusive, and 16-bit forms
 /// of words, halfwords for those of halfwords.
-pub(super) fn immediate_offset(rule: &Rule, f: Fields) -> u32 {
+pub(crate) fn immediate_offset(rule: &Rule, f: Fields) -> u32 {
     let name = rule.instruction;
     let imm = f.get('i');
     let letters = |c: char| rule.pattern.contains(c);

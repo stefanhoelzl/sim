@@ -1,9 +1,10 @@
 //! `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[encoding]` decode functions become the
-//! `Instruction` implementation, its entry of the ISA's decode tables; its `emit`, `effects`, and `cost` the
-//! translator's `Translation` of an instance, with a lowering per encoding. Each encoding's wrapper gives each of the
-//! pattern's fields its type's value of its bits, joined in pattern order, and calls the decode function; the entry
-//! lists the fields, each its name, its parts, and its type's kind. An encoding whose pattern or parameters are wrong
-//! stays out of the entry: its own `#[encoding]` reports it.
+//! `Instruction` implementation, its entry of the ISA's decode tables; its `emit`, `effects`, and `cost`, and its
+//! `facts` where it states them, the translator's `Translation` of an instance, with a lowering per encoding. Each
+//! encoding's wrapper gives each of the pattern's fields its type's value of its bits, joined in pattern order, and
+//! calls the decode function; the entry lists the fields, each its name, its parts, and its type's kind, and gives a
+//! word's facts through a second wrapper, which decodes the word again, off the lowerings. An encoding whose pattern or
+//! parameters are wrong stays out of the entry: its own `#[encoding]` reports it.
 
 use proc_macro2::{Literal, Span, TokenStream};
 use quote::quote;
@@ -29,11 +30,12 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .iter()
         .filter_map(|f| pattern_of(f).map(|pattern| (f, pattern)))
         .collect();
+    let traits = traits(&translation)?;
     let entries: Vec<TokenStream> = patterns
         .iter()
-        .map(|(f, pattern)| entry((&owner, &isa), f, pattern))
+        .map(|(f, pattern)| entry((&owner, &isa, &traits), f, pattern))
         .collect();
-    let translated = translated((&owner, &isa), &translation, &patterns)?;
+    let translated = translated((&owner, &isa, &traits), &translation, &patterns);
     let title = title(&item.attrs).unwrap_or_else(|| quote!(#owner).to_string());
     Ok(quote! {
         #item
@@ -95,13 +97,14 @@ fn has(attrs: &[Attribute], name: &str) -> bool {
 }
 
 /// The names of an instruction's functions, which go into its `Translation` implementation.
-const TRANSLATION: [&str; 3] = ["emit", "effects", "cost"];
+const TRANSLATION: [&str; 4] = ["emit", "effects", "cost", "facts"];
 
-/// An instruction's `emit`, `effects`, and `cost`.
+/// An instruction's `emit`, `effects`, and `cost`, and its `facts` if it states them.
 struct Translated {
     emit: ImplItemFn,
     effects: ImplItemFn,
     cost: ImplItemFn,
+    facts: Option<ImplItemFn>,
 }
 
 /// The encodings, which stay in the impl, and the translation's functions, taken out.
@@ -120,7 +123,7 @@ fn split(item: &mut ItemImpl) -> syn::Result<(Vec<ImplItemFn>, Translated)> {
             other => {
                 return err(
                     other.span(),
-                    "an instruction's `impl` holds its `emit`, `effects`, `cost`, and `#[encoding]` functions",
+                    "an instruction's `impl` holds its `emit`, `effects`, `cost`, `facts`, and `#[encoding]` functions",
                 );
             }
         }
@@ -138,18 +141,24 @@ fn split(item: &mut ItemImpl) -> syn::Result<(Vec<ImplItemFn>, Translated)> {
     Ok((encodings, translation))
 }
 
-/// The three functions of an instruction.
+/// The three functions of an instruction, and its `facts` if it states them.
 fn translated_fns(item: &ItemImpl, fns: &[ImplItemFn]) -> syn::Result<Translated> {
     let take = |name: &str| fns.iter().find(|f| f.sig.ident == name).cloned();
+    let facts = take("facts");
     match (take("emit"), take("effects"), take("cost")) {
-        (Some(emit), Some(effects), Some(cost)) if fns.len() == 3 => Ok(Translated {
-            emit,
-            effects,
-            cost,
-        }),
+        (Some(emit), Some(effects), Some(cost))
+            if fns.len() == 3 + usize::from(facts.is_some()) =>
+        {
+            Ok(Translated {
+                emit,
+                effects,
+                cost,
+                facts,
+            })
+        }
         _ => err(
             item.self_ty.span(),
-            "an instruction has one `emit`, one `effects`, and one `cost`",
+            "an instruction has one `emit`, one `effects`, and one `cost`, and at most one `facts`",
         ),
     }
 }
@@ -177,25 +186,40 @@ fn returned(f: &ImplItemFn) -> syn::Result<Type> {
     }
 }
 
-/// The `Translation` and `Lowered` implementations of `owner` of `isa`: its three functions and a lowering per
-/// encoding.
+/// The types of an instruction's translation: its emitter, its effects, and its cost class.
+struct Traits {
+    x: Type,
+    e: Type,
+    c: Type,
+}
+
+/// The types of `t`'s functions.
+fn traits(t: &Translated) -> syn::Result<Traits> {
+    Ok(Traits {
+        x: emitter(&t.emit)?,
+        e: returned(&t.effects)?,
+        c: returned(&t.cost)?,
+    })
+}
+
+/// The path of `owner`'s `Translation` of `traits`.
+fn translation_of(owner: &Type, Traits { x, e, c }: &Traits) -> TokenStream {
+    quote!(<#owner as ::sim::desc::__private::Translation<#x, #e, #c>>)
+}
+
+/// The `Translation` and `Lowered` implementations of `owner` of `isa`: its functions and a lowering per encoding.
 fn translated(
-    (owner, isa): (&Type, &Type),
+    (owner, isa, traits): (&Type, &Type, &Traits),
     t: &Translated,
     patterns: &[(&ImplItemFn, Pattern)],
-) -> syn::Result<TokenStream> {
-    let (x, e, c) = (emitter(&t.emit)?, returned(&t.effects)?, returned(&t.cost)?);
-    let (emit, effects, cost) = (&t.emit, &t.effects, &t.cost);
-    let traits = quote!(#x, #e, #c);
-    let translation = quote!(<#owner as ::sim::desc::__private::Translation<#traits>>);
+) -> TokenStream {
+    let Traits { x, e, c } = traits;
+    let (emit, effects, cost, facts) = (&t.emit, &t.effects, &t.cost, &t.facts);
+    let translation = translation_of(owner, traits);
     let lowerings = patterns.iter().map(|(f, pattern)| {
         let name = &f.sig.ident;
         let extracts = extracts(pattern, isa);
-        let insn = if pattern.fields.is_empty() {
-            quote!(_)
-        } else {
-            quote!(insn)
-        };
+        let insn = word(pattern);
         // The word decodes again where the instance is written, into a value on the stack: no allocation; it decoded
         // before, to the instance (redecode-succeeds).
         quote! {{
@@ -217,16 +241,17 @@ fn translated(
         }}
     });
     let lowered = quote!(fn(u32, &mut #x), #e, #c);
-    Ok(quote! {
-        impl ::sim::desc::__private::Translation<#traits> for #owner {
+    quote! {
+        impl ::sim::desc::__private::Translation<#x, #e, #c> for #owner {
             #emit
             #effects
             #cost
+            #facts
         }
         impl ::sim::desc::__private::Lowered<#lowered> for #owner {
             const LOWERINGS: &'static [::sim::desc::__private::Lowering<#lowered>] = &[#(#lowerings),*];
         }
-    })
+    }
 }
 
 /// The expressions that give `pattern`'s fields from `insn`, in order: each its type's value of its bits, the ISA
@@ -345,8 +370,13 @@ fn pattern_of(f: &ImplItemFn) -> Option<Pattern> {
     Some(pattern)
 }
 
-/// The `Encoding` of `f` of the instruction `owner` of `isa`: its name, its pattern, its fields, and its wrapper.
-fn entry((owner, isa): (&Type, &Type), f: &ImplItemFn, pattern: &Pattern) -> TokenStream {
+/// The `Encoding` of `f` of the instruction `owner` of `isa` translated by `traits`: its name, its pattern, its
+/// fields, its wrapper, and the wrapper of its facts.
+fn entry(
+    (owner, isa, traits): (&Type, &Type, &Traits),
+    f: &ImplItemFn,
+    pattern: &Pattern,
+) -> TokenStream {
     let (mask, value, bits) = (
         pattern.mask,
         pattern.value,
@@ -356,11 +386,8 @@ fn entry((owner, isa): (&Type, &Type), f: &ImplItemFn, pattern: &Pattern) -> Tok
     let length = pattern.bits / 8;
     let name = &f.sig.ident;
     let label = name.to_string().to_uppercase();
-    let insn = if pattern.fields.is_empty() {
-        quote!(_)
-    } else {
-        quote!(insn)
-    };
+    let insn = word(pattern);
+    let translation = translation_of(owner, traits);
     quote! {
         ::sim::desc::__private::Encoding::new(
             #label,
@@ -370,6 +397,16 @@ fn entry((owner, isa): (&Type, &Type), f: &ImplItemFn, pattern: &Pattern) -> Tok
                 &<#owner as ::sim::desc::Instruction>::ENTRY,
                 #length,
             )),
+            |#insn| #owner::#name(#(#extracts),*).map(|decoded| #translation::facts(&decoded)),
         )
+    }
+}
+
+/// The parameter of a wrapper of `pattern`'s encoding: the word, or `_` where the pattern has no field to extract.
+fn word(pattern: &Pattern) -> TokenStream {
+    if pattern.fields.is_empty() {
+        quote!(_)
+    } else {
+        quote!(insn)
     }
 }

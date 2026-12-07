@@ -1,7 +1,7 @@
 error: a later part of the field `v` has no type: `v[width]`
-  --> tests/compile/fail/desc_later_part_typed.rs:61:74
+  --> tests/compile/fail/desc_later_part_typed.rs:62:74
    |
-61 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v: Imm<8>[4], v: Imm<8>[4], 0b00000000)]
+62 |     #[sim::desc::encoding(0b11111110, d: R[4], n: R[4], v: Imm<8>[4], v: Imm<8>[4], 0b00000000)]
    |                                                                          ^^^
 
 warning: unused imports: `Decode` and `Decoded`

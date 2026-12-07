@@ -65,7 +65,7 @@ pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 use memory::Cold;
-pub(crate) use memory::{Base, Extend};
+pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
 
 use core::mem::offset_of;
 use core::num::NonZeroUsize;

@@ -1,7 +1,7 @@
 error: the parameters are the pattern's fields in order: `d, n, v`
-  --> tests/compile/fail/desc_parameters_differ.rs:62:11
+  --> tests/compile/fail/desc_parameters_differ.rs:63:11
    |
-62 |     fn t1(n: R, d: R, v: Imm<8>) -> Decoded<Self> {
+63 |     fn t1(n: R, d: R, v: Imm<8>) -> Decoded<Self> {
    |           ^
 
 warning: unused imports: `Decode` and `Decoded`
