@@ -1,52 +1,52 @@
-# Feature 3c: the plan from the decoder
+# Feature 3c2: the plan from the decoder
 
-Status: agreed by the human (2026-12-07); rewritten after [3a](typed-fields.md) and [3b](facts.md).
+Status: agreed by the human (2026-12-07); after its design read, [3c1](plan-columns.md) takes the columns, and this
+note keeps the rest.
 Milestone: [hw-oracle](README.md).
 
 ## Goal
-The vector generator takes the ISA from `sim-isa-armv8m` alone: the encodings and their typed fields from the decode
-tables (`Encoding::fields()`, 3a), what a word does from its facts (`Encoding::facts`, 3b), and the values to test
-from the test values of each field type (crates/sim-vectors/src/plan/typed.rs, 3a). The rules' semantic parts go;
-what stays is test design, in hints. Done when a comparison run shows every pair and triple today's plan shows still
-shown, or each loss explained to the human; every class is recorded on the board with `record --verify` finding no
-difference; the ISA tests pass; and `./x gate` passes.
+The vector generator takes the ISA from `sim-isa-armv8m` alone. On 3c1's plan, the rules' last semantic parts go:
+which words stand, the UNPREDICTABLE edges, and the letter names. Done when a comparison of the plan before and after
+shows every pair and triple still shown, or each loss explained to the human; every class is recorded on the board
+with `record --all --verify` finding no difference; the ISA tests pass; and `./x gate` passes.
 
-## What changes in the plan
-- **Fields and values.** `Plan::new` (crates/sim-vectors/src/plan.rs:156-180) builds its columns from the fields in
-  pattern order, each field's levels from its type's test values instead of the rule's letters and kinds
-  (rules.rs:182-223). The column names keep the rule letters' names through 3a's map from letter to field, so pairs
-  and triples compare one to one.
-- **Which words stand.** A word stands where the decode tables give its encoding and `__private::verdict` gives an
-  instruction for its place in an IT block (lib.rs:156-181), instead of the rules' `forbids`, `in_it`, and
-  `writes_pc` (cases.rs:90-97). The rule's per-field pruning (rules/choose.rs) becomes the filter on whole words.
-- **Roles and state.** The base, index, target, monitor, pc load, SP write, offset, alignment, and implicit state come
-  from the facts (3b), replacing `Rule.roles`, the rulings, `Rule.state`, and the nine name keys (plan.rs:263-266,
-  374, 379, 464, 478, 536; triples.rs:27, 49; case.rs:175, 190, 322-354; others.rs:14).
-- **Hints**, keyed by instruction and encoding name, hold the test design no fact or type gives: the operand value
-  lists, the chosen edges (WIDTH, MSB, AT_LEAST_ONE and _TWO, BASE_LOWEST), the corners (SMLAD), `fix`, the
-  "decrement before" offset of -8, the monitor addresses `MIDDLE` and `ELSEWHERE`, the column choices, MSR's
-  SYSm-to-state triples, and MOV (immediate) T1's conditions row.
-- **Deleted:** the rule table's patterns, functions, kinds, roles, rulings, state, `foreign` (but where the decoder
-  lacks the instruction: TT, BXNS, VLLDM), and the name keys; the tests that compared rules with the decoder and the
-  translator (rules/tests.rs, rules/typed.rs, rules/facts.rs, rulings.rs, dual.rs, functions.rs), since the plan reads
-  the decoder itself; rules/reads.rs stays as the check of the declared reads.
+## The design
+- **Which words stand.** A word stands where the decode tables give its encoding and `__private::verdict` at a
+  word-aligned pc and its place in an IT block is not UNPREDICTABLE (crates/sim-isa-armv8m/src/lib.rs:156-181), so
+  the UNDEFINED words the plan tests today (PC_BASE, DUAL_UNDEFINED, P = W = 0; the `it-undefined-*` rows,
+  others.rs:48-52, 124-128) stay. `pc_aligned` (plan.rs:332) becomes "UNPREDICTABLE at the pc plus 2". The rules'
+  `functions`, `in_it`, and `writes_pc` go. The standing predicate is one function, which feature 4 bypasses for its
+  rows.
+- **The pruning, measured first.** Without the rules' per-field functions (rules/choose.rs:141-222) the plan filters
+  whole words, which multiplies the candidates (LDRD about 13 400 against about 3 800) and lets the covering's
+  rotations land on words that don't stand (plan/cover.rs:243-263, 392-424). A spike on the five largest encodings
+  measures it against the target: no plan test over 100 ms of CPU, `./x vectors inputs --class all` within twice
+  today's 0.32 s. If it misses, the decoder prunes per field, and the note comes back to the human.
+- **The UNPREDICTABLE edges from the decoder.** WIDTH, MSB, AT_LEAST_ONE and _TWO, and BASE_LOWEST
+  (rules/table.rs:147-297) become the values where the verdict changes, the plan probing a field's values given the
+  fields before it (the human, 2026-12-07).
+- **Decoder names.** Columns, levels, and the triple rows' ids take the decoder's field names (the human,
+  2026-12-07): about 7 400 ids change once, and the record runs anyway.
+- **Deleted:** `Rule.pattern`, `functions`, `in_it`, `writes_pc`, and `kinds`; the rules' tests that compared them
+  with the decoder (rules/tests.rs, rules/typed.rs, rules/facts.rs, rulings.rs, dual.rs, functions.rs, choose.rs and
+  table.rs tests); rules/reads.rs stays, its registration moved out of `mod rules`. Docs that describe rules:
+  tests/vectors/README.md:9-11, 122-166, specs/architecture/testing.md:91-95,
+  crates/sim-isa-armv8m/tests/isa/main.rs:21, and the module docs.
+- **Crate interfaces.** The generator reads `__private::verdict` and `sim::desc::__private`; their docs say so
+  (lib.rs:156).
 
 ## How "done" is shown
-- **The comparison.** Before the rules go, the author runs today's plan and the new one side by side and lists, per
-  encoding, every pair and triple today's shows and the new one doesn't, and every row the new one adds (for example
-  the P = W = 0 words the decoder calls UNDEFINED, memory.rs:302-304). The list goes to the human: each loss with its
-  reason, each addition as an inputs change.
+- **The comparison.** Before the rules' parts go, the author runs the plan before and after side by side and writes,
+  per encoding, every pair and triple lost and every row added, with its cause, into a file beside this note; it goes
+  to the human. BarrierOption's own values (typed-fields.md "Risks") are the human's choice with it.
 - **The board.** The new inputs are recorded with `record --all --verify`, and the ISA tests run on them; where the
   simulator differs from the board on a new word, the model changes, as `nocp` did, and a larger change goes to the
   human.
-- **BarrierOption** gets its own values or stays a plain immediate (typed-fields.md "Risks"): the human's choice with
-  the comparison.
+- The tests others wrote that 3c2 changes or deletes, handed over by the lead (AGENTS.md rule 3).
 
 ## Public API
-None: the inputs' format and ids stay; the inputs' contents change only as the comparison lists.
+None: the inputs' format stays; their contents and the triple rows' ids change as the comparison lists.
 
 ## Risks
 - The plan selects tests from the code it tests; the board decides every outcome, and the backlog's `A-vectors-fuzz`
   covers what the plan can't see.
-- The comparison may show losses no field type or fact can restore without a hint carrying ISA semantics; each goes
-  to the human.

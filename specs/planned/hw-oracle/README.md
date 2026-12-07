@@ -82,7 +82,8 @@ Proposed; each design note may split or merge them.
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
 | 3a | [Typed fields](typed-fields.md) ([the table](typed-fields-table.md)): each field of an `#[encoding]` pattern carries a type the ISA defines, with its role; fields join bits across the encoding | the rules' fields and value classes; `inputs/` byte-identical | done (gate passed on b227b19f1's tree, 2666df517) |
 | 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | done (gate passed on 27a29b1b5's tree, ab89b9882) |
-| 3c | [The plan from the decoder](plan-from-decoder.md): the plan reads 3a and 3b, the rules shrink to hints, the coverage comparison, the deletions, every class recorded again on the board | the board; the comparison | in progress |
+| 3c1 | [The plan's columns](plan-columns.md) from 3a's fields, 3b's facts, and hints of test design; the rules keep only which words stand | `inputs/` byte-identical but for accepted differences | in progress |
+| 3c2 | [The plan from the decoder](plan-from-decoder.md): which words stand by the verdict, the UNPREDICTABLE edges by probing, decoder names, the comparison, the deletions, every class recorded again on the board | the board; the comparison | proposed |
 | 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | proposed |
 
 ## Measured
@@ -153,6 +154,10 @@ The human's, 2026-12-06, each with its reason where one was given.
 - The implicit state a word reads is declared in its facts, and an experiment on the translator checks it in a test;
   the generator never runs the translator. Why: an experiment in the generator would tie the inputs to the JIT's
   host and couldn't reproduce the plan's state without special rules (the human, 2026-12-07, 3b's design read).
+- Feature 3c splits into 3c1 (columns from fields, facts, and hints; inputs byte-identical) and 3c2 (standing, edges,
+  names, deletions, the record). The ids take the decoder's field names; the UNPREDICTABLE edges come from probing the
+  decoder's verdict. Why: the design read found the letter map without a home and the edges ISA semantics (the
+  human, 2026-12-07).
 - Feature 4 tests the whole UNPREDICTABLE table, every forbidden value of every field, against silicon; the
   should-be bits come from the decoder's fields (the human, 2026-12-06).
 - BKPT runs on the runner with halting debug and DebugMonitor off, so it escalates as on a device with no debugger
