@@ -149,13 +149,17 @@ in the median than the quiet ones), and no record refused them
                  failed attempt ──► again, at most ATTEMPTS ──► failed: reported, nothing recorded
 ```
 
-- **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores: the other CPUs'
-  busy time less its own process's, the run's SMT siblings', the clock of the run's CPUs, and the temperature. Each gate
-  holds over a sliding window of the last second, not over one sample. The clock counts only while a run is watched,
-  as a share of the highest clock seen (the file's runs on the same CPU model, then the monitor's samples). The first
-  gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
+- **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores. Each gate
+  holds over a sliding window of the last second, not over one sample:
+  - the other threads (neither the run's CPUs nor their SMT siblings), their busy time less the monitor's process's,
+    as a share of them: at most 8 %, so that the limit means the same on another machine;
+  - the run's SMT siblings: at most 10 % of one CPU;
+  - the clock of the run's CPUs, only while a run is watched: at least 88 % of their `cpuinfo_max_freq`;
+  - the temperature: under 95 °C during a run.
+
+  The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
 - **The pre-check** before each attempt: every window of the last 5 s meets the load gates, and the temperature is
-  under its limit less a margin. It waits at most a wait limit; then the attempt fails.
+  under 90 °C. It waits at most 60 s; then the attempt fails.
 - **Attempts:** at most `ATTEMPTS` per combination; the first accepted run is recorded, with its attempt, the
   pre-check's wait, and the extremes the gates saw (`gates`), beside the probes over its window as before. A
   combination without one fails: the command writes the accepted ones, names the failed ones, and exits 1.
@@ -171,4 +175,5 @@ in the median than the quiet ones), and no record refused them
   stale.
 
 The limits are constants in `tools/bench/core.py` and `tools/bench/reference.py`, each with its evidence from the
-probes in `bench/reference/reference.json`; they are proposed values for the human.
+probes in `bench/reference/reference.json`. The human set the gates' limits (2026-12-07); the other threads' limit
+is derived from the runs that passed the clock gate, so that the two gates do not count one effect twice.
