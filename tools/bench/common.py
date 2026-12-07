@@ -101,7 +101,8 @@ def best(runs):
 
 
 def ratio_time(runs):
-    """sim's time of its RUNS that the ratios and the realtime factor use: the best of the runs 1, 3, and 5."""
+    """sim's time of its RUNS that the ratios and the realtime factor use: its one run (an entry of six runs, before the
+    gates: the best of the runs 1, 3, and 5)."""
     return best(runs[0::2])
 
 

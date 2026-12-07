@@ -3,23 +3,24 @@
 # requires-python = ">=3.13"
 # ///
 """`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
-on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement is core.py's.
+on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement and its gates are core.py's.
 
-  tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...]
+  tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...] [--check] [--timeout MIN]
+  tools/bench/reference.py --against FILE|REF [--benchmark B,...]
 
-bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its runs, and sim's guest
-cycles and instructions: the window's host instructions of the gate build (bench.tree_numbers, counted once before the
-runs where sim runs), from which `./x bench` scales the realtime factor. A key has the machine (core.machine_key),
-core.py's sha256, the adapter's and what it names (binary, libraries, harness inputs), the hash of the ELF's loaded
-segments, and the number of runs. The command runs the entries that are missing or whose key changed (--force: every
-one), of the named simulators and benchmarks; nothing is written unless every run of it passed. Each simulator runs
-alone, one after another, RUNS[simulator] times, interleaved, benchmark by benchmark. Nothing else should run
-meanwhile; no check refuses a run for load, which is recorded.
-
-The ratio of a simulator is its best time over ours, our runs 1, 3, and 5. Our runs 2, 4, and 6 check it: where their
-best differs from the first by more than AA_LIMIT, the ratios show a "?". A failure is one line on stderr and exit 1.
+bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its run with what the
+gates saw, and sim's guest cycles and instructions: the window's host instructions of the gate build
+(bench.tree_numbers, counted once before the runs where sim runs), from which `./x bench` scales the realtime factor. A
+key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
+inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are missing or
+whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
+alone. Each combination has at most ATTEMPTS attempts: a pre-check, then one run under the gates (core.Monitor); the
+first that passes is recorded. A combination with none, or not reached within --timeout, fails: the command writes the
+accepted ones, names the failed ones, and exits 1. --check runs each accepted combination once more and flags a time
+that differs by more than CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's committed file,
+running nothing. A failure is one line on stderr and exit 1.
 """
-import argparse, datetime, json, os, pathlib, re, signal, sys
+import argparse, datetime, json, math, os, pathlib, re, signal, statistics, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -33,15 +34,20 @@ from tool import mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
-ROUNDS = 3  # a competitor's runs
-RUNS = {s: 2 * ROUNDS if s == sim.NAME else ROUNDS for s in SIMULATORS}  # ours: the ratio's and the check's
-AA_LIMIT = 0.08  # of our two sets of runs
+RUNS = 1  # an entry's: the first run that passes the gates
+# The limits below are proposed, for the human; their evidence: the runs of bench/reference/reference.json (core.py).
+ATTEMPTS = 5  # per combination. 16 of 330 quiet sim runs and 41 of 660 quiet competitor runs would have failed a gate
+#   over their whole window (about 5 %; 1 s windows fail more often): 5 failures in a row are about 3e-7 on a quiet
+#   machine, while a busy one (240 of 330 sim runs of 2026-12-06 failed) ends at the timeout.
+TIMEOUT_MIN = 60  # the whole command. Every combination's best quiet window adds up to 10.5 min (sim 0.4, qemu 1.2,
+#   qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each.
+CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
+#   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
 PATH = common.REFERENCE
 OUT = core.ROOT / "target/bench/reference"
-PRECISION = ("Precision: about 5 to 10 %, on a quiet machine. 3 runs against 3 of one session moved a ratio by 2.0 % in "
-             "the mean, 3.8 % in nine of ten cases, 28.9 % at worst; a cached rival against a new time of ours by 4.0 % in "
-             "the mean, 9.0 % at worst. A \"?\" marks a benchmark whose own two sets of runs differ by more than "
-             f"{AA_LIMIT:.0%}.")
+PRECISION = ("Precision: one run against one, on a quiet machine, under the gates: two such runs of sim differ by 1.5 % "
+             "in the median and 7.8 % in nine of ten cases, two of a competitor by 0.9 % and 4.6 %; 65 % and 133 % "
+             "at worst. Which simulator is faster, and by how much, not 3 %.")
 
 
 def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
@@ -51,10 +57,28 @@ def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
             "simulator": parts, "elf": common.elf_hash(elf), "runs": runs}
 
 
+def parse(text, where):
+    """{(simulator, benchmark): entry} of a reference file's TEXT; BenchError naming WHERE when it is none."""
+    try:
+        return {(e["simulator"], e["benchmark"]): e for e in json.loads(text)}
+    except (ValueError, TypeError, KeyError):
+        raise BenchError(f"{where}: no reference file") from None
+
+
 def load(path=PATH):
     """{(simulator, benchmark): entry} of the file PATH, empty when there is none."""
-    entries = json.loads(path.read_text()) if path.exists() else []
-    return {(e["simulator"], e["benchmark"]): e for e in entries}
+    return parse(path.read_text(), path) if path.exists() else {}
+
+
+def against(name, root=core.ROOT):
+    """The entries of the file NAME, else of the reference file committed at the git revision NAME."""
+    if pathlib.Path(name).is_file():
+        return load(pathlib.Path(name))
+    rel = PATH.relative_to(core.ROOT)
+    r = common.finished(["git", "show", f"{name}:{rel}"], timeout=60, cwd=root)
+    if r.returncode:
+        raise BenchError(f"{name}: no file and no {rel} at that revision")
+    return parse(r.stdout, f"{name}:{rel}")
 
 
 def stale(held, keys):
@@ -75,37 +99,82 @@ def to_run(why, keys, every, simulators, benchmarks):
 
 
 def schedule(entries):
-    """The runs [(simulator, benchmark)] of ENTRIES in order: benchmark by benchmark, round by round, the competitors'
-    order rotating and ours before the first and before the second of them."""
-    order = []
-    for b in dict.fromkeys(b for _, b in entries):
-        rivals = [s for s, eb in entries if eb == b and s != sim.NAME]
-        ours = [sim.NAME] if (sim.NAME, b) in entries else []
-        for k in range(ROUNDS):
-            turn = rivals[k % len(rivals):] + rivals[:k % len(rivals)] if rivals else []
-            order += [(s, b) for s in [*ours, *turn[:1], *ours, *turn[1:]]]
-    return order
+    """The combinations [(simulator, benchmark)] of ENTRIES in order: benchmark by benchmark, ours first."""
+    order = list(SIMULATORS)
+    return sorted(entries, key=lambda e: (BENCHMARKS.index(e[1]) if e[1] in BENCHMARKS else len(BENCHMARKS), e[1],
+                                          order.index(e[0]) if e[0] in order else len(order)))
 
 
-def measured(entries, run_one):
-    """{entry: {"runs", and sim's "cycles"}} of ENTRIES by RUN_ONE(simulator, benchmark); a run that fails raises."""
-    results = {e: {"runs": []} for e in entries}
-    for s, b in schedule(entries):
-        r = run_one(s, b)
-        if s == sim.NAME:
-            found = re.search(r"^cycles ([1-9]\d*)$", r["stdout"], re.M)
-            cycles = int(found[1]) if found else None
-            if cycles is None or results[s, b].setdefault("cycles", cycles) != cycles:
-                raise RunFailed(f"{b}: sim's guest cycles are {cycles}, not {results[s, b].get('cycles')}")
-        results[s, b]["runs"].append({k: v for k, v in r.items() if k != "stdout"})
-    return results
+def cycles_of(benchmark, r):
+    """sim's guest cycles in the output of its run R; RunFailed where there are none."""
+    found = re.search(r"^cycles ([1-9]\d*)$", r["stdout"], re.M)
+    if not found:
+        raise RunFailed(f"{benchmark}: sim printed no guest cycles")
+    return int(found[1])
+
+
+def accepted(entry, run_one, stop_at=math.inf, clock=time.monotonic):
+    """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the
+    failed attempts' reasons): at most ATTEMPTS, none from STOP_AT (CLOCK's) on."""
+    s, b = entry
+    reasons = []
+    for k in range(1, ATTEMPTS + 1):
+        if clock() >= stop_at:
+            reasons.append("the overall timeout")
+            break
+        try:
+            r = run_one(s, b)
+            if s == sim.NAME:
+                r = {**r, "cycles": cycles_of(b, r)}
+        except RunFailed as e:
+            reasons.append(str(e))
+            print(f"  {b} {s}: attempt {k} failed: {e}", flush=True)
+            continue
+        return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons
+    return None, reasons
+
+
+def measured(entries, run_one, stop_at=math.inf, clock=time.monotonic):
+    """({entry: {"runs": [the accepted run], and sim's "cycles"}}, {entry: why it failed}) of ENTRIES (accepted)."""
+    results, failed = {}, {}
+    for e in schedule(entries):
+        run, reasons = accepted(e, run_one, stop_at, clock)
+        if run is None:
+            failed[e] = reasons[-1]
+            continue
+        results[e] = {"runs": [run]}
+        if "cycles" in run:
+            results[e]["cycles"] = run.pop("cycles")
+    return results, failed
+
+
+def checked(results, run_one, stop_at=math.inf, clock=time.monotonic):
+    """--check: {entry: the time of a second accepted run over the first, less 1, or the text why there is none} of
+    RESULTS; sim's guest cycles must agree."""
+    found = {}
+    for e in schedule(results):
+        run, reasons = accepted(e, run_one, stop_at, clock)
+        if run is None:
+            found[e] = f"no second run: {reasons[-1]}"
+        elif run.get("cycles", results[e].get("cycles")) != results[e].get("cycles"):
+            found[e] = f"guest cycles {run['cycles']}, not {results[e]['cycles']}"
+        else:
+            found[e] = run["window_s"] / results[e]["runs"][0]["window_s"] - 1
+    return found
+
+
+def check_lines(found):
+    """The lines of --check's FOUND (checked): each difference over CHECK_LIMIT or reason, then a count."""
+    flagged = [f"  {b} {s}: {d:+.1%}" if isinstance(d, float) else f"  {b} {s}: {d}"
+               for (s, b), d in found.items() if not isinstance(d, float) or abs(d) > CHECK_LIMIT]
+    return [f"check: {len(found) - len(flagged)} of {len(found)} within {CHECK_LIMIT:.0%} of a second run", *flagged]
 
 
 def write(held, keys, results, path=PATH):
     """HELD with the entries of RESULTS {entry: {"runs", ...}}, written to PATH; BenchError, nothing written, unless each
-    has all its runs. Returns the entries."""
-    if any(len(r["runs"]) != RUNS[s] for (s, _), r in results.items()):
-        raise BenchError("a partial set of runs; nothing written")
+    has RUNS runs. Returns the entries."""
+    if any(len(r["runs"]) != RUNS for r in results.values()):
+        raise BenchError("an entry without its run; nothing written")
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entries = {**held, **{(s, b): {"simulator": s, "benchmark": b, "date": date, "key": keys[s, b], **r}
                           for (s, b), r in results.items()}}
@@ -117,13 +186,7 @@ def write(held, keys, results, path=PATH):
     return entries
 
 
-# The table
-
-def aa(runs):
-    """(our best time of the runs 1, 3, and 5; the best of 2, 4, and 6 over it)."""
-    ours = common.ratio_time(runs)
-    return ours, best(runs[1::2]) / ours
-
+# The tables
 
 def table(entries, why):
     """The ratios of ENTRIES, a stale one (WHY) with its reason."""
@@ -132,19 +195,16 @@ def table(entries, why):
     lines, older = [head, "-" * len(head)], []
     for b in BENCHMARKS:
         ours = entries.get((sim.NAME, b))
-        our_best, check = aa(ours["runs"]) if ours else (None, None)
-        doubt = "?" if ours and abs(check - 1) > AA_LIMIT else ""
+        our_time = common.ratio_time(ours["runs"]) if ours else None
         for s in SIMULATORS:
             if (e := entries.get((s, b))) is None:
                 lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {'-':>8}  not measured")
                 continue
-            time_s = our_best if s == sim.NAME else best(e["runs"])
-            ratio = f"{time_s / our_best:.2f}{doubt}" if ours else "-"
+            time_s = our_time if s == sim.NAME else best(e["runs"])
+            ratio = f"{time_s / our_time:.2f}" if ours else "-"
             rt = f"{ours['cycles'] / CLOCK_HZ / time_s:.2f}" if ours else "-"
             notes = [f"stale: {why[s, b]}"] if (s, b) in why else []
-            if s == sim.NAME:
-                notes.append(f"A/A {check - 1:+.1%}")
-            elif ours and e["date"] < ours["date"]:
+            if s != sim.NAME and ours and e["date"] < ours["date"]:
                 older.append(b)
             lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {ratio:>8} {time_s:>8.3f} {rt:>7} "
                          f"{max(r['memory'] for r in e['runs']) / 1e6:>9.1f}  {e['date'][:10]:<10}  {'; '.join(notes)}")
@@ -153,8 +213,36 @@ def table(entries, why):
     return "\n".join(lines)
 
 
+def compare(ours, theirs, benchmarks=BENCHMARKS):
+    """--against: sim's time per benchmark of OURS beside THEIRS (common.ratio_time each), and the change."""
+    head = f"{'benchmark':<30} {'time s':>8} {'against s':>9} {'change':>8}  {'measured':<10}  {'against':<10}"
+    lines, changes = [head, "-" * len(head)], []
+    for b in benchmarks:
+        a, t = ours.get((sim.NAME, b)), theirs.get((sim.NAME, b))
+        mine, other = (f"{common.ratio_time(e['runs']):.3f}" if e else "-" for e in (a, t))
+        if not a or not t:
+            lines.append(f"{b:<30} {mine:>8} {other:>9}  not in both")
+            continue
+        mine, other = common.ratio_time(a["runs"]), common.ratio_time(t["runs"])
+        changes.append(mine / other - 1)
+        lines.append(f"{b:<30} {mine:>8.3f} {other:>9.3f} {changes[-1]:>+8.1%}  {a['date'][:10]:<10}  "
+                     f"{t['date'][:10]:<10}")
+    if changes:
+        lines.append(f"change of sim's time: median {statistics.median(changes):+.1%}, from {min(changes):+.1%} to "
+                     f"{max(changes):+.1%}, over {len(changes)} benchmarks")
+    return "\n".join(lines)
+
+
+def highest_clock(held, cpu):
+    """The highest clock in MHz of the runs of HELD's entries measured on the CPU model CPU, or None."""
+    return max((r["clock_mhz"] for e in held.values() if e["key"]["machine"].get("cpu") == cpu for r in e["runs"]
+                if r.get("clock_mhz")), default=None)
+
+
 class Context:
-    """The CPUs, the ELFs, sim's runner, and every entry's key; run_one, and numbers, the tree's of `./x bench`."""
+    """The CPUs, the ELFs, sim's runner, every entry's key, the gates' monitor, and the overall timeout's STOP_AT
+    (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
+    stop_at = None
 
     def __init__(self):
         self.cpus = core.choose_cpus()
@@ -165,13 +253,20 @@ class Context:
         sim.build_runner()
         machine = core.machine_key(self.cpus)
         parts = {s: a.key_parts() for s, a in SIMULATORS.items()}
-        self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS[s])
+        self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
                      for b in BENCHMARKS for s, a in SIMULATORS.items()}
         self.index = iter(range(1, 1 << 30))
+        self.monitor = core.Monitor(self.cpus, highest_clock(load(), machine["cpu"]))  # then its own samples'
 
     def run_one(self, simulator, benchmark):
+        if self.monitor.thread is None:  # after the builds and the count: they keep every CPU
+            self.monitor.start()
         a = SIMULATORS[simulator]
-        return core.run_adapter(a, benchmark, OUT, next(self.index), cpus=self.cpus, elf_dir=self.elfs[a.TARGET])
+        return core.run_adapter(a, benchmark, OUT, next(self.index), cpus=self.cpus, elf_dir=self.elfs[a.TARGET],
+                                monitor=self.monitor, stop_at=self.stop_at)
+
+    def close(self):
+        self.monitor.close()
 
     @staticmethod
     def numbers():
@@ -186,30 +281,54 @@ def named(value, known, what):
     return names
 
 
-def main(argv, context=Context, path=PATH):
+def main(argv, context=Context, path=PATH, clock=time.monotonic):
     ap = argparse.ArgumentParser(prog="bench-reference")
     ap.add_argument("--force", action="store_true",
                     help="run every selected entry, not only the missing or stale ones")
     ap.add_argument("--simulator", metavar="S,...", help=f"only these, of {', '.join(SIMULATORS)}")
     ap.add_argument("--benchmark", metavar="B,...", help="only these")
+    ap.add_argument("--check", action="store_true",
+                    help=f"run each accepted combination once more; flag a difference over {CHECK_LIMIT * 100:g} %%")
+    ap.add_argument("--timeout", type=float, default=TIMEOUT_MIN, metavar="MIN",
+                    help=f"of the whole command, in minutes (default {TIMEOUT_MIN})")
+    ap.add_argument("--against", metavar="FILE|REF",
+                    help="compare sim's entries with FILE's or with the file committed at REF; runs nothing")
     a = ap.parse_args(argv)
     simulators = named(a.simulator, SIMULATORS, "simulator")
     benchmarks = named(a.benchmark, BENCHMARKS, "benchmark")
+    if a.against:
+        print(compare(load(path), against(a.against), benchmarks))
+        return
     ctx, held = context(), load(path)
+    ctx.stop_at = stop_at = clock() + a.timeout * 60
     why = stale(held, ctx.keys)
     todo = to_run(why, ctx.keys, a.force, simulators, benchmarks)
     print(f"{len(todo)} of {len(ctx.keys)} entries run", flush=True)
     for e in todo:
         print(f"  {e[1]} {e[0]}: {why.get(e, 'forced')}", flush=True)
-    if todo:
-        numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
-        results = measured(todo, ctx.run_one)
-        for (s, b), r in results.items():
-            if s == sim.NAME:
-                r["instructions"] = bench.window(numbers["benchmarks"][b])
-        held = write(held, ctx.keys, results, path)
-        print(f"wrote {path.relative_to(core.ROOT)}; commit it")
-    print(f"{table(held, {e: w for e, w in why.items() if e not in todo})}\n{PRECISION}")
+    failed, check = {}, None
+    try:
+        if todo:
+            numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
+            results, failed = measured(todo, ctx.run_one, stop_at, clock)
+            if a.check:
+                check = checked(results, ctx.run_one, stop_at, clock)
+            for (s, b), r in results.items():
+                if s == sim.NAME:
+                    r["instructions"] = bench.window(numbers["benchmarks"][b])
+            if results:
+                held = write(held, ctx.keys, results, path)
+                print(f"wrote {path.relative_to(core.ROOT)} ({len(results)} entries); commit it")
+    finally:
+        if close := getattr(ctx, "close", None):
+            close()
+    print(f"{table(held, {e: w for e, w in why.items() if e not in todo or e in failed})}\n{PRECISION}")
+    if check is not None:
+        print("\n".join(check_lines(check)))
+    if failed:
+        for (s, b), reason in failed.items():
+            print(f"failed: {b} {s}: {reason}")
+        raise BenchError(f"{len(failed)} of {len(todo)} combinations failed, nothing recorded for them")
 
 
 def on_signal(signum, _frame):
