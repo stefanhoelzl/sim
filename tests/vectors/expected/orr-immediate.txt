@@ -263,3 +263,9 @@ T1 it-run-3|1 0|r14=ff xpsr=e9067c00
 T1 it-skip-3|0 0|xpsr=9079400
 T1 it-run-4|1 1|r8=a53cc9ff xpsr=8d054000
 T1 it-skip-4|0 1|xpsr=dd044800
+T1 unpredictable-Rn-sp|0 0|!undef_instr
+T1 unpredictable-Rn-sp-it|0 0|xpsr=81000000
+T1 unpredictable-Rd-sp|0 0|!undef_instr
+T1 unpredictable-Rd-sp-it|0 1|xpsr=81030000
+T1 unpredictable-Rd-pc|0 0|!undef_instr
+T1 unpredictable-Rd-pc-it|1 0|xpsr=89060000

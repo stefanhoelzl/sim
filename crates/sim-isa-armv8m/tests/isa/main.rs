@@ -19,8 +19,9 @@
 //! had: RAM `0x1000_0000..0x1040_0000`, read-write but the code window `0x1010_0000 + 128K`, read-only. Thread mode; a
 //! case of the inputs sets CONTROL, PRIMASK, FAULTMASK (those its expected line holds with), BASEPRI, and both stack
 //! pointers and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
-//! them 0. The board runs with TZEN 0, so the PE is Non-secure, and the generator leaves out an `_NS` register,
-//! UNPREDICTABLE to MRS and MSR. A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
+//! them 0. The board runs with TZEN 0, so the PE is Non-secure; an `_NS` register of MRS and MSR, which the decoder
+//! rejects, is among the rows of UNPREDICTABLE words, as every forbidden value of a field
+//! (specs/planned/hw-oracle/item4.md). A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
 
 #![expect(
     clippy::unwrap_used,

@@ -129,3 +129,5 @@ T1 07e|0 1|
 T1 07f|1 1|
 T1 080|0 0|
 T1 081|1 0|
+T1 it-compare-branch-run-1|0 0|!undef_instr
+T1 it-compare-branch-skip-1|0 0|!undef_instr

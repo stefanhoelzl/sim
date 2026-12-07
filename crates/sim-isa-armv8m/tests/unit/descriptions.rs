@@ -6,8 +6,9 @@ use sim::desc::__private::Pattern;
 use sim::desc::Decode::{Undefined, Unpredictable};
 use sim::desc::{Decode, Isa};
 use sim::memory::Width;
-use sim_isa_armv8m::Armv8m;
+use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
+use sim_isa_armv8m::{Armv8m, Unpredictable as Case};
 
 /// Every encoding: its instruction's name, its own name, and its pattern.
 fn encodings() -> Vec<(&'static str, &'static str, Pattern)> {
@@ -155,8 +156,6 @@ mod the_32_bit_tables_are_the_linear_match_on_a_sample {
 /// rB.z's decode lines of the instruction say [DDI0553 rB.z §C2.4].
 const CASES: &[(&[u16], Decode)] = &[
     (&[0x4704], Undefined),             // BXNS without the Security Extension
-    (&[0x4768], Unpredictable),         // BX r13
-    (&[0xBFF8], Unpredictable),         // IT with firstcond 1111
     (&[0xF101, 0x0D01], Unpredictable), // ADD (immediate) T3 to r13
     (&[0xF201, 0x0D01], Unpredictable), // ADD (immediate) T4 to r13
     (&[0x44FF], Unpredictable),         // ADD (register) T2 of the pc to the pc
@@ -194,9 +193,30 @@ const CASES: &[(&[u16], Decode)] = &[
     (&[0xF8C1, 0xF004], Unpredictable), // STR (immediate) T3 of the pc
     (&[0xF84F, 0x2C04], Undefined),     // STR (immediate) T4 to the pc
     (&[0xF841, 0xFC04], Unpredictable), // STR (immediate) T4 of the pc
-    (&[0x4778], Unpredictable),         // BX of the pc
-    (&[0xBFE3], Unpredictable),         // IT AL of two instructions
 ];
+
+/// UNPREDICTABLE words that decode into an instance of their case, which the Cortex-M33 executes as the board does
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/bx-bxns.txt, it.txt, the rows named], each a
+/// behavior DDI0553 rB.z permits.
+const INSTANCES: &[([u16; 2], Case)] = &[
+    // BX r13, T1 unpredictable-Rm-sp: pc = SP [DDI0553 rB.z §C2.4.29 p.584, §C1.4.4 p.470 RMRNT].
+    ([0x4768, 0], Case::BranchSpPc),
+    // BX of the pc, T1 unpredictable-Rm-pc: pc = its address plus 4 [DDI0553 rB.z §C1.4.3 p.468 RWMVJ].
+    ([0x4778, 0], Case::BranchSpPc),
+    // IT with firstcond 1111, T1 unpredictable-firstcond-f: ITSTATE set [DDI0553 rB.z §C2.4.66 p.644].
+    ([0xBFF8, 0], Case::ReservedItCondition),
+    // IT AL of two instructions, T1 unpredictable-mask-3: ITSTATE set [DDI0553 rB.z §C2.4.66 p.644].
+    ([0xBFE3, 0], Case::ReservedItCondition),
+];
+
+#[test]
+fn the_unpredictable_words_of_an_instance_have_their_case() {
+    let isa = crate::isa();
+    for &(halfwords, case) in INSTANCES {
+        let verdict = verdict(&isa, halfwords, 0x2000_0000, 0);
+        assert_eq!(verdict, Verdict::Unpredictable(case), "{halfwords:x?}");
+    }
+}
 
 #[test]
 fn the_decode_lines_give_undefined_and_unpredictable() {

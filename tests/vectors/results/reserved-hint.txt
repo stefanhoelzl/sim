@@ -297,6 +297,13 @@ T2 it-run-3|a27238c0eb22d61f|xpsr=5906bc00|xpsr=5906bc00
 T2 it-skip-3|7ee264df6a9cadc7|xpsr=a907d400|-
 T2 it-run-4|1a9fa21e0b793726|xpsr=2d05d000|xpsr=2d05d000
 T2 it-skip-4|8df5c9e9418af84c|xpsr=9d04d800|xpsr=9d04d800
+T2 should-be-z1|bea6d3115bc66f6d||-
+T2 should-be-z1-0|65af919ddd1a6fc8||
+T2 should-be-z1-1|e8091029919d1288||
+T2 should-be-z1-2|24cdce89c8dcce89||
+T2 should-be-z1-3|98b2c4ba37aa0554||
+T2 should-be-z2|a6ff905dd9e7d35b|!undef_instr|-
+T2 should-be-z3|b035c1481775df53||
 REGISTER 000|01752307cac03ef5||-
 REGISTER 001|0e2e1f37bb77369e||
 REGISTER 002|da01bbce274fc8aa||

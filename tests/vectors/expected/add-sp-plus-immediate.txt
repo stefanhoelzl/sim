@@ -172,6 +172,8 @@ T3 it-run-3|1 0|r0=2001b895 xpsr=9062400
 T3 it-skip-3|0 0|xpsr=c9073c00
 T3 it-run-4|1 1|r13=2056b9d8 xpsr=6d051400 psp=2056b9d8
 T3 it-skip-4|0 1|xpsr=fd041c00
+T3 unpredictable-Rd-pc|0 0|!undef_instr
+T3 unpredictable-Rd-pc-it|0 0|xpsr=11000000
 T4 000|0 0|r0=2001b840
 T4 001|1 0|r1=2001b984
 T4 002|0 1|r2=2001b840
@@ -372,3 +374,5 @@ T4 it-run-3|1 0|r0=2001c904 xpsr=69062c00
 T4 it-skip-3|0 0|xpsr=f9073c00
 T4 it-run-4|1 1|xpsr=3d051400
 T4 it-skip-4|0 1|xpsr=d042000
+T4 unpredictable-Rd-pc|0 0|!undef_instr
+T4 unpredictable-Rd-pc-it|0 0|xpsr=21000000

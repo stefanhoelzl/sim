@@ -101,7 +101,7 @@ a thread's CPU. The gate also runs the compile tests and the doctests. See [the 
   registers and both stack pointers, and the memory writes.
 - The board's outcomes are the expected outcomes, a line per input; the inputs and the expected outcomes change only
   by the human's decision (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b,
-  vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, and 3c2). The ISA tests replay them.
+  vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, 3c2, and 4). The ISA tests replay them.
 
 ### Model tests: a core and a peripheral
 A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a

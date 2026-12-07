@@ -33,7 +33,13 @@ board, `record --verify` finds no difference, the ISA tests pass, `./x gate` pas
   rejected ones included; from its combinations, one row per field and per UNPREDICTABLE class of that field, the
   field pinned (`chosen_row`, plan/tree.rs:539), accepted only where the same word with that field at a standing
   class stands, so the class is the field's own. Conditions that join fields (Rt = Rn with writeback, RdLo = RdHi)
-  give a row each, pinned on the later field. Foreign words stay out (`cases::foreign`).
+  give a row each, pinned on the later field. Foreign words stay out (`cases::foreign`). The values the decoder
+  rejects are one class, reserved, with a row per value; where the privilege matters to a value, a row per place
+  (its neighbour's facts and its other fields of values of their own: MSR of `mask` 00 to MSP, to `BASEPRI_MAX`,
+  and to the APSR, of `SYSm` 8 with `mask` 01 and 11).
+- **Privilege.** Where the privilege changes what a row's word does, or what its neighbour does (the word with the
+  field at the first other of its choices that executes), the row runs privileged with the registers it reads all
+  ones, so that a write shows, and again unprivileged (`-unprivileged`).
 - **The IT-block cases.** Each UNPREDICTABLE row also last in an IT block with a failing condition, so the board tells
   UNDEFINED after the condition test from UNDEFINED before it; and rows for the cases that only an IT block shows: a
   pc write not last, B T1, CBZ, CPS, IT, the barriers, and an unshifted MOV inside a block (unpredictable.rs:31-49).
@@ -45,9 +51,9 @@ board, `record --verify` finds no difference, the ISA tests pass, `./x gate` pas
   reservation. No format or runner change.
 - **Addresses.** A forbidden base or index of SP or the pc gets a value that keeps the access inside the data window,
   so the MPU guard doesn't fail the row; a row that still escapes comes back to the human with its id.
-- **Ids** `unpredictable-<field>-<class>[-it]`, `should-be-<field>[-<bit>]`, `it-<case>`; the rows join their
-  encoding's class file, after its others. About 4 000 to 5 000 new inputs (the design read's estimate); above 10 000,
-  the count goes to the human.
+- **Ids** `unpredictable-<field>-<class>[-<other>-<value>][-it|-unprivileged]`, `should-be-<field>[-<bit>]`,
+  `it-<case>`; the rows join their encoding's class file, after its others. About 4 000 to 5 000 new inputs (the
+  design read's estimate); above 10 000, the count goes to the human.
 
 ## The oracle
 `route()` moves into sim-vectors-format, which both workspaces use, with the masks of DDI0553 rB.z's encodings: CPS

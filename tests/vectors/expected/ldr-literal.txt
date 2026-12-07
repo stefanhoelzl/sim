@@ -169,3 +169,5 @@ T2 it-run-3|1 0|r0=fcd70000 xpsr=19065400
 T2 it-skip-3|0 0|xpsr=c9076c00
 T2 it-run-4|1 1|r8=0 xpsr=2d052c00
 T2 it-skip-4|0 1|xpsr=bd043400
+T2 it-pc-write-run-2|0 0|!undef_instr
+T2 it-pc-write-skip-2|0 0|!undef_instr

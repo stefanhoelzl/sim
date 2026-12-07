@@ -156,7 +156,7 @@ impl Uxtab {
     /// Rn 15 is UXTB, the more specific pattern.
     #[encoding(0b11111010, 0b0101, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
 }
@@ -183,7 +183,7 @@ impl Uxtah {
     /// Rn 15 is UXTH, the more specific pattern.
     #[encoding(0b11111010, 0b0001, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
 }
@@ -210,7 +210,7 @@ impl Sxtab {
     /// Rn 15 is SXTB, the more specific pattern.
     #[encoding(0b11111010, 0b0100, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
 }
@@ -237,7 +237,7 @@ impl Sxtah {
     /// Rn 15 is SXTH, the more specific pattern.
     #[encoding(0b11111010, 0b0000, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
 }

@@ -116,3 +116,5 @@ T2 it-run-3|22813ab4946cd668|xpsr=6906a400|xpsr=6906a400
 T2 it-skip-3|c7d4fd833116eb56|xpsr=907b400|-
 T2 it-run-4|b5509b80ed626ebc|xpsr=8d05c000|xpsr=8d05c000
 T2 it-skip-4|13c4a43391d04d34|xpsr=fd04cc00|xpsr=fd04cc00
+T2 unpredictable-Rn-pc|0237e4468164ac05||-
+T2 unpredictable-Rn-pc-it|103c204949b64b14|xpsr=61000000|-

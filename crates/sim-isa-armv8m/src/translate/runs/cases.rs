@@ -89,15 +89,16 @@ fn an_encoding_the_core_model_resolves_decodes_with_its_case() {
 }
 
 /// The UNPREDICTABLE encodings the Cortex-M33 can't execute decode to no instance, an `Encoding` case: LDRD of two
-/// equal registers [DDI0553 rB.z §C2.4.85 p.683], STRD based on the pc [DDI0553 rB.z §C2.4.229 p.922], BFI with msb
-/// below lsb [DDI0553 rB.z §C2.4.22 p.573], a table branch indexed by SP [DDI0553 rB.z §C2.4.249 p.957], and BLX of
-/// the pc [DDI0553 rB.z §C2.4.27 p.581] [100230 r1p0-08 §C.7 p.123].
+/// equal registers [DDI0553 rB.z §C2.4.85 p.683], STRD based on the pc [DDI0553 rB.z §C2.4.229 p.922], BFI to SP
+/// [DDI0553 rB.z §C2.4.22 p.573], which the board raises as UNDEFINSTR [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE`
+/// `0x2001_6482`, tests/vectors/results/bfi.txt, T1 unpredictable-Rd-sp], a table branch indexed by SP [DDI0553 rB.z
+/// §C2.4.249 p.957], and BLX of the pc [DDI0553 rB.z §C2.4.27 p.581] [100230 r1p0-08 §C.7 p.123].
 #[test]
 fn an_unpredictable_encoding_without_an_instance_decodes_as_such() {
     for halfwords in [
         [0xE9D2, 0x0000], // LDRD r0, r0, [r2]
         [0xE9CF, 0x0100], // STRD r0, r1, [pc]
-        [0xF361, 0x1003], // BFI r0, r1, #4, msb 3
+        [0xF360, 0x7DDF], // BFI sp, r0, #31, msb 31
         [0xE8D1, 0xF00D], // TBB [r1, sp]
         [0x47F8, 0],      // BLX pc
     ] {

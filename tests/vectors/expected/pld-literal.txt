@@ -231,3 +231,4 @@ T1 it-run-3|1 0|xpsr=39069c00
 T1 it-skip-3|0 0|xpsr=d907ac00
 T1 it-run-4|1 1|xpsr=1d05bc00
 T1 it-skip-4|0 1|xpsr=dd04c800
+T1 should-be-z|0 0|

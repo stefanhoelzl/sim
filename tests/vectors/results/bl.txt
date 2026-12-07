@@ -65,3 +65,5 @@ T1 03e|0c618f21445f2549|r14=2000a5b1 pc=20f8b27c|r14=2000a5b1 pc=20f8b27c
 T1 03f|65c25f786a2fe45f|r14=20002005 pc=20f82aae|r14=20002005 pc=20f82aae
 T1 it-run-1|c0d8575b88222e5d|r14=20007001 pc=20c07000 xpsr=1000000|-
 T1 it-skip-1|2d1511249d870fff|xpsr=a1010000|xpsr=a1010000
+T1 it-pc-write-run-2|d83e7707ddf85cb4|!undef_instr|-
+T1 it-pc-write-skip-2|9f71b1732ee3f93c|!undef_instr|-

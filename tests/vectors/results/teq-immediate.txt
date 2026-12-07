@@ -263,3 +263,7 @@ T1 it-run-3|baa18ae0a3aada55|xpsr=2906b400|xpsr=2906b400
 T1 it-skip-3|0bbe73de5768663c|xpsr=4907cc00|-
 T1 it-run-4|f4274a7da93be65e|xpsr=d055c00|xpsr=d055c00
 T1 it-skip-4|39df3d6754fc1d6f|xpsr=7d046400|xpsr=7d046400
+T1 unpredictable-Rn-sp|756c86a36a22abd7|!undef_instr|-
+T1 unpredictable-Rn-sp-it|5f073dadbbc19b55|xpsr=61000000|-
+T1 unpredictable-Rn-pc|0577cc3fab9d6a4c|!undef_instr|-
+T1 unpredictable-Rn-pc-it|18b6df7d197a0315|xpsr=61030000|xpsr=61030000

@@ -73,3 +73,21 @@ T1 it-run-3|0 1|r8=0 xpsr=f9043400
 T1 it-skip-3|1 1|xpsr=c10c4400
 T1 it-run-4|0 1|r8=ff xpsr=450d8800
 T1 it-skip-4|1 0|xpsr=950f9400
+T1 unpredictable-Rn-pc|0 0|!undef_instr
+T1 unpredictable-Rn-pc-it|0 0|xpsr=c1000000
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 1|xpsr=c1030000
+T1 unpredictable-Rt-pc|0 0|!undef_instr
+T1 unpredictable-Rt-pc-it|1 0|xpsr=c9060000
+T1 unpredictable-Rt-sameRn|0 0|!undef_instr
+T1 unpredictable-Rt-sameRn-it|1 1|xpsr=c9050000
+T1 should-be-z1|1 1|r1=1
+T1 should-be-z1-0|0 1|r8=ff
+T1 should-be-z1-1|1 0|r1=0
+T1 should-be-z1-2|0 0|r8=ff
+T1 should-be-z1-3|0 1|r1=16
+T1 should-be-z2|1 1|r8=96
+T1 should-be-z2-0|0 0|r1=16
+T1 should-be-z2-1|1 0|r8=16
+T1 should-be-z2-2|0 1|r1=0
+T1 should-be-z2-3|1 1|r8=1

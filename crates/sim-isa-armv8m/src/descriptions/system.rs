@@ -59,7 +59,8 @@ macro_rules! unless_process {
 }
 
 /// A special register of MRS and MSR, by `SYSm` [DDI0553 rB.z §C2.4.125 p.755]: the Security Extension's `_NS`
-/// registers and the PACBTI extension's keys are absent, UNPREDICTABLE as the other reserved values.
+/// registers and the PACBTI extension's keys are absent, reserved as the other values it names no register by, the case
+/// [`Unpredictable::ReservedSpecialRegister`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Special {
     /// A view of the xPSR, `SYSm` 0 to 3 and 5 to 7: bit 0 adds IPSR, bit 1 EPSR (0 to MRS), bit 2 leaves out APSR.
@@ -73,12 +74,14 @@ enum Special {
     BasepriMax,
     Faultmask,
     Control,
+    /// None: a reserved `SYSm`, which reads as zero and takes no write.
+    Reserved,
 }
 
 impl Special {
-    fn new(sysm: SysM) -> Decoded<Self> {
+    fn new(sysm: SysM) -> Self {
         let sysm = sysm.value();
-        Ok(match sysm {
+        match sysm {
             0..=3 | 5..=7 => Self::Xpsr(sysm),
             8 => Self::Msp,
             9 => Self::Psp,
@@ -89,8 +92,13 @@ impl Special {
             18 => Self::BasepriMax,
             19 => Self::Faultmask,
             20 => Self::Control,
-            _ => return Err(Decode::Unpredictable),
-        })
+            _ => Self::Reserved,
+        }
+    }
+
+    /// The case of a reserved register, none of another.
+    fn case(self) -> Option<Unpredictable> {
+        (self == Self::Reserved).then_some(Unpredictable::ReservedSpecialRegister)
     }
 
     /// Whether the view holds the APSR.
@@ -114,7 +122,7 @@ impl Special {
             _ => State::NONE,
         };
         Facts {
-            privileged: !matches!(self, Self::Xpsr(_)),
+            privileged: !matches!(self, Self::Xpsr(_) | Self::Reserved),
             ..Facts::reading(reads)
         }
     }
@@ -126,7 +134,7 @@ impl Special {
             _ => State::NONE,
         };
         Facts {
-            privileged: !matches!(self, Self::Xpsr(_)),
+            privileged: !matches!(self, Self::Xpsr(_) | Self::Reserved),
             ..Facts::reading(reads)
         }
     }
@@ -142,7 +150,9 @@ pub(crate) struct Mrs {
 /// MRS [DDI0553 rB.z §C2.4.125 p.755]
 #[instruction(isa = Armv8m)]
 impl Mrs {
-    /// The register's value, 0 where privilege hides it [DDI0553 rB.z §C2.4.125 p.756-758].
+    /// The register's value, 0 where privilege hides it [DDI0553 rB.z §C2.4.125 p.756-758], and of a reserved one,
+    /// which the Cortex-M33 reads as zero [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    /// tests/vectors/results/mrs.txt].
     fn emit(&self, x: &mut Emitter<'_>) {
         let (s, t) = (x.scratch(), x.scratch());
         match self.reg {
@@ -154,6 +164,7 @@ impl Mrs {
                     |f| x86!(f ; mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 3),
                 );
             }
+            Special::Reserved => x86!(x ; mov Rd(s.id()), 0),
             reg => read_privileged(x, reg, s),
         }
         x.free(t);
@@ -167,6 +178,7 @@ impl Mrs {
             } else {
                 Flags::NONE
             },
+            case: self.reg.case(),
             ..Effects::default()
         }
     }
@@ -179,7 +191,7 @@ impl Mrs {
         CostClass::System
     }
 
-    /// `d IN {13,15}` UNPREDICTABLE.
+    /// `d IN {13,15}` UNPREDICTABLE; a reserved `SYSm` the case [`Unpredictable::ReservedSpecialRegister`].
     #[encoding(0b11110011111, z1: ShouldBe<0>[1], z2: ShouldBe<0b1111>[4], 0b10, z3: ShouldBe<0>[1], 0b0, Rd: Dst<4>[4], SYSm: SysM[8])]
     fn t1(
         z1: ShouldBe<0>,
@@ -188,10 +200,11 @@ impl Mrs {
         Rd: Dst<4>,
         SYSm: SysM,
     ) -> Decoded<Self> {
-        let _ = (z1, z2, z3);
+        let _ = (z1, z2);
+        z3.fixed(1)?;
         Ok(Self {
             d: Rd.not_sp_or_pc()?,
-            reg: Special::new(SYSm)?,
+            reg: Special::new(SYSm),
         })
     }
 }
@@ -269,6 +282,8 @@ pub(crate) struct Msr {
     n: RegNotPc,
     reg: Special,
     mask: u32,
+    /// Its UNPREDICTABLE case: a reserved register, or a `mask` 00 or other than 10 above the APSR's views.
+    case: Option<Unpredictable>,
 }
 
 /// MSR (register) [DDI0553 rB.z §C2.4.126 p.760]
@@ -282,7 +297,7 @@ impl Msr {
         let t = x.scratch();
         match self.reg {
             Special::Xpsr(sysm) if sysm & 4 == 0 => write_apsr(x, self.mask, (v, t)),
-            Special::Xpsr(_) => {}
+            Special::Xpsr(_) | Special::Reserved => {}
             Special::Msp | Special::Psp => write_stack_pointer(x, self.reg == Special::Msp, v),
             Special::Control => write_control(x, (v, t)),
             Special::BasepriMax => write_basepri_max(x, (v, t)),
@@ -308,6 +323,7 @@ impl Msr {
             } else {
                 (self.reg.apsr() && self.mask & 1 == 1).then_some(Mark::Ge)
             },
+            case: self.case,
             ..Effects::default()
         }
     }
@@ -320,7 +336,11 @@ impl Msr {
         CostClass::System
     }
 
-    /// `mask` 00, or other than 10 with `SYSm` above 3, UNPREDICTABLE, and `n IN {13,15}`.
+    /// `n IN {13,15}` UNPREDICTABLE; `mask` 00, or other than 10 with `SYSm` above 3, the case
+    /// [`Unpredictable::MsrMask`], and a reserved `SYSm` [`Unpredictable::ReservedSpecialRegister`]. The Cortex-M33
+    /// writes nothing to a reserved register; it writes another register whatever the `mask`, 00 among them, and the APSR
+    /// the fields `mask` selects, none of 00 [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    /// tests/vectors/results/msr-register.txt, T1 unpredictable-mask-0 and unpredictable-SYSm-8, privileged].
     #[encoding(0b11110011100, z1: ShouldBe<0>[1], Rn: Src<4>[4], 0b10, z2: ShouldBe<0>[1], 0b0, mask: MsrMask[2], z3: ShouldBe<0b00>[2], SYSm: SysM[8])]
     fn t1(
         z1: ShouldBe<0>,
@@ -330,15 +350,17 @@ impl Msr {
         z3: ShouldBe<0b00>,
         SYSm: SysM,
     ) -> Decoded<Self> {
-        let _ = (z1, z2, z3);
+        let _ = (z1, z3);
+        z2.fixed(1)?;
+        let n = Rn.not_sp_or_pc()?;
+        let reg = Special::new(SYSm);
         let mask = mask.value();
-        if mask == 0 || (mask != 0b10 && SYSm.value() > 3) {
-            return Err(Decode::Unpredictable);
-        }
+        let masked = mask == 0 || (mask != 0b10 && SYSm.value() > 3);
         Ok(Self {
-            n: Rn.not_sp_or_pc()?,
-            reg: Special::new(SYSm)?,
+            n,
+            reg,
             mask,
+            case: reg.case().or(masked.then_some(Unpredictable::MsrMask)),
         })
     }
 }
@@ -520,6 +542,7 @@ impl Cps {
     fn effects(&self) -> Effects {
         Effects {
             in_it_block: Some(Unpredictable::CpsInItBlock),
+            case: (!self.i && !self.f).then_some(Unpredictable::CpsNoMask),
             mark: (!self.disable).then_some(Mark::EndsBlock),
             ..Effects::default()
         }
@@ -537,13 +560,11 @@ impl Cps {
         CostClass::System
     }
 
-    /// Neither I nor F is CONSTRAINED UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606].
+    /// Neither I nor F is CONSTRAINED UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606], the case
+    /// [`Unpredictable::CpsNoMask`].
     #[encoding(0b10110110011, im: Flag[1], z: ShouldBe<0b00>[2], I: Flag[1], F: Flag[1])]
     fn t1(im: Flag, z: ShouldBe<0b00>, I: Flag, F: Flag) -> Decoded<Self> {
         let _ = z;
-        if !I.is_set() && !F.is_set() {
-            return Err(Decode::Unpredictable);
-        }
         Ok(Self {
             disable: im.is_set(),
             i: I.is_set(),
@@ -619,7 +640,8 @@ impl Sev {
 
     #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000100)]
     fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
-        let _ = (z1, z2, z3);
+        let _ = (z1, z3);
+        z2.fixed(1)?;
         Ok(Self)
     }
 }
@@ -662,7 +684,8 @@ impl Wfe {
 
     #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000010)]
     fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
-        let _ = (z1, z2, z3);
+        let _ = (z1, z3);
+        z2.fixed(1)?;
         Ok(Self)
     }
 }

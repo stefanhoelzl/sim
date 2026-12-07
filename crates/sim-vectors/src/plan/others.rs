@@ -14,7 +14,7 @@ use crate::format::XPSR_T;
 
 /// The word a row asks for.
 #[derive(Clone, Copy, Debug)]
-enum Word {
+pub(super) enum Word {
     /// One that isn't UNDEFINED and has an effect.
     Effect,
     /// One that isn't UNDEFINED, of a base that can hold this offset (not SP or the pc).
@@ -82,7 +82,13 @@ impl Plan {
 
     /// The row `name` at `position`, the `k`-th of the other rows: of the first combination, from the row's number on,
     /// whose word stands there and is the one `word` asks for.
-    fn other(&self, name: &str, k: usize, position: Position, word: Word) -> Option<Row> {
+    pub(super) fn other(
+        &self,
+        name: &str,
+        k: usize,
+        position: Position,
+        word: Word,
+    ) -> Option<Row> {
         let offset = if let Word::Offset(offset) = word {
             offset
         } else {

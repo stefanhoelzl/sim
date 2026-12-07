@@ -351,7 +351,7 @@ impl AddReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let (shift_t, shift_n) = sr_type.decode(imm5);
         if Rd.number() == 13 || Rn.number() == 15 || Rm.sp_or_pc() {
             return Err(Decode::Unpredictable);
@@ -557,7 +557,7 @@ impl MovReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let (shift_t, shift_n) = sr_type.decode(imm5);
         let unshifted =
             S.setflags() == SetFlags::Never && imm5.value() == 0 && sr_type.value() == 0;

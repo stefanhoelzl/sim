@@ -466,7 +466,10 @@ fn a_misplaced_instruction_in_an_it_block_has_the_case_of_its_place() {
             seen.push(case);
         }
     }
-    assert_eq!(seen.len(), 12, "{seen:?}");
+    // Hw-oracle feature 4 added ten that instances have in an IT block, which the board's results resolve: LowCompare,
+    // SecondRm, WideBitfield, ReversedBitfield, StatusOverlap, Preload, ReservedSpecialRegister, MsrMask, LoadPcAndLr,
+    // BranchSpPc (ReservedItCondition and CpsNoMask are NestedIt and CpsInItBlock there).
+    assert_eq!(seen.len(), 22, "{seen:?}");
 }
 
 /// With no flag read after it, the emitter of no instance of `encoding` writes a flag.

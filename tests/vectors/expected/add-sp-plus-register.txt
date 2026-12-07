@@ -61,6 +61,8 @@ T1 it-run-3|1 0|r14=2002b983 xpsr=89062c00
 T1 it-skip-3|0 0|xpsr=19074400
 T1 it-run-4|1 1|r13=40037080 xpsr=2d058800 msp=40037080
 T1 it-skip-4|0 1|xpsr=3d049000
+T1 it-pc-write-run-2|0 0|!undef_instr
+T1 it-pc-write-skip-2|0 0|!undef_instr
 T2 000|0 0|
 T2 001|1 0|r13=a001b984 psp=a001b984
 T2 002|0 1|r13=2002b840 psp=2002b840
@@ -391,3 +393,40 @@ T3 it-run-3|1 0|r0=2401b784 xpsr=c9063400
 T3 it-skip-3|0 0|xpsr=39074c00
 T3 it-run-4|1 1|r0=2001b83f xpsr=ad058c00
 T3 it-skip-4|0 1|xpsr=bd049400
+T3 unpredictable-Rd-pc|0 0|!undef_instr
+T3 unpredictable-Rd-pc-it|0 0|xpsr=91000000
+T3 unpredictable-sr_type-0/31|0 0|!undef_instr
+T3 unpredictable-sr_type-0/31-it|0 1|xpsr=91030000
+T3 unpredictable-sr_type-0/21|0 0|!undef_instr
+T3 unpredictable-sr_type-0/21-it|1 0|xpsr=99060000
+T3 unpredictable-sr_type-1|0 0|!undef_instr
+T3 unpredictable-sr_type-1-it|1 1|xpsr=99050000
+T3 unpredictable-sr_type-1/1|0 0|!undef_instr
+T3 unpredictable-sr_type-1/1-it|1 1|xpsr=910c0000
+T3 unpredictable-sr_type-1/31|0 0|!undef_instr
+T3 unpredictable-sr_type-1/31-it|1 0|xpsr=910f0000
+T3 unpredictable-sr_type-1/6|0 0|!undef_instr
+T3 unpredictable-sr_type-1/6-it|0 1|xpsr=990a0000
+T3 unpredictable-sr_type-2|0 0|!undef_instr
+T3 unpredictable-sr_type-2-it|0 0|xpsr=99090000
+T3 unpredictable-sr_type-2/1|0 0|!undef_instr
+T3 unpredictable-sr_type-2/1-it|0 1|xpsr=99080000
+T3 unpredictable-sr_type-2/31|0 0|!undef_instr
+T3 unpredictable-sr_type-2/31-it|0 0|xpsr=990b0000
+T3 unpredictable-sr_type-2/24|0 0|!undef_instr
+T3 unpredictable-sr_type-2/24-it|1 1|xpsr=910e0000
+T3 unpredictable-sr_type-3|0 0|!undef_instr
+T3 unpredictable-sr_type-3-it|1 0|xpsr=910d0000
+T3 unpredictable-sr_type-3/1|0 0|!undef_instr
+T3 unpredictable-sr_type-3/1-it|1 0|xpsr=99040000
+T3 unpredictable-sr_type-3/31|0 0|!undef_instr
+T3 unpredictable-sr_type-3/31-it|1 1|xpsr=99070000
+T3 unpredictable-sr_type-3/21|0 0|!undef_instr
+T3 unpredictable-sr_type-3/21-it|0 0|xpsr=91020000
+T3 unpredictable-Rm-sp|0 0|!undef_instr
+T3 unpredictable-Rm-sp-it|0 1|xpsr=91010000
+T3 unpredictable-Rm-pc|0 0|!undef_instr
+T3 unpredictable-Rm-pc-it|0 0|xpsr=91000000
+T3 unpredictable-Rm-sameRd|0 0|!undef_instr
+T3 unpredictable-Rm-sameRd-it|0 1|xpsr=91030000
+T3 should-be-z|0 0|!undef_instr

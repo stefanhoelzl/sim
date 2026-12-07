@@ -35,6 +35,7 @@ mod others;
 mod tree;
 mod triples;
 pub(crate) mod typed;
+mod unpredictable;
 pub(crate) mod values;
 
 use sim::desc::__private::Encoding;
@@ -152,7 +153,8 @@ pub(crate) struct Plan {
     instruction: &'static str,
     /// The decoder's encoding.
     described: &'static Encoding<Armv8m>,
-    /// Whether a word stands at a place: [`cases::stands`], which a plan of UNPREDICTABLE words would bypass.
+    /// Whether a word is the plan's at a place: [`cases::stands`], or in a plan of UNPREDICTABLE words
+    /// [`cases::unpredictable_at`].
     standing: fn(Insn, Position) -> bool,
     /// Its hint.
     hint: &'static Hint,
@@ -182,6 +184,12 @@ pub(crate) struct Plan {
     edges: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<u32>>>,
     /// What each word the plan asks of is outside an IT block ([`choose::Probe`]), found once.
     probes: std::cell::RefCell<std::collections::BTreeMap<u32, choose::Probe>>,
+    /// The choices of a field of values of its own, by its bits and the fields before it, found once.
+    owned: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<choose::Choice>>>,
+    /// Whether a word with a field at another of its choices executes, by the field and the word without it, found once.
+    fixing: std::cell::RefCell<std::collections::BTreeMap<(usize, u32), bool>>,
+    /// The choices the pass takes of a field of values of its own, by its bits and the fields before it, found once.
+    passed: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<choose::Choice>>>,
 }
 
 impl Plan {
@@ -189,6 +197,13 @@ impl Plan {
     /// says.
     pub(crate) fn new(at: (usize, usize)) -> Self {
         Self::with_standing(at, cases::stands)
+    }
+
+    /// The plan of the UNPREDICTABLE words of the encoding `e` of the instruction `i` of the tables, its words those
+    /// [`cases::unpredictable_at`] calls UNPREDICTABLE at their place, its types of values of their own with every value
+    /// the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md).
+    pub(crate) fn unpredictable(at: (usize, usize)) -> Self {
+        Self::with_standing(at, cases::unpredictable_at)
     }
 
     /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where `standing` says.
@@ -216,6 +231,9 @@ impl Plan {
             reach: Vec::new(),
             edges: std::cell::RefCell::default(),
             probes: std::cell::RefCell::default(),
+            owned: std::cell::RefCell::default(),
+            fixing: std::cell::RefCell::default(),
+            passed: std::cell::RefCell::default(),
         };
         plan.combinations();
         plan
@@ -256,6 +274,11 @@ impl Plan {
                 && (n == 13 || field.kind != FieldKind::SrcDstPc)
         };
         self.fields.iter().filter(operand).map(|f| f.name).collect()
+    }
+
+    /// The indices of its instruction in the tables and of its encoding in the instruction's.
+    pub(crate) const fn at(&self) -> (usize, usize) {
+        self.at
     }
 
     /// The names of its instruction and encoding.

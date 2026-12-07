@@ -96,31 +96,8 @@ pub mod msg {
     }
 }
 
-/// How the runs of a batch are stepped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Each run stops at a BKPT at its pc; the debugger steps it with halting debug, and an NMI collects it.
-    Halting = 0,
-    /// The runner steps each run itself with the `DebugMonitor` step (`DEMCR.MON_STEP`), halting debug off.
-    Monitor = 1,
-    /// A BKPT's own route: halting debug and `DebugMonitor` off, no step; the BKPT escalates to a `HardFault` with
-    /// `HFSR.DEBUGEVT` [DDI0553 rB.z §B13.4.1 RDVCR], which collects it. A WFI runs the same way and sleeps, which the
-    /// host sees in `DHCSR.S_SLEEP` and ends with a halt.
-    Bkpt = 2,
-}
-
-impl Mode {
-    /// The mode of the header's word.
-    #[must_use]
-    pub const fn of(word: u32) -> Option<Self> {
-        match word & 0xFF {
-            0 => Some(Self::Halting),
-            1 => Some(Self::Monitor),
-            2 => Some(Self::Bkpt),
-            _ => None,
-        }
-    }
-}
+/// How the runs of a batch are stepped: the format crate's, whose `route` gives an input's.
+pub use sim_vectors_format::Mode;
 
 /// An option of the mode word: the runner leaves its area and the batch open to the case.
 pub const NO_CLOSE: u32 = 1 << 8;

@@ -86,3 +86,5 @@ T1 it-run-3|1 0|r8=ffffd780 xpsr=e906ac00
 T1 it-skip-3|0 0|xpsr=1907c400
 T1 it-run-4|1 1|r0=0 xpsr=ed055800
 T1 it-skip-4|0 1|xpsr=7d046000
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 0|xpsr=11000000

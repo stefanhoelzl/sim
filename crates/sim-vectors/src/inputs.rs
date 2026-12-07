@@ -35,6 +35,27 @@ impl Rows {
         let rows = self.design.rows.iter().chain(&self.triples.rows);
         rows.chain(&self.others)
     }
+
+    /// The rows past `plan`'s, each with its case, in the order of their inputs after its others
+    /// (specs/planned/hw-oracle/item4.md): those of the plan of its encoding's UNPREDICTABLE words
+    /// ([`Plan::forbidden_rows`]), its should-be fields at their other values ([`Plan::should_be_rows`]), whose case
+    /// no verdict decides, and its store-exclusives at an address their size doesn't divide with the monitor set there
+    /// ([`Plan::exclusive_rows`]).
+    pub(crate) fn unpredictable(plan: &Plan) -> Vec<(Row, Prepared)> {
+        let forbidden = Plan::unpredictable(plan.at());
+        let rows = forbidden.forbidden_rows(0).into_iter();
+        let mut out: Vec<(Row, Prepared)> = rows
+            .filter_map(|row| forbidden.case(&row).map(|p| (row, p)))
+            .collect();
+        let should_be = plan.should_be_rows(out.len()).into_iter();
+        out.extend(should_be.map(|row| {
+            let p = plan.prepare(&row);
+            (row, p)
+        }));
+        let exclusive = plan.exclusive_rows(out.len()).into_iter();
+        out.extend(exclusive.filter_map(|row| plan.exclusive_case(&row).map(|p| (row, p))));
+        out
+    }
 }
 
 /// The inputs of `class`.
@@ -49,6 +70,8 @@ pub(crate) fn inputs(class: Class) -> InputFile {
                     .all()
                     .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)));
                 inputs.extend(cases);
+                let past = Rows::unpredictable(&plan).into_iter();
+                inputs.extend(past.map(|(row, p)| input(p, &row.name)));
             }
             Class::Undefined => inputs.extend(undefined_inputs(class, e)),
         }

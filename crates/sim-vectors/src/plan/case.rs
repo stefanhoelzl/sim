@@ -16,7 +16,7 @@ use sim_isa_armv8m::fields::FieldKind;
 use sim_isa_armv8m::facts::Facts;
 
 use super::typed::Fields;
-use super::{Column, Monitor, Plan, Prepared, Row, facts};
+use super::{Column, Monitor, Plan, Prepared, ROLES, Row, facts};
 use crate::cases::{self, Case, Left, Position, condition_passed};
 use crate::format::layout;
 use crate::format::{Exclusive, SPSEL, State, XPSR_T};
@@ -76,7 +76,13 @@ impl Plan {
     /// isn't a multiple of 4, which is UNPREDICTABLE [DDI0553 rB.z §C2.4.78 p.670], gets its base moved so that the
     /// address is one.
     pub(crate) fn case(&self, row: &Row) -> Option<Prepared> {
-        let insn = self.word(row)?;
+        self.word(row).map(|_| self.prepare(row))
+    }
+
+    /// The case of `row` whatever its word, which the standing predicate doesn't decide: a should-be field at its other
+    /// value (specs/planned/hw-oracle/item4.md).
+    pub(crate) fn prepare(&self, row: &Row) -> Prepared {
+        let insn = row.word;
         let f = self.fields_of(insn.word());
         let mut state = preserved_state(row.number);
         self.state_columns(row, &mut state);
@@ -98,7 +104,7 @@ impl Plan {
             insn,
             state,
         };
-        Some(Prepared {
+        Prepared {
             case,
             memory: self.memory(row, facts.as_ref()),
             loads_sp: facts::loads_sp(facts.as_ref()),
@@ -106,6 +112,20 @@ impl Plan {
                 .level(row, Column::Masks)
                 .and_then(|l| u32::try_from(l).ok())
                 .map_or_else(|| masks(row.number), |l| (l & 1, l >> 1)),
+        }
+    }
+
+    /// The case of the store-exclusive's `row` with the monitor in Exclusive state at its own address, which the runner
+    /// sets with a load-exclusive of a byte there (capture-queue item 10), a row of [`Plan::exclusive_rows`]; none of a
+    /// word without a store address, which has no such row.
+    pub(crate) fn exclusive_case(&self, row: &Row) -> Option<Prepared> {
+        let mut prepared = self.prepare(row);
+        let f = self.fields_of(row.word.word());
+        let regs = &prepared.case.state.regs;
+        let addr = self.store_address((f, self.facts(f).as_ref()), regs);
+        addr.map(|addr| {
+            prepared.case.state.exclusive = Some(Exclusive { addr, size: 1 });
+            prepared
         })
     }
 
@@ -254,6 +274,45 @@ impl Plan {
         if let Some(n) = plain(facts::masked(facts)) {
             regs[n] &= !3;
         }
+        self.forbidden_roles(f, regs);
+    }
+
+    /// Keeps the access of a word the decoder rejects whose index is SP or the pc, or whose base is SP beside an index,
+    /// at the data window's middle should the board execute it (specs/planned/hw-oracle/item4.md): the other register
+    /// holds what the forbidden one leaves to it, the index shifted as the word with both registers R0 shifts it. The pc
+    /// reads as its address plus 4.
+    fn forbidden_roles(&self, f: Fields, regs: &mut [u32; 16]) {
+        let [base, index, _] = self.role_registers(f);
+        let (Some(b), Some(i)) = (base, index) else {
+            return;
+        };
+        if self.facts(f).is_some() {
+            return;
+        }
+        let shift = facts::shift(self.stand_in(f).as_ref());
+        let read = |r: u32| {
+            let value = regs[r as usize];
+            if r == 15 {
+                value.wrapping_add(4)
+            } else {
+                value
+            }
+        };
+        match (plain(Some(b)), plain(Some(i))) {
+            (Some(b), None) => regs[b] = MIDDLE.wrapping_sub(read(i) << shift),
+            (None, Some(i)) if b == 13 => regs[i] = MIDDLE.wrapping_sub(read(b)) >> shift,
+            _ => {}
+        }
+    }
+
+    /// The facts of the word of `f` with its base and its index R0, which decodes where they were SP or the pc.
+    fn stand_in(&self, f: Fields) -> Option<Facts> {
+        let roles = self
+            .fields
+            .iter()
+            .filter(|field| field.of(ROLES[0]) || field.of(ROLES[1]));
+        let word = roles.fold(f.word(), |w, field| w & !field.bits.deposit(u32::MAX));
+        self.facts(self.fields_of(word))
     }
 
     /// The monitor: a store-exclusive's at its own address and size where its column's level is 1, a load-exclusive's or
@@ -267,15 +326,20 @@ impl Plan {
     ) -> Option<Exclusive> {
         let level = self.level(row, Column::Monitor)?;
         if let Monitor::Store { size } = self.summary.monitor {
-            // At the store's base, of its Base or WbBase field, plus its offset.
-            let base = self.role_registers(f)[0].filter(|&n| n != 15);
-            let addr = base.map(|n| regs[n as usize].wrapping_add(facts::first(facts)));
+            let addr = self.store_address((f, facts), regs);
             let held = addr.filter(|addr| level == 1 && addr.is_multiple_of(u32::from(size)));
             return held.map(|addr| Exclusive { addr, size });
         }
         let size = [1, 2, 4][level.checked_sub(1)? % 3];
         let addr = if level <= 3 { MIDDLE } else { ELSEWHERE };
         Some(Exclusive { addr, size })
+    }
+
+    /// The address of a store-exclusive's store: its base, of its `Base` or `WbBase` field, plus its offset; none of a word
+    /// without a base or of the pc's.
+    fn store_address(&self, (f, facts): (Fields, Option<&Facts>), regs: &[u32; 16]) -> Option<u32> {
+        let base = self.role_registers(f)[0].filter(|&n| n != 15);
+        base.map(|n| regs[n as usize].wrapping_add(facts::first(facts)))
     }
 
     /// The xPSR of `preserved`: the carry or NZCV of their columns, ITSTATE at the row's place with flags that pass or

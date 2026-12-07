@@ -7,7 +7,9 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState,
 use crate::sysm::{
     BASEPRI, BASEPRI_MAX, CONTROL, FAULTMASK, IPSR, MSP, MSPLIM, PRIMASK, PSP, PSPLIM, XPSR,
 };
-use crate::{CODE, core, cost, cycles, halt, mrs, msr, now, program, raised, run, state_is, step};
+use crate::{
+    CODE, STACK, core, cost, cycles, halt, mrs, msr, now, program, raised, run, state_is, step,
+};
 
 const A: u32 = 0x2000_1000;
 const B: u32 = 0x2000_2000;
@@ -361,27 +363,40 @@ fn a_write_that_cannot_unmask_runs_on() {
 
 /// `MRS` and `MSR` with a reserved `SYSm`, MSR with a mask other than 0b10 for a non-xPSR register or with mask 0b00,
 /// the _NS registers without the Security Extension, and SP or PC as the register are UNPREDICTABLE
-/// [DDI0553 rB.z §C2.4.125 p.755-757] [DDI0553 rB.z §C2.4.126 p.760-764]; they decode as undefined
-/// (armv8m-isa.md, "UNPREDICTABLE encodings").
+/// [DDI0553 rB.z §C2.4.125 p.755-757] [DDI0553 rB.z §C2.4.126 p.760-764]. The Cortex-M33 raises UNDEFINSTR for SP or
+/// the pc; MRS of a register it hasn't reads zero, which DDI0553 permits (Rd UNKNOWN, p.757-758); MSR to one writes
+/// nothing; MSR of a mask other than 0b10 writes another register whatever the mask, 0b00 among them, and the APSR the
+/// fields the mask selects, none of 0b00, which it permits (mask and `SYSm` UNKNOWN, p.760) [NUCLEO-U575ZI-Q,
+/// `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/mrs.txt and msr-register.txt, the rows named, privileged].
 #[test]
-fn unpredictable_mrs_and_msr_are_undefined() {
-    let encodings = [
-        [0xF3EF, 0x8004], // mrs r0, SYSm 4
-        [0xF3EF, 0x8015], // mrs r0, SYSm 0x15
-        [0xF3EF, 0x8088], // mrs r0, MSP_NS
-        [0xF3EF, 0x8D08], // mrs sp, msp
-        [0xF3EF, 0x8F08], // mrs pc, msp
-        [0xF380, 0x8008], // msr msp, r0 with mask 0b00
-        [0xF380, 0x8408], // msr msp, r0 with mask 0b01
-        [0xF380, 0x8000], // msr apsr, r0 with mask 0b00
-        [0xF38D, 0x8808], // msr msp, sp
-        [0xF380, 0x8888], // msr MSP_NS, r0
+fn unpredictable_mrs_and_msr_read_zero_or_write_their_register_or_are_undefined() {
+    let undefined = [
+        [0xF3EF, 0x8D08], // mrs sp, msp: T1 unpredictable-Rd-sp
+        [0xF3EF, 0x8F08], // mrs pc, msp: T1 unpredictable-Rd-pc
+        [0xF38D, 0x8808], // msr msp, sp: as T1 unpredictable-Rn-sp
     ];
-    for encoding in encodings {
+    for encoding in undefined {
         let mut core = core(&encoding);
         assert_eq!(step(&mut core), RunEnd::Sync, "{encoding:x?}");
         assert_eq!(core.state.pc, CODE, "{encoding:x?}");
         assert!(raised(&core, Exception::UndefInstr), "{encoding:x?}");
+    }
+    let executed = [
+        ([0xF3EF, 0x8004], 0, STACK), // mrs r0, SYSm 4: T1 unpredictable-SYSm-4, r0 = 0
+        ([0xF3EF, 0x8015], 0, STACK), // mrs r0, SYSm 0x15: T1 unpredictable-SYSm-15
+        ([0xF3EF, 0x8088], 0, STACK), // mrs r0, MSP_NS: T1 unpredictable-SYSm-88
+        ([0xF380, 0x8008], 0x40, 0x40), // msr msp, r0 with mask 0b00: T1 unpredictable-mask-0, msp written
+        ([0xF380, 0x8408], 0x40, 0x40), // msr msp, r0 with mask 0b01: as T1 unpredictable-SYSm-8 (r8), msp written
+        ([0xF380, 0x8000], 0x40, STACK), // msr apsr, r0 with mask 0b00: T1 unpredictable-mask-0-SYSm-0, no field
+        ([0xF380, 0x8888], 0x40, STACK), // msr MSP_NS, r0: T1 unpredictable-SYSm-88
+    ];
+    for (encoding, r0, sp) in executed {
+        let mut core = core(&encoding);
+        core.state.r[0] = 0x40;
+        assert_ne!(step(&mut core), RunEnd::Sync, "{encoding:x?}");
+        assert!(raised(&core, Exception::None), "{encoding:x?}");
+        assert_eq!(core.state.pc, CODE + 4, "{encoding:x?}");
+        assert_eq!((core.state.r[0], core.state.sp), (r0, sp), "{encoding:x?}");
     }
 }
 
@@ -434,13 +449,16 @@ fn cps_in_an_it_block_is_undefined_whatever_the_condition() {
     assert_eq!((core.state.itstate, core.state.primask), (0x08, 0));
 }
 
-/// CPS with neither I nor F is CONSTRAINED UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606]; it decodes as undefined.
+/// CPS with neither I nor F is CONSTRAINED UNPREDICTABLE, UNDEFINED or a NOP [DDI0553 rB.z §C2.4.43 p.606]: the
+/// Cortex-M33 executes it as a NOP, the masks kept [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+/// tests/vectors/results/cps.txt, T1 unpredictable-F-0].
 #[test]
-fn cps_without_i_and_f_is_undefined() {
+fn cps_without_i_and_f_is_a_nop() {
     let mut core = core(&[0xB670]);
-    assert_eq!(step(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.pc, CODE);
-    assert!(raised(&core, Exception::UndefInstr));
+    core.state.primask = 1;
+    assert_ne!(step(&mut core), RunEnd::Sync);
+    assert!(raised(&core, Exception::None));
+    assert_eq!((core.state.pc, core.state.primask), (CODE + 2, 1));
 }
 
 /// With the Main Extension the implemented priority bits are 3 to 8: 8 to 256 priority numbers

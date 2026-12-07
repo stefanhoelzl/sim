@@ -387,3 +387,17 @@ T1 it-run-3|9afe175a128c925a|r14=37ffc xpsr=99060c00|r14=37ffc xpsr=99060c00
 T1 it-skip-3|f5942896372d3071|xpsr=49072400|-
 T1 it-run-4|696c3aea0ff4196e|r0=bfffbfff xpsr=dd050800|r0=bfffbfff xpsr=dd050800
 T1 it-skip-4|41d9cc30b3e03335|xpsr=6d041000|xpsr=6d041000
+T1 unpredictable-Rn-sp|a0e58c3c71bdc631|!undef_instr|-
+T1 unpredictable-Rn-sp-it|b8b452e5f7231e26|xpsr=c1000000|-
+T1 unpredictable-Rn-pc|f4c5d8595a888b9e|!undef_instr|-
+T1 unpredictable-Rn-pc-it|9f0f9412951bacd8|xpsr=c1030000|xpsr=c1030000
+T1 unpredictable-Ra-sp|d3614ccc39ebd739|!undef_instr|-
+T1 unpredictable-Ra-sp-it|f09ae647b7ce1a21|xpsr=c9060000|xpsr=c9060000
+T1 unpredictable-Rd-sp|336e24f32440890b|!undef_instr|-
+T1 unpredictable-Rd-sp-it|55f46a8dca09b456|xpsr=c9050000|xpsr=c9050000
+T1 unpredictable-Rd-pc|34ce640662f2b223|!undef_instr|-
+T1 unpredictable-Rd-pc-it|41134814912b7deb|xpsr=c10c0000|xpsr=c10c0000
+T1 unpredictable-Rm-sp|94ee54a83237332d|!undef_instr|-
+T1 unpredictable-Rm-sp-it|6d1ed058379bc36b|xpsr=c10f0000|xpsr=c10f0000
+T1 unpredictable-Rm-pc|3a95009338da0c7b|!undef_instr|-
+T1 unpredictable-Rm-pc-it|8e07eb065b4a5021|xpsr=c90a0000|xpsr=c90a0000

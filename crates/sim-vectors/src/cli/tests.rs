@@ -109,13 +109,13 @@ fn expect_writes_the_expected_files_from_the_results() {
     let (code, out) = cli(&format!("expect --class adr,nop --root {r}"));
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("expect adr: ") && out.contains("expect nop: 80 cases, pairs "),
+        out.contains("expect adr: ") && out.contains("expect nop: 87 cases, pairs "),
         "{out}"
     );
     assert!(out.lines().last().unwrap().starts_with("expect: "), "{out}");
     let text = std::fs::read_to_string(root.join("expected/nop.txt")).unwrap();
     assert!(text.starts_with("E|NOP|stm32u575\n"), "{text}");
-    assert_eq!(text.lines().count(), 81);
+    assert_eq!(text.lines().count(), 88);
 }
 
 /// `expect` fails on a missing results file and on an input without a result, which it names.
@@ -266,7 +266,7 @@ fn expect_names_the_pairs_no_row_can_show() {
     write_results(&root, "lda", 0);
     let (code, out) = cli(&format!("expect --class csdb,lda --root {r}"));
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("expect csdb: 32 cases, pairs 2 of 2"), "{out}");
+    assert!(out.contains("expect csdb: 41 cases, pairs 2 of 2"), "{out}");
     assert!(out.contains("never lda T1: 2 pairs: "), "{out}");
 }
 
@@ -346,7 +346,7 @@ fn expects_totals_are_the_sums_of_its_classes() {
     assert!(masked > 0, "{out}");
     let total = format!(
         "expect: {} cases, {masked} with the case's own masks",
-        264 + 80
+        272 + 87
     );
     assert_eq!(out.lines().last(), Some(total.as_str()), "{out}");
 }

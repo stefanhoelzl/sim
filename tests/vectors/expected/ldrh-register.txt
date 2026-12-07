@@ -199,3 +199,13 @@ T2 it-run-3|1 0|r8=7d58 xpsr=f9068c00
 T2 it-skip-3|0 0|xpsr=8907a400
 T2 it-run-4|1 1|r14=1 xpsr=ed054800
 T2 it-skip-4|0 1|xpsr=bd045000
+T2 unpredictable-Rt-sp|0 0|!undef_instr
+T2 unpredictable-Rt-sp-it|0 0|xpsr=11000000
+T2 unpredictable-Rt-sameRn|0 0|!undef_instr
+T2 unpredictable-Rt-sameRn-it|0 1|xpsr=11030000
+T2 unpredictable-Rm-sp|0 0|!undef_instr
+T2 unpredictable-Rm-sp-it|1 0|xpsr=19060000
+T2 unpredictable-Rm-pc|0 0|!undef_instr
+T2 unpredictable-Rm-pc-it|1 1|xpsr=19050000
+T2 unpredictable-Rm-sameRn|0 0|!undef_instr
+T2 unpredictable-Rm-sameRn-it|1 1|xpsr=110c0000

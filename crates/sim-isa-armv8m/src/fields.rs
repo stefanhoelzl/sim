@@ -334,6 +334,20 @@ impl<const V: u32> ShouldBe<V> {
     pub(crate) const fn holds(self) -> bool {
         self.0 == V
     }
+
+    /// The bits of `mask` (a bit each of the field's value) as the Cortex-M33 decodes them, fixed: UNDEFINED where one
+    /// of them isn't `V`'s, one of the behaviors DDI0553 permits [DDI0553 rB.z §C1.2.3 p.454 RWHJJ]; the others it
+    /// decodes as `V`. The board raises UNDEFINSTR for the `(0)` at bit 15 of a shifted register's second halfword, at
+    /// bit 13 of a hint's or a barrier's (MRS and MSR too, not WFI), and at bit 10 of the first halfword and bit 5 of
+    /// the second of a bitfield's or a saturate's [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, the rows
+    /// `should-be-*` of tests/vectors/results/, hw-oracle feature 4].
+    pub(crate) const fn fixed(self, mask: u32) -> Decoded<()> {
+        if (self.0 ^ V) & mask == 0 {
+            Ok(())
+        } else {
+            Err(Decode::Undefined)
+        }
+    }
 }
 
 /// The S bit of a data-processing instruction.

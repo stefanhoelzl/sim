@@ -115,3 +115,34 @@ T1 it-run-3|45f62728453a42a3|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=
 T1 it-skip-3|0726c580f6fd2e7d|xpsr=e10c4400|xpsr=e10c4400
 T1 it-run-4|5087200197ca567f|r0=ea45a078 r1=845cb712 r2=9b73ce29 r3=b20de540 r4=c924fc57 r5=e03b966e r6=f752ad08 r7=9169c41f r8=a803db36 r9=bf1af24d r10=d6318c64 r11=ed48a37b r12=875fba15 xpsr=950d8800|r0=ea45a078 r1=845cb712 r2=9b73ce29 r3=b20de540 r4=c924fc57 r5=e03b966e r6=f752ad08 r7=9169c41f r8=a803db36 r9=bf1af24d r10=d6318c64 r11=ed48a37b r12=875fba15 xpsr=950d8800
 T1 it-skip-4|4a692f626116fe7a|xpsr=50f9400|xpsr=50f9400
+T1 unpredictable-Rn-lr|0441aa6b5bd866a8|r0=d7328d65 r14=ee49a47c|-
+T1 unpredictable-Rn-lr-it|082976d66a29228a|xpsr=c1000000|-
+T1 unpredictable-Rn-pc|44369368c4228037|!undef_instr|-
+T1 unpredictable-Rn-pc-it|53a3f0cdaa5f11aa|xpsr=c1030000|xpsr=c1030000
+T1 unpredictable-M-1|1c4984c9c0a40b5a|r0=200061c1 r1=20006201 r2=20006241 r3=20006281 r4=200062c1 r5=20006301 r6=20006341 r7=20006381 r8=200063c1 r9=20006401 r10=20006441 r11=20006481 r12=200064c1 r14=20006501 pc=20006540|r0=200061c1 r1=20006201 r2=20006241 r3=20006281 r4=200062c1 r5=20006301 r6=20006341 r7=20006381 r8=200063c1 r9=20006401 r10=20006441 r11=20006481 r12=200064c1 r14=20006501 pc=20006540
+T1 unpredictable-M-1-it|8ea2b2960997fce1|xpsr=c9060000|xpsr=c9060000
+T1 unpredictable-register_list-1fff|395d3014be434e61|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff r7=7fffffff r8=7fffffff r9=7fffffff r10=7fffffff r11=7fffffff r12=7fffffff|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff r7=7fffffff r8=7fffffff r9=7fffffff r10=7fffffff r11=7fffffff r12=7fffffff
+T1 unpredictable-register_list-1fff-it|db52739c0dc225dd|xpsr=c9050000|xpsr=c9050000
+T1 unpredictable-register_list-1|fc49a1354da9961e|r0=ffffffff|r0=ffffffff
+T1 unpredictable-register_list-1-it|0755434bb201f01e|xpsr=c10c0000|xpsr=c10c0000
+T1 unpredictable-register_list-1000|895364ddc7024593|r12=6ec924fc|r12=6ec924fc
+T1 unpredictable-register_list-1000-it|a6d21d407473e5e8|xpsr=c10f0000|xpsr=c10f0000
+T1 unpredictable-register_list-below|104b1a6daafb7a9e|r12=eec9a4fc|r12=eec9a4fc
+T1 unpredictable-register_list-below-it|9ea7a25e285ed16d|xpsr=c90a0000|xpsr=c90a0000
+T1 unpredictable-register_list-above|230f6068becf3f28|r0=1 r1=1 r3=1 r4=1 r7=1 r8=1|-
+T1 unpredictable-register_list-above-it|77e2501657d950b0|xpsr=c9090000|-
+T1 unpredictable-register_list-1555|7ac8b8f10968d58f|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=80000000 r10=80000000 r12=80000000|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=80000000 r10=80000000 r12=80000000
+T1 unpredictable-register_list-1555-it|532a1ba9b3131210|xpsr=c9080000|xpsr=c9080000
+T1 unpredictable-register_list-1f80|6667454ae00a0077|r7=f853ae09 r8=926ac520 r9=a904dc37 r10=c01bf34e r11=d7328d65 r12=ee49a47c|-
+T1 unpredictable-register_list-1f80-it|7f1ee2a47bfe190f|xpsr=c90b0000|-
+T1 unpredictable-register_list-1999|10649d90b4729361|r0=e1bc176f r3=f8d32e09 r4=92ea4520 r7=a9845c37 r8=c09b734e r11=d7b20d65 r12=eec9247c|r0=e1bc176f r3=f8d32e09 r4=92ea4520 r7=a9845c37 r8=c09b734e r11=d7b20d65 r12=eec9247c
+T1 unpredictable-register_list-1999-it|0bda32075bab4ab7|xpsr=c10e0000|xpsr=c10e0000
+T1 unpredictable-register_list-787|e87c31f643aa595c|r0=0 r1=0 r2=0 r7=0 r8=0 r9=0 r10=0|r0=0 r1=0 r2=0 r7=0 r8=0 r9=0 r10=0
+T1 unpredictable-register_list-787-it|19040f1458dbe99f|xpsr=c10d0000|xpsr=c10d0000
+T1 unpredictable-register_list-7f|51b39588c8cbf45e|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff
+T1 unpredictable-register_list-7f-it|dfc64ffc2737716b|xpsr=c9040000|xpsr=c9040000
+T1 unpredictable-register_list-0|9866e29bed0aa17b|r0=20019a54 r14=ffffffff|r0=20019a54 r14=ffffffff
+T1 unpredictable-register_list-0-it|7f07d90e13f89a35|xpsr=c9070000|xpsr=c9070000
+T1 it-pc-write-run-2|68af778745db4814|!undef_instr|-
+T1 it-pc-write-skip-2|2830359bc25646b0|!undef_instr|-
+T1 should-be-z|3d4e9fbf60d56589|!undef_instr|-

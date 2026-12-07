@@ -9,14 +9,21 @@ results alone. The board's outcome is the expected outcome of every input.
 Each encoding has rows that show every pair of levels of every two of its columns (the classes of the values its fields
 choose, the values of the registers it reads, its memory, the address's offset, page, index, and target, the flags,
 the monitor, and the state it reads), where a word that stands shows the pair; every register number in each register
-field where a word stands with it; the triples of an operation with two values' edges; and rows in IT blocks. Every
-part of a case is a level, a marker, or a function of its row's number, each value written down with the fault it
-shows (`sim_vectors::plan::values`). `expect` counts the pairs and triples shown and names the others with their
-reasons.
+field where a word stands with it; the triples of an operation with two values' edges; and rows in IT blocks. After
+them, rows whose words don't stand (specs/planned/hw-oracle/item4.md): per field a row of each value class that makes a
+word UNPREDICTABLE, a condition that joins fields the later field's (`unpredictable-<field>-<class>`), and of the
+reserved class, the values the decoder rejects, a row per value (`unpredictable-<field>-<value>`); each also last in an
+IT block whose condition fails (`-it`), and where the privilege changes what it does, unprivileged too
+(`-unprivileged`); the cases only an IT block makes UNPREDICTABLE, run and skipped
+(`it-<case>-run-<left>`, `it-<case>-skip-<left>`); each should-be field at its other value and each of its bits flipped
+alone (`should-be-<field>[-<bit>]`); and a store-exclusive at an address its size doesn't divide with the monitor set
+there by a byte's load-exclusive (`unaligned<offset>-monitor`). Every part of a case is a level, a marker, or a function
+of its row's number, each value written down with the fault it shows (`sim_vectors::plan::values`). `expect` counts the
+pairs and triples the design's rows show and names the others with their reasons.
 
 Protected paths: `inputs/` and `expected/` change only by the human's decision on each change (the integer vectors,
 vectors-and-speed features 3 and 17, fast-tests features 8 and 12b, vector-pipeline features 2 and 3, and hw-oracle
-features 2, 3c1, and 3c2; BKPT's, in
+features 2, 3c1, 3c2, and 4; BKPT's, in
 place, vectors-and-speed feature 4); any `record` may rewrite `results/`, the evidence of each expected outcome, where a
 change of the oracle's setup shows as the diff. Each command overwrites its files, and the git diff is the review.
 

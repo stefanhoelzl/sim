@@ -156,3 +156,9 @@ T1 it-run-4|1 1|xpsr=6d05b400 w=20019ffe:80
 T1 it-skip-4|0 1|xpsr=d04bc00
 T1 it-undefined-run-1|0 0|!undef_instr
 T1 it-undefined-skip-1|0 1|xpsr=410d0000
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 0|xpsr=41000000
+T1 unpredictable-Rt-pc|0 0|!undef_instr
+T1 unpredictable-Rt-pc-it|0 1|xpsr=41030000
+T1 unpredictable-Rt-sameRn|0 0|!undef_instr
+T1 unpredictable-Rt-sameRn-it|1 0|xpsr=49060000

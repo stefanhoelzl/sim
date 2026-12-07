@@ -407,6 +407,8 @@ T3 it-run-4|1 1|xpsr=6d056000 w=20019ffe:80000000
 T3 it-skip-4|0 1|xpsr=d046c00
 T3 it-undefined-run-1|0 0|!undef_instr
 T3 it-undefined-skip-1|0 1|xpsr=a10d0000
+T3 unpredictable-Rt-pc|0 0|!undef_instr
+T3 unpredictable-Rt-pc-it|0 0|xpsr=a1000000
 T4 000|0 0|!undef_instr
 T4 001|1 0|r1=20019ffd w=20019ffd:01000000
 T4 002|0 1|r2=20019ffd w=20019ffe:40b80120
@@ -573,3 +575,9 @@ T4 it-run-4|1 1|xpsr=9d056400 w=20019a59:fdffffff
 T4 it-skip-4|0 1|xpsr=3d046c00
 T4 it-undefined-run-1|0 0|!undef_instr
 T4 it-undefined-skip-1|0 1|xpsr=e10d0000
+T4 unpredictable-Rt-pc|0 0|!undef_instr
+T4 unpredictable-Rt-pc-it|0 0|xpsr=e1000000
+T4 unpredictable-Rt-sameRn|0 1|w=20019a59:599a0120
+T4 unpredictable-Rt-sameRn-it|0 1|xpsr=e1030000
+T4 unpredictable-W-1|1 0|w=20019a5b:5b9a0120
+T4 unpredictable-W-1-it|1 0|xpsr=e9060000

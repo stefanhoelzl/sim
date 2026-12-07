@@ -199,3 +199,7 @@ T1 it-run-3|810f779b8ab2892c|r8=ff7fff7f xpsr=99069c00|r8=ff7fff7f xpsr=99069c00
 T1 it-skip-3|6da169521f1c3ef5|xpsr=8907b400|-
 T1 it-run-4|0d124a6f32514f65|r0=aaffaaff xpsr=8d055000|r0=aaffaaff xpsr=8d055000
 T1 it-skip-4|0b8b801b3811e3ad|xpsr=dd045800|xpsr=dd045800
+T1 unpredictable-Rd-sp|ea00b5b634372210|!undef_instr|-
+T1 unpredictable-Rd-sp-it|397438c59c1a6809|xpsr=91000000|-
+T1 unpredictable-Rd-pc|9e67293b7050d4ae|!undef_instr|-
+T1 unpredictable-Rd-pc-it|4d011cddf1a758c6|xpsr=91030000|xpsr=91030000

@@ -14,7 +14,19 @@ Questions only real silicon can settle; collected until a capture session is wor
    entry/lockup.
 4. Constrained-UNPREDICTABLE outcomes: MRS/MSR invalid SYSm, IT firstcond=1111, should-be bits,
    CP0–7 → NOCP vs UNDEFINSTR.
+   **Answered** on the NUCLEO-U575ZI-Q by the rows of hw-oracle feature 4 (`unpredictable-*`, `it-*`, `should-be-*`
+   in tests/vectors/expected/): a reserved SYSm reads as zero in MRS and is ignored by MSR; an MSR of another mask than
+   10 writes a register other than the APSR whatever the mask, 00 and 11 among them, privileged (msr-register.txt, T1
+   unpredictable-mask-0, unpredictable-SYSm-8, and unpredictable-SYSm-8-mask-3, MSP written; unprivileged nothing,
+   their `-unprivileged` rows), and the APSR the fields the mask selects, none of 00 (T1 unpredictable-mask-0-SYSm-0
+   and its `-unprivileged` row); IT of firstcond 1111 or AL with more than one mask
+   bit executes as an IT, and raises UNDEFINSTR in an IT block whatever its condition; a should-be bit at its other
+   value raises UNDEFINSTR in 53 encodings and is ignored in the others; CP0–7 as feature 2 found (`nocp`)
+   [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, `./x vectors record --verify`]. The simulator follows each.
 5. Any Unicorn ≠ QEMU disagreement from the ISA tests (appended by triage-divergence).
+   **Answered**: the board decides every ISA vector since hw-oracle feature 2, so no emulator disagreement is left to
+   settle; the UNPREDICTABLE cases the emulators disagreed on are rows of feature 4, each with the board's outcome
+   (tests/vectors/expected/).
 6. TZEN=0 confirmation ([cortex-m33/ref/tzen0.md](cortex-m33/ref/tzen0.md), 11 items): most decisive = LR on exception entry
    (expect 0xFFFFFFBC); do Secure peripheral aliases 0x5xxx_xxxx respond with TZEN=0?
    **Answered** on the NUCLEO-U575ZI-Q, all 11 items: LR 0xFFFFFFBC; the Secure aliases read the Non-secure data;
@@ -36,6 +48,10 @@ Questions only real silicon can settle; collected until a capture session is wor
 10. STREX misaligned with an open monitor and FAULTMASK 0 (no ISA vector: the generator lists the case as `unexpected`,
     vectors-and-speed feature 16): QEMU-derived expectation is status 1, no
     fault; DDI0553 §E2.1.125 checks alignment first (UNALIGNED UsageFault). Capture which happens on the M33.
+    **Answered** on the NUCLEO-U575ZI-Q: STREX misaligned by 1, 2, or 3 and STREXH by 1 or 3 raise UNALIGNED with
+    the monitor open and with it in Exclusive state at that address (set by an LDREXB), STLEX and STLEXH alike;
+    rows `unaligned<k>` and `unaligned<k>-monitor` of tests/vectors/expected/strex*.txt and stlex*.txt
+    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, `./x vectors record --verify`].
 11. BKPT in Thread mode without debugger vs Unicorn/QEMU disagreement (excluded from the ISA vectors' exceptions class).
     **Answered** on the NUCLEO-U575ZI-Q: every input of the class `bkpt` runs on the runner's BKPT route (item 9) and
     gives `!bkpt`, a HardFault with HFSR.DEBUGEVT; tests/vectors/expected/bkpt.txt [NUCLEO-U575ZI-Q, DBGMCU_IDCODE

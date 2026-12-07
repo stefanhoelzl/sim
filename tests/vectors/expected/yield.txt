@@ -79,3 +79,10 @@ T2 it-run-3|1 0|xpsr=39061c00
 T2 it-skip-3|0 0|xpsr=9073400
 T2 it-run-4|1 1|xpsr=6d051000
 T2 it-skip-4|0 1|xpsr=fd041800
+T2 should-be-z1|0 0|
+T2 should-be-z1-0|1 0|
+T2 should-be-z1-1|0 1|
+T2 should-be-z1-2|1 1|
+T2 should-be-z1-3|1 0|
+T2 should-be-z2|0 0|!undef_instr
+T2 should-be-z3|1 1|

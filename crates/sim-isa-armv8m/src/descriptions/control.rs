@@ -34,6 +34,7 @@ impl Blx {
     fn effects(&self) -> Effects {
         Effects {
             writes_pc: true,
+            case: (self.m.number() == 13).then_some(Unpredictable::BranchSpPc),
             ..Effects::default()
         }
     }
@@ -49,15 +50,16 @@ impl Blx {
         CostClass::Branch
     }
 
+    /// `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.27 p.581]: the pc raises UNDEFINSTR [100230 r1p0-08 §C.7
+    /// p.123], SP is the case [`Unpredictable::BranchSpPc`], to which the Cortex-M33 branches [NUCLEO-U575ZI-Q,
+    /// `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/blx-blxns.txt].
     #[encoding(0b010001111, Rm: Target[4], NS: Flag[1], z: ShouldBe<0b00>[2])]
     fn t1(Rm: Target, NS: Flag, z: ShouldBe<0b00>) -> Decoded<Self> {
         let _ = z;
         if NS.is_set() {
             return Err(Decode::Undefined);
         }
-        Ok(Self {
-            m: Rm.not_sp_or_pc()?,
-        })
+        Ok(Self { m: Rm.not_pc()? })
     }
 }
 
@@ -222,7 +224,8 @@ impl Nop {
 
     #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000000)]
     fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
-        let _ = (z1, z2, z3);
+        let _ = (z1, z3);
+        z2.fixed(1)?;
         Ok(Self)
     }
 }

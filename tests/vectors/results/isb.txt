@@ -39,3 +39,14 @@ T1 it-run-3|edebcf37dc0992a9|xpsr=99060400|xpsr=99060400
 T1 it-skip-3|9888c10a6daacd58|xpsr=29071c00|-
 T1 it-run-4|769b8143d75071de|xpsr=cd050400|xpsr=cd050400
 T1 it-skip-4|ff2446680166c3c0|xpsr=5d040c00|xpsr=5d040c00
+T1 should-be-z1|f2f55940171735fa||-
+T1 should-be-z1-0|032b9955e65296fa||
+T1 should-be-z1-1|a428061a084f01dc||
+T1 should-be-z1-2|641a3a758f634b6d||
+T1 should-be-z1-3|9866c3ea01197f8e||
+T1 should-be-z2|e9eabd9e9e771155|!undef_instr|-
+T1 should-be-z3|16af27087951a347||
+T1 should-be-z3-0|9361fa55efb3fc78||
+T1 should-be-z3-1|24e3692292cd0024||
+T1 should-be-z3-2|92ce95f7897991dd||
+T1 should-be-z3-3|b5b90c99d33176bb||

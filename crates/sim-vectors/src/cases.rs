@@ -9,7 +9,7 @@ use sim::desc::Isa as _;
 use sim::time::Cycles1;
 use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 
 use crate::design::{design, pairs_of};
 use crate::format::{Insn, State, layout};
@@ -115,6 +115,31 @@ pub(crate) fn stands(insn: Insn, position: Position) -> bool {
     !foreign(insn) && !unpredictable(insn, layout::CODE, position)
 }
 
+/// Whether `insn` is UNPREDICTABLE at `position`, as a plan of UNPREDICTABLE words asks (specs/planned/hw-oracle/item4.md):
+/// no instruction of another extension the board implements ([`foreign`]), and UNPREDICTABLE by the translator's verdict
+/// at a pc that is a multiple of 4 and that place in an IT block of EQ.
+pub(crate) fn unpredictable_at(insn: Insn, position: Position) -> bool {
+    !foreign(insn) && unpredictable(insn, layout::CODE, position)
+}
+
+/// Whether `insn` executes outside an IT block at a pc that is a multiple of 4: an instruction by the translator's
+/// verdict, neither UNDEFINED nor UNPREDICTABLE, and of no other extension.
+pub(crate) fn executes(insn: Insn) -> bool {
+    let halfwords = match insn {
+        Insn::Narrow(hw) => [hw, 0],
+        Insn::Wide(hw1, hw2) => [hw1, hw2],
+    };
+    !foreign(insn) && verdict(&ISA, halfwords, layout::CODE, 0) == Verdict::Instruction
+}
+
+/// The places a plan asks whether a word is its: outside an IT block, and the last and the last but one of a block, where
+/// the cases that only an IT block shows arise (a write of the pc but as the last).
+pub(crate) const PLACES: [Position; 3] = [
+    Position::Outside,
+    Position::Left(Left::One),
+    Position::Left(Left::Two),
+];
+
 /// Whether `insn`, which stands outside an IT block, needs a pc that is a multiple of 4: UNPREDICTABLE at the pc plus 2
 /// (LDRD (literal)).
 pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
@@ -123,6 +148,16 @@ pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
 
 /// Whether the translator's verdict on `insn` at `pc` and `position` is UNPREDICTABLE.
 fn unpredictable(insn: Insn, pc: u32, position: Position) -> bool {
+    case_of(insn, pc, position).is_some()
+}
+
+/// The UNPREDICTABLE case of `insn` at a pc that is a multiple of 4 and `position`, by the translator's verdict.
+pub(crate) fn case_at(insn: Insn, position: Position) -> Option<Unpredictable> {
+    case_of(insn, layout::CODE, position)
+}
+
+/// The UNPREDICTABLE case of the translator's verdict on `insn` at `pc` and `position`, none where it isn't one.
+fn case_of(insn: Insn, pc: u32, position: Position) -> Option<Unpredictable> {
     let halfwords = match insn {
         Insn::Narrow(hw) => [hw, 0],
         Insn::Wide(hw1, hw2) => [hw1, hw2],
@@ -132,10 +167,10 @@ fn unpredictable(insn: Insn, pc: u32, position: Position) -> bool {
         // The condition EQ, with `left` instructions left.
         Position::Left(left) => left.mark(),
     };
-    matches!(
-        verdict(&ISA, halfwords, pc, itstate),
-        Verdict::Unpredictable(_)
-    )
+    match verdict(&ISA, halfwords, pc, itstate) {
+        Verdict::Unpredictable(case) => Some(case),
+        Verdict::Undefined | Verdict::Instruction => None,
+    }
 }
 
 /// The ISA of the verdict: the board's, with the DSP extension and four priority bits.

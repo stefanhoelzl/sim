@@ -950,3 +950,12 @@ T2 it-run-3|1 0|xpsr=9062c00
 T2 it-skip-3|0 0|xpsr=29073c00
 T2 it-run-4|1 1|xpsr=2d058400
 T2 it-skip-4|0 1|xpsr=d049000
+T2 unpredictable-Rn-pc|0 0|!undef_instr
+T2 unpredictable-Rn-pc-it|0 0|xpsr=21000000
+T2 unpredictable-Rm-sp|0 0|!undef_instr
+T2 unpredictable-Rm-sp-it|0 1|xpsr=21030000
+T2 unpredictable-Rm-pc|0 0|!undef_instr
+T2 unpredictable-Rm-pc-it|1 0|xpsr=29060000
+T2 unpredictable-Rm-sameRn|0 0|!undef_instr
+T2 unpredictable-Rm-sameRn-it|1 1|xpsr=29050000
+T2 should-be-z|0 0|!undef_instr

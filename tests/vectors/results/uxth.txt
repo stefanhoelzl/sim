@@ -143,3 +143,12 @@ T2 it-run-3|cdb53b23273868ce|r8=ff7f xpsr=1906bc00|r8=ff7f xpsr=1906bc00
 T2 it-skip-3|ca2b20fff76eee64|xpsr=3907d400|-
 T2 it-run-4|1f5b3396c344610e|r14=101 xpsr=d05d000|r14=101 xpsr=d05d000
 T2 it-skip-4|7aa589e19b84e99d|xpsr=2d04d800|xpsr=2d04d800
+T2 unpredictable-Rd-sp|17b8fa105e6fd352|!undef_instr|-
+T2 unpredictable-Rd-sp-it|ed427ad32be0eb35|xpsr=71000000|-
+T2 unpredictable-Rd-pc|0a3e97c4259f5aaf|!undef_instr|-
+T2 unpredictable-Rd-pc-it|54fedac64acb657d|xpsr=71030000|xpsr=71030000
+T2 unpredictable-Rm-sp|3e30bb53cc65b3b8|!undef_instr|-
+T2 unpredictable-Rm-sp-it|cc1f8b259462b0dc|xpsr=79060000|xpsr=79060000
+T2 unpredictable-Rm-pc|689e8680602bb250|!undef_instr|-
+T2 unpredictable-Rm-pc-it|71f23c24e577c237|xpsr=79050000|xpsr=79050000
+T2 should-be-z|4b7524ba7f81ccfb|!undef_instr|-

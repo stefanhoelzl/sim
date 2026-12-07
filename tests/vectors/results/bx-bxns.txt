@@ -97,3 +97,12 @@ T1 05e|60269d967984e051|pc=2000567a xpsr=10010000|pc=2000567a xpsr=10010000
 T1 05f|7efaa99be6de518f|pc=2000567a xpsr=e0000000|pc=2000567a xpsr=e0000000
 T1 it-run-1|fa702454b43e69f5|pc=2000a5fa xpsr=31000000|-
 T1 it-skip-1|fc11bc39cd5cf4d3|xpsr=d1010000|xpsr=d1010000
+T1 unpredictable-Rm-sp|97da12e314a79160|pc=2001b840 xpsr=0|-
+T1 unpredictable-Rm-sp-it|be280d9b85d2a8c6|xpsr=d1000000|-
+T1 unpredictable-Rm-pc|a5b0e640df9b5c80|pc=20007000 xpsr=c0030000|pc=20007000 xpsr=c0030000
+T1 unpredictable-Rm-pc-it|22b45f1241a0a193|xpsr=d1030000|xpsr=d1030000
+T1 it-pc-write-run-2|4614fa7ac005882f|!undef_instr|-
+T1 it-pc-write-skip-2|d0549f6c96690ce2|!undef_instr|-
+T1 should-be-z|52aa4591fa9fe224|pc=20000002 xpsr=8050000|pc=20000002 xpsr=8050000
+T1 should-be-z-0|2b5b3ca3eb55f790|pc=2000fffc|pc=2000fffc
+T1 should-be-z-1|2405c20f7e1f9206|pc=2000fffe|pc=2000fffe

@@ -129,3 +129,12 @@ T1 07e|0 1|r14=2000e001 pc=2000567a xpsr=10010000
 T1 07f|1 1|r14=20006fff pc=2000567a xpsr=e0000000
 T1 it-run-1|0 0|r14=20002005 pc=2000a5fa xpsr=b1000000
 T1 it-skip-1|1 0|xpsr=1010000
+T1 unpredictable-Rm-sp|0 0|r14=2000dfff pc=2001b984 xpsr=0
+T1 unpredictable-Rm-sp-it|0 0|xpsr=1000000
+T1 unpredictable-Rm-pc|0 0|!undef_instr
+T1 unpredictable-Rm-pc-it|0 1|xpsr=1030000
+T1 it-pc-write-run-2|0 0|!undef_instr
+T1 it-pc-write-skip-2|0 0|!undef_instr
+T1 should-be-z|1 1|r14=2000a5b1 pc=20000002 xpsr=8050000
+T1 should-be-z-0|0 1|r14=20002003 pc=2000fffc
+T1 should-be-z-1|1 1|r14=20002005 pc=2000fffe

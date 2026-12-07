@@ -7,7 +7,7 @@ use super::choose::{Choice, Chooser, Class, Probe, choosers};
 use super::typed::{Bits, Field, Fields};
 use super::values::PCS;
 use super::{Column, Monitor, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
-use crate::cases::{Position, found};
+use crate::cases::{Position, case_at, found};
 use crate::format::Insn;
 use crate::items::Pair;
 
@@ -18,7 +18,7 @@ pub(super) struct Slot {
     pub(super) name: &'static str,
     pub(super) bits: Bits,
     /// The bits of a shift's amount.
-    amount: Bits,
+    pub(super) amount: Bits,
     /// Whether it names a register.
     pub(super) register: bool,
     /// Whether it is a number of its own kind, whose value rotates over the rows.
@@ -110,9 +110,9 @@ impl Combo {
 /// A field column: the field, and its classes of the combinations.
 #[derive(Clone, Debug)]
 pub(super) struct FieldColumn {
-    slot: usize,
+    pub(super) slot: usize,
     /// The field's class of each of the column's levels.
-    levels: Vec<usize>,
+    pub(super) levels: Vec<usize>,
 }
 
 /// The fields `fields` but the amounts, which their shifts set.
@@ -259,9 +259,13 @@ impl Plan {
         self.probe(word) == Probe::Stands
     }
 
-    /// Whether the decoder accepts `word` as this encoding's: the tables find it, and it decodes.
+    /// Whether the decoder accepts `word` as this encoding's: the tables find it, it decodes, and outside an IT block
+    /// it is in no UNPREDICTABLE case of its instance's (a reserved `SYSm`, which decodes for the Cortex-M33's table).
     pub(super) fn accepts(&self, word: u32) -> bool {
-        found(self.insn(word)) == Some(self.at) && self.described.decode(word).is_ok()
+        let insn = self.insn(word);
+        found(insn) == Some(self.at)
+            && self.described.decode(word).is_ok()
+            && case_at(insn, Position::Outside).is_none()
     }
 
     /// The instruction of `word`.
@@ -538,26 +542,47 @@ impl Plan {
     /// the first from the row's number on, one that leaves the word its effect.
     pub(super) fn chosen_row(
         &self,
-        (name, number): (&str, usize),
+        row: (&str, usize),
         pins: &[Option<usize>],
         position: Position,
         mut accept: impl FnMut(&Row) -> bool,
     ) -> Option<Row> {
+        self.candidates(row, pins, position).find(|row| accept(row))
+    }
+
+    /// The rows of [`Plan::chosen_row`], one of each combination that holds `pins` and that `accept` takes, in the order
+    /// of the row's choices.
+    pub(super) fn chosen_rows(
+        &self,
+        row: (&str, usize),
+        pins: &[Option<usize>],
+        position: Position,
+        mut accept: impl FnMut(&Row) -> bool,
+    ) -> Vec<Row> {
+        self.candidates(row, pins, position)
+            .filter(|row| accept(row))
+            .collect()
+    }
+
+    /// The rows `name`, number `number`, at `position`, of the combinations from the `start`-th on that hold `pins`. A
+    /// row whose word doesn't stand at its place shows nothing and has no case: none is built.
+    fn candidates<'p>(
+        &'p self,
+        (name, number): (&'p str, usize),
+        pins: &'p [Option<usize>],
+        position: Position,
+    ) -> impl Iterator<Item = Row> + 'p {
         let n = self.combos.len();
         let start = self.start_of(number);
         let fields = self.field_count();
-        // A row whose word doesn't stand at its place shows nothing and has no case: no `accept` takes it.
-        let holds = |combo: &Combo| {
+        let holds = move |combo: &Combo| {
             let mut pinned = pins.iter().enumerate();
             pinned.all(|(c, pin)| pin.is_none_or(|l| combo.set(c, fields) >> l & 1 == 1))
                 && (self.standing)(self.insn(combo.word), position)
         };
-        (0..n).find_map(|i| {
-            let combo = &self.combos[(start + i) % n];
-            // Only a combination that holds the pins has a row.
-            let row = holds(combo).then(|| self.build((name, number), combo, pins, position))?;
-            accept(&row).then_some(row)
-        })
+        let combos = (0..n).map(move |i| &self.combos[(start + i) % n]);
+        let held = combos.filter(move |combo| holds(combo));
+        held.map(move |combo| self.build((name, number), combo, pins, position))
     }
 
     /// The first combination of the row `number`'s choices: the combinations spread over the numbers.

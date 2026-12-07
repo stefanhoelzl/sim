@@ -91,3 +91,11 @@ T1 it-run-3|2150627b5dbd027d|r0=bd98704b xpsr=39067c00|r0=bd98704b xpsr=39067c00
 T1 it-skip-3|85708e75ee26e283|xpsr=a9078c00|-
 T1 it-run-4|18ac9de2dd1a8e6a|r14=0 xpsr=1d05ac00|r14=0 xpsr=1d05ac00
 T1 it-skip-4|cc0e92655e19bf8e|xpsr=ad04b800|xpsr=ad04b800
+T1 unpredictable-Rt-sp|b9ee919e0aacd73f|!undef_instr|-
+T1 unpredictable-Rt-sp-it|0972963613be4b6c|xpsr=f1000000|-
+T1 unpredictable-Rt-pc|27b50068c230efc8|!undef_instr|-
+T1 unpredictable-Rt-pc-it|0940387c0a933760|xpsr=f1030000|xpsr=f1030000
+T1 unpredictable-Rt-sameRn|d7fe381e1dfc989c|!undef_instr|-
+T1 unpredictable-Rt-sameRn-it|ea21d4f454fc1ac2|xpsr=f9060000|xpsr=f9060000
+T1 it-pc-write-run-2|4aa6822223d4cdd7|!undef_instr|-
+T1 it-pc-write-skip-2|653f21d708d85563|!undef_instr|-

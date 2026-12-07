@@ -56,3 +56,13 @@ fn the_input_hash_is_fnv_1a() {
     assert_eq!(input_hash(b"a"), 0xaf63_dc4c_8601_ec8c);
     assert_ne!(input_hash(b"T1 000|1c01"), input_hash(b"T1 000|1c02"));
 }
+
+/// A mode word's low byte names its mode, its options above it; another byte none.
+#[test]
+fn a_mode_word_gives_its_mode() {
+    let modes = [(0, Mode::Halting), (1, Mode::Monitor), (2, Mode::Bkpt)];
+    for (word, mode) in modes {
+        assert_eq!(Mode::of(word | 1 << 8), Some(mode), "{word}");
+    }
+    assert_eq!(Mode::of(3), None);
+}

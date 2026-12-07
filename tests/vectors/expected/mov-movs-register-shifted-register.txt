@@ -718,3 +718,15 @@ T2 it-run-3|1 0|r14=0 xpsr=9065c00
 T2 it-skip-3|0 0|xpsr=a9077400
 T2 it-run-4|1 1|r8=18 xpsr=d05a000
 T2 it-skip-4|0 1|xpsr=bd04a800
+T2 unpredictable-Rm-sp|0 0|!undef_instr
+T2 unpredictable-Rm-sp-it|0 0|xpsr=51000000
+T2 unpredictable-Rm-pc|0 0|!undef_instr
+T2 unpredictable-Rm-pc-it|0 1|xpsr=51030000
+T2 unpredictable-Rd-sp|0 0|!undef_instr
+T2 unpredictable-Rd-sp-it|1 0|xpsr=59060000
+T2 unpredictable-Rd-pc|0 0|!undef_instr
+T2 unpredictable-Rd-pc-it|1 1|xpsr=59050000
+T2 unpredictable-Rs-sp|0 0|!undef_instr
+T2 unpredictable-Rs-sp-it|1 1|xpsr=510c0000
+T2 unpredictable-Rs-pc|0 0|!undef_instr
+T2 unpredictable-Rs-pc-it|1 0|xpsr=510f0000

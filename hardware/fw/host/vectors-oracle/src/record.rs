@@ -2,83 +2,17 @@
 //! `FAULTMASK` 0 and once with its own where that completed; `--verify` runs each run twice, an unmasked one on both
 //! stepping mechanisms where the routing allows the `DebugMonitor` step.
 //!
-//! The route of an unmasked run ([`route`]): a BKPT its own, and a WFI its IT block doesn't skip the BKPT's, where it
-//! sleeps; to the debugger an open monitor, which the exception return into the case clears, an access within 0x24 bytes
-//! under SP, where the step's frame lies, a case that sets `PRIMASK` or `FAULTMASK` (MSR, CPSID), and an MSR to MSP, PSP,
-//! `MSPLIM`, or `PSPLIM`; the `DebugMonitor` step the rest (specs/planned/hw-oracle/spikes/runner.md). A masked run is the debugger's, a BKPT's or a WFI's on its own route.
+//! The route of an unmasked run is the format crate's ([`route`]); a masked run is the debugger's, a BKPT's or a WFI's
+//! on its own route.
 
 use crate::Error;
 use crate::board::{Board, Got, Owned, outcome, record_of};
 use fw_host::hardware_test::swd::Target;
 use sim_vectors_format::{
-    Exception, Input, InputFile, Insn, Outcome, Recorded, ResultFile, condition_passed, layout,
+    Exception, Input, InputFile, Outcome, Recorded, ResultFile, is_bkpt, is_executed_wfi, near_sp,
+    route,
 };
 use vectors_protocol::Mode;
-
-/// Whether the access of `input` may reach the 0x24 bytes under SP or at it.
-///
-/// SP its base, or a base register holding an
-/// address in the stack window. The collect's frame lies there, so its run reads SP and those bytes (the careful path)
-/// on the debugger's step, and doesn't take the `DebugMonitor` step.
-#[must_use]
-pub fn near_sp(input: &Input) -> bool {
-    let regs = &input.state.regs;
-    let in_stack = |r: usize| (layout::STACK..layout::STACK_TOP).contains(&regs[r]);
-    match input.insn {
-        Insn::Wide(hw1, _) => {
-            let (hw1, rn) = (u32::from(hw1), usize::from(hw1 & 0xF));
-            matches!(hw1 >> 8, 0xE8 | 0xE9 | 0xF8 | 0xF9)
-                && (rn == 13 || (rn != 15 && in_stack(rn)))
-        }
-        Insn::Narrow(h) => {
-            let h = u32::from(h);
-            let low = |s: u32| in_stack((h >> s & 7) as usize);
-            h & 0xF000 == 0x9000
-                || h & 0xFE00 == 0xB400
-                || h & 0xFE00 == 0xBC00
-                || (matches!(h & 0xF000, 0x5000 | 0x6000 | 0x7000 | 0x8000 | 0xC000) && low(3))
-                || (h & 0xF000 == 0xC000 && low(8))
-        }
-    }
-}
-
-/// The mechanism of an input's unmasked run.
-#[must_use]
-pub fn route(input: &Input) -> Mode {
-    let (hw1, hw2) = match input.insn {
-        Insn::Narrow(h) => (u32::from(h), 0),
-        Insn::Wide(a, b) => (u32::from(a), u32::from(b)),
-    };
-    let wide = matches!(input.insn, Insn::Wide(..));
-    if is_bkpt(input) || is_executed_wfi(input) {
-        return Mode::Bkpt;
-    }
-    let msr = wide
-        && hw1 & 0xFFF0 == 0xF380
-        && hw2 & 0xFF00 == 0x8800
-        && matches!(hw2 & 0x7F, 0x08..=0x0B | 0x10 | 0x13);
-    let cpsid = !wide && hw1 & 0xFFF8 == 0xB670;
-    let under_sp = near_sp(input);
-    if msr || cpsid || under_sp || input.state.exclusive.is_some() {
-        Mode::Halting
-    } else {
-        Mode::Monitor
-    }
-}
-
-/// Whether `input` is a BKPT, which its IT block never skips [DDI0553 rB.z §C2.4.25 p.579].
-fn is_bkpt(input: &Input) -> bool {
-    matches!(input.insn, Insn::Narrow(h) if h & 0xFF00 == 0xBE00)
-}
-
-/// Whether `input` is a WFI that executes: its IT block, if any, doesn't skip it.
-fn is_executed_wfi(input: &Input) -> bool {
-    let wfi = match input.insn {
-        Insn::Narrow(h) => h == 0xBF30,
-        Insn::Wide(hw1, hw2) => hw1 == 0xF3AF && hw2 & 0xD7FF == 0x8003,
-    };
-    wfi && condition_passed(input.state.xpsr)
-}
 
 /// The runs of a class's record.
 #[derive(Debug)]

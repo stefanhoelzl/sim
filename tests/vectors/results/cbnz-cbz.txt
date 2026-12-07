@@ -129,3 +129,5 @@ T1 07e|bd40af23414b69ad||
 T1 07f|d42cacb3ae618963||
 T1 080|ecc3fa708f4c9076||-
 T1 081|f0b2a822709e2f18||
+T1 it-compare-branch-run-1|62836343a56c763c|!undef_instr|-
+T1 it-compare-branch-skip-1|93176d06889d44ac|!undef_instr|-

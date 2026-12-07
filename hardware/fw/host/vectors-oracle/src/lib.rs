@@ -23,7 +23,7 @@ mod wall;
 
 pub use board::{Board, Counts, classify, record_of};
 pub use debug::Image;
-pub use record::{Request, near_sp, route};
+pub use record::Request;
 pub use wall::Since;
 
 use fw_host::hardware_test::swd::Target;

@@ -354,3 +354,14 @@ T1 it-run-3|1 0|r8=80007f80 xpsr=69060400
 T1 it-skip-3|0 0|xpsr=f9071400
 T1 it-run-4|1 1|r14=10002 xpsr=2d050000
 T1 it-skip-4|0 1|xpsr=bd040c00
+T1 unpredictable-Rn-sp|0 0|!undef_instr
+T1 unpredictable-Rn-sp-it|0 0|xpsr=71000000
+T1 unpredictable-Rd-sp|0 0|!undef_instr
+T1 unpredictable-Rd-sp-it|0 1|xpsr=71030000
+T1 unpredictable-Rd-pc|0 0|!undef_instr
+T1 unpredictable-Rd-pc-it|1 0|xpsr=79060000
+T1 unpredictable-Rm-sp|0 0|!undef_instr
+T1 unpredictable-Rm-sp-it|1 1|xpsr=79050000
+T1 unpredictable-Rm-pc|0 0|!undef_instr
+T1 unpredictable-Rm-pc-it|1 1|xpsr=710c0000
+T1 should-be-z|0 0|!undef_instr

@@ -136,7 +136,7 @@ impl AndReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Logic::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
     }
@@ -206,7 +206,7 @@ impl BicReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Logic::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
     }
@@ -277,7 +277,7 @@ impl OrrReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Logic::wide(Rd, Rn, second, S, bad_or(Rn, Some(Rm))).map(Self)
     }
@@ -342,7 +342,7 @@ impl OrnReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Logic::wide(Rd, Rn, second, S, bad_or(Rn, Some(Rm))).map(Self)
     }
@@ -412,7 +412,7 @@ impl EorReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Logic::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
     }
@@ -521,7 +521,7 @@ impl MvnReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Not::wide(Rd, second, S, Rm.sp_or_pc()).map(Self)
     }
@@ -620,7 +620,7 @@ impl TstReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Test::wide(Rn, second, Some(Rm)).map(Self)
     }
@@ -683,7 +683,7 @@ impl TeqReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Test::wide(Rn, second, Some(Rm)).map(Self)
     }

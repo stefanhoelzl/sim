@@ -33,11 +33,13 @@ fn an_undefined_encoding_is_undefined() {
     );
 }
 
-/// BX sp (T1, §C2.4.29): an UNPREDICTABLE encoding, no instance.
+/// BLX pc (T1, §C2.4.27 p.581): an UNPREDICTABLE encoding, no instance, which the board raises as UNDEFINSTR
+/// [100230 r1p0-08 §C.7 p.123] [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/blx-blxns.txt,
+/// T1 unpredictable-Rm-pc].
 #[test]
 fn an_unpredictable_encoding_is_its_case() {
     assert_eq!(
-        verdict(&isa(), [0x4768, 0], PC, OUTSIDE),
+        verdict(&isa(), [0x47F8, 0], PC, OUTSIDE),
         Verdict::Unpredictable(Unpredictable::Encoding)
     );
 }
@@ -158,7 +160,10 @@ fn a_plain_add_is_an_instruction() {
 
 /// PLDW with Rn 15 is PLD (literal) with its bit 21, a (0), set: UNPREDICTABLE, in the immediate (T2) and register (T1)
 /// encodings and the literal one [DDI0553 rB.z §C2.4.139 p.787, §C2.4.140 p.788, §C2.4.141 p.790, §C1.4.1 p.467 RJMVZ];
-/// PLD (W 0) with Rn 15 stays an instruction, and so does PLDW with another base.
+/// PLD (W 0) with Rn 15 stays an instruction, and so does PLDW with another base. The UNPREDICTABLE ones are the case
+/// [`Unpredictable::Preload`], which the board completes, a NOP as DDI0553 permits [DDI0553 rB.z §C1.2.3 p.454 RWHJJ]
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/pld-pldw-immediate.txt and
+/// pld-pldw-register.txt, T2 and T1 unpredictable-Rn-pc; pld-literal.txt, T1 should-be-z].
 #[test]
 fn pldw_of_the_pc_is_an_unpredictable_encoding() {
     let isa = isa();
@@ -176,7 +181,7 @@ fn pldw_of_the_pc_is_an_unpredictable_encoding() {
         ([0xF833, 0xF025], false),
     ] {
         let expected = if unpredictable {
-            Verdict::Unpredictable(Unpredictable::Encoding)
+            Verdict::Unpredictable(Unpredictable::Preload)
         } else {
             Verdict::Instruction
         };

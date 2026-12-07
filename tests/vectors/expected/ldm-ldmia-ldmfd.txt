@@ -100,6 +100,10 @@ T1 it-run-3|0 1|r0=bd98f0cb r1=542f0a62 r2=ebc6a1f9 r3=55d3813 r4=9cf4cfaa r5=33
 T1 it-skip-3|1 1|xpsr=510c3c00
 T1 it-run-4|0 1|r0=1 r2=1 r4=1 r6=1 xpsr=250d8400
 T1 it-skip-4|1 0|xpsr=350f8c00
+T1 unpredictable-register_list-0|0 0|
+T1 unpredictable-register_list-0-it|0 0|xpsr=11000000
+T1 unpredictable-register_list-below|0 1|
+T1 unpredictable-register_list-below-it|0 1|xpsr=11030000
 T2 000|0 0|r0=0 r1=0 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=0 r9=0 r10=0 r11=0 r12=0
 T2 001|1 0|r0=1 r14=1
 T2 002|0 1|r0=20004400 pc=20004440 xpsr=c0030000
@@ -216,6 +220,37 @@ T2 it-run-3|0 1|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=80000000 r10=
 T2 it-skip-3|1 1|xpsr=a10c3c00
 T2 it-run-4|0 1|r0=9e76d12c r1=b510e843 r2=cc27825a r3=e33e9971 r4=fa55b00b r5=946cc722 r6=ab06de39 r7=c21df550 r8=d9348f67 r9=f04ba67e r10=8a62bd18 r11=a179d42f r12=b813eb46 xpsr=750d8400
 T2 it-skip-4|1 0|xpsr=e50f9000
+T2 unpredictable-Rn-lr|0 0|r0=8860bb16 r14=9f77d22d
+T2 unpredictable-Rn-lr-it|0 0|xpsr=21000000
+T2 unpredictable-Rn-pc|0 0|!undef_instr
+T2 unpredictable-Rn-pc-it|0 1|xpsr=21030000
+T2 unpredictable-M-1|1 0|r0=20006581 r1=200065c1 r2=20006601 r3=20006641 r4=20006681 r5=200066c1 r6=20006701 r7=20006741 r8=20006781 r9=200067c1 r10=20006801 r11=20006841 r12=20006881 r14=200068c1 pc=20006900
+T2 unpredictable-M-1-it|1 0|xpsr=29060000
+T2 unpredictable-register_list-1fff|1 1|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff r7=7fffffff r8=7fffffff r9=7fffffff r10=7fffffff r11=7fffffff r12=7fffffff
+T2 unpredictable-register_list-1fff-it|1 1|xpsr=29050000
+T2 unpredictable-register_list-1|1 1|r0=ffffffff
+T2 unpredictable-register_list-1-it|1 1|xpsr=210c0000
+T2 unpredictable-register_list-1000|1 0|r12=8e03b96
+T2 unpredictable-register_list-1000-it|1 0|xpsr=210f0000
+T2 unpredictable-register_list-below|0 1|r12=8603b16
+T2 unpredictable-register_list-below-it|0 1|xpsr=290a0000
+T2 unpredictable-register_list-above|0 0|r0=1 r1=1 r3=1 r4=1 r7=1 r8=1
+T2 unpredictable-register_list-above-it|0 0|xpsr=29090000
+T2 unpredictable-register_list-1555|0 1|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=80000000 r10=80000000 r12=80000000
+T2 unpredictable-register_list-1555-it|0 1|xpsr=29080000
+T2 unpredictable-register_list-1f80|0 0|r7=8860bb16 r8=9f77d22d r9=b611e944 r10=cd28835b r11=e43f9a72 r12=fb56b10c
+T2 unpredictable-register_list-1f80-it|0 0|xpsr=290b0000
+T2 unpredictable-register_list-1999|1 1|r0=88e03b16 r3=9ff7522d r4=b6916944 r7=cda8035b r8=e4bf1a72 r11=fbd6310c r12=95ed4823
+T2 unpredictable-register_list-1999-it|1 1|xpsr=210e0000
+T2 unpredictable-register_list-787|1 0|r0=0 r1=0 r2=0 r7=0 r8=0 r9=0 r10=0
+T2 unpredictable-register_list-787-it|1 0|xpsr=210d0000
+T2 unpredictable-register_list-7f|1 0|r0=7fffffff r1=7fffffff r2=7fffffff r3=7fffffff r4=7fffffff r5=7fffffff r6=7fffffff
+T2 unpredictable-register_list-7f-it|1 0|xpsr=29040000
+T2 unpredictable-register_list-0|1 1|r0=20019a5c r14=ffffffff
+T2 unpredictable-register_list-0-it|1 1|xpsr=29070000
+T2 it-pc-write-run-2|0 0|!undef_instr
+T2 it-pc-write-skip-2|0 0|!undef_instr
+T2 should-be-z|0 0|!undef_instr
 T3 000|0 0|r0=0 r1=0 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r13=2001b860 msp=2001b860
 T3 001|1 0|r0=1 r13=2001b988 psp=2001b988
 T3 002|0 1|r7=7fffffff r13=2001b844 psp=2001b844
@@ -323,3 +358,9 @@ T3 it-run-3|1 0|r0=1ef651ac r3=359068c3 r4=4ca702da r7=63be19f1 r13=2001b850 xps
 T3 it-skip-3|0 0|xpsr=59074400
 T3 it-run-4|1 1|r0=92eac5a0 r1=29045c37 r2=c09bf3ce r3=57320d65 r4=eec9a4fc r5=8603b16 r6=9ff7d2ad r7=36116944 r13=2001b9a4 xpsr=ad058800 psp=2001b9a4
 T3 it-skip-4|0 1|xpsr=bd049000
+T3 unpredictable-register_list-0|0 0|
+T3 unpredictable-register_list-0-it|0 0|xpsr=31000000
+T3 unpredictable-register_list-below|0 1|
+T3 unpredictable-register_list-below-it|0 1|xpsr=31030000
+T3 it-pc-write-run-2|0 0|!undef_instr
+T3 it-pc-write-skip-2|0 0|!undef_instr

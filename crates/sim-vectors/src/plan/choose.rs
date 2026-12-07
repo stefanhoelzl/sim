@@ -8,7 +8,9 @@
 
 use super::Plan;
 use super::typed::{Bits, Field};
-use crate::cases::{Position, found};
+use sim_isa_armv8m::facts::Facts;
+
+use crate::cases::{PLACES, Position, case_at, found};
 
 /// A register group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,9 @@ pub(crate) enum Class {
     Pattern(u32, u32),
     /// A reserved hint's number, any of its values.
     Number,
+    /// A value of a type of values of its own that the decoder rejects, any of them: a plan of UNPREDICTABLE words
+    /// keeps them (`SYSm`'s 239), more than a field's classes can be (32, a bit each).
+    Reserved,
     /// An UNPREDICTABLE edge, which may be one of the type's test values too.
     Edge(Edge),
 }
@@ -83,6 +88,7 @@ impl Class {
             Self::Edge(Edge::Below) => "below".into(),
             Self::Edge(Edge::Above) => "above".into(),
             Self::Number => "number".into(),
+            Self::Reserved => "reserved".into(),
         }
     }
 }
@@ -156,6 +162,8 @@ pub(crate) struct Chooser {
     earlier: Vec<(&'static str, Bits)>,
     /// Its type's test values, with a shift's amount.
     patterns: Vec<(u32, u32)>,
+    /// Whether no field follows it.
+    last: bool,
 }
 
 /// The chooser of each of `fields`, an encoding's in pattern order, but the shift's amount, which its type's values set.
@@ -186,6 +194,7 @@ pub(crate) fn choosers(fields: &[Field]) -> Vec<Chooser> {
             ],
             earlier: earlier.clone(),
             patterns: field.levels.clone(),
+            last: k + 1 == slots.len(),
         });
         if field.is_register() {
             earlier.push((field.name, field.bits));
@@ -217,7 +226,7 @@ impl Plan {
         match c.role {
             Role::Register => registers(c, word, rotation, out),
             Role::Number => {
-                let free = self.own_values(c, word);
+                let free: Vec<u32> = self.own_choices(c, word).iter().map(|x| x.value).collect();
                 let value = free.get(rotation % free.len().max(1));
                 out.extend(value.map(|&value| Choice {
                     value,
@@ -225,24 +234,88 @@ impl Plan {
                     class: Class::Number,
                 }));
             }
-            Role::Own => {
-                let values = self.own_values(c, word).into_iter();
-                out.extend(values.map(|value| Choice {
-                    value,
-                    amount: 0,
-                    class: Class::Pattern(value, 0),
-                }));
-            }
+            Role::Own => out.extend(self.pass_choices(c, word)),
             Role::Probed | Role::Tested => self.tested(c, word, out),
         }
     }
 
-    /// The values of the field of values of its own of `c` that the decoder accepts after the fields set in `word`.
+    /// The choices of the field of values of its own, or of a reserved hint's number, of `c` after the fields set in
+    /// `word`, each value with its class
+    /// ([`Plan::own_class`]), found once per field and fields before it: the rows of a plan of UNPREDICTABLE words ask
+    /// them again for each word.
+    pub(super) fn own_choices(&self, c: &Chooser, word: u32) -> Vec<Choice> {
+        let key = (c.bits.deposit(u32::MAX), word & c.before);
+        if let Some(choices) = self.owned.borrow().get(&key) {
+            return choices.clone();
+        }
+        let values = self.own_values(c, word).into_iter();
+        let choices: Vec<Choice> = values
+            .map(|value| Choice {
+                value,
+                amount: 0,
+                class: self.own_class(c, word, value),
+            })
+            .collect();
+        self.owned.borrow_mut().insert(key, choices.clone());
+        choices
+    }
+
+    /// The choices of the field of values of its own of `c` the pass takes after the fields set in `word`, found once per
+    /// field and fields before it. Of the reserved values, where they are the field's own (some value of it accepted
+    /// here, or no field follows it), the first of each facts stands for the rest, so that the plan's columns still
+    /// see what each does (MSR of `mask` 01 to MSP, privileged, beside a reserved register's, which writes nothing): a
+    /// row of the class takes each ([`Plan::own_choices`]). Where an earlier field rejects every value, each stays, so
+    /// that the later fields keep theirs.
+    fn pass_choices(&self, c: &Chooser, word: u32) -> Vec<Choice> {
+        let key = (c.bits.deposit(u32::MAX), word & c.before);
+        if let Some(choices) = self.passed.borrow().get(&key) {
+            return choices.clone();
+        }
+        let choices = self.own_choices(c, word);
+        let own = c.last || choices.iter().any(|x| x.class != Class::Reserved);
+        let mut seen: Vec<Option<Facts>> = Vec::new();
+        let mut first_of_its_facts = |x: &Choice| {
+            let probe = self.fixed.1 | c.probe(word, (x.value, 0), 0);
+            let facts = self.described.facts(probe).ok();
+            let new = !seen.contains(&facts);
+            if new {
+                seen.push(facts);
+            }
+            new
+        };
+        let kept: Vec<Choice> = choices
+            .into_iter()
+            .filter(|x| !own || x.class != Class::Reserved || first_of_its_facts(x))
+            .collect();
+        self.passed.borrow_mut().insert(key, kept.clone());
+        kept
+    }
+
+    /// The values of the field of values of its own of `c` after the fields set in `word` that the decoder accepts, and
+    /// those it rejects as UNPREDICTABLE where such a word is the plan's (a plan of UNPREDICTABLE words).
     fn own_values(&self, c: &Chooser, word: u32) -> Vec<u32> {
         let values = c.patterns.iter().map(|&(v, _)| v);
         values
-            .filter(|&v| self.accepts(self.fixed.1 | c.probe(word, (v, 0), 0)))
+            .filter(|&v| self.kept(self.fixed.1 | c.probe(word, (v, 0), 0)))
             .collect()
+    }
+
+    /// Whether the plan keeps `word` as a value of a type of values of its own: the decoder accepts it, or it is
+    /// UNPREDICTABLE outside an IT block (rejected, or an instance's case) and the word is the plan's.
+    fn kept(&self, word: u32) -> bool {
+        let insn = self.insn(word);
+        let unpredictable = case_at(insn, Position::Outside).is_some();
+        self.accepts(word) || unpredictable && self.stands(word)
+    }
+
+    /// The class of the value `v` of the field of values of its own of `c` after the fields set in `word`: its value
+    /// where the decoder accepts it, else reserved.
+    fn own_class(&self, c: &Chooser, word: u32, v: u32) -> Class {
+        if self.accepts(self.fixed.1 | c.probe(word, (v, 0), 0)) {
+            Class::Pattern(v, 0)
+        } else {
+            Class::Reserved
+        }
     }
 
     /// The values of the field `name`, of values of its own, that the decoder accepts given the fields before it in some
@@ -300,7 +373,9 @@ impl Plan {
         self.probe(self.fixed.1 | c.probe(word, (v, 0), rest))
     }
 
-    /// What `word` is outside an IT block, asked of the tables and the standing predicate once per word.
+    /// What `word` is, asked of the tables and the standing predicate once per word: it stands where it stands at one of
+    /// the [`PLACES`], so that a plan of UNPREDICTABLE words has those that only an IT block makes UNPREDICTABLE; a word
+    /// that stands at one of them stands outside an IT block too.
     pub(super) fn probe(&self, word: u32) -> Probe {
         if let Some(&probe) = self.probes.borrow().get(&word) {
             return probe;
@@ -308,7 +383,7 @@ impl Plan {
         let insn = self.insn(word);
         let probe = if found(insn) != Some(self.at) {
             Probe::Other
-        } else if (self.standing)(insn, Position::Outside) {
+        } else if PLACES.iter().any(|&place| (self.standing)(insn, place)) {
             Probe::Stands
         } else {
             Probe::Unpredictable
@@ -388,13 +463,19 @@ impl Plan {
                 out.push(class);
                 return;
             }
-            Role::Number | Role::Own => {
-                let class = if c.role == Role::Number {
-                    Class::Number
-                } else {
-                    Class::Pattern(v, 0)
-                };
-                out.extend(self.own_values(c, word).contains(&v).then_some(class));
+            Role::Number => {
+                let choices = self.own_choices(c, word);
+                out.extend(
+                    choices
+                        .iter()
+                        .any(|x| x.value == v)
+                        .then_some(Class::Number),
+                );
+                return;
+            }
+            Role::Own => {
+                let choices = self.own_choices(c, word);
+                out.extend(choices.iter().find(|x| x.value == v).map(|x| x.class));
                 return;
             }
             Role::Probed | Role::Tested => {}

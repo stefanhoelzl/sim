@@ -9,15 +9,33 @@ pub const fn m33(case: Unpredictable) -> Resolution {
     match case {
         // R13 or R15 where they are UNPREDICTABLE raise UNDEFINSTR [100230 r1p0-08 §C.2 p.121, §C.3 p.121], as does
         // R13 in a register list and R15 in a store list [100230 r1p0-08 §C.4 p.122]; the TRM names no other encoding,
-        // which raises as an UNDEFINED one does. It names no unshifted MOV (register) T2 in an IT block either, which
-        // raises alike, nor a CSDB, SSBB, or PSSBB in an IT block [100230 r1p0-08 §C.7 p.123-124]. A long multiply of one
-        // register for both halves raises UNDEFINSTR [100230 r1p0-08 §C.11 p.127].
-        Unpredictable::Encoding
-        | Unpredictable::UnshiftedMovInItBlock
-        | Unpredictable::BarrierInItBlock
-        | Unpredictable::SameRdLoRdHi => Resolution::UndefinedAfterCondition,
-        // A list of no register, 16-bit or 32-bit, is a NOP [100230 r1p0-08 §C.4 p.122].
-        Unpredictable::EmptyList => Resolution::Nop,
+        // which raises as an UNDEFINED one does. A long multiply of one register for both halves raises UNDEFINSTR
+        // [100230 r1p0-08 §C.11 p.127].
+        Unpredictable::Encoding | Unpredictable::SameRdLoRdHi => {
+            Resolution::UndefinedAfterCondition
+        }
+        // A list of no register, 16-bit or 32-bit, is a NOP [100230 r1p0-08 §C.4 p.122]. A CPS of no mask is a NOP, one
+        // of the behaviors DDI0553 permits [DDI0553 rB.z §C2.4.43 p.606]; so is a BFI or BFC of `msb` below `lsb`, its
+        // register unchanged [DDI0553 rB.z §C2.4.21 p.571, §C2.4.22 p.573] (BOARD, below).
+        Unpredictable::EmptyList | Unpredictable::CpsNoMask | Unpredictable::ReversedBitfield => {
+            Resolution::Nop
+        }
+        // The board executes these (BOARD: [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/ of the
+        // rows of hw-oracle feature 4, each case re-measured with halting steps alone, hw-oracle feature 4's
+        // verification]), as DDI0553 permits each, the TRM silent but where named: an unshifted MOV (register) T2, CSDB,
+        // SSBB, and PSSBB in an IT block [DDI0553 rB.z §C2.4.120 p.743, §C2.4.44 p.608, §C1.3.8 p.465 RLLDK]; MRS of a
+        // register the PE hasn't, read as zero, and MSR to one, which writes nothing [DDI0553 rB.z §C2.4.125 p.757-758,
+        // §C2.4.126 p.764]; MSR of `mask` 00, or another than 10, which writes another register whatever its mask and the
+        // APSR the fields it selects (msr-register.txt T1 unpredictable-mask-0, -mask-0-SYSm-0, -SYSm-8-mask-3)
+        // [DDI0553 rB.z §C2.4.126 p.760]; IT of `firstcond` 1111 or AL with a mask of other than one bit, which sets
+        // ITSTATE [DDI0553 rB.z §C2.4.66 p.644]; SBFX and UBFX past bit 31, the field cut there, REV, RBIT, and CLZ of
+        // the second halfword's `Rm`, which their UNKNOWN result permits [DDI0553 rB.z §C2.4.176 p.839, §C2.4.159
+        // p.811]; CMP (register) T2 of two low registers [DDI0553 rB.z §C2.4.41 p.602]; LDM and LDMDB of the pc and
+        // the LR [DDI0553 rB.z §C2.4.76 p.661]; a store-exclusive whose status is its base or transfer register
+        // [DDI0553 rB.z §C2.4.230 p.924]; and the preloads of the pc. BX and BLX of SP and BX of the pc branch, and
+        // REV's `Rm` of 13 or 15 reads the second halfword's, against the TRM's general rule [100230 r1p0-08 §C.2
+        // p.121, §C.3 p.121], which the board doesn't follow there.
+        //
         // A list of one register loads it; a loaded base takes the loaded value; a stored base is stored with its
         // initial value [100230 r1p0-08 §C.4 p.122], also in a single load or store [100230 r1p0-08 §C.11
         // p.126-127], LDRD and STRD included. The TRM names no load of the pc from an unaligned address, which loads
@@ -32,7 +50,19 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         | Unpredictable::BaseIsTransfer
         | Unpredictable::UnalignedPcLoad
         | Unpredictable::UnalignedLdrdLiteral
-        | Unpredictable::GeWithoutDsp => Resolution::Execute,
+        | Unpredictable::GeWithoutDsp
+        | Unpredictable::UnshiftedMovInItBlock
+        | Unpredictable::BarrierInItBlock
+        | Unpredictable::ReservedSpecialRegister
+        | Unpredictable::MsrMask
+        | Unpredictable::ReservedItCondition
+        | Unpredictable::WideBitfield
+        | Unpredictable::SecondRm
+        | Unpredictable::LowCompare
+        | Unpredictable::BranchSpPc
+        | Unpredictable::LoadPcAndLr
+        | Unpredictable::StatusOverlap
+        | Unpredictable::Preload => Resolution::Execute,
         // A pc write but as the last instruction of an IT block, a conditional branch, a compare and branch, an IT,
         // and a CPS in an IT block raise UNDEFINSTR unconditionally [100230 r1p0-08 §C.7 p.123-124].
         Unpredictable::PcWriteInItBlock

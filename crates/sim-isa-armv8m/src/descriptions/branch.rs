@@ -1,7 +1,7 @@
 //! Branches and IT: B, BL, BX, and IT. Their decode-time IT-block checks read ITSTATE: they are in the
 //! operations. Without the Security Extension the PE is never Secure, so BXNS is UNDEFINED, and BTI isn't described.
 
-use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
+use sim::desc::{Decode, Decoded, Reg, encoding, instruction, x86};
 
 use super::helpers::{LR, sign_extend};
 use crate::facts::{Facts, PcRelative};
@@ -167,20 +167,21 @@ impl Bl {
 /// BX, BXNS.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bx {
-    m: RegNotPc,
+    m: Reg,
 }
 
 /// BX, BXNS [DDI0553 rB.z §C2.4.29 p.584]
 #[instruction(isa = Armv8m)]
 impl Bx {
     fn emit(&self, x: &mut Emitter<'_>) {
-        let m = x.reg(self.m.into());
+        let m = x.reg(self.m);
         x.branch_indirect(m, Interworking::Bx);
     }
 
     fn effects(&self) -> Effects {
         Effects {
             writes_pc: true,
+            case: matches!(self.m.number(), 13 | 15).then_some(Unpredictable::BranchSpPc),
             ..Effects::default()
         }
     }
@@ -189,15 +190,16 @@ impl Bx {
         CostClass::Branch
     }
 
+    /// `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.29 p.584], the case [`Unpredictable::BranchSpPc`]: the
+    /// Cortex-M33 branches to SP, and to the pc's address plus 4 [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    /// tests/vectors/results/bx-bxns.txt].
     #[encoding(0b010001110, Rm: Target[4], NS: Flag[1], z: ShouldBe<0b00>[2])]
     fn t1(Rm: Target, NS: Flag, z: ShouldBe<0b00>) -> Decoded<Self> {
         let _ = z;
         if NS.is_set() {
             return Err(Decode::Undefined);
         }
-        Ok(Self {
-            m: Rm.not_sp_or_pc()?,
-        })
+        Ok(Self { m: Rm.reg() })
     }
 }
 
@@ -213,6 +215,12 @@ impl It {
     const fn itstate(self) -> u8 {
         (self.firstcond << 4 | self.mask).to_le_bytes()[0]
     }
+
+    /// Whether its condition is one DDI0553 reserves: `firstcond` 1111, or AL with a `mask` of other than one bit
+    /// [DDI0553 rB.z §C2.4.66 p.644].
+    const fn reserved(self) -> bool {
+        self.firstcond == 0b1111 || (self.firstcond == 0b1110 && self.mask.count_ones() != 1)
+    }
 }
 
 /// IT [DDI0553 rB.z §C2.4.66 p.644]
@@ -226,6 +234,9 @@ impl It {
         Effects {
             sets_itstate: Some(self.itstate()),
             in_it_block: Some(Unpredictable::NestedIt),
+            case: self
+                .reserved()
+                .then_some(Unpredictable::ReservedItCondition),
             ..Effects::default()
         }
     }
@@ -235,15 +246,13 @@ impl It {
     }
 
     /// A `mask` of 0 is the hints' pattern [DDI0553 rB.z §C2.4.66 p.644, SEE "Related encodings"]: UNDEFINED until
-    /// they are described.
+    /// they are described. `firstcond` 1111, or AL with a `mask` of other than one bit, is the case
+    /// [`Unpredictable::ReservedItCondition`], which sets ITSTATE all the same, 1111 tested as AL.
     #[encoding(0b10111111, firstcond: FirstCond[4], mask: ItMask[4])]
     fn t1(firstcond: FirstCond, mask: ItMask) -> Decoded<Self> {
         let (firstcond, mask) = (firstcond.value(), mask.value());
         if mask == 0 {
             return Err(Decode::Undefined);
-        }
-        if firstcond == 0b1111 || (firstcond == 0b1110 && mask.count_ones() != 1) {
-            return Err(Decode::Unpredictable);
         }
         Ok(Self { firstcond, mask })
     }

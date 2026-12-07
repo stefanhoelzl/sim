@@ -11,23 +11,15 @@ use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use crate::fields::{Dst, Imm, Register, Rotate, ShouldBe, Src, SrcDst};
 use crate::translate::{Effects, Emitter, Mark, Rd};
-use crate::{Armv8m, CostClass};
-
-/// `d IN {13,15} || m IN {13,15}`, and `Rm != Rm2` of the 32-bit encodings that name Rm twice: UNPREDICTABLE
-/// [DDI0553 rB.z §C2.4.37 p.595].
-fn registers(rd: Dst<4>, rm: Src<4>, rm2: Src<4>) -> Decoded<(RegNotPc, RegNotPc)> {
-    if rm.number() != rm2.number() {
-        return Err(Decode::Unpredictable);
-    }
-    let (d, m) = (rd.not_sp_or_pc()?, rm.not_sp_or_pc()?);
-    Ok((d, m))
-}
+use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The arguments of an operation of one register: `R[d] = f(R[m])`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Unary {
     d: RegNotPc,
     m: RegNotPc,
+    /// The case of two `Rm` that differ, or a first of 13 or 15.
+    case: Option<Unpredictable>,
 }
 
 impl Unary {
@@ -36,13 +28,19 @@ impl Unary {
         Self {
             d: rd.reg(),
             m: rm.reg(),
+            case: None,
         }
     }
 
-    /// The 32-bit encodings.
+    /// The 32-bit encodings, which name `Rm` twice: `d IN {13,15} || m IN {13,15}` UNPREDICTABLE, and `Rm != Rm2`
+    /// [DDI0553 rB.z §C2.4.37 p.595]. The Cortex-M33 reads the second halfword's `Rm` and raises UNDEFINSTR where it is
+    /// 13 or 15 or `Rd` is; a first `Rm` that differs, 13 and 15 among them, is the case [`Unpredictable::SecondRm`]
+    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/clz.txt, rbit.txt, rev.txt; hw-oracle
+    /// feature 4's verification].
     fn wide(rm: Src<4>, rd: Dst<4>, rm2: Src<4>) -> Decoded<Self> {
-        let (d, m) = registers(rd, rm, rm2)?;
-        Ok(Self { d, m })
+        let (d, m) = (rd.not_sp_or_pc()?, rm2.not_sp_or_pc()?);
+        let case = (rm.number() != rm2.number()).then_some(Unpredictable::SecondRm);
+        Ok(Self { d, m, case })
     }
 
     /// `R[d]` computed in a scratch register from a copy of `R[m]` by `f`, then written.
@@ -70,7 +68,10 @@ impl Clz {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -110,7 +111,10 @@ impl Rbit {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -135,7 +139,10 @@ impl Rev {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -169,7 +176,10 @@ impl Rev16 {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -203,7 +213,10 @@ impl Revsh {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -234,22 +247,25 @@ pub(crate) struct Extract {
     n: RegNotPc,
     lsb: u32,
     width: u32,
+    /// The case of a field past bit 31.
+    case: Option<Unpredictable>,
 }
 
 impl Extract {
-    /// The field at `lsb` of `widthm1 + 1` bits; past bit 31, or `d` or `n` 13 or 15, UNPREDICTABLE
-    /// [DDI0553 rB.z §C2.4.258 p.969].
+    /// The field at `lsb` of `widthm1 + 1` bits; `d` or `n` 13 or 15 UNPREDICTABLE, past bit 31 the case
+    /// [`Unpredictable::WideBitfield`] [DDI0553 rB.z §C2.4.258 p.969], whose field the Cortex-M33 cuts at bit 31
+    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/sbfx.txt, ubfx.txt; hw-oracle feature 4's
+    /// verification].
     fn new(rd: Dst<4>, rn: Src<4>, (lsb, widthm1): (Imm<5>, Imm<5>)) -> Decoded<Self> {
         let (lsb, widthm1) = (lsb.value(), widthm1.value());
-        if lsb + widthm1 > 31 {
-            return Err(Decode::Unpredictable);
-        }
         let (d, n) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?);
+        let wide = lsb + widthm1 > 31;
         Ok(Self {
             d,
             n,
             lsb,
-            width: widthm1 + 1,
+            width: widthm1.min(31 - lsb) + 1,
+            case: wide.then_some(Unpredictable::WideBitfield),
         })
     }
 }
@@ -274,7 +290,10 @@ impl Ubfx {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -290,7 +309,8 @@ impl Ubfx {
         z2: ShouldBe<0>,
         widthm1: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Extract::new(Rd, Rn, (lsb, widthm1)).map(Self)
     }
 }
@@ -318,7 +338,10 @@ impl Sbfx {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case,
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -334,7 +357,8 @@ impl Sbfx {
         z2: ShouldBe<0>,
         widthm1: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Extract::new(Rd, Rn, (lsb, widthm1)).map(Self)
     }
 }
@@ -349,11 +373,11 @@ pub(crate) struct Insert {
 }
 
 impl Insert {
-    /// The field from `lsb` to `msb`; `msb` below `lsb`, `d` 13 or 15, or `n` 13, UNPREDICTABLE
-    /// [DDI0553 rB.z §C2.4.22 p.573].
+    /// The field from `lsb` to `msb`; `d` 13 or 15, or `n` 13, UNPREDICTABLE, `msb` below `lsb` the case
+    /// [`Unpredictable::ReversedBitfield`] [DDI0553 rB.z §C2.4.22 p.573].
     fn new(rd: SrcDst<4>, rn: Option<Src<4>>, (lsb, msb): (Imm<5>, Imm<5>)) -> Decoded<Self> {
         let (lsb, msb) = (lsb.value(), msb.value());
-        if msb < lsb || rn.is_some_and(|n| n.number() == 13) {
+        if rn.is_some_and(|n| n.number() == 13) {
             return Err(Decode::Unpredictable);
         }
         let d = rd.not_sp_or_pc()?;
@@ -365,10 +389,16 @@ impl Insert {
         })
     }
 
+    /// The case of `msb` below `lsb`.
+    fn case(self) -> Option<Unpredictable> {
+        (self.msb < self.lsb).then_some(Unpredictable::ReversedBitfield)
+    }
+
     /// `R[d]<msb:lsb> = R[n]<width-1:0>`, or 0 without `n`: R[n]'s bits deposited by `pdep`, R[d]'s outside the
-    /// field kept by `pext` and `pdep` of the complement, the two added.
+    /// field kept by `pext` and `pdep` of the complement, the two added; a reversed field, which the core's table
+    /// resolves, an empty one.
     fn emit(self, x: &mut Emitter) {
-        let mask = field(self.lsb, self.msb - self.lsb + 1);
+        let mask = field(self.lsb, (self.msb + 1).saturating_sub(self.lsb));
         let m = x.scratch();
         x86!(x; mov Rd(m.id()), mask);
         let inserted = self.n.map(|n| {
@@ -402,7 +432,10 @@ impl Bfi {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case(),
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -419,7 +452,8 @@ impl Bfi {
         z2: ShouldBe<0>,
         msb: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Insert::new(Rd, Some(Rn), (lsb, msb)).map(Self)
     }
 }
@@ -436,7 +470,10 @@ impl Bfc {
     }
 
     fn effects(&self) -> Effects {
-        Effects::default()
+        Effects {
+            case: self.0.case(),
+            ..Effects::default()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -451,7 +488,8 @@ impl Bfc {
         z2: ShouldBe<0>,
         msb: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Insert::new(Rd, None, (lsb, msb)).map(Self)
     }
 }
@@ -568,7 +606,7 @@ impl Uxtb {
 
     #[encoding(0b11111010, 0b0101, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
 }
@@ -599,7 +637,7 @@ impl Uxth {
 
     #[encoding(0b11111010, 0b0001, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
 }
@@ -630,7 +668,7 @@ impl Sxtb {
 
     #[encoding(0b11111010, 0b0100, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
 }
@@ -661,7 +699,7 @@ impl Sxth {
 
     #[encoding(0b11111010, 0b0000, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
 }

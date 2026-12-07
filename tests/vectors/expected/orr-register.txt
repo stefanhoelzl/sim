@@ -935,3 +935,14 @@ T2 it-run-3|1 0|r1=c0 xpsr=d9068400
 T2 it-skip-3|0 0|xpsr=49079c00
 T2 it-run-4|1 1|r1=ffffffff xpsr=ad054400
 T2 it-skip-4|0 1|xpsr=fd044c00
+T2 unpredictable-Rn-sp|0 0|!undef_instr
+T2 unpredictable-Rn-sp-it|0 0|xpsr=41000000
+T2 unpredictable-Rd-sp|0 0|!undef_instr
+T2 unpredictable-Rd-sp-it|0 1|xpsr=41030000
+T2 unpredictable-Rd-pc|0 0|!undef_instr
+T2 unpredictable-Rd-pc-it|1 0|xpsr=49060000
+T2 unpredictable-Rm-sp|0 0|!undef_instr
+T2 unpredictable-Rm-sp-it|1 1|xpsr=49050000
+T2 unpredictable-Rm-pc|0 0|!undef_instr
+T2 unpredictable-Rm-pc-it|1 1|xpsr=410c0000
+T2 should-be-z|0 0|!undef_instr

@@ -237,15 +237,17 @@ fn an_instruction_misplaced_in_an_it_block_raises_undefined_whatever_its_conditi
 }
 
 #[test]
-fn an_unshifted_mov_in_an_it_block_raises_undefined_where_its_condition_passes_on_the_m33() {
-    // IT EQ; MOVS r0, r1 (T2, §C2.4.120: UNPREDICTABLE in an IT block); B .: UNDEFINSTR with Z set, as the
-    // descriptions decide where 100230 is silent; with Z clear, the MOV, in which the deadline falls (IT 30), is skipped.
+fn an_unshifted_mov_in_an_it_block_moves_where_its_condition_passes_on_the_m33() {
+    // IT EQ; MOVS r0, r1 (T2, §C2.4.120 p.743: UNPREDICTABLE in an IT block, which may execute as MOV Rd, Rm); B .:
+    // with Z set the MOV executes, as the board does [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    // tests/vectors/results/mov-register.txt, T2 it-unshifted-mov-run-1: r1 = r0], and the run reaches B .; with Z
+    // clear, the MOV, in which the deadline falls (IT 30), is skipped.
     let program = [0xBF08, 0x0008, B_SELF];
     let mut translator = Translator::new().unwrap();
     let mut core = core(&program, &[(access!(z), 1), (access!(r[1]), 5)]);
-    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 0));
+    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    assert_eq!(core.state.exception, u32::from(Exception::None));
+    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 4, 5));
     let mut translator = Translator::new().unwrap();
     let mut core = self::core(&program, &[(access!(z), 0), (access!(r[1]), 5)]);
     assert_eq!(run(&mut translator, &mut core, 31), RunEnd::BudgetSpent);

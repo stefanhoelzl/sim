@@ -130,7 +130,8 @@ fn committed(slug: &str) -> (String, Vec<String>) {
     (class, lines.map(str::to_owned).collect())
 }
 
-/// Every committed word of the inputs of the class `slug` classifies; how many.
+/// Every committed word of the inputs of the class `slug` classifies, a row of an UNPREDICTABLE word's
+/// (`unpredictable-*`) in the plan of the encoding's UNPREDICTABLE words, every other in its plan; how many.
 fn the_committed_words_classify(slug: &str) -> usize {
     let (class, lines) = committed(slug);
     let class = class.as_str();
@@ -140,10 +141,15 @@ fn the_committed_words_classify(slug: &str) -> usize {
         let mut fields = line.split('|');
         let id = fields.next().unwrap();
         let insn: Insn = fields.next().unwrap().parse().unwrap();
-        let encoding = id.split_once(' ').unwrap().0;
-        let plan = plans
-            .entry(encoding)
-            .or_insert_with(|| Plan::new(at(class, encoding)));
+        let (encoding, row) = id.split_once(' ').unwrap();
+        let forbidden = row.starts_with("unpredictable-");
+        let plan = plans.entry((encoding, forbidden)).or_insert_with(|| {
+            if forbidden {
+                Plan::unpredictable(at(class, encoding))
+            } else {
+                Plan::new(at(class, encoding))
+            }
+        });
         let classes = plan.field_classes(insn.word());
         assert!(classes.iter().all(|c| !c.is_empty()), "{id}");
         words += 1;

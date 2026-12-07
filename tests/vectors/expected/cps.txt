@@ -95,3 +95,11 @@ T1 05c|0 0|
 T1 05d|1 0|
 T1 05e|0 1|
 T1 05f|1 1|
+T1 unpredictable-F-0|1 0|
+T1 unpredictable-F-0-it|0 0|!undef_instr
+T1 unpredictable-F-0-unprivileged|1 0|
+T1 it-cps-run-1|0 0|!undef_instr
+T1 it-cps-skip-1|0 0|!undef_instr
+T1 should-be-z|0 1|primask=1
+T1 should-be-z-0|1 1|faultmask=0
+T1 should-be-z-1|0 0|

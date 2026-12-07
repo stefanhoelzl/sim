@@ -301,9 +301,11 @@ mod tests {
 
     use super::*;
 
-    /// The M33's resolutions as 100230 r1p0-08 Appendix C states them, where it states them.
+    /// The M33's resolutions as 100230 r1p0-08 Appendix C states them, where it states them, and as the board gives
+    /// them where the TRM is silent [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, the row of
+    /// tests/vectors/results/<class>.txt named beside each, each a behavior DDI0553 rB.z permits there].
     #[test]
-    fn the_m33_resolves_each_unpredictable_case_as_its_trm_says() {
+    fn the_m33_resolves_each_unpredictable_case_as_its_trm_or_the_board_says() {
         for (case, resolution) in [
             (U::Encoding, R::UndefinedAfterCondition), // §C.2, §C.3 p.121
             (U::EmptyList, R::Nop),                    // §C.4 p.122
@@ -313,9 +315,35 @@ mod tests {
             (U::PcWriteInItBlock, R::UndefinedFirst),  // §C.7 p.123-124
             (U::ConditionalBranchInItBlock, R::UndefinedFirst), // §C.7 p.123
             (U::NestedIt, R::UndefinedFirst),          // §C.7 p.123
-            (U::UnshiftedMovInItBlock, R::UndefinedAfterCondition),
-            (U::BarrierInItBlock, R::UndefinedAfterCondition), // §C.7 names none
             (U::UnalignedPcLoad, R::Execute),
+            // mov-register T2 it-unshifted-mov-run-1: r1 = r0 [DDI0553 rB.z §C2.4.120 p.743].
+            (U::UnshiftedMovInItBlock, R::Execute),
+            // csdb T1 it-barrier-run-1: completes [DDI0553 rB.z §C2.4.44 p.608].
+            (U::BarrierInItBlock, R::Execute),
+            // mrs T1 unpredictable-SYSm-4: r0 = 0 [DDI0553 rB.z §C2.4.125 p.757-758].
+            (U::ReservedSpecialRegister, R::Execute),
+            // msr-register T1 unpredictable-mask-0: MSP written, the mask ignored [DDI0553 rB.z §C2.4.126 p.760].
+            (U::MsrMask, R::Execute),
+            // it T1 unpredictable-firstcond-f: ITSTATE f1 [DDI0553 rB.z §C2.4.66 p.644].
+            (U::ReservedItCondition, R::Execute),
+            // cps T1 unpredictable-F-0: no change [DDI0553 rB.z §C2.4.43 p.606].
+            (U::CpsNoMask, R::Nop),
+            // bfi T1 unpredictable-msb-0: no change [DDI0553 rB.z §C2.4.22 p.573].
+            (U::ReversedBitfield, R::Nop),
+            // sbfx T1 unpredictable-widthm1-1f: the field cut at bit 31 [DDI0553 rB.z §C2.4.176 p.839].
+            (U::WideBitfield, R::Execute),
+            // rev T2 unpredictable-Rm2-low: of the second halfword's Rm [DDI0553 rB.z §C2.4.160 p.812].
+            (U::SecondRm, R::Execute),
+            // cmp-register T2 unpredictable-Rm-low: the flags of the compare [DDI0553 rB.z §C2.4.41 p.602].
+            (U::LowCompare, R::Execute),
+            // bx-bxns T1 unpredictable-Rm-sp: pc = SP [DDI0553 rB.z §C1.4.4 p.470 RMRNT].
+            (U::BranchSpPc, R::Execute),
+            // ldm-ldmia-ldmfd T2 unpredictable-M-1: the list loaded [DDI0553 rB.z §C2.4.76 p.661].
+            (U::LoadPcAndLr, R::Execute),
+            // strex T1 unpredictable-Rd-sameRn: stored, then the status [DDI0553 rB.z §C2.4.230 p.924].
+            (U::StatusOverlap, R::Execute),
+            // pld-pldw-register T1 unpredictable-Rm-pc: completes [DDI0553 rB.z §C1.4.3 p.468 RWMVJ].
+            (U::Preload, R::Execute),
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");
         }

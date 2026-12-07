@@ -95,3 +95,11 @@ T1 05c|e1ef9e6ec21988fa||-
 T1 05d|c15e1e0e2ba2d75b||
 T1 05e|838e413332f744ba||
 T1 05f|02414c54868fe1ea||
+T1 unpredictable-F-0|29de39d33834db4f||
+T1 unpredictable-F-0-it|74c4ce01ef234e07|!undef_instr|-
+T1 unpredictable-F-0-unprivileged|a9f902875d531ded||
+T1 it-cps-run-1|a01c3f7c62ccf16e|!undef_instr|-
+T1 it-cps-skip-1|e5260c12cfe660cb|!undef_instr|-
+T1 should-be-z|c3c05a7a11140938|primask=1 faultmask=1|primask=1
+T1 should-be-z-0|e377a665a867a68f||faultmask=0
+T1 should-be-z-1|8cabff86563f9e3e||-

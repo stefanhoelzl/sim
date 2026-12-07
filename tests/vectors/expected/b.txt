@@ -237,6 +237,8 @@ T1 0ea|1 0|pc=2000df00
 T1 0eb|0 0|pc=2000e0ac
 T1 0ec|0 1|pc=2000e0cc
 T1 0ed|1 1|pc=2000a6a2
+T1 it-conditional-branch-run-1|0 0|!undef_instr
+T1 it-conditional-branch-skip-1|0 0|!undef_instr
 T2 000|0 0|pc=2000a5b0
 T2 001|1 0|pc=2000a5b2
 T2 002|0 1|pc=20002004
@@ -367,6 +369,8 @@ T2 07e|0 1|pc=20006f00
 T2 07f|1 1|pc=20006f02
 T2 it-run-1|0 0|pc=20002004 xpsr=b1000000
 T2 it-skip-1|1 0|xpsr=51010000
+T2 it-pc-write-run-2|0 0|!undef_instr
+T2 it-pc-write-skip-2|0 0|!undef_instr
 T3 000|0 0|
 T3 001|1 0|pc=2010a5b0
 T3 002|0 1|pc=20083006
@@ -620,6 +624,8 @@ T3 0f9|0 0|pc=1ffc3004
 T3 0fa|1 1|pc=1ffc2006
 T3 0fb|0 1|pc=1ffcadb0
 T3 0fc|0 0|pc=1ffcb05a
+T3 it-conditional-branch-run-1|0 0|!undef_instr
+T3 it-conditional-branch-skip-1|0 0|!undef_instr
 T4 000|0 0|pc=20c0b05a
 T4 001|1 0|pc=1fc02cd0
 T4 002|0 1|pc=2080e0f0
@@ -686,3 +692,5 @@ T4 03e|0 1|pc=20f8b27c
 T4 03f|1 1|pc=20f82aae
 T4 it-run-1|0 0|pc=20c07000 xpsr=f1000000
 T4 it-skip-1|1 0|xpsr=21010000
+T4 it-pc-write-run-2|0 0|!undef_instr
+T4 it-pc-write-skip-2|0 0|!undef_instr

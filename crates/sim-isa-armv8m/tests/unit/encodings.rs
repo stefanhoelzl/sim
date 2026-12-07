@@ -8,7 +8,7 @@ use crate::{CODE, RAM, core, halt, program, raised, set_word, step, word};
 
 /// Unallocated encodings and UNPREDICTABLE uses of registers, each with the table or rule that leaves it so
 /// [DDI0553 rB.z §C2.2 p.479-488] [DDI0553 rB.z §C2.3 p.489-525].
-const UNDEFINED: [(&[u16], &str); 37] = [
+const UNDEFINED: [(&[u16], &str); 35] = [
     (
         &[0xB800],
         "16-bit miscellaneous, op0 1000: unallocated (C2.2.9 p.485)",
@@ -16,11 +16,6 @@ const UNDEFINED: [(&[u16], &str); 37] = [
     (
         &[0xBA80],
         "reverse bytes, op 10: unallocated (C2.2.9.3 p.486)",
-    ),
-    (&[0xBFF8], "IT with firstcond 1111 (C2.4.66 p.644)"),
-    (
-        &[0xBFE6],
-        "IT AL with more than one mask bit (C2.4.66 p.644)",
     ),
     (
         &[0xF000, 0xC000],
@@ -127,6 +122,29 @@ fn unallocated_and_unpredictable_encodings_are_undefined() {
         assert_eq!(step(&mut core), RunEnd::Sync, "{what}");
         assert_eq!(core.state.pc, CODE, "{what}");
         assert!(raised(&core, Exception::UndefInstr), "{what}");
+    }
+}
+
+/// IT of a condition DDI0553 reserves, which may set ITSTATE as of AL [DDI0553 rB.z §C2.4.66 p.644]: the Cortex-M33
+/// sets ITSTATE to `firstcond:mask` [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/it.txt,
+/// T1 unpredictable-firstcond-f and unpredictable-mask-6].
+const RESERVED_IT: [(u16, &str); 2] = [
+    (0xBFF8, "IT with firstcond 1111 (C2.4.66 p.644)"),
+    (0xBFE6, "IT AL with more than one mask bit (C2.4.66 p.644)"),
+];
+
+#[test]
+fn an_it_of_a_reserved_condition_sets_itstate() {
+    for (it, what) in RESERVED_IT {
+        let mut core = core(&[it, 0xBF00]);
+        assert_eq!(step(&mut core), RunEnd::BudgetSpent, "{what}");
+        assert!(raised(&core, Exception::None), "{what}");
+        let itstate = u32::from(it & 0xFF);
+        assert_eq!(
+            (core.state.pc, core.state.itstate),
+            (CODE + 2, itstate),
+            "{what}"
+        );
     }
 }
 

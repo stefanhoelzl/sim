@@ -130,7 +130,8 @@ impl Ssat {
         z2: ShouldBe<0>,
         sat_imm: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Sat::new(Rd, Rn, (sh, imm5), Bounds::new(true, sat_imm.value() + 1)).map(Self)
     }
 }
@@ -164,7 +165,8 @@ impl Usat {
         z2: ShouldBe<0>,
         sat_imm: Imm<5>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        z2.fixed(1)?;
         Sat::new(Rd, Rn, (sh, imm5), Bounds::new(false, sat_imm.value())).map(Self)
     }
 }
@@ -240,7 +242,9 @@ impl Ssat16 {
         z2: ShouldBe<0b00>,
         sat_imm: Imm<4>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        // Bit 5 of the second halfword; bit 4 the board ignores.
+        z2.fixed(0b10)?;
         Sat16::new(Rd, Rn, Bounds::new(true, sat_imm.value() + 1)).map(Self)
     }
 }
@@ -272,7 +276,9 @@ impl Usat16 {
         z2: ShouldBe<0b00>,
         sat_imm: Imm<4>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2);
+        z1.fixed(1)?;
+        // Bit 5 of the second halfword; bit 4 the board ignores.
+        z2.fixed(0b10)?;
         Sat16::new(Rd, Rn, Bounds::new(false, sat_imm.value())).map(Self)
     }
 }

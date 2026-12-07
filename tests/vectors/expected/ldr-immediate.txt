@@ -230,6 +230,8 @@ T3 it-run-3|1 0|r14=bd98704b xpsr=e9064c00
 T3 it-skip-3|0 0|xpsr=b9075c00
 T3 it-run-4|1 1|r0=0 xpsr=9d052400
 T3 it-skip-4|0 1|xpsr=4d043000
+T3 it-pc-write-run-2|0 0|!undef_instr
+T3 it-pc-write-skip-2|0 0|!undef_instr
 T4 000|0 0|!undef_instr
 T4 001|1 0|r1=20019ffd r8=1000000
 T4 002|0 1|r2=20019ffd r13=8000 psp=8000
@@ -337,3 +339,9 @@ T4 it-run-4|1 1|r1=800000 xpsr=ed052800
 T4 it-skip-4|0 1|xpsr=7d043000
 T4 it-undefined-run-1|0 0|!undef_instr
 T4 it-undefined-skip-1|0 1|xpsr=f10d0000
+T4 unpredictable-Rt-sameRn|0 0|r0=f752ad08
+T4 unpredictable-Rt-sameRn-it|0 0|xpsr=f1000000
+T4 unpredictable-W-1|0 1|r0=ad08603b
+T4 unpredictable-W-1-it|0 1|xpsr=f1030000
+T4 it-pc-write-run-2|0 0|!undef_instr
+T4 it-pc-write-skip-2|0 0|!undef_instr

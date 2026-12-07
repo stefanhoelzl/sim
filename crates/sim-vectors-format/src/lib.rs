@@ -146,6 +146,33 @@ pub const fn input_hash(line: &[u8]) -> u64 {
     h
 }
 
+/// How the board steps a run: the route of an unmasked run (`route`, behind the feature `alloc`), and the mode word of
+/// a batch, which the runner reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Each run stops at a BKPT at its pc; the debugger steps it with halting debug, and an NMI collects it.
+    Halting = 0,
+    /// The runner steps each run itself with the `DebugMonitor` step (`DEMCR.MON_STEP`), halting debug off.
+    Monitor = 1,
+    /// A BKPT's own route: halting debug and `DebugMonitor` off, no step; the BKPT escalates to a `HardFault` with
+    /// `HFSR.DEBUGEVT` [DDI0553 rB.z §B13.4.1 RDVCR], which collects it. A WFI runs the same way and sleeps, which the
+    /// host sees in `DHCSR.S_SLEEP` and ends with a halt.
+    Bkpt = 2,
+}
+
+impl Mode {
+    /// The mode of a batch header's word.
+    #[must_use]
+    pub const fn of(word: u32) -> Option<Self> {
+        match word & 0xFF {
+            0 => Some(Self::Halting),
+            1 => Some(Self::Monitor),
+            2 => Some(Self::Bkpt),
+            _ => None,
+        }
+    }
+}
+
 /// Whether the condition of the IT block's instruction passes, as ITSTATE and the flags of `xpsr` say; outside an IT
 /// block it passes [DDI0553 rB.z §C1.3.2 p.462, §E2.1.56 p.1945-1946].
 #[must_use]

@@ -190,6 +190,12 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
 - SP (R13) used outside the allowed list [DDI0553 rB.z §C1.4.4 p.469] [DDI0553 rB.z §C1.4.4 p.470]: M33 raises
   UNDEFINSTR; SP[1:0] are RAZ/WI [100230 r1p0-08 §C.3 p.121]; same applies to stack-limit cases
   [100230 r1p0-08 §C.6 p.123].
+- The board departs from these two rules: BX of SP or the pc and BLX of SP branch (BLX of the pc raises, as §C.7 says),
+  REV, REV16, REVSH, RBIT, and CLZ of a first `Rm` of 13 or 15 read the second halfword's `Rm`, and PLD (register) of
+  `Rm` 15 completes [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, tests/vectors/expected/bx-bxns.txt T1
+  unpredictable-Rm-sp and -pc, blx-blxns.txt T1 unpredictable-Rm-sp, rev.txt T2 unpredictable-Rm-sp, clz.txt T1
+  unpredictable-Rm-pc, pld-pldw-register.txt T1 unpredictable-Rm-pc]. Every other UNPREDICTABLE case the board
+  answered is in [capture-queue item 4](../../capture-queue.md).
 - LDM/STM lists: empty list = NOP, one register = loaded normally, SP in list = UNDEFINSTR, PC in STM list = UNDEFINSTR,
   PC in LDM list not last in IT = UNDEFINSTR [100230 r1p0-08 §C.4 p.122]. Arch: fewer than 2 registers or base in list
   with writeback is UNPREDICTABLE [DDI0553 rB.z §C2.4.76 p.660].
@@ -230,23 +236,24 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
 
 ## 4. Open points
 
-- UNCLEAR: should-be-bit violations. ARM permits UNDEFINED / NOP / ignore / UNKNOWN [DDI0553 rB.z §C1.2.3 p.454]; the
-  TRM Appendix C has no general rule for them [100230 r1p0-08 §C.11 p.126]. Reading A: the M33 ignores the bit. Reading
-  B: UNDEFINSTR. This matters for v8.1-M encodings such as CSEL that overlap v8.0 should-be bits
-  [DDI0553 rB.z §C2.4.45 p.609].
+- Answered on the board: should-be-bit violations. ARM permits UNDEFINED / NOP / ignore / UNKNOWN [DDI0553 rB.z §C1.2.3
+  p.454]; the TRM Appendix C has no general rule for them [100230 r1p0-08 §C.11 p.126]. The board raises UNDEFINSTR for
+  some bits and ignores the others, per bit ([capture-queue item 4](../../capture-queue.md)).
 - UNCLEAR: generic coprocessor instructions (CDP/MCR/MRC/LDC/STC, CP0-7) on an STM32U585 build. The external coprocessor
   interface is optional [100230 r1p0-08 §1.3 p.11] and the CP-enable check comes before the extension check
   [DDI0553 rB.z §E2.1.46 p.1941]. Reading A: NOCP UsageFault. Reading B: UNDEFINSTR [100230 r1p0-08 §C.1 p.121].
   Simulator choice: reading A (human 2026-10-29, fp-and-stack-limit.md "Decisions"), for CP0-CP7, CP8-CP9, CP12-CP15 and
   the CDE space, with or without CP10 access; both instruction oracles agree (specs/archive/reviews/2026-10-30-fp-p0-probes.md at 922dd838
   finding 3, evidence, not proof). Queued for a hardware capture.
-- UNCLEAR: what the M33 does for MSR with an unsupported mask/SYSm or MRS with an UNPREDICTABLE SYSm
-  [DDI0553 rB.z §C2.4.126 p.760]. Reading A: UNDEFINSTR (by analogy with C.2) [100230 r1p0-08 §C.2 p.121]. Reading B:
-  NOP or RAZ. The TRM does not say.
+- Answered on the board: MSR with an unsupported mask/SYSm and MRS with an UNPREDICTABLE SYSm [DDI0553 rB.z §C2.4.126
+  p.760]: neither raises; MRS of a reserved SYSm reads zero, MSR to one writes nothing; MSR of any mask writes a
+  register other than the APSR whatever the mask, and the APSR the fields the mask selects, none of 00
+  ([capture-queue item 4](../../capture-queue.md)).
 - UNCLEAR: whether the TZ-off STM32U585 runs in Secure state (VLLDM/VLSTM available) or as a non-Security-Extension core
   [DDI0553 rB.z §C2.4.367 p.1174]. Needs RM0456; for v1, treat them as TZ-later.
-- UNCLEAR: an IT with firstcond == 1111. ARM allows UNDEFINED, NOP, or treat as AL [DDI0553 rB.z §C2.4.66 p.644]; TRM
-  C.7 lists only nested IT [100230 r1p0-08 §C.7 p.123].
+- Answered on the board: an IT with firstcond == 1111. ARM allows UNDEFINED, NOP, or treat as AL [DDI0553 rB.z §C2.4.66
+  p.644]; TRM C.7 lists only nested IT [100230 r1p0-08 §C.7 p.123]. The board sets ITSTATE, 1111 as AL ([capture-queue
+  item 4](../../capture-queue.md)).
 - UNCLEAR: whether DP-only FP ops (VCVT F64<->F32, F64 arithmetic) raise NOCP before UNDEFINSTR when CP10 is disabled.
   Pseudocode order suggests NOCP first [DDI0553 rB.z §E2.1.46 p.1941]; TRM C.1 says UNDEFINSTR without stating the order
   [100230 r1p0-08 §C.1 p.121]. Simulator choice: NOCP first for every CP10/CP11 encoding that is then UNDEFINED

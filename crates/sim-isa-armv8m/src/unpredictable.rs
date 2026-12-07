@@ -6,11 +6,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unpredictable {
     /// An encoding the decoding rejects: R13 or R15 where they are UNPREDICTABLE [DDI0553 rB.z §C1.4.3 p.468]
-    /// [DDI0553 rB.z §C1.4.4 p.469], a modified immediate that is UNPREDICTABLE [DDI0553 rB.z §C1.5 p.473], an IT of
-    /// firstcond 1111 or AL with more than one mask bit [DDI0553 rB.z §C2.4.66 p.644], an LDM of the pc and the LR
-    /// [DDI0553 rB.z §C2.4.76 p.660], a 32-bit load or store multiple that lists the SP, or a store multiple that
-    /// lists the pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905]. It has no
-    /// instance to execute.
+    /// [DDI0553 rB.z §C1.4.4 p.469] but the cases of their own below, a modified immediate that is UNPREDICTABLE
+    /// [DDI0553 rB.z §C1.5 p.473], a 32-bit load or store multiple that lists the SP, or a store multiple that lists the
+    /// pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905]. It has no instance to
+    /// execute.
     Encoding,
     /// A load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223 p.908]
     /// [DDI0553 rB.z §C2.4.222 p.905].
@@ -56,6 +55,45 @@ pub enum Unpredictable {
     /// MSR of the APSR writing GE (`mask` bit 0) without the DSP extension [DDI0553 rB.z §C2.4.126 p.762]: known when
     /// the instruction is translated.
     GeWithoutDsp,
+    /// MRS or MSR of a `SYSm` the PE has no register of: a reserved value, an `_NS` register without the Security
+    /// Extension, a key of the absent PACBTI extension [DDI0553 rB.z §C2.4.125 p.756-758] [DDI0553 rB.z §C2.4.126
+    /// p.761, p.764]. Its instance reads zero and writes nothing.
+    ReservedSpecialRegister,
+    /// MSR of `mask` 00, or of a `mask` other than 10 to a register other than the APSR's views [DDI0553 rB.z §C2.4.126
+    /// p.760]. Its instance writes as its `mask` says: the APSR the fields it selects (none of 00), another register
+    /// whatever the mask.
+    MsrMask,
+    /// IT of `firstcond` 1111, or of 1110 (AL) with a `mask` of other than one bit set [DDI0553 rB.z §C2.4.66 p.644].
+    /// Its instance sets ITSTATE to `firstcond:mask`.
+    ReservedItCondition,
+    /// CPS of `I` and `F` 0 [DDI0553 rB.z §C2.4.43 p.606].
+    CpsNoMask,
+    /// BFI or BFC with `msb` below `lsb` [DDI0553 rB.z §C2.4.21 p.571] [DDI0553 rB.z §C2.4.22 p.573].
+    ReversedBitfield,
+    /// SBFX or UBFX whose field ends above bit 31 [DDI0553 rB.z §C2.4.176 p.839] [DDI0553 rB.z §C2.4.258 p.969]. Its
+    /// instance takes the field up to bit 31.
+    WideBitfield,
+    /// REV, REV16, REVSH, RBIT, or CLZ (32-bit) whose two `Rm` fields differ, or whose first is 13 or 15 [DDI0553 rB.z
+    /// §C2.4.159 p.811] [DDI0553 rB.z §C2.4.160 p.812] [DDI0553 rB.z §C2.4.161 p.814] [DDI0553 rB.z §C2.4.162 p.816]
+    /// [DDI0553 rB.z §C2.4.37 p.595]. Its instance reads the second halfword's `Rm`.
+    SecondRm,
+    /// CMP (register) T2 of two low registers [DDI0553 rB.z §C2.4.41 p.602]. Its instance compares them.
+    LowCompare,
+    /// BX of SP or the pc, or BLX of SP [DDI0553 rB.z §C2.4.29 p.584] [DDI0553 rB.z §C2.4.27 p.581]. Its instance
+    /// branches to the register's value, the pc's its address plus 4.
+    BranchSpPc,
+    /// LDM T2 or LDMDB T1 of `P` and `M` 1, the pc and the LR both listed [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z
+    /// §C2.4.77 p.664]. Its instance loads them all.
+    LoadPcAndLr,
+    /// A store-exclusive whose status register is its base or its transfer register [DDI0553 rB.z §C2.4.230 p.924]
+    /// [DDI0553 rB.z §C2.4.231 p.926] [DDI0553 rB.z §C2.4.232 p.928] [DDI0553 rB.z §C2.4.218 p.898] [DDI0553 rB.z
+    /// §C2.4.219 p.900] [DDI0553 rB.z §C2.4.220 p.902]. Its instance stores the registers' values before the status
+    /// is written.
+    StatusOverlap,
+    /// A preload of the pc with bit 21 set, the `(0)` of PLD (literal) [DDI0553 rB.z §C2.4.139 p.787], also as PLD
+    /// (immediate) T2 or PLD (register) of `Rn` 15 [DDI0553 rB.z §C2.4.140 p.788] [DDI0553 rB.z §C2.4.141 p.790]; and a
+    /// PLD (register) of `Rm` 15 [DDI0553 rB.z §C2.4.141 p.790]. Its instance preloads nothing, as every preload here.
+    Preload,
 }
 
 /// What an implementation does in an UNPREDICTABLE case.

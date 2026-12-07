@@ -78,3 +78,21 @@ T1 it-run-3|0 1|xpsr=29045c00 w=20019a58:589a
 T1 it-skip-3|1 1|xpsr=e10c7400
 T1 it-run-4|0 1|xpsr=250da000 w=20019a58:589a
 T1 it-skip-4|1 0|xpsr=d50fa800
+T1 unpredictable-Rn-pc|0 0|!undef_instr
+T1 unpredictable-Rn-pc-it|0 0|xpsr=51000000
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 1|xpsr=51030000
+T1 unpredictable-Rt-pc|0 0|!undef_instr
+T1 unpredictable-Rt-pc-it|1 0|xpsr=59060000
+T1 unpredictable-Rt-sameRn|0 0|!undef_instr
+T1 unpredictable-Rt-sameRn-it|1 1|xpsr=59050000
+T1 should-be-z1|1 1|w=20019a58:0100
+T1 should-be-z1-0|0 1|w=20019a58:589a
+T1 should-be-z1-1|1 0|w=20019a58:fdff
+T1 should-be-z1-2|0 0|w=20019a58:589a
+T1 should-be-z1-3|0 1|w=20019a58:9d3a
+T1 should-be-z2|1 1|w=20019a58:589a
+T1 should-be-z2-0|0 0|w=20019a58:0000
+T1 should-be-z2-1|1 0|w=20019a58:589a
+T1 should-be-z2-2|0 1|w=20019a58:ffff
+T1 should-be-z2-3|1 1|w=20019a58:589a

@@ -39,6 +39,9 @@ pub mod items;
 mod parallel;
 mod plan;
 pub mod rng;
+// The test of the routes of the committed inputs the board routes by their encoding (specs/planned/hw-oracle/item4.md).
+#[cfg(test)]
+mod routes;
 // The test of the declared reads against the translator's runs (specs/planned/hw-oracle/facts.md).
 #[cfg(test)]
 #[path = "rules/reads.rs"]

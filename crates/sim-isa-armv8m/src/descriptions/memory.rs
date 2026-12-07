@@ -1715,8 +1715,10 @@ impl Ldm {
         }))
     }
 
-    /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
-    /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
+    /// The SP in the list (bit 13, a (0) bit) is UNPREDICTABLE with no instance: an encoding the decoding rejects; the
+    /// M33 raises UNDEFINSTR for it [100230 r1p0-08 §C.4 p.122]. A list that names both the pc and the LR is the case
+    /// [`Unpredictable::LoadPcAndLr`], which the Cortex-M33 loads [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    /// tests/vectors/results/ldm-ldmia-ldmfd.txt, ldmdb-ldmea.txt; hw-oracle feature 4's verification].
     #[encoding(0b1110100010, W: Flag[1], 0b1, Rn: WbBase<4>[4], P: Flag[1], M: Flag[1], z: ShouldBe<0>[1], register_list: RegList<13>[13])]
     fn t2(
         W: Flag,
@@ -1726,7 +1728,7 @@ impl Ldm {
         z: ShouldBe<0>,
         register_list: RegList<13>,
     ) -> Decoded<Self> {
-        if !z.holds() || (P.is_set() && M.is_set()) {
+        if !z.holds() {
             return Err(Decode::Unpredictable);
         }
         Multiple::wide(
@@ -1734,7 +1736,13 @@ impl Ldm {
             P.value() << 15 | M.value() << 14 | register_list.value(),
             W.is_set(),
         )
-        .map(Self)
+        .map(|m| {
+            let both = (P.is_set() && M.is_set()).then_some(Unpredictable::LoadPcAndLr);
+            Self(Multiple {
+                case: both.or(m.case),
+                ..m
+            })
+        })
     }
 
     /// POP (registers).
@@ -1779,8 +1787,10 @@ impl Ldmdb {
         CostClass::LoadMultiple(self.0.count())
     }
 
-    /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
-    /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
+    /// The SP in the list (bit 13, a (0) bit) is UNPREDICTABLE with no instance: an encoding the decoding rejects; the
+    /// M33 raises UNDEFINSTR for it [100230 r1p0-08 §C.4 p.122]. A list that names both the pc and the LR is the case
+    /// [`Unpredictable::LoadPcAndLr`], which the Cortex-M33 loads [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+    /// tests/vectors/results/ldm-ldmia-ldmfd.txt, ldmdb-ldmea.txt; hw-oracle feature 4's verification].
     #[encoding(0b1110100100, W: Flag[1], 0b1, Rn: WbBase<4>[4], P: Flag[1], M: Flag[1], z: ShouldBe<0>[1], register_list: RegList<13>[13])]
     fn t1(
         W: Flag,
@@ -1790,7 +1800,7 @@ impl Ldmdb {
         z: ShouldBe<0>,
         register_list: RegList<13>,
     ) -> Decoded<Self> {
-        if !z.holds() || (P.is_set() && M.is_set()) {
+        if !z.holds() {
             return Err(Decode::Unpredictable);
         }
         Multiple::wide(
@@ -1798,7 +1808,13 @@ impl Ldmdb {
             P.value() << 15 | M.value() << 14 | register_list.value(),
             W.is_set(),
         )
-        .map(Self)
+        .map(|m| {
+            let both = (P.is_set() && M.is_set()).then_some(Unpredictable::LoadPcAndLr);
+            Self(Multiple {
+                case: both.or(m.case),
+                ..m
+            })
+        })
     }
 }
 
@@ -2048,27 +2064,28 @@ unprivileged_stores! {
     Strht, "STRHT [DDI0553 rB.z §C2.4.235 p.935]", 0b111110000010, W16;
 }
 
-/// A memory hint's registers: none is accessed. With `Rn` 15 a register or negative immediate form's pattern
-/// fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a NOP as well, but with `W`
-/// 1, the literal form's bit 21, a (0), set: UNPREDICTABLE ([`pld_literal`]). Else an index `m IN {13,15}` is
-/// UNPREDICTABLE.
-fn hint(bit_21: bool, rn: Base<4>, rm: Option<Index<4>>) -> Decoded<()> {
+/// A memory hint's registers and its UNPREDICTABLE case: none is accessed. With `Rn` 15 a register or negative
+/// immediate form's pattern fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a
+/// NOP as well, its case that of `W` (`pld`, a PLD's; none of a PLI) as [`pld_literal`] says. Else an index
+/// `m IN {13,15}` is UNPREDICTABLE, but a PLD's of 15, the case [`Unpredictable::Preload`], which the Cortex-M33
+/// executes [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/pld-pldw-register.txt; a PLI's
+/// raises UNDEFINSTR, pli-register.txt].
+fn hint(pld: Option<bool>, rn: Base<4>, rm: Option<Index<4>>) -> Decoded<Option<Unpredictable>> {
     match rm {
-        _ if rn.number() == 15 => pld_literal(bit_21),
-        Some(m) => m.not_sp_or_pc().map(|_| ()),
-        None => Ok(()),
+        _ if rn.number() == 15 => Ok(pld_literal(pld.unwrap_or(false))),
+        Some(m) if m.number() == 15 && pld.is_some() => Ok(Some(Unpredictable::Preload)),
+        Some(m) => m.not_sp_or_pc().map(|_| None),
+        None => Ok(None),
     }
 }
 
-/// PLD (literal) with its bit 21 (`W` of PLDW's encodings), a (0) of its diagram [DDI0553 rB.z §C2.4.139 p.787]: a PLDW
-/// with `Rn` 15 is "SEE "PLD (literal)"" [§C2.4.140 p.788, §C2.4.141 p.790], and a (0) that is 1 is UNPREDICTABLE [§C1.4.1
-/// p.467 RJMVZ].
-fn pld_literal(bit_21: bool) -> Decoded<()> {
-    if bit_21 {
-        Err(Decode::Unpredictable)
-    } else {
-        Ok(())
-    }
+/// The case of PLD (literal) with its bit 21 (`W` of PLDW's encodings) set, a (0) of its diagram [DDI0553 rB.z
+/// §C2.4.139 p.787]: a PLDW with `Rn` 15 is "SEE "PLD (literal)"" [§C2.4.140 p.788, §C2.4.141 p.790], and a (0) that
+/// is 1 is UNPREDICTABLE [§C1.4.1 p.467 RJMVZ], the case [`Unpredictable::Preload`], which the Cortex-M33 executes as
+/// a PLD [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/pld-literal.txt,
+/// pld-pldw-immediate.txt].
+fn pld_literal(bit_21: bool) -> Option<Unpredictable> {
+    bit_21.then_some(Unpredictable::Preload)
 }
 
 /// A memory hint's address: its base and what the base adds.
@@ -2134,7 +2151,7 @@ macro_rules! memory_hints {
     ($($ty:ident, $doc:tt, { $($encoding:tt)* };)*) => {
         $(
             #[derive(Clone, Copy, Debug)]
-            pub(crate) struct $ty(Option<Hinted>);
+            pub(crate) struct $ty(Option<Hinted>, Option<Unpredictable>);
 
             #[doc = $doc]
             #[instruction(isa = Armv8m)]
@@ -2149,7 +2166,10 @@ macro_rules! memory_hints {
                 }
 
                 fn effects(&self) -> Effects {
-                    Effects::default()
+                    Effects {
+                        case: self.1,
+                        ..Effects::default()
+                    }
                 }
 
                 fn cost(&self) -> CostClass {
@@ -2166,7 +2186,7 @@ memory_hints! {
     PldLit, "PLD (literal) [DDI0553 rB.z §C2.4.139 p.787]", {
         #[encoding(0b11111000, U: Flag[1], 0b0, z: ShouldBe<0>[1], 0b11111, 0b1111, imm12: Imm<12>[12])]
         fn t1(U: Flag, z: ShouldBe<0>, imm12: Imm<12>) -> Decoded<Self> {
-            pld_literal(!z.holds()).map(|()| Self(Some(literal_hint(U, imm12))))
+            Ok(Self(Some(literal_hint(U, imm12)), pld_literal(!z.holds())))
         }
     };
     PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
@@ -2175,20 +2195,20 @@ memory_hints! {
         fn t1(W: Flag, Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let _ = W;
             let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
+            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
         }
 
         #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn t2(W: Flag, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let (offset, low12) = negative_hint(imm8);
-            hint(W.is_set(), Rn, None).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
+            hint(Some(W.is_set()), Rn, None).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
         }
     };
     PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
         #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b000000, shift: Imm<2>[2], Rm: Index<4>[4])]
         fn t1(W: Flag, Rn: Base<4>, shift: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let (offset, low12) = indexed_hint(shift, Rm);
-            hint(W.is_set(), Rn, Some(Rm)).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
+            hint(Some(W.is_set()), Rn, Some(Rm)).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
         }
     };
     PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
@@ -2196,25 +2216,25 @@ memory_hints! {
         #[encoding(0b111110011001, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
         fn t1(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
+            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
         }
 
         #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn t2(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let (offset, low12) = negative_hint(imm8);
-            hint(false, Rn, None).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
+            hint(None, Rn, None).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
         }
 
         #[encoding(0b11111001, U: Flag[1], 0b0011111, 0b1111, imm12: Imm<12>[12])]
         fn t3(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
-            Ok(Self(Some(literal_hint(U, imm12))))
+            Ok(Self(Some(literal_hint(U, imm12)), None))
         }
     };
     PliReg, "PLI (register) [DDI0553 rB.z §C2.4.143 p.793]", {
         #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
         fn t1(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let (offset, low12) = indexed_hint(imm2, Rm);
-            hint(false, Rn, Some(Rm)).map(|()| Self(Some(hinted(Rn, offset, (false, low12)))))
+            hint(None, Rn, Some(Rm)).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
         }
     };
     ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {
@@ -2223,29 +2243,30 @@ memory_hints! {
         #[encoding(0b10111111, hint: Hint[4], 0b0000)]
         fn t1(hint: Hint) -> Decoded<Self> {
             let _ = hint;
-            Ok(Self(None))
+            Ok(Self(None, None))
         }
 
         /// A 32-bit hint other than NOP, YIELD, WFE, WFI, SEV, CSDB; also those of the absent PACBTI and RAS
         /// extensions and DBG, which behave as NOP here [DDI0553 rB.z §C2.3.4.1 p.511].
         #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, hint: Hint[8])]
         fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>, hint: Hint) -> Decoded<Self> {
-            let _ = (z1, z2, z3, hint);
-            Ok(Self(None))
+            let _ = (z1, z3, hint);
+            z2.fixed(1)?;
+            Ok(Self(None, None))
         }
 
         /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520]: a preload's address.
         #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
         fn register(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let (offset, low12) = indexed_hint(imm2, Rm);
-            Ok(Self(Some(hinted(Rn, offset, (false, low12)))))
+            Ok(Self(Some(hinted(Rn, offset, (false, low12))), None))
         }
 
         /// LDRSH (immediate) T2's negative offset with Rt 15 [DDI0553 rB.z §C2.3.7.10 p.520].
         #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
         fn negative(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let (offset, low12) = negative_hint(imm8);
-            Ok(Self(Some(hinted(Rn, offset, (false, low12)))))
+            Ok(Self(Some(hinted(Rn, offset, (false, low12))), None))
         }
 
         /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521]; Rn 15 is the literal form, the more
@@ -2253,13 +2274,13 @@ memory_hints! {
         #[encoding(0b111110011011, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
         fn positive(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12)))))
+            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
         }
 
         /// LDRSH (literal) with Rt 15 [DDI0553 rB.z §C2.3.7.14 p.522].
         #[encoding(0b11111001, U: Flag[1], 0b0111111, 0b1111, imm12: Imm<12>[12])]
         fn literal(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
-            Ok(Self(Some(literal_hint(U, imm12))))
+            Ok(Self(Some(literal_hint(U, imm12)), None))
         }
     };
 }

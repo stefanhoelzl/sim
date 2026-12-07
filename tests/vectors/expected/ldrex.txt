@@ -80,3 +80,14 @@ T1 it-run-3|0 1|r8=1 xpsr=c9042c00
 T1 it-skip-3|1 1|xpsr=310c4400
 T1 it-run-4|0 1|r8=80000000 xpsr=350d8800
 T1 it-skip-4|1 0|xpsr=a50f9000
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 0|xpsr=31000000
+T1 unpredictable-Rt-pc|0 0|!undef_instr
+T1 unpredictable-Rt-pc-it|0 1|xpsr=31030000
+T1 unpredictable-Rt-sameRn|0 0|!undef_instr
+T1 unpredictable-Rt-sameRn-it|1 0|xpsr=39060000
+T1 should-be-z|1 1|r14=0
+T1 should-be-z-0|0 1|r8=1
+T1 should-be-z-1|1 1|r0=7fffffff
+T1 should-be-z-2|0 1|r8=80000000
+T1 should-be-z-3|1 0|r14=ffffffff

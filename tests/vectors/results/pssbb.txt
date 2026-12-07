@@ -31,3 +31,16 @@ T1 01c|3da9969dd0bd33e3||-
 T1 01d|69a97b0dd38139ba||
 T1 01e|f4145316d7436b66||
 T1 01f|50961972d645288a||
+T1 it-barrier-run-1|c58a97528b330346|xpsr=61000000|-
+T1 it-barrier-skip-1|e3c97d6f7c223c78|xpsr=f1010000|xpsr=f1010000
+T1 should-be-z1|04c1c1c365d71e53||
+T1 should-be-z1-0|ab02a6701c91bcab||
+T1 should-be-z1-1|42d0e86cee11b64e||
+T1 should-be-z1-2|7e7500707886ce5b||-
+T1 should-be-z1-3|cf4975787ac2d8fb||
+T1 should-be-z2|b8c3e801583469af|!undef_instr|-
+T1 should-be-z3|2ed93b0bba27cc03||
+T1 should-be-z3-0|8c27c3672e6b3362||
+T1 should-be-z3-1|10ffd42b5197fff4||
+T1 should-be-z3-2|97c0217abb4a4714||-
+T1 should-be-z3-3|08094c187feee955||

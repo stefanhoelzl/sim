@@ -82,7 +82,7 @@ impl Pkh {
         tb: Flag,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let (d, n, m) = (Rd.not_sp_or_pc()?, Rn.not_sp_or_pc()?, Rm.not_sp_or_pc()?);
         let imm5 = imm5.value();
         Ok(Self {
@@ -186,7 +186,7 @@ impl Sxtb16 {
 
     #[encoding(0b11111010, 0b0010, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Dual::new(Rd, None, (rotate, Rm)).map(Self)
     }
 }
@@ -212,7 +212,7 @@ impl Uxtb16 {
 
     #[encoding(0b11111010, 0b0011, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Dual::new(Rd, None, (rotate, Rm)).map(Self)
     }
 }
@@ -239,7 +239,7 @@ impl Sxtab16 {
     /// Rn 15 is SXTB16, the more specific pattern.
     #[encoding(0b11111010, 0b0010, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Dual::new(Rd, Some(Rn), (rotate, Rm)).map(Self)
     }
 }
@@ -266,7 +266,7 @@ impl Uxtab16 {
     /// Rn 15 is UXTB16, the more specific pattern.
     #[encoding(0b11111010, 0b0011, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
     fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Dual::new(Rd, Some(Rn), (rotate, Rm)).map(Self)
     }
 }

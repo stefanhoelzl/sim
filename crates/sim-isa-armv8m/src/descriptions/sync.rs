@@ -16,7 +16,7 @@ use crate::facts::{self, Access, Facts, Monitor, Transfer};
 use crate::fields::{Base, Dst, Imm, Register, ShouldBe, Src};
 use crate::translate::field;
 use crate::translate::{Effects, Emitter, Extend, Offset, Rd};
-use crate::{Armv8m, CostClass};
+use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The address `R[n] + imm32` in a scratch register.
 fn address(x: &mut Emitter, n: RegNotPc, imm32: u32) -> Rd {
@@ -134,17 +134,23 @@ pub(crate) struct Exclusive {
 }
 
 impl Exclusive {
-    /// `d IN {13,15}` UNPREDICTABLE, and so is `d` as `n` or `t` [DDI0553 rB.z §C2.4.218 p.898]; the store's
-    /// registers as [`Store::new`].
+    /// `d IN {13,15}` UNPREDICTABLE, and `d` as `n` or `t` the case [`Unpredictable::StatusOverlap`] [DDI0553 rB.z
+    /// §C2.4.218 p.898], which the Cortex-M33 executes: the alignment checked first, the registers' values stored,
+    /// then the status written [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/strex.txt;
+    /// hw-oracle feature 4's verification]; the store's registers as [`Store::new`].
     fn new(rd: Dst<4>, rt: Src<4>, rn: Base<4>, imm32: u32) -> Decoded<Self> {
-        if rd.number() == rn.number() || rd.number() == rt.number() {
-            return Err(Decode::Unpredictable);
-        }
         let d = rd.not_sp_or_pc()?;
         Ok(Self {
             d,
             store: Store::new(rt, rn, imm32)?,
         })
+    }
+
+    /// The case of a status register that is the base or the transfer register.
+    fn case(self) -> Option<Unpredictable> {
+        let Store { t, n, .. } = self.store;
+        let overlaps = self.d == t || self.d == n;
+        overlaps.then_some(Unpredictable::StatusOverlap)
     }
 
     /// The facts of the store of `width`, which checks the monitor.
@@ -156,10 +162,12 @@ impl Exclusive {
     /// `ExclusiveMonitorsPass` [DDI0553 rB.z §E2.1.125 p.1976]: an address that isn't aligned faults UNALIGNED
     /// whatever the monitor, so the store path takes it too and faults there; an aligned one with the monitor
     /// open writes the status 1 and accesses nothing (no MPU validates it); else the store, the status 0, and the
-    /// monitor open. Every register write follows the access.
+    /// monitor open. Every register write follows the access; the address is a copy of its own where the status is
+    /// the base.
     fn emit(self, x: &mut Emitter, width: Width) {
         let Store { t, n, imm32 } = self.store;
         let a = address(x, n, imm32);
+        let a = if self.d == n { x.owned(a) } else { a };
         let low = width.bytes().cast_signed() - 1;
         let monitor = field!(exclusive);
         let passes = |x: &mut Emitter| {
@@ -340,7 +348,10 @@ macro_rules! exclusives {
                 }
 
                 fn effects(&self) -> Effects {
-                    memory()
+                    Effects {
+                        case: self.0.case(),
+                        ..memory()
+                    }
                 }
 
                 fn cost(&self) -> CostClass {
@@ -386,7 +397,10 @@ impl Strex {
     }
 
     fn effects(&self) -> Effects {
-        memory()
+        Effects {
+            case: self.0.case(),
+            ..memory()
+        }
     }
 
     fn cost(&self) -> CostClass {
@@ -438,7 +452,8 @@ impl Clrex {
         z3: ShouldBe<0b1111>,
         z4: ShouldBe<0b1111>,
     ) -> Decoded<Self> {
-        let _ = (z1, z2, z3, z4);
+        let _ = (z1, z3, z4);
+        z2.fixed(1)?;
         Ok(Self)
     }
 }

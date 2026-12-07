@@ -15,7 +15,7 @@ use crate::fields::{
     ShouldBe, Src, SrcDst, SrcDstPc,
 };
 use crate::translate::{Effects, Emitter, Flags, Interworking};
-use crate::{Armv8m, CostClass};
+use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The arguments of an arithmetic instruction with a destination: `R[d] = R[n] op second`.
 #[derive(Clone, Copy, Debug)]
@@ -195,7 +195,7 @@ impl AdcReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
@@ -269,7 +269,7 @@ impl SbcReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
@@ -366,7 +366,7 @@ impl SubReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Arith::wide(
             Rd,
@@ -444,7 +444,7 @@ impl RsbReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
@@ -457,6 +457,8 @@ pub(crate) struct Compare {
     m: Reg,
     t: SRType,
     amount: u32,
+    /// The case of CMP T2 of two low registers.
+    case: Option<Unpredictable>,
 }
 
 impl Compare {
@@ -471,6 +473,7 @@ impl Compare {
             m: rm.reg(),
             t,
             amount,
+            case: None,
         })
     }
 
@@ -481,6 +484,7 @@ impl Compare {
             m,
             t: SRType::Lsl,
             amount: 0,
+            case: None,
         }
     }
 
@@ -490,7 +494,10 @@ impl Compare {
 
     fn effects(self) -> Effects {
         let (m, t, n) = (self.m, self.t, self.amount);
-        arith_effects(None, Second::Reg { m, t, n }, SetFlags::Always)
+        Effects {
+            case: self.case,
+            ..arith_effects(None, Second::Reg { m, t, n }, SetFlags::Always)
+        }
     }
 }
 
@@ -522,14 +529,19 @@ impl CmpReg {
         Ok(Self(Compare::unshifted(Rn.reg().into(), Rm.reg().into())))
     }
 
-    /// Two low registers, or the pc, are UNPREDICTABLE.
+    /// The pc is UNPREDICTABLE; two low registers the case [`Unpredictable::LowCompare`], which the Cortex-M33 compares
+    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/cmp-register.txt].
     #[encoding(0b01000101, Rn: Src<4>[1], Rm: Src<4>[4], Rn[3])]
     fn t2(Rn: Src<4>, Rm: Src<4>) -> Decoded<Self> {
         let (n, m) = (Rn.number(), Rm.number());
-        if (n < 8 && m < 8) || n == 15 || m == 15 {
+        if n == 15 || m == 15 {
             return Err(Decode::Unpredictable);
         }
-        Ok(Self(Compare::unshifted(Rn.reg(), Rm.reg())))
+        let low = (n < 8 && m < 8).then_some(Unpredictable::LowCompare);
+        Ok(Self(Compare {
+            case: low,
+            ..Compare::unshifted(Rn.reg(), Rm.reg())
+        }))
     }
 
     #[encoding(0b111010111011, Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], 0b1111, imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
@@ -540,7 +552,7 @@ impl CmpReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Compare::wide(Rn, imm5, (sr_type, Rm)).map(Self)
     }
 }
@@ -581,7 +593,7 @@ impl CmnReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         Compare::wide(Rn, imm5, (sr_type, Rm)).map(Self)
     }
 }
@@ -672,7 +684,7 @@ impl AddSpReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         if bad_sp_shift(Rd, second) || Rm.sp_or_pc() {
             return Err(Decode::Unpredictable);
@@ -766,7 +778,7 @@ impl SubSpReg {
         sr_type: ShiftType,
         Rm: Src<4>,
     ) -> Decoded<Self> {
-        let _ = z;
+        z.fixed(1)?;
         let second = Second::shifted(sr_type, imm5, Rm.reg());
         let unpredictable = bad_sp_shift(Rd, second) || Rm.sp_or_pc();
         Arith::from_sp(Rd, second, S.setflags(), unpredictable).map(Self)

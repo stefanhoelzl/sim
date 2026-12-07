@@ -86,3 +86,5 @@ T1 it-run-3|721742a89389f0c6|r8=ffffd780 xpsr=e906ac00|r8=ffffd780 xpsr=e906ac00
 T1 it-skip-3|f19bbda66bcc6d01|xpsr=1907c400|-
 T1 it-run-4|750af166570d53ae|r0=0 xpsr=ed055800|r0=0 xpsr=ed055800
 T1 it-skip-4|e297b44600a59948|xpsr=7d046000|xpsr=7d046000
+T1 unpredictable-Rt-sp|a4903a968093e329|!undef_instr|-
+T1 unpredictable-Rt-sp-it|ad8ec8652c8c35de|xpsr=11000000|-

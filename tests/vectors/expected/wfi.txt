@@ -79,3 +79,10 @@ T2 it-run-3|0 0|!sleep
 T2 it-skip-3|0 0|xpsr=69074c00
 T2 it-run-4|0 0|!sleep
 T2 it-skip-4|0 1|xpsr=bd042400
+T2 should-be-z1|0 0|!sleep
+T2 should-be-z1-0|0 0|!sleep
+T2 should-be-z1-1|0 0|!sleep
+T2 should-be-z1-2|0 0|!sleep
+T2 should-be-z1-3|0 0|!sleep
+T2 should-be-z2|0 0|!sleep
+T2 should-be-z3|0 0|!sleep

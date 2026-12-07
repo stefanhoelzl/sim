@@ -100,3 +100,27 @@ T1 it-open-3|78a64b4691d53a2c|r14=1 xpsr=c10e6c00|-
 T1 it-run-4|3380b6d3253ede16|r9=0 xpsr=bd0aa800 w=20019a58:d4e87312|r9=0 xpsr=bd0aa800 w=20019a58:d4e87312
 T1 it-skip-4|67a4077349fccc79|xpsr=4d0bb000|xpsr=4d0bb000
 T1 it-open-4|d2e50bafd79599af|r9=1 xpsr=bd09a800|-
+T1 unpredictable-Rn-pc|387128c07dd22ee9|!undef_instr|-
+T1 unpredictable-Rn-pc-it|38f8e1143fbb4cf7|xpsr=81000000|-
+T1 unpredictable-Rt-sp|221d6af7cad2907d|!undef_instr|-
+T1 unpredictable-Rt-sp-it|e89e069ad67913c4|xpsr=81030000|xpsr=81030000
+T1 unpredictable-Rt-pc|d8c6fa0724330842|!undef_instr|-
+T1 unpredictable-Rt-pc-it|fc00771bfb721967|xpsr=89060000|xpsr=89060000
+T1 unpredictable-Rt-sameRn|b61b8e75238ad163|!undef_instr|-
+T1 unpredictable-Rt-sameRn-it|d218dc6376609add|xpsr=89050000|xpsr=89050000
+T1 unpredictable-Rd-sp|c491a3ed1165b9e9|!undef_instr|-
+T1 unpredictable-Rd-sp-it|764f6f7831f8852e|xpsr=810c0000|xpsr=810c0000
+T1 unpredictable-Rd-pc|03f2c097c292cfc8|!undef_instr|-
+T1 unpredictable-Rd-pc-it|3e3d284aee93a4b3|xpsr=810f0000|xpsr=810f0000
+T1 unpredictable-Rd-sameRn|f82312e2c5bb98c5|r14=0 w=20019a58:589a0120|r14=0 w=20019a58:589a0120
+T1 unpredictable-Rd-sameRn-it|d3c71557267b03d4|xpsr=890a0000|xpsr=890a0000
+T1 unpredictable-Rd-sameRt|06dcbbabf9b6b2b5|r1=0 w=20019a58:01000000|-
+T1 unpredictable-Rd-sameRt-it|eae050532721133c|xpsr=89090000|-
+T1 should-be-z|6fc67b8bf3dc6a49|r9=0 w=20019a58:00000080|r9=0 w=20019a58:00000080
+T1 should-be-z-0|b406565654e710a2|r1=0 w=20019a58:ffffffff|r1=0 w=20019a58:ffffffff
+T1 should-be-z-1|b54d8817deb42706|r9=0 w=20019a58:ffff0000|-
+T1 should-be-z-2|3764509ffb26999e|r0=0 w=2001b984:00000100|r0=0 w=2001b984:00000100
+T1 should-be-z-3|32aa9d0ae8262e01|r0=0 w=20019a58:ff7f0000|r0=0 w=20019a58:ff7f0000
+T1 unaligned1-monitor|6e69917262a63dfd|!unaligned|-
+T1 unaligned2-monitor|acc064103bc2154a|!unaligned|-
+T1 unaligned3-monitor|18fea3463ffe55e6|!unaligned|-

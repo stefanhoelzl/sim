@@ -370,3 +370,13 @@ T2 it-run-4|1 1|xpsr=dd056800 w=20019a5a:40b80120
 T2 it-skip-4|0 1|xpsr=7d047000
 T2 it-undefined-run-1|0 0|!undef_instr
 T2 it-undefined-skip-1|0 1|xpsr=d10d0000
+T2 unpredictable-Rt-pc|0 0|!undef_instr
+T2 unpredictable-Rt-pc-it|0 0|xpsr=d1000000
+T2 unpredictable-Rm-sp|0 0|!undef_instr
+T2 unpredictable-Rm-sp-it|0 1|xpsr=d1030000
+T2 unpredictable-Rm-pc|0 0|!undef_instr
+T2 unpredictable-Rm-pc-it|1 0|xpsr=d9060000
+T2 unpredictable-Rm-sameRn|0 0|!undef_instr
+T2 unpredictable-Rm-sameRn-it|1 1|xpsr=d9050000
+T2 unpredictable-Rm-sameRt|0 0|!undef_instr
+T2 unpredictable-Rm-sameRt-it|1 1|xpsr=d10c0000

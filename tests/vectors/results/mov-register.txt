@@ -156,6 +156,8 @@ T1 it-run-3|84b5c850b0a4e172|r0=10000 xpsr=c9065400|r0=10000 xpsr=c9065400
 T1 it-skip-3|5987961618ba5759|xpsr=39076400|-
 T1 it-run-4|bfac5f44d0a00074|r13=20002004 xpsr=9d052800 psp=20002004|r13=20002004 xpsr=9d052800 psp=20002004
 T1 it-skip-4|3feba9ee3f3c069c|xpsr=4d043400|xpsr=4d043400
+T1 it-pc-write-run-2|e53a21c5a3101656|!undef_instr|-
+T1 it-pc-write-skip-2|a8772cba78a28d52|!undef_instr|-
 T2 000|317e2d371e462a78|r1=0 xpsr=41000000|-
 T2 001|48e9675ea44fc135|xpsr=31010000|xpsr=31010000
 T2 002|2d01c00164cc1ea0|r1=fffffffe xpsr=81030000|r1=fffffffe xpsr=81030000
@@ -356,6 +358,8 @@ T2 it-run-3|3dfd6d5003937188|r1=0 xpsr=59065400|r1=0 xpsr=59065400
 T2 it-skip-3|d689f16ac40cb951|xpsr=49076c00|-
 T2 it-run-4|4fbbf4185de4e2f3|r1=ffffc000 xpsr=ed052c00|r1=ffffc000 xpsr=ed052c00
 T2 it-skip-4|ca8f075dd6975420|xpsr=7d043400|xpsr=7d043400
+T2 it-unshifted-mov-run-1|cc6a9ea005f256a7|r1=1 xpsr=41000000|-
+T2 it-unshifted-mov-skip-1|42fb7a82606da82e|xpsr=31010000|xpsr=31010000
 T3 000|be2f684e5e97173d|r0=0|-
 T3 001|948b172301a5e1e9|r9=1 xpsr=31010000|r9=1 xpsr=31010000
 T3 002|73543c0788f23895||
@@ -627,3 +631,44 @@ T3 it-run-3|0f5035441c648abc|r0=1 xpsr=e9065c00|r0=1 xpsr=e9065c00
 T3 it-skip-3|8c52b19d97d2cbf5|xpsr=79076c00|-
 T3 it-run-4|b923bab4ebf18632|r0=ffffffff xpsr=dd052c00|r0=ffffffff xpsr=dd052c00
 T3 it-skip-4|f335162fa8318701|xpsr=8d043800|xpsr=8d043800
+T3 unpredictable-Rd-sp|9958f27595bb19fe|!undef_instr|-
+T3 unpredictable-Rd-sp-it|2609ea7c4b80c37a|xpsr=41000000|-
+T3 unpredictable-Rd-pc|eb4d097427b1925b|!undef_instr|-
+T3 unpredictable-Rd-pc-it|3abb8d6a008df990|xpsr=41030000|xpsr=41030000
+T3 unpredictable-sr_type-0/1|363bbabfe2727c7e|!undef_instr|-
+T3 unpredictable-sr_type-0/1-it|8ff54dbe363f0d5f|xpsr=49060000|xpsr=49060000
+T3 unpredictable-sr_type-0/31|4dbb9cef2e88bc39|!undef_instr|-
+T3 unpredictable-sr_type-0/31-it|b2e6edd98c057ce9|xpsr=49050000|xpsr=49050000
+T3 unpredictable-sr_type-0/21|224018c25321e17e|!undef_instr|-
+T3 unpredictable-sr_type-0/21-it|4c587f9dd5661818|xpsr=410c0000|xpsr=410c0000
+T3 unpredictable-sr_type-1|2aa57c3888486a64|!undef_instr|-
+T3 unpredictable-sr_type-1-it|17646cb5f59b4549|xpsr=410f0000|xpsr=410f0000
+T3 unpredictable-sr_type-1/1|c817de12ec38be40|!undef_instr|-
+T3 unpredictable-sr_type-1/1-it|5dfe6262236d19ed|xpsr=490a0000|xpsr=490a0000
+T3 unpredictable-sr_type-1/31|f6ae965c302b160c|!undef_instr|-
+T3 unpredictable-sr_type-1/31-it|39316c5695eafe8e|xpsr=49090000|-
+T3 unpredictable-sr_type-1/6|cfcecc7ccee0daf7|!undef_instr|-
+T3 unpredictable-sr_type-1/6-it|38ba33f374083180|xpsr=49080000|xpsr=49080000
+T3 unpredictable-sr_type-2|33ba2613ecc2f52c|!undef_instr|-
+T3 unpredictable-sr_type-2-it|c8b1df23a8812ab6|xpsr=490b0000|-
+T3 unpredictable-sr_type-2/1|c99734db30b88401|!undef_instr|-
+T3 unpredictable-sr_type-2/1-it|6229c6e6dbe746ef|xpsr=410e0000|xpsr=410e0000
+T3 unpredictable-sr_type-2/31|1b7f32ba651f7131|!undef_instr|-
+T3 unpredictable-sr_type-2/31-it|ad523428575d2ed6|xpsr=410d0000|xpsr=410d0000
+T3 unpredictable-sr_type-2/24|cc25d9ddcd8a8e90|!undef_instr|-
+T3 unpredictable-sr_type-2/24-it|d00e433246e52565|xpsr=49040000|xpsr=49040000
+T3 unpredictable-sr_type-3|35e2551efeab535b|!undef_instr|-
+T3 unpredictable-sr_type-3-it|ad2c7edf4099e767|xpsr=49070000|xpsr=49070000
+T3 unpredictable-sr_type-3/1|7e13745a91b4e65c|!undef_instr|-
+T3 unpredictable-sr_type-3/1-it|bf320f327d6a882c|xpsr=41020000|-
+T3 unpredictable-sr_type-3/31|1e9d132d73ae3633|!undef_instr|-
+T3 unpredictable-sr_type-3/31-it|acb54e85ccc82510|xpsr=41010000|xpsr=41010000
+T3 unpredictable-sr_type-3/21|6a2264420943cd4e|!undef_instr|-
+T3 unpredictable-sr_type-3/21-it|e3b0b53188e3f016|xpsr=41000000|-
+T3 unpredictable-Rm-sp|42cf3fb97bad1df4|!undef_instr|-
+T3 unpredictable-Rm-sp-it|fcef5689ab616881|xpsr=41030000|xpsr=41030000
+T3 unpredictable-Rm-pc|bd7d61fbdb971c32|!undef_instr|-
+T3 unpredictable-Rm-pc-it|9441208fb1ecc103|xpsr=49060000|xpsr=49060000
+T3 unpredictable-Rm-sameRd|3459d8a6e724f9bf|!undef_instr|-
+T3 unpredictable-Rm-sameRd-it|70ed4fc0a7d1077b|xpsr=49050000|xpsr=49050000
+T3 should-be-z|c3825dac64294fc3|!undef_instr|-

@@ -6,6 +6,7 @@
 //! field 7, what differs from the state it ran from.
 
 mod files;
+mod route;
 pub(crate) mod text;
 
 use alloc::borrow::ToOwned;
@@ -19,6 +20,7 @@ use core::str::FromStr;
 pub use files::{
     Expected, ExpectedFile, Fills, Input, InputFile, ORACLE, Recorded, ResultFile, input_line,
 };
+pub use route::{is_bkpt, is_executed_wfi, near_sp, route};
 
 use crate::{Memory, Pattern};
 

@@ -80,6 +80,10 @@ T1 it-run-3|1 0|r0=704b xpsr=a906a400
 T1 it-skip-3|0 0|xpsr=5907bc00
 T1 it-run-4|1 1|r9=0 xpsr=cd055400
 T1 it-skip-4|0 1|xpsr=9d045c00
+T1 unpredictable-Rt-sp|0 0|!undef_instr
+T1 unpredictable-Rt-sp-it|0 0|xpsr=d1000000
+T1 unpredictable-Rt-sameRn|0 0|!undef_instr
+T1 unpredictable-Rt-sameRn-it|0 1|xpsr=d1030000
 T2 000|0 0|!undef_instr
 T2 001|1 0|r1=20019ffd r8=0
 T2 002|0 0|!undef_instr
@@ -191,3 +195,11 @@ T2 it-run-4|1 1|r1=0 xpsr=5d055400
 T2 it-skip-4|0 1|xpsr=4d046000
 T2 it-undefined-run-1|0 0|!undef_instr
 T2 it-undefined-skip-1|0 1|xpsr=210d0000
+T2 unpredictable-Rt-sp|0 0|!undef_instr
+T2 unpredictable-Rt-sp-it|0 0|xpsr=21000000
+T2 unpredictable-Rt-pc|0 0|!undef_instr
+T2 unpredictable-Rt-pc-it|0 1|xpsr=21030000
+T2 unpredictable-Rt-sameRn|1 0|r0=100
+T2 unpredictable-Rt-sameRn-it|1 0|xpsr=29060000
+T2 unpredictable-W-1|1 1|r0=0
+T2 unpredictable-W-1-it|1 1|xpsr=29050000

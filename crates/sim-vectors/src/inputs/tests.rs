@@ -16,12 +16,13 @@ fn the_inputs_are_the_same_on_every_run_and_their_ids_unique() {
     }
 }
 
-/// The rows of each encoding in order: the design's, the triples', and the others', those whose word stands.
+/// The rows of each encoding in order: the design's, the triples', and the others', those whose word stands, then the
+/// rows past the plan, each with its case.
 #[test]
 fn an_encodings_inputs_are_its_standing_rows_in_order() {
     let class = Class::find("cmp-register").unwrap();
     let file = inputs(class);
-    let mut at = 0;
+    let (mut at, mut past_rows) = (0, 0);
     let Class::Described(i) = class else {
         panic!("cmp-register is described")
     };
@@ -30,13 +31,17 @@ fn an_encodings_inputs_are_its_standing_rows_in_order() {
         let rows = Rows::of(&plan);
         let standing: Vec<&Row> = rows.all().filter(|r| plan.word(r).is_some()).collect();
         assert!(standing.len() >= rows.design.rows.len());
-        for row in standing {
+        let past = Rows::unpredictable(&plan);
+        past_rows += past.len();
+        let named = standing.into_iter().chain(past.iter().map(|(row, _)| row));
+        for row in named {
             let input = &file.inputs[at];
             assert_eq!(input.id(), format!("{} {}", plan.names().1, row.name));
             at += 1;
         }
     }
     assert_eq!(at, file.inputs.len());
+    assert_ne!(past_rows, 0);
 }
 
 /// An input's masks are its case's own, its pattern its case's memory, without the low two bits where it loads SP.

@@ -31,3 +31,16 @@ T1 01c|0 0|
 T1 01d|1 0|
 T1 01e|0 1|
 T1 01f|1 1|
+T1 it-barrier-run-1|0 0|xpsr=11000000
+T1 it-barrier-skip-1|1 0|xpsr=c1010000
+T1 should-be-z1|0 1|
+T1 should-be-z1-0|1 1|
+T1 should-be-z1-1|1 0|
+T1 should-be-z1-2|0 0|
+T1 should-be-z1-3|1 1|
+T1 should-be-z2|0 0|!undef_instr
+T1 should-be-z3|1 1|
+T1 should-be-z3-0|0 1|
+T1 should-be-z3-1|1 0|
+T1 should-be-z3-2|0 0|
+T1 should-be-z3-3|0 1|

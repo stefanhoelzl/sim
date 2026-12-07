@@ -39,3 +39,14 @@ T1 it-run-3|1 0|xpsr=99060400
 T1 it-skip-3|0 0|xpsr=29071c00
 T1 it-run-4|1 1|xpsr=cd050400
 T1 it-skip-4|0 1|xpsr=5d040c00
+T1 should-be-z1|0 0|
+T1 should-be-z1-0|1 0|
+T1 should-be-z1-1|0 1|
+T1 should-be-z1-2|1 1|
+T1 should-be-z1-3|1 0|
+T1 should-be-z2|0 0|!undef_instr
+T1 should-be-z3|1 1|
+T1 should-be-z3-0|0 1|
+T1 should-be-z3-1|1 1|
+T1 should-be-z3-2|0 1|
+T1 should-be-z3-3|1 0|

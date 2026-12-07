@@ -164,6 +164,10 @@ impl<'a> Run<'a> {
             vectors.push(row);
         }
         self.count(plan, &rows, &shown, &vectors);
+        for (row, _) in Rows::unpredictable(plan) {
+            let at = self.next(&format!("{encoding} {}", row.name))?;
+            self.decide(at);
+        }
         Ok(())
     }
 

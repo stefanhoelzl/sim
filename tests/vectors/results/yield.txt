@@ -79,3 +79,10 @@ T2 it-run-3|2bce6d030a0fe6aa|xpsr=39061c00|xpsr=39061c00
 T2 it-skip-3|46075f13ee65f6cf|xpsr=9073400|-
 T2 it-run-4|3d31340d4798cb89|xpsr=6d051000|xpsr=6d051000
 T2 it-skip-4|09d79f6756f80222|xpsr=fd041800|xpsr=fd041800
+T2 should-be-z1|194c12d954138a11||-
+T2 should-be-z1-0|7219e2576f951e44||
+T2 should-be-z1-1|3081d92436e14bd4||
+T2 should-be-z1-2|20ad2088fbfc13f5||
+T2 should-be-z1-3|22ce30fc5b4b0ef8||
+T2 should-be-z2|c300afae2062985f|!undef_instr|-
+T2 should-be-z3|d08172ed207a2d17||

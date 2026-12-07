@@ -451,20 +451,25 @@ const fn cps_first(case: Unpredictable) -> Resolution {
 }
 
 /// `IT EQ` [DDI0553 rB.z §C2.4.66 p.644] with Z clear, then `CPSID i`: UNDEFINSTR at the CPS though its condition
-/// fails, ITSTATE as before it (0x08); IT 30, the raise 40. The same table raises CPS of neither mask, an
-/// `Encoding`, after its condition test: in the IT block whose condition fails a NOP of the raise's cycles.
+/// fails, ITSTATE as before it (0x08); IT 30, the raise 40. CPS of neither mask, an instance of its own case
+/// [DDI0553 rB.z §C2.4.43 p.606], is CPS in the IT block all the same and raises alike, as the board does
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/cps.txt, T1 unpredictable-F-0-it].
 #[test]
 fn cps_in_an_it_block_raises_whatever_its_condition() {
-    let mut core = core(&[0xBF08, 0xB672, B_SELF], &[(access!(z), 0)]);
+    for cps in [0xB672, 0xB660] {
+        let mut core = core(&[0xBF08, cps, B_SELF], &[(access!(z), 0)]);
+        core.isa = isa_with(true, cps_first);
+        assert_eq!(first_block(&mut core), RunEnd::Sync, "{cps:04x}");
+        assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
+        assert_eq!((core.state.pc, core.state.itstate), (CODE + 2, 0x08));
+        assert_eq!((core.state.primask, core.budget.now().get()), (0, 70));
+    }
+    // Outside a block, CPS of neither mask is its own case, which this table raises after the condition test.
+    let mut core = core(&[0xB660, B_SELF], &[]);
     core.isa = isa_with(true, cps_first);
     assert_eq!(first_block(&mut core), RunEnd::Sync);
     assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.state.itstate), (CODE + 2, 0x08));
-    assert_eq!((core.state.primask, core.budget.now().get()), (0, 70));
-    let mut core = self::core(&[0xBF08, 0xB660, B_SELF], &[(access!(z), 0)]);
-    core.isa = isa_with(true, cps_first);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.exception, u32::from(Exception::None));
+    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
 }
 
 /// The instructions that stop the run at the next instruction, as the first of `ITT EQ` (ITSTATE 0x04 after the IT,

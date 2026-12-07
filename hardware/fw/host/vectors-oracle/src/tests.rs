@@ -737,36 +737,6 @@ fn a_board_with_tzen_or_rdp_is_refused() {
     }
 }
 
-/// The routes: a BKPT its own; an open monitor, an access under SP, a mask set, an SP register to the debugger; the
-/// rest the `DebugMonitor` step's.
-#[test]
-fn each_input_has_its_route() {
-    let i = inputs(&[
-        ("T1 000", "be00", PLAIN, ""),
-        ("T1 001", "e842 1000", PLAIN, "20018100:4"),
-        ("T1 002", "9001", PLAIN, ""),
-        ("T1 003", "f380 8810", PLAIN, ""),
-        ("T1 004", "f380 8809", PLAIN, ""),
-        ("T1 005", "b672", PLAIN, ""),
-        ("T1 006", "3001", PLAIN, ""),
-        ("T1 007", "f8dd 0004", PLAIN, ""),
-    ]);
-    let routes: Vec<Mode> = i.inputs.iter().map(route).collect();
-    assert_eq!(
-        routes,
-        [
-            Mode::Bkpt,
-            Mode::Halting,
-            Mode::Halting,
-            Mode::Halting,
-            Mode::Halting,
-            Mode::Halting,
-            Mode::Monitor,
-            Mode::Halting
-        ]
-    );
-}
-
 /// An outcome's writes are the runner's changed bytes against the input's baseline; the layout's windows hold them.
 #[test]
 fn an_outcomes_writes_are_the_changed_bytes() {
@@ -1357,43 +1327,6 @@ fn a_record_keeps_only_what_its_inputs_name() {
     old.results[0].id = "T1 999".into();
     let (r, _, _) = record(&i, Rc::new(fault), Some(&old), false);
     assert_eq!(r.unwrap().results.len(), 1);
-}
-
-/// A WFI's route by its IT condition on the flags: each condition once where it passes and once where it fails;
-/// a narrow LDM and a wide MSR of APSR are the `DebugMonitor` step's.
-#[test]
-fn a_wfi_takes_its_route_by_its_it_condition() {
-    // (the condition, the flags NZCV, whether the WFI runs)
-    let cases = [
-        (0, 0b0100, true),
-        (1, 0b0100, false),
-        (2, 0b0010, true),
-        (3, 0b0010, false),
-        (4, 0b1000, true),
-        (5, 0b1000, false),
-        (6, 0b0001, true),
-        (7, 0b0001, false),
-        (8, 0b0010, true),
-        (9, 0b0010, false),
-        (10, 0b1000, false),
-        (11, 0b1000, true),
-        (12, 0b0100, false),
-        (13, 0b0100, true),
-        (14, 0b0000, true),
-    ];
-    for (cond, flags, runs) in cases {
-        let it: u32 = cond << 4 | 0x8;
-        let xpsr = flags << 28 | 1 << 24 | (it & 3) << 25 | (it >> 2) << 10;
-        let special = format!("{xpsr:x} 2001b840 2001b984 0 0 0 0");
-        let i = inputs(&[("T1 000", "bf30", &special, "")]);
-        assert_eq!(route(&i.inputs[0]) == Mode::Bkpt, runs, "{cond}");
-    }
-    let i = inputs(&[
-        ("T1 000", "c801", PLAIN, ""),
-        ("T1 001", "f381 8c00", PLAIN, ""),
-        ("T1 002", "f380 8800", PLAIN, ""),
-    ]);
-    assert!(i.inputs.iter().all(|x| route(x) == Mode::Monitor));
 }
 
 /// What recording `insn` with `model` fails with.
