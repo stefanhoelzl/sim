@@ -32,6 +32,9 @@ with `record --all --verify` finding no difference; the ISA tests pass; and `./x
   table.rs tests); rules/reads.rs stays, its registration moved out of `mod rules`. Docs that describe rules:
   tests/vectors/README.md:9-11, 122-166, specs/architecture/testing.md:91-95,
   crates/sim-isa-armv8m/tests/isa/main.rs:21, and the module docs.
+- **The hints that still encode the architecture** after 3c1 (`expanded`, a copy of T32ExpandImm; `unshifted`;
+  `msr_value`; `MSR_WRITES`; the CPS and MSR state columns; `COPY_OF_M`; 3c1's diff read) take the decoder's own
+  functions or the probing instead.
 - **Crate interfaces.** The generator reads `__private::verdict` and `sim::desc::__private`; their docs say so
   (lib.rs:156).
 
