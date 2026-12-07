@@ -81,7 +81,7 @@ Proposed; each design note may split or merge them.
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
 | 3a | [Typed fields](typed-fields.md) ([the table](typed-fields-table.md)): each field of an `#[encoding]` pattern carries a type the ISA defines, with its role; fields join bits across the encoding | the rules' fields and value classes; `inputs/` byte-identical | done (gate passed on b227b19f1's tree, 2666df517) |
-| 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | in progress |
+| 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | done (gate passed on 27a29b1b5's tree, ab89b9882) |
 | 3c | [The plan from the decoder](plan-from-decoder.md): the plan reads 3a and 3b, the rules shrink to hints, the coverage comparison, the deletions, every class recorded again on the board | the board; the comparison | proposed |
 | 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | proposed |
 
@@ -92,6 +92,8 @@ Feature 2 (from feature 1's end): the lead 4.9 h of wall time, the agents 4.8 h 
 and the board's runs), the three reads 0.5 h (10 % of agent time). A full `record --all --verify` takes 905 s.
 Feature 3a (from feature 2's end, with the planning of feature 3 and 4): the lead 4.0 h of wall time, the agents
 3.2 h in all, the three reads 0.4 h (13 % of agent time); the decoder's share of `./x bench` falls 0.73 %.
+Feature 3b: the lead 11.1 h of wall time, most of it a night between the human's answers; the agents 0.4 h of model
+time, the two reads 0.2 h of their wall time; the translator's share of `./x bench` rises 0.52 % (accepted).
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
