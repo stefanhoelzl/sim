@@ -1,0 +1,339 @@
+"""The gates of `./x bench-reference` (core.Monitor, reference.py's attempts, --check, --against) on fake probes, the
+stub simulator, and fake runs: each test guards a run measured on a busy machine and recorded, a good run thrown away,
+or a failed combination recorded (tooling-guidelines.md)."""
+import io, json, os, pathlib, sys, threading, time, types, unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+from test_wall_time import HERE, MACHINE, SIMS, Work, run_of  # noqa: E402  (test_wall_time puts tools/bench on the path)
+import common  # noqa: E402
+import core  # noqa: E402
+import reference  # noqa: E402
+
+HZ = os.sysconf("SC_CLK_TCK")
+CPU = max(os.sched_getaffinity(0))
+SIBLINGS = core.thread_siblings(CPU) - {CPU}
+OTHERS = sorted(set(core.cpu_ticks()) - {CPU} - SIBLINGS)
+
+
+class Machine:
+    """A fake machine for a Monitor's probe and clock: per second, the busy CPUs of the other CPUs, of the siblings, and
+    of the monitor's own process; a temperature; a clock."""
+
+    def __init__(self):
+        self.t, self.others, self.siblings, self.own, self.temperature, self.clock_mhz = 0.0, 0.2, 0.0, 0.0, 80.0, 4800.0
+        self.ticks, self.own_ticks = {c: 0.0 for c in [CPU, *SIBLINGS, *OTHERS]}, 0.0
+
+    def advance(self, dt):
+        self.t += dt
+        for c in OTHERS:
+            self.ticks[c] += self.others / len(OTHERS) * HZ * dt
+        for c in SIBLINGS:
+            self.ticks[c] += self.siblings / len(SIBLINGS) * HZ * dt
+        self.ticks[OTHERS[0]] += self.own * HZ * dt  # the monitor runs on another CPU
+        self.own_ticks += self.own * HZ * dt
+
+    def probe(self, cpus):
+        return dict(self.ticks), self.own_ticks, self.temperature, self.clock_mhz
+
+
+def monitor(machine, boost=5000.0):
+    m = core.Monitor([CPU], boost, probe=machine.probe, clock=lambda: machine.t)
+    m.sleep = lambda dt: (machine.advance(dt), m.sample())
+    return m
+
+
+def run_for(m, machine, seconds):
+    for _ in range(round(seconds / core.SAMPLE_S)):
+        machine.advance(core.SAMPLE_S)
+        m.sample()
+
+
+class GateTest(unittest.TestCase):
+    def watched(self, machine, before=7.0, during=2.0, **change):
+        """(the kills, the reason, the extremes) of a run of DURING seconds watched after BEFORE quiet ones, the
+        machine changed by CHANGE at the watch's start."""
+        m, kills = monitor(machine), []
+        run_for(m, machine, before)
+        m.watch(lambda: kills.append(machine.t))
+        for k, v in change.items():
+            setattr(machine, k, v)
+        run_for(m, machine, during)
+        return (kills, *m.unwatch())
+
+    def test_a_quiet_run_passes_and_records_what_the_gates_saw(self):
+        kills, reason, seen = self.watched(Machine())
+        self.assertEqual((kills, reason), ([], None))
+        self.assertAlmostEqual(seen["others_percent"], 20, delta=1)
+        self.assertEqual(seen["clock_mhz"], 4800)
+        self.assertEqual(seen["temperature"], 80)
+
+    def test_a_load_over_the_limit_kills_the_run_once(self):
+        """Guards: a run on a busy machine recorded, or a run killed again after its first gate."""
+        kills, reason, _ = self.watched(Machine(), others=core.OTHERS_LIMIT / 100 + 0.5)
+        self.assertEqual(len(kills), 1)
+        self.assertIn("other CPUs", reason)
+        self.assertLess(kills[0], 7.0 + 1.0)  # within the first window
+
+    def test_a_gate_holds_over_the_window_not_over_one_sample(self):
+        """Guards: a short spike (one sample of 5 busy CPUs, 0.5 CPU-seconds over a 1 s window) killing a good run."""
+        machine = Machine()
+        m, kills = monitor(machine), []
+        run_for(m, machine, 7.0)
+        m.watch(lambda: kills.append(machine.t))
+        machine.others = 5.0
+        run_for(m, machine, core.SAMPLE_S)
+        machine.others = 0.2
+        run_for(m, machine, 2.0)
+        self.assertEqual((kills, m.unwatch()[0]), ([], None))
+
+    def test_the_monitor_s_own_time_is_not_the_other_cpus(self):
+        kills, reason, _ = self.watched(Machine(), own=3.0)
+        self.assertEqual((kills, reason), ([], None))
+
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
+    def test_a_busy_sibling_kills_the_run(self):
+        kills, reason, _ = self.watched(Machine(), siblings=core.SIBLINGS_LIMIT / 100 * 2)
+        self.assertIn("SMT siblings", reason)
+
+    def test_the_clock_counts_in_the_run_only_against_the_highest_seen(self):
+        """Guards: an idle CPU's low clock before a run failing it, a throttled run passing."""
+        machine = Machine()
+        machine.clock_mhz = 800.0  # idle before the run
+        m = monitor(machine, boost=None)
+        run_for(m, machine, 7.0)
+        machine.clock_mhz = 5000.0
+        run_for(m, machine, 1.0)  # an earlier run: the highest seen
+        kills, reason, _ = [], None, None
+        m.watch(lambda: kills.append(machine.t))
+        machine.clock_mhz = 5000.0 * core.CLOCK_SHARE + 50
+        run_for(m, machine, 2.0)
+        self.assertEqual((kills, m.unwatch()[0]), ([], None))
+        m.watch(lambda: kills.append(machine.t))
+        machine.clock_mhz = 5000.0 * core.CLOCK_SHARE - 50
+        run_for(m, machine, 2.0)
+        self.assertIn("clock", m.unwatch()[0])
+
+    def test_a_temperature_over_the_limit_kills_the_run(self):
+        kills, reason, _ = self.watched(Machine(), temperature=core.TEMPERATURE_LIMIT + 1)
+        self.assertIn("temperature", reason)
+
+    def test_the_deadline_kills_the_run(self):
+        machine = Machine()
+        m, kills = monitor(machine), []
+        run_for(m, machine, 1.0)
+        m.watch(lambda: kills.append(machine.t), deadline=machine.t + 0.5)
+        run_for(m, machine, 1.0)
+        self.assertEqual(m.unwatch()[0], "the overall timeout")
+        self.assertEqual(len(kills), 1)
+
+
+class PrecheckTest(unittest.TestCase):
+    def test_it_waits_for_the_quiet_window_and_the_margin(self):
+        """Guards: a run started right after a load, or hot, or with too short a history."""
+        machine = Machine()
+        m = monitor(machine)
+        self.assertGreaterEqual(m.precheck(None), core.QUIET_S + core.WINDOW_S)  # the history first
+        machine.others = 3.0
+        run_for(m, machine, 3.0)
+        machine.others = 0.2
+        waited = m.precheck(None)
+        self.assertGreater(waited, core.QUIET_S - 1.5)
+        machine.temperature = core.TEMPERATURE_LIMIT - core.TEMPERATURE_MARGIN + 1
+        run_for(m, machine, 1.0)
+        m.sleep = lambda dt: (machine.advance(dt), m.sample(),
+                              setattr(machine, "temperature", 80.0) if machine.t > 30 else None)
+        self.assertGreater(m.precheck(None), 1.0)
+
+    def test_it_fails_after_the_wait_limit_or_at_the_deadline(self):
+        machine = Machine()
+        machine.others = 3.0
+        m = monitor(machine)
+        with self.assertRaises(core.GateExceeded) as e:
+            m.precheck(None)
+        self.assertIn(f"not quiet within {core.WAIT_LIMIT_S} s: other CPUs", str(e.exception))
+        with self.assertRaises(core.GateExceeded) as e:
+            m.precheck(machine.t + 1)
+        self.assertEqual(str(e.exception), "the overall timeout")
+
+
+class RunTest(Work):
+    def started(self, machine):
+        last = [time.monotonic()]
+
+        def probe(cpus):  # the fake machine in real time
+            now = time.monotonic()
+            machine.advance(now - last[0])
+            last[0] = now
+            return machine.probe(cpus)
+        m = core.Monitor([CPU], 5000.0, probe=probe)
+        m.thread = threading.Thread(target=m.loop, daemon=True)  # not start(): the tests' process stays unpinned
+        m.thread.start()
+        self.addCleanup(m.close)
+        return m
+
+    def run_stub(self, m, window, wrapper=None):
+        argv = [sys.executable, "-B", *(["-c", wrapper] if wrapper else []), HERE / "testdata/stub_sim.py", "120",
+                window]
+        return core.measure(argv, self.dir / "run", benchmark="embench-crc32", cpus=[CPU], iterations=10, monitor=m)
+
+    @unittest.skipUnless(len(os.sched_getaffinity(0)) > 1 + len(SIBLINGS), "no CPU outside the run's core")
+    def test_the_monitor_runs_outside_the_runs_cores(self):
+        """Guards: the monitor's process on a run's core or its sibling, where it slows the run it measures."""
+        r, w = os.pipe()
+        pid = os.fork()
+        if not pid:  # in a child: start() pins its process
+            m = core.Monitor([CPU], probe=Machine().probe)
+            m.start()
+            os.write(w, json.dumps(sorted(os.sched_getaffinity(0))).encode())
+            m.close()
+            os._exit(0)
+        os.waitpid(pid, 0)
+        os.close(w)
+        cpus = json.loads(os.read(r, 1000))
+        os.close(r)
+        self.assertEqual(len(cpus), 1)
+        self.assertNotIn(cpus[0], {CPU, *SIBLINGS})
+
+    def test_a_gate_exceeded_kills_the_run_by_its_pid(self):
+        """Guards: a run on a busy machine measured to its end and recorded."""
+        machine = Machine()
+        machine.others = 9.0
+        start = time.monotonic()
+        with self.assertRaises(core.GateExceeded) as e:
+            self.run_stub(self.started(machine), 20)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertIn("embench-crc32: other CPUs", str(e.exception))
+
+    def test_a_run_records_what_the_gates_saw_and_runs_without_address_randomization(self):
+        """Guards: a run with randomized addresses, whose layout moves its time, and a run without the gates' record."""
+        wrapper = ("import runpy, sys\n"
+                   "print('personality', open('/proc/self/personality').read().strip(), flush=True)\n"
+                   "sys.argv = sys.argv[1:]\n"
+                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        r = self.run_stub(self.started(Machine()), 0.3, wrapper)
+        flags = int(r["stdout"].split("personality ")[1].split()[0], 16)
+        self.assertTrue(flags & 0x0040000, "ADDR_NO_RANDOMIZE")
+        self.assertEqual(set(r["gates"]), {"others_percent", "siblings_percent", "temperature", "clock_mhz"})
+
+
+class Fake:
+    """A context of reference.main: every simulator and benchmark; run_one fails the attempts FAILS {entry: count}
+    (forever: a large count) and gives the times TIMES {entry: [seconds]}."""
+
+    def __init__(self, fails=None, times=None, clock=None):
+        self.fails, self.times, self.clock, self.runs = fails or {}, times or {}, clock, []
+        self.keys = {(s, b): {"machine": MACHINE} for b in reference.BENCHMARKS for s in SIMS}
+
+    def run_one(self, s, b):
+        self.runs.append((s, b))
+        if self.clock:
+            self.clock.t += 60
+        if self.fails.get((s, b), 0):
+            self.fails[s, b] -= 1
+            raise core.GateExceeded(f"{b}: other CPUs 300 % over 1 s (limit 100 %)")
+        t = self.times.get((s, b), [2.0 if s == "sim" else 4.0])
+        return {**run_of(t[min(len(t) - 1, self.runs.count((s, b)) - 1)]), "gates": {"others_percent": 20.0}}
+
+    def numbers(self):
+        return {"benchmarks": {b: {"generated": 1000, "rust": 234} for b in reference.BENCHMARKS}}
+
+
+class AttemptTest(Work):
+    def command(self, fake, *argv, clock=time.monotonic):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(core, "ROOT", self.dir):
+            try:
+                reference.main(list(argv), lambda: fake, self.dir / "reference.json", clock)
+            except common.BenchError as e:
+                return out.getvalue(), str(e)
+        return out.getvalue(), None
+
+    def stored(self):
+        path = self.dir / "reference.json"
+        return {(e["simulator"], e["benchmark"]): e for e in json.loads(path.read_text())} if path.exists() else {}
+
+    def test_the_first_accepted_attempt_is_recorded(self):
+        """Guards: a failed attempt recorded, or an attempt after the accepted one."""
+        fake = Fake({("qemu", "embench-crc32"): 2})
+        out, error = self.command(fake, "--benchmark", "embench-crc32")
+        self.assertIsNone(error)
+        self.assertEqual(fake.runs.count(("qemu", "embench-crc32")), 3)
+        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 1)
+        run = self.stored()["qemu", "embench-crc32"]["runs"]
+        self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"others_percent": 20.0})])
+        self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: other CPUs", out)
+
+    def test_a_combination_without_an_accepted_attempt_fails_and_the_others_are_kept(self):
+        """Guards: a combination recorded from a failed run, or the others lost with it, or a silent exit 0."""
+        fake = Fake({("renode", "embench-crc32"): 1000})
+        out, error = self.command(fake, "--benchmark", "embench-crc32,embench-edn")
+        self.assertEqual(fake.runs.count(("renode", "embench-crc32")), reference.ATTEMPTS)
+        self.assertEqual(error, "1 of 10 combinations failed, nothing recorded for them")
+        self.assertIn("failed: embench-crc32 renode: embench-crc32: other CPUs", out)
+        stored = self.stored()
+        self.assertEqual(len(stored), 9)
+        self.assertNotIn(("renode", "embench-crc32"), stored)
+
+    def test_the_overall_timeout_keeps_the_accepted_and_fails_the_rest(self):
+        clock = types.SimpleNamespace(t=0.0)
+        fake = Fake(clock=clock)
+        out, error = self.command(fake, "--benchmark", "embench-crc32,embench-edn", "--timeout", "3",
+                                  clock=lambda: clock.t)
+        self.assertEqual(len(fake.runs), 3)  # 60 s each
+        self.assertEqual(set(self.stored()), set(fake.runs))
+        self.assertEqual(error, "7 of 10 combinations failed, nothing recorded for them")
+        self.assertIn("failed: embench-edn unicorn: the overall timeout", out)
+
+    def test_check_flags_a_second_run_that_differs(self):
+        """Guards: --check that compares nothing, or flags a difference within its limit."""
+        limit = reference.CHECK_LIMIT
+        fake = Fake(times={("sim", "embench-crc32"): [2.0, 2.0 * (1 + limit + 0.01)],
+                           ("qemu", "embench-crc32"): [4.0, 4.0 * (1 + limit - 0.01)]})
+        out, error = self.command(fake, "--benchmark", "embench-crc32", "--check")
+        self.assertIsNone(error)
+        self.assertEqual(len(fake.runs), 2 * len(SIMS))
+        self.assertIn(f"check: {len(SIMS) - 1} of {len(SIMS)} within {limit:.0%}", out)
+        self.assertIn(f"embench-crc32 sim: {limit + 0.01:+.1%}", out)
+        self.assertNotIn("embench-crc32 qemu:", out.split("check:")[1])
+        self.assertEqual(self.stored()["sim", "embench-crc32"]["runs"][0]["window_s"], 2.0)  # the check isn't recorded
+
+    def test_against_compares_our_entries_and_runs_nothing(self):
+        """Guards: --against that measures, or compares the wrong way round."""
+        ours = {("sim", "embench-crc32"): {"simulator": "sim", "benchmark": "embench-crc32", "date": "2026-12-07T03",
+                                            "runs": [{"window_s": 1.1}]}}
+        other = {**ours[("sim", "embench-crc32")], "date": "2026-12-03T13",
+                 "runs": [{"window_s": t} for t in (1.0, 0.5, 1.2, 0.5, 1.3, 0.5)]}  # the ratio's: runs 1, 3, 5
+        (self.dir / "reference.json").write_text(json.dumps(list(ours.values())))
+        (self.dir / "main.json").write_text(json.dumps([other]))
+
+        def no_context():
+            raise AssertionError("a context: something runs")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            reference.main(["--against", str(self.dir / "main.json"), "--benchmark", "embench-crc32,embench-edn"],
+                           no_context, self.dir / "reference.json")
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[2].split()[:4], ["embench-crc32", "1.100", "1.000", "+10.0%"])
+        self.assertIn("not in both", lines[3])
+        self.assertIn("median +10.0%", lines[4])
+
+    def test_against_a_revision_reads_its_committed_file(self):
+        with mock.patch.object(common, "finished", return_value=types.SimpleNamespace(returncode=0, stdout="[]")) as f:
+            self.assertEqual(reference.against("main"), {})
+        self.assertEqual(f.call_args[0][0], ["git", "show", "main:bench/reference/reference.json"])
+        with mock.patch.object(common, "finished", return_value=types.SimpleNamespace(returncode=128, stdout="")), \
+                self.assertRaises(common.BenchError):
+            reference.against("no-such-ref")
+
+
+class ContextTest(unittest.TestCase):
+    def test_the_highest_clock_seen_comes_from_this_cpu_s_runs(self):
+        held = {("sim", "x"): {"key": {"machine": {"cpu": "A"}}, "runs": [{"clock_mhz": 4900.0}, {"clock_mhz": None}]},
+                ("qemu", "x"): {"key": {"machine": {"cpu": "B"}}, "runs": [{"clock_mhz": 9000.0}]}}
+        self.assertEqual(reference.highest_clock(held, "A"), 4900.0)
+        self.assertIsNone(reference.highest_clock(held, "C"))
+
+
+if __name__ == "__main__":
+    unittest.main()

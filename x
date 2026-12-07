@@ -18,8 +18,11 @@
                                        the gate checks; any load
   ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
                                        machine: runs the entries of bench/reference/reference.json that are missing or
-                                       stale and shows the ratios (tools/bench/reference.py; commit it); --force:
-                                       every one; --simulator S,..., --benchmark B,...: only these; natively
+                                       stale, one run each under load, clock, and temperature gates, and shows the
+                                       ratios (tools/bench/reference.py; commit it); --force: every one; --simulator
+                                       S,..., --benchmark B,...: only these; --check: a second run each; --timeout MIN;
+                                       --against FILE|REF: sim's times beside another file's, running nothing;
+                                       natively
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed

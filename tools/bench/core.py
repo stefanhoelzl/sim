@@ -1,9 +1,9 @@
 """The measuring code of `./x bench-reference` (specs/planned/vectors-and-speed/bench-tools.md): one run of a simulator
-alone on its CPUs, timed between the triggers, with what else the machine did, and the machine's part of a key. Every
+alone on its CPUs, timed between the triggers, under the gates of a Monitor, and the machine's part of a key. Every
 reference entry's key holds this module's sha256, so it imports only common.py and build.py; a simulator's start is its
 adapter's (sims/). The stop protocol: the simulator writes '1', '2', '0', or 'f' to the FIFO `stop` at the triggers
 (BKPT #1, #2), its end (BKPT #0), or another stop, and waits for a byte on `go`."""
-import os, pathlib, re, select, shutil, signal, subprocess, time
+import collections, os, pathlib, re, select, shutil, signal, subprocess, threading, time
 
 import build
 from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  # noqa: F401  (run, sha256: the adapters)
@@ -13,6 +13,179 @@ CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # name a disk or image, not the machine
+NO_ASLR = ["setarch", "-R"]  # every measured process: no address randomization, unprivileged
+
+# The gates (proposed, for the human). The evidence: bench/reference/reference.json's probes, each taken over a whole
+# window or at its end: sim's quiet runs of 2026-12-07 (330), sim's busy runs of 2026-12-06 (330, commit 977cd1006),
+# the competitors' runs of 2026-12-03 (660), and main's file (sim 2026-12-03, 120; competitors 2026-12-01, 240). A
+# run's slowdown is its time over the best quiet time of its benchmark (windows of 50 ms or more).
+SAMPLE_S = 0.1  # the monitor's period
+WINDOW_S = 1.0  # the sliding window of a gate: /proc/stat counts 10 ms ticks, so 1 s of 2 sibling CPUs is 1 % steps
+QUIET_S = 5.0  # the pre-check: every window of the last 5 s meets the load gates
+OTHERS_LIMIT = 100.0  # % of one CPU, the other CPUs' busy time without the monitor's process. Quiet sim: p50 27, p90
+#   48, 6 of 330 over 100. Busy sim at 100 to 200: +7.2 % slower in the median, at 200 to 400: +88 %.
+SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.7, 8 of 294 over 10; busy sim at 10 to
+#   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
+CLOCK_SHARE = 0.87  # of the highest clock seen (4966 MHz in the file): 4320 MHz. Quiet sim: 2 of 294 runs under it;
+#   busy sim at 4000 to 4300 MHz: +18.6 % slower in the median, at 4300 to 4500: +6.5 %; quiet at 4300 to 4500: +2.1 %.
+TEMPERATURE_LIMIT = 100.5  # degrees C (k10temp's Tctl): the chip holds 100 by lowering the clock, which CLOCK_SHARE
+#   sees; quiet runs that ended at 100.0 to 100.2 (32 of 294) were +1.1 % slower in the median, so only a temperature
+#   above every recorded one (100.2 of 1,680 runs) stops a run.
+TEMPERATURE_MARGIN = 5.5  # the pre-check: under 95 degrees C. Quiet sim runs that ended under 95 had 4.72 to 4.82 GHz
+#   in the median, at 99 or more 4.59 GHz; 91 of 294 ended under 95, so a quiet machine reaches it between runs.
+WAIT_LIMIT_S = 60  # the pre-check's longest wait; then the attempt fails
+
+
+class GateExceeded(RunFailed):
+    """A run stopped by a gate, or an attempt whose pre-check did not pass in time."""
+
+
+class Sample:
+    def __init__(self, t, ticks, own, temperature, clock, watched):
+        self.t, self.ticks, self.own, self.temperature, self.clock, self.watched = \
+            t, ticks, own, temperature, clock, watched
+
+
+def probe(cpus):
+    """(busy ticks per CPU, this process's own CPU time in ticks, temperature, clock of CPUS) now."""
+    own = os.times()
+    return cpu_ticks(), (own.user + own.system) * os.sysconf("SC_CLK_TCK"), temperature(), clock_mhz(cpus)
+
+
+class Monitor:
+    """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
+    other CPUs' busy time less this process's own, the SMT siblings' of CPUS, the clock of CPUS (in a run only) as a share
+    of the highest seen (BOOST_MHZ or a sample's), the temperature. While a run is watched, the first gate exceeded
+    kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of probe, time.monotonic, time.sleep."""
+
+    def __init__(self, cpus, boost_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep):
+        self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
+        self.siblings = set().union(*(thread_siblings(c) for c in self.cpus)) - set(self.cpus)
+        self.boost = boost_mhz or 0.0
+        self.samples = collections.deque()
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.thread = None
+        self.kill = self.deadline = self.reason = self.seen = None
+        self.runs = 0  # the watched run of a sample
+
+    def start(self):
+        """Pins this process to a CPU outside the runs' cores (the threads it starts follow) and starts sampling."""
+        used = self.siblings | set(self.cpus)
+        free = sorted(c for c in os.sched_getaffinity(0) if c not in used)
+        if not free:
+            raise BenchError("no CPU outside the runs' cores for the monitor")
+        os.sched_setaffinity(0, {free[0]})
+        self.thread = threading.Thread(target=self.loop, name="monitor", daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.stopped.set()
+        if self.thread:
+            self.thread.join()
+
+    def loop(self):
+        while not self.stopped.wait(SAMPLE_S):
+            self.sample()
+
+    def sample(self):
+        """One sample; while a run is watched, its gates applied."""
+        s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
+        with self.lock:
+            s.watched = self.runs if self.kill is not None else None
+            self.samples.append(s)
+            while self.samples[0].t < s.t - QUIET_S - WINDOW_S - 1:
+                self.samples.popleft()
+            if s.clock:
+                self.boost = max(self.boost, s.clock)
+            if s.watched is not None and self.reason is None:
+                self.check(s)
+
+    def window(self, end):
+        """{"others_percent", "siblings_percent", "temperature", "clock_mhz" (watched samples only, else None)} of the
+        samples within WINDOW_S up to the sample END, or None where they span no time."""
+        within = [s for s in self.samples if end.t - WINDOW_S - SAMPLE_S / 2 <= s.t <= end.t]
+        first, dt = within[0], end.t - within[0].t
+        if dt <= 0:
+            return None
+        hz = os.sysconf("SC_CLK_TCK")
+
+        def share(group, less=0.0):
+            return max(0.0, sum(end.ticks[c] - first.ticks[c] for c in group) - less) / hz / dt * 100
+        others = set(end.ticks) - set(self.cpus) - self.siblings
+        temperatures = [s.temperature for s in within if s.temperature is not None]
+        run = end.watched
+        clocks = [s.clock for s in within[1:] if run is not None and s.watched == run and s.clock is not None]
+        return {"others_percent": share(others, end.own - first.own), "siblings_percent": share(self.siblings),
+                "temperature": sum(temperatures) / len(temperatures) if temperatures else None,
+                "clock_mhz": sum(clocks) / len(clocks) if clocks else None}
+
+    def exceeded(self, w, run=True):
+        """The first gate the window W exceeds, as text, or None; RUN: the run's gates, else the pre-check's."""
+        if w["others_percent"] > OTHERS_LIMIT:
+            return f"other CPUs {w['others_percent']:.0f} % over {WINDOW_S:g} s (limit {OTHERS_LIMIT:g} %)"
+        if w["siblings_percent"] > SIBLINGS_LIMIT:
+            return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
+        if run and w["clock_mhz"] is not None and w["clock_mhz"] < CLOCK_SHARE * self.boost:
+            return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {CLOCK_SHARE:.0%} of "
+                    f"{self.boost:.0f} MHz)")
+        limit = TEMPERATURE_LIMIT if run else TEMPERATURE_LIMIT - TEMPERATURE_MARGIN
+        if w["temperature"] is not None and w["temperature"] > limit:
+            return f"temperature {w['temperature']:.1f} degrees C (limit {limit:g})"
+        return None
+
+    def check(self, s):
+        """The run's gates at the sample S (the lock held): the first exceeded kills the run; the extremes are seen."""
+        if self.deadline is not None and s.t > self.deadline:
+            self.reason = "the overall timeout"
+        elif w := self.window(s):
+            seen = self.seen
+            for k, pick in (("others_percent", max), ("siblings_percent", max), ("temperature", max),
+                            ("clock_mhz", min)):
+                if w[k] is not None:
+                    seen[k] = w[k] if seen.get(k) is None else pick(seen[k], w[k])
+            self.reason = self.exceeded(w)
+        if self.reason is not None:
+            self.kill()
+
+    def quiet(self):
+        """Why the last QUIET_S are not quiet (load gates in every window, the latest temperature under the limit less
+        the margin), as text, or None."""
+        with self.lock:
+            if not self.samples or self.samples[-1].t - self.samples[0].t < QUIET_S + WINDOW_S:
+                return f"under {QUIET_S + WINDOW_S:g} s of samples"
+            last = self.samples[-1]
+            for s in [s for s in self.samples if s.t >= last.t - QUIET_S]:
+                w = self.window(s)
+                if w and (why := self.exceeded({**w, "temperature": None, "clock_mhz": None}, run=False)):
+                    return why
+            return self.exceeded({"others_percent": 0, "siblings_percent": 0, "clock_mhz": None,
+                                  "temperature": last.temperature}, run=False)
+
+    def precheck(self, deadline):
+        """The seconds waited until quiet(); GateExceeded after WAIT_LIMIT_S or at DEADLINE (monotonic, None: none)."""
+        start = self.clock()
+        while (why := self.quiet()) is not None:
+            now = self.clock()
+            if deadline is not None and now >= deadline:
+                raise GateExceeded("the overall timeout")
+            if now - start >= WAIT_LIMIT_S:
+                raise GateExceeded(f"not quiet within {WAIT_LIMIT_S} s: {why}")
+            self.sleep(SAMPLE_S)
+        return self.clock() - start
+
+    def watch(self, kill, deadline=None):
+        """Apply the run's gates from now on; the first exceeded calls KILL, as does DEADLINE (monotonic)."""
+        with self.lock:
+            self.kill, self.deadline, self.reason, self.seen = kill, deadline, None, {}
+            self.runs += 1
+
+    def unwatch(self):
+        """Ends the watch: (the reason the run was stopped or None, the extremes of its windows)."""
+        with self.lock:
+            found = self.reason, {k: round(v, 1) for k, v in (self.seen or {}).items()}
+            self.kill = self.deadline = None
+            return found
 
 
 def symbol(elf, name):
@@ -100,35 +273,48 @@ def clock_mhz(cpus):
     return max((f / 1000 for f in found if f is not None), default=None)
 
 
-def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None):
-    """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS: the wall time from the go of the stop '1' to the stop
-    '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv of the simulator's pid, the
-    text after which it starts). RunFailed unless verdict() passes. Returns {"window_s", "memory", "load1",
-    "siblings_percent", "others_percent", "temperature", "clock_mhz" (the last three at the window's end), "stdout"}."""
+def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, monitor=None, stop_at=None):
+    """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS, without address randomization: the wall time from the
+    go of the stop '1' to the stop '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv
+    of the simulator's pid, the text after which it starts). MONITOR (a started Monitor) watches the run up to the stop
+    '2' and stops it at the first gate exceeded or at STOP_AT (monotonic): GateExceeded. RunFailed unless verdict()
+    passes. Returns {"window_s", "memory", "load1", "siblings_percent", "others_percent" (over the window),
+    "temperature", "clock_mhz" (at its end), "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
     for name in ("stop", "go"):
         os.mkfifo(run_dir / name)
         fds[name] = os.open(run_dir / name, os.O_RDWR)  # never blocks; the far side may open and close it
-    pin = ["taskset", "-c", ",".join(map(str, cpus))]
+    pin = ["taskset", "-c", ",".join(map(str, cpus)), *NO_ASLR]
     procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0]}
+    gated = None
+
+    def kill():
+        for p in procs:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     try:
         with open(run_dir / "stdout.txt", "w") as so, open(run_dir / "log.txt", "w") as log:
             def popen(cmd, out, **kw):
                 procs.append(subprocess.Popen([*pin, *map(str, cmd)], cwd=run_dir, stdin=subprocess.DEVNULL, stdout=out,
                                               stderr=log, start_new_session=True, **kw))
                 return procs[-1]
-            proc = popen(argv, so, env=env)  # taskset execs the simulator: its pid is the process's
+            proc = popen(argv, so, env=env)  # taskset and setarch exec the simulator: its pid is the process's
+            if monitor:
+                monitor.watch(kill, stop_at)
             if gdb:
                 deadline = time.monotonic() + START_TIMEOUT
                 while gdb[1] not in (run_dir / "stdout.txt").read_text(errors="replace"):
                     if proc.poll() is not None or time.monotonic() > deadline:
-                        raise RunFailed(f"{benchmark}: no {gdb[1]!r} within {START_TIMEOUT} s")
+                        break
                     time.sleep(0.05)
-                popen(gdb[0](proc.pid), log)
+                else:
+                    popen(gdb[0](proc.pid), log)
             deadline = time.monotonic() + RUN_TIMEOUT
-            while not stops or stops[-1] not in "0f":
+            while (not gdb or len(procs) > 1) and (not stops or stops[-1] not in "0f"):
                 byte = read_byte(fds["stop"], max(0.0, deadline - time.monotonic()),
                                  lambda: all(p.poll() is None for p in procs))
                 at = time.perf_counter()
@@ -143,6 +329,9 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None):
                     ticks["2"] = cpu_ticks()
                     result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus),
                                   memory=peak_memory(proc.pid, benchmark))
+                    if monitor:
+                        monitor.sample()  # the window's end: a run shorter than a sample has one
+                        gated = monitor.unwatch()
                 os.write(fds["go"], b"g")
             try:
                 proc.wait(timeout=ACK_TIMEOUT)
@@ -151,30 +340,37 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None):
     finally:
         blocked = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)  # no signal until every group is killed
         try:
+            if monitor and gated is None:
+                gated = monitor.unwatch()  # before the waits: the monitor kills no reaped pid
+            kill()
             for p in procs:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
                 p.wait()
             for fd in fds.values():
                 os.close(fd)
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+    if gated and gated[0]:
+        raise GateExceeded(f"{benchmark}: {gated[0]}")
+    if gdb and len(procs) < 2:
+        raise RunFailed(f"{benchmark}: no {gdb[1]!r} within {START_TIMEOUT} s")
     verdict(benchmark, stops, run_dir, iterations)
     window_s = times["2"] - times["1"]
+    if gated:
+        result["gates"] = gated[1]
     return {**result, "window_s": window_s, **busy(ticks["1"], ticks["2"], cpus, window_s),
             "stdout": (run_dir / "stdout.txt").read_text(errors="replace")}
 
 
-def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir):
-    """One run of BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>, then a line."""
+def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None):
+    """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
+    pre-check, then the run under its gates; then a line. The run's "waited_s" is the pre-check's."""
+    waited = monitor.precheck(stop_at) if monitor else 0.0
     run_dir = out / adapter.NAME / benchmark
     argv, gdb, env = adapter.command(elf_dir / f"{benchmark}.elf", run_dir, index)
     r = measure(argv, run_dir, benchmark=benchmark, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb,
-                env=env)
+                env=env, monitor=monitor, stop_at=stop_at)
     print(f"{benchmark} {adapter.NAME}: {r['window_s']:.3f} s", flush=True)
-    return r
+    return {**r, "waited_s": round(waited, 1)}
 
 
 # The host

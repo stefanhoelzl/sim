@@ -133,3 +133,42 @@ It assumes time proportional to instructions, per benchmark. For the change from
 instructions predicted the time ratio with a median error of -37 %: the measured time grew 23 times, the instructions
 14.5 times. It also keeps the old guest cycles after a change of the timing model, and it compares different work after a
 change of a gate ELF, until sim is measured again.
+
+### Runs under gates
+Decided by the human (2026-12-07): `./x bench-reference` measures each run under gates instead of repeating runs, and
+records one accepted run per combination of benchmark and simulator. The six runs of sim, the three of a competitor, and
+the A/A check are gone. Why: on a busy machine, repeated runs measured the load (sim's runs of 2026-12-06 were 29 % slower
+in the median than the quiet ones), and no record refused them
+(FAILED_APPROACHES.md:486-489, "Wall clock on a loaded host").
+
+```text
+ combination ──► pre-check ──► run ──────────────► accepted: recorded
+                    │           │ monitor: a gate
+                    │           │ exceeded: killed
+                    ▼           ▼
+                 failed attempt ──► again, at most ATTEMPTS ──► failed: reported, nothing recorded
+```
+
+- **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores: the other CPUs'
+  busy time less its own process's, the run's SMT siblings', the clock of the run's CPUs, and the temperature. Each gate
+  holds over a sliding window of the last second, not over one sample. The clock counts only while a run is watched,
+  as a share of the highest clock seen (the file's runs on the same CPU model, then the monitor's samples). The first
+  gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
+- **The pre-check** before each attempt: every window of the last 5 s meets the load gates, and the temperature is
+  under its limit less a margin. It waits at most a wait limit; then the attempt fails.
+- **Attempts:** at most `ATTEMPTS` per combination; the first accepted run is recorded, with its attempt, the
+  pre-check's wait, and the extremes the gates saw (`gates`), beside the probes over its window as before. A
+  combination without one fails: the command writes the accepted ones, names the failed ones, and exits 1.
+- **The overall timeout** (`--timeout`, minutes) ends the command the same way: the accepted runs are kept, the rest
+  fail. A run in progress at the timeout is killed.
+- **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.
+- **`--check`** runs each accepted combination once more under the same gates and flags a second time that differs
+  by more than `CHECK_LIMIT`; nothing of it is recorded. Not the default.
+- **`--against FILE|REF`** prints sim's time per benchmark beside that of another reference file, or of the file
+  committed at REF, and the change; it runs nothing.
+- **The ratio** is a competitor's time over sim's, one run each. An entry of six runs from before keeps its ratio time,
+  the best of runs 1, 3, and 5, until it is measured again. The key's number of runs is 1, so every older entry is
+  stale.
+
+The limits are constants in `tools/bench/core.py` and `tools/bench/reference.py`, each with its evidence from the
+probes in `bench/reference/reference.json`; they are proposed values for the human.
