@@ -8,6 +8,7 @@
 //! instruction is the ISA's [`Isa::length`](super::Isa::length).
 
 use super::decode::{Decode, Decoded, Encoding, InstructionEntry, Pattern, Record};
+use super::isa::Isa;
 
 /// The number of halfwords: the entries of the 16-bit table.
 pub const HALFWORDS: usize = 0x1_0000;
@@ -86,7 +87,7 @@ const fn place(table: &mut [u16], counts: &mut [u8], k: usize, (entry, count): (
     clippy::large_stack_arrays,
     reason = "a const fn whose arrays live in const evaluation: the tables are statics"
 )]
-pub const fn table16<I>(instructions: &[&InstructionEntry<I>]) -> [u16; HALFWORDS] {
+pub const fn table16<I: Isa>(instructions: &[&InstructionEntry<I>]) -> [u16; HALFWORDS] {
     let mut table = [0; HALFWORDS];
     let mut counts = [0; HALFWORDS];
     let mut i = 0;
@@ -121,7 +122,7 @@ const fn place16(table: &mut [u16], counts: &mut [u8], p: Pattern, entry: u16) {
 }
 
 /// Each encoding of `instructions` in order: its instruction, its index there, and its pattern.
-const fn flat<I>(
+const fn flat<I: Isa>(
     instructions: &[&InstructionEntry<I>],
 ) -> ([(u16, Pattern); MAX_ENCODINGS], usize) {
     let mut out = [(0, Pattern::new(0, 0, 0)); MAX_ENCODINGS];
@@ -234,7 +235,7 @@ impl Plan {
         clippy::large_stack_arrays,
         reason = "a const fn whose arrays live in const evaluation: the plan is a constant"
     )]
-    pub const fn new<I>(instructions: &[&InstructionEntry<I>]) -> Self {
+    pub const fn new<I: Isa>(instructions: &[&InstructionEntry<I>]) -> Self {
         let (encodings, n) = flat(instructions);
         let encodings = encodings.split_at(n).0;
         let low = lowest(encodings);
@@ -369,7 +370,10 @@ impl Plan {
     /// # Panics
     /// At compile time, where the table is built, if `N` isn't the pool's size.
     #[must_use]
-    pub const fn pool<I, const N: usize>(&self, instructions: &[&InstructionEntry<I>]) -> [u16; N] {
+    pub const fn pool<I: Isa, const N: usize>(
+        &self,
+        instructions: &[&InstructionEntry<I>],
+    ) -> [u16; N] {
         // compile-time: the tables' sizes.
         assert!(N == self.pool_len, "pool: N isn't the pool's size");
         let (encodings, _) = flat(instructions);
@@ -474,7 +478,7 @@ impl Wide {
 
 /// The decoder of an ISA: its instructions and its tables, computed at compile time.
 #[derive(Debug)]
-pub struct Tables<I: 'static> {
+pub struct Tables<I: Isa> {
     instructions: &'static [&'static InstructionEntry<I>],
     table16: &'static [u16; HALFWORDS],
     wide: Wide,
@@ -491,7 +495,7 @@ fn indices(entry: u16) -> Option<(usize, usize)> {
     ))
 }
 
-impl<I> Tables<I> {
+impl<I: Isa> Tables<I> {
     /// The decoder of `instructions` with their tables: [`table16`] and the [`Wide`] tables of a [`Plan`].
     #[must_use]
     pub const fn new(

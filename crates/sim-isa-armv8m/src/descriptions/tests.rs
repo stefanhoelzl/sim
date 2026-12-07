@@ -1,41 +1,51 @@
-//! The decode-side functions the descriptions share, built at run time (coverage doesn't count `const` evaluation),
-//! each against values worked out by hand from its DDI0553 rB.z pseudocode.
+//! The decode-side functions the descriptions share, the field types' and the free ones, built at run time (coverage
+//! doesn't count `const` evaluation), each against values worked out by hand from its DDI0553 rB.z pseudocode.
 
 #![expect(
     clippy::cognitive_complexity,
     reason = "the tests list their cases as assertions"
 )]
 
-use super::helpers::{decode_imm_shift, sign_extend, t32_expand_imm, t32_expand_imm_c};
-use super::{Carry, SRType};
+use sim::desc::Field;
 
-#[test]
-fn t32_expand_imm_c_replicates_or_rotates_the_byte() {
-    assert_eq!(t32_expand_imm_c(0x0AB), Some((0xAB, Carry::Unchanged)));
-    assert_eq!(
-        t32_expand_imm_c(0x1AB),
-        Some((0x00AB_00AB, Carry::Unchanged))
-    );
-    assert_eq!(
-        t32_expand_imm_c(0x2AB),
-        Some((0xAB00_AB00, Carry::Unchanged))
-    );
-    assert_eq!(
-        t32_expand_imm_c(0x3AB),
-        Some((0xABAB_ABAB, Carry::Unchanged))
-    );
-    assert_eq!(t32_expand_imm_c(0x000), Some((0, Carry::Unchanged)));
-    for unpredictable in [0x100, 0x200, 0x300] {
-        assert_eq!(t32_expand_imm_c(unpredictable), None);
-    }
-    assert_eq!(t32_expand_imm_c(0x4FF), Some((0x7F80_0000, Carry::Clear)));
-    assert_eq!(t32_expand_imm_c(0x400), Some((0x8000_0000, Carry::Set)));
-    assert_eq!(t32_expand_imm(0x3AB), Some(0xABAB_ABAB));
-    assert_eq!(t32_expand_imm(0x200), None);
+use super::helpers::sign_extend;
+use super::{Carry, SRType};
+use crate::Armv8m;
+use crate::fields::{ModImm, ShiftAmount, ShiftType};
+
+/// The field of type `T` and `W` bits whose bits are `bits`.
+fn field<T: Field<Armv8m, W>, const W: u32>(bits: u32) -> T {
+    T::from_bits(bits)
+}
+
+/// `T32ExpandImm_C` of `imm12`.
+fn expand_c(imm12: u32) -> Option<(u32, Carry)> {
+    field::<ModImm, 12>(imm12).expand_c()
 }
 
 #[test]
-fn decode_imm_shift_maps_the_type_and_the_amount() {
+fn a_modified_immediate_replicates_or_rotates_its_byte() {
+    assert_eq!(expand_c(0x0AB), Some((0xAB, Carry::Unchanged)));
+    assert_eq!(expand_c(0x1AB), Some((0x00AB_00AB, Carry::Unchanged)));
+    assert_eq!(expand_c(0x2AB), Some((0xAB00_AB00, Carry::Unchanged)));
+    assert_eq!(expand_c(0x3AB), Some((0xABAB_ABAB, Carry::Unchanged)));
+    assert_eq!(expand_c(0x000), Some((0, Carry::Unchanged)));
+    for unpredictable in [0x100, 0x200, 0x300] {
+        assert_eq!(expand_c(unpredictable), None);
+    }
+    assert_eq!(expand_c(0x4FF), Some((0x7F80_0000, Carry::Clear)));
+    assert_eq!(expand_c(0x400), Some((0x8000_0000, Carry::Set)));
+    assert_eq!(field::<ModImm, 12>(0x3AB).expand(), Some(0xABAB_ABAB));
+    assert_eq!(field::<ModImm, 12>(0x200).expand(), None);
+}
+
+/// `DecodeImmShift` of `sr_type` and `imm5`.
+fn decode_imm_shift(sr_type: u32, imm5: u32) -> (SRType, u32) {
+    field::<ShiftType, 2>(sr_type).decode(field::<ShiftAmount, 5>(imm5))
+}
+
+#[test]
+fn a_shift_type_decodes_with_its_amount() {
     assert_eq!(decode_imm_shift(0, 0), (SRType::Lsl, 0));
     assert_eq!(decode_imm_shift(0, 5), (SRType::Lsl, 5));
     assert_eq!(decode_imm_shift(1, 0), (SRType::Lsr, 32));

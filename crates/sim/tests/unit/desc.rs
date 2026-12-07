@@ -2,10 +2,12 @@
 //! probe ISA of this file.
 
 use sim::desc::__private::{
-    Encoding, Group, HALFWORDS, MAX_ENCODINGS, Pattern, Plan, Record, Tables, table16,
+    Encoding, EncodingField, Group, HALFWORDS, Lowered, MAX_ENCODINGS, Pattern, Plan, Record,
+    Tables, table16,
 };
 use sim::desc::{
-    Decode, Decoded, Instruction, InstructionEntry, Isa, Reg, RegNotPc, encoding, instruction,
+    Decode, Decoded, Field, Instruction, InstructionEntry, Isa, Reg, RegNotPc, encoding,
+    instruction,
 };
 use sim::memory::Width;
 
@@ -32,7 +34,16 @@ fn a_register_other_than_the_pc_excludes_15() {
 #[derive(Clone, Copy, Debug)]
 struct Probe;
 
+/// What a field of the probe ISA holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Register,
+    Immediate,
+}
+
 impl Isa for Probe {
+    type FieldKind = Kind;
+
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] =
         &[&<Move as Instruction>::ENTRY, &<Wide as Instruction>::ENTRY];
 
@@ -45,8 +56,32 @@ impl Isa for Probe {
     }
 }
 
-/// Copies a register; register 15 as the destination is UNPREDICTABLE. Its translation writes its registers'
-/// numbers.
+/// A register of 4 bits.
+#[derive(Clone, Copy, Debug)]
+struct R(u32);
+
+impl Field<Probe, 4> for R {
+    const KIND: Kind = Kind::Register;
+
+    fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+/// An immediate of `N` bits.
+#[derive(Clone, Copy, Debug)]
+struct Imm<const N: u32>(u32);
+
+impl<const N: u32> Field<Probe, N> for Imm<N> {
+    const KIND: Kind = Kind::Immediate;
+
+    fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+/// Copies a register; register 15 as the destination is UNPREDICTABLE. Its destination joins two parts, `D:Rd`, as
+/// MOV (register) T1's. Its translation writes its registers' numbers.
 #[derive(Clone, Copy, Debug)]
 struct Move {
     d: RegNotPc,
@@ -67,11 +102,11 @@ impl Move {
         1
     }
 
-    #[encoding(0b01000110, Rm[4], Rd[4])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b01000110, Rd: R[1], Rm: R[4], Rd[3])]
+    fn t1(Rd: R, Rm: R) -> Decoded<Self> {
         Ok(Self {
-            d: RegNotPc::new(Rd).ok_or(Decode::Unpredictable)?,
-            m: Reg::new(Rm),
+            d: RegNotPc::new(Rd.0).ok_or(Decode::Unpredictable)?,
+            m: Reg::new(Rm.0),
         })
     }
 }
@@ -96,19 +131,48 @@ impl Wide {
         2
     }
 
-    #[encoding(0b1111000011110000, 0b0000, imm12[12])]
-    fn t1(imm12: u32) -> Decoded<Self> {
-        if imm12 == 0 {
+    #[encoding(0b1111000011110000, 0b0000, imm12: Imm<12>[12])]
+    fn t1(imm12: Imm<12>) -> Decoded<Self> {
+        if imm12.0 == 0 {
             return Err(Decode::Undefined);
         }
-        Ok(Self { imm: imm12 })
+        Ok(Self { imm: imm12.0 })
     }
+}
+
+/// An encoding gives its fields in pattern order, each its name, its parts, and its type's kind; a field of parts
+/// joins them in that order.
+#[test]
+fn an_encoding_gives_its_fields_and_joins_their_parts() {
+    let fields = |entry: &InstructionEntry<Probe>| -> Vec<_> {
+        let fields = entry.encodings()[0].fields().iter();
+        fields.map(|f| (f.name(), f.parts(), f.kind())).collect()
+    };
+    let joined: &[(u32, u32)] = &[(7, 1), (0, 3)];
+    assert_eq!(
+        fields(&<Move as Instruction>::ENTRY),
+        [
+            ("Rd", joined, Kind::Register),
+            ("Rm", &[(3, 4)][..], Kind::Register)
+        ]
+    );
+    assert_eq!(
+        fields(&<Wide as Instruction>::ENTRY),
+        [("imm12", &[(0, 12)][..], Kind::Immediate)]
+    );
+    // 0x46D5: Rd 1:101, 13; Rm 1010.
+    let lower = <Move as Lowered<fn(u32, &mut Vec<u32>), u32, u32>>::LOWERINGS[0];
+    let Ok(instance) = lower(0x46D5) else {
+        panic!("0x46D5 decodes");
+    };
+    let mut out = Vec::new();
+    (instance.emit())(instance.word(), &mut out);
+    assert_eq!(out, [13, 10]);
 }
 
 /// The lowerings decode each encoding to its instance, whose translation is the instruction's.
 #[test]
 fn a_lowering_decodes_to_the_instance_and_its_translation() {
-    use sim::desc::__private::Lowered;
     let lower = <Move as Lowered<fn(u32, &mut Vec<u32>), u32, u32>>::LOWERINGS[0];
     let Ok(instance) = lower(0x46A5) else {
         panic!("0x46A5 decodes");
@@ -117,7 +181,7 @@ fn a_lowering_decodes_to_the_instance_and_its_translation() {
     (instance.emit())(instance.word(), &mut out);
     assert_eq!(
         (out, instance.effects(), instance.cost()),
-        (vec![5, 0xA], 0, 1)
+        (vec![13, 4], 0, 1)
     );
     assert!(lower(0x46AF).is_err());
     let lower = <Wide as Lowered<fn(u32, &mut Vec<u32>), u32, u32>>::LOWERINGS[0];
@@ -264,8 +328,8 @@ fn never(insn: u32) -> Decoded<Record<Probe>> {
     Err(Decode::Undefined)
 }
 
-const ANY32: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 32), never);
-const ANY16: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 16), never);
+const ANY32: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 32), &[], never);
+const ANY16: Encoding<Probe> = Encoding::new("T1", Pattern::new(0, 0, 16), &[], never);
 static THIRTY_THREE: [Encoding<Probe>; 33] = [ANY16; 33];
 static THIRTY_TWO: [Encoding<Probe>; 32] = [ANY16; 32];
 static WIDE_EVERYWHERE: [Encoding<Probe>; 1] = [ANY32];
@@ -278,7 +342,7 @@ fn entry(encodings: &'static [Encoding<Probe>]) -> InstructionEntry<Probe> {
 /// An encoding that fixes bit `i` of the first halfword above 0xE000.
 const fn bit(i: u32) -> Encoding<Probe> {
     let bit = 0xE000 | 1 << i;
-    Encoding::new("T1", Pattern::new(bit << 16, bit << 16, 32), never)
+    Encoding::new("T1", Pattern::new(bit << 16, bit << 16, 32), &[], never)
 }
 
 static ELEVEN: [Encoding<Probe>; 11] = [
@@ -327,12 +391,12 @@ fn more_groups_than_the_tables_hold_panic() {
 #[test]
 fn the_more_specific_pattern_wins_whatever_the_order() {
     static OVERLAPPING: [Encoding<Probe>; 2] = [
-        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), never),
-        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), never),
+        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never),
+        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never),
     ];
     static REVERSED: [Encoding<Probe>; 2] = [
-        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), never),
-        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), never),
+        Encoding::new("T2", Pattern::new(0xFF00, 0x4600, 16), &[], never),
+        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never),
     ];
     for encodings in [&OVERLAPPING, &REVERSED] {
         let table = table16(&[&entry(encodings)]);
@@ -346,8 +410,16 @@ fn the_types_clone_and_construct_at_run_time() {
     let record = PROBE.decode16(0x46A5).unwrap();
     assert_eq!(Clone::clone(&record).length(), 2);
     let pattern = Pattern::new(0xFF00, 0x4600, 16);
-    let encoding = Encoding::new("T9", pattern, never);
-    assert_eq!((encoding.name(), encoding.pattern()), ("T9", pattern));
+    let field = EncodingField::<Probe>::new("Rd", &[(0, 4)], Kind::Register);
+    assert_eq!(
+        (field.name(), field.parts(), field.kind()),
+        ("Rd", &[(0, 4)][..], Kind::Register)
+    );
+    let encoding = Encoding::new("T9", pattern, &[], never);
+    assert_eq!(
+        (encoding.name(), encoding.pattern(), encoding.fields().len()),
+        ("T9", pattern, 0)
+    );
     let built = InstructionEntry::<Probe>::new("Built", &[]);
     assert_eq!((built.name(), built.encodings().len()), ("Built", 0));
     let tables = Tables::new(

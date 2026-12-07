@@ -12,7 +12,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
-use super::helpers::{not_pc, not_sp_or_pc};
+use crate::fields::{Base, Dst, Imm, Register, ShouldBe, Src};
 use crate::translate::field;
 use crate::translate::{Effects, Emitter, Extend, Offset, Rd};
 use crate::{Armv8m, CostClass};
@@ -41,11 +41,11 @@ pub(crate) struct Load {
 
 impl Load {
     /// `t IN {13,15}` or `n` 15 UNPREDICTABLE [DDI0553 rB.z §C2.4.87 p.687, §C2.4.68 p.647].
-    fn new(rt: u32, rn: u32, imm32: u32) -> Decoded<Self> {
-        let [t] = not_sp_or_pc([rt])?;
+    fn new(rt: Dst<4>, rn: Base<4>, imm32: u32) -> Decoded<Self> {
+        let t = rt.not_sp_or_pc()?;
         Ok(Self {
             t,
-            n: not_pc(rn)?,
+            n: rn.not_pc()?,
             imm32,
         })
     }
@@ -73,11 +73,11 @@ pub(crate) struct Store {
 
 impl Store {
     /// `t IN {13,15}` or `n` 15 UNPREDICTABLE [DDI0553 rB.z §C2.4.216 p.896].
-    fn new(rt: u32, rn: u32, imm32: u32) -> Decoded<Self> {
-        let [t] = not_sp_or_pc([rt])?;
+    fn new(rt: Src<4>, rn: Base<4>, imm32: u32) -> Decoded<Self> {
+        let t = rt.not_sp_or_pc()?;
         Ok(Self {
             t,
-            n: not_pc(rn)?,
+            n: rn.not_pc()?,
             imm32,
         })
     }
@@ -100,11 +100,11 @@ pub(crate) struct Exclusive {
 impl Exclusive {
     /// `d IN {13,15}` UNPREDICTABLE, and so is `d` as `n` or `t` [DDI0553 rB.z §C2.4.218 p.898]; the store's
     /// registers as [`Store::new`].
-    fn new(rd: u32, rt: u32, rn: u32, imm32: u32) -> Decoded<Self> {
-        if rd == rn || rd == rt {
+    fn new(rd: Dst<4>, rt: Src<4>, rn: Base<4>, imm32: u32) -> Decoded<Self> {
+        if rd.number() == rn.number() || rd.number() == rt.number() {
             return Err(Decode::Unpredictable);
         }
-        let [d] = not_sp_or_pc([rd])?;
+        let d = rd.not_sp_or_pc()?;
         Ok(Self {
             d,
             store: Store::new(rt, rn, imm32)?,
@@ -176,8 +176,8 @@ macro_rules! loads {
                     CostClass::$class
                 }
 
-                #[encoding(0b111010001101, Rn[4], Rt[4], z1[4], $op, z2[4])]
-                fn t1(Rn: u32, Rt: u32, z1: u32, z2: u32) -> Decoded<Self> {
+                #[encoding(0b111010001101, Rn: Base<4>[4], Rt: Dst<4>[4], z1: ShouldBe<0b1111>[4], $op, z2: ShouldBe<0b1111>[4])]
+                fn t1(Rn: Base<4>, Rt: Dst<4>, z1: ShouldBe<0b1111>, z2: ShouldBe<0b1111>) -> Decoded<Self> {
                     let _ = (z1, z2);
                     Load::new(Rt, Rn, 0).map(Self)
                 }
@@ -216,10 +216,10 @@ impl Ldrex {
         CostClass::LoadExclusive
     }
 
-    #[encoding(0b111010000101, Rn[4], Rt[4], z[4], imm8[8])]
-    fn t1(Rn: u32, Rt: u32, z: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111010000101, Rn: Base<4>[4], Rt: Dst<4>[4], z: ShouldBe<0b1111>[4], imm8: Imm<8>[8])]
+    fn t1(Rn: Base<4>, Rt: Dst<4>, z: ShouldBe<0b1111>, imm8: Imm<8>) -> Decoded<Self> {
         let _ = z;
-        Load::new(Rt, Rn, imm8 << 2).map(Self)
+        Load::new(Rt, Rn, imm8.value() << 2).map(Self)
     }
 }
 
@@ -245,8 +245,8 @@ macro_rules! releases {
                     CostClass::Store
                 }
 
-                #[encoding(0b111010001100, Rn[4], Rt[4], z1[4], $op, z2[4])]
-                fn t1(Rn: u32, Rt: u32, z1: u32, z2: u32) -> Decoded<Self> {
+                #[encoding(0b111010001100, Rn: Base<4>[4], Rt: Src<4>[4], z1: ShouldBe<0b1111>[4], $op, z2: ShouldBe<0b1111>[4])]
+                fn t1(Rn: Base<4>, Rt: Src<4>, z1: ShouldBe<0b1111>, z2: ShouldBe<0b1111>) -> Decoded<Self> {
                     let _ = (z1, z2);
                     Store::new(Rt, Rn, 0).map(Self)
                 }
@@ -284,8 +284,8 @@ macro_rules! exclusives {
                     CostClass::StoreExclusive
                 }
 
-                #[encoding(0b111010001100, Rn[4], Rt[4], z[4], $op, Rd[4])]
-                fn t1(Rn: u32, Rt: u32, z: u32, Rd: u32) -> Decoded<Self> {
+                #[encoding(0b111010001100, Rn: Base<4>[4], Rt: Src<4>[4], z: ShouldBe<0b1111>[4], $op, Rd: Dst<4>[4])]
+                fn t1(Rn: Base<4>, Rt: Src<4>, z: ShouldBe<0b1111>, Rd: Dst<4>) -> Decoded<Self> {
                     let _ = z;
                     Exclusive::new(Rd, Rt, Rn, 0).map(Self)
                 }
@@ -322,12 +322,12 @@ impl Strex {
     }
 
     /// Rt 15 is TT of the Security Extension, which isn't described: UNDEFINED here.
-    #[encoding(0b111010000100, Rn[4], Rt[4], Rd[4], imm8[8])]
-    fn t1(Rn: u32, Rt: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        if Rt == 15 {
+    #[encoding(0b111010000100, Rn: Base<4>[4], Rt: Src<4>[4], Rd: Dst<4>[4], imm8: Imm<8>[8])]
+    fn t1(Rn: Base<4>, Rt: Src<4>, Rd: Dst<4>, imm8: Imm<8>) -> Decoded<Self> {
+        if Rt.number() == 15 {
             return Err(Decode::Undefined);
         }
-        Exclusive::new(Rd, Rt, Rn, imm8 << 2).map(Self)
+        Exclusive::new(Rd, Rt, Rn, imm8.value() << 2).map(Self)
     }
 }
 
@@ -352,8 +352,13 @@ impl Clrex {
         CostClass::Barrier
     }
 
-    #[encoding(0b111100111011, z1[4], 0b10, z2[1], 0b0, z3[4], 0b0010, z4[4])]
-    fn t1(z1: u32, z2: u32, z3: u32, z4: u32) -> Decoded<Self> {
+    #[encoding(0b111100111011, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0b1111>[4], 0b0010, z4: ShouldBe<0b1111>[4])]
+    fn t1(
+        z1: ShouldBe<0b1111>,
+        z2: ShouldBe<0>,
+        z3: ShouldBe<0b1111>,
+        z4: ShouldBe<0b1111>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2, z3, z4);
         Ok(Self)
     }

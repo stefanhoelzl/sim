@@ -9,14 +9,17 @@
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
-use super::helpers::{SP, destination, low, not_pc, not_sp_or_pc};
-use crate::translate::{Base, Effects, Emitter, Extend, Interworking, Offset, Rd};
+use super::helpers::SP;
+use crate::fields::{
+    Base, Destination, Dst, DstPc, Flag, Hint, Imm, Index, RegList, Register, ShouldBe, Src, WbBase,
+};
+use crate::translate::{self, Effects, Emitter, Extend, Interworking, Offset, Rd};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// A base register where 15 is another instruction or UNDEFINED: a SEE of the literal form, a memory hint, or the
 /// UNDEFINED base of a store.
-fn base(n: u32) -> Decoded<RegNotPc> {
-    RegNotPc::new(n).ok_or(Decode::Undefined)
+fn base(n: impl Register) -> Decoded<RegNotPc> {
+    RegNotPc::new(n.number()).ok_or(Decode::Undefined)
 }
 
 /// `imm32` added (`add`) or subtracted, as a displacement.
@@ -65,8 +68,8 @@ impl Indexed {
     }
 
     /// The address of the access as a base of several words: `index` the offset address, else the base.
-    const fn first(self) -> Base {
-        Base::Reg(self.n, if self.index { self.offset } else { 0 })
+    const fn first(self) -> translate::Base {
+        translate::Base::Reg(self.n, if self.index { self.offset } else { 0 })
     }
 
     /// The base's new value of a writeback form, in a scratch register: the offset address.
@@ -173,33 +176,37 @@ pub(crate) struct Load {
 }
 
 impl Load {
-    /// The load into `rt` from `address`, its writeback into `rt` a case.
-    fn new(rt: u32, address: Address) -> Self {
-        let (t, to_pc) = destination(rt);
+    /// The load into the destination `t`, or the pc where `to_pc` ([`Destination::destination`]), from `address`, its
+    /// writeback into `t` a case: the base is never the pc.
+    fn new((t, to_pc): (RegNotPc, bool), address: Address) -> Self {
         Self {
             t,
             to_pc,
             address,
-            case: address.case(rt),
+            case: if to_pc {
+                None
+            } else {
+                address.case(t.number())
+            },
         }
     }
 
     /// The load of a byte or a halfword into `rt`: 13 UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.675]; 15 is a memory
     /// hint, whose pattern fixes more bits and decodes it first, else UNPREDICTABLE too.
-    fn narrow(rt: u32, address: Address) -> Decoded<Self> {
-        let [t] = not_sp_or_pc([rt])?;
-        Ok(Self::new(t.number(), address))
+    fn narrow(rt: impl Register, address: Address) -> Decoded<Self> {
+        let t = rt.not_sp_or_pc()?;
+        Ok(Self::new((t, false), address))
     }
 
     /// The register forms: `m IN {13,15}` UNPREDICTABLE. `n` 15 is the literal form, whose pattern fixes fewer bits
     /// than this one, so this decoding gives it: the literal's `imm12`, subtracted, is the second halfword's low
     /// twelve bits, `0b000000:imm2:Rm`.
-    fn register(rn: u32, (imm2, rm): (u32, u32)) -> Decoded<Address> {
-        let Some(n) = RegNotPc::new(rn) else {
-            return Ok(Address::literal(0, imm2 << 4 | rm));
+    fn register(rn: Base<4>, (imm2, rm): (Imm<2>, Index<4>)) -> Decoded<Address> {
+        let Some(n) = RegNotPc::new(rn.number()) else {
+            return Ok(Address::literal(0, imm2.value() << 4 | rm.number()));
         };
-        let [m] = not_sp_or_pc([rm])?;
-        Ok(Address::reg(n, m, imm2))
+        let m = rm.not_sp_or_pc()?;
+        Ok(Address::reg(n, m, imm2.value()))
     }
 
     /// The access, then the base's writeback, then the transfer register: with writeback into it, the loaded value
@@ -256,16 +263,16 @@ impl Store {
     }
 
     /// The store of a byte or a halfword of `rt`: 13 or 15 UNPREDICTABLE [DDI0553 rB.z §C2.4.226 p.916].
-    fn narrow(rt: u32, address: Address) -> Decoded<Self> {
-        let [t] = not_sp_or_pc([rt])?;
+    fn narrow(rt: Src<4>, address: Address) -> Decoded<Self> {
+        let t = rt.not_sp_or_pc()?;
         Ok(Self::new(t, address))
     }
 
     /// The register forms: `n` 15 UNDEFINED, `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.225 p.914].
-    fn register(rn: u32, (imm2, rm): (u32, u32)) -> Decoded<Address> {
+    fn register(rn: Base<4>, (imm2, rm): (Imm<2>, Index<4>)) -> Decoded<Address> {
         let n = base(rn)?;
-        let [m] = not_sp_or_pc([rm])?;
-        Ok(Address::reg(n, m, imm2))
+        let m = rm.not_sp_or_pc()?;
+        Ok(Address::reg(n, m, imm2.value()))
     }
 
     /// The access, then the base's writeback: with writeback of the stored register, its initial value is stored
@@ -291,17 +298,26 @@ impl Store {
 /// The 32-bit immediate forms with `P`, `U`, `W` of LDR, LDRB, LDRH, LDRSB, LDRSH, STR, STRB, STRH: P and W 0
 /// UNDEFINED; P, U 1 and W 0 the unprivileged form (SEE LDRT and the others [DDI0553 rB.z §C2.4.78 p.667]), whose
 /// pattern fixes more bits and decodes it first.
-fn indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Address> {
+fn indexed(rn: WbBase<4>, imm8: Imm<8>, (p, u, w): (Flag, Flag, Flag)) -> Decoded<Address> {
     let n = base(rn)?;
-    if w == 0 && p == 0 {
+    if !w.is_set() && !p.is_set() {
         return Err(Decode::Undefined);
     }
-    Ok(Address::imm(n, imm8, (p, u, w)))
+    Ok(Address::imm(
+        n,
+        imm8.value(),
+        (p.value(), u.value(), w.value()),
+    ))
 }
 
 /// The `T3` form of a narrow load (`P`, `U`, `W`): `Rt` 15 with P 1 and U, W 0 is a memory hint; `Rt` 15 with W 1
 /// UNPREDICTABLE [DDI0553 rB.z §C2.4.81 p.676], which [`Load::narrow`] rejects.
-fn narrow_indexed(rt: u32, rn: u32, imm8: u32, puw: (u32, u32, u32)) -> Decoded<Load> {
+fn narrow_indexed(
+    rt: Dst<4>,
+    rn: WbBase<4>,
+    imm8: Imm<8>,
+    puw: (Flag, Flag, Flag),
+) -> Decoded<Load> {
     Load::narrow(rt, indexed(rn, imm8, puw)?)
 }
 
@@ -324,25 +340,33 @@ impl LdrImm {
         CostClass::Load
     }
 
-    #[encoding(0b01101, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 2))))
+    #[encoding(0b01101, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::offset(Rn.reg(), imm5.value() << 2),
+        )))
     }
 
-    #[encoding(0b10011, Rt[3], imm8[8])]
-    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::offset(SP, imm8 << 2))))
+    #[encoding(0b10011, Rt: Dst<3>[3], imm8: Imm<8>[8])]
+    fn t2(Rt: Dst<3>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::offset(SP, imm8.value() << 2),
+        )))
     }
 
-    #[encoding(0b111110001101, Rn[4], Rt[4], imm12[12])]
-    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::offset(base(Rn)?, imm12))))
+    #[encoding(0b111110001101, Rn: Base<4>[4], Rt: DstPc[4], imm12: Imm<12>[12])]
+    fn t3(Rn: Base<4>, Rt: DstPc, imm12: Imm<12>) -> Decoded<Self> {
+        let address = Address::offset(base(Rn)?, imm12.value());
+        Ok(Self(Load::new(Rt.destination(), address)))
     }
 
     /// POP of one register is its form of SP plus 4, post-indexed.
-    #[encoding(0b111110000101, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, indexed(Rn, imm8, (P, U, W))?)))
+    #[encoding(0b111110000101, Rn: WbBase<4>[4], Rt: DstPc[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t4(Rn: WbBase<4>, Rt: DstPc, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
+        let address = indexed(Rn, imm8, (P, U, W))?;
+        Ok(Self(Load::new(Rt.destination(), address)))
     }
 }
 
@@ -365,14 +389,18 @@ impl LdrLit {
         CostClass::Load
     }
 
-    #[encoding(0b01001, Rt[3], imm8[8])]
-    fn t1(Rt: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::literal(1, imm8 << 2))))
+    #[encoding(0b01001, Rt: Dst<3>[3], imm8: Imm<8>[8])]
+    fn t1(Rt: Dst<3>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::literal(1, imm8.value() << 2),
+        )))
     }
 
-    #[encoding(0b11111000, U[1], 0b1011111, Rt[4], imm12[12])]
-    fn t2(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::literal(U, imm12))))
+    #[encoding(0b11111000, U: Flag[1], 0b1011111, Rt: DstPc[4], imm12: Imm<12>[12])]
+    fn t2(U: Flag, Rt: DstPc, imm12: Imm<12>) -> Decoded<Self> {
+        let address = Address::literal(U.value(), imm12.value());
+        Ok(Self(Load::new(Rt.destination(), address)))
     }
 }
 
@@ -395,14 +423,18 @@ impl LdrReg {
         CostClass::Load
     }
 
-    #[encoding(0b0101100, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101100, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000101, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Load::register(Rn, (imm2, Rm))?)))
+    #[encoding(0b111110000101, Rn: Base<4>[4], Rt: DstPc[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: DstPc, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+        let address = Load::register(Rn, (imm2, Rm))?;
+        Ok(Self(Load::new(Rt.destination(), address)))
     }
 }
 
@@ -425,18 +457,21 @@ impl LdrbImm {
         CostClass::Load
     }
 
-    #[encoding(0b01111, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5))))
+    #[encoding(0b01111, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::offset(Rn.reg(), imm5.value()),
+        )))
     }
 
-    #[encoding(0b111110001001, Rn[4], Rt[4], imm12[12])]
-    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110001001, Rn: Base<4>[4], Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110000001, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110000001, Rn: WbBase<4>[4], Rt: Dst<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t3(Rn: WbBase<4>, Rt: Dst<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
     }
 }
@@ -460,9 +495,9 @@ impl LdrbLit {
         CostClass::Load
     }
 
-    #[encoding(0b11111000, U[1], 0b0011111, Rt[4], imm12[12])]
-    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    #[encoding(0b11111000, U: Flag[1], 0b0011111, Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(U: Flag, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U.value(), imm12.value())).map(Self)
     }
 }
 
@@ -485,13 +520,16 @@ impl LdrbReg {
         CostClass::Load
     }
 
-    #[encoding(0b0101110, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101110, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000001, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110000001, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -515,18 +553,21 @@ impl LdrhImm {
         CostClass::Load
     }
 
-    #[encoding(0b10001, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::offset(low(Rn), imm5 << 1))))
+    #[encoding(0b10001, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::offset(Rn.reg(), imm5.value() << 1),
+        )))
     }
 
-    #[encoding(0b111110001011, Rn[4], Rt[4], imm12[12])]
-    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110001011, Rn: Base<4>[4], Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110000011, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110000011, Rn: WbBase<4>[4], Rt: Dst<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t3(Rn: WbBase<4>, Rt: Dst<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
     }
 }
@@ -550,9 +591,9 @@ impl LdrhLit {
         CostClass::Load
     }
 
-    #[encoding(0b11111000, U[1], 0b0111111, Rt[4], imm12[12])]
-    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    #[encoding(0b11111000, U: Flag[1], 0b0111111, Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(U: Flag, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U.value(), imm12.value())).map(Self)
     }
 }
 
@@ -575,13 +616,16 @@ impl LdrhReg {
         CostClass::Load
     }
 
-    #[encoding(0b0101101, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101101, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000011, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110000011, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -605,13 +649,13 @@ impl LdrsbImm {
         CostClass::Load
     }
 
-    #[encoding(0b111110011001, Rn[4], Rt[4], imm12[12])]
-    fn t1(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110011001, Rn: Base<4>[4], Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(Rn: Base<4>, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110010001, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t2(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110010001, Rn: WbBase<4>[4], Rt: Dst<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t2(Rn: WbBase<4>, Rt: Dst<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
     }
 }
@@ -635,9 +679,9 @@ impl LdrsbLit {
         CostClass::Load
     }
 
-    #[encoding(0b11111001, U[1], 0b0011111, Rt[4], imm12[12])]
-    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    #[encoding(0b11111001, U: Flag[1], 0b0011111, Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(U: Flag, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U.value(), imm12.value())).map(Self)
     }
 }
 
@@ -660,13 +704,16 @@ impl LdrsbReg {
         CostClass::Load
     }
 
-    #[encoding(0b0101011, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101011, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110010001, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110010001, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -690,13 +737,13 @@ impl LdrshImm {
         CostClass::Load
     }
 
-    #[encoding(0b111110011011, Rn[4], Rt[4], imm12[12])]
-    fn t1(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110011011, Rn: Base<4>[4], Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(Rn: Base<4>, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110010011, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t2(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110010011, Rn: WbBase<4>[4], Rt: Dst<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t2(Rn: WbBase<4>, Rt: Dst<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         narrow_indexed(Rt, Rn, imm8, (P, U, W)).map(Self)
     }
 }
@@ -720,9 +767,9 @@ impl LdrshLit {
         CostClass::Load
     }
 
-    #[encoding(0b11111001, U[1], 0b0111111, Rt[4], imm12[12])]
-    fn t1(U: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Load::narrow(Rt, Address::literal(U, imm12)).map(Self)
+    #[encoding(0b11111001, U: Flag[1], 0b0111111, Rt: Dst<4>[4], imm12: Imm<12>[12])]
+    fn t1(U: Flag, Rt: Dst<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Load::narrow(Rt, Address::literal(U.value(), imm12.value())).map(Self)
     }
 }
 
@@ -745,13 +792,16 @@ impl LdrshReg {
         CostClass::Load
     }
 
-    #[encoding(0b0101111, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Load::new(Rt, Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101111, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Dst<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Load::new(
+            (Rt.reg(), false),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110010011, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110010011, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -775,30 +825,36 @@ impl StrImm {
         CostClass::Store
     }
 
-    #[encoding(0b01100, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+    #[encoding(0b01100, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
         Ok(Self(Store::new(
-            low(Rt),
-            Address::offset(low(Rn), imm5 << 2),
+            Rt.reg(),
+            Address::offset(Rn.reg(), imm5.value() << 2),
         )))
     }
 
-    #[encoding(0b10010, Rt[3], imm8[8])]
-    fn t2(Rt: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self(Store::new(low(Rt), Address::offset(SP, imm8 << 2))))
+    #[encoding(0b10010, Rt: Src<3>[3], imm8: Imm<8>[8])]
+    fn t2(Rt: Src<3>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            Rt.reg(),
+            Address::offset(SP, imm8.value() << 2),
+        )))
     }
 
-    #[encoding(0b111110001100, Rn[4], Rt[4], imm12[12])]
-    fn t3(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
+    #[encoding(0b111110001100, Rn: Base<4>[4], Rt: Src<4>[4], imm12: Imm<12>[12])]
+    fn t3(Rn: Base<4>, Rt: Src<4>, imm12: Imm<12>) -> Decoded<Self> {
         let n = base(Rn)?;
-        Ok(Self(Store::new(not_pc(Rt)?, Address::offset(n, imm12))))
+        Ok(Self(Store::new(
+            Rt.not_pc()?,
+            Address::offset(n, imm12.value()),
+        )))
     }
 
     /// PUSH of one register is its form of SP minus 4, pre-indexed with writeback.
-    #[encoding(0b111110000100, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t4(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110000100, Rn: WbBase<4>[4], Rt: Src<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t4(Rn: WbBase<4>, Rt: Src<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         let address = indexed(Rn, imm8, (P, U, W))?;
-        Ok(Self(Store::new(not_pc(Rt)?, address)))
+        Ok(Self(Store::new(Rt.not_pc()?, address)))
     }
 }
 
@@ -821,15 +877,18 @@ impl StrReg {
         CostClass::Store
     }
 
-    #[encoding(0b0101000, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101000, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            Rt.reg(),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000100, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110000100, Rn: Base<4>[4], Rt: Src<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Src<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         let address = Store::register(Rn, (imm2, Rm))?;
-        Ok(Self(Store::new(not_pc(Rt)?, address)))
+        Ok(Self(Store::new(Rt.not_pc()?, address)))
     }
 }
 
@@ -852,18 +911,21 @@ impl StrbImm {
         CostClass::Store
     }
 
-    #[encoding(0b01110, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Store::new(low(Rt), Address::offset(low(Rn), imm5))))
+    #[encoding(0b01110, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            Rt.reg(),
+            Address::offset(Rn.reg(), imm5.value()),
+        )))
     }
 
-    #[encoding(0b111110001000, Rn[4], Rt[4], imm12[12])]
-    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Store::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110001000, Rn: Base<4>[4], Rt: Src<4>[4], imm12: Imm<12>[12])]
+    fn t2(Rn: Base<4>, Rt: Src<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Store::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110000000, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110000000, Rn: WbBase<4>[4], Rt: Src<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t3(Rn: WbBase<4>, Rt: Src<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         Store::narrow(Rt, indexed(Rn, imm8, (P, U, W))?).map(Self)
     }
 }
@@ -887,13 +949,16 @@ impl StrbReg {
         CostClass::Store
     }
 
-    #[encoding(0b0101010, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101010, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            Rt.reg(),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000000, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110000000, Rn: Base<4>[4], Rt: Src<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Src<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Store::narrow(Rt, Store::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -917,21 +982,21 @@ impl StrhImm {
         CostClass::Store
     }
 
-    #[encoding(0b10000, imm5[5], Rn[3], Rt[3])]
-    fn t1(imm5: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
+    #[encoding(0b10000, imm5: Imm<5>[5], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(imm5: Imm<5>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
         Ok(Self(Store::new(
-            low(Rt),
-            Address::offset(low(Rn), imm5 << 1),
+            Rt.reg(),
+            Address::offset(Rn.reg(), imm5.value() << 1),
         )))
     }
 
-    #[encoding(0b111110001010, Rn[4], Rt[4], imm12[12])]
-    fn t2(Rn: u32, Rt: u32, imm12: u32) -> Decoded<Self> {
-        Store::narrow(Rt, Address::offset(base(Rn)?, imm12)).map(Self)
+    #[encoding(0b111110001010, Rn: Base<4>[4], Rt: Src<4>[4], imm12: Imm<12>[12])]
+    fn t2(Rn: Base<4>, Rt: Src<4>, imm12: Imm<12>) -> Decoded<Self> {
+        Store::narrow(Rt, Address::offset(base(Rn)?, imm12.value())).map(Self)
     }
 
-    #[encoding(0b111110000010, Rn[4], Rt[4], 0b1, P[1], U[1], W[1], imm8[8])]
-    fn t3(Rn: u32, Rt: u32, P: u32, U: u32, W: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b111110000010, Rn: WbBase<4>[4], Rt: Src<4>[4], 0b1, P: Flag[1], U: Flag[1], W: Flag[1], imm8: Imm<8>[8])]
+    fn t3(Rn: WbBase<4>, Rt: Src<4>, P: Flag, U: Flag, W: Flag, imm8: Imm<8>) -> Decoded<Self> {
         Store::narrow(Rt, indexed(Rn, imm8, (P, U, W))?).map(Self)
     }
 }
@@ -955,13 +1020,16 @@ impl StrhReg {
         CostClass::Store
     }
 
-    #[encoding(0b0101001, Rm[3], Rn[3], Rt[3])]
-    fn t1(Rm: u32, Rn: u32, Rt: u32) -> Decoded<Self> {
-        Ok(Self(Store::new(low(Rt), Address::reg(low(Rn), low(Rm), 0))))
+    #[encoding(0b0101001, Rm: Index<3>[3], Rn: Base<3>[3], Rt: Src<3>[3])]
+    fn t1(Rm: Index<3>, Rn: Base<3>, Rt: Src<3>) -> Decoded<Self> {
+        Ok(Self(Store::new(
+            Rt.reg(),
+            Address::reg(Rn.reg(), Rm.reg(), 0),
+        )))
     }
 
-    #[encoding(0b111110000010, Rn[4], Rt[4], 0b000000, imm2[2], Rm[4])]
-    fn t2(Rn: u32, Rt: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110000010, Rn: Base<4>[4], Rt: Src<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: Base<4>, Rt: Src<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Store::narrow(Rt, Store::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -978,18 +1046,18 @@ pub(crate) struct Dual {
 impl Dual {
     /// The transfer registers `rt` and `rt2` at `indexed`, if any: 13 or 15 UNPREDICTABLE, equal UNPREDICTABLE for a
     /// load; writeback into either a case [DDI0553 rB.z §C2.4.85 p.683] [100230 r1p0-08 §C.11 p.126-127].
-    fn new(rt: u32, rt2: u32, load: bool, indexed: Option<Indexed>) -> Decoded<Self> {
-        if load && rt == rt2 {
+    fn new<R: Register>(rt: R, rt2: R, load: bool, indexed: Option<Indexed>) -> Decoded<Self> {
+        if load && rt.number() == rt2.number() {
             return Err(Decode::Unpredictable);
         }
-        let [t, t2] = not_sp_or_pc([rt, rt2])?;
-        let case = indexed.and_then(|i| i.case(rt).or(i.case(rt2)));
+        let (t, t2) = (rt.not_sp_or_pc()?, rt2.not_sp_or_pc()?);
+        let case = indexed.and_then(|i| i.case(rt.number()).or(i.case(rt2.number())));
         Ok(Self { t, t2, case })
     }
 
     /// LDRD from `first`, the address of the first word: both words staged, then the writeback of `indexed`, if
     /// any, then the two registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
-    fn load(self, x: &mut Emitter, first: Base, indexed: Option<Indexed>) {
+    fn load(self, x: &mut Emitter, first: translate::Base, indexed: Option<Indexed>) {
         let stage = x.load_multiple(first, 2);
         if let Some((n, value)) = indexed.and_then(|i| i.offset_address(x)) {
             x.write(n, value);
@@ -1032,11 +1100,15 @@ impl Dual {
 /// instructions' patterns [DDI0553 rB.z §C2.4.85 p.683, SEE "Related encodings"], UNDEFINED until they are described,
 /// before `Rn` 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.229 p.922] (LDRD's `Rn` 15 is its literal form, the more
 /// specific pattern).
-fn dual_indexed(rn: u32, imm8: u32, (p, u, w): (u32, u32, u32)) -> Decoded<Indexed> {
-    if p == 0 && w == 0 {
+fn dual_indexed(rn: WbBase<4>, imm8: Imm<8>, (p, u, w): (Flag, Flag, Flag)) -> Decoded<Indexed> {
+    if !p.is_set() && !w.is_set() {
         return Err(Decode::Undefined);
     }
-    Ok(Indexed::new(not_pc(rn)?, imm8 << 2, (p, u, w)))
+    Ok(Indexed::new(
+        rn.not_pc()?,
+        imm8.value() << 2,
+        (p.value(), u.value(), w.value()),
+    ))
 }
 
 /// LDRD (immediate).
@@ -1059,8 +1131,16 @@ impl LdrdImm {
     }
 
     /// Rn 15 is LDRD (literal), the more specific pattern.
-    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, Rn[4], Rt[4], Rt2[4], imm8[8])]
-    fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b1110100, P: Flag[1], U: Flag[1], 0b1, W: Flag[1], 0b1, Rn: WbBase<4>[4], Rt: Dst<4>[4], Rt2: Dst<4>[4], imm8: Imm<8>[8])]
+    fn t1(
+        P: Flag,
+        U: Flag,
+        W: Flag,
+        Rn: WbBase<4>,
+        Rt: Dst<4>,
+        Rt2: Dst<4>,
+        imm8: Imm<8>,
+    ) -> Decoded<Self> {
         let indexed = dual_indexed(Rn, imm8, (P, U, W))?;
         Dual::new(Rt, Rt2, true, Some(indexed)).map(|dual| Self(dual, indexed))
     }
@@ -1076,7 +1156,7 @@ impl LdrdLit {
     /// From `Align(PC, 4)` plus or minus `imm32`.
     fn emit(&self, x: &mut Emitter<'_>) {
         let first = (x.pc().wrapping_add(4) & !3).wrapping_add_signed(self.1);
-        self.0.load(x, Base::Address(first), None);
+        self.0.load(x, translate::Base::Address(first), None);
     }
 
     fn effects(&self) -> Effects {
@@ -1091,15 +1171,15 @@ impl LdrdLit {
     }
 
     /// W 1 is UNPREDICTABLE.
-    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b1, 0b1111, Rt[4], Rt2[4], imm8[8])]
-    fn t1(P: u32, U: u32, W: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
-        if P == 0 && W == 0 {
+    #[encoding(0b1110100, P: Flag[1], U: Flag[1], 0b1, W: Flag[1], 0b1, 0b1111, Rt: Dst<4>[4], Rt2: Dst<4>[4], imm8: Imm<8>[8])]
+    fn t1(P: Flag, U: Flag, W: Flag, Rt: Dst<4>, Rt2: Dst<4>, imm8: Imm<8>) -> Decoded<Self> {
+        if !P.is_set() && !W.is_set() {
             return Err(Decode::Undefined);
         }
-        if W == 1 {
+        if W.is_set() {
             return Err(Decode::Unpredictable);
         }
-        Dual::new(Rt, Rt2, true, None).map(|dual| Self(dual, signed(imm8 << 2, U == 1)))
+        Dual::new(Rt, Rt2, true, None).map(|dual| Self(dual, signed(imm8.value() << 2, U.is_set())))
     }
 }
 
@@ -1122,8 +1202,16 @@ impl StrdImm {
         CostClass::StoreDual
     }
 
-    #[encoding(0b1110100, P[1], U[1], 0b1, W[1], 0b0, Rn[4], Rt[4], Rt2[4], imm8[8])]
-    fn t1(P: u32, U: u32, W: u32, Rn: u32, Rt: u32, Rt2: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b1110100, P: Flag[1], U: Flag[1], 0b1, W: Flag[1], 0b0, Rn: WbBase<4>[4], Rt: Src<4>[4], Rt2: Src<4>[4], imm8: Imm<8>[8])]
+    fn t1(
+        P: Flag,
+        U: Flag,
+        W: Flag,
+        Rn: WbBase<4>,
+        Rt: Src<4>,
+        Rt2: Src<4>,
+        imm8: Imm<8>,
+    ) -> Decoded<Self> {
         let indexed = dual_indexed(Rn, imm8, (P, U, W))?;
         Dual::new(Rt, Rt2, false, Some(indexed)).map(|dual| Self(dual, indexed))
     }
@@ -1157,11 +1245,11 @@ pub(crate) struct Multiple {
 impl Multiple {
     /// A 32-bit list of `registers` (the pc and the LR included) on `rn`: no register, one register, and a listed
     /// base with writeback are cases [DDI0553 rB.z §C2.4.77 p.664].
-    fn wide(rn: u32, registers: u32, wback: bool) -> Decoded<Self> {
-        let base_in_list = wback && registers >> rn & 1 == 1;
+    fn wide(rn: WbBase<4>, registers: u32, wback: bool) -> Decoded<Self> {
+        let base_in_list = wback && registers >> rn.number() & 1 == 1;
         let (registers, count) = list(registers);
         Ok(Self {
-            n: not_pc(rn)?,
+            n: rn.not_pc()?,
             registers,
             count,
             wback,
@@ -1193,7 +1281,7 @@ impl Multiple {
         let registers = self.registers;
         let set_pc = registers >> 15 & 1 == 1;
         let n = self.n.number();
-        let stage = x.load_multiple(Base::Reg(self.n, self.start(before)), self.count);
+        let stage = x.load_multiple(translate::Base::Reg(self.n, self.start(before)), self.count);
         let mut k = 0;
         for r in (0..15)
             .filter_map(RegNotPc::new)
@@ -1290,32 +1378,44 @@ impl Ldm {
         CostClass::LoadMultiple(self.0.count())
     }
 
-    #[encoding(0b11001, Rn[3], register_list[8])]
-    fn t1(Rn: u32, register_list: u32) -> Decoded<Self> {
-        let (registers, count) = list(register_list);
+    #[encoding(0b11001, Rn: WbBase<3>[3], register_list: RegList<8>[8])]
+    fn t1(Rn: WbBase<3>, register_list: RegList<8>) -> Decoded<Self> {
+        let (registers, count) = list(register_list.value());
         Ok(Self(Multiple {
-            n: low(Rn),
+            n: Rn.reg(),
             registers,
             count,
-            wback: register_list >> Rn & 1 == 0,
-            case: (register_list == 0).then_some(Unpredictable::EmptyList),
+            wback: register_list.value() >> Rn.reg().number() & 1 == 0,
+            case: (register_list.value() == 0).then_some(Unpredictable::EmptyList),
         }))
     }
 
     /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
     /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
-    #[encoding(0b1110100010, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
-    fn t2(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
-        if z == 1 || (P == 1 && M == 1) {
+    #[encoding(0b1110100010, W: Flag[1], 0b1, Rn: WbBase<4>[4], P: Flag[1], M: Flag[1], z: ShouldBe<0>[1], register_list: RegList<13>[13])]
+    fn t2(
+        W: Flag,
+        Rn: WbBase<4>,
+        P: Flag,
+        M: Flag,
+        z: ShouldBe<0>,
+        register_list: RegList<13>,
+    ) -> Decoded<Self> {
+        if !z.holds() || (P.is_set() && M.is_set()) {
             return Err(Decode::Unpredictable);
         }
-        Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
+        Multiple::wide(
+            Rn,
+            P.value() << 15 | M.value() << 14 | register_list.value(),
+            W.is_set(),
+        )
+        .map(Self)
     }
 
     /// POP (registers).
-    #[encoding(0b1011110, P[1], register_list[8])]
-    fn t3(P: u32, register_list: u32) -> Decoded<Self> {
-        let (registers, count) = list(P << 15 | register_list);
+    #[encoding(0b1011110, P: Flag[1], register_list: RegList<8>[8])]
+    fn t3(P: Flag, register_list: RegList<8>) -> Decoded<Self> {
+        let (registers, count) = list(P.value() << 15 | register_list.value());
         Ok(Self(Multiple {
             n: SP,
             registers,
@@ -1347,12 +1447,24 @@ impl Ldmdb {
 
     /// A list that names both the pc and the LR, or the SP (bit 13, a (0) bit), is UNPREDICTABLE with no instance:
     /// an encoding the decoding rejects; the M33 raises UNDEFINSTR for the SP in a list [100230 r1p0-08 §C.4 p.122].
-    #[encoding(0b1110100100, W[1], 0b1, Rn[4], P[1], M[1], z[1], register_list[13])]
-    fn t1(W: u32, Rn: u32, P: u32, M: u32, z: u32, register_list: u32) -> Decoded<Self> {
-        if z == 1 || (P == 1 && M == 1) {
+    #[encoding(0b1110100100, W: Flag[1], 0b1, Rn: WbBase<4>[4], P: Flag[1], M: Flag[1], z: ShouldBe<0>[1], register_list: RegList<13>[13])]
+    fn t1(
+        W: Flag,
+        Rn: WbBase<4>,
+        P: Flag,
+        M: Flag,
+        z: ShouldBe<0>,
+        register_list: RegList<13>,
+    ) -> Decoded<Self> {
+        if !z.holds() || (P.is_set() && M.is_set()) {
             return Err(Decode::Unpredictable);
         }
-        Multiple::wide(Rn, P << 15 | M << 14 | register_list, W == 1).map(Self)
+        Multiple::wide(
+            Rn,
+            P.value() << 15 | M.value() << 14 | register_list.value(),
+            W.is_set(),
+        )
+        .map(Self)
     }
 }
 
@@ -1377,18 +1489,19 @@ impl Stm {
 
     /// A listed base other than the lowest stores an UNKNOWN value: the M33 stores the initial one
     /// [100230 r1p0-08 §C.4 p.122], the case of a listed base.
-    #[encoding(0b11000, Rn[3], register_list[8])]
-    fn t1(Rn: u32, register_list: u32) -> Decoded<Self> {
-        let (registers, count) = list(register_list);
-        let lowest = register_list.trailing_zeros() == Rn;
-        let base_in_list = register_list >> Rn & 1 == 1 && !lowest;
-        let case = if register_list == 0 {
+    #[encoding(0b11000, Rn: WbBase<3>[3], register_list: RegList<8>[8])]
+    fn t1(Rn: WbBase<3>, register_list: RegList<8>) -> Decoded<Self> {
+        let (n, list_bits) = (Rn.reg(), register_list.value());
+        let (registers, count) = list(list_bits);
+        let lowest = list_bits.trailing_zeros() == n.number();
+        let base_in_list = list_bits >> n.number() & 1 == 1 && !lowest;
+        let case = if list_bits == 0 {
             Some(Unpredictable::EmptyList)
         } else {
             base_in_list.then_some(Unpredictable::BaseInList)
         };
         Ok(Self(Multiple {
-            n: low(Rn),
+            n,
             registers,
             count,
             wback: true,
@@ -1398,12 +1511,19 @@ impl Stm {
 
     /// A list that names the pc or the SP (bits 15 and 13, (0) bits) is UNPREDICTABLE with no instance: an encoding
     /// the decoding rejects; the M33 raises UNDEFINSTR for either [100230 r1p0-08 §C.4 p.122].
-    #[encoding(0b1110100010, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
-    fn t2(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
-        if z1 == 1 || z2 == 1 {
+    #[encoding(0b1110100010, W: Flag[1], 0b0, Rn: WbBase<4>[4], z1: ShouldBe<0>[1], M: Flag[1], z2: ShouldBe<0>[1], register_list: RegList<13>[13])]
+    fn t2(
+        W: Flag,
+        Rn: WbBase<4>,
+        z1: ShouldBe<0>,
+        M: Flag,
+        z2: ShouldBe<0>,
+        register_list: RegList<13>,
+    ) -> Decoded<Self> {
+        if !z1.holds() || !z2.holds() {
             return Err(Decode::Unpredictable);
         }
-        Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
+        Multiple::wide(Rn, M.value() << 14 | register_list.value(), W.is_set()).map(Self)
     }
 }
 
@@ -1428,18 +1548,25 @@ impl Stmdb {
 
     /// A list that names the pc or the SP (bits 15 and 13, (0) bits) is UNPREDICTABLE with no instance: an encoding
     /// the decoding rejects; the M33 raises UNDEFINSTR for either [100230 r1p0-08 §C.4 p.122].
-    #[encoding(0b1110100100, W[1], 0b0, Rn[4], z1[1], M[1], z2[1], register_list[13])]
-    fn t1(W: u32, Rn: u32, z1: u32, M: u32, z2: u32, register_list: u32) -> Decoded<Self> {
-        if z1 == 1 || z2 == 1 {
+    #[encoding(0b1110100100, W: Flag[1], 0b0, Rn: WbBase<4>[4], z1: ShouldBe<0>[1], M: Flag[1], z2: ShouldBe<0>[1], register_list: RegList<13>[13])]
+    fn t1(
+        W: Flag,
+        Rn: WbBase<4>,
+        z1: ShouldBe<0>,
+        M: Flag,
+        z2: ShouldBe<0>,
+        register_list: RegList<13>,
+    ) -> Decoded<Self> {
+        if !z1.holds() || !z2.holds() {
             return Err(Decode::Unpredictable);
         }
-        Multiple::wide(Rn, M << 14 | register_list, W == 1).map(Self)
+        Multiple::wide(Rn, M.value() << 14 | register_list.value(), W.is_set()).map(Self)
     }
 
     /// PUSH (registers).
-    #[encoding(0b1011010, M[1], register_list[8])]
-    fn t2(M: u32, register_list: u32) -> Decoded<Self> {
-        let (registers, count) = list(M << 14 | register_list);
+    #[encoding(0b1011010, M: Flag[1], register_list: RegList<8>[8])]
+    fn t2(M: Flag, register_list: RegList<8>) -> Decoded<Self> {
+        let (registers, count) = list(M.value() << 14 | register_list.value());
         Ok(Self(Multiple {
             n: SP,
             registers,
@@ -1450,31 +1577,44 @@ impl Stmdb {
     }
 }
 
-/// The unprivileged load of `rt` from `[Rn, #imm8]`: `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712].
-/// `n` 15 is the literal form of the same width (SEE), which this pattern fixes more bits of: its `imm12`,
-/// subtracted, is `0b1110:imm8`, decoded as the literal form does, of a word (`narrow` false) or narrower.
-fn unprivileged_load(rt: u32, rn: u32, imm8: u32, narrow: bool) -> Decoded<Load> {
-    let Some(n) = RegNotPc::new(rn) else {
-        let literal = Address::literal(0, 0xE00 | imm8);
-        return if narrow {
-            Load::narrow(rt, literal)
-        } else {
-            Ok(Load::new(rt, literal))
-        };
-    };
-    let [t] = not_sp_or_pc([rt])?;
-    Ok(Load::new(t.number(), Address::offset(n, imm8)))
+/// The address of an unprivileged load from `[Rn, #imm8]`, `None` for `n` 15, the literal form of the same width
+/// (SEE), which this pattern fixes more bits of: its `imm12`, subtracted, is `0b1110:imm8`, decoded as the literal
+/// form does ([`unprivileged_literal`]).
+fn unprivileged_address(rn: Base<4>, imm8: Imm<8>) -> Option<Address> {
+    RegNotPc::new(rn.number()).map(|n| Address::offset(n, imm8.value()))
+}
+
+/// The literal form's address of an unprivileged load with `n` 15.
+const fn unprivileged_literal(imm8: Imm<8>) -> Address {
+    Address::literal(0, 0xE00 | imm8.value())
+}
+
+/// LDRT of `rt` from `[Rn, #imm8]`: `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712]; with `n` 15 LDR
+/// (literal), whose Rt may be the pc.
+fn unprivileged_load(rt: DstPc, rn: Base<4>, imm8: Imm<8>) -> Decoded<Load> {
+    match unprivileged_address(rn, imm8) {
+        Some(address) => Ok(Load::new((rt.not_sp_or_pc()?, false), address)),
+        None => Ok(Load::new(rt.destination(), unprivileged_literal(imm8))),
+    }
+}
+
+/// The unprivileged load of a byte or a halfword into `rt` from `[Rn, #imm8]`, or with `n` 15 the literal form's:
+/// [`Load::narrow`] either way.
+fn unprivileged_narrow_load(rt: Dst<4>, rn: Base<4>, imm8: Imm<8>) -> Decoded<Load> {
+    let address = unprivileged_address(rn, imm8).unwrap_or(unprivileged_literal(imm8));
+    Load::narrow(rt, address)
 }
 
 /// The unprivileged store of `rt` at `[Rn, #imm8]`: `n` 15 UNDEFINED, `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z
 /// §C2.4.236 p.936].
-fn unprivileged_store(rt: u32, rn: u32, imm8: u32) -> Decoded<Store> {
-    Store::narrow(rt, Address::offset(base(rn)?, imm8))
+fn unprivileged_store(rt: Src<4>, rn: Base<4>, imm8: Imm<8>) -> Decoded<Store> {
+    Store::narrow(rt, Address::offset(base(rn)?, imm8.value()))
 }
 
-/// The unprivileged loads: each struct, its title, its encoding's first halfword, its width, its extension, and whether it is narrower than a word.
+/// The unprivileged loads: each struct, its title, its encoding's first halfword, the type of its Rt, its width, its
+/// extension, and its decode helper, of a word or narrower.
 macro_rules! unprivileged_loads {
-    ($($ty:ident, $doc:tt, $hw1:tt, $width:ident, $extend:ident, $narrow:tt;)*) => {
+    ($($ty:ident, $doc:tt, $hw1:tt, $rt:ty, $width:ident, $extend:ident, $load:ident;)*) => {
         $(
             #[derive(Clone, Copy, Debug)]
             pub(crate) struct $ty(Load);
@@ -1494,9 +1634,9 @@ macro_rules! unprivileged_loads {
                     CostClass::Load
                 }
 
-                #[encoding($hw1, Rn[4], Rt[4], 0b1110, imm8[8])]
-                fn t1(Rn: u32, Rt: u32, imm8: u32) -> Decoded<Self> {
-                    unprivileged_load(Rt, Rn, imm8, $narrow).map(Self)
+                #[encoding($hw1, Rn: Base<4>[4], Rt: $rt[4], 0b1110, imm8: Imm<8>[8])]
+                fn t1(Rn: Base<4>, Rt: $rt, imm8: Imm<8>) -> Decoded<Self> {
+                    $load(Rt, Rn, imm8).map(Self)
                 }
             }
         )*
@@ -1504,11 +1644,11 @@ macro_rules! unprivileged_loads {
 }
 
 unprivileged_loads! {
-    Ldrt, "LDRT [DDI0553 rB.z §C2.4.102 p.712]", 0b111110000101, W32, Zero, false;
-    Ldrbt, "LDRBT [DDI0553 rB.z §C2.4.84 p.682]", 0b111110000001, W8, Zero, true;
-    Ldrht, "LDRHT [DDI0553 rB.z §C2.4.93 p.697]", 0b111110000011, W16, Zero, true;
-    Ldrsbt, "LDRSBT [DDI0553 rB.z §C2.4.97 p.704]", 0b111110010001, W8, Sign, true;
-    Ldrsht, "LDRSHT [DDI0553 rB.z §C2.4.101 p.711]", 0b111110010011, W16, Sign, true;
+    Ldrt, "LDRT [DDI0553 rB.z §C2.4.102 p.712]", 0b111110000101, DstPc, W32, Zero, unprivileged_load;
+    Ldrbt, "LDRBT [DDI0553 rB.z §C2.4.84 p.682]", 0b111110000001, Dst<4>, W8, Zero, unprivileged_narrow_load;
+    Ldrht, "LDRHT [DDI0553 rB.z §C2.4.93 p.697]", 0b111110000011, Dst<4>, W16, Zero, unprivileged_narrow_load;
+    Ldrsbt, "LDRSBT [DDI0553 rB.z §C2.4.97 p.704]", 0b111110010001, Dst<4>, W8, Sign, unprivileged_narrow_load;
+    Ldrsht, "LDRSHT [DDI0553 rB.z §C2.4.101 p.711]", 0b111110010011, Dst<4>, W16, Sign, unprivileged_narrow_load;
 }
 
 /// The unprivileged stores: each struct, its title, its encoding's first halfword, and its width.
@@ -1533,8 +1673,8 @@ macro_rules! unprivileged_stores {
                     CostClass::Store
                 }
 
-                #[encoding($hw1, Rn[4], Rt[4], 0b1110, imm8[8])]
-                fn t1(Rn: u32, Rt: u32, imm8: u32) -> Decoded<Self> {
+                #[encoding($hw1, Rn: Base<4>[4], Rt: Src<4>[4], 0b1110, imm8: Imm<8>[8])]
+                fn t1(Rn: Base<4>, Rt: Src<4>, imm8: Imm<8>) -> Decoded<Self> {
                     unprivileged_store(Rt, Rn, imm8).map(Self)
                 }
             }
@@ -1552,10 +1692,10 @@ unprivileged_stores! {
 /// fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a NOP as well, but with `W`
 /// 1, the literal form's bit 21, a (0), set: UNPREDICTABLE ([`pld_literal`]). Else an index `m IN {13,15}` is
 /// UNPREDICTABLE.
-fn hint(w: u32, rn: u32, rm: Option<u32>) -> Decoded<()> {
+fn hint(bit_21: bool, rn: Base<4>, rm: Option<Index<4>>) -> Decoded<()> {
     match rm {
-        _ if rn == 15 => pld_literal(w),
-        Some(m) => not_sp_or_pc([m]).map(|_| ()),
+        _ if rn.number() == 15 => pld_literal(bit_21),
+        Some(m) => m.not_sp_or_pc().map(|_| ()),
         None => Ok(()),
     }
 }
@@ -1563,8 +1703,8 @@ fn hint(w: u32, rn: u32, rm: Option<u32>) -> Decoded<()> {
 /// PLD (literal) with its bit 21 (`W` of PLDW's encodings), a (0) of its diagram [DDI0553 rB.z §C2.4.139 p.787]: a PLDW
 /// with `Rn` 15 is "SEE "PLD (literal)"" [§C2.4.140 p.788, §C2.4.141 p.790], and a (0) that is 1 is UNPREDICTABLE [§C1.4.1
 /// p.467 RJMVZ].
-fn pld_literal(bit_21: u32) -> Decoded<()> {
-    if bit_21 == 1 {
+fn pld_literal(bit_21: bool) -> Decoded<()> {
+    if bit_21 {
         Err(Decode::Unpredictable)
     } else {
         Ok(())
@@ -1602,101 +1742,101 @@ macro_rules! memory_hints {
 
 memory_hints! {
     PldLit, "PLD (literal) [DDI0553 rB.z §C2.4.139 p.787]", {
-        #[encoding(0b11111000, U[1], 0b0, z[1], 0b11111, 0b1111, imm12[12])]
-        fn t1(U: u32, z: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b11111000, U: Flag[1], 0b0, z: ShouldBe<0>[1], 0b11111, 0b1111, imm12: Imm<12>[12])]
+        fn t1(U: Flag, z: ShouldBe<0>, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (U, imm12);
-            pld_literal(z).map(|()| Self)
+            pld_literal(!z.holds()).map(|()| Self)
         }
     };
     PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
         /// Rn 15 is the literal form, the more specific pattern.
-        #[encoding(0b1111100010, W[1], 0b1, Rn[4], 0b1111, imm12[12])]
-        fn t1(W: u32, Rn: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b1111100010, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
+        fn t1(W: Flag, Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (W, Rn, imm12);
             Ok(Self)
         }
 
-        #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b1100, imm8[8])]
-        fn t2(W: u32, Rn: u32, imm8: u32) -> Decoded<Self> {
+        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn t2(W: Flag, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let _ = imm8;
-            hint(W, Rn, None).map(|()| Self)
+            hint(W.is_set(), Rn, None).map(|()| Self)
         }
     };
     PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
-        #[encoding(0b1111100000, W[1], 0b1, Rn[4], 0b1111, 0b000000, shift[2], Rm[4])]
-        fn t1(W: u32, Rn: u32, shift: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b000000, shift: Imm<2>[2], Rm: Index<4>[4])]
+        fn t1(W: Flag, Rn: Base<4>, shift: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let _ = shift;
-            hint(W, Rn, Some(Rm)).map(|()| Self)
+            hint(W.is_set(), Rn, Some(Rm)).map(|()| Self)
         }
     };
     PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
         /// Rn 15 is the literal form T3, the more specific pattern.
-        #[encoding(0b111110011001, Rn[4], 0b1111, imm12[12])]
-        fn t1(Rn: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b111110011001, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
+        fn t1(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (Rn, imm12);
             Ok(Self)
         }
 
-        #[encoding(0b111110010001, Rn[4], 0b1111, 0b1100, imm8[8])]
-        fn t2(Rn: u32, imm8: u32) -> Decoded<Self> {
+        #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn t2(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let _ = imm8;
-            hint(0, Rn, None).map(|()| Self)
+            hint(false, Rn, None).map(|()| Self)
         }
 
-        #[encoding(0b11111001, U[1], 0b0011111, 0b1111, imm12[12])]
-        fn t3(U: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b11111001, U: Flag[1], 0b0011111, 0b1111, imm12: Imm<12>[12])]
+        fn t3(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (U, imm12);
             Ok(Self)
         }
     };
     PliReg, "PLI (register) [DDI0553 rB.z §C2.4.143 p.793]", {
-        #[encoding(0b111110010001, Rn[4], 0b1111, 0b000000, imm2[2], Rm[4])]
-        fn t1(Rn: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+        fn t1(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let _ = imm2;
-            hint(0, Rn, Some(Rm)).map(|()| Self)
+            hint(false, Rn, Some(Rm)).map(|()| Self)
         }
     };
     ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {
         /// A 16-bit hint other than NOP, YIELD, WFE, WFI, SEV, whose patterns are more specific, and IT's of mask 0
         /// [DDI0553 rB.z §C2.2.9.4 p.486].
-        #[encoding(0b10111111, hint[4], 0b0000)]
-        fn t1(hint: u32) -> Decoded<Self> {
+        #[encoding(0b10111111, hint: Hint[4], 0b0000)]
+        fn t1(hint: Hint) -> Decoded<Self> {
             let _ = hint;
             Ok(Self)
         }
 
         /// A 32-bit hint other than NOP, YIELD, WFE, WFI, SEV, CSDB; also those of the absent PACBTI and RAS
         /// extensions and DBG, which behave as NOP here [DDI0553 rB.z §C2.3.4.1 p.511].
-        #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, hint[8])]
-        fn t2(z1: u32, z2: u32, z3: u32, hint: u32) -> Decoded<Self> {
+        #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, hint: Hint[8])]
+        fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>, hint: Hint) -> Decoded<Self> {
             let _ = (z1, z2, z3, hint);
             Ok(Self)
         }
 
         /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520].
-        #[encoding(0b111110010011, Rn[4], 0b1111, 0b000000, imm2[2], Rm[4])]
-        fn register(Rn: u32, imm2: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+        fn register(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
             let _ = (Rn, imm2, Rm);
             Ok(Self)
         }
 
         /// LDRSH (immediate) T2's negative offset with Rt 15 [DDI0553 rB.z §C2.3.7.10 p.520].
-        #[encoding(0b111110010011, Rn[4], 0b1111, 0b1100, imm8[8])]
-        fn negative(Rn: u32, imm8: u32) -> Decoded<Self> {
+        #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn negative(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
             let _ = (Rn, imm8);
             Ok(Self)
         }
 
         /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521].
-        #[encoding(0b111110011011, Rn[4], 0b1111, imm12[12])]
-        fn positive(Rn: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b111110011011, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
+        fn positive(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (Rn, imm12);
             Ok(Self)
         }
 
         /// LDRSH (literal) with Rt 15 [DDI0553 rB.z §C2.3.7.14 p.522].
-        #[encoding(0b11111001, U[1], 0b0111111, 0b1111, imm12[12])]
-        fn literal(U: u32, imm12: u32) -> Decoded<Self> {
+        #[encoding(0b11111001, U: Flag[1], 0b0111111, 0b1111, imm12: Imm<12>[12])]
+        fn literal(U: Flag, imm12: Imm<12>) -> Decoded<Self> {
             let _ = (U, imm12);
             Ok(Self)
         }

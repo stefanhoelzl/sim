@@ -2,7 +2,7 @@
 //!
 //! The module holds the decoded field types, the shared helpers, the instructions with their encodings and
 //! emitters, and the decode tables computed at compile time (specs/planned/handler-tier/descriptions.md,
-//! translator.md).
+//! translator.md); the types of the encodings' fields are [`crate::fields`]'s.
 
 mod alu;
 mod arith;
@@ -13,7 +13,7 @@ mod data;
 mod dsp;
 mod dsp_multiply;
 mod emit;
-mod helpers;
+pub(crate) mod helpers;
 mod hints;
 mod logic;
 mod memory;
@@ -344,6 +344,8 @@ pub static TABLES: Tables<Armv8m> = Tables::new(
 );
 
 impl Isa for Armv8m {
+    type FieldKind = crate::fields::FieldKind;
+
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &ENTRIES;
 
     /// A first halfword below `0b11101` in its top five bits starts a 16-bit instruction, every other one a

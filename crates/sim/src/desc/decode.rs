@@ -9,6 +9,9 @@
 
 use core::marker::PhantomData;
 
+use super::field::EncodingField;
+use super::isa::Isa;
+
 /// Why an encoding doesn't decode to an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Decode {
@@ -61,27 +64,36 @@ impl Pattern {
     }
 }
 
-/// One encoding of an instruction: its name, its pattern, and its decode wrapper.
+/// One encoding of an instruction: its name, its pattern, its fields, and its decode wrapper.
 #[derive(Debug)]
-pub struct Encoding<I: 'static> {
+pub struct Encoding<I: Isa> {
     name: &'static str,
     pattern: Pattern,
+    fields: &'static [EncodingField<I>],
     decode: fn(u32) -> Decoded<Record<I>>,
 }
 
-impl<I> Encoding<I> {
-    /// The encoding `name` of `pattern`, decoded by `decode`.
+impl<I: Isa> Encoding<I> {
+    /// The encoding `name` of `pattern` and `fields`, decoded by `decode`.
     #[must_use]
     pub const fn new(
         name: &'static str,
         pattern: Pattern,
+        fields: &'static [EncodingField<I>],
         decode: fn(u32) -> Decoded<Record<I>>,
     ) -> Self {
         Self {
             name,
             pattern,
+            fields,
             decode,
         }
+    }
+
+    /// The fields, in pattern order.
+    #[must_use]
+    pub const fn fields(&self) -> &'static [EncodingField<I>] {
+        self.fields
     }
 
     /// The name, `T1` and so on.
@@ -107,13 +119,13 @@ impl<I> Encoding<I> {
 
 /// An instruction of the ISA `I`, type-erased: its name and its encodings.
 #[derive(Debug)]
-pub struct InstructionEntry<I: 'static> {
+pub struct InstructionEntry<I: Isa> {
     name: &'static str,
     encodings: &'static [Encoding<I>],
     isa: PhantomData<fn() -> I>,
 }
 
-impl<I> InstructionEntry<I> {
+impl<I: Isa> InstructionEntry<I> {
     /// The instruction `name` with its `encodings`.
     #[must_use]
     pub const fn new(name: &'static str, encodings: &'static [Encoding<I>]) -> Self {
@@ -139,20 +151,20 @@ impl<I> InstructionEntry<I> {
 
 /// One instance: its instruction and its length in bytes.
 #[derive(Debug)]
-pub struct Record<I: 'static> {
+pub struct Record<I: Isa> {
     entry: &'static InstructionEntry<I>,
     length: u32,
 }
 
-impl<I> Clone for Record<I> {
+impl<I: Isa> Clone for Record<I> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<I> Copy for Record<I> {}
+impl<I: Isa> Copy for Record<I> {}
 
-impl<I> Record<I> {
+impl<I: Isa> Record<I> {
     /// The instance of `entry`, `length` bytes long.
     #[must_use]
     pub const fn new(entry: &'static InstructionEntry<I>, length: u32) -> Self {

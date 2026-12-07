@@ -1,18 +1,27 @@
 //! An encoding's pattern, `#[encoding(parts...)]`: binary literals are fixed bits, their width from their digits;
-//! `name[width]` are fields. A pattern has 16 or 32 bits, and its decode function's parameters are its fields, by
-//! name and in order, each a `u32`.
+//! `name: Type[width]` is a field of the type `Type`, and a later `name[width]` joins more bits to it, in pattern
+//! order. A pattern has 16 or 32 bits, and its decode function's parameters are its fields, by name and in order,
+//! each of its field's type.
 
 use proc_macro2::{Span, TokenStream};
+use quote::ToTokens;
 use syn::parse::{ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::{FnArg, Ident, LitInt, Pat, Signature, Token, Type, bracketed};
 
-/// A field of a pattern.
+/// A field of a pattern: its name, its type, and its parts.
 pub(crate) struct Field {
     pub(crate) name: Ident,
-    pub(crate) width: u32,
-    /// The bit of the instruction its lowest bit is.
-    pub(crate) shift: u32,
+    pub(crate) ty: Type,
+    /// Each part's lowest bit in the instruction and its width, in pattern order.
+    pub(crate) parts: Vec<(u32, u32)>,
+}
+
+impl Field {
+    /// The width: the sum of the parts'.
+    pub(crate) fn width(&self) -> u32 {
+        self.parts.iter().map(|&(_, width)| width).sum()
+    }
 }
 
 /// A pattern: its width, its fixed bits and their values, and its fields.
@@ -25,8 +34,15 @@ pub(crate) struct Pattern {
 
 /// One part of a pattern.
 enum Part {
-    Fixed { value: u32, width: u32 },
-    Field { name: Ident, width: u32 },
+    Fixed {
+        value: u32,
+        width: u32,
+    },
+    Field {
+        name: Ident,
+        ty: Option<Box<Type>>,
+        width: u32,
+    },
 }
 
 fn err<T>(span: Span, message: impl core::fmt::Display) -> syn::Result<T> {
@@ -49,11 +65,21 @@ fn fixed(lit: &LitInt) -> syn::Result<Part> {
     Ok(Part::Fixed { value, width })
 }
 
-/// A field: `name[width]`.
+/// A field's part: `name: Type[width]`, or `name[width]` for a later part.
 fn field(input: ParseStream<'_>, name: Ident) -> syn::Result<Part> {
-    let message = "a field is `name[width]`, fixed bits a binary literal `0b...`";
+    let ty = if input.peek(Token![:]) {
+        let ty = input
+            .parse::<Token![:]>()
+            .and_then(|_| input.parse::<Type>())?;
+        Some(Box::new(ty))
+    } else {
+        None
+    };
     if !input.peek(syn::token::Bracket) {
-        return err(name.span(), message);
+        return err(
+            name.span(),
+            "a field is `name: Type[width]`, a later part of it `name[width]`, fixed bits a binary literal `0b...`",
+        );
     }
     let content;
     bracketed!(content in input);
@@ -62,7 +88,7 @@ fn field(input: ParseStream<'_>, name: Ident) -> syn::Result<Part> {
     if !(1..=32).contains(&width) {
         return err(name.span(), "a field is 1 to 32 bits wide");
     }
-    Ok(Part::Field { name, width })
+    Ok(Part::Field { name, ty, width })
 }
 
 fn parts(input: ParseStream<'_>) -> syn::Result<Vec<Part>> {
@@ -79,6 +105,37 @@ fn parts(input: ParseStream<'_>) -> syn::Result<Vec<Part>> {
         }
     }
     Ok(parts)
+}
+
+/// Adds the part `name` of `width` bits at `shift` to `fields`: a new field with its type, or a later part of one.
+fn add(
+    fields: &mut Vec<Field>,
+    (name, ty): (Ident, Option<Box<Type>>),
+    shift: u32,
+    width: u32,
+) -> syn::Result<()> {
+    let earlier = fields.iter_mut().find(|f| f.name == name);
+    match (earlier, ty) {
+        (None, Some(ty)) => fields.push(Field {
+            name,
+            ty: *ty,
+            parts: vec![(shift, width)],
+        }),
+        (Some(field), None) => field.parts.push((shift, width)),
+        (None, None) => {
+            return err(
+                name.span(),
+                format!("the first part of the field `{name}` has its type: `{name}: Type[width]`"),
+            );
+        }
+        (Some(_), Some(ty)) => {
+            return err(
+                ty.span(),
+                format!("a later part of the field `{name}` has no type: `{name}[width]`"),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The pattern of the encoding `name`, from the attribute's tokens.
@@ -110,22 +167,22 @@ pub(crate) fn parse(attr: TokenStream, name: &Ident) -> syn::Result<Pattern> {
                 pattern.mask |= (u32::MAX >> (32 - width)) << shift;
                 pattern.value |= value << shift;
             }
-            Part::Field { name, width } => {
+            Part::Field { name, ty, width } => {
                 shift -= width;
-                if pattern.fields.iter().any(|f| f.name == name) {
-                    return err(
-                        name.span(),
-                        format!("the field `{name}` appears twice in the pattern"),
-                    );
-                }
-                pattern.fields.push(Field { name, width, shift });
+                add(&mut pattern.fields, (name, ty), shift, width)?;
             }
         }
     }
     Ok(pattern)
 }
 
-/// Checks that the parameters of `sig` are the fields of `pattern`, by name and in order, each a `u32`; their names.
+/// A type's text without spaces: `Imm<5>`.
+pub(crate) fn text(ty: &Type) -> String {
+    ty.to_token_stream().to_string().replace(' ', "")
+}
+
+/// Checks that the parameters of `sig` are the fields of `pattern`, by name and in order, each of its field's type;
+/// their names.
 pub(crate) fn check_parameters<'s>(
     pattern: &Pattern,
     sig: &'s Signature,
@@ -141,8 +198,16 @@ pub(crate) fn check_parameters<'s>(
         let Pat::Ident(name) = &*typed.pat else {
             return err(typed.pat.span(), "a field parameter is an identifier");
         };
-        if !matches!(&*typed.ty, Type::Path(p) if p.path.is_ident("u32")) {
-            return err(typed.ty.span(), "a field parameter is a `u32`");
+        let field = pattern.fields.iter().find(|f| f.name == name.ident);
+        if let Some(field) = field.filter(|f| text(&f.ty) != text(&typed.ty)) {
+            return err(
+                typed.ty.span(),
+                format!(
+                    "the parameter `{}` has its field's type `{}`",
+                    field.name,
+                    text(&field.ty)
+                ),
+            );
         }
         names.push(&name.ident);
     }

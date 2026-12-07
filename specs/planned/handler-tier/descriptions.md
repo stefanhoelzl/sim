@@ -36,8 +36,11 @@ test ISA. Done when the conformance cases and the sixteen instructions' L1 vecto
 - `#[instruction(isa = I)]` on an instruction struct's `impl`: collects `#[ir] fn operation(&self, isa: &I)` and
   every `#[encoding]` function, implements `Instruction`, checks every encoding returns `Self`.
 - `#[encoding(parts...)]` on a decode function: binary literals are fixed bits (width from their digits),
-  `name[width]` fields; checks 16 or 32 bits and that the parameters are the fields by name and order; it emits the
-  `expect`s for `too_many_arguments` and `non_snake_case` (DDI0553's field names), with their reasons.
+  `name: Type[width]` fields, a later `name[width]` joining more bits to its field in pattern order
+  (specs/planned/hw-oracle/typed-fields.md); `Type` implements `sim::desc::Field<I, W>` for the ISA `I` and the
+  field's width `W`, and gives the field's value and its kind, one of `Isa::FieldKind`; it checks 16 or 32 bits and
+  that the parameters are the fields by name, order, and type; it emits the `expect`s for `too_many_arguments` and
+  `non_snake_case` (DDI0553's field names), with their reasons.
 - `#[ir]` on a function or method: its body becomes IR. Supported, one way each: `let` (tuples, `mut`), assignment,
   `if`/`else` as statement and expression, `for` with literal bounds (unrolled), the operators, calls of `#[ir]`
   functions and of IR arguments (`operation()`), `self` and `isa` fields, `isa.state.x` read and assigned (state ops),

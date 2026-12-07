@@ -4,7 +4,8 @@
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 use sim::memory::{Align, Width};
 
-use super::helpers::{LR, low, not_sp_or_pc};
+use super::helpers::LR;
+use crate::fields::{Base, Flag, Imm, Index, Register, ShouldBe, Src, Target};
 use crate::translate::{Effects, Emitter, Extend, Interworking, Mark, Offset};
 use crate::{Armv8m, CostClass, Exception, Unpredictable};
 
@@ -40,14 +41,15 @@ impl Blx {
         CostClass::Branch
     }
 
-    #[encoding(0b010001111, Rm[4], NS[1], z[2])]
-    fn t1(Rm: u32, NS: u32, z: u32) -> Decoded<Self> {
+    #[encoding(0b010001111, Rm: Target[4], NS: Flag[1], z: ShouldBe<0b00>[2])]
+    fn t1(Rm: Target, NS: Flag, z: ShouldBe<0b00>) -> Decoded<Self> {
         let _ = z;
-        if NS == 1 {
+        if NS.is_set() {
             return Err(Decode::Undefined);
         }
-        let [m] = not_sp_or_pc([Rm])?;
-        Ok(Self { m })
+        Ok(Self {
+            m: Rm.not_sp_or_pc()?,
+        })
     }
 }
 
@@ -81,12 +83,12 @@ impl Cbz {
         CostClass::Branch
     }
 
-    #[encoding(0b1011, op[1], 0b0, i[1], 0b1, imm5[5], Rn[3])]
-    fn t1(op: u32, i: u32, imm5: u32, Rn: u32) -> Decoded<Self> {
+    #[encoding(0b1011, op: Flag[1], 0b0, imm6: Imm<6>[1], 0b1, imm6[5], Rn: Src<3>[3])]
+    fn t1(op: Flag, imm6: Imm<6>, Rn: Src<3>) -> Decoded<Self> {
         Ok(Self {
-            n: low(Rn),
-            imm32: i << 6 | imm5 << 1,
-            nonzero: op == 1,
+            n: Rn.reg(),
+            imm32: imm6.value() << 1,
+            nonzero: op.is_set(),
         })
     }
 }
@@ -131,17 +133,16 @@ impl Tbb {
     }
 
     /// `n` 13 and `m IN {13,15}` are UNPREDICTABLE.
-    #[encoding(0b111010001101, Rn[4], z[8], 0b000, H[1], Rm[4])]
-    fn t1(Rn: u32, z: u32, H: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111010001101, Rn: Base<4>[4], z: ShouldBe<0b1111_0000>[8], 0b000, H: Flag[1], Rm: Index<4>[4])]
+    fn t1(Rn: Base<4>, z: ShouldBe<0b1111_0000>, H: Flag, Rm: Index<4>) -> Decoded<Self> {
         let _ = z;
-        if Rn == 13 {
+        if Rn.number() == 13 {
             return Err(Decode::Unpredictable);
         }
-        let [m] = not_sp_or_pc([Rm])?;
         Ok(Self {
-            n: Reg::new(Rn),
-            m,
-            halfwords: H == 1,
+            n: Rn.reg(),
+            m: Rm.not_sp_or_pc()?,
+            halfwords: H.is_set(),
         })
     }
 }
@@ -171,8 +172,8 @@ impl Nop {
         Ok(Self)
     }
 
-    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000000)]
-    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+    #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000000)]
+    fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
         let _ = (z1, z2, z3);
         Ok(Self)
     }
@@ -202,8 +203,8 @@ impl Bkpt {
         CostClass::Exception
     }
 
-    #[encoding(0b10111110, imm8[8])]
-    fn t1(imm8: u32) -> Decoded<Self> {
+    #[encoding(0b10111110, imm8: Imm<8>[8])]
+    fn t1(imm8: Imm<8>) -> Decoded<Self> {
         let _ = imm8;
         Ok(Self)
     }
@@ -233,14 +234,14 @@ impl Udf {
         CostClass::Exception
     }
 
-    #[encoding(0b11011110, imm8[8])]
-    fn t1(imm8: u32) -> Decoded<Self> {
+    #[encoding(0b11011110, imm8: Imm<8>[8])]
+    fn t1(imm8: Imm<8>) -> Decoded<Self> {
         let _ = imm8;
         Ok(Self)
     }
 
-    #[encoding(0b111101111111, imm4[4], 0b1010, imm12[12])]
-    fn t2(imm4: u32, imm12: u32) -> Decoded<Self> {
+    #[encoding(0b111101111111, imm4: Imm<4>[4], 0b1010, imm12: Imm<12>[12])]
+    fn t2(imm4: Imm<4>, imm12: Imm<12>) -> Decoded<Self> {
         let _ = (imm4, imm12);
         Ok(Self)
     }

@@ -16,7 +16,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::not_sp_or_pc;
+use crate::fields::{Dst, Flag, Imm, MsrMask, Opaque, Register, ShouldBe, Src, SysM};
 use crate::translate::field;
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Flags, Mark, Rd, Writes};
 use crate::{Armv8m, CostClass, Exception, ExecutionState, Unpredictable};
@@ -75,7 +75,8 @@ enum Special {
 }
 
 impl Special {
-    fn new(sysm: u32) -> Decoded<Self> {
+    fn new(sysm: SysM) -> Decoded<Self> {
+        let sysm = sysm.value();
         Ok(match sysm {
             0..=3 | 5..=7 => Self::Xpsr(sysm),
             8 => Self::Msp,
@@ -141,12 +142,17 @@ impl Mrs {
     }
 
     /// `d IN {13,15}` UNPREDICTABLE.
-    #[encoding(0b11110011111, z1[1], z2[4], 0b10, z3[1], 0b0, Rd[4], SYSm[8])]
-    fn t1(z1: u32, z2: u32, z3: u32, Rd: u32, SYSm: u32) -> Decoded<Self> {
+    #[encoding(0b11110011111, z1: ShouldBe<0>[1], z2: ShouldBe<0b1111>[4], 0b10, z3: ShouldBe<0>[1], 0b0, Rd: Dst<4>[4], SYSm: SysM[8])]
+    fn t1(
+        z1: ShouldBe<0>,
+        z2: ShouldBe<0b1111>,
+        z3: ShouldBe<0>,
+        Rd: Dst<4>,
+        SYSm: SysM,
+    ) -> Decoded<Self> {
         let _ = (z1, z2, z3);
-        let [d] = not_sp_or_pc([Rd])?;
         Ok(Self {
-            d,
+            d: Rd.not_sp_or_pc()?,
             reg: Special::new(SYSm)?,
         })
     }
@@ -273,15 +279,22 @@ impl Msr {
     }
 
     /// `mask` 00, or other than 10 with `SYSm` above 3, UNPREDICTABLE, and `n IN {13,15}`.
-    #[encoding(0b11110011100, z1[1], Rn[4], 0b10, z2[1], 0b0, mask[2], z3[2], SYSm[8])]
-    fn t1(z1: u32, Rn: u32, z2: u32, mask: u32, z3: u32, SYSm: u32) -> Decoded<Self> {
+    #[encoding(0b11110011100, z1: ShouldBe<0>[1], Rn: Src<4>[4], 0b10, z2: ShouldBe<0>[1], 0b0, mask: MsrMask[2], z3: ShouldBe<0b00>[2], SYSm: SysM[8])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        z2: ShouldBe<0>,
+        mask: MsrMask,
+        z3: ShouldBe<0b00>,
+        SYSm: SysM,
+    ) -> Decoded<Self> {
         let _ = (z1, z2, z3);
-        if mask == 0 || (mask != 0b10 && SYSm > 3) {
+        let mask = mask.value();
+        if mask == 0 || (mask != 0b10 && SYSm.value() > 3) {
             return Err(Decode::Unpredictable);
         }
-        let [n] = not_sp_or_pc([Rn])?;
         Ok(Self {
-            n,
+            n: Rn.not_sp_or_pc()?,
             reg: Special::new(SYSm)?,
             mask,
         })
@@ -475,16 +488,16 @@ impl Cps {
     }
 
     /// Neither I nor F is CONSTRAINED UNPREDICTABLE [DDI0553 rB.z §C2.4.43 p.606].
-    #[encoding(0b10110110011, im[1], z[2], I[1], F[1])]
-    fn t1(im: u32, z: u32, I: u32, F: u32) -> Decoded<Self> {
+    #[encoding(0b10110110011, im: Flag[1], z: ShouldBe<0b00>[2], I: Flag[1], F: Flag[1])]
+    fn t1(im: Flag, z: ShouldBe<0b00>, I: Flag, F: Flag) -> Decoded<Self> {
         let _ = z;
-        if I == 0 && F == 0 {
+        if !I.is_set() && !F.is_set() {
             return Err(Decode::Unpredictable);
         }
         Ok(Self {
-            disable: im == 1,
-            i: I == 1,
-            f: F == 1,
+            disable: im.is_set(),
+            i: I.is_set(),
+            f: F.is_set(),
         })
     }
 }
@@ -520,8 +533,8 @@ impl Svc {
         CostClass::Exception
     }
 
-    #[encoding(0b11011111, imm8[8])]
-    fn t1(imm8: u32) -> Decoded<Self> {
+    #[encoding(0b11011111, imm8: Imm<8>[8])]
+    fn t1(imm8: Imm<8>) -> Decoded<Self> {
         let _ = imm8;
         Ok(Self)
     }
@@ -554,8 +567,8 @@ impl Sev {
         Ok(Self)
     }
 
-    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000100)]
-    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+    #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000100)]
+    fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
         let _ = (z1, z2, z3);
         Ok(Self)
     }
@@ -597,8 +610,8 @@ impl Wfe {
         Ok(Self)
     }
 
-    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000010)]
-    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+    #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000010)]
+    fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
         let _ = (z1, z2, z3);
         Ok(Self)
     }
@@ -632,8 +645,8 @@ impl Wfi {
         Ok(Self)
     }
 
-    #[encoding(0b111100111010, z1[4], 0b10, z2[1], 0b0, z3[1], 0b000, 0b00000011)]
-    fn t2(z1: u32, z2: u32, z3: u32) -> Decoded<Self> {
+    #[encoding(0b111100111010, z1: ShouldBe<0b1111>[4], 0b10, z2: ShouldBe<0>[1], 0b0, z3: ShouldBe<0>[1], 0b000, 0b00000011)]
+    fn t2(z1: ShouldBe<0b1111>, z2: ShouldBe<0>, z3: ShouldBe<0>) -> Decoded<Self> {
         let _ = (z1, z2, z3);
         Ok(Self)
     }
@@ -665,18 +678,18 @@ impl Nocp {
     /// `0x2001_6482`, specs/planned/hw-oracle/spikes/runner.md]. The board deviates from DDI0553's order, whose decode
     /// of these words runs `CheckCPDecodeFaults` (a NOCP without a coprocessor) before its UNDEFINED [DDI0553 rB.z
     /// §C2.3.1 p.489, §C2.4.215 p.893].
-    #[encoding(0b111, o[1], 0b110, b[1], rest[8], hw2[16])]
-    fn t1(o: u32, b: u32, rest: u32, hw2: u32) -> Decoded<Self> {
+    #[encoding(0b111, o: Opaque<1>[1], 0b110, b: Opaque<1>[1], rest: Opaque<8>[8], hw2: Opaque<16>[16])]
+    fn t1(o: Opaque<1>, b: Opaque<1>, rest: Opaque<8>, hw2: Opaque<16>) -> Decoded<Self> {
         let _ = (o, hw2);
-        if b == 0 && rest & 0xE0 == 0 {
+        if b.value() == 0 && rest.value() & 0xE0 == 0 {
             return Err(Decode::Undefined);
         }
         Ok(Self)
     }
 
     /// `hw1[9:8]` 10.
-    #[encoding(0b111, o[1], 0b1110, rest[8], hw2[16])]
-    fn t2(o: u32, rest: u32, hw2: u32) -> Decoded<Self> {
+    #[encoding(0b111, o: Opaque<1>[1], 0b1110, rest: Opaque<8>[8], hw2: Opaque<16>[16])]
+    fn t2(o: Opaque<1>, rest: Opaque<8>, hw2: Opaque<16>) -> Decoded<Self> {
         let _ = (o, rest, hw2);
         Ok(Self)
     }

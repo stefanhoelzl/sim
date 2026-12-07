@@ -3,8 +3,12 @@
 use super::decode::InstructionEntry;
 use crate::memory::Width;
 
-/// A described instruction set: its instructions and the length of an instruction.
+/// A described instruction set: its instructions, the kinds of its fields, and the length of an instruction.
 pub trait Isa: Sized + 'static {
+    /// What a field of an encoding holds, as the ISA names it: the [`Field::KIND`](super::Field::KIND) of each of
+    /// its field types.
+    type FieldKind: Copy + core::fmt::Debug + 'static;
+
     /// Every instruction, as `#[instruction]` gives its entry.
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>];
 

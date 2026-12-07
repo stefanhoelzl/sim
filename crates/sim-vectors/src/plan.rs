@@ -28,6 +28,8 @@ mod cover;
 mod others;
 mod tree;
 mod triples;
+#[cfg(test)]
+pub(crate) mod typed;
 pub(crate) mod values;
 
 use crate::cases::{Case, Class, Position, allowed};

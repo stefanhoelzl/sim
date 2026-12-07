@@ -33,6 +33,7 @@ use sim_test_support as _;
 
 mod costs;
 pub mod descriptions;
+pub mod fields;
 mod it;
 mod reset;
 mod state;

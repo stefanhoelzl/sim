@@ -11,19 +11,20 @@ use sim::__private::enc::Scale;
 use sim::desc::{Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
 use super::emit::product;
-use super::helpers::not_sp_or_pc;
+use crate::fields::{Dst, Register, ShouldBe, Src, SrcDst};
 use crate::translate::{Effects, Emitter, lea_index};
 use crate::{Armv8m, CostClass, Unpredictable};
 
 /// The registers of MLA and MLS: `d IN {13,15} || n IN {13,15} || m IN {13,15}` is UNPREDICTABLE, and so is `a` 13
 /// (MLA) or `a IN {13,15}` (MLS, whose `a` of 15 has no SEE) [DDI0553 rB.z §C2.4.117 p.738, §C2.4.118 p.740].
 fn accumulating(
-    rd: u32,
-    rn: u32,
-    rm: u32,
-    ra: u32,
+    rd: Dst<4>,
+    rn: Src<4>,
+    rm: Src<4>,
+    ra: Src<4>,
 ) -> Decoded<(RegNotPc, RegNotPc, RegNotPc, RegNotPc)> {
-    let [d, n, m, a] = not_sp_or_pc([rd, rn, rm, ra])?;
+    let (d, n) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?);
+    let (m, a) = (rm.not_sp_or_pc()?, ra.not_sp_or_pc()?);
     Ok((d, n, m, a))
 }
 
@@ -57,8 +58,8 @@ impl Mla {
     }
 
     /// Ra 15 is MUL, the more specific pattern.
-    #[encoding(0b111110110000, Rn[4], Ra[4], Rd[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110000, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         let (d, n, m, a) = accumulating(Rd, Rn, Rm, Ra)?;
         Ok(Self { d, n, m, a })
     }
@@ -96,8 +97,8 @@ impl Mls {
         CostClass::MultiplyAccumulate
     }
 
-    #[encoding(0b111110110000, Rn[4], Ra[4], Rd[4], 0b0001, Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110000, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b0001, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         let (d, n, m, a) = accumulating(Rd, Rn, Rm, Ra)?;
         Ok(Self { d, n, m, a })
     }
@@ -118,14 +119,15 @@ pub(crate) struct Long {
 impl Long {
     /// The registers of the encoding: any of 13 or 15 is UNPREDICTABLE, `RdHi` = `RdLo` the case
     /// [`Unpredictable::SameRdLoRdHi`] [DDI0553 rB.z §C2.4.269 p.983].
-    fn new(rd_lo: u32, rd_hi: u32, rn: u32, rm: u32) -> Decoded<Self> {
-        let [lo, hi, n, m] = not_sp_or_pc([rd_lo, rd_hi, rn, rm])?;
+    fn new(rd_lo: impl Register, rd_hi: impl Register, rn: Src<4>, rm: Src<4>) -> Decoded<Self> {
+        let (lo, hi) = (rd_lo.not_sp_or_pc()?, rd_hi.not_sp_or_pc()?);
+        let (n, m) = (rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             lo,
             hi,
             n,
             m,
-            case: (rd_lo == rd_hi).then_some(Unpredictable::SameRdLoRdHi),
+            case: (rd_lo.number() == rd_hi.number()).then_some(Unpredictable::SameRdLoRdHi),
         })
     }
 
@@ -185,8 +187,8 @@ impl Umull {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111010, Rn[4], RdLo[4], RdHi[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111010, Rn: Src<4>[4], RdLo: Dst<4>[4], RdHi: Dst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: Dst<4>, RdHi: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         Long::new(RdLo, RdHi, Rn, Rm).map(Self)
     }
 }
@@ -210,8 +212,8 @@ impl Umlal {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111110, Rn[4], RdLo[4], RdHi[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111110, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: SrcDst<4>, RdHi: SrcDst<4>, Rm: Src<4>) -> Decoded<Self> {
         Long::new(RdLo, RdHi, Rn, Rm).map(Self)
     }
 }
@@ -235,8 +237,8 @@ impl Smull {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111000, Rn[4], RdLo[4], RdHi[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111000, Rn: Src<4>[4], RdLo: Dst<4>[4], RdHi: Dst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: Dst<4>, RdHi: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         Long::new(RdLo, RdHi, Rn, Rm).map(Self)
     }
 }
@@ -260,8 +262,8 @@ impl Smlal {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111100, Rn[4], RdLo[4], RdHi[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111100, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: SrcDst<4>, RdHi: SrcDst<4>, Rm: Src<4>) -> Decoded<Self> {
         Long::new(RdLo, RdHi, Rn, Rm).map(Self)
     }
 }
@@ -276,8 +278,8 @@ pub(crate) struct Divide {
 
 impl Divide {
     /// The registers: any of 13 or 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.260 p.972].
-    fn new(rd: u32, rn: u32, rm: u32) -> Decoded<Self> {
-        let [d, n, m] = not_sp_or_pc([rd, rn, rm])?;
+    fn new(rd: Dst<4>, rn: Src<4>, rm: Src<4>) -> Decoded<Self> {
+        let (d, n, m) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             d,
             n: n.into(),
@@ -338,8 +340,8 @@ impl Udiv {
         CostClass::Divide
     }
 
-    #[encoding(0b111110111011, Rn[4], z[4], Rd[4], 0b1111, Rm[4])]
-    fn t1(Rn: u32, z: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111011, Rn: Src<4>[4], z: ShouldBe<0b1111>[4], Rd: Dst<4>[4], 0b1111, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, z: ShouldBe<0b1111>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Divide::new(Rd, Rn, Rm).map(Self)
     }
@@ -364,8 +366,8 @@ impl Sdiv {
         CostClass::Divide
     }
 
-    #[encoding(0b111110111001, Rn[4], z[4], Rd[4], 0b1111, Rm[4])]
-    fn t1(Rn: u32, z: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111001, Rn: Src<4>[4], z: ShouldBe<0b1111>[4], Rd: Dst<4>[4], 0b1111, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, z: ShouldBe<0b1111>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Divide::new(Rd, Rn, Rm).map(Self)
     }

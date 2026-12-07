@@ -6,7 +6,7 @@
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use super::bits::{Ext, Source};
-use super::helpers::{not_pc, not_sp_or_pc};
+use crate::fields::{Dst, Flag, Register, Rotate, ShouldBe, Src};
 use crate::translate::{Effects, Emitter, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass};
 
@@ -25,22 +25,22 @@ impl Halves {
     /// The registers of the encoding: `d`, `n`, `m` 13 or 15, or `a` 13, UNPREDICTABLE [DDI0553 rB.z §C2.4.187
     /// p.852]; N and M select the top halves.
     fn new(
-        rd: u32,
-        (rn, rm, ra): (u32, u32, Option<u32>),
-        n_high: u32,
-        m_high: u32,
+        rd: Dst<4>,
+        (rn, rm, ra): (Src<4>, Src<4>, Option<Src<4>>),
+        n_high: Flag,
+        m_high: Flag,
     ) -> Decoded<Self> {
-        if ra == Some(13) {
+        if ra.is_some_and(|a| a.number() == 13) {
             return Err(Decode::Unpredictable);
         }
-        let [d, n, m] = not_sp_or_pc([rd, rn, rm])?;
+        let (d, n, m) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             d,
             n,
             m,
-            a: ra.map(not_pc).transpose()?,
-            n_high: n_high == 1,
-            m_high: m_high == 1,
+            a: ra.map(Register::not_pc).transpose()?,
+            n_high: n_high.is_set(),
+            m_high: m_high.is_set(),
         })
     }
 
@@ -102,8 +102,8 @@ impl Smulxy {
         CostClass::Multiply
     }
 
-    #[encoding(0b111110110001, Rn[4], 0b1111, Rd[4], 0b00, N[1], M[1], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, N: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110001, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b00, N: Flag[1], M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, N: Flag, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         Halves::new(Rd, (Rn, Rm, None), N, M).map(Self)
     }
 }
@@ -128,8 +128,8 @@ impl Smlaxy {
     }
 
     /// Ra 15 is SMULBB, the more specific pattern.
-    #[encoding(0b111110110001, Rn[4], Ra[4], Rd[4], 0b00, N[1], M[1], Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, N: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110001, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b00, N: Flag[1], M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, N: Flag, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         Halves::new(Rd, (Rn, Rm, Some(Ra)), N, M).map(Self)
     }
 }
@@ -154,8 +154,8 @@ impl Uxtab {
     }
 
     /// Rn 15 is UXTB, the more specific pattern.
-    #[encoding(0b11111010, 0b0101, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0101, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
@@ -181,8 +181,8 @@ impl Uxtah {
     }
 
     /// Rn 15 is UXTH, the more specific pattern.
-    #[encoding(0b11111010, 0b0001, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0001, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
@@ -208,8 +208,8 @@ impl Sxtab {
     }
 
     /// Rn 15 is SXTB, the more specific pattern.
-    #[encoding(0b11111010, 0b0100, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0100, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }
@@ -235,8 +235,8 @@ impl Sxtah {
     }
 
     /// Rn 15 is SXTH, the more specific pattern.
-    #[encoding(0b11111010, 0b0000, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0000, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::adding(Rn, Rd, (rotate, Rm)).map(Self)
     }

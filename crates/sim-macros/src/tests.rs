@@ -40,14 +40,14 @@ fn expand_encoding(pattern: TokenStream, item: TokenStream) -> syn::Result<Token
 fn fixed_bits_are_a_binary_literal() {
     let message = "fixed bits are a binary literal `0b...`";
     for pattern in [
-        quote!(0x1F, Rd[11]),
-        quote!(5, Rd[13]),
-        quote!(0b01u8, Rd[14]),
+        quote!(0x1F, Rd: Reg[11]),
+        quote!(5, Rd: Reg[13]),
+        quote!(0b01u8, Rd: Reg[14]),
     ] {
         let out = expand_encoding(
             pattern,
             quote!(
-                fn t1(Rd: u32) -> Decoded<Self> {
+                fn t1(Rd: Reg) -> Decoded<Self> {
                     todo!()
                 }
             ),
@@ -57,27 +57,27 @@ fn fixed_bits_are_a_binary_literal() {
 }
 
 #[test]
-fn a_field_is_a_name_and_its_width() {
+fn a_field_is_a_name_its_type_and_its_width() {
     let out = expand_encoding(
-        quote!(0b0001110, Rd, imm[6]),
+        quote!(0b0001110, Rd, imm: Imm[6]),
         quote!(
-            fn t1(Rd: u32, imm: u32) -> Decoded<Self> {
+            fn t1(Rd: Reg, imm: Imm) -> Decoded<Self> {
                 todo!()
             }
         ),
     );
     assert_eq!(
         error(out),
-        "a field is `name[width]`, fixed bits a binary literal `0b...`"
+        "a field is `name: Type[width]`, a later part of it `name[width]`, fixed bits a binary literal `0b...`"
     );
 }
 
 #[test]
 fn a_field_is_1_to_32_bits_wide() {
     let out = expand_encoding(
-        quote!(0b0001110000000000, Rd[0]),
+        quote!(0b0001110000000000, Rd: Reg[0]),
         quote!(
-            fn t1(Rd: u32) -> Decoded<Self> {
+            fn t1(Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
@@ -88,9 +88,9 @@ fn a_field_is_1_to_32_bits_wide() {
 #[test]
 fn a_pattern_has_16_or_32_bits() {
     let out = expand_encoding(
-        quote!(0b001110, imm3[3], Rn[3], Rd[3], imm16[16]),
+        quote!(0b001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3], imm16: Imm[16]),
         quote!(
-            fn t1(imm3: u32, Rn: u32, Rd: u32, imm16: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm, Rn: Reg, Rd: Reg, imm16: Imm) -> Decoded<Self> {
                 todo!()
             }
         ),
@@ -102,16 +102,35 @@ fn a_pattern_has_16_or_32_bits() {
 }
 
 #[test]
-fn a_field_appears_once_in_a_pattern() {
+fn the_first_part_of_a_field_has_its_type() {
     let out = expand_encoding(
-        quote!(0b0001110000, Rn[3], Rn[3]),
+        quote!(0b0001110000, Rn[3], Rd: Reg[3]),
         quote!(
-            fn t1(Rn: u32) -> Decoded<Self> {
+            fn t1(Rn: Reg, Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
     );
-    assert_eq!(error(out), "the field `Rn` appears twice in the pattern");
+    assert_eq!(
+        error(out),
+        "the first part of the field `Rn` has its type: `Rn: Type[width]`"
+    );
+}
+
+#[test]
+fn a_later_part_of_a_field_has_no_type() {
+    let out = expand_encoding(
+        quote!(0b0001110000, Rn: Reg[3], Rn: Reg[3]),
+        quote!(
+            fn t1(Rn: Reg) -> Decoded<Self> {
+                todo!()
+            }
+        ),
+    );
+    assert_eq!(
+        error(out),
+        "a later part of the field `Rn` has no type: `Rn[width]`"
+    );
 }
 
 #[test]
@@ -119,60 +138,65 @@ fn the_parameters_are_the_fields_by_name_and_order() {
     let message = "the parameters are the pattern's fields in order: `imm3, Rn, Rd`";
     for item in [
         quote!(
-            fn t1(imm3: u32, Rd: u32, Rn: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm, Rd: Reg, Rn: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
         quote!(
-            fn t1(imm3: u32, Rn: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm, Rn: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
         quote!(
-            fn t1(imm3: u32, Rn: u32, Rd: u32, x: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm, Rn: Reg, Rd: Reg, x: Imm) -> Decoded<Self> {
                 todo!()
             }
         ),
         quote!(
-            fn t1(imm3: u32, Rm: u32, Rd: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm, Rm: Reg, Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
     ] {
-        let out = expand_encoding(quote!(0b0001110, imm3[3], Rn[3], Rd[3]), item);
+        let out = expand_encoding(
+            quote!(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3]),
+            item,
+        );
         assert_eq!(error(out), message);
     }
 }
 
 #[test]
-fn a_field_parameter_is_an_identifier_of_type_u32() {
-    let pattern = quote!(0b0001110, imm3[3], Rn[3], Rd[3]);
+fn a_field_parameter_is_an_identifier_of_its_fields_type() {
+    let pattern = quote!(0b0001110, imm3: Imm<3>[3], Rn: Reg[3], Rd: Reg[3]);
     let out = expand_encoding(
         pattern.clone(),
         quote!(
-            fn t1(imm3: u8, Rn: u32, Rd: u32) -> Decoded<Self> {
+            fn t1(imm3: Imm<4>, Rn: Reg, Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
     );
-    assert_eq!(error(out), "a field parameter is a `u32`");
+    assert_eq!(
+        error(out),
+        "the parameter `imm3` has its field's type `Imm<3>`"
+    );
     let out = expand_encoding(
         pattern,
         quote!(
-            fn t1((imm3, Rn): (u32, u32), Rd: u32) -> Decoded<Self> {
+            fn t1((imm3, Rn): (Imm<3>, Reg), Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
     );
     assert_eq!(error(out), "a field parameter is an identifier");
 }
-
 #[test]
 fn an_encoding_takes_no_self() {
     let out = expand_encoding(
-        quote!(0b0001110, imm3[3], Rn[3], Rd[3]),
+        quote!(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3]),
         quote!(
-            fn t1(&self, imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
+            fn t1(&self, imm3: Imm, Rn: Reg, Rd: Reg) -> Decoded<Self> {
                 todo!()
             }
         ),
@@ -186,7 +210,7 @@ fn an_encoding_takes_no_self() {
 #[test]
 fn an_encoding_is_on_a_decode_function() {
     let out = expand_encoding(
-        quote!(0b0001110, imm9[9]),
+        quote!(0b0001110, imm9: Imm[9]),
         quote!(
             const T1: u32 = 0;
         ),
@@ -198,10 +222,19 @@ fn an_encoding_is_on_a_decode_function() {
 fn an_encoding_expects_the_lints_its_field_names_and_count_raise() {
     let out = expanded(expand_encoding(
         quote!(
-            0b11110, i[1], 0b0, 0b1000, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8]
+            0b11101011000, S: Flag[1], Rn: Reg[4], z: Zero[1], imm5: Amount[3], Rd: Reg[4], imm5[2],
+            sr_type: Shift[2], Rm: Reg[4]
         ),
         quote!(
-            fn t3(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
+            fn t3(
+                S: Flag,
+                Rn: Reg,
+                z: Zero,
+                imm5: Amount,
+                Rd: Reg,
+                sr_type: Shift,
+                Rm: Reg,
+            ) -> Decoded<Self> {
                 todo!()
             }
         ),
@@ -209,9 +242,9 @@ fn an_encoding_expects_the_lints_its_field_names_and_count_raise() {
     assert!(out.contains("clippy :: too_many_arguments"), "{out}");
     assert!(out.contains("non_snake_case"), "{out}");
     let out = expanded(expand_encoding(
-        quote!(0b00110, rdn[3], imm8[8]),
+        quote!(0b00110, rdn: Reg[3], imm8: Imm[8]),
         quote!(
-            fn t2(rdn: u32, imm8: u32) -> Decoded<Self> {
+            fn t2(rdn: Reg, imm8: Imm) -> Decoded<Self> {
                 todo!()
             }
         ),
@@ -238,8 +271,8 @@ fn translation() -> TokenStream {
 /// A valid encoding.
 fn t1() -> TokenStream {
     quote! {
-        #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
-        fn t1(imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
+        #[encoding(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+        fn t1(imm3: Imm, Rn: Reg, Rd: Reg) -> Decoded<Self> {
             Ok(Self { d: RegNotPc::new(Rd).ok_or(Decode::Unpredictable)?, n: Reg::new(Rn), imm32: imm3 })
         }
     }
@@ -304,8 +337,8 @@ fn every_encoding_returns_self() {
     for output in [quote!(), quote!(-> Decoded<AddReg>), quote!(-> Self)] {
         let out = expand_instruction(add_imm(quote! {
             #tr
-            #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
-            fn t1(imm3: u32, Rn: u32, Rd: u32) #output { todo!() }
+            #[encoding(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+            fn t1(imm3: Imm, Rn: Reg, Rd: Reg) #output { todo!() }
         }));
         assert_eq!(error(out), message, "{output}");
     }
@@ -358,12 +391,12 @@ fn an_instruction_implements_instruction_with_its_entry() {
 }
 
 #[test]
-fn an_encodings_wrapper_extracts_its_fields_and_gives_the_length() {
+fn an_encodings_wrapper_joins_its_fields_parts_and_gives_the_length() {
     let tr = translation();
     let out = expanded(expand_instruction(add_imm(quote! {
         #tr
-        #[encoding(0b11110, i[1], 0b0, 0b1000, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-        fn t3(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> { todo!() }
+        #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1000, S: Flag[1], Rn: Reg[4], 0b0, imm12[3], Rd: Reg[4], imm12[8])]
+        fn t3(imm12: ModImm, S: Flag, Rn: Reg, Rd: Reg) -> Decoded<Self> { todo!() }
     })));
     for fragment in [
         quote!(::sim::desc::__private::Pattern::new(
@@ -371,9 +404,25 @@ fn an_encodings_wrapper_extracts_its_fields_and_gives_the_length() {
             4043309056u32,
             32u8
         )),
-        quote!((insn >> 26u32) & 1u32),
-        quote!((insn >> 8u32) & 15u32),
-        quote!(insn & 255u32),
+        quote!(<ModImm as ::sim::desc::Field<Probe, 12>>::from_bits(
+            ((insn >> 26u32) & 1u32) << 11u32 | ((insn >> 12u32) & 7u32) << 8u32 | insn & 255u32
+        )),
+        quote!(<Flag as ::sim::desc::Field<Probe, 1>>::from_bits(
+            (insn >> 20u32) & 1u32
+        )),
+        quote!(<Reg as ::sim::desc::Field<Probe, 4>>::from_bits(
+            (insn >> 8u32) & 15u32
+        )),
+        quote!(::sim::desc::__private::EncodingField::new(
+            "imm12",
+            &[(26u32, 1u32), (12u32, 3u32), (0u32, 8u32)],
+            <ModImm as ::sim::desc::Field<Probe, 12>>::KIND,
+        )),
+        quote!(::sim::desc::__private::EncodingField::new(
+            "Rd",
+            &[(8u32, 4u32)],
+            <Reg as ::sim::desc::Field<Probe, 4>>::KIND,
+        )),
         quote!(4u32),
     ] {
         assert!(out.contains(&fragment.to_string()), "{fragment} in {out}");
@@ -385,8 +434,8 @@ fn an_instruction_reports_its_encodings_errors_once() {
     let tr = translation();
     let out = expand_instruction(add_imm(quote! {
         #tr
-        #[encoding(0b001110, imm3[3], Rn[3], Rd[3])]
-        fn t1(imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self> { todo!() }
+        #[encoding(0b001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+        fn t1(imm3: Imm, Rn: Reg, Rd: Reg) -> Decoded<Self> { todo!() }
     }));
     let out = expanded(out);
     assert!(!out.contains("Pattern :: new"), "{out}");
@@ -412,13 +461,13 @@ fn an_instruction_without_a_doc_title_or_a_pattern_list() {
     let out = expanded(expand_instruction(add_imm(quote! {
         #tr
         #[encoding]
-        fn t1(imm3: u32) -> Decoded<Self> { todo!() }
+        fn t1(imm3: Imm) -> Decoded<Self> { todo!() }
     })));
     assert!(!out.contains("Pattern :: new"), "{out}");
     let out = expand_instruction(add_imm(quote! {
         #tr
-        #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
-        fn t1(imm3: u32, Rn: u32, Rd: u32) -> [Self; 1] { todo!() }
+        #[encoding(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+        fn t1(imm3: Imm, Rn: Reg, Rd: Reg) -> [Self; 1] { todo!() }
     }));
     assert_eq!(error(out), "an encoding returns `Decoded<Self>`");
 }
@@ -441,7 +490,7 @@ fn tokens_that_are_no_item_are_errors() {
 #[test]
 fn a_pattern_parses_its_parts() {
     let item = quote!(
-        fn t1(Rd: u32) -> Decoded<Self> {
+        fn t1(Rd: Reg) -> Decoded<Self> {
             todo!()
         }
     );
@@ -450,6 +499,7 @@ fn a_pattern_parses_its_parts() {
         quote!(0b0000000000000, Rd[99999999999]),
         quote!(0b000000000000, +),
         quote!(0b0000000000000 Rd[3]),
+        quote!(0b0000000000000, Rd: [3]),
     ] {
         assert!(
             expand_encoding(pattern.clone(), item.clone()).is_err(),
@@ -463,14 +513,14 @@ fn an_encodings_parameters_are_its_fields() {
     let tr = translation();
     let out = expanded(expand_instruction(add_imm(quote! {
         #tr
-        #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
-        fn t1(imm3: u32, Rd: u32, Rn: u32) -> Decoded<Self> { todo!() }
+        #[encoding(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+        fn t1(imm3: Imm, Rd: Reg, Rn: Reg) -> Decoded<Self> { todo!() }
     })));
     assert!(!out.contains("Pattern :: new"), "{out}");
     let out = expand_instruction(add_imm(quote! {
         #tr
-        #[encoding(0b0001110, imm3[3], Rn[3], Rd[3])]
-        fn t1(imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self, Other> { todo!() }
+        #[encoding(0b0001110, imm3: Imm[3], Rn: Reg[3], Rd: Reg[3])]
+        fn t1(imm3: Imm, Rn: Reg, Rd: Reg) -> Decoded<Self, Other> { todo!() }
     }));
     assert_eq!(error(out), "an encoding returns `Decoded<Self>`");
 }

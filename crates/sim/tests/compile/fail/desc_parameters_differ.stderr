@@ -1,13 +1,13 @@
 error: the parameters are the pattern's fields in order: `d, n, v`
-  --> tests/compile/fail/desc_parameters_differ.rs:37:11
+  --> tests/compile/fail/desc_parameters_differ.rs:62:11
    |
-37 |     fn t1(n: u32, d: u32, v: u32) -> Decoded<Self> {
+62 |     fn t1(n: R, d: R, v: Imm<8>) -> Decoded<Self> {
    |           ^
 
 warning: unused imports: `Decode` and `Decoded`
  --> tests/compile/fail/desc_parameters_differ.rs:2:17
   |
-2 | use sim::desc::{Decode, Decoded, Instruction, InstructionEntry, Isa, Reg, RegNotPc};
+2 | use sim::desc::{Decode, Decoded, Field, Instruction, InstructionEntry, Isa, Reg, RegNotPc};
   |                 ^^^^^^  ^^^^^^^
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

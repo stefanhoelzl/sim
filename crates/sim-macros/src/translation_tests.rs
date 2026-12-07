@@ -102,7 +102,7 @@ fn effects_and_cost_return_a_value() {
     assert_eq!(cost, message);
 }
 
-/// An encoding with fields extracts them from the word; one without ignores it.
+/// An encoding with fields gives each its type's value of its bits from the word; one without ignores it.
 #[test]
 fn a_lowering_extracts_its_encodings_fields() {
     let translation = quote! {
@@ -111,12 +111,13 @@ fn a_lowering_extracts_its_encodings_fields() {
         fn cost(&self) -> CostClass { CostClass::Alu }
     };
     let encoding = quote! {
-        #[encoding(0b10111111, a[4], b[4])]
-        fn t1(a: u32, b: u32) -> Decoded<Self> { Ok(Self) }
+        #[encoding(0b10111111, a: Imm[4], b: Imm[4])]
+        fn t1(a: Imm, b: Imm) -> Decoded<Self> { Ok(Self) }
     };
     let out = expand(&translation, &encoding).map_or_else(|e| e.to_string(), |t| t.to_string());
-    assert!(
-        out.contains("| insn | Nop :: t1 ((insn >> 4u32) & 15u32 , insn & 15u32)"),
-        "{out}"
-    );
+    let call = quote!(|insn| Nop::t1(
+        <Imm as ::sim::desc::Field<Probe, 4>>::from_bits((insn >> 4u32) & 15u32),
+        <Imm as ::sim::desc::Field<Probe, 4>>::from_bits(insn & 15u32)
+    ));
+    assert!(out.contains(&call.to_string()), "{out}");
 }

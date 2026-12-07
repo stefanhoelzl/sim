@@ -7,10 +7,12 @@ use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
 use super::alu::{ArithOp, CompareOp, Second, add_second, arith, arith_effects, compare};
 use super::emit::{shifted_by_register, writes};
-use super::helpers::{
-    SP, decode_imm_shift, destination, low, not_pc, not_sp_or_pc, setflags, sp_or_pc,
-};
+use super::helpers::SP;
 use super::{SRType, SetFlags};
+use crate::fields::{
+    Destination, Dst, Imm, ModImm, Op, RegShiftType, Register, SBit, ShiftAmount, ShiftType,
+    ShouldBe, Src, SrcDst, SrcDstPc,
+};
 use crate::translate::{Effects, Emitter, Flags, Interworking};
 use crate::{Armv8m, CostClass};
 
@@ -25,46 +27,57 @@ pub(crate) struct Arith {
 
 impl Arith {
     /// The 16-bit encodings of `Rdn`: `Rm` unshifted, the flags set outside an IT block.
-    fn short(rdn: u32, rm: u32) -> Self {
-        Self::low3(rdn, rdn, Second::low(low(rm)))
+    fn short(rdn: SrcDst<3>, rm: Src<3>) -> Self {
+        Self::low3(rdn.reg(), rdn.reg(), Second::low(rm.reg()))
     }
 
     /// The 16-bit encodings of `Rd`, `Rn` (R0 to R7), and `second`, the flags set outside an IT block.
-    fn low3(rd: u32, rn: u32, second: Second) -> Self {
+    fn low3(rd: RegNotPc, rn: RegNotPc, second: Second) -> Self {
         Self {
-            d: low(rd),
-            n: Reg::new(rn & 0b111),
+            d: rd,
+            n: rn.into(),
             second,
             setflags: SetFlags::OutsideItBlock,
         }
     }
 
-    /// The 32-bit encodings: `Rd`, `Rn`, `second`, the flags set if `S`; UNPREDICTABLE where `unpredictable` and
+    /// The 32-bit encodings: `Rd`, `Rn`, `second`, the flags set as `setflags`; UNPREDICTABLE where `unpredictable` and
     /// for `Rd` 13 or 15.
-    fn wide(rd: u32, rn: u32, second: Second, s: u32, unpredictable: bool) -> Decoded<Self> {
+    fn wide(
+        rd: Dst<4>,
+        rn: Src<4>,
+        second: Second,
+        setflags: SetFlags,
+        unpredictable: bool,
+    ) -> Decoded<Self> {
         if unpredictable {
             return Err(Decode::Unpredictable);
         }
-        let [d] = not_sp_or_pc([rd])?;
+        let d = rd.not_sp_or_pc()?;
         Ok(Self {
             d,
-            n: Reg::new(rn),
+            n: rn.reg(),
             second,
-            setflags: setflags(s),
+            setflags,
         })
     }
 
     /// The encodings of SP minus `second`: `Rd` SP or another register but the pc, UNPREDICTABLE where
     /// `unpredictable`.
-    fn from_sp(rd: u32, second: Second, s: u32, unpredictable: bool) -> Decoded<Self> {
+    fn from_sp(
+        rd: Dst<4>,
+        second: Second,
+        setflags: SetFlags,
+        unpredictable: bool,
+    ) -> Decoded<Self> {
         if unpredictable {
             return Err(Decode::Unpredictable);
         }
         Ok(Self {
-            d: not_pc(rd)?,
+            d: rd.not_pc()?,
             n: Reg::new(13),
             second,
-            setflags: setflags(s),
+            setflags,
         })
     }
 
@@ -79,13 +92,13 @@ impl Arith {
 
 /// `n IN {13,15}`, or with `m` too: the UNPREDICTABLE registers of ADC, SBC, and RSB beside `d IN {13,15}`
 /// [DDI0553 rB.z §C2.4.1 p.528].
-fn bad(rn: u32, rm: Option<u32>) -> bool {
-    sp_or_pc(rn) || rm.is_some_and(sp_or_pc)
+fn bad(rn: Src<4>, rm: Option<Src<4>>) -> bool {
+    rn.sp_or_pc() || rm.is_some_and(Register::sp_or_pc)
 }
 
 /// A shift of SP's destination other than LSL 0 to 3, UNPREDICTABLE [DDI0553 rB.z §C2.4.4 p.534].
-fn bad_sp_shift(rd: u32, second: Second) -> bool {
-    rd == 13
+fn bad_sp_shift(rd: Dst<4>, second: Second) -> bool {
+    rd.number() == 13
         && !matches!(
             second,
             Second::Reg {
@@ -115,10 +128,10 @@ impl AdcImm {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, i[1], 0b0, 0b1010, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::arithmetic(i, imm3, imm8)?;
-        Arith::wide(Rd, Rn, second, S, bad(Rn, None)).map(Self)
+    #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1010, S: SBit[1], Rn: Src<4>[4], 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t1(imm12: ModImm, S: SBit, Rn: Src<4>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::arithmetic(imm12)?;
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, None)).map(Self)
     }
 }
 
@@ -141,25 +154,24 @@ impl AdcReg {
         CostClass::Alu
     }
 
-    #[encoding(0b0100000101, Rm[3], Rdn[3])]
-    fn t1(Rm: u32, Rdn: u32) -> Decoded<Self> {
+    #[encoding(0b0100000101, Rm: Src<3>[3], Rdn: SrcDst<3>[3])]
+    fn t1(Rm: Src<3>, Rdn: SrcDst<3>) -> Decoded<Self> {
         Ok(Self(Arith::short(Rdn, Rm)))
     }
 
-    #[encoding(0b11101011010, S[1], Rn[4], z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
+    #[encoding(0b11101011010, S: SBit[1], Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
     fn t2(
-        S: u32,
-        Rn: u32,
-        z: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        sr_type: u32,
-        Rm: u32,
+        S: SBit,
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
     ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        Arith::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
 }
 
@@ -182,10 +194,10 @@ impl SbcImm {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, i[1], 0b0, 0b1011, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t1(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::arithmetic(i, imm3, imm8)?;
-        Arith::wide(Rd, Rn, second, S, bad(Rn, None)).map(Self)
+    #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1011, S: SBit[1], Rn: Src<4>[4], 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t1(imm12: ModImm, S: SBit, Rn: Src<4>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::arithmetic(imm12)?;
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, None)).map(Self)
     }
 }
 
@@ -208,25 +220,24 @@ impl SbcReg {
         CostClass::Alu
     }
 
-    #[encoding(0b0100000110, Rm[3], Rdn[3])]
-    fn t1(Rm: u32, Rdn: u32) -> Decoded<Self> {
+    #[encoding(0b0100000110, Rm: Src<3>[3], Rdn: SrcDst<3>[3])]
+    fn t1(Rm: Src<3>, Rdn: SrcDst<3>) -> Decoded<Self> {
         Ok(Self(Arith::short(Rdn, Rm)))
     }
 
-    #[encoding(0b11101011011, S[1], Rn[4], z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
+    #[encoding(0b11101011011, S: SBit[1], Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
     fn t2(
-        S: u32,
-        Rn: u32,
-        z: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        sr_type: u32,
-        Rm: u32,
+        S: SBit,
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
     ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        Arith::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
 }
 
@@ -249,28 +260,36 @@ impl SubImm {
         CostClass::Alu
     }
 
-    #[encoding(0b0001111, imm3[3], Rn[3], Rd[3])]
-    fn t1(imm3: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
-        Ok(Self(Arith::low3(Rd, Rn, Second::constant(imm3))))
+    #[encoding(0b0001111, imm3: Imm<3>[3], Rn: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(imm3: Imm<3>, Rn: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Arith::low3(
+            Rd.reg(),
+            Rn.reg(),
+            Second::constant(imm3.value()),
+        )))
     }
 
-    #[encoding(0b00111, Rdn[3], imm8[8])]
-    fn t2(Rdn: u32, imm8: u32) -> Decoded<Self> {
-        Ok(Self(Arith::low3(Rdn, Rdn, Second::constant(imm8))))
+    #[encoding(0b00111, Rdn: SrcDst<3>[3], imm8: Imm<8>[8])]
+    fn t2(Rdn: SrcDst<3>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self(Arith::low3(
+            Rdn.reg(),
+            Rdn.reg(),
+            Second::constant(imm8.value()),
+        )))
     }
 
     /// Rd 15 with S is CMP (immediate), Rn 13 SUB (SP minus immediate): the more specific patterns.
-    #[encoding(0b11110, i[1], 0b0, 0b1101, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t3(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::arithmetic(i, imm3, imm8)?;
-        Arith::wide(Rd, Rn, second, S, Rn == 15).map(Self)
+    #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1101, S: SBit[1], Rn: Src<4>[4], 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t3(imm12: ModImm, S: SBit, Rn: Src<4>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::arithmetic(imm12)?;
+        Arith::wide(Rd, Rn, second, S.setflags(), Rn.number() == 15).map(Self)
     }
 
     /// SUBW. Rn 15 is ADR, Rn 13 SUB (SP minus immediate): the more specific patterns.
-    #[encoding(0b11110, i[1], 0b1, 0b0101, 0b0, Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t4(i: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::constant(i << 11 | imm3 << 8 | imm8);
-        Arith::wide(Rd, Rn, second, 0, false).map(Self)
+    #[encoding(0b11110, imm12: Imm<12>[1], 0b1, 0b0101, 0b0, Rn: Src<4>[4], 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t4(imm12: Imm<12>, Rn: Src<4>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::constant(imm12.value());
+        Arith::wide(Rd, Rn, second, SetFlags::Never, false).map(Self)
     }
 }
 
@@ -293,26 +312,32 @@ impl SubReg {
         CostClass::Alu
     }
 
-    #[encoding(0b0001101, Rm[3], Rn[3], Rd[3])]
-    fn t1(Rm: u32, Rn: u32, Rd: u32) -> Decoded<Self> {
-        Ok(Self(Arith::low3(Rd, Rn, Second::low(low(Rm)))))
+    #[encoding(0b0001101, Rm: Src<3>[3], Rn: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rn: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Arith::low3(Rd.reg(), Rn.reg(), Second::low(Rm.reg()))))
     }
 
     /// Rd 15 with S is CMP (register), Rn 13 SUB (SP minus register): the more specific patterns.
-    #[encoding(0b11101011101, S[1], Rn[4], z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
+    #[encoding(0b11101011101, S: SBit[1], Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
     fn t2(
-        S: u32,
-        Rn: u32,
-        z: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        sr_type: u32,
-        Rm: u32,
+        S: SBit,
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
     ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        Arith::wide(Rd, Rn, second, S, Rn == 15 || sp_or_pc(Rm)).map(Self)
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        Arith::wide(
+            Rd,
+            Rn,
+            second,
+            S.setflags(),
+            Rn.number() == 15 || Rm.sp_or_pc(),
+        )
+        .map(Self)
     }
 }
 
@@ -336,15 +361,15 @@ impl RsbImm {
     }
 
     /// RSBS Rd, Rn, #0.
-    #[encoding(0b0100001001, Rn[3], Rd[3])]
-    fn t1(Rn: u32, Rd: u32) -> Decoded<Self> {
-        Ok(Self(Arith::low3(Rd, Rn, Second::constant(0))))
+    #[encoding(0b0100001001, Rn: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rn: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
+        Ok(Self(Arith::low3(Rd.reg(), Rn.reg(), Second::constant(0))))
     }
 
-    #[encoding(0b11110, i[1], 0b0, 0b1110, S[1], Rn[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t2(i: u32, S: u32, Rn: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::arithmetic(i, imm3, imm8)?;
-        Arith::wide(Rd, Rn, second, S, bad(Rn, None)).map(Self)
+    #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1110, S: SBit[1], Rn: Src<4>[4], 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t2(imm12: ModImm, S: SBit, Rn: Src<4>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::arithmetic(imm12)?;
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, None)).map(Self)
     }
 }
 
@@ -367,20 +392,19 @@ impl RsbReg {
         CostClass::Alu
     }
 
-    #[encoding(0b11101011110, S[1], Rn[4], z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
+    #[encoding(0b11101011110, S: SBit[1], Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
     fn t1(
-        S: u32,
-        Rn: u32,
-        z: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        sr_type: u32,
-        Rm: u32,
+        S: SBit,
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
     ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        Arith::wide(Rd, Rn, second, S, bad(Rn, Some(Rm))).map(Self)
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        Arith::wide(Rd, Rn, second, S.setflags(), bad(Rn, Some(Rm))).map(Self)
     }
 }
 
@@ -395,14 +419,14 @@ pub(crate) struct Compare {
 
 impl Compare {
     /// The 32-bit encodings: `n == 15 || m IN {13,15}` is UNPREDICTABLE [DDI0553 rB.z §C2.4.41 p.602].
-    fn wide(rn: u32, imm3: u32, (imm2, sr_type, rm): (u32, u32, u32)) -> Decoded<Self> {
-        if rn == 15 || sp_or_pc(rm) {
+    fn wide(rn: Src<4>, imm5: ShiftAmount, (sr_type, rm): (ShiftType, Src<4>)) -> Decoded<Self> {
+        if rn.number() == 15 || rm.sp_or_pc() {
             return Err(Decode::Unpredictable);
         }
-        let (t, amount) = decode_imm_shift(sr_type, imm3 << 2 | imm2);
+        let (t, amount) = sr_type.decode(imm5);
         Ok(Self {
-            n: Reg::new(rn),
-            m: Reg::new(rm),
+            n: rn.reg(),
+            m: rm.reg(),
             t,
             amount,
         })
@@ -447,25 +471,31 @@ impl CmpReg {
         CostClass::Alu
     }
 
-    #[encoding(0b0100001010, Rm[3], Rn[3])]
-    fn t1(Rm: u32, Rn: u32) -> Decoded<Self> {
-        Ok(Self(Compare::unshifted(Reg::new(Rn), low(Rm).into())))
+    #[encoding(0b0100001010, Rm: Src<3>[3], Rn: Src<3>[3])]
+    fn t1(Rm: Src<3>, Rn: Src<3>) -> Decoded<Self> {
+        Ok(Self(Compare::unshifted(Rn.reg().into(), Rm.reg().into())))
     }
 
     /// Two low registers, or the pc, are UNPREDICTABLE.
-    #[encoding(0b01000101, N[1], Rm[4], Rn[3])]
-    fn t2(N: u32, Rm: u32, Rn: u32) -> Decoded<Self> {
-        let n = N << 3 | Rn;
-        if (n < 8 && Rm < 8) || n == 15 || Rm == 15 {
+    #[encoding(0b01000101, Rn: Src<4>[1], Rm: Src<4>[4], Rn[3])]
+    fn t2(Rn: Src<4>, Rm: Src<4>) -> Decoded<Self> {
+        let (n, m) = (Rn.number(), Rm.number());
+        if (n < 8 && m < 8) || n == 15 || m == 15 {
             return Err(Decode::Unpredictable);
         }
-        Ok(Self(Compare::unshifted(Reg::new(n), Reg::new(Rm))))
+        Ok(Self(Compare::unshifted(Rn.reg(), Rm.reg())))
     }
 
-    #[encoding(0b111010111011, Rn[4], z[1], imm3[3], 0b1111, imm2[2], sr_type[2], Rm[4])]
-    fn t3(Rn: u32, z: u32, imm3: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111010111011, Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], 0b1111, imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
+    fn t3(
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        sr_type: ShiftType,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         let _ = z;
-        Compare::wide(Rn, imm3, (imm2, sr_type, Rm)).map(Self)
+        Compare::wide(Rn, imm5, (sr_type, Rm)).map(Self)
     }
 }
 
@@ -488,15 +518,21 @@ impl CmnReg {
         CostClass::Alu
     }
 
-    #[encoding(0b0100001011, Rm[3], Rn[3])]
-    fn t1(Rm: u32, Rn: u32) -> Decoded<Self> {
-        Ok(Self(Compare::unshifted(Reg::new(Rn), low(Rm).into())))
+    #[encoding(0b0100001011, Rm: Src<3>[3], Rn: Src<3>[3])]
+    fn t1(Rm: Src<3>, Rn: Src<3>) -> Decoded<Self> {
+        Ok(Self(Compare::unshifted(Rn.reg().into(), Rm.reg().into())))
     }
 
-    #[encoding(0b111010110001, Rn[4], z[1], imm3[3], 0b1111, imm2[2], sr_type[2], Rm[4])]
-    fn t2(Rn: u32, z: u32, imm3: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111010110001, Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: ShiftAmount[3], 0b1111, imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
+    fn t2(
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        sr_type: ShiftType,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         let _ = z;
-        Compare::wide(Rn, imm3, (imm2, sr_type, Rm)).map(Self)
+        Compare::wide(Rn, imm5, (sr_type, Rm)).map(Self)
     }
 }
 
@@ -538,41 +574,48 @@ impl AddSpReg {
         CostClass::Alu
     }
 
-    #[encoding(0b01000100, DM[1], 0b1101, Rdm[3])]
-    fn t1(DM: u32, Rdm: u32) -> Decoded<Self> {
-        let (d, to_pc) = destination(DM << 3 | Rdm);
+    #[encoding(0b01000100, Rdm: SrcDstPc[1], 0b1101, Rdm[3])]
+    fn t1(Rdm: SrcDstPc) -> Decoded<Self> {
+        let (d, to_pc) = Rdm.destination();
         Ok(Self {
             d,
             to_pc,
-            second: Second::reg(Reg::new(DM << 3 | Rdm)),
+            second: Second::reg(Rdm.reg()),
             setflags: SetFlags::Never,
         })
     }
 
     /// Rm 13 is T1's ADD SP, SP, SP, as this encoding decodes it.
-    #[encoding(0b010001001, Rm[4], 0b101)]
-    fn t2(Rm: u32) -> Decoded<Self> {
+    #[encoding(0b010001001, Rm: Src<4>[4], 0b101)]
+    fn t2(Rm: Src<4>) -> Decoded<Self> {
         Ok(Self {
             d: SP,
             to_pc: false,
-            second: Second::reg(Reg::new(Rm)),
+            second: Second::reg(Rm.reg()),
             setflags: SetFlags::Never,
         })
     }
 
     /// Rd 15 with S is CMN (register), the more specific pattern.
-    #[encoding(0b11101011000, S[1], 0b1101, z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
-    fn t3(S: u32, z: u32, imm3: u32, Rd: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11101011000, S: SBit[1], 0b1101, z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
+    fn t3(
+        S: SBit,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        if bad_sp_shift(Rd, second) || sp_or_pc(Rm) {
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        if bad_sp_shift(Rd, second) || Rm.sp_or_pc() {
             return Err(Decode::Unpredictable);
         }
         Ok(Self {
-            d: not_pc(Rd)?,
+            d: Rd.not_pc()?,
             to_pc: false,
             second,
-            setflags: setflags(S),
+            setflags: S.setflags(),
         })
     }
 }
@@ -596,27 +639,27 @@ impl SubSpImm {
         CostClass::Alu
     }
 
-    #[encoding(0b101100001, imm7[7])]
-    fn t1(imm7: u32) -> Decoded<Self> {
+    #[encoding(0b101100001, imm7: Imm<7>[7])]
+    fn t1(imm7: Imm<7>) -> Decoded<Self> {
         Ok(Self(Arith {
             d: SP,
             n: Reg::new(13),
-            second: Second::constant(imm7 << 2),
+            second: Second::constant(imm7.value() << 2),
             setflags: SetFlags::Never,
         }))
     }
 
     /// Rd 15 with S is CMP (immediate), the more specific pattern.
-    #[encoding(0b11110, i[1], 0b0, 0b1101, S[1], 0b1101, 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t2(i: u32, S: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::arithmetic(i, imm3, imm8)?;
-        Arith::from_sp(Rd, second, S, false).map(Self)
+    #[encoding(0b11110, imm12: ModImm[1], 0b0, 0b1101, S: SBit[1], 0b1101, 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t2(imm12: ModImm, S: SBit, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::arithmetic(imm12)?;
+        Arith::from_sp(Rd, second, S.setflags(), false).map(Self)
     }
 
-    #[encoding(0b11110, i[1], 0b1, 0b0101, 0b0, 0b1101, 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t3(i: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let second = Second::constant(i << 11 | imm3 << 8 | imm8);
-        Arith::from_sp(Rd, second, 0, false).map(Self)
+    #[encoding(0b11110, imm12: Imm<12>[1], 0b1, 0b0101, 0b0, 0b1101, 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t3(imm12: Imm<12>, Rd: Dst<4>) -> Decoded<Self> {
+        let second = Second::constant(imm12.value());
+        Arith::from_sp(Rd, second, SetFlags::Never, false).map(Self)
     }
 }
 
@@ -640,12 +683,19 @@ impl SubSpReg {
     }
 
     /// Rd 15 with S is CMP (register), the more specific pattern.
-    #[encoding(0b11101011101, S[1], 0b1101, z[1], imm3[3], Rd[4], imm2[2], sr_type[2], Rm[4])]
-    fn t1(S: u32, z: u32, imm3: u32, Rd: u32, imm2: u32, sr_type: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11101011101, S: SBit[1], 0b1101, z: ShouldBe<0>[1], imm5: ShiftAmount[3], Rd: Dst<4>[4], imm5[2], sr_type: ShiftType[2], Rm: Src<4>[4])]
+    fn t1(
+        S: SBit,
+        z: ShouldBe<0>,
+        imm5: ShiftAmount,
+        Rd: Dst<4>,
+        sr_type: ShiftType,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         let _ = z;
-        let second = Second::shifted(imm3, imm2, sr_type, Rm);
-        let unpredictable = bad_sp_shift(Rd, second) || sp_or_pc(Rm);
-        Arith::from_sp(Rd, second, S, unpredictable).map(Self)
+        let second = Second::shifted(sr_type, imm5, Rm.reg());
+        let unpredictable = bad_sp_shift(Rd, second) || Rm.sp_or_pc();
+        Arith::from_sp(Rd, second, S.setflags(), unpredictable).map(Self)
     }
 }
 
@@ -676,29 +726,29 @@ impl Adr {
         CostClass::Alu
     }
 
-    #[encoding(0b10100, Rd[3], imm8[8])]
-    fn t1(Rd: u32, imm8: u32) -> Decoded<Self> {
+    #[encoding(0b10100, Rd: Dst<3>[3], imm8: Imm<8>[8])]
+    fn t1(Rd: Dst<3>, imm8: Imm<8>) -> Decoded<Self> {
         Ok(Self {
-            d: low(Rd),
-            offset: (imm8 << 2).cast_signed(),
+            d: Rd.reg(),
+            offset: (imm8.value() << 2).cast_signed(),
         })
     }
 
-    #[encoding(0b11110, i[1], 0b1, 0b0101, 0b0, 0b1111, 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t2(i: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let [d] = not_sp_or_pc([Rd])?;
+    #[encoding(0b11110, imm12: Imm<12>[1], 0b1, 0b0101, 0b0, 0b1111, 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t2(imm12: Imm<12>, Rd: Dst<4>) -> Decoded<Self> {
+        let d = Rd.not_sp_or_pc()?;
         Ok(Self {
             d,
-            offset: (i << 11 | imm3 << 8 | imm8).cast_signed().wrapping_neg(),
+            offset: imm12.value().cast_signed().wrapping_neg(),
         })
     }
 
-    #[encoding(0b11110, i[1], 0b1, 0b0000, 0b0, 0b1111, 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t3(i: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let [d] = not_sp_or_pc([Rd])?;
+    #[encoding(0b11110, imm12: Imm<12>[1], 0b1, 0b0000, 0b0, 0b1111, 0b0, imm12[3], Rd: Dst<4>[4], imm12[8])]
+    fn t3(imm12: Imm<12>, Rd: Dst<4>) -> Decoded<Self> {
+        let d = Rd.not_sp_or_pc()?;
         Ok(Self {
             d,
-            offset: (i << 11 | imm3 << 8 | imm8).cast_signed(),
+            offset: imm12.value().cast_signed(),
         })
     }
 }
@@ -732,12 +782,12 @@ impl Movt {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, i[1], 0b10, 0b1100, imm4[4], 0b0, imm3[3], Rd[4], imm8[8])]
-    fn t1(i: u32, imm4: u32, imm3: u32, Rd: u32, imm8: u32) -> Decoded<Self> {
-        let [d] = not_sp_or_pc([Rd])?;
+    #[encoding(0b11110, imm12: Imm<12>[1], 0b10, 0b1100, imm4: Imm<4>[4], 0b0, imm12[3], Rd: SrcDst<4>[4], imm12[8])]
+    fn t1(imm12: Imm<12>, imm4: Imm<4>, Rd: SrcDst<4>) -> Decoded<Self> {
+        let d = Rd.not_sp_or_pc()?;
         Ok(Self {
             d,
-            imm16: imm4 << 12 | i << 11 | imm3 << 8 | imm8,
+            imm16: imm4.value() << 12 | imm12.value(),
         })
     }
 }
@@ -790,29 +840,30 @@ impl MovRsr {
     }
 
     /// The aliases ASRS, LSLS, LSRS, RORS (register); the other `op`s are other instructions' patterns.
-    #[encoding(0b010000, op[4], Rs[3], Rdm[3])]
-    fn t1(op: u32, Rs: u32, Rdm: u32) -> Decoded<Self> {
+    #[encoding(0b010000, op: Op<4>[4], Rs: Src<3>[3], Rdm: SrcDst<3>[3])]
+    fn t1(op: Op<4>, Rs: Src<3>, Rdm: SrcDst<3>) -> Decoded<Self> {
+        let op = op.value();
         if !matches!(op, 0b0010 | 0b0011 | 0b0100 | 0b0111) {
             return Err(Decode::Undefined);
         }
         Ok(Self {
-            d: low(Rdm),
-            m: low(Rdm),
-            s: low(Rs),
+            d: Rdm.reg(),
+            m: Rdm.reg(),
+            s: Rs.reg(),
             shift_t: reg_shift((op >> 1 & 0b10) | (op & 1)),
             setflags: SetFlags::OutsideItBlock,
         })
     }
 
-    #[encoding(0b11111010, 0b0, sr_type[2], S[1], Rm[4], 0b1111, Rd[4], 0b0000, Rs[4])]
-    fn t2(sr_type: u32, S: u32, Rm: u32, Rd: u32, Rs: u32) -> Decoded<Self> {
-        let [d, m, s] = not_sp_or_pc([Rd, Rm, Rs])?;
+    #[encoding(0b11111010, 0b0, sr_type: RegShiftType[2], S: SBit[1], Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b0000, Rs: Src<4>[4])]
+    fn t2(sr_type: RegShiftType, S: SBit, Rm: Src<4>, Rd: Dst<4>, Rs: Src<4>) -> Decoded<Self> {
+        let (d, m, s) = (Rd.not_sp_or_pc()?, Rm.not_sp_or_pc()?, Rs.not_sp_or_pc()?);
         Ok(Self {
             d,
             m,
             s,
-            shift_t: reg_shift(sr_type),
-            setflags: setflags(S),
+            shift_t: reg_shift(sr_type.value()),
+            setflags: S.setflags(),
         })
     }
 }

@@ -26,10 +26,10 @@ allocation tests pass; and `./x gate` passes.
   branch offsets, MOVT's immediate, the PUSH and POP bits, MOV T2's `op:imm5`, UDF T2's `imm4:imm12`) stays split as
   the rules keep it, each part a field, and the decode function builds the value; `sign_extend` stays a free
   function.
-- **The ISA owns its types.** `sim::desc` gets the trait `Field<I: Isa>`: a type built from the field's bits, with
-  `const KIND: I::FieldKind`, an associated type of `Isa`; `sim` names no kind (coding guidelines, "Design quality",
-  Open/Closed). `Encoding<I>` and `InstructionEntry<I>` gain the bound; `Encoding::fields()` gives the fields in
-  pattern order, each its name, its bit ranges high to low, and its kind.
+- **The ISA owns its types.** `sim::desc` gets the trait `Field<I: Isa, const W: u32>`, W the field's width: a type
+  built from the field's bits, with `const KIND: I::FieldKind`, an associated type of `Isa`; `sim` names no kind
+  (coding guidelines, "Design quality", Open/Closed). `Encoding<I>` and `InstructionEntry<I>` gain the bound;
+  `Encoding::fields()` gives the fields in pattern order, each its name, its bit ranges high to low, and its kind.
 - **Armv8-M's types** ([the table](typed-fields-table.md), every field of every encoding): registers by role and
   width, `Src<N>`, `Dst<N>`, `SrcDst<N>`, `Base<N>`, `WbBase<N>`, `Index<N>`, `Target`, `DstPc`, `SrcDstPc`, built on
   `sim::desc::{Reg, RegNotPc}`; `Cond`, `FirstCond`; `Imm<N>`, `ModImm`, `ShiftType`, `ShiftAmount`, `RegShiftType`,
@@ -44,8 +44,9 @@ allocation tests pass; and `./x gate` passes.
 
 ## Public API, agreed word for word
 In `#[encoding(...)]`, a field is `name: Type[width]`, and a repeated `name[width]` joins its bits to the earlier
-ones in order; `Type` implements `sim::desc::Field` for the ISA, whose `Isa::FieldKind` names the kinds; a decode
-function's parameter is the field's `Type`. `Encoding::fields()` gives each field's name, bits, and kind.
+ones in order; `Type` implements `sim::desc::Field<I, WIDTH>` for the ISA and the field's width, whose
+`Isa::FieldKind` names the kinds; a decode function's parameter is the field's `Type`. `Encoding::fields()` gives
+each field's name, bits, and kind.
 
 ## Tests that decide "done"
 - The unit test of sim-vectors: for each encoding, each rule letter maps to a decoder field; the field type's test

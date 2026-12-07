@@ -9,7 +9,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::{not_pc, not_sp_or_pc};
+use crate::fields::{Dst, Flag, Imm, Register, Rotate, ShouldBe, Src};
 use crate::translate::{Effects, Emitter, Mark};
 use crate::{Armv8m, CostClass};
 
@@ -73,17 +73,24 @@ impl Pkh {
     }
 
     /// `d`, `n`, or `m` 13 or 15 UNPREDICTABLE; `DecodeImmShift(tb:'0', imm3:imm2)`, LSL or ASR.
-    #[encoding(0b111010101100, Rn[4], z[1], imm3[3], Rd[4], imm2[2], tb[1], 0b0, Rm[4])]
-    fn t1(Rn: u32, z: u32, imm3: u32, Rd: u32, imm2: u32, tb: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111010101100, Rn: Src<4>[4], z: ShouldBe<0>[1], imm5: Imm<5>[3], Rd: Dst<4>[4], imm5[2], tb: Flag[1], 0b0, Rm: Src<4>[4])]
+    fn t1(
+        Rn: Src<4>,
+        z: ShouldBe<0>,
+        imm5: Imm<5>,
+        Rd: Dst<4>,
+        tb: Flag,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         let _ = z;
-        let [d, n, m] = not_sp_or_pc([Rd, Rn, Rm])?;
-        let imm5 = imm3 << 2 | imm2;
+        let (d, n, m) = (Rd.not_sp_or_pc()?, Rn.not_sp_or_pc()?, Rm.not_sp_or_pc()?);
+        let imm5 = imm5.value();
         Ok(Self {
             d,
             n,
             m,
-            tb: tb == 1,
-            amount: if tb == 1 && imm5 == 0 { 31 } else { imm5 },
+            tb: tb.is_set(),
+            amount: if tb.is_set() && imm5 == 0 { 31 } else { imm5 },
         })
     }
 }
@@ -100,16 +107,16 @@ pub(crate) struct Dual {
 
 impl Dual {
     /// `d IN {13,15}`, `n` 13, or `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.244 p.949].
-    fn new(rd: u32, rn: Option<u32>, (rotate, rm): (u32, u32)) -> Decoded<Self> {
-        if rn == Some(13) {
+    fn new(rd: Dst<4>, rn: Option<Src<4>>, (rotate, rm): (Rotate, Src<4>)) -> Decoded<Self> {
+        if rn.is_some_and(|n| n.number() == 13) {
             return Err(Decode::Unpredictable);
         }
-        let [d, m] = not_sp_or_pc([rd, rm])?;
+        let (d, m) = (rd.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             d,
-            n: rn.map(not_pc).transpose()?,
+            n: rn.map(Register::not_pc).transpose()?,
             m,
-            rotation: rotate << 3,
+            rotation: rotate.value() << 3,
         })
     }
 
@@ -177,8 +184,8 @@ impl Sxtb16 {
         CostClass::Alu
     }
 
-    #[encoding(0b11111010, 0b0010, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0010, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Dual::new(Rd, None, (rotate, Rm)).map(Self)
     }
@@ -203,8 +210,8 @@ impl Uxtb16 {
         CostClass::Alu
     }
 
-    #[encoding(0b11111010, 0b0011, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0011, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Dual::new(Rd, None, (rotate, Rm)).map(Self)
     }
@@ -230,8 +237,8 @@ impl Sxtab16 {
     }
 
     /// Rn 15 is SXTB16, the more specific pattern.
-    #[encoding(0b11111010, 0b0010, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0010, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Dual::new(Rd, Some(Rn), (rotate, Rm)).map(Self)
     }
@@ -257,8 +264,8 @@ impl Uxtab16 {
     }
 
     /// Rn 15 is UXTB16, the more specific pattern.
-    #[encoding(0b11111010, 0b0011, Rn[4], 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0011, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Dual::new(Rd, Some(Rn), (rotate, Rm)).map(Self)
     }

@@ -9,7 +9,7 @@
 
 use sim::desc::{Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::not_sp_or_pc;
+use crate::fields::{Dst, Flag, Imm, Register, ShouldBe, Src};
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass};
 
@@ -70,12 +70,12 @@ pub(crate) struct Sat {
 impl Sat {
     /// `d` or `n` 13 or 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.209 p.887]; `sh` 1 with an amount of 0 is SSAT16 or
     /// USAT16, the more specific patterns.
-    fn new(rd: u32, rn: u32, (sh, imm5): (u32, u32), bounds: Bounds) -> Decoded<Self> {
-        let [d, n] = not_sp_or_pc([rd, rn])?;
-        let shift = if sh == 1 {
-            Shift::Asr(imm5)
+    fn new(rd: Dst<4>, rn: Src<4>, (sh, imm5): (Flag, Imm<5>), bounds: Bounds) -> Decoded<Self> {
+        let (d, n) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?);
+        let shift = if sh.is_set() {
+            Shift::Asr(imm5.value())
         } else {
-            Shift::Lsl(imm5)
+            Shift::Lsl(imm5.value())
         };
         Ok(Self {
             d,
@@ -101,11 +101,6 @@ impl Sat {
     }
 }
 
-/// The 5-bit shift amount `imm3:imm2`.
-const fn imm5(imm3: u32, imm2: u32) -> u32 {
-    imm3 << 2 | imm2
-}
-
 /// SSAT.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ssat(Sat);
@@ -125,25 +120,18 @@ impl Ssat {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b1100, sh[1], 0b0, Rn[4], 0b0, imm3[3], Rd[4], imm2[2], z2[1], sat_imm[5])]
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b1100, sh: Flag[1], 0b0, Rn: Src<4>[4], 0b0, imm5: Imm<5>[3], Rd: Dst<4>[4], imm5[2], z2: ShouldBe<0>[1], sat_imm: Imm<5>[5])]
     fn t1(
-        z1: u32,
-        sh: u32,
-        Rn: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        z2: u32,
-        sat_imm: u32,
+        z1: ShouldBe<0>,
+        sh: Flag,
+        Rn: Src<4>,
+        imm5: Imm<5>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0>,
+        sat_imm: Imm<5>,
     ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Sat::new(
-            Rd,
-            Rn,
-            (sh, imm5(imm3, imm2)),
-            Bounds::new(true, sat_imm + 1),
-        )
-        .map(Self)
+        Sat::new(Rd, Rn, (sh, imm5), Bounds::new(true, sat_imm.value() + 1)).map(Self)
     }
 }
 
@@ -166,19 +154,18 @@ impl Usat {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b1110, sh[1], 0b0, Rn[4], 0b0, imm3[3], Rd[4], imm2[2], z2[1], sat_imm[5])]
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b1110, sh: Flag[1], 0b0, Rn: Src<4>[4], 0b0, imm5: Imm<5>[3], Rd: Dst<4>[4], imm5[2], z2: ShouldBe<0>[1], sat_imm: Imm<5>[5])]
     fn t1(
-        z1: u32,
-        sh: u32,
-        Rn: u32,
-        imm3: u32,
-        Rd: u32,
-        imm2: u32,
-        z2: u32,
-        sat_imm: u32,
+        z1: ShouldBe<0>,
+        sh: Flag,
+        Rn: Src<4>,
+        imm5: Imm<5>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0>,
+        sat_imm: Imm<5>,
     ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Sat::new(Rd, Rn, (sh, imm5(imm3, imm2)), Bounds::new(false, sat_imm)).map(Self)
+        Sat::new(Rd, Rn, (sh, imm5), Bounds::new(false, sat_imm.value())).map(Self)
     }
 }
 
@@ -200,8 +187,8 @@ pub(crate) struct Sat16 {
 
 impl Sat16 {
     /// `d` or `n` 13 or 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.210 p.888].
-    fn new(rd: u32, rn: u32, bounds: Bounds) -> Decoded<Self> {
-        let [d, n] = not_sp_or_pc([rd, rn])?;
+    fn new(rd: Dst<4>, rn: Src<4>, bounds: Bounds) -> Decoded<Self> {
+        let (d, n) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?);
         Ok(Self { d, n, bounds })
     }
 
@@ -245,10 +232,16 @@ impl Ssat16 {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b110010, Rn[4], 0b0000, Rd[4], 0b00, z2[2], sat_imm[4])]
-    fn t1(z1: u32, Rn: u32, Rd: u32, z2: u32, sat_imm: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b110010, Rn: Src<4>[4], 0b0000, Rd: Dst<4>[4], 0b00, z2: ShouldBe<0b00>[2], sat_imm: Imm<4>[4])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0b00>,
+        sat_imm: Imm<4>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Sat16::new(Rd, Rn, Bounds::new(true, sat_imm + 1)).map(Self)
+        Sat16::new(Rd, Rn, Bounds::new(true, sat_imm.value() + 1)).map(Self)
     }
 }
 
@@ -271,10 +264,16 @@ impl Usat16 {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b111010, Rn[4], 0b0000, Rd[4], 0b00, z2[2], sat_imm[4])]
-    fn t1(z1: u32, Rn: u32, Rd: u32, z2: u32, sat_imm: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b111010, Rn: Src<4>[4], 0b0000, Rd: Dst<4>[4], 0b00, z2: ShouldBe<0b00>[2], sat_imm: Imm<4>[4])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0b00>,
+        sat_imm: Imm<4>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Sat16::new(Rd, Rn, Bounds::new(false, sat_imm)).map(Self)
+        Sat16::new(Rd, Rn, Bounds::new(false, sat_imm.value())).map(Self)
     }
 }
 
@@ -289,8 +288,8 @@ pub(crate) struct QArith {
 
 impl QArith {
     /// `d`, `n`, or `m` 13 or 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.149 p.801].
-    fn new(rd: u32, rn: u32, rm: u32) -> Decoded<Self> {
-        let [d, n, m] = not_sp_or_pc([rd, rn, rm])?;
+    fn new(rd: Dst<4>, rn: Src<4>, rm: Src<4>) -> Decoded<Self> {
+        let (d, n, m) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self { d, n, m })
     }
 
@@ -349,8 +348,8 @@ macro_rules! q_arith {
                     CostClass::Alu
                 }
 
-                #[encoding(0b111110101000, Rn[4], 0b1111, Rd[4], 0b10, $op, Rm[4])]
-                fn t1(Rn: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+                #[encoding(0b111110101000, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b10, $op, Rm: Src<4>[4])]
+                fn t1(Rn: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
                     QArith::new(Rd, Rn, Rm).map(Self)
                 }
             }

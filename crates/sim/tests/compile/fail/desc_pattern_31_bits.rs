@@ -1,14 +1,39 @@
 // A pattern of 31 bits.
-use sim::desc::{Decode, Decoded, Instruction, InstructionEntry, Isa, Reg, RegNotPc};
+use sim::desc::{Decode, Decoded, Field, Instruction, InstructionEntry, Isa, Reg, RegNotPc};
 use sim::memory::Width;
 
 struct TestIsa;
 
 impl Isa for TestIsa {
+    type FieldKind = ();
     const INSTRUCTIONS: &'static [&'static InstructionEntry<Self>] = &[&<Probe as Instruction>::ENTRY];
 
     fn length(_: u16) -> Width {
         Width::W32
+    }
+}
+
+/// A register field of 4 bits.
+#[derive(Clone, Copy, Debug)]
+struct R(u32);
+
+impl Field<TestIsa, 4> for R {
+    const KIND: () = ();
+
+    fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+/// An immediate of `N` bits.
+#[derive(Clone, Copy, Debug)]
+struct Imm<const N: u32>(u32);
+
+impl<const N: u32> Field<TestIsa, N> for Imm<N> {
+    const KIND: () = ();
+
+    fn from_bits(bits: u32) -> Self {
+        Self(bits)
     }
 }
 
@@ -33,9 +58,9 @@ impl Probe {
         1
     }
 
-    #[sim::desc::encoding(0b1111111, d[4], n[4], v[8], 0b00000000)]
-    fn t1(d: u32, n: u32, v: u32) -> Decoded<Self> {
-        Ok(Self { d: RegNotPc::new(d).ok_or(Decode::Unpredictable)?, n: Reg::new(n), value: v })
+    #[sim::desc::encoding(0b1111111, d: R[4], n: R[4], v: Imm<8>[8], 0b00000000)]
+    fn t1(d: R, n: R, v: Imm<8>) -> Decoded<Self> {
+        Ok(Self { d: RegNotPc::new(d.0).ok_or(Decode::Unpredictable)?, n: Reg::new(n.0), value: v.0 })
     }
 }
 

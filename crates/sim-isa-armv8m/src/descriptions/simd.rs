@@ -15,7 +15,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::{not_pc, not_sp_or_pc};
+use crate::fields::{Dst, Register, Src};
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark};
 use crate::{Armv8m, CostClass};
 
@@ -69,8 +69,8 @@ pub(crate) struct Parallel {
 
 impl Parallel {
     /// `d`, `n`, or `m` 13 or 15 is UNPREDICTABLE [DDI0553 rB.z §C2.4.172 p.833].
-    fn new(rd: u32, rn: u32, rm: u32) -> Decoded<Self> {
-        let [d, n, m] = not_sp_or_pc([rd, rn, rm])?;
+    fn new(rd: Dst<4>, rn: Src<4>, rm: Src<4>) -> Decoded<Self> {
+        let (d, n, m) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self { d, n, m })
     }
 
@@ -263,8 +263,8 @@ macro_rules! parallel {
                     CostClass::Alu
                 }
 
-                #[encoding(0b111110101, $op, Rn[4], 0b1111, Rd[4], 0b0, $u, $h, $s, Rm[4])]
-                fn t1(Rn: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+                #[encoding(0b111110101, $op, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b0, $u, $h, $s, Rm: Src<4>[4])]
+                fn t1(Rn: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
                     Parallel::new(Rd, Rn, Rm).map(Self)
                 }
             }
@@ -360,8 +360,8 @@ impl Sel {
         CostClass::Alu
     }
 
-    #[encoding(0b111110101010, Rn[4], 0b1111, Rd[4], 0b1000, Rm[4])]
-    fn t1(Rn: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110101010, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         Parallel::new(Rd, Rn, Rm).map(Self)
     }
 }
@@ -375,13 +375,13 @@ pub(crate) struct Absolute {
 
 impl Absolute {
     /// `d`, `n`, `m` 13 or 15, or `a` 13, UNPREDICTABLE [DDI0553 rB.z §C2.4.283 p.998].
-    fn new(rd: u32, (rn, rm): (u32, u32), ra: Option<u32>) -> Decoded<Self> {
-        if ra == Some(13) {
+    fn new(rd: Dst<4>, (rn, rm): (Src<4>, Src<4>), ra: Option<Src<4>>) -> Decoded<Self> {
+        if ra.is_some_and(|a| a.number() == 13) {
             return Err(Decode::Unpredictable);
         }
         Ok(Self {
             p: Parallel::new(rd, rn, rm)?,
-            a: ra.map(not_pc).transpose()?,
+            a: ra.map(Register::not_pc).transpose()?,
         })
     }
 
@@ -419,8 +419,8 @@ impl Usad8 {
         CostClass::Multiply
     }
 
-    #[encoding(0b111110110111, Rn[4], 0b1111, Rd[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110111, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         Absolute::new(Rd, (Rn, Rm), None).map(Self)
     }
 }
@@ -445,8 +445,8 @@ impl Usada8 {
     }
 
     /// Ra 15 is USAD8, the more specific pattern.
-    #[encoding(0b111110110111, Rn[4], Ra[4], Rd[4], 0b0000, Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110111, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b0000, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, Rm: Src<4>) -> Decoded<Self> {
         Absolute::new(Rd, (Rn, Rm), Some(Ra)).map(Self)
     }
 }

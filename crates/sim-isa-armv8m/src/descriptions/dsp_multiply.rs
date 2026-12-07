@@ -10,7 +10,7 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::{not_pc, not_sp_or_pc};
+use crate::fields::{Dst, Flag, Register, Src, SrcDst};
 use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Mark, Rd};
 use crate::{Armv8m, CostClass, Unpredictable};
 
@@ -42,16 +42,16 @@ pub(crate) struct Regs {
 }
 
 impl Regs {
-    fn new(rd: u32, (rn, rm): (u32, u32), ra: Option<u32>) -> Decoded<Self> {
-        if ra == Some(13) {
+    fn new(rd: Dst<4>, (rn, rm): (Src<4>, Src<4>), ra: Option<Src<4>>) -> Decoded<Self> {
+        if ra.is_some_and(|a| a.number() == 13) {
             return Err(Decode::Unpredictable);
         }
-        let [d, n, m] = not_sp_or_pc([rd, rn, rm])?;
+        let (d, n, m) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             d,
             n,
             m,
-            a: ra.map(not_pc).transpose()?,
+            a: ra.map(Register::not_pc).transpose()?,
         })
     }
 }
@@ -117,12 +117,12 @@ impl Smulwy {
         CostClass::Multiply
     }
 
-    #[encoding(0b111110110011, Rn[4], 0b1111, Rd[4], 0b000, M[1], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110011, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         let regs = Regs::new(Rd, (Rn, Rm), None)?;
         Ok(Self(Word {
             regs,
-            m_high: M == 1,
+            m_high: M.is_set(),
         }))
     }
 }
@@ -147,12 +147,12 @@ impl Smlawy {
     }
 
     /// Ra 15 is `SMULWy`, the more specific pattern.
-    #[encoding(0b111110110011, Rn[4], Ra[4], Rd[4], 0b000, M[1], Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110011, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         let regs = Regs::new(Rd, (Rn, Rm), Some(Ra))?;
         Ok(Self(Word {
             regs,
-            m_high: M == 1,
+            m_high: M.is_set(),
         }))
     }
 }
@@ -196,10 +196,15 @@ pub(crate) struct Dual {
 }
 
 impl Dual {
-    fn new(rd: u32, (rn, rm): (u32, u32), ra: Option<u32>, swap: u32) -> Decoded<Self> {
+    fn new(
+        rd: Dst<4>,
+        (rn, rm): (Src<4>, Src<4>),
+        ra: Option<Src<4>>,
+        swap: Flag,
+    ) -> Decoded<Self> {
         Ok(Self {
             regs: Regs::new(rd, (rn, rm), ra)?,
-            swap: swap == 1,
+            swap: swap.is_set(),
         })
     }
 
@@ -251,28 +256,28 @@ macro_rules! dual {
 
 dual! {
     Smuad, "SMUAD, SMUADX [DDI0553 rB.z §C2.4.198 p.873]", false, Multiply, {
-        #[encoding(0b111110110010, Rn[4], 0b1111, Rd[4], 0b000, M[1], Rm[4])]
-        fn t1(Rn: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110110010, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+        fn t1(Rn: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
             Dual::new(Rd, (Rn, Rm), None, M).map(Self)
         }
     };
     Smusd, "SMUSD, SMUSDX [DDI0553 rB.z §C2.4.202 p.879]", true, Multiply, {
-        #[encoding(0b111110110100, Rn[4], 0b1111, Rd[4], 0b000, M[1], Rm[4])]
-        fn t1(Rn: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110110100, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+        fn t1(Rn: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
             Dual::new(Rd, (Rn, Rm), None, M).map(Self)
         }
     };
     Smlad, "SMLAD, SMLADX [DDI0553 rB.z §C2.4.188 p.854]", false, MultiplyAccumulate, {
         /// Ra 15 is SMUAD, the more specific pattern.
-        #[encoding(0b111110110010, Rn[4], Ra[4], Rd[4], 0b000, M[1], Rm[4])]
-        fn t1(Rn: u32, Ra: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110110010, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+        fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
             Dual::new(Rd, (Rn, Rm), Some(Ra), M).map(Self)
         }
     };
     Smlsd, "SMLSD, SMLSDX [DDI0553 rB.z §C2.4.193 p.864]", true, MultiplyAccumulate, {
         /// Ra 15 is SMUSD, the more specific pattern.
-        #[encoding(0b111110110100, Rn[4], Ra[4], Rd[4], 0b000, M[1], Rm[4])]
-        fn t1(Rn: u32, Ra: u32, Rd: u32, M: u32, Rm: u32) -> Decoded<Self> {
+        #[encoding(0b111110110100, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b000, M: Flag[1], Rm: Src<4>[4])]
+        fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
             Dual::new(Rd, (Rn, Rm), Some(Ra), M).map(Self)
         }
     };
@@ -289,10 +294,10 @@ pub(crate) struct MostSignificant {
 impl MostSignificant {
     /// The registers: as [`Regs`], and `a` 15 as well as 13 UNPREDICTABLE for SMMLS [DDI0553 rB.z §C2.4.196
     /// p.870].
-    fn new(rd: u32, (rn, rm): (u32, u32), ra: Option<u32>, r: u32) -> Decoded<Self> {
+    fn new(rd: Dst<4>, (rn, rm): (Src<4>, Src<4>), ra: Option<Src<4>>, r: Flag) -> Decoded<Self> {
         Ok(Self {
             regs: Regs::new(rd, (rn, rm), ra)?,
-            round: r == 1,
+            round: r.is_set(),
         })
     }
 
@@ -350,8 +355,8 @@ impl Smmul {
         CostClass::Multiply
     }
 
-    #[encoding(0b111110110101, Rn[4], 0b1111, Rd[4], 0b000, R[1], Rm[4])]
-    fn t1(Rn: u32, Rd: u32, R: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110101, Rn: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b000, R: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Rd: Dst<4>, R: Flag, Rm: Src<4>) -> Decoded<Self> {
         MostSignificant::new(Rd, (Rn, Rm), None, R).map(Self)
     }
 }
@@ -377,8 +382,8 @@ impl Smmla {
 
     /// Ra 15 is SMMUL, the more specific pattern; Rd 15, AUTG or BXAUT of the PACBTI extension, which is absent,
     /// is UNPREDICTABLE here as a destination.
-    #[encoding(0b111110110101, Rn[4], Ra[4], Rd[4], 0b000, R[1], Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, R: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110110101, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b000, R: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, R: Flag, Rm: Src<4>) -> Decoded<Self> {
         MostSignificant::new(Rd, (Rn, Rm), Some(Ra), R).map(Self)
     }
 }
@@ -403,9 +408,9 @@ impl Smmls {
     }
 
     /// Ra 15 is UNPREDICTABLE (with R 0 it is PACG of the absent PACBTI extension).
-    #[encoding(0b111110110110, Rn[4], Ra[4], Rd[4], 0b000, R[1], Rm[4])]
-    fn t1(Rn: u32, Ra: u32, Rd: u32, R: u32, Rm: u32) -> Decoded<Self> {
-        let [_] = not_sp_or_pc([Ra])?;
+    #[encoding(0b111110110110, Rn: Src<4>[4], Ra: Src<4>[4], Rd: Dst<4>[4], 0b000, R: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, Ra: Src<4>, Rd: Dst<4>, R: Flag, Rm: Src<4>) -> Decoded<Self> {
+        Ra.not_sp_or_pc()?;
         MostSignificant::new(Rd, (Rn, Rm), Some(Ra), R).map(Self)
     }
 }
@@ -422,14 +427,15 @@ pub(crate) struct Long {
 }
 
 impl Long {
-    fn new(rd_lo: u32, rd_hi: u32, rn: u32, rm: u32) -> Decoded<Self> {
-        let [lo, hi, n, m] = not_sp_or_pc([rd_lo, rd_hi, rn, rm])?;
+    fn new(rd_lo: SrcDst<4>, rd_hi: SrcDst<4>, rn: Src<4>, rm: Src<4>) -> Decoded<Self> {
+        let (lo, hi) = (rd_lo.not_sp_or_pc()?, rd_hi.not_sp_or_pc()?);
+        let (n, m) = (rn.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             lo,
             hi,
             n,
             m,
-            case: (rd_lo == rd_hi).then_some(Unpredictable::SameRdLoRdHi),
+            case: (rd_lo.number() == rd_hi.number()).then_some(Unpredictable::SameRdLoRdHi),
         })
     }
 
@@ -489,12 +495,19 @@ impl Smlalxy {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111100, Rn[4], RdLo[4], RdHi[4], 0b10, N[1], M[1], Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, N: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111100, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b10, N: Flag[1], M: Flag[1], Rm: Src<4>[4])]
+    fn t1(
+        Rn: Src<4>,
+        RdLo: SrcDst<4>,
+        RdHi: SrcDst<4>,
+        N: Flag,
+        M: Flag,
+        Rm: Src<4>,
+    ) -> Decoded<Self> {
         Ok(Self {
             long: Long::new(RdLo, RdHi, Rn, Rm)?,
-            n_high: N == 1,
-            m_high: M == 1,
+            n_high: N.is_set(),
+            m_high: M.is_set(),
         })
     }
 }
@@ -507,10 +520,15 @@ pub(crate) struct DualLong {
 }
 
 impl DualLong {
-    fn new(rd_lo: u32, rd_hi: u32, (rn, rm): (u32, u32), swap: u32) -> Decoded<Self> {
+    fn new(
+        rd_lo: SrcDst<4>,
+        rd_hi: SrcDst<4>,
+        (rn, rm): (Src<4>, Src<4>),
+        swap: Flag,
+    ) -> Decoded<Self> {
         Ok(Self {
             long: Long::new(rd_lo, rd_hi, rn, rm)?,
-            swap: swap == 1,
+            swap: swap.is_set(),
         })
     }
 
@@ -541,8 +559,8 @@ impl Smlald {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111100, Rn[4], RdLo[4], RdHi[4], 0b110, M[1], Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111100, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b110, M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: SrcDst<4>, RdHi: SrcDst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         DualLong::new(RdLo, RdHi, (Rn, Rm), M).map(Self)
     }
 }
@@ -566,8 +584,8 @@ impl Smlsld {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111101, Rn[4], RdLo[4], RdHi[4], 0b110, M[1], Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, M: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111101, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b110, M: Flag[1], Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: SrcDst<4>, RdHi: SrcDst<4>, M: Flag, Rm: Src<4>) -> Decoded<Self> {
         DualLong::new(RdLo, RdHi, (Rn, Rm), M).map(Self)
     }
 }
@@ -604,8 +622,8 @@ impl Umaal {
         CostClass::MultiplyLong
     }
 
-    #[encoding(0b111110111110, Rn[4], RdLo[4], RdHi[4], 0b0110, Rm[4])]
-    fn t1(Rn: u32, RdLo: u32, RdHi: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b111110111110, Rn: Src<4>[4], RdLo: SrcDst<4>[4], RdHi: SrcDst<4>[4], 0b0110, Rm: Src<4>[4])]
+    fn t1(Rn: Src<4>, RdLo: SrcDst<4>, RdHi: SrcDst<4>, Rm: Src<4>) -> Decoded<Self> {
         Long::new(RdLo, RdHi, Rn, Rm).map(Self)
     }
 }

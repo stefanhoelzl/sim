@@ -13,8 +13,8 @@ use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 
 use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, writes};
-use super::helpers::{decode_imm_shift, t32_expand_imm_c};
 use super::{Carry, SRType, SetFlags};
+use crate::fields::{ModImm, ShiftAmount, ShiftType};
 use crate::translate::{
     Carry as FlagCarry, Effects, Emitter, FlagKind, FlagScope, FlagWord, Flags, HostFlag, Rd, mov,
     mov_imm,
@@ -42,18 +42,17 @@ pub(crate) enum Second {
 }
 
 impl Second {
-    /// The modified immediate of `i:imm3:imm8` with its carry (`T32ExpandImm_C`); UNPREDICTABLE for the constants
-    /// it rejects.
-    pub(crate) const fn modified(i: u32, imm3: u32, imm8: u32) -> Decoded<Self> {
-        match t32_expand_imm_c(i << 11 | imm3 << 8 | imm8) {
+    /// The modified immediate `imm12` with its carry (`T32ExpandImm_C`); UNPREDICTABLE for the constants it rejects.
+    pub(crate) const fn modified(imm12: ModImm) -> Decoded<Self> {
+        match imm12.expand_c() {
             Some((value, carry)) => Ok(Self::Imm { value, carry }),
             None => Err(Decode::Unpredictable),
         }
     }
 
-    /// The modified immediate of `i:imm3:imm8` of an arithmetic instruction, which has no carry (`T32ExpandImm`).
-    pub(crate) const fn arithmetic(i: u32, imm3: u32, imm8: u32) -> Decoded<Self> {
-        match Self::modified(i, imm3, imm8) {
+    /// The modified immediate `imm12` of an arithmetic instruction, which has no carry (`T32ExpandImm`).
+    pub(crate) const fn arithmetic(imm12: ModImm) -> Decoded<Self> {
+        match Self::modified(imm12) {
             Ok(Self::Imm { value, .. }) => Ok(Self::constant(value)),
             other => other,
         }
@@ -67,14 +66,10 @@ impl Second {
         }
     }
 
-    /// Register `m` shifted by `DecodeImmShift(sr_type, imm3:imm2)`.
-    pub(crate) const fn shifted(imm3: u32, imm2: u32, sr_type: u32, m: u32) -> Self {
-        let (t, n) = decode_imm_shift(sr_type, imm3 << 2 | imm2);
-        Self::Reg {
-            m: Reg::new(m),
-            t,
-            n,
-        }
+    /// Register `m` shifted by `DecodeImmShift(sr_type, imm5)`.
+    pub(crate) const fn shifted(sr_type: ShiftType, imm5: ShiftAmount, m: Reg) -> Self {
+        let (t, n) = sr_type.decode(imm5);
+        Self::Reg { m, t, n }
     }
 
     /// The flags it reads: C for RRX.

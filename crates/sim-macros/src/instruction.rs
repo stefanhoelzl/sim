@@ -1,10 +1,11 @@
 //! `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[encoding]` decode functions become the
 //! `Instruction` implementation, its entry of the ISA's decode tables; its `emit`, `effects`, and `cost` the
-//! translator's `Translation` of an instance, with a lowering per encoding. Each encoding's wrapper extracts the
-//! pattern's fields and calls the decode function. An encoding whose pattern or parameters are wrong stays out of
-//! the entry: its own `#[encoding]` reports it.
+//! translator's `Translation` of an instance, with a lowering per encoding. Each encoding's wrapper gives each of the
+//! pattern's fields its type's value of its bits, joined in pattern order, and calls the decode function; the entry
+//! lists the fields, each its name, its parts, and its type's kind. An encoding whose pattern or parameters are wrong
+//! stays out of the entry: its own `#[encoding]` reports it.
 
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Literal, Span, TokenStream};
 use quote::quote;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
@@ -14,7 +15,7 @@ use syn::{
 };
 
 use crate::err;
-use crate::pattern::{self, Pattern};
+use crate::pattern::{self, Field, Pattern};
 
 const ISA: &str = "`#[instruction]` takes the ISA: `#[instruction(isa = I)]`";
 
@@ -30,9 +31,9 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
         .collect();
     let entries: Vec<TokenStream> = patterns
         .iter()
-        .map(|(f, pattern)| entry(&owner, f, pattern))
+        .map(|(f, pattern)| entry((&owner, &isa), f, pattern))
         .collect();
-    let translated = translated(&owner, &translation, &patterns)?;
+    let translated = translated((&owner, &isa), &translation, &patterns)?;
     let title = title(&item.attrs).unwrap_or_else(|| quote!(#owner).to_string());
     Ok(quote! {
         #item
@@ -176,9 +177,10 @@ fn returned(f: &ImplItemFn) -> syn::Result<Type> {
     }
 }
 
-/// The `Translation` and `Lowered` implementations of `owner`: its three functions and a lowering per encoding.
+/// The `Translation` and `Lowered` implementations of `owner` of `isa`: its three functions and a lowering per
+/// encoding.
 fn translated(
-    owner: &Type,
+    (owner, isa): (&Type, &Type),
     t: &Translated,
     patterns: &[(&ImplItemFn, Pattern)],
 ) -> syn::Result<TokenStream> {
@@ -188,7 +190,7 @@ fn translated(
     let translation = quote!(<#owner as ::sim::desc::__private::Translation<#traits>>);
     let lowerings = patterns.iter().map(|(f, pattern)| {
         let name = &f.sig.ident;
-        let extracts = extracts(pattern);
+        let extracts = extracts(pattern, isa);
         let insn = if pattern.fields.is_empty() {
             quote!(_)
         } else {
@@ -227,19 +229,57 @@ fn translated(
     })
 }
 
-/// The expressions that extract `pattern`'s fields from `insn`, in order.
-fn extracts(pattern: &Pattern) -> Vec<TokenStream> {
+/// The expressions that give `pattern`'s fields from `insn`, in order: each its type's value of its bits, the ISA
+/// `isa`'s `Field` of the field's width.
+fn extracts(pattern: &Pattern, isa: &Type) -> Vec<TokenStream> {
     pattern
         .fields
         .iter()
         .map(|field| {
-            let mask = u32::MAX >> (32 - field.width);
-            let shift = field.shift;
-            if shift == 0 {
-                quote!(insn & #mask)
-            } else {
-                quote!((insn >> #shift) & #mask)
-            }
+            let (ty, bits) = (&field.ty, bits(field));
+            let width = Literal::u32_unsuffixed(field.width());
+            quote!(<#ty as ::sim::desc::Field<#isa, #width>>::from_bits(#bits))
+        })
+        .collect()
+}
+
+/// The bits of `field` in `insn`: its parts joined in pattern order, the first highest.
+fn bits(field: &Field) -> TokenStream {
+    let mut below = field.width();
+    let parts = field.parts.iter().map(|&(shift, width)| {
+        below -= width;
+        let mask = u32::MAX >> (32 - width);
+        let part = if shift == 0 {
+            quote!(insn & #mask)
+        } else {
+            quote!((insn >> #shift) & #mask)
+        };
+        if below == 0 {
+            part
+        } else {
+            quote!((#part) << #below)
+        }
+    });
+    quote!(#(#parts)|*)
+}
+
+/// The fields of `pattern` as `Encoding::fields` gives them: each its name, its parts, and its type's kind.
+fn fields(pattern: &Pattern, isa: &Type) -> Vec<TokenStream> {
+    pattern
+        .fields
+        .iter()
+        .map(|field| {
+            let (ty, name) = (&field.ty, field.name.to_string());
+            let width = Literal::u32_unsuffixed(field.width());
+            let parts = field
+                .parts
+                .iter()
+                .map(|(shift, width)| quote!((#shift, #width)));
+            quote!(::sim::desc::__private::EncodingField::new(
+                #name,
+                &[#(#parts),*],
+                <#ty as ::sim::desc::Field<#isa, #width>>::KIND,
+            ))
         })
         .collect()
 }
@@ -305,14 +345,14 @@ fn pattern_of(f: &ImplItemFn) -> Option<Pattern> {
     Some(pattern)
 }
 
-/// The `Encoding` of `f`: its name, its pattern, and its wrapper.
-fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern) -> TokenStream {
+/// The `Encoding` of `f` of the instruction `owner` of `isa`: its name, its pattern, its fields, and its wrapper.
+fn entry((owner, isa): (&Type, &Type), f: &ImplItemFn, pattern: &Pattern) -> TokenStream {
     let (mask, value, bits) = (
         pattern.mask,
         pattern.value,
         u8::try_from(pattern.bits).unwrap_or(32),
     );
-    let extracts = extracts(pattern);
+    let (extracts, fields) = (extracts(pattern, isa), fields(pattern, isa));
     let length = pattern.bits / 8;
     let name = &f.sig.ident;
     let label = name.to_string().to_uppercase();
@@ -325,6 +365,7 @@ fn entry(owner: &Type, f: &ImplItemFn, pattern: &Pattern) -> TokenStream {
         ::sim::desc::__private::Encoding::new(
             #label,
             ::sim::desc::__private::Pattern::new(#mask, #value, #bits),
+            &[#(#fields),*],
             |#insn| #owner::#name(#(#extracts),*).map(|_| ::sim::desc::__private::Record::new(
                 &<#owner as ::sim::desc::Instruction>::ENTRY,
                 #length,

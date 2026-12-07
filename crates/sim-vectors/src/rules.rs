@@ -636,3 +636,5 @@ mod reads;
 mod rulings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typed;

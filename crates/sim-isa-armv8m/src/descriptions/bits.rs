@@ -9,17 +9,17 @@
 
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
-use super::helpers::{low, not_pc, not_sp_or_pc};
+use crate::fields::{Dst, Imm, Register, Rotate, ShouldBe, Src, SrcDst};
 use crate::translate::{Effects, Emitter, Mark, Rd};
 use crate::{Armv8m, CostClass};
 
 /// `d IN {13,15} || m IN {13,15}`, and `Rm != Rm2` of the 32-bit encodings that name Rm twice: UNPREDICTABLE
 /// [DDI0553 rB.z §C2.4.37 p.595].
-fn registers(rd: u32, rm: u32, rm2: u32) -> Decoded<(RegNotPc, RegNotPc)> {
-    if rm != rm2 {
+fn registers(rd: Dst<4>, rm: Src<4>, rm2: Src<4>) -> Decoded<(RegNotPc, RegNotPc)> {
+    if rm.number() != rm2.number() {
         return Err(Decode::Unpredictable);
     }
-    let [d, m] = not_sp_or_pc([rd, rm])?;
+    let (d, m) = (rd.not_sp_or_pc()?, rm.not_sp_or_pc()?);
     Ok((d, m))
 }
 
@@ -32,15 +32,15 @@ pub(crate) struct Unary {
 
 impl Unary {
     /// The 16-bit encodings, of low registers.
-    fn short(rm: u32, rd: u32) -> Self {
+    fn short(rm: Src<3>, rd: Dst<3>) -> Self {
         Self {
-            d: low(rd),
-            m: low(rm),
+            d: rd.reg(),
+            m: rm.reg(),
         }
     }
 
     /// The 32-bit encodings.
-    fn wide(rm: u32, rd: u32, rm2: u32) -> Decoded<Self> {
+    fn wide(rm: Src<4>, rd: Dst<4>, rm2: Src<4>) -> Decoded<Self> {
         let (d, m) = registers(rd, rm, rm2)?;
         Ok(Self { d, m })
     }
@@ -77,8 +77,8 @@ impl Clz {
         CostClass::Alu
     }
 
-    #[encoding(0b111110101011, Rm[4], 0b1111, Rd[4], 0b1000, Rm2[4])]
-    fn t1(Rm: u32, Rd: u32, Rm2: u32) -> Decoded<Self> {
+    #[encoding(0b111110101011, Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1000, Rm2: Src<4>[4])]
+    fn t1(Rm: Src<4>, Rd: Dst<4>, Rm2: Src<4>) -> Decoded<Self> {
         Unary::wide(Rm, Rd, Rm2).map(Self)
     }
 }
@@ -117,8 +117,8 @@ impl Rbit {
         CostClass::Alu
     }
 
-    #[encoding(0b111110101001, Rm[4], 0b1111, Rd[4], 0b1010, Rm2[4])]
-    fn t1(Rm: u32, Rd: u32, Rm2: u32) -> Decoded<Self> {
+    #[encoding(0b111110101001, Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1010, Rm2: Src<4>[4])]
+    fn t1(Rm: Src<4>, Rd: Dst<4>, Rm2: Src<4>) -> Decoded<Self> {
         Unary::wide(Rm, Rd, Rm2).map(Self)
     }
 }
@@ -142,13 +142,13 @@ impl Rev {
         CostClass::Alu
     }
 
-    #[encoding(0b1011101000, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011101000, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Unary::short(Rm, Rd)))
     }
 
-    #[encoding(0b111110101001, Rm[4], 0b1111, Rd[4], 0b1000, Rm2[4])]
-    fn t2(Rm: u32, Rd: u32, Rm2: u32) -> Decoded<Self> {
+    #[encoding(0b111110101001, Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1000, Rm2: Src<4>[4])]
+    fn t2(Rm: Src<4>, Rd: Dst<4>, Rm2: Src<4>) -> Decoded<Self> {
         Unary::wide(Rm, Rd, Rm2).map(Self)
     }
 }
@@ -176,13 +176,13 @@ impl Rev16 {
         CostClass::Alu
     }
 
-    #[encoding(0b1011101001, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011101001, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Unary::short(Rm, Rd)))
     }
 
-    #[encoding(0b111110101001, Rm[4], 0b1111, Rd[4], 0b1001, Rm2[4])]
-    fn t2(Rm: u32, Rd: u32, Rm2: u32) -> Decoded<Self> {
+    #[encoding(0b111110101001, Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1001, Rm2: Src<4>[4])]
+    fn t2(Rm: Src<4>, Rd: Dst<4>, Rm2: Src<4>) -> Decoded<Self> {
         Unary::wide(Rm, Rd, Rm2).map(Self)
     }
 }
@@ -210,13 +210,13 @@ impl Revsh {
         CostClass::Alu
     }
 
-    #[encoding(0b1011101011, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011101011, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Unary::short(Rm, Rd)))
     }
 
-    #[encoding(0b111110101001, Rm[4], 0b1111, Rd[4], 0b1011, Rm2[4])]
-    fn t2(Rm: u32, Rd: u32, Rm2: u32) -> Decoded<Self> {
+    #[encoding(0b111110101001, Rm: Src<4>[4], 0b1111, Rd: Dst<4>[4], 0b1011, Rm2: Src<4>[4])]
+    fn t2(Rm: Src<4>, Rd: Dst<4>, Rm2: Src<4>) -> Decoded<Self> {
         Unary::wide(Rm, Rd, Rm2).map(Self)
     }
 }
@@ -237,14 +237,14 @@ pub(crate) struct Extract {
 }
 
 impl Extract {
-    /// The field `lsb` (`imm3:imm2`) of `widthm1 + 1` bits; past bit 31, or `d` or `n` 13 or 15, UNPREDICTABLE
+    /// The field at `lsb` of `widthm1 + 1` bits; past bit 31, or `d` or `n` 13 or 15, UNPREDICTABLE
     /// [DDI0553 rB.z §C2.4.258 p.969].
-    fn new(rd: u32, rn: u32, (imm3, imm2, widthm1): (u32, u32, u32)) -> Decoded<Self> {
-        let lsb = imm3 << 2 | imm2;
+    fn new(rd: Dst<4>, rn: Src<4>, (lsb, widthm1): (Imm<5>, Imm<5>)) -> Decoded<Self> {
+        let (lsb, widthm1) = (lsb.value(), widthm1.value());
         if lsb + widthm1 > 31 {
             return Err(Decode::Unpredictable);
         }
-        let [d, n] = not_sp_or_pc([rd, rn])?;
+        let (d, n) = (rd.not_sp_or_pc()?, rn.not_sp_or_pc()?);
         Ok(Self {
             d,
             n,
@@ -281,10 +281,17 @@ impl Ubfx {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b11, 0b1100, Rn[4], 0b0, imm3[3], Rd[4], imm2[2], z2[1], widthm1[5])]
-    fn t1(z1: u32, Rn: u32, imm3: u32, Rd: u32, imm2: u32, z2: u32, widthm1: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b11, 0b1100, Rn: Src<4>[4], 0b0, lsb: Imm<5>[3], Rd: Dst<4>[4], lsb[2], z2: ShouldBe<0>[1], widthm1: Imm<5>[5])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        lsb: Imm<5>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0>,
+        widthm1: Imm<5>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Extract::new(Rd, Rn, (imm3, imm2, widthm1)).map(Self)
+        Extract::new(Rd, Rn, (lsb, widthm1)).map(Self)
     }
 }
 
@@ -318,10 +325,17 @@ impl Sbfx {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b11, 0b0100, Rn[4], 0b0, imm3[3], Rd[4], imm2[2], z2[1], widthm1[5])]
-    fn t1(z1: u32, Rn: u32, imm3: u32, Rd: u32, imm2: u32, z2: u32, widthm1: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b11, 0b0100, Rn: Src<4>[4], 0b0, lsb: Imm<5>[3], Rd: Dst<4>[4], lsb[2], z2: ShouldBe<0>[1], widthm1: Imm<5>[5])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        lsb: Imm<5>,
+        Rd: Dst<4>,
+        z2: ShouldBe<0>,
+        widthm1: Imm<5>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Extract::new(Rd, Rn, (imm3, imm2, widthm1)).map(Self)
+        Extract::new(Rd, Rn, (lsb, widthm1)).map(Self)
     }
 }
 
@@ -335,17 +349,17 @@ pub(crate) struct Insert {
 }
 
 impl Insert {
-    /// The field `imm3:imm2` to `msb`; `msb` below `lsb`, `d` 13 or 15, or `n` 13, UNPREDICTABLE
+    /// The field from `lsb` to `msb`; `msb` below `lsb`, `d` 13 or 15, or `n` 13, UNPREDICTABLE
     /// [DDI0553 rB.z §C2.4.22 p.573].
-    fn new(rd: u32, rn: Option<u32>, (imm3, imm2, msb): (u32, u32, u32)) -> Decoded<Self> {
-        let lsb = imm3 << 2 | imm2;
-        if msb < lsb || rn == Some(13) {
+    fn new(rd: SrcDst<4>, rn: Option<Src<4>>, (lsb, msb): (Imm<5>, Imm<5>)) -> Decoded<Self> {
+        let (lsb, msb) = (lsb.value(), msb.value());
+        if msb < lsb || rn.is_some_and(|n| n.number() == 13) {
             return Err(Decode::Unpredictable);
         }
-        let [d] = not_sp_or_pc([rd])?;
+        let d = rd.not_sp_or_pc()?;
         Ok(Self {
             d,
-            n: rn.map(not_pc).transpose()?,
+            n: rn.map(Register::not_pc).transpose()?,
             lsb,
             msb,
         })
@@ -396,10 +410,17 @@ impl Bfi {
     }
 
     /// Rn 15 is BFC, the more specific pattern.
-    #[encoding(0b11110, z1[1], 0b11, 0b0110, Rn[4], 0b0, imm3[3], Rd[4], imm2[2], z2[1], msb[5])]
-    fn t1(z1: u32, Rn: u32, imm3: u32, Rd: u32, imm2: u32, z2: u32, msb: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b11, 0b0110, Rn: Src<4>[4], 0b0, lsb: Imm<5>[3], Rd: SrcDst<4>[4], lsb[2], z2: ShouldBe<0>[1], msb: Imm<5>[5])]
+    fn t1(
+        z1: ShouldBe<0>,
+        Rn: Src<4>,
+        lsb: Imm<5>,
+        Rd: SrcDst<4>,
+        z2: ShouldBe<0>,
+        msb: Imm<5>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Insert::new(Rd, Some(Rn), (imm3, imm2, msb)).map(Self)
+        Insert::new(Rd, Some(Rn), (lsb, msb)).map(Self)
     }
 }
 
@@ -422,10 +443,16 @@ impl Bfc {
         CostClass::Alu
     }
 
-    #[encoding(0b11110, z1[1], 0b11, 0b0110, 0b1111, 0b0, imm3[3], Rd[4], imm2[2], z2[1], msb[5])]
-    fn t1(z1: u32, imm3: u32, Rd: u32, imm2: u32, z2: u32, msb: u32) -> Decoded<Self> {
+    #[encoding(0b11110, z1: ShouldBe<0>[1], 0b11, 0b0110, 0b1111, 0b0, lsb: Imm<5>[3], Rd: SrcDst<4>[4], lsb[2], z2: ShouldBe<0>[1], msb: Imm<5>[5])]
+    fn t1(
+        z1: ShouldBe<0>,
+        lsb: Imm<5>,
+        Rd: SrcDst<4>,
+        z2: ShouldBe<0>,
+        msb: Imm<5>,
+    ) -> Decoded<Self> {
         let _ = (z1, z2);
-        Insert::new(Rd, None, (imm3, imm2, msb)).map(Self)
+        Insert::new(Rd, None, (lsb, msb)).map(Self)
     }
 }
 
@@ -453,27 +480,27 @@ pub(crate) struct Ext {
 
 impl Ext {
     /// The 16-bit encodings, of low registers, unrotated.
-    fn short(rm: u32, rd: u32) -> Self {
+    fn short(rm: Src<3>, rd: Dst<3>) -> Self {
         Self {
-            d: low(rd),
+            d: rd.reg(),
             n: None,
-            m: low(rm),
+            m: rm.reg(),
             rotation: 0,
         }
     }
 
     /// The 32-bit encodings: `d IN {13,15}`, `n` 13, or `m IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.243
     /// p.948].
-    fn wide(rd: u32, rn: Option<u32>, (rotate, rm): (u32, u32)) -> Decoded<Self> {
-        if rn == Some(13) {
+    fn wide(rd: Dst<4>, rn: Option<Src<4>>, (rotate, rm): (Rotate, Src<4>)) -> Decoded<Self> {
+        if rn.is_some_and(|n| n.number() == 13) {
             return Err(Decode::Unpredictable);
         }
-        let [d, m] = not_sp_or_pc([rd, rm])?;
+        let (d, m) = (rd.not_sp_or_pc()?, rm.not_sp_or_pc()?);
         Ok(Self {
             d,
-            n: rn.map(not_pc).transpose()?,
+            n: rn.map(Register::not_pc).transpose()?,
             m,
-            rotation: rotate << 3,
+            rotation: rotate.value() << 3,
         })
     }
 
@@ -510,7 +537,7 @@ impl Ext {
     }
 
     /// The 32-bit encodings of the adding forms (UXTAB, UXTAH, SXTAB, SXTAH), of the DSP extension.
-    pub(crate) fn adding(rn: u32, rd: u32, (rotate, rm): (u32, u32)) -> Decoded<Self> {
+    pub(crate) fn adding(rn: Src<4>, rd: Dst<4>, (rotate, rm): (Rotate, Src<4>)) -> Decoded<Self> {
         Self::wide(rd, Some(rn), (rotate, rm))
     }
 }
@@ -534,13 +561,13 @@ impl Uxtb {
         CostClass::Alu
     }
 
-    #[encoding(0b1011001011, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011001011, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Ext::short(Rm, Rd)))
     }
 
-    #[encoding(0b11111010, 0b0101, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0101, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
@@ -565,13 +592,13 @@ impl Uxth {
         CostClass::Alu
     }
 
-    #[encoding(0b1011001010, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011001010, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Ext::short(Rm, Rd)))
     }
 
-    #[encoding(0b11111010, 0b0001, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0001, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
@@ -596,13 +623,13 @@ impl Sxtb {
         CostClass::Alu
     }
 
-    #[encoding(0b1011001001, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011001001, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Ext::short(Rm, Rd)))
     }
 
-    #[encoding(0b11111010, 0b0100, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0100, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }
@@ -627,13 +654,13 @@ impl Sxth {
         CostClass::Alu
     }
 
-    #[encoding(0b1011001000, Rm[3], Rd[3])]
-    fn t1(Rm: u32, Rd: u32) -> Decoded<Self> {
+    #[encoding(0b1011001000, Rm: Src<3>[3], Rd: Dst<3>[3])]
+    fn t1(Rm: Src<3>, Rd: Dst<3>) -> Decoded<Self> {
         Ok(Self(Ext::short(Rm, Rd)))
     }
 
-    #[encoding(0b11111010, 0b0000, 0b1111, 0b1111, Rd[4], 0b1, z[1], rotate[2], Rm[4])]
-    fn t2(Rd: u32, z: u32, rotate: u32, Rm: u32) -> Decoded<Self> {
+    #[encoding(0b11111010, 0b0000, 0b1111, 0b1111, Rd: Dst<4>[4], 0b1, z: ShouldBe<0>[1], rotate: Rotate[2], Rm: Src<4>[4])]
+    fn t2(Rd: Dst<4>, z: ShouldBe<0>, rotate: Rotate, Rm: Src<4>) -> Decoded<Self> {
         let _ = z;
         Ext::wide(Rd, None, (rotate, Rm)).map(Self)
     }

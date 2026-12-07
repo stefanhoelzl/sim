@@ -1,0 +1,12 @@
+error[E0277]: `u32` is no field type of `TestIsa` of 4 bits
+  --> tests/compile/fail/desc_type_not_a_field.rs:61:51
+   |
+61 |     #[sim::desc::encoding(0b11111110, d: R[4], n: u32[4], v: Imm<8>[8], 0b00000000)]
+   |                                                   ^^^ a field of 4 bits
+   |
+   = help: the trait `sim::desc::Field<TestIsa, 4>` is not implemented for `u32`
+help: the trait `sim::desc::Field<TestIsa, 4>` is implemented for `R`
+  --> tests/compile/fail/desc_type_not_a_field.rs:20:1
+   |
+20 | impl Field<TestIsa, 4> for R {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
