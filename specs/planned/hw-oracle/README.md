@@ -145,8 +145,8 @@ The human's, 2026-12-06, each with its reason where one was given.
   silicon as the oracle, a second description of the ISA no longer decides outcomes, and the board catches a wrong
   decode (the human, 2026-12-06, before feature 3).
 - Feature 3 splits into 3a, 3b, and 3c; each of 3a and 3b leaves `inputs/` byte-identical. The `#[encoding]` syntax is
-  public API. Field types carry roles, and a type defines its test values; implicit state is declared in the facts. Inputs
-  become a function of the decoder, and each change of them stays the human's. Why: the design read found the
+  public API. Field types carry roles, and a type defines its test values; implicit state is declared in the facts.
+  Inputs become a function of the decoder, and each change of them stays the human's. Why: the design read found the
   feature too large and its facts without a source (the human, 2026-12-06).
 - The implicit state a word reads is declared in its facts, and an experiment on the translator checks it in a test;
   the generator never runs the translator. Why: an experiment in the generator would tie the inputs to the JIT's
