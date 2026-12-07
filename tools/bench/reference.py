@@ -35,10 +35,10 @@ from tool.install import ToolError  # noqa: E402
 
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
 RUNS = 1  # an entry's: the first run that passes the gates
-# The limits below are proposed, for the human; their evidence: the runs of bench/reference/reference.json (core.py).
-ATTEMPTS = 5  # per combination. 16 of 330 quiet sim runs and 41 of 660 quiet competitor runs would have failed a gate
-#   over their whole window (about 5 %; 1 s windows fail more often): 5 failures in a row are about 3e-7 on a quiet
-#   machine, while a busy one (240 of 330 sim runs of 2026-12-06 failed) ends at the timeout.
+# The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
+ATTEMPTS = 5  # per combination. On the recorded probes the clock and temperature gates refuse most long runs: 238 of 330
+#   quiet sim runs and 631 of 660 competitor runs ended over 95 degrees C, 252 of the competitors' under 88 % of the
+#   maximum clock; the other threads' gate alone refuses 6 of 294 quiet sim runs.
 TIMEOUT_MIN = 60  # the whole command. Every combination's best quiet window adds up to 10.5 min (sim 0.4, qemu 1.2,
 #   qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
@@ -233,12 +233,6 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
     return "\n".join(lines)
 
 
-def highest_clock(held, cpu):
-    """The highest clock in MHz of the runs of HELD's entries measured on the CPU model CPU, or None."""
-    return max((r["clock_mhz"] for e in held.values() if e["key"]["machine"].get("cpu") == cpu for r in e["runs"]
-                if r.get("clock_mhz")), default=None)
-
-
 class Context:
     """The CPUs, the ELFs, sim's runner, every entry's key, the gates' monitor, and the overall timeout's STOP_AT
     (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
@@ -256,7 +250,7 @@ class Context:
         self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
                      for b in BENCHMARKS for s, a in SIMULATORS.items()}
         self.index = iter(range(1, 1 << 30))
-        self.monitor = core.Monitor(self.cpus, highest_clock(load(), machine["cpu"]))  # then its own samples'
+        self.monitor = core.Monitor(self.cpus)
 
     def run_one(self, simulator, benchmark):
         if self.monitor.thread is None:  # after the builds and the count: they keep every CPU
