@@ -83,7 +83,7 @@ Proposed; each design note may split or merge them.
 | 3a | [Typed fields](typed-fields.md) ([the table](typed-fields-table.md)): each field of an `#[encoding]` pattern carries a type the ISA defines, with its role; fields join bits across the encoding | the rules' fields and value classes; `inputs/` byte-identical | done (gate passed on b227b19f1's tree, 2666df517) |
 | 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | done (gate passed on 27a29b1b5's tree, ab89b9882) |
 | 3c1 | [The plan's columns](plan-columns.md) from 3a's fields, 3b's facts, and hints of test design; the rules keep only which words stand | `inputs/` byte-identical but for accepted differences | done (gate passed on f7af10cdb's tree, 88c882a0e) |
-| 3c2 | [The plan from the decoder](plan-from-decoder.md): which words stand by the verdict, the UNPREDICTABLE edges by probing, decoder names, the comparison, the deletions, every class recorded again on the board | the board; the comparison | proposed |
+| 3c2 | [The plan from the decoder](plan-from-decoder.md): which words stand by the verdict, the UNPREDICTABLE edges by probing, decoder names, the comparison, the deletions, every class recorded again on the board | the board; the comparison | done (gate passed on 09bd6e122's tree, ee690f934) |
 | 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | proposed |
 
 ## Measured
@@ -97,6 +97,8 @@ Feature 3b: the lead 11.1 h of wall time, most of it a night between the human's
 time, the two reads 0.2 h of their wall time; the translator's share of `./x bench` rises 0.52 % (accepted).
 Feature 3c1 (with 3c's planning): the lead 4.1 h of wall time, the agents 1.7 h, the two reads 0.3 h (18 % of
 agent time, over the 15 % target); twelve classes recorded again on the board in 44 s.
+Feature 3c2: the lead 1.8 h of wall time, the agents 2.0 h, the read 0.2 h (10 % of agent time); every class recorded
+again in 884 s with `--verify`, no model change.
 
 ## Risks
 - The runner's cost is an estimate from the cost spike's transaction times; feature 2's spike measures it.
