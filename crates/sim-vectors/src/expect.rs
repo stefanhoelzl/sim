@@ -148,21 +148,17 @@ impl<'a> Run<'a> {
     fn encoding(&mut self, plan: &Plan) -> Result<(), String> {
         let rows = Rows::of(plan);
         let encoding = plan.names().1;
-        let mut shown: BTreeSet<Pair> = BTreeSet::new();
         let mut vectors: Vec<&Row> = Vec::new();
-        let design = rows.design.rows.len();
-        let standing = rows
-            .all()
-            .enumerate()
-            .filter(|(_, row)| plan.word(row).is_some());
-        for (n, row) in standing {
+        for row in rows.all().filter(|row| plan.word(row).is_some()) {
             let at = self.next(&format!("{encoding} {}", row.name))?;
             self.decide(at);
-            if n < design {
-                shown.extend(plan.shows(row).unwrap_or_default());
-            }
             vectors.push(row);
         }
+        // The pairs the design's rows show, one that doesn't stand none.
+        let design = rows.design.rows.iter();
+        let shown: BTreeSet<Pair> = design
+            .flat_map(|row| plan.shows(row).unwrap_or_default())
+            .collect();
         self.count(plan, &rows, &shown, &vectors);
         for (row, _) in Rows::unpredictable(plan) {
             let at = self.next(&format!("{encoding} {}", row.name))?;

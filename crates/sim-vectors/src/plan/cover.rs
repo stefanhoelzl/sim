@@ -657,3 +657,6 @@ impl<'t> Cover<'t> {
         self.plan.without_effect(levels, f)
     }
 }
+
+#[cfg(test)]
+mod tests;

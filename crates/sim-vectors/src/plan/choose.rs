@@ -545,3 +545,6 @@ fn registers(c: &Chooser, word: u32, rotation: usize, out: &mut Vec<Choice>) {
 
 #[cfg(test)]
 mod tests;
+// The edges of a value that stands between two UNPREDICTABLE ones (the mutation run of hw-oracle feature 4).
+#[cfg(test)]
+mod edges;

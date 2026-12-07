@@ -690,3 +690,7 @@ fn holds(cond: u32, nzcv: usize) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests;
+// The tests of the register kinds' values, the roles' columns, the kept flags, and the facts known (the mutation run of
+// hw-oracle feature 4).
+#[cfg(test)]
+mod roles;
