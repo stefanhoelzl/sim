@@ -40,7 +40,8 @@ author lists and the human accepts, the new parts have their unit tests, and `./
   immediate loads change with it.
 
 ## Invariants not enforced by types
-- **`own-values-enumerated`**: an encoding with a field of values of its own (`FirstCond`, `SysM`, `MsrMask`, `Hint`,
+- **`own-values-enumerated`** (exited by 3c2: the own-value types list every value, and the plan keeps those the
+  decoder accepts): an encoding with a field of values of its own (`FirstCond`, `SysM`, `MsrMask`, `Hint`,
   `Op<N>`, `Rotate`, `RegShiftType`) varies at most `ENUMERATED` (15) bits outside its should-be fields, so its
   accepted values come from at most 2^15 decodes; MOV, MOVS (register-shifted register) T2 is the largest, at 15.
   No type carries it: the bound is the sum of an encoding's field widths, which the plan reads from

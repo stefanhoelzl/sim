@@ -8,21 +8,7 @@ use std::hint::black_box;
 use crate::cases::Class;
 use crate::items::Pair;
 use crate::plan::Plan;
-use crate::rules::{Rule, rule};
-
-/// The class of `instruction`, the number of its `encoding`, and its rule.
-fn place(instruction: &str, encoding: &str) -> (Class, usize, &'static Rule) {
-    let class = Class::all()
-        .into_iter()
-        .find(|c| c.name() == instruction)
-        .unwrap();
-    let e = class
-        .encodings()
-        .iter()
-        .position(|n| *n == encoding)
-        .unwrap();
-    (class, e, rule(instruction, encoding).unwrap())
-}
+use crate::plan::typed::at;
 
 /// The eleven encodings of the feature's spike.
 const ELEVEN: [(&str, &str); 11] = [
@@ -41,7 +27,7 @@ const ELEVEN: [(&str, &str); 11] = [
 
 /// Whether the design of `plan` shows every pair a combination shows, its cases their rows' levels, and each register and
 /// number field every value a combination's word can have.
-fn complete(plan: &Plan<'_>) -> (bool, String) {
+fn complete(plan: &Plan) -> (bool, String) {
     let rows = plan.design().rows;
     let parts = [Part::Pairs, Part::Registers, Part::Cases].map(|part| part.check(plan, &rows));
     let lines: Vec<&str> = parts.iter().map(|(_, line)| line.as_str()).collect();
@@ -62,25 +48,25 @@ enum Part {
 
 /// Whether each register and number field of the rows `rows` of `plan` has every value a combination's word can have,
 /// and the line of [`Part::Registers`].
-fn registers(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> (bool, String) {
+fn registers(plan: &Plan, rows: &[crate::plan::Row]) -> (bool, String) {
     let mut ok = true;
     let mut fields = Vec::new();
     let allowed_words = plan.allowed_words();
-    for (letter, bits) in plan.registers() {
+    for (name, bits) in plan.registers() {
         let values = |words: &mut dyn Iterator<Item = u32>| {
             words.map(|w| bits.extract(w)).collect::<BTreeSet<u32>>()
         };
         let of_rows = values(&mut rows.iter().map(|r| r.word.word()));
         let allowed = values(&mut allowed_words.iter().copied());
         ok &= of_rows == allowed;
-        fields.push(format!("{letter} {}/{}", of_rows.len(), allowed.len()));
+        fields.push(format!("{name} {}/{}", of_rows.len(), allowed.len()));
     }
     (ok, format!("registers {}", fields.join(" ")))
 }
 
 impl Part {
     /// Whether the rows `rows` of `plan` hold the part, and its line.
-    fn check(self, plan: &Plan<'_>, rows: &[crate::plan::Row]) -> (bool, String) {
+    fn check(self, plan: &Plan, rows: &[crate::plan::Row]) -> (bool, String) {
         match self {
             Self::Pairs => {
                 let shown: BTreeSet<Pair> =
@@ -104,7 +90,7 @@ impl Part {
 
 /// The pairs of register numbers of two register fields the rows of `plan` have, of those a combination's word can
 /// have with the two fields' registers rotated together.
-fn meetings(plan: &Plan<'_>) -> String {
+fn meetings(plan: &Plan) -> String {
     let registers: Vec<usize> = (0..plan.slots.len())
         .filter(|&k| plan.slots[k].register)
         .collect();
@@ -153,11 +139,10 @@ fn meetings(plan: &Plan<'_>) -> String {
 
 /// The pairs of register numbers the rows suffice for: per two fields `two` and the classes of their values, the fewer
 /// of the rows that have the classes and of the pairs a combination of them can have.
-fn sufficing(plan: &Plan<'_>, rows: &[crate::plan::Row], two: &[(usize, usize)]) -> usize {
+fn sufficing(plan: &Plan, rows: &[crate::plan::Row], two: &[(usize, usize)]) -> usize {
     let class = |a: usize, w: u32| {
         let mut classes = Vec::new();
-        plan.rule()
-            .classes_of(&plan.slots[a].chooser, w, &mut classes);
+        plan.classes_of(&plan.slots[a].chooser, w, &mut classes);
         format!("{classes:?}")
     };
     let mut rows_of: BTreeMap<_, usize> = BTreeMap::new();
@@ -190,7 +175,7 @@ fn sufficing(plan: &Plan<'_>, rows: &[crate::plan::Row], two: &[(usize, usize)])
 
 /// The rows of `rows` whose case doesn't show the row's levels, each with the first column it doesn't: classified back
 /// from the case's word and state (its PRIMASK and FAULTMASK those of its rerun), every column the case's state sets.
-fn cases_show_their_rows(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> Vec<(String, usize)> {
+fn cases_show_their_rows(plan: &Plan, rows: &[crate::plan::Row]) -> Vec<(String, usize)> {
     let mut out = Vec::new();
     for row in rows {
         let Some(prepared) = plan.case(row) else {
@@ -219,13 +204,13 @@ fn cases_show_their_rows(plan: &Plan<'_>, rows: &[crate::plan::Row]) -> Vec<(Str
 /// Into `sets`, the levels of the memory, address, and monitor columns that the case of `prepared` gives back: of the
 /// memory what it holds, of the base its offset from the data window's middle (or the access's from the page's last
 /// word), of the index and the target their registers' values, of the monitor its address and size.
-fn addressed_sets(plan: &Plan<'_>, prepared: &crate::plan::Prepared, sets: &mut [u32]) {
+fn addressed_sets(plan: &Plan, prepared: &crate::plan::Prepared, sets: &mut [u32]) {
     use crate::plan::Column;
     use crate::plan::Monitor;
     use crate::plan::case::{ELSEWHERE, MIDDLE, PAGE_END};
     use crate::plan::values::{EDGES, INDEXES, Memory, TARGET_BITS, TARGETS};
     let (word, s) = (prepared.case.insn.word(), &prepared.case.state);
-    let f = plan.rule().fields_of(word);
+    let f = plan.fields_of(word);
     let roles = plan.role_registers(f);
     // A role's register of SP or the pc keeps its own value.
     let register = |r: Option<u32>| r.map(|n| n as usize).filter(|&n| n < 13 || n == 14);
@@ -288,8 +273,7 @@ fn addressed_sets(plan: &Plan<'_>, prepared: &crate::plan::Prepared, sets: &mut 
 /// number field has every value a combination's word can have, or every case shows its row (the release run checks
 /// every encoding).
 fn the_rows_show_the_combinations((instruction, encoding): (&str, &str), part: Part) {
-    let (class, e, rule) = place(instruction, encoding);
-    let plan = Plan::new(class, e, rule);
+    let plan = Plan::new(at(instruction, encoding));
     let (ok, line) = part.check(&plan, &plan.design().rows);
     assert!(ok, "{instruction} {encoding}: {line}");
 }
@@ -325,10 +309,10 @@ fn every_encoding_is_complete() {
     let mut gaps = 0;
     for class in Class::all() {
         for e in 0..class.encodings().len() {
-            let Some(rule) = class.rule(e) else {
+            let Class::Described(i) = class else {
                 continue;
             };
-            let plan = Plan::new(class, e, rule);
+            let plan = Plan::new((i, e));
             let (ok, line) = complete(&plan);
             let line = format!("{line}; {}", meetings(&plan));
             gaps += usize::from(!ok);
@@ -345,8 +329,7 @@ fn every_encoding_is_complete() {
 
 /// The plan of `encoding` and its design.
 fn measured((instruction, encoding): (&str, &str)) {
-    let (class, e, rule) = place(instruction, encoding);
-    let plan = Plan::new(class, e, rule);
+    let plan = Plan::new(at(instruction, encoding));
     black_box(plan.design().rows.len());
 }
 
@@ -386,21 +369,21 @@ fn nothing() {
 /// column the level its register holds, of the flags, the special registers, and the pc theirs; the memory's, the
 /// address's, and the monitor's columns none (their levels come from the case's memory and addresses). `None` where a
 /// field has no class.
-fn vector_sets(plan: &Plan<'_>, (word, s): (u32, &crate::format::State)) -> Option<Vec<u32>> {
+fn vector_sets(plan: &Plan, (word, s): (u32, &crate::format::State)) -> Option<Vec<u32>> {
     use crate::plan::Column;
     use crate::plan::values::{APSRS, PCS, PRIORITIES};
     let classes = plan.classify(word)?;
-    let f = plan.rule().fields_of(word);
+    let f = plan.fields_of(word);
     let held = plan.masks(&[], f);
     let index = |list: &[u32], x: u32| list.iter().position(|&y| y == x).map_or(0, |l| 1 << l);
     let mut sets = plan.column_sets(&classes);
     for (c, &mask) in held.iter().enumerate().skip(plan.field_count()) {
         let set = match plan.columns[c] {
-            Column::Value(letter) => {
-                let r = f.get(letter) as usize;
+            Column::Value(name) => {
+                let r = f.get(name) as usize;
                 let levels = (0..plan.counts[c]).filter(|&l| mask >> l & 1 == 1);
                 // Every level of the value: an edge and a relative value can be the same.
-                let at = levels.filter(|&l| plan.value_at(f, letter, l) == s.regs[r]);
+                let at = levels.filter(|&l| plan.value_at(f, name, l) == s.regs[r]);
                 at.fold(0, |set, l| set | 1 << l)
             }
             Column::Carry => 1 << (s.xpsr >> 29 & 1),
@@ -459,10 +442,10 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
         let Some(e) = class.encodings().iter().position(|n| *n == v.encoding) else {
             continue;
         };
-        let Some(rule) = class.rule(e) else {
+        let Class::Described(i) = class else {
             continue;
         };
-        let plan = plans.entry(e).or_insert_with(|| Plan::new(class, e, rule));
+        let plan = plans.entry(e).or_insert_with(|| Plan::new((i, e)));
         let entry = out.entry(v.encoding.clone()).or_default();
         entry.1.extend(state_parts(&initial));
         let Some(sets) = vector_sets(plan, (v.insn.word(), &initial)) else {

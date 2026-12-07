@@ -124,8 +124,9 @@ pub use isa::{Instruction, Isa};
 pub use sim_macros::{encoding, instruction, x86};
 pub use value::{Reg, RegNotPc};
 
-/// What only the output of the macros and the translator use: the encodings, the records, the decode tables with
-/// their sizes, and the translation traits. Not for an ISA author.
+/// What only the output of the macros, the translator, and the vector generator (sim-vectors, which reads the encodings
+/// and their fields) use: the encodings, the records, the decode tables with their sizes, and the translation traits.
+/// Not for an ISA author.
 #[doc(hidden)]
 pub mod __private {
     pub use super::decode::{Encoding, Pattern, Record};

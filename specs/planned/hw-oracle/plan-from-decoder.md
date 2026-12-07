@@ -27,7 +27,8 @@ with `record --all --verify` finding no difference; the ISA tests pass; and `./x
   fields before it (the human, 2026-12-07).
 - **Decoder names.** Columns, levels, and the triple rows' ids take the decoder's field names (the human,
   2026-12-07): about 7 400 ids change once, and the record runs anyway.
-- **Deleted:** `Rule.pattern`, `functions`, `in_it`, `writes_pc`, and `kinds`; the rules' tests that compared them
+- **Deleted:** `Rule.pattern`, `functions`, `in_it`, `writes_pc`, and `kinds`; `impl BitOr for State` of 3b's facts, a
+  crate interface only the rules' tests used; the rules' tests that compared them
   with the decoder (rules/tests.rs, rules/typed.rs, rules/facts.rs, rulings.rs, dual.rs, functions.rs, choose.rs and
   table.rs tests); rules/reads.rs stays, its registration moved out of `mod rules`. Docs that describe rules:
   tests/vectors/README.md:9-11, 122-166, specs/architecture/testing.md:91-95,
@@ -53,3 +54,24 @@ None: the inputs' format stays; their contents and the triple rows' ids change a
 ## Risks
 - The plan selects tests from the code it tests; the board decides every outcome, and the backlog's `A-vectors-fuzz`
   covers what the plan can't see.
+
+## Invariants not enforced by types
+- **`one-cycle-costs`**: the ISA the standing predicate asks (`crates/sim-vectors/src/cases.rs`, `ISA`) is built with
+  one cycle per cost class, which `Armv8m::new` always accepts: its `RefillTooLarge` comes only of a refill over
+  `i32::MAX` cycles. No type carries it: `Armv8m::new` takes any cost function and checks the refill at run time, and
+  the verdict, which reads no cost, has no constructor without costs. Its exit: a constructor of the verdict's ISA from
+  its configuration alone, without costs. The tests that check it from outside: every test that builds a plan (the
+  first builds the ISA), among them cases/tests.rs `a_word_stands_where_the_verdict_isnt_unpredictable`, and every
+  `./x vectors inputs`.
+
+## Decisions
+The human's, 2026-12-07, on [the comparison](comparison-3c2.md).
+- The comparison is accepted: every loss is a renamed edge or a value the plan still shows, but STM T1's "all but the
+  base", which is no verdict change.
+- `BarrierOption` is a type of values of its own: every value the decoder accepts.
+- `msr_value`, `MSR_WRITES`, the MSR and CPS state columns, and SSAT's `sh:'0'` stay hints for now; a backlog item
+  takes them.
+- The author's choices stand: edges by bisecting between test values of different standing, with the later fields at
+  their first and last test values; a type of values of its own lists every value; the standing predicate
+  `cases::stands`, with the invariant above; `ModImm::expand`, `ShiftType::decode`, and `SRType` public as crate
+  interfaces.

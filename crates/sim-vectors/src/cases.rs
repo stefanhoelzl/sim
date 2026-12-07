@@ -2,16 +2,18 @@
 //! undefined words: those the tables don't decode, and the outcome each must have.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use sim::desc::__private::Encoding;
 use sim::desc::Isa as _;
-use sim_isa_armv8m::Armv8m;
+use sim::time::Cycles1;
+use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 use crate::design::{design, pairs_of};
-use crate::format::{Insn, State};
+use crate::format::{Insn, State, layout};
 use crate::items::Pair;
-use crate::rules::{Fields, Rule, foreign, rule};
 
 /// A class: a described instruction, one vector file, or the words the tables don't decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,14 +68,6 @@ impl Class {
             Self::Undefined => vec!["T16", "T32"],
         }
     }
-
-    /// The rule of its encoding `e`; none for the undefined words.
-    pub(crate) fn rule(self, e: usize) -> Option<&'static Rule> {
-        match self {
-            Self::Described(_) => rule(self.name(), self.encodings()[e]),
-            Self::Undefined => None,
-        }
-    }
 }
 
 /// Where an instruction stands: outside an IT block, or with `n` instructions of the block left, itself included.
@@ -81,21 +75,134 @@ impl Class {
 pub(crate) enum Position {
     /// Outside an IT block.
     Outside,
-    /// In one, `n` of 1 to 4 instructions left; 1 is the last.
-    Left(u8),
+    /// In one, with this many instructions left.
+    Left(Left),
 }
 
-/// Whether `rule` lets the word of `f` stand at `position`: not another extension's ([`foreign`]), not UNPREDICTABLE
-/// there, and a pc write only last in an IT block.
-pub(crate) fn allowed(rule: &Rule, f: Fields, position: Position) -> bool {
-    let inside = position != Position::Outside;
-    let not_last = matches!(position, Position::Left(2..));
-    !(rule.foreign(f)
-        || rule.forbids(f)
-        || inside && (rule.in_it)(f)
-        || not_last && (rule.writes_pc)(f))
+/// The instructions of an IT block left, the instruction's own among them: 1, the last, to 4.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Left {
+    /// The last.
+    One = 1,
+    /// The last but one.
+    Two,
+    /// Three.
+    Three,
+    /// Four, the first of a block of four.
+    Four,
 }
 
+impl Left {
+    /// Each, from the last.
+    pub(crate) const ALL: [Self; 4] = [Self::One, Self::Two, Self::Three, Self::Four];
+
+    /// How many.
+    pub(crate) const fn count(self) -> u8 {
+        self as u8
+    }
+
+    /// The lowest bit ITSTATE sets with this many instructions left: bit 3 of one, bit 0 of four.
+    pub(crate) const fn mark(self) -> u8 {
+        1 << (4 - self.count())
+    }
+}
+
+/// Whether `insn` stands at `position`, as the plan asks (the one predicate, which a row of an UNPREDICTABLE word
+/// bypasses): no instruction of another extension the board implements ([`foreign`]), and not UNPREDICTABLE by the
+/// translator's verdict at a pc that is a multiple of 4 and that place in an IT block of EQ. An UNDEFINED word stands:
+/// it raises UNDEFINSTR.
+pub(crate) fn stands(insn: Insn, position: Position) -> bool {
+    !foreign(insn) && !unpredictable(insn, layout::CODE, position)
+}
+
+/// Whether `insn`, which stands outside an IT block, needs a pc that is a multiple of 4: UNPREDICTABLE at the pc plus 2
+/// (LDRD (literal)).
+pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
+    unpredictable(insn, layout::CODE + 2, Position::Outside)
+}
+
+/// Whether the translator's verdict on `insn` at `pc` and `position` is UNPREDICTABLE.
+fn unpredictable(insn: Insn, pc: u32, position: Position) -> bool {
+    let halfwords = match insn {
+        Insn::Narrow(hw) => [hw, 0],
+        Insn::Wide(hw1, hw2) => [hw1, hw2],
+    };
+    let itstate = match position {
+        Position::Outside => 0,
+        // The condition EQ, with `left` instructions left.
+        Position::Left(left) => left.mark(),
+    };
+    matches!(
+        verdict(&ISA, halfwords, pc, itstate),
+        Verdict::Unpredictable(_)
+    )
+}
+
+/// The ISA of the verdict: the board's, with the DSP extension and four priority bits.
+static ISA: LazyLock<Armv8m> = LazyLock::new(|| {
+    let config = Armv8mConfig {
+        priority_bits: PriorityBits::Four,
+        dsp: true,
+    };
+    let isa = Armv8m::new(config, |_| Cycles1::ONE);
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: one-cycle-costs a refill of one cycle per class fits a block's charge"
+    )]
+    isa.expect("one cycle per class")
+});
+
+/// An instruction the board implements and the decode tables leave out: no case of an encoding and no undefined word
+/// has it.
+#[derive(Clone, Copy, Debug)]
+struct Foreign {
+    /// Whether it is of 32 bits.
+    wide: bool,
+    /// The bits that tell it.
+    mask: u32,
+    /// Their values.
+    value: u32,
+}
+
+/// The instructions of other extensions [DDI0553 rB.z]: SG, the Security Extension's (§C2.4.180); BXNS and BLXNS, its
+/// too (bit 2 of BX and BLX, §C2.4.30, §C2.4.28); TT and its forms, which need no Security Extension (STREX's Rt 15,
+/// §C2.4.254); VLLDM and VLSTM, the Security Extension's (in the coprocessor space, §C2.4.299, §C2.4.300); AUTG and
+/// BXAUT, PACBTI's (SMMLA's Rd 15).
+const FOREIGN: [Foreign; 5] = [
+    Foreign {
+        wide: true,
+        mask: 0xFFFF_FFFF,
+        value: 0xE97F_E97F,
+    },
+    Foreign {
+        wide: false,
+        mask: 0xFF07,
+        value: 0x4704,
+    },
+    Foreign {
+        wide: true,
+        mask: 0xFFF0_F000,
+        value: 0xE840_F000,
+    },
+    Foreign {
+        wide: true,
+        mask: 0xFFE0_FF00,
+        value: 0xEC20_0A00,
+    },
+    Foreign {
+        wide: true,
+        mask: 0xFFF0_0FE0,
+        value: 0xFB50_0F00,
+    },
+];
+
+/// Whether `insn` is an instruction of another extension the board implements ([`FOREIGN`]).
+pub(crate) fn foreign(insn: Insn) -> bool {
+    let (wide, word) = (matches!(insn, Insn::Wide(..)), insn.word());
+    FOREIGN
+        .iter()
+        .any(|f| f.wide == wide && word & f.mask == f.value)
+}
 /// A case: the instruction, its encoding, and the state it starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Case {

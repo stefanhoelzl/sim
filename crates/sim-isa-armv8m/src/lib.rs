@@ -153,7 +153,8 @@ impl Armv8m {
     }
 }
 
-/// What only the tests use. Not for a core model.
+/// What only the tests and the vector generator use: sim-vectors decides by `verdict` which words its plan
+/// lets stand. Not for a core model.
 #[doc(hidden)]
 pub mod __private {
     use core::num::NonZeroUsize;

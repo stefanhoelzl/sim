@@ -6,11 +6,12 @@
 //! value, where the word stands, else the combination's; a number field of more numbers than rows has a row each; a
 //! register number no row has goes to a row whose number another row has too.
 
+use super::choose::Group;
 use super::tree::{Combo, bits};
+use super::typed::Fields;
 use super::{EVERY, PRESERVED, Plan, Row, next};
 use crate::design::design;
 use crate::items::Pair;
-use crate::rules::{self, Fields};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A row being chosen: a level of each column, the levels each shows (a bit each: a field's classes, another column's
@@ -36,8 +37,8 @@ struct TreeRow {
 
 /// The rows of a plan, and the pairs still missing.
 #[derive(Debug)]
-pub(super) struct Cover<'t, 'r> {
-    plan: &'t Plan<'r>,
+pub(super) struct Cover<'t> {
+    plan: &'t Plan,
     missing: Vec<bool>,
     rows: Vec<TreeRow>,
     /// The combinations of each field column's level.
@@ -52,9 +53,9 @@ pub(super) struct Cover<'t, 'r> {
     met: BTreeSet<(usize, usize, (u32, u32))>,
 }
 
-impl<'t, 'r> Cover<'t, 'r> {
+impl<'t> Cover<'t> {
     /// The rows of `plan`, numbered in order (`000`, `001`, ...).
-    pub(super) fn rows(plan: &'t Plan<'r>) -> Vec<Row> {
+    pub(super) fn rows(plan: &'t Plan) -> Vec<Row> {
         let mut cover = Self::new(plan);
         let product: usize = plan.counts.iter().product();
         if (1..=EVERY).contains(&product) {
@@ -86,7 +87,7 @@ impl<'t, 'r> Cover<'t, 'r> {
     }
 
     /// No row yet; every pair the combinations show missing.
-    fn new(plan: &'t Plan<'r>) -> Self {
+    fn new(plan: &'t Plan) -> Self {
         let holding = |c: usize, l: usize| {
             let combos = plan.combos.iter().enumerate();
             combos
@@ -268,7 +269,7 @@ impl<'t, 'r> Cover<'t, 'r> {
 
     /// Whether `word` holds the levels of the other columns `pins` names.
     fn holds_pins(&self, word: u32, pins: &[Option<usize>]) -> bool {
-        let masks = self.plan.masks(&[], self.plan.rule.fields_of(word));
+        let masks = self.plan.masks(&[], self.plan.fields_of(word));
         let mut pinned = pins.iter().enumerate().skip(self.plan.field_count());
         pinned.all(|(c, pin)| pin.is_none_or(|l| masks[c] >> l & 1 == 1))
     }
@@ -289,7 +290,7 @@ impl<'t, 'r> Cover<'t, 'r> {
                     .filter(|&(a, b, w)| !self.met.contains(&(a, b, self.pair_of((a, b), w))))
                     .count()
             };
-            let group = rules::Group::of(bits.extract(word));
+            let group = Group::of(bits.extract(word));
             let mut candidates: Vec<(usize, u32)> = group
                 .registers()
                 .map(|v| word & !bits.deposit(u32::MAX) | bits.deposit(v))
@@ -342,7 +343,7 @@ impl<'t, 'r> Cover<'t, 'r> {
     fn wanted(counts: &BTreeMap<(u32, u32), usize>) -> Vec<(u32, u32)> {
         let mut out = Vec::new();
         for &(x, y) in counts.keys() {
-            let (gx, gy) = (rules::Group::of(x), rules::Group::of(y));
+            let (gx, gy) = (Group::of(x), Group::of(y));
             let each = gx
                 .registers()
                 .flat_map(|x| gy.registers().map(move |y| (x, y)));
@@ -365,7 +366,7 @@ impl<'t, 'r> Cover<'t, 'r> {
         for r in 0..self.rows.len() {
             let row = &self.rows[r];
             let own = self.pair_of((a, b), row.word);
-            let groups = |(p, q): (u32, u32)| (rules::Group::of(p), rules::Group::of(q));
+            let groups = |(p, q): (u32, u32)| (Group::of(p), Group::of(q));
             if groups(own) != groups((x, y)) || counts.get(&own).copied().unwrap_or(0) < 2 {
                 continue;
             }
@@ -478,7 +479,7 @@ impl<'t, 'r> Cover<'t, 'r> {
     /// Whether `word` holds the levels `row` shows of its masked columns.
     fn holds_row(&self, row: &TreeRow, word: u32) -> bool {
         let t = self.plan;
-        let masks = t.masks(&[], t.rule.fields_of(word));
+        let masks = t.masks(&[], t.fields_of(word));
         (t.field_count()..masks.len()).all(|c| row.sets[c] & !masks[c] == 0)
     }
 
@@ -565,7 +566,7 @@ impl<'t, 'r> Cover<'t, 'r> {
     fn finish(&self, sets: &[u32], word: u32, pins: &[Option<usize>], number: usize) -> TreeRow {
         let t = self.plan;
         let fields = t.field_count();
-        let f = t.rule.fields_of(word);
+        let f = t.fields_of(word);
         let masks = t.masks(&[], f);
         let mut row = TreeRow {
             levels: sets.iter().map(|s| s.trailing_zeros() as usize).collect(),

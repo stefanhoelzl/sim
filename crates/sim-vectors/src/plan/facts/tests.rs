@@ -1,36 +1,23 @@
 //! The facts of a plan's words: of no described encoding none, a word's index shift, the monitor of each exclusive.
 
-use sim::desc::Isa as _;
-use sim_isa_armv8m::Armv8m;
-
 use super::*;
-use crate::cases::Class;
-use crate::rules::rule;
+use crate::plan::typed::at;
 
 /// The plan of `instruction`'s `encoding`.
-fn plan(instruction: &str, encoding: &str) -> Plan<'static> {
-    let i = Armv8m::INSTRUCTIONS
-        .iter()
-        .position(|e| e.name() == instruction)
-        .unwrap();
-    let class = Class::Described(i);
-    let e = class
-        .encodings()
-        .iter()
-        .position(|n| *n == encoding)
-        .unwrap();
-    Plan::new(class, e, rule(instruction, encoding).unwrap())
+fn plan(instruction: &str, encoding: &str) -> Plan {
+    Plan::new(at(instruction, encoding))
 }
 
-/// A plan of the undefined words describes no encoding: no word stands, no word has facts or is UNDEFINED by the
-/// decoder, and its place is the first.
+/// A word the decoder doesn't decode has no facts and isn't UNDEFINED (UDIV's Rd SP is UNPREDICTABLE [DDI0553 rB.z
+/// §C2.4.260 p.972]); the first encoding of the tables has the first place; a word that reads and accesses nothing
+/// gives no column of facts.
 #[test]
-fn a_plan_of_no_described_encoding_has_no_facts() {
-    let p = Plan::new(Class::Undefined, 0, rule("NOP", "T1").unwrap());
-    let f = p.rule.fields_of(0xBF00);
-    assert!(p.combos.is_empty() && p.facts(f).is_none() && !p.undefined(f));
-    assert_eq!(p.place(), 0);
-    assert_eq!(p.summary, Summary::default());
+fn a_word_the_decoder_doesnt_decode_has_no_facts() {
+    let p = plan("UDIV", "T1");
+    let f = p.fields_of(0xFBB0_FDF0);
+    assert!(p.facts(f).is_none() && !p.undefined(f));
+    assert_eq!(Plan::new((0, 0)).place(), 0);
+    assert_eq!(plan("NOP", "T1").summary, Summary::default());
 }
 
 /// A word's index shift is its `imm2`, 0 of an immediate offset or of no facts.
@@ -38,7 +25,7 @@ fn a_plan_of_no_described_encoding_has_no_facts() {
 fn a_shift_is_an_indexs() {
     let shift_of = |instruction, encoding, word| {
         let p = plan(instruction, encoding);
-        shift(p.facts(p.rule.fields_of(word)).as_ref())
+        shift(p.facts(p.fields_of(word)).as_ref())
     };
     // LDR R1, [R2, R2, LSL #2]; LDR R1, [R2, #0x20].
     assert_eq!(shift_of("LDR (register)", "T2", 0xF852_1022), 2);

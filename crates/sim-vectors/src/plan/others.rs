@@ -9,7 +9,7 @@ use sim::desc::Isa as _;
 use sim_isa_armv8m::Armv8m;
 
 use super::{Column, Monitor, Plan, Row};
-use crate::cases::{Class, Position, condition_passed};
+use crate::cases::{Left, Position, condition_passed};
 use crate::format::XPSR_T;
 
 /// The word a row asks for.
@@ -23,7 +23,7 @@ enum Word {
     Undefined,
 }
 
-impl Plan<'_> {
+impl Plan {
     /// The other rows, in this order: the offsets, the IT blocks, the conditions.
     pub(crate) fn others(&self) -> Vec<Row> {
         let mut out: Vec<Row> = Vec::new();
@@ -33,9 +33,9 @@ impl Plan<'_> {
                 out.extend(self.other(&name, out.len(), Position::Outside, Word::Offset(offset)));
             }
         }
-        for left in 1..=4 {
+        for left in Left::ALL {
             for (name, executes, open) in self.places() {
-                let name = format!("it-{name}-{left}");
+                let name = format!("it-{name}-{}", left.count());
                 let row = self.other(&name, out.len(), Position::Left(left), Word::Effect);
                 out.extend(row.map(|row| Row {
                     executes,
@@ -46,7 +46,7 @@ impl Plan<'_> {
         }
         for (name, executes) in [("run", true), ("skip", false)] {
             let name = format!("it-undefined-{name}-1");
-            let row = self.other(&name, out.len(), Position::Left(1), Word::Undefined);
+            let row = self.other(&name, out.len(), Position::Left(Left::One), Word::Undefined);
             out.extend(row.map(|row| Row { executes, ..row }));
         }
         if self.hint.conditions {
@@ -75,11 +75,9 @@ impl Plan<'_> {
 
     /// Its place among the encodings of the tables, in their order.
     pub(super) fn place(&self) -> usize {
-        let Class::Described(i) = self.class else {
-            return 0;
-        };
+        let (i, e) = self.at;
         let before = Armv8m::INSTRUCTIONS[..i].iter();
-        before.map(|entry| entry.encodings().len()).sum::<usize>() + self.encoding
+        before.map(|entry| entry.encodings().len()).sum::<usize>() + e
     }
 
     /// The row `name` at `position`, the `k`-th of the other rows: of the first combination, from the row's number on,
@@ -109,7 +107,7 @@ impl Plan<'_> {
 
     /// Whether the case `case` of `row` is of the word `word` asks for.
     fn asks(&self, row: &Row, case: &crate::cases::Case, word: Word) -> bool {
-        let f = self.rule.fields_of(case.insn.word());
+        let f = self.fields_of(case.insn.word());
         let base = self.role_registers(f)[0].is_some_and(|n| !matches!(n, 13 | 15));
         let undefined = self.undefined(f);
         match word {
@@ -125,24 +123,22 @@ impl Plan<'_> {
     fn conditions(&self) -> Vec<Row> {
         let mut states = Vec::new();
         for cond in 0..15u32 {
-            states.extend((0..16).map(|nzcv| (cond << 4 | 8, nzcv)));
-            let lows = (1..16u32).filter(|&low| cond < 14 || low == 8);
-            states.extend(
-                lows.flat_map(|low| [(cond << 4 | low, false), (cond << 4 | low, true)])
-                    .filter_map(|(it, passes)| {
-                        let holds =
-                            |nzcv: &u32| condition_passed(xpsr_it(it) | nzcv << 28) == passes;
-                        (0..16).find(holds).map(|nzcv| (it, nzcv))
-                    }),
-            );
+            states.extend((0..16).map(|nzcv| (cond << 4 | 8, nzcv, Left::One)));
+            let lows = lows().filter(|&(low, _)| cond < 14 || low == 8);
+            let both = lows.flat_map(|(low, left)| {
+                [false, true].map(|passes| (cond << 4 | low, left, passes))
+            });
+            states.extend(both.filter_map(|(it, left, passes)| {
+                let holds = |nzcv: &u32| condition_passed(xpsr_it(it) | nzcv << 28) == passes;
+                (0..16).find(holds).map(|nzcv| (it, nzcv, left))
+            }));
         }
         states.sort_unstable();
         states.dedup();
         states
             .into_iter()
             .enumerate()
-            .filter_map(|(k, (it, nzcv))| {
-                let left = 4 - u8::try_from(it.trailing_zeros()).unwrap_or(0);
+            .filter_map(|(k, (it, nzcv, left))| {
                 let xpsr = xpsr_it(it) | nzcv << 28 | XPSR_T;
                 let row = self.other(
                     &format!("it{it:02x}-{nzcv:x}"),
@@ -158,6 +154,15 @@ impl Plan<'_> {
             })
             .collect()
     }
+}
+
+/// The low four bits of every ITSTATE an IT instruction makes, each with the instructions it leaves: each mark with every
+/// pattern of the later instructions.
+fn lows() -> impl Iterator<Item = (u32, Left)> {
+    Left::ALL.into_iter().flat_map(|left| {
+        let mark = u32::from(left.mark());
+        (0..8 / mark).map(move |p| ((p * 2 * mark) | mark, left))
+    })
 }
 
 /// The xPSR bits of ITSTATE `it`: IT\[1:0\] at 26:25, IT\[7:2\] at 15:10.

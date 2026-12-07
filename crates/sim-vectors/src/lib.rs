@@ -5,7 +5,7 @@
 //! (`vectors-oracle` in hardware/fw), and `expect` gives the expected outcomes from those results alone.
 //!
 //! ```text
-//!  decode tables, rules ──► plan ──► inputs/<class>.txt ──► record on the board ──► results/<class>.txt
+//!  decode tables, facts ──► plan ──► inputs/<class>.txt ──► record on the board ──► results/<class>.txt
 //!                                          │                                              │
 //!                                          └──────────────────► expect ◄──────────────────┘
 //!                                                                 └──► expected/<class>.txt
@@ -39,4 +39,7 @@ pub mod items;
 mod parallel;
 mod plan;
 pub mod rng;
-mod rules;
+// The test of the declared reads against the translator's runs (specs/planned/hw-oracle/facts.md).
+#[cfg(test)]
+#[path = "rules/reads.rs"]
+mod reads;

@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(values, expected.into());
         assert_eq!(of("ADD (register)", "T3", "S"), [(0, 0), (1, 0)]);
         assert_eq!(of("ADD (register)", "T3", "sr_type").len(), 16);
-        assert_eq!(of("LDM, LDMIA, LDMFD", "T2", "register_list").len(), 11);
+        assert_eq!(of("LDM, LDMIA, LDMFD", "T2", "register_list").len(), 12);
         assert_eq!(of("ADD (immediate)", "T3", "imm12").len(), 16);
     }
 

@@ -88,19 +88,20 @@ a thread's CPU. The gate also runs the compile tests and the doctests. See [the 
 
 ### ISA tests: an instruction set and a core
 - The vector generator (`crates/sim-vectors`, `./x vectors`) takes its cases from the instruction set's decode
-  tables: for every encoding the rows of a covering design over its columns (the classes of the values its rules
-  choose for its fields, a register's group or the same register as an earlier field among them, the values of the
-  registers it reads with five edges and a list each, the flags, the state it reads), so that a row shows every pair
-  of levels of every two columns that a word can show and each register field every allowed register, the triples of
-  an operation with two edges, and places in IT blocks; a rule fixes every other part of a case: each value of a list with the fault
-  it shows, a marker, or a function of the row's number, no random draw. Three steps link only by files
-  (tests/vectors/README.md): `inputs` writes the cases from the plan alone; `record` steps a class's cases on the
+  tables: for every encoding the rows of a covering design over its columns (the classes of the values its fields
+  choose from their types' test values and the UNPREDICTABLE edges between them, a register's group or the same
+  register as an earlier field among them, the values of the registers it reads with five edges and a list each, the
+  flags, the state it reads), so that a row shows every pair of levels of every two columns that a word that stands
+  can show (by the translator's verdict) and each register field every register a word stands with, the triples of
+  an operation with two edges, and places in IT blocks; the plan fixes every other part of a case: each value of a
+  list with the fault it shows, a marker, or a function of the row's number, no random draw. Three steps link only by
+  files (tests/vectors/README.md): `inputs` writes the cases from the plan alone; `record` steps a class's cases on the
   board, an STM32U575 (`vectors-oracle` in hardware/fw, its runner in SRAM, under `./x hw`), and writes its results;
   `expect` takes the expected outcomes from those results alone. A case compares the registers, the flags, the special
   registers and both stack pointers, and the memory writes.
 - The board's outcomes are the expected outcomes, a line per input; the inputs and the expected outcomes change only
   by the human's decision (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b,
-  vector-pipeline features 2 and 3, hw-oracle feature 2). The ISA tests replay them.
+  vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, and 3c2). The ISA tests replay them.
 
 ### Model tests: a core and a peripheral
 A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a

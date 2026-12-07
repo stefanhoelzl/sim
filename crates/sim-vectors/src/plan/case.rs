@@ -15,11 +15,11 @@ use sim_isa_armv8m::fields::FieldKind;
 
 use sim_isa_armv8m::facts::Facts;
 
+use super::typed::Fields;
 use super::{Column, Monitor, Plan, Prepared, Row, facts};
-use crate::cases::{Case, Position, condition_passed};
+use crate::cases::{self, Case, Left, Position, condition_passed};
 use crate::format::layout;
 use crate::format::{Exclusive, SPSEL, State, XPSR_T};
-use crate::rules::Fields;
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.
 pub(super) const MIDDLE: u32 = layout::DATA + 0x1A58;
@@ -71,16 +71,16 @@ pub(crate) const fn masks(number: usize) -> (u32, u32) {
     (preserved(number, 13) as u32, preserved(number, 26) as u32)
 }
 
-impl Plan<'_> {
+impl Plan {
     /// The case of `row`, `None` if the row doesn't stand at its place. A word that loads the pc from an address that
     /// isn't a multiple of 4, which is UNPREDICTABLE [DDI0553 rB.z §C2.4.78 p.670], gets its base moved so that the
     /// address is one.
     pub(crate) fn case(&self, row: &Row) -> Option<Prepared> {
         let insn = self.word(row)?;
-        let f = self.rule.fields_of(insn.word());
+        let f = self.fields_of(insn.word());
         let mut state = preserved_state(row.number);
         self.state_columns(row, &mut state);
-        if (self.rule.pc_aligned)(f) {
+        if cases::needs_aligned_pc(insn) {
             state.regs[15] &= !3;
         }
         // After the state's columns: SP is one of them.
@@ -94,7 +94,7 @@ impl Plan<'_> {
         state.exclusive = self.monitor(row, w, &state.regs);
         state.xpsr = self.xpsr(row, state.xpsr);
         let case = Case {
-            encoding: self.rule.encoding,
+            encoding: self.described.name(),
             insn,
             state,
         };
@@ -299,11 +299,11 @@ impl Plan<'_> {
     }
 }
 
-/// NZCV and ITSTATE of the xPSR of the encoding at `place` among the rules with `n` instructions of a block left, executed or
-/// skipped: the ITSTATE and, of the flags that pass its condition or fail it, those of the place, so that the encodings have
+/// NZCV and ITSTATE of the xPSR of the encoding at `place` among the decode tables' encodings with `n` instructions of
+/// a block left, executed or skipped: the ITSTATE and, of the flags that pass its condition or fail it, those of the place, so that the encodings have
 /// them all together; the other places and the skipped one have others.
-pub(super) fn it_state(place: usize, n: u8, executes: bool) -> u32 {
-    let k = place + usize::from(n) + if executes { 0 } else { 5 };
+pub(super) fn it_state(place: usize, n: Left, executes: bool) -> u32 {
+    let k = place + usize::from(n.count()) + if executes { 0 } else { 5 };
     let states = itstates(n);
     let it = xpsr_it(states[k % states.len()]);
     let mut flags = (0..16u32)
@@ -316,8 +316,8 @@ pub(super) fn it_state(place: usize, n: u8, executes: bool) -> u32 {
 
 /// The ITSTATEs an IT instruction makes with `n` instructions left but AL's: each base condition and its inversion with each
 /// pattern of the later instructions, the inversion and the patterns the fastest.
-fn itstates(n: u8) -> Vec<u32> {
-    let mark = 1u32 << (4 - u32::from(n));
+fn itstates(n: Left) -> Vec<u32> {
+    let mark = u32::from(n.mark());
     let patterns = (0..8 / mark).map(move |p| (p * 2 * mark) | mark);
     (0..7)
         .flat_map(|condition| {

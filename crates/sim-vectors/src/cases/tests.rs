@@ -150,3 +150,51 @@ fn a_condition_passes_as_ddi0553_says() {
     // AL in a block and outside one [§C1.3.2 p.462], with any flags.
     assert!((0..16).all(|nzcv| passed(0xE8, nzcv) && passed(0, nzcv)));
 }
+
+/// A word stands where the verdict at a word-aligned pc and its place isn't UNPREDICTABLE: UDIV's Rd SP is
+/// [DDI0553 rB.z §C2.4.260 p.972]; a store with Rn 15 is UNDEFINED, which stands, its Rt SP too; an instruction of
+/// another extension (SG) doesn't.
+#[test]
+fn a_word_stands_where_the_verdict_isnt_unpredictable() {
+    let wide = |w: u32| Insn::from_word(w, true);
+    assert!(stands(wide(0xFBB0_F1F0), Position::Outside));
+    assert!(!stands(wide(0xFBB0_FDF0), Position::Outside));
+    assert!(stands(wide(0xF8CF_0000), Position::Outside));
+    assert!(stands(wide(0xF8CF_D000), Position::Outside));
+    assert!(!stands(wide(0xE97F_E97F), Position::Outside));
+}
+
+/// In an IT block: a conditional branch nowhere [DDI0553 rB.z §C2.4.19 p.565], a write of the pc only last, an add
+/// anywhere.
+#[test]
+fn a_word_stands_in_an_it_block_where_the_verdict_lets_it() {
+    let narrow = |w: u32| Insn::from_word(w, false);
+    let places = [
+        Position::Outside,
+        Position::Left(Left::One),
+        Position::Left(Left::Two),
+        Position::Left(Left::Four),
+    ];
+    let at = |w: u32| places.map(|p| stands(narrow(w), p));
+    assert_eq!(at(0xD000), [true, false, false, false], "B T1");
+    assert_eq!(at(0x4770), [true, true, false, false], "BX LR");
+    assert_eq!(at(0x1888), [true, true, true, true], "ADDS R0, R1, R2");
+}
+
+/// LDRD (literal) is UNPREDICTABLE at a pc that isn't a multiple of 4 [DDI0553 rB.z §C2.4.86 pp.685-686]; UDIV stands at
+/// either.
+#[test]
+fn a_word_needs_an_aligned_pc_where_it_is_unpredictable_at_the_pc_plus_2() {
+    let wide = |w: u32| Insn::from_word(w, true);
+    assert!(needs_aligned_pc(wide(0xE9DF_0100)));
+    assert!(stands(wide(0xE9DF_0100), Position::Outside));
+    assert!(!needs_aligned_pc(wide(0xFBB0_F1F0)));
+}
+
+/// The instructions left in an IT block set ITSTATE's lowest one bit [DDI0553 rB.z §C1.3.5 p.463]: bit 3 for the last,
+/// bit 0 for the first of four.
+#[test]
+fn the_instructions_left_are_itstates_lowest_one() {
+    assert_eq!(Left::ALL.map(Left::count), [1, 2, 3, 4]);
+    assert_eq!(Left::ALL.map(Left::mark), [8, 4, 2, 1]);
+}

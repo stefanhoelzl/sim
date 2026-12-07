@@ -293,10 +293,11 @@ pub(crate) enum SetFlags {
     OutsideItBlock,
 }
 
-/// `SRType` [DDI0553 rB.z §E2.1.97 p.1959].
+/// `SRType` [DDI0553 rB.z §E2.1.97 p.1959]. A crate interface: the vector generator (sim-vectors) reads
+/// [`crate::fields::ShiftType::decode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub(crate) enum SRType {
+pub enum SRType {
     /// LSL.
     Lsl,
     /// LSR.

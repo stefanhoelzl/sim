@@ -400,8 +400,21 @@ impl ModImm {
         }
     }
 
-    /// `T32ExpandImm` [DDI0553 rB.z §E2.1.398 p.2078]; `None` for the UNPREDICTABLE constants.
-    pub(crate) const fn expand(self) -> Option<u32> {
+    /// `T32ExpandImm` [DDI0553 rB.z §E2.1.398 p.2078]; `None` for the UNPREDICTABLE constants. A crate interface: the
+    /// vector generator (sim-vectors) reads it for the values around an immediate.
+    ///
+    /// ```
+    /// use sim::desc::Field as _;
+    /// use sim_isa_armv8m::fields::ModImm;
+    ///
+    /// // A byte in every byte of the word, and 1 rotated right by 8 (`i:imm3:a` 0b10000).
+    /// assert_eq!(ModImm::from_bits(0x355).expand(), Some(0x5555_5555));
+    /// assert_eq!(ModImm::from_bits(0x400).expand(), Some(0x8000_0000));
+    /// // A byte 0 in the halfword forms is UNPREDICTABLE.
+    /// assert_eq!(ModImm::from_bits(0x100).expand(), None);
+    /// ```
+    #[must_use]
+    pub const fn expand(self) -> Option<u32> {
         match self.expand_c() {
             Some((imm32, _)) => Some(imm32),
             None => None,
@@ -422,8 +435,22 @@ impl Field<Armv8m, 2> for ShiftType {
 }
 
 impl ShiftType {
-    /// `DecodeImmShift` of the type and `amount` [DDI0553 rB.z §E2.1.97 p.1959].
-    pub(crate) const fn decode(self, amount: ShiftAmount) -> (SRType, u32) {
+    /// `DecodeImmShift` of the type and `amount` [DDI0553 rB.z §E2.1.97 p.1959]. A crate interface: the vector generator
+    /// (sim-vectors) reads it for the values a shift takes to a bound.
+    ///
+    /// ```
+    /// use sim::desc::Field as _;
+    /// use sim_isa_armv8m::descriptions::SRType;
+    /// use sim_isa_armv8m::fields::{ShiftAmount, ShiftType};
+    ///
+    /// let shift = |t: u32, amount: u32| ShiftType::from_bits(t).decode(ShiftAmount::from_bits(amount));
+    /// assert_eq!(shift(0b00, 3), (SRType::Lsl, 3));
+    /// // LSR and ASR by 0 are by 32, ROR by 0 is RRX.
+    /// assert_eq!(shift(0b01, 0), (SRType::Lsr, 32));
+    /// assert_eq!(shift(0b11, 0), (SRType::Rrx, 1));
+    /// ```
+    #[must_use]
+    pub const fn decode(self, amount: ShiftAmount) -> (SRType, u32) {
         let imm5 = amount.value();
         let shift_n = if imm5 == 0 { 32 } else { imm5 };
         match self.0 & 0b11 {

@@ -3,7 +3,7 @@
 //!
 //! The orthogonal array of GF(q), where it has a column for each, or a greedy design whose ties go
 //! the same way every time, whichever has fewer rows once the rows that only repeat pairs are dropped. A design
-//! depends on the counts alone, so a change of a rule changes which rows stand, not the rows.
+//! depends on the counts alone, so a change of which words stand changes which rows stand, not the rows.
 
 use crate::items::Pair;
 

@@ -1,32 +1,15 @@
-//! The classes of a word's fields, the inverse of the rules' choices, and the test that every committed word has them.
+//! The classes of a word's fields, the inverse of the plan's choices, and the test that every committed word has them.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use sim_isa_armv8m::fields::FieldKind;
 
-use crate::format::Insn;
-use crate::plan::typed::{Field, Level, at, column, fields, values};
-use crate::rules::{self, Chooser, RULES, Rule, rule};
+use sim_isa_armv8m::descriptions::TABLES;
 
-/// The classes of each field of `rule`, its typed `fields`, but the amounts (which their shifts' classes have) in
-/// `word`, by the rule's `choosers`: none for a value the rules forbid or don't choose, which the plan never makes.
-pub(crate) fn classify_fields(
-    rule: &Rule,
-    fields: &[Field],
-    choosers: &[Chooser],
-    word: u32,
-) -> Vec<Vec<rules::Class>> {
-    let fields = fields.iter().zip(choosers);
-    fields
-        .filter(|(f, _)| !f.is_amount())
-        .map(|(_, chooser)| {
-            let mut classes = Vec::new();
-            rule.classes_of(chooser, word, &mut classes);
-            classes
-        })
-        .collect()
-}
+use crate::format::Insn;
+use crate::plan::Plan;
+use crate::plan::typed::{Level, at, column, fields, values};
 
 /// The class of the value `v` of a field of `kind` and test values `levels`, a shift's with its `amount`: its place
 /// among the levels.
@@ -40,11 +23,14 @@ fn class_of(kind: FieldKind, levels: &[Level], v: u32, amount: u32) -> Option<us
     levels.iter().position(|&level| level == (v, amount))
 }
 
-/// The kinds and test values of the rules' fields.
+/// The kinds and test values of the fields of every encoding of the tables.
 fn kinds() -> Vec<(FieldKind, Vec<Level>)> {
     let mut all: Vec<(FieldKind, Vec<Level>)> = Vec::new();
-    for rule in &RULES {
-        for field in fields(at(rule.instruction, rule.encoding), rule) {
+    let instructions = TABLES.instructions().iter().enumerate();
+    let encodings =
+        instructions.flat_map(|(i, entry)| (0..entry.encodings().len()).map(move |e| (i, e)));
+    for at in encodings {
+        for field in fields(at) {
             let kind = (field.kind, field.levels);
             if !all.contains(&kind) {
                 all.push(kind);
@@ -119,8 +105,8 @@ fn a_value_has_its_class() {
         (list, 0xFF, 0, Some(0)),
         (list, 0x41, 0, None),
         (list, 0xAA, 0, Some(6)),
-        (sysm, 5, 0, Some(4)),
-        (sysm, 4, 0, None),
+        (sysm, 5, 0, Some(5)),
+        (sysm, 0x100, 0, None),
         (mask, 0b1000, 0, Some(7)),
         (mask, 0b0111, 0, Some(6)),
         (mask, 0, 0, None),
@@ -128,10 +114,7 @@ fn a_value_has_its_class() {
     for ((instruction, encoding, name), v, amount, class) in classes {
         let column = column(instruction, encoding, name);
         let levels = values(&column).unwrap();
-        let typed = fields(
-            at(instruction, encoding),
-            rule(instruction, encoding).unwrap(),
-        );
+        let typed = fields(at(instruction, encoding));
         let kind = typed.iter().find(|f| f.levels == levels).unwrap().kind;
         let found = class_of(kind, &levels, v, amount);
         assert_eq!(found, class, "{name} {v:#x} {amount}");
@@ -151,20 +134,17 @@ fn committed(slug: &str) -> (String, Vec<String>) {
 fn the_committed_words_classify(slug: &str) -> usize {
     let (class, lines) = committed(slug);
     let class = class.as_str();
-    let mut rules = BTreeMap::new();
+    let mut plans = BTreeMap::new();
     let mut words = 0;
     for line in &lines {
         let mut fields = line.split('|');
         let id = fields.next().unwrap();
         let insn: Insn = fields.next().unwrap().parse().unwrap();
         let encoding = id.split_once(' ').unwrap().0;
-        let (rule, typed, choosers) = rules.entry(encoding).or_insert_with(|| {
-            let rule = rule(class, encoding).unwrap();
-            let typed = crate::plan::typed::fields(at(class, encoding), rule);
-            let choosers = rule.choosers(&typed);
-            (rule, typed, choosers)
-        });
-        let classes = classify_fields(rule, typed, choosers, insn.word());
+        let plan = plans
+            .entry(encoding)
+            .or_insert_with(|| Plan::new(at(class, encoding)));
+        let classes = plan.field_classes(insn.word());
         assert!(classes.iter().all(|c| !c.is_empty()), "{id}");
         words += 1;
     }

@@ -1,10 +1,11 @@
 //! The test values of the Armv8-M field types (specs/planned/hw-oracle/typed-fields.md), the levels of the plan's
 //! field columns: each type defines its values in its own implementation, so the ISA crate holds no test knowledge. A
-//! type whose values are its own (`FirstCond`, `SysM`, `MsrMask`, `Hint`, `Op<N>`, `Rotate`, `RegShiftType`) lists none:
-//! its values are those the decode tables accept, enumerated.
+//! type whose values are its own (`FirstCond`, `SysM`, `MsrMask`, `BarrierOption`, `Hint`, `Op<N>`, `Rotate`,
+//! `RegShiftType`) lists every value of its field: the plan keeps those the decoder accepts given the fields before it
+//! ([`Field::is_own`]).
 //!
-//! An encoding's fields ([`fields`]) are the decoder's, but its should-be fields, each with the letter of the rule's
-//! pattern of the same bits, its type's kind, and its test values.
+//! An encoding's fields ([`fields`]) are the decoder's, but its should-be fields, each with its name, its type's kind,
+//! its bits, and its test values; [`Fields`] reads them in a word by name.
 
 use sim::desc::__private::{Encoding, EncodingField};
 use sim_isa_armv8m::Armv8m;
@@ -16,14 +17,10 @@ use sim_isa_armv8m::fields::{
 };
 
 use super::values::patterns;
-use crate::format::Insn;
-use crate::rules::{Bits, Rule};
 
 /// A field of an encoding: the column whose values its type gives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FieldAt {
-    /// The indices of the instruction in the tables and of the encoding in its entry.
-    at: (usize, usize),
     encoding: &'static Encoding<Armv8m>,
     field: usize,
 }
@@ -31,16 +28,11 @@ pub(crate) struct FieldAt {
 /// A level of a column: a value, and a shift type's amount (0 for the others).
 pub(crate) type Level = (u32, u32);
 
-/// The most bits an enumeration of an encoding's words varies.
-const ENUMERATED: u32 = 15;
-
 impl FieldAt {
     /// The field `field`, its index in [`Encoding::fields`], of the encoding `e` of the instruction `i` of the tables.
     pub(crate) fn new((i, e): (usize, usize), field: usize) -> Self {
-        let encoding = &TABLES.instructions()[i].encodings()[e];
         Self {
-            at: (i, e),
-            encoding,
+            encoding: &TABLES.instructions()[i].encodings()[e],
             field,
         }
     }
@@ -52,7 +44,7 @@ impl FieldAt {
 
     /// The field's width.
     fn width(&self) -> u32 {
-        width(self.field())
+        self.field().parts().iter().map(|&(_, width)| width).sum()
     }
 
     /// All ones of the field's width.
@@ -60,46 +52,9 @@ impl FieldAt {
         u32::MAX >> (32 - self.width())
     }
 
-    /// The values the decode tables accept, ascending: those of the words of the encoding, its should-be fields at
-    /// their values and every other field at each of its values, that the tables give the encoding and that decode.
-    fn accepted(&self) -> Vec<Level> {
-        let fields = self.encoding.fields();
-        let varied: Vec<&EncodingField<Armv8m>> = fields
-            .iter()
-            .filter(|f| !matches!(f.kind(), FieldKind::ShouldBe(_)))
-            .collect();
-        let bits: u32 = varied.iter().map(|f| width(f)).sum();
-        // invariant-not-enforced: own-values-enumerated An encoding of a field of values of its own varies at most
-        // ENUMERATED bits.
-        assert!(bits <= ENUMERATED, "{bits} bits to enumerate");
-        let should_be =
-            fields
-                .iter()
-                .fold(self.encoding.pattern().value(), |w, f| match f.kind() {
-                    FieldKind::ShouldBe(v) => w | deposit(f, v),
-                    _ => w,
-                });
-        let mut values: Vec<u32> = (0..1u32 << bits)
-            .map(|n| word(should_be, &varied, n))
-            .filter(|&w| self.is_this(w) && self.encoding.decode(w).is_ok())
-            .map(|w| extract(self.field(), w))
-            .collect();
-        values.sort_unstable();
-        values.dedup();
-        values.into_iter().map(plain).collect()
-    }
-
-    /// Whether the tables give `word` this encoding.
-    fn is_this(&self, word: u32) -> bool {
-        let found = match Insn::from_word(word, self.encoding.pattern().bits() == 32) {
-            Insn::Narrow(hw) => TABLES.find16(hw),
-            Insn::Wide(hw1, hw2) => TABLES.find32(hw1, hw2),
-        };
-        found == Some(self.at)
-    }
-
-    /// Each register of the field's width, a level of its own.
-    fn registers(&self) -> Vec<Level> {
+    /// Every value of the field's width, a level of its own: each register, or each value of a type of values of its
+    /// own, of which the plan keeps those the decoder accepts.
+    fn every(&self) -> Vec<Level> {
         (0..=self.ones()).map(plain).collect()
     }
 
@@ -112,11 +67,6 @@ impl FieldAt {
     }
 }
 
-/// The width of `field`: the sum of its parts'.
-fn width(field: &EncodingField<Armv8m>) -> u32 {
-    field.parts().iter().map(|&(_, width)| width).sum()
-}
-
 /// The bits of `field` in a word.
 pub(crate) fn bits(field: &EncodingField<Armv8m>) -> Bits {
     let parts = field.parts().iter();
@@ -125,28 +75,12 @@ pub(crate) fn bits(field: &EncodingField<Armv8m>) -> Bits {
     }))
 }
 
-/// The word `base` with the fields `varied` at the values of `n`'s bits, the first field's the highest.
-fn word(base: u32, varied: &[&EncodingField<Armv8m>], n: u32) -> u32 {
-    let mut below = varied.iter().map(|f| width(f)).sum::<u32>();
-    varied.iter().fold(base, |w, f| {
-        below -= width(f);
-        w | deposit(f, n >> below & (u32::MAX >> (32 - width(f))))
-    })
-}
-
-/// The bits of `field`'s value `v` in a word: its parts, the first the highest bits of `v`.
-fn deposit(field: &EncodingField<Armv8m>, v: u32) -> u32 {
-    let mut below = width(field);
-    field.parts().iter().fold(0, |w, &(lowest, width)| {
-        below -= width;
-        w | (v >> below & (u32::MAX >> (32 - width))) << lowest
-    })
-}
-
-/// The value of `field` in `word`: its parts' bits joined, the first highest.
-fn extract(field: &EncodingField<Armv8m>, word: u32) -> u32 {
-    field.parts().iter().fold(0, |v, &(lowest, width)| {
-        v << width | word >> lowest & (u32::MAX >> (32 - width))
+/// The fixed bits of `encoding`'s words: its pattern's, and its should-be fields' at their values.
+pub(crate) fn fixed(encoding: &Encoding<Armv8m>) -> u32 {
+    let fields = encoding.fields().iter();
+    fields.fold(encoding.pattern().value(), |w, f| match f.kind() {
+        FieldKind::ShouldBe(v) => w | bits(f).deposit(v),
+        _ => w,
     })
 }
 
@@ -166,6 +100,86 @@ fn distinct(levels: impl Iterator<Item = Level>) -> Vec<Level> {
     out
 }
 
+/// The bits of a field in the word, as a mask; its value's bits are the mask's, the lowest first, as the decoder joins
+/// a field's parts in pattern order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Bits(u32);
+
+impl Bits {
+    /// No bit: a field the encoding hasn't.
+    pub(crate) const NONE: Self = Self(0);
+
+    /// The bits of `mask`.
+    pub(crate) const fn new(mask: u32) -> Self {
+        Self(mask)
+    }
+
+    /// The number of them.
+    pub(crate) const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    /// The word of the field's value `v`: its bits at these.
+    pub(crate) const fn deposit(self, v: u32) -> u32 {
+        let (mut mask, mut v, mut word) = (self.0, v, 0);
+        while mask != 0 {
+            word |= (v & 1) << mask.trailing_zeros();
+            mask &= mask - 1;
+            v >>= 1;
+        }
+        word
+    }
+
+    /// The field's value in `word`: its bits there, the inverse of [`Bits::deposit`].
+    pub(crate) const fn extract(self, word: u32) -> u32 {
+        if self.0 == 0 {
+            return 0;
+        }
+        let low = self.0 >> self.0.trailing_zeros();
+        if low & low.wrapping_add(1) == 0 {
+            return word >> self.0.trailing_zeros() & low;
+        }
+        let (mut mask, mut v, mut weight) = (self.0, 0, 0);
+        while mask != 0 {
+            v |= (word >> mask.trailing_zeros() & 1) << weight;
+            mask &= mask - 1;
+            weight += 1;
+        }
+        v
+    }
+}
+
+/// The field values of one instruction word, read by the decoder's names.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fields<'f> {
+    word: u32,
+    fields: &'f [Field],
+}
+
+impl<'f> Fields<'f> {
+    /// The fields `fields` of `word` (a halfword, or `hw1:hw2`).
+    pub(crate) const fn new(word: u32, fields: &'f [Field]) -> Self {
+        Self { word, fields }
+    }
+
+    /// The value of the field `name`, 0 if the encoding has none.
+    pub(crate) fn get(self, name: &str) -> u32 {
+        let field = self.fields.iter().find(|f| f.name == name);
+        field.map_or(0, |f| f.bits.extract(self.word))
+    }
+
+    /// The value of the first field of the kind `kind`, 0 if the encoding has none.
+    pub(crate) fn of_kind(self, kind: FieldKind) -> u32 {
+        let field = self.fields.iter().find(|f| f.kind == kind);
+        field.map_or(0, |f| f.bits.extract(self.word))
+    }
+
+    /// The word.
+    pub(crate) const fn word(self) -> u32 {
+        self.word
+    }
+}
+
 /// The values of a field type's column, the levels of the plan.
 pub(crate) trait TestValues {
     /// The levels of `column`, a field of this type.
@@ -175,55 +189,55 @@ pub(crate) trait TestValues {
 /// The register types: each register a level of its own.
 impl<const N: u32> TestValues for Src<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for Dst<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for SrcDst<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for Base<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for WbBase<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for Index<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl TestValues for DstPc {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl TestValues for SrcDstPc {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
 impl TestValues for Target {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.registers()
+        column.every()
     }
 }
 
@@ -270,21 +284,23 @@ impl TestValues for ShiftAmount {
     }
 }
 
-/// A register list: all registers, the lowest alone, the highest alone, the [`patterns`], and their complements (a
-/// list with gaps, its order, its count).
+/// A register list: all registers, the lowest alone, the highest alone, the [`patterns`], their complements (a list with
+/// gaps, its order, its count), and the empty list, which a list beside the pc or LR (POP, PUSH) may be and which is
+/// UNPREDICTABLE else.
 impl<const N: u32> TestValues for RegList<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
         let (ones, width) = (column.ones(), column.width() as usize);
         let values = [ones, 1, 1 << (width - 1)].into_iter();
         let values = values
             .chain(patterns(width))
-            .chain(patterns(width).map(|p| ones & !p));
+            .chain(patterns(width).map(|p| ones & !p))
+            .chain([0]);
         distinct(values.map(plain))
     }
 }
 
-/// The immediates, and the bits whose values are no class of their own: a branch offset, a flag, the S bit, a
-/// barrier's option (which the decode functions take alike), the coprocessor bits.
+/// The immediates, and the bits whose values are no class of their own: a branch offset, a flag, the S bit, the
+/// coprocessor bits.
 impl<const N: u32> TestValues for Imm<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
         column.immediates()
@@ -309,58 +325,58 @@ impl TestValues for SBit {
     }
 }
 
-impl TestValues for BarrierOption {
-    fn values(column: &FieldAt) -> Vec<Level> {
-        column.immediates()
-    }
-}
-
 impl<const N: u32> TestValues for Opaque<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
         column.immediates()
     }
 }
 
-/// The types of values of their own: those the decode tables accept.
+/// The types of values of their own: every value, of which the plan keeps those the decoder accepts.
+impl TestValues for BarrierOption {
+    fn values(column: &FieldAt) -> Vec<Level> {
+        column.every()
+    }
+}
+
 impl TestValues for FirstCond {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl TestValues for SysM {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl TestValues for MsrMask {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl TestValues for Hint {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl<const N: u32> TestValues for Op<N> {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl TestValues for Rotate {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
 impl TestValues for RegShiftType {
     fn values(column: &FieldAt) -> Vec<Level> {
-        column.accepted()
+        column.every()
     }
 }
 
@@ -404,8 +420,8 @@ pub(crate) fn values(column: &FieldAt) -> Option<Vec<Level>> {
 /// A field of an encoding as the plan sees it: the decoder's, but a should-be one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Field {
-    /// The letter of the rule's pattern of the same bits, its column's name.
-    pub(crate) letter: char,
+    /// Its name in the decode tables, its column's.
+    pub(crate) name: &'static str,
     /// Its type's kind.
     pub(crate) kind: FieldKind,
     /// Its bits in the word.
@@ -462,16 +478,33 @@ impl Field {
 
     /// Whether it chooses the operation: a shift's type, a type of values of its own but a hint's number, or one bit.
     pub(crate) fn is_operation(&self) -> bool {
-        let own = matches!(
+        self.is_shift() || self.is_own() && !self.is_number() || self.bits.len() == 1
+    }
+
+    /// Whether its values are its own: every value of its field, of which the plan keeps those the decoder accepts given
+    /// the fields before it.
+    pub(crate) const fn is_own(&self) -> bool {
+        matches!(
             self.kind,
             FieldKind::FirstCond
                 | FieldKind::SysM
                 | FieldKind::MsrMask
+                | FieldKind::BarrierOption
+                | FieldKind::Hint
                 | FieldKind::Op
                 | FieldKind::Rotate
                 | FieldKind::RegShiftType
-        );
-        self.is_shift() || own || self.bits.len() == 1
+        )
+    }
+
+    /// Whether the plan probes its values for the UNPREDICTABLE edges: a field of values on a line, not a register, a
+    /// shift, a type of values of its own, or one bit.
+    pub(crate) fn is_probed(&self) -> bool {
+        !(self.is_register()
+            || self.is_shift()
+            || self.is_amount()
+            || self.is_own()
+            || self.bits.len() == 1)
     }
 
     /// Whether it is of `kinds`.
@@ -480,9 +513,9 @@ impl Field {
     }
 }
 
-/// The fields of the encoding `at` of the tables, `rule`'s, in pattern order: each named by `rule`'s letter of its
-/// bits ('?' where the pattern has none, which `rules/typed.rs` checks), with its type's values.
-pub(crate) fn fields(at: (usize, usize), rule: &Rule) -> Vec<Field> {
+/// The fields of the encoding `at` of the tables in pattern order, by their first bits, but the should-be ones: each
+/// with its name, its type's kind, its bits, and its type's values.
+pub(crate) fn fields(at: (usize, usize)) -> Vec<Field> {
     let (i, e) = at;
     let encoding = &TABLES.instructions()[i].encodings()[e];
     let all = encoding.fields().iter().enumerate();
@@ -490,7 +523,7 @@ pub(crate) fn fields(at: (usize, usize), rule: &Rule) -> Vec<Field> {
         let levels = values(&FieldAt::new(at, k))?;
         let bits = bits(field);
         Some(Field {
-            letter: rule.letter(bits).unwrap_or('?'),
+            name: field.name(),
             kind: field.kind(),
             bits,
             levels,

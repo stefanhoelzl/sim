@@ -7,14 +7,6 @@
 use crate::cases::{Class, undefined};
 use crate::format::{Input, InputFile, Memory, Pattern};
 use crate::plan::{Design, Plan, Prepared, Row, Triples, masks, preserved_state};
-use crate::rules::Rule;
-
-/// The rules of `class`, one for each of its encodings; none for the undefined words.
-pub(crate) fn rules_of(class: Class) -> Vec<Option<Rule>> {
-    (0..class.encodings().len())
-        .map(|e| class.rule(e).copied())
-        .collect()
-}
 
 /// An encoding's rows, in the order of its inputs: the design's, the triples', then the others.
 pub(crate) struct Rows {
@@ -28,7 +20,7 @@ pub(crate) struct Rows {
 
 impl Rows {
     /// The rows of `plan`.
-    pub(crate) fn of(plan: &Plan<'_>) -> Self {
+    pub(crate) fn of(plan: &Plan) -> Self {
         let design = plan.design();
         let triples = plan.triples(&design.rows);
         Self {
@@ -47,23 +39,18 @@ impl Rows {
 
 /// The inputs of `class`.
 pub(crate) fn inputs(class: Class) -> InputFile {
-    inputs_rules(class, &rules_of(class))
-}
-
-/// The inputs of `class` with `rules`, one for each of its encodings (none for the undefined words).
-pub(crate) fn inputs_rules(class: Class, rules: &[Option<Rule>]) -> InputFile {
     let mut inputs = Vec::new();
-    for (e, rule) in rules.iter().enumerate() {
-        match rule {
-            Some(rule) => {
-                let plan = Plan::new(class, e, rule);
+    for e in 0..class.encodings().len() {
+        match class {
+            Class::Described(i) => {
+                let plan = Plan::new((i, e));
                 let rows = Rows::of(&plan);
                 let cases = rows
                     .all()
                     .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)));
                 inputs.extend(cases);
             }
-            None => inputs.extend(undefined_inputs(class, e)),
+            Class::Undefined => inputs.extend(undefined_inputs(class, e)),
         }
     }
     InputFile {

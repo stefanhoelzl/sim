@@ -22,17 +22,17 @@ fn an_encodings_inputs_are_its_standing_rows_in_order() {
     let class = Class::find("cmp-register").unwrap();
     let file = inputs(class);
     let mut at = 0;
-    for (e, rule) in rules_of(class).iter().enumerate() {
-        let plan = Plan::new(class, e, rule.as_ref().unwrap());
+    let Class::Described(i) = class else {
+        panic!("cmp-register is described")
+    };
+    for e in 0..class.encodings().len() {
+        let plan = Plan::new((i, e));
         let rows = Rows::of(&plan);
         let standing: Vec<&Row> = rows.all().filter(|r| plan.word(r).is_some()).collect();
         assert!(standing.len() >= rows.design.rows.len());
         for row in standing {
             let input = &file.inputs[at];
-            assert_eq!(
-                input.id(),
-                format!("{} {}", rule.unwrap().encoding, row.name)
-            );
+            assert_eq!(input.id(), format!("{} {}", plan.names().1, row.name));
             at += 1;
         }
     }

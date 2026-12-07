@@ -1,21 +1,21 @@
-//! The combinations of an encoding's chosen classes: one pass over each field's choices ([`Rule::choices`]), given the
-//! exact values of the fields before it, builds every combination whose word the tables find for the encoding and the
-//! rules let stand. A value of several classes has each. A field's levels are the classes its combinations have; the
-//! pairs the combinations show are those a row can show.
+//! The combinations of an encoding's chosen classes: one pass over each field's choices ([`Plan::choices`]), given the
+//! exact values of the fields before it, builds every combination whose word the tables find for the encoding and that
+//! stands (the plan's standing predicate, [`crate::cases::stands`]). A value of several classes has each. A field's
+//! levels are the classes its combinations have; the pairs the combinations show are those a row can show.
 
-use super::typed::Field;
+use super::choose::{Choice, Chooser, Class, Probe, choosers};
+use super::typed::{Bits, Field, Fields};
 use super::values::PCS;
 use super::{Column, Monitor, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
-use crate::cases::{Class, Position, allowed, found};
+use crate::cases::{Position, found};
 use crate::format::Insn;
 use crate::items::Pair;
-use crate::rules::{self, Bits, Choice, Rule};
 
 /// A field of the pass: an amount is its shift's.
 #[derive(Clone, Debug)]
 pub(super) struct Slot {
-    /// Its letter.
-    pub(super) letter: char,
+    /// Its name.
+    pub(super) name: &'static str,
     pub(super) bits: Bits,
     /// The bits of a shift's amount.
     amount: Bits,
@@ -24,9 +24,9 @@ pub(super) struct Slot {
     /// Whether it is a number of its own kind, whose value rotates over the rows.
     pub(super) number: bool,
     /// Its chooser.
-    pub(super) chooser: rules::Chooser,
+    pub(super) chooser: Chooser,
     /// The classes its choices named, in the order the pass met them.
-    pub(super) classes: Vec<rules::Class>,
+    pub(super) classes: Vec<Class>,
 }
 
 /// The word being built and each field's classes so far.
@@ -40,7 +40,7 @@ struct State {
 impl<'l> Memo<'l> {
     /// The word after the field `k` of the classes `set` at `rotation`, after `word`, of the key `(k, word, set,
     /// rotation)`, set once.
-    fn field(&mut self, plan: &Plan<'_>, key: (usize, u32, u32, usize)) -> Option<u32> {
+    fn field(&mut self, plan: &Plan, key: (usize, u32, u32, usize)) -> Option<u32> {
         let (k, word, set, rotation) = key;
         let choices = &mut self.choices;
         *self
@@ -50,7 +50,7 @@ impl<'l> Memo<'l> {
     }
 
     /// The word after the fields of `levels` past `k`, after `word`, set once per word and later classes.
-    fn rest(&mut self, plan: &Plan<'_>, levels: &'l [u32], (k, word): (usize, u32)) -> Option<u32> {
+    fn rest(&mut self, plan: &Plan, levels: &'l [u32], (k, word): (usize, u32)) -> Option<u32> {
         let choices = &mut self.choices;
         *self
             .rests
@@ -115,14 +115,14 @@ pub(super) struct FieldColumn {
     levels: Vec<usize>,
 }
 
-/// The fields `fields` of `rule` but the amounts, which their shifts set.
-pub(super) fn slots(rule: &Rule, fields: &[Field]) -> Vec<Slot> {
+/// The fields `fields` but the amounts, which their shifts set.
+pub(super) fn slots(fields: &[Field]) -> Vec<Slot> {
     let amount = fields.iter().find(|f| f.is_amount()).map(|f| f.bits);
-    let slots = fields.iter().zip(rule.choosers(fields));
-    let slots = slots.filter(|(f, _)| !f.is_amount());
+    let slots = fields.iter().filter(|f| !f.is_amount());
+    let slots = slots.zip(choosers(fields));
     slots
         .map(|(field, chooser)| Slot {
-            letter: field.letter,
+            name: field.name,
             bits: field.bits,
             amount: amount.filter(|_| field.is_shift()).unwrap_or(Bits::NONE),
             register: field.is_register(),
@@ -133,7 +133,7 @@ pub(super) fn slots(rule: &Rule, fields: &[Field]) -> Vec<Slot> {
         .collect()
 }
 
-impl Plan<'_> {
+impl Plan {
     /// The combinations, then the columns: the facts of their words' and the hint's, SPSEL's and the pc's where a
     /// combination names SP or the pc, and the fields of more than one class first; the pairs the combinations show.
     pub(super) fn combinations(&mut self) {
@@ -144,7 +144,7 @@ impl Plan<'_> {
         (self.columns, self.counts) = self.other_columns();
         let naming = NAMED.map(|n| (n, self.naming(n)));
         let named = self.combos.iter().fold([false; 2], |named, c| {
-            names(named, &naming, self.rule.fields_of(c.word))
+            names(named, &naming, self.fields_of(c.word))
         });
         self.add_named(named[0], Column::Spsel, STACKS);
         self.add_named(named[1], Column::Pc, PCS.len());
@@ -157,7 +157,7 @@ impl Plan<'_> {
                     levels: used,
                 };
                 let at = self.field_columns.len();
-                self.columns.insert(at, Column::Field(self.slots[k].letter));
+                self.columns.insert(at, Column::Field(self.slots[k].name));
                 self.counts.insert(at, field.levels.len());
                 self.field_columns.push(field);
             }
@@ -170,7 +170,7 @@ impl Plan<'_> {
     /// classes.
     fn grow(&mut self, k: usize, s: &mut State, buffers: &mut [Vec<Choice>]) {
         if k == self.slots.len() {
-            let word = self.fixed.2 | s.word;
+            let word = self.fixed.1 | s.word;
             if self.stands(word) {
                 self.combos.push(Combo {
                     levels: s.levels.clone(),
@@ -183,15 +183,14 @@ impl Plan<'_> {
             return;
         }
         let mut choices = std::mem::take(&mut buffers[k]);
-        self.rule
-            .choices(&self.slots[k].chooser, s.word, 0, &mut choices);
+        self.choices(&self.slots[k].chooser, s.word, 0, &mut choices);
         for (i, choice) in choices.iter().enumerate() {
             let value = (choice.value, choice.amount);
             if choices[..i].iter().any(|c| (c.value, c.amount) == value) {
                 continue;
             }
             let same = choices.iter().filter(|c| (c.value, c.amount) == value);
-            let classes: Vec<rules::Class> = same.map(|c| c.class).collect();
+            let classes: Vec<Class> = same.map(|c| c.class).collect();
             let set = classes
                 .into_iter()
                 .fold(0, |set, class| set | 1 << self.class_index(k, class));
@@ -203,7 +202,7 @@ impl Plan<'_> {
     }
 
     /// The number of `class` among the field `k`'s, added where it is new.
-    fn class_index(&mut self, k: usize, class: rules::Class) -> usize {
+    fn class_index(&mut self, k: usize, class: Class) -> usize {
         let classes = &mut self.slots[k].classes;
         classes.iter().position(|c| *c == class).unwrap_or_else(|| {
             classes.push(class);
@@ -232,7 +231,7 @@ impl Plan<'_> {
         for (k, &set) in levels.iter().enumerate() {
             self.set_field(&mut s, (k, set), rotations[k], &mut choices)?;
         }
-        Some(self.fixed.2 | s.word)
+        Some(self.fixed.1 | s.word)
     }
 
     /// Sets the field `k` of `s` to the value of the classes `set` that `rotation` names, with `choices` as scratch; none
@@ -245,7 +244,7 @@ impl Plan<'_> {
         choices: &mut Vec<Choice>,
     ) -> Option<()> {
         let slot = &self.slots[k];
-        self.rule.choices(&slot.chooser, s.word, rotation, choices);
+        self.choices(&slot.chooser, s.word, rotation, choices);
         let first = slot.classes[set.trailing_zeros() as usize];
         let choice = choices.iter().find(|c| c.class == first)?;
         if self.set_of(k, choice, choices) != set {
@@ -255,12 +254,14 @@ impl Plan<'_> {
         Some(())
     }
 
-    /// Whether `word` stands: the tables find this encoding, and the rules let it stand outside an IT block.
+    /// Whether `word` stands: the tables find this encoding, and it stands outside an IT block.
     pub(super) fn stands(&self, word: u32) -> bool {
-        let insn = self.insn(word);
-        let this = found(insn)
-            .is_some_and(|(i, e)| (Class::Described(i), e) == (self.class, self.encoding));
-        this && allowed(self.rule, self.rule.fields_of(word), Position::Outside)
+        self.probe(word) == Probe::Stands
+    }
+
+    /// Whether the decoder accepts `word` as this encoding's: the tables find it, and it decodes.
+    pub(super) fn accepts(&self, word: u32) -> bool {
+        found(self.insn(word)) == Some(self.at) && self.described.decode(word).is_ok()
     }
 
     /// The instruction of `word`.
@@ -286,7 +287,7 @@ impl Plan<'_> {
     pub(crate) fn classify(&self, word: u32) -> Option<Vec<u32>> {
         let mut classes = Vec::new();
         let sets = self.slots.iter().map(|slot| {
-            self.rule.classes_of(&slot.chooser, word, &mut classes);
+            self.classes_of(&slot.chooser, word, &mut classes);
             let at = classes
                 .iter()
                 .map(|class| slot.classes.iter().position(|c| c == class));
@@ -341,7 +342,7 @@ impl Plan<'_> {
         let mut combos = std::mem::take(&mut self.combos);
         for combo in &mut combos {
             combo.columns = self.column_sets(&combo.levels);
-            let masks = self.masks(&[], self.rule.fields_of(combo.word));
+            let masks = self.masks(&[], self.fields_of(combo.word));
             combo.held = masks[fields..].to_vec();
             combo.pairs = self.field_pairs(&combo.columns);
             for &i in &combo.pairs {
@@ -405,17 +406,17 @@ impl Plan<'_> {
     }
 
     /// The classes of the field column `c`'s levels.
-    pub(super) fn column_classes(&self, c: usize) -> Vec<rules::Class> {
+    pub(super) fn column_classes(&self, c: usize) -> Vec<Class> {
         let column = &self.field_columns[c];
         let classes = &self.slots[column.slot].classes;
         column.levels.iter().map(|&l| classes[l]).collect()
     }
 
-    /// The register and number fields' letters and bits.
+    /// The register and number fields' names and bits.
     #[cfg(test)]
-    pub(crate) fn registers(&self) -> Vec<(char, Bits)> {
+    pub(crate) fn registers(&self) -> Vec<(&'static str, Bits)> {
         let registers = self.slots.iter().filter(|s| s.register || s.number);
-        registers.map(|s| (s.letter, s.bits)).collect()
+        registers.map(|s| (s.name, s.bits)).collect()
     }
 
     /// The words of every combination, each register or number field rotated over its values alone; whether a word
@@ -507,12 +508,12 @@ impl Plan<'_> {
     ) -> Option<u32> {
         let mut rest = levels.iter().enumerate().skip(from);
         rest.try_for_each(|(j, &set)| self.set_field(s, (j, set), 0, choices))?;
-        Some(self.fixed.2 | s.word)
+        Some(self.fixed.1 | s.word)
     }
 
     /// The plan's levels of the word of `f` that leave its effect: a condition's that pass, a store-exclusive's monitor
     /// set, privileged.
-    pub(super) fn keeping(&self, f: rules::Fields) -> Vec<usize> {
+    pub(super) fn keeping(&self, f: Fields) -> Vec<usize> {
         let monitor = matches!(self.summary.monitor, Monitor::Store { .. });
         self.columns
             .iter()
@@ -549,7 +550,7 @@ impl Plan<'_> {
         let holds = |combo: &Combo| {
             let mut pinned = pins.iter().enumerate();
             pinned.all(|(c, pin)| pin.is_none_or(|l| combo.set(c, fields) >> l & 1 == 1))
-                && allowed(self.rule, self.rule.fields_of(combo.word), position)
+                && (self.standing)(self.insn(combo.word), position)
         };
         (0..n).find_map(|i| {
             let combo = &self.combos[(start + i) % n];
@@ -573,7 +574,7 @@ impl Plan<'_> {
         position: Position,
     ) -> Row {
         let fields = self.field_count();
-        let f = self.rule.fields_of(combo.word);
+        let f = self.fields_of(combo.word);
         let keeping = self.keeping(f);
         let mut levels = Vec::with_capacity(self.counts.len());
         for (c, pin) in pins.iter().enumerate() {

@@ -917,6 +917,7 @@ sim_test_support::test_each!(check; const ENCODINGS: &[&str] = [
     udf_t1 = "UDF T1",
     udf_t2 = "UDF T2",
 ]; [
-    the_facts_are_the_rules = crate::rules::facts::the_facts_are_the_rules,
-    the_declared_reads_are_the_translators = crate::rules::reads::the_declared_reads_are_the_translators,
+    the_declared_reads_are_the_translators = crate::reads::the_declared_reads_are_the_translators,
+    its_rows_at_an_offset_are_accesses = crate::plan::tests::its_rows_at_an_offset_are_accesses,
+    its_rows_in_it_blocks_have_an_effect = crate::plan::tests::its_rows_in_it_blocks_have_an_effect,
 ]);

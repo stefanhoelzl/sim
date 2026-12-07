@@ -6,8 +6,6 @@
 //! none, a test of the vector generator reads them, and another test runs the translator to check the state each word
 //! reads.
 
-use core::ops::BitOr;
-
 use sim::memory::{Align, Width};
 
 use crate::translate::Flags;
@@ -276,13 +274,5 @@ impl State {
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
-    }
-}
-
-impl BitOr for State {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        self.or(other)
     }
 }

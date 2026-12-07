@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
+use super::choose::Class;
 use super::{Column, EDGES, Plan, Row};
 use crate::cases::Position;
-use crate::rules;
 
 /// A triple: the operation column and its level, then two value columns, each with an edge.
 pub(crate) type Triple = (usize, usize, usize, usize, usize, usize);
@@ -20,16 +20,16 @@ pub(crate) struct Triples {
     pub(crate) left: Vec<(Triple, &'static str)>,
 }
 
-impl Plan<'_> {
+impl Plan {
     /// The columns that choose the operation.
     pub(super) fn operations(&self) -> Vec<usize> {
-        let operation = |letter: char| {
-            let field = self.fields.iter().find(|f| f.letter == letter);
+        let operation = |name: &str| {
+            let field = self.fields.iter().find(|f| f.name == name);
             field.is_some_and(super::typed::Field::is_operation)
         };
         (0..self.columns.len())
             .filter(|&c| match self.columns[c] {
-                Column::Field(letter) => operation(letter),
+                Column::Field(name) => operation(name),
                 Column::Carry => self.summary.words.carry,
                 _ => false,
             })
@@ -68,10 +68,10 @@ impl Plan<'_> {
 
     /// The hint's corners as triples: each operand's column with its value's level.
     pub(super) fn corners(&self) -> Vec<Triple> {
-        let at = |&(letter, value): &(char, u32)| {
-            let column = Column::Value(letter);
+        let at = |&(name, value): &(&'static str, u32)| {
+            let column = Column::Value(name);
             let c = self.columns.iter().position(|&x| x == column);
-            let values = self.listed(letter);
+            let values = self.listed(name);
             c.zip(values.iter().position(|v| v.value == value))
         };
         let corners = self.hint.corners.iter();
@@ -95,8 +95,8 @@ impl Plan<'_> {
         let Some((sysm, value)) = at(columns.0).zip(at(columns.1)) else {
             return Vec::new();
         };
-        let state = |class: rules::Class| match class {
-            rules::Class::Pattern(v, _) => {
+        let state = |class: Class| match class {
+            Class::Pattern(v, _) => {
                 let states = writes.states.iter();
                 let found = states.into_iter().find(|(values, _)| values.contains(&v));
                 found.and_then(|&(_, column)| at(column))
@@ -116,7 +116,7 @@ impl Plan<'_> {
             return Vec::new();
         };
         let levels = &row.levels;
-        let f = self.rule.fields_of(insn.word());
+        let f = self.fields_of(insn.word());
         if self.without_effect(levels, f).is_some() {
             return Vec::new();
         }

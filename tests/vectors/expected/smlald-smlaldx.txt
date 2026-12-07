@@ -361,107 +361,107 @@ T1 166|1 1|r7=fffd8001
 T1 167|0 1|r0=8000
 T1 168|1 1|r1=c0000002
 T1 169|0 1|r3=fffeffff
-T1 eM=0,n:0,l:1|1 1|
-T1 eM=0,n:0,l:ffffffff|0 1|
-T1 eM=0,n:0,h:7fffffff|1 0|
-T1 eM=0,n:0,h:80000000|0 0|
-T1 eM=0,n:0,h:ffffffff|1 0|
-T1 eM=0,n:0,m:7fffffff|0 0|
-T1 eM=0,n:0,m:80000000|1 1|
-T1 eM=0,n:1,l:1|0 1|
-T1 eM=0,n:1,l:7fffffff|0 0|r14=7ffffffe
-T1 eM=0,n:1,l:80000000|1 0|
-T1 eM=0,n:1,l:ffffffff|0 1|r8=80008001 r14=7ffe
-T1 eM=0,n:1,h:7fffffff|1 1|r0=ffff8001 r1=7ffffffe
-T1 eM=0,n:1,m:1|0 0|r0=2
-T1 eM=0,n:7fffffff,l:0|1 0|r0=ffff8000 r1=80000000
-T1 eM=0,n:7fffffff,l:80000000|0 1|r0=80010001
-T1 eM=0,n:7fffffff,h:0|1 1|r0=bfff8000
-T1 eM=0,n:7fffffff,m:0|1 0|
-T1 eM=0,n:7fffffff,m:1|0 0|r0=7fff7fff
-T1 eM=0,n:7fffffff,m:ffffffff|1 1|r0=80000001
-T1 eM=0,n:80000000,l:7fffffff|0 1|r0=521e7fff
-T1 eM=0,n:80000000,h:1|1 1|
-T1 eM=0,n:ffffffff,l:80000000|0 1|r0=7fffffff
-T1 eM=0,n:ffffffff,m:ffffffff|1 0|r9=2
-T1 eM=0,l:1,h:1|0 0|
-T1 eM=0,l:1,h:7fffffff|0 1|r9=0
-T1 eM=0,l:1,m:1|1 1|r9=0
-T1 eM=0,l:1,m:7fffffff|0 0|r9=c0008001 r14=80007fff
-T1 eM=0,l:7fffffff,h:ffffffff|1 0|r14=80007ffe
-T1 eM=0,l:7fffffff,m:0|0 1|
-T1 eM=0,l:80000000,h:0|1 1|
-T1 eM=0,l:80000000,h:1|0 0|r14=80018002
-T1 eM=0,l:ffffffff,h:ffffffff|1 0|r9=0 r14=7ffe
-T1 eM=0,l:ffffffff,m:80000000|1 1|r8=ffff0002 r14=7fff
-T1 eM=0,l:ffffffff,m:ffffffff|0 1|r0=0 r1=80008000
-T1 eM=0,h:0,m:1|1 0|r8=7fff0000
-T1 eM=0,h:1,m:1|0 0|r8=8000fffe
-T1 eM=0,h:7fffffff,m:80000000|1 0|r8=d29ec95e
-T1 eM=0,h:ffffffff,m:ffffffff|0 0|r0=12735274
-T1 eM=1,n:0,l:0|1 1|
-T1 eM=1,n:0,l:80000000|0 1|
-T1 eM=1,n:0,h:0|0 0|
-T1 eM=1,n:0,m:0|1 0|
-T1 eM=1,n:0,m:1|0 1|
-T1 eM=1,n:1,l:0|1 1|r8=1
-T1 eM=1,n:1,h:80000000|0 0|r0=7fffffff r14=ffff8001
-T1 eM=1,n:1,m:0|1 0|
-T1 eM=1,n:1,m:7fffffff|0 1|r14=8000
-T1 eM=1,n:7fffffff,l:1|1 1|r1=c0000002 r2=2fffc
-T1 eM=1,n:7fffffff,l:7fffffff|1 0|r1=bfff8000
-T1 eM=1,n:7fffffff,l:ffffffff|0 0|r1=3fff8000 r2=80008000
-T1 eM=1,n:7fffffff,h:1|1 1|r1=9d4e699f
-T1 eM=1,n:7fffffff,h:7fffffff|0 1|r1=99a6ce17
-T1 eM=1,n:7fffffff,h:80000000|1 1|r1=7911243d
-T1 eM=1,n:7fffffff,h:ffffffff|0 1|r8=127468d3
-T1 eM=1,n:7fffffff,m:7fffffff|1 0|r1=0 r8=ffff0002
-T1 eM=1,n:7fffffff,m:80000000|0 0|r8=8001
-T1 eM=1,n:80000000,l:0|0 1|r8=8000
-T1 eM=1,n:80000000,l:1|1 1|r8=8001
-T1 eM=1,n:80000000,l:ffffffff|0 0|r8=c0007fff
-T1 eM=1,n:80000000,h:0|1 0|r14=c0008000
-T1 eM=1,n:80000000,m:1|0 1|r14=7ffeffff
-T1 eM=1,n:80000000,m:7fffffff|1 1|r14=20000
-T1 eM=1,n:80000000,m:80000000|0 0|
-T1 eM=1,n:ffffffff,l:0|1 0|r14=1
-T1 eM=1,n:ffffffff,l:1|1 1|r0=2
-T1 eM=1,n:ffffffff,l:7fffffff|0 1|r0=80009165
-T1 eM=1,n:ffffffff,h:0|1 0|r0=ffff699f
-T1 eM=1,n:ffffffff,h:1|0 0|r0=4b8 r14=2
-T1 eM=1,n:ffffffff,h:7fffffff|1 0|
-T1 eM=1,n:ffffffff,h:80000000|0 0|r0=1273e8d3
-T1 eM=1,n:ffffffff,m:7fffffff|1 1|r0=ffff8002 r9=0
-T1 eM=1,n:ffffffff,m:80000000|0 1|r0=8001
-T1 eM=1,l:0,h:0|0 0|r0=ffffffff r14=ffffffff
-T1 eM=1,l:0,h:7fffffff|1 0|r0=7ffffffe r9=c0010000
-T1 eM=1,l:0,h:ffffffff|0 1|r0=fffffffe r9=c0008000
-T1 eM=1,l:0,m:0|1 1|
-T1 eM=1,l:0,m:1|0 0|r9=ffff8000 r10=17fff
-T1 eM=1,l:0,m:80000000|1 0|r9=c0008000 r10=80000000
-T1 eM=1,l:1,h:80000000|0 1|r9=fffefffe r14=7fffffff
-T1 eM=1,l:7fffffff,h:7fffffff|1 1|r9=8000fffe
-T1 eM=1,l:7fffffff,m:1|1 0|r9=7ffffffe
-T1 eM=1,l:7fffffff,m:7fffffff|0 0|r14=7ffe8000
-T1 eM=1,l:7fffffff,m:80000000|1 1|r14=bfffffff
-T1 eM=1,l:80000000,h:80000000|0 1|r14=10000
-T1 eM=1,l:80000000,m:7fffffff|1 1|r14=64af9166
-T1 eM=1,l:80000000,m:ffffffff|0 1|r0=7fff69a0
-T1 eM=1,l:ffffffff,h:0|1 0|r0=f46a04b8
-T1 eM=1,l:ffffffff,h:1|0 0|
-T1 eM=1,l:ffffffff,h:7fffffff|0 1|r0=fffffffe
-T1 eM=1,l:ffffffff,h:80000000|1 1|r0=c000ffff
-T1 eM=1,l:ffffffff,m:0|0 0|
-T1 eM=1,h:0,m:0|1 0|
-T1 eM=1,h:0,m:80000000|0 1|r8=bfff7fff
-T1 eM=1,h:1,m:ffffffff|1 1|r8=8002
-T1 eM=1,h:7fffffff,m:1|0 0|r8=80000002
-T1 eM=1,h:7fffffff,m:7fffffff|1 0|r14=80010000
-T1 eM=1,h:80000000,m:0|1 1|
-T1 eM=1,h:80000000,m:7fffffff|0 1|r14=17ffe
-T1 eM=1,h:80000000,m:80000000|1 0|r14=bfff8000
-T1 eM=1,h:ffffffff,m:7fffffff|0 0|r1=e53c495f
-T1 eM=1,h:ffffffff,m:80000000|1 0|r1=77143a9d
+T1 eM=0,Rn:0,RdLo:1|1 1|
+T1 eM=0,Rn:0,RdLo:ffffffff|0 1|
+T1 eM=0,Rn:0,RdHi:7fffffff|1 0|
+T1 eM=0,Rn:0,RdHi:80000000|0 0|
+T1 eM=0,Rn:0,RdHi:ffffffff|1 0|
+T1 eM=0,Rn:0,Rm:7fffffff|0 0|
+T1 eM=0,Rn:0,Rm:80000000|1 1|
+T1 eM=0,Rn:1,RdLo:1|0 1|
+T1 eM=0,Rn:1,RdLo:7fffffff|0 0|r14=7ffffffe
+T1 eM=0,Rn:1,RdLo:80000000|1 0|
+T1 eM=0,Rn:1,RdLo:ffffffff|0 1|r8=80008001 r14=7ffe
+T1 eM=0,Rn:1,RdHi:7fffffff|1 1|r0=ffff8001 r1=7ffffffe
+T1 eM=0,Rn:1,Rm:1|0 0|r0=2
+T1 eM=0,Rn:7fffffff,RdLo:0|1 0|r0=ffff8000 r1=80000000
+T1 eM=0,Rn:7fffffff,RdLo:80000000|0 1|r0=80010001
+T1 eM=0,Rn:7fffffff,RdHi:0|1 1|r0=bfff8000
+T1 eM=0,Rn:7fffffff,Rm:0|1 0|
+T1 eM=0,Rn:7fffffff,Rm:1|0 0|r0=7fff7fff
+T1 eM=0,Rn:7fffffff,Rm:ffffffff|1 1|r0=80000001
+T1 eM=0,Rn:80000000,RdLo:7fffffff|0 1|r0=521e7fff
+T1 eM=0,Rn:80000000,RdHi:1|1 1|
+T1 eM=0,Rn:ffffffff,RdLo:80000000|0 1|r0=7fffffff
+T1 eM=0,Rn:ffffffff,Rm:ffffffff|1 0|r9=2
+T1 eM=0,RdLo:1,RdHi:1|0 0|
+T1 eM=0,RdLo:1,RdHi:7fffffff|0 1|r9=0
+T1 eM=0,RdLo:1,Rm:1|1 1|r9=0
+T1 eM=0,RdLo:1,Rm:7fffffff|0 0|r9=c0008001 r14=80007fff
+T1 eM=0,RdLo:7fffffff,RdHi:ffffffff|1 0|r14=80007ffe
+T1 eM=0,RdLo:7fffffff,Rm:0|0 1|
+T1 eM=0,RdLo:80000000,RdHi:0|1 1|
+T1 eM=0,RdLo:80000000,RdHi:1|0 0|r14=80018002
+T1 eM=0,RdLo:ffffffff,RdHi:ffffffff|1 0|r9=0 r14=7ffe
+T1 eM=0,RdLo:ffffffff,Rm:80000000|1 1|r8=ffff0002 r14=7fff
+T1 eM=0,RdLo:ffffffff,Rm:ffffffff|0 1|r0=0 r1=80008000
+T1 eM=0,RdHi:0,Rm:1|1 0|r8=7fff0000
+T1 eM=0,RdHi:1,Rm:1|0 0|r8=8000fffe
+T1 eM=0,RdHi:7fffffff,Rm:80000000|1 0|r8=d29ec95e
+T1 eM=0,RdHi:ffffffff,Rm:ffffffff|0 0|r0=12735274
+T1 eM=1,Rn:0,RdLo:0|1 1|
+T1 eM=1,Rn:0,RdLo:80000000|0 1|
+T1 eM=1,Rn:0,RdHi:0|0 0|
+T1 eM=1,Rn:0,Rm:0|1 0|
+T1 eM=1,Rn:0,Rm:1|0 1|
+T1 eM=1,Rn:1,RdLo:0|1 1|r8=1
+T1 eM=1,Rn:1,RdHi:80000000|0 0|r0=7fffffff r14=ffff8001
+T1 eM=1,Rn:1,Rm:0|1 0|
+T1 eM=1,Rn:1,Rm:7fffffff|0 1|r14=8000
+T1 eM=1,Rn:7fffffff,RdLo:1|1 1|r1=c0000002 r2=2fffc
+T1 eM=1,Rn:7fffffff,RdLo:7fffffff|1 0|r1=bfff8000
+T1 eM=1,Rn:7fffffff,RdLo:ffffffff|0 0|r1=3fff8000 r2=80008000
+T1 eM=1,Rn:7fffffff,RdHi:1|1 1|r1=9d4e699f
+T1 eM=1,Rn:7fffffff,RdHi:7fffffff|0 1|r1=99a6ce17
+T1 eM=1,Rn:7fffffff,RdHi:80000000|1 1|r1=7911243d
+T1 eM=1,Rn:7fffffff,RdHi:ffffffff|0 1|r8=127468d3
+T1 eM=1,Rn:7fffffff,Rm:7fffffff|1 0|r1=0 r8=ffff0002
+T1 eM=1,Rn:7fffffff,Rm:80000000|0 0|r8=8001
+T1 eM=1,Rn:80000000,RdLo:0|0 1|r8=8000
+T1 eM=1,Rn:80000000,RdLo:1|1 1|r8=8001
+T1 eM=1,Rn:80000000,RdLo:ffffffff|0 0|r8=c0007fff
+T1 eM=1,Rn:80000000,RdHi:0|1 0|r14=c0008000
+T1 eM=1,Rn:80000000,Rm:1|0 1|r14=7ffeffff
+T1 eM=1,Rn:80000000,Rm:7fffffff|1 1|r14=20000
+T1 eM=1,Rn:80000000,Rm:80000000|0 0|
+T1 eM=1,Rn:ffffffff,RdLo:0|1 0|r14=1
+T1 eM=1,Rn:ffffffff,RdLo:1|1 1|r0=2
+T1 eM=1,Rn:ffffffff,RdLo:7fffffff|0 1|r0=80009165
+T1 eM=1,Rn:ffffffff,RdHi:0|1 0|r0=ffff699f
+T1 eM=1,Rn:ffffffff,RdHi:1|0 0|r0=4b8 r14=2
+T1 eM=1,Rn:ffffffff,RdHi:7fffffff|1 0|
+T1 eM=1,Rn:ffffffff,RdHi:80000000|0 0|r0=1273e8d3
+T1 eM=1,Rn:ffffffff,Rm:7fffffff|1 1|r0=ffff8002 r9=0
+T1 eM=1,Rn:ffffffff,Rm:80000000|0 1|r0=8001
+T1 eM=1,RdLo:0,RdHi:0|0 0|r0=ffffffff r14=ffffffff
+T1 eM=1,RdLo:0,RdHi:7fffffff|1 0|r0=7ffffffe r9=c0010000
+T1 eM=1,RdLo:0,RdHi:ffffffff|0 1|r0=fffffffe r9=c0008000
+T1 eM=1,RdLo:0,Rm:0|1 1|
+T1 eM=1,RdLo:0,Rm:1|0 0|r9=ffff8000 r10=17fff
+T1 eM=1,RdLo:0,Rm:80000000|1 0|r9=c0008000 r10=80000000
+T1 eM=1,RdLo:1,RdHi:80000000|0 1|r9=fffefffe r14=7fffffff
+T1 eM=1,RdLo:7fffffff,RdHi:7fffffff|1 1|r9=8000fffe
+T1 eM=1,RdLo:7fffffff,Rm:1|1 0|r9=7ffffffe
+T1 eM=1,RdLo:7fffffff,Rm:7fffffff|0 0|r14=7ffe8000
+T1 eM=1,RdLo:7fffffff,Rm:80000000|1 1|r14=bfffffff
+T1 eM=1,RdLo:80000000,RdHi:80000000|0 1|r14=10000
+T1 eM=1,RdLo:80000000,Rm:7fffffff|1 1|r14=64af9166
+T1 eM=1,RdLo:80000000,Rm:ffffffff|0 1|r0=7fff69a0
+T1 eM=1,RdLo:ffffffff,RdHi:0|1 0|r0=f46a04b8
+T1 eM=1,RdLo:ffffffff,RdHi:1|0 0|
+T1 eM=1,RdLo:ffffffff,RdHi:7fffffff|0 1|r0=fffffffe
+T1 eM=1,RdLo:ffffffff,RdHi:80000000|1 1|r0=c000ffff
+T1 eM=1,RdLo:ffffffff,Rm:0|0 0|
+T1 eM=1,RdHi:0,Rm:0|1 0|
+T1 eM=1,RdHi:0,Rm:80000000|0 1|r8=bfff7fff
+T1 eM=1,RdHi:1,Rm:ffffffff|1 1|r8=8002
+T1 eM=1,RdHi:7fffffff,Rm:1|0 0|r8=80000002
+T1 eM=1,RdHi:7fffffff,Rm:7fffffff|1 0|r14=80010000
+T1 eM=1,RdHi:80000000,Rm:0|1 1|
+T1 eM=1,RdHi:80000000,Rm:7fffffff|0 1|r14=17ffe
+T1 eM=1,RdHi:80000000,Rm:80000000|1 0|r14=bfff8000
+T1 eM=1,RdHi:ffffffff,Rm:7fffffff|0 0|r1=e53c495f
+T1 eM=1,RdHi:ffffffff,Rm:80000000|1 0|r1=77143a9d
 T1 it-run-1|0 0|r1=bffeffff xpsr=41000000
 T1 it-skip-1|1 0|xpsr=41010000
 T1 it-run-2|0 1|r1=80018003 xpsr=71035800

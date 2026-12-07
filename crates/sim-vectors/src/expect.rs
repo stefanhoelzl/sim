@@ -11,10 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cases::Class;
 use crate::format::{Expected, ExpectedFile, Input, InputFile, Outcome, Recorded, ResultFile};
-use crate::inputs::{Rows, rules_of};
+use crate::inputs::Rows;
 use crate::items::{Pair, pairs};
 use crate::plan::{Plan, Row, Triple};
-use crate::rules::Rule;
 
 /// How many of the claimed pairs or triples the expected outcomes show, and how many are left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,16 +48,6 @@ pub(crate) fn expect(
     inputs: &InputFile,
     results: &ResultFile,
 ) -> Result<Expectation, String> {
-    expect_rules(class, &rules_of(class), inputs, results)
-}
-
-/// [`expect`] with `rules`, one for each encoding of `class` (none for the undefined words).
-pub(crate) fn expect_rules(
-    class: Class,
-    rules: &[Option<Rule>],
-    inputs: &InputFile,
-    results: &ResultFile,
-) -> Result<Expectation, String> {
     if results.class != inputs.class {
         return Err(format!(
             "the results of {} aren't those of the inputs of {}",
@@ -88,10 +77,10 @@ pub(crate) fn expect_rules(
         ));
     }
     let mut run = Run::new(inputs, &resolved);
-    for (e, rule) in rules.iter().enumerate() {
-        match rule {
-            Some(rule) => run.encoding(&Plan::new(class, e, rule))?,
-            None => run.undefined(class.encodings()[e]),
+    for e in 0..class.encodings().len() {
+        match class {
+            Class::Described(i) => run.encoding(&Plan::new((i, e)))?,
+            Class::Undefined => run.undefined(class.encodings()[e]),
         }
     }
     if let Some(input) = inputs.inputs.get(run.at) {
@@ -156,9 +145,9 @@ impl<'a> Run<'a> {
     }
 
     /// The rows of `plan`, each with its expected line, then its pairs and triples counted.
-    fn encoding(&mut self, plan: &Plan<'_>) -> Result<(), String> {
+    fn encoding(&mut self, plan: &Plan) -> Result<(), String> {
         let rows = Rows::of(plan);
-        let encoding = plan.rule().encoding;
+        let encoding = plan.names().1;
         let mut shown: BTreeSet<Pair> = BTreeSet::new();
         let mut vectors: Vec<&Row> = Vec::new();
         let design = rows.design.rows.len();
@@ -179,7 +168,7 @@ impl<'a> Run<'a> {
     }
 
     /// Counts the pairs and the triples of `plan` that the rows show, and names those no row can show.
-    fn count(&mut self, plan: &Plan<'_>, rows: &Rows, shown: &BTreeSet<Pair>, vectors: &[&Row]) {
+    fn count(&mut self, plan: &Plan, rows: &Rows, shown: &BTreeSet<Pair>, vectors: &[&Row]) {
         let counts = plan.counts();
         let all = if counts.len() < 2 {
             counts.first().copied().unwrap_or(0)
@@ -212,7 +201,7 @@ impl<'a> Run<'a> {
         if !lines.is_empty() {
             self.out
                 .never
-                .push(format!("{}: {}", plan.rule().encoding, lines.join(", ")));
+                .push(format!("{}: {}", plan.names().1, lines.join(", ")));
         }
     }
 

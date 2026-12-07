@@ -12,9 +12,9 @@ use sim_isa_armv8m::facts::{
 };
 use sim_isa_armv8m::fields::FieldKind;
 
+use super::typed::Fields;
 use super::values::{APSRS, PCS, PRIORITIES};
 use super::{Column, Plan, STACKS};
-use crate::rules::Fields;
 
 /// The exclusive monitor of an encoding's cases.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,7 +93,7 @@ pub(crate) const STATE: [(Column, usize); 6] = [
     (Column::Apsr, APSRS.len()),
 ];
 
-impl Plan<'_> {
+impl Plan {
     /// The facts of the word of `f`, none where the decoder doesn't decode it.
     pub(crate) fn facts(&self, f: Fields) -> Option<Facts> {
         match self.known.get(&f.word()) {
@@ -104,7 +104,7 @@ impl Plan<'_> {
 
     /// The facts of `word` from the decoder.
     fn decode_facts(&self, word: u32) -> Option<Facts> {
-        self.described?.facts(word).ok()
+        self.described.facts(word).ok()
     }
 
     /// The facts of the words of the combinations, decoded once.
@@ -115,8 +115,7 @@ impl Plan<'_> {
 
     /// Whether the decoder calls the word of `f` UNDEFINED.
     pub(crate) fn undefined(&self, f: Fields) -> bool {
-        let decoded = self.described.map(|d| d.decode(f.word()));
-        matches!(decoded, Some(Err(Decode::Undefined)))
+        matches!(self.described.decode(f.word()), Err(Decode::Undefined))
     }
 
     /// Whether the word of `f` loads the pc.
@@ -143,7 +142,7 @@ impl Plan<'_> {
         let mut every_carry = None;
         let mut reads = [false; STATE.len()];
         for combo in &self.combos {
-            let f = self.rule.fields_of(combo.word);
+            let f = self.fields_of(combo.word);
             let Some(facts) = self.facts(f) else {
                 continue;
             };

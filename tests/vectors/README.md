@@ -6,17 +6,17 @@ only by files: `inputs` writes each class's cases from the plan, with no oracle;
 STM32U575 of the NUCLEO-U575ZI-Q, and writes its results; `expect` takes the outcomes the ISA tests check from those
 results alone. The board's outcome is the expected outcome of every input.
 
-Each encoding has rows that show every pair of levels of every two of its columns (the classes of the values its rules
-choose for its fields, the values of the registers it reads, its memory, the address's offset, page, index, and
-target, the flags, the monitor, and the state it reads), where a word the rules let stand shows the pair; every allowed
-register number in each register field; the triples of an operation with two
-values' edges; and rows in IT blocks. Every part of a case is a level, a marker, or a function of its row's number,
-each value written down with the fault it shows (`sim_vectors::plan::values`). `expect` counts the pairs and triples
-shown and names the others with their reasons.
+Each encoding has rows that show every pair of levels of every two of its columns (the classes of the values its fields
+choose, the values of the registers it reads, its memory, the address's offset, page, index, and target, the flags,
+the monitor, and the state it reads), where a word that stands shows the pair; every register number in each register
+field where a word stands with it; the triples of an operation with two values' edges; and rows in IT blocks. Every
+part of a case is a level, a marker, or a function of its row's number, each value written down with the fault it
+shows (`sim_vectors::plan::values`). `expect` counts the pairs and triples shown and names the others with their
+reasons.
 
 Protected paths: `inputs/` and `expected/` change only by the human's decision on each change (the integer vectors,
 vectors-and-speed features 3 and 17, fast-tests features 8 and 12b, vector-pipeline features 2 and 3, and hw-oracle
-feature 2; BKPT's, in
+features 2, 3c1, and 3c2; BKPT's, in
 place, vectors-and-speed feature 4); any `record` may rewrite `results/`, the evidence of each expected outcome, where a
 change of the oracle's setup shows as the diff. Each command overwrites its files, and the git diff is the review.
 
@@ -119,20 +119,22 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
 
 - The classes are the decode tables' instructions (`Isa::INSTRUCTIONS`), and `undefined`, the words no encoding
   matches; `--class all` is every class.
-- The generator's own rules (`sim_vectors::rules`), one per encoding and written from DDI0553 rB.z for a PE without
-  the Security Extension and the FPU, give each encoding's fields, the registers it reads as values and their list of
-  values, the state it reads, when a word is UNPREDICTABLE (anywhere, or in an IT block), when it writes the pc, the
-  roles of its registers, and the outcome DDI0553 gives its cases or those of a condition. Tests compare them with the
-  translator's: its UNPREDICTABLE cases, and the registers whose value changes its runs. A word that DDI0553 makes both
-  UNPREDICTABLE and UNDEFINED isn't used [§C1.3.4 RNZWQ].
-- A rule's outcome (a ruling): the outcome DDI0553 gives the cases a rule names, which the plan uses to choose its
-  rows; the board decides every case's outcome.
-- An encoding's plan (`sim_vectors::plan`): its columns are its fields, each level a class of the values the rules
-  choose for the field given the exact values of the fields before it (a register's group, low, high, SP, LR, or the
-  pc, where allowed, and the same register as an earlier field; an immediate's or a list's patterns, `levels`: an
+- Which words stand: the decode tables give each word its encoding, its fields (by the decoder's names, which the
+  columns, the levels, and the triple rows' ids take), and their types; a word stands where it is no instruction of
+  another extension the board implements and the translator's verdict at a word-aligned pc and its place in an IT
+  block isn't UNPREDICTABLE (`sim_vectors::cases::stands`). An UNDEFINED word stands: it raises UNDEFINSTR, also where
+  DDI0553 makes it UNPREDICTABLE too [§C1.3.4 RNZWQ]. A word UNPREDICTABLE at the pc plus 2 (LDRD (literal)) stands
+  at a word's pc only. The translator's facts give what a word accesses and reads; the plan's hints hold only test
+  design. A test compares the facts' reads with the translator's runs.
+- An encoding's plan (`sim_vectors::plan`): its columns are its fields, each level a class of the values the field
+  chooses given the exact values of the fields before it (a register's group, low, high, SP, LR, or the pc, and the
+  same register as an earlier field; an immediate's or a list's patterns, `levels`: an
   immediate's 0, all ones, lowest and highest bit, and patterns that tell its bits apart, a list's all, lowest,
   highest, patterns, and their complements, a modified immediate's forms and rotations, a shift's types with four
-  amounts; the edges of the field's condition, such as a list of only the base; a hint's number, one class), a value
+  amounts; the UNPREDICTABLE edges, a value that stands next to an
+  UNPREDICTABLE one, found by bisecting between the type's test values, with the later fields at their first test
+  values and at their last; the values a type of values of its own takes that the decoder accepts; a hint's number,
+  one class), a value
   having every class it belongs to; a value for each register it reads (no base, index, or target), the memory's words for a load or a table
   branch, a base's offset 0 to 3 where it needn't be aligned and whether the access lies at a page's end, an index, a
   branch target (near, the window's ends, far, with each value of its low two bits), the carry (the whole NZCV for a
@@ -141,7 +143,7 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
   (MRS, MSR, CPS). A value's levels are 5 edges (0, 1, the largest, the smallest, -1; a shift amount in a register 0,
   1, 31, 32, 33) and its list's values, each with the fault it shows, and for an operand of an immediate those
   relative to it (equal, one below, its negative, its complement; a saturation's bounds). One pass over each field's
-  choices builds every combination of classes whose word the tables find for the encoding and the rules let stand,
+  choices builds every combination of classes whose word the tables find for the encoding and that stands,
   before any oracle runs, and so the pairs a row can show. The rows: every combination of levels a combination holds
   where an encoding has at most 256; else the columns of the most levels (8 or more, held by two at least) take theirs
   from the orthogonal array of GF(q) or a greedy design, whichever is smaller, each such row the combination that holds
@@ -153,18 +155,18 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
   change; a row whose word has no effect (a failed condition, a store-exclusive without its monitor, an unprivileged
   MSR, MRS, or CPS of what it can't reach) shows no pair of other columns. Then the triples of each operation column
   (a shift's type, a selector, one bit, the carry of ADC and SBC) with every two values' edges, MSR's value with the
-  state its register's write reads, and a rule's corners (SMLAD's products that only Ra makes fit) get rows of their
+  state its register's write reads, and a hint's corners (SMLAD's products that only Ra makes fit) get rows of their
   own where no row shows them. Other rows: an access that must be aligned gets three of an unaligned base, offsets 1
   to 3; every encoding gets rows in IT blocks with 1 to 4 instructions left, executed and skipped (a
   store-exclusive's executed ones also with its monitor open), of words that aren't UNDEFINED and have an effect, and
   an encoding with an UNDEFINED word gets it last in a block, executed and skipped; MOV (immediate) T1 gets each
   condition with each NZCV and every ITSTATE an IT instruction makes, passed and failed.
-- A rule fixes everything else of a case: R0 to R14 but the values the row sets hold their markers (no two
+- The plan fixes everything else of a case: R0 to R14 but the values the row sets hold their markers (no two
   bytes alike); the state an instruction preserves (NZCV, Q, GE, SPSEL, nPRIV, BASEPRI, whether MSP and PSP are the
   same, the pc) is a function of the row's number in which every two bits take all four values in 32 rows; ITSTATE
-  and its flags are those of the encoding's place among the rules, so that the encodings have every ITSTATE together.
-  A change of one rule changes only its encoding's rows, but a new encoding moves the later ones' ITSTATEs. The roles:
-  a base at the data window's middle with its column's offset, or at a page's end; a base that is its own index holds
+  and its flags are those of the encoding's place in the decode tables, so that the encodings have every ITSTATE
+  together. A change of one encoding's plan changes only its rows, but a new encoding moves the later ones'
+  ITSTATEs. The roles: a base at the data window's middle with its column's offset, or at a page's end; a base that is its own index holds
   the address divided by 1 + 2^shift; a value written to SP, MSP, or PSP a multiple of 4; a value MSR writes to
   CONTROL without its FPCA and SFPA bits, one to BASEPRI or BASEPRI_MAX without its low 4. A load's memory is its
   column's edge in every word, or a function of the address whose bytes differ from their neighbors' with signs by
@@ -183,7 +185,7 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
   result: the masked run's with the case's masks where it completed, else the one with 0. It fails with the ids of
   the inputs without a current result. It prints per class the cases, the pairs and triples shown of those claimed,
   a `never` line per encoding with the pairs of chosen classes and the triples no combination or register can show,
-  by reason, and the totals; a value the rules forbid is no class, its citation in the rule.
+  by reason, and the totals.
 - The classes of `inputs` run on `--jobs` threads (else `CARGO_BUILD_JOBS`, which `./x` sets, else 1); the files
   are the same on any number; `expect` runs one class after another. No file is written before every class is done,
   and none if one fails.
