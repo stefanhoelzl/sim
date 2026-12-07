@@ -81,7 +81,7 @@ Proposed; each design note may split or merge them.
 | 1 | [Spikes](spikes.md): the board's identity (CPUID and ID registers against the U585's), its behavior with TZEN = 0 (items 1 and 6), the cost of a case over the STLINK-V3E, and the MPU confinement | the spike reports | done (gate passed on 834a57881) |
 | 2 | The hardware oracle on [the new layout](layout.md), after a spike of the runner (target: under 2 ms per run): the windows in SRAM1, every access of every case inside them (today's 94 `-platform` cases: SP-based offsets past SRAM4); `record --oracle stm32u575`, `results/<class>.txt`, `expect` from hardware alone; Unicorn, QEMU, the rulings, and `disagreements/` go; every vector regenerated on the board | the board; the plan's headroom test | done (gate passed on 69198874e's tree, 67442a300) |
 | 3a | [Typed fields](typed-fields.md) ([the table](typed-fields-table.md)): each field of an `#[encoding]` pattern carries a type the ISA defines, with its role; fields join bits across the encoding | the rules' fields and value classes; `inputs/` byte-identical | done (gate passed on b227b19f1's tree, 2666df517) |
-| 3b | [The translator's facts](facts.md): memory size and load or store from the decoded arguments, the implicit state read by experiment | the rules' roles and state; `inputs/` byte-identical | in progress |
+| 3b | [The translator's facts](facts.md): per word the access, a preload, a pc-relative operand, an SP write, the monitor, and the implicit state read, declared beside emit and checked by experiment in a test | the rules' roles and state; `inputs/` byte-identical | in progress |
 | 3c | [The plan from the decoder](plan-from-decoder.md): the plan reads 3a and 3b, the rules shrink to hints, the coverage comparison, the deletions, every class recorded again on the board | the board; the comparison | proposed |
 | 4 | [The UNPREDICTABLE table against silicon](item4.md): every value class a field forbids, for every encoding, and the should-be fields of the decode tables at their other value, as rows of the new plan; a misaligned STREX with the monitor in Exclusive state (item 10); the WFI route by decode; items 4, 5, and 10 marked answered | the board | proposed |
 
@@ -145,9 +145,12 @@ The human's, 2026-12-06, each with its reason where one was given.
   silicon as the oracle, a second description of the ISA no longer decides outcomes, and the board catches a wrong
   decode (the human, 2026-12-06, before feature 3).
 - Feature 3 splits into 3a, 3b, and 3c; each of 3a and 3b leaves `inputs/` byte-identical. The `#[encoding]` syntax is
-  public API. Field types carry roles, and a type defines its test values; implicit state comes by experiment. Inputs
+  public API. Field types carry roles, and a type defines its test values; implicit state is declared in the facts. Inputs
   become a function of the decoder, and each change of them stays the human's. Why: the design read found the
   feature too large and its facts without a source (the human, 2026-12-06).
+- The implicit state a word reads is declared in its facts, and an experiment on the translator checks it in a test;
+  the generator never runs the translator. Why: an experiment in the generator would tie the inputs to the JIT's
+  host and couldn't reproduce the plan's state without special rules (the human, 2026-12-07, 3b's design read).
 - Feature 4 tests the whole UNPREDICTABLE table, every forbidden value of every field, against silicon; the
   should-be bits come from the decoder's fields (the human, 2026-12-06).
 - BKPT runs on the runner with halting debug and DebugMonitor off, so it escalates as on a device with no debugger
