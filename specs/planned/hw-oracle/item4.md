@@ -74,7 +74,6 @@ resolution enter sim-isa-armv8m and sim-model-cortex-m, crate interfaces, report
 - Tests others wrote that change, handed over by the lead (AGENTS.md rule 3): inputs/tests.rs:21-33, the expect tests
   that pin the accepted rows, the route tests of vectors-oracle; stale docs:
   crates/sim-isa-armv8m/tests/isa/main.rs:21-22, tests/vectors/README.md's rows text.
-  tests/vectors/README.md's rows text.
 
 ## Public API
 None: the new rows are inputs, results, and expected lines in today's format, under new row names.
