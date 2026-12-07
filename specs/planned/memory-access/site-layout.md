@@ -141,9 +141,12 @@ The human's, 2026-12-07, recorded as taken:
 1. **The layout**: the site's context words before the indirect table, at 8-bit displacements where they fit.
 2. **Reads against a constant limit**, the range's end as an immediate.
 3. **One base word per memory**, the region's offset folded in.
-4. **The target**: no benchmark more than 2 % slower than main in wall time, measured by `./x bench-reference` under
-   its gates against main's sim entries (the human, 2026-12-07: no A/B mode); `./x bench` no worse than
-   feature 17's tip; the 22 within 2 % of main in instructions; the seven maps as accepted.
+4. **The target**: `./x bench` no worse than feature 17's tip; the 22 within 2 % of main in instructions; the seven
+   maps as accepted; and in wall time, as a coarse check, no benchmark slower than main's sim entries beyond
+   `./x bench-reference`'s precision, about 10 %, under its gates. The human, 2026-12-07: `./x bench-reference`
+   compares against the competitors, where 10 % is enough; builds of sim are compared by instruction counts. (It
+   replaces "no benchmark more than 2 % slower than main in wall time", which one gated run per benchmark can't
+   measure.)
 5. **Every write limit an immediate of the code written** ("B, made complete"): memories and small ranges alike; a
    translation below a limit lowers it with an ordinary, counted flush. Why: the write limit's load was the last cost
    (the spike). Like `FAILED_APPROACHES.md:406-409` it flushes the whole cache, but once per new lowest byte, outside
