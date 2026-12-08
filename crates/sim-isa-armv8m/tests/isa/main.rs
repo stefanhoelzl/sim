@@ -613,21 +613,22 @@ impl Format for Windows {
     }
 }
 
-/// The bytes of RAM below the data window of [`Second`]: the data and the stack windows with them 64 KiB, a memory.
-const BELOW_SIZE: u32 = 0x1_0000 - DATA_SIZE - STACK_SIZE;
+/// The bytes of RAM above the stack window of [`Second`]: the data and the stack windows with them 64 KiB, a memory.
+/// Above, not below: the code window's end lies less than 64 KiB below the data window.
+const ABOVE_SIZE: u32 = 0x1_0000 - DATA_SIZE - STACK_SIZE;
 /// The base and the bytes of the larger RAM of [`Second`], the map's first memory.
 const FIRST: u32 = 0x3000_0000;
 const FIRST_SIZE: u32 = 0x2_0000;
 
-/// The oracles' windows with RAM below the data window, so that the data and the stack lie in a memory of 64 KiB, and a
-/// larger RAM apart, the map's first memory: the data in the map's second memory, which an access tests in its cold
-/// path (specs/planned/memory-access/fast-path.md, "Coverage").
+/// The windows with RAM above the stack window, so that the data and the stack lie in a memory of 64 KiB, and a larger
+/// RAM apart, the map's first memory: the data in the map's second memory, which an access tests in its cold path
+/// (specs/planned/memory-access/fast-path.md, "Coverage").
 #[derive(Clone, Debug, PartialEq)]
 struct Second {
     code: Flash<CODE_SIZE>,
-    below: Ram<BELOW_SIZE>,
     data: Ram<DATA_SIZE>,
     stack: Ram<STACK_SIZE>,
+    above: Ram<ABOVE_SIZE>,
     first: Ram<FIRST_SIZE>,
 }
 
@@ -639,12 +640,6 @@ impl Chip for Second {
             shape: Shape::of::<Flash<CODE_SIZE>>(),
             read: |s, view, access| sim::memory::read(&mut s.code, view, access),
             write: |s, view, access, value| sim::memory::write(&mut s.code, view, access, value),
-        },
-        Target {
-            base: DATA - BELOW_SIZE,
-            shape: Shape::of::<Ram<BELOW_SIZE>>(),
-            read: |s, view, access| sim::memory::read(&mut s.below, view, access),
-            write: |s, view, access, value| sim::memory::write(&mut s.below, view, access, value),
         },
         Target {
             base: DATA,
@@ -659,6 +654,12 @@ impl Chip for Second {
             write: |s, view, access, value| sim::memory::write(&mut s.stack, view, access, value),
         },
         Target {
+            base: STACK + STACK_SIZE,
+            shape: Shape::of::<Ram<ABOVE_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.above, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.above, view, access, value),
+        },
+        Target {
             base: FIRST,
             shape: Shape::of::<Ram<FIRST_SIZE>>(),
             read: |s, view, access| sim::memory::read(&mut s.first, view, access),
@@ -671,9 +672,9 @@ impl Format for Second {
     fn zeros() -> Bus<Self> {
         Bus::new(Self {
             code: Flash,
-            below: Ram,
             data: Ram,
             stack: Ram,
+            above: Ram,
             first: Ram,
         })
     }
@@ -689,16 +690,16 @@ fn the_second_memory_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
         .collect();
     assert_eq!(
         lengths,
-        [CODE_SIZE, BELOW_SIZE, DATA_SIZE, STACK_SIZE, FIRST_SIZE].map(|n| n as usize)
+        [CODE_SIZE, DATA_SIZE, STACK_SIZE, ABOVE_SIZE, FIRST_SIZE].map(|n| n as usize)
     );
     let shapes: Vec<Shape> = Second::TARGETS.iter().map(|t| t.shape).collect();
     assert_eq!(
         shapes,
         [
             Shape::of::<Flash<CODE_SIZE>>(),
-            Shape::of::<Ram<BELOW_SIZE>>(),
             Shape::of::<Ram<DATA_SIZE>>(),
             Shape::of::<Ram<STACK_SIZE>>(),
+            Shape::of::<Ram<ABOVE_SIZE>>(),
             Shape::of::<Ram<FIRST_SIZE>>(),
         ]
     );

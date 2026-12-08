@@ -1,9 +1,10 @@
 //! The vectors of the classes that access memory on a chip whose data lies in small ranges
-//! (specs/planned/memory-access/fast-path.md, "Coverage", `routine-carry`): the oracles' windows, the data and the stack
-//! window one plain range of 16 KiB, which the routines serve, among four more small RAMs, so that the routines' tree
-//! over windows has window leaves and gap leaves around the data's: gaps of just under 64 KiB and of about 8 MiB below
-//! the data window, of 16 KiB and of about 16 MiB above the stack window. No vector accesses the small RAMs, as none
-//! accesses the RAM [`crate::Second`] maps below the data window; the other classes access no data.
+//! (specs/planned/memory-access/fast-path.md, "Coverage", `routine-carry`): the windows, the data and the stack window
+//! one plain range of 20 KiB, which the routines serve, among four more small RAMs, so that the routines' tree over
+//! windows has window leaves and gap leaves around the data's: gaps of 16 KiB and of about 8 MiB below the data window,
+//! of just under 64 KiB and of about 16 MiB above the stack window (the code window's end lies 32 KiB below the data
+//! window, so the gap of just under 64 KiB is above). No vector accesses the small RAMs, as none accesses the RAM
+//! [`crate::Second`] maps above the stack window; the other classes access no data.
 
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::{Flash, Ram};
@@ -11,10 +12,10 @@ use sim_model_bench::memory::{Flash, Ram};
 use crate::{CODE, CODE_SIZE, DATA, DATA_SIZE, Format, Runner, STACK, STACK_SIZE};
 
 /// The four small RAMs beside the windows: far and near below the data window, near and far above the stack window.
-const FAR_BELOW: u32 = 0x2780_0000;
-const NEAR_BELOW: u32 = 0x27FF_0000;
-const NEAR_ABOVE: u32 = 0x2800_8000;
-const FAR_ABOVE: u32 = 0x2900_0000;
+const FAR_BELOW: u32 = DATA - 0x80_0000;
+const NEAR_BELOW: u32 = DATA - 0x4000 - SMALL_SIZE;
+const NEAR_ABOVE: u32 = STACK + STACK_SIZE + 0xFF00;
+const FAR_ABOVE: u32 = STACK + STACK_SIZE + 0xFF_C000;
 const SMALL_SIZE: u32 = 0x100;
 
 /// The oracles' windows and the four small RAMs as a chip's state.
@@ -44,13 +45,13 @@ macro_rules! small {
 impl Chip for Scattered {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
+        small!(FAR_BELOW, far_below),
         Target {
             base: CODE,
             shape: Shape::of::<Flash<CODE_SIZE>>(),
             read: |s, view, access| sim::memory::read(&mut s.code, view, access),
             write: |s, view, access, value| sim::memory::write(&mut s.code, view, access, value),
         },
-        small!(FAR_BELOW, far_below),
         small!(NEAR_BELOW, near_below),
         Target {
             base: DATA,
@@ -92,7 +93,7 @@ fn the_scattered_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
         .map(|t| bus.view(t.base).expect("each window has a view").len())
         .collect();
     let sizes = [
-        CODE_SIZE, SMALL_SIZE, SMALL_SIZE, DATA_SIZE, STACK_SIZE, SMALL_SIZE, SMALL_SIZE,
+        SMALL_SIZE, CODE_SIZE, SMALL_SIZE, DATA_SIZE, STACK_SIZE, SMALL_SIZE, SMALL_SIZE,
     ];
     assert_eq!(lengths, sizes.map(|n| n as usize));
     let shapes: Vec<Shape> = Scattered::TARGETS.iter().map(|t| t.shape).collect();
@@ -100,8 +101,8 @@ fn the_scattered_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
     assert_eq!(
         shapes,
         [
-            Shape::of::<Flash<CODE_SIZE>>(),
             small,
+            Shape::of::<Flash<CODE_SIZE>>(),
             small,
             Shape::of::<Ram<DATA_SIZE>>(),
             Shape::of::<Ram<STACK_SIZE>>(),
