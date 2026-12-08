@@ -17,7 +17,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [handler-tier/](handler-tier/README.md): the direct x86-64 translator, done
 - [fast-tests/](fast-tests/README.md): unit tests under 100 ms and deterministic tests in the gate, done
 - [vector-pipeline/](vector-pipeline/README.md): the ISA vectors' inputs and results apart, one oracle call per class, done
-- [hw-oracle/](hw-oracle/README.md): the ISA vectors' expected outcomes from an STM32U575, in progress
+- [hw-oracle/](hw-oracle/README.md): the ISA vectors' expected outcomes from an STM32U575, done
 - [vectors-and-speed/](vectors-and-speed/README.md): our own ISA vectors and the translator's overhead, done
 - [cortex-m-core/](cortex-m-core/README.md): a Cortex-M core running the compute benchmarks at 160 MHz, done
 - [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone

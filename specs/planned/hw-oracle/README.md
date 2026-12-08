@@ -1,6 +1,7 @@
 # Milestone: the hardware oracle, the ISA vectors from silicon
 
-Status: agreed by the human (2026-12-06), whose interview set its decisions. Builds on
+Status: done, merged into main with the human's approval (2026-12-08); agreed by the human (2026-12-06),
+whose interview set its decisions. Builds on
 [vector-pipeline](../vector-pipeline/README.md), whose three steps left a slot for the hardware oracle, and takes the
 backlog's `A-vectors-hw-oracle` and the ISA items of `A-hw-capture-design`
 ([hardware-captures](../../backlog/hardware-captures.md)).
