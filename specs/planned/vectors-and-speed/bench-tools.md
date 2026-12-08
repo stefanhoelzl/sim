@@ -180,6 +180,11 @@ in the median than the quiet ones), and no record refused them
 - **`--against FILE|REF`** prints sim's time per benchmark beside that of another reference file, or of the file
   committed at REF, and the change; it runs nothing. An Embench kernel named without its `embench-` prefix, as in a
   file from before the prefix, matches its current name.
+- **`--sim-runner FILE --out FILE`** (decided by the human, 2026-12-08) measures sim alone with the runner of
+  another tree's build, for example `main`'s, on the cpu-only benchmarks, under the same gates and pause. The entries
+  go to the `--out` file, not to the reference file; their key's simulator part is that runner's hash and its
+  libraries'; they hold no instruction count. Before any run, each benchmark's ELF must equal that of sim's entry in
+  the reference file, so that both runners run the same guest code. `--against` then compares the two files.
 - **The ratio** is a competitor's time over sim's, one run each. An entry of six runs from before keeps its ratio time,
   the best of runs 1, 3, and 5, until it is measured again. The key's number of runs is 1, so every older entry is
   stale.
