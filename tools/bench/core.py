@@ -43,7 +43,6 @@ TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quie
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
 #   which CLOCK_SHARE sees.
-WAIT_LIMIT_S = 60  # the pre-check's longest wait; then the attempt fails
 # Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
@@ -193,14 +192,12 @@ class Monitor:
                                   "temperature": last.temperature}, run=False)
 
     def precheck(self, deadline):
-        """The seconds waited until quiet(); GateExceeded after WAIT_LIMIT_S or at DEADLINE (monotonic, None: none)."""
+        """The seconds waited until quiet(), without a limit of its own; GateExceeded at DEADLINE (monotonic, None:
+        none), with the last reason it was not quiet."""
         start = self.clock()
         while (why := self.quiet()) is not None:
-            now = self.clock()
-            if deadline is not None and now >= deadline:
-                raise GateExceeded("the overall timeout")
-            if now - start >= WAIT_LIMIT_S:
-                raise GateExceeded(f"not quiet within {WAIT_LIMIT_S} s: {why}")
+            if deadline is not None and self.clock() >= deadline:
+                raise GateExceeded(f"the overall timeout, not quiet: {why}")
             self.sleep(SAMPLE_S)
         return self.clock() - start
 
