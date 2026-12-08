@@ -52,10 +52,10 @@ TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quie
 # Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
-PROFILE = "performance"  # the ACPI platform profile a command needs (the human's, 2026-12-08): reference.py fails
-#   before it builds anything otherwise, and the monitor stops a run whose profile changes (any window). Only root sets
-#   it, so the tool checks it; a machine without the file passes. Why: the profile sets the EPP and the clock policy,
-#   which the machine key records only afterward.
+PROFILE = "performance"  # the ACPI platform profile a command needs (the human's, 2026-12-08): reference.py holds it
+#   through power-profiles-daemon (ProfileHold) and fails before it builds anything unless the profile then reads it;
+#   the monitor stops a run whose profile changes (any window); a machine without the file passes. Why: the profile
+#   sets the EPP and the clock policy, which the machine key records only afterward.
 
 
 class GateExceeded(RunFailed):
@@ -86,9 +86,9 @@ def platform_profile(root=pathlib.Path("/")):
 
 
 def require_performance(root=pathlib.Path("/")):
-    """BenchError unless ROOT's platform profile is PROFILE or absent: the tool can only check it (root sets it)."""
+    """BenchError unless ROOT's platform profile is PROFILE or absent (after reference.ProfileHold)."""
     if (found := platform_profile(root)) not in (None, PROFILE):
-        raise BenchError(f"the platform profile is {found!r}, not {PROFILE!r}; set it (as root) and run again")
+        raise BenchError(f"the platform profile is {found!r}, not {PROFILE!r}")
 
 
 def on_mains(root=pathlib.Path("/")):

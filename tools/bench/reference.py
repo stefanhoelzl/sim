@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.13"
+# dependencies = ["jeepney==0.9.0"]  # pinned: the D-Bus client of the platform profile's hold (pure Python)
 # ///
 """`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
 on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement and its gates are core.py's.
@@ -250,6 +251,88 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
     return "\n".join(lines)
 
 
+# The platform profile (the human's, 2026-12-08): the command holds core.PROFILE through power-profiles-daemon's D-Bus
+#   HoldProfile, unprivileged, on a connection open for the whole command; ReleaseProfile at its end, and a crash
+#   releases it by closing the connection; the daemon then restores the profile before. Without the daemon on the system
+#   bus, core.require_performance() alone decides.
+PROFILE_DAEMONS = (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                   ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"))  # the current name, then the old one
+PROFILE_WAIT_S = 5  # after the hold, until the profile file reads core.PROFILE
+APPLICATION = "sim-bench-reference"
+
+
+class SystemBus:
+    """The system bus through jeepney (the package pinned in this script's metadata): call() returns a method's reply
+    body, or raises BusError with the error's text."""
+
+    def __init__(self):
+        from jeepney.io.blocking import open_dbus_connection  # only a real command needs the package
+        self.connection = open_dbus_connection(bus="SYSTEM")
+
+    def call(self, name, path, method, signature, args):
+        from jeepney import DBusAddress, MessageType, new_method_call
+        reply = self.connection.send_and_get_reply(new_method_call(DBusAddress(path, bus_name=name, interface=name),
+                                                                   method, signature, args), timeout=10)
+        if reply.header.message_type == MessageType.error:
+            raise BusError(f"{name}.{method}: {reply.body[0] if reply.body else 'error'}")
+        return reply.body
+
+    def close(self):
+        self.connection.close()
+
+
+class BusError(Exception):
+    pass
+
+
+class ProfileHold:
+    """core.PROFILE held for the command (open, then release); BUS() opens the system bus (SystemBus), PROFILE() reads the
+    profile (core.platform_profile). BenchError unless the profile then reads core.PROFILE, or there is no profile."""
+
+    def __init__(self, bus=SystemBus, profile=core.platform_profile, check=core.require_performance, sleep=time.sleep):
+        self.open_bus, self.profile, self.check, self.sleep = bus, profile, check, sleep
+        self.bus = self.held = None
+
+    def open(self):
+        try:
+            self.bus = self.open_bus()
+        except (OSError, ImportError, BusError):
+            self.bus = None  # no system bus: the check alone
+        for name, path in PROFILE_DAEMONS if self.bus else ():
+            try:
+                cookie = self.bus.call(name, path, "HoldProfile", "sss",
+                                       (core.PROFILE, "bench-reference measures wall time", APPLICATION))[0]
+            except BusError:
+                continue  # this name isn't on the bus: the next, else the check alone
+            self.held = name, path, cookie
+            break
+        for _ in range(round(PROFILE_WAIT_S / 0.1)):
+            if self.profile() in (None, core.PROFILE) or not self.held:
+                break
+            self.sleep(0.1)
+        try:
+            self.check()  # the existing check: the profile file, after the hold
+        except BenchError as e:
+            held = self.held
+            self.release()
+            raise BenchError(f"{e}, {PROFILE_WAIT_S} s after power-profiles-daemon's hold" if held else
+                             f"{e}, and no power-profiles-daemon on the system bus holds it: set it as root") from None
+        return self
+
+    def release(self):
+        try:
+            if self.held:
+                name, path, cookie = self.held
+                self.bus.call(name, path, "ReleaseProfile", "u", (cookie,))
+        except (OSError, BusError):
+            pass  # closing the connection releases it too
+        finally:
+            self.held = None
+            if self.bus:
+                self.bus.close()
+                self.bus = None
+
+
 def same_elfs(reference, keys, benchmarks, where):
     """BenchError unless each of BENCHMARKS has an ELF in KEYS equal to that of sim's entry in REFERENCE (from WHERE):
     another runner is compared on the same guest code."""
@@ -280,8 +363,15 @@ class Context:
     the tree's of `./x bench`."""
     stop_at = None
 
-    def __init__(self, runner=None):
-        core.require_performance()  # before anything is built or measured
+    def __init__(self, runner=None, hold=ProfileHold):
+        self.hold = hold().open()  # the profile, before anything is built or measured; released by close
+        try:
+            self.prepare(runner)
+        except BaseException:
+            self.hold.release()
+            raise
+
+    def prepare(self, runner):
         self.runner = runner
         self.adapters = {sim.NAME: runner_adapter(runner)} if runner else SIMULATORS
         self.cpus = core.choose_cpus()
@@ -306,7 +396,10 @@ class Context:
                                 monitor=self.monitor, stop_at=self.stop_at)
 
     def close(self):
-        self.monitor.close()
+        try:
+            self.monitor.close()
+        finally:
+            self.hold.release()
 
     def numbers(self):
         return None if self.runner else bench.tree_numbers()

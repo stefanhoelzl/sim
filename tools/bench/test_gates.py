@@ -187,10 +187,13 @@ class GateTest(unittest.TestCase):
         self.assertIn("'balanced', not 'performance'", str(e.exception))
         path.unlink()
         core.require_performance(root)  # a machine without the file
-        with mock.patch.object(core, "require_performance", side_effect=common.BenchError("profile")), \
-                mock.patch.object(reference.core, "choose_cpus", side_effect=AssertionError("built or measured")):
+
+        class Refused:
+            def open(self):
+                raise common.BenchError("profile")
+        with mock.patch.object(reference.core, "choose_cpus", side_effect=AssertionError("built or measured")):
             with self.assertRaises(common.BenchError):
-                reference.Context()
+                reference.Context(hold=Refused)
 
     def test_mains_power_is_a_mains_supply_online(self):
         root = pathlib.Path(__file__).resolve().parents[2] / "target/test-bench/mains"
@@ -606,6 +609,101 @@ class AttemptTest(Work):
         with mock.patch.object(common, "finished", return_value=types.SimpleNamespace(returncode=128, stdout="")), \
                 self.assertRaises(common.BenchError):
             reference.against("no-such-ref")
+
+
+class FakeBus:
+    """power-profiles-daemon on a fake system bus: NAMES answer; HoldProfile switches the profile after SWITCH_AFTER
+    reads, ReleaseProfile restores it."""
+
+    def __init__(self, names, state, switch_after=2):
+        self.names, self.state, self.switch_after, self.calls, self.closed = names, state, switch_after, [], False
+
+    def call(self, name, path, method, signature, args):
+        self.calls.append((name, method, args))
+        if name not in self.names:
+            raise reference.BusError(f"{name}.{method}: The name is not activatable")
+        if method == "HoldProfile":
+            self.state["pending"], self.state["before"] = self.switch_after, self.state["profile"]
+            return (7,)
+        self.state["profile"] = self.state["before"]
+        return ()
+
+    def close(self):
+        self.closed = True
+
+    def profile(self):
+        if self.state.get("pending") is not None:
+            self.state["pending"] -= 1
+            if self.state["pending"] <= 0:
+                self.state["profile"], self.state["pending"] = "performance", None
+        return self.state["profile"]
+
+
+class ProfileHoldTest(unittest.TestCase):
+    def hold(self, names, profile="balanced", switch_after=2):
+        state = {"profile": profile}
+        bus = FakeBus(names, state, switch_after)
+
+        def check():
+            if bus.profile() not in (None, "performance"):
+                raise common.BenchError(f"the platform profile is {bus.profile()!r}, not 'performance'")
+        return reference.ProfileHold(bus=lambda: bus, profile=bus.profile, check=check, sleep=lambda s: None), bus
+
+    def test_the_command_holds_performance_and_releases_it(self):
+        """Guards: a command measured under balanced, or the profile left at performance after it."""
+        hold, bus = self.hold({"org.freedesktop.UPower.PowerProfiles"})
+        hold.open()
+        self.assertEqual(bus.profile(), "performance")
+        self.assertEqual(bus.calls[0], ("org.freedesktop.UPower.PowerProfiles", "HoldProfile",
+                                        ("performance", "bench-reference measures wall time", "sim-bench-reference")))
+        hold.release()
+        self.assertEqual(bus.calls[-1], ("org.freedesktop.UPower.PowerProfiles", "ReleaseProfile", (7,)))
+        self.assertEqual((bus.profile(), bus.closed), ("balanced", True))
+
+    def test_the_old_daemon_name_is_the_fallback(self):
+        hold, bus = self.hold({"net.hadess.PowerProfiles"})
+        hold.open()
+        self.assertEqual([(n, m) for n, m, _ in bus.calls],
+                         [("org.freedesktop.UPower.PowerProfiles", "HoldProfile"), ("net.hadess.PowerProfiles", "HoldProfile")])
+        hold.release()
+        self.assertEqual(bus.calls[-1][:2], ("net.hadess.PowerProfiles", "ReleaseProfile"))
+
+    def test_without_the_daemon_the_check_alone_decides(self):
+        """Guards: a command measured under balanced when nothing could switch it."""
+        hold, bus = self.hold(set())
+        with self.assertRaises(common.BenchError) as e:
+            hold.open()
+        self.assertIn("no power-profiles-daemon on the system bus holds it", str(e.exception))
+        self.assertTrue(bus.closed)
+        hold, _ = self.hold(set(), profile="performance")
+        hold.open().release()  # already performance: passes
+        hold, _ = self.hold(set(), profile=None)
+        hold.open().release()  # no profile file: passes
+
+        def no_bus():
+            raise OSError("no system bus")
+        reference.ProfileHold(bus=no_bus, profile=lambda: None, check=lambda: None).open().release()
+
+    def test_a_hold_that_does_not_switch_fails_and_is_released(self):
+        hold, bus = self.hold({"org.freedesktop.UPower.PowerProfiles"}, switch_after=10 ** 6)
+        with self.assertRaises(common.BenchError) as e:
+            hold.open()
+        self.assertIn("after power-profiles-daemon's hold", str(e.exception))
+        self.assertEqual(bus.calls[-1][1], "ReleaseProfile")
+
+    def test_the_context_releases_the_hold_when_it_fails_and_at_its_close(self):
+        released = []
+
+        class Hold:
+            def open(self):
+                return self
+
+            def release(self):
+                released.append(1)
+        with mock.patch.object(reference.core, "choose_cpus", side_effect=common.BenchError("no cores")), \
+                self.assertRaises(common.BenchError):
+            reference.Context(runner=None, hold=Hold)
+        self.assertEqual(released, [1])
 
 
 if __name__ == "__main__":
