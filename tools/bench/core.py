@@ -37,7 +37,8 @@ SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.
 #   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
 CLOCK_SHARE = 0.88  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4519 MHz). Busy sim at 4000 to 4300 MHz:
 #   +18.6 % slower in the median, at 4300 to 4500: +6.5 %. 9 of 330 quiet sim runs and 252 of 660 competitor runs
-#   (2026-12-03) ended under it. It counts only while a run is watched: an idle CPU's clock is low.
+#   (2026-12-03) ended under it. It counts only in a run's window, from the go after the pause to the stop '2': an
+#   idle CPU's clock is low (a start waiting for a debugger, the pause).
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
@@ -76,9 +77,9 @@ def on_mains(root=pathlib.Path("/")):
 class Monitor:
     """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
     other threads' busy time less this process's own, as a share of them, the SMT siblings' of CPUS, the clock of CPUS
-    (in a run only) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature. While a run is watched, the
-    first gate exceeded kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of probe, time.monotonic,
-    time.sleep."""
+    (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature. While a run
+    is watched, the first gate exceeded kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of
+    probe, time.monotonic, time.sleep."""
 
     def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep):
         self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
@@ -90,7 +91,7 @@ class Monitor:
         self.thread = None
         self.kill = self.deadline = self.reason = self.seen = None
         self.runs = 0  # the watched run of a sample
-        self.paused = False  # measure's idle at the stop '1': a sample then has no clock of the run
+        self.timing = False  # from the go of the stop '1' (timed) to the end of the watch: the run's clock
 
     def start(self):
         """Pins this process to a CPU outside the runs' cores (the threads it starts follow) and starts sampling."""
@@ -114,8 +115,8 @@ class Monitor:
     def sample(self):
         """One sample; while a run is watched, its gates applied."""
         s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
-        if self.paused:
-            s.clock = None
+        if not self.timing:
+            s.clock = None  # before the window (a start, the pause) a CPU may idle: not the run's clock
         with self.lock:
             s.watched = self.runs if self.kill is not None else None
             self.samples.append(s)
@@ -207,12 +208,19 @@ class Monitor:
         with self.lock:
             self.kill, self.deadline, self.reason, self.seen = kill, deadline, None, {}
             self.runs += 1
+            self.timing = False
+
+    def timed(self):
+        """The window starts (the go of the stop '1'): the clock gate counts from now to the end of the watch."""
+        with self.lock:
+            self.timing = True
 
     def unwatch(self):
         """Ends the watch: (the reason the run was stopped or None, the extremes of its windows)."""
         with self.lock:
             found = self.reason, {k: round(v, 1) for k, v in (self.seen or {}).items()}
             self.kill = self.deadline = None
+            self.timing = False
             return found
 
 
@@ -356,11 +364,9 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                     break
                 stops.append(byte.decode(errors="replace"))
                 if stops[-1] == "1":
-                    if monitor:
-                        monitor.paused = True  # an idle CPU's clock: not the run's
                     time.sleep(PAUSE_S)
                     if monitor:
-                        monitor.paused = False
+                        monitor.timed()
                     ticks["1"] = cpu_ticks()
                     times["1"] = time.perf_counter()
                 elif stops[-1] == "2":

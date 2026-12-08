@@ -57,6 +57,7 @@ class GateTest(unittest.TestCase):
         m, kills = monitor(machine), []
         run_for(m, machine, before)
         m.watch(lambda: kills.append(machine.t))
+        m.timed()  # the window's go
         for k, v in change.items():
             setattr(machine, k, v)
         run_for(m, machine, during)
@@ -82,6 +83,7 @@ class GateTest(unittest.TestCase):
         m, kills = monitor(machine), []
         run_for(m, machine, 7.0)
         m.watch(lambda: kills.append(machine.t))
+        m.timed()  # the window's go
         machine.others = 5 * core.OTHERS_LIMIT / 100 * len(OTHERS)
         run_for(m, machine, core.SAMPLE_S)
         machine.others = 0.2
@@ -104,26 +106,36 @@ class GateTest(unittest.TestCase):
         m, kills = monitor(machine, max_mhz=5000.0), []
         run_for(m, machine, 7.0)
         m.watch(lambda: kills.append(machine.t))
+        m.timed()  # the window's go
         machine.clock_mhz = 5000.0 * core.CLOCK_SHARE + 50
         run_for(m, machine, 2.0)
         self.assertEqual((kills, m.unwatch()[0]), ([], None))
         m.watch(lambda: kills.append(machine.t))
+        m.timed()  # the window's go
         machine.clock_mhz = 5000.0 * core.CLOCK_SHARE - 50
         run_for(m, machine, 2.0)
         self.assertIn("clock", m.unwatch()[0])
 
-    def test_the_pause_s_idle_clock_is_not_the_run_s(self):
-        """Guards: the idle CPU of the pause at the stop '1' failing the clock gate."""
+    def test_the_clock_counts_from_the_go_not_from_an_idle_start_or_the_pause(self):
+        """Guards: an idle start (Renode waiting for its debugger) or the pause at the stop '1' failing the clock gate
+        before the window, or a slow window passing."""
         machine = Machine()
         m, kills = monitor(machine), []
         run_for(m, machine, 7.0)
         m.watch(lambda: kills.append(machine.t))
-        m.paused, machine.clock_mhz = True, 800.0
-        run_for(m, machine, 0.3)
-        m.paused, machine.clock_mhz = False, 4800.0
+        machine.clock_mhz = 800.0  # the start, then the pause: idle
+        run_for(m, machine, 3.0)
+        self.assertEqual((kills, m.reason), ([], None))
+        m.timed()
+        machine.clock_mhz = 4800.0
         run_for(m, machine, 0.3)
         self.assertEqual((kills, m.unwatch()[0]), ([], None))
         self.assertIsNone(m.samples[-4].clock)
+        m.watch(lambda: kills.append(machine.t))
+        m.timed()
+        machine.clock_mhz = 800.0
+        run_for(m, machine, 0.3)
+        self.assertIn("clock", m.unwatch()[0])
 
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
