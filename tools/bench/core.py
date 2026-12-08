@@ -52,10 +52,11 @@ TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quie
 # Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
-PROFILE = "performance"  # the ACPI platform profile a command needs (the human's, 2026-12-08): reference.py holds it
-#   through power-profiles-daemon (ProfileHold) and fails before it builds anything unless the profile then reads it;
-#   the monitor stops a run whose profile changes (any window); a machine without the file passes. Why: the profile
-#   sets the EPP and the clock policy, which the machine key records only afterward.
+PROFILE = "performance"  # the ACPI platform profile of a run (the human's, 2026-12-08): reference.ProfileHold holds it
+#   around each run alone (run_adapter's HOLD), not during the pre-check; the monitor stops a run whose own samples read
+#   another (a window's watched samples). Without the daemon, the command needs it at once and the pre-check too
+#   (Monitor's profile_quiet); a machine without the file passes. Why: the profile sets the EPP and the clock policy,
+#   which the machine key records only afterward.
 
 
 class GateExceeded(RunFailed):
@@ -106,8 +107,9 @@ class Monitor:
     is watched, the first gate exceeded kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of
     probe, time.monotonic, time.sleep."""
 
-    def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep, profile_quiet=True):
         self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
+        self.profile_quiet = profile_quiet  # the pre-check needs PROFILE: none is held for the run
         self.siblings = set().union(*(thread_siblings(c) for c in self.cpus)) - set(self.cpus)
         self.max_mhz = max_mhz or max_clock_mhz(self.cpus)
         self.samples = collections.deque()
@@ -167,7 +169,8 @@ class Monitor:
         run = end.watched
         clocks = [s.clock for s in within[1:] if run is not None and s.watched == run and s.clock is not None]
         mains = [s.mains for s in within if s.mains is not None]
-        other = [s.profile for s in within if s.profile not in (None, PROFILE)]
+        run = end.watched  # in a run, its own samples: the profile is held from just before it
+        other = [s.profile for s in within if s.profile not in (None, PROFILE) and (run is None or s.watched == run)]
         return {"mains": all(mains) if mains else None, "profile": other[-1] if other else None,
                 "other_threads_percent": share(others, end.own - first.own) / max(1, len(others)),
                 "siblings_percent": share(self.siblings),
@@ -213,6 +216,8 @@ class Monitor:
             last = self.samples[-1]
             for s in [s for s in self.samples if s.t >= last.t - QUIET_S]:
                 w = self.window(s)
+                if not self.profile_quiet and w:
+                    w["profile"] = None
                 if w and (why := self.exceeded({**w, "temperature": None, "clock_mhz": None}, run=False)):
                     return why
             return self.exceeded({"siblings_percent": 0, "clock_mhz": None,
@@ -446,14 +451,17 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
             "stdout": (run_dir / "stdout.txt").read_text(errors="replace")}
 
 
-def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None):
+def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None,
+                hold=contextlib.nullcontext):
     """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
-    pre-check, then the run under its gates; then a line. The run's "waited_s" is the pre-check's."""
+    pre-check, then the run under its gates, inside HOLD() (the platform profile held for the run alone); then a line.
+    The run's "waited_s" is the pre-check's."""
     waited = monitor.precheck(stop_at) if monitor else 0.0
     run_dir = out / adapter.NAME / benchmark
     argv, gdb, env = adapter.command(elf_dir / f"{benchmark}.elf", run_dir, index)
-    r = measure(argv, run_dir, benchmark=benchmark, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb,
-                env=env, monitor=monitor, stop_at=stop_at)
+    with hold():
+        r = measure(argv, run_dir, benchmark=benchmark, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb,
+                    env=env, monitor=monitor, stop_at=stop_at)
     print(f"{benchmark} {adapter.NAME}: {r['window_s']:.3f} s", flush=True)
     return {**r, "waited_s": round(waited, 1)}
 
