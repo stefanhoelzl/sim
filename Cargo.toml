@@ -141,6 +141,15 @@ arrayvec = { version = "0.7", default-features = false }
 [profile.dev.package.sim-vectors]
 opt-level = 2
 
+# The translator and the engine, lightly optimized in the test and coverage builds too: a cut test at block cap 1
+# translates a block per instruction, about 2 000 blocks, 0.29 s of a unit test's 300 ms of CPU unoptimized and
+# 0.09 s at opt-level 1 (sim-engine's `fixed::c1c00_at_block_cap_1`).
+[profile.dev.package.sim-isa-armv8m]
+opt-level = 1
+
+[profile.dev.package.sim-engine]
+opt-level = 1
+
 # The translator's and the bus's small functions inline across crates. `bench` inherits it; `fuzz` sets `lto = false`.
 [profile.release]
 lto = "fat"
