@@ -42,9 +42,8 @@ RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
 TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
 #   10.5 min (sim 0.4, qemu 1.2, qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each. On the
-#   recorded probes the clock and temperature gates refuse most long runs (238 of 330 quiet sim runs and 631 of 660
-#   competitor runs ended over 95 degrees C, 252 of the competitors' under 88 % of the maximum clock), so the
-#   competitors may need many attempts.
+#   recorded probes the clock gate refuses many long runs (399 of the 660 competitor runs of 2026-12-03 ended under
+#   90 % of the maximum clock), so the competitors may need many attempts.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
 #   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
 PATH = common.REFERENCE
