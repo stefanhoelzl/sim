@@ -49,7 +49,7 @@ fn the_monitor_is_each_exclusives() {
 /// or of several words, nor of a size no byte count holds.
 #[test]
 fn a_check_without_a_store_of_one_value_has_no_monitor() {
-    use sim::memory::Align;
+    use sim::Align;
     use sim_isa_armv8m::facts::{Access, Base, Facts, Monitor as Does, Offset, Size, Transfer};
     let check = |transfer: Option<Transfer>| {
         let access = transfer.map(|transfer| Access {

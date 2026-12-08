@@ -6,7 +6,8 @@
 //! none, a test of the vector generator reads them, and another test runs the translator to check the state each word
 //! reads.
 
-use sim::memory::{Align, Width};
+use sim::Align;
+use sim::memory::Width;
 
 use crate::translate::Flags;
 

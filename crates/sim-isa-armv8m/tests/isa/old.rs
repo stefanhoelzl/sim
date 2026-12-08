@@ -72,7 +72,9 @@ fn differs(line: &str, new: &BTreeMap<String, (String, String)>) -> (Option<Stri
             0,
         );
     }
-    let pattern = i[4].parse::<Pattern>().expect("the input has a memory pattern");
+    let pattern = i[4]
+        .parse::<Pattern>()
+        .expect("the input has a memory pattern");
     let pc = pc_of(i[2]);
     let insn =
         pc..pc + u32::try_from(instruction(i[1]).len()).expect("the instruction size fits a u32");
