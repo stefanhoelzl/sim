@@ -30,6 +30,7 @@ class, and everything firmware observes is exact against that time model and det
     translator, with its decisions and spikes
   - [planned/memory-access/](planned/memory-access/README.md): the milestone of one access path for load, store,
     and fetch: its concept, the pipeline, time, dependencies, the model API, the bench board, and the MMIO spikes
+  - [planned/exceptions/](planned/exceptions/README.md): the milestone of core exceptions, in planning
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
   - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and

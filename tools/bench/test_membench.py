@@ -1,4 +1,4 @@
-"""The verdict of a membench run (common.verdict) against bench/firmware/membench/expected.txt: each test guards a run
+"""The verdict of a membench or irqbench run (common.verdict) against its expected.txt: each test guards a run
 whose checksum lines are wrong, missing, or out of order passing, or an expected file that can't decide a benchmark
 (tooling-guidelines.md)."""
 import os, pathlib, re, sys, unittest
@@ -183,6 +183,63 @@ class MembenchRegistersTest(Work):
                         common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
             (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in lines))
             common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+
+class IrqbenchTest(Work):
+    """irqbench (specs/planned/exceptions/irqbench.md): the SVC kernels and their mix, checked by common.verdict
+    against their lines of bench/firmware/irqbench/expected.txt, and no benchmark until sim takes an SVC."""
+
+    KERNELS = ["svc-call", "svc-number", "svc-unprivileged"]
+
+    def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
+        """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
+        another kernel's entry points, or an irqbench ELF among the benchmarks of `./x bench`, where sim stops at its
+        first SVC."""
+        self.assertEqual(list(build.IRQBENCH), [*(f"irqbench-{k}" for k in self.KERNELS), "irqbench"])
+        for k in self.KERNELS:
+            with self.subTest(k):
+                self.assertEqual(build.IRQBENCH[f"irqbench-{k}"][0], f"irqbench_{k.replace('-', '_')}")
+        self.assertFalse(set(build.IRQBENCH) & set(common.BENCHMARKS))
+
+    def test_membench_lines_reads_each_list_s_file(self):
+        """Guards: one list's lines read from the other list's file, so that a name in the wrong file decides a run."""
+        membench, irqbench = self.dir / "membench.txt", self.dir / "irqbench.txt"
+        membench.write_text(f"{KERNEL} checksum: 0x00000001\nirqbench-svc-call checksum: 0x00000002\n")
+        irqbench.write_text(f"irqbench-svc-call checksum: 0x00000003\n{KERNEL} checksum: 0x00000004\n")
+        with mock.patch.object(common, "MEMBENCH_EXPECTED", membench), \
+                mock.patch.object(common, "IRQBENCH_EXPECTED", irqbench):
+            self.assertEqual(common.membench_lines(KERNEL), ["checksum: 0x00000001"])
+            self.assertEqual(common.membench_lines("irqbench-svc-call"), ["checksum: 0x00000003"])
+            (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+            (self.dir / "out.bin").write_text("checksum: 0x00000003\n")
+            common.verdict("irqbench-svc-call", ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            (self.dir / "out.bin").write_text("checksum: 0x00000002\n")
+            with self.assertRaises(common.RunFailed):
+                common.verdict("irqbench-svc-call", ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+    def test_every_elf_has_its_lines_and_the_mix_prints_its_kernels(self):
+        """A call's result doesn't depend on the calls before it, so the mix's lines are its kernels' own, in its
+        sequence; each ELF's lines come from the irqbench file."""
+        for b in build.IRQBENCH:
+            with self.subTest(b):
+                for line in common.membench_lines(b):
+                    self.assertRegex(line, r"^checksum: 0x[0-9a-f]{8}$")
+                self.assertIn(f"{b} {common.membench_lines(b)[0]}", common.IRQBENCH_EXPECTED.read_text().splitlines())
+        self.assertEqual(common.membench_lines("irqbench"),
+                         [common.membench_lines(f"irqbench-{k}")[0] for k in self.KERNELS])
+
+    def test_a_run_with_one_wrong_line_fails(self):
+        """Guards: an irqbench run whose output has one wrong line passing its verdict."""
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in build.IRQBENCH:
+            lines = common.membench_lines(b)
+            (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in lines))
+            common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            for k, line in enumerate(lines):
+                bad = [*lines[:k], line[:-1] + ("0" if line[-1] != "0" else "1"), *lines[k + 1:]]
+                (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in bad))
+                with self.subTest(b, line=k), self.assertRaises(common.RunFailed):
+                    common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
 
 
 if __name__ == "__main__":

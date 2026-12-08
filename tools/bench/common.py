@@ -10,6 +10,7 @@ EXPECTED = ROOT / "bench/firmware/coremark-port/expected.txt"
 REFERENCE = ROOT / "bench/reference/reference.json"  # the entries of `./x bench-reference`
 CRCFINAL = pathlib.Path(__file__).with_name("coremark-crcfinal.toml")
 MEMBENCH_EXPECTED = ROOT / "bench/firmware/membench/expected.txt"
+IRQBENCH_EXPECTED = ROOT / "bench/firmware/irqbench/expected.txt"
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS]
 COMMAND_TIMEOUT = 120  # seconds
 PT_LOAD = 1
@@ -121,18 +122,20 @@ def coremark_lines(iterations):
 
 
 def membench_lines(benchmark):
-    """The output lines of the membench BENCHMARK, in order, from MEMBENCH_EXPECTED; BenchError where it has none."""
-    found = [line.split(" ", 1)[1] for line in MEMBENCH_EXPECTED.read_text().splitlines()
+    """The output lines of the membench or irqbench BENCHMARK, in order, from the file of the list it is in, in
+    membench's format: IRQBENCH_EXPECTED for build.IRQBENCH, else MEMBENCH_EXPECTED. BenchError where it has none."""
+    expected = IRQBENCH_EXPECTED if benchmark in build.IRQBENCH else MEMBENCH_EXPECTED
+    found = [line.split(" ", 1)[1] for line in expected.read_text().splitlines()
              if line and not line.startswith("#") and line.split(" ", 1)[0] == benchmark and " " in line]
     if not found:
-        raise BenchError(f"{benchmark}: no lines in {MEMBENCH_EXPECTED.name}")
+        raise BenchError(f"{benchmark}: no lines in {expected.name}")
     return found
 
 
 def verdict(benchmark, stops, run_dir, iterations):
     """RunFailed unless the run's STOPS are 1, 2, 0 and what it left in RUN_DIR passes: r0.bin holds 1, CoreMark
-    printed its lines in order to out.bin with no other line holding "ERROR", and a membench, membench-code, or
-    membench-registers ELF printed exactly its lines (membench_lines)."""
+    printed its lines in order to out.bin with no other line holding "ERROR", and a membench, membench-code,
+    membench-registers, or irqbench ELF printed exactly its lines (membench_lines)."""
     if stops != ["1", "2", "0"]:
         raise RunFailed(f"{benchmark}: stops {''.join(stops) or 'none'}, not 120")
     r0 = (run_dir / "r0.bin").read_bytes() if (run_dir / "r0.bin").exists() else b""
@@ -148,7 +151,7 @@ def verdict(benchmark, stops, run_dir, iterations):
             at = out.index(line, at) + 1
         if extra := [line for line in out if "ERROR" in line and line not in want]:
             raise RunFailed(f"coremark: another ERROR line: {extra[0]!r}")
-    elif benchmark in (*build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS):
+    elif benchmark in (*build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS, *build.IRQBENCH):
         out, want = output.splitlines(), membench_lines(benchmark)
         if out != want:
             k = next(k for k in range(max(len(out), len(want))) if out[k:k + 1] != want[k:k + 1])

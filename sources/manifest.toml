@@ -738,3 +738,20 @@ size_bytes = 56301
 cache_path = "~/.cache/sim-dev/sources/eclipse-iot-embedded-survey-2024-press/announcement.html"
 terms = "Eclipse Foundation Terms of Use; copyright Eclipse Foundation AISBL"
 notes = "HTML page fetched with curl; the page may change, so its hash pins this copy. 'Key Findings': nearly 750 respondents; Linux 46 %, FreeRTOS 29 %, Zephyr 21 %, ThreadX 13 %. Cited by firmware-profile.md's 'The projects' and the study report's 'Prior work'."
+
+[[source]]
+id = "cmsis-rtx-5.9.1"
+kind = "archive"
+status = "ok"
+title = "CMSIS-RTX 5.9.1 (Keil RTX5, the CMSIS-RTOS2 kernel: its SVC handler and its SVC call macros)"
+publisher = "Arm"
+doc_number = "CMSIS-RTX"
+revision = "v5.9.1 (refs/tags/v5.9.1, commit b566de42a5bf77d8b080f521cefc38ec7c45a3cc)"
+url = "https://codeload.github.com/ARM-software/CMSIS-RTX/tar.gz/refs/tags/v5.9.1"
+page_url = "https://github.com/ARM-software/CMSIS-RTX/releases/tag/v5.9.1"
+retrieved = "2026-12-08"
+sha256 = "0d97b4e0c92ab8b4fbadf0bee7f59fb0e071419b9be8b28f9d6dc49dc75612ce"
+size_bytes = 1885492
+cache_path = "~/.cache/sim-dev/sources/cmsis-rtx-5.9.1/CMSIS-RTX-5.9.1.tar.gz"
+terms = "LICENSE: Apache-2.0"
+notes = "Commit from `git ls-remote --tags`. Extracted into a separate directory, ~/.cache/sim-dev/sources/cmsis-rtx-5.9.1-extract/CMSIS-RTX-5.9.1/; read only. Cited by specs/planned/exceptions/irqbench-report.md for irqbench-svc-call's pattern: Source/GCC/irq_armv8mml.S's SVC_Handler and Source/rtx_core_cm.h's SVC0_* macros."
