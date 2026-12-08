@@ -18,7 +18,7 @@
                                        the gate checks; any load
   ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
                                        machine: runs the entries of bench/reference/reference.json that are missing or
-                                       stale, each tried until one run passes the load and clock gates (written at
+                                       stale, each tried until one run passes the sibling and clock gates (written at
                                        once), and shows the ratios (tools/bench/reference.py; commit it); --timeout
                                        MIN (default 60) alone ends the attempts and names the rest; --force: every
                                        one; --simulator S,..., --benchmark B,...: only these; --check: a second run
