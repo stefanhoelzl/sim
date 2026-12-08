@@ -23,6 +23,8 @@
                                        MIN (default 60) alone ends the attempts and names the rest; --force: every
                                        one; --simulator S,..., --benchmark B,...: only these; --check: a second run
                                        each; --against FILE|REF: sim's times beside another file's, running nothing;
+                                       --sim-runner FILE --out FILE: sim alone with another tree's runner on the
+                                       cpu-only benchmarks, into that file;
                                        natively
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a

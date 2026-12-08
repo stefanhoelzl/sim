@@ -7,6 +7,7 @@ on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measure
 
   tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...] [--check] [--timeout MIN]
   tools/bench/reference.py --against FILE|REF [--benchmark B,...]
+  tools/bench/reference.py --sim-runner FILE --out FILE [--benchmark B,...] [--timeout MIN]
 
 bench/reference/reference.json holds an entry per simulator and benchmark: its key, its date, its run with what the
 gates saw, and sim's guest cycles and instructions: the window's host instructions of the gate build
@@ -16,11 +17,13 @@ inputs), the hash of the ELF's loaded segments, and the number of runs. The comm
 whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
 alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run under the gates
 (core.Monitor); the first that passes is written to the file at once. Only --timeout ends the attempts: the command then
-names each combination not accepted with its last reason and its attempts, and exits 1. --check runs each accepted combination once more and flags a time
-that differs by more than CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's committed file,
-running nothing. A failure is one line on stderr and exit 1.
+names each combination not accepted with its last reason and its attempts, and exits 1. --check runs each accepted
+combination once more and flags a time that differs by more than CHECK_LIMIT. --against compares sim's entries with
+those of FILE or of REF's committed file, running nothing. --sim-runner measures sim alone with another tree's runner
+on the cpu-only benchmarks whose ELFs equal those of the reference file's sim entries, into the --out file, without
+instruction counts. A failure is one line on stderr and exit 1.
 """
-import argparse, datetime, json, os, pathlib, re, signal, statistics, sys, time
+import argparse, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -34,6 +37,7 @@ from tool import mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
+CPU_ONLY = [b for b in BENCHMARKS if build.machine(b) == "cpu-only"]  # the benchmarks of --sim-runner
 RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
 TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
@@ -242,38 +246,65 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
     return "\n".join(lines)
 
 
+def same_elfs(reference, keys, benchmarks, where):
+    """BenchError unless each of BENCHMARKS has an ELF in KEYS equal to that of sim's entry in REFERENCE (from WHERE):
+    another runner is compared on the same guest code."""
+    for b in benchmarks:
+        e = reference.get((sim.NAME, b))
+        if e is None or e["key"].get("elf") != keys[sim.NAME, b]["elf"]:
+            raise BenchError(f"{b}: its ELF is not that of sim's entry in {where}" if e else
+                             f"{b}: no sim entry in {where} to compare its ELF with")
+
+
+def runner_adapter(runner):
+    """sim's adapter with RUNNER, the runner of another tree's build, for the cpu-only benchmarks: its key's simulator
+    part is the hash of that runner and of its libraries."""
+    runner = pathlib.Path(runner).resolve()
+    if not runner.is_file():
+        raise BenchError(f"{runner}: no runner")
+
+    def key_parts():
+        return {"files": {n: common.sha256(p) for n, p in sorted({runner.name: runner,
+                                                                    **core.libraries(runner)}.items())}}
+    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", __file__=sim.__file__, key_parts=key_parts,
+                                 command=lambda elf, run_dir, index: ([runner, elf], None, None))
+
+
 class Context:
-    """The CPUs, the ELFs, sim's runner, every entry's key, the gates' monitor, and the overall timeout's STOP_AT
-    (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
+    """The CPUs, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count), every entry's key,
+    the gates' monitor, and the overall timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers,
+    the tree's of `./x bench`."""
     stop_at = None
 
-    def __init__(self):
+    def __init__(self, runner=None):
+        self.runner = runner
+        self.adapters = {sim.NAME: runner_adapter(runner)} if runner else SIMULATORS
         self.cpus = core.choose_cpus()
         try:
-            self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in SIMULATORS.values()}
+            self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in self.adapters.values()}
         except (build.BuildError, OSError) as e:
             raise BenchError(f"bench build: {e}") from None
-        sim.build_runner()
+        if not runner:
+            sim.build_runner()
         machine = core.machine_key(self.cpus)
-        parts = {s: a.key_parts() for s, a in SIMULATORS.items()}
+        parts = {s: a.key_parts() for s, a in self.adapters.items()}
         self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
-                     for b in BENCHMARKS for s, a in SIMULATORS.items()}
+                     for b in (CPU_ONLY if runner else BENCHMARKS) for s, a in self.adapters.items()}
         self.index = iter(range(1, 1 << 30))
         self.monitor = core.Monitor(self.cpus)
 
     def run_one(self, simulator, benchmark):
         if self.monitor.thread is None:  # after the builds and the count: they keep every CPU
             self.monitor.start()
-        a = SIMULATORS[simulator]
+        a = self.adapters[simulator]
         return core.run_adapter(a, benchmark, OUT, next(self.index), cpus=self.cpus, elf_dir=self.elfs[a.TARGET],
                                 monitor=self.monitor, stop_at=self.stop_at)
 
     def close(self):
         self.monitor.close()
 
-    @staticmethod
-    def numbers():
-        return bench.tree_numbers()
+    def numbers(self):
+        return None if self.runner else bench.tree_numbers()
 
 
 def named(value, known, what):
@@ -296,13 +327,24 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
                     help=f"of the whole command, in minutes (default {TIMEOUT_MIN})")
     ap.add_argument("--against", metavar="FILE|REF",
                     help="compare sim's entries with FILE's or with the file committed at REF; runs nothing")
+    ap.add_argument("--sim-runner", metavar="FILE",
+                    help="sim alone with this runner of another tree's build, on the cpu-only benchmarks whose ELF is "
+                         "that of the reference file's sim entry; no instruction count; needs --out")
+    ap.add_argument("--out", metavar="FILE", help="the entries' file instead of the reference file")
     a = ap.parse_args(argv)
     simulators = named(a.simulator, SIMULATORS, "simulator")
-    benchmarks = named(a.benchmark, BENCHMARKS, "benchmark")
+    benchmarks = named(a.benchmark, CPU_ONLY if a.sim_runner else BENCHMARKS, "benchmark")
     if a.against:
         print(compare(load(path), against(a.against), benchmarks))
         return
-    ctx, held = context(), load(path)
+    if a.sim_runner and (not a.out or a.simulator not in (None, sim.NAME)):
+        raise BenchError("--sim-runner measures sim alone and needs --out")
+    simulators = [sim.NAME] if a.sim_runner else simulators
+    out = pathlib.Path(a.out).resolve() if a.out else path
+    ctx, held = (context(runner=a.sim_runner) if a.sim_runner else context()), load(out)
+    if a.sim_runner:
+        same_elfs(load(path), ctx.keys, benchmarks, path)
+    path = out
     ctx.stop_at = stop_at = clock() + a.timeout * 60
     why = stale(held, ctx.keys)
     todo = to_run(why, ctx.keys, a.force, simulators, benchmarks)
@@ -315,14 +357,14 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
             numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
 
             def record(e, r):  # as each is accepted: a stopped run loses none
-                if e[0] == sim.NAME:
+                if e[0] == sim.NAME and numbers:
                     r["instructions"] = bench.window(numbers["benchmarks"][e[1]])
                 written[0] = write(written[0], ctx.keys, {e: r}, path)
             results, failed = measured(todo, ctx.run_one, stop_at, clock, record)
             if a.check:
                 check = checked(results, ctx.run_one, stop_at, clock)
             if results:
-                print(f"wrote {path.relative_to(core.ROOT)} ({len(results)} entries); commit it")
+                print(f"wrote {path} ({len(results)} entries)" + ("" if a.out else "; commit it"))
     finally:
         if close := getattr(ctx, "close", None):
             close()

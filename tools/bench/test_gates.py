@@ -402,6 +402,59 @@ class AttemptTest(Work):
         self.assertEqual(reference.current_name("crc32"), "embench-crc32")
         self.assertEqual(reference.current_name("gem5"), "gem5")
 
+    def runner_context(self, seen):
+        """A context of another runner's build: sim alone on the cpu-only benchmarks, no instruction count."""
+        def context(runner=None):
+            seen.append(runner)
+            fake = Fake()
+            fake.keys = {("sim", b): {"machine": MACHINE, "elf": f"elf-{b}"} for b in reference.CPU_ONLY}
+            fake.numbers = lambda: None
+            return fake
+        return context
+
+    def test_sim_runner_measures_another_build_into_its_own_file(self):
+        """Guards: another tree's runner written into the reference file, its entries with our instruction counts, or
+        measured on other ELFs than our entries'."""
+        ref, out = self.dir / "reference.json", self.dir / "main-sim.json"
+        held = [{"simulator": "sim", "benchmark": b, "date": "2026-12-07T03", "key": {"elf": f"elf-{b}"},
+                 "runs": [{"window_s": 1.0}]} for b in reference.CPU_ONLY]
+        ref.write_text(json.dumps(held))
+        before, seen = ref.read_text(), []
+        argv = ["--sim-runner", "main/bench", "--out", str(out), "--benchmark", "coremark,embench-crc32"]
+        with redirect_stdout(io.StringIO()), mock.patch.object(core, "ROOT", self.dir):
+            reference.main(argv, self.runner_context(seen), ref)
+        self.assertEqual(seen, ["main/bench"])
+        self.assertEqual(ref.read_text(), before)
+        stored = {(e["simulator"], e["benchmark"]): e for e in json.loads(out.read_text())}
+        self.assertEqual(set(stored), {("sim", "coremark"), ("sim", "embench-crc32")})
+        self.assertNotIn("instructions", stored["sim", "coremark"])
+        crc32 = next(e for e in held if e["benchmark"] == "embench-crc32")
+        crc32["key"]["elf"] = "another"
+        ref.write_text(json.dumps(held))
+        with self.assertRaises(common.BenchError) as e, redirect_stdout(io.StringIO()):
+            reference.main(argv + ["--force"], self.runner_context([]), ref)
+        self.assertIn("embench-crc32: its ELF is not that of sim's entry", str(e.exception))
+
+    def test_sim_runner_needs_out_and_sim_alone_and_a_cpu_only_benchmark(self):
+        for argv in (["--sim-runner", "x"], ["--sim-runner", "x", "--out", "o", "--simulator", "qemu"]):
+            with self.subTest(argv), self.assertRaises(common.BenchError):
+                reference.main(argv, self.runner_context([]), self.dir / "reference.json")
+        with self.assertRaises(common.BenchError):
+            reference.main(["--sim-runner", "x", "--out", "o", "--benchmark", "membench-arrays"],
+                           self.runner_context([]), self.dir / "reference.json")
+
+    def test_a_runner_adapter_keys_and_starts_that_runner(self):
+        runner = self.dir / "bench"
+        runner.write_bytes(pathlib.Path("/usr/bin/true").read_bytes())
+        a = reference.runner_adapter(runner)
+        self.assertEqual(a.command("x.elf", self.dir, 1), ([runner.resolve(), "x.elf"], None, None))
+        before = a.key_parts()
+        with open(runner, "ab") as f:
+            f.write(b"another build")
+        self.assertNotEqual(a.key_parts(), before)
+        with self.assertRaises(common.BenchError):
+            reference.runner_adapter(self.dir / "none")
+
     def test_against_a_revision_reads_its_committed_file(self):
         with mock.patch.object(common, "finished", return_value=types.SimpleNamespace(returncode=0, stdout="[]")) as f:
             self.assertEqual(reference.against("main"), {})
