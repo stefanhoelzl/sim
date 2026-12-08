@@ -10,6 +10,11 @@ from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  #
 from tool import arm_gcc
 
 CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's CPU and time threads
+# The run's cores (choose_cpus, the human's, 2026-12-08): the physical cores ranked highest by amd_pstate's preferred-core
+#   ranking (cpufreq/amd_pstate_prefcore_ranking), the cores that boost highest; core 0 only if needed; the monitor takes
+#   a CPU outside them. Here (Ryzen 7 7840U): CPUs 6 and 10 (ranking 232; then 12: 226, 14: 220, 4: 214, 8: 208,
+#   0: 202, 2: 196), where the highest-numbered ones, 12 and 14, were chosen before. Without the ranking files, the
+#   highest-numbered cores.
 PAUSE_S = 0.05  # the idle (a sleep) at the stop '1' before its go, outside the window, for every simulator. Why: the
 #   window's speed depended on the host core's branch predictor state carried in from before it: on the Zen 4 host,
 #   per process a fast or a slow state, about 18 % more cycles at equal instructions (decoder redirects 0.2 M or
@@ -282,8 +287,8 @@ def peak_memory(pid, benchmark):
     return int(found[1]) * 1024
 
 
-def thread_siblings(cpu):
-    text = pathlib.Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list").read_text()
+def thread_siblings(cpu, root=pathlib.Path("/")):
+    text = (root / f"sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list").read_text()
     return {x for part in text.strip().split(",") for x in range(int(part.split("-")[0]), int(part.split("-")[-1]) + 1)}
 
 
@@ -455,13 +460,17 @@ def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, 
 
 # The host
 
-def choose_cpus(n=CORES):
-    """The N highest-numbered physical cores this process may use (one CPU each), core 0 only if needed."""
-    cores = sorted({min(thread_siblings(c)) for c in os.sched_getaffinity(0)})
+def choose_cpus(n=CORES, root=pathlib.Path("/")):
+    """The N physical cores this process may use (one CPU each) that amd_pstate ranks highest, the higher-numbered first
+    at equal rank (without ranking files: the highest-numbered), core 0 only if needed (ROOT's /sys)."""
+    cores = sorted({min(thread_siblings(c, root)) for c in os.sched_getaffinity(0)})
     if len(cores) < n:
         raise BenchError(f"{n} physical cores needed, {len(cores)} available")
-    rest = [c for c in cores if c != 0]
-    return sorted(rest[-n:] if len(rest) >= n else cores[-n:])
+
+    def rank(c):
+        return number(root / f"sys/devices/system/cpu/cpu{c}/cpufreq/amd_pstate_prefcore_ranking") or 0
+    order = sorted(cores, key=lambda c: (c != 0, rank(c), c), reverse=True)
+    return sorted(order[:n])
 
 
 def machine_key(cpus, root=pathlib.Path("/")):
