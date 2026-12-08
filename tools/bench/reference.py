@@ -281,6 +281,7 @@ class Context:
     stop_at = None
 
     def __init__(self, runner=None):
+        core.require_performance()  # before anything is built or measured
         self.runner = runner
         self.adapters = {sim.NAME: runner_adapter(runner)} if runner else SIMULATORS
         self.cpus = core.choose_cpus()

@@ -164,6 +164,10 @@ in the median than the quiet ones), and no record refused them
 - **Mains power:** a run starts only while a power supply of the type Mains is online, and the monitor stops a run
   that goes off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
+- **The platform profile** (decided by the human, 2026-12-08): the command fails at once, before it builds or measures
+  anything, unless `/sys/firmware/acpi/platform_profile` reads `performance`, and the monitor stops a run (as a gate)
+  whose profile changes. Only root sets the profile, so the tool only checks it; a machine without the file passes.
+  Why: the profile sets the EPP and the clock policy, which the machine key records only afterward.
 - **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
   the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout ends it.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.

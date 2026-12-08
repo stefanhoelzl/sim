@@ -23,7 +23,7 @@ class Machine:
     def __init__(self):
         self.t, self.others, self.siblings, self.own, self.temperature, self.clock_mhz = 0.0, 0.2, 0.0, 0.0, 80.0, 4800.0
         self.ticks, self.own_ticks = {c: 0.0 for c in [CPU, *SIBLINGS, *OTHERS]}, 0.0
-        self.mains = True
+        self.mains, self.profile = True, "performance"
 
     def advance(self, dt):
         self.t += dt
@@ -35,7 +35,7 @@ class Machine:
         self.own_ticks += self.own * HZ * dt
 
     def probe(self, cpus):
-        return dict(self.ticks), self.own_ticks, self.temperature, self.clock_mhz, self.mains
+        return dict(self.ticks), self.own_ticks, self.temperature, self.clock_mhz, self.mains, self.profile
 
 
 def monitor(machine, max_mhz=5000.0):
@@ -166,6 +166,31 @@ class GateTest(unittest.TestCase):
         """Guards: a run measured on battery, at another EPP and clock policy."""
         kills, reason, _ = self.watched(Machine(), mains=False)
         self.assertEqual((len(kills), reason), (1, "off mains power"))
+
+    def test_a_change_of_the_platform_profile_kills_the_run(self):
+        """Guards: a run measured after the profile, and so the EPP and the clock policy, changed under it."""
+        kills, reason, _ = self.watched(Machine(), profile="balanced")
+        self.assertEqual((len(kills), reason), (1, "the platform profile is 'balanced', not 'performance'"))
+        kills, reason, _ = self.watched(Machine(), profile=None)  # no profile file: nothing to check
+        self.assertEqual((kills, reason), ([], None))
+
+    def test_the_command_needs_the_performance_profile_before_anything(self):
+        """Guards: a whole command built and measured under another profile."""
+        root = pathlib.Path(__file__).resolve().parents[2] / "target/test-bench/profile"
+        path = root / "sys/firmware/acpi/platform_profile"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("performance\n")
+        core.require_performance(root)
+        path.write_text("balanced\n")
+        with self.assertRaises(common.BenchError) as e:
+            core.require_performance(root)
+        self.assertIn("'balanced', not 'performance'", str(e.exception))
+        path.unlink()
+        core.require_performance(root)  # a machine without the file
+        with mock.patch.object(core, "require_performance", side_effect=common.BenchError("profile")), \
+                mock.patch.object(reference.core, "choose_cpus", side_effect=AssertionError("built or measured")):
+            with self.assertRaises(common.BenchError):
+                reference.Context()
 
     def test_mains_power_is_a_mains_supply_online(self):
         root = pathlib.Path(__file__).resolve().parents[2] / "target/test-bench/mains"
