@@ -154,7 +154,8 @@ in the median than the quiet ones), and no record refused them
   - the other threads (neither the run's CPUs nor their SMT siblings), their busy time less the monitor's process's,
     as a share of them: at most 8 %, so that the limit means the same on another machine;
   - the run's SMT siblings: at most 10 % of one CPU;
-  - the clock of the run's CPUs, only while a run is watched (an idle CPU's clock is low): at least 88 % of their
+  - the clock of the run's CPUs, only in its window, from the go after the pause to the stop `2` (an idle CPU's
+    clock is low, as at a start that waits for a debugger, and in the pause): at least 88 % of their
     `cpuinfo_max_freq`. It catches throttling, so no temperature stops a run; the run records its temperature.
 
   The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
