@@ -110,8 +110,18 @@ which side a changed item falls on, and the human agrees public API word for wor
 
 ## Backlog
 Work no feature has taken is in `specs/backlog/`, one file per milestone, with `ideas.md` for concepts no milestone
-has taken; the human edits these files. Dead ends go to `FAILED_APPROACHES.md`. Chip behavior that documents and
-reference simulators can't settle goes to `specs/hardware/capture-queue.md`.
+has taken. Each file names its goal, an optional `Depends on:` line, and its topics, each a `## Topic:` section with
+one line per item; `/progress milestone` shows them. The human edits these files directly; an agent edits them too,
+but each edit only on the human's approval of it. The files:
+- [tooling.md](../backlog/tooling.md): the tools' own debt
+- [soc-boot.md](../backlog/soc-boot.md): the STM32U585 boots peripheral by peripheral, up to Zephyr and STM32CubeU5
+  examples
+- [hardware-captures.md](../backlog/hardware-captures.md): the HW-CHECK questions settled on a real STM32U585 through
+  the capture boards
+- [ideas.md](../backlog/ideas.md): concepts with no goal milestone yet
+
+Dead ends go to `FAILED_APPROACHES.md`. Chip behavior that documents and reference simulators can't settle goes to
+`specs/hardware/capture-queue.md`.
 
 ## Changing the process
 An agent adds no step, check, or limit of its own; it raises the change with its evidence, and the human decides.

@@ -15,7 +15,7 @@ class, and everything firmware observes is exact against that time model and det
   [process/](process/README.md) and
   [architecture/](architecture/README.md).
 - Modeling the chip: [hardware/](hardware/), then [writing-style.md](writing-style.md) "Requirements in EARS".
-- Picking up work: [backlog/](backlog/README.md), then [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md).
+- Picking up work: [backlog/](process/README.md#backlog), then [../FAILED_APPROACHES.md](../FAILED_APPROACHES.md).
 
 ## Files
 - [hardware/](hardware/): what the chip does, independent of any implementation
@@ -24,7 +24,7 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/stm32-periph/](hardware/stm32-periph/README.md): peripheral requirement specs, test plans, and
     conflict lists
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
-- [backlog/](backlog/README.md): work no feature has taken, one file per milestone
+- [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
 - [planned/](planned/README.md): every design not built, in planning until a feature builds it
   - [planned/handler-tier/](planned/handler-tier/README.md): the milestone in progress, the direct x86-64
     translator, with its decisions and spikes
