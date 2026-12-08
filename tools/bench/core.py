@@ -114,8 +114,9 @@ class Monitor:
 
     def sample(self):
         """One sample; while a run is watched, its gates applied."""
+        timing = self.timing
         s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
-        if not self.timing:
+        if not (timing and self.timing):  # a probe that began before the go read the idle clock too
             s.clock = None  # before the window (a start, the pause) a CPU may idle: not the run's clock
         with self.lock:
             s.watched = self.runs if self.kill is not None else None
