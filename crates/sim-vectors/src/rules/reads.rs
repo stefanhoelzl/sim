@@ -203,8 +203,13 @@ fn architectural(mut s: Armv8mState) -> Armv8mState {
     s
 }
 
-/// A run's end, its state and memory without the varied value, then the value it left and the one it started from.
-type Ran = ((RunEnd, Armv8mState, Bus<Windows>), (u32, u32));
+/// A run's end, its state and memory without the varied value, then the value it left and the one it started from. The
+/// memory is the bytes of the windows a run can write, [`WRITABLE`]: the code window is a flash, which keeps its bytes
+/// under a write (`a_write_to_the_code_window_changes_nothing`).
+type Ran = ((RunEnd, Armv8mState, [Vec<u8>; 2]), (u32, u32));
+
+/// The windows a run can write: the data and the stack window, RAMs.
+const WRITABLE: [u32; 2] = [layout::DATA, layout::STACK];
 
 /// Whether two runs from other values of one varied thing differ: in the rest, or in its value, unless both left it as
 /// it started (untouched) or both wrote the same.
@@ -563,34 +568,62 @@ impl Encoded {
     }
 }
 
-/// A word's runs on a translator of its own.
-struct Runs<'e> {
-    encoded: &'e Encoded,
+/// A word's runs on a translator and a core of their own: each run starts from the memory of [`memory`], its data and
+/// stack windows written back through the bus (a change of the core's bus, so the translator translates the word
+/// again, as for a new core), the code window being a flash no run changes.
+struct Runs {
     translator: Translator<Armv8m, Windows>,
-    insn: Insn,
+    core: Core<Armv8m, Bus<Windows>>,
+    /// The bytes of the data and the stack window before a run.
+    start: [Vec<u8>; 2],
     base: Armv8mState,
 }
 
-impl Runs<'_> {
+impl Runs {
+    /// The runs of `insn` at the pc of `base`.
+    fn new(encoded: &Encoded, insn: Insn, base: Armv8mState) -> Self {
+        let bus = memory(base.pc, insn);
+        let start = WRITABLE.map(|window| bus.view(window).expect("the window is mapped").to_vec());
+        let core = Core::new(
+            encoded.isa.clone(),
+            base,
+            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+                .expect("the clock builds"),
+            CycleBudget::new(CycleAt::new(1)),
+            bus,
+        );
+        Self {
+            translator: Translator::new().expect("the translator builds"),
+            core,
+            start,
+            base,
+        }
+    }
+
     /// The run from the base state with `varied` at its `k`th value, as [`Ran`].
     fn run(&mut self, varied: Varied, k: usize) -> Ran {
         let mut state = self.base;
         let v = varied.value(k);
         varied.set(&mut state, v);
-        let mut core = Core::new(
-            self.encoded.isa.clone(),
-            state,
-            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-                .expect("the clock builds"),
-            CycleBudget::new(CycleAt::new(1)),
-            memory(state.pc, self.insn),
-        );
-        let end = self.translator.run(&mut core);
+        let core = &mut self.core;
+        core.state = state;
+        core.budget = CycleBudget::new(CycleAt::new(1));
+        for (window, bytes) in WRITABLE.iter().zip(&self.start) {
+            let view = core.bus_mut().view_mut(*window);
+            view.expect("the window is mapped").copy_from_slice(bytes);
+        }
+        let end = self.translator.run(core);
         let mut after = architectural(core.state);
         let last = varied.take(&mut after);
         let mut first = architectural(state);
         let started = varied.take(&mut first);
-        ((end, after, core.bus().clone()), (last, started))
+        let bytes = WRITABLE.map(|window| {
+            core.bus()
+                .view(window)
+                .expect("the window is mapped")
+                .to_vec()
+        });
+        ((end, after, bytes), (last, started))
     }
 
     /// Whether a change of `varied` alone changes the run.
@@ -644,13 +677,7 @@ fn check_word(encoded: &Encoded, (insn, pc): (Insn, u32), rng: &mut Rng, seen: &
         .facts(insn.word())
         .expect("the word has facts");
     let base = encoded.state(rng, insn, pc);
-    let translator = Translator::new().expect("the translator builds");
-    let mut runs = Runs {
-        encoded,
-        translator,
-        insn,
-        base,
-    };
+    let mut runs = Runs::new(encoded, insn, base);
     for (n, at) in registers(encoded, insn) {
         let read = runs.reads(Varied::Register(n));
         for k in at {
