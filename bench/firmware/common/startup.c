@@ -1,9 +1,11 @@
 /* The Cortex-M33 start-up of the benchmarks: the vector table up to SysTick, the .data copy, the .bss clear, then
- * main(), whose result ends the run (bench_exit). Every exception vector points at one handler that ends the run as a
- * failure, so that a fault on another simulator stops cleanly; on the CPU-only machine an exception stops the core
- * before its vector is read (specs/planned/cortex-m-core/cortex-m-model.md). HardFault and DebugMonitor, where a BKPT
- * goes without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its own
- * (QEMU's and Renode's, specs/planned/cortex-m-core/competitor-benchmark.md "The triggers"). */
+ * main(), whose result ends the run (bench_exit). Every exception vector but SVCall points at one handler that ends the
+ * run as a failure, so that a fault on another simulator stops cleanly; on the CPU-only machine an exception stops the
+ * core before its vector is read (specs/planned/cortex-m-core/cortex-m-model.md). HardFault and DebugMonitor, where a
+ * BKPT goes without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its
+ * own (QEMU's and Renode's, specs/planned/cortex-m-core/competitor-benchmark.md "The triggers"). SVCall points at
+ * SVC_Handler: that handler too, a failure, unless the firmware defines its own (irqbench's kernels,
+ * specs/planned/exceptions/irqbench.md). */
 #include <stdint.h>
 
 #include "bench.h"
@@ -24,11 +26,14 @@ BENCH_BOOT void Exception_Handler(void) { bench_exit(0); }
 /* A BKPT's exception on a simulator without halting debug: a failure, unless the platform layer handles it. */
 void Trigger_Handler(void) __attribute__((weak, alias("Exception_Handler")));
 
+/* An SVC: a failure, unless the firmware handles it. */
+void SVC_Handler(void) __attribute__((weak, alias("Exception_Handler")));
+
 typedef void (*vector_t)(void);
 /* The system vectors [DDI0553 rB.z §B3.9 p.80] [DDI0553 rB.z §B3.30 p.141]: SP, Reset, NMI, HardFault, MemManage,
  * BusFault, UsageFault, SecureFault, three reserved, SVCall, DebugMonitor, one reserved, PendSV, SysTick. */
 __attribute__((section(".vectors"), used)) const vector_t vectors[16] = {
     (vector_t)&__stack_top, Reset_Handler, Exception_Handler, Trigger_Handler, Exception_Handler, Exception_Handler,
-    Exception_Handler, Exception_Handler, 0, 0, 0, Exception_Handler, Trigger_Handler, 0, Exception_Handler,
+    Exception_Handler, Exception_Handler, 0, 0, 0, SVC_Handler, Trigger_Handler, 0, Exception_Handler,
     Exception_Handler,
 };

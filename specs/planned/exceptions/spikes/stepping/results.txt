@@ -1,0 +1,99 @@
+# stops fixed at N cycles; m0 patching, m1 variant A, m2 variant B (agg.py)
+s/coremark.100.m0.cg stops 19925 generated/stop 725 access/stop 3941 REST/stop 1624
+step (0, 0, 0) code 187648
+s/coremark.100.m1.cg stops 19925 generated/stop 743 access/stop 3942 REST/stop 780
+step (208, 177287, 1428) code 347584
+s/coremark.100.m2.cg stops 19925 generated/stop 689 access/stop 3942 REST/stop 580
+step (208, 177287, 1428) code 347584
+s/coremark.1000.m0.cg stops 19991 generated/stop 6271 access/stop 39096 REST/stop 1610
+step (0, 0, 0) code 196864
+s/coremark.1000.m1.cg stops 19991 generated/stop 6289 access/stop 39096 REST/stop 781
+step (209, 176698, 1393) code 347008
+s/coremark.1000.m2.cg stops 19991 generated/stop 6235 access/stop 39096 REST/stop 583
+step (209, 176698, 1393) code 347008
+s/embench-aha-mont64.100.m0.cg stops 19947 generated/stop 431 access/stop 495 REST/stop 1772
+step (0, 0, 0) code 39552
+s/embench-aha-mont64.100.m1.cg stops 19947 generated/stop 457 access/stop 495 REST/stop 727
+step (27, 34675, 329) code 67712
+s/embench-aha-mont64.100.m2.cg stops 19947 generated/stop 404 access/stop 495 REST/stop 526
+step (27, 34675, 329) code 67712
+s/embench-aha-mont64.1000.m0.cg stops 19994 generated/stop 3212 access/stop 4948 REST/stop 1690
+step (0, 0, 0) code 42112
+s/embench-aha-mont64.1000.m1.cg stops 19994 generated/stop 3240 access/stop 4948 REST/stop 724
+step (28, 35437, 347) code 68480
+s/embench-aha-mont64.1000.m2.cg stops 19994 generated/stop 3187 access/stop 4948 REST/stop 530
+step (28, 35437, 347) code 68480
+s/embench-statemate.100.m0.cg stops 19839 generated/stop 926 access/stop 6573 REST/stop 1688
+step (0, 0, 0) code 53120
+s/embench-statemate.100.m1.cg stops 19839 generated/stop 958 access/stop 6573 REST/stop 727
+step (12, 33646, 175) code 86784
+s/embench-statemate.100.m2.cg stops 19839 generated/stop 905 access/stop 6573 REST/stop 528
+step (12, 33646, 175) code 86784
+s/embench-statemate.1000.m0.cg stops 19987 generated/stop 8269 access/stop 65251 REST/stop 1805
+step (0, 0, 0) code 53120
+s/embench-statemate.1000.m1.cg stops 19987 generated/stop 8300 access/stop 65251 REST/stop 722
+step (28, 52630, 268) code 105728
+s/embench-statemate.1000.m2.cg stops 19987 generated/stop 8249 access/stop 65251 REST/stop 530
+step (28, 52630, 268) code 105728
+s/embench-wikisort.100.m0.cg stops 19883 generated/stop 755 access/stop 3716 REST/stop 1786
+step (0, 0, 0) code 118272
+s/embench-wikisort.100.m1.cg stops 19883 generated/stop 794 access/stop 3717 REST/stop 785
+step (149, 130545, 887) code 246208
+s/embench-wikisort.100.m2.cg stops 19883 generated/stop 741 access/stop 3717 REST/stop 585
+step (149, 130545, 887) code 246208
+s/embench-wikisort.1000.m0.cg stops 19990 generated/stop 6836 access/stop 39716 REST/stop 1705
+step (0, 0, 0) code 119232
+s/embench-wikisort.1000.m1.cg stops 19990 generated/stop 6872 access/stop 39717 REST/stop 773
+step (151, 129505, 901) code 245120
+s/embench-wikisort.1000.m2.cg stops 19990 generated/stop 6819 access/stop 39717 REST/stop 577
+step (151, 129505, 901) code 245120
+# warm-up and break-even (am.py)
+coremark compiles 155 per compile 15992
+  stops 10 stepping blocks 11 B minus patching per stop 9932
+  stops 100 stepping blocks 58 B minus patching per stop 9954
+  stops 1000 stepping blocks 137 B minus patching per stop 1091
+  stops 2000 stepping blocks 155 B minus patching per stop 99
+embench-aha-mont64 compiles 28 per compile 24754
+  stops 10 stepping blocks 11 B minus patching per stop 17233
+  stops 100 stepping blocks 20 B minus patching per stop 2100
+  stops 1000 stepping blocks 28 B minus patching per stop -762
+  stops 2000 stepping blocks 28 B minus patching per stop -1014
+embench-statemate compiles 29 per compile 27226
+  stops 10 stepping blocks 6 B minus patching per stop 11567
+  stops 100 stepping blocks 23 B minus patching per stop 4872
+  stops 1000 stepping blocks 29 B minus patching per stop -626
+  stops 2000 stepping blocks 29 B minus patching per stop -961
+embench-wikisort compiles 115 per compile 14336
+  stops 10 stepping blocks 3 B minus patching per stop 1171
+  stops 100 stepping blocks 38 B minus patching per stop 5473
+  stops 1000 stepping blocks 71 B minus patching per stop -53
+  stops 2000 stepping blocks 115 B minus patching per stop -398
+embench-picojpeg compiles 79 per compile 22271
+  stops 10 stepping blocks 8 B minus patching per stop 22338
+  stops 100 stepping blocks 28 B minus patching per stop 5799
+  stops 1000 stepping blocks 68 B minus patching per stop -270
+  stops 2000 stepping blocks 79 B minus patching per stop -963
+embench-nsichneu compiles 156 per compile 8971
+  stops 10 stepping blocks 14 B minus patching per stop 11048
+  stops 100 stepping blocks 133 B minus patching per stop 11710
+  stops 1000 stepping blocks 156 B minus patching per stop 476
+  stops 2000 stepping blocks 156 B minus patching per stop -279
+# wall time, ns per 100 cycles, 15 rounds, load about 19: (median, min); run = no stops (w.py)
+coremark 0: (881, 815) 1: (687, 616) 2: (645, 596) run: (439, 400)
+embench-aha-mont64 0: (537, 496) 1: (271, 221) 2: (233, 200) run: (94, 74)
+embench-statemate 0: (1178, 1063) 1: (928, 852) 2: (930, 867) run: (730, 606)
+embench-wikisort 0: (910, 722) 1: (680, 542) 2: (653, 524) run: (479, 385)
+
+# on 142c3b848 (memory-access after feature 8): base the unchanged product, 1 variant A, 2 variant B; a stop every 1 000 cycles
+s/coremark.base.cg stops 19991 generated/stop 6271 access/stop 15478 REST/stop 1563
+s/coremark.1.cg stops 19991 generated/stop 6289 access/stop 15478 REST/stop 709
+s/coremark.2.cg stops 19991 generated/stop 6235 access/stop 15478 REST/stop 436
+s/embench-aha-mont64.base.cg stops 19994 generated/stop 3212 access/stop 2023 REST/stop 1681
+s/embench-aha-mont64.1.cg stops 19994 generated/stop 3240 access/stop 2023 REST/stop 648
+s/embench-aha-mont64.2.cg stops 19994 generated/stop 3187 access/stop 2023 REST/stop 382
+s/embench-statemate.base.cg stops 19987 generated/stop 8269 access/stop 25788 REST/stop 1927
+s/embench-statemate.1.cg stops 19987 generated/stop 8300 access/stop 25788 REST/stop 644
+s/embench-statemate.2.cg stops 19987 generated/stop 8249 access/stop 25788 REST/stop 382
+s/embench-wikisort.base.cg stops 19990 generated/stop 6836 access/stop 16014 REST/stop 1709
+s/embench-wikisort.1.cg stops 19990 generated/stop 6872 access/stop 16015 REST/stop 698
+s/embench-wikisort.2.cg stops 19990 generated/stop 6819 access/stop 16015 REST/stop 430

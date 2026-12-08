@@ -1,8 +1,11 @@
-/* The main of a membench kernel's own ELF, membench-<part>-<kernel> (specs/planned/memory-access/membench-data.md):
+/* The main of a membench kernel's own ELF, membench-<part>-<kernel> (specs/planned/memory-access/membench-data.md),
+ * and of an irqbench kernel's, irqbench-<kernel> (specs/planned/exceptions/irqbench.md, bench/firmware/irqbench/):
  * tools/bench/build.py compiles it once per kernel with
- *   MEMBENCH_ELF     the kernel's prefix in membench.h, as system_queue;
+ *   MEMBENCH_ELF     the kernel's prefix in membench.h or irqbench.h, as system_queue;
  *   MEMBENCH_CALLS   its calls per unit of MEMBENCH_SCALE, which size the gate's build to 3 to 6 M guest cycles;
- *   MEMBENCH_SCALE   1 in the gate's build, 600 in the competitor build, as Embench's CPU_MHZ.
+ *   MEMBENCH_SCALE   the build's scale of the kernel's part (tools/bench/build.py's MEMBENCH_SCALE and
+ *                    BENCH_MEMBENCH_SCALE): for membench 1 in the gate's build and 600 in the competitor build, as
+ *                    Embench's CPU_MHZ; for irqbench 1 in both.
  * The window between the triggers is the calls alone. Since a call's result doesn't depend on how many ran before it,
  * the line `checksum: 0x%08x` of the last call is the same in both builds; r0 is the kernel's own verify. */
 #include "bench.h"
@@ -10,6 +13,11 @@
 
 #define MB_CAT(a, b) a##b
 #define MB_NAME(kernel, entry) MB_CAT(kernel, entry)
+
+/* The kernel's entry points (membench.h's three), declared here too for the kernels of irqbench.h. */
+void MB_NAME(MEMBENCH_ELF, _init)(void);
+uint32_t MB_NAME(MEMBENCH_ELF, _call)(void);
+int MB_NAME(MEMBENCH_ELF, _verify)(void);
 
 int main(void) {
     MB_NAME(MEMBENCH_ELF, _init)();

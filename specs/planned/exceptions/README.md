@@ -1,0 +1,240 @@
+# Milestone: exceptions
+
+Status: in planning; no feature started. Builds on memory-access after its feature 18 (11d33ff42), and merges after it.
+A fresh milestone read follows this version (the human, 2026-12-08).
+
+## Goal
+The framework supports core exceptions for any architecture: a core takes an exception, runs its handler, and returns,
+each at the exact instruction boundary. No part of the framework is tied to an architecture. The framework's part is the
+mechanism, with the Armv8-M rules of synchronous exceptions on it; the interrupt controller, the core's timer, and the
+connections between models are models on the framework's APIs, built later (the human, 2026-12-08,
+[Later](#later-nvic-systick-and-interrupt-lines)).
+
+Done when:
+- a synchronous exception of Armv8-M (SVC, UNDEFINED, an access fault) is taken, escalated, or locks the core up as the
+  architecture says, and a return through EXC_RETURN goes back, each at the exact instruction boundary, by the ISA's
+  exception and return blocks in generated code;
+- a stop inside a block writes no code once its stepping version exists;
+- the run takes its budget and reports `Progress`; `Core` holds no clock and no budget;
+- the ISA vectors' exception outcomes, the benchmarks' self-checks, and slicing pass; `irqbench`'s SVC kernels run in
+  `./x bench` and on QEMU and Renode with the same checksum, faster in wall time than each competitor, and a profiling
+  run's report on them is with the human;
+- the 55 benchmarks' windows stay within 2 %;
+- `./x gate` passes on the tip.
+
+## Features
+Proposed, but feature 0 (the human, 2026-12-06); each design note may split or merge them. Feature 1 comes before
+feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
+
+| # | Feature | Builds on | Status |
+|---|---|---|---|
+| 0 | [`irqbench`](irqbench.md): the SVC kernels and their mix as firmware, checked on QEMU and Renode with their checksums; nothing of sim, so in parallel with 1 to 3 ([Benchmarks](#benchmarks)) | | done ([report](irqbench-report.md)) |
+| 1 | The core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | open |
+| 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | design note drafted ([spike](spikes/stepping.md)) |
+| 3 | The exception and return blocks: `Translate` emits them, the engine compiles them as blocks, at their first use after a flush, and routes a raise, an access fault, and a fetch fault there; tested with a toy ISA in the engine's tests | 2 | open |
+| 4 | Armv8-M's exception and return blocks for synchronous exceptions: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return`, `A-vector-table-data-read`, and `A-stack-limit-check` with its 400 `stkof` vectors; `irqbench`'s SVC kernel in `./x bench` | 3 | open |
+
+## Benchmarks
+- The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":
+  the gate's speed check reports a rise over 2 %, and the lead checks that line at each feature.
+- `irqbench` (the human, 2026-12-06): this milestone's own benchmarks, as memory-access's `membench-*` are: kernels of
+  the patterns of open firmware, each a benchmark of its own, and their mix. SVC calls; a PendSV context switch between
+  two threads; SysTick at 1 kHz with a `HAL_Delay` poll of a RAM tick (memory-access's backlog `A-membench-ram-flag-poll`);
+  SysTick at 100 kHz with WFI between; SysTick preempting a lower-priority PendSV. Each joins `./x bench` with the
+  feature that makes sim run it: the SVC kernels with feature 4 of this milestone, the others with the NVIC, the SCB, and
+  SysTick ([Later](#later-nvic-systick-and-interrupt-lines)).
+- The competitors: QEMU, QEMU with `-icount`, and Renode, by a self-check (handler counts, a checksum), not guest cycles:
+  the M33's entry timing isn't published. Unicorn has no exception model and is left out.
+- Measured: host instructions per exception, entry and return, per kernel, and the windows. [targets.md](../targets.md)
+  gives for a whole timer interrupt, its MMIO included, at most 7 k with the exception in Rust and 5 k with in-run stops;
+  both are guesses from the legacy framework, and neither is the SVC kernels' quantity. The target on `irqbench` has no
+  number in advance (the human, 2026-12-08): sim faster than each competitor, then a profiling run for more speed
+  ([irqbench.md](irqbench.md#the-target)).
+- The interrupts of bench peripherals ([benchmarks](../benchmarks.md) T, C, T3, G, J) wait for a peripheral that makes
+  something due ([Deferred](#deferred)) (the human, 2026-12-06).
+
+## Levels and time
+Memory-access's shape (features 10, 12, and 14, [bus.md](../memory-access/bus.md)), which the human took for this
+milestone (2026-12-06), with one change: the core's clock and budget leave `Core`.
+```text
+ machine ──► CortexM ──► engine.run(&mut core, run)
+   now       Core: ISA value, state, code tracking, bus ──► Bus<C>: the chip's targets
+```
+- **The machine** holds now, the world time. **`CortexM`** holds the `Core` and the engine, and does a chip's work until
+  peripherals have events of their own: it divides its time at the events it knows. **The engine** runs the core: it
+  owns neither the core nor the ISA value, and holds only compiled code.
+- **`Core`** (sim-engine) holds the ISA value, configured with the core's options, costs, and choices; the state; the
+  code tracking; and the bus. The core owns the bus because it is the only
+  master and every write passes its code tracking. A second master (DMA, a debug port) reopens this.
+- **`Chip`** is the chip as a type and **`Bus<C>`** leads each transfer to a target of it. The core reaches memory only
+  through memory-access's path; exception stacking is stores of generated code
+  ([Taking an exception](#taking-an-exception)).
+- **World time** is the one source of time, as in the [memory-access concept](../memory-access/concept.md#time). Instants
+  above the core, cycles below.
+- **A clock** is the length of a cycle, constant within a run: an access that changes it ends the run at the next
+  instruction boundary. The core's clock is one constant until a clock tree derives it from a root clock.
+- **A run of the core** takes its start instant, the clock, and a budget in cycles, until the next external event or the
+  outer limit, in place of `Core`'s fields `clock` and `budget`. It reports the cycles used, which exceed the budget by
+  the rest of the last instruction. The start and the clock serve only the instants of its accesses.
+- **The run's interface** (the human, 2026-12-06):
+
+  ```rust
+  fn run(&mut self, core: &mut Core<I, B>, budget: Budget) -> Progress;
+  struct Budget { start: Instant, clock: Clock, cycles: CycleCount }
+  struct Progress<S> { cycles: CycleCount, core: CoreState<S> }   // cycles used, and the core's state after the run
+  enum CoreState<S> { Running, Stopped(S) }                         // S: the ISA's `Translate::Stop`
+  ```
+  A run ends with the core `Running`, its budget spent, or `Stopped` (halted, locked up). A sleeping core uses its budget
+  up: the run returns as when the budget is spent, and the caller delivers its events and runs the core again, which a
+  due exception wakes later (the human, 2026-12-08, from the milestone read: no `Sleeping` in `Progress`, since the
+  caller needs it for nothing). An exception and a fault go to the ISA's exception block inside the run and never reach
+  the caller: today's `RunEnd::Sync` and `Fault` and `CortexM`'s `StopReason::Exception` and `Sleeping` go
+  ([Taking an exception](#taking-an-exception)).
+- **Two exits for two meanings** (the human, 2026-12-08, from the milestone read): an instruction that raises an
+  exception (SVC, UDF, INVSTATE, NOCP) leaves to the exception block; one that changes the core's state without one
+  (`MSR` of PRIMASK, BASEPRI, or FAULTMASK, `CPS`, `SEV`, `WFE`, `WFI`) leaves to the engine, which asks the ISA:
+
+  ```rust
+  type Stop;                                           // Translate's: the ISA's stop reasons
+  fn execution(state: &Self::State) -> Execution<Self::Stop>;
+  enum Execution<S> { Running, Sleeping, Stopped(S) }
+  ```
+  `Running`: the run goes on; `Sleeping`: the engine moves to the budget's end; `Stopped`: the run ends. Later the
+  interrupt controller's question, whether an interrupt is due, is asked at the same place.
+- The engine is generic, not `dyn`. A trait `Engine`, with today's `Translator` as `JitEngine`, waits for a second
+  engine; the names are agreed with memory-access.
+
+## Taking an exception
+The human's (2026-12-08), in place of the discussion's earlier event helper, exception model, and Rust exception:
+```text
+ SVC, UDF, an access fault ──► exception block (emitted by the ISA, compiled once)
+                                 cause from the state; escalation or lockup on a rare path (a Rust helper)
+                                 the frame pushed by stores, the vector loaded, LR, IPSR, the mode set
+                                 ──► the handler, through the indirect table
+ a branch to EXC_RETURN ──────► return block: the frame popped, the mode restored ──► back, through the table
+```
+- **Two blocks the ISA emits**, an exception block and a return block, as it emits any block: the engine compiles each
+  like any block, at its first use after a flush, and discards them with the others at a flush, and routes a raise and
+  an access fault to the exception block in place of the exit stub. Taking and returning run as generated code, with no
+  call into Rust on the common path. Why not kept across a flush (the human, 2026-12-08, from the milestone read): their
+  stores carry memory-access's write limits, which a flush renews (`write-below-code`,
+  [site-layout.md](../memory-access/site-layout.md)), and a patched exit in them relies on the flush to go.
+- **How a branch reaches the return block** (the human, 2026-12-08, from the milestone read): the return block is the
+  ISA's translation of an EXC_RETURN address. A branch to one (`BX LR`, `POP` or `LDM` or `LDR` into the pc) misses the
+  indirect table once, the engine compiles the block at that pc as always, and the ISA's `translate` emits the return
+  block where the address is an EXC_RETURN value, in place of a fetch; later branches hit the table. The block checks the
+  mode first, since the key holds only the pc: in Thread mode the value is an address, and the block takes the fault of a
+  fetch from it into the exception block (`FAILED_APPROACHES.md`, "An exit kind is not an architectural fact"). The
+  exception block has a key the ISA reserves the same way, so the engine names neither.
+- **Faults that arise in Rust** (the human, 2026-12-08, from the milestone read): a fetch fault while translating
+  (`block`, `chain`, `fill` return `RunEnd::Fault` today) goes to `Translate::fetch_fault(state, fault)`, which writes the
+  cause (IBUSERR, IACCVIOL) into the state, and the engine goes on at the exception block's key, as a raise does. A
+  breakpoint becomes the ISA's (feature 4): its code tests `halting_debug` and halts the core through the exit for a
+  changed state, or raises DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322] through the exception exit; `RunEnd::Breakpoint`,
+  `Raise::Breakpoint`, and `CortexM`'s handling of it go.
+- **What the blocks do is the ISA's:** for a synchronous exception the instruction gives the cause, and whether it may
+  be taken or escalates is an architectural rule (masks, the current priority, escalation to HardFault, lockup).
+  Which interrupt is due is the interrupt controller's, later ([Later](#later-nvic-systick-and-interrupt-lines)); the
+  ISA's rule then decides whether it preempts.
+- **The frame's stores and the vector's load** are ordinary accesses of generated code: code tracking, memory-access's
+  fast path, and an access's instant hold for them as for an instruction's. A store that faults while stacking takes the
+  normal fault path into the exception block with its new cause, where the ISA applies the rule of a derived exception:
+  one mechanism, not a compiled no-fault path beside a Rust one (`FAILED_APPROACHES.md`, "In-run exception stops").
+- **The exception state is the ISA's state** (the human, 2026-12-08, from the milestone read): the active and pending
+  bits of the system exceptions, CFSR, HFSR, the priorities and fault enables with their reset values, and VTOR are
+  fields of `Armv8mState`, which generated code doesn't read. The SCB later is the register view of these fields, not a
+  second copy ([Later](#later-nvic-systick-and-interrupt-lines)).
+- **The rare decisions** (escalation, lockup) may call a Rust helper, as the access helper serves the slow path. Lockup
+  and a halt end the run with the core `Stopped`.
+- **A return into the middle of a block** compiles a block from that pc on its first miss of the indirect table, as any
+  branch's target does today. An entry per boundary of the stepping version, which charges the rest of the block, is a
+  candidate for interrupts, which return to many such pcs, measured then against a block per pc (the human, 2026-12-08,
+  from the milestone read: it has no user in this milestone, and it would give one pc two codes).
+- **A real exit** stays for a block to compile, a target the table doesn't name (a return into an IT block), a change of
+  translated code, a stop, and the end of a run.
+- **The ISA holds its state** (the human, 2026-12-08; feature 1): the ISA value holds the registers beside its options and costs; generated code
+  reads and writes them in place through the pointer `Translate` gives the engine, and `Core` holds the ISA value, the
+  code tracking, and the bus. Translating happens only while no generated code runs, an invariant of `native.rs`.
+
+## Oracle tests
+The author drafts each change of another author's test uncommitted; the lead takes it over and the human agrees it
+([process](../../process/README.md#a-feature)). Two changes are planned (the human, 2026-12-08, from the milestone
+read):
+- **Feature 1:** the lines that name `CycleBudget` and `RunEnd` in `crates/sim-engine/tests/cuts/`, the benchmark tests,
+  and `crates/sim-isa-armv8m/tests/isa/main.rs` name `Budget` and `Progress`; no value or assertion changes.
+- **Feature 4:** the ISA vectors' harness installs a vector table whose handlers are each a `BKPT`, with halting debug
+  on, so that a vector that raises stops in its handler. It compares what the architecture leaves: IPSR, CFSR, HFSR, and
+  the frame on the stack with its stacked pc. The expected cause stays the vector's own (UNDEFINSTR, NOCP, UNALIGNED, and
+  the others), read from CFSR in place of the state's `exception` field; with every fault enable 0 at reset, a fault
+  escalates to HardFault with HFSR.FORCED, by the architecture's rule.
+
+## Public API
+What users of the framework use changes, each item agreed word for word in its feature's note
+([process](../../process/README.md#public-api)):
+- `Translator::run` and `RunEnd`: `run(core, Budget) -> Progress`, `Budget`, `Progress`, `CoreState` (feature 1).
+- `sim::CycleBudget`, which holds now and the deadline, goes: `Budget` takes its place, and `Progress` gives the cycles
+  used (feature 1).
+- `sim::time::Clock`: its edge of an absolute cycle, "cycle 0 at the machine's start", becomes the instant a number of
+  cycles after a given instant, since a run counts its cycles from its `Budget.start` (feature 1).
+- `Core`'s fields and `Core::new`: no clock and no budget (feature 1); the state held by the ISA value (feature 1,
+  [Taking an exception](#taking-an-exception)).
+- `CortexM`: `cycles` (feature 1); its `StopReason` goes for the ISA's stop type (feature 4).
+- One stop type: `CoreState::Stopped` names the ISA's `Translate::Stop`, so that `sim` names no Arm type; `Armv8m`'s
+  is `Stop { Halted, Lockup }`, and `CortexM` uses it, with no enum of its own (the human, 2026-12-08, from the milestone
+  read).
+
+Crate interfaces: `Translate` gains the stepping translation (feature 2), `Stop` and `execution` (feature 1), and the
+exception and return blocks with `fetch_fault` (feature 3); it loses `earlier_keys`, `resumed`, and `translate_first`
+(feature 2). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 4).
+
+## Later: NVIC, SysTick, and interrupt lines
+The shared understanding of the human and the lead (2026-12-08): a peripheral that makes an interrupt due raises a line,
+a connection between models carries it, the interrupt controller latches it as pending, and the core's exception model
+asks only its controller what is due.
+```text
+ peripheral ──line──► interrupt controller (NVIC) ──"due"──► exception model
+ sets a flag  a connection  pending, enabled, priority     asks at a boundary
+```
+- The core looks only where something may have changed: at an instant a run stops at (a timer's wrap is a deadline),
+  after a write that reports a change (firmware writes `ISPR`, or starts a peripheral), and after an instruction that
+  raises an event (`CPSIE`, a return).
+- Connections between models and an access that reports a change are generic mechanisms of their own; the NVIC, SysTick,
+  and the SCB are Cortex-M models on them, with the `soc-boot` milestone's NVIC and SysTick. The PPB is private to the
+  processor, so the core owns those models; the exception model reaches its controller synchronously, typed, not by
+  address (`FAILED_APPROACHES.md`, "Splitting the core's exception state into peripherals").
+- The discussion's decision of 2026-12-06 on the PPB bus and its write rule moves there with them.
+
+## The milestone read
+The first, on e509840c4 (2026-12-06), read a design the human has since changed (2026-12-08); its findings were folded in
+or went with what they named, and a fresh read follows. The findings are in git history (681c8b224 on this branch).
+
+## Deferred
+- How changed code is reported and what it invalidates (the human, 2026-12-03): settled by memory-access's feature 14
+  ([code-tracking.md](../memory-access/code-tracking.md)).
+- How a peripheral sets an earlier deadline from an access (the human, 2026-12-03). Until then a load or store answers as
+  memory-access builds it.
+- How host input reaches a core, with it (the human, 2026-12-06): the proposal is a queue that the machine takes when a
+  run returns. Until then tests change a line between two runs.
+- Several cores of one chip, until a chip has them (the human, 2026-12-06).
+- Connections between models, interrupt lines among them, and the NVIC, SysTick, and SCB on them (the human,
+  2026-12-08): [Later](#later-nvic-systick-and-interrupt-lines).
+
+## Decisions
+The human's, 2026-12-03:
+- The engine stops only for the budget or for something the guest did; an event from outside becomes an instant before a
+  run starts. Why: a stop at a host-dependent place makes runs nondeterministic.
+- A load or store returns its result to the framework, which derives from it whether the run goes on.
+- Memory may be spent for speed, without an allocation in the hot path.
+- Exception entry and return use plain reads and writes, with no burst access. Since 2026-12-08 they are stores and loads
+  of the ISA's exception and return blocks, on the access path of generated code.
+- A block's stepping version is compiled at its first stop, and its check's jump then leads there (variant B). Why: a
+  block that no deadline falls into pays nothing.
+- The engine is a generic parameter, not `dyn`.
+- 2026-12-08: the ISA emits one exception block and one return block, which the engine jumps to; their rare decisions
+  call a Rust helper; the interrupt controller later answers which interrupt is due. It replaces the discussion's Rust
+  exception of 2026-12-03 and the exception model of 2026-12-06. Why: taking an exception is the ISA's code like any
+  instruction, its accesses take the fast path, and a fault while stacking takes the one fault path.
+- [Levels and time](#levels-and-time) (2026-12-03, restated on memory-access's shape 2026-12-06). Why the core owns the
+  bus: it is the only master, and every write passes its code tracking. Why a budget and not now in the core: a core
+  counts cycles and doesn't know the time. Why the engine runs the core and owns neither it nor the ISA value: no layer
+  holds another, the human's choice.

@@ -1,0 +1,269 @@
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 99235e9f6..5ce29d8ba 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -202,6 +202,12 @@ pub unsafe trait Translate {
+         out: &mut BlockOut,
+     ) -> Result<(), Fault>;
+ 
++    /// Study: the stepping version of the block at `entry`: the budget checked at each boundary, the state whole there.
++    ///
++    /// # Errors
++    /// As [`Translate::translate`].
++    fn translate_steps(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault>;
++
+     /// Completes `state` where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA gave
+     /// [`BlockOut::boundary`] or [`BlockOut::changed`], and the host flags the code held there. The engine sets the pc,
+     /// and the registers of the map are in the state already.
+@@ -601,6 +607,8 @@ enum Cold {
+     Unchained(ColdLabel, u32, DynamicLabel),
+     /// A miss of the indirect table, the pc in eax.
+     Miss(ColdLabel),
++    /// Study: the deadline reached at a boundary of a stepping block: the exit to the pc after the cycles.
++    Spent(ColdLabel, u32, u32),
+     /// A fault of an access, which drops its label's depth before its exit.
+     Fault(ColdLabel, FaultExit),
+     /// A change of translated code: the exit to the pc after the cycles, the boundary's word in the context, after it
+@@ -877,6 +885,16 @@ impl BlockOut {
+         });
+     }
+ 
++    /// Study: a boundary of a stepping block, whole in the state words: leaves where the deadline is reached.
++    pub fn step(&mut self, pc: u32, cycles: u32, word: u32) {
++        self.boundary(pc, cycles, word, 0);
++        let label = self.cold_label();
++        let rest = -self.less_than_max(cycles).cast_signed();
++        enc::alu_imm(&mut Clobbers(&mut self.asm), Alu::Cmp, Size::Qword, Self::BUDGET, rest);
++        x64!(self.asm ; jl =>label.label);
++        self.cold.push(Cold::Spent(label, pc, cycles));
++    }
++
+     /// Leaves for the engine with `reason` at the pc `pc`, at depth 0.
+     fn leave_at(&mut self, pc: u32, reason: ExitReason) {
+         let at = self.layout.pc;
+@@ -1058,6 +1076,11 @@ impl BlockOut {
+                 );
+                 self.leave(ExitReason::Unchained);
+             }
++            Cold::Spent(label, at, cycles) => {
++                self.bind_cold(label);
++                self.give_back(cycles);
++                self.leave_at(at, ExitReason::Lookup);
++            }
+             Cold::Miss(label) => {
+                 self.bind_cold(label);
+                 x64!(self.asm ; mov DWORD [rsp + pc], eax);
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index a863631b4..ec7a67988 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -232,6 +232,13 @@ pub struct Translator<I: Translate> {
+     boundaries: Boundaries,
+     stats: Stats,
+     isa: PhantomData<fn() -> I>,
++    /// Study: 0 patches as before, 1 the stepping version found by Rust, 2 also its jump patched into the check.
++    mode: u32,
++    /// Study: the index, plus 1, in `step_at` of each boundary of the stepping blocks.
++    steps: TranslationCache,
++    step_at: Vec<(usize, u32)>,
++    /// Study: stepping blocks, their bytes, and their boundaries.
++    pub step_blocks: (u64, u64, u64),
+ }
+ 
+ impl<I: Translate> Translator<I> {
+@@ -269,6 +276,10 @@ impl<I: Translate> Translator<I> {
+                 boundaries: Boundaries::with_capacity(bytes),
+                 stats: Stats::default(),
+                 isa: PhantomData,
++                mode: std::env::var("SIM_STEP").map_or(0, |m| m.parse().unwrap()),
++                steps: TranslationCache::with_capacity(bytes / arena::ALIGN).unwrap(),
++                step_at: Vec::with_capacity(bytes / arena::ALIGN),
++                step_blocks: (0, 0, 0),
+             })
+     }
+ 
+@@ -318,6 +329,8 @@ impl<I: Translate> Translator<I> {
+         self.arena.reset();
+         self.cache.clear();
+         self.kept.clear();
++        self.steps.clear();
++        self.step_at.clear();
+         self.boundaries.clear();
+         let miss = miss(&self.arena);
+         self.stack.context_mut().empty_table(miss);
+@@ -463,7 +476,17 @@ impl<I: Translate> Translator<I> {
+     /// run's entry and at each return to Rust.
+     fn run_with(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> RunEnd {
+         self.check(core);
+-        if core.budget.has_time()
++        if self.mode > 0
++            && core.budget.has_time()
++            && self.cache.get(core.isa.key(&core.state)).is_none()
++            && let Some((code, charged)) = self.step_of(core.isa.key(&core.state))
++        {
++            let reason = self.execute(core, At { stub: entry, code, charged }, None);
++            if let Some(end) = self.left(core, out, entry, reason) {
++                return end;
++            }
++        } else if self.mode == 0
++            && core.budget.has_time()
+             && !self.cache.is_empty()
+             && self.cache.get(core.isa.key(&core.state)).is_none()
+             && let Some(end) = self.resumed(core, out, entry)
+@@ -507,6 +530,58 @@ impl<I: Translate> Translator<I> {
+         self.left(core, out, entry, reason)
+     }
+ 
++    /// Study: the address and the charge of the boundary at `key` of a stepping block.
++    fn step_of(&self, key: BlockKey) -> Option<(usize, u32)> {
++        self.steps.get(key).map(|k| self.step_at[k - 1])
++    }
++
++    /// Study: the stepping block at `key`, compiled where none has a boundary there.
++    #[cold]
++    #[inline(never)]
++    fn compile_steps(&mut self, core: &mut Core<I>, out: &mut BlockOut, key: BlockKey) -> Result<(), Fault> {
++        out.clear();
++        core.isa.translate_steps(&mut core.soc, key, out)?;
++        let before = self.arena.end();
++        let start = self.place(out, 0);
++        self.boundaries.push_entered(start, out);
++        self.step_blocks.0 += 1;
++        self.step_blocks.1 += (self.arena.end().saturating_sub(before)) as u64;
++        self.step_blocks.2 += out.boundaries().len() as u64;
++        let max = out.max().get();
++        for b in out.boundaries() {
++            let key = BlockKey { pc: b.pc, word: b.word };
++            if b.cycles < sim::BlockCycles::MAX && self.steps.get(key).is_none() {
++                self.step_at.push((self.arena.base() + start + b.code as usize, max - b.cycles.get()));
++                self.steps.insert(key, self.step_at.len());
++            }
++        }
++        Ok(())
++    }
++
++    /// Study: goes on in the stepping version of the block whose check failed.
++    #[cold]
++    #[inline(never)]
++    fn stepped(&mut self, core: &mut Core<I>, out: &mut BlockOut, entry: *const u8) -> Option<RunEnd> {
++        let key = core.isa.key(&core.state);
++        let (patch, flushes) = (self.stack.context().patch, self.stats.flushes);
++        if self.step_of(key).is_none() {
++            if let Err(fault) = self.compile_steps(core, out, key) {
++                return Some(RunEnd::Fault { pc: key.pc, fault });
++            }
++        }
++        let (code, charged) = self.step_of(key)?;
++        if self.mode == 2 && self.stats.flushes == flushes {
++            let (past, max) = self.boundaries.entered(patch - self.arena.base());
++            // Only a stepping boundary of the same max takes the check's budget as it is.
++            if max == charged {
++                self.arena.patch(self.arena.base() + past - 4, code);
++                self.stats.patches += 1;
++            }
++        }
++        let reason = self.execute(core, At { stub: entry, code, charged }, None);
++        self.left(core, out, entry, reason)
++    }
++
+     /// What the run does after an exit for `reason`.
+     fn left(
+         &mut self,
+@@ -515,6 +590,13 @@ impl<I: Translate> Translator<I> {
+         entry: *const u8,
+         reason: ExitReason,
+     ) -> Option<RunEnd> {
++        if reason == ExitReason::Partial && self.mode > 0 {
++            return if core.budget.has_time() {
++                self.stepped(core, out, entry)
++            } else {
++                Some(RunEnd::BudgetSpent)
++            };
++        }
+         if reason == ExitReason::Partial {
+             return self.partial(core, out, entry);
+         }
+diff --git a/crates/sim-isa-armv8m/src/translate/emitter.rs b/crates/sim-isa-armv8m/src/translate/emitter.rs
+index 44cd4554e..5dc7cb9fd 100644
+--- a/crates/sim-isa-armv8m/src/translate/emitter.rs
++++ b/crates/sim-isa-armv8m/src/translate/emitter.rs
+@@ -198,6 +198,13 @@ impl<'o> Emitter<'o> {
+         self.out.boundary(pc, cycles, word, span);
+     }
+ 
++    /// Study: a boundary of a stepping block: the instruction's ITSTATE and every flag in the state words.
++    pub(super) fn step(&mut self, pc: u32, cycles: u32, word: u32) {
++        self.leave(word.to_le_bytes()[0]);
++        self.flags = Tracker::default();
++        self.out.step(pc, cycles, word);
++    }
++
+     /// The word of a boundary here: where the flags are, ITSTATE, and the value of its state word the code knows.
+     fn boundary_word(&self) -> u32 {
+         let it_word = self.it_word.map_or(0, |known| {
+diff --git a/crates/sim-isa-armv8m/src/translate/mod.rs b/crates/sim-isa-armv8m/src/translate/mod.rs
+index 902cfc728..d662fa769 100644
+--- a/crates/sim-isa-armv8m/src/translate/mod.rs
++++ b/crates/sim-isa-armv8m/src/translate/mod.rs
+@@ -332,6 +332,7 @@ impl Armv8m {
+         soc: &mut Soc,
+         entry: BlockKey,
+         count: Option<NonZeroUsize>,
++        steps: bool,
+         out: &mut BlockOut,
+     ) -> Result<(), Fault> {
+         let options = Options {
+@@ -350,6 +351,9 @@ impl Armv8m {
+         if entry.word & T_BIT == 0 {
+             site.cost = site.exception;
+             x.begin_block(entry.pc, site.exception);
++            if steps {
++                x.step(entry.pc, 0, entry.word);
++            }
+             x.invalid_state(&site);
+             x.into_out();
+             return Ok(());
+@@ -359,11 +363,19 @@ impl Armv8m {
+             None => self.form(soc, entry, &mut items),
+             Some(count) => self.form_first(soc, entry, count.get(), &mut items),
+         }?;
+-        liveness(&mut items);
++        if steps {
++            for item in &mut items {
++                item.live = Flags::ALL;
++            }
++        } else {
++            liveness(&mut items);
++        }
+         x.begin_block(entry.pc, max(&items, &site));
+         let (mut cycles, mut stale) = (0_u32, Stale::default());
+         for (k, item) in items.iter().enumerate() {
+-            if k > 0 {
++            if steps {
++                x.step(item.pc, cycles, T_BIT | u32::from(item.itstate.bits()));
++            } else if k > 0 {
+                 x.boundary(item.pc, cycles, stale.span);
+             }
+             write(&mut x, item, &item.site(cycles, &site));
+@@ -634,7 +646,7 @@ unsafe impl Translate for Armv8m {
+     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an
+     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
+     fn translate(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault> {
+-        self.write_block(soc, entry, None, out)
++        self.write_block(soc, entry, None, false, out)
+     }
+ 
+     fn translate_first(
+@@ -644,7 +656,11 @@ unsafe impl Translate for Armv8m {
+         count: NonZeroUsize,
+         out: &mut BlockOut,
+     ) -> Result<(), Fault> {
+-        self.write_block(soc, entry, Some(count), out)
++        self.write_block(soc, entry, Some(count), false, out)
++    }
++
++    fn translate_steps(&self, soc: &mut Soc, entry: BlockKey, out: &mut BlockOut) -> Result<(), Fault> {
++        self.write_block(soc, entry, None, true, out)
+     }
+ 
+     fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {
