@@ -4,6 +4,7 @@ description = "The ISA vectors' hardware oracle (specs/planned/hw-oracle/oracle.
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [[bin]]

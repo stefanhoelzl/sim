@@ -4,6 +4,7 @@ description = "The protocol of the ISA vectors' runner in the STM32U575's SRAM (
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]
