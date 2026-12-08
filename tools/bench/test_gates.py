@@ -137,6 +137,21 @@ class GateTest(unittest.TestCase):
         run_for(m, machine, 0.3)
         self.assertIn("clock", m.unwatch()[0])
 
+    def test_a_probe_that_began_before_the_go_has_no_clock(self):
+        """Guards: a sample probed in the pause but read after the go, with the pause's idle clock."""
+        machine = Machine()
+        m = monitor(machine)
+        m.watch(lambda: None)
+
+        def probe(cpus):  # the go comes while the probe reads
+            m.timed()
+            return machine.probe(cpus)
+        m.probe, machine.clock_mhz = probe, 800.0
+        m.sample()
+        self.assertIsNone(m.samples[-1].clock)
+        m.sample()
+        self.assertEqual(m.samples[-1].clock, 800.0)  # in the window: the run's own
+
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
         want = int(path.read_text()) / 1000 if path.exists() else None
