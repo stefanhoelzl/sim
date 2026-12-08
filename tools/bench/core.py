@@ -36,9 +36,9 @@ QUIET_S = 5.0  # the pre-check: every window of the last 5 s meets the load gate
 #   that passed the clock and sibling gates, the slowdown rose by about 1 point from 0 to 6 % of the other threads.
 SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.7, 8 of 294 over 10; busy sim at 10 to
 #   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
-CLOCK_SHARE = 0.88  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4519 MHz). Busy sim at 4000 to 4300 MHz:
-#   +18.6 % slower in the median, at 4300 to 4500: +6.5 %. 9 of 330 quiet sim runs and 252 of 660 competitor runs
-#   (2026-12-03) ended under it. It counts only in a run's window, from the go after the pause to the stop '2': an
+CLOCK_SHARE = 0.90  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4621 MHz; the human's, 2026-12-08). Busy
+#   sim at 4000 to 4300 MHz: +18.6 % slower in the median, at 4300 to 4500: +6.5 %. The last paused sim run's window
+#   clock: lowest 4525 MHz, median 4716, 5 of 55 windows under 4621. It counts only in a run's window, from the go after the pause to the stop '2': an
 #   idle CPU's clock is low (a start waiting for a debugger, the pause).
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
