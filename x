@@ -19,8 +19,8 @@
                                        stale and shows the ratios (tools/bench/reference.py; commit it); --force:
                                        every one; --simulator S,..., --benchmark B,...: only these; natively, not niced
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
-  ./x mutants --base REF               cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
-                                       missed mutant; target/mutants/
+  ./x mutants --base REF [--group G]   cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
+                                       missed mutant; target/mutants/; --group G (repeatable): only these groups
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their
@@ -956,8 +956,8 @@ def perf_command(rest):
 
 
 def mutants_run(rest):
-    """`./x mutants --base REF`: tools/gate/mutants.py in this process, with the native cargo-mutants of `./x tools`;
-    its exit code."""
+    """`./x mutants --base REF [--group NAME]...`: tools/gate/mutants.py in this process, with the native cargo-mutants
+    of `./x tools`; its exit code."""
     import mutants  # noqa: E402 (loaded when used)
     return mutants.main(rest)
 

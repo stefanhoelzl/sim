@@ -1,5 +1,5 @@
-"""`./x mutants --base REF`: cargo-mutants over the Rust changed since REF, the input of the diff read of a milestone's
-last feature.
+"""`./x mutants --base REF [--group NAME]...`: cargo-mutants over the Rust changed since REF, the input of the diff read
+of a milestone's last feature; with `--group`, only the named mutant groups (a name no workspace has is an error).
 
 For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
@@ -109,10 +109,38 @@ def jobs(cores, meminfo_text):
                         f"{available / 2**30:g} GiB available, the host keeping {host / 2**30:g} GiB")
 
 
+USAGE = "mutants: usage: ./x mutants --base REF [--group NAME]..."
+
+
+def parse_args(argv):
+    """REF and the groups named by `--group` (none: every group) of `argv`; None where it isn't the usage."""
+    base, groups = None, []
+    it = iter(argv)
+    for a in it:
+        v = next(it, None)
+        if v is None or v.startswith("-"):
+            return None
+        if a == "--base" and base is None:
+            base = v
+        elif a == "--group":
+            groups.append(v)
+        else:
+            return None
+    return (base, groups) if base is not None else None
+
+
+def unknown_groups(wss, groups):
+    """The names of `groups` that no workspace's mutant groups have."""
+    known = {g for ws in wss for g in ws.mutant_groups}
+    return [g for g in groups if g not in known]
+
+
 def main(argv):
-    if len(argv) != 2 or argv[0] != "--base" or argv[1].startswith("-"):
-        print("mutants: usage: ./x mutants --base REF", file=sys.stderr)
+    parsed = parse_args(argv)
+    if parsed is None:
+        print(USAGE, file=sys.stderr)
         return 1
+    base, groups = parsed
     if not os.access(TOOL, os.X_OK):
         print(f"mutants: no {TOOL}; ./x tools installs it", file=sys.stderr)
         return 1
@@ -120,6 +148,9 @@ def main(argv):
         wss = [workspace.load(ROOT, d) for d in workspace.discover(ROOT)]
     except workspace.WorkspaceError as e:
         print(f"mutants: {e}", file=sys.stderr)
+        return 1
+    if unknown := unknown_groups(wss, groups):
+        print(f"mutants: no mutant group {', '.join(unknown)}", file=sys.stderr)
         return 1
     n_jobs, threads, line = jobs(os.cpu_count(), pathlib.Path("/proc/meminfo").read_text())
     print(line, flush=True)
@@ -139,12 +170,14 @@ def main(argv):
             if not (tmp / top).exists():
                 (tmp / top).symlink_to(ROOT / top, target_is_directory=True)
         env = {**env, "TMPDIR": str(ws_tmp)}
-        diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "--relative", argv[1]], cwd=cwd,
+        diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "--relative", base], cwd=cwd,
                               capture_output=True, text=True, timeout=600)
         if diff.returncode:
-            print(f"mutants: git diff {argv[1]} failed: {diff.stderr.strip()}", file=sys.stderr)
+            print(f"mutants: git diff {base} failed: {diff.stderr.strip()}", file=sys.stderr)
             return 1
         for group, spec in ws.mutant_groups.items():
+            if groups and group not in groups:
+                continue
             out = OUT / group
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir(parents=True)

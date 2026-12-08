@@ -101,5 +101,24 @@ class CopyTest(unittest.TestCase):
         self.assertFalse(os.path.isabs(env["CARGO_BUILD_TARGET_DIR"]))
 
 
+
+class ArgsTest(unittest.TestCase):
+    """`--base REF` and any number of `--group NAME`, in any order; without `--group` every group runs; a group no
+    workspace has is an error."""
+
+    def test_the_base_and_the_groups(self):
+        self.assertEqual(mutants.parse_args(["--base", "abc"]), ("abc", []))
+        self.assertEqual(mutants.parse_args(["--group", "a", "--base", "abc", "--group", "b"]), ("abc", ["a", "b"]))
+
+    def test_anything_else_is_the_usage(self):
+        for argv in ([], ["--base"], ["--base", "-x"], ["--group", "a"], ["--base", "a", "--base", "b"],
+                     ["--base", "a", "--group"], ["--base", "a", "--group", "--base"], ["--base", "a", "x", "y"]):
+            self.assertIsNone(mutants.parse_args(argv), argv)
+
+    def test_a_group_no_workspace_has_is_unknown(self):
+        wss = [mutants.workspace.load(mutants.ROOT, d) for d in ("", "hardware/fw")]
+        self.assertEqual(mutants.unknown_groups(wss, ["vectors-protocol", "vectors-oracle", "sim"]), [])
+        self.assertEqual(mutants.unknown_groups(wss, ["sim", "nope"]), ["nope"])
+
 if __name__ == "__main__":
     unittest.main()
