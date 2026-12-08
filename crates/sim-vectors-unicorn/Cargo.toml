@@ -4,6 +4,7 @@ description = "The Unicorn instruction oracle of sim-vectors and the binary that
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

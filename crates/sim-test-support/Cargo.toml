@@ -4,6 +4,7 @@ description = "The tests' support: the unit tests' watchdog, 300 ms of CPU and 3
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [lints]

@@ -16,7 +16,7 @@ crate = "serialport"
 allow = ["MPL-2.0"]
 
 [licenses.private]
-# The workspace's own crates are publish = false; their license is deferred like the simulator's (backlog A-license).
+# The workspace's own crates are AGPL-3.0-or-later (CONTRIBUTING.md); the allowlist is for dependencies.
 ignore = true
 
 [bans]

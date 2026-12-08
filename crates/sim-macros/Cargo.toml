@@ -4,6 +4,7 @@ description = "The macros of instruction descriptions: #[instruction] and #[enco
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

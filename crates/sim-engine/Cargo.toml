@@ -4,6 +4,7 @@ description = "The translator: an ISA's blocks compiled into x86-64 at their fir
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

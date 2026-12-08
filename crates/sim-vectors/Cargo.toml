@@ -4,6 +4,7 @@ description = "The ISA vector generator (tests/vectors/README.md): cases from si
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

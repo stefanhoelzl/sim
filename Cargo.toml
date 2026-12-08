@@ -8,6 +8,7 @@ members = ["crates/*"]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
+license = "AGPL-3.0-or-later"
 
 # The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py). Every member is
 # a host crate with tests. `sim` is the one mutant group, its own tests its test package (specs/architecture/testing.md

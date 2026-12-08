@@ -25,6 +25,7 @@ user docs are in `legacy/`, as reference only.
 | `specs/backlog/` | work no feature has taken, one file per milestone |
 | `specs/hardware/capture-queue.md` | chip behavior that waits for a capture on real hardware |
 | `FAILED_APPROACHES.md` | dead ends, with their reasons |
+| `LICENSE`, `CONTRIBUTING.md` | the license, AGPL-3.0-or-later; the terms of a contribution and of ported code |
 | `sources/manifest.toml` | the source documents (manuals, datasheets, errata), never PDFs in the repository |
 | `tools/` | the gate and the other tools that `x` runs |
 | `env/` | the pinned versions and the container that builds external tools |

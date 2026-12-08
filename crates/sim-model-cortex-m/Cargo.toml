@@ -4,6 +4,7 @@ description = "The Cortex-M33 implementation: its options, reset, the cost of ea
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [features]

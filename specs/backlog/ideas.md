@@ -32,7 +32,6 @@ when the human moves it under a goal milestone.
 ## Topic: users-and-api
 - `B-python-bindings` (hold: concept): Python bindings (PyO3) on the Rust API (legacy/specs/planned/usage.md)
 - `B-test-infra-api` (hold: concept): a test infrastructure API and report formats for firmware test users
-- `A-license` (hold: concept): license decision for the project's own crates (publish = false until then; port only from permissive sources; the root `deny.toml`)
 
 ## Topic: machine-control
 - `A-board-files` (hold: needs-design): component registry (decided: generated registration list, legacy/specs/planned/usage.md), derived serde Config, a TOML machine-description file, `sim run --machine` / `--gdb`; legacy's plan: archive/reviews/2026-10-30-machine-1b-plan.md at 922dd838 (human 2026-10-30, from A-machine-1b S8)

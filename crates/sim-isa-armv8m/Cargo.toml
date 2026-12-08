@@ -4,6 +4,7 @@ description = "The Armv8-M instruction set (T32, Mainline with the DSP extension
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]

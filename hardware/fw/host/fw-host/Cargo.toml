@@ -4,6 +4,7 @@ description = "The host side of the driver-module firmware: the bridge client ov
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [dependencies]
