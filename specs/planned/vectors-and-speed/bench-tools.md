@@ -151,14 +151,16 @@ in the median than the quiet ones), and no record refused them
 
 - **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores. Each gate
   holds over a sliding window of the last second, not over one sample:
-  - the other threads (neither the run's CPUs nor their SMT siblings), their busy time less the monitor's process's,
-    as a share of them: at most 8 %, so that the limit means the same on another machine;
   - the run's SMT siblings: at most 10 % of one CPU;
   - the clock of the run's CPUs, only in its window, from the go after the pause to the stop `2` (an idle CPU's
     clock is low, as at a start that waits for a debugger, and in the pause): at least 88 % of their
     `cpuinfo_max_freq`. It catches throttling, so no temperature stops a run; the run records its temperature.
 
   The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
+  No gate holds the other threads (neither the run's CPUs nor their SMT siblings): their load acts through the clock
+  and the siblings (decided by the human, 2026-12-08). One loaded thread of 12 changed nothing systematic; with 4,
+  the clock fell to about 4.1 GHz and the siblings got busy, both caught by their gates. The run records the other
+  threads' busy time, less the monitor's process's, as a share of them.
 - **Mains power:** a run starts only while a power supply of the type Mains is online, and the monitor stops a run
   that goes off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
@@ -191,5 +193,4 @@ in the median than the quiet ones), and no record refused them
   stale.
 
 The limits are constants in `tools/bench/core.py` and `tools/bench/reference.py`, each with its evidence from the
-probes in `bench/reference/reference.json`. The human set the gates' limits (2026-12-07); the other threads' limit
-is derived from the runs that passed the clock gate, so that the two gates do not count one effect twice.
+probes in `bench/reference/reference.json` and the controlled load test. The human set the gates' limits.

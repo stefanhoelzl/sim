@@ -29,10 +29,11 @@ NO_ASLR = ["setarch", "-R"]  # every measured process: no address randomization,
 SAMPLE_S = 0.1  # the monitor's period
 WINDOW_S = 1.0  # the sliding window of a gate: /proc/stat counts 10 ms ticks, so 1 s of 2 sibling CPUs is 1 % steps
 QUIET_S = 5.0  # the pre-check: every window of the last 5 s meets the load gates
-OTHERS_LIMIT = 8.0  # % of the other threads (those neither the run's CPUs nor their SMT siblings; 12 of 16 here), their
-#   busy time without the monitor's process. Among the 344 sim runs (quiet and busy) that passed CLOCK_SHARE and
-#   SIBLINGS_LIMIT, the median slowdown was +1.1 % at 0 to 2 %, +1.6 % at 2 to 4, +2.0 % at 4 to 6, +2.1 % at 6 to 8,
-#   +2.6 % at 8 to 10, +4.2 % at 10 to 15 (2 runs); none had more. 6 of 294 quiet sim runs are over 8 %.
+# No gate on the other threads (neither the run's CPUs nor their SMT siblings): their load acts through the clock and
+#   the siblings, which have gates of their own; the run records it (other_threads_percent). Evidence (2026-12-07,
+#   synthetic load on whole other threads, one round): 1 loaded thread changed nothing systematic (-9 to +1 %); with 4,
+#   the clock fell to about 4.1 GHz and the siblings got busy, both caught by their gates. Among the recorded sim runs
+#   that passed the clock and sibling gates, the slowdown rose by about 1 point from 0 to 6 % of the other threads.
 SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.7, 8 of 294 over 10; busy sim at 10 to
 #   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
 CLOCK_SHARE = 0.88  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4519 MHz). Busy sim at 4000 to 4300 MHz:
@@ -75,8 +76,8 @@ def on_mains(root=pathlib.Path("/")):
 
 class Monitor:
     """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
-    other threads' busy time less this process's own, as a share of them, the SMT siblings' of CPUS, the clock of CPUS
-    (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature. While a run
+    SMT siblings' busy time of CPUS (and records the other threads', less this process's own, as a share of them), the
+    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature. While a run
     is watched, the first gate exceeded kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of
     probe, time.monotonic, time.sleep."""
 
@@ -152,8 +153,6 @@ class Monitor:
         temperature), else the pre-check's (with the temperature, without the clock)."""
         if w.get("mains") is False:
             return "off mains power"
-        if w["other_threads_percent"] > OTHERS_LIMIT:
-            return f"other threads {w['other_threads_percent']:.1f} % over {WINDOW_S:g} s (limit {OTHERS_LIMIT:g} %)"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
             return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
         if run and w["clock_mhz"] is not None and self.max_mhz and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
@@ -188,7 +187,7 @@ class Monitor:
                 w = self.window(s)
                 if w and (why := self.exceeded({**w, "temperature": None, "clock_mhz": None}, run=False)):
                     return why
-            return self.exceeded({"other_threads_percent": 0, "siblings_percent": 0, "clock_mhz": None,
+            return self.exceeded({"siblings_percent": 0, "clock_mhz": None,
                                   "temperature": last.temperature}, run=False)
 
     def precheck(self, deadline):

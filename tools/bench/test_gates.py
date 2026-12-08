@@ -70,13 +70,15 @@ class GateTest(unittest.TestCase):
         self.assertEqual(seen["clock_mhz"], 4800)
         self.assertEqual(seen["temperature"], 80)
 
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
     def test_a_load_over_the_limit_kills_the_run_once(self):
         """Guards: a run on a busy machine recorded, or a run killed again after its first gate."""
-        kills, reason, _ = self.watched(Machine(), others=core.OTHERS_LIMIT / 100 * len(OTHERS) + 0.5)
+        kills, reason, _ = self.watched(Machine(), siblings=core.SIBLINGS_LIMIT / 100 + 0.5)
         self.assertEqual(len(kills), 1)
-        self.assertIn("other threads", reason)
+        self.assertIn("SMT siblings", reason)
         self.assertLess(kills[0], 7.0 + 1.0)  # within the first window
 
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
     def test_a_gate_holds_over_the_window_not_over_one_sample(self):
         """Guards: a short spike (one sample at 5 times the limit, half the limit over a 1 s window) killing a good run."""
         machine = Machine()
@@ -84,15 +86,18 @@ class GateTest(unittest.TestCase):
         run_for(m, machine, 7.0)
         m.watch(lambda: kills.append(machine.t))
         m.timed()  # the window's go
-        machine.others = 5 * core.OTHERS_LIMIT / 100 * len(OTHERS)
+        machine.siblings = 5 * core.SIBLINGS_LIMIT / 100
         run_for(m, machine, core.SAMPLE_S)
-        machine.others = 0.2
+        machine.siblings = 0.0
         run_for(m, machine, 2.0)
         self.assertEqual((kills, m.unwatch()[0]), ([], None))
 
-    def test_the_monitor_s_own_time_is_not_the_other_cpus(self):
-        kills, reason, _ = self.watched(Machine(), own=3.0)
+    def test_the_other_threads_load_stops_no_run_and_is_recorded_without_the_monitor(self):
+        """Guards: a gate on the other threads (the human's decision: none), or the monitor's own time recorded as
+        theirs."""
+        kills, reason, seen = self.watched(Machine(), others=len(OTHERS) * 0.9, own=3.0)
         self.assertEqual((kills, reason), ([], None))
+        self.assertAlmostEqual(seen["other_threads_percent"], 90, delta=1)
 
     @unittest.skipUnless(SIBLINGS, "no SMT sibling")
     def test_a_busy_sibling_kills_the_run(self):
@@ -192,14 +197,15 @@ class GateTest(unittest.TestCase):
 
 
 class PrecheckTest(unittest.TestCase):
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
     def test_it_waits_for_the_quiet_window_and_the_margin(self):
         """Guards: a run started right after a load, or hot, or with too short a history."""
         machine = Machine()
         m = monitor(machine)
         self.assertGreaterEqual(m.precheck(None), core.QUIET_S + core.WINDOW_S)  # the history first
-        machine.others = 3.0
+        machine.siblings = 1.0
         run_for(m, machine, 3.0)
-        machine.others = 0.2
+        machine.siblings = 0.0
         waited = m.precheck(None)
         self.assertGreater(waited, core.QUIET_S - 1.5)
         machine.temperature = core.TEMPERATURE_START + 1
@@ -273,15 +279,16 @@ class RunTest(Work):
         self.assertEqual(len(cpus), 1)
         self.assertNotIn(cpus[0], {CPU, *SIBLINGS})
 
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
     def test_a_gate_exceeded_kills_the_run_by_its_pid(self):
         """Guards: a run on a busy machine measured to its end and recorded."""
         machine = Machine()
-        machine.others = 9.0
+        machine.siblings = 1.0
         start = time.monotonic()
         with self.assertRaises(core.GateExceeded) as e:
             self.run_stub(self.started(machine), 20)
         self.assertLess(time.monotonic() - start, 5)
-        self.assertIn("embench-crc32: other threads", str(e.exception))
+        self.assertIn("embench-crc32: SMT siblings", str(e.exception))
 
     def test_a_gate_kills_no_reaped_process(self):
         """Guards: a gate's SIGKILL of a pid reaped by the run's poll, which may be another process's by then."""
@@ -331,7 +338,7 @@ class Fake:
             self.clock.t += 60
         if self.fails.get((s, b), 0):
             self.fails[s, b] -= 1
-            raise core.GateExceeded(f"{b}: other threads 25.0 % over 1 s (limit 8 %)")
+            raise core.GateExceeded(f"{b}: SMT siblings 25 % over 1 s (limit 10 %)")
         t = self.times.get((s, b), [2.0 if s == "sim" else 4.0])
         return {**run_of(t[min(len(t) - 1, self.runs.count((s, b)) - 1)]), "gates": {"other_threads_percent": 2.0}}
 
@@ -362,7 +369,7 @@ class AttemptTest(Work):
         self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 1)
         run = self.stored()["qemu", "embench-crc32"]["runs"]
         self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"other_threads_percent": 2.0})])
-        self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: other threads", out)
+        self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: SMT siblings", out)
 
     def test_a_combination_is_tried_until_the_timeout_and_the_rest_are_named(self):
         """Guards: a combination given up before the timeout, one recorded from a failed run, the accepted ones lost,
@@ -374,7 +381,7 @@ class AttemptTest(Work):
         self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 7)  # from 180 s to 600 s, 60 s each
         self.assertEqual(len(fake.runs), 10)
         self.assertEqual(error, "7 of 10 combinations not accepted within the timeout, nothing recorded for them")
-        self.assertIn("not accepted: embench-crc32 renode: embench-crc32: other threads 25.0 % over 1 s (limit 8 %) "
+        self.assertIn("not accepted: embench-crc32 renode: embench-crc32: SMT siblings 25 % over 1 s (limit 10 %) "
                       "(7 attempts)", out)
         self.assertIn("not accepted: embench-edn sim: the overall timeout, not started (0 attempts)", out)
         self.assertEqual(set(self.stored()), {(s, "embench-crc32") for s in ("sim", "qemu", "qemu-icount")})
