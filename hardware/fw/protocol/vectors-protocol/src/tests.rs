@@ -272,3 +272,66 @@ fn the_mode_word_0_is_halting_and_a_filler_keeps_its_pattern() {
     let p = record().pattern;
     assert_eq!(Filler::new(p).pattern(), p);
 }
+
+/// The batch's records fill the space from the first record to the outcome records, exactly: 2046 of 128 bytes; the compared
+/// span is the data and stack windows, 0x5000 bytes, whose words the shadow holds below the runner's counters.
+#[test]
+fn the_records_and_the_compared_span_fit_their_areas() {
+    assert_eq!(map::MAX_INPUTS, 2046);
+    assert_eq!(map::INPUTS + map::MAX_INPUTS * RECORD_BYTES, map::OUT);
+    assert_eq!(COMPARED_WORDS, 0x1400);
+    assert_eq!(
+        4 * u32::try_from(COMPARED_WORDS).unwrap(),
+        layout::STACK_TOP - layout::DATA
+    );
+    assert!(map::SHADOW + 4 * u32::try_from(COMPARED_WORDS).unwrap() <= map::STATS);
+}
+
+/// The mode word's options are bits of their own above the mode's byte: the mode reads through them.
+#[test]
+fn the_options_are_bits_above_the_mode() {
+    assert_eq!((NO_CLOSE, BKPT_IN_HARDFAULT), (0x100, 0x200));
+    for o in [NO_CLOSE, BKPT_IN_HARDFAULT, NO_CLOSE | BKPT_IN_HARDFAULT] {
+        assert_eq!(Mode::of(Mode::Bkpt as u32 | o), Some(Mode::Bkpt));
+    }
+}
+
+/// Outcome records are empty until a word is pushed.
+#[test]
+fn outcome_records_are_empty_until_a_push() {
+    let mut words = [0u32; 2];
+    let mut out = Out::new(&mut words, 0);
+    assert!(out.is_empty());
+    out.push(7).unwrap();
+    assert!(!out.is_empty());
+    assert!(!Out::new(&mut [0u32; 2], 1).is_empty());
+}
+
+/// The compare takes each group of four words its `equal` names equal as unchanged, and skips them; a changed byte at
+/// the end of an excluded span is outside it.
+#[test]
+fn the_compare_trusts_its_equal_and_an_exclusion_ends_before_its_end() {
+    let lo = layout::DATA;
+    let base = [0u32; 8];
+    let mut cur = base;
+    cur[0] = 0xFF;
+    cur[5] = 0xFF;
+    let mut words = [0u32; 4];
+    let mut out = Out::new(&mut words, 0);
+    let first_four = |a: &[u32], _: &[u32]| a.len().min(4);
+    let n = compare((&mut cur, &base), lo, &[], &first_four, &mut out).unwrap();
+    assert_eq!((n, words[0]), (1, (lo + 20 - 0x2000_0000) << 8 | 0xFF));
+    let mut cur = base;
+    cur[1] = 0xFF;
+    let mut words = [0u32; 4];
+    let mut out = Out::new(&mut words, 0);
+    let n = compare(
+        (&mut cur, &base),
+        lo,
+        &[(lo, lo + 4)],
+        &equal_words,
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!((n, words[0]), (1, (lo + 4 - 0x2000_0000) << 8 | 0xFF));
+}
