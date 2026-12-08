@@ -79,6 +79,14 @@ def links(ws):
     return sorted({pathlib.PurePosixPath(p).parts[0] for p in ws.outside})
 
 
+def copy_env(env):
+    """ENV of a cargo-mutants run: each copy builds in its own target directory, target/native below the copy's
+    workspace, a relative path cargo takes from the directory it runs in. A workspace below the root has no
+    .cargo/config.toml of its own; its copy finds the root's above target/mutants/tmp, whose target-dir is the source
+    tree's, where every copy would build and test the source tree's binaries (the fw groups' mutants all ran there)."""
+    return {**env, "CARGO_BUILD_TARGET_DIR": "target/native"}
+
+
 def jobs(cores, meminfo_text):
     """(jobs, test threads of each job, the run's first line) of a machine with CORES (os.cpu_count()) and
     /proc/meminfo's MEMINFO_TEXT, read once at the run's start. Half the cores, since a mutant's build is mostly one
@@ -171,7 +179,7 @@ def main(argv):
                          *(a for c in spec["test_packages"] for a in ("--test-package", c)),
                          "--test-tool", "nextest", f"--cargo-test-arg=--test-threads={threads}"]
             with open(out / "console.log", "w") as log:
-                code = subprocess.run(argv_tool, cwd=cwd, env=env,
+                code = subprocess.run(argv_tool, cwd=cwd, env=copy_env(env),
                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
             outcomes_file = out / "mutants.out/outcomes.json"
             outcomes = json.loads(outcomes_file.read_text()) if outcomes_file.is_file() else {}

@@ -93,5 +93,13 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(os.path.normpath(copy / "../../crates"), "/t/crates")
 
 
+    def test_each_copy_builds_in_its_own_target(self):
+        # A relative target directory, which cargo takes from each copy's own directory, over the root's config,
+        # whose target-dir is the source tree's.
+        env = mutants.copy_env({"PATH": "/bin"})
+        self.assertEqual(env, {"PATH": "/bin", "CARGO_BUILD_TARGET_DIR": "target/native"})
+        self.assertFalse(os.path.isabs(env["CARGO_BUILD_TARGET_DIR"]))
+
+
 if __name__ == "__main__":
     unittest.main()
