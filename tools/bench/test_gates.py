@@ -213,22 +213,26 @@ class PrecheckTest(unittest.TestCase):
         machine.mains = False
         m = monitor(machine)
         with self.assertRaises(core.GateExceeded) as e:
-            m.precheck(None)
-        self.assertIn("off mains power", str(e.exception))
+            m.precheck(60.0)
+        self.assertEqual(str(e.exception), "the overall timeout, not quiet: off mains power")
         m.sleep = lambda dt: (machine.advance(dt), m.sample(),
                               setattr(machine, "mains", True) if machine.t > 70 else None)
         self.assertGreater(m.precheck(None), core.QUIET_S)  # the whole window on mains again
 
-    def test_it_fails_after_the_wait_limit_or_at_the_deadline(self):
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
+    def test_it_waits_without_a_limit_of_its_own_until_the_deadline(self):
+        """Guards: a combination given up while it waits for a quiet machine, before the overall timeout."""
         machine = Machine()
-        machine.others = 3.0
+        machine.siblings = 1.0
         m = monitor(machine)
-        with self.assertRaises(core.GateExceeded) as e:
-            m.precheck(None)
-        self.assertIn(f"not quiet within {core.WAIT_LIMIT_S} s: other threads", str(e.exception))
+        m.sleep = lambda dt: (machine.advance(dt), m.sample(),
+                              setattr(machine, "siblings", 0.0) if machine.t > 600 else None)
+        self.assertGreater(m.precheck(None), 600)
+        m.sleep, machine.siblings = lambda dt: (machine.advance(dt), m.sample()), 1.0
+        run_for(m, machine, 2.0)
         with self.assertRaises(core.GateExceeded) as e:
             m.precheck(machine.t + 1)
-        self.assertEqual(str(e.exception), "the overall timeout")
+        self.assertIn("the overall timeout, not quiet: SMT siblings", str(e.exception))
 
 
 class RunTest(Work):

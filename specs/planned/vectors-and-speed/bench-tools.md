@@ -163,7 +163,7 @@ in the median than the quiet ones), and no record refused them
   that goes off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
 - **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
-  the temperature is under 90 °C. It waits at most 60 s; then the attempt fails.
+  the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout ends it.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
   The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
   saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
