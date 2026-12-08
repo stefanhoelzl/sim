@@ -303,6 +303,28 @@ class RunTest(Work):
             core.kill_groups([live])
             live.wait()
 
+    def test_the_watch_ends_before_the_peak_memory_is_read(self):
+        """Guards: a gate's kill at the window's end reported as a gone process (not a gate: not tried again)."""
+        m = self.started(Machine())
+        order = []
+        real = core.peak_memory
+
+        def peak(pid, benchmark):
+            order.append(("peak", m.kill is None))
+            return real(pid, benchmark)
+        with mock.patch.object(core, "peak_memory", peak):
+            self.run_stub(m, 0.1)
+        self.assertEqual(order, [("peak", True)])  # unwatched: no gate kills it any more
+
+    @unittest.skipUnless(SIBLINGS, "no SMT sibling")
+    def test_a_gate_at_the_window_s_end_is_a_gate(self):
+        machine = Machine()
+        m = self.started(machine)
+        with mock.patch.object(core, "peak_memory", side_effect=AssertionError("read after a gate")):
+            machine.siblings = 1.0
+            with self.assertRaises(core.GateExceeded):
+                self.run_stub(m, 0.0)
+
     def test_the_go_of_the_stop_1_waits_the_pause_outside_the_window(self):
         """Guards: no idle before the window (a host predictor state carried in), or the idle timed in the window."""
         start = time.monotonic()

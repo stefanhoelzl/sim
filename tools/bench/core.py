@@ -380,11 +380,13 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 elif stops[-1] == "2":
                     times["2"] = at
                     ticks["2"] = cpu_ticks()
-                    result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus),
-                                  memory=peak_memory(proc.pid, benchmark))
-                    if monitor:
+                    if monitor:  # the watch ends before the peak memory: a gate's kill is its reason, not a gone process
                         monitor.sample()  # the window's end: a run shorter than a sample has one
                         gated = monitor.unwatch()
+                        if gated[0]:
+                            break
+                    result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus),
+                                  memory=peak_memory(proc.pid, benchmark))
                 os.write(fds["go"], b"g")
             if monitor and gated is None:
                 gated = monitor.unwatch()  # before the wait reaps: no gate kills a reaped pid
