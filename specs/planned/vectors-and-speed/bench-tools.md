@@ -179,6 +179,10 @@ in the median than the quiet ones), and no record refused them
 - **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is killed.
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
   cut counts; one never started has 0), and exits 1.
+- **The run's cores** (decided by the human, 2026-12-08): the two physical cores that amd_pstate's preferred-core
+  ranking (`cpufreq/amd_pstate_prefcore_ranking`) puts highest, the cores that boost highest; core 0 only if needed;
+  the monitor on a CPU outside them. On the author's Ryzen 7 7840U these are CPUs 6 and 10 (ranking 232). Without
+  the ranking files, the highest-numbered cores, as before.
 - **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.
 - **A pause before the window** (decided by the human, 2026-12-08): at the stop `1` of every simulator, `measure()`
   sleeps 50 ms (`PAUSE_S`) before its go, and the window's clock starts at the go. Why: a run's window was fast or

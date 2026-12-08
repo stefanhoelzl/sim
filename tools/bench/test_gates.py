@@ -287,6 +287,33 @@ class RunTest(Work):
         return core.measure(argv, self.dir / "run", benchmark="embench-crc32", cpus=[CPU], iterations=10, monitor=m)
 
     @unittest.skipUnless(len(os.sched_getaffinity(0)) > 1 + len(SIBLINGS), "no CPU outside the run's core")
+    def test_the_run_s_cores_are_the_highest_ranked(self):
+        """Guards: a run on cores that boost lower than the best, or on core 0 while others are free."""
+        root = self.dir / "root"
+        cpus = sorted(os.sched_getaffinity(0))
+        cores = sorted({min(core.thread_siblings(c)) for c in cpus})
+        if len(cores) < 4:
+            self.skipTest("fewer than 4 physical cores")
+
+        def fake(ranking):
+            for c in cpus:
+                d = root / f"sys/devices/system/cpu/cpu{c}"
+                (d / "topology").mkdir(parents=True, exist_ok=True)
+                (d / "topology/thread_siblings_list").write_text(
+                    pathlib.Path(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list").read_text())
+                (d / "cpufreq").mkdir(exist_ok=True)
+                f = d / "cpufreq/amd_pstate_prefcore_ranking"
+                if ranking is None:
+                    f.unlink(missing_ok=True)
+                else:
+                    f.write_text(f"{ranking.get(min(core.thread_siblings(c)), 100)}\n")
+        fake({cores[0]: 250, cores[1]: 240, cores[2]: 240})
+        self.assertEqual(core.choose_cpus(2, root), [cores[1], cores[2]] if cores[0] == 0 else [cores[0], cores[2]])
+        fake({cores[1]: 240, cores[2]: 230})
+        self.assertEqual(core.choose_cpus(2, root), [cores[1], cores[2]])
+        fake(None)  # no ranking: the highest-numbered, as before
+        self.assertEqual(core.choose_cpus(2, root), cores[-2:])
+
     def test_the_monitor_runs_outside_the_runs_cores(self):
         """Guards: the monitor's process on a run's core or its sibling, where it slows the run it measures."""
         r, w = os.pipe()
