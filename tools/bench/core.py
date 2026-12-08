@@ -47,6 +47,10 @@ TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quie
 # Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
+PROFILE = "performance"  # the ACPI platform profile a command needs (the human's, 2026-12-08): reference.py fails
+#   before it builds anything otherwise, and the monitor stops a run whose profile changes (any window). Only root sets
+#   it, so the tool checks it; a machine without the file passes. Why: the profile sets the EPP and the clock policy,
+#   which the machine key records only afterward.
 
 
 class GateExceeded(RunFailed):
@@ -54,16 +58,32 @@ class GateExceeded(RunFailed):
 
 
 class Sample:
-    def __init__(self, t, ticks, own, temperature, clock, mains, watched):
-        self.t, self.ticks, self.own, self.temperature, self.clock, self.mains, self.watched = \
-            t, ticks, own, temperature, clock, mains, watched
+    def __init__(self, t, ticks, own, temperature, clock, mains, profile, watched):
+        self.t, self.ticks, self.own, self.temperature, self.clock, self.mains, self.profile, self.watched = \
+            t, ticks, own, temperature, clock, mains, profile, watched
 
 
 def probe(cpus):
-    """(busy ticks per CPU, this process's own CPU time in ticks, temperature, clock of CPUS, on_mains()) now."""
+    """(busy ticks per CPU, this process's own CPU time in ticks, temperature, clock of CPUS, on_mains(),
+    platform_profile()) now."""
     own = os.times()
     return (cpu_ticks(), (own.user + own.system) * os.sysconf("SC_CLK_TCK"), temperature(), clock_mhz(cpus),
-            on_mains())
+            on_mains(), platform_profile())
+
+
+def platform_profile(root=pathlib.Path("/")):
+    """ROOT's ACPI platform profile, or None on a machine without one."""
+    path = root / "sys/firmware/acpi/platform_profile"
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def require_performance(root=pathlib.Path("/")):
+    """BenchError unless ROOT's platform profile is PROFILE or absent: the tool can only check it (root sets it)."""
+    if (found := platform_profile(root)) not in (None, PROFILE):
+        raise BenchError(f"the platform profile is {found!r}, not {PROFILE!r}; set it (as root) and run again")
 
 
 def on_mains(root=pathlib.Path("/")):
@@ -142,7 +162,8 @@ class Monitor:
         run = end.watched
         clocks = [s.clock for s in within[1:] if run is not None and s.watched == run and s.clock is not None]
         mains = [s.mains for s in within if s.mains is not None]
-        return {"mains": all(mains) if mains else None,
+        other = [s.profile for s in within if s.profile not in (None, PROFILE)]
+        return {"mains": all(mains) if mains else None, "profile": other[-1] if other else None,
                 "other_threads_percent": share(others, end.own - first.own) / max(1, len(others)),
                 "siblings_percent": share(self.siblings),
                 "temperature": sum(temperatures) / len(temperatures) if temperatures else None,
@@ -153,6 +174,8 @@ class Monitor:
         temperature), else the pre-check's (with the temperature, without the clock)."""
         if w.get("mains") is False:
             return "off mains power"
+        if w.get("profile"):
+            return f"the platform profile is {w['profile']!r}, not {PROFILE!r}"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
             return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
         if run and w["clock_mhz"] is not None and self.max_mhz and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:

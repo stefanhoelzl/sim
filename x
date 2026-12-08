@@ -17,7 +17,8 @@
                                        factor (~) scaled from the last measured one; --write writes the file, which
                                        the gate checks; any load
   ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
-                                       machine: runs the entries of bench/reference/reference.json that are missing or
+                                       machine on mains power with the platform profile performance (checked, not
+                                       set): runs the entries of bench/reference/reference.json that are missing or
                                        stale, each tried until one run passes the sibling and clock gates (written at
                                        once), and shows the ratios (tools/bench/reference.py; commit it); --timeout
                                        MIN (default 60) alone ends the attempts after gates (another failure ends its
