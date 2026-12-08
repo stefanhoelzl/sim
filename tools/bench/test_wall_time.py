@@ -356,7 +356,7 @@ class CommandTest(Work):
         self.failing = failing
         with self.assertRaises(common.BenchError):
             self.command("--timeout", "1")
-        self.assertEqual(self.runs.count(failing), 6)  # tried until the timeout
+        self.assertEqual(self.runs.count(failing), 1)  # a wrong verdict (stops 12f): not a gate, not tried again
         self.assertNotIn(failing, self.stored())
         self.failing = None
         self.command()
