@@ -194,7 +194,7 @@ fn a_read_callback_that_changes_translated_bytes_discards_the_code() {
         RunEnd::Breakpoint { pc: BASE + 4 }
     );
     assert_eq!((core.state.r[0], core.state.r[1]), (7, 0));
-    assert_eq!(stats(&translator).flushes, flushes + 1);
+    assert_eq!(stats(&translator).flushes, flushes + 2);
 }
 
 /// The run of `LDR r1, [r2]` (T1, §C2.4.78), `MOVS r0, #1` (T1, §C2.4.119), and BKPT from the device's start, r2
@@ -226,7 +226,7 @@ fn halfword(core: &Core<Armv8m, Bus<OneDevice>>, offset: usize) -> u16 {
 fn a_split_load_whose_read_callback_changes_translated_bytes_discards_the_code() {
     let (end, core, flushes) = load(BASE + 0x39);
     assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 4 });
-    assert_eq!((core.state.r[0], core.state.r[1], flushes), (7, 0, 1));
+    assert_eq!((core.state.r[0], core.state.r[1], flushes), (7, 0, 2));
 }
 
 /// Loads of the same form that change no translated code: of the device's bytes, of a register whose read callback
@@ -244,7 +244,7 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
         assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 4 }, "{label}");
         assert_eq!(
             (core.state.r[0], core.state.r[1], flushes),
-            (1, loaded, 0),
+            (1, loaded, 1),
             "{label}"
         );
         assert_eq!(
@@ -272,7 +272,7 @@ fn a_split_load_past_the_device_faults_at_its_second_transfer() {
         addr: BASE + 0x3E,
         access: AccessKind::Read,
     };
-    assert_eq!((end, flushes), (RunEnd::Fault { pc: BASE, fault }, 0));
+    assert_eq!((end, flushes), (RunEnd::Fault { pc: BASE, fault }, 1));
 }
 
 /// A plain store into the translated code, outside the registers, changes it: the transfer's bytes are its change.

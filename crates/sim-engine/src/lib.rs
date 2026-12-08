@@ -91,6 +91,7 @@ use arena::Arena;
 use boundaries::{Boundaries, Inside};
 use cache::{Span, TranslationCache};
 use code::{Code, CodeKey, Fetching};
+use map::Map;
 use native::{Chipset, CodeStack, Entry};
 use stubs::Stubs;
 
@@ -439,11 +440,13 @@ struct Engine<I: Translate> {
     stats: Stats,
     /// The access of each form the code calls, the helpers of the translator's chip type, and its map.
     chipset: Chipset,
-    /// The core, the key of its code, and the blocks compiled at the last refresh of the map's words: a core whose bus
-    /// changed has a fresh key, and only a translation lowers a write limit.
-    refreshed: Option<(CodeKey, usize, u64)>,
+    /// The key of the core's code and the core at the last refresh of the map's words: a core whose bus changed has a
+    /// fresh key.
+    refreshed: Option<(CodeKey, usize)>,
     /// The offset in the arena of the routines' table, once the stubs and the routines are written.
     table: usize,
+    /// The write limits the translator's code holds, and where they lie in the routines.
+    limits: Limits,
     isa: PhantomData<fn() -> I>,
 }
 
@@ -456,6 +459,7 @@ impl<I: Translate> Engine<I> {
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
             .and_then(|made| tables(bytes, kept).map(|tables| (made, tables)))
             .map(|((arena, stack), (cache, kept))| Self {
+                limits: Limits::new(chipset.map.len()),
                 stack,
                 code: None,
                 arena,
@@ -496,6 +500,8 @@ impl<I: Translate> Engine<I> {
             let base = self.arena.base() + at;
             self.stack.context_mut().routines = routines.entries.map(|entry| (base + entry) as u64);
             self.table = at + routines.table;
+            self.limits.routines = Some(at);
+            self.rewrite_routines();
         }
         self.arena.fix();
         self.stop = stubs.stop;
@@ -528,7 +534,6 @@ impl<I: Translate> Engine<I> {
                 read: core::array::from_fn(native::routine_at),
                 write: core::array::from_fn(|w| native::routine_at(3 + w)),
             }),
-            region: native::REGION,
         }
     }
 
@@ -544,17 +549,63 @@ impl<I: Translate> Engine<I> {
     }
 
     /// The key check, at every return to Rust: the cache takes the key of `core`'s code, at the first run
-    /// without a flush, else after a flush where it held another.
+    /// without a flush, else after a flush where it held another; with the key it takes the core's write limits and
+    /// patches the routines' immediates ([`Engine::relimit`]), a site of `write-below-code`
+    /// (specs/planned/memory-access/site-layout.md, "Invariants").
     fn check(&mut self, core: &Core<I, dyn BusCode>) {
         let key = core.code.key();
         match self.code {
-            Some(held) if held == key => {}
-            Some(_) => {
-                self.flush();
-                self.code = Some(key);
-            }
-            None => self.code = Some(key),
+            Some(held) if held == key => return,
+            Some(_) => self.flush(),
+            None => {}
         }
+        self.code = Some(key);
+        self.relimit(&core.code);
+    }
+
+    /// Takes the write limits of `code`, the core's, at a key the cache takes: another translator's lowering, or
+    /// another core, may have moved them (`write-below-code`). Where they changed, the block's are set before the next
+    /// translation and the routines' patched.
+    fn relimit(&mut self, code: &Code) {
+        if self.limits.take(&self.chipset.map, code) {
+            self.rewrite_routines();
+        }
+    }
+
+    /// Writes the routines' write limits, the immediates of their stores' leaves, from the limits the code holds.
+    fn rewrite_routines(&mut self) {
+        let (Some(at), Some(routines)) = (self.limits.routines, &self.chipset.routines) else {
+            return;
+        };
+        let memories = self.chipset.map.memories.len();
+        for imm in &routines.imms {
+            let limit = self.limits.held[memories + imm.range][imm.width];
+            self.arena
+                .memory()
+                .write(at + imm.at, limit.to_le_bytes().into_iter());
+        }
+    }
+
+    /// Writes the block at `key` into `out`, or its first `count` instructions, with the write limits the code holds,
+    /// then folds its fetches into the core's hulls. Where a hull grew and a limit falls, it lowers it: a fresh code
+    /// key, whose check flushes the cache, counted, and takes the new limits; then it writes the block again, whose
+    /// fetches grow no hull (site-layout.md, "Lowering").
+    fn translate(
+        &mut self,
+        core: &mut Core<I, dyn BusCode>,
+        out: &mut BlockOut,
+        key: BlockKey,
+        count: Option<NonZeroUsize>,
+    ) -> Result<(), Fault> {
+        self.limits.set(out, self.chipset.map.memories.len());
+        Self::write(core, out, key, count)?;
+        if !core.code.fold() || !self.limits.falls(&self.chipset.map, &core.code) {
+            return Ok(());
+        }
+        core.code.lowered();
+        self.check(core);
+        self.limits.set(out, self.chipset.map.memories.len());
+        Self::write(core, out, key, count)
     }
 
     /// The block every block is written into, made at the first run.
@@ -574,7 +625,7 @@ impl<I: Translate> Engine<I> {
         if let Some(at) = self.cache.get(key) {
             return Ok(at);
         }
-        Self::write(core, out, key, None)?;
+        self.translate(core, out, key, None)?;
         let start = self.place(out, out.boundaries().len());
         self.boundaries.push(start, out);
         let at = self.arena.base() + start;
@@ -668,17 +719,19 @@ impl<I: Translate> Engine<I> {
         span: Span,
         entry: *const u8,
     ) -> Result<(At, Option<Placed>), Fault> {
-        Self::write(core, out, span.key, Some(span.count)).map(|()| {
-            let end = self.arena.end();
-            let start = self.place(out, 0);
-            let kept = !self.kept.is_full() && self.kept.insert(span, self.arena.base() + start);
-            if kept {
-                self.boundaries.push_entered(start, out);
-            }
-            let past = self.arena.base() + start + out.entry() as usize;
-            let at = At::new(entry, past, out.max().get());
-            (at, (!kept).then_some(Placed { start, end }))
-        })
+        self.translate(core, out, span.key, Some(span.count))
+            .map(|()| {
+                let end = self.arena.end();
+                let start = self.place(out, 0);
+                let kept =
+                    !self.kept.is_full() && self.kept.insert(span, self.arena.base() + start);
+                if kept {
+                    self.boundaries.push_entered(start, out);
+                }
+                let past = self.arena.base() + start + out.entry() as usize;
+                let at = At::new(entry, past, out.max().get());
+                (at, (!kept).then_some(Placed { start, end }))
+            })
     }
 
     /// Runs `core` with the code written into `out`, entered through the stub at `entry`: the key check first, at the
@@ -770,13 +823,10 @@ impl<I: Translate> Engine<I> {
         // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
         // the ISA and the chip type of the engine's access, without its type.
         context.space = native::bus_of(&raw mut *core);
-        let seen = (key, context.space.addr(), self.stats.blocks);
+        let seen = (key, context.space.addr());
         if self.refreshed != Some(seen) {
-            let all = self
-                .refreshed
-                .is_none_or(|(key, space, _)| (key, space) != (seen.0, seen.1));
             let table = (self.arena.memory(), self.table);
-            self.chipset.refresh(&mut self.stack, table, all);
+            self.chipset.refresh(&mut self.stack, table);
             self.refreshed = Some(seen);
         }
         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
@@ -984,6 +1034,61 @@ impl At {
             stub,
             code,
             charged,
+        }
+    }
+}
+
+/// The write limits the translator's code holds (`write-below-code`, site-layout.md): per range of the map, the
+/// memories then the small ranges, per width; whether the block's are older; and the offset of the routines in the
+/// arena, once written. Every vector holds room for every range from the start, so that taking limits allocates
+/// nothing.
+#[derive(Debug)]
+struct Limits {
+    held: Vec<[u32; 3]>,
+    /// The limits of the core's code as last computed, compared with `held`.
+    next: Vec<[u32; 3]>,
+    /// Whether the block's write limits are older than `held`.
+    stale: bool,
+    routines: Option<usize>,
+}
+
+impl Limits {
+    /// No write limit, 0 for each of `ranges` ranges, which the code is written with before the first key check.
+    fn new(ranges: usize) -> Self {
+        Self {
+            held: vec![[0; 3]; ranges],
+            next: Vec::with_capacity(ranges),
+            stale: false,
+            routines: None,
+        }
+    }
+
+    /// Takes the limits of `code` in `map`; whether they changed.
+    fn take(&mut self, map: &Map, code: &Code) -> bool {
+        map.write_limits(code, &mut self.next);
+        let changed = self.next != self.held;
+        if changed {
+            core::mem::swap(&mut self.held, &mut self.next);
+            self.stale = true;
+        }
+        changed
+    }
+
+    /// Whether a limit of `code` in `map` lies below the one held: the core's code grew below it.
+    fn falls(&mut self, map: &Map, code: &Code) -> bool {
+        map.write_limits(code, &mut self.next);
+        self.next
+            .iter()
+            .flatten()
+            .zip(self.held.iter().flatten())
+            .any(|(next, held)| next < held)
+    }
+
+    /// Sets the memories' limits, the first `memories`, into the block `out` where they are newer than its own.
+    fn set(&mut self, out: &mut BlockOut, memories: usize) {
+        if self.stale {
+            out.set_write_limits(&self.held[..memories]);
+            self.stale = false;
         }
     }
 }

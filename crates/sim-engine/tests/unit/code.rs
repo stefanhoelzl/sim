@@ -206,8 +206,9 @@ fn an_stm_whose_first_store_changes_code_writes_all_its_registers_first() {
     assert_eq!(s.pc, RAM + 14);
 }
 
-/// The first run takes the core's key; each pass of [`NEXT`] writes into the translated code and flushes once, the
-/// pass that writes the bytes there too: the core keeps no rule of the same bytes (study codetrack).
+/// The first run takes the core's key, and its first translation lowers the RAM's write limit, one flush; each pass of
+/// [`NEXT`] writes into the translated code and flushes once, the pass that writes the bytes there too: the core keeps
+/// no rule of the same bytes (study codetrack).
 #[test]
 fn each_write_into_translated_code_flushes_once_whatever_its_bytes() {
     let mut translator = Translator::new().expect("the translator builds");
@@ -218,10 +219,10 @@ fn each_write_into_translated_code_flushes_once_whatever_its_bytes() {
         RunEnd::BudgetSpent
     );
     assert_eq!((core.state.pc, core.state.r[5]), (RAM, 1));
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(stats(&translator).flushes, 2);
     let end = run_to_bkpt(&mut translator, &mut core, [10_000]);
     assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 14 });
-    assert_eq!(stats(&translator).flushes, 3);
+    assert_eq!(stats(&translator).flushes, 4);
 }
 
 /// `MOVS r0, #1`; `MOVS r1, #2` and `MOVS r0, #3`; `MOVS r1, #4` (T1, §C2.4.119), each with `B .`: two codes.
@@ -240,17 +241,19 @@ fn ran(
 }
 
 /// A core of other code at the same addresses through one translator runs its own code: its key flushes the first
-/// core's blocks, with no full arena; so does a clone's, while a core run on takes none.
+/// core's blocks, with no full arena; so does a clone's, while a core run on takes none. Each core, the first, the
+/// other, and the clone, lowers the RAM's write limit at its first translation, since its hulls start empty: one flush
+/// more each.
 #[test]
-fn a_core_of_other_code_or_a_clone_flushes_the_cache_once() {
+fn a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowering() {
     let mut translator = with_arena(1 << 20).expect("a translator with a 1 MiB arena builds");
     let mut first = core(&FIRST, &[], 48);
-    assert_eq!(ran(&mut translator, &mut first, 3), (1, 2, 0));
-    assert_eq!(ran(&mut translator, &mut first, 500), (1, 2, 0));
+    assert_eq!(ran(&mut translator, &mut first, 3), (1, 2, 1));
+    assert_eq!(ran(&mut translator, &mut first, 500), (1, 2, 1));
     let mut second = core(&SECOND, &[], 48);
-    assert_eq!(ran(&mut translator, &mut second, 3), (3, 4, 1));
+    assert_eq!(ran(&mut translator, &mut second, 3), (3, 4, 3));
     let (mut clone, mut alone) = (second.clone(), second.clone());
-    assert_eq!(ran(&mut translator, &mut clone, 500), (3, 4, 2));
+    assert_eq!(ran(&mut translator, &mut clone, 500), (3, 4, 5));
     ran(
         &mut Translator::new().expect("the translator builds"),
         &mut alone,
@@ -260,8 +263,9 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_once() {
 }
 
 /// `STR r1, [r0]` (T1, §C2.4.224) of a word at the RAM's last byte, over the instruction right after it, `MOVS r0, #1`
-/// in the RAM's last halfword: its byte in the RAM changes the code, its halfword past the window faults. The run
-/// ends with the fault, and the next run flushes once and clears the changed byte.
+/// in the RAM's last halfword: its byte in the RAM changes the code, its halfword past the window faults. The run, whose
+/// first translation lowers the RAM's write limit, one flush, ends with the fault, and the next run flushes once for the
+/// change and clears the changed byte.
 #[test]
 fn a_store_that_changes_code_then_faults_flushes_once() {
     let mut translator = Translator::new().expect("the translator builds");
@@ -281,14 +285,15 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
         run_to_bkpt(&mut translator, &mut core, [100]),
         RunEnd::Fault { pc, fault }
     );
-    assert_eq!(stats(&translator).flushes, 0);
+    assert_eq!(stats(&translator).flushes, 1);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
     let ram = core.bus().view(RAM).expect("the RAM has a view");
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
-    // byte, so that the loop's store exits no block: a warm run of eight passes enters the code twice, from the stop
-    // inside the loop and where the last pass doesn't fit the budget.
+    // byte, and the loop's first block, below every byte translated before, lowers the write limit, one flush more; so
+    // the loop's store exits no block: a warm run of eight passes enters the code twice, from the stop inside the loop
+    // and where the last pass doesn't fit the budget.
     let at = Instant::from_ps(0);
     Transfers::split(RAM, Width::W32)
         .write(0xE7FD_6011, &mut |t, v| core.bus_mut().write(t, v, || at))
@@ -306,7 +311,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
         RunEnd::BudgetSpent
     );
     let ran = stats(&translator);
-    assert_eq!((core.state.pc, ran.flushes), (RAM, 1));
+    assert_eq!((core.state.pc, ran.flushes), (RAM, 3));
     assert_eq!((ran.entries, ran.blocks), (warm.entries + 2, warm.blocks));
 }
 
@@ -714,8 +719,9 @@ mod tracking {
         ));
     }
 
-    /// A clone has every range empty and a key of its own: its first run on a translator shared with its original flushes it
-    /// once; `bus_mut` empties every range and takes a fresh key, which the next run flushes once.
+    /// A clone has every range and hull empty and a key of its own: its first run on a translator shared with its
+    /// original flushes it once, and its first translation lowers the RAM's write limit, once more, as the original's
+    /// did; `bus_mut` empties every range, keeps the hulls, and takes a fresh key, which the next run flushes once.
     #[test]
     fn a_clone_and_bus_mut_flush_a_shared_translator_once() {
         let mut translator = Translator::new().expect("the translator builds");
@@ -728,16 +734,16 @@ mod tracking {
         );
         assert_eq!(clone.bus(), core.bus());
         translate(&mut translator, &mut clone, RAM);
-        assert_eq!(stats(&translator).flushes, 1);
+        assert_eq!(stats(&translator).flushes, 3);
         translate(&mut translator, &mut core, RAM);
-        assert_eq!(stats(&translator).flushes, 2);
+        assert_eq!(stats(&translator).flushes, 4);
         // The translator holds the original's key: a change through `bus_mut` is seen by no write, and its next run
         // flushes once.
         core.bus_mut().view_mut(RAM).expect("the RAM has a view")[..2].fill(0);
         assert_eq!(in_range(&core, RAM), [] as [u32; 0]);
         translate(&mut translator, &mut core, PROBE);
         translate(&mut translator, &mut core, PROBE);
-        assert_eq!(stats(&translator).flushes, 3);
+        assert_eq!(stats(&translator).flushes, 5);
         assert_ne!(clone.bus(), core.bus());
     }
 

@@ -94,9 +94,9 @@ use super::{Access, BusFault, Width};
 /// tested before it. A smaller range, such as a plain register, costs about 30: the code finds it in a search over the
 /// windows of the targets that have such ranges, then over the target's own ranges. Any other access calls the bus,
 /// about 20 more and the bus's own path; in a target with small plain ranges, a callback register pays the search
-/// first, about 28 more. A write at or above code translated from the target calls the bus. So a RAM is plain bytes, a
-/// flash plain for reads with a callback for writes, and a peripheral's registers that need no callback are plain bytes
-/// of its view.
+/// first, about 28 more. A write at or above the lowest byte of the target that the core has run code from calls the
+/// bus; the first run of code below that byte discards the translated code once. So a RAM is plain bytes, a flash plain
+/// for reads with a callback for writes, and a peripheral's registers that need no callback are plain bytes of its view.
 ///
 /// The ranges are constants of the model's type, so the bus finds an access's range by compares
 /// against constants, and a model of one range or none pays nothing for the search. A callback runs inside every access

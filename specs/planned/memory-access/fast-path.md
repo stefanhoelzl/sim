@@ -73,9 +73,9 @@ for word as the human agrees it:
 /// tested before it. A smaller range, such as a plain register, costs about 30: the code finds it in a search over the
 /// windows of the targets that have such ranges, then over the target's own ranges. Any other access calls the bus,
 /// about 20 more and the bus's own path; in a target with small plain ranges, a callback register pays the search
-/// first, about 28 more. A write at or above code translated from the target calls the bus. So a RAM is plain bytes, a
-/// flash plain for reads with a callback for writes, and a peripheral's registers that need no callback are plain bytes
-/// of its view.
+/// first, about 28 more. A write at or above the lowest byte of the target that the core has run code from calls the
+/// bus; the first run of code below that byte discards the translated code once. So a RAM is plain bytes, a flash plain
+/// for reads with a callback for writes, and a peripheral's registers that need no callback are plain bytes of its view.
 ```
 
 Nothing else public changes.
@@ -241,12 +241,15 @@ flush drops the block. A change of code takes effect at the next instruction.
   only with a fresh code key, which the entry's refresh sees.
 
 ### Invariants not enforced by types
-- **`write-below-code`**: every write limit, in the context and in the table, lies at or below the lowest byte
-  translated from its targets since the last wipe. No type carries it: numbers derived from `Code`'s ranges. Sites:
-  `refresh`'s limits from `Code::below`; translation runs only between entries, and a wipe only raises a range's start.
-  Exit: a served store into translated code, stale code running. Tests from outside: the code-in-RAM firmware at every
-  slicing (oracle), the `flushes` test (2 and 79), a store just below and one at the limit, in a memory and in a small
-  writable range of a target that peeks code (a test chip).
+- **`write-below-code`**, as feature 18 rewrote it ([site-layout.md](site-layout.md#invariants)): every write limit an
+  immediate in the code of a translator, in a block or a routine, lies at or below the lowest byte of its range's
+  targets in the hull of the ranges the core has translated. No type carries it: numbers in machine code, from `Code`'s
+  hulls. Sites: `Engine::translate`, the fold after each block's fetches and the lowering before `place`; `check`, the
+  limits from the core's code at every fresh key; `rewrite_routines`, the patch of the routines' immediates; the emitter's
+  `write_limit`. Exit: a block written with a limit above code translated later, a store served into translated code,
+  stale code running. Tests from outside: the code-in-RAM firmware at every slicing (oracle), the `flushes` test (3 and
+  80), a store just below and one at the limit after a lowering, in a memory and in a small range, and two translators
+  of one core (a test chip each).
 - **`routine-carry`**, new: a routine sets CF exactly where it served the access and leaves eax and edx as they came
   where it didn't. No type carries it: generated code. Sites: `routine.rs`'s leaves and gap leaves, the site's `jb`.
   Exit: a missed access taken as served returns garbage, or a served one is made twice by the helper. Tests from

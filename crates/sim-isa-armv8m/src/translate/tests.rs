@@ -257,12 +257,8 @@ fn layout() -> Layout {
         ],
         map: vec![RAM_MEMORY, FLASH_MEMORY],
         routines: Some(ROUTINES),
-        region: REGION,
     }
 }
-
-/// The test layout's offset of the region's address, past 8 bits of displacement.
-const REGION: i32 = 0x1_0000;
 
 /// The test layout's offsets of the routines' addresses.
 const ROUTINES: RoutineSlots = RoutineSlots {
@@ -270,23 +266,19 @@ const ROUTINES: RoutineSlots = RoutineSlots {
     write: [0x1_0058, 0x1_0060, 0x1_0068],
 };
 
-/// The memories of the test layout, the context's words of each past 8 bits of displacement: a RAM, read-write, then a
-/// flash, read-only.
+/// The memories of the test layout, the context word of each host address at an 8-bit displacement: a RAM, read-write,
+/// then a flash, read-only.
 const RAM_MEMORY: MapRange = MapRange {
     base: 0x2000_0000,
     len: 0x1_0000,
     access: MapAccess::ReadWrite,
-    at: 0x100,
-    read_limit: [0x1_0010, 0x1_0014, 0x1_0018],
-    write_limit: [0x1_001C, 0x1_0020, 0x1_0024],
+    host: 0x10,
 };
 const FLASH_MEMORY: MapRange = MapRange {
     base: 0x0800_0000,
     len: 0x2_0000,
     access: MapAccess::Read,
-    at: 0x1_0100,
-    read_limit: [0x1_0028, 0x1_002C, 0x1_0030],
-    write_limit: [0x1_0034, 0x1_0038, 0x1_003C],
+    host: 0x18,
 };
 
 fn isa() -> Armv8m {

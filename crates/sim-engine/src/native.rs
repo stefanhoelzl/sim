@@ -48,7 +48,7 @@ pub(crate) const TABLE: usize = 4096;
 pub(crate) const TABLE_MASK: u32 = 4095;
 
 /// An entry of the indirect table: a pc and the host address of its block. Aligned to its 16 bytes, which keeps the
-/// table, the context's last field, at offset 96.
+/// table, the context's last field, at a multiple of 16, each entry in one 16-byte line.
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Entry {
@@ -83,6 +83,12 @@ pub(crate) struct Context {
     /// exit: the entry stub loads it into [`sim::BlockOut::BUDGET`], where the code holds it, and the exit stub stores
     /// it back. In between it keeps the entry's; an access's call passes the register's to the access.
     pub(crate) budget: i64,
+    /// The host addresses of the chip's memories' first bytes, in the order of the map (`map::Map::memories`): the
+    /// region's address plus each memory's offset in it, which the code reads a memory's bytes at.
+    pub(crate) host: [u64; MEMORIES],
+    /// The host addresses of the routines of the chip's small plain ranges, the loads' per width, then the stores';
+    /// 0 where it has none.
+    pub(crate) routines: [u64; 6],
     /// The pc an exit leaves.
     pub(crate) pc: u32,
     /// The [`sim::ExitReason`] of an exit.
@@ -106,30 +112,14 @@ pub(crate) struct Context {
     pub(crate) fault: Fault,
     /// The word of the boundary an exit after a store that wrote into translated code leaves.
     pub(crate) word: u32,
-    /// The indirect table.
-    pub(crate) table: [Entry; TABLE],
-    /// The host address of the region of the core's targets' bytes, which the code reads a memory's bytes at.
-    pub(crate) region: u64,
-    /// The limits of the chip's memories, in the order of the map (`map::Map::memories`).
-    pub(crate) map: [MapWords; MEMORIES],
-    /// The host addresses of the routines of the chip's small plain ranges, the loads' per width, then the stores';
-    /// 0 where it has none.
-    pub(crate) routines: [u64; 6],
     /// The address of the exit of a change of code of the instruction of the access being made, 0 where it has none,
     /// which an access that may change translated code writes before its call (`patched-exit`).
     pub(crate) exit: usize,
     /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
     pub(crate) code_write: *mut u8,
     pub(crate) code_run: usize,
-}
-
-/// The limits of a memory the code reads, per width ([`sim::MapRange::limit`]): an access at offset `o` is served where
-/// `o < limit`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MapWords {
-    pub(crate) read: [u32; 3],
-    pub(crate) write: [u32; 3],
+    /// The indirect table, after every other word, so that those of the access site lie at 8-bit displacements.
+    pub(crate) table: [Entry; TABLE],
 }
 
 impl Context {
@@ -203,6 +193,8 @@ impl CodeStack {
         // table is written through a raw pointer before any reference to the context is made.
         unsafe {
             (&raw mut (*context).budget).write(0);
+            (&raw mut (*context).host).write([0; MEMORIES]);
+            (&raw mut (*context).routines).write([0; 6]);
             (&raw mut (*context).pc).write(0);
             (&raw mut (*context).reason).write(0);
             (&raw mut (*context).patch).write(0);
@@ -219,9 +211,6 @@ impl CodeStack {
             });
             (&raw mut (*context).word).write(0);
             // A `let`, so that the block ends in a statement both semicolon lints accept.
-            (&raw mut (*context).region).write(0);
-            (&raw mut (*context).map).write([MapWords::default(); MEMORIES]);
-            (&raw mut (*context).routines).write([0; 6]);
             (&raw mut (*context).exit).write(0);
             (&raw mut (*context).code_write).write(core::ptr::null_mut());
             let () = (&raw mut (*context).code_run).write(0);
@@ -276,22 +265,15 @@ pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
 pub(crate) const EXIT: i32 = offset(offset_of!(Context, exit));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
-pub(crate) const REGION: i32 = offset(offset_of!(Context, region));
+
+/// The offset in the context of memory `k`'s host address.
+pub(crate) const fn host_at(k: usize) -> i32 {
+    offset(offset_of!(Context, host) + 8 * k)
+}
 
 /// The offset in the context of the address of routine `k`, the loads' per width, then the stores'.
 pub(crate) const fn routine_at(k: usize) -> i32 {
     offset(offset_of!(Context, routines) + 8 * k)
-}
-
-/// The offset in the context of memory `k`'s limit of width `w`, a write's if `write`.
-pub(crate) const fn limit_at(k: usize, write: bool, w: usize) -> i32 {
-    let words = offset_of!(Context, map) + k * size_of::<MapWords>();
-    let limits = if write {
-        offset_of!(MapWords, write)
-    } else {
-        offset_of!(MapWords, read)
-    };
-    offset(words + limits + 4 * w)
 }
 
 /// The name of the code's memfd, as /proc/self/maps shows it.
@@ -829,22 +811,21 @@ pub(crate) struct Chipset {
     pub(crate) reads_change: bool,
     pub(crate) map: Map,
     pub(crate) routines: Option<Routines>,
-    refresh: unsafe fn(*mut Context, &mut Map, bool),
+    refresh: unsafe fn(*mut Context, &mut Map),
 }
 
 impl Chipset {
-    /// Writes the map's words for the core the context of `stack` runs, its `space` written: every word where `all`,
-    /// else the write limits that a translation moved; the table's entries that changed into `memory`, at `table`.
+    /// Writes the map's words for the core the context of `stack` runs, its `space` written: each memory's host
+    /// address, and the table's entries that changed into `memory`, at `table`.
     pub(crate) fn refresh(
         &mut self,
         stack: &mut CodeStack,
         (memory, table): (&mut CodeMemory, usize),
-        all: bool,
     ) {
         // SAFETY: the engine calls it in `execute` after writing the context's `space`, the core it runs, a
         // `Core<I, Bus<C>>` of this chipset's `I` and `C` (invariant `space-is-the-core`), which it borrows mutably, and
-        // before it enters the code; nothing else refers to the context, the core's code tracking, or its bus.
-        unsafe { (self.refresh)(stack.base(), &mut self.map, all) };
+        // before it enters the code; nothing else refers to the context or the core's bus.
+        unsafe { (self.refresh)(stack.base(), &mut self.map) };
         self.map
             .write_table(|at, bytes| memory.write(table + at, bytes.into_iter()));
     }
@@ -879,15 +860,15 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
         })
 }
 
-/// [`Map::refresh`] for the core the context `entry` runs, a `Core<I, Bus<C>>`: its region's address and its code.
+/// [`Map::refresh`] for the core the context `entry` runs, a `Core<I, Bus<C>>`: its region's address.
 ///
 /// # Safety
 /// As [`entered`]'s.
-unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map, all: bool) {
+unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map) {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let region = space.bus.region_mut().as_mut_ptr().expose_provenance() as u64;
-    map.refresh(context, region, space.code, all);
+    map.refresh(context, region);
 }
 
 /// The host addresses of [`read`] and [`write`] for the ISA `I` and the chip type `C`, one per form, in the order of
@@ -1026,14 +1007,14 @@ mod tests {
         }
     }
 
-    /// The indirect table lies at offset 96, a multiple of 16, the size of its entries, so that the code's displacements
-    /// of the context's fields keep their lengths and each entry lies in one 16-byte line; the context holds 65 904
-    /// bytes (specs/planned/memory-access/instant.md, "What changes").
+    /// The indirect table lies at offset 224, a multiple of 16, the size of its entries, so that each entry lies in one
+    /// 16-byte line; the context holds 65 760 bytes (specs/planned/memory-access/instant.md, "What changes";
+    /// site-layout.md, "What changes").
     #[test]
-    fn the_table_lies_at_offset_96_a_multiple_of_its_entries() {
+    fn the_table_lies_at_offset_224_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
-        assert_eq!((table, table % 16), (96, 0));
-        assert_eq!(size_of::<Context>(), 65_904);
+        assert_eq!((table, table % 16), (224, 0));
+        assert_eq!(size_of::<Context>(), 65_760);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

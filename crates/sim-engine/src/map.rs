@@ -7,8 +7,8 @@
 //! ```text
 //!  Target::shape ──► Shape::plain ──► merged by guest address and access ──┬► memories (>= 64 KiB), the first 8
 //!                                                                          └► small ranges, by address
-//!  entry ──► refresh: the region's address, each memory's limits, each small range's table entry; a write's limit
-//!            below its targets' translated code
+//!  entry, a new core or code key ──► refresh: each memory's host address, each small range's table entry
+//!  translation ──► write limits from the hulls of the core's translated code (site-layout.md, "Lowering")
 //! ```
 //!
 //! The merge is exact: the bus lays the targets' bytes out in guest-address order with no gap, so ranges adjacent in
@@ -18,17 +18,13 @@ use sim::MapRange;
 use sim::memory::{Bus, Chip, MapAccess, Shape, TargetId, Width};
 
 use crate::code::Code;
-use crate::native::{self, Context, MapWords};
+use crate::native::{self, Context};
 
 /// The memories the context holds words for; a chip's others are small ranges.
 pub(crate) const MEMORIES: usize = 8;
 
 /// The fewest bytes of a memory.
 const LARGE: u32 = 64 << 10;
-
-/// The bytes of the region a memory's code reaches, at a 32-bit signed displacement from its address
-/// ([`MapRange::at`]); a range past them goes to the routines, which hold its host address.
-const REACH: u64 = i32::MAX as u64;
 
 /// The widths, in the order of the limits ([`MapRange::limit`]).
 const WIDTHS: [Width; 3] = [Width::W8, Width::W16, Width::W32];
@@ -103,37 +99,19 @@ fn merged(targets: &[Placed]) -> Vec<Source> {
 }
 
 /// The limits per width of the offset of an access to `bytes` bytes: `o < limit` where its last byte is inside.
-fn limits(bytes: u32) -> [u32; 3] {
+pub(crate) fn limits(bytes: u32) -> [u32; 3] {
     WIDTHS.map(|width| bytes.saturating_add(1).saturating_sub(width.bytes()))
 }
 
-/// The bytes of an entry of the routines' table: the host address of a small range's first byte, then its limits, a
-/// read's then a write's, per width ([`MapRange::limit`]).
-pub(crate) const ENTRY: usize = 32;
+/// The bytes of an entry of the routines' table, [`TableEntry`].
+pub(crate) const ENTRY: usize = size_of::<TableEntry>();
 
-/// A small range's entry of the routines' table, as last computed, and whether the arena holds it.
+/// A small range's entry of the routines' table: the host address of its first byte, what a routine's leaf reads; its
+/// limits are immediates of the leaf.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Entry {
-    bytes: [u8; ENTRY],
-    written: bool,
-}
-
-impl Entry {
-    /// Takes the host address `host` and the limits `words`; not written where they changed.
-    fn set(&mut self, host: u64, words: MapWords) {
-        let mut bytes = [0; ENTRY];
-        bytes[..8].copy_from_slice(&host.to_le_bytes());
-        let limits = words.read.iter().chain(&words.write);
-        for (at, limit) in bytes[8..].as_chunks_mut::<4>().0.iter_mut().zip(limits) {
-            *at = limit.to_le_bytes();
-        }
-        if bytes != self.bytes {
-            *self = Self {
-                bytes,
-                written: false,
-            };
-        }
-    }
+pub(crate) struct TableEntry {
+    pub(crate) host: u64,
 }
 
 /// The chip's map and what its refresh last wrote.
@@ -143,13 +121,8 @@ pub(crate) struct Map {
     pub(crate) memories: Vec<Source>,
     /// The small ranges, by address.
     pub(crate) small: Vec<Source>,
-    /// Per memory, then per small range, per part: the bytes below its target's translated range at the last refresh.
-    lows: Vec<Vec<u32>>,
-    /// Per small range: its table entry.
-    entries: Vec<Entry>,
-    /// Per target, by its id: the read-write ranges it has a part in, by their index among the memories, then the
-    /// small ranges.
-    writers: Vec<Vec<usize>>,
+    /// Per small range: its table entry as last computed, 0 until the first refresh.
+    entries: Vec<TableEntry>,
     /// The small ranges whose entries the arena doesn't hold, each once: [`Map::write_table`] visits only them. Its
     /// capacity, every small range, set at the map's creation, so that a push never allocates.
     unwritten: Vec<usize>,
@@ -161,14 +134,11 @@ impl Map {
         Self::from_sources(merged(&targets::<C>()))
     }
 
-    /// The map of the merged plain ranges `sources`: the first [`MEMORIES`] of 64 KiB or more whose bytes the code
-    /// reaches, read-write first, then the larger before the smaller, as memories; the others as small ranges, by
-    /// address.
+    /// The map of the merged plain ranges `sources`: the first [`MEMORIES`] of 64 KiB or more, read-write first, then
+    /// the larger before the smaller, as memories; the others as small ranges, by address.
     fn from_sources(sources: Vec<Source>) -> Self {
         let (mut memories, mut small): (Vec<Source>, Vec<Source>) =
-            sources.into_iter().partition(|source| {
-                source.len >= LARGE && u64::from(source.at) + u64::from(source.len) <= REACH
-            });
+            sources.into_iter().partition(|source| source.len >= LARGE);
         memories.sort_by_key(|source| {
             (
                 source.access != MapAccess::ReadWrite,
@@ -177,40 +147,17 @@ impl Map {
         });
         small.extend(memories.drain(MEMORIES.min(memories.len())..));
         small.sort_by_key(|source| source.base);
-        let lows = memories
-            .iter()
-            .chain(&small)
-            .map(|source| vec![u32::MAX; source.parts.len()])
-            .collect();
-        let entries = vec![Entry::default(); small.len()];
-        let unwritten = (0..small.len()).collect();
-        let mut writers: Vec<Vec<usize>> = Vec::new();
-        let parts = memories
-            .iter()
-            .chain(&small)
-            .enumerate()
-            .filter(|(_, source)| source.access == MapAccess::ReadWrite)
-            .flat_map(|(k, source)| {
-                source
-                    .parts
-                    .iter()
-                    .map(move |part| (usize::from(part.id), k))
-            });
-        for (id, k) in parts {
-            writers.resize_with(writers.len().max(id + 1), Vec::new);
-            writers[id].push(k);
-        }
+        let entries = vec![TableEntry::default(); small.len()];
+        let unwritten = Vec::with_capacity(small.len());
         Self {
             memories,
             small,
-            lows,
             entries,
-            writers,
             unwritten,
         }
     }
 
-    /// The memories as the code reads them: each with the context offsets of its limits.
+    /// The memories as the code reads them: each with the context offset of its host address.
     pub(crate) fn ranges(&self) -> Vec<MapRange> {
         self.memories
             .iter()
@@ -219,67 +166,30 @@ impl Map {
                 base: source.base,
                 len: source.len,
                 access: source.access,
-                at: source.at,
-                read_limit: core::array::from_fn(|w| native::limit_at(k, false, w)),
-                write_limit: core::array::from_fn(|w| native::limit_at(k, true, w)),
+                host: native::host_at(k),
             })
             .collect()
     }
 
-    /// Writes into `context` the region's address `region` and the memories' limits, and computes the small ranges'
-    /// table entries, a write's limit below the code `code` translated from its targets: every word where `all`, else
-    /// only those whose write limits moved since the last refresh, which only a translation lowers: it visits only the
-    /// read-write ranges of the targets with translated code ([`Code::translated`]).
-    pub(crate) fn refresh(&mut self, context: &mut Context, region: u64, code: &Code, all: bool) {
-        if all {
-            context.region = region;
-            for k in 0..self.memories.len() + self.small.len() {
-                self.visit((context, region), code, k, true);
-            }
-            return;
-        }
-        for id in code.translated() {
-            self.visit_target((context, region), code, id);
-        }
+    /// The ranges, the memories then the small ranges.
+    pub(crate) fn len(&self) -> usize {
+        self.memories.len() + self.small.len()
     }
 
-    /// The read-write ranges of the target of id `id` visited, their words written where their write limits moved.
-    fn visit_target(&mut self, (context, region): (&mut Context, u64), code: &Code, id: usize) {
-        for j in 0..self.writers.get(id).map_or(0, Vec::len) {
-            let k = self.writers[id][j];
-            self.visit((context, region), code, k, false);
+    /// Writes into `context` the memories' host addresses, the region's address `region` plus their offsets, and
+    /// computes the small ranges' table entries, keeping for [`Map::write_table`] those that changed: at a full refresh,
+    /// where the core, its region, or its code key changed.
+    pub(crate) fn refresh(&mut self, context: &mut Context, region: u64) {
+        for (host, source) in context.host.iter_mut().zip(&self.memories) {
+            *host = region + u64::from(source.at);
         }
-    }
-
-    /// The words of the range `k`, among the memories then the small ranges, written into `context` (the region's
-    /// address `region`) where `all` or where its write limit moved.
-    fn visit(&mut self, (context, region): (&mut Context, u64), code: &Code, k: usize, all: bool) {
-        let memories = self.memories.len();
-        let source = self
-            .memories
-            .get(k)
-            .unwrap_or_else(|| &self.small[k - memories]);
-        let writes = source.access == MapAccess::ReadWrite;
-        if !(writes && moved(source, &mut self.lows[k], code) || all) {
-            return;
-        }
-        let write = if writes {
-            limits(writable(source, &self.lows[k]))
-        } else {
-            [0; 3]
-        };
-        let words = MapWords {
-            read: limits(source.len),
-            write,
-        };
-        match k.checked_sub(memories) {
-            None => context.map[k] = words,
-            Some(j) => {
-                let written = self.entries[j].written;
-                self.entries[j].set(region + u64::from(source.at), words);
-                if written && !self.entries[j].written {
-                    self.unwritten.push(j);
-                }
+        for (k, source) in self.small.iter().enumerate() {
+            let entry = TableEntry {
+                host: region + u64::from(source.at),
+            };
+            if entry != self.entries[k] {
+                self.entries[k] = entry;
+                self.unwritten.push(k);
             }
         }
     }
@@ -288,29 +198,32 @@ impl Map {
     /// `unwritten`, which holds each such entry once and no other.
     pub(crate) fn write_table(&mut self, mut write: impl FnMut(usize, [u8; ENTRY])) {
         for k in self.unwritten.drain(..) {
-            let entry = &mut self.entries[k];
-            write(k * ENTRY, entry.bytes);
-            entry.written = true;
+            write(k * ENTRY, self.entries[k].host.to_le_bytes());
+        }
+    }
+
+    /// The write limits per width of the memories, then the small ranges, from the hulls of `code`'s translated ranges,
+    /// into `limits`, which holds room for every range, so that nothing allocates: a range's bytes below the hull of the
+    /// first of its parts that holds code; none for a range plain for reads alone (`write-below-code`).
+    pub(crate) fn write_limits(&self, code: &Code, limits: &mut Vec<[u32; 3]>) {
+        limits.clear();
+        for source in self.memories.iter().chain(&self.small) {
+            let bytes = if source.access == MapAccess::ReadWrite {
+                writable(source, code)
+            } else {
+                0
+            };
+            limits.push(self::limits(bytes));
         }
     }
 }
 
-/// Whether the bytes below the translated range of a part of `source` moved since `lows`, which takes them.
-fn moved(source: &Source, lows: &mut [u32], code: &Code) -> bool {
-    let mut moved = false;
-    for (part, low) in source.parts.iter().zip(lows) {
-        let below = code.below(part.id, part.base);
-        moved |= *low != below;
-        *low = below;
-    }
-    moved
-}
-
-/// The bytes of `source` from its start that a write may reach, the parts' bytes below their translated ranges
-/// `lows`: up to the first part whose code starts inside it.
-fn writable(source: &Source, lows: &[u32]) -> u32 {
+/// The bytes of `source` from its start that a write may reach: its parts' bytes below their targets' hulls, up to the
+/// first part whose code starts inside it.
+fn writable(source: &Source, code: &Code) -> u32 {
     let mut bytes = 0;
-    for (part, &low) in source.parts.iter().zip(lows) {
+    for part in &source.parts {
+        let low = code.below(part.id, part.base);
         bytes += low.min(part.len);
         if low < part.len {
             break;
@@ -366,10 +279,11 @@ mod tests {
             ]
         );
         let mut stack = CodeStack::new(0).expect("a code stack maps");
-        map.refresh(stack.context_mut(), 0x1000, &Code::new::<Every>(), true);
+        map.refresh(stack.context_mut(), 0x1000);
         let mut written = Vec::new();
         let mut write = |at, bytes| written.push((at, bytes));
         map.write_table(&mut write);
+        map.refresh(stack.context_mut(), 0x1000);
         map.write_table(&mut write);
         assert_eq!(of::<Ram<4>>(0x10).base, 0x10);
         let flash = written[0].1;
@@ -377,8 +291,7 @@ mod tests {
             written.iter().map(|w| w.0).collect::<Vec<_>>(),
             [0, ENTRY, 2 * ENTRY]
         );
-        assert_eq!(flash[..12], [0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
-        assert_eq!(flash[20..], [0; 12]);
+        assert_eq!(flash, [0, 0x10, 0, 0, 0, 0, 0, 0]);
     }
 
     /// A target at `base` of the model `M` of a chip of no state.
@@ -434,17 +347,13 @@ mod tests {
         assert_eq!(ranges, expected);
         assert_eq!(map.memories[0].parts.len(), 3);
         let layout = map.ranges();
-        let second = (
-            layout[1].base,
-            layout[1].read_limit[2],
-            layout[1].write_limit[0],
-        );
-        let limits = (native::limit_at(1, false, 2), native::limit_at(1, true, 0));
-        assert_eq!(second, (0x3000_0000, limits.0, limits.1));
+        let second = (layout[1].base, layout[1].host);
+        assert_eq!(second, (0x3000_0000, native::host_at(1)));
     }
 
-    /// A refresh writes the region's address and each memory's limits per width; a write's stop below the code
-    /// translated from its part, and a refresh after a translation writes only the write limits that moved.
+    /// A refresh writes each memory's host address, the region's plus its offset; a write's limit per width stops
+    /// below the code translated from its part, a read-only range has none, and a translation lower in the part lowers
+    /// it.
     #[test]
     fn a_write_limit_stops_below_the_translated_code_of_its_part() {
         let mut map = Map::of::<Every>();
@@ -452,21 +361,21 @@ mod tests {
         let mut code = Code::new::<Every>();
         let id = |addr| TargetId::holding::<Every>(addr).expect("a window holds the address");
         code.widen(id(0x2000_8100), 0x2000_8100, Width::W16);
-        map.refresh(stack.context_mut(), 0x1000, &code, true);
-        let context = stack.context_mut();
-        assert_eq!(context.region, 0x1000);
-        assert_eq!(context.map[0].read, [0x2_0000, 0x1_FFFF, 0x1_FFFD]);
-        assert_eq!(context.map[0].write, [0x8100, 0x80FF, 0x80FD]);
-        assert_eq!(context.map[1].write, [0x1_0000, 0xFFFF, 0xFFFD]);
-        context.map[1].write = [0; 3];
-        code.widen(id(0x2000_0010), 0x2000_0010, Width::W32);
-        map.refresh(stack.context_mut(), 0x2000, &code, false);
-        let context = stack.context_mut();
+        assert!(code.fold(), "the first translation grows a hull");
+        map.refresh(stack.context_mut(), 0x1000);
         assert_eq!(
-            (context.region, context.map[0].write),
-            (0x1000, [0x10, 0xF, 0xD])
+            stack.context_mut().host[..2],
+            [0x1000 + 0x1_0000, 0x1000 + 0x3_0000]
         );
-        assert_eq!(context.map[1].write, [0; 3]);
+        let mut limits = Vec::with_capacity(map.len());
+        map.write_limits(&code, &mut limits);
+        assert_eq!(limits[0], [0x8100, 0x80FF, 0x80FD]);
+        assert_eq!(limits[1], [0x1_0000, 0xFFFF, 0xFFFD]);
+        assert_eq!(limits[MEMORIES], [0; 3], "the flash, read-only");
+        code.widen(id(0x2000_0010), 0x2000_0010, Width::W32);
+        assert!(code.fold(), "a translation below grows the hull");
+        map.write_limits(&code, &mut limits);
+        assert_eq!(limits[0], [0x10, 0xF, 0xD]);
     }
 
     /// The test chip's targets read and write their bytes through the bus; the half window's callbacks refuse.
@@ -489,6 +398,7 @@ mod tests {
         let mut code = Code::new::<Every>();
         let id = TargetId::holding::<Every>(0x2000_0000).expect("a window holds the address");
         code.widen(id, 0x2000_0000, Width::W16);
+        code.fold();
         assert_eq!(code.below(id, 0x2000_0000), 0);
         assert_eq!(code.below(id, 0x2000_0004), u32::MAX);
         assert_eq!(limits(0), [0; 3]);

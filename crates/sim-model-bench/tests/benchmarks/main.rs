@@ -21,6 +21,7 @@ mod cycles;
 mod flushes;
 mod off;
 mod u585p;
+mod wipes;
 
 use sim::time::Instant;
 use sim_engine::Translator;

@@ -11,15 +11,17 @@
 //!  cmp eax, base ; jae right                the tree over windows, split by weight: a window its range count, a gap 16
 //!  ├► gap leaf: ret (clc first where reached by a jae not taken)
 //!  └► window leaf: test al, w - 1 ; jnz miss  (a halfword or a word) ; the tree over its own ranges
-//!        └► range leaf: lea ecx, [rax - base] ; cmp ecx, [rip + limit] ; jae own
+//!        └► range leaf: lea ecx, [rax - base] ; cmp ecx, imm32 ; jae own
 //!                       mov rdx, [rip + host] ; mov eax, [rdx + rcx] ; own: ret
 //! ```
 //!
 //! The leaves are the windows of the targets that have small ranges, those that overlap one, and the gaps of 64 KiB or
 //! more between them; an address in a smaller gap goes on to the window below it and misses in a range's limit test,
-//! and an address below a range's base wraps past every limit, so no lower bound is tested. Each small range's words,
-//! its host address and its limits, lie in a table after the routines ([`crate::map::ENTRY`] bytes each), which the
-//! routines read rip-relative and the engine writes at a refresh. Every jump is to a dynasm label, which the assembler
+//! and an address below a range's base wraps past every limit, so no lower bound is tested. A range's limit is an
+//! immediate of its leaf: a load's its range's end, a store's the limit of the core's code, which the engine patches
+//! in place where it falls ([`Imm`], site-layout.md, "Lowering"). Each small range's host address lies in a table
+//! after the routines ([`crate::map::ENTRY`] bytes each), which the routines read rip-relative and the engine writes at
+//! a full refresh. Every jump is to a dynasm label, which the assembler
 //! resolves: a jump inside a leaf, or over a subtree of at most [`SHORT_LEAVES`] leaves, is short; a short jump out of
 //! range is the assembler's error when the routines are written, at the translator's creation.
 
@@ -27,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi, dynasm};
 use sim::memory::{MapAccess, Width};
 use sim::{Assembler, MapRange};
 
-use crate::map::Source;
+use crate::map::{Source, limits};
 
 /// The most range leaves, a gap leaf counted as one, of a subtree that a short jump passes over: the writer's choice,
 /// which labels don't express. The largest leaf, a word's with its alignment test, is under 32 bytes.
@@ -42,21 +44,24 @@ const GAP_WEIGHT: usize = 16;
 /// The widths, in the order of the routines' slots.
 const WIDTHS: [Width; 3] = [Width::W8, Width::W16, Width::W32];
 
-/// The routines written: their code, the offset of each in it, the loads' per width then the stores', and the offset
-/// of the table.
+/// The routines written: their code, the offset of each in it, the loads' per width then the stores', the offset of
+/// the table, and where each write limit lies in the code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Routines {
     pub(crate) code: Vec<u8>,
     pub(crate) entries: [usize; 6],
     pub(crate) table: usize,
+    pub(crate) imms: Vec<Imm>,
 }
 
-/// The table's labels of a small range: its host address, its read limits, and its write limits, per width.
-#[derive(Clone, Copy, Debug)]
-struct Words {
-    host: DynamicLabel,
-    read: [DynamicLabel; 3],
-    write: [DynamicLabel; 3],
+/// A write limit of a store's leaf, the imm32 of its `cmp`: its small range, by its index among them, its width's index
+/// ([`MapRange::limit`]), and the offset of its 4 bytes in the routines' code, which the engine patches where the limit
+/// falls (`write-below-code`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Imm {
+    pub(crate) range: usize,
+    pub(crate) width: usize,
+    pub(crate) at: usize,
 }
 
 /// A leaf of the tree over windows: a gap that no range lies in, from its base on, or a window from its base on and
@@ -97,12 +102,14 @@ enum Reached {
     Fell,
 }
 
-/// The routine of one direction and width: the small ranges, their words, and the access.
+/// The routine of one direction and width: the small ranges, the table's labels of their host addresses, the access,
+/// and the write limits it wrote.
 struct Writer<'a> {
     sources: &'a [Source],
-    words: &'a [Words],
+    hosts: &'a [DynamicLabel],
     width: Width,
     write: bool,
+    imms: &'a mut Vec<Imm>,
 }
 
 /// `jae` to `label`, short if `short`.
@@ -139,7 +146,7 @@ fn split(leaves: &[Leaf]) -> usize {
 
 impl Writer<'_> {
     /// Writes the tree over `leaves`, reached as `reached`.
-    fn tree(&self, asm: &mut Assembler, leaves: &[Leaf], reached: Reached) {
+    fn tree(&mut self, asm: &mut Assembler, leaves: &[Leaf], reached: Reached) {
         match leaves {
             [Leaf::Gap(_)] => {
                 if reached == Reached::Fell {
@@ -164,7 +171,7 @@ impl Writer<'_> {
 
     /// Writes a window's leaf: for a halfword or a word, the alignment tested once, `test al, width - 1; jnz miss`,
     /// then the tree over its ranges.
-    fn window(&self, asm: &mut Assembler, ranges: &[usize]) {
+    fn window(&mut self, asm: &mut Assembler, ranges: &[usize]) {
         let low: i8 = match self.width {
             Width::W8 => 0,
             Width::W16 => 1,
@@ -183,7 +190,7 @@ impl Writer<'_> {
 
     /// The tree over a window's `ranges`, sorted by base, halves split by `cmp eax, base; jae`, each leaf a range's
     /// test that returns, served or not.
-    fn ranges(&self, asm: &mut Assembler, ranges: &[usize]) {
+    fn ranges(&mut self, asm: &mut Assembler, ranges: &[usize]) {
         if let [k] = ranges {
             self.range(asm, *k);
             return;
@@ -198,19 +205,27 @@ impl Writer<'_> {
         self.ranges(asm, right);
     }
 
-    /// The leaf of range `k`: its limit test, its access, and a `ret`, served or not.
-    fn range(&self, asm: &mut Assembler, k: usize) {
-        let (own, words) = (asm.new_dynamic_label(), self.words[k]);
+    /// The leaf of range `k`: its limit test, its access, and a `ret`, served or not. A read's limit is its range's end;
+    /// a write's 0, no byte, until the engine patches it with the limit of the core's code.
+    fn range(&mut self, asm: &mut Assembler, k: usize) {
+        let (own, host) = (asm.new_dynamic_label(), self.hosts[k]);
         let base = self.sources[k].base.wrapping_neg().cast_signed();
         let w = MapRange::limit(self.width);
         let limit = if self.write {
-            words.write[w]
+            0
         } else {
-            words.read[w]
+            limits(self.sources[k].len)[w]
         };
-        dynasm!(asm ; .arch x64 ; lea ecx, [rax + base] ; cmp ecx, DWORD [=>limit]);
+        dynasm!(asm ; .arch x64 ; lea ecx, [rax + base] ; cmp ecx, DWORD limit.cast_signed());
+        if self.write {
+            let at = asm.offset().0 - 4;
+            self.imms.push(Imm {
+                range: k,
+                width: w,
+                at,
+            });
+        }
         jae(asm, own, true);
-        let host = words.host;
         match (self.write, self.width) {
             (false, Width::W8) => {
                 dynasm!(asm ; .arch x64 ; mov rdx, QWORD [=>host] ; movzx eax, BYTE [rdx + rcx]);
@@ -279,15 +294,8 @@ pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::Dy
         return Ok(None);
     }
     let mut asm = Assembler::new(0);
-    let words: Vec<Words> = sources
-        .iter()
-        .map(|_| Words {
-            host: asm.new_dynamic_label(),
-            read: core::array::from_fn(|_| asm.new_dynamic_label()),
-            write: core::array::from_fn(|_| asm.new_dynamic_label()),
-        })
-        .collect();
-    let mut entries = [0; 6];
+    let hosts: Vec<DynamicLabel> = sources.iter().map(|_| asm.new_dynamic_label()).collect();
+    let (mut entries, mut imms) = ([0; 6], Vec::new());
     for (write, slots) in [(false, 0), (true, 3)] {
         let ranges: Vec<usize> = (0..sources.len())
             .filter(|&k| !write || sources[k].access == MapAccess::ReadWrite)
@@ -295,11 +303,12 @@ pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::Dy
         let tree = leaves(sources, &ranges);
         for (w, &width) in WIDTHS.iter().enumerate() {
             entries[slots + w] = asm.offset().0;
-            let writer = Writer {
+            let mut writer = Writer {
                 sources,
-                words: &words,
+                hosts: &hosts,
                 width,
                 write,
+                imms: &mut imms,
             };
             if ranges.is_empty() {
                 dynasm!(asm ; .arch x64 ; clc ; ret);
@@ -310,17 +319,15 @@ pub(crate) fn write(sources: &[Source]) -> Result<Option<Routines>, dynasmrt::Dy
     }
     dynasm!(asm ; .arch x64 ; .align 64);
     let table = asm.offset().0;
-    for words in &words {
-        dynasm!(asm ; .arch x64 ; =>words.host ; .u64 0);
-        for &label in words.read.iter().chain(&words.write) {
-            dynasm!(asm ; .arch x64 ; =>label ; .u32 0);
-        }
+    for &host in &hosts {
+        dynasm!(asm ; .arch x64 ; =>host ; .u64 0);
     }
     asm.finalize().map(|code| {
         Some(Routines {
             code,
             entries,
             table,
+            imms,
         })
     })
 }

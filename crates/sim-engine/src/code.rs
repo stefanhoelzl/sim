@@ -7,7 +7,12 @@
 //!  write ──► Bus::write(t) ──► Some(change)? ──► ranges[change's target] touched? ──yes──► wiped: fresh key,
 //!                                                 the transfer's bytes, or the record           every range empty
 //!  fetch ──► Bus::fetch ──► ranges[TargetId::holding(addr)] widened
+//!  after a translation ──► fold: hulls[id] widened over ranges[id], kept by a change ──► the write limits
 //! ```
+//!
+//! Per target, the hull of every range translated since the core's creation is the source of the write limits
+//! (specs/planned/memory-access/site-layout.md, "Lowering"): a change of code empties the ranges and keeps the hulls, so
+//! a lowered limit stays.
 //!
 //! A write that changes no byte changes no code; one that stores into a range discards the code, whether or not the
 //! bytes' values changed: the core needs no content before the write. A read callback that stores is answered the same
@@ -86,13 +91,18 @@ impl Range {
     }
 }
 
-/// The code tracking of a core: the translated range of each target, by its id, and the key of its code.
+/// The code tracking of a core: the translated range of each target, by its id, the hull of every range translated from
+/// it since the core's creation, and the key of its code.
 #[derive(Debug)]
 pub(crate) struct Code {
     key: CodeKey,
     /// Per target of the description, by its id: its translated range. Inline, so that a constant id is a constant
     /// offset.
     ranges: [Range; MAX_TARGETS],
+    /// Per target, by its id: the hull of every range translated from it since the core's creation, which a change of
+    /// code keeps: the source of the write limits (site-layout.md, Decision 6). Boxed, since only a translation reads
+    /// it, so that a core stays small.
+    hulls: Box<[Range; MAX_TARGETS]>,
     /// The ids of the targets whose range isn't empty, in the order of their first fetch, the first `count`: inline, so
     /// that a warm run allocates nothing, and each below [`MAX_TARGETS`], so a `u16`, so that a core stays small.
     translated: [u16; MAX_TARGETS],
@@ -103,11 +113,12 @@ pub(crate) struct Code {
 }
 
 impl Code {
-    /// No translated range and a fresh key, for the chip `C`.
+    /// No translated range, no hull, and a fresh key, for the chip `C`.
     pub(crate) fn new<C: Chip>() -> Self {
         Self {
             key: CodeKey::fresh(),
             ranges: [Range::default(); MAX_TARGETS],
+            hulls: Box::new([Range::default(); MAX_TARGETS]),
             translated: [0; MAX_TARGETS],
             count: 0,
             holding: TargetId::holding::<C>,
@@ -141,18 +152,32 @@ impl Code {
         *range = range.widened(addr, width.bytes());
     }
 
-    /// The targets with a translated range, in the order of their first fetch since the last change: those whose
-    /// bytes may hold code, the only ones a translation moves a write limit of (fast-path.md, "The routines").
-    pub(crate) fn translated(&self) -> impl Iterator<Item = usize> + '_ {
-        self.translated[..self.count]
-            .iter()
-            .map(|&id| usize::from(id))
+    /// Folds the translated ranges into the hulls, after a translation: only the targets with a translated range, in
+    /// [`Code::translated`]; whether a hull grew.
+    pub(crate) fn fold(&mut self) -> bool {
+        let mut grew = false;
+        for &id in &self.translated[..self.count] {
+            let (range, hull) = (
+                self.ranges[usize::from(id)],
+                &mut self.hulls[usize::from(id)],
+            );
+            let folded = hull.widened(range.lo, range.len);
+            grew |= folded != *hull;
+            *hull = folded;
+        }
+        grew
     }
 
-    /// The bytes from `base` on that lie below the translated range of the target `id`: all where the range is empty or
-    /// ends at or below `base`, none where it holds `base` (`write-below-code`, fast-path.md).
+    /// A lowered write limit: a fresh key, so that every translator of the core flushes once at its key check, the
+    /// ranges and the hulls kept, as at a flush of a full arena (site-layout.md, "Lowering").
+    pub(crate) fn lowered(&mut self) {
+        self.key = CodeKey::fresh();
+    }
+
+    /// The bytes from `base` on that lie below the hull of the target `id`: all where the hull is empty or ends at or
+    /// below `base`, none where it holds `base` (`write-below-code`, site-layout.md).
     pub(crate) fn below(&self, id: TargetId, base: u32) -> u32 {
-        let Range { lo, len } = self.ranges[usize::from(id)];
+        let Range { lo, len } = self.hulls[usize::from(id)];
         if len == 0 || u64::from(lo) + u64::from(len) <= u64::from(base) {
             u32::MAX
         } else {
@@ -165,7 +190,8 @@ impl Code {
         self.ranges.iter().any(|range| range.holds(addr))
     }
 
-    /// A change of the code: a fresh key, and every range emptied, since no translation is kept.
+    /// A change of the code: a fresh key, and every range emptied, since no translation is kept; the hulls kept, so
+    /// that a lowered write limit stays (site-layout.md, Decision 6).
     pub(crate) fn changed(&mut self) {
         self.key = CodeKey::fresh();
         self.ranges = [Range::default(); MAX_TARGETS];

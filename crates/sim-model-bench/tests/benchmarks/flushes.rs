@@ -1,6 +1,8 @@
 //! The flushes of the test firmware of code in RAM on the CPU-only machine (specs/planned/memory-access/code-tracking.md,
 //! "Tests that decide done"): one per store that SRAM accepts into its translated range, the hull from the lowest word
-//! fetched since the last flush to the byte past the highest, whether or not the store changes the bytes.
+//! fetched since the last flush to the byte past the highest, whether or not the store changes the bytes. And one per
+//! lowering of SRAM's write limit (specs/planned/memory-access/site-layout.md, "Lowering"): a translation below every
+//! byte of SRAM translated before; each firmware's first block in SRAM is its lowest, so 1.
 //!
 //! The derivation, from `bench/firmware/code-in-ram/` and the ELFs' symbols: each RAM copy is a static `code_t` of 32
 //! bytes in `.bss`, in declaration order, contiguous, above `code_ok` and `bench_out` and far below the stack, so only
@@ -9,7 +11,7 @@
 //!
 //! `code-ram-loaded` (`ram_loaded.c`), its copies ascending from `ram_loop`: each piece is copied above every copy run
 //! so far, which keeps the code, until the overlay: `second` copied over `first`, which ran, and `first` again over
-//! `second`: 2.
+//! `second`: 2; with its lowering, 3.
 //!
 //! `code-self-modifying` (`self_modifying.c`): `rewritten` stores into `ram_movs` 64 times, the first before it ran:
 //! 63. `widths`: the byte into `ram_byte` 4 times, the first before it ran: 3; the word into `ram_pair` 3 times, the
@@ -19,7 +21,8 @@
 //! nothing translated since `ram_next`, then slot 0 written again after the four ran, its first store the bytes it
 //! holds: 1. `literal`: the word beside `ram_literal`'s code is past its range, its end exact: 0. `same`: the copy of
 //! `movs` into `ram_same` and its store before it ran: 0; the halfword of the bytes it holds, the copy of `pair` over
-//! it, and the word of the bytes it holds, each after a run: 3. In all, 63 + 3 + 2 + 1 + 2 + 4 + 1 + 3 = 79.
+//! it, and the word of the bytes it holds, each after a run: 3. In all, 63 + 3 + 2 + 1 + 2 + 4 + 1 + 3 = 79; with its
+//! lowering, 80.
 
 use sim::time::Instant;
 use sim_engine::__private::stats;
@@ -47,6 +50,6 @@ fn flushes(name: &str) -> u64 {
 /// Each code-in-RAM firmware flushes once per store into its translated code, as the module's derivation counts.
 #[test]
 fn each_store_into_translated_code_flushes_once() {
-    assert_eq!(flushes("code-ram-loaded"), 2);
-    assert_eq!(flushes("code-self-modifying"), 79);
+    assert_eq!(flushes("code-ram-loaded"), 3);
+    assert_eq!(flushes("code-self-modifying"), 80);
 }

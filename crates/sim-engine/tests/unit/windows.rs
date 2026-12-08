@@ -168,7 +168,7 @@ fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
     let bkpt = RunEnd::Breakpoint { pc: LOW + 2 };
     assert_eq!(run_with(&mut core, 0x2001), (bkpt, 1));
     assert_eq!(run_with(&mut core, 0x2007), (bkpt, 7));
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(stats(&translator).flushes, 2);
 }
 
 /// Each of two windows in one 16 MB is widened by a block translated from it, the other window's halfword at
@@ -187,6 +187,8 @@ fn two_windows_in_one_16_mb_have_each_its_range_and_are_each_changed() {
             "{label}"
         );
         assert!(!marked(&core, other + 0x42), "{label}");
+        // The probe's first translation may lower its window's write limit, a flush that `changes` would read as a change.
+        translate(&mut translator, &mut core, PROBE);
         assert!(
             !changes(&mut translator, &mut core, other + 0x42, 0),
             "{label}"
@@ -214,6 +216,8 @@ fn a_window_across_two_16_mb_is_widened_and_changed_on_each_side_of_the_line() {
         translate(&mut translator, &mut core, fetched);
         let label = format!("{fetched:#x}");
         assert!(marked(&core, fetched) && !marked(&core, beside), "{label}");
+        // As above: the probe translated once before the first write.
+        translate(&mut translator, &mut core, PROBE);
         assert!(!changes(&mut translator, &mut core, beside, 0), "{label}");
         assert!(changes(&mut translator, &mut core, fetched, 0), "{label}");
         assert!(!marked(&core, fetched), "{label}");

@@ -107,7 +107,7 @@ where
     let (end, flushes) = run(&mut core);
     assert_eq!(
         (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 1)
+        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 2)
     );
     let offset = at as usize;
     assert_eq!(
@@ -179,7 +179,7 @@ impl MemoryView for Rewriter {
 fn a_load_whose_callback_changes_code_leaves_at_its_instruction_s_end() {
     let mut core = core::<Rewriter>(&[LDR, MOVS_1, BKPT], 0, &[(2, BASE + 12)]);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 1));
+    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 2));
     assert_eq!((core.state.r[0], core.state.r[1]), (7, BASE + 5));
 }
 
@@ -190,7 +190,7 @@ fn a_load_whose_callback_changes_code_leaves_at_its_instruction_s_end() {
 fn a_load_of_the_pc_that_changes_code_patches_no_exit() {
     let mut core = core::<Rewriter>(&[0xF8D2, 0xF000, BKPT], 0, &[(2, BASE + 12)]);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 1));
+    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 2));
 }
 
 /// 32 bytes whose last word's read runs a callback that writes `MOVS r0, #7` (T1, §C2.4.119) at offset 16 and answers
@@ -236,7 +236,7 @@ fn a_load_of_the_pc_that_rewrites_its_cached_target_runs_the_new_code() {
     let regs = [(2, BASE + 28), (3, BASE + 17), (4, BASE + 3), (5, BASE + 9)];
     let mut core = core::<Retarget>(&program, 0, &regs);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 8 }, 1));
+    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 8 }, 2));
     assert_eq!(core.state.r[0], 7);
 }
 
@@ -284,7 +284,7 @@ where
     let (end, flushes) = run(&mut start.clone());
     assert_eq!(
         (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 14 }, 1)
+        (RunEnd::Breakpoint { pc: BASE + at + 14 }, 2)
     );
     let s = split_as_one(&start).state;
     let regs = (s.r[0], s.r[1], s.r[2], s.r[3], s.r[4], s.r[5]);
@@ -323,7 +323,7 @@ where
     let (end, flushes) = run(&mut start.clone());
     assert_eq!(
         (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 1)
+        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 2)
     );
     let one = split_as_one(&start);
     let offset = at as usize;

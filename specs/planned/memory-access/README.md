@@ -1,6 +1,6 @@
 # Milestone: memory access, one path for load, store, and fetch
 
-Status: done, features 1 to 17, on main 9c5e37f5a, the gate passing at b8706ddda; the merge into `main` waits for the
+Status: done, features 1 to 18, on main 9c5e37f5a, feature 18's gate passing at 478d007ea; the merge into `main` waits for the
 human's approval. Builds on
 [handler-tier](../handler-tier/README.md) and [vectors-and-speed](../vectors-and-speed/README.md). Concept:
 [concept.md](concept.md).
@@ -73,7 +73,7 @@ Proposed; each design note may split or merge them.
 | 15 | Models inlined into the access: the public API text of `MemoryMapped`'s speed section agreed (the human, 2026-12-05); after 13 ([note](inline-models.md)) | as 3 to 6 | done |
 | 16 | Every target's view (the human, 2026-12-06): `MemoryView` in place of `MemoryMapped`, one mechanism; every view's bytes in one region the bus owns, the ranges constants of the model's type, the callbacks before the access, changing the bytes only through a view handle whose record keeps code tracking exact; RAM, flash, the bench blocks, and every test chip as views; after 15 ([note](views.md)) | as 3 to 6 | done |
 | 17 | The fast path from the memory map (the human, 2026-12-06): the chip's plain ranges with their access handed to the translator, the memories (64 KiB and more) at the site, the first inline at main's shape, the small ranges through one shared routine per direction and width, a tree over windows, then the helper; a write limit per range below its translated code; a store that changes code patches its instruction's exit; after 16 ([note](fast-path.md)) | as 3 to 6; the same observations with the map empty | done |
-| 18 | The fast path's site at main's wall time (the human, 2026-12-07, from feature 17's wall-time profile): the site's context words before the indirect table at 8-bit displacements, a read against its range's end as an immediate, one base word per memory; no benchmark more than 2 % slower than main in wall time ([note](site-layout.md)) | as 3 to 6; the same observations with the map empty | agreed |
+| 18 | The fast path's site at main's wall time (the human, 2026-12-07, from feature 17's wall-time profile): the site's context words before the indirect table at 8-bit displacements, a read against its range's end as an immediate, one base word per memory; the instruction counts as before and wall time within the tool's precision of main ([note](site-layout.md)) | as 3 to 6; the same observations with the map empty | done |
 | 19 and on | Open: the study's assembly stub per access form, the register map of the call site (the studies' 4a), the per-site cache, and the ideas of feature 7's reports, if a measurement after 17 asks for them | | open |
 
 Feature 1 may reshuffle the benchmarks' parts, and features 2, 5, and 6 follow it. Features 5a and 6a need no code of

@@ -473,29 +473,23 @@ pub struct Layout {
     pub map: Vec<MapRange>,
     /// The context's words of the routines of the chip's small plain ranges, none where it has none.
     pub routines: Option<RoutineSlots>,
-    /// The offset of the `u64` host address of the region of the targets' bytes.
-    pub region: i32,
 }
 
-/// A memory of the chip as the code tests it: its guest addresses, its access, and where its bytes and limits lie.
+/// A memory of the chip as the code tests it: its guest addresses, its access, and where its host address lies.
 ///
-/// The limits are the context's `u32` limits of an access's offset in it per width (a byte, a halfword, a word): an
-/// access at offset `o` is served where `o < limit`, its last byte in the range's bytes, and for a write below the code
+/// A read of an access's offset `o` in it is served where `o <= len - bytes`, its last byte in the range's bytes; a
+/// write where `o` lies below the block's write limit of its width ([`BlockOut::write_limit`]), below the code
 /// translated from its targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MapRange {
     /// The guest address of the first byte.
     pub base: u32,
-    /// The bytes.
+    /// The bytes, at least 64 KiB.
     pub len: u32,
-    /// Its access: a range plain for reads alone has no write limits the code reads.
+    /// Its access: a range plain for reads alone serves no write.
     pub access: MapAccess,
-    /// The offset of its first byte in the region; its last byte's fits an `i32`, a displacement.
-    pub at: u32,
-    /// The context offsets of the read limits, per width.
-    pub read_limit: [i32; 3],
-    /// The context offsets of the write limits, per width.
-    pub write_limit: [i32; 3],
+    /// The context offset of the `u64` host address of its first byte, which the code reads its bytes at.
+    pub host: i32,
 }
 
 impl MapRange {
@@ -753,6 +747,8 @@ pub struct BlockOut {
     boundaries: Vec<Boundary>,
     /// The depth of the code written next.
     depth: Depth,
+    /// Per memory of the map, the write limits per width of the code written next ([`BlockOut::write_limit`]).
+    write_limits: Vec<[u32; 3]>,
 }
 
 /// `dynasm!` for x86-64 into `$asm`.
@@ -778,11 +774,13 @@ impl BlockOut {
     pub const STAGE: i32 = 64;
 
     /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an ISA
-    /// writes. Block code uses only relative relocations: it runs at any address.
+    /// writes, every write limit 0 until [`BlockOut::set_write_limits`]. Block code uses only relative relocations: it
+    /// runs at any address.
     #[must_use]
     pub fn new(layout: Layout) -> Self {
         Self {
             asm: Assembler::new_with_capacity(0, CODE_BYTES, LOCALS, 0, LABELS, LOCALS, LABELS),
+            write_limits: vec![[0; 3]; layout.map.len()],
             layout,
             cold: Vec::with_capacity(LABELS),
             max: BlockCycles::MAX,
@@ -823,11 +821,22 @@ impl BlockOut {
         self.layout.routines
     }
 
-    /// The displacement from the stack pointer of the region's host address ([`Layout::region`]), at the depth of the
-    /// code written next.
+    /// Sets the write limits of the code written next: per memory of the map, in its order, per width
+    /// ([`MapRange::limit`]); a memory past `limits` keeps its own. The engine sets them where they changed, since a
+    /// limit falls while the code a core runs grows (specs/planned/memory-access/site-layout.md, "Lowering").
+    pub fn set_write_limits(&mut self, limits: &[[u32; 3]]) {
+        for (to, from) in self.write_limits.iter_mut().zip(limits) {
+            *to = *from;
+        }
+    }
+
+    /// The write limit of memory `k` of the map for `width`, an immediate of the code: a write at offset `o` is served
+    /// where `o < limit`; 0, none served, for a memory past the map.
     #[must_use]
-    pub const fn region(&self) -> i32 {
-        self.context_at(self.layout.region)
+    pub fn write_limit(&self, k: usize, width: Width) -> u32 {
+        self.write_limits
+            .get(k)
+            .map_or(0, |limits| limits[MapRange::limit(width)])
     }
 
     /// The displacement from the stack pointer of the context's byte `offset`, at the depth of the code written next.
@@ -1300,7 +1309,6 @@ mod tests {
             saved: vec![map(HostReg::Rsi)],
             map: Vec::new(),
             routines: None,
-            region: 40,
         }
     }
 

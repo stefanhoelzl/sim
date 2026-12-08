@@ -180,7 +180,7 @@ fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
     let mut core = changing(4, 0xBE00_2301);
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!((end, core.state.r[3]), (RunEnd::Breakpoint { pc: 6 }, 1));
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(stats(&translator).flushes, 2);
 }
 
 /// An unaligned store over the `BKPT` at 4, a byte at 5, a halfword at 6, and a byte at 8, makes the halfwords
@@ -192,7 +192,7 @@ fn a_split_store_over_the_code_changes_it_at_the_next_instruction() {
     core.state.r[3] = 5;
     let end = run(&mut translator, &mut core, 1000);
     assert_eq!((end, core.state.r[3]), (RunEnd::Breakpoint { pc: 6 }, 0));
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(stats(&translator).flushes, 2);
 }
 
 /// A second chip, of another layout: one RAM at `0x2000_0000` that holds the code.

@@ -1,7 +1,7 @@
 # Feature 18: the fast path's site at main's wall time
 
-Status: agreed by the human (2026-12-07, [Decisions](#decisions), 1 to 7), after its design read; the public sentence
-agreed word for word. Milestone: [memory-access](README.md). It builds on feature 17 as built
+Status: done (2026-12-08): the diff read accepted 478d007ea, the gate passing there; the edits of other authors'
+tests approved by the human; wall time inside Decision 4's check ([Speed](#speed)). Milestone: [memory-access](README.md). It builds on feature 17 as built
 ([fast-path.md](fast-path.md)); the code it cites is memory-access's at 1efde2143. Evidence: the
 [spike](spikes/site-layout.md), its prototype on branch `feature-18-proto`.
 
@@ -105,10 +105,13 @@ while the core lives, and a lowering happens about once per range ([Decision 6](
   size change, the claim (16-aligned) unchanged.
 
 ## Speed
-- **Wall time**: to be measured with `./x bench-reference`'s A/B mode, against main, on the 20 and `membench-system` and
-  `membench-arrays`, the target no benchmark more than 2 % slower ([Decision 4](#decisions)). The ad-hoc measurements
-  that led here are the [spike's](spikes/site-layout.md#why-the-feature-feature-17s-wall-time); `aha-mont64` and
-  `sglib-combined` stayed 3 to 4 % above main there, an open question for the A/B mode.
+- **Wall time**, measured (2026-12-08) by `./x bench-reference` under its gates and its 50 ms pause before the window,
+  feature 18 against main's runner (`--sim-runner`, 9c5e37f5a), one accepted run each, on mains power: coremark -1.3 %,
+  the 20 Embench kernels from -2.9 % to +1.0 % (`nsichneu`), median -2.0 %; inside the coarse check of
+  [Decision 4](#decisions). Without the pause, cubic, aha-mont64 and nbody fell into a slow state (+18 % cycles, the
+  same instructions) at the same rate on main and here: the host core's branch-predictor state carried into the window;
+  an idle of 20 ms or more before the window removes it. The ad-hoc measurements that led to this feature are the
+  [spike's](spikes/site-layout.md#why-the-feature-feature-17s-wall-time).
 - **Instructions**, the bound: `generated` equal to feature 17's tip on every benchmark, and each window within +0.05 %
   of it (the prototype: -0.03 to +0.03 %, CoreMark +0.01 %); the 22 within 2 % of main as before.
 - **Flushes**: none inside any benchmark's window; `membench-code` 4 outside it.
@@ -162,3 +165,30 @@ flush counts of other authors' tests are agreed:
    block map that isn't whole; `membench-code` lowers 3 times after `BKPT #2`, which empties the map. The profile
    writes the block map at `BKPT #2` and refuses only a flush between the triggers. Against: no change, and
    `membench-code` leaves `./x bench`.
+
+## Changes by the author
+Each from the author's work, 2026-12-07; the drafted edits of other authors' tests the human approved through the lead.
+1. **Drafted edits beyond the list**, each forced by what the note deletes, claims kept: the unit tests' layout in
+   `crates/sim/src/exec/block.rs` loses `region`; four unit tests of `map.rs`: the second memory's `host` offset in
+   place of its limits' offsets, the table's entries of 8 bytes written once, the write limits from
+   `Map::write_limits` on the hulls in place of the refresh's, and `Code::below` on the hull.
+2. **The follow-on flush counts** of the listed tests in `code.rs`: :224 3 to 4 and :249 (1, 2, 0) to (1, 2, 1), the
+   lowering counted on; :251 (3, 4, 1) to (3, 4, 3) and :253 (3, 4, 2) to (3, 4, 5), the second core and the clone
+   each a key flush and a lowering of their own; :309 (RAM, 1) to (RAM, 3), a second lowering, the loop at RAM's start
+   below the first code; :733 2 to 4 and :740 3 to 5, :731's two lowerings counted on.
+3. **`TableEntry` at step 4**, not step 3: the table kept its write limits until the routines' immediates replaced
+   them.
+4. **The hulls boxed**: 4 KiB inline made two cores larger than the stack-array lint allows in the ISA's flag-word
+   tests; only a translation reads them.
+5. **The context**: the table at 224, the context 65 760 bytes; `BlockOut`'s write limits 0 until the engine sets
+   them, and the routines' store leaves written with 0 and patched at the first key check.
+6. **The wipes test** is `crates/sim-model-bench/tests/benchmarks/wipes.rs`: `membench-code` on the CPU-only machine
+   flushes once by `BKPT #1`, none to `BKPT #2`, 4 in all.
+7. **The doc comments of `code.rs`'s tests** (the diff read, drafted for the human): the four tests whose counts the
+   lowering changed name it, `each_write_into_translated_code_flushes_once_whatever_its_bytes` (the first run's
+   lowering), `a_store_that_changes_code_then_faults_flushes_once` (its first translation's lowering and the loop's),
+   `a_clone_and_bus_mut_flush_a_shared_translator_once` (the clone's hulls empty, `bus_mut` keeps them), and
+   `a_core_of_other_code_or_a_clone_flushes_the_cache_once`, renamed
+   `a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowering`; no assertion changes.
+8. **`./x bench` against feature 17's tip**: `generated` equal on every benchmark; each window -0.18 % to +0.00 %,
+   all -0.04 %; Rust -2.11 % to +0.77 %. Wall time waits for `./x bench-reference` under its gates.

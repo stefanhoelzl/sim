@@ -2,8 +2,9 @@
 //! test of the chip's first memory the access may take ([`sim::BlockOut::map`]: read-write first, the larger first),
 //! the others in the cold path, then the call of the engine's access through [`sim::BlockOut::read`] and
 //! [`sim::BlockOut::write`], which takes it through the core's alignment and the chip, and leaves the block at its
-//! fault. A memory's limits are words of the context the engine writes at an entry, a write's below the code translated
-//! from its targets, and its bytes lie at a constant offset in the region whose address the context holds. An access
+//! fault. A read compares against its memory's end and a write against the block's write limit, below the code
+//! translated from its targets, each an immediate (site-layout.md); the memory's bytes lie at the host address of its
+//! context word, which the engine writes at an entry. An access
 //! that may be unaligned takes a memory inline only where every byte of it is Normal memory, where one host access
 //! gives what its transfers give. Before an access, the flags and ITSTATE go to their state words, so a fault leaves
 //! the state as before the instruction; the access clobbers every scratch register. A load of several words stages them
@@ -11,8 +12,8 @@
 //! depth of the code that jumps to it ([`ColdLabel`]).
 //!
 //! ```text
-//!       lea ecx, [rax - base] ; cmp ecx, [rsp + D + limit] ; jae cold    the first memory
-//!       mov rdx, [rsp + D + region] ; mov eax, [rdx + rcx + at]
+//!       lea ecx, [rax - base] ; cmp ecx, len - 4 ; ja cold     the first memory, a word load
+//!       mov rdx, [rsp + D + host] ; mov eax, [rdx + rcx]       (a store: cmp ecx, limit ; jae cold)
 //! back: ...
 //! cold: the next memories, each as the first, then jmp back
 //! slow: the engine's access ; jmp back
@@ -150,44 +151,40 @@ impl Emitter<'_> {
             .map(|k| (k, map[k]))
     }
 
-    /// The test of `memory` and its access of `form`, to `miss` where the memory doesn't hold it: a load's value into
-    /// eax, filled as `extend` says; a store's value, the low bytes of edx, into its bytes.
+    /// The test of `memory`, memory `k` of the map, and its access of `form`, to `miss` where the memory doesn't hold
+    /// it: a read against the range's end, a write against the block's write limit, each an immediate; a load's value
+    /// into eax, filled as `extend` says; a store's value, the low bytes of edx, into its bytes, at its host address.
     fn access_memory(
         &mut self,
-        memory: MapRange,
+        (k, memory): (usize, MapRange),
         form: Form,
         (extend, miss): (Extend, DynamicLabel),
     ) {
         let base = memory.base.wrapping_neg().cast_signed();
-        let limits = if form.write {
-            memory.write_limit
+        asm!(self ; lea ecx, [rax + base]);
+        if form.write {
+            let limit = self.out.write_limit(k, form.width).cast_signed();
+            asm!(self ; cmp ecx, DWORD limit ; jae =>miss);
         } else {
-            memory.read_limit
-        };
-        let limit = self.out.context_at(limits[MapRange::limit(form.width)]);
-        asm!(self ; lea ecx, [rax + base] ; cmp ecx, DWORD [rsp + limit] ; jae =>miss);
+            let last = (memory.len - form.width.bytes()).cast_signed();
+            asm!(self ; cmp ecx, DWORD last ; ja =>miss);
+        }
         let into = if form.write {
             HostReg::Rax
         } else {
             HostReg::Rdx
         };
-        let region = self.out.region();
-        enc::load(
-            self,
-            Size::Qword,
-            into,
-            Mem::base(BlockOut::CONTEXT, region),
-        );
-        let at = memory.at.cast_signed();
+        let host = self.out.context_at(memory.host);
+        enc::load(self, Size::Qword, into, Mem::base(BlockOut::CONTEXT, host));
         match (form.write, form.width, extend) {
-            (false, Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx + at]),
-            (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rdx + rcx + at]),
-            (false, Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rdx + rcx + at]),
-            (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rdx + rcx + at]),
-            (false, _, _) => asm!(self; mov eax, DWORD [rdx + rcx + at]),
-            (true, Width::W8, _) => asm!(self; mov BYTE [rax + rcx + at], dl),
-            (true, Width::W16, _) => asm!(self; mov WORD [rax + rcx + at], dx),
-            (true, _, _) => asm!(self; mov DWORD [rax + rcx + at], edx),
+            (false, Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rdx + rcx]),
+            (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rdx + rcx]),
+            (false, Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rdx + rcx]),
+            (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rdx + rcx]),
+            (false, _, _) => asm!(self; mov eax, DWORD [rdx + rcx]),
+            (true, Width::W8, _) => asm!(self; mov BYTE [rax + rcx], dl),
+            (true, Width::W16, _) => asm!(self; mov WORD [rax + rcx], dx),
+            (true, _, _) => asm!(self; mov DWORD [rax + rcx], edx),
         }
     }
 
@@ -201,8 +198,8 @@ impl Emitter<'_> {
             let low = form.width.bytes().cast_signed() - 1;
             asm!(self ; test eax, low ; jnz =>slow.label());
         }
-        if let Some((_, memory)) = self.memory(form, 0) {
-            self.access_memory(memory, form, (extend, cold.label()));
+        if let Some((k, memory)) = self.memory(form, 0) {
+            self.access_memory((k, memory), form, (extend, cold.label()));
         } else {
             asm!(self; jmp =>cold.label());
         }
@@ -390,7 +387,7 @@ impl Emitter<'_> {
         let mut next = self.memory(form, 0).map(|(k, _)| k + 1);
         while let Some((k, memory)) = next.and_then(|from| self.memory(form, from)) {
             let miss = self.out.asm().new_dynamic_label();
-            self.access_memory(memory, form, (extend, miss));
+            self.access_memory((k, memory), form, (extend, miss));
             asm!(self ; jmp =>back ; =>miss);
             next = Some(k + 1);
         }
