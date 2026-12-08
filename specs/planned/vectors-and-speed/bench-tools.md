@@ -170,6 +170,11 @@ in the median than the quiet ones), and no record refused them
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
   cut counts; one never started has 0), and exits 1.
 - **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.
+- **A pause before the window** (decided by the human, 2026-12-08): at the stop `1` of every simulator, `measure()`
+  sleeps 50 ms (`PAUSE_S`) before its go, and the window's clock starts at the go. Why: a run's window was fast or
+  about 18 % slower at equal instructions, after the host core's branch predictor state carried in from before it;
+  an idle of 20 ms or more resets that state (0 slow runs of 40 against 25 of 40 without it), where a 5 ms sleep or a
+  200 ms spin does not. The monitor takes no clock from samples during the pause, when the CPU idles.
 - **`--check`** runs each accepted combination once more under the same gates and flags a second time that differs
   by more than `CHECK_LIMIT`; nothing of it is recorded. Not the default.
 - **`--against FILE|REF`** prints sim's time per benchmark beside that of another reference file, or of the file

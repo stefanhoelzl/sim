@@ -112,6 +112,19 @@ class GateTest(unittest.TestCase):
         run_for(m, machine, 2.0)
         self.assertIn("clock", m.unwatch()[0])
 
+    def test_the_pause_s_idle_clock_is_not_the_run_s(self):
+        """Guards: the idle CPU of the pause at the stop '1' failing the clock gate."""
+        machine = Machine()
+        m, kills = monitor(machine), []
+        run_for(m, machine, 7.0)
+        m.watch(lambda: kills.append(machine.t))
+        m.paused, machine.clock_mhz = True, 800.0
+        run_for(m, machine, 0.3)
+        m.paused, machine.clock_mhz = False, 4800.0
+        run_for(m, machine, 0.3)
+        self.assertEqual((kills, m.unwatch()[0]), ([], None))
+        self.assertIsNone(m.samples[-4].clock)
+
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
         want = int(path.read_text()) / 1000 if path.exists() else None
@@ -238,6 +251,15 @@ class RunTest(Work):
             self.run_stub(self.started(machine), 20)
         self.assertLess(time.monotonic() - start, 5)
         self.assertIn("embench-crc32: other threads", str(e.exception))
+
+    def test_the_go_of_the_stop_1_waits_the_pause_outside_the_window(self):
+        """Guards: no idle before the window (a host predictor state carried in), or the idle timed in the window."""
+        start = time.monotonic()
+        with mock.patch.object(core, "PAUSE_S", 0.5):
+            r = self.run_stub(self.started(Machine()), 0.1)
+        self.assertLess(r["window_s"], 0.3)
+        self.assertGreater(time.monotonic() - start, 0.3 + 0.5 + 0.1 + 0.3)  # the stub's sleeps, the pause
+        self.assertEqual(core.PAUSE_S, 0.05)
 
     def test_a_run_records_what_the_gates_saw_and_runs_without_address_randomization(self):
         """Guards: a run with randomized addresses, whose layout moves its time, and a run without the gates' record."""

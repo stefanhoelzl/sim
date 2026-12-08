@@ -10,6 +10,13 @@ from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  #
 from tool import arm_gcc
 
 CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's CPU and time threads
+PAUSE_S = 0.05  # the idle (a sleep) at the stop '1' before its go, outside the window, for every simulator. Why: the
+#   window's speed depended on the host core's branch predictor state carried in from before it: on the Zen 4 host,
+#   per process a fast or a slow state, about 18 % more cycles at equal instructions (decoder redirects 0.2 M or
+#   20-25 M on embench-cubic, every other front-end counter equal), on main's sim and feature 18's alike, at a rate that
+#   drifted over hours. An idle of 20 ms or more lets the core reach its deep C-state, which resets that state.
+#   Without it 8, 7, 10, 0 of 10 runs of cubic, aha-mont64, nbody, statemate were slow (main's runner: 8, 5, 9, 4), with
+#   it 0 of 10 each (2026-12-08, memory-access feature 18's profile); a 5 ms sleep or a 200 ms spin was not enough.
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # name a disk or image, not the machine
@@ -83,6 +90,7 @@ class Monitor:
         self.thread = None
         self.kill = self.deadline = self.reason = self.seen = None
         self.runs = 0  # the watched run of a sample
+        self.paused = False  # measure's idle at the stop '1': a sample then has no clock of the run
 
     def start(self):
         """Pins this process to a CPU outside the runs' cores (the threads it starts follow) and starts sampling."""
@@ -106,6 +114,8 @@ class Monitor:
     def sample(self):
         """One sample; while a run is watched, its gates applied."""
         s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
+        if self.paused:
+            s.clock = None
         with self.lock:
             s.watched = self.runs if self.kill is not None else None
             self.samples.append(s)
@@ -346,6 +356,11 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                     break
                 stops.append(byte.decode(errors="replace"))
                 if stops[-1] == "1":
+                    if monitor:
+                        monitor.paused = True  # an idle CPU's clock: not the run's
+                    time.sleep(PAUSE_S)
+                    if monitor:
+                        monitor.paused = False
                     ticks["1"] = cpu_ticks()
                     times["1"] = time.perf_counter()
                 elif stops[-1] == "2":
