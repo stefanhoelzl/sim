@@ -1236,10 +1236,23 @@ fn an_input_and_its_expected_line_are_read_as_the_readme_says() {
         (special.basepri, special.primask, special.faultmask),
         (0x20, 1, 0)
     );
-    assert_eq!(v.pattern, Some("w78563412".parse().unwrap()));
+    assert_eq!(
+        v.pattern,
+        Some("w78563412".parse().expect("the file parses"))
+    );
     assert!(v.initial.exclusive.is_some() && vectors[1].initial.exclusive.is_none());
-    assert_eq!(vectors[1].pattern, Some("f2/sp".parse().unwrap()));
-    assert_eq!(vectors[2].initial.special.unwrap().faultmask, 1);
+    assert_eq!(
+        vectors[1].pattern,
+        Some("f2/sp".parse().expect("the file parses"))
+    );
+    assert_eq!(
+        vectors[2]
+            .initial
+            .special
+            .expect("the vector has a special state")
+            .faultmask,
+        1
+    );
 }
 
 /// An expected line's outcome holds with its masks; a line of an id `keep` leaves out isn't read.

@@ -39,7 +39,7 @@ fn each_hint_names_one_encoding_of_the_tables() {
 fn the_values_and_the_chosen_ones_are_the_value_columns() {
     for hint in HINTS.iter().filter(|h| h.chosen.is_some()) {
         let p = plan(hint.instruction, hint.encoding);
-        let (field, picks) = hint.chosen.unwrap();
+        let (field, picks) = hint.chosen.expect("the hint chose a field");
         let at = p.columns.iter().position(|c| *c == Column::Value(field));
         let name = format!("{} {}", hint.instruction, hint.encoding);
         let at = at.unwrap_or_else(|| panic!("{name}: no value column {field}"));
@@ -59,7 +59,7 @@ fn an_amount_has_its_edges_and_a_copy_no_column() {
         .columns
         .iter()
         .position(|c| *c == Column::Value("Rs"))
-        .unwrap();
+        .expect("the column is in the plan");
     assert_eq!(p.counts[s], 5 + super::super::values::AMOUNT.len());
     assert_eq!(p.level_name(s, 3), "Rs:20");
     let clz = plan("CLZ", "T1");

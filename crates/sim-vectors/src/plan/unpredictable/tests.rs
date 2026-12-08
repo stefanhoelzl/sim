@@ -352,7 +352,8 @@ fn a_forbidden_index_keeps_the_access_in_the_data_window() {
 #[test]
 fn the_ids_stay_unique_with_the_rows_past_the_plan() {
     for slug in ["mrs", "str-immediate"] {
-        let file = crate::inputs::inputs(crate::cases::Class::find(slug).unwrap());
+        let file =
+            crate::inputs::inputs(crate::cases::Class::find(slug).expect("the slug names a class"));
         let ids: BTreeSet<String> = file.inputs.iter().map(crate::format::Input::id).collect();
         assert_eq!(ids.len(), file.inputs.len(), "{slug}");
         assert!(

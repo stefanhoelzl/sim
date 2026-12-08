@@ -6,7 +6,7 @@ use crate::format::{Exception, Final};
 use crate::inputs::inputs;
 
 fn class(slug: &str) -> Class {
-    Class::find(slug).unwrap()
+    Class::find(slug).expect("the slug names a class")
 }
 
 /// The completed end of `input` with `masks` and r0 set to `r0`.
@@ -46,7 +46,7 @@ fn results(inputs: &InputFile) -> ResultFile {
             });
             Recorded {
                 id: i.id(),
-                hash: i.hash().unwrap(),
+                hash: i.hash().expect("the input hashes"),
                 plain: end(i, (0, 0), 1),
                 masked,
             }
@@ -63,7 +63,7 @@ fn results(inputs: &InputFile) -> ResultFile {
 fn every_input_has_its_outcome_with_its_masks_where_its_masked_run_completed() {
     let i = inputs(class("nop"));
     let r = results(&i);
-    let e = expect(class("nop"), &i, &r).unwrap();
+    let e = expect(class("nop"), &i, &r).expect("the expectation builds");
     assert_eq!(e.expected.lines.len(), i.inputs.len());
     let (mut own, mut zero) = (0, 0);
     for ((line, input), recorded) in e.expected.lines.iter().zip(&i.inputs).zip(&r.results) {
@@ -78,8 +78,11 @@ fn every_input_has_its_outcome_with_its_masks_where_its_masked_run_completed() {
     }
     assert!(own > 0 && zero > 0, "{own} {zero}");
     // The file round-trips.
-    let text = e.expected.to_text(&i).unwrap();
-    assert_eq!(ExpectedFile::parse(&text, &i).unwrap(), e.expected);
+    let text = e.expected.to_text(&i).expect("the file renders");
+    assert_eq!(
+        ExpectedFile::parse(&text, &i).expect("the expected file parses"),
+        e.expected
+    );
 }
 
 /// An input without a result fails the step, each such input named; a stale result counts as none.
@@ -88,16 +91,17 @@ fn an_input_without_a_current_result_fails_with_its_id() {
     let i = inputs(class("nop"));
     let mut r = results(&i);
     let gone: Vec<String> = [r.results.remove(3).id, r.results.remove(7).id].into();
-    let err = expect(class("nop"), &i, &r).unwrap_err();
+    let err = expect(class("nop"), &i, &r).expect_err("a mismatched result file is an error");
     assert!(err.starts_with("2 inputs without a result: "), "{err}");
     assert!(gone.iter().all(|id| err.contains(id.as_str())), "{err}");
     // A changed input: its line in the results file is stale, and the step fails with its id.
     let all = results(&i);
-    let text = all.to_text(&i).unwrap();
+    let text = all.to_text(&i).expect("the file renders");
     let mut changed = i.clone();
     changed.inputs[5].state.regs[0] ^= 1;
-    let parsed = ResultFile::parse(&text, &changed).unwrap();
-    let err = expect(class("nop"), &changed, &parsed).unwrap_err();
+    let parsed = ResultFile::parse(&text, &changed).expect("the results parse");
+    let err =
+        expect(class("nop"), &changed, &parsed).expect_err("a mismatched result file is an error");
     assert!(
         err.starts_with("1 inputs without a result: ") && err.contains(&changed.inputs[5].id()),
         "{err}"
@@ -112,7 +116,7 @@ fn results_or_inputs_that_dont_match_are_errors() {
     other.class = "SEV".into();
     assert!(
         expect(class("nop"), &i, &other)
-            .unwrap_err()
+            .expect_err("a mismatched result file is an error")
             .contains("aren't those of the inputs")
     );
     let mut swapped = i.clone();
@@ -120,16 +124,20 @@ fn results_or_inputs_that_dont_match_are_errors() {
     let r = results(&swapped);
     assert!(
         expect(class("nop"), &swapped, &r)
-            .unwrap_err()
+            .expect_err("a mismatched result file is an error")
             .contains("not the plan's row")
     );
     let mut extra = i.clone();
     extra.inputs.push(extra.inputs[0].clone());
-    extra.inputs.last_mut().unwrap().row = "zz".into();
+    extra
+        .inputs
+        .last_mut()
+        .expect("the input list is not empty")
+        .row = "zz".into();
     let r = results(&extra);
     assert!(
         expect(class("nop"), &extra, &r)
-            .unwrap_err()
+            .expect_err("a mismatched result file is an error")
             .contains("no row of the plan")
     );
 }
@@ -161,7 +169,7 @@ pub(crate) fn the_pairs_and_triples_are_counted((slug, pairs, triples): Counted)
         of: shown + left,
     };
     let i = inputs(class(slug));
-    let e = expect(class(slug), &i, &results(&i)).unwrap();
+    let e = expect(class(slug), &i, &results(&i)).expect("the expectation builds");
     assert_eq!(
         (e.pairs, e.triples),
         (count(pairs), count(triples)),
@@ -174,7 +182,7 @@ pub(crate) fn the_pairs_and_triples_are_counted((slug, pairs, triples): Counted)
 fn the_triples_no_row_can_show_are_named() {
     let c = class("msr-register");
     let i = inputs(c);
-    let e = expect(c, &i, &results(&i)).unwrap();
+    let e = expect(c, &i, &results(&i)).expect("the expectation builds");
     assert!(e.triples.shown > 0 && e.triples.left > 0, "{:?}", e.triples);
     assert!(
         e.never.iter().any(|l| l.contains(" triples: ")),
@@ -194,7 +202,7 @@ fn the_rows_past_the_plan_have_their_expected_lines() {
         .iter()
         .filter(|x| x.row.starts_with("unpredictable-") || x.row.starts_with("should-be-"));
     assert_ne!(past.count(), 0);
-    let e = expect(c, &i, &results(&i)).unwrap();
+    let e = expect(c, &i, &results(&i)).expect("the expectation builds");
     let ids: Vec<String> = e.expected.lines.iter().map(|l| l.id.clone()).collect();
     assert_eq!(ids, i.inputs.iter().map(Input::id).collect::<Vec<_>>());
 }

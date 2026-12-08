@@ -9,12 +9,16 @@ use crate::plan::typed::at;
 #[test]
 fn an_edge_between_two_unpredictable_values_is_one_edge() {
     let plan = Plan::new(at("IT", "T1"));
-    let mask = plan.slots.iter().position(|s| s.name == "mask").unwrap();
+    let mask = plan
+        .slots
+        .iter()
+        .position(|s| s.name == "mask")
+        .expect("the item is in the list");
     let firstcond = plan
         .slots
         .iter()
         .position(|s| s.name == "firstcond")
-        .unwrap();
+        .expect("the column is in the plan");
     let word = plan.slots[firstcond].bits.deposit(0b1110);
     let mut edges = plan.edges(&plan.slots[mask].chooser, word);
     let count = edges.len();

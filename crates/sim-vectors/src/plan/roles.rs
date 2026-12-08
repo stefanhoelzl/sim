@@ -23,7 +23,7 @@ fn each_register_kind_takes_every_register() {
         ("ADD (register)", "T2", "Rdn"),
     ];
     for (instruction, encoding, name) in kinds {
-        let levels = values(&column(instruction, encoding, name)).unwrap();
+        let levels = values(&column(instruction, encoding, name)).expect("the column has levels");
         assert_eq!(levels, every, "{instruction} {encoding} {name}");
     }
 }
@@ -34,11 +34,19 @@ fn each_register_kind_takes_every_register() {
 fn a_field_of_values_of_its_own_is_not_probed() {
     let msr = fields(at("MSR (register)", "T1"));
     for name in ["SYSm", "mask"] {
-        let field = msr.iter().find(|f| f.name == name).unwrap();
+        let field = msr
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the field is in the encoding");
         assert!(field.is_own() && !field.is_probed(), "{name}");
     }
     let bfi = fields(at("BFI", "T1"));
-    assert!(bfi.iter().find(|f| f.name == "msb").unwrap().is_probed());
+    assert!(
+        bfi.iter()
+            .find(|f| f.name == "msb")
+            .expect("the field is in the encoding")
+            .is_probed()
+    );
 }
 
 /// BX of the pc holds no level of the target column, which a register of its own holds: the pc's value isn't one
@@ -50,7 +58,7 @@ fn a_target_of_the_pc_holds_no_target_level() {
         .columns
         .iter()
         .position(|&c| c == Column::Target)
-        .unwrap();
+        .expect("the column is in the plan");
     let all = plan.all(target);
     assert_eq!(plan.masks(plan.fields_of(0x4708))[target], all);
     assert_eq!(plan.masks(plan.fields_of(0x4778))[target], 0);
@@ -64,7 +72,7 @@ fn a_conditions_kept_flags_pass_it() {
         .columns
         .iter()
         .position(|&c| c == Column::Flags)
-        .unwrap();
+        .expect("the column is in the plan");
     assert_eq!(plan.keeping(plan.fields_of(0xD001))[flags], 0b0100);
 }
 
@@ -99,7 +107,7 @@ fn a_base_of_sp_beside_a_shifted_index_reaches_the_data_windows_middle() {
     let row = rows
         .iter()
         .find(|r| r.name == "unpredictable-Rn-sp")
-        .unwrap();
+        .expect("the row is in the plan");
     let tbh = super::Row {
         word: Insn::from_word(row.word.word() | 1 << 4, true),
         ..row.clone()

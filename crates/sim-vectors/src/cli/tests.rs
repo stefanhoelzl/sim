@@ -4,12 +4,15 @@ use crate::format::{Exception, Final, Outcome, Recorded};
 /// A new, empty directory under target/ for the scratch `name` of the calling test: one per test, also where tests share
 /// a process.
 fn scratch(name: &str) -> PathBuf {
-    let test = std::thread::current().name().unwrap().to_owned();
+    let test = std::thread::current()
+        .name()
+        .expect("the test thread has a name")
+        .to_owned();
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/sim-vectors-tests")
         .join(format!("{}-{test}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    std::fs::create_dir_all(&d).expect("the directory is created");
     d
 }
 
@@ -17,7 +20,7 @@ fn cli(args: &str) -> (i32, String) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let mut out = Vec::new();
     let code = run(&args, &mut out);
-    (code, String::from_utf8(out).unwrap())
+    (code, String::from_utf8(out).expect("the output is utf-8"))
 }
 
 /// The files under `root`, each with its text, sorted by path.
@@ -25,13 +28,20 @@ fn files(root: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
+        for entry in std::fs::read_dir(dir).expect("the directory is read") {
+            let path = entry.expect("the directory entry is readable").path();
             if path.is_dir() {
                 dirs.push(path);
             } else {
-                let rel = path.strip_prefix(root).unwrap().display().to_string();
-                out.push((rel, std::fs::read_to_string(&path).unwrap()));
+                let rel = path
+                    .strip_prefix(root)
+                    .expect("the path is under the root")
+                    .display()
+                    .to_string();
+                out.push((
+                    rel,
+                    std::fs::read_to_string(&path).expect("the word fits the buffer"),
+                ));
             }
         }
     }
@@ -52,23 +62,24 @@ fn inputs_writes_the_same_files_twice() {
     assert_eq!(names, ["inputs/adr.txt", "inputs/clrex.txt"]);
     assert_eq!(cli(&format!("inputs --class adr,clrex --root {r}")).0, 0);
     assert_eq!(files(&root), first);
-    let file = InputFile::parse(&first[0].1).unwrap();
+    let file = InputFile::parse(&first[0].1).expect("the inputs parse");
     assert_eq!(file.class, "ADR");
 }
 
 /// The board's results of every input of `slug` under `root`: an exception for each, the first `skip` left out.
 fn write_results(root: &Path, slug: &str, skip: usize) {
     let inputs = InputFile::parse(
-        &std::fs::read_to_string(root.join(format!("inputs/{slug}.txt"))).unwrap(),
+        &std::fs::read_to_string(root.join(format!("inputs/{slug}.txt")))
+            .expect("the file is read"),
     )
-    .unwrap();
+    .expect("the inputs parse");
     let results = inputs
         .inputs
         .iter()
         .skip(skip)
         .map(|i| Recorded {
             id: i.id(),
-            hash: i.hash().unwrap(),
+            hash: i.hash().expect("the input hashes"),
             plain: Outcome::Exception(Exception::Bkpt),
             masked: (i.masks() != (0, 0)).then(|| {
                 let s = i.state.clone();
@@ -90,12 +101,12 @@ fn write_results(root: &Path, slug: &str, skip: usize) {
         class: inputs.class.clone(),
         results,
     };
-    std::fs::create_dir_all(root.join("results")).unwrap();
+    std::fs::create_dir_all(root.join("results")).expect("the directory is created");
     std::fs::write(
         root.join(format!("results/{slug}.txt")),
-        file.to_text(&inputs).unwrap(),
+        file.to_text(&inputs).expect("the file renders"),
     )
-    .unwrap();
+    .expect("the results file is written");
 }
 
 /// `expect` writes the expected file of each class from the inputs and the board's results, and its lines and totals.
@@ -112,8 +123,14 @@ fn expect_writes_the_expected_files_from_the_results() {
         out.contains("expect adr: ") && out.contains("expect nop: 87 cases, pairs "),
         "{out}"
     );
-    assert!(out.lines().last().unwrap().starts_with("expect: "), "{out}");
-    let text = std::fs::read_to_string(root.join("expected/nop.txt")).unwrap();
+    assert!(
+        out.lines()
+            .last()
+            .expect("the output has a last line")
+            .starts_with("expect: "),
+        "{out}"
+    );
+    let text = std::fs::read_to_string(root.join("expected/nop.txt")).expect("the file is read");
     assert!(text.starts_with("E|NOP|stm32u575\n"), "{text}");
     assert_eq!(text.lines().count(), 88);
 }
@@ -164,7 +181,7 @@ fn usage_and_host_errors_exit_2() {
         );
     }
     let root = scratch("blocked");
-    std::fs::write(root.join("inputs"), "a file, not a directory").unwrap();
+    std::fs::write(root.join("inputs"), "a file, not a directory").expect("the file is written");
     let (code, out) = cli(&format!("inputs --class adr --root {}", root.display()));
     assert!(code == 2 && out.contains("inputs/adr.txt: "), "{out}");
 }
@@ -172,13 +189,16 @@ fn usage_and_host_errors_exit_2() {
 /// `all` is every class, none left out; a list is its slugs.
 #[test]
 fn all_is_every_class_and_a_list_its_slugs() {
-    let all = classes("all").unwrap();
+    let all = classes("all").expect("the class list parses");
     assert_eq!(all.len(), Class::all().len());
     assert!(all.iter().any(|c| c.slug() == "wfi"));
-    let two = classes("adr,nop").unwrap();
+    let two = classes("adr,nop").expect("the class list parses");
     assert_eq!(
         two,
-        [Class::find("adr").unwrap(), Class::find("nop").unwrap()]
+        [
+            Class::find("adr").expect("the slug names a class"),
+            Class::find("nop").expect("the slug names a class")
+        ]
     );
 }
 
@@ -251,7 +271,7 @@ fn the_threads_are_jobs_else_cargos_else_one() {
     let cargo = std::env::var("CARGO_BUILD_JOBS").ok();
     assert_eq!(parse(&[]), Ok(default_jobs(cargo.as_deref()).get()));
     for bad in ["0", "x"] {
-        let error = parse(&["--jobs", bad]).unwrap_err();
+        let error = parse(&["--jobs", bad]).expect_err("a bad jobs value is an error");
         assert!(error.starts_with("--jobs: not a number: "), "{error}");
     }
 }
@@ -278,17 +298,17 @@ fn expect_fails_on_a_file_that_isnt_one_or_a_row_without_its_input() {
     let r = root.display();
     assert_eq!(cli(&format!("inputs --class nop --root {r}")).0, 0);
     let path = root.join("inputs/nop.txt");
-    let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::create_dir_all(root.join("results")).unwrap();
-    std::fs::write(root.join("results/nop.txt"), "nope\n").unwrap();
+    let text = std::fs::read_to_string(&path).expect("the file is read");
+    std::fs::create_dir_all(root.join("results")).expect("the directory is created");
+    std::fs::write(root.join("results/nop.txt"), "nope\n").expect("the file is written");
     let (code, out) = cli(&format!("expect --class nop --root {r}"));
     assert!(code == 2 && out.contains("results/nop.txt: "), "{out}");
-    std::fs::write(&path, "nope\n").unwrap();
+    std::fs::write(&path, "nope\n").expect("the file is written");
     let (code, out) = cli(&format!("expect --class nop --root {r}"));
     assert!(code == 2 && out.contains("inputs/nop.txt: "), "{out}");
     // The last line gone.
-    let short = &text[..=text.trim_end().rfind('\n').unwrap()];
-    std::fs::write(&path, short).unwrap();
+    let short = &text[..=text.trim_end().rfind('\n').expect("the text has a newline")];
+    std::fs::write(&path, short).expect("the file is written");
     write_results(&root, "nop", 0);
     let (code, out) = cli(&format!("expect --class nop --root {r}"));
     assert!(
@@ -301,7 +321,8 @@ fn expect_fails_on_a_file_that_isnt_one_or_a_row_without_its_input() {
 #[test]
 fn a_text_the_format_cant_make_isnt_written() {
     let path = scratch("text").join("x.txt");
-    let e = write_file(&path, Err(FormatError::Text("a|b".into()))).unwrap_err();
+    let e = write_file(&path, Err(FormatError::Text("a|b".into())))
+        .expect_err("a text error is an error");
     assert!(
         e.ends_with("x.txt: \"a|b\" has a separator or a line break"),
         "{e}"
@@ -318,7 +339,7 @@ fn expect_fails_on_a_missing_inputs_file_or_an_expected_file_it_cant_write() {
     assert!(code == 2 && out.contains("inputs/nop.txt: "), "{out}");
     assert_eq!(cli(&format!("inputs --class nop --root {r}")).0, 0);
     write_results(&root, "nop", 0);
-    std::fs::create_dir_all(root.join("expected/nop.txt")).unwrap();
+    std::fs::create_dir_all(root.join("expected/nop.txt")).expect("the directory is created");
     let (code, out) = cli(&format!("expect --class nop --root {r}"));
     assert!(code == 2 && out.contains("expected/nop.txt: "), "{out}");
 }
@@ -336,7 +357,8 @@ fn expects_totals_are_the_sums_of_its_classes() {
     let masked: usize = ["adr", "nop"]
         .iter()
         .map(|slug| {
-            let text = std::fs::read_to_string(root.join(format!("expected/{slug}.txt"))).unwrap();
+            let text = std::fs::read_to_string(root.join(format!("expected/{slug}.txt")))
+                .expect("the file is read");
             text.lines()
                 .skip(1)
                 .filter(|l| !l.contains("|0 0|"))

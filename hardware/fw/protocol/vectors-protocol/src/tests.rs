@@ -4,7 +4,9 @@ use super::*;
 
 fn record() -> Record {
     Record {
-        regs: core::array::from_fn(|n| 0x100 * u32::try_from(n).unwrap()),
+        regs: core::array::from_fn(|n| {
+            0x100 * u32::try_from(n).expect("the value fits the integer type")
+        }),
         xpsr: 0x0900_1C00,
         msp: 0x2001_B840,
         psp: 0x2001_B984,
@@ -100,7 +102,9 @@ fn the_filler_gives_the_patterns_words() {
 #[test]
 fn the_compare_yields_the_changed_bytes_and_restores_them() {
     let lo = layout::DATA;
-    let base: [u32; 64] = core::array::from_fn(|n| 0x0101_0101 * u32::try_from(n).unwrap());
+    let base: [u32; 64] = core::array::from_fn(|n| {
+        0x0101_0101 * u32::try_from(n).expect("the value fits the integer type")
+    });
     let mut cur = base;
     cur[1] ^= 0x0000_FF00; // byte lo + 5
     cur[40] ^= 0xFF00_0000; // byte lo + 163
@@ -114,7 +118,7 @@ fn the_compare_yields_the_changed_bytes_and_restores_them() {
         &equal_words,
         &mut out,
     )
-    .unwrap();
+    .expect("the compare succeeds");
     assert_eq!((n, out.len()), (2, 2));
     assert_eq!(cur, base);
     let off = lo - 0x2000_0000;
@@ -148,8 +152,10 @@ fn the_outcome_records_are_read_back() {
     after.0[15] += 4;
     let mut words = [0u32; 64];
     let mut out = Out::new(&mut words, 0);
-    let at = write_final(&mut out, (5, SETUP_CHANGED), 0x2001_B820, &before, &after).unwrap();
-    out.push(0x0001_8001 << 8 | 0xAA).unwrap();
+    let at = write_final(&mut out, (5, SETUP_CHANGED), 0x2001_B820, &before, &after)
+        .expect("the final record fits the buffer");
+    out.push(0x0001_8001 << 8 | 0xAA)
+        .expect("the word fits the buffer");
     end_final(&mut out, at, 1);
     let f = Fault {
         ipsr: 6,
@@ -160,12 +166,14 @@ fn the_outcome_records_are_read_back() {
         dfsr: 3,
         pc: r.regs[15],
     };
-    write_other(&mut out, (6, 0), Status::Exception, Some(&f)).unwrap();
-    write_other(&mut out, (7, 0), Status::Lockup, Some(&f)).unwrap();
-    write_other(&mut out, (8, WILD_SP), Status::Bkpt, None).unwrap();
-    write_other(&mut out, (9, 0), Status::Redo, None).unwrap();
+    write_other(&mut out, (6, 0), Status::Exception, Some(&f)).expect("the record fits the buffer");
+    write_other(&mut out, (7, 0), Status::Lockup, Some(&f)).expect("the record fits the buffer");
+    write_other(&mut out, (8, WILD_SP), Status::Bkpt, None).expect("the record fits the buffer");
+    write_other(&mut out, (9, 0), Status::Redo, None).expect("the record fits the buffer");
     let n = out.len();
-    let runs: Vec<Run<'_>> = decode(&words[..n]).collect::<Result<_, _>>().unwrap();
+    let runs: Vec<Run<'_>> = decode(&words[..n])
+        .collect::<Result<_, _>>()
+        .expect("the runs decode");
     assert_eq!(runs.len(), 5);
     assert_eq!(
         runs[0],
@@ -208,13 +216,17 @@ fn outcome_words() -> ([u32; 32], [usize; 3]) {
     after.0[0] ^= 1;
     let mut words = [0u32; 32];
     let mut o = Out::new(&mut words, 0);
-    let at = write_final(&mut o, (0, 0), 0x2001_B800, &before, &after).unwrap();
-    o.push(0x0001_8000 << 8 | 0x5A).unwrap();
+    let at = write_final(&mut o, (0, 0), 0x2001_B800, &before, &after)
+        .expect("the final record fits the buffer");
+    o.push(0x0001_8000 << 8 | 0x5A)
+        .expect("the word fits the buffer");
     end_final(&mut o, at, 1);
     let first = o.len();
-    write_other(&mut o, (1, 0), Status::Exception, Some(&Fault::default())).unwrap();
+    write_other(&mut o, (1, 0), Status::Exception, Some(&Fault::default()))
+        .expect("the record fits the buffer");
     let second = o.len();
-    write_other(&mut o, (2, 0), Status::Lockup, Some(&Fault::default())).unwrap();
+    write_other(&mut o, (2, 0), Status::Lockup, Some(&Fault::default()))
+        .expect("the record fits the buffer");
     let ends = [first, second, o.len()];
     (words, ends)
 }
@@ -281,10 +293,13 @@ fn the_records_and_the_compared_span_fit_their_areas() {
     assert_eq!(map::INPUTS + map::MAX_INPUTS * RECORD_BYTES, map::OUT);
     assert_eq!(COMPARED_WORDS, 0x1400);
     assert_eq!(
-        4 * u32::try_from(COMPARED_WORDS).unwrap(),
+        4 * u32::try_from(COMPARED_WORDS).expect("the value fits the integer type"),
         layout::STACK_TOP - layout::DATA
     );
-    assert!(map::SHADOW + 4 * u32::try_from(COMPARED_WORDS).unwrap() <= map::STATS);
+    assert!(
+        map::SHADOW + 4 * u32::try_from(COMPARED_WORDS).expect("the value fits the integer type")
+            <= map::STATS
+    );
 }
 
 /// The mode word's options are bits of their own above the mode's byte: the mode reads through them.
@@ -302,7 +317,7 @@ fn outcome_records_are_empty_until_a_push() {
     let mut words = [0u32; 2];
     let mut out = Out::new(&mut words, 0);
     assert!(out.is_empty());
-    out.push(7).unwrap();
+    out.push(7).expect("the word fits the buffer");
     assert!(!out.is_empty());
     assert!(!Out::new(&mut [0u32; 2], 1).is_empty());
 }
@@ -319,7 +334,8 @@ fn the_compare_trusts_its_equal_and_an_exclusion_ends_before_its_end() {
     let mut words = [0u32; 4];
     let mut out = Out::new(&mut words, 0);
     let first_four = |a: &[u32], _: &[u32]| a.len().min(4);
-    let n = compare((&mut cur, &base), lo, &[], &first_four, &mut out).unwrap();
+    let n =
+        compare((&mut cur, &base), lo, &[], &first_four, &mut out).expect("the compare succeeds");
     assert_eq!((n, words[0]), (1, (lo + 20 - 0x2000_0000) << 8 | 0xFF));
     let mut cur = base;
     cur[1] = 0xFF;
@@ -332,6 +348,6 @@ fn the_compare_trusts_its_equal_and_an_exclusion_ends_before_its_end() {
         &equal_words,
         &mut out,
     )
-    .unwrap();
+    .expect("the compare succeeds");
     assert_eq!((n, words[0]), (1, (lo + 4 - 0x2000_0000) << 8 | 0xFF));
 }

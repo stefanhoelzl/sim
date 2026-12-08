@@ -112,10 +112,13 @@ fn a_value_has_its_class() {
         (mask, 0, 0, None),
     ];
     for ((instruction, encoding, name), v, amount, class) in classes {
-        let column = column(instruction, encoding, name);
-        let levels = values(&column).unwrap();
+        let levels = values(&column(instruction, encoding, name)).expect("the column has levels");
         let typed = fields(at(instruction, encoding));
-        let kind = typed.iter().find(|f| f.levels == levels).unwrap().kind;
+        let kind = typed
+            .iter()
+            .find(|f| f.levels == levels)
+            .expect("the field exists")
+            .kind;
         let found = class_of(kind, &levels, v, amount);
         assert_eq!(found, class, "{name} {v:#x} {amount}");
     }
@@ -124,9 +127,15 @@ fn a_value_has_its_class() {
 /// The committed inputs file of the class `slug`: its class's name and its lines but the first.
 fn committed(slug: &str) -> (String, Vec<String>) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
-    let text = std::fs::read_to_string(dir.join(format!("{slug}.txt"))).unwrap();
+    let text = std::fs::read_to_string(dir.join(format!("{slug}.txt"))).expect("the file is read");
     let mut lines = text.lines();
-    let class = lines.next().unwrap().split('|').nth(1).unwrap().to_owned();
+    let class = lines
+        .next()
+        .expect("the file has a first line")
+        .split('|')
+        .nth(1)
+        .expect("the first line has a class")
+        .to_owned();
     (class, lines.map(str::to_owned).collect())
 }
 
@@ -139,9 +148,13 @@ fn the_committed_words_classify(slug: &str) -> usize {
     let mut words = 0;
     for line in &lines {
         let mut fields = line.split('|');
-        let id = fields.next().unwrap();
-        let insn: Insn = fields.next().unwrap().parse().unwrap();
-        let (encoding, row) = id.split_once(' ').unwrap();
+        let id = fields.next().expect("the line has an id");
+        let insn: Insn = fields
+            .next()
+            .expect("the line has an instruction")
+            .parse()
+            .expect("the word parses as an instruction");
+        let (encoding, row) = id.split_once(' ').expect("the id has a space");
         let forbidden = row.starts_with("unpredictable-");
         let plan = plans.entry((encoding, forbidden)).or_insert_with(|| {
             if forbidden {
@@ -400,14 +413,14 @@ mod committed {
         let dir =
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
         let mut files: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
+            .expect("the directory is read")
             .map(|e| {
-                e.unwrap()
+                e.expect("the entry is readable")
                     .path()
                     .file_stem()
-                    .unwrap()
+                    .expect("the file has a stem")
                     .to_str()
-                    .unwrap()
+                    .expect("the name is utf-8")
                     .to_owned()
             })
             .filter(|slug| super::committed(slug).0 != crate::cases::Class::Undefined.name())

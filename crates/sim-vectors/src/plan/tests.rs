@@ -26,12 +26,15 @@ fn without_words(instruction: &str, encoding: &str) -> Plan {
 
 /// The test values of the field `name` of `instruction`'s `encoding`, its type's.
 fn of_type(instruction: &str, encoding: &str, name: &str) -> Vec<(u32, u32)> {
-    values(&column(instruction, encoding, name)).unwrap()
+    values(&column(instruction, encoding, name)).expect("the column has levels")
 }
 
 /// The place of the column `c` of `p`.
 fn col(p: &Plan, c: Column) -> usize {
-    p.columns.iter().position(|x| *x == c).unwrap()
+    p.columns
+        .iter()
+        .position(|x| *x == c)
+        .expect("the item is in the list")
 }
 
 /// The level of the class `class` of the field column of `name` of `p`, if the column has it.
@@ -42,7 +45,7 @@ fn class_level(p: &Plan, name: &'static str, class: Chosen) -> Option<usize> {
 
 /// The level of the group `g` of the register field of `name` of `p`.
 fn group(p: &Plan, name: &'static str, g: Group) -> usize {
-    class_level(p, name, Chosen::Group(g)).unwrap()
+    class_level(p, name, Chosen::Group(g)).expect("the group is a level of the class")
 }
 
 // Encodings of every kind of column: three and four registers, a shift without and with a destination and S, a
@@ -252,7 +255,7 @@ fn a_value_no_word_stands_with_is_no_class() {
 fn a_rows_word_classifies_to_its_levels(instruction: &str, encoding: &str) {
     let p = plan(instruction, encoding);
     for row in p.design().rows {
-        let classes = p.classify(row.word.word()).unwrap();
+        let classes = p.classify(row.word.word()).expect("the word classifies");
         assert_eq!(
             p.column_sets(&classes),
             row.classes,
@@ -286,7 +289,7 @@ fn a_value_columns_edge_is_held_by_its_register() {
         .columns
         .iter()
         .position(|c| *c == Column::Value("Rn"))
-        .unwrap();
+        .expect("the column is in the plan");
     let names: Vec<String> = (0..16).map(|l| p.level_name(value_n, l)).collect();
     let edges = ["Rn:0", "Rn:1", "Rn:7fffffff", "Rn:80000000", "Rn:ffffffff"];
     assert_eq!(names[..5], edges);
@@ -299,10 +302,10 @@ fn a_value_columns_edge_is_held_by_its_register() {
         .columns
         .iter()
         .position(|c| *c == Column::Value("Rm"))
-        .unwrap();
+        .expect("the column is in the plan");
     let mut held = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         let r = f.get("Rm") as usize;
         if r < 13 && f.get("Rn") as usize != r {
@@ -330,7 +333,7 @@ fn a_shift_amounts_edges_are_its_own() {
     let p = plan("MOV, MOVS (register-shifted register)", "T2");
     let mut amounts = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         if f.get("Rs") != f.get("Rm") {
             amounts.insert(prepared.case.state.regs[f.get("Rs") as usize]);
@@ -391,7 +394,7 @@ fn an_aligned_access_has_three_rows_of_offsets() {
     for (instruction, encoding) in [("LDA", "T1"), ("LDREX", "T1")] {
         let p = plan(instruction, encoding);
         for row in p.design().rows.iter().take(50) {
-            let prepared = p.case(row).unwrap();
+            let prepared = p.case(row).expect("the plan has a case of the row");
             let f = p.fields_of(prepared.case.insn.word());
             let n = f.get("Rn") as usize;
             if n < 13 {
@@ -403,8 +406,8 @@ fn an_aligned_access_has_three_rows_of_offsets() {
             let row = others
                 .iter()
                 .find(|r| r.name == format!("unaligned{offset}"))
-                .unwrap();
-            let prepared = p.case(row).unwrap();
+                .expect("the row is in the plan");
+            let prepared = p.case(row).expect("the plan has a case of the row");
             let f = p.fields_of(prepared.case.insn.word());
             assert_eq!(prepared.case.state.regs[f.get("Rn") as usize] % 4, offset);
         }
@@ -423,7 +426,7 @@ fn a_base_that_is_its_own_index_addresses_the_data_window() {
     let p = plan("LDR (register)", "T2");
     let mut seen = 0;
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         let (n, m) = (f.get("Rn") as usize, f.get("Rm") as usize);
         if n == m && n < 13 {
@@ -444,7 +447,7 @@ fn a_value_is_masked_only_where_the_word_writes_sp() {
     let p = plan("MOV (register)", "T1");
     let (mut sp, mut other) = (0, 0);
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         let m = f.get("Rm") as usize;
         if m >= 13 {
@@ -461,7 +464,7 @@ fn a_value_is_masked_only_where_the_word_writes_sp() {
     assert!(sp > 0 && other > 0, "{sp} {other}");
     let msr = plan("MSR (register)", "T1");
     for row in msr.design().rows {
-        let prepared = msr.case(&row).unwrap();
+        let prepared = msr.case(&row).expect("the plan has a case of the row");
         let f = msr.fields_of(prepared.case.insn.word());
         if matches!(f.get("SYSm"), 8 | 9) && f.get("Rn") < 13 {
             assert_eq!(
@@ -483,8 +486,11 @@ fn an_encoding_has_eight_rows_in_it_blocks() {
     for left in 1..=4u32 {
         for (kind, executes) in [("run", true), ("skip", false)] {
             let name = format!("it-{kind}-{left}");
-            let row = others.iter().find(|r| r.name == name).unwrap();
-            let prepared = p.case(row).unwrap();
+            let row = others
+                .iter()
+                .find(|r| r.name == name)
+                .expect("the name is in the list");
+            let prepared = p.case(row).expect("the plan has a case of the row");
             let xpsr = prepared.case.state.xpsr;
             assert_eq!(condition_passed(xpsr), executes, "{name}");
             let it = (xpsr >> 25 & 3) | (xpsr >> 10 & 0x3F) << 2;
@@ -506,7 +512,7 @@ fn mov_immediate_has_every_condition_and_itstate() {
         .iter()
         .filter(|r| r.name.starts_with("it") && r.xpsr.is_some())
     {
-        let prepared = p.case(row).unwrap();
+        let prepared = p.case(row).expect("the plan has a case of the row");
         let x = prepared.case.state.xpsr;
         states.insert((
             (x >> 25 & 3) | (x >> 10 & 0x3F) << 2,
@@ -582,7 +588,10 @@ fn a_branch_starts_at_any_halfword_and_goes_to_the_code_window_with_either_thumb
         assert!([0, 2].iter().all(|a| pcs.iter().any(|pc| pc % 4 == *a)));
         assert!((0..4).all(|low| targets.iter().any(|t| t % 4 == low)));
         // The window's first and last word, forward and backward of every pc.
-        let (first, last) = (targets.first().unwrap(), targets.last().unwrap());
+        let (first, last) = (
+            targets.first().expect("there is a first target"),
+            targets.last().expect("there is a last target"),
+        );
         assert_eq!((*first, *last), (code.start, code.end - 1));
     }
 }
@@ -658,13 +667,22 @@ fn the_carry_and_the_flags_are_their_columns() {
         ("B", "T1", Column::Flags, 28, 0xF),
     ] {
         let p = plan(instruction, encoding);
-        let at = p.columns.iter().position(|c| *c == column).unwrap();
+        let at = p
+            .columns
+            .iter()
+            .position(|c| *c == column)
+            .expect("the item is in the list");
         let mut others = BTreeSet::new();
         for row in p.design().rows {
-            let x = p.case(&row).unwrap().case.state.xpsr;
+            let x = p
+                .case(&row)
+                .expect("the plan has a case of the row")
+                .case
+                .state
+                .xpsr;
             assert_eq!(
                 x >> shift & mask,
-                u32::try_from(row.levels[at]).unwrap(),
+                u32::try_from(row.levels[at]).expect("the value fits u32"),
                 "{instruction} {}",
                 row.name
             );
@@ -682,9 +700,9 @@ fn a_store_exclusives_monitor_follows_its_column() {
         .columns
         .iter()
         .position(|c| *c == Column::Monitor)
-        .unwrap();
+        .expect("the column is in the plan");
     for row in p.design().rows {
-        let case = p.case(&row).unwrap().case;
+        let case = p.case(&row).expect("the plan has a case of the row").case;
         let aligned = store_address(&p, &case).is_multiple_of(2);
         let expected = row.levels[at] == 1 && aligned;
         assert_eq!(case.state.exclusive.is_some(), expected, "{}", row.name);
@@ -720,7 +738,12 @@ fn itstate_takes_only_the_values_an_it_instruction_produces() {
             let Position::Left(n) = row.position else {
                 continue;
             };
-            let x = p.case(row).unwrap().case.state.xpsr;
+            let x = p
+                .case(row)
+                .expect("the plan has a case of the row")
+                .case
+                .state
+                .xpsr;
             let it = (x >> 25 & 3) | (x >> 10 & 0x3F) << 2;
             let mark = u32::from(n.mark());
             assert_eq!(
@@ -838,7 +861,12 @@ fn a_combination_has_a_word_that_stands() {
 #[test]
 fn a_column_every_word_shows_pairs_in_any_order() {
     let p = plan("MSR (register)", "T1");
-    let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
+    let col = |c: Column| {
+        p.columns
+            .iter()
+            .position(|x| *x == c)
+            .expect("the item is in the list")
+    };
     let (n, priority) = (col(Column::Field("Rn")), col(Column::Basepri));
     assert!(p.can_show((n, group(&p, "Rn", Group::Low), priority, 2)));
     // MSR's Rn SP is UNPREDICTABLE [DDI0553 rB.z §C2.4.126 p.760]: no class.
@@ -854,7 +882,7 @@ fn a_table_branchs_base_that_is_its_own_index_addresses_the_data_window() {
     let p = plan("TBB, TBH", "T1");
     let mut seen = 0;
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         let (n, m) = (f.get("Rn") as usize, f.get("Rm") as usize);
         if n == m && n < 13 {
@@ -877,10 +905,10 @@ fn an_edge_the_hints_fix_changes_isnt_shown() {
         .columns
         .iter()
         .position(|c| *c == Column::Value("Rn"))
-        .unwrap();
+        .expect("the column is in the plan");
     let (mut shown, mut lost) = (0, 0);
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let insn = prepared.case.insn;
         let f = p.fields_of(insn.word());
         let held = p.held(&row.levels, insn)[n];
@@ -895,7 +923,7 @@ fn an_edge_the_hints_fix_changes_isnt_shown() {
     // The edge 1 isn't held where the word writes MSP: a pair of it with that SYSm is named.
     let one = (0..p.counts[n])
         .find(|&l| p.level_name(n, l) == "Rn:1")
-        .unwrap();
+        .expect("the level is in the plan");
     let named: Vec<String> = p
         .design()
         .left
@@ -920,7 +948,12 @@ fn a_plan_without_a_standing_word_names_every_pair() {
             .iter()
             .all(|(_, why)| *why == "no word that stands")
     );
-    let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
+    let col = |c: Column| {
+        p.columns
+            .iter()
+            .position(|x| *x == c)
+            .expect("the item is in the list")
+    };
     assert!(!p.can_show((col(Column::Value("Rt")), 1, col(Column::Carry), 1)));
     let row = Row {
         name: "x".into(),
@@ -992,15 +1025,15 @@ fn a_value_in_a_role_register_is_not_held() {
         .columns
         .iter()
         .position(|c| *c == Column::Value("Rt"))
-        .unwrap();
+        .expect("the column is in the plan");
     let mut seen = 0;
     for row in p.design().rows {
-        let f = p.fields_of(p.word(&row).unwrap().word());
+        let f = p.fields_of(p.word(&row).expect("the row has a word").word());
         if f.get("Rt") != f.get("Rn") {
             continue;
         }
         seen += 1;
-        let pairs = p.shows(&row).unwrap();
+        let pairs = p.shows(&row).expect("the row shows");
         assert!(
             !pairs.iter().any(|&(a, _, b, _)| a == t || b == t),
             "{}",
@@ -1037,19 +1070,19 @@ fn a_base_has_its_columns_offset_and_crossing_and_an_index_its_value() {
     let p = plan("LDR (register)", "T2");
     let (mut addresses, mut indexes) = (BTreeSet::new(), BTreeSet::new());
     for row in p.design().rows {
-        let case = p.case(&row).unwrap().case;
+        let case = p.case(&row).expect("the plan has a case of the row").case;
         let f = p.fields_of(case.insn.word());
         let (n, m) = (f.get("Rn") as usize, f.get("Rm") as usize);
         // A load of the pc has its address aligned (a_load_of_the_pc_is_from_an_aligned_address).
         if n >= 13 || n == m || m >= 13 || f.get("Rt") == 15 {
             continue;
         }
-        let level = |c: Column| level_of(&p, &row, c).unwrap();
+        let level = |c: Column| level_of(&p, &row, c).expect("the row has a level of the column");
         let (base, index) = (case.state.regs[n], case.state.regs[m]);
         assert_eq!(index, INDEXES[level(Column::Index)].value);
         indexes.insert(index);
         let address = base.wrapping_add(index << f.get("imm2"));
-        let offset = u32::try_from(level(Column::Offset)).unwrap();
+        let offset = u32::try_from(level(Column::Offset)).expect("the value fits u32");
         if level(Column::Crossing) == 1 {
             assert_eq!(address, layout::DATA + 0x1FFC + offset);
         } else {
@@ -1091,7 +1124,10 @@ fn an_access_at_a_pages_end_begins_there_with_its_immediate() {
         .rows
         .into_iter()
         .find(|r| level_of(&p, r, Column::Crossing) == Some(1));
-    let case = p.case(&row.unwrap()).unwrap().case;
+    let case = p
+        .case(&row.expect("a row crosses the level"))
+        .expect("the plan has a case of the row")
+        .case;
     let n = p.fields_of(case.insn.word()).get("Rn") as usize;
     assert!(n == 13 || case.state.regs[n] == layout::DATA + 0x2004);
 }
@@ -1103,11 +1139,11 @@ fn a_loads_memory_is_its_columns_edge_or_function() {
     let p = plan("LDR (immediate)", "T4");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let f = p.fields_of(prepared.case.insn.word());
         // A word of P 0 and W 0 is UNDEFINED: it loads nothing.
         let t = if p.undefined(f) { 0 } else { f.get("Rt") };
-        let l = level_of(&p, &row, Column::Memory).unwrap();
+        let l = level_of(&p, &row, Column::Memory).expect("the row has a level of the column");
         let expected = match (t, EDGES.get(l)) {
             (15, _) if l > 3 && l < 8 => Memory::Word(TARGETS[l - 4] | 1),
             (15, _) => Memory::Targets([1, 3, 0, 2][l % 4]),
@@ -1121,7 +1157,13 @@ fn a_loads_memory_is_its_columns_edge_or_function() {
     assert_eq!(seen.len(), 5 + 4 + 8, "{seen:?}");
     let store = plan("STRT", "T1");
     let row = &store.design().rows[0];
-    assert_eq!(store.case(row).unwrap().memory, Memory::Store);
+    assert_eq!(
+        store
+            .case(row)
+            .expect("the plan has a case of the row")
+            .memory,
+        Memory::Store
+    );
     // A table branch reads its table.
     assert!(plan("TBB, TBH", "T1").columns.contains(&Column::Memory));
 }
@@ -1135,13 +1177,18 @@ fn the_unprivileged_column_is_controls_npriv() {
             .columns
             .iter()
             .position(|c| *c == Column::Unprivileged)
-            .unwrap();
+            .expect("the column is in the plan");
         let mut spsel = BTreeSet::new();
         for row in p.design().rows {
-            let control = p.case(&row).unwrap().case.state.control;
+            let control = p
+                .case(&row)
+                .expect("the plan has a case of the row")
+                .case
+                .state
+                .control;
             assert_eq!(
                 control & 1,
-                u32::try_from(row.levels[at]).unwrap(),
+                u32::try_from(row.levels[at]).expect("the value fits u32"),
                 "{instruction} {}",
                 row.name
             );
@@ -1159,7 +1206,7 @@ fn a_copy_of_rm_holds_rms_register() {
     let rows = p.design().rows;
     let mut others = 0;
     for row in rows {
-        let f = p.fields_of(p.word(&row).unwrap().word());
+        let f = p.fields_of(p.word(&row).expect("the row has a word").word());
         assert_eq!(f.get("Rm2"), f.get("Rm"), "{}", row.name);
         others += usize::from(f.get("Rd") != f.get("Rm"));
     }
@@ -1172,11 +1219,15 @@ fn a_copy_of_rm_holds_rms_register() {
 #[test]
 fn a_load_of_the_pc_shows_its_targets() {
     let p = plan("LDR (immediate)", "T4");
-    let memory = p.columns.iter().position(|c| *c == Column::Memory).unwrap();
+    let memory = p
+        .columns
+        .iter()
+        .position(|c| *c == Column::Memory)
+        .expect("the item is in the list");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let f = p.fields_of(p.word(&row).unwrap().word());
-        let pairs = p.shows(&row).unwrap();
+        let f = p.fields_of(p.word(&row).expect("the row has a word").word());
+        let pairs = p.shows(&row).expect("the row shows");
         let shown = pairs.iter().any(|&(a, _, b, _)| a == memory || b == memory);
         let level = row.levels[memory];
         // A word of P 0 and W 0 is UNDEFINED: it loads nothing, and shows no memory.
@@ -1226,7 +1277,11 @@ fn a_load_of_the_pc_is_from_an_aligned_address() {
         if n >= 13 {
             continue;
         }
-        let state = p.case(&row).unwrap().case.state;
+        let state = p
+            .case(&row)
+            .expect("the plan has a case of the row")
+            .case
+            .state;
         let address = state.regs[n].wrapping_add(state.regs[m] << f.get("imm2"));
         match (f.get("Rt") == 15, n == m) {
             (true, true) => {
@@ -1256,7 +1311,7 @@ fn an_own_index_load_of_the_pc_is_aligned_for_each_shift_and_offset() {
         let f = p.fields_of(row.word.word());
         f.get("Rn") == f.get("Rm") && f.get("Rn") < 13
     });
-    let own = own.unwrap();
+    let own = own.expect("a row with equal Rn and Rm exists");
     let offset_column = p.columns.iter().position(|c| *c == Column::Offset);
     let (mut cleared, mut kept) = (0, 0);
     for (shift, offset) in (0..4).flat_map(|s| (1..4).map(move |o| (s, o))) {
@@ -1277,7 +1332,11 @@ fn an_own_index_load_of_the_pc_is_aligned_for_each_shift_and_offset() {
         };
         cleared += usize::from(want != base);
         kept += usize::from(want == base);
-        let state = p.case(&row).unwrap().case.state;
+        let state = p
+            .case(&row)
+            .expect("the plan has a case of the row")
+            .case
+            .state;
         assert_eq!(state.regs[n], want, "shift {shift} offset {offset}");
     }
     assert!(cleared > 0 && kept > 0, "{cleared} {kept}");
@@ -1299,7 +1358,11 @@ fn an_aligned_base_makes_the_address_a_multiple_of_4() {
 fn an_undefined_load_of_the_pc_keeps_its_base() {
     let p = plan("LDR (immediate)", "T4");
     let (mut kept, mut aligned) = (0, 0);
-    let offset = p.columns.iter().position(|c| *c == Column::Offset).unwrap();
+    let offset = p
+        .columns
+        .iter()
+        .position(|c| *c == Column::Offset)
+        .expect("the item is in the list");
     // An UNDEFINED word shows no memory, so no design row needs it: the first row also with each combination's word, at
     // offset 1.
     let design = p.design().rows;
@@ -1378,10 +1441,15 @@ fn msr_has_every_value_with_the_state_its_write_reads() {
     let p = plan("MSR (register)", "T1");
     let rows = p.design().rows;
     let triples = p.triples(&rows);
-    let col = |c: Column| p.columns.iter().position(|x| *x == c).unwrap();
+    let col = |c: Column| {
+        p.columns
+            .iter()
+            .position(|x| *x == c)
+            .expect("the item is in the list")
+    };
     let mut seen = BTreeSet::new();
     for row in rows.iter().chain(&triples.rows) {
-        let case = p.case(row).unwrap().case;
+        let case = p.case(row).expect("the plan has a case of the row").case;
         let f = p.fields_of(case.insn.word());
         if f.get("SYSm") == 18 && case.state.control & 1 == 0 {
             seen.insert((row.levels[col(Column::Value("Rn"))], case.state.basepri));
@@ -1404,11 +1472,11 @@ fn mrs_reads_the_state_of_its_columns() {
     let p = plan("MRS", "T1");
     let (mut apsrs, mut masks) = (BTreeSet::new(), BTreeSet::new());
     for row in p.design().rows {
-        let prepared = p.case(&row).unwrap();
+        let prepared = p.case(&row).expect("the plan has a case of the row");
         let x = prepared.case.state.xpsr;
         apsrs.insert((x >> 27) << 4 | x >> 16 & 0xF);
         masks.insert(prepared.masks);
-        let l = level_of(&p, &row, Column::Basepri).unwrap();
+        let l = level_of(&p, &row, Column::Basepri).expect("the row has a level of the column");
         assert_eq!(prepared.case.state.basepri, PRIORITIES[l]);
     }
     assert_eq!(apsrs, values::APSRS.into());
@@ -1440,18 +1508,23 @@ fn an_encoding_that_names_sp_or_the_pc_has_their_columns() {
 fn ge_and_the_relative_values_are_their_columns() {
     let p = plan("SEL", "T1");
     for row in p.design().rows {
-        let x = p.case(&row).unwrap().case.state.xpsr;
+        let x = p
+            .case(&row)
+            .expect("the plan has a case of the row")
+            .case
+            .state
+            .xpsr;
         let ge = level_of(&p, &row, Column::Ge);
         assert_eq!(Some((x >> 16 & 0xF) as usize), ge, "{}", row.name);
     }
     let p = plan("CMP (immediate)", "T1");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let case = p.case(&row).unwrap().case;
+        let case = p.case(&row).expect("the plan has a case of the row").case;
         let f = p.fields_of(case.insn.word());
-        let l = level_of(&p, &row, Column::Value("Rn")).unwrap();
+        let l = level_of(&p, &row, Column::Value("Rn")).expect("the row has a level of the column");
         if let Some(k) = l.checked_sub(12) {
-            let expected = p.hint.chosen.unwrap().1[k](f);
+            let expected = p.hint.chosen.expect("the hint chose a field").1[k](f);
             assert_eq!(case.state.regs[f.get("Rn") as usize], expected);
             seen.insert(k);
         }
@@ -1463,18 +1536,22 @@ fn ge_and_the_relative_values_are_their_columns() {
             .columns
             .iter()
             .position(|c| *c == Column::Memory)
-            .unwrap(),
+            .expect("the column is in the plan"),
         plan("SEL", "T1"),
     );
     assert_eq!(memory.level_name(c, 5), "mem:odd");
-    let ge = sel.columns.iter().position(|c| *c == Column::Ge).unwrap();
+    let ge = sel
+        .columns
+        .iter()
+        .position(|c| *c == Column::Ge)
+        .expect("the item is in the list");
     assert_eq!(sel.level_name(ge, 10), "GEa");
 }
 
 /// The values relative to the immediate of `word` of `instruction` `encoding`.
 fn relative(instruction: &str, encoding: &str, word: u32) -> [u32; 4] {
     let p = plan(instruction, encoding);
-    std::array::from_fn(|k| p.hint.chosen.unwrap().1[k](p.fields_of(word)))
+    std::array::from_fn(|k| p.hint.chosen.expect("the hint chose a field").1[k](p.fields_of(word)))
 }
 
 /// An operand at its immediate: equal, one below, its negative, its complement; a modified one's expanded: 0x00AB00AB,
@@ -1499,8 +1576,11 @@ fn the_values_relative_to_an_immediate_are_at_it() {
     }
     let p = plan("SSAT", "T1");
     let n = p.columns.iter().position(|c| *c == Column::Value("Rn"));
-    assert_eq!(p.counts[n.unwrap()], 16);
-    assert_eq!(p.level_name(n.unwrap(), 15), "Rn:rel3");
+    assert_eq!(p.counts[n.expect("the plan has an Rn column")], 16);
+    assert_eq!(
+        p.level_name(n.expect("the plan has an Rn column"), 15),
+        "Rn:rel3"
+    );
 }
 
 /// A saturation's operand at its bounds and one beyond each, before the shift: SSAT #8 without one, with LSL #4, and ASR #4,
@@ -1538,7 +1618,11 @@ fn the_values_relative_to_a_saturations_width_are_at_its_bounds() {
 fn a_row_without_effect_shows_no_pair_of_other_columns() {
     let check = |instruction: &str, word: u32, column: Column, level: usize, without: bool| {
         let p = plan(instruction, "T1");
-        let c = p.columns.iter().position(|x| *x == column).unwrap();
+        let c = p
+            .columns
+            .iter()
+            .position(|x| *x == column)
+            .expect("the item is in the list");
         let mut levels = vec![0; p.columns.len()];
         levels[c] = level;
         let f = p.fields_of(word);
@@ -1584,9 +1668,9 @@ fn a_row_without_effect_shows_no_pair_of_other_columns() {
         .columns
         .iter()
         .position(|c| *c == Column::Monitor)
-        .unwrap();
+        .expect("the column is in the plan");
     for row in p.design().rows.iter().filter(|r| r.levels[monitor] == 0) {
-        let pairs = p.shows(row).unwrap();
+        let pairs = p.shows(row).expect("the row shows");
         assert!(
             pairs
                 .iter()
@@ -1601,8 +1685,11 @@ fn a_row_without_effect_shows_no_pair_of_other_columns() {
 fn the_cases_of_the_committed_files_never_change() {
     let p = plan("ADD (immediate)", "T3");
     let rows = p.design().rows;
-    let row = rows.iter().find(|r| r.name == "000").unwrap();
-    let s = p.case(row).unwrap().case;
+    let row = rows
+        .iter()
+        .find(|r| r.name == "000")
+        .expect("the name is in the list");
+    let s = p.case(row).expect("the plan has a case of the row").case;
     // The first combination: the byte 1, S 0, Rn the low group's first (R0), Rd its first free one (R1) = 0 + 1.
     assert_eq!(s.insn, Insn::Wide(0xF100, 0x0101));
     let st = &s.state;
@@ -1619,8 +1706,8 @@ fn the_cases_of_the_committed_files_never_change() {
         .others()
         .into_iter()
         .find(|r| r.name == "it-run-1")
-        .unwrap();
-    let s = p.case(&row).unwrap().case;
+        .expect("the row is in the plan");
+    let s = p.case(&row).expect("the plan has a case of the row").case;
     // The first place, the last of its block: the second ITSTATE, NE, and the second of the flags it passes with, V alone;
     // the first combination (imm3 0, Rn R0, Rd R1), Rn's value its column's level from the row's number 0 on, the
     // column's place 2: the largest.
@@ -1635,9 +1722,10 @@ fn the_cases_of_the_committed_files_never_change() {
 /// by their row's name.
 fn committed(file: &str, encoding: &str) -> BTreeMap<String, Input> {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
-    let read = |dir: &str| std::fs::read_to_string(root.join(dir).join(file)).unwrap();
-    let inputs = InputFile::parse(&read("inputs")).unwrap();
-    let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
+    let read =
+        |dir: &str| std::fs::read_to_string(root.join(dir).join(file)).expect("the file reads");
+    let inputs = InputFile::parse(&read("inputs")).expect("the file parses");
+    let expected = ExpectedFile::parse(&read("expected"), &inputs).expect("the file parses");
     let with_outcome = inputs.inputs.into_iter().zip(expected.lines);
     with_outcome
         .filter(|(i, _)| i.encoding == encoding)
@@ -1765,7 +1853,7 @@ fn each_rows_word_is_its_encodings_and_stands_where_the_row_is(instruction: &str
     let p = plan(instruction, encoding);
     let rows = p.design().rows.into_iter().chain(p.others());
     for row in rows {
-        let insn = p.word(&row).unwrap();
+        let insn = p.word(&row).expect("the row has a word");
         assert_eq!(found(insn), Some(p.at), "{instruction} {}", row.name);
         assert!(crate::cases::stands(insn, row.position));
     }
@@ -1780,7 +1868,7 @@ pub(crate) fn its_rows_at_an_offset_are_accesses(name: &str) {
     let base = p.must_align() && p.fields.iter().any(|f| f.name == "Rn");
     assert_eq!(offsets.len(), if base { 3 } else { 0 }, "{name}");
     for row in offsets {
-        let case = p.case(row).unwrap().case;
+        let case = p.case(row).expect("the plan has a case of the row").case;
         let f = p.fields_of(case.insn.word());
         assert!(!p.undefined(f), "{name} {}", row.name);
     }
@@ -1806,7 +1894,9 @@ pub(crate) fn its_rows_in_it_blocks_have_an_effect(name: &str) {
 
 /// The plan of `name`, the instruction and the encoding.
 fn named(name: &str) -> Plan {
-    let (instruction, encoding) = name.rsplit_once(' ').unwrap();
+    let (instruction, encoding) = name
+        .rsplit_once(' ')
+        .expect("the name has an instruction and an encoding");
     plan(instruction, encoding)
 }
 
@@ -1829,7 +1919,7 @@ fn an_encoding_with_an_undefined_word_has_its_rows_in_it_blocks() {
 
 /// [`rows_in_it_blocks_have_an_effect`] of one row.
 fn check_it_row(p: &Plan, row: &Row, name: &str) {
-    let case = p.case(row).unwrap().case;
+    let case = p.case(row).expect("the plan has a case of the row").case;
     let f = p.fields_of(case.insn.word());
     let undefined = p.undefined(f);
     let at = format!("{name} {}", row.name);
@@ -1875,8 +1965,12 @@ fn the_stack_pointers_are_spsels_levels() {
     let p = plan("STRT", "T1");
     let mut seen = BTreeSet::new();
     for row in p.design().rows {
-        let s = p.case(&row).unwrap().case.state;
-        let level = level_of(&p, &row, Column::Spsel).unwrap();
+        let s = p
+            .case(&row)
+            .expect("the plan has a case of the row")
+            .case
+            .state;
+        let level = level_of(&p, &row, Column::Spsel).expect("the row has a level of the column");
         assert_eq!(
             (s.control >> 1 == 0, s.msp == s.psp),
             (level == 0, level == 2)
@@ -1911,7 +2005,7 @@ fn a_corner_has_a_row() {
     let rows = p.design().rows;
     let triples = p.triples(&rows);
     let found = rows.iter().chain(&triples.rows).any(|row| {
-        let case = p.case(row).unwrap().case;
+        let case = p.case(row).expect("the plan has a case of the row").case;
         let f = p.fields_of(case.insn.word());
         let value = |c| case.state.regs[f.get(c) as usize];
         ["Rn", "Rm", "Ra"].map(value) == [0x8000_8000, 0x8000_8000, 0x8000_0000]
@@ -2147,7 +2241,9 @@ mod stack {
 
 /// Every case of the SP-based encoding `name` stays inside the stack window, at least `min` of them.
 pub(crate) fn an_sp_based_encoding_stays_inside_the_stack_window((name, min): SpBased) {
-    let (instruction, encoding) = name.rsplit_once(' ').unwrap();
+    let (instruction, encoding) = name
+        .rsplit_once(' ')
+        .expect("the name has an instruction and an encoding");
     let seen = sp_based_cases_of(at(instruction, encoding));
     assert!(seen >= min, "{name}: {seen}");
 }

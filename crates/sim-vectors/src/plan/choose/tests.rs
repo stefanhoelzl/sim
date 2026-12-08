@@ -11,7 +11,11 @@ fn plan(instruction: &str, encoding: &str) -> Plan {
 
 /// The choices of the field `name` of `p` after the word `word`'s earlier fields, at no rotation.
 fn choices_of(p: &Plan, name: &str, word: u32) -> Vec<Choice> {
-    let slot = p.slots.iter().find(|s| s.name == name).unwrap();
+    let slot = p
+        .slots
+        .iter()
+        .find(|s| s.name == name)
+        .expect("the name is in the list");
     let mut out = Vec::new();
     p.choices(&slot.chooser, word, 0, &mut out);
     out
@@ -25,7 +29,11 @@ fn of_class(choices: &[Choice], class: Class) -> Vec<u32> {
 
 /// The classes of the field `name` of `p` in `word`.
 fn classes(p: &Plan, name: &str, word: u32) -> Vec<Class> {
-    let slot = p.slots.iter().find(|s| s.name == name).unwrap();
+    let slot = p
+        .slots
+        .iter()
+        .find(|s| s.name == name)
+        .expect("the name is in the list");
     let mut out = Vec::new();
     p.classes_of(&slot.chooser, word, &mut out);
     out
@@ -34,7 +42,11 @@ fn classes(p: &Plan, name: &str, word: u32) -> Vec<Class> {
 /// The word of `p` with the fields `values` set, by name.
 fn word(p: &Plan, values: &[(&str, u32)]) -> u32 {
     let set = values.iter().map(|&(name, v)| {
-        let field = p.fields.iter().find(|f| f.name == name).unwrap();
+        let field = p
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the name is in the list");
         field.bits.deposit(v)
     });
     set.fold(p.fixed.1, |w, bits| w | bits)
@@ -151,7 +163,11 @@ fn values_of_their_own_are_those_accepted_after_the_fields_before() {
 #[test]
 fn a_number_rotates_over_the_accepted_values() {
     let p = plan("Reserved hint", "T1");
-    let slot = p.slots.iter().find(|s| s.name == "hint").unwrap();
+    let slot = p
+        .slots
+        .iter()
+        .find(|s| s.name == "hint")
+        .expect("the name is in the list");
     let mut out = Vec::new();
     let values: Vec<u32> = (0..11)
         .map(|rotation| {
@@ -187,8 +203,16 @@ fn a_register_is_its_group_or_an_earlier_fields() {
 fn a_class_the_field_doesnt_choose_there_gives_no_word() {
     let p = plan("UBFX", "T1");
     let class_of = |name: &str, class: Class| {
-        let slot = p.slots.iter().find(|s| s.name == name).unwrap();
-        1 << slot.classes.iter().position(|c| *c == class).unwrap()
+        let slot = p
+            .slots
+            .iter()
+            .find(|s| s.name == name)
+            .expect("the name is in the list");
+        1 << slot
+            .classes
+            .iter()
+            .position(|c| *c == class)
+            .expect("the item is in the list")
     };
     let levels = [
         class_of("Rn", Class::Group(Group::Low)),

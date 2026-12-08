@@ -281,7 +281,7 @@ fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     let soc = memory(layout::CODE, insn);
     let lengths: Vec<usize> = CHIP
         .iter()
-        .map(|t| soc.view(t.base).unwrap().len())
+        .map(|t| soc.view(t.base).expect("the target is mapped").len())
         .collect();
     let sizes: Vec<usize> = CHIP.iter().map(|t| t.shape.size() as usize).collect();
     assert_eq!(sizes, lengths);
@@ -323,12 +323,15 @@ fn memory(pc: u32, insn: Insn) -> Bus<Windows> {
     });
     let offset = (pc - layout::CODE) as usize;
     let bytes = insn.bytes();
-    let code = soc.view_mut(layout::CODE).unwrap();
+    let code = soc
+        .view_mut(layout::CODE)
+        .expect("the code window is mapped");
     code[offset..offset + bytes.len()].copy_from_slice(&bytes);
     for base in [layout::DATA, layout::STACK] {
-        let window = soc.view_mut(base).unwrap();
-        for (word, a) in window.chunks_exact_mut(4).zip((base..).step_by(4)) {
-            word.copy_from_slice(&a.wrapping_mul(0x9E37_79B9).to_le_bytes());
+        let window = soc.view_mut(base).expect("the window is mapped");
+        let (words, _) = window.as_chunks_mut::<4>();
+        for (word, a) in words.iter_mut().zip((base..).step_by(4)) {
+            *word = a.wrapping_mul(0x9E37_79B9).to_le_bytes();
         }
     }
     soc
@@ -340,8 +343,9 @@ fn isa() -> Armv8m {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE).unwrap();
-    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN).unwrap()
+    let isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the core builds");
+    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
+        .expect("the block cap applies")
 }
 
 /// The register kinds of 3a's types whose values a word reads or writes, and whether it reads them.
@@ -369,7 +373,7 @@ fn width(field: &EncodingField<Armv8m>) -> u32 {
 
 /// A number below `n`, drawn.
 fn below(rng: &mut Rng, n: usize) -> usize {
-    rng.below(u32::try_from(n).unwrap()) as usize
+    rng.below(u32::try_from(n).expect("the value fits u32")) as usize
 }
 
 /// A register for `field`, drawn: one in four that of an earlier field of `used`, else R0 to R7 of 3 bits, R0 to R12 or
@@ -423,7 +427,7 @@ impl Encoded {
             });
         let (at, _, encoding) = all
             .find(|(_, instruction, e)| format!("{instruction} {}", e.name()) == name)
-            .unwrap();
+            .expect("the encoding is in the instructions");
         let levels = (0..encoding.fields().len())
             .map(|k| {
                 let kind = encoding.fields()[k].kind();
@@ -576,7 +580,8 @@ impl Runs<'_> {
         let mut core = Core::new(
             self.encoded.isa.clone(),
             state,
-            Clock::new(Freq::from_hz(160_000_000).unwrap()).unwrap(),
+            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+                .expect("the clock builds"),
             CycleBudget::new(CycleAt::new(1)),
             memory(state.pc, self.insn),
         );
@@ -634,9 +639,12 @@ fn registers(encoded: &Encoded, insn: Insn) -> Vec<(usize, Vec<usize>)> {
 
 /// The runs of `insn` at `pc` against its facts: each register of a value field and each kind of state.
 fn check_word(encoded: &Encoded, (insn, pc): (Insn, u32), rng: &mut Rng, seen: &mut Seen) {
-    let facts = encoded.encoding.facts(insn.word()).unwrap();
+    let facts = encoded
+        .encoding
+        .facts(insn.word())
+        .expect("the word has facts");
     let base = encoded.state(rng, insn, pc);
-    let translator = Translator::new().unwrap();
+    let translator = Translator::new().expect("the translator builds");
     let mut runs = Runs {
         encoded,
         translator,

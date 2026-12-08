@@ -7,7 +7,7 @@ use crate::format::Insn;
 #[test]
 fn the_inputs_are_the_same_on_every_run_and_their_ids_unique() {
     for slug in ["cmp-register", "ldr-immediate"] {
-        let class = Class::find(slug).unwrap();
+        let class = Class::find(slug).expect("the slug names a class");
         let first = inputs(class);
         assert_eq!(inputs(class), first, "{slug}");
         let ids: BTreeSet<String> = first.inputs.iter().map(Input::id).collect();
@@ -20,7 +20,7 @@ fn the_inputs_are_the_same_on_every_run_and_their_ids_unique() {
 /// rows past the plan, each with its case.
 #[test]
 fn an_encodings_inputs_are_its_standing_rows_in_order() {
-    let class = Class::find("cmp-register").unwrap();
+    let class = Class::find("cmp-register").expect("the slug names a class");
     let file = inputs(class);
     let (mut at, mut past_rows) = (0, 0);
     let Class::Described(i) = class else {
@@ -47,7 +47,7 @@ fn an_encodings_inputs_are_its_standing_rows_in_order() {
 /// An input's masks are its case's own, its pattern its case's memory, without the low two bits where it loads SP.
 #[test]
 fn an_inputs_masks_and_pattern_are_its_cases() {
-    let class = Class::find("cmp-register").unwrap();
+    let class = Class::find("cmp-register").expect("the slug names a class");
     let file = inputs(class);
     let masks: BTreeSet<(u32, u32)> = file.inputs.iter().map(Input::masks).collect();
     assert_eq!(masks.len(), 4, "{masks:?}");
@@ -56,7 +56,7 @@ fn an_inputs_masks_and_pattern_are_its_cases() {
             memory: Memory::Store,
             sp: false
         }));
-    let loads = inputs(Class::find("ldr-immediate").unwrap());
+    let loads = inputs(Class::find("ldr-immediate").expect("the slug names a class"));
     assert!(loads.inputs.iter().any(|i| i.pattern.sp), "a load of SP");
     let functions = loads
         .inputs
@@ -75,7 +75,11 @@ fn the_undefined_words_stand_outside_it_blocks_or_last_under_al() {
     let first = &file.inputs[0];
     assert_eq!((first.encoding.as_str(), first.row.as_str()), ("T16", "00"));
     assert!(matches!(first.insn, Insn::Narrow(_)));
-    let wide = file.inputs.iter().find(|i| i.encoding == "T32").unwrap();
+    let wide = file
+        .inputs
+        .iter()
+        .find(|i| i.encoding == "T32")
+        .expect("the wide encoding exists");
     assert_eq!(wide.row, "00");
     let narrow = file.inputs.iter().filter(|i| i.encoding == "T16");
     narrow.enumerate().for_each(check_undefined);
@@ -97,12 +101,12 @@ fn check_undefined((n, i): (usize, &Input)) {
 /// The inputs of the class `slug` are its committed file, byte for byte: the plan writes no other input than the one the
 /// board recorded (tests/vectors/README.md, "Protected paths").
 fn check_committed(slug: &str) {
-    let class = Class::find(slug).unwrap();
+    let class = Class::find(slug).expect("the slug names a class");
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/vectors/inputs")
         .join(format!("{slug}.txt"));
-    let committed = std::fs::read_to_string(path).unwrap();
-    let written = inputs(class).to_text().unwrap();
+    let committed = std::fs::read_to_string(path).expect("the file is read");
+    let written = inputs(class).to_text().expect("the file renders");
     if let Some(line) = written
         .lines()
         .zip(committed.lines())

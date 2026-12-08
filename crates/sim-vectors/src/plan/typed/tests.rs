@@ -5,7 +5,7 @@ use crate::plan::Plan;
 
 /// The test values of the field `name` of `instruction`'s `encoding`.
 fn of(instruction: &str, encoding: &str, name: &str) -> Vec<Level> {
-    values(&column(instruction, encoding, name)).unwrap()
+    values(&column(instruction, encoding, name)).expect("the column has levels")
 }
 
 /// The first values of each list.
@@ -121,7 +121,11 @@ fn the_fields_take_the_decoders_names_and_the_types_roles() {
             ("Rm", FieldKind::Src),
         ]
     );
-    let by = |name: &str| all.iter().find(|f| f.name == name).unwrap();
+    let by = |name: &str| {
+        all.iter()
+            .find(|f| f.name == name)
+            .expect("the name is in the list")
+    };
     assert!(by("Rn").is_read() && !by("Rd").is_read() && by("Rd").is_register());
     assert!(by("sr_type").is_shift() && by("sr_type").is_operation() && by("S").is_operation());
     assert!(by("imm5").is_amount() && !by("Rn").is_operation() && !by("Rn").is_condition());
@@ -200,7 +204,11 @@ fn a_split_field_has_its_bits_alone_and_its_value_in_their_order() {
     let widths: Vec<(&str, usize)> = all.iter().map(|f| (f.name, f.bits.len())).collect();
     assert_eq!(widths, [("imm12", 12), ("S", 1), ("Rn", 4), ("Rd", 4)]);
     for (name, v) in [("imm12", 0x9A3), ("Rn", 0b1101), ("Rd", 0b0010)] {
-        let bits = all.iter().find(|f| f.name == name).unwrap().bits;
+        let bits = all
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the name is in the list")
+            .bits;
         assert_eq!(bits.extract(bits.deposit(v)), v, "{name}");
         let f = Fields::new(bits.deposit(v), &all);
         assert_eq!(f.get(name), v, "{name}");

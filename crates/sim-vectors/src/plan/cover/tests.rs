@@ -12,7 +12,7 @@ fn plan_and_words() -> (Plan, usize, u32, u32) {
         .columns
         .iter()
         .position(|&c| c == Column::Offset)
-        .unwrap();
+        .expect("the column is in the plan");
     (plan, offset, 0xF8D1_0004, 0xF8DD_0004)
 }
 

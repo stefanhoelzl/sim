@@ -12,8 +12,9 @@ use crate::format::{Input, InputFile, Mode, condition_passed, route};
 /// The committed inputs of the class `slug`.
 fn committed(slug: &str) -> InputFile {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
-    let text = std::fs::read_to_string(dir.join(format!("{slug}.txt"))).unwrap();
-    InputFile::parse(&text).unwrap()
+    let text =
+        std::fs::read_to_string(dir.join(format!("{slug}.txt"))).expect("the inputs file reads");
+    InputFile::parse(&text).expect("the inputs file parses")
 }
 
 /// The route of an input of its class's own, if any, by the input's fields.

@@ -169,13 +169,17 @@ impl Fake {
 
     fn record(&self, i: u32) -> Record {
         let w: [u32; 32] = core::array::from_fn(|n| {
-            self.word(map::INPUTS + i * 128 + 4 * u32::try_from(n).unwrap())
+            self.word(
+                map::INPUTS
+                    + i * 128
+                    + 4 * u32::try_from(n).expect("the value fits the integer type"),
+            )
         });
-        Record::from_words(&w).unwrap()
+        Record::from_words(&w).expect("the words form a record")
     }
 
     fn mode(&self) -> Mode {
-        Mode::of(self.word(map::BATCH + 4 * header::MODE)).unwrap()
+        Mode::of(self.word(map::BATCH + 4 * header::MODE)).expect("the mode word is valid")
     }
 
     /// Appends the outcome record of the run `i` that gave `e`.
@@ -198,21 +202,36 @@ impl Fake {
                 for &(n, v) in changes {
                     after.0[n] = v;
                 }
-                let at = write_final(&mut o, (i, 0), 0, &before, &after).unwrap();
+                let at = write_final(&mut o, (i, 0), 0, &before, &after)
+                    .expect("the final record fits the buffer");
                 for &(a, b) in bytes {
-                    o.push((a - 0x2000_0000) << 8 | u32::from(b)).unwrap();
+                    o.push((a - 0x2000_0000) << 8 | u32::from(b))
+                        .expect("the word fits the buffer");
                 }
-                end_final(&mut o, at, u32::try_from(bytes.len()).unwrap());
+                end_final(
+                    &mut o,
+                    at,
+                    u32::try_from(bytes.len()).expect("the value fits the integer type"),
+                );
             }
-            End::Fault(f) => write_other(&mut o, (i, 0), Status::Exception, Some(f)).unwrap(),
+            End::Fault(f) => write_other(&mut o, (i, 0), Status::Exception, Some(f))
+                .expect("the record fits the buffer"),
             End::Lockup => {
-                write_other(&mut o, (i, 0), Status::Lockup, Some(&Fault::default())).unwrap();
+                write_other(&mut o, (i, 0), Status::Lockup, Some(&Fault::default()))
+                    .expect("the record fits the buffer");
             }
-            End::Redo => write_other(&mut o, (i, 0), Status::Redo, None).unwrap(),
-            End::Bkpt => write_other(&mut o, (i, 0), Status::Bkpt, None).unwrap(),
+            End::Redo => {
+                write_other(&mut o, (i, 0), Status::Redo, None)
+                    .expect("the record fits the buffer");
+            }
+            End::Bkpt => {
+                write_other(&mut o, (i, 0), Status::Bkpt, None)
+                    .expect("the record fits the buffer");
+            }
             End::Stacked => {
                 let v = Values::of(r);
-                let at = write_final(&mut o, (i, 0), sp_of(r) - 0x20, &v, &v).unwrap();
+                let at = write_final(&mut o, (i, 0), sp_of(r) - 0x20, &v, &v)
+                    .expect("the final record fits the buffer");
                 end_final(&mut o, at, 0);
             }
             End::HardLockup | End::Sleep | End::Stuck | End::Missing => {}
@@ -231,7 +250,7 @@ impl Fake {
         }
         self.set_word(
             map::BATCH + 4 * header::OUT_WORDS,
-            u32::try_from(out.len()).unwrap(),
+            u32::try_from(out.len()).expect("the value fits the integer type"),
         );
         self.set_word(map::BATCH + 4 * header::CMD, header::DONE);
     }
@@ -246,7 +265,7 @@ impl Fake {
             let i = self.i + if self.quirks & BAD_INDEX != 0 { n } else { 0 };
             self.dcrdr = msg::make(msg::CASE, i);
         } else {
-            let words = u32::try_from(self.out.len()).unwrap();
+            let words = u32::try_from(self.out.len()).expect("the value fits the integer type");
             self.write_out();
             self.dcrdr = msg::make(msg::DONE, words);
         }
@@ -311,7 +330,7 @@ impl Fake {
         if self.nmi {
             self.nmi = false;
             let r = self.record(self.i);
-            let e = self.pending.take().unwrap();
+            let e = self.pending.take().expect("an event is pending");
             match e {
                 End::Stuck => {
                     self.halted = false;
@@ -450,7 +469,7 @@ fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
     let mut text = String::from("I|TEST|armv8m.main+dsp\n");
     for (id, insn, special, monitor) in lines {
         let control = special.split(' ').nth(6).unwrap_or("0");
-        let sp = if u32::from_str_radix(control, 16).unwrap() & 2 != 0 {
+        let sp = if u32::from_str_radix(control, 16).expect("the control field is hex") & 2 != 0 {
             "2001b984"
         } else {
             "2001b840"
@@ -460,7 +479,7 @@ fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
             "{id}|{insn}|1 2 3 4 5 6 7 8 9 a b c d {sp} e 20008000|{special}|w0|{monitor}"
         );
     }
-    InputFile::parse(&text).unwrap()
+    InputFile::parse(&text).expect("the inputs parse")
 }
 
 const PLAIN: &str = "1000000 2001b840 2001b984 0 0 0 0";
@@ -474,7 +493,7 @@ fn record(
 ) -> (Result<ResultFile, Error>, Vec<(u32, Mode)>, Counts) {
     let mut fake = Fake::new(model);
     let log = Rc::clone(&fake.log);
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let r = b
         .record(&Request {
             inputs: i,
@@ -501,7 +520,7 @@ fn a_batch_gives_each_input_its_outcomes() {
         ("T1 001", "3001", "1000000 2001b840 2001b984 1 1 0 0", ""),
     ]);
     let (r, log, _) = record(&i, Rc::new(adds), None, false);
-    let r = r.unwrap();
+    let r = r.expect("the recording succeeds");
     assert_eq!(r.results.len(), 2);
     let Outcome::Final(end) = &r.results[0].plain else {
         panic!("{:?}", r.results[0].plain)
@@ -511,7 +530,10 @@ fn a_batch_gives_each_input_its_outcomes() {
     assert!(
         matches!(&r.results[1].masked, Some(Outcome::Final(m)) if m.primask == 1 && m.faultmask == 1)
     );
-    assert_eq!(r.results[1].hash, i.inputs[1].hash().unwrap());
+    assert_eq!(
+        r.results[1].hash,
+        i.inputs[1].hash().expect("the input hashes")
+    );
     // Both unmasked runs on the DebugMonitor step, the masked one on the debugger's.
     assert_eq!(
         log.iter().map(|(_, m)| *m).collect::<Vec<_>>(),
@@ -532,7 +554,9 @@ fn a_fault_and_an_svc_are_their_exceptions() {
             ..Fault::default()
         })
     };
-    let r = record(&i, Rc::new(model), None, false).0.unwrap();
+    let r = record(&i, Rc::new(model), None, false)
+        .0
+        .expect("the recording runs");
     assert_eq!(
         r.results[0].plain,
         Outcome::Exception(Exception::UndefInstr)
@@ -556,17 +580,17 @@ fn a_bkpt_runs_on_its_own_route() {
     };
     let (r, log, _) = record(&i, Rc::new(model), None, false);
     assert_eq!(
-        r.unwrap().results[0].plain,
+        r.expect("the recording succeeds").results[0].plain,
         Outcome::Exception(Exception::Bkpt)
     );
     assert_eq!(log, [(0x2000_8000, Mode::Bkpt)]);
     let mut fake = Fake::new(Rc::new(|_: &Record, _: Mode| End::HardLockup));
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let rec = record_of(&i.inputs[0], (0, 0));
     let resets = b.counts.resets;
     assert_eq!(
         b.batch(&[rec], Mode::Bkpt, BKPT_IN_HARDFAULT, &[false])
-            .unwrap(),
+            .expect("the batch runs"),
         [Got::Lockup]
     );
     assert_eq!(b.counts.resets, resets + 1);
@@ -586,7 +610,7 @@ fn a_wfi_sleeps_on_its_own_route() {
         _ => End::Final(vec![(15, r.regs[15] + 2)], vec![]),
     };
     let (r, log, counts) = record(&i, Rc::new(model), None, false);
-    let r = r.unwrap();
+    let r = r.expect("the recording succeeds");
     let sleep = Outcome::Exception(Exception::Sleep);
     assert_eq!((&r.results[0].plain, &r.results[2].plain), (&sleep, &sleep));
     assert!(matches!(r.results[1].plain, Outcome::Final(_)));
@@ -608,7 +632,7 @@ fn a_branch_to_itself_completes_in_place() {
         false,
     )
     .0
-    .unwrap();
+    .expect("the recording succeeds");
     let Outcome::Final(end) = &r.results[0].plain else {
         panic!()
     };
@@ -630,14 +654,14 @@ fn an_it_state_is_written_by_the_debugger() {
     ]);
     let mut fake = Fake::new(Rc::new(|_: &Record, _: Mode| End::Final(vec![], vec![])));
     let writes = Rc::clone(&fake.xpsr_writes);
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     b.record(&Request {
         inputs: &i,
         old: None,
         all: false,
         verify: false,
     })
-    .unwrap();
+    .expect("the recording run succeeds");
     assert_eq!(
         writes
             .borrow()
@@ -661,7 +685,7 @@ fn a_lockup_is_recorded_and_the_board_resets() {
     };
     let (r, _, counts) = record(&i, Rc::new(model), None, false);
     assert_eq!(
-        r.unwrap().results[0].masked,
+        r.expect("the recording succeeds").results[0].masked,
         Some(Outcome::Exception(Exception::Lockup))
     );
     assert_eq!(counts.resets, 2);
@@ -673,7 +697,7 @@ fn a_lockup_is_recorded_and_the_board_resets() {
 fn verify_runs_each_run_on_both_mechanisms_and_fails_on_a_difference() {
     let i = inputs(&[("T1 000", "3001", PLAIN, "")]);
     let (r, log, _) = record(&i, Rc::new(adds), None, true);
-    r.unwrap();
+    r.expect("the recording succeeds");
     assert_eq!(
         log.iter().map(|(_, m)| *m).collect::<Vec<_>>(),
         [Mode::Monitor, Mode::Halting]
@@ -694,7 +718,7 @@ fn a_stuck_or_redone_run_goes_to_the_careful_path() {
         _ => adds(r, m),
     };
     let (r, log, counts) = record(&i, Rc::new(model), None, false);
-    assert_eq!(r.unwrap().results.len(), 2);
+    assert_eq!(r.expect("the recording succeeds").results.len(), 2);
     assert!(log.iter().filter(|(_, m)| *m == Mode::Halting).count() >= 1);
     assert!(counts.resets >= 2);
     let redo = |r: &Record, m: Mode| {
@@ -705,7 +729,10 @@ fn a_stuck_or_redone_run_goes_to_the_careful_path() {
         }
     };
     let (r, log, _) = record(&i, Rc::new(redo), None, false);
-    assert!(matches!(&r.unwrap().results[0].plain, Outcome::Final(_)));
+    assert!(matches!(
+        &r.expect("the recording succeeds").results[0].plain,
+        Outcome::Final(_)
+    ));
     assert_eq!(log.iter().filter(|(_, m)| *m == Mode::Halting).count(), 2);
 }
 
@@ -737,7 +764,7 @@ fn a_stale_input_runs_again_and_a_current_one_stays() {
         results: vec![
             Recorded {
                 id: "T1 000".into(),
-                hash: i.inputs[0].hash().unwrap(),
+                hash: i.inputs[0].hash().expect("the input hashes"),
                 plain: kept.clone(),
                 masked: None,
             },
@@ -749,10 +776,10 @@ fn a_stale_input_runs_again_and_a_current_one_stays() {
             },
         ],
     };
-    let text = old.to_text(&i).unwrap();
-    let parsed = ResultFile::parse(&text, &i).unwrap();
+    let text = old.to_text(&i).expect("the file renders");
+    let parsed = ResultFile::parse(&text, &i).expect("the results parse");
     let (r, log, _) = record(&i, Rc::new(adds), Some(&parsed), false);
-    let r = r.unwrap();
+    let r = r.expect("the recording succeeds");
     assert_eq!(r.results[0].plain, kept);
     assert!(matches!(r.results[1].plain, Outcome::Final(_)));
     assert_eq!(log.len(), 1);
@@ -774,7 +801,9 @@ fn a_board_with_tzen_or_rdp_is_refused() {
 fn an_outcomes_writes_are_the_changed_bytes() {
     let i = inputs(&[("T1 000", "6011", PLAIN, "")]);
     let model = |_: &Record, _: Mode| End::Final(vec![], vec![(layout::DATA + 0x100, 0x78)]);
-    let r = record(&i, Rc::new(model), None, false).0.unwrap();
+    let r = record(&i, Rc::new(model), None, false)
+        .0
+        .expect("the recording runs");
     let Outcome::Final(end) = &r.results[0].plain else {
         panic!()
     };
@@ -1008,7 +1037,10 @@ fn a_port_error_around_a_wild_sp_a_stuck_run_or_an_error_fails_the_record() {
 #[test]
 fn a_port_error_in_the_release_fails_it() {
     let mut fake = Fake::new(Rc::new(adds));
-    Board::open(&mut fake, image()).unwrap().release().unwrap();
+    Board::open(&mut fake, image())
+        .expect("the board opens")
+        .release()
+        .expect("the board opens");
     let accesses = fake.ops;
     for k in 1..=accesses {
         let mut fake = Fake::new(Rc::new(adds));
@@ -1026,8 +1058,13 @@ fn a_port_error_in_the_selftests_bkpt_fails_it() {
     let inputs = "I|TEST|armv8m.main+dsp\nT1 000|be00|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 0 0 0 0|w0|\n";
     let expected = "E|TEST|stm32u575\nT1 000|0 0|!bkpt\n";
     let mut fake = Fake::new(Rc::new(bkpt_or_adds));
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    assert_eq!(selftest_of(&mut b, inputs, expected).unwrap().len(), 1);
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    assert_eq!(
+        selftest_of(&mut b, inputs, expected)
+            .expect("the self test runs")
+            .len(),
+        1
+    );
     let accesses = fake.ops;
     for k in 1..=accesses {
         let mut fake = Fake::new(Rc::new(bkpt_or_adds));
@@ -1045,17 +1082,21 @@ fn a_port_error_in_the_selftests_bkpt_fails_it() {
 #[test]
 fn a_selftest_of_other_files_says_why_it_fails() {
     let mut fake = Fake::new(Rc::new(adds));
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    let e = selftest_of(&mut b, "nope", "").unwrap_err().to_string();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    let e = selftest_of(&mut b, "nope", "")
+        .expect_err("unknown inputs are an error")
+        .to_string();
     assert!(e.starts_with("runner image: self-test inputs"), "{e}");
     let inputs = "I|TEST|armv8m.main+dsp\nT1 000|3001|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 0 0 0 0|w0|\n";
-    let e = selftest_of(&mut b, inputs, "nope").unwrap_err().to_string();
+    let e = selftest_of(&mut b, inputs, "nope")
+        .expect_err("an unknown expectation is an error")
+        .to_string();
     assert!(e.starts_with("runner image: self-test expected"), "{e}");
     let expected = "E|TEST|stm32u575\nT1 000|0 0|r0=1 pc=20008002\n";
     assert_eq!(selftest_of(&mut b, inputs, expected), Ok(vec![]));
     let mut fake = Fake::new(Rc::new(adds));
     fake.quirks = BAD_OUT;
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     assert!(selftest_of(&mut b, inputs, expected).is_err());
 }
 
@@ -1064,7 +1105,9 @@ fn answer(quirks: u32, insn: &str) -> String {
     let i = inputs(&[("T1 000", insn, PLAIN, "")]);
     let mut fake = Fake::new(Rc::new(adds));
     fake.quirks = quirks;
-    record_on(&mut fake, &i, false).unwrap_err().to_string()
+    record_on(&mut fake, &i, false)
+        .expect_err("the recording fails")
+        .to_string()
 }
 
 /// A board that answers wrong fails the record with what it answered.
@@ -1100,12 +1143,12 @@ fn a_board_that_answers_wrong_fails_with_what_it_answered() {
 #[test]
 fn a_released_core_runs_or_the_release_fails() {
     let mut fake = Fake::new(Rc::new(adds));
-    let b = Board::open(&mut fake, image()).unwrap();
+    let b = Board::open(&mut fake, image()).expect("the board opens");
     assert!(format!("{b:?}").starts_with("Board { counts: Counts { batches: 0, resets: 1"));
-    b.release().unwrap();
+    b.release().expect("the board releases");
     let mut fake = Fake::new(Rc::new(adds));
     fake.quirks = STAY_HALTED;
-    let b = Board::open(&mut fake, image()).unwrap();
+    let b = Board::open(&mut fake, image()).expect("the board opens");
     assert_eq!(
         b.release(),
         Err(Error::Board("the core didn't run after the release".into()))
@@ -1118,7 +1161,7 @@ fn a_halting_run_lost_twice_fails_with_its_id() {
     let i = inputs(&[("T1 000", "9001", PLAIN, "")]);
     let (r, _, _) = record(&i, Rc::new(|_: &Record, _: Mode| End::Stuck), None, false);
     assert_eq!(
-        r.unwrap_err(),
+        r.expect_err("the recording fails"),
         Error::Case("T1 000".into(), "lost on the careful path".into())
     );
     let mut fake = Fake::new(Rc::new(|_: &Record, _: Mode| End::Stuck));
@@ -1140,7 +1183,7 @@ fn a_run_without_a_record_or_after_a_stuck_one_runs_again() {
         _ => End::Bkpt,
     };
     let (r, log, _) = record(&i, Rc::new(model), None, false);
-    let r = r.unwrap();
+    let r = r.expect("the recording succeeds");
     assert!(
         r.results
             .iter()
@@ -1156,7 +1199,7 @@ fn a_wild_sp_goes_to_the_mailbox_and_the_frame_under_sp_is_the_hosts() {
     let near = inputs(&[("T1 000", "9001", PLAIN, "")]);
     let mut fake = Fake::new(Rc::new(|_: &Record, _: Mode| End::Stacked));
     fake.quirks = WILD_SP;
-    record_on(&mut fake, &near, false).unwrap();
+    record_on(&mut fake, &near, false).expect("the recording runs");
     assert_eq!(
         (fake.word(0x2003_0200 + 108), fake.word(0x2003_0200 + 112)),
         (1, 0x3000_0000)
@@ -1165,7 +1208,7 @@ fn a_wild_sp_goes_to_the_mailbox_and_the_frame_under_sp_is_the_hosts() {
     let mut fake = Fake::new(Rc::new(|_: &Record, _: Mode| End::Stacked));
     let sp = 0x2001_B840;
     fake.set_word(sp - 0x20, 0x5A5A_5A5A);
-    let r = record_on(&mut fake, &near, false).unwrap();
+    let r = record_on(&mut fake, &near, false).expect("the recording runs");
     let Outcome::Final(end) = &r.results[0].plain else {
         panic!("{:?}", r.results[0].plain)
     };
@@ -1186,7 +1229,8 @@ fn classify_names_each_fault() {
         ..Fault::default()
     };
     assert_eq!(classify(&svc, Insn::Narrow(0xDF01)), Ok(Exception::Svc));
-    let unknown = classify(&svc, Insn::Narrow(0x4700)).unwrap_err();
+    let unknown = classify(&svc, Insn::Narrow(0x4700))
+        .expect_err("an unknown narrow instruction is an error");
     assert!(
         unknown.starts_with("a fault of no known kind: ipsr=3"),
         "{unknown}"
@@ -1251,7 +1295,10 @@ fn elf(skip: &str) -> Vec<u8> {
     ];
     let (mut strtab, mut name_at) = (vec![0u8], Vec::new());
     for name in names.into_iter().filter(|n| *n != skip) {
-        name_at.push((u32::try_from(strtab.len()).unwrap(), name));
+        name_at.push((
+            u32::try_from(strtab.len()).expect("the value fits the integer type"),
+            name,
+        ));
         strtab.extend_from_slice(name.as_bytes());
         strtab.push(0);
     }
@@ -1271,7 +1318,11 @@ fn elf(skip: &str) -> Vec<u8> {
         let at = 400 + 40 * n;
         put32(&mut b, at + 4, kind);
         put32(&mut b, at + 16, offset);
-        put32(&mut b, at + 20, u32::try_from(size).unwrap());
+        put32(
+            &mut b,
+            at + 20,
+            u32::try_from(size).expect("the value fits the integer type"),
+        );
         put32(&mut b, at + 36, 16);
     }
     b
@@ -1287,7 +1338,7 @@ fn elf_with(at: usize, v: u32) -> Vec<u8> {
 /// The runner's image is its loaded segments and its four symbols, the Thumb bit cleared.
 #[test]
 fn an_image_is_read_from_its_elf() {
-    let image = Image::parse(&elf("")).unwrap();
+    let image = Image::parse(&elf("")).expect("the image parses");
     assert_eq!(image.segments, [(0x2003_0000, vec![1, 2, 3, 4])]);
     assert_eq!(
         (
@@ -1345,13 +1396,13 @@ fn a_file_that_isnt_an_image_fails_with_why() {
 #[test]
 fn the_selftest_reports_the_cases_that_differ() {
     let mut fake = Fake::new(Rc::new(bkpt_or_adds));
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    let wrong = selftest(&mut b).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    let wrong = selftest(&mut b).expect("the self test runs");
     assert!(!wrong.iter().any(|w| w.starts_with("F 002")), "{wrong:?}");
     assert!(
         wrong
             .last()
-            .unwrap()
+            .expect("the self test reports a line")
             .starts_with("BKPT inside the HardFault handler")
     );
     let lockup = |r: &Record, m: Mode| match m {
@@ -1359,8 +1410,8 @@ fn the_selftest_reports_the_cases_that_differ() {
         _ => adds(r, m),
     };
     let mut fake = Fake::new(Rc::new(lockup));
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    let wrong = selftest(&mut b).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    let wrong = selftest(&mut b).expect("the self test runs");
     assert!(wrong.iter().any(|w| w.starts_with("F 002")), "{wrong:?}");
     assert!(!wrong.iter().any(|w| w.starts_with("BKPT")), "{wrong:?}");
     assert!(is_lockup(&Outcome::Exception(Exception::Lockup)));
@@ -1399,18 +1450,22 @@ fn a_record_keeps_only_what_its_inputs_name() {
             ..Fault::default()
         })
     };
-    let r = record(&i, Rc::new(fault), None, false).0.unwrap();
+    let r = record(&i, Rc::new(fault), None, false)
+        .0
+        .expect("the recording runs");
     assert!(r.results[0].masked.is_none());
     let mut old = r.clone();
     old.results[0].id = "T1 999".into();
     let (r, _, _) = record(&i, Rc::new(fault), Some(&old), false);
-    assert_eq!(r.unwrap().results.len(), 1);
+    assert_eq!(r.expect("the recording succeeds").results.len(), 1);
 }
 
 /// What recording `insn` with `model` fails with.
 fn fails_with(insn: &str, model: fn(&Record, Mode) -> End) -> Error {
     let i = inputs(&[("T1 000", insn, PLAIN, "")]);
-    record(&i, Rc::new(model), None, false).0.unwrap_err()
+    record(&i, Rc::new(model), None, false)
+        .0
+        .expect_err("the recording fails")
 }
 
 /// A sleep or a lockup no handler recorded where it can't arise fails the record with the case's id.
@@ -1499,13 +1554,15 @@ fn the_debugger_writes_the_armv8m_words() {
         .collect();
     let mut fake = Fake::new(Rc::new(adds));
     let log = Rc::clone(&fake.debug_writes);
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    b.batch(&records[..1], Mode::Halting, 0, &[false]).unwrap();
-    b.batch(&records[..1], Mode::Halting, 0, &[true]).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    b.batch(&records[..1], Mode::Halting, 0, &[false])
+        .expect("the batch runs");
+    b.batch(&records[..1], Mode::Halting, 0, &[true])
+        .expect("the batch runs");
     b.batch(&records, Mode::Monitor, 0, &[false, false])
-        .unwrap();
+        .expect("the batch runs");
     let counts = b.counts;
-    b.release().unwrap();
+    b.release().expect("the board releases");
     assert!(!fake.flash_ran);
     assert_eq!((counts.resets, counts.batches, counts.steps), (1, 3, 2));
     let halt = [
@@ -1557,12 +1614,16 @@ fn an_sp_too_near_the_windows_start_goes_to_the_mailbox() {
     fake.quirks = WILD_SP;
     fake.wild_sp = layout::DATA + 0x20;
     let log = Rc::clone(&fake.debug_writes);
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let image = image();
-    b.batch(&[rec], Mode::Halting, 0, &[true]).unwrap();
+    b.batch(&[rec], Mode::Halting, 0, &[true])
+        .expect("the batch runs");
     drop(b);
     let w = words_of(&log);
-    let at = w.iter().position(|x| *x == (DCRSR, 0x0D)).unwrap();
+    let at = w
+        .iter()
+        .position(|x| *x == (DCRSR, 0x0D))
+        .expect("the register write is recorded");
     assert_eq!(w[at + 1..at + 3], reg_write(0x0D, image.scratch_top));
     let mailbox = image.launch + 108;
     assert_eq!(
@@ -1598,14 +1659,16 @@ fn a_batch_waits_for_its_runner() {
     };
     let mut fake = Fake::new(Rc::new(model));
     let log = Rc::clone(&fake.debug_writes);
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    let got = b.batch(&records, Mode::Monitor, 0, &[false; 30]).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    let got = b
+        .batch(&records, Mode::Monitor, 0, &[false; 30])
+        .expect("the batch runs");
     assert!(matches!(got[29], Got::Lost(_)), "{:?}", got[29]);
     let log = log.borrow();
     let off = log
         .iter()
         .position(|&(a, v, _)| (a, v) == (DHCSR, KEY))
-        .unwrap();
+        .expect("the key write is logged");
     let waited = Duration::from_secs_f64(log[off].2.seconds() - log[off + 1].2.seconds());
     assert!(
         waited >= Duration::from_millis(60) && waited < Duration::from_millis(600),
@@ -1613,8 +1676,10 @@ fn a_batch_waits_for_its_runner() {
     );
     let mut fake = Fake::new(Rc::new(adds));
     fake.slow = 3;
-    let mut b = Board::open(&mut fake, image()).unwrap();
-    let got = b.batch(&records[..1], Mode::Monitor, 0, &[false]).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
+    let got = b
+        .batch(&records[..1], Mode::Monitor, 0, &[false])
+        .expect("the batch runs");
     assert!(
         matches!(got[..], [Got::Run(Owned::Final { .. }, _)]),
         "{got:?}"
@@ -1628,7 +1693,9 @@ fn a_runners_error_says_its_diagnosis() {
     let i = inputs(&[("T1 000", "3001", PLAIN, "")]);
     let mut fake = Fake::new(Rc::new(adds));
     fake.quirks = ERROR_HEADER;
-    let e = record_on(&mut fake, &i, false).unwrap_err().to_string();
+    let e = record_on(&mut fake, &i, false)
+        .expect_err("the recording fails")
+        .to_string();
     let diag: Vec<String> = (0xD0..0xDA).map(|w| format!("{w:08x}")).collect();
     assert!(e.ends_with(&format!("[{}]", diag.join(", "))), "{e}");
 }
@@ -1709,7 +1776,7 @@ fn an_images_segment_and_symbols_may_come_anywhere() {
     sections.extend_from_slice(&b[400..440]);
     b[400..480].copy_from_slice(&sections);
     put32(&mut b, 400 + 24, 1);
-    let image = Image::parse(&b).unwrap();
+    let image = Image::parse(&b).expect("the image parses");
     assert_eq!(image.segments, [(0x2003_0000, vec![1, 2, 3, 4])]);
     assert_eq!(image.reset_entry, 0x2003_0500);
 }
@@ -1719,9 +1786,9 @@ fn an_images_segment_and_symbols_may_come_anywhere() {
 #[test]
 fn the_selftest_takes_the_outcome_its_masks_name() {
     let text = "I|TEST|armv8m.main+dsp\nT1 000|3001|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 1 1 0 0|w0|\n";
-    let inputs = InputFile::parse(text).unwrap();
+    let inputs = InputFile::parse(text).expect("the inputs parse");
     let mut fake = Fake::new(Rc::new(adds));
-    let mut b = Board::open(&mut fake, image()).unwrap();
+    let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let (results, _) = b
         .record(&Request {
             inputs: &inputs,
@@ -1729,9 +1796,9 @@ fn the_selftest_takes_the_outcome_its_masks_name() {
             all: true,
             verify: false,
         })
-        .unwrap();
+        .expect("the recording run succeeds");
     let r = &results.results[0];
-    let masked = r.masked.clone().unwrap();
+    let masked = r.masked.clone().expect("the masked outcome exists");
     assert_ne!(masked, r.plain);
     for (masks, outcome) in [((1, 1), masked), ((0, 0), r.plain.clone())] {
         let expected = ExpectedFile {
@@ -1742,7 +1809,7 @@ fn the_selftest_takes_the_outcome_its_masks_name() {
                 outcome,
             }],
         };
-        let expected = expected.to_text(&inputs).unwrap();
+        let expected = expected.to_text(&inputs).expect("the file renders");
         assert_eq!(
             selftest_of(&mut b, text, &expected),
             Ok(vec![]),
@@ -1759,7 +1826,7 @@ fn a_halting_run_away_from_sp_reads_no_sp() {
     let i = inputs(&[("T1 000", "3001", "1000000 2001b840 2001b984 1 1 0 0", "")]);
     let mut fake = Fake::new(Rc::new(adds));
     let log = Rc::clone(&fake.debug_writes);
-    let r = record_on(&mut fake, &i, false).unwrap();
+    let r = record_on(&mut fake, &i, false).expect("the recording runs");
     assert!(r.results[0].masked.is_some());
     let w = words_of(&log);
     assert!(w.contains(&(DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS)));

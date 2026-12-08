@@ -69,8 +69,10 @@ impl Part {
     fn check(self, plan: &Plan, rows: &[crate::plan::Row]) -> (bool, String) {
         match self {
             Self::Pairs => {
-                let shown: BTreeSet<Pair> =
-                    rows.iter().flat_map(|r| plan.shows(r).unwrap()).collect();
+                let shown: BTreeSet<Pair> = rows
+                    .iter()
+                    .flat_map(|r| plan.shows(r).expect("the row shows"))
+                    .collect();
                 let reached: BTreeSet<Pair> =
                     plan.all_pairs().filter(|&p| plan.can_show(p)).collect();
                 let line = format!("pairs {} of {}", shown.len(), reached.len());
@@ -428,9 +430,10 @@ type Shown = BTreeMap<String, (BTreeSet<Pair>, BTreeSet<(usize, u32)>, usize)>;
 /// show, by encoding.
 fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
     use crate::format::{ExpectedFile, InputFile};
-    let read = |sub: &str| std::fs::read_to_string(dir.join(sub).join(file)).unwrap();
-    let inputs = InputFile::parse(&read("inputs")).unwrap();
-    let expected = ExpectedFile::parse(&read("expected"), &inputs).unwrap();
+    let read =
+        |sub: &str| std::fs::read_to_string(dir.join(sub).join(file)).expect("the file reads");
+    let inputs = InputFile::parse(&read("inputs")).expect("the file parses");
+    let expected = ExpectedFile::parse(&read("expected"), &inputs).expect("the file parses");
     let mut out = Shown::new();
     let Some(class) = Class::all().into_iter().find(|c| c.name() == inputs.class) else {
         return out;
@@ -463,11 +466,16 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
 #[test]
 #[ignore = "the detection's comparison of two sets, by hand"]
 fn the_new_set_shows_the_old_ones_pairs_and_states() {
-    let old = std::path::PathBuf::from(std::env::var("SIM_OLD").unwrap());
+    let old =
+        std::path::PathBuf::from(std::env::var("SIM_OLD").expect("SIM_OLD names the old tree"));
     let new = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
     let (mut pairs, mut kept, mut states, mut lost_states) = (0, 0, 0, 0);
-    for entry in std::fs::read_dir(old.join("inputs")).unwrap() {
-        let name = entry.unwrap().file_name().into_string().unwrap();
+    for entry in std::fs::read_dir(old.join("inputs")).expect("the old inputs directory reads") {
+        let name = entry
+            .expect("the entry reads")
+            .file_name()
+            .into_string()
+            .expect("the file name is utf-8");
         if name == "undefined.txt" {
             continue;
         }

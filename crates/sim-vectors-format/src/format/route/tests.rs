@@ -12,7 +12,7 @@ fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
     let mut text = String::from("I|TEST|armv8m.main+dsp\n");
     for (id, insn, special, monitor) in lines {
         let control = special.split(' ').nth(6).unwrap_or("0");
-        let sp = if u32::from_str_radix(control, 16).unwrap() & 2 != 0 {
+        let sp = if u32::from_str_radix(control, 16).expect("the control field is hex") & 2 != 0 {
             "2001b984"
         } else {
             "2001b840"
@@ -22,7 +22,7 @@ fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
             "{id}|{insn}|1 2 3 4 5 6 7 8 9 a b c d {sp} e 20008000|{special}|w0|{monitor}"
         );
     }
-    InputFile::parse(&text).unwrap()
+    InputFile::parse(&text).expect("the inputs parse")
 }
 
 const PLAIN: &str = "1000000 2001b840 2001b984 0 0 0 0";

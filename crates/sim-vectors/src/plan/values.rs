@@ -474,7 +474,7 @@ mod tests {
     fn a_fields_levels_are_all_different() {
         let of = |instruction, encoding, name| {
             let column = column(instruction, encoding, name);
-            super::super::typed::values(&column).unwrap()
+            super::super::typed::values(&column).expect("the column has levels")
         };
         let imm8 = of("ADD (immediate)", "T2", "imm8");
         let values: BTreeSet<_> = imm8.into_iter().collect();

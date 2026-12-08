@@ -539,14 +539,14 @@ pub(crate) fn at(instruction: &str, encoding: &str) -> (usize, usize) {
     let i = all
         .into_iter()
         .position(|e| e.name() == instruction)
-        .unwrap();
+        .expect("the name is in the tables");
     let encodings = TABLES.instructions()[i].encodings().iter();
     (
         i,
         encodings
             .into_iter()
             .position(|x| x.name() == encoding)
-            .unwrap(),
+            .expect("the name is in the tables"),
     )
 }
 
@@ -555,7 +555,10 @@ pub(crate) fn at(instruction: &str, encoding: &str) -> (usize, usize) {
 pub(crate) fn column(instruction: &str, encoding: &str, name: &str) -> FieldAt {
     let (i, e) = at(instruction, encoding);
     let fields = TABLES.instructions()[i].encodings()[e].fields();
-    let k = fields.iter().position(|f| f.name() == name).unwrap();
+    let k = fields
+        .iter()
+        .position(|f| f.name() == name)
+        .expect("the field is in the encoding");
     FieldAt::new((i, e), k)
 }
 

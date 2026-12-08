@@ -18,7 +18,7 @@ T2 e01 a|1c01|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20002002|1000000 2001b840 200
 /// Their results on the board, each with its input's hash: a completion with writes and its masked run, an exception,
 /// a completion with no change but the pc, and one that moved the pc.
 fn results(i: &InputFile) -> String {
-    let h = |n: usize| format!("{:016x}", i.inputs[n].hash().unwrap());
+    let h = |n: usize| format!("{:016x}", i.inputs[n].hash().expect("the input hashes"));
     format!(
         "R|ADD (immediate)|stm32u575\n\
          T3 0c5|{}|r3=2 xpsr=81000000 faultmask=1 basepri=40 control=1 w=20018001:aa|r3=2 primask=0\n\
@@ -42,18 +42,18 @@ T2 e01 a|0 0|pc=20000000
 ";
 
 fn inputs() -> InputFile {
-    InputFile::parse(INPUTS).unwrap()
+    InputFile::parse(INPUTS).expect("the inputs parse")
 }
 
 #[test]
 fn each_file_is_read_and_written_back_byte_for_byte() {
     let i = inputs();
-    assert_eq!(i.to_text().unwrap(), INPUTS);
+    assert_eq!(i.to_text().expect("the file renders"), INPUTS);
     let text = results(&i);
-    let r = ResultFile::parse(&text, &i).unwrap();
-    assert_eq!(r.to_text(&i).unwrap(), text);
-    let e = ExpectedFile::parse(EXPECTED, &i).unwrap();
-    assert_eq!(e.to_text(&i).unwrap(), EXPECTED);
+    let r = ResultFile::parse(&text, &i).expect("the results parse");
+    assert_eq!(r.to_text(&i).expect("the file renders"), text);
+    let e = ExpectedFile::parse(EXPECTED, &i).expect("the expected file parses");
+    assert_eq!(e.to_text(&i).expect("the file renders"), EXPECTED);
     assert_eq!(
         (i.class.as_str(), r.class.as_str()),
         ("ADD (immediate)", "ADD (immediate)")
@@ -64,13 +64,22 @@ fn each_file_is_read_and_written_back_byte_for_byte() {
 #[test]
 fn an_inputs_hash_is_its_lines() {
     let i = inputs();
-    let line = INPUTS.lines().nth(1).unwrap();
-    assert_eq!(input_line(&i.inputs[0]).unwrap(), line);
+    let line = INPUTS
+        .lines()
+        .nth(1)
+        .expect("the inputs have a second line");
     assert_eq!(
-        i.inputs[0].hash().unwrap(),
+        input_line(&i.inputs[0]).expect("the input renders as a line"),
+        line
+    );
+    assert_eq!(
+        i.inputs[0].hash().expect("the input hashes"),
         crate::input_hash(line.as_bytes())
     );
-    assert_ne!(i.inputs[0].hash().unwrap(), i.inputs[1].hash().unwrap());
+    assert_ne!(
+        i.inputs[0].hash().expect("the input hashes"),
+        i.inputs[1].hash().expect("the input hashes")
+    );
 }
 
 /// A result has both outcomes and its hash.
@@ -78,12 +87,12 @@ fn an_inputs_hash_is_its_lines() {
 fn a_result_has_both_outcomes_and_its_hash() {
     let i = inputs();
     let text = results(&i);
-    let r = ResultFile::parse(&text, &i).unwrap();
+    let r = ResultFile::parse(&text, &i).expect("the results parse");
     assert_eq!(r.results.len(), 4);
     let first = &r.results[0];
     assert_eq!(
         (first.id.as_str(), first.hash),
-        ("T3 0c5", i.inputs[0].hash().unwrap())
+        ("T3 0c5", i.inputs[0].hash().expect("the input hashes"))
     );
     let Outcome::Final(end) = &first.plain else {
         panic!("{:?}", first.plain)
@@ -109,21 +118,27 @@ fn a_result_has_both_outcomes_and_its_hash() {
 fn a_stale_result_goes_and_the_file_keeps_the_inputs_order() {
     let i = inputs();
     let text = results(&i);
-    let r = ResultFile::parse(&text, &i).unwrap();
+    let r = ResultFile::parse(&text, &i).expect("the results parse");
     // The second input changed: its line is stale.
     let mut changed = i.clone();
     changed.inputs[1].state.regs[0] = 1;
-    let r2 = ResultFile::parse(&text, &changed).unwrap();
+    let r2 = ResultFile::parse(&text, &changed).expect("the results parse");
     let ids: Vec<&str> = r2.results.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["T3 0c5", "T1 it-run-last", "T2 e01 a"]);
     // A removed input: its line goes too.
     let mut fewer = i.clone();
     fewer.inputs.remove(3);
-    assert_eq!(ResultFile::parse(&text, &fewer).unwrap().results.len(), 3);
+    assert_eq!(
+        ResultFile::parse(&text, &fewer)
+            .expect("the results parse")
+            .results
+            .len(),
+        3
+    );
     // Written in the inputs' order, whatever the order of the results.
     let mut shuffled = r.clone();
     shuffled.results.reverse();
-    assert_eq!(shuffled.to_text(&i).unwrap(), text);
+    assert_eq!(shuffled.to_text(&i).expect("the file renders"), text);
 }
 
 #[test]
@@ -246,7 +261,7 @@ fn a_results_file_that_isnt_one_is_an_error() {
     for (bad, want) in cases {
         assert_eq!(kind(ResultFile::parse(&bad, &i)), want, "{bad}");
     }
-    let mut extra = ResultFile::parse(&text, &i).unwrap();
+    let mut extra = ResultFile::parse(&text, &i).expect("the results parse");
     extra.results[0].id = "T1 none".into();
     assert_eq!(kind(extra.to_text(&i)), "inputs");
 }
@@ -281,13 +296,13 @@ fn an_expected_file_that_isnt_its_inputs_is_an_error() {
     for (bad, want) in cases {
         assert_eq!(kind(ExpectedFile::parse(&bad, &i)), want, "{bad}");
     }
-    let mut short = ExpectedFile::parse(EXPECTED, &i).unwrap();
+    let mut short = ExpectedFile::parse(EXPECTED, &i).expect("the expected file parses");
     short.lines.pop();
     assert_eq!(kind(short.to_text(&i)), "inputs");
-    let mut other = ExpectedFile::parse(EXPECTED, &i).unwrap();
+    let mut other = ExpectedFile::parse(EXPECTED, &i).expect("the expected file parses");
     other.lines[0].id = "T1 none".into();
     assert_eq!(kind(other.to_text(&i)), "inputs");
-    let mut bad = ExpectedFile::parse(EXPECTED, &i).unwrap();
+    let mut bad = ExpectedFile::parse(EXPECTED, &i).expect("the expected file parses");
     bad.lines[0].outcome = Outcome::Exception(Exception::Other("a|b".into()));
     assert_eq!(kind(bad.to_text(&i)), "text");
 }
@@ -325,8 +340,8 @@ fn a_results_line_of_changes_that_arent_ones_is_an_error() {
 #[test]
 fn a_file_of_another_class_or_a_text_with_a_separator_cant_be_written() {
     let mut i = inputs();
-    let mut r = ResultFile::parse(&results(&i), &i).unwrap();
-    let mut e = ExpectedFile::parse(EXPECTED, &i).unwrap();
+    let mut r = ResultFile::parse(&results(&i), &i).expect("the results parse");
+    let mut e = ExpectedFile::parse(EXPECTED, &i).expect("the expected file parses");
     let other = Outcome::Exception(Exception::Other("a|b".into()));
     let mut plain = r.clone();
     plain.results[1].plain = other.clone();
@@ -359,7 +374,10 @@ fn a_results_line_changes_any_register_once() {
     let other = text.replacen("|!undef_instr|", "|!other:a b|", 1);
     for good in [sp, other] {
         assert_eq!(
-            ResultFile::parse(&good, &i).unwrap().to_text(&i).unwrap(),
+            ResultFile::parse(&good, &i)
+                .expect("the results parse")
+                .to_text(&i)
+                .expect("the results parse"),
             good
         );
     }
