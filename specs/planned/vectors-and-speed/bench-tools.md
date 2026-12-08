@@ -167,9 +167,12 @@ in the median than the quiet ones), and no record refused them
 - **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
   the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout ends it.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
+  Only a gate's refusal, in the pre-check or in the run, is tried again (decided by the human, 2026-12-08). Any other
+  failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends its combination at once with its reason,
+  named at the end like one the timeout ended; a broken simulator does not spend the timeout.
   The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
   saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
-- **The overall timeout** (`--timeout`, minutes) alone ends the attempts. A run in progress at the timeout is killed.
+- **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is killed.
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
   cut counts; one never started has 0), and exits 1.
 - **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.

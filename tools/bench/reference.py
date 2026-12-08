@@ -16,8 +16,9 @@ key has the machine (core.machine_key), core.py's sha256, the adapter's and what
 inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are missing or
 whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
 alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run under the gates
-(core.Monitor); the first that passes is written to the file at once. Only --timeout ends the attempts: the command then
-names each combination not accepted with its last reason and its attempts, and exits 1. --check runs each accepted
+(core.Monitor); the first that passes is written to the file at once. Only a gate's refusal is tried again, until
+--timeout; any other failure ends its combination at once. The command then names each combination not accepted with
+its last reason and its attempts, and exits 1. --check runs each accepted
 combination once more and flags a time that differs by more than CHECK_LIMIT. --against compares sim's entries with
 those of FILE or of REF's committed file, running nothing. --sim-runner measures sim alone with another tree's runner
 on the cpu-only benchmarks whose ELFs equal those of the reference file's sim entries, into the --out file, without
@@ -118,8 +119,9 @@ def cycles_of(benchmark, r):
 
 def accepted(entry, run_one, stop_at, clock=time.monotonic):
     """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the failed
-    attempts' reasons; the number of attempts): tried until one passes or STOP_AT (CLOCK's) comes. An attempt the
-    timeout cuts counts; with none, the reason is the timeout."""
+    attempts' reasons; the number of attempts): tried again after a gate (core.GateExceeded) until one passes or
+    STOP_AT (CLOCK's) comes; any other failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends it
+    at once. An attempt the timeout cuts counts; with none, the reason is the timeout."""
     s, b = entry
     reasons, k = [], 0
     while clock() < stop_at:
@@ -128,10 +130,13 @@ def accepted(entry, run_one, stop_at, clock=time.monotonic):
             r = run_one(s, b)
             if s == sim.NAME:
                 r = {**r, "cycles": cycles_of(b, r)}
-        except RunFailed as e:
+        except core.GateExceeded as e:
             reasons.append(str(e))
             print(f"  {b} {s}: attempt {k} failed: {e}", flush=True)
             continue
+        except RunFailed as e:
+            print(f"  {b} {s}: attempt {k} failed, not a gate: {e}", flush=True)
+            return None, [*reasons, str(e)], k
         return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
     return None, reasons or ["the overall timeout, not started"], k
 
@@ -374,8 +379,7 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
     if failed:
         for (s, b), (reason, attempts) in failed.items():
             print(f"not accepted: {b} {s}: {reason} ({attempts} attempts)")
-        raise BenchError(f"{len(failed)} of {len(todo)} combinations not accepted within the timeout, nothing "
-                         "recorded for them")
+        raise BenchError(f"{len(failed)} of {len(todo)} combinations not accepted, nothing recorded for them")
 
 
 def on_signal(signum, _frame):

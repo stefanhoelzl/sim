@@ -20,9 +20,9 @@
                                        machine: runs the entries of bench/reference/reference.json that are missing or
                                        stale, each tried until one run passes the sibling and clock gates (written at
                                        once), and shows the ratios (tools/bench/reference.py; commit it); --timeout
-                                       MIN (default 60) alone ends the attempts and names the rest; --force: every
-                                       one; --simulator S,..., --benchmark B,...: only these; --check: a second run
-                                       each; --against FILE|REF: sim's times beside another file's, running nothing;
+                                       MIN (default 60) alone ends the attempts after gates (another failure ends its
+                                       combination at once) and names the rest; --force: every one; --simulator
+                                       S,..., --benchmark B,...: only these; --check: a second run each; --against FILE|REF: sim's times beside another file's, running nothing;
                                        --sim-runner FILE --out FILE: sim alone with another tree's runner on the
                                        cpu-only benchmarks, into that file;
                                        natively
