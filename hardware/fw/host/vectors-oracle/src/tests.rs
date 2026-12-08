@@ -1751,3 +1751,17 @@ fn the_selftest_takes_the_outcome_its_masks_name() {
     }
     assert!(!is_lockup(&Outcome::Exception(Exception::Bkpt)));
 }
+
+/// A record's halting run reads SP only where the case is near it: a masked `ADDS` runs on the debugger without the
+/// careful path's `DCRSR` read of SP (REGSEL 0x0D) [DDI0553 rB.z §D1.2.34 p.1514].
+#[test]
+fn a_halting_run_away_from_sp_reads_no_sp() {
+    let i = inputs(&[("T1 000", "3001", "1000000 2001b840 2001b984 1 1 0 0", "")]);
+    let mut fake = Fake::new(Rc::new(adds));
+    let log = Rc::clone(&fake.debug_writes);
+    let r = record_on(&mut fake, &i, false).unwrap();
+    assert!(r.results[0].masked.is_some());
+    let w = words_of(&log);
+    assert!(w.contains(&(DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS)));
+    assert!(!w.contains(&(DCRSR, 0x0D)), "{w:x?}");
+}
