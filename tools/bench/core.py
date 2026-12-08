@@ -3,7 +3,7 @@ alone on its CPUs, timed between the triggers, under the gates of a Monitor, and
 reference entry's key holds this module's sha256, so it imports only common.py and build.py; a simulator's start is its
 adapter's (sims/). The stop protocol: the simulator writes '1', '2', '0', or 'f' to the FIFO `stop` at the triggers
 (BKPT #1, #2), its end (BKPT #0), or another stop, and waits for a byte on `go`."""
-import collections, os, pathlib, re, select, shutil, signal, subprocess, threading, time
+import collections, contextlib, os, pathlib, re, select, shutil, signal, subprocess, threading, time
 
 import build
 from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  # noqa: F401  (run, sha256: the adapters)
@@ -316,6 +316,16 @@ def max_clock_mhz(cpus):
     return max((f / 1000 for f in found if f is not None), default=None)
 
 
+def kill_groups(procs):
+    """SIGKILL the process group of each of PROCS not reaped yet: a reaped one's pid may be another process's now."""
+    for p in procs:
+        if p.returncode is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, monitor=None, stop_at=None):
     """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS, without address randomization: the wall time from the
     go of the stop '1' to the stop '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv
@@ -332,13 +342,14 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
     pin = ["taskset", "-c", ",".join(map(str, cpus)), *NO_ASLR]
     procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0]}
     gated = None
+    lock = monitor.lock if monitor else contextlib.nullcontext()
 
     def kill():
-        for p in procs:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        kill_groups(procs)
+
+    def polled(p):  # under the monitor's lock: a gate never kills a pid between its reaping and returncode
+        with lock:
+            return p.poll()
     try:
         with open(run_dir / "stdout.txt", "w") as so, open(run_dir / "log.txt", "w") as log:
             def popen(cmd, out, **kw):
@@ -351,7 +362,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
             if gdb:
                 deadline = time.monotonic() + START_TIMEOUT
                 while gdb[1] not in (run_dir / "stdout.txt").read_text(errors="replace"):
-                    if proc.poll() is not None or time.monotonic() > deadline:
+                    if polled(proc) is not None or time.monotonic() > deadline:
                         break
                     time.sleep(0.05)
                 else:
@@ -359,7 +370,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
             deadline = time.monotonic() + RUN_TIMEOUT
             while (not gdb or len(procs) > 1) and (not stops or stops[-1] not in "0f"):
                 byte = read_byte(fds["stop"], max(0.0, deadline - time.monotonic()),
-                                 lambda: all(p.poll() is None for p in procs))
+                                 lambda: all(polled(p) is None for p in procs))
                 at = time.perf_counter()
                 if byte is None:
                     break
@@ -379,6 +390,8 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                         monitor.sample()  # the window's end: a run shorter than a sample has one
                         gated = monitor.unwatch()
                 os.write(fds["go"], b"g")
+            if monitor and gated is None:
+                gated = monitor.unwatch()  # before the wait reaps: no gate kills a reaped pid
             try:
                 proc.wait(timeout=ACK_TIMEOUT)
             except subprocess.TimeoutExpired:
@@ -387,7 +400,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
         blocked = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)  # no signal until every group is killed
         try:
             if monitor and gated is None:
-                gated = monitor.unwatch()  # before the waits: the monitor kills no reaped pid
+                gated = monitor.unwatch()  # before the waits: no gate kills a reaped pid
             kill()
             for p in procs:
                 p.wait()

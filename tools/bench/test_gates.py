@@ -1,7 +1,7 @@
 """The gates of `./x bench-reference` (core.Monitor, reference.py's attempts, --check, --against) on fake probes, the
 stub simulator, and fake runs: each test guards a run measured on a busy machine and recorded, a good run thrown away,
 or a failed combination recorded (tooling-guidelines.md)."""
-import io, json, os, pathlib, sys, threading, time, types, unittest
+import io, json, os, pathlib, subprocess, sys, threading, time, types, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -278,6 +278,19 @@ class RunTest(Work):
             self.run_stub(self.started(machine), 20)
         self.assertLess(time.monotonic() - start, 5)
         self.assertIn("embench-crc32: other threads", str(e.exception))
+
+    def test_a_gate_kills_no_reaped_process(self):
+        """Guards: a gate's SIGKILL of a pid reaped by the run's poll, which may be another process's by then."""
+        done = subprocess.Popen(["true"], start_new_session=True, stdin=subprocess.DEVNULL)
+        done.wait()
+        live = subprocess.Popen(["sleep", "30"], start_new_session=True, stdin=subprocess.DEVNULL)
+        try:
+            with mock.patch.object(core.os, "killpg") as killpg:
+                core.kill_groups([done, live])
+            self.assertEqual([c.args[0] for c in killpg.call_args_list], [live.pid])
+        finally:
+            core.kill_groups([live])
+            live.wait()
 
     def test_the_go_of_the_stop_1_waits_the_pause_outside_the_window(self):
         """Guards: no idle before the window (a host predictor state carried in), or the idle timed in the window."""
