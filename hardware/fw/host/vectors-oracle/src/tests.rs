@@ -4,11 +4,8 @@
 
 use super::*;
 use crate::board::{Got, Owned, Seen};
-use crate::debug::{
-    AIRCR, C_DEBUGEN, C_HALT, C_STEP, DBGMCU_IDCODE, DCRDR, DCRSR, DHCSR, FLASH_OPTR, ICSR, S_HALT,
-    S_LOCKUP, S_REGRDY, S_RESET_ST, S_SLEEP, reg,
-};
-use sim_vectors_format::{Input, Insn, Recorded, ResultFile, layout};
+use crate::debug::{AIRCR, DBGMCU_IDCODE, DCRDR, DCRSR, DEMCR, DHCSR, FLASH_OPTR, ICSR, reg};
+use sim_vectors_format::{Expected, Input, Insn, Recorded, ResultFile, layout};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -18,6 +15,29 @@ use std::time::Duration;
 use vectors_protocol::{
     Fault, Out, Record, Status, Values, end_final, header, map, msg, write_final, write_other,
 };
+
+/// The debug registers' fields as the fake reads them, from the Armv8-M ARM, not the oracle's constants: `DHCSR`'s key
+/// on a write, its control bits, and its status bits [DDI0553 rB.z §D1.2.39 p.1531-1537].
+const KEY: u32 = 0xA05F_0000;
+const C_DEBUGEN: u32 = 1;
+const C_HALT: u32 = 1 << 1;
+const C_STEP: u32 = 1 << 2;
+const C_MASKINTS: u32 = 1 << 3;
+const S_REGRDY: u32 = 1 << 16;
+const S_HALT: u32 = 1 << 17;
+const S_SLEEP: u32 = 1 << 18;
+const S_LOCKUP: u32 = 1 << 19;
+const S_RESET_ST: u32 = 1 << 25;
+/// `DCRSR.REGWnR` [DDI0553 rB.z §D1.2.34 p.1513].
+const REGWNR: u32 = 1 << 16;
+/// `DEMCR.VC_CORERESET` [DDI0553 rB.z §D1.2.37 p.1528].
+const VC_CORERESET: u32 = 1;
+/// `AIRCR`: `VECTKEY` 0x05FA, without which a write takes no effect, and `SYSRESETREQ` [DDI0553 rB.z §D1.2.3 p.1458].
+const VECTKEY_SYSRESETREQ: u32 = 0x05FA_0004;
+/// `ICSR.PENDNMISET` [DDI0553 rB.z §D1.2.126 p.1675].
+const PENDNMISET: u32 = 1 << 31;
+/// `EPSR.T`, bit 24 of the xPSR; 0 makes any instruction an INVSTATE `UsageFault` [DDI0553 rB.z §B3.5.2 p.75].
+const T: u32 = 1 << 24;
 
 /// What the model gives a run.
 #[derive(Clone, Debug)]
@@ -84,6 +104,16 @@ struct Fake {
     /// `S_LOCKUP` or `S_SLEEP` where the core stopped on its own, else 0.
     stopped: u32,
     reset: u8,
+    /// `DHCSR` reads left until the core leaves a reset with `VC_CORERESET` set: the first reads `S_RESET_ST`, the
+    /// second nothing, the third the core out of reset, halted where `DEMCR` still catches the reset.
+    in_reset: u8,
+    demcr: u32,
+    /// Whether the core left a reset without its catch and ran the flash image.
+    flash_ran: bool,
+    /// Reads of the batch header that show [`header::RUNNING`] before the batch.
+    slow: u32,
+    /// SP after the step with [`WILD_SP`].
+    wild_sp: u32,
     dcrdr: u32,
     regs: BTreeMap<u32, u32>,
     nmi: bool,
@@ -93,6 +123,8 @@ struct Fake {
     model: Rc<Model>,
     log: Rc<RefCell<Vec<(u32, Mode)>>>,
     xpsr_writes: Rc<RefCell<Vec<u32>>>,
+    /// The words written to `DHCSR`, `DCRSR`, `DCRDR`, `DEMCR`, `AIRCR`, and `ICSR`, in order, with when.
+    debug_writes: Rc<RefCell<Vec<(u32, u32, Since)>>>,
 }
 
 impl Fake {
@@ -107,6 +139,11 @@ impl Fake {
             halted: false,
             stopped: 0,
             reset: 0,
+            in_reset: 0,
+            demcr: 0,
+            flash_ran: false,
+            slow: 0,
+            wild_sp: 0x3000_0000,
             dcrdr: 0,
             regs: BTreeMap::new(),
             nmi: false,
@@ -116,6 +153,7 @@ impl Fake {
             model,
             log: Rc::default(),
             xpsr_writes: Rc::default(),
+            debug_writes: Rc::default(),
         }
     }
 
@@ -221,6 +259,9 @@ impl Fake {
         self.out.clear();
         if self.quirks & ERROR_HEADER != 0 {
             self.set_word(map::BATCH + 4 * header::CMD, msg::ERROR << 20 | 0x103);
+            for (n, w) in (0..10).zip(0xD0..) {
+                self.set_word(map::BATCH + 24 + 4 * n, w);
+            }
             return;
         }
         self.set_word(map::BATCH + 4 * header::CMD, header::RUNNING);
@@ -347,31 +388,18 @@ impl Target for Fake {
     fn write(&mut self, a: u32, data: &[u8]) -> Result<(), Failed> {
         self.access(a)?;
         let v = u32::from_le_bytes([0, 1, 2, 3].map(|n| data.get(n).copied().unwrap_or(0)));
+        if matches!(a, DHCSR | DCRSR | DCRDR | DEMCR | AIRCR | ICSR) {
+            self.debug_writes.borrow_mut().push((a, v, Since::now()));
+        }
         match a {
+            // A write without the key is ignored [DDI0553 rB.z §D1.2.39 p.1531].
+            DHCSR if v & 0xFFFF_0000 != KEY => {}
             DHCSR => self.dhcsr(v),
+            DEMCR => self.demcr = v,
             DCRDR => self.dcrdr = v,
-            DCRSR if v >> 16 & 1 == 1 => {
-                if v & 0x7F == reg::XPSR {
-                    self.xpsr_writes.borrow_mut().push(self.dcrdr);
-                }
-                self.regs.insert(v & 0x7F, self.dcrdr);
-            }
-            DCRSR => {
-                let r = self.record(self.i);
-                let sp = if self.quirks & WILD_SP != 0 {
-                    0x3000_0000
-                } else {
-                    sp_of(&r)
-                };
-                self.dcrdr = if v & 0x7F == reg::SP { sp } else { 0 };
-            }
-            AIRCR if self.quirks & NO_RESET != 0 => {}
-            AIRCR => {
-                self.reset = 2;
-                self.stopped = 0;
-                self.halted = true;
-            }
-            ICSR => self.nmi = true,
+            DCRSR => self.dcrsr(v),
+            AIRCR => self.aircr(v),
+            ICSR if v & PENDNMISET != 0 => self.nmi = true,
             _ => {
                 for (n, b) in (0..).zip(data) {
                     self.mem.insert(a + n, *b);
@@ -391,6 +419,10 @@ impl Target for Fake {
             let at = a + 4 * n;
             let v = match at {
                 DHCSR => self.dhcsr_word(),
+                map::BATCH if self.slow > 0 => {
+                    self.slow -= 1;
+                    header::RUNNING
+                }
                 DCRDR => self.dcrdr,
                 FLASH_OPTR => self.optr,
                 DBGMCU_IDCODE => 0x2001_6482,
@@ -766,6 +798,19 @@ impl Fake {
         if !self.halted || self.quirks != 0 || self.failed.is_some() {
             std::thread::sleep(Duration::from_millis(1));
         }
+        if self.in_reset > 1 {
+            self.in_reset -= 1;
+            let reset = if self.reset == 2 { S_RESET_ST } else { 0 };
+            self.reset = 0;
+            return reset;
+        }
+        if self.in_reset == 1 {
+            // The reset clears C_HALT; the catch halts the core before its first instruction [DDI0553 rB.z §D1.2.39
+            // p.1537] [DDI0553 rB.z §D1.2.37 p.1528].
+            self.in_reset = 0;
+            self.halted = self.demcr & VC_CORERESET != 0;
+            self.flash_ran |= !self.halted;
+        }
         let reset = if self.reset == 2 { S_RESET_ST } else { 0 };
         self.reset = u8::from(self.reset == 2);
         let halt = if self.halted { S_HALT } else { 0 };
@@ -775,6 +820,39 @@ impl Fake {
             0
         };
         reset | regrdy | halt | self.stopped
+    }
+
+    /// A write of `v` to `DCRSR`: `DCRDR` to the register, or the register (SP, else 0) to `DCRDR`.
+    fn dcrsr(&mut self, v: u32) {
+        if v & REGWNR != 0 {
+            if v & 0x7F == reg::XPSR {
+                self.xpsr_writes.borrow_mut().push(self.dcrdr);
+            }
+            self.regs.insert(v & 0x7F, self.dcrdr);
+            return;
+        }
+        let sp = if self.quirks & WILD_SP != 0 {
+            self.wild_sp
+        } else {
+            sp_of(&self.record(self.i))
+        };
+        self.dcrdr = if v & 0x7F == reg::SP { sp } else { 0 };
+    }
+
+    /// A write of `v` to `AIRCR`: with its key and `SYSRESETREQ`, a reset [DDI0553 rB.z §D1.2.3 p.1458], caught where
+    /// `DEMCR.VC_CORERESET` is set.
+    fn aircr(&mut self, v: u32) {
+        if self.quirks & NO_RESET != 0 || v != VECTKEY_SYSRESETREQ {
+            return;
+        }
+        self.reset = 2;
+        self.stopped = 0;
+        if self.demcr & VC_CORERESET != 0 {
+            self.in_reset = 3;
+            self.halted = false;
+        } else {
+            self.halted = true;
+        }
     }
 
     /// Counts an access at `a`; the one at `fail_at` fails.
@@ -1390,4 +1468,286 @@ fn a_run_lost_on_its_own_route_or_an_unknown_fault_fails_with_the_cases_id() {
     assert!(
         matches!(fails_with("3001", unknown), Error::Case(id, why) if id == "T1 000" && why.starts_with("a fault of no known kind"))
     );
+}
+
+/// The words of a core register write: `DCRDR` the value, then `DCRSR` with `REGWnR` and the register's REGSEL
+/// [DDI0553 rB.z §D1.2.34 p.1513-1516].
+fn reg_write(regsel: u32, v: u32) -> [(u32, u32); 2] {
+    [(DCRDR, v), (DCRSR, REGWNR | regsel)]
+}
+
+/// The debug-register words the fake saw, without when.
+fn words_of(log: &RefCell<Vec<(u32, u32, Since)>>) -> Vec<(u32, u32)> {
+    log.borrow().iter().map(|&(a, v, _)| (a, v)).collect()
+}
+
+/// The debugger's words, as the Armv8-M ARM lays them out: the reset caught by `DEMCR.VC_CORERESET` [DDI0553 rB.z
+/// §D1.2.37 p.1528] and requested by `AIRCR` with its key [DDI0553 rB.z §D1.2.3 p.1458], each `DHCSR` write with
+/// its key and its control bits [DDI0553 rB.z §D1.2.39 p.1531-1537], `C_MASKINTS` set with `C_HALT` kept, then
+/// changed only while halted [DDI0553 rB.z §D1.2.39 p.1536]; the registers by `DCRDR` and `DCRSR` (REGSEL 0x0F the
+/// pc, 0x10 the xPSR with `EPSR.T` set, 0x14 CONTROL to PRIMASK, 0x0D SP, 0x1E and 0x1F the stack limits)
+/// [DDI0553 rB.z §D1.2.34 p.1514-1516]; the NMI pended by `ICSR.PENDNMISET` [DDI0553 rB.z §D1.2.126 p.1675]. The
+/// reset never runs the flash image; a halting run steps, a careful one reads SP and clears the limits, a batch
+/// with halting debug off ends at a halt.
+#[test]
+fn the_debugger_writes_the_armv8m_words() {
+    let i = inputs(&[("T1 000", "3001", PLAIN, ""), ("T1 001", "3002", PLAIN, "")]);
+    let records: Vec<Record> = i
+        .inputs
+        .iter()
+        .map(|x| crate::board::record_of(x, (0, 0)))
+        .collect();
+    let mut fake = Fake::new(Rc::new(adds));
+    let log = Rc::clone(&fake.debug_writes);
+    let mut b = Board::open(&mut fake, image()).unwrap();
+    b.batch(&records[..1], Mode::Halting, 0, &[false]).unwrap();
+    b.batch(&records[..1], Mode::Halting, 0, &[true]).unwrap();
+    b.batch(&records, Mode::Monitor, 0, &[false, false])
+        .unwrap();
+    let counts = b.counts;
+    b.release().unwrap();
+    assert!(!fake.flash_ran);
+    assert_eq!((counts.resets, counts.batches, counts.steps), (1, 3, 2));
+    let halt = [
+        (DHCSR, KEY | C_DEBUGEN | C_HALT),
+        (DHCSR, KEY | C_DEBUGEN | C_HALT | C_MASKINTS),
+    ];
+    let resume = (DHCSR, KEY | C_DEBUGEN | C_MASKINTS);
+    let start = [reg_write(0x0F, 0x2003_0600), reg_write(0x10, T)].concat();
+    let step = (DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS);
+    let collect = [(ICSR, PENDNMISET), resume];
+    let mut want = vec![
+        (DHCSR, KEY | C_DEBUGEN | C_HALT),
+        (DEMCR, VC_CORERESET),
+        (AIRCR, VECTKEY_SYSRESETREQ),
+        halt[1],
+        (DEMCR, 0),
+    ];
+    want.extend(reg_write(0x10, T));
+    want.extend(reg_write(0x14, 0));
+    want.extend(reg_write(0x0F, 0x2003_0500));
+    want.push(resume);
+    // The plain halting run.
+    want.extend(&start);
+    want.extend([resume, step]);
+    want.extend(collect);
+    // The careful one: SP read, in the stack window.
+    want.extend(&start);
+    want.extend([resume, step, (DCRSR, 0x0D)]);
+    want.extend(reg_write(0x1E, 0));
+    want.extend(reg_write(0x1F, 0));
+    want.extend(collect);
+    // The batch with halting debug off.
+    want.extend(&start);
+    want.push((DHCSR, KEY));
+    want.extend(halt);
+    // The release.
+    want.extend(halt);
+    want.extend([(DEMCR, 0), (AIRCR, VECTKEY_SYSRESETREQ), (DHCSR, KEY)]);
+    assert_eq!(words_of(&log), want);
+}
+
+/// A careful run whose SP is too near the data window's start for the 0x24 bytes under it goes to the mailbox: the
+/// case's SP, and SP set to the gate's scratch.
+#[test]
+fn an_sp_too_near_the_windows_start_goes_to_the_mailbox() {
+    let i = inputs(&[("T1 000", "3001", PLAIN, "")]);
+    let rec = crate::board::record_of(&i.inputs[0], (0, 0));
+    let mut fake = Fake::new(Rc::new(adds));
+    fake.quirks = WILD_SP;
+    fake.wild_sp = layout::DATA + 0x20;
+    let log = Rc::clone(&fake.debug_writes);
+    let mut b = Board::open(&mut fake, image()).unwrap();
+    let image = image();
+    b.batch(&[rec], Mode::Halting, 0, &[true]).unwrap();
+    drop(b);
+    let w = words_of(&log);
+    let at = w.iter().position(|x| *x == (DCRSR, 0x0D)).unwrap();
+    assert_eq!(w[at + 1..at + 3], reg_write(0x0D, image.scratch_top));
+    let mailbox = image.launch + 108;
+    assert_eq!(
+        (fake.word(mailbox), fake.word(mailbox + 4)),
+        (1, layout::DATA + 0x20)
+    );
+}
+
+/// A batch with halting debug off waits 30 ms and 1 ms a record for the runner before it calls a run stuck; a runner
+/// still running is polled until it's done.
+#[test]
+fn a_batch_waits_for_its_runner() {
+    let lines: Vec<(String, String)> = (0..30)
+        .map(|n| (format!("T1 {n:03}"), format!("{:x}", 0x3001 + n)))
+        .collect();
+    let refs: Vec<(&str, &str, &str, &str)> = lines
+        .iter()
+        .map(|(id, insn)| (id.as_str(), insn.as_str(), PLAIN, ""))
+        .collect();
+    let i = inputs(&refs);
+    let records: Vec<Record> = i
+        .inputs
+        .iter()
+        .map(|x| crate::board::record_of(x, (0, 0)))
+        .collect();
+    let last = records[29].insn;
+    let model = move |r: &Record, m: Mode| {
+        if r.insn == last {
+            End::Stuck
+        } else {
+            adds(r, m)
+        }
+    };
+    let mut fake = Fake::new(Rc::new(model));
+    let log = Rc::clone(&fake.debug_writes);
+    let mut b = Board::open(&mut fake, image()).unwrap();
+    let got = b.batch(&records, Mode::Monitor, 0, &[false; 30]).unwrap();
+    assert!(matches!(got[29], Got::Lost(_)), "{:?}", got[29]);
+    let log = log.borrow();
+    let off = log
+        .iter()
+        .position(|&(a, v, _)| (a, v) == (DHCSR, KEY))
+        .unwrap();
+    let waited = Duration::from_secs_f64(log[off].2.seconds() - log[off + 1].2.seconds());
+    assert!(
+        waited >= Duration::from_millis(60) && waited < Duration::from_millis(600),
+        "{waited:?}"
+    );
+    let mut fake = Fake::new(Rc::new(adds));
+    fake.slow = 3;
+    let mut b = Board::open(&mut fake, image()).unwrap();
+    let got = b.batch(&records[..1], Mode::Monitor, 0, &[false]).unwrap();
+    assert!(
+        matches!(got[..], [Got::Run(Owned::Final { .. }, _)]),
+        "{got:?}"
+    );
+    assert_eq!(b.counts.resets, 1);
+}
+
+/// A runner's error says the words of its diagnosis, after the header.
+#[test]
+fn a_runners_error_says_its_diagnosis() {
+    let i = inputs(&[("T1 000", "3001", PLAIN, "")]);
+    let mut fake = Fake::new(Rc::new(adds));
+    fake.quirks = ERROR_HEADER;
+    let e = record_on(&mut fake, &i, false).unwrap_err().to_string();
+    let diag: Vec<String> = (0xD0..0xDA).map(|w| format!("{w:08x}")).collect();
+    assert!(e.ends_with(&format!("[{}]", diag.join(", "))), "{e}");
+}
+
+/// A BKPT's `HardFault` is the BKPT only with `HFSR.DEBUGEVT`, an SVC's only with `HFSR.FORCED` [DDI0553 rB.z §D1.2.123 p.1671];
+/// the BKPT's encoding with another fault is that fault.
+#[test]
+fn a_hardfault_is_a_bkpt_or_an_svc_only_by_its_hfsr() {
+    let undef = Fault {
+        ipsr: 6,
+        cfsr: 1 << 16,
+        ..Fault::default()
+    };
+    assert_eq!(
+        classify(&undef, Insn::Narrow(0xBE00)),
+        Ok(Exception::UndefInstr)
+    );
+    let unforced = Fault {
+        ipsr: 3,
+        ..Fault::default()
+    };
+    assert!(classify(&unforced, Insn::Narrow(0xDF01)).is_err());
+}
+
+/// A completed run's CONTROL, PRIMASK, FAULTMASK, and BASEPRI come from the record's word of them; the bytes under SP
+/// the host read count only where the collect's frame covered them.
+#[test]
+fn an_outcome_takes_the_masks_word_and_the_frames_bytes() {
+    let i = inputs(&[("T1 000", "3001", PLAIN, "")]);
+    let input = &i.inputs[0];
+    let extra = 2 | 1 << 8 | 1 << 16 | 0x20 << 24;
+    let o = Owned::Final {
+        frame: 0,
+        mask: 1 << 19,
+        values: vec![extra],
+        bytes: vec![],
+    };
+    let Ok(Outcome::Final(f)) = crate::board::outcome(input, (0, 0), &o, &Seen::default()) else {
+        panic!()
+    };
+    assert_eq!(
+        (f.control, f.primask, f.faultmask, f.basepri),
+        (2, 1, 1, 0x20)
+    );
+    let sp = 0x2001_B840;
+    let frame = sp - 0x20;
+    let seen = Seen {
+        frame: Some((sp - 0x24, vec![0xEE; 0x24])),
+    };
+    let o = Owned::Final {
+        frame,
+        mask: 0,
+        values: vec![],
+        bytes: vec![],
+    };
+    let Ok(Outcome::Final(f)) = crate::board::outcome(input, (0, 0), &o, &seen) else {
+        panic!()
+    };
+    let bytes: Vec<u32> = f
+        .writes
+        .iter()
+        .flat_map(|w| (w.addr..).take(w.data.len()))
+        .collect();
+    assert!(
+        !bytes.is_empty() && bytes.iter().all(|a| (frame..sp).contains(a)),
+        "{bytes:x?}"
+    );
+}
+
+/// An image's loaded segment may follow another program header, and its symbol table may come before its string table.
+#[test]
+fn an_images_segment_and_symbols_may_come_anywhere() {
+    let mut b = elf("");
+    let first: Vec<u8> = b[52..84].to_vec();
+    b[84..116].copy_from_slice(&first);
+    put32(&mut b, 52, 6);
+    let mut sections = b[440..480].to_vec();
+    sections.extend_from_slice(&b[400..440]);
+    b[400..480].copy_from_slice(&sections);
+    put32(&mut b, 400 + 24, 1);
+    let image = Image::parse(&b).unwrap();
+    assert_eq!(image.segments, [(0x2003_0000, vec![1, 2, 3, 4])]);
+    assert_eq!(image.reset_entry, 0x2003_0500);
+}
+
+/// The self-test takes a line's masked outcome where its masks aren't 0, else its plain one; an outcome other than a
+/// lockup isn't one.
+#[test]
+fn the_selftest_takes_the_outcome_its_masks_name() {
+    let text = "I|TEST|armv8m.main+dsp\nT1 000|3001|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 1 1 0 0|w0|\n";
+    let inputs = InputFile::parse(text).unwrap();
+    let mut fake = Fake::new(Rc::new(adds));
+    let mut b = Board::open(&mut fake, image()).unwrap();
+    let (results, _) = b
+        .record(&Request {
+            inputs: &inputs,
+            old: None,
+            all: true,
+            verify: false,
+        })
+        .unwrap();
+    let r = &results.results[0];
+    let masked = r.masked.clone().unwrap();
+    assert_ne!(masked, r.plain);
+    for (masks, outcome) in [((1, 1), masked), ((0, 0), r.plain.clone())] {
+        let expected = ExpectedFile {
+            class: "TEST".into(),
+            lines: vec![Expected {
+                id: "T1 000".into(),
+                masks,
+                outcome,
+            }],
+        };
+        let expected = expected.to_text(&inputs).unwrap();
+        assert_eq!(
+            selftest_of(&mut b, text, &expected),
+            Ok(vec![]),
+            "{masks:?}"
+        );
+    }
+    assert!(!is_lockup(&Outcome::Exception(Exception::Bkpt)));
 }
