@@ -1,12 +1,13 @@
 //! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice
 //! (specs/planned/vectors-and-speed/two-maps.md), the code's stack and the context above it, the entry into the
 //! generated code, and the `extern "C"` access it calls, a read and a write per form for the ISA and the chip type of
-//! the translator. Valgrind's memcheck with `--smc-check=all` runs the engine's tests (translator.md, "Tests that
-//! decide done").
+//! the translator, and valgrind's client request that discards the translations of the code written. Valgrind's
+//! memcheck with `--smc-check=all` runs the engine's tests (translator.md, "Tests that decide done").
 
 #![expect(
     unsafe_code,
-    reason = "the code's memory, entering generated code, and the access (coding-guidelines.md, \"unsafe\")"
+    reason = "the code's memory, entering generated code, the access, and valgrind's client request \
+              (coding-guidelines.md, \"unsafe\")"
 )]
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -15,6 +16,7 @@ compile_error!(
      another host needs its own `CodeMemory` (write at an offset, the address to run at, make the changes visible)"
 );
 
+use core::arch::asm;
 use core::arch::x86_64::__cpuid;
 use core::ffi::CStr;
 use core::mem::offset_of;
@@ -371,9 +373,8 @@ impl CodeMemory {
             unsafe { core::slice::from_raw_parts_mut(self.write.as_mut_ptr(), self.write.len()) };
         let end = offset.saturating_add(code.len());
         self.written = true;
-        for (byte, value) in bytes[offset..end].iter_mut().zip(code) {
-            *byte = value;
-        }
+        let target = &mut bytes[offset..end];
+        put(target, self.run.as_ptr().addr() + offset, code);
     }
 
     /// The first `len` bytes, where they run.
@@ -399,6 +400,51 @@ impl CodeMemory {
     pub(crate) const fn written(&self) -> bool {
         self.written
     }
+}
+
+/// Writes `code` into `target`, bytes of the write map that run at host address `run`, then discards valgrind's
+/// translations of them: the one writer of the generated code, so that every write is followed by a discard of exactly
+/// its range before the code runs again (valgrind-discard.md, `code-discarded`).
+fn put(target: &mut [u8], run: usize, code: impl Iterator<Item = u8>) {
+    for (byte, value) in target.iter_mut().zip(code) {
+        *byte = value;
+    }
+    discard(run, target.len());
+}
+
+/// valgrind.h's `VG_USERREQ__DISCARD_TRANSLATIONS` (valgrind 3.22).
+const DISCARD_TRANSLATIONS: usize = 0x1002;
+
+/// Valgrind's `VALGRIND_DISCARD_TRANSLATIONS(run, len)`: under valgrind, it drops the translations of the `len` bytes
+/// at host address `run`, so that the next run of them translates what they hold then; natively it does nothing.
+fn discard(run: usize, len: usize) {
+    client_request(0, &[DISCARD_TRANSLATIONS, run, len, 0, 0, 0]);
+}
+
+/// Valgrind's client request `request`, the request's code and its five arguments, as valgrind.h's
+/// `VALGRIND_DO_CLIENT_REQUEST_EXPR` for amd64 issues it (valgrind 3.22, /usr/include/valgrind/valgrind.h): the
+/// preamble, four rotations of `rdi`, then `xchg rbx, rbx`, with the request's address in `rax` and `default` in `rdx`,
+/// where valgrind puts its answer. Natively the sequence changes nothing: the result is `default`.
+fn client_request(default: usize, request: &[usize; 6]) -> usize {
+    let result;
+    // SAFETY: natively the four rotations of `rdi` add up to 128 bits and leave it as it was, and `xchg rbx, rbx`
+    // leaves `rbx`; the flags, which the block doesn't preserve, and `rdx`, its output, are all that change. Under
+    // valgrind, which recognizes the sequence by its bytes, the request reads the six words `request` borrows and
+    // writes `rdx` alone. The block uses no stack.
+    unsafe {
+        // A `let`, so that the block ends in a statement both semicolon lints accept.
+        let () = asm!(
+            "rol rdi, 3",
+            "rol rdi, 13",
+            "rol rdi, 61",
+            "rol rdi, 51",
+            "xchg rbx, rbx",
+            in("rax") request.as_ptr(),
+            inout("rdx") default => result,
+            options(nostack),
+        );
+    }
+    result
 }
 
 /// Runs the generated code at host address `code`, which `memory` holds, through the entry stub at `entry`, on `stack`
@@ -782,18 +828,17 @@ fn patch_exit(context: &mut Context) {
     // invariant-not-enforced: patched-exit (fast-path.md): `exit` is the address of an exit of a block of the arena,
     // which the access's instruction wrote into the context before its call; the 5 bytes before it are its `jmp rel32`
     // to the end of the instruction, and the 5 bytes there are free to overwrite once the access changed code.
-    // SAFETY: the write map holds the arena's bytes at the offsets of the run map, and maps them while the engine lives;
-    // the code runs on this thread, inside the access's call, and reaches the end of the instruction only after the
-    // return; no reference to the arena's bytes is alive during the run, whose entry holds the memory by `&mut`.
-    unsafe {
+    // SAFETY: the write map holds the arena's bytes at the offsets of the run map, initialized, and maps them while the
+    // engine lives; the code runs on this thread, inside the access's call, and reaches the end of the instruction only
+    // after the return; no reference to the arena's bytes is alive during the run, whose entry holds the memory by
+    // `&mut`, so the slice of the 5 bytes is the only one, and it ends with `put`.
+    let (end, jump) = unsafe {
         let back = at(exit - 4).cast::<i32>().read_unaligned();
         let end = exit.wrapping_add_signed(back as isize);
-        let [a, b, c, d, ..] = exit.wrapping_sub(end + 5).to_le_bytes();
-        // A `let`, so that the block ends in a statement both semicolon lints accept.
-        let () = at(end)
-            .cast::<[u8; 5]>()
-            .write_unaligned([0xE9, a, b, c, d]);
-    }
+        (end, core::slice::from_raw_parts_mut(at(end), 5))
+    };
+    let [a, b, c, d, ..] = exit.wrapping_sub(end + 5).to_le_bytes();
+    put(jump, end, [0xE9, a, b, c, d].into_iter());
     __cpuid(0);
 }
 
@@ -964,9 +1009,9 @@ mod tests {
     fn the_client_request_changes_nothing_natively() {
         let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
         memory.write(0, [0xC3, 0x90].into_iter());
-        let request = [DISCARD_TRANSLATIONS, memory.base().addr() as u64, 2, 0, 0, 0];
+        let request = [DISCARD_TRANSLATIONS, memory.base().addr(), 2, 0, 0, 0];
         assert_eq!(client_request(0xD15C_A4D0, &request), 0xD15C_A4D0);
-        assert_eq!(request[..3], [0x1002, memory.base().addr() as u64, 2]);
+        assert_eq!(request[..3], [0x1002, memory.base().addr(), 2]);
         assert_eq!(memory.code(2), [0xC3, 0x90]);
     }
 
@@ -975,10 +1020,10 @@ mod tests {
     #[test]
     fn the_client_request_is_valgrind_s_byte_sequence() {
         const SEQUENCE: [u8; 19] = [
-            0x48, 0xC1, 0xC7, 0x03, 0x48, 0xC1, 0xC7, 0x0D, 0x48, 0xC1, 0xC7, 0x3D, 0x48, 0xC1, 0xC7,
-            0x33, 0x48, 0x87, 0xDB,
+            0x48, 0xC1, 0xC7, 0x03, 0x48, 0xC1, 0xC7, 0x0D, 0x48, 0xC1, 0xC7, 0x3D, 0x48, 0xC1,
+            0xC7, 0x33, 0x48, 0x87, 0xDB,
         ];
-        let function = client_request as fn(u64, &[u64; 6]) -> u64;
+        let function = client_request as fn(usize, &[usize; 6]) -> usize;
         // SAFETY: the function's code lies in the test binary's text, mapped readable for the process's life; the
         // 256 bytes from its start lie inside the text, which is far longer.
         let code = unsafe { core::slice::from_raw_parts(function as *const u8, 256) };

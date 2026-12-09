@@ -193,6 +193,9 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   as nextest's filters do.
 - The command is `cargo nextest run`, a process per test, with `valgrind --tool=memcheck --smc-check=all` as the
   target's runner: the engine's code lies in a file-backed map, whose changed code valgrind's default check ignores.
+  The check compares checksums, which can miss a change, so the engine also discards valgrind's translations of each
+  range of code it writes, by valgrind's client request ([unsafe](coding-guidelines.md#unsafe)); the option stays as the
+  backstop.
   A memcheck error ends the test with exit code 99, so nextest counts it as failed and the command exits nonzero.
 - Under memcheck a program runs about 20 to 30 times slower (Valgrind User Manual, Quick Start Guide, section 3), so
   the runner sets `SIM_WATCHDOG_MEMCHECK` for the test processes, and the watchdog then holds no limit. The nextest
