@@ -159,8 +159,10 @@ class GateTest(unittest.TestCase):
 
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
-        want = int(path.read_text()) / 1000 if path.exists() else None
-        self.assertEqual(core.Monitor([CPU], probe=Machine().probe).max_mhz, want)
+        if path.exists():
+            self.assertEqual(core.Monitor([CPU], probe=Machine().probe).max_mhz, int(path.read_text()) / 1000)
+        with mock.patch.object(core, "max_clock_mhz", return_value=None), self.assertRaises(common.BenchError):
+            core.Monitor([CPU], probe=Machine().probe)  # no limit: no silent run without the clock gate
 
     def test_going_off_mains_power_kills_the_run(self):
         """Guards: a run measured on battery, at another EPP and clock policy."""
