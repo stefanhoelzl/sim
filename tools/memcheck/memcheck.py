@@ -35,9 +35,10 @@ ERROR_EXIT = 99  # valgrind's exit code where memcheck found an error; libtest's
 # toward the exit code). -q: valgrind's own output is then its errors and warnings only.
 VALGRIND_OPTS = ["-q", "--tool=memcheck", "--smc-check=all", f"--error-exitcode={ERROR_EXIT}",
                  "--leak-check=no"]
-# Seconds of one run's wall time. A unit test takes at most 300 ms of CPU natively (the watchdog), so at most 15 s
-# under memcheck's 50 times; 300 s leaves 20 times that for valgrind's start and a loaded machine, and a hang costs
-# one job 5 minutes.
+# Seconds of one run's wall time. Valgrind's manual puts a program under memcheck at about 20 to 30 times its native
+# time (Valgrind User Manual, Quick Start Guide, section 3); 50 times is this file's estimate with margin, not a
+# measurement. A unit test takes at most 300 ms of CPU natively (the watchdog), so at most about 15 s under memcheck;
+# 300 s leaves 20 times that for valgrind's start and a loaded machine, and a hang costs one job 5 minutes.
 TIMEOUT = 300
 BUILD_TIMEOUT = 3600  # seconds of the build
 CONTEXT = 6  # lines of a first error

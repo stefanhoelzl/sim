@@ -197,10 +197,11 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   selected test in its own process under `valgrind --tool=memcheck --smc-check=all`: the engine's code lies in a
   file-backed map, whose changed code valgrind's default check ignores. Leaks aren't checked. It runs as many tests at
   once as cargo has build jobs, `CARGO_BUILD_JOBS` where it is set, else every core.
-- Under valgrind a test takes 20 to 50 times its CPU, so the command sets `SIM_WATCHDOG_MEMCHECK` in its runs'
-  environment, and the watchdog then holds no limit. A wall time of 300 s per test catches a hang in its place: a unit
-  test takes at most 300 ms of CPU natively, at most 15 s under memcheck, so 300 s leaves 20 times that for valgrind's
-  start and a loaded machine. The command kills a run past it by its process group.
+- Under memcheck a program runs about 20 to 30 times slower (Valgrind User Manual, Quick Start Guide, section 3), so
+  the command sets `SIM_WATCHDOG_MEMCHECK` in its runs' environment, and the watchdog then holds no limit. A wall time
+  of 300 s per test catches a hang in its place: a unit test takes at most 300 ms of CPU natively, so at most about
+  15 s under memcheck by an estimate of 50 times, the manual's figure with a margin; 300 s leaves 20 times that for
+  valgrind's start and a loaded machine. The command kills a run past it by its process group.
 - `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
   check's included, run without the limits.
 - Output: per test that doesn't pass, its package, its test target, its name, and its first error, valgrind's first
