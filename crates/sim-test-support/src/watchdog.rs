@@ -15,8 +15,8 @@
 //! Where `SIM_WATCHDOG_MARKS` names a directory, the constructor writes an empty file named after the binary there:
 //! the gate fails a unit-test binary without its mark.
 //!
-//! Where `SIM_WATCHDOG_MEMCHECK` is set, the binary's tests have no limits ([`limits`]): the watch thread says so once
-//! on the standard error and ends. `./x memcheck` sets it, and only it (testing.md, "Memcheck").
+//! Where `SIM_WATCHDOG_MEMCHECK` is set, the binary's limits are [`UNLIMITED`] ([`limits`]), which no thread reaches.
+//! `./x memcheck` sets it, and only it (testing.md, "Memcheck").
 
 #[cfg(test)]
 mod tests;
@@ -35,9 +35,6 @@ use std::time::Duration;
 const MARKS: &str = "SIM_WATCHDOG_MARKS";
 /// The variable that lifts the limits, set by `./x memcheck` only.
 const MEMCHECK: &str = "SIM_WATCHDOG_MEMCHECK";
-/// The line the watch thread writes where [`MEMCHECK`] lifts the limits.
-const LIFTED: &str =
-    "sim-test-support watchdog: SIM_WATCHDOG_MEMCHECK is set: the tests run without limits";
 /// The interval between two reads.
 const POLL: Duration = Duration::from_millis(2);
 /// The milliseconds of a clock tick of `/proc/*/stat`: `USER_HZ` is 100 on every Linux architecture.
@@ -61,9 +58,19 @@ pub(crate) const LIMITS: Limits = Limits {
     wall: Duration::from_secs(30),
 };
 
-/// The limits of this binary's tests: [`LIMITS`], none where `memcheck`, the value of [`MEMCHECK`], is set.
-pub(crate) fn limits(memcheck: Option<&OsStr>) -> Option<Limits> {
-    memcheck.is_none().then_some(LIMITS)
+/// The limits under `./x memcheck`, which no thread reaches.
+pub(crate) const UNLIMITED: Limits = Limits {
+    cpu: Duration::MAX,
+    wall: Duration::MAX,
+};
+
+/// The limits of this binary's tests: [`LIMITS`], [`UNLIMITED`] where `memcheck`, the value of [`MEMCHECK`], is set.
+pub(crate) fn limits(memcheck: Option<&OsStr>) -> Limits {
+    if memcheck.is_none() {
+        LIMITS
+    } else {
+        UNLIMITED
+    }
 }
 
 /// The limit a thread reached.
@@ -233,17 +240,13 @@ fn threads() -> Vec<(i32, Stat)> {
 }
 
 /// Reads every thread every [`POLL`] and stops the first at a limit of `limits`; `main` is the main thread, `own` the
-/// watchdog. Without limits it writes [`LIFTED`] to the standard error and returns.
+/// watchdog.
 #[expect(
     clippy::disallowed_types,
     reason = "the wall-time limit of a test is wall time: test support, not a model's time (coding-guidelines.md, \
               \"Determinism hygiene\")"
 )]
-fn watch(main: i32, own: i32, limits: Option<Limits>) {
-    let Some(limits) = limits else {
-        eprintln!("{LIFTED}");
-        return;
-    };
+fn watch(main: i32, own: i32, limits: Limits) {
     let mut seen: BTreeMap<(i32, u64), std::time::Instant> = BTreeMap::new();
     loop {
         thread::sleep(POLL);

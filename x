@@ -32,13 +32,11 @@
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed
                                        mutants into survived-rerun.txt
-  ./x memcheck [-p PKG]... [FILTER...] the unit tests of PKG whose name contains a FILTER (all without one), each in
-                                       its own process under valgrind's memcheck with --smc-check=all; by default the
-                                       crates whose lints allow unsafe (no forbid of unsafe_code): generated code runs
-                                       only through their unsafe entry, which Rust's checks don't cover; the watchdog's
-                                       limits lifted, 300 s of wall time per test; jobs: CARGO_BUILD_JOBS, else every
-                                       core; a line per test that doesn't pass (ERROR, FAIL, SIGNAL, TIMEOUT), then the
-                                       counts; exit 1 on any; logs in target/memcheck-logs/
+  ./x memcheck [-p PKG]... [FILTER...] cargo nextest run of PKG's unit tests matching FILTER under valgrind's memcheck
+                                       (--smc-check=all, a process per test); without -p sim-engine and every package
+                                       that depends on it, since generated code runs only through sim-engine's entry;
+                                       the watchdog's limits lifted, 300 s per test; test threads CARGO_BUILD_JOBS,
+                                       else every core (tools/memcheck/)
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their

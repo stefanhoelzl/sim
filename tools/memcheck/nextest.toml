@@ -1,0 +1,10 @@
+# The nextest profile of `./x memcheck` (memcheck.py), a tool config: the repository has no nextest config of its own.
+#
+# A test past 60 s is reported slow and ended at its fifth period, 300 s. Valgrind's manual puts a program under
+# memcheck at about 20 to 30 times its native time (Valgrind User Manual, Quick Start Guide, section 3); with 50 times,
+# an estimate with margin, a unit test of at most 300 ms of CPU (the watchdog's limit without valgrind) takes at most
+# about 15 s, so 300 s leaves 20 times that for valgrind's start and a loaded machine, and a hang costs one test thread
+# 5 minutes. Every test runs, whatever failed before.
+[profile.memcheck]
+slow-timeout = { period = "60s", terminate-after = 5 }
+fail-fast = false
