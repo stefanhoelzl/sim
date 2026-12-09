@@ -10,11 +10,10 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use crate::{End, Timed, bkpt, faulted};
+use crate::{End, Timed, bkpt, derived};
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
-use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
@@ -245,26 +244,27 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
             "{label}"
         );
     }
-    let (end, _, _) = load(0x1000_0000);
-    let fault = Fault {
-        kind: FaultKind::Bus,
-        addr: 0x1000_0000,
-        access: AccessKind::Read,
-    };
-    assert_eq!(end, faulted(BASE, fault));
+    let (end, core, _) = load(0x1000_0000);
+    // The fault taken: its frame at SP 0 can't be stacked, no memory there [DDI0553 rB.z §E2.1.335 p.2061].
+    assert_eq!(end, derived(BASE));
+    assert_eq!(
+        core.state().cfsr,
+        1 << 9 | 1 << 15,
+        "PRECISERR and BFARVALID [DDI0553 rB.z §D1.2.7 p.1469]"
+    );
 }
 
 /// A split load of the same form past the device's end, a halfword at 0x3E and one at 0x40, which no window holds:
 /// the second transfer's bus fault, at the load's address, and no flush.
 #[test]
 fn a_split_load_past_the_device_faults_at_its_second_transfer() {
-    let (end, _, flushes) = load(BASE + 0x3E);
-    let fault = Fault {
-        kind: FaultKind::Bus,
-        addr: BASE + 0x3E,
-        access: AccessKind::Read,
-    };
-    assert_eq!((end, flushes), (faulted(BASE, fault), 1));
+    let (end, core, flushes) = load(BASE + 0x3E);
+    assert_eq!((end, flushes), (derived(BASE), 1));
+    assert_eq!(
+        core.state().cfsr,
+        1 << 9 | 1 << 15,
+        "PRECISERR and BFARVALID [DDI0553 rB.z §D1.2.7 p.1469]"
+    );
 }
 
 /// A plain store into the translated code, outside the registers, changes it: the transfer's bytes are its change.

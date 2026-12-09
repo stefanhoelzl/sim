@@ -6,7 +6,9 @@ use sim::CoreState;
 use sim::memory::Width;
 use sim::{AccessKind, Fault, FaultKind};
 
-use super::{B_SELF, CODE, RAM, core, fault_at, first_block, read};
+use super::{
+    B_SELF, CODE, ENTRY, RAM, core, fault_at, first_block, halted_in_hard_fault, read, took,
+};
 
 /// `LDREX r1, [r2]` [DDI0553 rB.z §C2.4.87 p.687], `STREX r0, r3, [r2]` and `STREX r0, r3, [r4]` [DDI0553 rB.z
 /// §C2.4.230 p.924], `CLREX` [DDI0553 rB.z §C2.4.35 p.593].
@@ -95,11 +97,13 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
             addr: at,
             access: AccessKind::Write,
         };
-        assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+        assert_eq!(first_block(&mut core), halted_in_hard_fault());
+        assert_eq!(took(&core), fault_at(CODE, fault));
         assert_eq!(core.state().r[0], 0xDEAD_BEEF);
-        assert_eq!(core.state().exclusive, monitor);
+        // The exception's entry clears the local monitor [DDI0553 rB.z §E2.1.122 p.1974 line 83].
+        assert_eq!(core.state().exclusive, 0);
         let word = read(core.bus(), RAM + 0x10, Width::W32);
-        assert_eq!((word, core.now().get()), (Ok(WORD_AT), 0));
+        assert_eq!((word, core.now().get()), (Ok(WORD_AT), ENTRY + 40));
     }
 }
 
@@ -128,14 +132,15 @@ fn an_unaligned_stlex_strexh_or_stlexh_faults_whatever_the_monitor_holds() {
                 addr: at,
                 access: AccessKind::Write,
             };
-            let end = fault_at(CODE, fault);
+            let end = halted_in_hard_fault();
             assert_eq!(first_block(&mut core), end, "{insn:04x?} {monitor}");
+            assert_eq!(took(&core), fault_at(CODE, fault), "{insn:04x?} {monitor}");
             assert_eq!(
                 (core.state().r[0], core.state().exclusive),
-                (0xDEAD_BEEF, monitor)
+                (0xDEAD_BEEF, 0)
             );
             let word = read(core.bus(), RAM + 0x10, Width::W32);
-            assert_eq!((word, core.now().get()), (Ok(WORD_AT), 0));
+            assert_eq!((word, core.now().get()), (Ok(WORD_AT), ENTRY + 40));
         }
     }
 }
@@ -165,12 +170,13 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
         addr: unmapped,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+    assert_eq!(first_block(&mut core), halted_in_hard_fault());
+    assert_eq!(took(&core), fault_at(CODE, fault));
     assert_eq!(
         (core.state().r[0], core.state().exclusive),
-        (0xDEAD_BEEF, 1)
+        (0xDEAD_BEEF, 0)
     );
-    assert_eq!(core.now().get(), 0);
+    assert_eq!(core.now().get(), ENTRY + 40);
 }
 
 /// `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712] and `STRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.236 p.936]
@@ -212,8 +218,9 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
             addr: below + 4,
             access,
         };
-        assert_eq!(first_block(&mut core), fault_at(CODE, fault));
-        assert_eq!((core.state().r[0], core.now().get()), (0xDEAD_BEEF, 0));
+        assert_eq!(first_block(&mut core), CoreState::Running);
+        assert_eq!(took(&core), fault_at(CODE, fault));
+        assert_eq!((core.state().r[0], core.now().get()), (0xDEAD_BEEF, ENTRY));
     }
 }
 

@@ -121,14 +121,14 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
         (
             &[0xEF00, 0x0000, B_SELF][..],
             undefined,
-            undefined_at(CODE),
+            undefined_at(),
             raised,
             40,
         ),
         (
             &[0x47F8, B_SELF],
             |_| Resolution::Execute,
-            undefined_at(CODE),
+            undefined_at(),
             raised,
             40,
         ),

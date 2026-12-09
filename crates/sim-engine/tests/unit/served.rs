@@ -8,8 +8,8 @@
 
 use crate::{End, Timed, bkpt};
 use sim::CoreState;
+use sim::FaultKind;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Flash, Ram};
@@ -101,14 +101,11 @@ fn access(
     (crate::run(translator, core, deadline), core.state().r[1])
 }
 
-/// The fault of a read at `addr`, its `kind`.
-const fn read_fault(kind: FaultKind, addr: u32) -> End {
-    let fault = Fault {
-        kind,
-        addr,
-        access: AccessKind::Read,
-    };
-    crate::faulted(CODE, fault)
+/// The end of a read at `addr` that faults with `kind`: the fault taken, whose frame, at SP 0 less 0x20, where the chip
+/// has no memory, can't be stacked: the derived stop at the load (specs/planned/exceptions/synchronous-exceptions.md,
+/// "Out"), whatever the fault's kind and address.
+const fn read_fault(_kind: FaultKind, _addr: u32) -> End {
+    crate::derived(CODE)
 }
 
 /// A load the code serves reads the bytes; one it doesn't reads the target's answer, or faults: the memory and the

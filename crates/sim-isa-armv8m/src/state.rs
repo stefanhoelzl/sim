@@ -83,6 +83,28 @@ pub struct Armv8mState {
     /// The pc: between runs, the next instruction, or the faulting one. Not R15, whose read gives the
     /// instruction's address plus 4 [DDI0553 rB.z §B3.3 p.72].
     pc: u32,
+    /// The return address of the exception being taken, which its frame holds: the raising instruction's, or the next
+    /// one's for SVC [DDI0553 rB.z §B3.18 p.105].
+    ret: u32,
+    /// The active exceptions, bit `n` for exception number `n`: `HardFault`, `MemManage`, `BusFault`, `UsageFault`, and
+    /// `SVCall` [DDI0553 rB.z §B3.13 p.93].
+    active: u32,
+    /// The pending exceptions, bit `n` for exception number `n`, as `active`.
+    pending: u32,
+    /// CFSR: MMFSR \[7:0\], BFSR \[15:8\], UFSR \[31:16\] [DDI0553 rB.z §D1.2.11 p.1477].
+    cfsr: u32,
+    /// HFSR: DEBUGEVT (bit 31) and FORCED (bit 30) [DDI0553 rB.z §D1.2.123 p.1671].
+    hfsr: u32,
+    /// BFAR: the address of a precise data bus fault, valid where BFSR.BFARVALID is set [DDI0553 rB.z §D1.2.6 p.1466].
+    bfar: u32,
+    /// SHPR1 to SHPR3: the priority of exception `n`, 4 to 15, in byte `n - 4`, reset 0 [DDI0553 rB.z §D1.2.234
+    /// p.1844].
+    shpr: [u32; 3],
+    /// SHCSR's enables, reset 0: MEMFAULTENA (bit 16), BUSFAULTENA (17), and USGFAULTENA (18) [DDI0553 rB.z §D1.2.233
+    /// p.1836].
+    shcsr: u32,
+    /// VTOR: TBLOFF, bits 31:7, its reset value the core's [DDI0553 rB.z §D1.2.272 p.1902].
+    vtor: u32,
 }
 }
 
@@ -114,6 +136,15 @@ impl Armv8mState {
         exception: 0,
         halting_debug: 0,
         pc: 0,
+        ret: 0,
+        active: 0,
+        pending: 0,
+        cfsr: 0,
+        hfsr: 0,
+        bfar: 0,
+        shpr: [0; 3],
+        shcsr: 0,
+        vtor: 0,
     };
 }
 
@@ -139,8 +170,12 @@ pub enum ExecutionState {
     Sleeping,
     /// Halted in Debug state, by BKPT with halting debug enabled.
     Halted,
-    /// Locked up: a vector read at reset faulted [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53].
+    /// Locked up: a vector read at reset faulted [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53], or a `HardFault` that must
+    /// escalate [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44].
     Lockup,
+    /// Stopped by a fault of the frame's stores or loads or of the vector's load, which a derived exception takes later
+    /// (specs/planned/exceptions/synchronous-exceptions.md, "Out").
+    Derived,
 }
 
 impl From<ExecutionState> for u32 {
@@ -153,10 +188,16 @@ impl TryFrom<u32> for ExecutionState {
     type Error = InvalidStateValue;
 
     fn try_from(word: u32) -> Result<Self, InvalidStateValue> {
-        [Self::Running, Self::Sleeping, Self::Halted, Self::Lockup]
-            .into_iter()
-            .find(|&state| u32::from(state) == word)
-            .ok_or(InvalidStateValue(word))
+        [
+            Self::Running,
+            Self::Sleeping,
+            Self::Halted,
+            Self::Lockup,
+            Self::Derived,
+        ]
+        .into_iter()
+        .find(|&state| u32::from(state) == word)
+        .ok_or(InvalidStateValue(word))
     }
 }
 
@@ -165,18 +206,20 @@ impl TryFrom<u32> for ExecutionState {
 pub enum Stop {
     /// Halted in Debug state, by BKPT with halting debug enabled.
     Halted,
-    /// Locked up: a vector read at reset faulted.
+    /// Locked up: a vector read at reset faulted, or a `HardFault` that must escalate.
     Lockup,
-    /// An exception it can't take until the exception block, as raised, before escalation.
-    Exception(Exception),
+    /// A fault of the frame's stores or loads or of the vector's load, until derived exceptions.
+    Derived,
 }
 
-/// The exception an instruction or a fault raises, the value of the state's field `exception`.
+seam_or_crate! {
+/// The exception an instruction or a fault raises, the value of the state's field `exception`, which the exception
+/// block reads.
 ///
-/// Its kind, with the exception number [DDI0553 rB.z §B3.9 p.80] and the syndrome bit that records it. Kept as raised, before any
-/// escalation, which is the exception model's.
+/// Its kind, with the exception it asks for [DDI0553 rB.z §B3.9 p.80] and the syndrome bit that records it, before any
+/// escalation, which `CreateException` decides [DDI0553 rB.z §E2.1.78 p.1949].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Exception {
+enum Exception {
     /// None.
     None,
     /// `SVCall`, by SVC.
@@ -197,14 +240,20 @@ pub enum Exception {
     PreciseBusError,
     /// `MemManage`, `MMFSR.IACCVIOL`: an instruction access violation.
     InstructionAccessViolation,
-    /// `HardFault`, `HFSR.DEBUGEVT`: a BKPT that can neither halt nor raise `DebugMonitor` escalates
-    /// [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+    /// `DebugMonitor`, by a BKPT that can't halt: it can't pend without `DEMCR.MON_EN`, so it escalates to `HardFault`,
+    /// `HFSR.DEBUGEVT` [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §E2.1.195 p.2011 lines 11-12].
     DebugEvent,
+    /// `UsageFault`, `UFSR.INVPC`: an exception return from an exception that isn't active, or whose frame's IPSR
+    /// doesn't match the mode it returns to [DDI0553 rB.z §E2.1.420 p.2089 lines 43-48] [DDI0553 rB.z §E2.1.330 p.2057
+    /// lines 64-71]; taken without a frame of its own, the returning one's still on the stack.
+    InvPc,
+}
 }
 
+seam_or_crate! {
 /// A fault status register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StatusRegister {
+enum StatusRegister {
     /// UFSR [DDI0553 rB.z §D1.2.270 p.1897].
     Ufsr,
     /// BFSR [DDI0553 rB.z §D1.2.7 p.1467].
@@ -214,25 +263,29 @@ pub enum StatusRegister {
     /// HFSR [DDI0553 rB.z §D1.2.123 p.1671].
     Hfsr,
 }
+}
 
+seam_or_crate! {
 /// The bit of a fault status register that records an exception.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Syndrome {
+struct Syndrome {
     /// The register.
     pub register: StatusRegister,
     /// The bit of the register.
     pub bit: u8,
 }
+}
 
 /// The exception numbers [DDI0553 rB.z §B3.9 p.80].
-const HARD_FAULT: u32 = 3;
-const MEM_MANAGE: u32 = 4;
-const BUS_FAULT: u32 = 5;
-const USAGE_FAULT: u32 = 6;
-const SV_CALL: u32 = 11;
+pub(crate) const HARD_FAULT: u32 = 3;
+pub(crate) const MEM_MANAGE: u32 = 4;
+pub(crate) const BUS_FAULT: u32 = 5;
+pub(crate) const USAGE_FAULT: u32 = 6;
+pub(crate) const SV_CALL: u32 = 11;
+pub(crate) const DEBUG_MONITOR: u32 = 12;
 
 impl Exception {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::None,
         Self::Svc,
         Self::UndefInstr,
@@ -244,32 +297,40 @@ impl Exception {
         Self::PreciseBusError,
         Self::InstructionAccessViolation,
         Self::DebugEvent,
+        Self::InvPc,
     ];
 
-    /// The exception number, `None` for none.
+    seam_or_crate! {
+    /// The number of the exception it asks for, `None` for none.
     #[must_use]
-    pub const fn number(self) -> Option<u32> {
+    const fn number(self) -> Option<u32> {
         Some(match self {
             Self::None => return None,
             Self::Svc => SV_CALL,
-            Self::UndefInstr | Self::NoCp | Self::InvState | Self::Unaligned | Self::DivByZero => {
-                USAGE_FAULT
-            }
+            Self::UndefInstr
+            | Self::NoCp
+            | Self::InvState
+            | Self::Unaligned
+            | Self::DivByZero
+            | Self::InvPc => USAGE_FAULT,
             Self::InstructionBusError | Self::PreciseBusError => BUS_FAULT,
             Self::InstructionAccessViolation => MEM_MANAGE,
-            Self::DebugEvent => HARD_FAULT,
+            Self::DebugEvent => DEBUG_MONITOR,
         })
     }
+    }
 
+    seam_or_crate! {
     /// The syndrome bit, `None` for none and `SVCall`, which has none: UFSR [DDI0553 rB.z §D1.2.270 p.1897-1899],
     /// BFSR [DDI0553 rB.z §D1.2.7 p.1469], MMFSR [DDI0553 rB.z §D1.2.167 p.1741], HFSR [DDI0553 rB.z §D1.2.123
     /// p.1671].
     #[must_use]
-    pub const fn syndrome(self) -> Option<Syndrome> {
+    const fn syndrome(self) -> Option<Syndrome> {
         let (register, bit) = match self {
             Self::None | Self::Svc => return None,
             Self::UndefInstr => (StatusRegister::Ufsr, 0),
             Self::InvState => (StatusRegister::Ufsr, 1),
+            Self::InvPc => (StatusRegister::Ufsr, 2),
             Self::NoCp => (StatusRegister::Ufsr, 3),
             Self::Unaligned => (StatusRegister::Ufsr, 8),
             Self::DivByZero => (StatusRegister::Ufsr, 9),
@@ -279,6 +340,7 @@ impl Exception {
             Self::DebugEvent => (StatusRegister::Hfsr, 31),
         };
         Some(Syndrome { register, bit })
+    }
     }
 }
 

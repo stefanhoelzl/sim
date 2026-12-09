@@ -83,11 +83,24 @@ fn isa_with(dsp: bool, resolutions: Resolutions) -> Armv8m {
         .with_unpredictable(resolutions)
 }
 
-/// The code region with `code` at its start, the flash's last bytes 0xF1 to 0xFF; the RAM with each byte its offset's
-/// low byte plus 0x80, wrapping.
+/// The vector table at VTOR, in the flash past every program, and the handlers after it, each a BKPT.
+const VECTORS: u32 = CODE + 0xE00;
+const HANDLERS: u32 = VECTORS + 0x80;
+
+/// The cycles of an exception's entry, the test's for `ExceptionEntry`.
+const ENTRY: u64 = 50;
+
+/// The code region with `code` at its start, the vector table at `VECTORS`, each handler a BKPT, the flash's last bytes
+/// 0xF1 to 0xFF; the RAM with each byte its offset's low byte plus 0x80, wrapping.
 fn memory(code: &[u16]) -> Bus<Memories> {
     let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     bytes.resize(CODE_SIZE as usize, 0);
+    for n in 2..16_u32 {
+        let (vector, handler) = ((VECTORS - CODE + 4 * n) as usize, HANDLERS + 4 * n);
+        bytes[vector..vector + 4].copy_from_slice(&(handler | 1).to_le_bytes());
+        let at = (handler - CODE) as usize;
+        bytes[at..at + 2].copy_from_slice(&0xBE00_u16.to_le_bytes());
+    }
     for (i, byte) in (0xF1..=0xFF_u8).enumerate() {
         bytes[CODE_SIZE as usize - 15 + i] = byte;
     }
@@ -114,6 +127,8 @@ fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> TestCore<C> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
+        vtor: VECTORS,
+        halting_debug: 1,
         ..Armv8mState::default()
     };
     for &(field, value) in regs {
@@ -195,29 +210,58 @@ impl<C: Chip> TestCore<C> {
     }
 }
 
-/// The end of a run stopped by the exception the state of `core` holds, at its pc: today's raise.
+/// The end of a run whose deadline falls in the instruction that raised the exception the state of `core` holds: the
+/// core running, the exception raised at the state's pc, which the exception block takes past the deadline.
 fn sync<C: Chip>(core: &TestCore<C>) -> End {
-    let exception = Exception::try_from(core.state().exception).expect("an exception");
+    assert_ne!(
+        core.state().exception,
+        u32::from(Exception::None),
+        "an exception raised"
+    );
+    CoreState::Running
+}
+
+/// The end of a run whose deadline falls in an instruction that raised UNDEFINSTR: as [`sync`]'s.
+const fn undefined_at() -> End {
+    CoreState::Running
+}
+
+/// The exception `core` took from reset and its return address: the cause of its fault status registers' one bit, and
+/// the frame's return address at the stack pointer [DDI0553 rB.z §E2.1.335 p.2061 line 40]; escalated to `HardFault`,
+/// with every fault enable 0 [DDI0553 rB.z §E2.1.117 p.1969-1970].
+fn took<C: Chip>(core: &TestCore<C>) -> (Exception, u32) {
+    let state = core.state();
+    assert_eq!((state.ipsr, state.hfsr), (3, 1 << 30), "HardFault, FORCED");
+    // Each cause's CFSR bit: UFSR at 31:16, BFSR at 15:8, MMFSR at 7:0 [DDI0553 rB.z §D1.2.11 p.1477].
+    let causes = [
+        (Exception::UndefInstr, 1 << 16),
+        (Exception::InvState, 1 << 17),
+        (Exception::NoCp, 1 << 19),
+        (Exception::Unaligned, 1 << 24),
+        (Exception::InstructionBusError, 1 << 8),
+        (Exception::PreciseBusError, 1 << 9),
+        (Exception::InstructionAccessViolation, 1),
+    ];
+    let (cause, _) = causes
+        .into_iter()
+        .find(|&(_, bit)| state.cfsr & bit != 0)
+        .expect("a cause recorded");
+    let ret = read(core.bus(), state.sp + 0x18, Width::W32).expect("the frame reads");
+    (cause, ret)
+}
+
+/// The end of a run whose deadline leaves the cycles of the `HardFault` handler's BKPT after the entry: halted there, with
+/// halting debug enabled [DDI0553 rB.z §B13.4.4 p.334].
+const fn halted_in_hard_fault() -> End {
     CoreState::Stopped {
-        stop: Stop::Exception(exception),
-        pc: core.state().pc,
+        stop: Stop::Halted,
+        pc: HANDLERS + 4 * 3,
     }
 }
 
-/// The end of a run stopped at `pc` by UNDEFINSTR.
-const fn undefined_at(pc: u32) -> End {
-    CoreState::Stopped {
-        stop: Stop::Exception(Exception::UndefInstr),
-        pc,
-    }
-}
-
-/// The end of a run stopped at `pc` by the exception of `fault`.
-fn fault_at(pc: u32, fault: Fault) -> End {
-    CoreState::Stopped {
-        stop: Stop::Exception(Armv8m::exception_for(fault)),
-        pc,
-    }
+/// The exception of `fault` at the instruction at `pc`, as [`took`] gives it.
+fn fault_at(pc: u32, fault: Fault) -> (Exception, u32) {
+    (Armv8m::exception_for(fault), pc)
 }
 
 /// Runs `core` on a new translator until the cycle `deadline`.

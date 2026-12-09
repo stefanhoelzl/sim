@@ -6,7 +6,7 @@ use sim::time::Cycles1;
 use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState, InvalidStateValue, PriorityBits,
-    RefillTooLarge, StatusRegister as R, Stop, Syndrome,
+    RefillTooLarge, StatusRegister as R, Syndrome,
 };
 
 use crate::{CODE, core, raised, state_is, step};
@@ -17,7 +17,7 @@ type Kind = (Exception, Option<u32>, Option<(R, u8)>);
 /// Each kind: its exception number [DDI0553 rB.z §B3.9 p.80] and its syndrome bit, UFSR
 /// [DDI0553 rB.z §D1.2.270 p.1897-1899], BFSR [DDI0553 rB.z §D1.2.7 p.1469], MMFSR [DDI0553 rB.z §D1.2.167 p.1741],
 /// HFSR [DDI0553 rB.z §D1.2.123 p.1671].
-const KINDS: [Kind; 11] = [
+const KINDS: [Kind; 12] = [
     (Exception::None, None, None),
     (Exception::Svc, Some(11), None),
     (Exception::UndefInstr, Some(6), Some((R::Ufsr, 0))),
@@ -32,7 +32,9 @@ const KINDS: [Kind; 11] = [
         Some(4),
         Some((R::Mmfsr, 0)),
     ),
-    (Exception::DebugEvent, Some(3), Some((R::Hfsr, 31))),
+    // A BKPT asks for DebugMonitor, 12, which escalates [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+    (Exception::DebugEvent, Some(12), Some((R::Hfsr, 31))),
+    (Exception::InvPc, Some(6), Some((R::Ufsr, 2))),
 ];
 
 #[test]
@@ -49,18 +51,19 @@ fn the_kinds_read_back_from_their_words() {
     for (kind, ..) in KINDS {
         assert_eq!(Exception::try_from(u32::from(kind)), Ok(kind));
     }
-    assert_eq!(Exception::try_from(11), Err(InvalidStateValue(11)));
+    assert_eq!(Exception::try_from(12), Err(InvalidStateValue(12)));
     let states = [
         ExecutionState::Running,
         ExecutionState::Sleeping,
         ExecutionState::Halted,
         ExecutionState::Lockup,
+        ExecutionState::Derived,
     ];
     for state in states {
         assert_eq!(ExecutionState::try_from(u32::from(state)), Ok(state));
     }
-    let invalid = ExecutionState::try_from(4);
-    assert_eq!(invalid, Err(InvalidStateValue(4)));
+    let invalid = ExecutionState::try_from(5);
+    assert_eq!(invalid, Err(InvalidStateValue(5)));
     assert_eq!(
         InvalidStateValue(4).to_string(),
         "0x4 is no value of the field"
@@ -113,14 +116,13 @@ fn a_fault_raises_its_exception() {
 }
 
 /// Without halting debug a BKPT can neither halt nor raise `DebugMonitor`, and escalates to `HardFault`, DEBUGEVT,
-/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105]: the engine resolves the
-/// breakpoint through the ISA (`Translate::breakpoint`), which raises DEBUGEVT there, and the run stops at it.
+/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105]: the BKPT raises it there, and
+/// the run of its one cycle ends with it raised, which the exception block takes past the deadline.
 #[test]
 fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
     let mut core = core(&[0xBE00]);
     core.state_mut().halting_debug = 0;
-    let stop = Stop::Exception(Exception::DebugEvent);
-    assert_eq!(step(&mut core), CoreState::Stopped { stop, pc: CODE });
+    assert_eq!(step(&mut core), CoreState::Running);
     assert_eq!(core.state().pc, CODE);
     assert!(raised(&core, Exception::DebugEvent));
     assert!(state_is(&core, ExecutionState::Running));

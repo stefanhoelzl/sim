@@ -14,8 +14,9 @@ use sim::{BlockCycles, BlockKey, BlockOut, HostReg, Raise};
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
 use super::{Colds, Emit, MAP, Site};
+use crate::exceptions::EXC_RETURN_PREFIX;
 use crate::it::{Cond, ItState};
-use crate::{Armv8mState, Exception, Resolution, Resolutions};
+use crate::{Armv8mState, Exception, ExecutionState, Resolution, Resolutions};
 
 /// `dynasm!` for x86-64 into the emitter's block.
 macro_rules! asm {
@@ -69,15 +70,21 @@ pub(crate) enum Offset {
     Index(Rd, u8),
 }
 
-/// How a branch to a register sets the pc: `BranchCall`, `BranchReturn`, and `LoadWritePC`, whose bit 0 is EPSR.T
-/// [DDI0553 rB.z §E2.1.33 p.1937, §E2.1.34 p.1937, §E2.1.272 p.2034], or `BranchTo`, which clears it [DDI0553 rB.z
-/// §E2.1.35 p.1938].
+/// How a branch to a register sets the pc: `BranchReturn` and `LoadWritePC`, whose bit 0 is EPSR.T and which return from
+/// an exception in Handler mode [DDI0553 rB.z §E2.1.34 p.1937, §E2.1.272 p.2035]; `BranchCall`, whose bit 0 is EPSR.T
+/// and which never returns [DDI0553 rB.z §E2.1.33 p.1937]; or `BranchTo`, which clears it [DDI0553 rB.z §E2.1.35
+/// p.1938].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Interworking {
-    /// Bit 0 sets EPSR.T; 0 raises INVSTATE at the target.
+    /// Bit 0 sets EPSR.T; 0 raises INVSTATE at the target. An address with the prefix 0xFF is the return block's.
     Bx,
+    /// Bit 0 sets EPSR.T, as for [`Interworking::Bx`], but an address with the prefix 0xFF takes the fetch's fault: BLX.
+    Call,
     /// Bit 0 is cleared.
     No,
+    /// Bit 0 is cleared, of a table branch's target, at most 128 KiB past its instruction, which runs below the
+    /// execute-never `0xE000_0000` [DDI0553 rB.z §E2.1.102 p.1961]: never an address with the prefix 0xFF.
+    Table,
 }
 
 /// The jump past a conditional body, and the tracked state of the path that takes it.
@@ -546,7 +553,14 @@ impl<'o> Emitter<'o> {
         self.ended = true;
     }
 
-    /// A branch to the address in `value`.
+    /// A branch to the address in `value`. With [`Interworking::Bx`], `BranchReturn` and `LoadWritePC` [DDI0553 rB.z
+    /// §E2.1.34 p.1937, §E2.1.272 p.2035]: bit 0 sets EPSR.T; an address with the prefix 0xFF goes to the indirect table,
+    /// also with bit 0 clear, where the block at it is the return block, which in Thread mode takes it as the address it
+    /// is (`IsReturn` [§E2.1.263 p.2033]), EPSR.T as bit 0 set it; any other with bit 0 clear raises INVSTATE at it. With
+    /// [`Interworking::Call`], `BranchCall` [§E2.1.33 p.1937]: bit 0 sets EPSR.T too, and an address with the prefix takes
+    /// the fetch's fault, since `FetchInstr` fetches before it tests EPSR.T [§E2.1.137 p.1981]. Without, `BranchTo` clears
+    /// bit 0 [§E2.1.35 p.1938], and an address with the prefix takes the fetch's fault too; a table branch's target lies
+    /// below it.
     pub(crate) fn branch_indirect(&mut self, value: Rd, interworking: Interworking) {
         self.observed.writes_pc = true;
         self.leave(0);
@@ -555,26 +569,85 @@ impl<'o> Emitter<'o> {
         }
         let cycles = self.cycles(true);
         self.flags.forget_host();
-        if interworking == Interworking::Bx {
-            let thumb = self.out.asm().new_dynamic_label();
-            asm!(self; test al, 1 ; jnz =>thumb);
-            let t = field!(t);
-            asm!(self; mov DWORD [r14 + t], 0);
-            self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
-            asm!(self; =>thumb);
+        let table = self.out.asm().new_dynamic_label();
+        match interworking {
+            Interworking::Bx => {
+                let (thumb, t) = (self.out.asm().new_dynamic_label(), field!(t));
+                asm!(self
+                    ; test al, 1 ; jnz =>thumb
+                    ; mov DWORD [r14 + t], 0
+                    ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>table
+                );
+                self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
+                asm!(self; =>thumb ; and eax, -2);
+            }
+            Interworking::Call => {
+                let asm = self.out.asm();
+                let (thumb, fault, ok) = (
+                    asm.new_dynamic_label(),
+                    asm.new_dynamic_label(),
+                    asm.new_dynamic_label(),
+                );
+                let t = field!(t);
+                asm!(self
+                    ; test al, 1 ; jnz =>thumb
+                    ; mov DWORD [r14 + t], 0
+                    ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
+                );
+                self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
+                asm!(self
+                    ; =>thumb ; and eax, -2
+                    ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jb =>ok
+                    ; =>fault
+                );
+                self.fetch_fault(cycles);
+                asm!(self; =>ok);
+            }
+            Interworking::No => {
+                let ok = self.out.asm().new_dynamic_label();
+                asm!(self
+                    ; and eax, -2
+                    ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jb =>ok
+                );
+                self.fetch_fault(cycles);
+                asm!(self; =>ok);
+            }
+            Interworking::Table => asm!(self; and eax, -2),
         }
-        asm!(self; and eax, -2);
+        asm!(self; =>table);
         self.out.exit_indirect(HostReg::Rax, cycles);
         self.ended = true;
     }
 
-    /// The breakpoint at the instruction, which the engine resolves by `Translate::breakpoint`: the state as before it,
-    /// the instruction's cycles charged [DDI0553 rB.z §C2.4.25 p.579].
+    /// The fault of the fetch from the address in eax, one with the prefix 0xFF, in the System region, execute-never
+    /// [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29]: IACCVIOL, raised there after `cycles` of the block.
+    pub(super) fn fetch_fault(&mut self, cycles: u32) {
+        let (exception, ret) = (field!(exception), field!(ret));
+        let violation = u32::from(Exception::InstructionAccessViolation).cast_signed();
+        asm!(self
+            ; mov DWORD [r14 + exception], violation
+            ; mov DWORD [r14 + ret], eax
+        );
+        self.out.exit_raise(Raise::Exception(self.site.pc), cycles);
+    }
+
+    /// BKPT [DDI0553 rB.z §B13.4.1 p.322]: with halting debug enabled the core halts at it, the state as before it,
+    /// through the exit of a changed state; else it raises `DebugMonitor`, which escalates. The instruction's cycles
+    /// charged [DDI0553 rB.z §C2.4.25 p.579].
     pub(crate) fn breakpoint(&mut self) {
         let itstate = self.itstate.bits();
         self.leave(itstate);
         let (pc, cycles) = (self.site.pc, self.cycles(false));
-        self.out.exit_raise(Raise::Breakpoint(pc), cycles);
+        let (halting, execution) = (field!(halting_debug), field!(execution_state));
+        let raise = self.out.asm().new_dynamic_label();
+        self.flags.forget_host();
+        asm!(self
+            ; cmp DWORD [r14 + halting], 0 ; je =>raise
+            ; mov DWORD [r14 + execution], u32::from(ExecutionState::Halted).cast_signed()
+        );
+        self.out.exit_raise(Raise::State(pc), cycles);
+        asm!(self; =>raise);
+        self.raise_at(Exception::DebugEvent, pc, cycles);
         self.ended = true;
     }
 
@@ -583,34 +656,43 @@ impl<'o> Emitter<'o> {
     /// engine asks where the core goes on: the instructions that can unmask an interrupt or change whether the core
     /// runs.
     pub(crate) fn stop(&mut self) {
-        self.leave_after(Raise::State);
-    }
-
-    /// Raises the exception the instruction wrote into the state at the next instruction, as [`Emitter::stop`] leaves
-    /// otherwise: SVC [DDI0553 rB.z §C1.3.7 p.465].
-    pub(crate) fn raise_after(&mut self) {
-        self.leave_after(Raise::Exception);
-    }
-
-    /// Leaves by the raise exit `exit` at the next instruction: the flags and the advanced ITSTATE in their words, the
-    /// instruction's cycles charged.
-    fn leave_after(&mut self, exit: fn(u32) -> Raise) {
         let itstate = self.itstate.advance().bits();
         self.leave(itstate);
         let (next, cycles) = (self.site.next, self.cycles(false));
-        self.out.exit_raise(exit(next), cycles);
+        self.out.exit_raise(Raise::State(next), cycles);
         self.ended = true;
     }
 
-    /// Raises `exception` at the instruction: the state as before it, the instruction's cycles charged.
+    /// Raises `exception` with the next instruction's address as its return address, as [`Emitter::stop`] leaves
+    /// otherwise: SVC, whose return address is the next instruction's, also where it escalates [DDI0553 rB.z §C1.3.7
+    /// p.465] [DDI0553 rB.z §B3.18 p.105].
+    pub(crate) fn raise_after(&mut self, exception: Exception) {
+        let itstate = self.itstate.advance().bits();
+        self.leave(itstate);
+        let (next, cycles) = (self.site.next, self.cycles(false));
+        self.raise_at(exception, next, cycles);
+        self.ended = true;
+    }
+
+    /// Raises `exception` at the instruction, its return address [DDI0553 rB.z §B3.18 p.105]: the state as before it, the
+    /// instruction's cycles charged.
     pub(crate) fn raise(&mut self, exception: Exception) {
         let itstate = self.itstate.bits();
         self.leave(itstate);
-        let at = field!(exception);
-        asm!(self; mov DWORD [r14 + at], u32::from(exception).cast_signed());
         let (pc, cycles) = (self.site.pc, self.cycles(false));
-        self.out.exit_raise(Raise::Exception(pc), cycles);
+        self.raise_at(exception, pc, cycles);
         self.ended = true;
+    }
+
+    /// Writes `exception` and its return address `ret` into the state and leaves by the exception exit, which the engine
+    /// chains to the exception block, after `cycles` of the block.
+    pub(super) fn raise_at(&mut self, exception: Exception, ret: u32, cycles: u32) {
+        let (at, back) = (field!(exception), field!(ret));
+        asm!(self
+            ; mov DWORD [r14 + at], u32::from(exception).cast_signed()
+            ; mov DWORD [r14 + back], ret.cast_signed()
+        );
+        self.out.exit_raise(Raise::Exception(ret), cycles);
     }
 
     // ---- conditions ----

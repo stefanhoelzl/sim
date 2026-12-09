@@ -5,7 +5,9 @@
 use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{Armv8m, Exception};
 
-use crate::{RAM, RAM_SIZE, core, fault_at, run};
+use sim::CoreState;
+
+use crate::{RAM, RAM_SIZE, core, fault_at, run, took};
 
 #[test]
 fn a_fetch_from_no_target_is_ibuserr() {
@@ -17,6 +19,7 @@ fn a_fetch_from_no_target_is_ibuserr() {
         addr: pc,
         access: AccessKind::Fetch,
     };
-    assert_eq!(run(&mut core, 10), fault_at(pc, fault));
+    assert_eq!(run(&mut core, 10), CoreState::Running);
+    assert_eq!(took(&core), Some(fault_at(pc, fault)));
     assert_eq!(Armv8m::exception_for(fault), Exception::InstructionBusError);
 }

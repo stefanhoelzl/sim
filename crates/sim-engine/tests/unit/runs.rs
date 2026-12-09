@@ -9,9 +9,9 @@ use sim::time::{CycleCount, Instant};
 use sim::{Budget, CoreState, Progress};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{Armv8m, Exception, ExecutionState, Stop};
+use sim_isa_armv8m::{Armv8m, ExecutionState, Stop};
 
-use crate::{ADDS_LOOP, B_SELF, CODE, Memories, clock, core};
+use crate::{ADDS_LOOP, B_SELF, CODE, HARD_FAULT, Memories, SV_CALL, TAKEN, VECTORS, clock, core};
 
 /// The budget of `cycles` from the machine's start at the tests' clock.
 fn budget(cycles: u64) -> Budget {
@@ -141,64 +141,76 @@ const fn stop(cycles: u64, stop: Stop, pc: u32) -> Progress<Stop> {
     progress(cycles, CoreState::Stopped { stop, pc })
 }
 
-/// An exception stops the run as today, until the exception block of feature 3: `MOVS r0, #1` 1, then `UDF` (T1,
-/// §C2.4.258) at its own address, its cycles the exception's, 40; `SVC` (T1, §C2.4.242) at the next instruction
-/// [DDI0553 rB.z §C1.3.7 p.465], 40.
+/// The handler of exception `n` of the tests' vector table, whose `BKPT` halts the run.
+const fn handler(n: u32) -> u32 {
+    crate::handler(VECTORS, n)
+}
+
+/// An exception is taken inside the run, and its handler's `BKPT` halts it (`TAKEN`, the entry 50 and the `BKPT` 40):
+/// `MOVS r0, #1` 1, then `UDF` (T1, §C2.4.258), its cycles the exception's, 40, which escalates to `HardFault` with the
+/// enables 0 of reset [DDI0553 rB.z §E2.1.117 p.1969-1970]; `SVC` (T1, §C2.4.242), 40, taken as `SVCall` from Thread
+/// mode [DDI0553 rB.z §E2.1.38 p.1939].
 #[test]
-fn an_exception_stops_the_run_at_its_pc() {
+fn an_exception_is_taken_and_its_handler_runs_in_the_run() {
     assert_eq!(
         stopped(&[0x2001, 0xDE00], &[]),
-        stop(41, Stop::Exception(Exception::UndefInstr), CODE + 2)
+        stop(41 + TAKEN, Stop::Halted, handler(HARD_FAULT))
     );
     assert_eq!(
         stopped(&[0xDF00, B_SELF], &[]),
-        stop(40, Stop::Exception(Exception::Svc), CODE + 2)
+        stop(40 + TAKEN, Stop::Halted, handler(SV_CALL))
     );
 }
 
-/// An access that faults stops the run at its instruction, charged nothing: `MOVS r0, #1` 1, then `LDR r0, [r1]` (T1,
-/// §C2.4.78) from an address outside every region, PRECISERR [DDI0553 rB.z §D1.2.7 p.1469].
+/// An access that faults is charged nothing and taken: `MOVS r0, #1` 1, then `LDR r0, [r1]` (T1, §C2.4.78) from an
+/// address outside every region, PRECISERR [DDI0553 rB.z §D1.2.7 p.1469], escalated to `HardFault`.
 #[test]
-fn an_access_fault_stops_the_run_at_its_instruction() {
+fn an_access_fault_is_taken_charged_nothing() {
     let r1 = access!(r[1]);
     assert_eq!(
         stopped(&[0x2001, 0x6808, B_SELF], &[(r1, 0x1000_0000)]),
-        stop(1, Stop::Exception(Exception::PreciseBusError), CODE + 2)
+        stop(1 + TAKEN, Stop::Halted, handler(HARD_FAULT))
     );
 }
 
-/// A fetch that faults while translating stops the run at its pc, IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]: at a run's
-/// start, after nothing ran; and after `BX r1` (T1, §C2.4.29), 20 and its refill 100, at the indirect exit's miss.
+/// A fetch that faults while translating, IBUSERR [DDI0553 rB.z §D1.2.7 p.1469], is taken: at a run's start, after
+/// nothing ran; and after `BX r1` (T1, §C2.4.29), 20 and its refill 100, at the indirect exit's miss.
 #[test]
-fn a_fetch_fault_while_translating_stops_the_run_at_its_pc() {
+fn a_fetch_fault_while_translating_is_taken() {
     let unmapped = 0x1000_0000;
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[B_SELF], &[]);
     core.isa_mut().state_mut().pc = unmapped;
-    let ibuserr = Stop::Exception(Exception::InstructionBusError);
+    let hard_fault = handler(HARD_FAULT);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        stop(0, ibuserr, unmapped)
+        stop(TAKEN, Stop::Halted, hard_fault)
     );
+    assert_eq!(core.isa().state().cfsr, 1 << 8);
     let r1 = access!(r[1]);
     assert_eq!(
         stopped(&[0x4708], &[(r1, unmapped | 1)]),
-        stop(120, ibuserr, unmapped)
+        stop(120 + TAKEN, Stop::Halted, hard_fault)
     );
 }
 
-/// `BKPT` (T1, §C2.4.25) stops the run at its own address, its cycles charged, 40: with halting debug enabled the core
-/// halts [DDI0553 rB.z §B13.4.4 p.334]; without, it raises DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. A second run
+/// `BKPT` (T1, §C2.4.25), its cycles charged, 40: without halting debug it raises `DebugMonitor`, which escalates to
+/// `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322, §E2.1.195 p.2011], and the handler's own `BKPT`, a
+/// `HardFault` that must escalate, locks the core up [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44]: the entry 50, the
+/// handler's `BKPT` 40; with halting debug enabled the core halts at it [DDI0553 rB.z §B13.4.4 p.334]. A second run
 /// of a stopped core runs nothing.
 #[test]
-fn a_breakpoint_stops_the_run_at_its_address() {
-    assert_eq!(
-        stopped(&[0xBE00], &[]),
-        stop(40, Stop::Exception(Exception::DebugEvent), CODE)
-    );
+fn a_breakpoint_halts_at_its_address_or_raises_debugevt() {
     let debug = access!(halting_debug);
     let mut translator = Translator::new().expect("the translator builds");
-    let mut core = core(&[0x2001, 0xBE00], &[(debug, 1)]);
+    let mut core = core(&[0xBE00], &[(debug, 0)]);
+    assert_eq!(
+        run(&mut translator, &mut core, 1000),
+        stop(40 + 50 + 40, Stop::Lockup, 0xEFFF_FFFE)
+    );
+    assert_eq!(core.isa().state().hfsr, 1 << 31);
+    let mut translator = Translator::new().expect("the translator builds");
+    let mut core = crate::core(&[0x2001, 0xBE00], &[(debug, 1)]);
     let halted = stop(41, Stop::Halted, CODE + 2);
     assert_eq!(run(&mut translator, &mut core, 1000), halted);
     let entries = stats(&translator).entries;

@@ -383,7 +383,8 @@ fn check_access(
             addr,
             access: form.access,
         };
-        crate::faulted(CODE + 2, fault)
+        let _ = fault;
+        crate::derived(CODE + 2)
     });
     assert_eq!(end, expected_end, "{label}");
     let loaded = (0..form.width.bytes()).fold(0, |value, k| value | byte(addr + k) << (8 * k));

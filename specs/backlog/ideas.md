@@ -4,6 +4,7 @@ Concepts from the old deferred.md list (human 2026-10-30 docs-deferred-md), grou
 when the human moves it under a goal milestone.
 
 ## Topic: isa-and-machines
+- `B-exception-xpsr-packing` (hold: concept): on Armv8-M, about 85 of an SVC's 212 host instructions (entry and return) pack the state's separate flag words (N, Z, C, V, Q, GE, ITSTATE, T, IPSR) into the stacked RETPSR and unpack it again (exceptions feature 3's profile, synchronous-exceptions-report.md); keeping the flags packed would slow every flag-setting instruction to save this, so it waits for an interrupt-heavy workload that shows the need (human 2026-12-09)
 - `B-vectors-design-cache` (hold: concept): sim-vectors computes the covering design per plan, though it depends on the column counts alone (9 % of its lib tests); a cache by counts helps one process only, not nextest's process per test (fast-tests feature 10's generator review).
 - `B-translator-unit-gaps` (hold: concept): unit tests in sim-isa-armv8m for translate/mod.rs's LONGEST, `earlier_keys`, and `form_first`'s guards, which no vector can reach (10 cargo-mutants misses, fast-tests feature 12b's diff read).
 - `B-hint-numbers` (hold: concept): how PACBTI, BTI, ESB, PAC, AUT, and DBG's hint numbers (DDI0553 rB.z §C2.3.4.1 p.511) decode on armv8m.main+dsp; the vectors take them as reserved hints today (fast-tests feature 12b's diff read).

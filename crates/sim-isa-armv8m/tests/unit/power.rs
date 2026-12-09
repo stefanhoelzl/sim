@@ -4,7 +4,9 @@
 use sim::CoreState;
 use sim_isa_armv8m::{CostClass, Exception, ExecutionState};
 
-use crate::{BKPT, CODE, core, cycles, halted_at, now, raised, run, state_is, step, sync};
+use crate::{
+    BKPT, CODE, core, cycles, halted_at, now, raised, run, stacked, state_is, step, sync, word,
+};
 
 const WFI: [&[u16]; 2] = [&[0xBF30], &[0xF3AF, 0x8003]];
 const WFE: [&[u16]; 2] = [&[0xBF20], &[0xF3AF, 0x8002]];
@@ -118,9 +120,9 @@ fn svc_raises_svc_at_the_next_instruction_and_advances_itstate() {
     let mut core = core(&[0xBF04, 0xDF00, 0xBF00]); // itt eq; svceq #0; nopeq
     core.state_mut().z = 1;
     assert_eq!(run(&mut core, 100_000), sync(&core));
-    assert_eq!(core.state().pc, CODE + 4);
+    // Taken: its frame keeps the return address and the advanced ITSTATE [DDI0553 rB.z §B3.18 p.105].
+    assert_eq!(stacked(&core), (CODE + 4, 0x08));
     assert!(raised(&core, Exception::Svc));
-    assert_eq!(core.state().itstate, 0x08);
 }
 
 /// UDF raises UNDEFINSTR at its own address and leaves ITSTATE (the note's table).
@@ -129,9 +131,9 @@ fn udf_raises_undef_instr_at_its_own_address_and_keeps_itstate() {
     let mut core = core(&[0xBF04, 0xDE00, 0xBF00]); // itt eq; udfeq #0; nopeq
     core.state_mut().z = 1;
     assert_eq!(run(&mut core, 100_000), sync(&core));
-    assert_eq!(core.state().pc, CODE + 2);
+    // Taken: its frame keeps its own address and ITSTATE [DDI0553 rB.z §B3.18 p.105].
+    assert_eq!(stacked(&core), (CODE + 2, 0x04));
     assert!(raised(&core, Exception::UndefInstr));
-    assert_eq!(core.state().itstate, 0x04);
 }
 
 /// An undefined instruction that fails its condition behaves as a NOP [DDI0553 rB.z §C1.3.3 p.463].
@@ -164,11 +166,20 @@ fn a_branch_to_an_even_address_clears_t_and_the_target_raises_inv_state() {
     let mut core = core(&[0x4700, 0xBF00, 0x2001]); // bx r0; nop; movs r0, #1
     core.state_mut().r[0] = CODE + 4;
     assert_eq!(run(&mut core, 100_000), sync(&core));
-    assert_eq!(core.state().pc, CODE + 4);
-    assert_eq!(core.state().t, 0);
+    // Taken: its frame keeps the target's address and EPSR.T 0 (RETPSR bit 24) [DDI0553 rB.z §E2.1.335 p.2061].
+    assert_eq!(stacked(&core).0, CODE + 4);
+    assert_eq!(word(&core, core.state().sp + 0x1C) & 1 << 24, 0);
     assert!(raised(&core, Exception::InvState));
     assert_eq!(core.state().r[0], CODE + 4);
-    let expected = [CostClass::Branch, CostClass::Refill, CostClass::Exception].map(cycles);
+    // The branch, its refill, INVSTATE, the entry, and the handler's BKPT.
+    let expected = [
+        CostClass::Branch,
+        CostClass::Refill,
+        CostClass::Exception,
+        CostClass::ExceptionEntry,
+        CostClass::Exception,
+    ]
+    .map(cycles);
     assert_eq!(now(&core), expected.iter().sum::<u64>());
 }
 

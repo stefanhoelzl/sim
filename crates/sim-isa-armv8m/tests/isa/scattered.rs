@@ -9,7 +9,10 @@
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{CODE, CODE_SIZE, DATA, DATA_SIZE, Format, Runner, STACK, STACK_SIZE};
+use crate::{
+    CODE, CODE_SIZE, DATA, DATA_SIZE, Format, Runner, STACK, STACK_SIZE, TABLE, TABLE_SIZE,
+    with_table,
+};
 
 /// The four small RAMs beside the windows: far and near below the data window, near and far above the stack window.
 const FAR_BELOW: u32 = DATA - 0x80_0000;
@@ -21,6 +24,7 @@ const SMALL_SIZE: u32 = 0x100;
 /// The oracles' windows and the four small RAMs as a chip's state.
 #[derive(Clone, Debug, PartialEq)]
 struct Scattered {
+    table: Flash<TABLE_SIZE>,
     code: Flash<CODE_SIZE>,
     far_below: Ram<SMALL_SIZE>,
     near_below: Ram<SMALL_SIZE>,
@@ -45,6 +49,12 @@ macro_rules! small {
 impl Chip for Scattered {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
+        Target {
+            base: TABLE,
+            shape: Shape::of::<Flash<TABLE_SIZE>>(),
+            read: |s, view, access| sim::memory::read(&mut s.table, view, access),
+            write: |s, view, access, value| sim::memory::write(&mut s.table, view, access, value),
+        },
         small!(FAR_BELOW, far_below),
         Target {
             base: CODE,
@@ -72,7 +82,8 @@ impl Chip for Scattered {
 
 impl Format for Scattered {
     fn zeros() -> Bus<Self> {
-        Bus::new(Self {
+        with_table(Bus::new(Self {
+            table: Flash,
             code: Flash,
             far_below: Ram,
             near_below: Ram,
@@ -80,7 +91,7 @@ impl Format for Scattered {
             stack: Ram,
             near_above: Ram,
             far_above: Ram,
-        })
+        }))
     }
 }
 
@@ -93,7 +104,8 @@ fn the_scattered_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
         .map(|t| bus.view(t.base).expect("each window has a view").len())
         .collect();
     let sizes = [
-        SMALL_SIZE, CODE_SIZE, SMALL_SIZE, DATA_SIZE, STACK_SIZE, SMALL_SIZE, SMALL_SIZE,
+        TABLE_SIZE, SMALL_SIZE, CODE_SIZE, SMALL_SIZE, DATA_SIZE, STACK_SIZE, SMALL_SIZE,
+        SMALL_SIZE,
     ];
     assert_eq!(lengths, sizes.map(|n| n as usize));
     let shapes: Vec<Shape> = Scattered::TARGETS.iter().map(|t| t.shape).collect();
@@ -101,6 +113,7 @@ fn the_scattered_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
     assert_eq!(
         shapes,
         [
+            Shape::of::<Flash<TABLE_SIZE>>(),
             small,
             Shape::of::<Flash<CODE_SIZE>>(),
             small,

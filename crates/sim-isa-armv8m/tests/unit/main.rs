@@ -86,6 +86,8 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Wait => 58,
         CostClass::Exception => 59,
         CostClass::Refill => 60,
+        CostClass::ExceptionEntry => 61,
+        CostClass::ExceptionReturn => 62,
     };
     Cycles1::new(cycles).expect("a nonzero cost")
 }
@@ -138,14 +140,30 @@ impl Chip for Memories {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-/// The test chip with `code` at the flash's start, zero after it.
+/// The vector table at VTOR, in the flash past every test's code, and the handlers after it, each a BKPT, which halts:
+/// a taken exception ends a run at its handler (specs/planned/exceptions/synchronous-exceptions.md, "Oracle tests").
+const VECTORS: u32 = CODE + 0xE00;
+const HANDLERS: u32 = VECTORS + 0x80;
+
+/// The address of the handler of exception `n`.
+const fn handler(n: u32) -> u32 {
+    HANDLERS + 4 * n
+}
+
+/// The test chip with `code` at the flash's start, zero after it but the vector table and its handlers.
 fn chip(mut code: Vec<u8>) -> Bus<Memories> {
     assert!(
-        code.len() <= CODE_SIZE as usize,
+        code.len() <= (VECTORS - CODE) as usize,
         "{} bytes of code",
         code.len()
     );
     code.resize(CODE_SIZE as usize, 0);
+    for n in 2..16 {
+        let vector = (VECTORS - CODE + 4 * n) as usize;
+        code[vector..vector + 4].copy_from_slice(&(handler(n) | 1).to_le_bytes());
+        let at = (handler(n) - CODE) as usize;
+        code[at..at + 2].copy_from_slice(&BKPT.to_le_bytes());
+    }
     let memories = Memories {
         code: Flash,
         ram: Ram,
@@ -184,6 +202,7 @@ fn core(code: &[u16]) -> TestCore<Memories> {
     let state = Armv8mState {
         t: 1,
         halting_debug: 1,
+        vtor: VECTORS,
         sp: STACK,
         pc: CODE,
         ..Armv8mState::default()
@@ -263,21 +282,72 @@ impl<C: Chip> TestCore<C> {
     }
 }
 
-/// The end of a run stopped by the exception the state of `core` holds, at its pc: today's raise.
+/// The end of a run of `core` that raised an exception: running, where the exception block's entry lies past the
+/// deadline, the exception raised in the state; else the exception taken, halted at its handler's BKPT.
 fn sync<C: Chip>(core: &TestCore<C>) -> End {
-    let exception = Exception::try_from(core.state().exception).expect("an exception");
-    CoreState::Stopped {
-        stop: Stop::Exception(exception),
-        pc: core.state().pc,
+    let state = core.state();
+    if state.exception == u32::from(Exception::None) {
+        halted_at(handler(state.ipsr))
+    } else {
+        CoreState::Running
     }
 }
 
-/// The end of a run stopped at `pc` by the exception of `fault`.
-fn fault_at(pc: u32, fault: sim::Fault) -> End {
-    CoreState::Stopped {
-        stop: Stop::Exception(Armv8m::exception_for(fault)),
-        pc,
+/// The exception of `fault` at the instruction at `pc`: its cause and its return address, as [`took`] gives them.
+fn fault_at(pc: u32, fault: sim::Fault) -> (Exception, u32) {
+    (Armv8m::exception_for(fault), pc)
+}
+
+/// The cause of the exception `core` took, and its return address in the frame at the stack pointer [DDI0553 rB.z
+/// §E2.1.335 p.2061 line 40]; from reset every fault escalates to `HardFault` with FORCED [DDI0553 rB.z §E2.1.117
+/// p.1969-1970, §E2.1.195 p.2011], SVC is taken as `SVCall`; `None` where it took none.
+fn took(core: &TestCore<Memories>) -> Option<(Exception, u32)> {
+    let state = core.state();
+    let cause = match state.ipsr {
+        0 => return None,
+        11 => Exception::Svc,
+        _ => cause(state),
+    };
+    Some((cause, word(core, state.sp + 0x18)))
+}
+
+/// The return address and ITSTATE of the frame of the exception `core` took, at its stack pointer: IT\[1:0\] at RETPSR's
+/// bits 26:25, IT\[7:2\] at 15:10 [DDI0553 rB.z §E2.1.335 p.2061 lines 26, 40] [§D1.2.221 p.1817].
+fn stacked(core: &TestCore<Memories>) -> (u32, u32) {
+    let sp = core.state().sp;
+    let retpsr = word(core, sp + 0x1C);
+    let itstate = (retpsr >> 25 & 3) | (retpsr >> 10 & 0x3F) << 2;
+    (word(core, sp + 0x18), itstate)
+}
+
+/// The cause the fault status registers of `state` record: the one CFSR bit, or HFSR.DEBUGEVT.
+fn cause(state: &Armv8mState) -> Exception {
+    if state.hfsr == 1 << 31 {
+        return Exception::DebugEvent;
     }
+    assert_eq!(state.hfsr, 1 << 30, "an escalation, FORCED");
+    let causes = [
+        Exception::UndefInstr,
+        Exception::NoCp,
+        Exception::InvState,
+        Exception::Unaligned,
+        Exception::InstructionBusError,
+        Exception::PreciseBusError,
+        Exception::InstructionAccessViolation,
+    ];
+    let bit = |cause: Exception| {
+        let syndrome = cause.syndrome().expect("a fault's syndrome");
+        let shift = match syndrome.register {
+            sim_isa_armv8m::StatusRegister::Mmfsr => 0,
+            sim_isa_armv8m::StatusRegister::Bfsr => 8,
+            _ => 16,
+        };
+        1 << (shift + u32::from(syndrome.bit))
+    };
+    causes
+        .into_iter()
+        .find(|&cause| state.cfsr & bit(cause) != 0)
+        .expect("a cause recorded")
 }
 
 /// The end of a run halted at the breakpoint at `pc`: halting debug is enabled.
@@ -328,9 +398,14 @@ fn cycles(class: CostClass) -> u64 {
     cost(class).get()
 }
 
-/// Whether the last instruction raised `exception`.
+/// Whether the last instruction raised `exception`: in the state still, or taken; `Exception::None`, that the core
+/// neither holds nor took one.
 fn raised(core: &TestCore<Memories>, exception: Exception) -> bool {
-    core.state().exception == u32::from(exception)
+    let pending = core.state().exception == u32::from(exception);
+    match took(core) {
+        Some((cause, _)) => cause == exception,
+        None => pending,
+    }
 }
 
 fn state_is(core: &TestCore<Memories>, state: ExecutionState) -> bool {

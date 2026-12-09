@@ -24,7 +24,7 @@ use sim::__private::enc::{self, Index, Mem, Size};
 use sim::Align;
 use sim::desc::RegNotPc;
 use sim::memory::{MapAccess, Width};
-use sim::{AccessForm, BlockOut, ColdLabel, Direction, FaultExit, HostReg, MapRange, Raise, Stage};
+use sim::{AccessForm, BlockOut, ColdLabel, Direction, FaultExit, HostReg, MapRange, Stage};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm, mov};
@@ -136,11 +136,47 @@ impl Emitter<'_> {
     }
 
     /// Before an access: the state words exact, as before the instruction.
-    fn before_access(&mut self) {
+    pub(super) fn before_access(&mut self) {
         self.observed.memory = true;
         let itstate = self.itstate.bits();
         self.leave(itstate);
         self.flags.forget_host();
+    }
+
+    /// The first memory of the map that takes a word's load, or a word's store if `write`, inline, with its index and
+    /// the offsets from its base below which a frame of `bytes` lies in it: its length less the frame's for a load, the
+    /// word's write limit less the frame's last word for a store ([`BlockOut::write_limit`]). An exception's frame
+    /// tests it once.
+    pub(super) fn frame_memory(&mut self, write: bool, bytes: u32) -> Option<(MapRange, u32)> {
+        let form = Form {
+            width: Width::W32,
+            write,
+            align: Align::Any,
+        };
+        let (k, memory) = self.memory(form, 0)?;
+        let below = if write {
+            self.out
+                .write_limit(k, Width::W32)
+                .saturating_sub(bytes - 4)
+        } else {
+            (memory.len - bytes).saturating_add(1)
+        };
+        Some((memory, below))
+    }
+
+    /// The engine's access of the word at the address in eax, a store's of edx if `write`, a load's into eax, with no
+    /// inline path, and both ways with no exit of a change of code ([`BlockOut::access_then`] of none), whether or not the
+    /// chip's reads may change code: a frame's word outside the memory its test takes, a rare path; its fault stops the
+    /// run at the instruction.
+    pub(super) fn word_access(&mut self, write: bool) {
+        let fault = self.fault();
+        let direction = if write {
+            Direction::Write
+        } else {
+            Direction::Read
+        };
+        let form = AccessForm::new(Width::W32, direction, Align::Any);
+        self.out.access_then(form, fault, None);
     }
 
     /// The first memory of the map from index `from` on that `form` may take, with its index.
@@ -447,11 +483,8 @@ impl Emitter<'_> {
             let cycles = site.cycles.saturating_add(site.cost);
             self.out.exit_direct(site.next, cycles);
         } else {
-            let at = field!(exception);
-            let undefined = u32::from(Exception::UndefInstr).cast_signed();
-            asm!(self; mov DWORD [r14 + at], undefined);
             let cycles = site.cycles.saturating_add(site.exception);
-            self.out.exit_raise(Raise::Exception(site.pc), cycles);
+            self.raise_at(Exception::UndefInstr, site.pc, cycles);
         }
     }
 }

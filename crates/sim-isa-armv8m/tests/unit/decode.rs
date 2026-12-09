@@ -3,7 +3,7 @@
 
 use sim::CoreState;
 
-use crate::{fault_at, sync};
+use crate::{fault_at, stacked, sync, took};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{CostClass, Exception};
 
@@ -100,10 +100,12 @@ fn branches_in_an_it_block_follow_the_m33() {
     for block in blocks {
         let mut core = core(block);
         assert_eq!(run(&mut core, 100_000), sync(&core), "{block:x?}");
-        assert_eq!(core.state().pc, CODE + 2, "{block:x?}");
+        // The exception taken: its frame keeps the return address and ITSTATE [DDI0553 rB.z §B3.18 p.105].
+        let (ret, stacked_itstate) = stacked(&core);
+        assert_eq!(ret, CODE + 2, "{block:x?}");
         assert!(raised(&core, Exception::UndefInstr), "{block:x?}");
         let itstate = u32::from(block[0] & 0xFF);
-        assert_eq!(core.state().itstate, itstate, "{block:x?}");
+        assert_eq!(stacked_itstate, itstate, "{block:x?}");
     }
 }
 
@@ -193,7 +195,8 @@ fn a_faulting_load_multiple_leaves_its_registers() {
         addr: end,
         access: AccessKind::Read,
     };
-    assert_eq!(step(&mut core), fault_at(CODE, fault));
+    assert_eq!(step(&mut core), CoreState::Running);
+    assert_eq!(took(&core), Some(fault_at(CODE, fault)));
     let registers = [core.state().r[1], core.state().r[2], core.state().r[3]];
     assert_eq!(registers, [end - 4, 0xAA, 0xBB]);
 }
@@ -210,8 +213,15 @@ fn a_faulting_pop_leaves_the_stack_pointer() {
         addr: end,
         access: AccessKind::Read,
     };
-    assert_eq!(step(&mut core), fault_at(CODE, fault));
-    assert_eq!((core.state().sp, core.state().r[0]), (end - 4, 0xAA));
+    assert_eq!(step(&mut core), CoreState::Running);
+    assert_eq!(took(&core), Some(fault_at(CODE, fault)));
+    // The POP left SP at end - 4, bit 2 set: the entry's frame lies 0x20 below it with bit 2 cleared, SPREALIGN set
+    // [DDI0553 rB.z §E2.1.335 p.2061 lines 21-27].
+    assert_eq!(
+        (core.state().sp, core.state().r[0]),
+        ((end - 4 - 0x20) & !4, 0xAA)
+    );
+    assert_eq!(word(&core, core.state().sp + 0x1C) & 1 << 9, 1 << 9);
 }
 
 /// ITSTATE advances only when an instruction completes normally [DDI0553 rB.z §C1.3.5 p.464]: a faulting load in an
@@ -227,8 +237,15 @@ fn a_faulting_instruction_in_an_it_block_leaves_itstate() {
         access: AccessKind::Read,
     };
     let end = run(&mut core, 100_000);
-    assert_eq!(end, fault_at(CODE + 2, fault));
-    assert_eq!((core.state().itstate, core.state().r[0]), (0x08, 0));
+    assert_eq!(end, sync(&core));
+    assert_eq!(took(&core), Some(fault_at(CODE + 2, fault)));
+    // The frame's RETPSR keeps ITSTATE 0x08, IT[7:2] at bits 15:10, Z, and T [DDI0553 rB.z §E2.1.335 p.2061 line 26];
+    // the entry clears it in the state [DDI0553 rB.z §E2.1.16 p.1932 line 13].
+    let retpsr = word(&core, core.state().sp + 0x1C);
+    assert_eq!(
+        (retpsr, core.state().r[0]),
+        (1 << 30 | 1 << 24 | 0b10 << 10, 0)
+    );
 }
 
 /// STREX checks the alignment before the monitor, whatever the monitor's state, and an unaligned address raises
@@ -247,9 +264,11 @@ fn strex_checks_the_alignment_before_the_monitor() {
             addr: RAM + 2,
             access: AccessKind::Write,
         };
-        assert_eq!(step(&mut core), fault_at(CODE, fault));
+        assert_eq!(step(&mut core), CoreState::Running);
+        assert_eq!(took(&core), Some(fault_at(CODE, fault)));
         assert_eq!((core.state().r[1], word(&core, RAM)), (7, 0), "{exclusive}");
-        assert_eq!(core.state().exclusive, exclusive);
+        // The entry clears the local monitor [DDI0553 rB.z §E2.1.122 p.1974 line 83].
+        assert_eq!(core.state().exclusive, 0);
     }
 }
 

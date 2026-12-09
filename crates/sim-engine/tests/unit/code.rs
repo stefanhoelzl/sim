@@ -8,12 +8,11 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use crate::End;
-use crate::{Timed, at_bkpt, bkpt, faulted};
+use crate::{Timed, at_bkpt, bkpt, derived};
 use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::Instant;
-use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
@@ -262,8 +261,8 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowerin
 
 /// `STR r1, [r0]` (T1, §C2.4.224) of a word at the RAM's last byte, over the instruction right after it, `MOVS r0, #1`
 /// in the RAM's last halfword: its byte in the RAM changes the code, its halfword past the window faults. The run, whose
-/// first translation lowers the RAM's write limit, one flush, ends with the fault, and the next run flushes once for the
-/// change and clears the changed byte.
+/// first translation lowers the RAM's write limit, one flush, flushes once for the change before it takes the fault, and
+/// stops at the frame's store, which no memory holds.
 #[test]
 fn a_store_that_changes_code_then_faults_flushes_once() {
     let mut translator = Translator::new().expect("the translator builds");
@@ -273,23 +272,20 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
         &[(access!(r[0]), RAM + SIZE - 1)],
         48,
     );
-    let fault = Fault {
-        kind: FaultKind::Bus,
-        addr: RAM + SIZE - 1,
-        access: AccessKind::Write,
-    };
+    // The store's bus fault, PRECISERR with BFARVALID [DDI0553 rB.z §D1.2.7 p.1469], is taken: its frame, at SP 0 less 0x20, where the
+    // chip has no memory, can't be stacked.
     let pc = RAM + SIZE - 4;
-    assert_eq!(
-        run_to_bkpt(&mut translator, &mut core, [100]),
-        faulted(pc, fault)
-    );
-    assert_eq!(stats(&translator).flushes, 1);
+    assert_eq!(run_to_bkpt(&mut translator, &mut core, [100]), derived(pc));
+    assert_eq!(core.state().cfsr, 1 << 9 | 1 << 15);
+    // The lowering's flush, and the key check's after the fault, before the exception block compiles, which flushes
+    // for the change and clears the changed byte.
+    assert_eq!(stats(&translator).flushes, 2);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
     let ram = core.bus().view(RAM).expect("the RAM has a view");
     assert_eq!(ram[(SIZE - 2) as usize..], [0x01, 0x00]);
     // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
-    // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
-    // byte, and the loop's first block, below every byte translated before, lowers the write limit, one flush more; so
+    // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once for the write through the
+    // bus, and the loop's first block, below every byte translated before, lowers the write limit, one flush more; so
     // the loop's store exits no block: a warm run of eight passes enters the code once, at the stop inside the loop,
     // and goes on through the last pass, which doesn't fit the budget, in the loop's stepping version.
     let at = Instant::from_ps(0);
@@ -309,7 +305,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
         CoreState::Running
     );
     let ran = stats(&translator);
-    assert_eq!((core.state().pc, ran.flushes), (RAM, 3));
+    assert_eq!((core.state().pc, ran.flushes), (RAM, 4));
     assert_eq!((ran.entries, ran.blocks), (warm.entries + 1, warm.blocks));
 }
 
@@ -340,12 +336,12 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
 /// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
 /// the next run, and those that keep it; a clone and `bus_mut`.
 mod tracking {
+    use sim::Transfers;
     use sim::memory::{
         Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View,
         Width,
     };
     use sim::time::Instant;
-    use sim::{AccessKind, Fault, FaultKind, Transfers};
     use sim_engine::__private::{marked, stats};
     use sim_engine::Core;
     use sim_engine::Translator;
@@ -353,7 +349,7 @@ mod tracking {
     use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
-    use crate::{Timed, bkpt, faulted, isa};
+    use crate::{Timed, bkpt, derived, isa};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
@@ -564,17 +560,16 @@ mod tracking {
         let mut core = core();
         for addr in [DATA, 0x80] {
             core.jump(addr);
+            core.state_mut().cfsr = 0;
             let deadline = 100;
-            let fault = Fault {
-                kind: FaultKind::Bus,
-                addr,
-                access: AccessKind::Fetch,
-            };
+            // IBUSERR [DDI0553 rB.z §D1.2.7 p.1469], taken: its frame, at SP 0 less 0x20, where the chip has no memory,
+            // can't be stacked.
             assert_eq!(
                 crate::run(&mut translator, &mut core, deadline),
-                faulted(addr, fault),
+                derived(addr),
                 "{addr:#x}"
             );
+            assert_eq!(core.state().cfsr, 1 << 8, "{addr:#x}");
             assert_eq!(
                 core.bus().fetch(addr, Width::W16),
                 Err(BusFault::new()),

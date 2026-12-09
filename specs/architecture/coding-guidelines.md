@@ -166,7 +166,9 @@ Tests and coverage: see [testing](testing.md).
   large table reserved up front is an anonymous mapping, since `calloc` clears memory it reuses.
   The hot paths:
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
-    context reused; the test is `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/`.
+    context reused, raises and returns through the exception and return blocks among them; the tests are
+    `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/` and
+    `a_steady_state_of_raises_and_returns_allocates_nothing` in `crates/sim-isa-armv8m/tests/exceptions/`.
   - compiling a block once the translator is warm (`sim-engine`, `sim`, `sim-isa-armv8m`): one `BlockOut` reused, its
     buffers and the translation cache reserved up front, the block's lists fixed arrays bounded by the cap; the tests
     are in `crates/sim-engine/tests/unit/allocations.rs`, with the slow-path calls and the runs that fault or raise,

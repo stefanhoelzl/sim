@@ -8,7 +8,7 @@ use crate::sysm::{
     BASEPRI, BASEPRI_MAX, CONTROL, FAULTMASK, IPSR, MSP, MSPLIM, PRIMASK, PSP, PSPLIM, XPSR,
 };
 use crate::{
-    CODE, STACK, core, cost, cycles, halt, halted_at, mrs, msr, now, program, raised, run,
+    CODE, STACK, core, cost, cycles, halt, halted_at, mrs, msr, now, program, raised, run, stacked,
     state_is, step, sync,
 };
 
@@ -462,9 +462,10 @@ fn unprivileged_cps_is_ignored() {
 fn cps_in_an_it_block_is_undefined_whatever_the_condition() {
     let mut core = core(&[0xBF08, 0xB672]); // it eq; cpsid i
     assert_eq!(run(&mut core, 100_000), sync(&core));
-    assert_eq!(core.state().pc, CODE + 2);
+    // Taken: its frame keeps its own address and ITSTATE [DDI0553 rB.z §B3.18 p.105].
+    assert_eq!(stacked(&core), (CODE + 2, 0x08));
     assert!(raised(&core, Exception::UndefInstr));
-    assert_eq!((core.state().itstate, core.state().primask), (0x08, 0));
+    assert_eq!(core.state().primask, 0);
 }
 
 /// CPS with neither I nor F is CONSTRAINED UNPREDICTABLE, UNDEFINED or a NOP [DDI0553 rB.z §C2.4.43 p.606]: the

@@ -46,8 +46,23 @@
 #[cfg(test)]
 use sim_test_support as _;
 
+/// The item given, a `const fn`, an enum, or a struct written without its visibility: crate-private, but public behind
+/// the `testing` seam (specs/planned/exceptions/run-interface.md, "Public API").
+macro_rules! seam_or_crate {
+    ($(#[$attr:meta])* $kind:ident $($rest:tt)*) => {
+        #[cfg(feature = "testing")]
+        $(#[$attr])*
+        pub $kind $($rest)*
+
+        #[cfg(not(feature = "testing"))]
+        $(#[$attr])*
+        pub(crate) $kind $($rest)*
+    };
+}
+
 mod costs;
 pub mod descriptions;
+mod exceptions;
 pub mod facts;
 pub mod fields;
 mod it;
@@ -58,9 +73,11 @@ mod translate;
 mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
-pub use state::{
-    Armv8mState, Exception, ExecutionState, InvalidStateValue, StatusRegister, Stop, Syndrome,
-};
+#[cfg(not(feature = "testing"))]
+use state::Exception;
+pub use state::{Armv8mState, ExecutionState, InvalidStateValue, Stop};
+#[cfg(feature = "testing")]
+pub use state::{Exception, StatusRegister, Syndrome};
 pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 
 use sim::time::Cycles1;

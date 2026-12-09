@@ -11,7 +11,7 @@
 use sim::CoreState;
 
 use crate::translate::tests::Memories;
-use crate::{Armv8mState, Exception, ExecutionState, Resolution, Stop, Unpredictable};
+use crate::{Armv8mState, Exception, ExecutionState, Resolution, Unpredictable};
 
 use super::{B_SELF, CODE, Field, core, first_block, isa_with, sync};
 
@@ -502,14 +502,9 @@ fn each_stop_is_at_the_next_instruction_with_itstate_advanced() {
         let regs = [(access!(z), 1), (access!(r[1]), VALUE)];
         let mut core = core(&program, &regs);
         let next = CODE + 2 + 2 * u32::try_from(code.len()).expect("a code length that fits u32");
-        // SVC raises at the next instruction; the others change the state without an exception, and the run goes on
-        // to its end, in the stop's cycles.
-        let end = if code == [0xDF05] {
-            let stop = Stop::Exception(Exception::Svc);
-            CoreState::Stopped { stop, pc: next }
-        } else {
-            CoreState::Running
-        };
+        // SVC raises at the next instruction, which the exception block takes past the deadline; the others change the
+        // state without an exception, and the run goes on to its end, in the stop's cycles.
+        let end = CoreState::Running;
         assert_eq!(first_block(&mut core), end, "{code:04x?}");
         assert_eq!(core.state().pc, next, "{code:04x?}");
         assert_eq!(core.state().itstate, 0x08, "{code:04x?}");

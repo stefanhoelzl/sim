@@ -5,7 +5,10 @@ use sim::time::{CycleAt, Instant};
 use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
 use sim_model_cortex_m::Stop;
 
-use crate::{BKPT, ENTRY, FLASH, Flash, STACK, at, config, core, core_on, core_with};
+use crate::{
+    BKPT, ENTRY, FLASH, Flash, HARD_FAULT, STACK, at, config, core, core_on, core_with, handler,
+    ram_word, return_address,
+};
 
 /// `TakeReset` reads the table at VTOR.TBLOFF, bits 31:7 [DDI0553 rB.z §E2.1.426 p.2091 line 7]: `SP_main` is word 0
 /// with bits 1:0 clear [§E2.1.12 p.1931], the pc word 1 with bit 0 clear and EPSR.T its bit 0, LR all ones
@@ -60,12 +63,17 @@ fn a_faulting_vector_read_locks_up_at_instant_0() {
 }
 
 /// A reset vector with bit 0 clear sets EPSR.T 0 [DDI0553 rB.z §E2.1.402 p.2081 lines 49-64]; the first instruction
-/// then raises INVSTATE at its own address [§B3.5.2 p.75], an exception instruction of 1 cycle (the stated choice).
+/// then raises INVSTATE at its own address [§B3.5.2 p.75], an exception instruction of 1 cycle (the stated choice),
+/// which escalates to `HardFault`, `UsageFault` disabled from reset [§E2.1.117 p.1969-1970]: its frame's return address
+/// the first instruction's, RETPSR.T 0 [§E2.1.335 p.2061]; the handler's BKPT halts after the entry's 12 cycles and its
+/// own 1.
 #[test]
 fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate() {
     let flash = Flash::new()
         .word(FLASH, STACK)
         .word(FLASH + 4, ENTRY)
+        .word(FLASH + 4 * HARD_FAULT, handler(HARD_FAULT) | 1)
+        .code(handler(HARD_FAULT), &[BKPT])
         .code(ENTRY, &[BKPT]);
     let mut core = core_on(flash, config(FLASH, true));
     assert_eq!(core.state().t, 0);
@@ -73,12 +81,15 @@ fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate(
     assert_eq!(
         core.stop(),
         Some(Stop {
-            reason: Reason::Exception(Exception::InvState),
-            pc: ENTRY,
-            at: at(1),
+            reason: Reason::Halted,
+            pc: handler(HARD_FAULT),
+            at: at(14),
         })
     );
-    assert_eq!(core.state().pc, ENTRY);
+    // CFSR.INVSTATE, UFSR bit 1 [§D1.2.270 p.1899]; HFSR.FORCED [§D1.2.123 p.1671].
+    assert_eq!((core.state().cfsr, core.state().hfsr), (1 << 17, 1 << 30));
+    assert_eq!(return_address(&core, STACK), ENTRY);
+    assert_eq!(ram_word(&core, STACK - 0x20 + 0x1C), 0);
 }
 
 /// The core's first run starts at the reset handler.

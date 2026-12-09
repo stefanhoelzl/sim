@@ -245,6 +245,7 @@ fn layout() -> Layout {
         table_mask: 0xFF,
         exit: BASE + 0x8000,
         access: AccessTable::new(core::array::from_fn(|k| BASE + 0x9000 + 0x100 * k)),
+        rare: BASE + 0xA000,
         changed_exit: 32,
         reads_change: false,
         word: 36,

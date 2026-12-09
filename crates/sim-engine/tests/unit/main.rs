@@ -57,8 +57,8 @@ use sim_engine::__private::{
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolution, Resolutions,
-    Stop, Unpredictable,
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
+    Resolution, Resolutions, StatusRegister, Stop, Unpredictable,
 };
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
@@ -189,7 +189,7 @@ fn chip(code: Vec<u8>, ram: Vec<u8>, extra: Vec<u8>) -> Bus<Memories> {
     chip_of(code, ram, extra)
 }
 
-/// [`chip`] with a flash of `CODE_BYTES` and a RAM of `RAM_BYTES`.
+/// [`chip`] with a flash of `CODE_BYTES` and a RAM of `RAM_BYTES`, its vector table at [`vectors`].
 fn chip_of<const CODE_BYTES: u32, const RAM_BYTES: u32>(
     code: Vec<u8>,
     ram: Vec<u8>,
@@ -204,6 +204,7 @@ fn chip_of<const CODE_BYTES: u32, const RAM_BYTES: u32>(
     for (base, bytes) in [(CODE, code), (RAM, ram), (EXTRA, extra)] {
         bus.view_mut(base).expect("each window has a view")[..bytes.len()].copy_from_slice(&bytes);
     }
+    install_vectors(&mut bus, vectors(CODE_BYTES));
     bus
 }
 
@@ -288,19 +289,71 @@ fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
 }
 
 /// A core on `bus` at the start of its code, in Thumb state, the stack pointer in the middle of its RAM, with the
-/// registers `regs` set.
-fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
+/// registers `regs` set; halting debug enabled, so that a `BKPT` halts at itself [DDI0553 rB.z §B13.4.4 p.334]; where the
+/// chip has a flash at [`CODE`], the vector table of [`install_vectors`] in it, VTOR there.
+fn core_on<C: Chip>(mut bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
     let ram = u32::try_from(bus.view(RAM).expect("the RAM has a view").len())
         .expect("the RAM's length fits a u32");
+    let table = bus
+        .view(CODE)
+        .filter(|flash| flash.len() >= 0x200)
+        .map(|flash| vectors(u32::try_from(flash.len()).expect("the flash's length fits a u32")));
+    if let Some(table) = table {
+        install_vectors(&mut bus, table);
+    }
     let mut isa = isa(48);
     let state = isa.state_mut();
-    (state.t, state.sp) = (1, RAM + ram / 2);
+    (state.t, state.sp, state.halting_debug) = (1, RAM + ram / 2, 1);
+    state.vtor = table.unwrap_or(0);
     for &(slot, value) in regs {
         *slot(state) = value;
     }
     state.pc = CODE;
     Core::new(isa, bus)
 }
+
+/// The vector table of a flash at [`CODE`] of `len` bytes: 0x100 bytes below its end, which leaves its last 0x80 bytes
+/// as they were.
+const fn vectors(len: u32) -> u32 {
+    CODE + len - 0x100
+}
+
+/// The vector table of the tests' flash.
+const VECTORS: u32 = vectors(CODE_SIZE);
+
+/// The handler of exception `n` of the vector table at `table`: a `BKPT` after its 16 vectors.
+const fn handler(table: u32, n: u32) -> u32 {
+    table + 0x40 + 2 * n
+}
+
+/// Writes a vector table at `table`, 128-byte aligned, into the bytes of the target of `bus` that holds it: vector `n`
+/// its handler with bit 0 set [DDI0553 rB.z §E2.1.426 p.2091], each handler a `BKPT`.
+fn install_vectors<C: Chip>(bus: &mut Bus<C>, table: u32) {
+    let target = C::TARGETS
+        .iter()
+        .find(|t| t.base <= table && table - t.base < t.shape.size())
+        .expect("a target holds the vector table");
+    let view = bus
+        .view_mut(target.base)
+        .expect("the table's target has a view");
+    let at = (table - target.base) as usize;
+    for n in 0..16_u32 {
+        let vector = (handler(table, n) | 1).to_le_bytes();
+        view[at + 4 * n as usize..][..4].copy_from_slice(&vector);
+        view[at + 0x40 + 2 * n as usize..][..2].copy_from_slice(&BKPT.to_le_bytes());
+    }
+}
+
+/// `BKPT #0` (§C2.4.25).
+const BKPT: u16 = 0xBE00;
+
+/// The exception numbers of `HardFault` and `SVCall` [DDI0553 rB.z §B3.9 p.80].
+const HARD_FAULT: u32 = 3;
+const SV_CALL: u32 = 11;
+
+/// The cycles a taken exception adds before its handler halts: the entry, `ExceptionEntry`, 50 by the tests' costs,
+/// and the handler's `BKPT`, 40.
+const TAKEN: u64 = 50 + 40;
 
 /// A test's core and the cycles it ran from the machine's start at its clock, which the test keeps: a core holds no
 /// clock and no budget, and a run counts its cycles from its own start. It is the core, by `Deref`.
@@ -336,11 +389,58 @@ impl<C: Chip> Timed<C> {
         self.core.isa_mut().state_mut()
     }
 
-    /// Moves the core to `pc` with no exception raised, as a handler's return there does: a run that ended at an
-    /// exception, a fault, or a `BKPT` left it in the state, which would stop the next run at its start.
+    /// Moves the core to `pc`, running, with no exception raised, as a debugger does: a run that ended at a `BKPT`
+    /// left the core halted, which would stop the next run at its start.
     fn jump(&mut self, pc: u32) {
         let state = self.state_mut();
         (state.pc, state.exception) = (pc, Exception::None.into());
+        state.execution_state = ExecutionState::Running.into();
+    }
+
+    /// The frame of the exception the core took last, at its SP: R0 to R3, R12, LR, the return address, and RETPSR
+    /// [DDI0553 rB.z §E2.1.335 p.2061 lines 32-41], read from the RAM's bytes.
+    fn frame(&self) -> [u32; 8] {
+        let sp = self.state().sp;
+        let ram = self.core.bus().view(RAM).expect("the RAM has a view");
+        core::array::from_fn(|k| {
+            let at = (sp - RAM) as usize + 4 * k;
+            u32::from_le_bytes(ram[at..at + 4].try_into().expect("four bytes"))
+        })
+    }
+
+    /// Asserts that the core took the exception of `cause` raised by the instruction at `pc`: the frame's return
+    /// address `pc` [DDI0553 rB.z §B3.18 p.105], and the cause's syndrome bit in CFSR [DDI0553 rB.z §D1.2.11 p.1477];
+    /// the end of a run that took it: halted at the `BKPT` of the handler of `HardFault`, to which every fault escalates
+    /// with the enables 0 of reset [DDI0553 rB.z §E2.1.117 p.1969-1970], or of `SVCall`, which from Thread mode with no
+    /// mask doesn't.
+    fn took(&self, cause: Exception, pc: u32) -> End {
+        assert_eq!(self.frame()[6], pc, "the frame's return address");
+        let taken = if cause == Exception::Svc {
+            SV_CALL
+        } else {
+            let syndrome = cause.syndrome().expect("a fault's syndrome");
+            let shift = [
+                (StatusRegister::Mmfsr, 0),
+                (StatusRegister::Bfsr, 8),
+                (StatusRegister::Ufsr, 16),
+            ]
+            .into_iter()
+            .find(|&(register, _)| register == syndrome.register)
+            .map(|(_, shift)| shift)
+            .expect("a syndrome bit of CFSR");
+            assert_ne!(
+                self.state().cfsr & 1 << (shift + u32::from(syndrome.bit)),
+                0
+            );
+            HARD_FAULT
+        };
+        assert_eq!(self.state().ipsr, taken);
+        halted(handler(self.state().vtor, taken))
+    }
+
+    /// [`Timed::took`] of the exception of `fault`.
+    fn faulted(&self, pc: u32, fault: Fault) -> End {
+        self.took(Armv8m::exception_for(fault), pc)
     }
 
     /// Puts `isa` in the place of the core's ISA value, with the core's state.
@@ -408,8 +508,9 @@ fn timed(code: &[u16], regs: &[(Field, u32)]) -> Timed<Memories> {
     Timed::new(core(code, regs))
 }
 
-/// The core of `isa` with the state `state` on `bus`, with its cycles.
-fn timed_of<C: Chip>(mut isa: Armv8m, state: Armv8mState, bus: Bus<C>) -> Timed<C> {
+/// The core of `isa` with the state `state` on `bus`, halting debug enabled, with its cycles.
+fn timed_of<C: Chip>(mut isa: Armv8m, mut state: Armv8mState, bus: Bus<C>) -> Timed<C> {
+    state.halting_debug = 1;
     *isa.state_mut() = state;
     Timed::new(Core::new(isa, bus))
 }
@@ -422,30 +523,35 @@ fn timed_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Timed<C> {
 /// The core's state at the end of a run.
 type End = CoreState<Stop>;
 
-/// The end of a run at the `BKPT` at `pc`: without halting debug, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+/// The end of a run at the `BKPT` at `pc`: with halting debug, halted there [DDI0553 rB.z §B13.4.4 p.334].
 const fn bkpt(pc: u32) -> End {
-    raised(Exception::DebugEvent, pc)
+    halted(pc)
 }
 
-/// The end of a run at the instruction at `pc` that raised `exception`.
-const fn raised(exception: Exception, pc: u32) -> End {
+/// The end of a run whose exception, raised at the return address `pc`, couldn't stack its frame: the chip has no
+/// memory at the stack pointer, which stops the core until derived exceptions
+/// (specs/planned/exceptions/synchronous-exceptions.md, "Out").
+const fn derived(pc: u32) -> End {
     CoreState::Stopped {
-        stop: Stop::Exception(exception),
+        stop: Stop::Derived,
         pc,
     }
 }
 
-/// The end of a run at the instruction at `pc` whose access, or the fetch at `pc`, faulted with `fault`.
-const fn faulted(pc: u32, fault: Fault) -> End {
-    raised(Armv8m::exception_for(fault), pc)
+/// The end of a run halted at `pc`.
+const fn halted(pc: u32) -> End {
+    CoreState::Stopped {
+        stop: Stop::Halted,
+        pc,
+    }
 }
 
-/// Whether the run ended at a `BKPT`, at any pc.
+/// Whether the run ended halted, at a `BKPT` at any pc.
 const fn at_bkpt(end: End) -> bool {
     matches!(
         end,
         CoreState::Stopped {
-            stop: Stop::Exception(Exception::DebugEvent),
+            stop: Stop::Halted,
             ..
         }
     )
@@ -544,11 +650,11 @@ fn a_fault_mid_block_leaves_the_state_before_the_instruction() {
     };
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        faulted(CODE + 2, fault)
+        core.faulted(CODE + 2, fault)
     );
-    // MOVS #5 ran: N and Z clear, C kept; the LDR charged nothing.
-    assert_eq!(core.now(), CycleAt::new(1));
-    assert_eq!(core.state().pc, CODE + 2);
+    // MOVS #5 ran: N and Z clear, C kept; the LDR charged nothing, then the exception was taken. The entry keeps the
+    // UNKNOWN registers and flags [DDI0553 rB.z §E2.1.122 p.1973 lines 43-50].
+    assert_eq!(core.now(), CycleAt::new(1 + TAKEN));
     let regs = (core.state().r[0], core.state().r[1], core.state().r[3]);
     assert_eq!(regs, (5, 0x1111, 0));
     let flags = (core.state().n, core.state().z, core.state().c);
@@ -579,9 +685,9 @@ fn a_fault_mid_ldm_leaves_every_register_and_the_base() {
     };
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        faulted(CODE + 2, fault)
+        core.faulted(CODE + 2, fault)
     );
-    assert_eq!(core.now(), CycleAt::new(1));
+    assert_eq!(core.now(), CycleAt::new(1 + TAKEN));
     let regs = [0, 1, 2, 3, 4].map(|r| core.state().r[r]);
     assert_eq!(regs, [base, 0x11, 0x22, 0x33, 7]);
 }
@@ -592,11 +698,11 @@ fn a_block_entered_with_epsr_t_clear_raises_invstate() {
     let mut core = timed(&[0x2001], &[(access!(t), 0)]);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::InvState, core.state().pc)
+        core.took(Exception::InvState, CODE)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::InvState));
-    assert_eq!((core.state().pc, core.state().r[0]), (CODE, 0));
-    assert_eq!(core.now(), CycleAt::new(40));
+    // RETPSR.T 0, as the core ran [DDI0553 rB.z §E2.1.335 p.2061 line 26]; the MOVS didn't run.
+    assert_eq!((core.frame()[7] >> 24 & 1, core.state().r[0]), (0, 0));
+    assert_eq!(core.now(), CycleAt::new(40 + TAKEN));
 }
 
 #[test]
@@ -606,12 +712,11 @@ fn an_interworking_branch_to_epsr_t_clear_raises_invstate_at_its_target() {
     let mut core = timed(&[0x4700, 0x2001, 0x2002], &[(access!(r[0]), CODE + 4)]);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::InvState, core.state().pc)
+        core.took(Exception::InvState, CODE + 4)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::InvState));
-    assert_eq!((core.state().pc, core.state().t), (CODE + 4, 0));
-    // BX 20 and its refill 100, then INVSTATE 40.
-    assert_eq!(core.now(), CycleAt::new(160));
+    assert_eq!(core.frame()[7] >> 24 & 1, 0, "RETPSR.T");
+    // BX 20 and its refill 100, then INVSTATE 40, then the entry and the handler's BKPT.
+    assert_eq!(core.now(), CycleAt::new(160 + TAKEN));
 }
 
 #[test]
@@ -622,11 +727,10 @@ fn an_undescribed_instruction_raises_undefined_at_its_address() {
     let mut core = timed(&[0x2001, 0xB650], &[]);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::UndefInstr, core.state().pc)
+        core.took(Exception::UndefInstr, CODE + 2)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state().pc, core.state().r[0]), (CODE + 2, 1));
-    assert_eq!(core.now(), CycleAt::new(41));
+    assert_eq!(core.state().r[0], 1);
+    assert_eq!(core.now(), CycleAt::new(41 + TAKEN));
 }
 
 /// `MOVS r0, #1; ADD.W sp, r0, #1` (T3, §C2.4.5: Rd 13 UNPREDICTABLE, no instance); `MOVS r1, #2; B .`.
@@ -639,11 +743,10 @@ fn an_unpredictable_encoding_raises_undefined_after_its_condition_test_on_the_m3
     let mut core = timed(&UNPREDICTABLE_ADD, &[]);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::UndefInstr, core.state().pc)
+        core.took(Exception::UndefInstr, CODE + 2)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state().pc, core.state().r[0]), (CODE + 2, 1));
-    assert_eq!(core.now(), CycleAt::new(41));
+    assert_eq!(core.state().r[0], 1);
+    assert_eq!(core.now(), CycleAt::new(41 + TAKEN));
     // In an IT block whose condition fails (EQ, Z clear), it is a NOP, and its block ends after it: IT EQ (§C2.4.66),
     // the ADD; IT 30, the ADD 40, in which the deadline falls; ITSTATE advanced past the last instruction.
     let mut translator = Translator::new().expect("the translator builds");
@@ -680,10 +783,8 @@ fn an_unpredictable_encoding_a_core_executes_raises_undefined() {
     core.set_isa(isa_resolving(48, execute));
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::UndefInstr, core.state().pc)
+        core.took(Exception::UndefInstr, CODE + 2)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    assert_eq!(core.state().pc, CODE + 2);
 }
 
 #[test]
@@ -747,11 +848,11 @@ fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a
     core.set_isa(isa_resolving(48, undefined_first));
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::UndefInstr, core.state().pc)
+        core.took(Exception::UndefInstr, CODE + 2)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state().pc, core.state().itstate), (CODE + 2, 0x04));
-    assert_eq!(core.now(), CycleAt::new(70));
+    // RETPSR holds ITSTATE 0x04, IT[7:2] at bits 15:10 [DDI0553 rB.z §D1.2.221 p.1817-1818].
+    assert_eq!(core.frame()[7] & 0x0600_FC00, 1 << 10);
+    assert_eq!(core.now(), CycleAt::new(70 + TAKEN));
 }
 
 /// `LDR.W pc, [r0]` (T3, §C2.4.78), r0 2 past a word of the RAM that holds `CODE + 9`: the address of `MOVS r1, #7`
@@ -783,11 +884,10 @@ fn a_load_of_the_pc_from_an_unaligned_address_raises_or_skips_where_a_core_says_
     let mut core = unaligned_pc_load(undefined_first);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
-        raised(Exception::UndefInstr, core.state().pc)
+        core.took(Exception::UndefInstr, CODE)
     );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state().pc, core.state().r[0]), (CODE, RAM + 2));
-    assert_eq!(core.now(), CycleAt::new(40));
+    assert_eq!(core.state().r[0], RAM + 2);
+    assert_eq!(core.now(), CycleAt::new(40 + TAKEN));
     // A NOP: the next instruction, the LDR's cycles, no refill.
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = unaligned_pc_load(nop);

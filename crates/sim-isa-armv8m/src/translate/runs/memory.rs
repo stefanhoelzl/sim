@@ -8,8 +8,10 @@ use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::memory::{Flash, Ram};
 
 use super::{
-    B_SELF, CODE, CODE_SIZE, End, Field, RAM, RAM_SIZE, core, core_on, fault_at, first_block, read,
+    B_SELF, CODE, CODE_SIZE, ENTRY, Field, RAM, RAM_SIZE, core, core_on, fault_at, first_block,
+    read, took,
 };
+use crate::Exception;
 use crate::translate::tests::{Memories, flash, ram, ram_at};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
@@ -22,20 +24,22 @@ const LDRSH: u16 = 0x5E88;
 const STRB: u16 = 0x7008;
 const STRH: u16 = 0x8008;
 
-/// The end of a run of `load` at the address `at`, and r0 after it, which starts 0x1234.
-fn loaded(load: u16, at: u32) -> (End, u32) {
+/// The exception a run of `load` at the address `at` took, with its return address, where its access faulted, and r0
+/// after it, which starts 0x1234.
+fn loaded(load: u16, at: u32) -> (Option<(Exception, u32)>, u32) {
     let regs = [
         (access!(r[0]), 0x1234),
         (access!(r[1]), at),
         (access!(r[2]), 0),
     ];
     let mut core = core(&[load, B_SELF], &regs);
-    let end = first_block(&mut core);
-    (end, core.state().r[0])
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    let took = (core.state().ipsr != 0).then(|| took(&core));
+    (took, core.state().r[0])
 }
 
 /// A fault of a read at `addr` at the program's first instruction.
-fn read_fault(addr: u32) -> End {
+fn read_fault(addr: u32) -> (Exception, u32) {
     let fault = Fault {
         kind: FaultKind::Bus,
         addr,
@@ -49,23 +53,23 @@ fn read_fault(addr: u32) -> End {
 #[test]
 fn a_byte_or_halfword_at_the_edge_of_a_region_loads_and_one_past_faults() {
     let (ram_end, code_end) = (RAM + RAM_SIZE, CODE + CODE_SIZE);
-    let done = CoreState::Running;
+    let done = None;
     for (load, at, expected) in [
         (LDRB, RAM, (done, 0x80)),
         (LDRB, ram_end - 1, (done, 0x7F)),
-        (LDRB, ram_end, (read_fault(ram_end), 0x1234)),
-        (LDRB, RAM - 1, (read_fault(RAM - 1), 0x1234)),
+        (LDRB, ram_end, (Some(read_fault(ram_end)), 0x1234)),
+        (LDRB, RAM - 1, (Some(read_fault(RAM - 1)), 0x1234)),
         (LDRH, ram_end - 2, (done, 0x7F7E)),
-        (LDRH, ram_end - 1, (read_fault(ram_end - 1), 0x1234)),
+        (LDRH, ram_end - 1, (Some(read_fault(ram_end - 1)), 0x1234)),
         (LDRSB, ram_end - 1, (done, 0x7F)),
         (LDRSB, RAM + 0x7F, (done, 0xFFFF_FFFF)),
         (LDRSH, ram_end - 2, (done, 0x7F7E)),
         (LDRSH, RAM + 0x7E, (done, 0xFFFF_FFFE)),
-        (LDRSH, ram_end - 1, (read_fault(ram_end - 1), 0x1234)),
+        (LDRSH, ram_end - 1, (Some(read_fault(ram_end - 1)), 0x1234)),
         (LDRB, code_end - 1, (done, 0xFF)),
-        (LDRB, code_end, (read_fault(code_end), 0x1234)),
+        (LDRB, code_end, (Some(read_fault(code_end)), 0x1234)),
         (LDRH, code_end - 2, (done, 0xFFFE)),
-        (LDRH, code_end - 1, (read_fault(code_end - 1), 0x1234)),
+        (LDRH, code_end - 1, (Some(read_fault(code_end - 1)), 0x1234)),
         (LDRSH, code_end - 2, (done, 0xFFFF_FFFE)),
         (LDRSB, code_end - 1, (done, 0xFFFF_FFFF)),
     ] {
@@ -104,7 +108,8 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
         addr: at,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(took(&core), fault_at(CODE, fault));
     // The first byte of the halfword is the RAM's last, stored before the second faults.
     assert_eq!(read(core.bus(), at, Width::W8), Ok(0x78));
 }
@@ -135,9 +140,10 @@ fn ldrd_loads_two_words_and_its_second_faulting_writes_no_register() {
         &[LDRD[0], LDRD[1], B_SELF],
         &[(access!(r[0]), 1), (access!(r[1]), 2), (access!(r[2]), at)],
     );
-    assert_eq!(first_block(&mut core), read_fault(at + 4));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(took(&core), read_fault(at + 4));
     assert_eq!((core.state().r[0], core.state().r[1]), (1, 2));
-    assert_eq!((core.state().pc, core.now().get()), (CODE, 0));
+    assert_eq!(core.now().get(), ENTRY);
 }
 
 /// STRD whose second word faults has stored its first, as a store multiple does: the stores before the fault stay.
@@ -155,10 +161,11 @@ fn strd_whose_second_word_faults_keeps_its_first() {
         addr: at + 4,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(took(&core), fault_at(CODE, fault));
     let memory = core.bus();
     assert_eq!(read(memory, at, Width::W32), Ok(0x1111_1111));
-    assert_eq!((core.state().pc, core.now().get()), (CODE, 0));
+    assert_eq!(core.now().get(), ENTRY);
 }
 
 /// The base of the second RAM of [`WithSecond`]: a window beside the flash and the RAM.

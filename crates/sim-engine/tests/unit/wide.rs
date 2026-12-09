@@ -5,7 +5,7 @@
 //! is code.rs's, on the ROM); and two chips of different layouts run in turns on translators of their own. What a target sees is
 //! `Wide`'s, which runs no code; these tests read the values loaded and the bytes stored.
 
-use crate::{Timed, bkpt, faulted};
+use crate::{Timed, bkpt, derived};
 use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
@@ -100,6 +100,11 @@ fn an_unaligned_load_and_store_take_their_transfers_in_each_target() {
     }
 }
 
+/// CFSR's PRECISERR and BFARVALID, BFAR the fault's address [DDI0553 rB.z §D1.2.7 p.1467-1469, §D1.2.6 p.1466]: a
+/// precise data bus fault, taken; its frame, at SP 0 less 0x20, where no window lies, can't be stacked, which stops the
+/// core at the access (specs/planned/exceptions/synchronous-exceptions.md, "Out").
+const PRECISE: u32 = 1 << 9 | 1 << 15;
+
 /// A load and a store no window holds fault on the bus at their address; nothing is written.
 #[test]
 fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
@@ -110,16 +115,21 @@ fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
         addr: 0x1000_0000,
         access: AccessKind::Read,
     };
-    let fault = faulted(0, read);
+    let fault = derived(0);
     assert_eq!(run(&mut translator, &mut load, 1000), fault);
+    assert_eq!((load.state().cfsr, load.state().bfar), (PRECISE, read.addr));
     let mut store = core(0x20, 0x0900_0100);
     let write = Fault {
         kind: FaultKind::Bus,
         addr: 0x0900_0100,
         access: AccessKind::Write,
     };
-    let fault = faulted(2, write);
+    let fault = derived(2);
     assert_eq!(run(&mut translator, &mut store, 1000), fault);
+    assert_eq!(
+        (store.state().cfsr, store.state().bfar),
+        (PRECISE, write.addr)
+    );
     assert_eq!(store.state().r[1], value(0, 0x20, Width::W32));
 }
 
@@ -136,16 +146,21 @@ fn a_split_access_past_a_window_faults_after_its_first_transfer() {
         addr: last,
         access: AccessKind::Read,
     };
-    let fault = faulted(0, read);
+    let fault = derived(0);
     assert_eq!(run(&mut translator, &mut load, 1000), fault);
+    assert_eq!((load.state().cfsr, load.state().bfar), (PRECISE, read.addr));
     let mut store = core(0x20, last);
     let write = Fault {
         kind: FaultKind::Bus,
         addr: last,
         access: AccessKind::Write,
     };
-    let fault = faulted(2, write);
+    let fault = derived(2);
     assert_eq!(run(&mut translator, &mut store, 1000), fault);
+    assert_eq!(
+        (store.state().cfsr, store.state().bfar),
+        (PRECISE, write.addr)
+    );
     let loaded = value(0, 0x20, Width::W32);
     let bytes = &bytes(&store, 9)[(size - 2) as usize..];
     assert_eq!(bytes, &loaded.to_le_bytes()[..2]);

@@ -13,10 +13,10 @@ use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
+use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, Stop};
 use sim_model_bench::memory::Flash;
 
-use crate::{End, TestCore, fault_at, isa};
+use crate::{End, TestCore, isa};
 
 /// A part of an access as the bus takes it: a piece a target saw, or the fault that stopped the access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,7 +314,16 @@ fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
             access: AccessKind::Fetch,
         };
         let end = run(&mut core);
-        assert_eq!(end, fault_at(pc, fault), "{pc:#x}");
+        // The exception's cause recorded, MMFSR.IACCVIOL [DDI0553 rB.z §D1.2.167 p.1741]; the chip holds no stack, so a
+        // store of its frame faults and stops the core at its return address until derived exceptions
+        // (specs/planned/exceptions/synchronous-exceptions.md, "Out").
+        let derived = CoreState::Stopped {
+            stop: Stop::Derived,
+            pc,
+        };
+        assert_eq!(end, derived, "{pc:#x}");
+        let iaccviol = Armv8m::exception_for(fault).syndrome().map(|s| 1 << s.bit);
+        assert_eq!(Some(core.state().cfsr), iaccviol, "{pc:#x}");
         assert_eq!((core.state().r[0], core.now()), (0, CycleAt::ZERO));
     }
     for pc in [0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {

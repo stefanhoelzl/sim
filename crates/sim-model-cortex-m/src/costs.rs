@@ -56,6 +56,10 @@ pub fn m4(class: CostClass) -> Cycles1 {
         CostClass::Wait => 1,
         // SVC, BKPT: "-" (p.3-34), the stated 1.
         CostClass::Exception => 1,
+        // An exception's entry, its frame stacked, at most 12; its return 10, without an FP frame (p.3-48), until a
+        // capture gives the M33's (specs/hardware/capture-queue.md).
+        CostClass::ExceptionEntry => 12,
+        CostClass::ExceptionReturn => 10,
         CostClass::Refill => P,
     };
     // Every row is at least 1 cycle: 1 + (cycles - 1).

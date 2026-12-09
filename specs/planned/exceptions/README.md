@@ -22,7 +22,9 @@ Done when:
 - `./x gate` passes on the tip.
 
 ## Features
-Proposed, but feature 0 (the human, 2026-12-06); each design note may split or merge them. Feature 1 comes before
+Proposed, but feature 0 (the human, 2026-12-06); each design note may split or merge them. The exception blocks' mechanism and
+Armv8-M's rules are one feature, 3, tested through Armv8-M and its oracles, with no toy ISA (the human, 2026-12-09): the
+mechanism has nothing to route to without the rules, and a second `Translate` only for tests has no product user. Feature 1 comes before
 feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 
 | # | Feature | Builds on | Status |
@@ -30,8 +32,8 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 | 0 | [`irqbench`](irqbench.md): the SVC kernels and their mix as firmware, checked on QEMU and Renode with their checksums; nothing of sim, so in parallel with 1 to 3 ([Benchmarks](#benchmarks)) | | done ([report](irqbench-report.md)) |
 | 1 | [The run's interface](run-interface.md): the core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | done |
 | 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | done |
-| 3 | The exception and return blocks: `Translate` emits them, the engine compiles them as blocks, at their first use after a flush, and routes a raise, an access fault, and a fetch fault there through feature 1's `fault`; tested with a toy ISA in the engine's tests | 2 | open |
-| 4 | Armv8-M's exception and return blocks for synchronous exceptions: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return`, `A-vector-table-data-read`, and `A-stack-limit-check` with its 400 `stkof` vectors; `irqbench`'s SVC kernel in `./x bench`; its profiling run on `irqbench` looks for runs that enter a stepping version at a return's pc in place of a block (feature 2's diff read) | 3 | open |
+| 3 | [Synchronous exceptions](synchronous-exceptions.md): the ISA's exception and return blocks, which the engine compiles as blocks at their first use after a flush and routes a raise, an access fault, and a fetch fault to through feature 1's `fault`; with Armv8-M's: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return` and `A-vector-table-data-read`; `irqbench`'s SVC kernel in `./x bench`; its profiling run on `irqbench` looks for runs that enter a stepping version at a return's pc in place of a block (feature 2's diff read) | 2 | done ([report](synchronous-exceptions-report.md)) |
+| 4 | Derived exceptions and the stack limits: a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, MSTKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), the backlog's `A-stack-limit-check` with its `stkof` vectors, the 61 of the FPU skipped since the core has none | 3 | open |
 
 ## Measured
 Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
@@ -56,6 +58,15 @@ with the human's answers (512 KiB, the tests as drafts); the author blocked once
 the human agreed to 512 KiB; diff read ten findings, fixed. The other authors' tests are drafts the human agreed.
 Agents' time from 2026-12-09 13:00 UTC (tools/session-timing.py): the author 2.2 h, the reads 0.2 h, the lead 2.5 h.
 
+Feature 3 (synchronous exceptions): an SVC's entry and return cost 212 to 220 host instructions against the moving
+estimate of 225; `irqbench` runs 138 to 719 times faster than the competitors, at a load of 30 to 55 (a quiet run is
+deferred to before the merge); no run enters a stepping version at a return's pc; `./x gate` passes (237 s), the 55
+windows within 2 % (+0.44 % at most); memcheck by hand partial. Design read sixteen findings with the human's three
+answers (two cost classes, feature 4 split off, the kinds crate-private); the author's questions answered (the cuts'
+`bkpt_t1`, opt-level 1 for `sim` and `dynasmrt` in test builds, `ExecutionState::Derived`); a gate counted as passed
+with `strd_immediate`'s timeout under coverage recorded; diff read eleven findings and two questions, fixed. The other
+authors' tests are drafts the human agreed.
+
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":
   the gate's speed check reports a rise over 2 %, and the lead checks that line at each feature.
@@ -63,7 +74,7 @@ Agents' time from 2026-12-09 13:00 UTC (tools/session-timing.py): the author 2.2
   the patterns of open firmware, each a benchmark of its own, and their mix. SVC calls; a PendSV context switch between
   two threads; SysTick at 1 kHz with a `HAL_Delay` poll of a RAM tick (memory-access's backlog `A-membench-ram-flag-poll`);
   SysTick at 100 kHz with WFI between; SysTick preempting a lower-priority PendSV. Each joins `./x bench` with the
-  feature that makes sim run it: the SVC kernels with feature 4 of this milestone, the others with the NVIC, the SCB, and
+  feature that makes sim run it: the SVC kernels with feature 3 of this milestone, the others with the NVIC, the SCB, and
   SysTick ([Later](#later-nvic-systick-and-interrupt-lines)).
 - The competitors: QEMU, QEMU with `-icount`, and Renode, by a self-check (handler counts, a checksum), not guest cycles:
   the M33's entry timing isn't published. Unicorn has no exception model and is left out.
@@ -151,7 +162,7 @@ The human's (2026-12-08), in place of the discussion's earlier event helper, exc
 - **Faults that arise in Rust** (the human, 2026-12-08, from the milestone read): a fetch fault while translating
   (`block`, `chain`, `fill` return `RunEnd::Fault` today) goes to `Translate::fault`, feature 1's item for an access's
   fault and a fetch's alike, which writes the cause (IBUSERR, IACCVIOL) into the state, and the engine goes on at the exception block's key, as a raise does. A
-  breakpoint becomes the ISA's (feature 4): its code tests `halting_debug` and halts the core through the exit for a
+  breakpoint becomes the ISA's (feature 3): its code tests `halting_debug` and halts the core through the exit for a
   changed state, or raises DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322] through the exception exit; `RunEnd::Breakpoint`,
   `Raise::Breakpoint`, and `CortexM`'s handling of it go.
 - **What the blocks do is the ISA's:** for a synchronous exception the instruction gives the cause, and whether it may
@@ -184,7 +195,7 @@ The author drafts each change of another author's test uncommitted; the lead tak
 read):
 - **Feature 1:** the lines that name `CycleBudget` and `RunEnd` in `crates/sim-engine/tests/cuts/`, the benchmark tests,
   and `crates/sim-isa-armv8m/tests/isa/main.rs` name `Budget` and `Progress`; no value or assertion changes.
-- **Feature 4:** the ISA vectors' harness installs a vector table whose handlers are each a `BKPT`, with halting debug
+- **Feature 3:** the ISA vectors' harness installs a vector table whose handlers are each a `BKPT`, with halting debug
   on, so that a vector that raises stops in its handler. It compares what the architecture leaves: IPSR, CFSR, HFSR, and
   the frame on the stack with its stacked pc. The expected cause stays the vector's own (UNDEFINSTR, NOCP, UNALIGNED, and
   the others), read from CFSR in place of the state's `exception` field; with every fault enable 0 at reset, a fault
@@ -202,7 +213,7 @@ What users of the framework use changes, each item agreed word for word in its f
   (feature 1, [run-interface.md](run-interface.md#public-api)): registers are reached by the debug interface later
   (the backlog's `A-debug-interface`), a seam behind `testing` until then.
 - `CortexM`: `cycles` (feature 1); `state` goes, `Stop` gains the halted `pc`, and `StopReason` goes for the ISA's
-  stop type (feature 1), whose interim `Exception` goes in feature 4.
+  stop type (feature 1), whose interim `Exception` goes in feature 3.
 - One stop type: `CoreState::Stopped` names the ISA's `Translate::Stop`, so that `sim` names no Arm type; `Armv8m`'s
   is `Stop { Halted, Lockup }`, and `CortexM` uses it, with no enum of its own (the human, 2026-12-08, from the milestone
   read).
@@ -210,7 +221,7 @@ What users of the framework use changes, each item agreed word for word in its f
 Crate interfaces: `Translate` gains `Stop`, `state_mut`, `execution`, `fault`, `breakpoint`, and `resume` (feature 1,
 [run-interface.md](run-interface.md#public-api)), the stepping translation (feature 2), and the exception and return
 blocks (feature 3), which take feature 1's `fault`; it loses `earlier_keys`, `resumed`, and `translate_first`
-(feature 2) and `breakpoint` (feature 4). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 4).
+(feature 2) and `breakpoint` (feature 3). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 3).
 
 ## Later: NVIC, SysTick, and interrupt lines
 The shared understanding of the human and the lead (2026-12-08): a peripheral that makes an interrupt due raises a line,
@@ -235,6 +246,9 @@ or went with what they named. The second, on eaa3fb685 (2026-12-08), had thirtee
 human's answers. Both are in git history, under the commits named here before this branch's rebases.
 
 ## Deferred
+- The comparison with QEMU, QEMU `-icount`, and Renode on a quiet machine (the human, 2026-12-09): feature 3's runs were
+  at a load of 30 to 55; `./x bench-reference` runs once more on a quiet machine before the milestone merges into `main`,
+  and its numbers go into `bench/reference/reference.json`.
 - How changed code is reported and what it invalidates (the human, 2026-12-03): settled by memory-access's feature 14
   ([code-tracking.md](../memory-access/code-tracking.md)).
 - How a peripheral sets an earlier deadline from an access (the human, 2026-12-03). Until then a load or store answers as

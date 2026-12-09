@@ -9,8 +9,8 @@
 //!   └── exit reason ◄── entry stub ──► block ──► chained blocks ──► exit stub
 //! ```
 //!
-//! A run enters the generated code from Rust and returns at a stop, a raise, a fault, or an exit only Rust can take:
-//! a direct exit at its first use, which Rust patches to its target, an indirect exit the table misses, which
+//! A run enters the generated code from Rust and returns at a stop, a fault, or an exit only Rust can take:
+//! a direct exit or a raise at its first use, which Rust patches to its target, an indirect exit the table misses, which
 //! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust runs on in the block's stepping
 //! version, compiled there and chained to by a patch of the block's check: the version leaves at the instruction
 //! boundary where the deadline falls, and a run that starts at a boundary enters it there, by a table of the boundaries
@@ -20,7 +20,7 @@
 //! A run takes a [`sim::Budget`], its start instant, the clock, and the cycles it may spend, counts its own cycles from
 //! 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
 //! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
-//! state, a raise, a fault, a breakpoint, or a changed state, the engine asks the ISA ([`sim::Translate::execution`]):
+//! state, a fault or a changed state, the engine asks the ISA ([`sim::Translate::execution`]):
 //! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run.
 //!
 //! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
@@ -503,6 +503,7 @@ impl<I: Translate> Engine<I> {
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
             access: self.chipset.access.clone(),
+            rare: native::rare::<I>(),
             changed_exit: native::EXIT,
             reads_change: self.chipset.reads_change,
             word: native::WORD,
@@ -821,15 +822,14 @@ impl<I: Translate> Engine<I> {
         }
     }
 
-    /// How the run goes on after an exit for `reason` that needs no block: a raise, a fault, a breakpoint, and a changed
-    /// state as the ISA says, after it resolves the fault or the breakpoint; the end of the run, its budget spent, at a
+    /// How the run goes on after an exit for `reason` that needs no block: a fault and a changed
+    /// state as the ISA says, after it writes the fault; the end of the run, its budget spent, at a
     /// stepping version's boundary; `None` for a lookup and for a change of translated code, after which the run goes
     /// on, to the key check, while there is time.
     fn ended(&mut self, isa: &mut I, reason: ExitReason) -> Option<End<I>> {
         match reason {
             ExitReason::Fault => isa.fault(self.stack.context().fault),
-            ExitReason::Breakpoint => isa.breakpoint(),
-            ExitReason::Raise | ExitReason::State => {}
+            ExitReason::State => {}
             ExitReason::Step => return Some(CoreState::Running),
             ExitReason::Lookup
             | ExitReason::Unchained

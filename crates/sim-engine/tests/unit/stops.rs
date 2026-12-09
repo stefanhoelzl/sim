@@ -10,7 +10,7 @@ mod flags;
 mod repeated;
 mod stepping;
 
-use crate::{Timed, faulted, raised};
+use crate::Timed;
 use core::any::Any;
 use core::cell::RefCell;
 use sim::CoreState;
@@ -21,11 +21,11 @@ use sim::time::{CycleAt, Cycles1};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Stop};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits};
 use sim_test_support::allocations;
 
 use crate::{
-    ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, chip_of, isa, run, timed_on,
+    ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, TAKEN, chip_of, isa, run, timed_on,
 };
 
 /// The flash of the stop tests' chip: room for their longest program.
@@ -373,14 +373,24 @@ fn a_block_with_accesses_beside_the_ram_and_the_flash_stops_at_each_of_its_bound
     check(&core(&program, &regs), 1 + 3 + 1 + 4 + 50 + 3 + 2);
 }
 
-/// The fault of `LDR r1, [r2]` (T1, §C2.4.78) at `pc`, r2 unmapped.
-fn unmapped(pc: u32) -> End {
+/// The end of a run whose deadline falls before the fault of `LDR r1, [r2]` at `pc`, r2 unmapped, is taken by `core`:
+/// the run goes on to the first boundary at or after the deadline, the handler's after the entry, of 50 cycles
+/// [DDI0553 rB.z §E2.1.122 p.1973-1974]; its frame's return address `pc`, PRECISERR and BFARVALID [§D1.2.7 p.1469].
+fn entered(core: &Timed<Small>, pc: u32) -> End {
+    let hard_fault = crate::handler(crate::vectors(SMALL_CODE), crate::HARD_FAULT);
+    assert_eq!(core.state().pc, hard_fault);
+    assert_eq!((core.frame()[6], core.state().cfsr), (pc, 1 << 9 | 1 << 15));
+    CoreState::Running
+}
+
+/// The fault of `LDR r1, [r2]` (T1, §C2.4.78) at `pc`, r2 unmapped, taken by `core`: halted at its handler.
+fn unmapped(core: &Timed<Small>, pc: u32) -> End {
     let fault = Fault {
         kind: FaultKind::Bus,
         addr: UNMAPPED,
         access: AccessKind::Read,
     };
-    faulted(pc, fault)
+    core.faulted(pc, fault)
 }
 
 #[test]
@@ -400,7 +410,10 @@ fn a_patched_run_that_faults_leaves_the_block_as_it_was() {
     let mut start = core(&program, &[(access!(r[2]), UNMAPPED)]);
     let mut translator = Translator::new().expect("the translator builds");
     let (end, faulted) = run_from(&mut translator, &start, 5);
-    assert_eq!((end, faulted.now()), (unmapped(CODE + 2), CycleAt::new(1)));
+    assert_eq!(
+        (end, faulted.now()),
+        (entered(&faulted, CODE + 2), CycleAt::new(1 + 50))
+    );
     // The same block with the address in the RAM stops there, then runs on to its end.
     start.state_mut().r[2] = RAM;
     let expected = at_cap_1(&start, 7);
@@ -504,14 +517,18 @@ fn check_after_stop((stopping, skipped): (u16, u32)) {
         let mut translator =
             with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
         let (end, mut stopped) = run_from(&mut translator, &start, 1000);
-        assert!(
-            end == unmapped(CODE + 4)
-                || end == raised(Exception::UndefInstr, CODE + 4)
-                || end == raised(Exception::Svc, CODE + 6),
-            "{end:?}"
-        );
-        stopped.state_mut().pc += skipped;
-        stopped.state_mut().exception = 0;
+        // The fault or the raise taken, its handler's BKPT halts: its return address the LDR's or the UDF's, or the next
+        // instruction's for SVC [DDI0553 rB.z §B3.18 p.105].
+        let (cause, at) = match stopping {
+            0x6811 => (Exception::PreciseBusError, CODE + 4),
+            0xDE00 => (Exception::UndefInstr, CODE + 4),
+            _ => (Exception::Svc, CODE + 6),
+        };
+        assert_eq!(end, stopped.took(cause, at), "{end:?}");
+        // The handler returns past the instruction: Thread mode, the stack and the pc as before the entry.
+        let s = stopped.state_mut();
+        (s.pc, s.ipsr, s.active, s.sp) = (at + skipped, 0, 0, start.state().sp);
+        (s.execution_state, s.t, s.lr) = (0, 1, start.state().lr);
         assert_eq!(stopped.state().pc, CODE + 6);
         check(&stopped, stopped.now().get() + 5);
     }
@@ -578,18 +595,14 @@ fn check_unmapped_target(program: &[u16]) {
     let start = core(program, &[(access!(r[0]), UNMAPPED + 1)]);
     let mut translator = Translator::new().expect("the translator builds");
     let (end, mut ours) = run_from(&mut translator, &start, 1);
+    let target = ours.state().pc;
     assert_eq!((end, ours.now()), (CoreState::Running, CycleAt::new(120)));
+    // The fetch's fault is taken in the next run, which ends at the first boundary at or after its deadline: the
+    // handler's, after the entry [DDI0553 rB.z §E2.1.122 p.1973-1974], its return address the target.
     let end = run(&mut translator, &mut ours, 121);
-    assert!(
-        matches!(
-            end,
-            CoreState::Stopped {
-                stop: Stop::Exception(_),
-                ..
-            }
-        ),
-        "{end:?}"
-    );
+    let hard_fault = crate::handler(crate::vectors(SMALL_CODE), crate::HARD_FAULT);
+    assert_eq!((end, ours.state().pc), (CoreState::Running, hard_fault));
+    assert_eq!((ours.frame()[6], ours.state().cfsr), (target, 1 << 8));
     check(&start, 130);
 }
 
@@ -699,7 +712,10 @@ fn a_run_to_the_last_cycle_ends_at_its_fault() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x3001, 0x6811], &[(access!(r[2]), UNMAPPED)]);
     let end = run(&mut translator, &mut core, u64::MAX);
-    assert_eq!((end, core.now()), (unmapped(CODE + 2), CycleAt::new(1)));
+    assert_eq!(
+        (end, core.now()),
+        (unmapped(&core, CODE + 2), CycleAt::new(1 + TAKEN))
+    );
 }
 
 /// ADDS r0, #1, whose flags nobody reads; 46 times `filler`, of 32 bits and a cycle each, which writes no flag; CMP r0, #0;
@@ -830,6 +846,12 @@ fn boundaries_that_fill_their_room_flush_the_arena() {
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut core = crate::timed(&program, &[]);
+    // The program fills the flash: its NOPs in place of the vector table, since it takes no exception.
+    let bytes: Vec<u8> = program.iter().flat_map(|h| h.to_le_bytes()).collect();
+    core.bus_mut()
+        .view_mut(CODE)
+        .expect("the flash has a view")
+        .copy_from_slice(&bytes);
     for k in 0..=682 {
         let deadline = 48 * 50 * k + 50;
         assert_eq!(
@@ -1022,10 +1044,10 @@ fn a_resume_with_a_deadline_at_the_last_cycle_runs_the_rest_of_the_block() {
         for now in [0, first] {
             stopped.now = now;
             for _ in 0..10 {
-                // The rest of the first block, 3 - first and B's 120, then 30 ADDS.
+                // The rest of the first block, 3 - first and B's 120, then 30 ADDS; then the fault taken.
                 let (end, ours) = run_from(&mut translator, &stopped, u64::MAX);
-                assert_eq!(end, unmapped(CODE + 68), "from {first}");
-                assert_eq!(ours.now().get(), now + (3 - first) + 120 + 30);
+                assert_eq!(end, unmapped(&ours, CODE + 68), "from {first}");
+                assert_eq!(ours.now().get(), now + (3 - first) + 120 + 30 + TAKEN);
                 assert_eq!(
                     (ours.state().r[0], ours.state().r[1], ours.state().r[3]),
                     (1, 1, 30)

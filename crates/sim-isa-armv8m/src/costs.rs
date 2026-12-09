@@ -54,12 +54,16 @@ pub enum CostClass {
     Wait,
     /// `SVC`, `BKPT`, `UDF`, and every instruction that raises UNDEFINSTR, NOCP, or INVSTATE.
     Exception,
+    /// Taking an exception: its frame stacked, its vector read, and the jump to its handler, the exception block's.
+    ExceptionEntry,
+    /// Returning from an exception: its frame unstacked and the jump back, the return block's.
+    ExceptionReturn,
     /// The pipeline refill after a taken branch or a write of the pc, charged on top of the instruction's class.
     Refill,
 }
 
 /// The classes without a register count, in table order: the table's one statement of their order.
-const FIXED: [CostClass; 20] = [
+const FIXED: [CostClass; 22] = [
     CostClass::Alu,
     CostClass::Multiply,
     CostClass::MultiplyAccumulate,
@@ -79,6 +83,8 @@ const FIXED: [CostClass; 20] = [
     CostClass::Hint,
     CostClass::Wait,
     CostClass::Exception,
+    CostClass::ExceptionEntry,
+    CostClass::ExceptionReturn,
     CostClass::Refill,
 ];
 /// The most registers of a load or store multiple: the bits of a register list.
