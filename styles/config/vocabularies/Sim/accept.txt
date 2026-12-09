@@ -130,6 +130,7 @@ MPU
 MSIS
 MSR
 MXCSR
+Memcheck
 Miri
 NMI
 NOCP
@@ -316,6 +317,7 @@ liveness
 lockfile
 lookups
 loopback
+memcheck
 memoization
 memoized
 memoizes

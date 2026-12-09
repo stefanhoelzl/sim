@@ -76,8 +76,8 @@ workspace that the change against `main` can't reach; `./x gate --full` runs eve
   every 2 ms. A thread other than the main thread and the watchdog's at 300 ms of CPU or 30 s of wall time gets a
   signal, whose handler writes the thread's name, the test's, to the standard error and aborts the binary; a thread
   a test starts meets the same limits on its own. Where `SIM_WATCHDOG_MARKS` names a directory, each binary leaves
-  its mark there, and the gate fails a unit-test binary without one. Where `SIM_WATCHDOG_MEMCHECK` is set, which only
-  `./x memcheck` sets, the limits don't apply ([Memcheck](#memcheck)). The compile and benchmark binaries don't link
+  its mark there, and the gate fails a unit-test binary without one. Where the environment holds `SIM_WATCHDOG_MEMCHECK`,
+  which only `./x memcheck` sets, the limits don't apply ([Memcheck](#memcheck)). The compile and benchmark binaries don't link
   it; the gate bounds each to 180 s of wall time.
 - The JIT backend and generated code are also covered by differential (ISA) tests and the cut tests.
 - The cut tests of `sim-engine` (`tests/cuts/`) run every encoding of the decode tables in the rows of a covering
@@ -199,14 +199,14 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   once as cargo has build jobs, `CARGO_BUILD_JOBS` where it is set, else every core.
 - Under memcheck a program runs about 20 to 30 times slower (Valgrind User Manual, Quick Start Guide, section 3), so
   the command sets `SIM_WATCHDOG_MEMCHECK` in its runs' environment, and the watchdog then holds no limit. A wall time
-  of 300 s per test catches a hang in its place: a unit test takes at most 300 ms of CPU natively, so at most about
-  15 s under memcheck by an estimate of 50 times, the manual's figure with a margin; 300 s leaves 20 times that for
-  valgrind's start and a loaded machine. The command kills a run past it by its process group.
+  of 300 s per test catches a hang in its place: a unit test takes at most 300 ms of CPU without valgrind, so at most
+  about 15 s under memcheck by an estimate of 50 times, the manual's figure with a margin; 300 s leaves 20 times that
+  for valgrind's start and a loaded machine. The command kills a run past it by its process group.
 - `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
   check's included, run without the limits.
 - Output: per test that doesn't pass, its package, its test target, its name, and its first error, valgrind's first
   error or the test's panic, after the name of the signal where one ended it (a fatal signal of the test, which
-  valgrind passes on, or an out-of-memory kill); the full logs in `target/memcheck-logs/`, a file per test named after
+  valgrind passes on, or the kernel's SIGKILL when memory runs out); the full logs in `target/memcheck-logs/`, a file per test named after
   its package, target, and name; a last line with the counts of passed tests, tests with errors, failed tests, tests
   killed by a signal, and timed-out tests. It exits with 1 when a test didn't pass.
 
