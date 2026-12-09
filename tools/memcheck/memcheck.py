@@ -201,11 +201,19 @@ def build(packages):
     return binaries(out) if code == 0 else None
 
 
-def run_build(argv, env):
-    """(exit code, standard output) of the build ARGV in ROOT with ENV, its standard error passed through."""
-    r = subprocess.run(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-                       timeout=BUILD_TIMEOUT)
-    return r.returncode, r.stdout
+def run_build(argv, env, timeout=BUILD_TIMEOUT):
+    """(exit code, standard output) of the build ARGV in ROOT with ENV, its standard error passed through. It runs in a
+    session of its own: past TIMEOUT seconds its process group (cargo, rustc, the linkers) is killed, and
+    TimeoutExpired raised."""
+    proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise subprocess.TimeoutExpired(argv, timeout) from None
+    return proc.returncode, out
 
 
 def listed(executable):
