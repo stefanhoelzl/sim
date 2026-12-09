@@ -50,7 +50,7 @@ evidence behind it is in [the facts about the process](facts.md).
 | Role | Does |
 |---|---|
 | human | agrees each design note's public API and architecture choices; decides separate CodeHydra workspaces; approves each merge into `main` |
-| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, ships the milestone through `/ship`, which merges into `main` on the human's approval |
+| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, removes the feature's worktrees, ships the milestone through `/ship`, which merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
 | reviewer | read-only and fresh: the milestone read, the design read, and the diff read (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
@@ -78,6 +78,9 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
    The author fixes; the lead checks each fix against its finding. There is no re-read.
 6. **One commit:** the lead squashes the feature onto the milestone branch. A conflict means a rebase and
    `./x gate` again.
+7. **Clean up:** the lead removes every worktree the feature's agents used (draft, spike, author, reviewers), with
+   its build directory, and deletes their branches once the squash holds them. Evidence a note or spike report cites
+   is committed with it first; nothing a doc cites lives only in a worktree.
 
 ## Commit messages
 Every commit on a milestone branch follows [Conventional Commits](https://www.conventionalcommits.org/):
