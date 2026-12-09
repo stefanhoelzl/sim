@@ -12,11 +12,11 @@ test whose name contains a FILTER (every test without one) runs alone, `<binary>
 VALGRIND_OPTS in the package's directory, as cargo runs it, with SWITCH set: the watchdog of sim-test-support then
 holds no limit, since under valgrind a test takes many times its CPU (TIMEOUT). TIMEOUT bounds each run's wall time in
 its place; a run past it is killed by its process group. `jobs()` runs go at once. A run's output, its own and
-valgrind's, goes to target/memcheck-logs/<binary>.<test>.log.
+valgrind's, goes to target/memcheck-logs/<package>.<target>.<test>.log (log_name).
 
 The first line names the count of tests, binaries, and jobs, and the timeout. Each test that doesn't pass gets a line,
-`ERROR`, `FAIL`, `SIGNAL`, or `TIMEOUT` and its binary and name, then its first error (first_error), after the name
-of the signal that ended it for `SIGNAL`. The last line counts the passed tests, those with errors, the failed ones,
+`ERROR`, `FAIL`, `SIGNAL`, or `TIMEOUT` and its package, target, and name, then its first error (first_error),
+after the name of the signal that ended it for `SIGNAL`. The last line counts the passed tests, those with errors, the failed ones,
 those killed by a signal, and the timed-out ones, and the runs' wall time. Exit 1 when any test didn't pass. Standard
 library only."""
 import concurrent.futures, json, os, pathlib, re, shutil, signal, subprocess, sys, time, tomllib
@@ -98,7 +98,8 @@ def parse_args(argv):
 
 
 def binaries(messages):
-    """[(target name, executable, package directory)] of the test artifacts among cargo's JSON MESSAGES (lines)."""
+    """[(package, target name, executable, package directory)] of the test artifacts among cargo's JSON MESSAGES
+    (lines); the package's name from its manifest, since several packages have a target of one name."""
     out = []
     for line in messages.splitlines():
         try:
@@ -106,7 +107,9 @@ def binaries(messages):
         except ValueError:
             continue
         if m.get("reason") == "compiler-artifact" and m.get("profile", {}).get("test") and m.get("executable"):
-            out.append((m["target"]["name"], m["executable"], str(pathlib.Path(m["manifest_path"]).parent)))
+            manifest = pathlib.Path(m["manifest_path"])
+            package = tomllib.loads(manifest.read_text())["package"]["name"]
+            out.append((package, m["target"]["name"], m["executable"], str(manifest.parent)))
     return out
 
 
@@ -184,15 +187,25 @@ def run_one(argv, cwd, env, log, timeout):
     return outcome(code), lines or [f"exit {code}"]
 
 
+def log_name(package, target, test):
+    """The file name of the log of TEST of the test target TARGET of PACKAGE."""
+    return f"{package}.{target}.{test.replace('::', '.')}.log"
+
+
 def build(packages):
-    """[(target name, executable, package directory)] of the test binaries of PACKAGES, built; None on a failed build,
+    """[(package, target name, executable, package directory)] of the test binaries of PACKAGES, built; None on a failed build,
     whose output went to the standard error."""
     argv = ["cargo", "test", "--locked", *[a for p in packages for a in ("-p", p)], "--tests", "--no-run",
             "--message-format", "json-render-diagnostics"]
-    env = {k: v for k, v in os.environ.items() if k != SWITCH}
+    code, out = run_build(argv, {k: v for k, v in os.environ.items() if k != SWITCH})
+    return binaries(out) if code == 0 else None
+
+
+def run_build(argv, env):
+    """(exit code, standard output) of the build ARGV in ROOT with ENV, its standard error passed through."""
     r = subprocess.run(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
                        timeout=BUILD_TIMEOUT)
-    return binaries(r.stdout) if r.returncode == 0 else None
+    return r.returncode, r.stdout
 
 
 def listed(executable):
@@ -219,7 +232,8 @@ def main(argv):
         if built is None:
             print("memcheck: the build failed", file=sys.stderr)
             return 1
-        runs = [(target, exe, cwd, name) for target, exe, cwd in built for name in selected(listed(exe), filters)]
+        runs = [(package, target, exe, cwd, name) for package, target, exe, cwd in built
+                for name in selected(listed(exe), filters)]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         print(f"memcheck: {e}", file=sys.stderr)
         return 1
@@ -232,10 +246,10 @@ def main(argv):
           f"{TIMEOUT} s each; logs: {LOGS.relative_to(ROOT)}/", flush=True)
     start = time.monotonic()
 
-    def one(target, exe, cwd, name):
+    def one(package, target, exe, cwd, name):
         env = {**os.environ, SWITCH: "1", "CARGO_MANIFEST_DIR": cwd}
         argv = [valgrind, *VALGRIND_OPTS, exe, "--exact", name, "--test-threads=1"]
-        return run_one(argv, cwd, env, LOGS / f"{target}.{name.replace('::', '.')}.log", TIMEOUT)
+        return run_one(argv, cwd, env, LOGS / log_name(package, target, name), TIMEOUT)
 
     counts = dict.fromkeys(("pass", "error", "fail", "signal", "timeout"), 0)
     with concurrent.futures.ThreadPoolExecutor(jobs()) as pool:
@@ -244,10 +258,12 @@ def main(argv):
             kind, lines = future.result()
             counts[kind] += 1
             if kind != "pass":
-                target, _, _, name = futures[future]
-                print("\n".join([f"{kind.upper()} {target} {name}", *(f"  {line}" for line in lines)]), flush=True)
+                package, target, _, _, name = futures[future]
+                print("\n".join([f"{kind.upper()} {package} {target} {name}", *(f"  {line}" for line in lines)]),
+                      flush=True)
     print(f"memcheck: {counts['pass']} passed, {counts['error']} with errors, {counts['fail']} failed, "
-          f"{counts['signal']} killed by a signal, {counts['timeout']} timed out, of {len(runs)} in {time.monotonic() - start:.0f} s", flush=True)
+          f"{counts['signal']} killed by a signal, {counts['timeout']} timed out, of {len(runs)} in "
+          f"{time.monotonic() - start:.0f} s", flush=True)
     return 0 if counts["pass"] == len(runs) else 1
 
 
