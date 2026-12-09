@@ -26,6 +26,13 @@ and `./x perf`.
    - `./x perf report -i target/tmp/perf.data --stdio`, or `./x perf annotate -i target/tmp/perf.data --stdio SYMBOL`.
 
    Use release or profile binaries with debug info.
+
+   Instruction counts can't see the host's micro-architecture. When runs of one binary split into fast and slow, or
+   wall time moves while instructions don't, compare a fast run's counters with a slow run's: on AMD Zen 4
+   `bp_de_redirect:u` (decoder redirects: stale branch targets), `op_cache_hit_miss.op_cache_miss:u`, and the
+   mispredicts. Callgrind's branch model can't show these: it treats direct jumps as always predicted and runs the
+   same way every time. Two causes found so far: the context's words far from the stack (memory-access feature 18) and
+   a chained exit's jump retargeted after the host ran it (feature 19).
 5. Form a hypothesis, make the smallest change, and measure the counters and instruction counts again. Change one
    thing at a time.
 6. Measure wall clock last: interleaved A/B runs against the base, the median, and runs made under high load
