@@ -128,7 +128,7 @@ Tests and coverage: see [testing](testing.md).
 - Named exception: valgrind's client request, one `asm!` block in the engine's unsafe module (`client_request`), the
   instruction sequence of valgrind.h for amd64. Valgrind's interface for a JIT is that sequence, which only inline
   assembly emits; the engine discards valgrind's translations of every range of code it writes through it, and
-  natively the sequence changes nothing. `./x memcheck` runs it.
+  outside valgrind the sequence changes nothing. `./x memcheck` runs it.
 - Named exception: the one `unsafe impl GlobalAlloc` of the test-only crate `sim-test-support`, the counting allocator
   of the allocation tests, which only forwards each method to `System`.
 - Named exception: the unit tests' watchdog of `sim-test-support` (testing.md, "Unit tests"), Linux only: its signal
