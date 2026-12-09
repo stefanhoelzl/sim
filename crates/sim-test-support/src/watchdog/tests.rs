@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::hint::black_box;
 use std::io::Read as _;
@@ -9,7 +10,8 @@ use std::time::Duration;
 
 use super::message::{self, CAPACITY};
 use super::{
-    LIMITS, Limits, MARKS, Over, Reading, Stat, mark, parse_stat, prepare, report, step, write_all,
+    LIFTED, LIMITS, Limits, MARKS, MEMCHECK, Over, Reading, Stat, limits, mark, parse_stat,
+    prepare, report, step, watch, write_all,
 };
 
 /// An empty directory of the test `name` of this process, below the workspace's `target/`.
@@ -43,6 +45,18 @@ fn the_limits_are_300_ms_of_cpu_and_30_s_of_wall_time() {
             wall: Duration::from_secs(30),
         }
     );
+}
+
+#[test]
+fn the_limits_hold_unless_the_memcheck_switch_is_set() {
+    assert_eq!(limits(None), Some(LIMITS));
+    assert_eq!(limits(Some(OsStr::new("1"))), None);
+    assert_eq!(limits(Some(OsStr::new(""))), None);
+}
+
+#[test]
+fn a_watch_without_limits_returns() {
+    watch(1, 2, None);
 }
 
 #[test]
@@ -146,8 +160,10 @@ fn the_mark_is_the_binarys_file_name_in_the_marks_directory() {
     fs::remove_dir_all(&dir).expect("the scratch directory is removed");
 }
 
+/// Under `./x memcheck` the watch thread ends at once, so this binary has none.
 #[test]
 fn the_watchdog_runs_in_this_binary() {
+    let limited = limits(std::env::var_os(MEMCHECK).as_deref()).is_some();
     // The thread names itself once it runs, which can be after this test starts: it has a second to.
     let names = || -> Vec<String> {
         fs::read_dir("/proc/self/task")
@@ -162,7 +178,7 @@ fn the_watchdog_runs_in_this_binary() {
         std::thread::sleep(Duration::from_millis(10));
         has_watchdog(&names())
     });
-    assert!(found, "{:?}", names());
+    assert_eq!(found, limited, "{:?}", names());
 }
 
 /// The calling thread's CPU time, to the nanosecond: the first field of its `schedstat`.
@@ -189,27 +205,48 @@ fn a_test_of_350_ms_of_cpu_with_a_long_name() {
     }
 }
 
-/// This binary, run again on the test above: it aborts, and its standard error names the test in full.
-#[test]
-fn a_test_past_300_ms_of_cpu_aborts_its_binary_with_its_full_name() {
-    let name = "watchdog::tests::a_test_of_350_ms_of_cpu_with_a_long_name";
-    let output = Command::new(std::env::current_exe().expect("the test binary has a path"))
+/// The name of the test above.
+const OVER: &str = "watchdog::tests::a_test_of_350_ms_of_cpu_with_a_long_name";
+
+/// This binary, run again on the test above, with `SIM_WATCHDOG_MEMCHECK` set to `memcheck` or not set.
+fn rerun(memcheck: Option<&str>) -> std::process::Output {
+    let mut command = Command::new(std::env::current_exe().expect("the test binary has a path"));
+    command
         .args([
             "--ignored",
             "--exact",
-            name,
+            OVER,
             "--test-threads=1",
             "--nocapture",
         ])
         .env_remove(MARKS)
-        .output()
-        .expect("the test binary runs again");
+        .env_remove(MEMCHECK);
+    if let Some(value) = memcheck {
+        command.env(MEMCHECK, value);
+    }
+    command.output().expect("the test binary runs again")
+}
+
+/// The re-run aborts, and its standard error names the test in full.
+#[test]
+fn a_test_past_300_ms_of_cpu_aborts_its_binary_with_its_full_name() {
+    let name = OVER;
+    let output = rerun(None);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.signal(), Some(libc::SIGABRT), "{stderr}");
     assert!(
         stderr.contains(&format!("the test `{name}` passed its 300 ms of CPU")),
         "{stderr}"
     );
+}
+
+/// With `SIM_WATCHDOG_MEMCHECK` set, the re-run passes past 300 ms of CPU, and its standard error says why.
+#[test]
+fn the_memcheck_switch_lifts_the_limit() {
+    let output = rerun(Some("1"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains(LIFTED), "{stderr}");
 }
 
 #[test]
