@@ -5,8 +5,8 @@
 
 `cargo test --tests --no-run` builds the test binaries of the packages in the normal test build, without coverage
 instrumentation. The packages by default are the crates whose lint policy allows `unsafe` (unsafe_crates): every
-member of the root workspace whose crate root or `[lints]` doesn't forbid `unsafe_code`, so a crate that comes to
-allow it joins. Generated code runs only through their `unsafe` entry, and Rust's checks cover neither it nor that
+member of the root workspace whose `[lints]` don't forbid `unsafe_code`, nor each of its crate roots (its library's
+and its binaries'), so a crate that comes to allow it joins. Generated code runs only through their `unsafe` entry, and Rust's checks cover neither it nor that
 code, so their tests are memcheck's scope. Each binary lists its tests (`--list`, its ignored ones left out), and a
 test whose name contains a FILTER (every test without one) runs alone, `<binary> --exact <test>`, under valgrind with
 VALGRIND_OPTS in the package's directory, as cargo runs it, with SWITCH set: the watchdog of sim-test-support then
@@ -22,11 +22,9 @@ library only."""
 import concurrent.futures, json, os, pathlib, re, shutil, signal, subprocess, sys, time, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/gate"))
-import workspace  # noqa: E402
-
 LOGS = ROOT / "target/memcheck-logs"
 FORBID = re.compile(r"^\s*#!\[forbid\([^)]*\bunsafe_code\b", re.M)  # a crate root's `#![forbid(unsafe_code)]`
+NOT_PACKAGE_CODE = {"test", "bench", "example", "custom-build"}  # `cargo metadata`'s target kinds left out
 # The variable that lifts the watchdog's limits (crates/sim-test-support/src/watchdog.rs). Set here, in the runs'
 # environment only; `x` clears it for every command, so no other test run can have it.
 SWITCH = "SIM_WATCHDOG_MEMCHECK"
@@ -57,23 +55,30 @@ def lint_level(value):
     return value.get("level") if isinstance(value, dict) else value
 
 
-def forbids_unsafe(crate_dir, workspace_level):
-    """Whether the crate in CRATE_DIR forbids `unsafe_code`: by its crate root's `#![forbid(...)]` (its `[lib]` path,
-    else src/lib.rs, else src/main.rs), or by its `[lints]`, its own or the workspace's (WORKSPACE_LEVEL)."""
-    manifest = tomllib.loads((crate_dir / "Cargo.toml").read_text())
+def forbids_unsafe(manifest, workspace_level, roots):
+    """Whether a package forbids `unsafe_code`: by its `[lints]` (its MANIFEST's table), its own or the workspace's
+    (WORKSPACE_LEVEL), or by a `#![forbid(...)]` in each of its crate roots, ROOTS, the texts of its targets' roots."""
     lints = manifest.get("lints", {})
     level = workspace_level if lints.get("workspace") else lint_level(lints.get("rust", {}).get("unsafe_code"))
-    roots = [crate_dir / p for p in (manifest.get("lib", {}).get("path"), "src/lib.rs", "src/main.rs") if p]
-    root = next((r for r in roots if r.is_file()), None)
-    return level == "forbid" or bool(root and FORBID.search(root.read_text()))
+    return level == "forbid" or bool(roots) and all(FORBID.search(text) for text in roots)
 
 
 def unsafe_crates(root):
-    """The members of the Cargo workspace at ROOT whose lint policy allows `unsafe` (forbids_unsafe), sorted."""
+    """The members of the Cargo workspace at ROOT whose lint policy allows `unsafe` (forbids_unsafe), sorted. Their
+    targets come from `cargo metadata`; the roots of the test, bench, example, and build-script targets don't count,
+    since their code isn't the package's."""
     table = tomllib.loads((root / "Cargo.toml").read_text())
     level = lint_level(table.get("workspace", {}).get("lints", {}).get("rust", {}).get("unsafe_code"))
-    members = workspace.load(root, "").members
-    return sorted(name for name, d in members.items() if not forbids_unsafe(root / d, level))
+    out = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=root,
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=True).stdout
+    names = []
+    for package in json.loads(out)["packages"]:
+        manifest = tomllib.loads(pathlib.Path(package["manifest_path"]).read_text())
+        roots = [pathlib.Path(t["src_path"]).read_text() for t in package["targets"]
+                 if not set(t["kind"]) & NOT_PACKAGE_CODE]
+        if not forbids_unsafe(manifest, level, roots):
+            names.append(package["name"])
+    return sorted(names)
 
 
 def parse_args(argv):
@@ -215,7 +220,7 @@ def main(argv):
             print("memcheck: the build failed", file=sys.stderr)
             return 1
         runs = [(target, exe, cwd, name) for target, exe, cwd in built for name in selected(listed(exe), filters)]
-    except (OSError, subprocess.SubprocessError, tomllib.TOMLDecodeError, workspace.WorkspaceError) as e:
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         print(f"memcheck: {e}", file=sys.stderr)
         return 1
     if not runs:

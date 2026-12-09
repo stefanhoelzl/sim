@@ -189,7 +189,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 A design note that changes `unsafe` code may ask that the engine's tests pass under valgrind's memcheck; its author
 runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not a gate.
 - Scope: by default the tests of the crates whose lint policy allows `unsafe`, every member of the root workspace whose
-  crate root or `[lints]` doesn't forbid `unsafe_code`, so a crate that comes to allow it joins. Generated code runs
+  `[lints]` don't forbid `unsafe_code`, nor each of its crate roots, its library's and its binaries' (by
+  `cargo metadata`), so a crate that comes to allow it joins. Generated code runs
   only through their `unsafe` entry, and Rust's checks cover neither that code nor the entry, so their tests are the
   scope. `-p` names other packages; a FILTER narrows to the tests whose name contains it.
 - The command builds the test binaries in the normal test build, without coverage instrumentation, and runs each
