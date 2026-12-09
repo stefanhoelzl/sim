@@ -1,6 +1,6 @@
 """`./x memcheck`: a memcheck error, a failed test, or a hang counted as a pass, an ignored test run, or the watchdog's
 limits lifted outside its runs would each pass something wrong silently (tooling-guidelines.md)."""
-import contextlib, importlib.machinery, importlib.util, io, os, pathlib, shutil, subprocess, sys, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, pathlib, shutil, subprocess, sys, time, unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -183,40 +183,52 @@ class SwitchTest(unittest.TestCase):
             self.assertNotIn(memcheck.SWITCH, os.environ)
 
     def test_the_runs_set_the_switch_and_the_build_does_not(self):
-        calls = []
+        """main over two packages' `unit` targets, the build faked, run_one faked: the second's test has an error."""
+        shutil.rmtree(WORK, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, WORK, True)
+        builds, runs = [], {}
 
-        def fake_run(argv, **kwargs):
-            calls.append(("build", kwargs["env"]))
-            return mock.Mock(returncode=0, stdout=json_artifact())
+        def fake_build(argv, env):
+            builds.append(env)
+            return 0, artifacts({"sim-engine": "/t/unit-1", "sim": "/t/unit-2"})
 
         def fake_run_one(argv, cwd, env, log, timeout):
-            calls.append(("run", env))
+            runs[log.name] = env
+            package = pathlib.Path(cwd).name
             self.assertEqual(argv, ["/usr/bin/valgrind", "-q", "--tool=memcheck", "--smc-check=all",
-                                    "--error-exitcode=99", "--leak-check=no", "/t/unit-1", "--exact", "stops::a",
+                                    "--error-exitcode=99", "--leak-check=no",
+                                    {"sim-engine": "/t/unit-1", "sim": "/t/unit-2"}[package], "--exact", "stops::a",
                                     "--test-threads=1"])
-            self.assertEqual((cwd, timeout), ("/c/sim-engine", 300))
-            return "pass", []
+            self.assertEqual(timeout, 300)
+            return ("error", ["Invalid read of size 4"]) if package == "sim" else ("pass", [])
 
+        out = io.StringIO()
         with mock.patch.dict(os.environ, {memcheck.SWITCH: "1", "CARGO_BUILD_JOBS": "2"}), \
                 mock.patch.object(memcheck, "LOGS", WORK / "logs"), \
-                mock.patch.object(memcheck.subprocess, "run", fake_run), \
+                mock.patch.object(memcheck, "run_build", fake_build), \
                 mock.patch.object(memcheck, "listed", lambda exe: ["stops::a", "cuts::b"]), \
                 mock.patch.object(memcheck, "run_one", fake_run_one), \
                 mock.patch.object(memcheck.shutil, "which", lambda name: "/usr/bin/valgrind"), \
                 mock.patch.object(memcheck, "ROOT", WORK.parent), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(memcheck.main(["-p", "sim-engine", "stops::"]), 0)
-        shutil.rmtree(WORK, ignore_errors=True)
-        self.assertEqual([kind for kind, _ in calls], ["build", "run"])
-        self.assertNotIn(memcheck.SWITCH, calls[0][1])
-        self.assertEqual(calls[1][1][memcheck.SWITCH], "1")
+                contextlib.redirect_stdout(out):
+            self.assertEqual(memcheck.main(["-p", "sim-engine", "-p", "sim", "stops::"]), 1)
+        self.assertEqual(len(builds), 1)
+        self.assertNotIn(memcheck.SWITCH, builds[0])
+        self.assertEqual(sorted(runs), ["sim-engine.unit.stops.a.log", "sim.unit.stops.a.log"])
+        self.assertTrue(all(env[memcheck.SWITCH] == "1" for env in runs.values()))
+        self.assertIn("ERROR sim unit stops::a\n  Invalid read of size 4\n", out.getvalue())
 
 
-def json_artifact():
-    """cargo's message of one test binary."""
-    return ('{"reason":"compiler-artifact","profile":{"test":true},"executable":"/t/unit-1",'
-            '"target":{"name":"unit"},"manifest_path":"/c/sim-engine/Cargo.toml"}\n'
-            '{"reason":"build-finished","success":true}\n')
+def artifacts(executables):
+    """cargo's messages of the test binaries {package: executable}, each a target `unit` of a package in WORK."""
+    lines = []
+    for package, executable in executables.items():
+        manifest = WORK / package / "Cargo.toml"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(f'[package]\nname = "{package}"\n')
+        lines.append(json.dumps({"reason": "compiler-artifact", "profile": {"test": True}, "executable": executable,
+                                 "target": {"name": "unit"}, "manifest_path": str(manifest)}))
+    return "\n".join([*lines, '{"reason":"build-finished","success":true}']) + "\n"
 
 
 if __name__ == "__main__":
