@@ -11,7 +11,7 @@ are `sim-engine` and every package of the root workspace that depends on it (`de
 generated code, which runs only through sim-engine's entry. The other arguments, the FILTERs among them, go to
 nextest, which leaves out the ignored tests and reports the counts; its exit code is the command's. Standard library
 only, with the tool modules."""
-import json, os, pathlib, signal, subprocess, sys
+import json, os, pathlib, resource, signal, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -66,6 +66,9 @@ def main(argv):
         return 1
     env = {k: v for k, v in os.environ.items() if k != SWITCH} | {RUNNER: runner()}
     jobs = int(os.environ.get("CARGO_BUILD_JOBS") or os.cpu_count() or 1)
+    # No core files: valgrind writes a vgcore into the test's package directory, outside target/, where the core limit
+    # allows one.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     try:
         return subprocess.run(command(argv, packages, jobs), cwd=ROOT, env=env, stdin=subprocess.DEVNULL).returncode
     except OSError as e:
