@@ -102,9 +102,9 @@ def on_mains(root=pathlib.Path("/")):
 class Monitor:
     """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
     SMT siblings' busy time of CPUS (and records the other threads', less this process's own, as a share of them), the
-    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature. While a run
-    is watched, the first gate exceeded kills it (watch's KILL) and is its reason. PROBE, CLOCK, SLEEP: stand-ins of
-    probe, time.monotonic, time.sleep."""
+    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature.
+    While a run is watched, the first gate exceeded is its reason (measure, polling it, kills the run). PROBE, CLOCK,
+    SLEEP: stand-ins of probe, time.monotonic, time.sleep."""
 
     def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep, profile_quiet=True):
         self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
@@ -117,7 +117,7 @@ class Monitor:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.thread = None
-        self.kill = self.deadline = self.reason = self.seen = None
+        self.watching, self.deadline, self.reason, self.seen = False, None, None, None
         self.runs = 0  # the watched run of a sample
         self.timing = False  # from the go of the stop '1' (timed) to the end of the watch: the run's clock
 
@@ -147,7 +147,7 @@ class Monitor:
         if not (timing and self.timing):  # a probe that began before the go read the idle clock too
             s.clock = None  # before the window (a start, the pause) a CPU may idle: not the run's clock
         with self.lock:
-            s.watched = self.runs if self.kill is not None else None
+            s.watched = self.runs if self.watching else None
             self.samples.append(s)
             while self.samples[0].t < s.t - QUIET_S - WINDOW_S - 1:
                 self.samples.popleft()
@@ -156,7 +156,8 @@ class Monitor:
 
     def window(self, end):
         """{"mains" (False where a sample was off mains power), "other_threads_percent", "siblings_percent",
-        "temperature", "clock_mhz" (watched samples only, else None)} of the samples within WINDOW_S up to the sample END, or None where they span no time."""
+        "temperature", "clock_mhz" (watched samples only, else None)} of the samples within WINDOW_S up to the sample END,
+        or None where they span no time."""
         within = [s for s in self.samples if end.t - WINDOW_S - SAMPLE_S / 2 <= s.t <= end.t]
         first, dt = within[0], end.t - within[0].t
         if dt <= 0:
@@ -195,7 +196,7 @@ class Monitor:
         return None
 
     def check(self, s):
-        """The run's gates at the sample S (the lock held): the first exceeded kills the run; the extremes are seen."""
+        """The run's gates at the sample S (the lock held): the first exceeded is the reason; the extremes are seen."""
         if self.deadline is not None and s.t > self.deadline:
             self.reason = "the overall timeout"
         elif w := self.window(s):
@@ -205,8 +206,6 @@ class Monitor:
                 if w[k] is not None:
                     seen[k] = w[k] if seen.get(k) is None else pick(seen[k], w[k])
             self.reason = self.exceeded(w)
-        if self.reason is not None:
-            self.kill()
 
     def quiet(self):
         """Why the last QUIET_S are not quiet (mains power and the load gates in every window, the latest temperature
@@ -234,10 +233,10 @@ class Monitor:
             self.sleep(SAMPLE_S)
         return self.clock() - start
 
-    def watch(self, kill, deadline=None):
-        """Apply the run's gates from now on; the first exceeded calls KILL, as does DEADLINE (monotonic)."""
+    def watch(self, deadline=None):
+        """Apply the run's gates from now on; the first exceeded, or DEADLINE (monotonic), is the reason."""
         with self.lock:
-            self.kill, self.deadline, self.reason, self.seen = kill, deadline, None, {}
+            self.watching, self.deadline, self.reason, self.seen = True, deadline, None, {}
             self.runs += 1
             self.timing = False
 
@@ -250,8 +249,7 @@ class Monitor:
         """Ends the watch: (the reason the run was stopped or None, the extremes of its windows)."""
         with self.lock:
             found = self.reason, {k: round(v, 1) for k, v in (self.seen or {}).items()}
-            self.kill = self.deadline = None
-            self.timing = False
+            self.watching, self.deadline, self.timing = False, None, False
             return found
 
 
@@ -361,7 +359,8 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
     '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv of the simulator's pid, the
     text after which it starts). MONITOR (a started Monitor) watches the run up to the stop '2' and stops it at the
     first gate exceeded or at STOP_AT (monotonic): GateExceeded. RunFailed unless verdict() passes. Returns {"window_s",
-    "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature", "clock_mhz" (at its end), "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
+    "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature", "clock_mhz" (at its end),
+    "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
@@ -371,14 +370,9 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
     pin = ["taskset", "-c", ",".join(map(str, cpus))]
     procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0]}
     gated = None
-    lock = monitor.lock if monitor else contextlib.nullcontext()
 
-    def kill():
-        kill_groups(procs)
-
-    def polled(p):  # under the monitor's lock: a gate never kills a pid between its reaping and returncode
-        with lock:
-            return p.poll()
+    def alive():  # a gate's reason ends the run here, in the thread that also reaps: no kill of a reaped pid
+        return not (monitor and monitor.reason) and all(p.poll() is None for p in procs)
     try:
         with open(run_dir / "stdout.txt", "w") as so, open(run_dir / "log.txt", "w") as log:
             def popen(cmd, out, **kw):
@@ -387,19 +381,18 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 return procs[-1]
             proc = popen(argv, so, env=env)  # taskset execs the simulator: its pid is the process's
             if monitor:
-                monitor.watch(kill, stop_at)
+                monitor.watch(stop_at)
             if gdb:
                 deadline = time.monotonic() + START_TIMEOUT
                 while gdb[1] not in (run_dir / "stdout.txt").read_text(errors="replace"):
-                    if polled(proc) is not None or time.monotonic() > deadline:
+                    if not alive() or time.monotonic() > deadline:
                         break
                     time.sleep(0.05)
                 else:
                     popen(gdb[0](proc.pid), log)
             deadline = time.monotonic() + RUN_TIMEOUT
             while (not gdb or len(procs) > 1) and (not stops or stops[-1] not in "0f"):
-                byte = read_byte(fds["stop"], max(0.0, deadline - time.monotonic()),
-                                 lambda: all(polled(p) is None for p in procs))
+                byte = read_byte(fds["stop"], max(0.0, deadline - time.monotonic()), alive)
                 at = time.perf_counter()
                 if byte is None:
                     break
@@ -413,7 +406,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 elif stops[-1] == "2":
                     times["2"] = at
                     ticks["2"] = cpu_ticks()
-                    if monitor:  # the watch ends before the peak memory: a gate's kill is its reason, not a gone process
+                    if monitor:  # a gate at the window's end is a gate, before the peak memory is read
                         monitor.sample()  # the window's end: a run shorter than a sample has one
                         gated = monitor.unwatch()
                         if gated[0]:
@@ -422,7 +415,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                                   memory=peak_memory(proc.pid, benchmark))
                 os.write(fds["go"], b"g")
             if monitor and gated is None:
-                gated = monitor.unwatch()  # before the wait reaps: no gate kills a reaped pid
+                gated = monitor.unwatch()
             try:
                 proc.wait(timeout=ACK_TIMEOUT)
             except subprocess.TimeoutExpired:
@@ -431,8 +424,8 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
         blocked = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)  # no signal until every group is killed
         try:
             if monitor and gated is None:
-                gated = monitor.unwatch()  # before the waits: no gate kills a reaped pid
-            kill()
+                gated = monitor.unwatch()
+            kill_groups(procs)
             for p in procs:
                 p.wait()
             for fd in fds.values():
