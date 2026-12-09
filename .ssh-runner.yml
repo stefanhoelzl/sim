@@ -1,0 +1,17 @@
+name: ubuntu
+runs-on: ubuntu-24.04
+checkout: true
+steps:
+  - uses: astral-sh/setup-uv@v10.4.2
+  - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
+  - uses: actions/cache@v6.1.0
+    with:
+      path: |
+        ~/.cargo/registry
+        ~/.cargo/git
+        ~/.rustup/toolchains
+      key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      restore-keys: cargo-${{ runner.os }}-
+sync:
+  delete: true
+  exclude: [.git, target, hardware/fw/target, .cache, .claude/worktrees, __pycache__]
