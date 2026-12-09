@@ -53,7 +53,8 @@ stays for the stubs, without `ExecutableBuffer` in the arena. The `unsafe` stays
 - Every engine test, the ISA vectors, stored cycles, and no-allocation tests unchanged, but for
   `the_code_is_executable_and_never_writable_while_it_runs` (tests/unit/main.rs:562), `r-xp` becoming `r-xs`: the
   author drafts it, the lead commits it (the human).
-- Sanitizer: the engine's tests under valgrind's memcheck with `--smc-check=all`.
+- Sanitizer: the engine's tests under valgrind's memcheck with `--smc-check=all`, and the engine's discard of each
+  range it writes ([valgrind-discard.md](../memory-access/valgrind-discard.md)).
 - No test counts `mprotect`: a counter of calls the code doesn't hold can't fail. The report repeats the strace runs.
 
 ## Mechanisms
@@ -65,7 +66,11 @@ deny.toml:4-5, which says the other platforms type-check.
 ## Risks
 - **The profile:** valgrind's default `--smc-check=all-non-file` ignores changed code in a file-backed map, so
   overhead.py:45 and the profile-performance skill pass `--smc-check=all`; the author checks that callgrind's
-  per-address counts are still the arena's (overhead.py:341's assert), and reports the time it costs.
+  per-address counts are still the arena's (overhead.py:341's assert), and reports the time it costs. That check
+  compares a checksum, which can miss a change: a block written at a flushed block's address may sum as the old one
+  did, and valgrind then runs the old translation. The engine therefore discards each range it writes by valgrind's
+  client request ([valgrind-discard.md](../memory-access/valgrind-discard.md)), and `--smc-check=all` stays as the
+  backstop.
 - `CPUID` traps in a virtual machine, about a microsecond or more; there the gain may vanish.
 - Each arena page faults once per map; exhausted memory is a SIGBUS at a write; a forked child shares the code.
 - **A migration during a run on a host that returns by `ERETU`** (FRED; accepted by the human): `ERETU` orders
