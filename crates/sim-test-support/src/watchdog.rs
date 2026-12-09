@@ -14,6 +14,9 @@
 //!
 //! Where `SIM_WATCHDOG_MARKS` names a directory, the constructor writes an empty file named after the binary there:
 //! the gate fails a unit-test binary without its mark.
+//!
+//! Where `SIM_WATCHDOG_MEMCHECK` is set, the binary's tests have no limits ([`limits`]): the watch thread says so once
+//! on the standard error and ends. `./x memcheck` sets it, and only it (testing.md, "Memcheck").
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +33,11 @@ use std::time::Duration;
 
 /// The variable that names the directory of the marks.
 const MARKS: &str = "SIM_WATCHDOG_MARKS";
+/// The variable that lifts the limits, set by `./x memcheck` only.
+const MEMCHECK: &str = "SIM_WATCHDOG_MEMCHECK";
+/// The line the watch thread writes where [`MEMCHECK`] lifts the limits.
+const LIFTED: &str =
+    "sim-test-support watchdog: SIM_WATCHDOG_MEMCHECK is set: the tests run without limits";
 /// The interval between two reads.
 const POLL: Duration = Duration::from_millis(2);
 /// The milliseconds of a clock tick of `/proc/*/stat`: `USER_HZ` is 100 on every Linux architecture.
@@ -52,6 +60,11 @@ pub(crate) const LIMITS: Limits = Limits {
     cpu: Duration::from_millis(300),
     wall: Duration::from_secs(30),
 };
+
+/// The limits of this binary's tests: [`LIMITS`], none where `memcheck`, the value of [`MEMCHECK`], is set.
+pub(crate) fn limits(memcheck: Option<&OsStr>) -> Option<Limits> {
+    memcheck.is_none().then_some(LIMITS)
+}
 
 /// The limit a thread reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,13 +232,18 @@ fn threads() -> Vec<(i32, Stat)> {
         .collect()
 }
 
-/// Reads every thread every [`POLL`] and stops the first at a limit; `main` is the main thread, `own` the watchdog.
+/// Reads every thread every [`POLL`] and stops the first at a limit of `limits`; `main` is the main thread, `own` the
+/// watchdog. Without limits it writes [`LIFTED`] to the standard error and returns.
 #[expect(
     clippy::disallowed_types,
     reason = "the wall-time limit of a test is wall time: test support, not a model's time (coding-guidelines.md, \
               \"Determinism hygiene\")"
 )]
-fn watch(main: i32, own: i32) {
+fn watch(main: i32, own: i32, limits: Option<Limits>) {
+    let Some(limits) = limits else {
+        eprintln!("{LIFTED}");
+        return;
+    };
     let mut seen: BTreeMap<(i32, u64), std::time::Instant> = BTreeMap::new();
     loop {
         thread::sleep(POLL);
@@ -249,7 +267,7 @@ fn watch(main: i32, own: i32) {
                 wall: now.saturating_duration_since(*first),
             })
             .collect();
-        let found = step(&readings, [main, own], LIMITS);
+        let found = step(&readings, [main, own], limits);
         #[expect(
             clippy::option_map_unit_fn,
             reason = "`stop` doesn't return, and only a thread at a limit reaches it: an `if let` would add a region \
@@ -259,11 +277,12 @@ fn watch(main: i32, own: i32) {
     }
 }
 
-/// Marks the binary, installs the signal's handler, and starts the watch thread.
+/// Marks the binary, installs the signal's handler, and starts the watch thread with the binary's limits.
 fn start() {
     mark(std::env::var_os(MARKS).as_deref());
     install();
     let main = tid();
+    let limits = limits(std::env::var_os(MEMCHECK).as_deref());
     #[expect(
         clippy::expect_used,
         reason = "invariant-not-enforced: a test binary starts its threads (a test binary that can't start a thread \
@@ -271,7 +290,7 @@ fn start() {
     )]
     thread::Builder::new()
         .name("sim-watchdog".into())
-        .spawn(move || watch(main, tid()))
+        .spawn(move || watch(main, tid(), limits))
         .expect("the watchdog's thread");
 }
 
