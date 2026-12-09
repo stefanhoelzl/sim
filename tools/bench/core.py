@@ -168,10 +168,9 @@ class Monitor:
             return max(0.0, sum(end.ticks[c] - first.ticks[c] for c in group) - less) / hz / dt * 100
         others = set(end.ticks) - set(self.cpus) - self.siblings
         temperatures = [s.temperature for s in within if s.temperature is not None]
-        run = end.watched
+        run = end.watched  # in a run, its own samples: the clock from its go, the profile held from just before it
         clocks = [s.clock for s in within[1:] if run is not None and s.watched == run and s.clock is not None]
         mains = [s.mains for s in within if s.mains is not None]
-        run = end.watched  # in a run, its own samples: the profile is held from just before it
         other = [s.profile for s in within if s.profile not in (None, PROFILE) and (run is None or s.watched == run)]
         return {"mains": all(mains) if mains else None, "profile": other[-1] if other else None,
                 "other_threads_percent": share(others, end.own - first.own) / max(1, len(others)),
