@@ -1,7 +1,7 @@
 # Feature 20: the engine tells valgrind when it rewrites code
 
 Status: agreed by the human (2026-12-09): option 1 of the memcheck triage, valgrind's documented interface for a JIT.
-Milestone: [memory-access](README.md). The code it cites is `memcheck-slim`'s at 7e856b4cf.
+Milestone: [memory-access](README.md). The code it cites is `memcheck-slim`'s at 7e856b4cf, a state before the rebase that wasn't kept.
 
 ## Goal
 Under `./x memcheck`, 12 ISA vector tests end with SIGSEGV: `sxtab`, `sxtah`, `uxtab`, and `uxtah`, each `t1`,
@@ -54,3 +54,7 @@ again. Structure holds it, no type: the write map is reached only through `put`,
 - **A discard inside a run:** `patch_exit` discards the translation of the block whose access is running; the access
   returns into that block, and valgrind translates it again from the return address. `--smc-check=all` stays as the
   backstop for a writer that bypasses `put` (two-maps.md, "Risks").
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (7e856b4cf) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

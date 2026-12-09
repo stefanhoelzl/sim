@@ -6,19 +6,21 @@ and the later changes are the human's decisions, so there is
 no second read ([process](../../process/README.md#a-feature)). Milestone: [memory-access](README.md). It builds on
 feature 16's views ([views.md](views.md)), agreed, and on the decisions its author has taken with the human since
 ([Feature 16's later decisions](#feature-16s-later-decisions)); the code it cites is memory-access's at e8a27c27f with feature 16 as built.
-Evidence, none of it merged, all in this repository:
-- the fast-path study, `target/scratch/fastpath-study.md` of worktree `agent-add0d76e449a3feb7` (scripts and tables in
-  its `target/scratch/fps/`): step 1 `fastpath-step1` (0d608ab02), the map `fastpath-map` (aaec3e1dd), the cache
-  `fastpath-cache` (01b2859ba);
-- the merge rule `fastpath-merge` (7546b4b38) and the region `fastpath-own` (69a1426f9), `target/scratch/fps/` of
-  worktree `agent-abbd3f5ccef3fd784` (`vsmain-own.md`, `tables-own.md`);
-- the map routine, `target/scratch/maproutine.md` of worktree `agent-af304ae2ba091e78f`: branch `fastpath-routine`
+Evidence, none of it merged: the studies' reports and result tables are in [spikes/data/](spikes/data/); their
+prototypes (the branches and commits named below), scripts, logs, listings, and dumps weren't kept, and the numbers
+here stand:
+- the fast-path study, [fastpath-study.md](spikes/data/fastpath-study/fastpath-study.md) (its tables in
+  [fps/](spikes/data/fastpath-study/fps/)): the prototypes step 1 `fastpath-step1` (0d608ab02), the map
+  `fastpath-map` (aaec3e1dd), and the cache `fastpath-cache` (01b2859ba);
+- the prototypes of the merge rule `fastpath-merge` (7546b4b38) and the region `fastpath-own` (69a1426f9), their
+  tables in [fastpath-own/fps/](spikes/data/fastpath-own/fps/) (`vsmain-own.md`, `tables-own.md`);
+- the map routine, [maproutine.md](spikes/data/maproutine/maproutine.md): the prototype `fastpath-routine`
   (089328d9f; the "pure" form at 871e6735f, the "hybrid" at 089328d9f), the full-U585 map of plain peripheral
   registers "u585p" (`rm/plainregs.rs`, firmware `fw/plainregs.c`);
-- the fast miss, **this design**, `target/scratch/fastmiss.md` of worktree `agent-a72046db60d9a937b`: branch `fastmiss`
-  (35ca9ff9d, on `fastpath-routine`), its tables in that worktree's `target/scratch/fps/` (`vsmain-fastmiss.md`,
-  `dump-fastmiss/`, `size-fastmiss.txt`, `trans-fastmiss.txt`), its tree model in `target/scratch/py/`;
-- the fast-path profile, `target/scratch/fastpath-profile.md` of worktree `agent-ad790dfb8ec408506`.
+- the fast miss, **this design**, [fastmiss.md](spikes/data/fastmiss/fastmiss.md): the prototype `fastmiss`
+  (35ca9ff9d, on `fastpath-routine`), its tables in [fastmiss/fps/](spikes/data/fastmiss/fps/)
+  (`vsmain-fastmiss.md`); its routine dumps, code sizes, translation counts, and Python tree model weren't kept;
+- the fast-path profile, [fastpath-profile.md](spikes/data/fastpath-profile/fastpath-profile.md).
 
 Oracle tests: as [feature 13's](route.md), at feature 16's commit.
 
@@ -589,3 +591,8 @@ Each from the author's work or the diff read, 2026-12-06; the first the human ac
    keeps the ids of the targets with a translated range; the map keeps each target's read-write ranges; a refresh that
    isn't a full one visits only the translated targets' ranges and writes only the table entries it changed. On u585p:
    CoreMark 21.94 M to 17.50 M, `membench-code` 249.6 M to 232.5 M; `generated` equal on every benchmark.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (e8a27c27f, 0d608ab02, aaec3e1dd, 01b2859ba,
+7546b4b38, 69a1426f9, 089328d9f, 871e6735f, 35ca9ff9d and df1c8ae8a) were prototypes, spikes, baselines, or states
+before a rebase; they weren't kept, and the numbers here stand.

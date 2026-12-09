@@ -4,17 +4,18 @@ Status: built, on memory-access; agreed by the human (2026-12-06, [Decisions](#d
 word for word; the design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 15's tip ([inline-models.md](inline-models.md)), and feature 17
 ([fast-path.md](fast-path.md)) builds on it. The code it cites is memory-access's at e8a27c27f (features 1 to 15; its
-code is df1c8ae8a's, the base of the numbers). Evidence, none of it merged, all in this repository:
-- the view study, `target/scratch/view-study.md` of worktree `agent-a3b01d71d42fb4299`: option B (`view-study-b`,
-  4725b7db3; its first commit adffae8ef is B0) and option A, the first A (`view-study-a`, 341375e50); scripts and data in
-  that worktree's `target/scratch/vs/`;
-- the fast-path study, `target/scratch/fastpath-study.md` of worktree `agent-add0d76e449a3feb7`: step 1, A revised on
-  the human's direction, `fastpath-step1` (0d608ab02; its first commit 70aceb50b is "s1", the tip "s1-f"); tables and
-  scripts in that worktree's `target/scratch/fps/`;
+code is df1c8ae8a's, the base of the numbers). Evidence, none of it merged: the studies' reports and result tables are in [spikes/data/](spikes/data/); their
+prototypes (the branches and commits named below), scripts, logs, and dumps weren't kept, and the numbers here stand:
+- the view study, [view-study.md](spikes/data/view-study/view-study.md): the prototypes of option B (`view-study-b`,
+  4725b7db3; its first commit adffae8ef is B0) and option A, the first A (`view-study-a`, 341375e50); its tables in
+  [view-study/vs/](spikes/data/view-study/vs/);
+- the fast-path study, [fastpath-study.md](spikes/data/fastpath-study/fastpath-study.md): step 1, A revised on
+  the human's direction, the prototype `fastpath-step1` (0d608ab02; its first commit 70aceb50b is "s1", the tip
+  "s1-f"); its tables in [fastpath-study/fps/](spikes/data/fastpath-study/fps/);
 - the ownership prototype, `fastpath-own` (69a1426f9, on `fastpath-merge`): every view's bytes in one region in
-  guest-address order, read at constant offsets; its numbers in [fast-path.md](fast-path.md#speed), its files in
-  `target/scratch/fps/` of worktree `agent-abbd3f5ccef3fd784`;
-- the fast-path profile, `target/scratch/fastpath-profile.md` of worktree `agent-ad790dfb8ec408506`.
+  guest-address order, read at constant offsets; its numbers in [fast-path.md](fast-path.md#speed), its tables in
+  [fastpath-own/fps/](spikes/data/fastpath-own/fps/);
+- the fast-path profile, [fastpath-profile.md](spikes/data/fastpath-profile/fastpath-profile.md).
 
 None of the prototypes built the write callback through the handle or its record (Decision 6); step 2 measures them.
 
@@ -816,3 +817,8 @@ code.
 11. **A refused write over a mark on `Wide` goes** (the human's decision, 2026-12-06): it shortened a target to 0x82
     bytes, and a model owns its window now; the same assertions hold on the ROM of sim-engine's code.rs,
     `a_refused_write_over_translated_code_is_a_bus_fault_and_keeps_the_key`.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (e8a27c27f, df1c8ae8a, 4725b7db3, adffae8ef,
+341375e50, 0d608ab02, 70aceb50b, 69a1426f9 and cafab86f8) were prototypes, spikes, baselines, or states before a rebase;
+they weren't kept, and the numbers here stand.

@@ -200,3 +200,7 @@ The author's, accepted by the lead on 2026-12-03 ([the report](code-in-ram-firmw
    tested for membership as a list; the macro `BENCH_BOOT` in `bench.h` names the section `.boot`.
 4. On the lead's answer: `qemu-an505`'s `Trigger_Handler` (`trigger.c`) goes into `.boot`, so that QEMU's HardFault
    vector never points into RAM not copied yet; the existing ELFs keep their bytes.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (e94386c48, 5f1b4e87a and 903cd57fc) were
+prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

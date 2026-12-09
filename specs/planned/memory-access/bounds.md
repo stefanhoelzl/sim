@@ -166,3 +166,7 @@ The lead's findings (2026-12-04), each rewriting the section it names:
   [Speed](#speed), [Decisions](#decisions)).
 - The test of the largest window becomes the window from the bottom, with the mutant it kills
   ([Tests](#tests-that-decide-done)).
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (64614ccf8) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

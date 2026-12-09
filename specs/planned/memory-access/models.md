@@ -313,3 +313,7 @@ The human's, 2026-12-02, on the draft's questions and on the design read.
   PeriodNotWhole>` and takes the whole period once, `edge` and `cycle_at_or_after` keep their signatures, and
   `CortexMConfig.clock` stays a `Freq`. Why: the smallest change that gives one multiplication per instant and refuses
   a period that isn't whole.
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (09e1ccf22) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

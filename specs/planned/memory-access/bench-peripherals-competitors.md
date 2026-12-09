@@ -379,3 +379,7 @@ The lead's, 2026-12-03, from feature 6b's design read
 - The C model's test starts the `UP` case at the count 2^32 - 1 through a test seam, `bp_create_at(count)`, which
   `bp_create` calls with 0, the shape of 6b's `BenchPeripherals::at`, not through 2^32 - 1 accesses
   ([Interfaces](#interfaces)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (ad48561f0, 6f5f009a0 and 612d996ff) were
+prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

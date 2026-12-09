@@ -279,3 +279,7 @@ The author's, accepted by the lead on 2026-12-03:
    CPU-only machine's SRAM runs code in end_to_end.rs and in the test firmware's runs.
 4. `./x bench-reference` lists membench-code; `bench/reference/reference.json` gets its entries from a run on a quiet
    machine, which the loaded machine of this feature wasn't.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (741e5e2e3, a8f587371, e94386c48 and f8faf8e14)
+were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

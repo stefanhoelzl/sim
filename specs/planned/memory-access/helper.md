@@ -319,3 +319,7 @@ The human took the four recommendations below on 2026-12-02 ("continue with feat
    description lines and the changed expectations above among them; the lead commits them, and the diff read checks
    that no other assertion changed. Why: the inline seam is in every description, and the expectations change by
    the vendor's pseudocode, not by the author's choice.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (a8f587371 and 903cd57fc) were prototypes, spikes,
+baselines, or states before a rebase; they weren't kept, and the numbers here stand.

@@ -101,7 +101,9 @@ accesses (at most +21.2, `embench-statemate`), and 37 under the page table, the 
 ## How the numbers were taken
 From the repository root, on ae0040d2f (feature 8) with a docs commit above it, 5de55440d; `S` is `target/scratch/f9`,
 `M` is `specs/planned/memory-access/measurement`, `E` the gate's ELFs (`build.elf_dir()`), `R` the line-table build's
-examples. Each callgrind run is counts.py's command (counts.py:301-302); load changes no number.
+examples. Each callgrind run is counts.py's command (counts.py:301-302); load changes no number. Of this run's `S`,
+the tables are kept as [spikes/data/f9/tables.md](spikes/data/f9/tables.md); its per-benchmark runs, splits, and
+counts, `sites.json`, `rank.json`, the scripts, and the callgrind outputs weren't kept, and the numbers here stand.
 
 ```sh
 # the baseline: main's tree and its runner, as `./x bench` builds it there
@@ -764,3 +766,8 @@ Feature 8 makes a served access worth less than it was (about 104 against 281), 
 - The baseline is main's, not 865aa8648's.
 - The per-access removal is per direction and kind of access ([The scripts](#the-scripts)).
 - SAFIREFUZZ is priced ("Mapped"), and the unaligned accesses, the expiring reads, and the combination are.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (d17d639ff, ae0040d2f, 5de55440d, 741e5e2e3,
+3ac6d5b3b, 129df7c31, 70fa52b63 and 865aa8648) were prototypes, spikes, baselines, or states before a rebase; they
+weren't kept, and the numbers here stand.

@@ -5,17 +5,19 @@ findings are in ([Changes](#changes-after-the-design-read)). Milestone: [memory-
 12's bus
 ([bus.md](bus.md)) and takes the backlog's `A-frameless-helper` ([ideas](../../backlog/ideas.md)). The code it cites is
 c2b35af76's, which is
-memory-access's code at ca13adc23, the base of the numbers. Evidence, none of it merged:
+memory-access's code at ca13adc23, the base of the numbers. Evidence, none of it merged: the studies' reports and
+result tables are in [spikes/data/](spikes/data/); the drafts, prototypes, and spikes (the branches and commits named
+below) weren't kept, and the numbers here stand:
 - the earlier draft of this feature, `frameless-helper.md` on branch `feature-13-draft` (eebbb13ec), and its prototype
   `feature-13-proto` (e47ec2bb5); superseded by this note: its `Several`, the invariant `several-of-the-description`,
   the write's 16 MB flag on the hot path, and its Decisions 2 to 4;
-- the route study, `target/scratch/route-study.md` of worktree `agent-a31d0b5f803c1a5a5`: the realistic bench machine
+- the route study, [route-study.md](spikes/data/route-study/route-study.md): the realistic bench machine
   (`route-study-map`, 00b962f98) and the schemes A, B, and C (`route-study-c`, 893db7b55);
-- the route maps, `target/scratch/route-maps.md` of worktree `agent-a1cb41f5cab1a3b21`: A+P+K, C, C-x, and C+M on
+- the route maps, [route-maps.md](spikes/data/route-maps/route-maps.md): A+P+K, C, C-x, and C+M on
   seven chip shapes (`route-maps-c`, ea8db5ee0, with the maps in `crates/sim-model-bench/src/maps.rs`);
 - this note's prototype, `proto-f13-covers` (80b73aebc): `route-maps-c` with the write's hot test `Code::covers` in
-  place of the flag alone (native.rs:629), measured on the seven maps; its tables are in `target/scratch/n1314/` of
-  worktree `agent-a897bb82fa97421c6`;
+  place of the flag alone (native.rs:629), measured on the seven maps; its tables are in
+  [spikes/data/n1314/tables.md](spikes/data/n1314/tables.md);
 - the design read's prototypes on it: `proto-f13-findings` (ecd92fc34), the leaf's target a constant of its node and
   the cold write through `transfers`; `proto-f13-findings-4` (2804b4a2d), the bench blocks through the model's `read`
   and `write` ([Changes after the design read](#changes-after-the-design-read)).
@@ -443,3 +445,8 @@ The design read's findings (2026-12-05), each rewriting the section it names:
 11. "At most 0.3 above"; a benchmark window and an address window told apart ([Speed](#speed)).
 12. The tree's tests peek a chip without a window; each bench block is read and written
     ([Tests](#tests-that-decide-done)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (c2b35af76, ca13adc23, eebbb13ec, e47ec2bb5,
+00b962f98, 893db7b55, ea8db5ee0, 80b73aebc, ecd92fc34 and 2804b4a2d) were prototypes, spikes, baselines, or states
+before a rebase; they weren't kept, and the numbers here stand.

@@ -284,3 +284,8 @@ The lead's, 2026-12-03, from this feature's design read; each rewrites the secti
 - P1's `#[inline]` hints stay only where they save under fat LTO ([The steps](#the-steps), 4).
 - The test and doc edits of steps 5 and 7, complete, under Decision 2
   ([Tests that decide "done"](#tests-that-decide-done)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (d17d639ff, d83db02f0, 7fe5cb747, 9a50f5f8f,
+5e903148d and 865aa8648) were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the
+numbers here stand.

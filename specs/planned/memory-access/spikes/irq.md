@@ -279,3 +279,7 @@ Its share per return was not attributed.
   runs steps, which `take` skips. But no test shows it under the switch.
 - The hook is not gated: with the switch off, it costs +0.43 k per interrupt. A production form would test the
   switch before building the bus context.
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (8adac8823) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

@@ -201,3 +201,7 @@ The lead's, 2026-12-03, each rewriting the section it names:
 - The complete list of what goes and what is rewritten ([What it deletes and
   rewrites](#what-it-deletes-and-rewrites)).
 - (4) asserts flushes, exactness, and the measured length only ([The full arena](#the-full-arena)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (60d576d39, d17d639ff, 5e903148d, f956157b2 and
+cfaf4ed0a) were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

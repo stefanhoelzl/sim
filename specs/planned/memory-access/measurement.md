@@ -103,7 +103,7 @@ never read; only the product's are. The branch is kept, unmerged and unpushed, a
 ([Decisions](#decisions), 4). The profile runner fails on any flush (examples/profile.rs:148-153), so no benchmark
 changes code inside its window. 5a's `code-self-modifying` does: the study branch counts it with the `profile`
 runner's flush check removed, since the counts don't read the block map; its `counts.tsv` is
-`target/scratch/f7/counts/code-self-modifying/counts.tsv`.
+`target/scratch/f7/counts/code-self-modifying/counts.tsv` (not kept).
 
 ### Today's translator
 `./x bench 865aa8648` compares the tip with the numbers of today's translator, the 20 benchmarks and the two data
@@ -253,3 +253,7 @@ The lead's, 2026-12-03, from this feature's design read; each rewrites the secti
   `counts.tsv` ([The counts](#the-counts)).
 - Decision 2 names its files and its tool test; the staleness check is `./x bench-reference`'s count; the held
   figures are the competitors' 456 runs; only 6b's ELFs stay unchecked against 865aa8648.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (21a8d89a9, 865aa8648, 741e5e2e3 and bdc28e221)
+were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

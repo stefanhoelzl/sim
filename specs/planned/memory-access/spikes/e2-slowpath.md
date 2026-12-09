@@ -196,3 +196,7 @@ this; not measured. Engine compile row (`s4_startup.compile`, compile-first star
 8. E2b's hot-path tax on this commit is +9.0 % on `s5_matmult_int` and +7.8 % on CoreMark, not +20 %; the
    direction holds, and the start-up compile grows 7 %.
 9. Cranelift's `preserve_all` on aarch64 exists in 0.136 and has the same return-value defect as on x86-64.
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (3b90b4008) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.
