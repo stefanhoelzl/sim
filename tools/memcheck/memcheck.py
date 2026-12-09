@@ -1,0 +1,241 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
+"""`./x memcheck [-p PACKAGE]... [FILTER...]`: the unit tests under valgrind's memcheck, a process per test.
+
+`cargo test --tests --no-run` builds the test binaries of the packages in the normal test build, without coverage
+instrumentation. The packages by default are the crates whose lint policy allows `unsafe` (unsafe_crates): every
+member of the root workspace whose crate root or `[lints]` doesn't forbid `unsafe_code`, so a crate that comes to
+allow it joins. Generated code runs only through their `unsafe` entry, and Rust's checks cover neither it nor that
+code, so their tests are memcheck's scope. Each binary lists its tests (`--list`, its ignored ones left out), and a test whose name contains a
+FILTER (every test without one) runs alone, `<binary> --exact <test>`, under valgrind with VALGRIND_OPTS in the
+package's directory, as cargo runs it, with SWITCH set: the watchdog of sim-test-support then holds no limit, since
+under valgrind a test takes 20 to 50 times its CPU. TIMEOUT bounds each run's wall time in its place; a run past it is
+killed by its process group. `jobs()` runs go at once. A run's output, its own and valgrind's, goes to
+target/memcheck-logs/<binary>.<test>.log.
+
+The first line names the count of tests, binaries, and jobs, and the timeout. Each test that doesn't pass gets a line,
+`ERROR`, `FAIL`, or `TIMEOUT` and its binary and name, then its first error (first_error). The last line counts the
+passed, errors, failed, and timed out tests and the runs' wall time. Exit 1 when any test didn't pass. Standard
+library only."""
+import concurrent.futures, json, os, pathlib, re, shutil, signal, subprocess, sys, time, tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/gate"))
+import workspace  # noqa: E402
+
+LOGS = ROOT / "target/memcheck-logs"
+FORBID = re.compile(r"^\s*#!\[forbid\([^)]*\bunsafe_code\b", re.M)  # a crate root's `#![forbid(unsafe_code)]`
+# The variable that lifts the watchdog's limits (crates/sim-test-support/src/watchdog.rs). Set here, in the runs'
+# environment only; `x` clears it for every command, so no other test run can have it.
+SWITCH = "SIM_WATCHDOG_MEMCHECK"
+ERROR_EXIT = 99  # valgrind's exit code where memcheck found an error; libtest's own failure is 101
+# memcheck with --smc-check=all, as the design notes ask: the engine's code lies in a file-backed map, whose changed
+# code valgrind's default check (all-non-file) ignores (two-maps.md). Leaks aren't checked: they are no memory-safety
+# error, and the hand runs before this command counted errors only (valgrind's default leak summary doesn't count
+# toward the exit code). -q: valgrind's own output is then its errors and warnings only.
+VALGRIND_OPTS = ["-q", "--tool=memcheck", "--smc-check=all", f"--error-exitcode={ERROR_EXIT}",
+                 "--leak-check=no"]
+# Seconds of one run's wall time. A unit test takes at most 300 ms of CPU natively (the watchdog), so at most 15 s
+# under memcheck's 50 times; 300 s leaves 20 times that for valgrind's start and a loaded machine, and a hang costs
+# one job 5 minutes.
+TIMEOUT = 300
+BUILD_TIMEOUT = 3600  # seconds of the build
+CONTEXT = 6  # lines of a first error
+VALGRIND_LINE = re.compile(r"^==\d+== ?(.*)$")
+USAGE = "usage: ./x memcheck [-p PACKAGE]... [FILTER...]"
+
+
+def jobs():
+    """The runs at once: cargo's build jobs, CARGO_BUILD_JOBS where it is set, else every core."""
+    return int(os.environ.get("CARGO_BUILD_JOBS") or os.cpu_count() or 1)
+
+
+def lint_level(value):
+    """The level of a `[lints]` entry: a string, or a table with `level`."""
+    return value.get("level") if isinstance(value, dict) else value
+
+
+def forbids_unsafe(crate_dir, workspace_level):
+    """Whether the crate in CRATE_DIR forbids `unsafe_code`: by its crate root's `#![forbid(...)]` (its `[lib]` path,
+    else src/lib.rs, else src/main.rs), or by its `[lints]`, its own or the workspace's (WORKSPACE_LEVEL)."""
+    manifest = tomllib.loads((crate_dir / "Cargo.toml").read_text())
+    lints = manifest.get("lints", {})
+    level = workspace_level if lints.get("workspace") else lint_level(lints.get("rust", {}).get("unsafe_code"))
+    roots = [crate_dir / p for p in (manifest.get("lib", {}).get("path"), "src/lib.rs", "src/main.rs") if p]
+    root = next((r for r in roots if r.is_file()), None)
+    return level == "forbid" or bool(root and FORBID.search(root.read_text()))
+
+
+def unsafe_crates(root):
+    """The members of the Cargo workspace at ROOT whose lint policy allows `unsafe` (forbids_unsafe), sorted."""
+    table = tomllib.loads((root / "Cargo.toml").read_text())
+    level = lint_level(table.get("workspace", {}).get("lints", {}).get("rust", {}).get("unsafe_code"))
+    members = workspace.load(root, "").members
+    return sorted(name for name, d in members.items() if not forbids_unsafe(root / d, level))
+
+
+def parse_args(argv):
+    """(packages, filters) of ARGV, the packages empty where it names none; None on a malformed one."""
+    packages, filters, args = [], [], list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg in ("-p", "--package"):
+            if not args:
+                return None
+            packages.append(args.pop(0))
+        elif arg.startswith("-"):
+            return None
+        else:
+            filters.append(arg)
+    return packages, filters
+
+
+def binaries(messages):
+    """[(target name, executable, package directory)] of the test artifacts among cargo's JSON MESSAGES (lines)."""
+    out = []
+    for line in messages.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("reason") == "compiler-artifact" and m.get("profile", {}).get("test") and m.get("executable"):
+            out.append((m["target"]["name"], m["executable"], str(pathlib.Path(m["manifest_path"]).parent)))
+    return out
+
+
+def tests(listing, ignored):
+    """The test names of libtest's `--list --format terse` LISTING that aren't in the IGNORED listing."""
+    def names(text):
+        return [line[:-len(": test")] for line in text.splitlines() if line.endswith(": test")]
+    left_out = set(names(ignored))
+    return [name for name in names(listing) if name not in left_out]
+
+
+def selected(names, filters):
+    """The NAMES that contain one of FILTERS; all without a filter."""
+    return [n for n in names if not filters or any(f in n for f in filters)]
+
+
+def first_error(log):
+    """The first error of a run's LOG (its text): valgrind's first block that isn't a warning, at most CONTEXT lines,
+    else the test's first panic line and the one after it, else its last line. A block ends at an empty valgrind line
+    and a warning at the next unindented line."""
+    blocks, block = [], []
+    for line in log.splitlines():
+        m = VALGRIND_LINE.match(line)
+        if m and m[1]:
+            if block and block[0].startswith("Warning:") and not m[1][0].isspace():
+                blocks.append(block)
+                block = []
+            block.append(m[1])
+        elif block:
+            blocks.append(block)
+            block = []
+    blocks += [block] if block else []
+    if errors := [b for b in blocks if not b[0].startswith("Warning:")]:
+        return errors[0][:CONTEXT]
+    lines = [line for line in log.splitlines() if line.strip() and not VALGRIND_LINE.match(line)]
+    panic = next((i for i, line in enumerate(lines) if " panicked at " in line), None)
+    if panic is not None:
+        return lines[panic:panic + 2]
+    return lines[-1:]
+
+
+def outcome(code):
+    """`pass`, `error`, or `fail` of a run that ended with CODE (Popen's: negative for a signal)."""
+    return "pass" if code == 0 else "error" if code == ERROR_EXIT else "fail"
+
+
+def run_one(argv, cwd, env, log, timeout):
+    """(outcome, first error lines) of ARGV run in CWD with ENV, its output into the file LOG; `timeout` after TIMEOUT
+    seconds, its process group killed."""
+    with open(log, "w") as out:
+        try:
+            proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as e:
+            return "fail", [f"{argv[0]}: {e.strerror or e}"]
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+            return "timeout", [f"timeout after {timeout} s"]
+    if code == 0:
+        return "pass", []
+    lines = first_error(pathlib.Path(log).read_text(errors="replace"))
+    return outcome(code), lines or [f"exit {code}"]
+
+
+def build(packages):
+    """[(target name, executable, package directory)] of the test binaries of PACKAGES, built; None on a failed build,
+    whose output went to the standard error."""
+    argv = ["cargo", "test", "--locked", *[a for p in packages for a in ("-p", p)], "--tests", "--no-run",
+            "--message-format", "json-render-diagnostics"]
+    env = {k: v for k, v in os.environ.items() if k != SWITCH}
+    r = subprocess.run(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+                       timeout=BUILD_TIMEOUT)
+    return binaries(r.stdout) if r.returncode == 0 else None
+
+
+def listed(executable):
+    """The tests of the test binary EXECUTABLE, its ignored ones left out."""
+    def run(*args):
+        return subprocess.run([executable, "--list", "--format", "terse", *args], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60, check=True).stdout
+    return tests(run(), run("--ignored"))
+
+
+def main(argv):
+    args = parse_args(argv)
+    if args is None:
+        print(USAGE, file=sys.stderr)
+        return 1
+    packages, filters = args
+    valgrind = shutil.which("valgrind")
+    if valgrind is None:
+        print("memcheck: no valgrind on the PATH", file=sys.stderr)
+        return 1
+    try:
+        packages = packages or unsafe_crates(ROOT)
+        built = build(packages)
+        if built is None:
+            print("memcheck: the build failed", file=sys.stderr)
+            return 1
+        runs = [(target, exe, cwd, name) for target, exe, cwd in built for name in selected(listed(exe), filters)]
+    except (OSError, subprocess.SubprocessError, tomllib.TOMLDecodeError, workspace.WorkspaceError) as e:
+        print(f"memcheck: {e}", file=sys.stderr)
+        return 1
+    if not runs:
+        print(f"memcheck: no test of {', '.join(packages)} matches {' '.join(filters)}", file=sys.stderr)
+        return 1
+    shutil.rmtree(LOGS, ignore_errors=True)
+    LOGS.mkdir(parents=True)
+    print(f"memcheck: {len(runs)} tests of {len(built)} binaries of {', '.join(packages)}, {jobs()} jobs, timeout "
+          f"{TIMEOUT} s each; logs: {LOGS.relative_to(ROOT)}/", flush=True)
+    start = time.monotonic()
+
+    def one(target, exe, cwd, name):
+        env = {**os.environ, SWITCH: "1", "CARGO_MANIFEST_DIR": cwd}
+        argv = [valgrind, *VALGRIND_OPTS, exe, "--exact", name, "--test-threads=1"]
+        return run_one(argv, cwd, env, LOGS / f"{target}.{name.replace('::', '.')}.log", TIMEOUT)
+
+    counts = dict.fromkeys(("pass", "error", "fail", "timeout"), 0)
+    with concurrent.futures.ThreadPoolExecutor(jobs()) as pool:
+        futures = {pool.submit(one, *run): run for run in runs}
+        for future in concurrent.futures.as_completed(futures):
+            kind, lines = future.result()
+            counts[kind] += 1
+            if kind != "pass":
+                target, _, _, name = futures[future]
+                print("\n".join([f"{kind.upper()} {target} {name}", *(f"  {line}" for line in lines)]), flush=True)
+    print(f"memcheck: {counts['pass']} passed, {counts['error']} with errors, {counts['fail']} failed, "
+          f"{counts['timeout']} timed out, of {len(runs)} in {time.monotonic() - start:.0f} s", flush=True)
+    return 0 if counts["pass"] == len(runs) else 1
+
+
+if __name__ == "__main__":
+    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
+        signal.signal(sig, signal.SIG_DFL)
+    sys.exit(main(sys.argv[2:]))

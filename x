@@ -24,6 +24,13 @@
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed
                                        mutants into survived-rerun.txt
+  ./x memcheck [-p PKG]... [FILTER...] the unit tests of PKG whose name contains a FILTER (all without one), each in
+                                       its own process under valgrind's memcheck with --smc-check=all; by default the
+                                       crates whose lints allow unsafe (no forbid of unsafe_code): generated code runs
+                                       only through their unsafe entry, which Rust's checks don't cover; the watchdog's
+                                       limits lifted, 300 s of wall time per test; jobs: CARGO_BUILD_JOBS, else every
+                                       core; a line per test that doesn't pass, then the counts; exit 1 on any; logs in
+                                       target/memcheck-logs/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their
@@ -47,8 +54,11 @@ COMMANDS = {
     "gate": "tools/gate/gate.py", "check": "tools/gate/gate.py",
     "test-tools": "tools/gate/tool_tests.py", "mutants": "tools/gate/mutants.py",
     "bench": "tools/bench/bench.py", "bench-reference": "tools/bench/reference.py",
-    "vectors": "tools/vectors/vectors.py",
+    "vectors": "tools/vectors/vectors.py", "memcheck": "tools/memcheck/memcheck.py",
 }
+# The switch that lifts the watchdog's limits, memcheck.SWITCH (tools/memcheck/memcheck.py); every command but
+# ./x memcheck clears it.
+WATCHDOG_SWITCH = "SIM_WATCHDOG_MEMCHECK"
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 END_TIMEOUT = 90  # seconds the stage's group has after SIGTERM before SIGKILL
 POLL = 0.05  # seconds between two looks at the stage's group
@@ -73,6 +83,9 @@ def stop(proc):
 
 
 def main():
+    # Only memcheck.py lifts the watchdog's limits, in its own runs' environment: no other command's tests, the gate's
+    # and the check's included, can run without them.
+    os.environ.pop(WATCHDOG_SWITCH, None)
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)

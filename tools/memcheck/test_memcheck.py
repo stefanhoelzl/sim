@@ -1,0 +1,175 @@
+"""`./x memcheck`: a memcheck error, a failed test, or a hang counted as a pass, an ignored test run, or the watchdog's
+limits lifted outside its runs would each pass something wrong silently (tooling-guidelines.md)."""
+import contextlib, importlib.machinery, importlib.util, io, os, pathlib, shutil, sys, time, unittest
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import memcheck  # noqa: E402
+
+WORK = ROOT / "target/test-memcheck"
+# valgrind's output with -q: a warning, then an error of two lines.
+ERROR_LOG = """running 1 test
+==4242== Warning: client switching stacks?  To suppress, use: --max-stackframe=137438953472 or greater
+==4242== Invalid read of size 8
+==4242==    at 0x4A2B3C: sim_engine::native::read (native.rs:120)
+==4242==
+==4242== Conditional jump or move depends on uninitialised value(s)
+test stops::a ... ok
+"""
+
+
+def running(pid):
+    """Whether the process PID exists and isn't a zombie."""
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def load_x():
+    loader = importlib.machinery.SourceFileLoader("x_tool", str(ROOT / "x"))
+    x = importlib.util.module_from_spec(importlib.util.spec_from_loader("x_tool", loader))
+    loader.exec_module(x)
+    return x
+
+
+class SelectTest(unittest.TestCase):
+    def test_ignored_tests_are_left_out(self):
+        listing = "a::one: test\na::two: test\nbench: benchmark\n"
+        self.assertEqual(memcheck.tests(listing, "a::two: test\n"), ["a::one"])
+
+    def test_a_filter_selects_the_names_that_contain_it(self):
+        names = ["stops::a", "kept::stops::b", "cuts::c"]
+        self.assertEqual(memcheck.selected(names, ["stops::"]), ["stops::a", "kept::stops::b"])
+        self.assertEqual(memcheck.selected(names, []), names)
+
+    def test_the_arguments_are_packages_and_filters(self):
+        self.assertEqual(memcheck.parse_args([]), ([], []))
+        self.assertEqual(memcheck.parse_args(["-p", "sim", "stops::"]), (["sim"], ["stops::"]))
+        self.assertIsNone(memcheck.parse_args(["-p"]))
+        self.assertIsNone(memcheck.parse_args(["--jobs"]))
+
+
+class UnsafeCratesTest(unittest.TestCase):
+    """unsafe_crates on a workspace of its own below target/."""
+
+    def setUp(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, WORK, True)
+
+    def workspace(self, level, crates):
+        """A workspace whose `[workspace.lints.rust]` has `unsafe_code = LEVEL`, with CRATES {name: (its manifest's
+        extra text, its lib.rs)}."""
+        (WORK / "crates").mkdir(parents=True)
+        (WORK / "Cargo.toml").write_text(f'[workspace]\nmembers = ["crates/*"]\n\n'
+                                         f'[workspace.lints.rust]\nunsafe_code = "{level}"\n')
+        for name, (extra, lib) in crates.items():
+            (WORK / "crates" / name / "src").mkdir(parents=True)
+            (WORK / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n{extra}')
+            (WORK / "crates" / name / "src/lib.rs").write_text(lib)
+        return memcheck.unsafe_crates(WORK)
+
+    def test_a_crate_that_forbids_unsafe_is_left_out_and_any_other_is_in(self):
+        inherits = "[lints]\nworkspace = true\n"
+        crates = {"denies": (inherits, "#![deny(unsafe_code)]\n"),
+                  "expects": (inherits, "//! a crate\n#[expect(unsafe_code)]\nfn f() {}\n"),
+                  "root-forbids": (inherits, "//! a crate\n#![forbid(unsafe_code)]\n"),
+                  "lints-forbid": ('[lints.rust]\nunsafe_code = { level = "forbid" }\n', ""),
+                  "says-forbid": (inherits, "// not #![forbid(unsafe_code)] here\n")}
+        self.assertEqual(self.workspace("deny", crates), ["denies", "expects", "says-forbid"])
+
+    def test_a_workspace_that_forbids_unsafe_leaves_out_its_inheriting_crates(self):
+        crates = {"inherits": ("[lints]\nworkspace = true\n", ""), "own": ("", "")}
+        self.assertEqual(self.workspace("forbid", crates), ["own"])
+
+    def test_this_repository_s_crates_with_unsafe_are_in(self):
+        crates = memcheck.unsafe_crates(ROOT)
+        self.assertIn("sim-engine", crates)
+        self.assertNotIn("sim-model-cortex-m", crates)
+
+
+class FirstErrorTest(unittest.TestCase):
+    def test_the_first_error_is_valgrinds_first_block_past_its_warnings(self):
+        self.assertEqual(memcheck.first_error(ERROR_LOG),
+                         ["Invalid read of size 8", "   at 0x4A2B3C: sim_engine::native::read (native.rs:120)"])
+
+    def test_without_a_valgrind_error_it_is_the_panic(self):
+        log = "running 1 test\n\nthread 'a' panicked at src/a.rs:1:2:\nleft != right\nnote: run with\n"
+        self.assertEqual(memcheck.first_error(log), ["thread 'a' panicked at src/a.rs:1:2:", "left != right"])
+
+
+class RunTest(unittest.TestCase):
+    """run_one on `sh -c SCRIPT` in place of valgrind."""
+
+    def setUp(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        WORK.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, WORK, True)
+
+    def run_script(self, script, timeout=30):
+        return memcheck.run_one(["sh", "-c", script], WORK, dict(os.environ), WORK / "t.log", timeout)
+
+    def test_each_exit_has_its_outcome(self):
+        self.assertEqual(self.run_script("echo ok"), ("pass", []))
+        error = self.run_script(f"printf '%s' '{ERROR_LOG}' >&2; exit {memcheck.ERROR_EXIT}")
+        self.assertEqual(error[0], "error")
+        self.assertEqual(error[1][0], "Invalid read of size 8")
+        self.assertEqual(self.run_script("echo \"thread 'a' panicked at x\"; exit 101")[0], "fail")
+        self.assertEqual(self.run_script("kill -SEGV $$"), ("fail", ["exit -11"]))
+
+    def test_a_hang_is_killed_with_its_children_at_the_timeout(self):
+        pid_file = WORK / "child"
+        kind, lines = self.run_script(f"sleep 60 & echo $! > {pid_file}; wait", timeout=1)
+        self.assertEqual((kind, lines), ("timeout", ["timeout after 1 s"]))
+        child, deadline = int(pid_file.read_text()), time.monotonic() + 5
+        while running(child) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(running(child), "the group's kill left the child running")
+
+
+class SwitchTest(unittest.TestCase):
+    def test_x_clears_the_switch_for_every_command(self):
+        x = load_x()
+        with mock.patch.dict(os.environ, {memcheck.SWITCH: "1"}), mock.patch.object(sys, "argv", ["x", "--help"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            x.main()
+            self.assertNotIn(memcheck.SWITCH, os.environ)
+
+    def test_the_runs_set_the_switch_and_the_build_does_not(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(("build", kwargs["env"]))
+            return mock.Mock(returncode=0, stdout=json_artifact())
+
+        def fake_run_one(argv, cwd, env, log, timeout):
+            calls.append(("run", env))
+            return "pass", []
+
+        with mock.patch.dict(os.environ, {memcheck.SWITCH: "1", "CARGO_BUILD_JOBS": "2"}), \
+                mock.patch.object(memcheck, "LOGS", WORK / "logs"), \
+                mock.patch.object(memcheck.subprocess, "run", fake_run), \
+                mock.patch.object(memcheck, "listed", lambda exe: ["stops::a", "cuts::b"]), \
+                mock.patch.object(memcheck, "run_one", fake_run_one), \
+                mock.patch.object(memcheck.shutil, "which", lambda name: "/usr/bin/valgrind"), \
+                mock.patch.object(memcheck, "ROOT", WORK.parent), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(memcheck.main(["-p", "sim-engine", "stops::"]), 0)
+        shutil.rmtree(WORK, ignore_errors=True)
+        self.assertEqual([kind for kind, _ in calls], ["build", "run"])
+        self.assertNotIn(memcheck.SWITCH, calls[0][1])
+        self.assertEqual(calls[1][1][memcheck.SWITCH], "1")
+
+
+def json_artifact():
+    """cargo's message of one test binary."""
+    return ('{"reason":"compiler-artifact","profile":{"test":true},"executable":"/t/unit-1",'
+            '"target":{"name":"unit"},"manifest_path":"/c/sim-engine/Cargo.toml"}\n'
+            '{"reason":"build-finished","success":true}\n')
+
+
+if __name__ == "__main__":
+    unittest.main()

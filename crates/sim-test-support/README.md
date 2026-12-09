@@ -6,7 +6,8 @@ the watchdog and the global allocator.
 
 The watchdog (testing.md, "Unit tests"; Linux only) holds every test to 300 ms of its thread's CPU and 30 s of wall
 time: a constructor starts its thread before `main`, and a test past a limit aborts its binary with the test's name
-on the standard error. Its design is the rustdoc of its module, `watchdog`. On another host the binary says once that
+on the standard error. Under `./x memcheck`, which sets `SIM_WATCHDOG_MEMCHECK`, it holds no limit (testing.md,
+"Memcheck"). Its design is the rustdoc of its module, `watchdog`. On another host the binary says once that
 its tests run without their limits.
 
 The counting allocator (coding-guidelines.md, "Runtime hygiene") is the process's global allocator: the system

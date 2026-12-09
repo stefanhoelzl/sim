@@ -76,7 +76,8 @@ workspace that the change against `main` can't reach; `./x gate --full` runs eve
   every 2 ms. A thread other than the main thread and the watchdog's at 300 ms of CPU or 30 s of wall time gets a
   signal, whose handler writes the thread's name, the test's, to the standard error and aborts the binary; a thread
   a test starts meets the same limits on its own. Where `SIM_WATCHDOG_MARKS` names a directory, each binary leaves
-  its mark there, and the gate fails a unit-test binary without one. The compile and benchmark binaries don't link
+  its mark there, and the gate fails a unit-test binary without one. Where `SIM_WATCHDOG_MEMCHECK` is set, which only
+  `./x memcheck` sets, the limits don't apply ([Memcheck](#memcheck)). The compile and benchmark binaries don't link
   it; the gate bounds each to 180 s of wall time.
 - The JIT backend and generated code are also covered by differential (ISA) tests and the cut tests.
 - The cut tests of `sim-engine` (`tests/cuts/`) run every encoding of the decode tables in the rows of a covering
@@ -183,6 +184,27 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   text, with a reason; and a survivor that only an oracle test could catch becomes a backlog item for the spec
   pipeline. Then `./x mutants --base <ref> --survivors` shows in `survived-rerun.txt` that the new tests catch their
   mutants. The diff read checks the sorting against both lists.
+
+### Memcheck
+A design note that changes `unsafe` code may ask that the engine's tests pass under valgrind's memcheck; its author
+runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not a gate.
+- Scope: by default the tests of the crates whose lint policy allows `unsafe`, every member of the root workspace whose
+  crate root or `[lints]` doesn't forbid `unsafe_code`, so a crate that comes to allow it joins. Generated code runs
+  only through their `unsafe` entry, and Rust's checks cover neither that code nor the entry, so their tests are the
+  scope. `-p` names other packages; a FILTER narrows to the tests whose name contains it.
+- The command builds the test binaries in the normal test build, without coverage instrumentation, and runs each
+  selected test in its own process under `valgrind --tool=memcheck --smc-check=all`: the engine's code lies in a
+  file-backed map, whose changed code valgrind's default check ignores. Leaks aren't checked. It runs as many tests at
+  once as cargo has build jobs, `CARGO_BUILD_JOBS` where it is set, else every core.
+- Under valgrind a test takes 20 to 50 times its CPU, so the command sets `SIM_WATCHDOG_MEMCHECK` in its runs'
+  environment, and the watchdog then holds no limit. A wall time of 300 s per test catches a hang in its place: a unit
+  test takes at most 300 ms of CPU natively, at most 15 s under memcheck, so 300 s leaves 20 times that for valgrind's
+  start and a loaded machine. The command kills a run past it by its process group.
+- `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
+  check's included, run without the limits.
+- Output: per test that doesn't pass, its name and its first error, valgrind's first error or the test's panic; the
+  full logs in `target/memcheck-logs/`; a last line with the counts of passed tests, tests with errors, failed tests,
+  and timed-out tests. It exits with 1 when a test didn't pass.
 
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
