@@ -143,6 +143,27 @@ class RunTest(unittest.TestCase):
         self.assertFalse(running(child), "the group's kill left the child running")
 
 
+class BuildTest(unittest.TestCase):
+    """run_build on `sh -c SCRIPT` in place of cargo."""
+
+    def setUp(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        WORK.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, WORK, True)
+
+    def test_a_build_gives_its_exit_and_its_output(self):
+        self.assertEqual(memcheck.run_build(["sh", "-c", "echo '{}'; exit 3"], dict(os.environ)), (3, "{}\n"))
+
+    def test_a_hung_build_is_killed_with_its_children_at_the_timeout(self):
+        pid_file = WORK / "child"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            memcheck.run_build(["sh", "-c", f"sleep 60 & echo $! > {pid_file}; wait"], dict(os.environ), timeout=1)
+        child, deadline = int(pid_file.read_text()), time.monotonic() + 5
+        while running(child) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(running(child), "the group's kill left the child running")
+
+
 @unittest.skipUnless(shutil.which("valgrind") and shutil.which("cc"), "needs valgrind and cc")
 class ValgrindTest(unittest.TestCase):
     """The command's options on a real valgrind: a read of freed memory is an error, and the program's own exit isn't."""
