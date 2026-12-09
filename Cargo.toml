@@ -132,6 +132,14 @@ opt-level = 1
 [profile.dev.package.sim-engine]
 opt-level = 1
 
+# The block's writer and its assembler, which every exception block of an ISA vector's run writes, about 2 KiB of code
+# a vector (specs/planned/exceptions/synchronous-exceptions.md): lightly optimized too.
+[profile.dev.package.sim]
+opt-level = 1
+
+[profile.dev.package.dynasmrt]
+opt-level = 1
+
 # The translator's and the bus's small functions inline across crates. `bench` inherits it; `fuzz` sets `lto = false`.
 [profile.release]
 lto = "fat"

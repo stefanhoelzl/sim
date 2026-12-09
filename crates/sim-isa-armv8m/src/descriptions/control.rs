@@ -20,8 +20,9 @@ pub(crate) struct Blx {
 /// BLX, BLXNS [DDI0553 rB.z §C2.4.27 p.581]
 #[instruction(isa = Armv8m)]
 impl Blx {
-    /// The target copied before LR takes the next instruction's address with bit 0 set; then `BLXWritePC`, whose
-    /// bit 0 is EPSR.T [DDI0553 rB.z §E2.1.31 p.1937].
+    /// The target copied before LR takes the next instruction's address with bit 0 set; then `BranchCall`, whose bit 0
+    /// is EPSR.T and which never returns from an exception: an `EXC_RETURN` value is an address [DDI0553 rB.z §C2.4.27
+    /// p.582 line 34] [DDI0553 rB.z §E2.1.33 p.1937].
     fn emit(&self, x: &mut Emitter<'_>) {
         let m = x.reg(self.m.into());
         let target = x.owned(m);
@@ -29,7 +30,7 @@ impl Blx {
         let lr = x.target(LR);
         x86!(x; mov Rd(lr.id()), next.cast_signed());
         x.write(LR, lr);
-        x.branch_indirect(target, Interworking::Bx);
+        x.branch_indirect(target, Interworking::Call);
     }
 
     fn effects(&self) -> Effects {
@@ -146,7 +147,7 @@ impl Tbb {
         let entry = x.load(width, Extend::Zero, TABLE, a);
         let pc = x.pc().wrapping_add(4).cast_signed();
         x86!(x; lea Rd(entry.id()), [Rq(entry.id()) * 2 + pc]);
-        x.branch_indirect(entry, Interworking::No);
+        x.branch_indirect(entry, Interworking::Table);
     }
 
     fn effects(&self) -> Effects {

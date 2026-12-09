@@ -613,16 +613,44 @@ impl Runs {
             cycles: CycleCount::new(1),
         };
         let end = self.translator.run(core, budget);
-        let mut after = architectural(*core.isa().state());
+        let left = *core.isa().state();
+        // A fault the word raised, taken in the run, its frame stacked: what the word shows is its cause and its return
+        // address, as the state before it; the frame, the entry's registers, and its escalation or lockup are the
+        // exception model's (specs/planned/exceptions/synchronous-exceptions.md), which stacks every flag.
+        let entered = left.ipsr != state.ipsr || left.execution_state != state.execution_state;
+        let mut after = if entered {
+            Armv8mState {
+                cfsr: left.cfsr,
+                bfar: left.bfar,
+                ret: left.ret,
+                ..state
+            }
+        } else {
+            left
+        };
+        after = architectural(after);
         let last = varied.take(&mut after);
         let mut first = architectural(state);
         let started = varied.take(&mut first);
-        let bytes = WRITABLE.map(|window| {
-            core.bus()
-                .view(window)
-                .expect("the window is mapped")
-                .to_vec()
-        });
+        let bytes = if entered {
+            self.start.clone()
+        } else {
+            WRITABLE.map(|window| {
+                core.bus()
+                    .view(window)
+                    .expect("the window is mapped")
+                    .to_vec()
+            })
+        };
+        // The entry's end and cycles, also the exception model's: the run's end as of none.
+        let end = if entered {
+            Progress {
+                cycles: CycleCount::new(0),
+                core: sim::CoreState::Running,
+            }
+        } else {
+            end
+        };
         ((end, after, bytes), (last, started))
     }
 

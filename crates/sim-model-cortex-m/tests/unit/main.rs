@@ -34,8 +34,29 @@ const RAM: u32 = 0x2000_0000;
 const RAM_SIZE: u32 = 0x1_0000;
 /// The stack pointer at reset: the middle of the RAM.
 const STACK: u32 = RAM + 0x8000;
-/// The reset handler: right after the two words of the vector table the tests use.
-const ENTRY: u32 = FLASH + 8;
+/// The reset handler: after the vector table of 16 words and the handlers' words.
+const ENTRY: u32 = FLASH + 0x100;
+/// The exception numbers of `HardFault` and `SVCall` [DDI0553 rB.z §B3.9 p.80].
+const HARD_FAULT: u32 = 3;
+const SV_CALL: u32 = 11;
+
+/// The handler of exception `n`, a BKPT: a word each after the vector table.
+const fn handler(n: u32) -> u32 {
+    FLASH + 0x40 + 4 * n
+}
+
+/// The word at `addr` of the test chip's RAM, from the bus's bytes.
+fn ram_word(core: &CortexM<Chip>, addr: u32) -> u32 {
+    let view = core.bus().view(RAM).expect("the RAM has a view");
+    let at = (addr - RAM) as usize;
+    u32::from_le_bytes([view[at], view[at + 1], view[at + 2], view[at + 3]])
+}
+
+/// The return address of the frame `PushStack` put below `sp`, 8-byte aligned: word 6 of the 8 at (sp - 0x20) AND NOT 4
+/// [DDI0553 rB.z §E2.1.335 p.2061 lines 21-41].
+fn return_address(core: &CortexM<Chip>, sp: u32) -> u32 {
+    ram_word(core, ((sp - 0x20) & !4) + 0x18)
+}
 /// `BKPT #0` [DDI0553 rB.z §C2.4.25 p.579].
 const BKPT: u16 = 0xBE00;
 
@@ -78,9 +99,17 @@ impl Flash {
         self
     }
 
-    /// The vector table at `FLASH`: the stack at `STACK`, the reset handler at `ENTRY`, Thumb.
+    /// The vector table at `FLASH`: the stack at `STACK`, the reset handler at `ENTRY`, Thumb; each exception `n` from 2
+    /// to 15 at `handler(n)`, Thumb, a BKPT.
     fn table() -> Self {
-        Self::new().word(FLASH, STACK).word(FLASH + 4, ENTRY | 1)
+        (2..16).fold(
+            Self::new().word(FLASH, STACK).word(FLASH + 4, ENTRY | 1),
+            |flash, n| {
+                flash
+                    .word(FLASH + 4 * n, handler(n) | 1)
+                    .code(handler(n), &[BKPT])
+            },
+        )
     }
 
     /// The chip of the flash and a zeroed RAM.

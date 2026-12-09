@@ -567,15 +567,52 @@ fn the_memory_is_the_windows_layout() {
     ]);
 }
 
-/// The memory of a format as a chip: its windows, all zero on a new bus.
+/// The memory of a format as a chip: its windows, all zero on a new bus, and the vector table.
 trait Format: Chip + Sized {
-    /// The chip's bus, every window all zero.
+    /// The chip's bus, every window all zero, the vector table at [`TABLE`].
     fn zeros() -> Bus<Self>;
+}
+
+/// The vector table, VTOR, in a flash of its own, which no vector's code, data, or access reaches: the entry of
+/// exception `n` the address of its handler, each a `BKPT`, which halts, with halting debug on, at the handler of the
+/// exception taken (specs/planned/exceptions/synchronous-exceptions.md, "Oracle tests").
+const TABLE: u32 = 0x0F00_0000;
+const TABLE_SIZE: u32 = 0x100;
+
+/// The address of the handler of exception `n`, after the table's 16 entries.
+const fn handler(n: u32) -> u32 {
+    TABLE + 0x80 + 4 * n
+}
+
+/// The target of the vector table of a chip whose state `S` holds its flash at `table`.
+macro_rules! table {
+    ($s:ty) => {
+        Target {
+            base: TABLE,
+            shape: Shape::of::<Flash<TABLE_SIZE>>(),
+            read: |s: &mut $s, view, access| sim::memory::read(&mut s.table, view, access),
+            write: |s: &mut $s, view, access, value| {
+                sim::memory::write(&mut s.table, view, access, value)
+            },
+        }
+    };
+}
+
+/// Writes the vector table into `bus`: entry `n`, 1 to 15, the Thumb address of `handler(n)`, which holds a `BKPT`.
+fn with_table<C: Chip>(mut bus: Bus<C>) -> Bus<C> {
+    let view = bus.view_mut(TABLE).expect("the table has a view");
+    for n in 1..16 {
+        let (entry, at) = ((4 * n) as usize, (handler(n) - TABLE) as usize);
+        view[entry..entry + 4].copy_from_slice(&(handler(n) | 1).to_le_bytes());
+        view[at..at + 2].copy_from_slice(&0xBE00_u16.to_le_bytes());
+    }
+    bus
 }
 
 /// The oracles' windows as a chip's state: the code window's flash, the data window's RAM, and the stack window's.
 #[derive(Clone, Debug, PartialEq)]
 struct Windows {
+    table: Flash<TABLE_SIZE>,
     code: Flash<CODE_SIZE>,
     data: Ram<DATA_SIZE>,
     stack: Ram<STACK_SIZE>,
@@ -584,6 +621,7 @@ struct Windows {
 impl Chip for Windows {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
+        table!(Windows),
         Target {
             base: CODE,
             shape: Shape::of::<Flash<CODE_SIZE>>(),
@@ -607,11 +645,12 @@ impl Chip for Windows {
 
 impl Format for Windows {
     fn zeros() -> Bus<Self> {
-        Bus::new(Self {
+        with_table(Bus::new(Self {
+            table: Flash,
             code: Flash,
             data: Ram,
             stack: Ram,
-        })
+        }))
     }
 }
 
@@ -627,6 +666,7 @@ const FIRST_SIZE: u32 = 0x2_0000;
 /// (specs/planned/memory-access/fast-path.md, "Coverage").
 #[derive(Clone, Debug, PartialEq)]
 struct Second {
+    table: Flash<TABLE_SIZE>,
     code: Flash<CODE_SIZE>,
     data: Ram<DATA_SIZE>,
     stack: Ram<STACK_SIZE>,
@@ -637,6 +677,7 @@ struct Second {
 impl Chip for Second {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
+        table!(Second),
         Target {
             base: CODE,
             shape: Shape::of::<Flash<CODE_SIZE>>(),
@@ -672,13 +713,14 @@ impl Chip for Second {
 
 impl Format for Second {
     fn zeros() -> Bus<Self> {
-        Bus::new(Self {
+        with_table(Bus::new(Self {
+            table: Flash,
             code: Flash,
             data: Ram,
             stack: Ram,
             above: Ram,
             first: Ram,
-        })
+        }))
     }
 }
 
@@ -692,12 +734,16 @@ fn the_second_memory_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
         .collect();
     assert_eq!(
         lengths,
-        [CODE_SIZE, DATA_SIZE, STACK_SIZE, ABOVE_SIZE, FIRST_SIZE].map(|n| n as usize)
+        [
+            TABLE_SIZE, CODE_SIZE, DATA_SIZE, STACK_SIZE, ABOVE_SIZE, FIRST_SIZE
+        ]
+        .map(|n| n as usize)
     );
     let shapes: Vec<Shape> = Second::TARGETS.iter().map(|t| t.shape).collect();
     assert_eq!(
         shapes,
         [
+            Shape::of::<Flash<TABLE_SIZE>>(),
             Shape::of::<Flash<CODE_SIZE>>(),
             Shape::of::<Ram<DATA_SIZE>>(),
             Shape::of::<Ram<STACK_SIZE>>(),
@@ -711,6 +757,7 @@ fn the_second_memory_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
 /// above.
 #[derive(Clone, Debug, PartialEq)]
 struct An505 {
+    table: Flash<TABLE_SIZE>,
     below: Ram<{ AN505_CODE - AN505_RAM }>,
     code: Flash<{ AN505_CODE_END - AN505_CODE }>,
     above: Ram<{ AN505_RAM_END - AN505_CODE_END }>,
@@ -719,6 +766,7 @@ struct An505 {
 impl Chip for An505 {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &[
+        table!(An505),
         Target {
             base: AN505_RAM,
             shape: Shape::of::<Ram<{ AN505_CODE - AN505_RAM }>>(),
@@ -742,11 +790,12 @@ impl Chip for An505 {
 
 impl Format for An505 {
     fn zeros() -> Bus<Self> {
-        Bus::new(Self {
+        with_table(Bus::new(Self {
+            table: Flash,
             below: Ram,
             code: Flash,
             above: Ram,
-        })
+        }))
     }
 }
 
@@ -934,6 +983,8 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
     state.exclusive = u32::from(initial.exclusive.is_some());
     // The oracles' prelude starts with a SEV.
     state.event = 1;
+    // The vector table, and halting debug, so that a taken exception halts at its handler.
+    (state.vtor, state.halting_debug) = (TABLE, 1);
     state.pc = pc;
     let priority_bits = PriorityBits::new(4).expect("4 priority bits are valid");
     let mut isa = Armv8m::new(
@@ -948,13 +999,13 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
     Core::new(isa, bus)
 }
 
-/// The budget of a vector's run: one cycle at 160 MHz from the machine's start.
-fn budget() -> Budget {
+/// The budget of a run of `cycles` at 160 MHz from the machine's start: one for a vector's instruction.
+fn budget(cycles: u64) -> Budget {
     Budget {
         start: Instant::from_ps(0),
         clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
             .expect("a clock at 160 MHz"),
-        cycles: CycleCount::new(1),
+        cycles: CycleCount::new(cycles),
     }
 }
 
@@ -970,28 +1021,36 @@ fn xpsr(state: &Armv8mState) -> u32 {
     flags | state.ge << 16 | (it & 0b11) << 25 | (it >> 2) << 10 | state.ipsr
 }
 
-/// The name a vector gives the exception of the run, if it raised one. A breakpoint is `bkpt`: with halting debug
-/// off, the ISA escalates it to a `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
-fn exception(end: CoreState<Stop>) -> Option<&'static str> {
-    let CoreState::Stopped {
-        stop: Stop::Exception(raised),
-        ..
-    } = end
-    else {
-        return None;
+/// The name a vector gives the exception of a run that ended at `end` in `state`, its instruction at `pc`: a BKPT, with
+/// halting debug on, halts at its own address, `bkpt` [DDI0553 rB.z §B13.4.4 p.334]; an exception taken, in its
+/// handler: `SVCall`, IPSR 11, is `svc`; every fault, escalated from reset to `HardFault`, its cause in CFSR, read
+/// through the `testing` seam [DDI0553 rB.z §D1.2.11 p.1477]. `None` for a run that took none.
+fn exception(end: CoreState<Stop>, pc: u32, state: &Armv8mState) -> Option<&'static str> {
+    let halted = CoreState::Stopped {
+        stop: Stop::Halted,
+        pc,
     };
-    match raised {
-        Exception::Unaligned => Some("unaligned"),
-        Exception::PreciseBusError
-        | Exception::InstructionBusError
-        | Exception::InstructionAccessViolation => Some("a memory fault"),
-        Exception::DebugEvent => Some("bkpt"),
-        Exception::Svc => Some("svc"),
-        Exception::UndefInstr => Some("undef_instr"),
-        Exception::NoCp => Some("no_cp"),
-        Exception::InvState => Some("inv_state"),
-        Exception::None | Exception::DivByZero => None,
+    if end == halted {
+        return Some("bkpt");
     }
+    match state.ipsr {
+        0 => return None,
+        11 => return Some("svc"),
+        _ => {}
+    }
+    // UFSR's bits [DDI0553 rB.z §D1.2.270 p.1897-1899]; any of BFSR or MMFSR, a fault of an access.
+    let ufsr = [
+        (0, "undef_instr"),
+        (1, "inv_state"),
+        (2, "inv_pc"),
+        (3, "no_cp"),
+        (8, "unaligned"),
+        (9, "div_by_zero"),
+    ];
+    ufsr.into_iter()
+        .find(|&(bit, _)| state.cfsr & 1 << (16 + bit) != 0)
+        .map(|(_, name)| name)
+        .or((state.cfsr & 0xFFFF != 0).then_some("a memory fault"))
 }
 
 /// What one vector's run gives: the exception it raised, a sleeping PE (WFE with the event register clear, or WFI),
@@ -1090,9 +1149,18 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
         sim_engine::__private::flush(&mut runner.translator);
         runner.pcs = BTreeSet::from([pc]);
     }
-    let end = runner.translator.run(&mut core, budget()).core;
+    let mut end = runner.translator.run(&mut core, budget(1)).core;
+    // An exception the instruction raised, at its own address or, SVC's, at the next one's, its entry past the one
+    // cycle, or one taken: run on for the entry's cycle, which stops in its handler, with the cause in CFSR. One raised
+    // at another address, the fetch's at a branch's target, is the next instruction's: the instruction completed.
     let state = core.isa().state();
-    let ran = if let Some(name) = exception(end) {
+    let raised = state.exception == u32::from(Exception::Svc)
+        || (state.exception != u32::from(Exception::None) && state.ret == pc);
+    if raised || state.ipsr != 0 {
+        end = runner.translator.run(&mut core, budget(1)).core;
+    }
+    let state = core.isa().state();
+    let ran = if let Some(name) = exception(end, pc, state) {
         Ran::Exception(name)
     } else if state.execution_state == u32::from(ExecutionState::Sleeping) {
         Ran::Sleeping
@@ -1659,14 +1727,26 @@ fn a_run_that_ends_sleeping_has_not_completed() {
     );
 }
 
-/// A run that ends at a breakpoint reports `bkpt`.
+/// A run that halts at its own BKPT reports `bkpt`; one in `SVCall`'s handler `svc`; one in another handler the
+/// cause of its CFSR.
 #[test]
 fn a_breakpoint_end_reports_bkpt() {
-    let stop = Stop::Exception(Exception::DebugEvent);
+    let halted = |pc| CoreState::Stopped {
+        stop: Stop::Halted,
+        pc,
+    };
+    let state = |ipsr| Armv8mState {
+        ipsr,
+        cfsr: 1 << 19,
+        ..Armv8mState::default()
+    };
+    assert_eq!(exception(halted(CODE), CODE, &state(0)), Some("bkpt"));
+    assert_eq!(exception(CoreState::Running, CODE, &state(11)), Some("svc"));
     assert_eq!(
-        exception(CoreState::Stopped { stop, pc: CODE }),
-        Some("bkpt")
+        exception(halted(handler(3)), CODE, &state(3)),
+        Some("no_cp")
     );
+    assert_eq!(exception(CoreState::Running, CODE, &state(0)), None);
     let v = load("bkpt", None)
         .into_iter()
         .next()

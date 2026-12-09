@@ -10,11 +10,14 @@ use sim::time::{CycleAt, Instant};
 
 use sim_engine::__private::blocks;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Exception, Stop as Reason};
+use sim_isa_armv8m::Stop as Reason;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, Stop};
 
-use crate::{BKPT, ENTRY, FLASH, Flash, PS_PER_CYCLE, RAM, STACK, at, config, core, core_with};
+use crate::{
+    BKPT, ENTRY, FLASH, Flash, HARD_FAULT, PS_PER_CYCLE, RAM, STACK, SV_CALL, at, config, core,
+    core_with, handler, return_address,
+};
 
 /// A deadline past every test program's end.
 const LATE: u64 = 1_000;
@@ -31,6 +34,23 @@ fn stop(reason: Reason, cycles: u64, pc: u32) -> Stop {
         at: at(cycles),
     }
 }
+
+/// The stop of a run in which exception `n` was taken after `cycles`, at its handler's BKPT: the entry's 12
+/// (`ExceptionEntry`, costs.rs, p.3-48) and the BKPT's 1 after them; a fault escalates to `HardFault` with every enable
+/// 0 from reset [DDI0553 rB.z §E2.1.117 p.1969-1970].
+fn taken(cycles: u64, n: u32) -> Stop {
+    stop(Reason::Halted, cycles + 12 + 1, handler(n))
+}
+
+/// CFSR, HFSR, and the return address of the frame stacked below `STACK` [DDI0553 rB.z §E2.1.335 p.2061].
+fn syndromes(core: &CortexM<crate::Chip>) -> (u32, u32, u32) {
+    let state = core.state();
+    (state.cfsr, state.hfsr, return_address(core, STACK))
+}
+
+/// HFSR.FORCED and HFSR.DEBUGEVT [DDI0553 rB.z §D1.2.123 p.1671].
+const FORCED: u32 = 1 << 30;
+const DEBUGEVT: u32 = 1 << 31;
 
 /// Runs `core` until `t` and checks the instant it returns, its cycles, and its pc.
 fn reaches<C: sim::memory::Chip>(core: &mut CortexM<C>, t: Instant, (edge, pc): (u64, u32)) {
@@ -100,96 +120,82 @@ fn bkpt_with_halting_debug_halts() {
     assert_eq!(core.cycles(), CycleAt::new(2));
 }
 
-/// Without halting debug, BKPT escalates to `HardFault` DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+/// Without halting debug, BKPT raises `DebugMonitor`, escalated to `HardFault` with DEBUGEVT [DDI0553 rB.z §B13.4.1
+/// p.322 RDVCR, §E2.1.195 p.2011 lines 11-12]; the handler's BKPT does the same at the execution priority -1, where
+/// `HardFault` must escalate: the core locks up at 0xEFFFFFFE [§E2.1.78 p.1950 lines 43-44, §E2.1.274 p.2035]. `movs`
+/// 1, `bkpt` 1, the entry 12, the handler's `bkpt` 1.
 #[test]
 fn bkpt_without_halting_debug_stops_with_debug_event() {
     let mut core = core_with(&[0x2001, BKPT], false);
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::DebugEvent), 2, ENTRY + 2))
-    );
-    assert_eq!(core.state().pc, ENTRY + 2);
+    assert_eq!(core.stop(), Some(stop(Reason::Lockup, 15, 0xEFFF_FFFE)));
+    assert_eq!(syndromes(&core), (0, DEBUGEVT, ENTRY + 2));
+    assert_eq!(core.state().ipsr, HARD_FAULT);
 }
 
-/// SVC raises `SVCall` with the pc at the next instruction [DDI0553 rB.z §C1.3.7 p.465]; SVC "-", the stated 1.
+/// SVC raises `SVCall` with the return address of the next instruction [DDI0553 rB.z §C1.3.7 p.465, §B3.18 p.105],
+/// taken from Thread mode, which nothing masks [§E2.1.117 p.1970]; SVC "-", the stated 1.
 #[test]
 fn svc_stops_with_svcall() {
     let mut core = core(&[0x2001, 0xDF00, 0x2002]); // movs r0, #1; svc #0; movs r0, #2
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::Svc), 2, ENTRY + 4))
-    );
-    assert_eq!((core.state().pc, core.state().r[0]), (ENTRY + 4, 1));
+    assert_eq!(core.stop(), Some(taken(2, SV_CALL)));
+    assert_eq!(syndromes(&core), (0, 0, ENTRY + 4));
+    assert_eq!((core.state().ipsr, core.state().r[0]), (SV_CALL, 1));
 }
 
-/// UDF raises UNDEFINSTR at its own address [DDI0553 rB.z §C2.4.259 p.971]; the stated 1.
+/// UDF raises UNDEFINSTR at its own address [DDI0553 rB.z §C2.4.259 p.971], CFSR bit 16 [§D1.2.270 p.1899]; the
+/// stated 1.
 #[test]
 fn udf_stops_with_undefinstr() {
     let mut core = core(&[0x2001, 0xDE00]); // movs r0, #1; udf #0
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::UndefInstr), 2, ENTRY + 2))
-    );
-    assert_eq!(core.state().pc, ENTRY + 2);
+    assert_eq!(core.stop(), Some(taken(2, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 16, FORCED, ENTRY + 2));
 }
 
-/// A coprocessor instruction of an absent coprocessor raises NOCP at its own address (armv8m-isa.md); the stated 1.
+/// A coprocessor instruction of an absent coprocessor raises NOCP at its own address (armv8m-isa.md), CFSR bit 19
+/// [DDI0553 rB.z §D1.2.270 p.1898]; the stated 1.
 #[test]
 fn a_coprocessor_instruction_stops_with_nocp() {
     let mut core = core(&[0x2001, 0xEE00, 0x0010]); // movs r0, #1; mcr p0, 0, r0, c0, c0, 0
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::NoCp), 2, ENTRY + 2))
-    );
-    assert_eq!(core.state().pc, ENTRY + 2);
+    assert_eq!(core.stop(), Some(taken(2, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 19, FORCED, ENTRY + 2));
 }
 
 /// BX to an even address clears EPSR.T [DDI0553 rB.z §C2.4.29 p.584]; the next instruction raises INVSTATE at its
-/// own address [§B3.5.2 p.75]. `mov r0, pc` reads its address + 4 [p.468 IQXNP] (MOV 1), `bx r0` (BX 1+P = 3),
-/// then the INVSTATE instruction (the stated 1).
+/// own address [§B3.5.2 p.75], CFSR bit 17 [§D1.2.270 p.1899], RETPSR.T 0 [§E2.1.335 p.2061]. `mov r0, pc` reads its
+/// address + 4 [p.468 IQXNP] (MOV 1), `bx r0` (BX 1+P = 3), then the INVSTATE instruction (the stated 1).
 #[test]
 fn a_bx_to_an_even_address_stops_with_invstate() {
     let mut core = core(&[0x4678, 0x4700, 0x2001]); // mov r0, pc; bx r0; movs r0, #1
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::InvState), 5, ENTRY + 4))
-    );
-    assert_eq!((core.state().pc, core.state().t), (ENTRY + 4, 0));
+    assert_eq!(core.stop(), Some(taken(5, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 17, FORCED, ENTRY + 4));
+    assert_eq!(crate::ram_word(&core, STACK - 0x20 + 0x1C) & 1 << 24, 0);
 }
 
-/// LDM at an address that isn't word-aligned raises UNALIGNED [DDI0553 rB.z §B7.6 p.228 RCWNS, RRNDS]; the faulting
-/// LDM is charged nothing and writes back nothing. `mov r1, sp` 1, `adds r1, #2` 1.
+/// LDM at an address that isn't word-aligned raises UNALIGNED [DDI0553 rB.z §B7.6 p.228 RCWNS, RRNDS], CFSR bit 24
+/// [§D1.2.270 p.1898]; the faulting LDM is charged nothing and writes back nothing. `mov r1, sp` 1, `adds r1, #2` 1.
 #[test]
 fn an_unaligned_ldm_stops_with_unaligned() {
     let mut core = core(&[0x4669, 0x3102, 0xC901]); // mov r1, sp; adds r1, #2; ldm r1!, {r0}
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(Reason::Exception(Exception::Unaligned), 2, ENTRY + 4))
-    );
-    assert_eq!((core.state().pc, core.state().r[1]), (ENTRY + 4, STACK + 2));
+    assert_eq!(core.stop(), Some(taken(2, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 24, FORCED, ENTRY + 4));
+    assert_eq!(core.state().r[1], STACK + 2);
 }
 
-/// A fetch outside every region is a bus error on the instruction fetch, IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]:
-/// `movs r0, #1` 1, `bx r0` 1+P = 3, then the fetch at 0 faults, charged nothing.
+/// A fetch outside every region is a bus error on the instruction fetch, IBUSERR, CFSR bit 8 [DDI0553 rB.z §D1.2.7
+/// p.1469]: `movs r0, #1` 1, `bx r0` 1+P = 3, then the fetch at 0 faults, charged nothing, its address the return
+/// address.
 #[test]
 fn a_fetch_from_unmapped_memory_stops_with_ibuserr() {
     let mut core = core(&[0x2001, 0x4700]); // movs r0, #1; bx r0
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(
-            Reason::Exception(Exception::InstructionBusError),
-            4,
-            0
-        ))
-    );
-    assert_eq!(core.state().pc, 0);
+    assert_eq!(core.stop(), Some(taken(4, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 8, FORCED, 0));
 }
 
 /// The status word's value, which its read callback answers, whatever its bytes hold.
@@ -271,7 +277,10 @@ fn each_target_of_the_status_chip_s_shape_is_its_model_s() {
 /// faults in a range with a read callback): `ldr r0, [pc, #8]` loads `RAM`, `ldr r1, [r0]` reads the status through
 /// its callback, `str r1, [r0]` stores it into the bytes through the write callback, so that the bytes there are not
 /// zero, `adds r0, #1` sets the Thumb bit, `bx r0` branches to the status word, whose fetch faults, charged nothing.
-/// LDR literal 2, LDR 2 (p.3-32), STR 2, BX 1+P = 3 (p.3-33), ADDS 1 (p.3-31): the stop at cycle 10.
+/// LDR literal 2, LDR 2 (p.3-32), STR 2, BX 1+P = 3 (p.3-33), ADDS 1 (p.3-31): the stop at cycle 10. The chip has
+/// no RAM at the stack, so the store of the exception's frame faults: the core stops there until derived exceptions
+/// (synchronous-exceptions.md, "Out"), at the fault's return address, the status word, the entry charged nothing; its
+/// cause is in the state already.
 #[test]
 fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     // ldr r0, [pc, #8]; ldr r1, [r0]; str r1, [r0]; adds r0, #1; bx r0; bkpt, never reached; the word RAM.
@@ -291,36 +300,26 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     )
     .expect("the core builds");
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(
-            Reason::Exception(Exception::InstructionBusError),
-            10,
-            RAM
-        ))
-    );
+    assert_eq!(core.stop(), Some(stop(Reason::Derived, 10, RAM)));
     assert_eq!((core.state().pc, core.state().r[1]), (RAM, STATUS_READ));
+    // The cause, recorded before the entry stacks its frame: BFSR.IBUSERR, CFSR bit 8, and HFSR.FORCED of its
+    // escalation [DDI0553 rB.z §D1.2.7 p.1469, §E2.1.195 p.2011].
+    assert_eq!((core.state().cfsr, core.state().hfsr), (1 << 8, 1 << 30));
     assert_eq!(
         core.bus().view(RAM).expect("the RAM has a view")[..4],
         STATUS_READ.to_le_bytes()
     );
 }
 
-/// A data access outside every region is a precise bus error, PRECISERR [DDI0553 rB.z §D1.2.7 p.1469]; `movs` 1, the
-/// faulting LDR nothing.
+/// A data access outside every region is a precise bus error, PRECISERR, CFSR bit 9, with BFARVALID, bit 15, and
+/// BFAR its address [DDI0553 rB.z §D1.2.7 p.1467-1469, §D1.2.6 p.1466]; `movs` 1, the faulting LDR nothing.
 #[test]
 fn a_data_access_to_unmapped_memory_stops_with_preciserr() {
     let mut core = core(&[0x2000, 0x6801]); // movs r0, #0; ldr r1, [r0]
     run(&mut core);
-    assert_eq!(
-        core.stop(),
-        Some(stop(
-            Reason::Exception(Exception::PreciseBusError),
-            1,
-            ENTRY + 2
-        ))
-    );
-    assert_eq!(core.state().pc, ENTRY + 2);
+    assert_eq!(core.stop(), Some(taken(1, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1 << 9 | 1 << 15, FORCED, ENTRY + 2));
+    assert_eq!(core.state().bfar, 0);
 }
 
 /// The flash ignores a write (specs/planned/memory-access/models.md, `Flash`): the program runs on to its BKPT, which
@@ -361,21 +360,19 @@ fn code_in_the_test_chip_s_ram_runs_to_its_bkpt() {
 /// In Thread mode an `EXC_RETURN` value loaded into the pc is an address [DDI0553 rB.z §B3.22 p.118 RKPSS]: BX goes
 /// there, and the fetch at 0xFFFFFFF8, System space, execute-never in the default memory map, raises `MemManage`
 /// IACCVIOL [DDI0553 rB.z §B8.1 p.265 RFQSD] [§E2.1.102 p.1961 lines 28-29] [§E2.1.48 p.1942 lines 8, 26].
-/// `movs r0, #6` 1, `mvns r0, r0` (MVN 1, p.3-31) gives 0xFFFFFFF9, `bx r0` 1+P = 3.
+/// `movs r0, #6` 1, `mvns r0, r0` (MVN 1, p.3-31) gives 0xFFFFFFF9, `bx r0` 1+P = 3. IACCVIOL is CFSR bit 0
+/// [§D1.2.167 p.1741]; the frame's return address the fetch's, RETPSR.T 1 from the address's bit 0 [§E2.1.33 p.1937].
 #[test]
 fn a_bx_to_exc_return_in_thread_mode_branches_and_the_fetch_faults() {
     let mut core = core(&[0x2006, 0x43C0, 0x4700]); // movs r0, #6; mvns r0, r0; bx r0
     run(&mut core);
+    assert_eq!(core.stop(), Some(taken(5, HARD_FAULT)));
+    assert_eq!(syndromes(&core), (1, FORCED, 0xFFFF_FFF8));
     assert_eq!(
-        core.stop(),
-        Some(stop(
-            Reason::Exception(Exception::InstructionAccessViolation),
-            5,
-            0xFFFF_FFF8
-        ))
+        crate::ram_word(&core, STACK - 0x20 + 0x1C) & 1 << 24,
+        1 << 24
     );
-    assert_eq!(core.state().pc, 0xFFFF_FFF8);
-    assert_eq!((core.state().r[0], core.state().t), (0xFFFF_FFF9, 1));
+    assert_eq!(core.state().r[0], 0xFFFF_FFF9);
 }
 
 /// A stopped core's `run_until` returns `t` at once, for any `t` up to `Instant::MAX`, and its stop, cycles, and

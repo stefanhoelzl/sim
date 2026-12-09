@@ -3,7 +3,7 @@
 //! chip's route behind them, a run that ends in a fault, and one that raises. Each is measured with
 //! `sim_test_support::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
-use crate::{Timed, faulted, raised};
+use crate::Timed;
 use core::num::NonZeroUsize;
 use sim::CoreState;
 
@@ -12,7 +12,7 @@ use sim::{AccessKind, Fault, FaultKind};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::{Armv8m, Exception};
+use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
 use sim_test_support::allocations;
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, chip, isa, run, timed, word};
@@ -96,17 +96,16 @@ fn a_slow_path_load_and_store_allocate_nothing() {
     assert_eq!(counted, 0);
 }
 
-/// Runs `core` from `CODE` again, 100 times, each to `end`; the allocations counted.
+/// Runs `core` from the state `start` again, 100 times, each to `end`; the allocations counted.
 fn rerun(
     translator: &mut Translator<Armv8m, Memories>,
     core: &mut Timed<Memories>,
-    end: End,
+    (start, end): (Armv8mState, End),
 ) -> usize {
     let mut ends = Vec::with_capacity(100);
     let counted = allocations(|| {
         for _ in 0..100 {
-            core.jump(CODE);
-            core.state_mut().exception = 0;
+            *core.state_mut() = start;
             ends.push(crate::run(translator, core, 1_000_000));
         }
     });
@@ -116,29 +115,25 @@ fn rerun(
 
 #[test]
 fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
-    // LDR r1, [r2] (T1, §C2.4.78) at an unmapped address.
+    // LDR r1, [r2] (T1, §C2.4.78) at an unmapped address; the fault taken, its handler's BKPT halts.
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&[0x6811], &[(access!(r[2]), 0x4000_0000)]);
-    let fault = faulted(
-        CODE,
-        Fault {
-            kind: FaultKind::Bus,
-            addr: 0x4000_0000,
-            access: AccessKind::Read,
-        },
-    );
-    assert_eq!(run(&mut translator, &mut core, 1_000_000), fault);
-    assert_eq!(rerun(&mut translator, &mut core, fault), 0);
+    let start = *core.state();
+    let fault = Fault {
+        kind: FaultKind::Bus,
+        addr: 0x4000_0000,
+        access: AccessKind::Read,
+    };
+    let end = run(&mut translator, &mut core, 1_000_000);
+    assert_eq!(end, core.faulted(CODE, fault));
+    assert_eq!(rerun(&mut translator, &mut core, (start, end)), 0);
     // MOVS r0, #1; 0xB650, which no description describes: UNDEFINSTR.
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = self::timed(&[0x2001, 0xB650], &[]);
-    assert_eq!(
-        run(&mut translator, &mut core, 1_000_000),
-        raised(Exception::UndefInstr, CODE + 2)
-    );
-    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
-    let undefined = raised(Exception::UndefInstr, CODE + 2);
-    assert_eq!(rerun(&mut translator, &mut core, undefined), 0);
+    let start = *core.state();
+    let end = run(&mut translator, &mut core, 1_000_000);
+    assert_eq!(end, core.took(Exception::UndefInstr, CODE + 2));
+    assert_eq!(rerun(&mut translator, &mut core, (start, end)), 0);
 }
 
 /// A block cap above 48 is refused, a block's lists being fixed arrays of that bound; 48 is taken.

@@ -589,12 +589,10 @@ pub(crate) struct Svc;
 /// SVC [DDI0553 rB.z §C2.4.242 p.947]
 #[instruction(isa = Armv8m)]
 impl Svc {
-    /// `SVCall` at the next instruction, ITSTATE advanced, as today [DDI0553 rB.z §C1.3.7 p.465].
+    /// `CallSupervisor` [DDI0553 rB.z §E2.1.38 p.1939]: `SVCall`, its return address the next instruction's, ITSTATE
+    /// advanced [DDI0553 rB.z §C1.3.7 p.465].
     fn emit(&self, x: &mut Emitter<'_>) {
-        let at = field!(exception);
-        let svc = u32::from(Exception::Svc).cast_signed();
-        x86!(x; mov DWORD [r14 + at], svc);
-        x.raise_after();
+        x.raise_after(Exception::Svc);
     }
 
     fn effects(&self) -> Effects {

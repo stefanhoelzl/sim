@@ -580,7 +580,7 @@ pub(crate) fn step(
 
 /// The cycle at which the run of `case` at block cap 1 on a fresh translator leaves the program or reaches its last
 /// halfword, the end of the word's block, a run that ends otherwise ending it there; and whether a step from the
-/// word at `at` ended by the budget, the word retired without an exception.
+/// word at `at` ended by the budget, the word retired: without an exception, or with one raised at the next pc.
 fn block_end(case: &Case, at: u32) -> (u64, bool) {
     let mut translator = translator();
     let mut core = core(&Case {
@@ -592,7 +592,10 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
     for _ in 0..WALK {
         let from = core.state().pc;
         let end = step(&mut translator, &mut core);
-        retired |= from == at && end == CoreState::Running;
+        // An exception raised at the word itself, its return address the pc, didn't retire it; one raised at the next
+        // pc, SVC's, did (synchronous-exceptions.md).
+        let raised_here = core.state().exception != 0 && core.state().pc == at;
+        retired |= from == at && end == CoreState::Running && !raised_here;
         if end != CoreState::Running || !(CODE..last).contains(&core.state().pc) {
             break;
         }

@@ -25,7 +25,7 @@ changed state. It is the shape features 2 to 4 build on. Done when:
   ([Oracle tests](#oracle-tests));
 - the windows of `./x bench` don't rise past 2 %, and `./x gate` passes.
 
-Out: the exception and return blocks (feature 3), the stepping version (feature 2), and the Armv8-M rules (feature 4).
+Out: the exception and return blocks (feature 3), the stepping version (feature 2), and the Armv8-M rules (feature 3).
 Until feature 3, an exception, a fault, and a breakpoint stop the core as today.
 
 ## Public API
@@ -57,7 +57,7 @@ impl Armv8m {
     pub fn reset(&mut self, code: &dyn Code, vtor: u32, halting_debug: bool);   // TakeReset on its own state
     pub fn resume(&mut self, return_address: u32);   // leaves Debug state [DDI0553 rB.z §B13.6 p.341]
 }
-pub enum Stop { Halted, Lockup, Exception(Exception) }   // Exception until feature 4
+pub enum Stop { Halted, Lockup, Exception(Exception) }   // Exception until feature 3
 // `Armv8mState` is opaque outside its crate: its fields are `pub(crate)`.
 
 // sim-model-cortex-m
@@ -90,7 +90,7 @@ interface, which the backlog's `A-debug-interface` builds. Until then:
   read and write the state the ISA value holds. `state_mut` returns the opaque state: the engine needs its address, and
   the layout comes from the ISA (`load_map`), not from its fields.
 - `sim` gains `enum Execution<S> { Running, Sleeping, Stopped(S) }`, what `execution` answers.
-- `Raise` and `ExitReason` gain `State`; `Raise::Breakpoint` and `ExitReason::Breakpoint` stay until feature 4.
+- `Raise` and `ExitReason` gain `State`; `Raise::Breakpoint` and `ExitReason::Breakpoint` stay until feature 3.
 - `__private::write` (sim-engine lib.rs:199-212), the core's write from Rust that the tests use, takes the access's
   instant in place of the core's clock and budget.
 
@@ -120,7 +120,7 @@ interface, which the backlog's `A-debug-interface` builds. Until then:
   (lib.rs:768, 983, 1002) alike (today's `Armv8m::exception_for` with `CortexM`'s use of it); `Translate::breakpoint`
   halts or raises DEBUGEVT (today's `breakpoint` in cortex-m lib.rs); and `execution` answers
   `Stopped(Stop::Exception(kind))` for a raised exception. Feature 3 routes `fault` into the exception block, the one
-  item for both of its faults; feature 4 replaces `breakpoint` with emitted code and deletes `Stop::Exception`.
+  item for both of its faults; feature 3 replaces `breakpoint` with emitted code and deletes `Stop::Exception`.
 - **`CortexM`** keeps the cycles its core used and its clock, one fact: now is the clock's instant of those cycles from
   the machine's start (`clock.after(Instant::ZERO, cycles)`), and a run's `Budget.start`. It turns `run_until(t)` into
   the budget of the cycles to `t`, adds `Progress.cycles`, and stops on `CoreState::Stopped`. Like today, it returns
@@ -168,7 +168,7 @@ deletes.
 - The change touches every caller of `Core::new` and `Translator::run`: 58 files name `CycleBudget` or `RunEnd` today,
   most of them tests; the oracle files among them are drafts.
 - The run's loop, the check at its start, and the instant's arithmetic are on hot paths: the windows decide.
-- `Translate` grows by six items, three of them interim until features 3 and 4.
+- `Translate` grows by six items, three of them interim until feature 3.
 
 ## Changes after the design read
 The design read's thirteen findings (2026-12-09), folded in:

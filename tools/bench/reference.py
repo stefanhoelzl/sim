@@ -48,6 +48,13 @@ TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combi
 #   90 % of the maximum clock), so the competitors may need many attempts.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
 #   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
+
+
+def simulators_of(benchmark):
+    """The simulators that run BENCHMARK: all but Unicorn for irqbench's, since it has no exception model (irqbench.md)."""
+    return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in build.IRQBENCH)]
+
+
 PATH = common.REFERENCE
 OUT = core.ROOT / "target/bench/reference"
 PRECISION = ("Precision: one run against one, on a quiet machine, under the gates: two such runs of sim differ by 1.5 % "
@@ -206,7 +213,7 @@ def table(entries, why):
     for b in BENCHMARKS:
         ours = entries.get((sim.NAME, b))
         our_time = common.ratio_time(ours["runs"]) if ours else None
-        for s in SIMULATORS:
+        for s in simulators_of(b):
             if (e := entries.get((s, b))) is None:
                 lines.append(f"{b if s == sim.NAME else '':<15} {s:<11} {'-':>8}  not measured")
                 continue
@@ -404,7 +411,8 @@ class Context:
             machine = core.machine_key(self.cpus)
         parts = {s: a.key_parts() for s, a in self.adapters.items()}
         self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
-                     for b in (CPU_ONLY if runner else BENCHMARKS) for s, a in self.adapters.items()}
+                     for b in (CPU_ONLY if runner else BENCHMARKS) for s, a in self.adapters.items()
+                     if s in simulators_of(b)}
         self.index = iter(range(1, 1 << 30))
         self.monitor = core.Monitor(self.cpus, profile_quiet=not self.hold.daemon)
 

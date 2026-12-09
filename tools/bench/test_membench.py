@@ -105,7 +105,7 @@ class ExpectedTest(unittest.TestCase):
 
     def test_the_benchmarks_hold_membench(self):
         self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
-                                             *build.MEMBENCH_REGISTERS])
+                                             *build.MEMBENCH_REGISTERS, *build.IRQBENCH])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -193,13 +193,13 @@ class IrqbenchTest(Work):
 
     def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
-        another kernel's entry points, or an irqbench ELF among the benchmarks of `./x bench`, where sim stops at its
-        first SVC."""
+        another kernel's entry points, or an irqbench ELF missing from the benchmarks of `./x bench`, which sim runs
+        since it takes an SVC (exceptions feature 3)."""
         self.assertEqual(list(build.IRQBENCH), [*(f"irqbench-{k}" for k in self.KERNELS), "irqbench"])
         for k in self.KERNELS:
             with self.subTest(k):
                 self.assertEqual(build.IRQBENCH[f"irqbench-{k}"][0], f"irqbench_{k.replace('-', '_')}")
-        self.assertFalse(set(build.IRQBENCH) & set(common.BENCHMARKS))
+        self.assertLessEqual(set(build.IRQBENCH), set(common.BENCHMARKS))
 
     def test_membench_lines_reads_each_list_s_file(self):
         """Guards: one list's lines read from the other list's file, so that a name in the wrong file decides a run."""

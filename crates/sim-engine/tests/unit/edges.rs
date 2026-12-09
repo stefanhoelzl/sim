@@ -2,7 +2,7 @@
 //! access outside the RAM and the flash, and its faults; and the UNPREDICTABLE instructions of an IT
 //! block. Every expected value is worked out by hand from the program and the test's cost of each class.
 
-use crate::{Timed, faulted, raised};
+use crate::{TAKEN, Timed};
 use sim::CoreState;
 use sim::time::CycleAt;
 use sim::{AccessKind, Fault, FaultKind};
@@ -55,7 +55,7 @@ fn a_32_bit_instruction_whose_second_halfword_is_unmapped_faults_its_fetch() {
     core.jump(at);
     let end = run(&mut translator, &mut core, 1000);
     let fault = fetch(CODE + CODE_SIZE);
-    assert_eq!(end, faulted(at, fault));
+    assert_eq!(end, core.faulted(at, fault));
 }
 
 #[test]
@@ -65,8 +65,8 @@ fn a_run_that_starts_at_an_unmapped_pc_faults_its_fetch() {
     core.jump(0x1000_0000);
     let fault = fetch(0x1000_0000);
     let end = run(&mut translator, &mut core, 1000);
-    assert_eq!(end, faulted(0x1000_0000, fault));
-    assert_eq!(core.now(), CycleAt::ZERO);
+    assert_eq!(end, core.faulted(0x1000_0000, fault));
+    assert_eq!(core.now(), CycleAt::new(TAKEN));
 }
 
 #[test]
@@ -76,9 +76,9 @@ fn a_direct_branch_to_an_unmapped_address_faults_there() {
     let mut core = timed(&[0xF00F, 0xBFFE], &[]);
     let target = CODE + CODE_SIZE;
     let end = run(&mut translator, &mut core, 1000);
-    assert_eq!(end, faulted(target, fetch(target)));
-    // B 20 and its refill 100.
-    assert_eq!((core.state().pc, core.now()), (target, CycleAt::new(120)));
+    assert_eq!(end, core.faulted(target, fetch(target)));
+    // B 20 and its refill 100, then the entry and the handler's BKPT.
+    assert_eq!(core.now(), CycleAt::new(120 + TAKEN));
 }
 
 #[test]
@@ -86,8 +86,8 @@ fn an_indirect_branch_to_an_unmapped_address_faults_there() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&[0x4700], &[(access!(r[0]), 0x1000_0001)]);
     let end = run(&mut translator, &mut core, 1000);
-    assert_eq!(end, faulted(0x1000_0000, fetch(0x1000_0000)));
-    assert_eq!(core.now(), CycleAt::new(120));
+    assert_eq!(end, core.faulted(0x1000_0000, fetch(0x1000_0000)));
+    assert_eq!(core.now(), CycleAt::new(120 + TAKEN));
 }
 
 #[test]
@@ -102,9 +102,14 @@ fn a_block_ends_before_an_instruction_whose_fetch_faults() {
     core.jump(CODE + CODE_SIZE - 2);
     assert_eq!(run(&mut translator, &mut core, 1), CoreState::Running);
     assert_eq!((core.state().pc, core.state().r[0]), (CODE + CODE_SIZE, 1));
+    // The fetch's fault is taken in the next run, which ends at the first boundary at or after its deadline: the
+    // handler's, after the entry, 50 [DDI0553 rB.z §E2.1.122 p.1973-1974]; its return address the fetched one, IBUSERR.
     let end = run(&mut translator, &mut core, 2);
     let at = CODE + CODE_SIZE;
-    assert_eq!(end, faulted(at, fetch(at)));
+    let hard_fault = crate::handler(crate::VECTORS, crate::HARD_FAULT);
+    assert_eq!((end, core.state().pc), (CoreState::Running, hard_fault));
+    assert_eq!((core.frame()[6], core.state().cfsr), (at, 1 << 8));
+    assert_eq!(core.now(), CycleAt::new(1 + 50));
 }
 
 /// The core of `program` with a third region, read-write, at [`EXTRA`].
@@ -151,7 +156,10 @@ fn an_unaligned_word_of_a_load_multiple_faults() {
         addr: RAM + 2,
         access: AccessKind::Read,
     };
-    assert_eq!(run(&mut translator, &mut core, 1000), faulted(CODE, fault));
+    assert_eq!(
+        run(&mut translator, &mut core, 1000),
+        core.faulted(CODE, fault)
+    );
     assert_eq!(core.state().r[0], RAM + 2);
 }
 
@@ -180,15 +188,16 @@ fn an_instruction_misplaced_in_an_it_block_raises_undefined_whatever_its_conditi
             let program = [&[0xBF04], misplaced, &[0x2001, B_SELF]].concat();
             let mut translator = Translator::new().expect("the translator builds");
             let mut core = timed(&program, &[(access!(z), z)]);
+            // Then the exception taken, RETPSR's ITSTATE 0x04, IT[7:2] at bits 15:10 [DDI0553 rB.z §D1.2.221
+            // p.1817-1818].
             let end = run(&mut translator, &mut core, 1000);
-            let undefined = raised(Exception::UndefInstr, CODE + 2);
+            let undefined = core.took(Exception::UndefInstr, CODE + 2);
             assert_eq!(end, undefined, "{misplaced:04x?} Z {z}");
-            let raised = (core.state().exception, core.now());
-            let undefined = u32::from(Exception::UndefInstr);
-            assert_eq!(raised, (undefined, CycleAt::new(70)), "{misplaced:04x?}");
+            let taken = CycleAt::new(70 + TAKEN);
+            assert_eq!(core.now(), taken, "{misplaced:04x?}");
             assert_eq!(
-                (core.state().pc, core.state().itstate),
-                (CODE + 2, 0x04),
+                core.frame()[7] & 0x0600_FC00,
+                1 << 10,
                 "{misplaced:04x?} Z {z}"
             );
         }
@@ -247,7 +256,7 @@ fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
     };
     assert_eq!(
         run(&mut translator, &mut core, 2000),
-        faulted(CODE + 2, fault)
+        core.faulted(CODE + 2, fault)
     );
     assert_eq!((core.state().r[3], core.state().r[4]), (EXTRA + 252, 0x100));
     // The same blocks run on: the fault left the stack as the entry found it.

@@ -64,6 +64,10 @@ valgrind = "valgrind-3.22.0"
 "membench-registers-config" = "fdb440f3f9bd8f85a57d8d1d457cbf6cfa2ec94a40aa5a678a5e4f55a570197f"
 "membench-registers-poll-long" = "63938d43a81fc425e20a9b5e4936674c65308996eebfbca9502694e6a2f072ad"
 "membench-registers" = "60d0ea29e88eee284c23822a4be58d054041fb46b3e7cd615816c87fbaad492a"
+"irqbench-svc-call" = "f732cbfd1cbfaaabf53e910289c1eccc3b8c4bacf7956e210971fb2effb7ba3a"
+"irqbench-svc-number" = "8600955ca67b617463e62fbf2e5e1fe32524a212ac4635ca35da1a516124a37e"
+"irqbench-svc-unprivileged" = "fd48021c1b181cc576e264fe28d73a2e3dedab92c3bd8c7daa4fdf4cd0178829"
+"irqbench" = "4e6ea5f4ed3b6867402b430767138d8e4273335a786ffdb9e7aa01a51e748aa5"
 
 [benchmarks."coremark"]
 generated = 14408261

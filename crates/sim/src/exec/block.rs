@@ -178,7 +178,9 @@ pub trait Fetch {
 /// every exit, call, and access; it reads and writes the stage's words only while the stage is open; it jumps to a
 /// [`ColdLabel`] only from the depth where the label was made, and binds it only through [`BlockOut::bind_cold`], once;
 /// it reads and writes memory only within `size_of::<State>()` of [`BlockOut::STATE`], and guest memory only through
-/// [`BlockOut::read`] and [`BlockOut::write`]; and it leaves the block only through the exits of [`BlockOut`]. Every
+/// [`BlockOut::read`] and [`BlockOut::write`]; it calls Rust only through those accesses and [`BlockOut::rare`], before
+/// which it stores into the state what [`Translate::rare`] reads of the registers of the map, and after which it loads
+/// what the helper wrote of them; and it leaves the block only through the exits of [`BlockOut`]. Every
 /// label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine enters
 /// a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the version's
 /// charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
@@ -216,11 +218,13 @@ pub unsafe trait Translate {
     /// What the core does by its state: at a run's start and after each exit that changed the state.
     fn execution(&self) -> Execution<Self::Stop>;
 
-    /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc.
+    /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;
+    /// the run goes on at the state's key, where the ISA's code takes it.
     fn fault(&mut self, fault: Fault);
 
-    /// Resolves the breakpoint instruction at the state's pc, which a [`Raise::Breakpoint`] exit left at.
-    fn breakpoint(&mut self);
+    /// The ISA's rare path, which its code calls through [`BlockOut::rare`] with the state and `kind`, the ISA's word of
+    /// what to decide: it reads and writes only the state.
+    fn rare(state: &mut Self::State, kind: u32);
 
     /// Leaves the stop the core is in, the debugger's: the core runs on from `return_address`.
     fn resume(&mut self, return_address: u32);
@@ -281,18 +285,15 @@ pub enum ExitReason {
     /// The deadline reached at a boundary of a stepping version ([`BlockOut::step`]), at the pc, the state whole: the
     /// run ends there, its budget spent.
     Step,
-    /// A direct exit not yet chained: the engine finds the block of the state and writes the jump to it over the NOP.
+    /// A direct exit or a raise not yet chained: the engine finds the block of the state and writes the jump to it over
+    /// the NOP.
     Unchained,
     /// An indirect exit whose pc the table doesn't hold: the engine finds the block of the state and fills the table.
     Miss,
     /// A branch the table can't take (Armv8-M: to EPSR.T 0): the engine goes on with the block of the state.
     Lookup,
-    /// A raise: the ISA wrote an exception into the state, at the pc; the engine asks [`Translate::execution`].
-    Raise,
     /// A memory access faulted, at the pc, the fault in the context: the engine gives it [`Translate::fault`].
     Fault,
-    /// A breakpoint instruction at the pc: the engine resolves it by [`Translate::breakpoint`].
-    Breakpoint,
     /// A block's max doesn't fit the budget: nothing of it ran, the address past its check's jump in the context; the
     /// engine goes on in the block's stepping version and patches the jump to it.
     Partial,
@@ -318,9 +319,7 @@ impl TryFrom<u32> for ExitReason {
             Self::Unchained,
             Self::Miss,
             Self::Lookup,
-            Self::Raise,
             Self::Fault,
-            Self::Breakpoint,
             Self::Partial,
             Self::CodeChanged,
             Self::State,
@@ -334,13 +333,12 @@ impl TryFrom<u32> for ExitReason {
 /// How a raise exit ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Raise {
-    /// The instruction at the address raised an exception, which the ISA wrote into the state.
+    /// The ISA wrote an exception into the state, which its block at the state's key takes: a jump, chained at its first
+    /// use to the block of the state, which leaves the address in the context, as a direct exit does.
     Exception(u32),
     /// A branch to the address in the register that the indirect table can't take: the engine goes on with the
     /// block of the state there, which raises (Armv8-M: INVSTATE).
     Target(HostReg),
-    /// The breakpoint instruction at the address, which the engine resolves by [`Translate::breakpoint`].
-    Breakpoint(u32),
     /// The instruction before the address changed the core's state without an exception, which the ISA wrote into the
     /// state: the engine asks [`Translate::execution`] where the core goes on.
     State(u32),
@@ -425,6 +423,9 @@ pub struct Layout {
     /// u32, budget: i64) -> u64`: every load and store of the code. The access word is a `u64`, which the code passes
     /// zero-extended in rdx.
     pub access: AccessTable,
+    /// The address of the ISA's rare path, `extern "C" fn(state, kind: u32)`, which calls [`Translate::rare`] with the
+    /// state at the address it takes ([`BlockOut::rare`]).
+    pub rare: usize,
     /// The offset of the `u64` address of the exit of a change of code ([`BlockOut::changed_exit`]) that an access which
     /// may change translated code writes before its call, 0 where its instruction has none: the engine patches a jump to
     /// it over the end of the access's instruction where the access changed translated code (`patched-exit`), or, where
@@ -1001,15 +1002,21 @@ impl BlockOut {
     /// exit's first use, so the site holds no branch the host ran before. Clobbers the host flags.
     pub fn exit_direct(&mut self, target: u32, cycles: u32) {
         self.at_base(|out| {
-            let (unchained, after) = (out.cold_label(), out.asm.new_dynamic_label());
             out.give_back(cycles);
-            // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the chain.
-            // By reference: extended by value, the bytes made LLVM stop inlining dynasmrt's `write_value` into
-            // `VecAssembler::drain`, the Rust of every benchmark's window +1.1 to +1.9 % (FAILED_APPROACHES.md).
-            out.asm.extend(&NOP5);
-            x64!(out.asm ; =>after ; jmp =>unchained.label);
-            out.cold.push(Cold::Unchained(unchained, target, after));
+            out.chainable(target);
         });
+    }
+
+    /// A patch site at depth 0, a 5-byte NOP, then a jump to the unchained exit, which leaves `at` in the context; the
+    /// engine writes a jump to the block of the state over the NOP at its first use.
+    fn chainable(&mut self, at: u32) {
+        let (unchained, after) = (self.cold_label(), self.asm.new_dynamic_label());
+        // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the chain.
+        // By reference: extended by value, the bytes made LLVM stop inlining dynasmrt's `write_value` into
+        // `VecAssembler::drain`, the Rust of every benchmark's window +1.1 to +1.9 % (FAILED_APPROACHES.md).
+        self.asm.extend(&NOP5);
+        x64!(self.asm ; =>after ; jmp =>unchained.label);
+        self.cold.push(Cold::Unchained(unchained, at, after));
     }
 
     /// The exit to the address in `target` after `cycles` of the block: through the indirect table, by the pc alone; a
@@ -1038,17 +1045,59 @@ impl BlockOut {
         self.at_base(|out| {
             out.give_back(cycles);
             match kind {
-                Raise::Exception(at) => out.leave_at(at, ExitReason::Raise),
+                Raise::Exception(at) => out.chainable(at),
                 Raise::Target(target) => {
                     out.move_to_eax(target);
                     let pc = out.layout.pc;
                     x64!(out.asm ; mov DWORD [rsp + pc], eax);
                     out.leave(ExitReason::Lookup);
                 }
-                Raise::Breakpoint(at) => out.leave_at(at, ExitReason::Breakpoint),
                 Raise::State(at) => out.leave_at(at, ExitReason::State),
             }
         });
+    }
+
+    /// The call of the ISA's rare path ([`Translate::rare`]) with the state in rdi and `kind` in esi: the map's registers
+    /// a call doesn't keep saved around it, the stack aligned to 16. The helper reaches only the state: the code stores
+    /// there what it reads of the map's registers first and loads what it writes of them after. Clobbers rax, rcx, rdx,
+    /// and the host flags; keeps the map.
+    pub fn rare(&mut self, kind: u32) {
+        let pad = self.push_saved();
+        let (state, rare) = (Self::STATE.id(), self.layout.rare as u64);
+        x64!(self.asm
+            ; mov rdi, Rq(state)
+            ; mov esi, kind.cast_signed()
+            ; mov rax, QWORD rare.cast_signed()
+            ; call rax
+        );
+        self.pop_saved(pad);
+    }
+
+    /// Pushes the map's registers a call doesn't keep, and pads the stack to 16 where they are odd; the pad.
+    fn push_saved(&mut self) -> i32 {
+        for r in &self.layout.saved {
+            x64!(self.asm ; push Rq(r.host().id()));
+        }
+        // An odd number of pushes leaves the stack 8 bytes off 16.
+        let pad = if self.layout.saved.len() % 2 == 1 {
+            8
+        } else {
+            0
+        };
+        if pad != 0 {
+            x64!(self.asm ; lea rsp, [rsp - 8]);
+        }
+        pad
+    }
+
+    /// Drops the pad and pops what [`BlockOut::push_saved`] pushed.
+    fn pop_saved(&mut self, pad: i32) {
+        if pad != 0 {
+            x64!(self.asm ; lea rsp, [rsp + 8]);
+        }
+        for r in self.layout.saved.iter().rev() {
+            x64!(self.asm ; pop Rq(r.host().id()));
+        }
     }
 
     /// `mov eax, target` unless it is eax.
@@ -1097,14 +1146,7 @@ impl BlockOut {
     fn call(&mut self, form: AccessForm, fault: FaultExit) {
         let word = self.less_than_max(fault.cycles);
         let saved = self.layout.saved.len();
-        for r in &self.layout.saved {
-            x64!(self.asm ; push Rq(r.host().id()));
-        }
-        // An odd number of pushes leaves the stack 8 bytes off 16.
-        let pad = if saved % 2 == 1 { 8 } else { 0 };
-        if pad != 0 {
-            x64!(self.asm ; lea rsp, [rsp - 8]);
-        }
+        let pad = self.push_saved();
         // invariant-not-enforced: word-zero-extended (instant.md): a 32-bit `mov` clears rdx's upper half (Intel SDM
         // 325462, vol. 1 §3.4.1.1), so the access's `u64` word is the word.
         x64!(self.asm
@@ -1124,12 +1166,7 @@ impl BlockOut {
             ; mov rax, QWORD function.cast_signed()
             ; call rax
         );
-        if pad != 0 {
-            x64!(self.asm ; lea rsp, [rsp + 8]);
-        }
-        for r in self.layout.saved.iter().rev() {
-            x64!(self.asm ; pop Rq(r.host().id()));
-        }
+        self.pop_saved(pad);
         let label = self.cold_label();
         x64!(self.asm ; bt rax, 32 ; jc =>label.label);
         self.cold.push(Cold::Fault(label, fault));
@@ -1292,6 +1329,7 @@ mod tests {
             access: AccessTable::new([
                 0x9000, 0x9100, 0x9200, 0x9300, 0x9400, 0x9500, 0x9600, 0x9700, 0x9800, 0x9900,
             ]),
+            rare: 0xA000,
             changed_exit: 24,
             reads_change: false,
             word: 28,
@@ -1539,16 +1577,14 @@ mod tests {
             ExitReason::Unchained,
             ExitReason::Miss,
             ExitReason::Lookup,
-            ExitReason::Raise,
             ExitReason::Fault,
-            ExitReason::Breakpoint,
             ExitReason::Partial,
             ExitReason::CodeChanged,
             ExitReason::State,
         ] {
             assert_eq!(ExitReason::try_from(reason as u32), Ok(reason));
         }
-        assert_eq!(ExitReason::try_from(10), Err(InvalidExitReason(10)));
+        assert_eq!(ExitReason::try_from(8), Err(InvalidExitReason(8)));
     }
 
     /// The map holds no scratch register, neither rsp nor the context's and the state's registers.
@@ -1740,7 +1776,7 @@ mod tests {
         let mut out = BlockOut::new(layout());
         let outer = out.stage();
         let inner = out.stage();
-        out.exit_raise(Raise::Breakpoint(0x100), 0);
+        out.exit_raise(Raise::State(0x100), 0);
         out.unstage(inner);
         out.unstage(outer);
         let code = code(&mut out);

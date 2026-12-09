@@ -101,7 +101,7 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 # membench/main_kernel.c with {its name: (its entry points' prefix in irqbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_irqbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M instructions on QEMU -icount, as membench's to about 4 M guest
-# cycles (irqbench-report.md). Out of common.BENCHMARKS until sim takes an SVC (exceptions feature 4); common.verdict
+# cycles (irqbench-report.md). In common.BENCHMARKS, last, since sim takes an SVC (exceptions feature 3); common.verdict
 # checks their lines, of bench/firmware/irqbench/expected.txt.
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},

@@ -53,6 +53,15 @@ fn used() -> Armv8mState {
         exception: w,
         halting_debug: 1,
         pc: 0x1234,
+        ret: w,
+        active: w,
+        pending: w,
+        cfsr: w,
+        hfsr: w,
+        bfar: w,
+        shpr: [w; 3],
+        shcsr: w,
+        vtor: w,
     }
 }
 
@@ -75,6 +84,9 @@ fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
         execution_state: state.execution_state,
         exception: state.exception,
         halting_debug: state.halting_debug,
+        // VTOR the reset's TBLOFF; no exception active or pending, the fault status registers, the priorities, and
+        // the enables 0: lines 31-32, and `ResetRegs` (line 12).
+        vtor: CODE,
         ..Armv8mState::default()
     };
     assert_eq!(state, zeros);

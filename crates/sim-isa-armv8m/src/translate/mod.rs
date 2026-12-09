@@ -49,6 +49,7 @@ pub(crate) use field;
 
 mod effects;
 mod emitter;
+mod exception;
 mod flag_word;
 mod flags;
 mod memory;
@@ -61,6 +62,7 @@ pub(crate) use effects::{Effects, Flags, Mark, Writes};
 pub(crate) use emitter::{
     Emitter, FlagScope, Interworking, Offset, Options, Rd, lea_index, mov, mov_imm,
 };
+use exception::EXCEPTION_KEY;
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
@@ -77,6 +79,7 @@ use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
+use crate::exceptions::EXC_RETURN_PREFIX;
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
 use crate::{
@@ -363,6 +366,12 @@ impl Armv8m {
             exception: self.cycles(CostClass::Exception),
             ..Site::default()
         };
+        if let Some(class) = exception_class(entry) {
+            site.cost = self.cycles(class);
+            write_exception(&mut x, (entry, form, class), &site);
+            x.into_out();
+            return Ok(());
+        }
         if entry.word & T_BIT == 0 {
             site.cost = site.exception;
             form.begin(&mut x, entry.pc, site.exception);
@@ -564,6 +573,36 @@ fn max(items: &Items, site: &Site) -> u32 {
     max
 }
 
+/// The cost class of the block the ISA emits at `entry` in place of instructions: the exception block's at its key, the
+/// return block's at an address with the prefix of `EXC_RETURN`; none for a block of instructions.
+fn exception_class(entry: BlockKey) -> Option<CostClass> {
+    if entry == EXCEPTION_KEY {
+        Some(CostClass::ExceptionEntry)
+    } else if entry.pc >= EXC_RETURN_PREFIX {
+        Some(CostClass::ExceptionReturn)
+    } else {
+        None
+    }
+}
+
+/// Writes the exception block, or the return block, of `class` at `entry` in `form` and `site`: in a stepping version,
+/// one boundary, at its start, where the state is whole, every flag and ITSTATE in their words.
+fn write_exception(
+    x: &mut Emitter<'_>,
+    (entry, form, class): (BlockKey, Form, CostClass),
+    site: &Site,
+) {
+    form.begin(x, entry.pc, site.cost);
+    if form == Form::Stepping {
+        x.out.step(entry.pc, 0, entry.word);
+    }
+    if class == CostClass::ExceptionEntry {
+        x.exception_block(site);
+    } else {
+        x.return_block(entry.pc, site);
+    }
+}
+
 /// Writes `item` at `site`.
 fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
     x.keep = item.keep();
@@ -602,14 +641,9 @@ unsafe impl Translate for Armv8m {
         &mut self.state
     }
 
-    /// What the state says the PE does: an exception raised stops it until the exception block of feature 3, as
-    /// raised, before escalation; else sleeping, halted, or locked up as the execution state says.
+    /// What the execution state says the PE does: running, also with an exception raised, which the exception block
+    /// takes; sleeping; or halted, locked up, or stopped by a fault of an exception's frame or vector.
     fn execution(&self) -> Execution<Stop> {
-        // The common case, at every run's start: running, no exception raised, decided without decoding the words.
-        let running = (ExecutionState::Running.into(), Exception::None.into());
-        if (self.state.execution_state, self.state.exception) == running {
-            return Execution::Running;
-        }
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an ExecutionState)"
@@ -617,35 +651,37 @@ unsafe impl Translate for Armv8m {
         let execution =
             ExecutionState::try_from(self.state.execution_state).expect("an ExecutionState");
         match execution {
-            // Running here has an exception raised.
-            ExecutionState::Running => {
-                #[expect(
-                    clippy::expect_used,
-                    reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
-                )]
-                let exception = Exception::try_from(self.state.exception).expect("an Exception");
-                Execution::Stopped(Stop::Exception(exception))
-            }
+            ExecutionState::Running => Execution::Running,
             ExecutionState::Sleeping => Execution::Sleeping,
             ExecutionState::Halted => Execution::Stopped(Stop::Halted),
             ExecutionState::Lockup => Execution::Stopped(Stop::Lockup),
+            ExecutionState::Derived => Execution::Stopped(Stop::Derived),
         }
     }
 
-    /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc.
+    /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc, its return address; BFAR the address
+    /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466]. A data access with an exception raised is the
+    /// exception block's, and one at an address with the prefix 0xFF, where no instruction runs, the return block's: a
+    /// fault of the frame or the vector, which stops the core until derived exceptions, at the return address of the
+    /// exception being taken, or at the `EXC_RETURN` value.
     fn fault(&mut self, fault: Fault) {
-        self.state.exception = Self::exception_for(fault).into();
+        let state = &mut self.state;
+        let raised = state.exception != u32::from(Exception::None);
+        if fault.access != AccessKind::Fetch && (raised || state.pc >= EXC_RETURN_PREFIX) {
+            state.execution_state = ExecutionState::Derived.into();
+            state.exception = Exception::None.into();
+            return;
+        }
+        let exception = Self::exception_for(fault);
+        if exception == Exception::PreciseBusError {
+            state.bfar = fault.addr;
+        }
+        (state.exception, state.ret) = (exception.into(), state.pc);
     }
 
-    /// The breakpoint at the state's pc: with halting debug enabled the core halts at it [DDI0553 rB.z §B13.4.4
-    /// p.334]; without, it can neither halt nor raise `DebugMonitor` (no SCS, `DEMCR.MON_EN` 0 from reset) and escalates
-    /// to `HardFault`, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
-    fn breakpoint(&mut self) {
-        if self.state.halting_debug & 1 == 1 {
-            self.state.execution_state = ExecutionState::Halted.into();
-        } else {
-            self.state.exception = Exception::DebugEvent.into();
-        }
+    /// The exception model's rare decisions ([`exceptions`](crate::exceptions)).
+    fn rare(state: &mut Armv8mState, kind: u32) {
+        crate::exceptions::rare(state, kind);
     }
 
     /// Leaves Debug state ([`Armv8m::resume`]).
@@ -653,8 +689,11 @@ unsafe impl Translate for Armv8m {
         Self::resume(self, return_address);
     }
 
+    /// The pc of an exit; with an exception raised, whatever exit left, its return address, so that a run that ends
+    /// before the exception block or inside it leaves one state.
     fn set_pc(&mut self, pc: u32) {
-        self.state.pc = pc;
+        let raised = self.state.exception != u32::from(Exception::None);
+        self.state.pc = if raised { self.state.ret } else { pc };
     }
 
     /// The core's alignment with the default memory map: an aligned access is one transfer; an unaligned one under
@@ -709,7 +748,11 @@ unsafe impl Translate for Armv8m {
         emitter::stopped(&mut self.state, word);
     }
 
+    /// The exception block's key while the state holds a raised exception; else the pc's, with ITSTATE and EPSR.T.
     fn key(&self) -> BlockKey {
+        if self.state.exception != u32::from(Exception::None) {
+            return EXCEPTION_KEY;
+        }
         BlockKey {
             pc: self.state.pc,
             word: self.state.itstate & 0xFF | (self.state.t & 1) << 8,

@@ -11,8 +11,8 @@ use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, ExecutionStat
 use sim_test_support::allocations;
 
 use super::{
-    NOP, Small, UNMAPPED, at_cap_1, check, check_altered, core, difference, fillers_and_span,
-    run_filler, run_from, translators, unmapped,
+    NOP, Small, UNMAPPED, at_cap_1, check, check_altered, core, difference, entered,
+    fillers_and_span, run_filler, run_from, translators,
 };
 use crate::{B_SELF, CODE, RAM, chip_of, isa, run, timed_on};
 
@@ -35,8 +35,12 @@ fn a_fault_inside_a_version_is_exact() {
     assert_eq!((end, stopped.state().pc), (CoreState::Running, CODE + 2));
     assert_eq!(stats(&translator).blocks, BLOCK_AND_VERSION);
     let (end, faulted) = run_from(&mut translator, &stopped, 10);
-    assert_eq!((end, faulted.now()), (unmapped(CODE + 4), CycleAt::new(2)));
-    assert_eq!(stats(&translator).blocks, BLOCK_AND_VERSION);
+    assert_eq!(
+        (end, faulted.now()),
+        (entered(&faulted, CODE + 4), CycleAt::new(2 + 50))
+    );
+    // And the exception block, and its stepping version, where the deadline falls, which the entry runs through.
+    assert_eq!(stats(&translator).blocks, BLOCK_AND_VERSION + 2);
     check(&start, 10);
 }
 

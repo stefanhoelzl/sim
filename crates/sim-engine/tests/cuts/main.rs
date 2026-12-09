@@ -274,7 +274,7 @@ fn rows() -> Vec<Vec<usize>> {
     design(&COUNTS)
 }
 
-/// The encodings whose word no row retires: BKPT T1 ends every run at its breakpoint, in an IT block
+/// The encodings whose word no row retires: BKPT T1 raises DEBUGEVT at itself in every run, in an IT block
 /// too.
 const NEVER_RETIRED: [(&str, &str); 1] = [("BKPT", "T1")];
 

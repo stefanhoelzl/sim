@@ -1,8 +1,8 @@
 //! BKPT on the translator (specs/planned/handler-tier/benchmark-instructions.md, "Public API"): the run ends with
 //! a stop at its address, which the ISA resolves: a halt with
-//! halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], else `DebugEvent` [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. BKPT
-//! is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1
-//! each.
+//! halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], else `DebugMonitor`, which escalates to `HardFault` with
+//! HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. BKPT is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles
+//! from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1 each, an exception's entry 12.
 
 use sim::Transfers;
 use sim::memory::{Bus, Shape, Target};
@@ -15,8 +15,8 @@ use crate::{CortexM, CortexMConfig, Stop};
 
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
-/// The reset handler: right after the two words of the vector table.
-const ENTRY: u32 = FLASH + 8;
+/// The reset handler: right after the vector table of 16 words and the 16 handlers' words.
+const ENTRY: u32 = FLASH + 0x80;
 /// `BKPT #0`.
 const BKPT: u16 = 0xBE00;
 
@@ -50,12 +50,41 @@ const fn at(n: u64) -> Instant {
     Instant::from_ps(n * 6_250)
 }
 
-/// A core on the translator with `code` at `ENTRY`, halting debug as given.
+/// A core on the translator with `code` at `ENTRY`, halting debug as given, every handler a BKPT.
 fn core(code: &[u16], halting_debug: bool) -> CortexM<Chip> {
-    let mut flash: Vec<u8> = [RAM + 0x400, ENTRY | 1]
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
+    core_with(code, halting_debug, BKPT)
+}
+
+/// The address of the handler of exception `n`: a word each after the table of 16 vectors.
+const fn handler(n: u32) -> u32 {
+    FLASH + 0x40 + 4 * n
+}
+
+/// The exception number of `HardFault` [DDI0553 rB.z §B3.9 p.80].
+const HARD_FAULT: u32 = 3;
+/// HFSR.DEBUGEVT and HFSR.FORCED [DDI0553 rB.z §D1.2.123 p.1671]; CFSR.UNDEFINSTR, UFSR bit 0 [DDI0553 rB.z §D1.2.11
+/// p.1477, §D1.2.270 p.1899].
+const DEBUGEVT: u32 = 1 << 31;
+const FORCED: u32 = 1 << 30;
+const UNDEFINSTR: u32 = 1 << 16;
+/// `B .`: a handler that loops on itself.
+const LOOP: u16 = 0xE7FE;
+
+/// The word at `addr` of the RAM.
+fn ram_word(core: &CortexM<Chip>, addr: u32) -> u32 {
+    let view = core.bus().view(RAM).expect("the RAM has a view");
+    let at = (addr - RAM) as usize;
+    u32::from_le_bytes([view[at], view[at + 1], view[at + 2], view[at + 3]])
+}
+
+/// A core on the translator with `code` at `ENTRY`, halting debug as given: the vector table at `FLASH`, the stack,
+/// `ENTRY`, then `handler(n)` with bit 0 set for each exception `n` from 2 to 15; each handler a BKPT, but the
+/// `HardFault` handler `hard_fault`.
+fn core_with(code: &[u16], halting_debug: bool, hard_fault: u16) -> CortexM<Chip> {
+    let mut words = vec![RAM + 0x400, ENTRY | 1];
+    words.extend((2..16).map(|n| handler(n) | 1));
+    words.extend((0..16).map(|n| u32::from(if n == HARD_FAULT { hard_fault } else { BKPT })));
+    let mut flash: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     flash.extend(code.iter().flat_map(|h| h.to_le_bytes()));
     let config = CortexMConfig {
         clock: Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
@@ -111,17 +140,18 @@ fn a_bkpt_halts_the_core_and_a_resume_runs_on() {
     assert_eq!(core.cycles(), CycleAt::new(5));
 }
 
-/// Without halting debug the BKPT escalates to `DebugEvent`, the core running, stopped at the BKPT.
+/// Without halting debug the BKPT raises `DebugMonitor`, which can't pend without `DEMCR.MON_EN` and escalates to
+/// `HardFault` with HFSR.DEBUGEVT, not FORCED [DDI0553 rB.z §E2.1.117 p.1970, §E2.1.195 p.2011 lines 11-12]: taken,
+/// the frame's return address the BKPT's own [DDI0553 rB.z §B3.18 p.105], at SP - 0x20 [§E2.1.335 p.2061]; the core
+/// runs on in its handler, a loop.
 #[test]
 fn a_bkpt_without_halting_debug_raises_a_debug_event() {
-    let mut core = core(&TWO_HALTS, false);
+    let mut core = core_with(&TWO_HALTS, false, LOOP);
     core.run_until(at(100));
-    let stop = Some(Stop {
-        reason: Reason::Exception(Exception::DebugEvent),
-        pc: ENTRY + 2,
-        at: at(2),
-    });
-    assert_eq!((core.stop(), core.state().pc), (stop, ENTRY + 2));
+    let state = core.state();
+    assert_eq!((core.stop(), state.ipsr), (None, HARD_FAULT));
+    assert_eq!((state.hfsr, state.cfsr), (DEBUGEVT, 0));
+    assert_eq!(ram_word(&core, RAM + 0x400 - 0x20 + 0x18), ENTRY + 2);
     let execution = core.state().execution_state;
     assert_eq!(execution, u32::from(ExecutionState::Running));
 }
@@ -137,17 +167,20 @@ fn a_bkpt_whose_condition_fails_halts() {
     );
 }
 
-/// A run that ends otherwise stops the core with no breakpoint resolved: `UDF #0` [DDI0553 rB.z §C2.4.259 p.971]
-/// stops it at the UDF with UNDEFINSTR, halting debug enabled and the core running.
+/// A raise is no breakpoint: `UDF #0` [DDI0553 rB.z §C2.4.259 p.971] raises UNDEFINSTR, which escalates to
+/// `HardFault`, FORCED, with USGFAULTENA 0 from reset [DDI0553 rB.z §E2.1.117 p.1969-1970, §E2.1.195 p.2011]; its
+/// handler's BKPT halts. The cycles: MOVS 1, UDF 1, the entry 12, BKPT 1.
 #[test]
 fn a_raise_is_no_breakpoint() {
     let mut core = core(&[0x2001, 0xDE00, BKPT], true);
     core.run_until(at(100));
-    let reason = core.stop().map(|stop| stop.reason);
-    assert_eq!(reason, Some(Reason::Exception(Exception::UndefInstr)));
-    assert_eq!(core.state().pc, ENTRY + 2);
-    let execution = core.state().execution_state;
-    assert_eq!(execution, u32::from(ExecutionState::Running));
+    assert_eq!(core.stop(), Some(halted(15, handler(HARD_FAULT))));
+    let state = core.state();
+    assert_eq!(
+        (state.ipsr, state.cfsr, state.hfsr, state.exception),
+        (HARD_FAULT, UNDEFINSTR, FORCED, Exception::None.into())
+    );
+    assert_eq!(ram_word(&core, RAM + 0x400 - 0x20 + 0x18), ENTRY + 2);
 }
 
 /// Each target of the test chip through the chip's path: the flash reads its bytes and ignores a write, the RAM reads

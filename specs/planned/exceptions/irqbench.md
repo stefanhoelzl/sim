@@ -11,7 +11,7 @@ Oracle tests: none of sim: the output QEMU, QEMU `-icount`, and Renode agree on 
 
 ## Goal
 This milestone's benchmarks: firmware patterns that take exceptions, compiled into self-contained ELFs, each kernel an
-ELF of its own and their mix, built and checked on the competitors, so that feature 4 measures sim on them. This
+ELF of its own and their mix, built and checked on the competitors, so that feature 3 measures sim on them. This
 milestone takes only synchronous exceptions, so the kernels are SVC's; the kernels on interrupts join with the NVIC and
 SysTick (the backlog's `A-irqbench-kernels`). Done when:
 - the ELFs of `irqbench` build in both of `tools/bench/build.py`'s builds for every target, and pass `common.verdict`
@@ -78,17 +78,17 @@ expectation, not yet read, and a pattern a project doesn't have changes its kern
 - `common.membench_lines` takes its expected file as an argument, chosen by the list the ELF is in, membench's or
   `irqbench`'s, one reader for both; `common.verdict` checks the lines of an `IRQBENCH` ELF as it does a membench
   ELF's.
-- `IRQBENCH` stays out of `common.BENCHMARKS` until feature 4, since sim stops at an SVC today
-  (`StopReason::Exception`, sim-model-cortex-m lib.rs:307); feature 4 moves it there and leaves Unicorn's runs of it
+- `IRQBENCH` stays out of `common.BENCHMARKS` until feature 3, since sim stops at an SVC today
+  (`StopReason::Exception`, sim-model-cortex-m lib.rs:307); feature 3 moves it there and leaves Unicorn's runs of it
   out of `reference.py`'s keys and table.
 - The runs: as feature 5a did, through each adapter's `core.run_adapter` on QEMU, QEMU `-icount`, and Renode, with the
   commands in the report; `./x bench-reference --benchmark` takes only `BENCHMARKS`.
 
 ## The target
 No number is fixed in advance (the human, 2026-12-08): on `irqbench`, sim is faster than each competitor in wall time,
-by `./x bench-reference`, once feature 4 runs it; then a profiling run of sim on the kernels
+by `./x bench-reference`, once feature 3 runs it; then a profiling run of sim on the kernels
 ([the skill](../../../.claude/skills/profile-performance/SKILL.md)) finds where it gains more, and its report goes to the
-human. Feature 4 also gives the host instructions per SVC, entry and return, from `./x bench`.
+human. Feature 3 also gives the host instructions per SVC, entry and return, from `./x bench`.
 
 **A moving estimate** (the human, 2026-12-08): a guide for the work, replaced by each measurement, never a pass or a
 fail. Host instructions per SVC, entry and return, the handler's guest code left out; each part an estimate:
@@ -106,8 +106,8 @@ fail. Host instructions per SVC, entry and return, the handler's guest code left
 | **an SVC's entry and return** | **225**, aimed at 250 | |
 
 Left out: the first compile of the two blocks after a flush, and the rare path through Rust. It moves with feature 3
-(its exit, routing, and jump measured on the toy ISA), feature 4 (the cost per SVC measured, the gap to it explained part
-by part), and the profiling run (what its report finds reachable). For orientation only: QEMU takes an Armv8-M exception
+(the cost per SVC measured, the gap to it explained part by part) and the profiling run (what its report finds
+reachable). For orientation only: QEMU takes an Armv8-M exception
 in a C helper after it leaves its generated code, which suggests thousands of host instructions; not measured.
 
 ## Tests that decide "done"
@@ -139,7 +139,7 @@ Nothing.
 The design read's eleven findings (2026-12-08), folded in: the unprivileged thread enters and leaves inside each call,
 privileged code on the main stack at the triggers; a handler tests EXC_RETURN's bit 2 only; the mix's one dispatching
 `SVC_Handler` and its proportions; a call's result independent of the calls before it, for the gate's build; the scales
-named; every target built, Unicorn's runs left out in feature 4; one reader of the expected files; the runs through
+named; every target built, Unicorn's runs left out in feature 3; one reader of the expected files; the runs through
 `core.run_adapter`; the tool tests and every target's hash; the comments that change and a "what it deletes"; the
 assumption's line. `irqbench-svc-number` dispatches by a `switch`, as the reviewer found FreeRTOS and Zephyr do.
 

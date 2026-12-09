@@ -858,6 +858,25 @@ fn patch_exit(context: &mut Context) {
     __cpuid(0);
 }
 
+/// The ISA's rare path the generated code calls ([`sim::BlockOut::rare`]): [`Translate::rare`] on the state at `state`.
+///
+/// # Safety
+/// `state` is the context's `state`, which the code holds in [`sim::BlockOut::STATE`]: the state of the core being run,
+/// an `I::State`, which nothing else refers to during the call.
+unsafe extern "C" fn rare_path<I: Translate>(state: *mut u8, kind: u32) {
+    // SAFETY: the caller's contract: [`pointers`] made the pointer from the ISA value's `&mut I::State`, which the run
+    // holds; while the code runs nothing makes a reference to the ISA value, and the access helpers reach only the code
+    // tracking and the bus (`entered`), so this is the one reference to the state during the call.
+    let state = unsafe { &mut *state.cast::<I::State>() };
+    I::rare(state, kind);
+}
+
+/// The host address of the ISA's rare path, [`rare_path`] of `I`, its provenance exposed.
+pub(crate) fn rare<I: Translate>() -> usize {
+    let helper: unsafe extern "C" fn(*mut u8, u32) = rare_path::<I>;
+    (helper as *const ()).expose_provenance()
+}
+
 /// The host address of a helper, its provenance exposed: the generated code calls it with the context it is entered
 /// with.
 fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64) -> usize {

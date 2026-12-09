@@ -2,7 +2,7 @@
 //! debugger set, bit 0 ignored; a later BKPT halts it again; the halt and the resume take no time.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
+use sim_isa_armv8m::{ExecutionState, Stop as Reason};
 use sim_model_cortex_m::{NotHalted, Stop};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, at, config, core, core_on};
@@ -69,18 +69,22 @@ fn a_resume_at_the_bkpt_halts_again() {
     );
 }
 
-/// Only a halted core leaves Debug state: a running core, one stopped by an exception, and a locked-up one say so
-/// and stay as they were.
+/// Only a halted core leaves Debug state: a running core, one stopped by a fault of an exception's frame, and a
+/// locked-up one say so and stay as they were.
 #[test]
 fn a_core_that_is_not_halted_does_not_resume() {
     let mut running = core(&TWO_HALTS);
     assert_eq!(running.resume(ENTRY + 4), Err(NotHalted(None)));
     assert_eq!(running.state().pc, ENTRY);
 
-    let mut svc = core(&[0xDF00, BKPT]); // svc #0; bkpt
+    // svc #0; bkpt, the stack where nothing answers: the frame's store faults, which stops the core until derived
+    // exceptions (synchronous-exceptions.md, "Out"), at the SVC's return address, the next instruction's
+    // [DDI0553 rB.z §B3.18 p.105], the SVC's cycle charged and none of the entry's.
+    let flash = Flash::table().word(FLASH, 0x1000_0000);
+    let mut svc = core_on(flash.code(ENTRY, &[0xDF00, BKPT]), config(FLASH, true));
     svc.run_until(at(100));
     let stop = Some(Stop {
-        reason: Reason::Exception(Exception::Svc),
+        reason: Reason::Derived,
         pc: ENTRY + 2,
         at: at(1),
     });

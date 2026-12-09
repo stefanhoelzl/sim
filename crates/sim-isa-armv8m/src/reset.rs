@@ -5,28 +5,14 @@ use sim::memory::{Code, Width};
 use sim::{AccessKind, Fault, FaultKind};
 
 use crate::Armv8m;
-use crate::state::{Armv8mState, Exception, ExecutionState};
-
-/// The `const fn` given, crate-private, but public behind the `testing` seam (specs/planned/exceptions/run-interface.md,
-/// "Public API").
-macro_rules! seam_or_crate {
-    ($(#[$attr:meta])* const fn $($rest:tt)*) => {
-        #[cfg(feature = "testing")]
-        $(#[$attr])*
-        pub const fn $($rest)*
-
-        #[cfg(not(feature = "testing"))]
-        $(#[$attr])*
-        pub(crate) const fn $($rest)*
-    };
-}
+use crate::state::{Armv8mState, Exception, ExecutionState, HARD_FAULT};
 
 /// The exception number of Reset, the vector table's entry of the reset vector [DDI0553 rB.z §B3.9 p.80].
 const RESET: u32 = 1;
 /// VTOR.TBLOFF, bits 31:7: `Vector[]` uses only these [DDI0553 rB.z §E2.1.426 p.2091 line 7].
-const TBLOFF: u32 = !0x7F;
+pub(crate) const TBLOFF: u32 = !0x7F;
 /// The pc of a locked-up PE [DDI0553 rB.z §B3.33 p.146 RMBTM].
-const LOCKUP_PC: u32 = 0xEFFF_FFFE;
+pub(crate) const LOCKUP_PC: u32 = 0xEFFF_FFFE;
 
 impl Armv8m {
     /// `TakeReset()` without the Security Extension on its own state: the state after a warm reset, the vector table
@@ -38,11 +24,12 @@ impl Armv8m {
     /// [DDI0553 rB.z §D1.2.4 p.1463]: the simulator's choice is 0. LR is all ones and ITSTATE 0 (lines 13-15); the
     /// run state neither halted nor locked up (lines 23-24); the monitor open and the event register clear (lines
     /// 33-34); the stack limits 0 (lines 40-42); CONTROL, the masks, and IPSR 0, as `ResetRegs` leaves them; no
-    /// exception raised. `SP_main` is vector word 0 with bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc is word
+    /// exception raised, none active or pending, the fault status registers, the priorities, and the fault enables 0; VTOR
+    /// `vtor`'s TBLOFF. `SP_main` is vector word 0 with bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc is word
     /// 1 with bit 0 clear, and EPSR.T is its bit 0 (lines 49-64).
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
-    /// `HardFault` becomes active, which no field records until the exception model.
+    /// `HardFault` becomes active [DDI0553 rB.z §B3.33 p.148].
     pub fn reset(&mut self, code: &dyn Code, vtor: u32, halting_debug: bool) {
         let state = &mut self.state;
         *state = Armv8mState {
@@ -50,6 +37,7 @@ impl Armv8m {
             execution_state: ExecutionState::Running.into(),
             exception: Exception::None.into(),
             halting_debug: u32::from(halting_debug),
+            vtor: vtor & TBLOFF,
             ..Armv8mState::ZERO
         };
         let table = vtor & TBLOFF;
@@ -62,6 +50,7 @@ impl Armv8m {
         } else {
             state.execution_state = ExecutionState::Lockup.into();
             state.pc = LOCKUP_PC;
+            state.active = 1 << HARD_FAULT;
         }
     }
 
