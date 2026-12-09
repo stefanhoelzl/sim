@@ -12,12 +12,21 @@ sim.workspace = true
 dynasmrt.workspace = true
 libc.workspace = true
 memmap2.workspace = true
+# The keys of the blocks that may hold a run's first pc, on the stack.
+arrayvec.workspace = true
+
+[features]
+# The tests' seam: a core's ISA value, `Core::isa` and `Core::isa_mut`, until the debug interface deletes it
+# (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
+testing = []
 
 [dev-dependencies]
+# The tests reach a core's ISA value through the seam.
+sim-engine = { workspace = true, features = ["testing"] }
 # The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
 sim-model-bench.workspace = true
-# The tests run the Armv8-M ISA on the translator.
-sim-isa-armv8m.workspace = true
+# The tests run the Armv8-M ISA on the translator, and set and read its state through its seam.
+sim-isa-armv8m = { workspace = true, features = ["testing"] }
 # The Cortex-M33 resolutions of the UNPREDICTABLE cases, which the tests run with.
 sim-model-cortex-m.workspace = true
 # The counting allocator and `test_each!`.

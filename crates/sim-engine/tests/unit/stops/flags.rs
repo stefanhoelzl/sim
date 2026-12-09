@@ -35,7 +35,7 @@ fn check_exclusive(store: usize, target: usize) {
     let program = [0x3001, hw1, hw2, 0x2900, B_SELF];
     for r0 in [u32::MAX, 0x7FFF_FFFF] {
         for mut start in each_flags(&program, [r0, 1, 7, address]) {
-            start.state.exclusive = exclusive;
+            start.state_mut().exclusive = exclusive;
             check_from(&start, 53, &[1, 51]);
         }
     }

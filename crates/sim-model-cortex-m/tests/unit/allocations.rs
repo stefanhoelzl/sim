@@ -2,7 +2,7 @@
 //! once its blocks are compiled, a core's runs until an instant, its stops there, its halts at a breakpoint, and its
 //! resumes allocate nothing, measured with `sim_test_support::allocations`.
 
-use sim_model_cortex_m::StopReason;
+use sim_isa_armv8m::Stop as Reason;
 use sim_test_support::allocations;
 
 use crate::{BKPT, ENTRY, at, core};
@@ -16,7 +16,7 @@ fn runs_until_an_instant_halts_and_resumes_allocate_nothing() {
     let mut core = core(&HALT_EVERY_16);
     for _ in 0..2 {
         core.run_until(at(1_000));
-        assert_eq!(core.stop().map(|s| s.reason), Some(StopReason::Halted));
+        assert_eq!(core.stop().map(|s| s.reason), Some(Reason::Halted));
         assert_eq!(core.resume(ENTRY + 8), Ok(()));
     }
     let (mut halts, mut deadlines) = (0, 0);

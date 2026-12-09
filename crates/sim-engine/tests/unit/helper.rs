@@ -3,12 +3,12 @@
 //! instruction's first cycle, as the instant tests (instants.rs) work out; a warm run of accesses allocates nothing.
 //! Each count and instant is worked out by hand from the test's costs (main.rs, `cost`) at 160 MHz, 6 250 ps a cycle.
 
+use crate::Timed;
+use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
-use sim::time::{Clock, CycleAt, Freq, Instant};
-use sim::{CycleBudget, RunEnd};
-use sim_engine::Core;
+use sim::time::Instant;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_isa_armv8m::Armv8mState;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_test_support::allocations;
 
@@ -173,7 +173,7 @@ fn chip(code: &[u16]) -> Bus<Chip> {
 }
 
 /// A core at 160 MHz at the start of `code` on the chip, r2 at `base`.
-fn core(code: &[u16], base: u32) -> Core<Armv8m, Bus<Chip>> {
+fn core(code: &[u16], base: u32) -> Timed<Chip> {
     let mut state = Armv8mState {
         t: 1,
         pc: CODE,
@@ -181,17 +181,10 @@ fn core(code: &[u16], base: u32) -> Core<Armv8m, Bus<Chip>> {
         ..Armv8mState::default()
     };
     state.r[2] = base;
-    Core::new(
-        isa(48),
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        chip(code),
-    )
+    crate::timed_of(isa(48), state, chip(code))
 }
 
-fn state(core: &Core<Armv8m, Bus<Chip>>) -> &Chip {
+fn state(core: &Timed<Chip>) -> &Chip {
     core.bus().state()
 }
 
@@ -216,12 +209,12 @@ fn expected(offset: u32) -> [Seen; 3] {
 fn a_read_and_a_write_reach_the_ram_and_the_flash_at_their_instants() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut ram = core(&PROGRAM, RAM + 0x10);
-    assert_eq!(run(&mut translator, &mut ram, 200), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut ram, 200), CoreState::Running);
     assert_eq!(state(&ram).ram.seen, expected(0x10));
     assert_eq!(state(&ram).flash.seen, []);
     let mut translator = Translator::new().expect("the translator builds");
     let mut flash = core(&PROGRAM, CODE + 0x40);
-    assert_eq!(run(&mut translator, &mut flash, 200), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut flash, 200), CoreState::Running);
     assert_eq!(state(&flash).flash.seen, expected(0x40));
     assert_eq!(state(&flash).ram.seen, []);
 }
@@ -234,13 +227,13 @@ const LOOP: [u16; 6] = [0x6811, 0x6853, 0x6091, 0x3801, 0xD1FA, B_SELF];
 /// The loops of a run of [`LOOP`].
 const LOOPS: u32 = 100;
 
-fn looping() -> Core<Armv8m, Bus<Chip>> {
+fn looping() -> Timed<Chip> {
     let mut core = core(&LOOP, RAM);
-    core.state.r[0] = LOOPS;
+    core.state_mut().r[0] = LOOPS;
     core
 }
 
-fn reads_and_writes(core: &Core<Armv8m, Bus<Chip>>) -> (usize, usize) {
+fn reads_and_writes(core: &Timed<Chip>) -> (usize, usize) {
     let seen = &state(core).ram.seen;
     let reads = seen.iter().filter(|s| matches!(s, Seen::Read(_))).count();
     (reads, seen.len() - reads)
@@ -251,11 +244,8 @@ fn reads_and_writes(core: &Core<Armv8m, Bus<Chip>>) -> (usize, usize) {
 fn every_load_and_store_of_the_generated_code_reaches_the_ram() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = looping();
-    assert_eq!(
-        run(&mut translator, &mut core, 100_000),
-        RunEnd::BudgetSpent
-    );
-    assert_eq!(core.state.pc, CODE + 10);
+    assert_eq!(run(&mut translator, &mut core, 100_000), CoreState::Running);
+    assert_eq!(core.state().pc, CODE + 10);
     let loops = LOOPS as usize;
     assert_eq!(reads_and_writes(&core), (2 * loops, loops));
 }
@@ -270,10 +260,10 @@ fn a_warm_run_of_accesses_allocates_nothing() {
     let mut core = looping();
     let chip = core.bus_mut().state_mut();
     chip.ram.seen.reserve(3 * LOOPS as usize);
-    core.budget.set_deadline(CycleAt::new(100_000));
+    let deadline = 100_000;
     let mut end = None;
-    let counted = allocations(|| end = Some(translator.run(&mut core)));
-    assert_eq!(end, Some(RunEnd::BudgetSpent));
+    let counted = allocations(|| end = Some(crate::run(&mut translator, &mut core, deadline)));
+    assert_eq!(end, Some(CoreState::Running));
     assert_eq!(
         reads_and_writes(&core),
         (2 * LOOPS as usize, LOOPS as usize)

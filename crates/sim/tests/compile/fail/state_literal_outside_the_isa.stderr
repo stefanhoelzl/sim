@@ -1,0 +1,7 @@
+error: cannot construct `Armv8mState` with struct literal syntax due to private fields
+ --> tests/compile/fail/state_literal_outside_the_isa.rs:6:18
+  |
+6 |     let _state = Armv8mState { pc: 0 };
+  |                  ^^^^^^^^^^^   ----- private field
+  |
+  = note: ...and other private fields that were not provided

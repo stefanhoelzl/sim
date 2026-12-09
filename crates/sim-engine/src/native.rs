@@ -27,7 +27,7 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, Transfer};
-use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 use crate::Core;
@@ -107,10 +107,11 @@ pub(crate) struct Context {
     /// The core being run, a `Core<I, Bus<C>>` of the ISA and the chip type of the helpers the code calls: its address,
     /// without its type (invariant `space-is-the-core`, bus.md).
     pub(crate) space: *mut (),
-    /// The clock of the core being run, copied at each entry.
+    /// The clock of the run, its budget's.
     pub(crate) clock: Clock,
-    /// The core's cycle at which the budget is 0: its cycle at the run's entry plus the budget it starts with.
-    pub(crate) end: CycleAt,
+    /// The run's cycle at which the budget is 0, counted from the run's start: the cycles it spent before the entry
+    /// plus the budget the entry starts with.
+    pub(crate) end: CycleCount,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
     /// The word of the boundary an exit after a store that wrote into translated code leaves.
@@ -121,6 +122,8 @@ pub(crate) struct Context {
     /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
     pub(crate) code_write: *mut u8,
     pub(crate) code_run: usize,
+    /// The instant of the run's start, its budget's, from which an access counts its instant.
+    pub(crate) start: Instant,
     /// The indirect table, after every other word, so that those of the access site lie at 8-bit displacements.
     pub(crate) table: [Entry; TABLE],
 }
@@ -206,7 +209,7 @@ impl CodeStack {
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
             (&raw mut (*context).clock).write(NO_CLOCK);
-            (&raw mut (*context).end).write(CycleAt::ZERO);
+            (&raw mut (*context).end).write(CycleCount::ZERO);
             (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Bus,
                 addr: 0,
@@ -216,7 +219,8 @@ impl CodeStack {
             // A `let`, so that the block ends in a statement both semicolon lints accept.
             (&raw mut (*context).exit).write(0);
             (&raw mut (*context).code_write).write(core::ptr::null_mut());
-            let () = (&raw mut (*context).code_run).write(0);
+            (&raw mut (*context).code_run).write(0);
+            let () = (&raw mut (*context).start).write(Instant::from_ps(0));
         }
         stack.context_mut().empty_table(miss);
         stack
@@ -479,21 +483,21 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The instant of an access whose access word is `word`, at the code's budget `budget`: the edge of the cycle at which
-/// its instruction starts, the context's `end` less the budget, less the word; the last instant past the instants'
-/// range.
+/// The instant of an access whose access word is `word`, at the code's budget `budget`: the instant of the run's cycle
+/// at which its instruction starts, the context's `end` less the budget, less the word, after the run's start; the last
+/// instant past the instants' range.
 fn instant(context: &Context, budget: i64, word: u64) -> Instant {
-    edge((context.end, context.clock), budget, word)
+    edge((context.start, context.end, context.clock), budget, word)
 }
 
-/// The instant of [`instant`] from the context's `end` and `clock` alone, so that a closure of it leaves the context's
-/// other fields free.
-fn edge((end, clock): (CycleAt, Clock), budget: i64, word: u64) -> Instant {
+/// The instant of [`instant`] from the context's `start`, `end`, and `clock` alone, so that a closure of it leaves the
+/// context's other fields free.
+fn edge((start, end, clock): (Instant, CycleCount, Clock), budget: i64, word: u64) -> Instant {
     // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
     // operations modulo 2^64 are exact.
     let before = budget.cast_unsigned().wrapping_add(word);
-    let cycle = CycleAt::new(end.get().wrapping_sub(before));
-    clock.edge(cycle).unwrap_or(Instant::MAX)
+    let cycles = CycleCount::new(end.get().wrapping_sub(before));
+    clock.after(start, cycles).unwrap_or(Instant::MAX)
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -589,14 +593,37 @@ fn ended(
     }
 }
 
+/// The context's `state` and `space` of `core`, from the one raw pointer made here from its reference with no reborrow:
+/// the state's, which its ISA value holds, through [`Translate::state_mut`] first, then the bus's ([`bus_of`]). While
+/// the code runs, nothing makes a reference to the core or to its ISA value.
+pub(crate) fn pointers<I: Translate>(core: &mut Core<I, dyn BusCode>) -> (*mut u8, *mut ()) {
+    let core = &raw mut *core;
+    // SAFETY: `core` comes from the reference this call holds mutably, so it points to a live core that nothing else
+    // refers to; the reference to its ISA value lives only for this statement. The engine calls `Translate::state_mut`
+    // here for the run's state pointer, as its `# Safety` allows, and it returns the same state at every call with no
+    // side effect, so the pointer to it stays valid while the run holds the core and makes no other reference to the
+    // ISA value.
+    let state = unsafe { (*core).isa.state_mut() };
+    ((&raw mut *state).cast(), bus_of(core))
+}
+
+/// The state `isa` holds, for the engine's copy of it around [`Translate::resumed`] at a run's start
+/// (`Engine::holding`), which tries the state of a boundary and puts the state back. Feature 2 of the exceptions
+/// milestone deletes `holding` and `resumed`, and this copy with them: the stepping version's table replaces them.
+pub(crate) fn state_of<I: Translate>(isa: &mut I) -> &mut I::State {
+    // SAFETY: the engine calls `Translate::state_mut` here for its copy of the state around `Translate::resumed`, as
+    // its `# Safety` allows, outside any entry into the code: no state pointer of a run is in use.
+    unsafe { isa.state_mut() }
+}
+
 /// The context's `space` of `core`: the address of its bus, with the provenance of the whole core, so that a helper
 /// reaches the bus at no offset and the core's code tracking from it. The bus at the space keeps the common load's path
 /// one instruction shorter than the core at it (bus.md, "Changes by the author").
 ///
-/// It takes the core as a raw pointer, which `execute` makes from its reference with no reborrow, so that the
-/// context's `state`, made from the same reference, stays valid.
-pub(crate) const fn bus_of<I: Translate>(core: *mut Core<I, dyn BusCode>) -> *mut () {
-    // SAFETY: `execute` makes `core` from the reference to the core it runs, so it points to a live core; the projection
+/// It takes the core as a raw pointer, which [`pointers`] makes from its reference with no reborrow, so that the
+/// context's `state`, derived from the same pointer before it, stays valid.
+const fn bus_of<I: Translate>(core: *mut Core<I, dyn BusCode>) -> *mut () {
+    // SAFETY: `pointers` makes `core` from the reference to the core it runs, so it points to a live core; the projection
     // computes the field's address from the bus's vtable, which the pointer carries, and reads and writes no memory of
     // the core.
     unsafe { (&raw mut (*core).bus).cast() }
@@ -744,7 +771,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     };
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    let at = || edge((context.end, context.clock), budget, word);
+    let at = || edge((context.start, context.end, context.clock), budget, word);
     match space.bus.write(transfer, value, at) {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
             // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
@@ -1050,15 +1077,15 @@ mod tests {
         let context = stack.context_mut();
         context.clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
             .expect("a clock of 160 MHz");
-        context.end = CycleAt::new(107);
+        context.end = CycleCount::new(107);
         assert_eq!(instant(context, 40, 10), Instant::from_ps(57 * 6_250));
-        context.end = CycleAt::new(u64::MAX / 6_250 + 1);
+        context.end = CycleCount::new(u64::MAX / 6_250 + 1);
         assert_eq!(instant(context, 0, 0), Instant::MAX);
         assert_eq!(
             instant(context, 1, 0),
             Instant::from_ps(u64::MAX / 6_250 * 6_250)
         );
-        context.end = CycleAt::new(1);
+        context.end = CycleCount::new(1);
         assert_eq!(instant(context, -2, 3), Instant::from_ps(0));
     }
 
@@ -1084,14 +1111,14 @@ mod tests {
         }
     }
 
-    /// The indirect table lies at offset 224, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 760 bytes (specs/planned/memory-access/instant.md, "What changes";
+    /// The indirect table lies at offset 240, a multiple of 16, the size of its entries, so that each entry lies in one
+    /// 16-byte line; the context holds 65 776 bytes (specs/planned/memory-access/instant.md, "What changes";
     /// site-layout.md, "What changes").
     #[test]
-    fn the_table_lies_at_offset_224_a_multiple_of_its_entries() {
+    fn the_table_lies_at_offset_240_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
-        assert_eq!((table, table % 16), (224, 0));
-        assert_eq!(size_of::<Context>(), 65_760);
+        assert_eq!((table, table % 16), (240, 0));
+        assert_eq!(size_of::<Context>(), 65_776);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

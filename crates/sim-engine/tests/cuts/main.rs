@@ -24,9 +24,8 @@ mod programs;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim_isa_armv8m::__private::{Verdict, verdict};
-use sim_isa_armv8m::Armv8m;
 use sim_vectors::design::{design, pairs_of};
 use sim_vectors::items::{Pair, pairs};
 use sim_vectors::rng::hash;
@@ -240,15 +239,15 @@ fn check_neighbor(name: &str, words: &[u16], prefix: &[u16], quiet: bool) {
     let (mut stepped, mut translator) = (start.clone(), cases::translator());
     for _ in 0..=prefix.len() {
         let end = cases::step(&mut translator, &mut stepped);
-        assert_eq!(end, RunEnd::BudgetSpent, "{name}");
+        assert_eq!(end, CoreState::Running, "{name}");
     }
     let past = CODE
         + 2 * u32::try_from(prefix.len() + words.len()).expect("the program's length fits a u32");
-    assert_eq!(stepped.state.pc, past, "{name}");
-    let registers = |c: &sim_engine::Core<Armv8m, _>| (c.state.r, c.state.sp, c.state.lr);
+    assert_eq!(stepped.state().pc, past, "{name}");
+    let registers = |c: &cases::Clocked<_>| (c.state().r, c.state().sp, c.state().lr);
     assert_eq!(registers(&stepped), registers(&start), "{name}");
     assert!(stepped.bus() == start.bus(), "{name}");
-    let flags = |c: &sim_engine::Core<Armv8m, _>| [c.state.n, c.state.z, c.state.c, c.state.v];
+    let flags = |c: &cases::Clocked<_>| [c.state().n, c.state().z, c.state().c, c.state().v];
     let kept = flags(&stepped) == flags(&start);
     assert_eq!(kept, quiet, "{name}: flags {:?}", flags(&stepped));
 }

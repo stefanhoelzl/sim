@@ -5,9 +5,10 @@
 //! the execution priority -1 or below in NMI and `HardFault` (IPSR 2 and 3) [DDI0553 rB.z §B3.9 p.80], until the
 //! exception model gives the real one. The tests run in the flag-clobbering scope.
 //!
-//! An instruction that can unmask an interrupt or change what the core runs stops the run at the next instruction
-//! (today's `End::Sync`): MSR of PRIMASK, BASEPRI, `BASEPRI_MAX`, or FAULTMASK; CPSIE; SEV, WFE, WFI; and SVC. Its
-//! effects end its block, so the flags are live before it.
+//! An instruction that can unmask an interrupt or change whether the core runs leaves for the engine at the next
+//! instruction by the exit of a changed state, where the engine asks where the core goes on: MSR of PRIMASK, BASEPRI,
+//! `BASEPRI_MAX`, or FAULTMASK; CPSIE; SEV, WFE, WFI. SVC raises its exception at the next instruction. Their effects
+//! end their block, so the flags are live before them.
 
 #![expect(
     clippy::many_single_char_names,
@@ -593,7 +594,7 @@ impl Svc {
         let at = field!(exception);
         let svc = u32::from(Exception::Svc).cast_signed();
         x86!(x; mov DWORD [r14 + at], svc);
-        x.stop();
+        x.raise_after();
     }
 
     fn effects(&self) -> Effects {

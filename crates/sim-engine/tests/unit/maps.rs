@@ -1,11 +1,11 @@
 //! The arena's two maps (specs/planned/vectors-and-speed/two-maps.md): the protection of each map of the arena's
 //! memfd, a block of other code at an address that has run, and the code stack's guard and mapping.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim_engine::__private::{blocks, code_range, code_stack, stats, with_arena};
 use sim_engine::Translator;
 
-use crate::{B_SELF, CALL_LOOP, core, run};
+use crate::{B_SELF, CALL_LOOP, run, timed};
 
 /// A line of `/proc/self/maps`: the addresses, the protection, the device and inode, the path.
 struct Map {
@@ -43,8 +43,8 @@ fn maps() -> Vec<Map> {
 #[test]
 fn the_arena_s_memfd_has_one_map_that_runs_and_one_that_writes() {
     let mut translator = Translator::new().expect("the translator builds");
-    let mut core = core(&CALL_LOOP, &[]);
-    assert_eq!(run(&mut translator, &mut core, 1000), RunEnd::BudgetSpent);
+    let mut core = timed(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut core, 1000), CoreState::Running);
     let start = code_range(&translator).start;
     let maps = maps();
     let runs = maps
@@ -93,20 +93,20 @@ fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     let mut translator =
         with_arena(256 << 10).expect("a translator with the smallest arena builds");
     let first = [0x2001, 0x2102, B_SELF];
-    let mut core_one = core(&first, &[]);
-    assert_eq!(run(&mut translator, &mut core_one, 3), RunEnd::BudgetSpent);
-    assert_eq!((core_one.state.r[0], core_one.state.r[1]), (1, 2));
+    let mut core_one = timed(&first, &[]);
+    assert_eq!(run(&mut translator, &mut core_one, 3), CoreState::Running);
+    assert_eq!((core_one.state().r[0], core_one.state().r[1]), (1, 2));
     let before = blocks(&translator);
     // A full arena flushes the cache; the filler's last block takes the first core's place (`one_code.rs`), and runs
     // its own MOVS there: the k-th block's `MOVS r0, #k`.
     let filling = crate::one_code::fill(&mut translator);
     let filled = blocks(&translator);
     let movs = (filled[0].pc - crate::one_code::FILL) / 4 % 256;
-    assert_eq!(filling.state.r[0], movs);
+    assert_eq!(filling.state().r[0], movs);
     let second = [0x2003, 0x2104, B_SELF];
-    let mut core_two = core(&second, &[]);
-    assert_eq!(run(&mut translator, &mut core_two, 3), RunEnd::BudgetSpent);
-    assert_eq!((core_two.state.r[0], core_two.state.r[1]), (3, 4));
+    let mut core_two = timed(&second, &[]);
+    assert_eq!(run(&mut translator, &mut core_two, 3), CoreState::Running);
+    assert_eq!((core_two.state().r[0], core_two.state().r[1]), (3, 4));
     let after = blocks(&translator);
     // The filler's block where the first core's was, and the second core's block there after its key flushed the
     // filler's: other code each. The flushes: the filler's key, the full arena, the second core's key.

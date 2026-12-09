@@ -7,19 +7,20 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
+use crate::End;
+use crate::{Timed, at_bkpt, bkpt, faulted};
+use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{CycleAt, Instant};
+use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
-use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{stats, with_arena};
-use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 use sim_test_support::allocations;
 
-use crate::{B_SELF, Field, RAM, clock, isa};
+use crate::{B_SELF, Field, RAM, isa};
 
 /// The RAM's bytes: the code and its data.
 const SIZE: u32 = 0x100;
@@ -64,7 +65,7 @@ fn chip(code: &[u16], at: u32) -> Bus<RamChip> {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A core at `RAM + at`, which holds `code`, in Thumb state, with the registers `regs`, on blocks of at most `cap`.
-fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Bus<RamChip>> {
+fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Timed<RamChip> {
     let mut state = Armv8mState {
         t: 1,
         pc: RAM + at,
@@ -73,31 +74,24 @@ fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Core<Arm
     for &(slot, value) in regs {
         *slot(&mut state) = value;
     }
-    Core::new(
-        isa(cap),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        chip(code, at),
-    )
+    crate::timed_of(isa(cap), state, chip(code, at))
 }
 
 /// [`core_at`] the RAM's start.
-fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Core<Armv8m, Bus<RamChip>> {
+fn core(code: &[u16], regs: &[(Field, u32)], cap: usize) -> Timed<RamChip> {
     core_at(code, 0, regs, cap)
 }
 
 /// Runs `core` on `translator` to its BKPT, one run per deadline of `slices`; the last end.
 fn run_to_bkpt(
     translator: &mut Translator<Armv8m, RamChip>,
-    core: &mut Core<Armv8m, Bus<RamChip>>,
+    core: &mut Timed<RamChip>,
     slices: impl IntoIterator<Item = u64>,
-) -> RunEnd {
-    let mut end = RunEnd::BudgetSpent;
+) -> End {
+    let mut end = CoreState::Running;
     for deadline in slices {
-        core.budget.set_deadline(CycleAt::new(deadline));
-        end = translator.run(core);
-        if end != RunEnd::BudgetSpent {
+        end = crate::run(translator, core, deadline);
+        if end != CoreState::Running {
             break;
         }
     }
@@ -106,25 +100,25 @@ fn run_to_bkpt(
 
 /// `start` run to its BKPT in one run and in a run split at every cycle, at block caps 48 and 1: each run ends at the
 /// BKPT with the same state, cycles, and memory. The run of cap 48 in one run.
-fn check(start: &Core<Armv8m, Bus<RamChip>>) -> Core<Armv8m, Bus<RamChip>> {
+fn check(start: &Timed<RamChip>) -> Timed<RamChip> {
     let mut one = start.clone();
     let end = run_to_bkpt(
         &mut Translator::new().expect("the translator builds"),
         &mut one,
         [10_000],
     );
-    assert!(matches!(end, RunEnd::Breakpoint { .. }), "{end:?}");
-    let cycles = one.budget.now().get();
+    assert!(at_bkpt(end), "{end:?}");
+    let cycles = one.now().get();
     for cap in [48, 1] {
         let mut whole = start.clone();
-        whole.isa = isa(cap);
+        whole.set_isa(isa(cap));
         let mut split = whole.clone();
         let end = run_to_bkpt(
             &mut Translator::new().expect("the translator builds"),
             &mut whole,
             [10_000],
         );
-        assert_eq!(end, RunEnd::Breakpoint { pc: one.state.pc }, "cap {cap}");
+        assert_eq!(end, bkpt(one.state().pc), "cap {cap}");
         let split_end = run_to_bkpt(
             &mut Translator::new().expect("the translator builds"),
             &mut split,
@@ -132,8 +126,8 @@ fn check(start: &Core<Armv8m, Bus<RamChip>>) -> Core<Armv8m, Bus<RamChip>> {
         );
         assert_eq!(split_end, end, "cap {cap}, split");
         for (run, name) in [(&whole, "one run"), (&split, "split")] {
-            assert_eq!(run.state, one.state, "cap {cap}, {name}");
-            assert_eq!(run.budget.now(), one.budget.now(), "cap {cap}, {name}");
+            assert_eq!(*run.state(), *one.state(), "cap {cap}, {name}");
+            assert_eq!(run.now(), one.now(), "cap {cap}, {name}");
             assert_eq!(run.bus(), one.bus(), "cap {cap}, {name}");
         }
     }
@@ -160,7 +154,7 @@ fn next_regs(target: u32) -> [(Field, u32); 3] {
 #[test]
 fn a_store_into_the_next_instruction_runs_the_new_one() {
     let end = check(&core(&NEXT, &next_regs(2), 48));
-    let s = end.state;
+    let s = *end.state();
     assert_eq!((s.r[0], s.r[4], s.r[5], s.pc), (1, 3, 9, RAM + 14));
 }
 
@@ -170,7 +164,7 @@ fn a_store_into_the_next_instruction_runs_the_new_one() {
 fn a_store_into_the_running_block_s_earlier_code_runs_at_the_next_pass() {
     let earlier = [0x2001, STRH, 0x182D, 0x4059, 0x3401, 0x2C03, 0xD1F8, BKPT];
     let end = check(&core(&earlier, &next_regs(0), 48));
-    let s = end.state;
+    let s = *end.state();
     assert_eq!((s.r[0], s.r[4], s.r[5], s.pc), (7, 3, 9, RAM + 14));
 }
 
@@ -182,7 +176,7 @@ fn a_store_into_the_next_instruction_in_an_it_block_runs_the_new_one() {
     let code = [0x429B, 0xBF02, STRH, 0x2001, 0x3002, BKPT];
     let regs = [(access!(r[1]), 0x2007), (access!(r[2]), RAM + 6)];
     let end = check(&core(&code, &regs, 48));
-    let s = end.state;
+    let s = *end.state();
     assert_eq!((s.r[0], s.z, s.c, s.itstate, s.pc), (9, 1, 1, 0, RAM + 10));
 }
 
@@ -200,7 +194,7 @@ fn an_stm_whose_first_store_changes_code_writes_all_its_registers_first() {
         (access!(r[3]), 0xBE00_2307),
     ];
     let end = check(&core(&code, &regs, 48));
-    let s = end.state;
+    let s = *end.state();
     let regs = (s.r[0], s.r[1], s.r[2], s.r[3], s.r[4], s.r[5]);
     assert_eq!(regs, (5, 6, RAM + 16, 7, 5, 4));
     assert_eq!(s.pc, RAM + 14);
@@ -216,12 +210,12 @@ fn each_write_into_translated_code_flushes_once_whatever_its_bytes() {
     // The first pass: STRH 4, MOVS, ADDS, EORS, ADDS, CMP 1 each, BNE 20 and its refill 100.
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [129]),
-        RunEnd::BudgetSpent
+        CoreState::Running
     );
-    assert_eq!((core.state.pc, core.state.r[5]), (RAM, 1));
+    assert_eq!((core.state().pc, core.state().r[5]), (RAM, 1));
     assert_eq!(stats(&translator).flushes, 2);
     let end = run_to_bkpt(&mut translator, &mut core, [10_000]);
-    assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 14 });
+    assert_eq!(end, bkpt(RAM + 14));
     assert_eq!(stats(&translator).flushes, 4);
 }
 
@@ -232,12 +226,16 @@ const SECOND: [u16; 3] = [0x2003, 0x2104, B_SELF];
 /// Runs `core` on `translator` to `deadline`, the budget's end; its r0 and r1, and the translator's flushes.
 fn ran(
     translator: &mut Translator<Armv8m, RamChip>,
-    core: &mut Core<Armv8m, Bus<RamChip>>,
+    core: &mut Timed<RamChip>,
     deadline: u64,
 ) -> (u32, u32, u64) {
     let end = run_to_bkpt(translator, core, [deadline]);
-    assert_eq!(end, RunEnd::BudgetSpent);
-    (core.state.r[0], core.state.r[1], stats(translator).flushes)
+    assert_eq!(end, CoreState::Running);
+    (
+        core.state().r[0],
+        core.state().r[1],
+        stats(translator).flushes,
+    )
 }
 
 /// A core of other code at the same addresses through one translator runs its own code: its key flushes the first
@@ -259,7 +257,7 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowerin
         &mut alone,
         500,
     );
-    assert_eq!(clone.state, alone.state);
+    assert_eq!(*clone.state(), *alone.state());
 }
 
 /// `STR r1, [r0]` (T1, §C2.4.224) of a word at the RAM's last byte, over the instruction right after it, `MOVS r0, #1`
@@ -283,7 +281,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     let pc = RAM + SIZE - 4;
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [100]),
-        RunEnd::Fault { pc, fault }
+        faulted(pc, fault)
     );
     assert_eq!(stats(&translator).flushes, 1);
     // The byte written, r1's 0: `MOVS r0, #1` became 0x0001.
@@ -298,20 +296,20 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     Transfers::split(RAM, Width::W32)
         .write(0xE7FD_6011, &mut |t, v| core.bus_mut().write(t, v, || at))
         .expect("the RAM takes the loop's word");
-    core.state.pc = RAM;
-    core.state.r[2] = RAM + 0x80;
+    core.jump(RAM);
+    core.state_mut().r[2] = RAM + 0x80;
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [1_000]),
-        RunEnd::BudgetSpent
+        CoreState::Running
     );
     let warm = stats(&translator);
-    let deadline = core.budget.now().get() + 8 * 124;
+    let deadline = core.now().get() + 8 * 124;
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [deadline]),
-        RunEnd::BudgetSpent
+        CoreState::Running
     );
     let ran = stats(&translator);
-    assert_eq!((core.state.pc, ran.flushes), (RAM, 3));
+    assert_eq!((core.state().pc, ran.flushes), (RAM, 3));
     assert_eq!((ran.entries, ran.blocks), (warm.entries + 2, warm.blocks));
 }
 
@@ -325,13 +323,13 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     let mut core = core(&program, &next_regs(2), 48);
     assert_eq!(
         run_to_bkpt(&mut translator, &mut core, [2_000]),
-        RunEnd::BudgetSpent
+        CoreState::Running
     );
     let before = stats(&translator).flushes;
-    core.budget.set_deadline(CycleAt::new(1_000_000));
+    let deadline = 1_000_000;
     let mut end = None;
-    let counted = allocations(|| end = Some(translator.run(&mut core)));
-    assert_eq!(end, Some(RunEnd::Breakpoint { pc: RAM + 14 }));
+    let counted = allocations(|| end = Some(crate::run(&mut translator, &mut core, deadline)));
+    assert_eq!(end, Some(bkpt(RAM + 14)));
     assert!(stats(&translator).flushes > before + 100);
     assert_eq!(counted, 0);
 }
@@ -346,16 +344,16 @@ mod tracking {
         Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View,
         Width,
     };
-    use sim::time::{CycleAt, Instant};
-    use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd, Transfers};
-    use sim_engine::__private::{marked, stats, write};
+    use sim::time::Instant;
+    use sim::{AccessKind, Fault, FaultKind, Transfers};
+    use sim_engine::__private::{marked, stats};
     use sim_engine::Core;
     use sim_engine::Translator;
     use sim_isa_armv8m::{Armv8m, Armv8mState};
     use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
-    use crate::{clock, isa};
+    use crate::{Timed, bkpt, faulted, isa};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
@@ -481,22 +479,16 @@ mod tracking {
     }
 
     /// A core on `bus`.
-    fn core_on<C: Chip>(bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
+    fn core_on<C: Chip>(bus: Bus<C>) -> Timed<C> {
         let state = Armv8mState {
             t: 1,
             ..Armv8mState::default()
         };
-        Core::new(
-            isa(48),
-            state,
-            clock(),
-            CycleBudget::new(CycleAt::ZERO),
-            bus,
-        )
+        crate::timed_of(isa(48), state, bus)
     }
 
     /// A core on the test chip, its flash and its RAM all BKPTs.
-    fn core() -> Core<Armv8m, Bus<Three>> {
+    fn core() -> Timed<Three> {
         let mut bus = Bus::new(Memories {
             flash: Flash,
             ram: Ram,
@@ -512,27 +504,22 @@ mod tracking {
     }
 
     /// Runs the BKPT at `pc` on `translator`, which compiles its block and widens its target's range over its halfword, unless cached.
-    fn translate<C: Chip>(
-        translator: &mut Translator<Armv8m, C>,
-        core: &mut Core<Armv8m, Bus<C>>,
-        pc: u32,
-    ) {
-        core.state.pc = pc;
-        core.budget
-            .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-        assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
+    fn translate<C: Chip>(translator: &mut Translator<Armv8m, C>, core: &mut Timed<C>, pc: u32) {
+        core.jump(pc);
+        let deadline = core.now().get() + 100;
+        assert_eq!(crate::run(translator, core, deadline), bkpt(pc));
     }
 
     /// Writes `value` of `width` at `addr` as the core does, each transfer through its write, and gives whether the
     /// code changed: whether the next run, the probe's at `probe`, flushes `translator`.
     fn changes<C: Chip>(
         translator: &mut Translator<Armv8m, C>,
-        core: &mut Core<Armv8m, Bus<C>>,
+        core: &mut Timed<C>,
         (addr, width, value): (u32, Width, u32),
         probe: u32,
     ) -> bool {
         Transfers::split(addr, width)
-            .write(value, |t, v| write(core, t, v))
+            .write(value, |t, v| core.write(t, v))
             .expect("the bus accepts the write");
         let flushes = stats(translator).flushes;
         translate(translator, core, probe);
@@ -576,16 +563,16 @@ mod tracking {
         let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
         for addr in [DATA, 0x80] {
-            core.state.pc = addr;
-            core.budget.set_deadline(CycleAt::new(100));
+            core.jump(addr);
+            let deadline = 100;
             let fault = Fault {
                 kind: FaultKind::Bus,
                 addr,
                 access: AccessKind::Fetch,
             };
             assert_eq!(
-                translator.run(&mut core),
-                RunEnd::Fault { pc: addr, fault },
+                crate::run(&mut translator, &mut core, deadline),
+                faulted(addr, fault),
                 "{addr:#x}"
             );
             assert_eq!(
@@ -814,7 +801,7 @@ mod tracking {
         let mut core = core_on(bus);
         translate(&mut translator, &mut core, 0);
         let halfword = Transfer::new(0, Width::W16).expect("an aligned halfword transfer");
-        assert_eq!(write(&mut core, halfword, 0), Err(BusFault::new()));
+        assert_eq!(core.write(halfword, 0), Err(BusFault::new()));
         translate(&mut translator, &mut core, 4);
         assert_eq!((stats(&translator).flushes, marked(&core, 0)), (0, true));
     }

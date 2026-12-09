@@ -1,66 +1,128 @@
 //! The architectural state, a field per register, and the values of the fields that hold a kind.
 
+/// The state's struct, its fields this crate's: public only behind the cargo feature `testing`, the seam of the tests
+/// until the debug interface (specs/planned/exceptions/run-interface.md, "Public API"), which only `[dev-dependencies]`
+/// enable. The seam also gives it `Debug` of every field and `Default`, the state of zeros; outside it, `Debug` shows
+/// none of its fields, and the ISA's reset builds it.
+macro_rules! opaque_outside_the_crate {
+    (
+        $(#[$attr:meta])*
+        pub struct $name:ident { $($(#[$field_attr:meta])* $field:ident: $ty:ty,)* }
+    ) => {
+        #[cfg(feature = "testing")]
+        $(#[$attr])*
+        #[derive(Debug, Default)]
+        pub struct $name { $($(#[$field_attr])* pub $field: $ty,)* }
+
+        #[cfg(not(feature = "testing"))]
+        $(#[$attr])*
+        pub struct $name { $($(#[$field_attr])* pub(crate) $field: $ty,)* }
+    };
+}
+
+opaque_outside_the_crate! {
 /// The architectural state of an Armv8-M PE without the Security Extension and the FPU [DDI0553 rB.z §B3.3 p.71].
 ///
-/// One word per register, which the translated code reads and writes in place. A flag holds 0 or 1.
+/// One word per register, which the translated code reads and writes in place. A flag holds 0 or 1. The ISA value
+/// holds it; no other crate reads or writes its fields.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Armv8mState {
     /// R0 to R12.
-    pub r: [u32; 13],
+    r: [u32; 13],
     /// The active stack pointer, R13: the main stack in Handler mode or with CONTROL.SPSEL 0, else the process
     /// stack [DDI0553 rB.z §B3.8 p.78].
-    pub sp: u32,
+    sp: u32,
     /// The inactive stack pointer.
-    pub other_sp: u32,
+    other_sp: u32,
     /// The link register, R14.
-    pub lr: u32,
+    lr: u32,
     /// APSR.N, 0 or 1.
-    pub n: u32,
+    n: u32,
     /// APSR.Z, 0 or 1.
-    pub z: u32,
+    z: u32,
     /// APSR.C, 0 or 1.
-    pub c: u32,
+    c: u32,
     /// APSR.V, 0 or 1.
-    pub v: u32,
+    v: u32,
     /// APSR.Q, sticky, 0 or 1.
-    pub q: u32,
+    q: u32,
     /// APSR.GE, bits 3:0.
-    pub ge: u32,
+    ge: u32,
     /// ITSTATE, bits 7:0: IT\[7:5\] the base condition, IT\[4:0\] the block's length and the conditions' low bits
     /// [DDI0553 rB.z §C1.3.5 p.463].
-    pub itstate: u32,
+    itstate: u32,
     /// EPSR.T: 0 makes every instruction raise INVSTATE [DDI0553 rB.z §B3.5.2 p.75].
-    pub t: u32,
+    t: u32,
     /// IPSR: the number of the active exception, 0 in Thread mode.
-    pub ipsr: u32,
+    ipsr: u32,
     /// PRIMASK.PM.
-    pub primask: u32,
+    primask: u32,
     /// BASEPRI, bits 7:0, its implemented bits only.
-    pub basepri: u32,
+    basepri: u32,
     /// FAULTMASK.FM.
-    pub faultmask: u32,
+    faultmask: u32,
     /// CONTROL: nPRIV (bit 0) and SPSEL (bit 1).
-    pub control: u32,
+    control: u32,
     /// MSPLIM, bits 2:0 zero. Stored, not checked.
-    pub msplim: u32,
+    msplim: u32,
     /// PSPLIM, bits 2:0 zero. Stored, not checked.
-    pub psplim: u32,
+    psplim: u32,
     /// The local exclusive monitor: 0 open, 1 exclusive. The M33's granule is the whole memory, so the monitor
     /// tags no address [100230 r1p0-08 §C.9 p.125].
-    pub exclusive: u32,
+    exclusive: u32,
     /// The event register of WFE and SEV [DDI0553 rB.z §B2.1.1 p.63].
-    pub event: u32,
+    event: u32,
     /// An [`ExecutionState`].
-    pub execution_state: u32,
+    execution_state: u32,
     /// The [`Exception`] the last instruction raised, 0 for none.
-    pub exception: u32,
-    /// `DHCSR.C_DEBUGEN`, 1 if halting debug is enabled: BKPT halts only then [DDI0553 rB.z §B13.4.4 p.334]. The core
-    /// sets it after reset; a warm reset leaves it [DDI0553 rB.z §D1.2.39 p.1537].
-    pub halting_debug: u32,
+    exception: u32,
+    /// `DHCSR.C_DEBUGEN`, 1 if halting debug is enabled: BKPT halts only then [DDI0553 rB.z §B13.4.4 p.334]. The
+    /// debugger's, which `Armv8m::reset` takes; a warm reset doesn't change it [DDI0553 rB.z §D1.2.39 p.1537].
+    halting_debug: u32,
     /// The pc: between runs, the next instruction, or the faulting one. Not R15, whose read gives the
     /// instruction's address plus 4 [DDI0553 rB.z §B3.3 p.72].
-    pub pc: u32,
+    pc: u32,
+}
+}
+
+impl Armv8mState {
+    /// The state of zeros, from which the ISA's reset builds its own.
+    pub(crate) const ZERO: Self = Self {
+        r: [0; 13],
+        sp: 0,
+        other_sp: 0,
+        lr: 0,
+        n: 0,
+        z: 0,
+        c: 0,
+        v: 0,
+        q: 0,
+        ge: 0,
+        itstate: 0,
+        t: 0,
+        ipsr: 0,
+        primask: 0,
+        basepri: 0,
+        faultmask: 0,
+        control: 0,
+        msplim: 0,
+        psplim: 0,
+        exclusive: 0,
+        event: 0,
+        execution_state: 0,
+        exception: 0,
+        halting_debug: 0,
+        pc: 0,
+    };
+}
+
+/// Opaque: no field, which no crate outside the ISA's reads.
+#[cfg(not(feature = "testing"))]
+impl core::fmt::Debug for Armv8mState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Armv8mState").finish_non_exhaustive()
+    }
 }
 
 /// A state word that names no value of its field's type.
@@ -68,7 +130,7 @@ pub struct Armv8mState {
 #[error("{0:#x} is no value of the field")]
 pub struct InvalidStateValue(pub u32);
 
-/// What the PE does, the value of [`Armv8mState::execution_state`].
+/// What the PE does, the value of the state's field `execution_state`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExecutionState {
     /// Executing instructions.
@@ -98,7 +160,18 @@ impl TryFrom<u32> for ExecutionState {
     }
 }
 
-/// The exception an instruction or a fault raises, the value of [`Armv8mState::exception`].
+/// Why a core stops: `sim::Translate::Stop` of [`Armv8m`](crate::Armv8m).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stop {
+    /// Halted in Debug state, by BKPT with halting debug enabled.
+    Halted,
+    /// Locked up: a vector read at reset faulted.
+    Lockup,
+    /// An exception it can't take until the exception block, as raised, before escalation.
+    Exception(Exception),
+}
+
+/// The exception an instruction or a fault raises, the value of the state's field `exception`.
 ///
 /// Its kind, with the exception number [DDI0553 rB.z §B3.9 p.80] and the syndrome bit that records it. Kept as raised, before any
 /// escalation, which is the exception model's.

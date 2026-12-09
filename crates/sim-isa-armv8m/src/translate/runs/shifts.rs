@@ -105,12 +105,8 @@ fn shifted(program: &[u16], amount: u32) -> (u32, [u32; 4]) {
     let mut core = core(program, &regs);
     first_block(&mut core);
     // The shift 1 (ALU), B 20 and its refill 100.
-    assert_eq!(
-        core.budget.now().get(),
-        121,
-        "{program:04x?} by {amount:#x}"
-    );
-    (core.state.r[0], flags(&core.state))
+    assert_eq!(core.now().get(), 121, "{program:04x?} by {amount:#x}");
+    (core.state().r[0], flags(core.state()))
 }
 
 #[test]
@@ -158,8 +154,8 @@ fn a_rotation_by_64_keeps_the_value_and_takes_its_bit_31_as_the_carry() {
     regs.extend(with_flags([0, 0, 1, 0]));
     let mut core = core(&[hw1, hw2, B_SELF], &regs);
     first_block(&mut core);
-    assert_eq!(core.state.r[0], 3);
-    assert_eq!(flags(&core.state), [0, 0, 0, 0]);
+    assert_eq!(core.state().r[0], 3);
+    assert_eq!(flags(core.state()), [0, 0, 0, 0]);
 }
 
 /// At a count of 0, N and Z are the value's, C the carry in: 0 gives Z, a negative value N; the flags before
@@ -178,8 +174,8 @@ fn a_shift_by_0_sets_n_and_z_of_the_value_and_keeps_the_carry() {
             ]));
             let mut core = core(&[hw1, hw2, B_SELF], &regs);
             first_block(&mut core);
-            assert_eq!(core.state.r[0], value, "{}", kind.name);
-            assert_eq!(flags(&core.state), expected, "{} of {value:#x}", kind.name);
+            assert_eq!(core.state().r[0], value, "{}", kind.name);
+            assert_eq!(flags(core.state()), expected, "{} of {value:#x}", kind.name);
         }
     }
 }
@@ -201,7 +197,7 @@ fn a_shift_by_an_immediate_gives_the_carry_of_a_logic_instruction() {
         regs.extend(with_flags([0, 0, 0, 1]));
         let mut core = core(&[code[0], code[1], B_SELF], &regs);
         first_block(&mut core);
-        assert_eq!(core.state.r[0], r0, "{code:04x?}");
-        assert_eq!(flags(&core.state), expected, "{code:04x?}");
+        assert_eq!(core.state().r[0], r0, "{code:04x?}");
+        assert_eq!(flags(core.state()), expected, "{code:04x?}");
     }
 }

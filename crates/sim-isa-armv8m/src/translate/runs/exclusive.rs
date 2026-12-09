@@ -2,11 +2,11 @@
 //! an open, a cleared, a matching, and a mismatched monitor; an unaligned STREX; LDRT and STRT on a fault; the
 //! memory hints as NOPs. The RAM's byte at offset i is `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim::memory::Width;
 use sim::{AccessKind, Fault, FaultKind};
 
-use super::{B_SELF, CODE, RAM, core, first_block, read};
+use super::{B_SELF, CODE, RAM, core, fault_at, first_block, read};
 
 /// `LDREX r1, [r2]` [DDI0553 rB.z §C2.4.87 p.687], `STREX r0, r3, [r2]` and `STREX r0, r3, [r4]` [DDI0553 rB.z
 /// §C2.4.230 p.924], `CLREX` [DDI0553 rB.z §C2.4.35 p.593].
@@ -36,19 +36,15 @@ fn exclusive(program: &[[u16; 2]], monitor: u32) -> [u64; 6] {
         (access!(exclusive), monitor),
     ];
     let mut core = core(&words, &regs);
-    assert_eq!(
-        first_block(&mut core),
-        RunEnd::BudgetSpent,
-        "{program:04x?}"
-    );
+    assert_eq!(first_block(&mut core), CoreState::Running, "{program:04x?}");
     let word = |addr| read(core.bus(), addr, Width::W32).expect("a word read at the address");
     [
-        core.state.r[0].into(),
-        core.state.r[1].into(),
+        core.state().r[0].into(),
+        core.state().r[1].into(),
         word(AT).into(),
         word(OTHER).into(),
-        core.state.exclusive.into(),
-        core.budget.now().get(),
+        core.state().exclusive.into(),
+        core.now().get(),
     ]
 }
 
@@ -99,11 +95,11 @@ fn an_unaligned_strex_faults_whatever_the_monitor_holds() {
             addr: at,
             access: AccessKind::Write,
         };
-        assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-        assert_eq!(core.state.r[0], 0xDEAD_BEEF);
-        assert_eq!(core.state.exclusive, monitor);
+        assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+        assert_eq!(core.state().r[0], 0xDEAD_BEEF);
+        assert_eq!(core.state().exclusive, monitor);
         let word = read(core.bus(), RAM + 0x10, Width::W32);
-        assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
+        assert_eq!((word, core.now().get()), (Ok(WORD_AT), 0));
     }
 }
 
@@ -132,14 +128,14 @@ fn an_unaligned_stlex_strexh_or_stlexh_faults_whatever_the_monitor_holds() {
                 addr: at,
                 access: AccessKind::Write,
             };
-            let end = RunEnd::Fault { pc: CODE, fault };
+            let end = fault_at(CODE, fault);
             assert_eq!(first_block(&mut core), end, "{insn:04x?} {monitor}");
             assert_eq!(
-                (core.state.r[0], core.state.exclusive),
+                (core.state().r[0], core.state().exclusive),
                 (0xDEAD_BEEF, monitor)
             );
             let word = read(core.bus(), RAM + 0x10, Width::W32);
-            assert_eq!((word, core.budget.now().get()), (Ok(WORD_AT), 0));
+            assert_eq!((word, core.now().get()), (Ok(WORD_AT), 0));
         }
     }
 }
@@ -160,18 +156,21 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
         ]
     };
     let mut core = core(&[STREX[0], STREX[1], B_SELF], &regs(0));
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!((core.state.r[0], core.state.exclusive), (1, 0));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 170));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!((core.state().r[0], core.state().exclusive), (1, 0));
+    assert_eq!((core.state().pc, core.now().get()), (CODE + 4, 170));
     let mut core = self::core(&[STREX[0], STREX[1], B_SELF], &regs(1));
     let fault = Fault {
         kind: FaultKind::Bus,
         addr: unmapped,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-    assert_eq!((core.state.r[0], core.state.exclusive), (0xDEAD_BEEF, 1));
-    assert_eq!(core.budget.now().get(), 0);
+    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+    assert_eq!(
+        (core.state().r[0], core.state().exclusive),
+        (0xDEAD_BEEF, 1)
+    );
+    assert_eq!(core.now().get(), 0);
 }
 
 /// `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712] and `STRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.236 p.936]
@@ -187,8 +186,8 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
         &[LDRT[0], LDRT[1], B_SELF],
         &[(access!(r[1]), RAM + 0xC), unprivileged],
     );
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!((core.state.r[0], core.budget.now().get()), (WORD_AT, 126));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!((core.state().r[0], core.now().get()), (WORD_AT, 126));
     let mut core = self::core(
         &[STRT[0], STRT[1], B_SELF],
         &[
@@ -197,9 +196,9 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
             unprivileged,
         ],
     );
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(first_block(&mut core), CoreState::Running);
     let word = read(core.bus(), AT, Width::W32);
-    assert_eq!((word, core.budget.now().get()), (Ok(STORED), 128));
+    assert_eq!((word, core.now().get()), (Ok(STORED), 128));
     for (insn, access) in [(LDRT, AccessKind::Read), (STRT, AccessKind::Write)] {
         let below = RAM - 0x100;
         let regs = [
@@ -213,8 +212,8 @@ fn ldrt_and_strt_access_as_ldr_and_str_and_fault_alike() {
             addr: below + 4,
             access,
         };
-        assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
-        assert_eq!((core.state.r[0], core.budget.now().get()), (0xDEAD_BEEF, 0));
+        assert_eq!(first_block(&mut core), fault_at(CODE, fault));
+        assert_eq!((core.state().r[0], core.now().get()), (0xDEAD_BEEF, 0));
     }
 }
 
@@ -238,8 +237,8 @@ fn the_memory_hints_are_nops() {
             (access!(r[2]), 4),
         ];
         let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{insn:04x?}");
-        assert_eq!(core.state.r[0], 7, "{insn:04x?}");
-        assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 151));
+        assert_eq!(first_block(&mut core), CoreState::Running, "{insn:04x?}");
+        assert_eq!(core.state().r[0], 7, "{insn:04x?}");
+        assert_eq!((core.state().pc, core.now().get()), (CODE + 4, 151));
     }
 }

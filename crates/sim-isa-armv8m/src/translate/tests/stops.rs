@@ -13,7 +13,7 @@ use super::{
     Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, CodeOnly, Cycles1, Instance, PriorityBits,
     Recorder, Translate, code_only, instances, instances_of, layout, undefined,
 };
-use crate::translate::decode;
+use crate::translate::{decode, emitter};
 use crate::{CostClass, Resolution, Resolutions};
 
 /// The bytes of the jump the engine patches at a boundary.
@@ -388,7 +388,7 @@ fn completed(code: &[u16], host: u64) -> Vec<[u32; 4]> {
                 v: 2,
                 ..crate::Armv8mState::default()
             };
-            Armv8m::stopped(&mut state, word, HostFlags::new(host));
+            emitter::stopped(&mut state, word, HostFlags::new(host));
             [state.n, state.z, state.c, state.v]
         })
         .collect()
@@ -440,7 +440,7 @@ fn itstate_at_a_boundary_completes_the_state() {
                 itstate: 0xFF,
                 ..crate::Armv8mState::default()
             };
-            Armv8m::stopped(&mut state, b.word, HostFlags::default());
+            emitter::stopped(&mut state, b.word, HostFlags::default());
             state.itstate
         })
         .collect();
@@ -468,7 +468,7 @@ fn a_resume_takes_the_itstate_word_its_boundary_knows() {
             itstate: 0x08,
             ..crate::Armv8mState::default()
         };
-        assert!(Armv8m::resumed(&mut state, word).is_some(), "{known:?}");
+        assert!(emitter::resumed(&mut state, word).is_some(), "{known:?}");
         assert_eq!(state.itstate, expected, "{known:?}");
     }
 }

@@ -2,9 +2,8 @@
 //! run again by a later stop there, so that a repeated stop compiles nothing. Every stop equals the run at block cap 1 to
 //! the same deadline; what the translator compiles and flushes is read through its counters only.
 
-use sim::memory::Bus;
+use crate::Timed;
 use sim_engine::__private::{blocks, stats, with_kept};
-use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 
@@ -23,7 +22,7 @@ fn compiled(translator: &Translator<Armv8m, Small>) -> u64 {
 /// blocks the runs compiled.
 fn stops(
     translator: &mut Translator<Armv8m, Small>,
-    start: &Core<Armv8m, Bus<Small>>,
+    start: &Timed<Small>,
     deadlines: impl Iterator<Item = u64>,
     expected: &[super::Outcome],
 ) -> u64 {
@@ -89,14 +88,14 @@ fn a_stop_past_stale_flags_after_a_full_arena_s_flush_is_exact() {
     program.extend(long_span(FILLERS[0]));
     let start = core(&program, &[(access!(r[0]), super::RAM + 0x40)]);
     let mut spanning = start.clone();
-    spanning.state.pc = span_at;
+    spanning.jump(span_at);
     let expected = at_cap_1(&spanning, 50);
     let mut translator =
         with_kept(256 << 10, 16).expect("the translator with a small table of kept blocks builds");
     let deadlines = || STALE.step_by(5);
     for k in 0..u32::try_from(fillers).expect("the count of fillers fits a u32") {
         let mut filling = start.clone();
-        filling.state.pc = super::CODE + 6 * k;
+        filling.jump(super::CODE + 6 * k);
         run_from(&mut translator, &filling, 25);
         let flushes = stats(&translator).flushes;
         stops(&mut translator, &spanning, deadlines(), &expected);
@@ -169,8 +168,8 @@ fn a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back() {
     let mut kept = Some(start.clone());
     let mut pass = |translator: &mut Translator<Armv8m, Small>| {
         let mut core = kept.take().expect("the core of the last pass");
-        core.isa = start.isa.clone();
-        (core.state, core.clock, core.budget) = (start.state, start.clock, start.budget);
+        core.set_isa(start.isa().clone());
+        (*core.state_mut(), core.clock, core.now) = (*start.state(), start.clock, start.now);
         let before = compiled(translator);
         for deadline in 1..=last {
             let end = super::run(translator, &mut core, deadline);

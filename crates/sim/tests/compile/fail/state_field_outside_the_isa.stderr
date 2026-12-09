@@ -1,0 +1,11 @@
+error[E0616]: field `pc` of struct `Armv8mState` is private
+  --> tests/compile/fail/state_field_outside_the_isa.rs:12:11
+   |
+12 |     state.pc = 0;
+   |           ^^ private field
+
+error[E0616]: field `r` of struct `Armv8mState` is private
+  --> tests/compile/fail/state_field_outside_the_isa.rs:13:21
+   |
+13 |     let _r0 = state.r[0];
+   |                     ^ private field

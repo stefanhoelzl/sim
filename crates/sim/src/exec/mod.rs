@@ -14,25 +14,16 @@ pub use block::{
     MapRange, MapReg, Raise, RoutineSlots, SLOW_FAULT, Stage, Translate,
 };
 
-/// Why a run ended.
+/// What the core does, as its ISA answers from its state ([`Translate::execution`]).
+///
+/// At a run's start and after each exit that may have changed it, the engine goes on, moves to the budget's end, or
+/// ends the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum RunEnd {
-    /// The budget reached the deadline at an instruction boundary; the pc is the next instruction.
-    BudgetSpent,
-    /// An instruction raised to the core, which the ISA wrote into the state.
-    Sync,
-    /// A breakpoint instruction at `pc` ended the run: the core model resolves it. The pc is `pc`; the
-    /// instruction's cost is charged.
-    Breakpoint {
-        /// The address of the breakpoint instruction.
-        pc: u32,
-    },
-    /// An instruction, or the translation at `pc`, faulted. The pc is `pc`; the instruction's cost isn't
-    /// charged, and its state writes before the fault stay.
-    Fault {
-        /// The address of the faulting instruction.
-        pc: u32,
-        /// The fault.
-        fault: Fault,
-    },
+pub enum Execution<S> {
+    /// It runs instructions: the run goes on.
+    Running,
+    /// It sleeps until an exception wakes it: the run spends the rest of its budget.
+    Sleeping,
+    /// It stopped for `S`, the ISA's reason: the run ends.
+    Stopped(S),
 }

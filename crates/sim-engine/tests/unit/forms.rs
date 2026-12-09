@@ -9,17 +9,17 @@
 //! bits 31:29 0b010 [§E2.1.101 p.1960-1961]. The instants are worked out by hand from the test's costs (main.rs,
 //! `cost`) at 160 MHz, 6 250 ps a cycle.
 
+use crate::{Timed, bkpt};
+use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
-use sim::time::{CycleAt, Instant};
+use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
-use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::stats;
-use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{B_SELF, CODE, RAM, clock, isa, run};
+use crate::{B_SELF, CODE, RAM, isa, run};
 
 /// A form of an access, by an instruction that makes one: its halfwords, the second 0 for a 16-bit one, with r1 the
 /// register it loads or stores and r2 its base.
@@ -270,20 +270,14 @@ fn bytes(code: &[u16], size: u32) -> Vec<u8> {
 }
 
 /// A core in Thumb state at `pc` of `bus`, r1 `value` and r2 `addr`.
-fn core<C: sim::memory::Chip>(bus: Bus<C>, pc: u32, value: u32, addr: u32) -> Core<Armv8m, Bus<C>> {
+fn core<C: sim::memory::Chip>(bus: Bus<C>, pc: u32, value: u32, addr: u32) -> Timed<C> {
     let mut state = Armv8mState {
         t: 1,
         pc,
         ..Armv8mState::default()
     };
     (state.r[1], state.r[2]) = (value, addr);
-    Core::new(
-        isa(48),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        bus,
-    )
+    crate::timed_of(isa(48), state, bus)
 }
 
 /// The halfwords of `form`'s instruction.
@@ -383,19 +377,19 @@ fn check_access(
         })
         .collect();
     assert_eq!(core.bus().state().seen, seen, "{label}");
-    let expected_end = fault.map_or(RunEnd::BudgetSpent, |kind| RunEnd::Fault {
-        pc: CODE + 2,
-        fault: Fault {
+    let expected_end = fault.map_or(CoreState::Running, |kind| {
+        let fault = Fault {
             kind,
             addr,
             access: form.access,
-        },
+        };
+        crate::faulted(CODE + 2, fault)
     });
     assert_eq!(end, expected_end, "{label}");
     let loaded = (0..form.width.bytes()).fold(0, |value, k| value | byte(addr + k) << (8 * k));
     let kept = write || fault.is_some();
     assert_eq!(
-        core.state.r[1],
+        core.state().r[1],
         if kept { VALUE } else { loaded },
         "{label}"
     );
@@ -466,12 +460,12 @@ fn check_code_change(form: Form) {
             .copy_from_slice(&bytes(&program, WINDOW));
         let mut core = core(bus, RAM, value, RAM + offset);
         // A run with no time takes the core's key, so that a flush of the next run is a change of code.
-        assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 0), CoreState::Running);
         let flushes = stats(&translator).flushes;
         let end = run(&mut translator, &mut core, 1000);
         let label = format!("{form:?} at {offset}");
-        assert_eq!(end, RunEnd::Breakpoint { pc: RAM + 10 }, "{label}");
-        assert_eq!(core.state.r[0], 2, "{label}");
+        assert_eq!(end, bkpt(RAM + 10), "{label}");
+        assert_eq!(core.state().r[0], 2, "{label}");
         assert!(stats(&translator).flushes > flushes, "{label}");
         let ram = core.bus().view(RAM);
         assert_eq!(ram, Some(&changed[..]), "{label}");
@@ -525,9 +519,9 @@ fn check_store_over_code_in_flash(form: Form) {
         .copy_from_slice(&program);
     let mut core = core(bus, CODE, VALUE, CODE);
     // A run with no time takes the core's key, so that a flush of the next run is a change of code.
-    assert_eq!(run(&mut translator, &mut core, 0), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 0), CoreState::Running);
     let flushes = stats(&translator).flushes;
-    assert_eq!(run(&mut translator, &mut core, 200), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 200), CoreState::Running);
     assert_eq!(stats(&translator).flushes, flushes, "{form:?}");
     assert_eq!(
         core.bus().view(CODE).expect("the code region has a view"),

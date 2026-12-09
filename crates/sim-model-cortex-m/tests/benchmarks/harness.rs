@@ -9,9 +9,9 @@ use sim::memory::Width;
 use sim::time::Instant;
 
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
+use sim_isa_armv8m::{Armv8m, Stop as Reason};
 use sim_model_bench::cpu_only::{SRAM, TestMachine, machine_on};
-use sim_model_cortex_m::{CortexM, StopReason};
+use sim_model_cortex_m::CortexM;
 
 /// The picoseconds of a cycle at 160 MHz, the test machines' clock: 10^12 / (160 * 10^6) = 6 250, exact.
 pub(crate) const PS_PER_CYCLE: u64 = 6_250;
@@ -49,7 +49,7 @@ pub(crate) fn halt_at<M: TestMachine>(
     let pc = core.state().pc;
     assert_eq!(
         stop.reason,
-        StopReason::Halted,
+        Reason::Halted,
         "{name}: stopped at {pc:#010x}, waiting for BKPT #{imm}"
     );
     let insn = core

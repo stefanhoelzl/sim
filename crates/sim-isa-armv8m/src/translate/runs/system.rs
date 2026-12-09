@@ -8,14 +8,12 @@
 //! `HardFault` (IPSR 2 and 3) [DDI0553 rB.z §B3.9 p.80]. This test's costs: a system instruction and a barrier 50,
 //! a hint 31, a wait 50, the exception 40, IT 30, B 20 and its refill 100.
 
-use sim::RunEnd;
-
-use sim::memory::Bus;
+use sim::CoreState;
 
 use crate::translate::tests::Memories;
-use crate::{Armv8mState, Exception, ExecutionState, Resolution, Unpredictable};
+use crate::{Armv8mState, Exception, ExecutionState, Resolution, Stop, Unpredictable};
 
-use super::{B_SELF, CODE, Field, core, first_block, isa_with};
+use super::{B_SELF, CODE, Field, core, first_block, isa_with, sync};
 
 /// The main and the process stack pointer of the modes.
 const MSP: u32 = 0x2000_0800;
@@ -103,11 +101,7 @@ const READS: [(&str, u16, [u32; 3]); 16] = [
 ];
 
 /// A core of `code` and `B .` in `mode` with the special registers of [`SPECIAL`] and `regs`.
-fn core_in(
-    code: &[u16],
-    mode: Mode,
-    regs: &[(Field, u32)],
-) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
+fn core_in(code: &[u16], mode: Mode, regs: &[(Field, u32)]) -> super::TestCore<Memories> {
     let mut program = code.to_vec();
     program.push(B_SELF);
     let mut all: Vec<(Field, u32)> = SPECIAL.to_vec();
@@ -122,9 +116,9 @@ fn mrs_reads_each_special_register_by_privilege_and_mode() {
         for (mode, value) in MODES.into_iter().zip(values) {
             let insn = mrs(sysm);
             let mut core = core_in(&insn, mode, &[(access!(r[0]), 0xDEAD_BEEF)]);
-            assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{name}");
-            assert_eq!(core.state.r[0], value, "{name} in {mode:?}");
-            assert_eq!(core.budget.now().get(), 170, "{name}");
+            assert_eq!(first_block(&mut core), CoreState::Running, "{name}");
+            assert_eq!(core.state().r[0], value, "{name} in {mode:?}");
+            assert_eq!(core.now().get(), 170, "{name}");
         }
     }
 }
@@ -133,9 +127,9 @@ fn mrs_reads_each_special_register_by_privilege_and_mode() {
 #[test]
 fn mrs_reads_ge_only_with_the_dsp_extension() {
     let mut core = core_in(&mrs(0), Mode::Privileged, &[]);
-    core.isa = isa_with(false, crate::unpredictable::undefined);
+    core.set_isa(isa_with(false, crate::unpredictable::undefined));
     first_block(&mut core);
-    assert_eq!(core.state.r[0], APSR & !0x000F_0000);
+    assert_eq!(core.state().r[0], APSR & !0x000F_0000);
 }
 
 /// `MSR <SYSm>, r1` with mask `mask` [DDI0553 rB.z §C2.4.126 p.760].
@@ -280,12 +274,10 @@ fn msr_start(mode: Mode) -> Armv8mState {
 }
 
 /// A core of `program` with the state `state`, at the start of `program`.
-fn started(program: &[u16], state: Armv8mState) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
+fn started(program: &[u16], state: Armv8mState) -> super::TestCore<Memories> {
     let mut core = core(program, &[]);
-    core.state = Armv8mState {
-        pc: core.state.pc,
-        ..state
-    };
+    let pc = core.state().pc;
+    *core.state_mut() = Armv8mState { pc, ..state };
     core
 }
 
@@ -301,17 +293,17 @@ fn msr_writes_each_special_register_by_privilege_and_mode() {
                 *field(&mut expected) = value;
             }
             let (end, pc, cycles) = if stops {
-                (RunEnd::Sync, CODE + 4, 50)
+                (CoreState::Running, CODE + 4, 50)
             } else {
-                (RunEnd::BudgetSpent, CODE + 4, 170)
+                (CoreState::Running, CODE + 4, 170)
             };
             assert_eq!(first_block(&mut core), end, "{name} in {mode:?}");
             assert_eq!(
-                core.state,
+                *core.state(),
                 Armv8mState { pc, ..expected },
                 "{name} in {mode:?}"
             );
-            assert_eq!((core.state.pc, core.budget.now().get()), (pc, cycles));
+            assert_eq!((core.state().pc, core.now().get()), (pc, cycles));
         }
     }
 }
@@ -334,17 +326,17 @@ fn msr_writing_ge_without_the_dsp_extension_is_its_case() {
     let start = msr_start(Mode::Privileged);
     let insn = msr(0b11, 0);
     let mut core = started(&[insn[0], insn[1], B_SELF], start);
-    core.isa = isa_with(false, ge_executed);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.ge, 0b1010);
-    assert_eq!((core.state.z, core.state.v), (1, 1));
-    assert_eq!(core.budget.now().get(), 170);
+    core.set_isa(isa_with(false, ge_executed));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(core.state().ge, 0b1010);
+    assert_eq!((core.state().z, core.state().v), (1, 1));
+    assert_eq!(core.now().get(), 170);
     let mut core = self::started(&[insn[0], insn[1], B_SELF], start);
-    core.isa = isa_with(false, crate::unpredictable::undefined);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.z, core.state.ge), (0, 0b1010));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
+    core.set_isa(isa_with(false, crate::unpredictable::undefined));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state().z, core.state().ge), (0, 0b1010));
+    assert_eq!((core.state().pc, core.now().get()), (CODE, 40));
 }
 
 /// The executing table of the case raises the other cases: `CPSIE` of neither mask, an `Encoding`, without the DSP
@@ -352,9 +344,9 @@ fn msr_writing_ge_without_the_dsp_extension_is_its_case() {
 #[test]
 fn the_table_that_executes_the_case_raises_the_others() {
     let mut core = core(&[0xB660, B_SELF], &[]);
-    core.isa = isa_with(false, ge_executed);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
+    core.set_isa(isa_with(false, ge_executed));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
 }
 
 /// With the DSP extension, MSR writing GE is no case: the strictest table executes it.
@@ -363,8 +355,8 @@ fn msr_writing_ge_with_the_dsp_extension_writes_it() {
     let start = msr_start(Mode::Privileged);
     let insn = msr(0b01, 0);
     let mut core = started(&[insn[0], insn[1], B_SELF], start);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.ge, 0b0101);
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(core.state().ge, 0b0101);
 }
 
 /// `MSR BASEPRI_MAX, r1` [DDI0553 rB.z §C2.4.126 p.763, lines 91-97]: BASEPRI takes a nonzero value below it, or any
@@ -387,9 +379,9 @@ fn basepri_max_writes_only_a_higher_priority() {
         regs.extend([(access!(basepri), basepri), (access!(r[1]), value)]);
         let insn = msr(0b10, 18);
         let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
-        assert_eq!(first_block(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.basepri, result, "{basepri:#x} and {value:#x}");
-        assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 50));
+        assert_eq!(first_block(&mut core), CoreState::Running);
+        assert_eq!(core.state().basepri, result, "{basepri:#x} and {value:#x}");
+        assert_eq!((core.state().pc, core.now().get()), (CODE + 4, 50));
     }
 }
 
@@ -417,7 +409,8 @@ fn faultmask_is_set_only_above_priority_minus_1() {
             first_block(&mut core);
             let expected = u32::from(sets);
             assert_eq!(
-                core.state.faultmask, expected,
+                core.state().faultmask,
+                expected,
                 "{code:04x?} at IPSR {ipsr} from {start}"
             );
         }
@@ -431,21 +424,21 @@ fn faultmask_is_set_only_above_priority_minus_1() {
 #[test]
 fn cps_sets_and_clears_the_masks_and_cpsie_stops() {
     for (insn, control, start, primask, end, cycles) in [
-        (0xB662, 0, 1, 0, RunEnd::Sync, 50),
-        (0xB672, 0, 0, 1, RunEnd::BudgetSpent, 170),
-        (0xB662, 1, 1, 1, RunEnd::Sync, 50),
-        (0xB672, 1, 0, 0, RunEnd::BudgetSpent, 170),
+        (0xB662, 0, 1, 0, CoreState::Running, 50),
+        (0xB672, 0, 0, 1, CoreState::Running, 170),
+        (0xB662, 1, 1, 1, CoreState::Running, 50),
+        (0xB672, 1, 0, 0, CoreState::Running, 170),
     ] {
         let regs = [(access!(control), control), (access!(primask), start)];
         let mut core = core(&[insn, B_SELF], &regs);
         assert_eq!(first_block(&mut core), end, "{insn:04x}");
-        assert_eq!(core.state.primask, primask, "{insn:04x} nPRIV {control}");
-        assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 2, cycles));
+        assert_eq!(core.state().primask, primask, "{insn:04x} nPRIV {control}");
+        assert_eq!((core.state().pc, core.now().get()), (CODE + 2, cycles));
     }
     let mut core = core(&[0xB660, B_SELF], &[]);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state().pc, core.now().get()), (CODE, 40));
 }
 
 /// A table that raises CPS in an IT block whatever the condition, as the Cortex-M33 does [100230 r1p0-08 §C.7
@@ -465,18 +458,18 @@ const fn cps_first(case: Unpredictable) -> Resolution {
 fn cps_in_an_it_block_raises_whatever_its_condition() {
     for cps in [0xB672, 0xB660] {
         let mut core = core(&[0xBF08, cps, B_SELF], &[(access!(z), 0)]);
-        core.isa = isa_with(true, cps_first);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{cps:04x}");
-        assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-        assert_eq!((core.state.pc, core.state.itstate), (CODE + 2, 0x08));
-        assert_eq!((core.state.primask, core.budget.now().get()), (0, 70));
+        core.set_isa(isa_with(true, cps_first));
+        assert_eq!(first_block(&mut core), sync(&core), "{cps:04x}");
+        assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+        assert_eq!((core.state().pc, core.state().itstate), (CODE + 2, 0x08));
+        assert_eq!((core.state().primask, core.now().get()), (0, 70));
     }
     // Outside a block, CPS of neither mask is its own case, which this table raises after the condition test.
     let mut core = core(&[0xB660, B_SELF], &[]);
-    core.isa = isa_with(true, cps_first);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
+    core.set_isa(isa_with(true, cps_first));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state().pc, core.now().get()), (CODE, 40));
 }
 
 /// The instructions that stop the run at the next instruction, as the first of `ITT EQ` (ITSTATE 0x04 after the IT,
@@ -508,12 +501,20 @@ fn each_stop_is_at_the_next_instruction_with_itstate_advanced() {
         program.extend([0x4600, B_SELF]);
         let regs = [(access!(z), 1), (access!(r[1]), VALUE)];
         let mut core = core(&program, &regs);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{code:04x?}");
         let next = CODE + 2 + 2 * u32::try_from(code.len()).expect("a code length that fits u32");
-        assert_eq!(core.state.pc, next, "{code:04x?}");
-        assert_eq!(core.state.itstate, 0x08, "{code:04x?}");
-        assert_eq!(*slot(&mut core.state), value, "{code:04x?}");
-        assert_eq!(core.budget.now().get(), 30 + cycles, "{code:04x?}");
+        // SVC raises at the next instruction; the others change the state without an exception, and the run goes on
+        // to its end, in the stop's cycles.
+        let end = if code == [0xDF05] {
+            let stop = Stop::Exception(Exception::Svc);
+            CoreState::Stopped { stop, pc: next }
+        } else {
+            CoreState::Running
+        };
+        assert_eq!(first_block(&mut core), end, "{code:04x?}");
+        assert_eq!(core.state().pc, next, "{code:04x?}");
+        assert_eq!(core.state().itstate, 0x08, "{code:04x?}");
+        assert_eq!(*slot(core.state_mut()), value, "{code:04x?}");
+        assert_eq!(core.now().get(), 30 + cycles, "{code:04x?}");
     }
 }
 
@@ -522,9 +523,9 @@ fn each_stop_is_at_the_next_instruction_with_itstate_advanced() {
 #[test]
 fn a_stop_whose_condition_fails_goes_on() {
     let mut core = core(&[0xBF08, 0xDF05, B_SELF], &[(access!(z), 0)]);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.exception, u32::from(Exception::None));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 4, 70));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(core.state().exception, u32::from(Exception::None));
+    assert_eq!((core.state().pc, core.now().get()), (CODE + 4, 70));
 }
 
 /// `WFE` with the event register set clears it and goes on running [DDI0553 rB.z §B2.1 p.63-64], still a stop.
@@ -534,10 +535,10 @@ fn wfe_with_an_event_clears_it_and_runs() {
         let mut program = insn.to_vec();
         program.push(B_SELF);
         let mut core = core(&program, &[(access!(event), 1)]);
-        assert_eq!(first_block(&mut core), RunEnd::Sync);
-        assert_eq!(core.state.event, 0);
+        assert_eq!(first_block(&mut core), CoreState::Running);
+        assert_eq!(core.state().event, 0);
         let running = u32::from(ExecutionState::Running);
-        assert_eq!(core.state.execution_state, running);
+        assert_eq!(core.state().execution_state, running);
     }
 }
 
@@ -553,10 +554,10 @@ fn a_stop_ends_its_block_with_the_flags_before_it() {
         let mut regs = vec![(access!(r[0]), 0x7FFF_FFFF)];
         regs.extend(super::with_flags([0, 1, 1, 0]));
         let mut core = core(&[0x3001, stop, 0x2800, B_SELF], &regs);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{stop:04x}");
-        assert_eq!(core.state.pc, CODE + 4, "{stop:04x}");
-        assert_eq!(core.state.r[0], 0x8000_0000, "{stop:04x}");
-        assert_eq!(super::flags(&core.state), [1, 0, 0, 1], "{stop:04x}");
+        assert_eq!(first_block(&mut core), CoreState::Running, "{stop:04x}");
+        assert_eq!(core.state().pc, CODE + 4, "{stop:04x}");
+        assert_eq!(core.state().r[0], 0x8000_0000, "{stop:04x}");
+        assert_eq!(super::flags(core.state()), [1, 0, 0, 1], "{stop:04x}");
     }
 }
 
@@ -584,16 +585,16 @@ fn the_hints_and_barriers_are_nops_of_their_class() {
         let mut program = code.to_vec();
         program.push(B_SELF);
         let mut core = core(&program, &[(access!(exclusive), 1)]);
-        let before = core.state;
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{code:04x?}");
+        let before = *core.state();
+        assert_eq!(first_block(&mut core), CoreState::Running, "{code:04x?}");
         let next = CODE + 2 * u32::try_from(code.len()).expect("a code length that fits u32");
-        assert_eq!(core.state.pc, next, "{code:04x?}");
+        assert_eq!(core.state().pc, next, "{code:04x?}");
         assert_eq!(
-            core.state,
+            *core.state(),
             Armv8mState { pc: next, ..before },
             "{code:04x?}"
         );
-        assert_eq!(core.budget.now().get(), cycles + 120, "{code:04x?}");
+        assert_eq!(core.now().get(), cycles + 120, "{code:04x?}");
     }
 }
 
@@ -605,14 +606,14 @@ fn the_hints_and_barriers_are_nops_of_their_class() {
 fn a_coprocessor_instruction_raises_nocp() {
     for insn in [[0xEE00, 0x0000], [0xEE30, 0x0A00], [0xEE00, 0x0110]] {
         let mut core = core(&[insn[0], insn[1], B_SELF], &[]);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{insn:04x?}");
-        assert_eq!(core.state.exception, u32::from(Exception::NoCp));
-        assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
+        assert_eq!(first_block(&mut core), sync(&core), "{insn:04x?}");
+        assert_eq!(core.state().exception, u32::from(Exception::NoCp));
+        assert_eq!((core.state().pc, core.now().get()), (CODE, 40));
     }
     let mut core = core(&[0xBF08, 0xEE00, 0x0000, B_SELF], &[(access!(z), 0)]);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.exception, u32::from(Exception::None));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 6, 70));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(core.state().exception, u32::from(Exception::None));
+    assert_eq!((core.state().pc, core.now().get()), (CODE + 6, 70));
 }
 
 /// An STC or LDC with P, U, D, and W 0 (op1 00000x) is UNDEFINED before the coprocessor check, as the STM32U575 raises
@@ -628,8 +629,8 @@ fn an_stc_or_ldc_with_p_u_d_and_w_0_is_undefined() {
         ([0xED00, 0x0000], Exception::NoCp),
     ] {
         let mut core = core(&[insn[0], insn[1], B_SELF], &[]);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{insn:04x?}");
-        assert_eq!(core.state.exception, u32::from(raised), "{insn:04x?}");
-        assert_eq!(core.state.pc, CODE, "{insn:04x?}");
+        assert_eq!(first_block(&mut core), sync(&core), "{insn:04x?}");
+        assert_eq!(core.state().exception, u32::from(raised), "{insn:04x?}");
+        assert_eq!(core.state().pc, CODE, "{insn:04x?}");
     }
 }

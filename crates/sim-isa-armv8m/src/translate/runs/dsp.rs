@@ -2,11 +2,11 @@
 //! flags of each parallel form, SEL by GE, and SMMULR's rounding. Each program is the instruction and `B .`: its
 //! class, B 20 and its refill 100.
 
-use sim::RunEnd;
+use sim::CoreState;
 
 use crate::Exception;
 
-use super::{B_SELF, CODE, core, first_block, isa_with};
+use super::{B_SELF, CODE, core, first_block, isa_with, sync};
 
 /// r0, Q, and the cycles after `insn` from r1 and r2, Q at `q` before it.
 fn run(insn: [u16; 2], (r1, r2): (u32, u32), q: u32) -> (u32, u32, u64) {
@@ -17,8 +17,8 @@ fn run(insn: [u16; 2], (r1, r2): (u32, u32), q: u32) -> (u32, u32, u64) {
         (access!(q), q),
     ];
     let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{insn:04x?}");
-    (core.state.r[0], core.state.q, core.budget.now().get())
+    assert_eq!(first_block(&mut core), CoreState::Running, "{insn:04x?}");
+    (core.state().r[0], core.state().q, core.now().get())
 }
 
 /// An instruction, its operands r1 and r2, r0 after it, and Q after it from Q clear.
@@ -103,10 +103,10 @@ fn the_parallel_forms_set_ge_by_lane() {
             (access!(ge), 0b0101),
         ];
         let mut core = core(&[insn[0], insn[1], B_SELF], &regs);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{name}");
-        let got = (core.state.r[0], core.state.ge);
+        assert_eq!(first_block(&mut core), CoreState::Running, "{name}");
+        let got = (core.state().r[0], core.state().ge);
         assert_eq!(got, (result, ge), "{name}: {got:#x?}");
-        assert_eq!(core.budget.now().get(), 121, "{name}");
+        assert_eq!(core.now().get(), 121, "{name}");
     }
 }
 
@@ -126,8 +126,8 @@ fn sel_takes_each_byte_by_its_ge_bit() {
         ];
         let mut core = core(&[0xFAA1, 0xF082, B_SELF], &regs);
         first_block(&mut core);
-        assert_eq!(core.state.r[0], result, "GE {ge:04b}");
-        assert_eq!(core.state.ge, ge);
+        assert_eq!(core.state().r[0], result, "GE {ge:04b}");
+        assert_eq!(core.state().ge, ge);
     }
 }
 
@@ -172,15 +172,15 @@ fn without_the_dsp_extension_only_ssat_and_usat_run() {
         ([0xF381, 0x0008], false),
     ] {
         let mut core = core(&[insn[0], insn[1], B_SELF], &[(access!(r[1]), 300)]);
-        core.isa = isa_with(false, crate::unpredictable::undefined);
+        core.set_isa(isa_with(false, crate::unpredictable::undefined));
         let end = first_block(&mut core);
         if raises {
-            assert_eq!(end, RunEnd::Sync, "{insn:04x?}");
-            assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-            assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 40));
+            assert_eq!(end, sync(&core), "{insn:04x?}");
+            assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+            assert_eq!((core.state().pc, core.now().get()), (CODE, 40));
         } else {
-            assert_eq!(end, RunEnd::BudgetSpent, "{insn:04x?}");
-            assert_eq!(core.state.q, 1, "{insn:04x?}");
+            assert_eq!(end, CoreState::Running, "{insn:04x?}");
+            assert_eq!(core.state().q, 1, "{insn:04x?}");
         }
     }
 }

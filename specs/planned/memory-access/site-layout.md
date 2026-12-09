@@ -180,8 +180,9 @@ Each from the author's work, 2026-12-07; the drafted edits of other authors' tes
    them.
 4. **The hulls boxed**: 4 KiB inline made two cores larger than the stack-array lint allows in the ISA's flag-word
    tests; only a translation reads them.
-5. **The context**: the table at 224, the context 65 760 bytes; `BlockOut`'s write limits 0 until the engine sets
-   them, and the routines' store leaves written with 0 and patched at the first key check.
+5. **The context**: the table at 224, the context 65 760 bytes (240 and 65 776 since exceptions feature 1 added the
+   run's start); `BlockOut`'s write limits 0 until the engine sets them, and the routines' store leaves written with 0
+   and patched at the first key check.
 6. **The wipes test** is `crates/sim-model-bench/tests/benchmarks/wipes.rs`: `membench-code` on the CPU-only machine
    flushes once by `BKPT #1`, none to `BKPT #2`, 4 in all.
 7. **The doc comments of `code.rs`'s tests** (the diff read, drafted for the human): the four tests whose counts the

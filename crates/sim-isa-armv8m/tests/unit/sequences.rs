@@ -3,7 +3,7 @@
 //! address. The cycles are the sums of the test's class costs: a conditional instruction that fails its condition
 //! costs its class, a taken branch adds a refill.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim_isa_armv8m::CostClass as C;
 
 use crate::{CODE, Field, RAM, core, cycles, now, run, run_to_halt, set_word, word};
@@ -24,10 +24,10 @@ struct Sequence {
 }
 
 impl Sequence {
-    fn start(&self) -> sim_engine::Core<sim_isa_armv8m::Armv8m, sim::memory::Bus<crate::Memories>> {
+    fn start(&self) -> crate::TestCore<crate::Memories> {
         let mut core = core(self.code);
         for &(field, value) in self.initial {
-            *field(&mut core.state) = value;
+            *field(core.state_mut()) = value;
         }
         for &(addr, value) in self.memory {
             set_word(&mut core, addr, value);
@@ -47,17 +47,17 @@ impl Sequence {
         let mut one = self.start();
         run_to_halt(&mut one, [1_000_000]).expect("the sequence halts in one run");
         for (i, &(field, value)) in self.last.iter().enumerate() {
-            assert_eq!(*field(&mut one.state), value, "entry {i} of `last`");
+            assert_eq!(*field(one.state_mut()), value, "entry {i} of `last`");
         }
         for &(addr, value) in self.written {
             assert_eq!(word(&one, addr), value, "{addr:#x}");
         }
-        assert_eq!(one.state.pc, CODE + self.bkpt);
+        assert_eq!(one.state().pc, CODE + self.bkpt);
         assert_eq!(now(&one), self.cycles());
         let mut split = self.start();
         run_to_halt(&mut split, 1..=self.cycles())
             .expect("the sequence halts split at every cycle");
-        assert_eq!(split.state, one.state);
+        assert_eq!(split.state(), one.state());
         assert_eq!(split.bus(), one.bus());
         assert_eq!(now(&split), now(&one));
     }
@@ -120,12 +120,12 @@ fn an_it_block_ending_in_a_branch() {
 fn a_split_between_it_and_its_first_instruction() {
     let mut core = IT_BLOCK.start();
     let to_it = 2 * cycles(C::Alu) + cycles(C::It);
-    assert_eq!(run(&mut core, to_it), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0x0A));
+    assert_eq!(run(&mut core, to_it), CoreState::Running);
+    assert_eq!((core.state().pc, core.state().itstate), (CODE + 6, 0x0A));
     run_to_halt(&mut core, [1_000_000]).expect("the split run halts");
     let mut one = IT_BLOCK.start();
     run_to_halt(&mut one, [1_000_000]).expect("the one run halts");
-    assert_eq!(core.state, one.state);
+    assert_eq!(core.state(), one.state());
     assert_eq!(now(&core), now(&one));
 }
 

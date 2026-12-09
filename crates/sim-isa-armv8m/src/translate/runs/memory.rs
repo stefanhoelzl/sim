@@ -2,12 +2,14 @@
 //! TBB and TBH with their tables in the flash and in the RAM. The RAM's bytes are their offsets' low bytes plus 0x80;
 //! the flash's last bytes 0xF1 to 0xFF (`super::memory`).
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim::memory::{Bus, Chip, Target, Width};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::memory::{Flash, Ram};
 
-use super::{B_SELF, CODE, CODE_SIZE, Field, RAM, RAM_SIZE, core, core_on, first_block, read};
+use super::{
+    B_SELF, CODE, CODE_SIZE, End, Field, RAM, RAM_SIZE, core, core_on, fault_at, first_block, read,
+};
 use crate::translate::tests::{Memories, flash, ram, ram_at};
 
 /// `LDRB r0, [r1]`, `LDRH r0, [r1]` [DDI0553 rB.z §C2.4.81 p.675, §C2.4.90 p.690], `LDRSB r0, [r1, r2]`,
@@ -21,7 +23,7 @@ const STRB: u16 = 0x7008;
 const STRH: u16 = 0x8008;
 
 /// The end of a run of `load` at the address `at`, and r0 after it, which starts 0x1234.
-fn loaded(load: u16, at: u32) -> (RunEnd, u32) {
+fn loaded(load: u16, at: u32) -> (End, u32) {
     let regs = [
         (access!(r[0]), 0x1234),
         (access!(r[1]), at),
@@ -29,19 +31,17 @@ fn loaded(load: u16, at: u32) -> (RunEnd, u32) {
     ];
     let mut core = core(&[load, B_SELF], &regs);
     let end = first_block(&mut core);
-    (end, core.state.r[0])
+    (end, core.state().r[0])
 }
 
 /// A fault of a read at `addr` at the program's first instruction.
-const fn read_fault(addr: u32) -> RunEnd {
-    RunEnd::Fault {
-        pc: CODE,
-        fault: Fault {
-            kind: FaultKind::Bus,
-            addr,
-            access: AccessKind::Read,
-        },
-    }
+fn read_fault(addr: u32) -> End {
+    let fault = Fault {
+        kind: FaultKind::Bus,
+        addr,
+        access: AccessKind::Read,
+    };
+    fault_at(CODE, fault)
 }
 
 /// The last byte and halfword of the RAM and the flash load; one byte further, the access leaves the region and
@@ -49,7 +49,7 @@ const fn read_fault(addr: u32) -> RunEnd {
 #[test]
 fn a_byte_or_halfword_at_the_edge_of_a_region_loads_and_one_past_faults() {
     let (ram_end, code_end) = (RAM + RAM_SIZE, CODE + CODE_SIZE);
-    let done = RunEnd::BudgetSpent;
+    let done = CoreState::Running;
     for (load, at, expected) in [
         (LDRB, RAM, (done, 0x80)),
         (LDRB, ram_end - 1, (done, 0x7F)),
@@ -86,7 +86,7 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
             &[store, B_SELF],
             &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)],
         );
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(first_block(&mut core), CoreState::Running);
         let memory = core.bus();
         assert_eq!(read(memory, at, width), Ok(stored));
         assert_eq!(
@@ -104,7 +104,7 @@ fn a_byte_or_halfword_store_at_the_edge_of_the_ram_stores_and_one_past_faults() 
         addr: at,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
     // The first byte of the halfword is the RAM's last, stored before the second faults.
     assert_eq!(read(core.bus(), at, Width::W8), Ok(0x78));
 }
@@ -123,21 +123,21 @@ fn ldrd_loads_two_words_and_its_second_faulting_writes_no_register() {
         (access!(r[2]), RAM + RAM_SIZE - 8),
     ];
     let mut core = core(&[LDRD[0], LDRD[1], B_SELF], &regs);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(first_block(&mut core), CoreState::Running);
     assert_eq!(
-        (core.state.r[0], core.state.r[1]),
+        (core.state().r[0], core.state().r[1]),
         (0x7B7A_7978, 0x7F7E_7D7C)
     );
     // LDRD 7, B 20 and its refill 100.
-    assert_eq!(core.budget.now().get(), 127);
+    assert_eq!(core.now().get(), 127);
     let at = RAM + RAM_SIZE - 4;
     let mut core = self::core(
         &[LDRD[0], LDRD[1], B_SELF],
         &[(access!(r[0]), 1), (access!(r[1]), 2), (access!(r[2]), at)],
     );
     assert_eq!(first_block(&mut core), read_fault(at + 4));
-    assert_eq!((core.state.r[0], core.state.r[1]), (1, 2));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
+    assert_eq!((core.state().r[0], core.state().r[1]), (1, 2));
+    assert_eq!((core.state().pc, core.now().get()), (CODE, 0));
 }
 
 /// STRD whose second word faults has stored its first, as a store multiple does: the stores before the fault stay.
@@ -155,10 +155,10 @@ fn strd_whose_second_word_faults_keeps_its_first() {
         addr: at + 4,
         access: AccessKind::Write,
     };
-    assert_eq!(first_block(&mut core), RunEnd::Fault { pc: CODE, fault });
+    assert_eq!(first_block(&mut core), fault_at(CODE, fault));
     let memory = core.bus();
     assert_eq!(read(memory, at, Width::W32), Ok(0x1111_1111));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE, 0));
+    assert_eq!((core.state().pc, core.now().get()), (CODE, 0));
 }
 
 /// The base of the second RAM of [`WithSecond`]: a window beside the flash and the RAM.
@@ -214,8 +214,8 @@ fn a_signed_load_from_another_read_write_region_sign_extends() {
             .expect("the second RAM has a view")
             .copy_from_slice(&bytes);
         let mut core = core_on(bus, &[(access!(r[1]), at)]);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{load:04x?}");
-        assert_eq!(core.state.r[0], expected, "{load:04x?}");
+        assert_eq!(first_block(&mut core), CoreState::Running, "{load:04x?}");
+        assert_eq!(core.state().r[0], expected, "{load:04x?}");
     }
 }
 
@@ -232,18 +232,15 @@ fn a_store_into_a_flash_larger_than_the_ram_writes_nothing() {
     };
     let bus = with_program(Bus::<BigFlash>::new(state), &program);
     let mut core = core_on(bus, &[(access!(r[0]), 0x1234_5678), (access!(r[1]), at)]);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(first_block(&mut core), CoreState::Running);
     assert_eq!(read(core.bus(), at, Width::W32), Ok(0));
 }
 
 /// The core of `program` with the registers `regs`, each UNPREDICTABLE case executed: the Cortex-M33's resolution of
 /// a writeback into a transfer register [100230 r1p0-08 §C.11 p.126-127].
-fn executing(
-    program: &[u16],
-    regs: &[(Field, u32)],
-) -> sim_engine::Core<crate::Armv8m, Bus<Memories>> {
+fn executing(program: &[u16], regs: &[(Field, u32)]) -> super::TestCore<Memories> {
     let mut core = core(program, regs);
-    core.isa = super::isa_with(true, |_| crate::Resolution::Execute);
+    core.set_isa(super::isa_with(true, |_| crate::Resolution::Execute));
     core
 }
 
@@ -258,10 +255,10 @@ fn ldrd_with_writeback_into_a_transfer_register_loads_it() {
         ([0xE9F3, 0x2302], access!(r[3])),
     ] {
         let mut core = executing(&[code[0], code[1], B_SELF], &[(base, RAM + 0x100)]);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{code:04x?}");
-        assert_eq!((core.state.r[2], core.state.r[3]), (first, second));
+        assert_eq!(first_block(&mut core), CoreState::Running, "{code:04x?}");
+        assert_eq!((core.state().r[2], core.state().r[3]), (first, second));
         // LDRD 7, B 20 and its refill 100.
-        assert_eq!(core.budget.now().get(), 127, "{code:04x?}");
+        assert_eq!(core.now().get(), 127, "{code:04x?}");
     }
 }
 
@@ -272,13 +269,13 @@ fn ldrd_with_writeback_into_a_transfer_register_loads_it() {
 fn strd_with_writeback_into_a_transfer_register_stores_its_initial_value() {
     let regs = [(access!(r[2]), RAM + 0x100), (access!(r[3]), 0x3333_3333)];
     let mut core = executing(&[0xE9E2, 0x2302, B_SELF], &regs);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(first_block(&mut core), CoreState::Running);
     let memory = core.bus();
     assert_eq!(read(memory, RAM + 0x108, Width::W32), Ok(RAM + 0x100));
     assert_eq!(read(memory, RAM + 0x10C, Width::W32), Ok(0x3333_3333));
-    assert_eq!(core.state.r[2], RAM + 0x108);
+    assert_eq!(core.state().r[2], RAM + 0x108);
     // STRD 9, B 20 and its refill 100.
-    assert_eq!(core.budget.now().get(), 129);
+    assert_eq!(core.now().get(), 129);
 }
 
 /// `TBB [pc, r0]`, `TBB [r1, r0]`, `TBH [pc, r0, LSL #1]`, `TBH [r1, r0, LSL #1]` [DDI0553 rB.z §C2.4.249 p.957]:
@@ -296,10 +293,10 @@ fn branched(branch: [u16; 2], table: &[u16], index: u32) -> u32 {
         &program,
         &[(access!(r[0]), index), (access!(r[1]), RAM + 0x20)],
     );
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
+    assert_eq!(first_block(&mut core), CoreState::Running);
     // The table branch 21 and the refill 100.
-    assert_eq!(core.budget.now().get(), 121, "{branch:04x?}");
-    core.state.pc
+    assert_eq!(core.now().get(), 121, "{branch:04x?}");
+    core.state().pc
 }
 
 /// A table in the flash, after the instruction, and one in the RAM: TBB's entries are bytes, TBH's halfwords.

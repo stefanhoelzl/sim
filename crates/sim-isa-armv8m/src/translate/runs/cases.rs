@@ -1,13 +1,13 @@
 //! The UNPREDICTABLE cases of the instructions the benchmarks need: each encoding the core model resolves decodes to
 //! an instance that names its case, and each one it can't execute decodes to none.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim::desc::Decode;
 
 use crate::{Exception, Resolution, Unpredictable};
 
 use super::super::decode;
-use super::{B_SELF, CODE, core, first_block, isa_with};
+use super::{B_SELF, CODE, core, first_block, isa_with, sync, undefined_at};
 
 /// The instance of `halfwords`, which must decode to one.
 fn instance(halfwords: [u16; 2]) -> super::super::Instance {
@@ -44,17 +44,17 @@ const fn cbz_first(case: Unpredictable) -> Resolution {
 #[test]
 fn cbz_in_an_it_block_raises_whatever_its_condition_where_the_core_says() {
     let mut core = core(&[0xBF08, 0xB104, B_SELF, B_SELF], &[(access!(z), 0)]);
-    core.isa = isa_with(true, cbz_first);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.state.itstate), (CODE + 2, 0x08));
-    assert_eq!(core.budget.now().get(), 70);
+    core.set_isa(isa_with(true, cbz_first));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state().pc, core.state().itstate), (CODE + 2, 0x08));
+    assert_eq!(core.now().get(), 70);
     let mut core = self::core(&[0xBF08, 0x47F8, B_SELF, B_SELF], &[(access!(z), 0)]);
-    core.isa = isa_with(true, cbz_first);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    assert_eq!(core.state.exception, u32::from(Exception::None));
-    assert_eq!((core.state.pc, core.state.itstate), (CODE + 4, 0));
-    assert_eq!(core.budget.now().get(), 70);
+    core.set_isa(isa_with(true, cbz_first));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    assert_eq!(core.state().exception, u32::from(Exception::None));
+    assert_eq!((core.state().pc, core.state().itstate), (CODE + 4, 0));
+    assert_eq!(core.now().get(), 70);
 }
 
 /// The encodings whose UNPREDICTABLE case the Cortex-M33 resolves decode to an instance that names it:
@@ -121,30 +121,30 @@ fn an_encoding_without_an_instance_raises_or_is_a_nop_as_resolved() {
         (
             &[0xEF00, 0x0000, B_SELF][..],
             undefined,
-            RunEnd::Sync,
+            undefined_at(CODE),
             raised,
             40,
         ),
         (
             &[0x47F8, B_SELF],
             |_| Resolution::Execute,
-            RunEnd::Sync,
+            undefined_at(CODE),
             raised,
             40,
         ),
         (
             &[0x47F8, B_SELF],
             |_| Resolution::Nop,
-            RunEnd::BudgetSpent,
+            CoreState::Running,
             0,
             160,
         ),
     ] {
         let mut core = core(code, &[]);
-        core.isa = isa_with(true, resolutions);
+        core.set_isa(isa_with(true, resolutions));
         assert_eq!(first_block(&mut core), end, "{code:04x?}");
-        assert_eq!(core.state.exception, exception, "{code:04x?}");
-        assert_eq!(core.budget.now().get(), cycles, "{code:04x?}");
+        assert_eq!(core.state().exception, exception, "{code:04x?}");
+        assert_eq!(core.now().get(), cycles, "{code:04x?}");
     }
 }
 
@@ -176,20 +176,20 @@ fn ldrd_literal_at_an_unaligned_address_is_its_case() {
     let ldrd = [0xE9DF, 0x0100];
     let program = [ldrd[0], ldrd[1], B_SELF, B_SELF, 0x1234, 0x5678];
     let mut core = core(&program, &[]);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let loaded = (core.state.r[0], core.state.r[1]);
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    let loaded = (core.state().r[0], core.state().r[1]);
     assert_eq!(loaded, (0xE7FE_E7FE, 0x5678_1234));
     let unaligned = [0xBF00, ldrd[0], ldrd[1], B_SELF, 0x1234, 0x5678];
     let mut core = self::core(&unaligned, &[]);
-    core.isa = isa_with(true, |_| Resolution::Execute);
-    assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-    let loaded = (core.state.r[0], core.state.r[1]);
+    core.set_isa(isa_with(true, |_| Resolution::Execute));
+    assert_eq!(first_block(&mut core), CoreState::Running);
+    let loaded = (core.state().r[0], core.state().r[1]);
     assert_eq!(loaded, (0xE7FE_0100, 0x5678_1234));
-    assert_eq!(core.budget.now().get(), 158);
+    assert_eq!(core.now().get(), 158);
     let mut core = self::core(&unaligned, &[]);
-    assert_eq!(first_block(&mut core), RunEnd::Sync);
-    assert_eq!(core.state.exception, u32::from(Exception::UndefInstr));
-    assert_eq!((core.state.pc, core.budget.now().get()), (CODE + 2, 71));
+    assert_eq!(first_block(&mut core), sync(&core));
+    assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
+    assert_eq!((core.state().pc, core.now().get()), (CODE + 2, 71));
     let case = instance(ldrd).effects().unaligned;
     assert_eq!(case, Some(Unpredictable::UnalignedLdrdLiteral));
 }

@@ -7,33 +7,36 @@
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
-//! use sim::time::{Clock, CycleAt, Cycles1, Freq};
-//! use sim::{CycleBudget, RunEnd};
+//! use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+//! use sim::{Budget, CoreState, Progress};
 //! use sim_engine::{Core, Translator};
-//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
 //!
 //! let priority_bits = PriorityBits::Four;
-//! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
-//! // MOVS r0, #42; ADDS r0, #1; B .
-//! let code: Vec<u8> = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
-//! // A chip of one flash at 0 that holds the code.
+//! let mut isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
+//! // The vector table: the stack, then the reset handler at 8, Thumb; MOVS r0, #42; ADDS r0, #1; BKPT.
+//! let mut flash: Vec<u8> = [0x100_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
+//! flash.extend([0x202A_u16, 0x3001, 0xBE00, 0].iter().flat_map(|h| h.to_le_bytes()));
+//! // A chip of one flash at 0 that holds them.
 //! struct OneFlash;
 //! impl Chip for OneFlash {
-//!     type State = Flash<8>;
-//!     const TARGETS: &'static [Target<Flash<8>>] = &[Target {
+//!     type State = Flash<16>;
+//!     const TARGETS: &'static [Target<Flash<16>>] = &[Target {
 //!         base: 0,
-//!         shape: Shape::of::<Flash<8>>(),
+//!         shape: Shape::of::<Flash<16>>(),
 //!         read: |flash, view, access| sim::memory::read(flash, view, access),
 //!         write: |flash, view, access, value| sim::memory::write(flash, view, access, value),
 //!     }];
 //! }
 //! let mut bus = Bus::<OneFlash>::new(Flash);
-//! bus.view_mut(0).expect("the flash has a view")[..code.len()].copy_from_slice(&code);
+//! bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
+//! isa.reset(&bus, 0, true);
+//! let mut core = Core::new(isa, bus);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-//! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let mut core = Core::new(isa, state, clock, CycleBudget::new(CycleAt::new(2)), bus);
-//! assert_eq!(Translator::new()?.run(&mut core), RunEnd::BudgetSpent);
-//! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
+//! let budget = Budget { start: Instant::from_ps(0), clock, cycles: CycleCount::new(100) };
+//! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
+//! let progress = Translator::new()?.run(&mut core, budget);
+//! assert_eq!(progress, Progress { cycles: CycleCount::new(3), core: halted });
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -56,7 +59,7 @@ mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
 pub use state::{
-    Armv8mState, Exception, ExecutionState, InvalidStateValue, StatusRegister, Syndrome,
+    Armv8mState, Exception, ExecutionState, InvalidStateValue, StatusRegister, Stop, Syndrome,
 };
 pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 
@@ -135,6 +138,8 @@ pub struct Armv8m {
     resolutions: Resolutions,
     /// Whether the DSP extension is present, which the translator reads.
     dsp: bool,
+    /// The core's state, which the translated code reads and writes in place.
+    state: Armv8mState,
 }
 
 impl Armv8m {
@@ -155,7 +160,22 @@ impl Armv8m {
             cap: translate::BLOCK_CAP,
             resolutions: unpredictable::undefined,
             dsp: config.dsp,
+            state: Armv8mState::ZERO,
         })
+    }
+
+    /// The state: the tests' seam, until the debug interface (specs/planned/exceptions/run-interface.md, "Public API").
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub const fn state(&self) -> &Armv8mState {
+        &self.state
+    }
+
+    /// The state, to set it: the tests' seam, as [`Armv8m::state`]; in place of `Translate::state_mut`, which only the
+    /// engine calls.
+    #[cfg(feature = "testing")]
+    pub const fn state_mut(&mut self) -> &mut Armv8mState {
+        &mut self.state
     }
 
     /// The ISA whose translated instructions resolve their UNPREDICTABLE cases by `resolutions`: the core model's

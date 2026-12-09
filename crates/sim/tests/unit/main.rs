@@ -10,7 +10,6 @@ use sim_test_support as _;
 
 mod alignment;
 mod answers;
-mod budget;
 mod bus;
 mod clock;
 mod code;

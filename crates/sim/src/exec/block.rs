@@ -29,7 +29,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use super::{Align, Alignment, Fault};
+use super::{Align, Alignment, Execution, Fault};
 use crate::memory::{MapAccess, Width};
 
 /// The patch site of an unchained exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093, vol. 2B,
@@ -186,17 +186,47 @@ pub trait Fetch {
 /// as [`Translate::stopped`] reads them. It also enters a block at a boundary, with the state
 /// and the host flags as [`Translate::resumed`] leaves them, the status flags alone ([`HostFlags`]: no other bit of the
 /// flags register changes), for which the same holds. [`Translate::translate_first`] keeps
-/// the same rules.
+/// the same rules. [`Translate::state_mut`] returns the same state at every call, with no side effect, and only the
+/// engine calls it: for the run's state pointer, which it takes as [`BlockOut::STATE`] at each entry, and for its copy
+/// around [`Translate::resumed`].
 #[expect(
     unsafe_code,
     reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
 )]
 pub unsafe trait Translate {
-    /// The core's state, which the code reads and writes in place.
+    /// The core's state, which the ISA value holds and the code reads and writes in place.
     type State: Copy + core::fmt::Debug;
 
-    /// Sets the pc of `state`: the engine's, after each exit.
-    fn set_pc(state: &mut Self::State, pc: u32);
+    /// Why a core stops: what [`Translate::execution`] answers for a core that runs no instruction until it is
+    /// resumed.
+    type Stop: Copy + core::fmt::Debug;
+
+    /// The state the ISA value holds: the engine's, for its address, whose layout the ISA gives
+    /// ([`Translate::load_map`]).
+    ///
+    /// # Safety
+    /// Only the engine calls it: for the run's state pointer and for its copy around [`Translate::resumed`]. An
+    /// implementation returns the same state at every call, with no side effect.
+    #[expect(
+        unsafe_code,
+        reason = "the engine takes the state's address for the code it runs (coding-guidelines.md, \"unsafe\")"
+    )]
+    unsafe fn state_mut(&mut self) -> &mut Self::State;
+
+    /// What the core does by its state: at a run's start and after each exit that changed the state.
+    fn execution(&self) -> Execution<Self::Stop>;
+
+    /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc.
+    fn fault(&mut self, fault: Fault);
+
+    /// Resolves the breakpoint instruction at the state's pc, which a [`Raise::Breakpoint`] exit left at.
+    fn breakpoint(&mut self);
+
+    /// Leaves the stop the core is in, the debugger's: the core runs on from `return_address`.
+    fn resume(&mut self, return_address: u32);
+
+    /// Sets the pc of the state: the engine's, after each exit.
+    fn set_pc(&mut self, pc: u32);
 
     /// The core's alignment of a data access of `width` at `addr` that an instruction asks `align` of: the one transfer
     /// the core makes it, the transfers it splits it into and the core's fault at which it stops, if any, or the core's
@@ -228,20 +258,21 @@ pub unsafe trait Translate {
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
-    /// Completes `state` where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA gave
-    /// [`BlockOut::boundary`] or [`BlockOut::changed_exit`], and the host flags the code held there. The engine sets the pc,
-    /// and the registers of the map are in the state already.
-    fn stopped(state: &mut Self::State, word: u32, flags: HostFlags);
+    /// Completes the state where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA
+    /// gave [`BlockOut::boundary`] or [`BlockOut::changed_exit`], and the host flags the code held there. The engine sets
+    /// the pc, and the registers of the map are in the state already.
+    fn stopped(&mut self, word: u32, flags: HostFlags);
 
-    /// Makes `state` the one the code holds at a boundary of the word `word`, whose pc is the state's, and gives the host
-    /// flags the code goes on from there with; none if the code goes on as if the state were another: `state` is then any.
-    fn resumed(state: &mut Self::State, word: u32) -> Option<HostFlags>;
+    /// Makes the state the one the code holds at a boundary of the word `word`, whose pc is the state's, and gives the
+    /// host flags the code goes on from there with; none if the code goes on as if the state were another: the state is
+    /// then any.
+    fn resumed(&mut self, word: u32) -> Option<HostFlags>;
 
-    /// The keys of the blocks that may hold the instruction at the pc of `state` after their first one, the nearest first.
-    fn earlier_keys(&self, state: &Self::State) -> impl Iterator<Item = BlockKey>;
+    /// The keys of the blocks that may hold the instruction at the state's pc after their first one, the nearest first.
+    fn earlier_keys(&self) -> impl Iterator<Item = BlockKey>;
 
-    /// The key of the block that starts at `state`: a run's start, an indirect miss.
-    fn key(&self, state: &Self::State) -> BlockKey;
+    /// The key of the block that starts at the state: a run's start, an indirect miss.
+    fn key(&self) -> BlockKey;
 
     /// The host registers that hold guest state across blocks: the engine's entry stub fills them from the state
     /// fields of [`Translate::load_map`], its exit stub stores them, and an access keeps them.
@@ -264,11 +295,11 @@ pub enum ExitReason {
     Miss,
     /// A branch the table can't take (Armv8-M: to EPSR.T 0): the engine goes on with the block of the state.
     Lookup,
-    /// A raise: the ISA wrote it into the state; the run ends at the pc.
+    /// A raise: the ISA wrote an exception into the state, at the pc; the engine asks [`Translate::execution`].
     Raise,
-    /// A memory access faulted: the run ends at the pc with the fault in the context.
+    /// A memory access faulted, at the pc, the fault in the context: the engine gives it [`Translate::fault`].
     Fault,
-    /// A breakpoint instruction: the run ends at the pc with [`RunEnd::Breakpoint`](crate::RunEnd).
+    /// A breakpoint instruction at the pc: the engine resolves it by [`Translate::breakpoint`].
     Breakpoint,
     /// A block's max doesn't fit the budget: nothing of it ran, and the engine stops inside it at the deadline, or runs
     /// it without its check.
@@ -276,6 +307,9 @@ pub enum ExitReason {
     /// A store changed translated code: the run left at the next instruction, the boundary's word in the context, from
     /// which [`Translate::stopped`] completes the state; the engine flushes its cache and goes on.
     CodeChanged,
+    /// An instruction changed the core's state without an exception, at the next pc: the engine asks
+    /// [`Translate::execution`] where the core goes on.
+    State,
 }
 
 /// A word that names no [`ExitReason`].
@@ -297,6 +331,7 @@ impl TryFrom<u32> for ExitReason {
             Self::Breakpoint,
             Self::Partial,
             Self::CodeChanged,
+            Self::State,
         ]
         .into_iter()
         .find(|&reason| reason as u32 == word)
@@ -312,8 +347,11 @@ pub enum Raise {
     /// A branch to the address in the register that the indirect table can't take: the engine goes on with the
     /// block of the state there, which raises (Armv8-M: INVSTATE).
     Target(HostReg),
-    /// The breakpoint instruction at the address: the run ends with [`RunEnd::Breakpoint`](crate::RunEnd).
+    /// The breakpoint instruction at the address, which the engine resolves by [`Translate::breakpoint`].
     Breakpoint(u32),
+    /// The instruction before the address changed the core's state without an exception, which the ISA wrote into the
+    /// state: the engine asks [`Translate::execution`] where the core goes on.
+    State(u32),
 }
 
 /// Where a faulting access stops the run: the instruction's address and the block's cycles before it.
@@ -1072,6 +1110,7 @@ impl BlockOut {
                     out.leave(ExitReason::Lookup);
                 }
                 Raise::Breakpoint(at) => out.leave_at(at, ExitReason::Breakpoint),
+                Raise::State(at) => out.leave_at(at, ExitReason::State),
             }
         });
     }
@@ -1590,10 +1629,11 @@ mod tests {
             ExitReason::Breakpoint,
             ExitReason::Partial,
             ExitReason::CodeChanged,
+            ExitReason::State,
         ] {
             assert_eq!(ExitReason::try_from(reason as u32), Ok(reason));
         }
-        assert_eq!(ExitReason::try_from(9), Err(InvalidExitReason(9)));
+        assert_eq!(ExitReason::try_from(10), Err(InvalidExitReason(10)));
     }
 
     /// The map holds no scratch register, neither rsp nor the context's and the state's registers.

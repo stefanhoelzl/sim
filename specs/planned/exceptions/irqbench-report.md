@@ -41,7 +41,7 @@ gcc -O2 -Wall -shared -fPIC -I$I $(pkg-config --cflags glib-2.0) -o $S/libaccess
   `-icount shift=0` an instruction is 1 ns of guest time. The mix's instructions are attributed to functions by
   `arm-none-eabi-nm -n`.
 - **The ELF hashes:** `common.elf_hash` of every ELF of the five build directories (`build.elf_dir()` and
-  `build.elf_dir(<target>)` for the four targets), before the change (at 63cd093f9) and after it, compared name by
+  `build.elf_dir(<target>)` for the four targets), before the change (at ec4937ac9) and after it, compared name by
   name.
 
 ## The patterns
@@ -230,7 +230,7 @@ doesn't depend on the calls before it gives. QEMU's AN505 runs Secure and Renode
 Extension; the lines hold no EXC_RETURN or xPSR, and the handlers test only EXC_RETURN's bit 2.
 
 ## The existing ELFs' bytes
-`common.elf_hash` of the 309 ELFs of the five builds at 63cd093f9 (61 in the gate's build, 62 in each competitor
+`common.elf_hash` of the 309 ELFs of the five builds at ec4937ac9 (61 in the gate's build, 62 in each competitor
 build) equals the hash of the same ELF after the change: the weak alias `SVC_Handler` resolves to `Exception_Handler`'s
 address in every ELF that doesn't define it, and `main_kernel.c`'s declarations add no code. Each build adds the four
 irqbench ELFs.
@@ -245,7 +245,7 @@ gate FAIL 660 s (logs: target/gate-logs)
 
 The unit test exceeded its 300 ms of CPU (`sim-test-support watchdog`) while the machine's 1-minute load was 44 to 46
 from other sessions; `./x check` before it stopped at a test of the same family, `fixed::c1c00_at_block_cap_1`, at a
-load of 26. This feature changes no crate, so no Rust test runs other code than at 63cd093f9. The gate wasn't run
+load of 26. This feature changes no crate, so no Rust test runs other code than at ec4937ac9. The gate wasn't run
 again on a quiet machine; that is the lead's call. `./x test-tools tools/bench` passes, 79 tests.
 
 ## Changes by the author

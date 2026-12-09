@@ -39,12 +39,14 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{CycleBudget, FaultKind, RunEnd, Transfers};
+use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::{Budget, CoreState, FaultKind, Transfers};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
+use sim_isa_armv8m::{
+    Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits, Stop,
+};
 use sim_model_bench::memory::{Flash, Ram};
 
 mod old;
@@ -934,21 +936,26 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
     state.event = 1;
     state.pc = pc;
     let priority_bits = PriorityBits::new(4).expect("4 priority bits are valid");
-    Core::new(
-        Armv8m::new(
-            Armv8mConfig {
-                priority_bits,
-                dsp: true,
-            },
-            |_| Cycles1::ONE,
-        )
-        .expect("a valid Armv8-M configuration"),
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::new(1)),
-        bus,
+    let mut isa = Armv8m::new(
+        Armv8mConfig {
+            priority_bits,
+            dsp: true,
+        },
+        |_| Cycles1::ONE,
     )
+    .expect("a valid Armv8-M configuration");
+    *isa.state_mut() = state;
+    Core::new(isa, bus)
+}
+
+/// The budget of a vector's run: one cycle at 160 MHz from the machine's start.
+fn budget() -> Budget {
+    Budget {
+        start: Instant::from_ps(0),
+        clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
+        cycles: CycleCount::new(1),
+    }
 }
 
 /// The xPSR of the state: APSR, EPSR (T and ITSTATE), and IPSR.
@@ -964,18 +971,26 @@ fn xpsr(state: &Armv8mState) -> u32 {
 }
 
 /// The name a vector gives the exception of the run, if it raised one. A breakpoint is `bkpt`: with halting debug
-/// off, the core model escalates it to a `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
-fn exception(end: RunEnd, state: &Armv8mState) -> Option<&'static str> {
-    let raised = state.exception;
-    match end {
-        RunEnd::Fault { fault, .. } if fault.kind == FaultKind::Unaligned => Some("unaligned"),
-        RunEnd::Fault { .. } => Some("a memory fault"),
-        RunEnd::Breakpoint { .. } => Some("bkpt"),
-        _ if raised == u32::from(Exception::Svc) => Some("svc"),
-        _ if raised == u32::from(Exception::UndefInstr) => Some("undef_instr"),
-        _ if raised == u32::from(Exception::NoCp) => Some("no_cp"),
-        _ if raised == u32::from(Exception::InvState) => Some("inv_state"),
-        _ => None,
+/// off, the ISA escalates it to a `HardFault` with HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+fn exception(end: CoreState<Stop>) -> Option<&'static str> {
+    let CoreState::Stopped {
+        stop: Stop::Exception(raised),
+        ..
+    } = end
+    else {
+        return None;
+    };
+    match raised {
+        Exception::Unaligned => Some("unaligned"),
+        Exception::PreciseBusError
+        | Exception::InstructionBusError
+        | Exception::InstructionAccessViolation => Some("a memory fault"),
+        Exception::DebugEvent => Some("bkpt"),
+        Exception::Svc => Some("svc"),
+        Exception::UndefInstr => Some("undef_instr"),
+        Exception::NoCp => Some("no_cp"),
+        Exception::InvState => Some("inv_state"),
+        Exception::None | Exception::DivByZero => None,
     }
 }
 
@@ -1065,17 +1080,19 @@ fn ran(core: Core<Armv8m, Bus<Windows>>) -> Run {
 /// one at another pc never runs.
 fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Run<C> {
     let isa = core
-        .isa
+        .isa()
+        .clone()
         .with_unpredictable(sim_model_cortex_m::unpredictable::m33);
-    core.isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
+    *core.isa_mut() = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
         .expect("the ISA with blocks of one instruction");
-    if !runner.pcs.insert(core.state.pc) {
+    let pc = core.isa().state().pc;
+    if !runner.pcs.insert(pc) {
         sim_engine::__private::flush(&mut runner.translator);
-        runner.pcs = BTreeSet::from([core.state.pc]);
+        runner.pcs = BTreeSet::from([pc]);
     }
-    let end = runner.translator.run(&mut core);
-    let state = &core.state;
-    let ran = if let Some(name) = exception(end, state) {
+    let end = runner.translator.run(&mut core, budget()).core;
+    let state = core.isa().state();
+    let ran = if let Some(name) = exception(end) {
         Ran::Exception(name)
     } else if state.execution_state == u32::from(ExecutionState::Sleeping) {
         Ran::Sleeping
@@ -1628,14 +1645,14 @@ fn a_run_that_ends_sleeping_has_not_completed() {
         .expect("a WFE vector outside an IT block");
     assert_eq!(verdict(&v, &v.outcome, &translator(&v)), Ok(()));
     let mut asleep = core(&v);
-    asleep.state.event = 0;
+    asleep.isa_mut().state_mut().event = 0;
     assert_eq!(
         verdict(&v, &v.outcome, &ran(asleep)),
         Err("expected completion, got a sleeping PE".to_owned())
     );
     let undefined = Outcome::Exception("undef_instr".into());
     let mut asleep = core(&v);
-    asleep.state.event = 0;
+    asleep.isa_mut().state_mut().event = 0;
     assert_eq!(
         verdict(&v, &undefined, &ran(asleep)),
         Err("expected the exception \"undef_instr\", got a sleeping PE".to_owned())
@@ -1645,9 +1662,9 @@ fn a_run_that_ends_sleeping_has_not_completed() {
 /// A run that ends at a breakpoint reports `bkpt`.
 #[test]
 fn a_breakpoint_end_reports_bkpt() {
-    let state = Armv8mState::default();
+    let stop = Stop::Exception(Exception::DebugEvent);
     assert_eq!(
-        exception(RunEnd::Breakpoint { pc: CODE }, &state),
+        exception(CoreState::Stopped { stop, pc: CODE }),
         Some("bkpt")
     );
     let v = load("bkpt", None)

@@ -16,14 +16,14 @@ use sim::Transfers;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{CycleBudget, RunEnd};
+use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::{Budget, Progress};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::facts::State;
 use sim_isa_armv8m::fields::FieldKind;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::cases::found;
@@ -206,7 +206,7 @@ fn architectural(mut s: Armv8mState) -> Armv8mState {
 /// A run's end, its state and memory without the varied value, then the value it left and the one it started from. The
 /// memory is the bytes of the windows a run can write, [`WRITABLE`]: the code window is a flash, which keeps its bytes
 /// under a write (`a_write_to_the_code_window_changes_nothing`).
-type Ran = ((RunEnd, Armv8mState, [Vec<u8>; 2]), (u32, u32));
+type Ran = ((Progress<Stop>, Armv8mState, [Vec<u8>; 2]), (u32, u32));
 
 /// The windows a run can write: the data and the stack window, RAMs.
 const WRITABLE: [u32; 2] = [layout::DATA, layout::STACK];
@@ -584,14 +584,9 @@ impl Runs {
     fn new(encoded: &Encoded, insn: Insn, base: Armv8mState) -> Self {
         let bus = memory(base.pc, insn);
         let start = WRITABLE.map(|window| bus.view(window).expect("the window is mapped").to_vec());
-        let core = Core::new(
-            encoded.isa.clone(),
-            base,
-            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-                .expect("the clock builds"),
-            CycleBudget::new(CycleAt::new(1)),
-            bus,
-        );
+        let mut isa = encoded.isa.clone();
+        *isa.state_mut() = base;
+        let core = Core::new(isa, bus);
         Self {
             translator: Translator::new().expect("the translator builds"),
             core,
@@ -606,14 +601,19 @@ impl Runs {
         let v = varied.value(k);
         varied.set(&mut state, v);
         let core = &mut self.core;
-        core.state = state;
-        core.budget = CycleBudget::new(CycleAt::new(1));
+        *core.isa_mut().state_mut() = state;
         for (window, bytes) in WRITABLE.iter().zip(&self.start) {
             let view = core.bus_mut().view_mut(*window);
             view.expect("the window is mapped").copy_from_slice(bytes);
         }
-        let end = self.translator.run(core);
-        let mut after = architectural(core.state);
+        let budget = Budget {
+            start: Instant::from_ps(0),
+            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+                .expect("the clock builds"),
+            cycles: CycleCount::new(1),
+        };
+        let end = self.translator.run(core, budget);
+        let mut after = architectural(*core.isa().state());
         let last = varied.take(&mut after);
         let mut first = architectural(state);
         let started = varied.take(&mut first);

@@ -1,14 +1,15 @@
 //! MRS, MSR, and CPS: the stack pointers, the stack limits, the masks, CONTROL, the privilege checks, and the sync
 //! after a write that can unmask an interrupt. The `mrs_msr` vectors cover only the xPSR views in Thread mode.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState, PriorityBits};
 
 use crate::sysm::{
     BASEPRI, BASEPRI_MAX, CONTROL, FAULTMASK, IPSR, MSP, MSPLIM, PRIMASK, PSP, PSPLIM, XPSR,
 };
 use crate::{
-    CODE, STACK, core, cost, cycles, halt, mrs, msr, now, program, raised, run, state_is, step,
+    CODE, STACK, core, cost, cycles, halt, halted_at, mrs, msr, now, program, raised, run,
+    state_is, step, sync,
 };
 
 const A: u32 = 0x2000_1000;
@@ -33,13 +34,13 @@ fn mrs_reads_the_main_and_the_process_stack_by_mode_and_spsel() {
     ];
     for (ipsr, control, (main, process)) in cases {
         let mut core = core(&program(&[&mrs(0, MSP), &mrs(1, PSP)]));
-        core.state.ipsr = ipsr;
-        core.state.control = control;
-        core.state.sp = A;
-        core.state.other_sp = B;
+        core.state_mut().ipsr = ipsr;
+        core.state_mut().control = control;
+        core.state_mut().sp = A;
+        core.state_mut().other_sp = B;
         halt(&mut core);
         assert_eq!(
-            (core.state.r[0], core.state.r[1]),
+            (core.state().r[0], core.state().r[1]),
             (main, process),
             "{ipsr} {control}"
         );
@@ -58,13 +59,13 @@ fn msr_writes_the_main_and_the_process_stack_by_mode_and_spsel_word_aligned() {
     ];
     for (ipsr, control, (sp, other)) in cases {
         let mut core = core(&program(&[&msr(MSP, 0), &msr(PSP, 1)]));
-        core.state.ipsr = ipsr;
-        core.state.control = control;
-        core.state.r[0] = main | 3;
-        core.state.r[1] = process | 2;
+        core.state_mut().ipsr = ipsr;
+        core.state_mut().control = control;
+        core.state_mut().r[0] = main | 3;
+        core.state_mut().r[1] = process | 2;
         halt(&mut core);
         assert_eq!(
-            (core.state.sp, core.state.other_sp),
+            (core.state().sp, core.state().other_sp),
             (sp, other),
             "{ipsr} {control}"
         );
@@ -81,15 +82,15 @@ fn unprivileged_access_to_the_stack_pointers_reads_0_and_ignores_writes() {
         &msr(MSP, 2),
         &msr(PSP, 2),
     ]));
-    core.state.control = NPRIV;
-    core.state.sp = A;
-    core.state.other_sp = B;
-    core.state.r[0] = u32::MAX;
-    core.state.r[1] = u32::MAX;
-    core.state.r[2] = 0x2000_3000;
+    core.state_mut().control = NPRIV;
+    core.state_mut().sp = A;
+    core.state_mut().other_sp = B;
+    core.state_mut().r[0] = u32::MAX;
+    core.state_mut().r[1] = u32::MAX;
+    core.state_mut().r[2] = 0x2000_3000;
     halt(&mut core);
-    assert_eq!((core.state.r[0], core.state.r[1]), (0, 0));
-    assert_eq!((core.state.sp, core.state.other_sp), (A, B));
+    assert_eq!((core.state().r[0], core.state().r[1]), (0, 0));
+    assert_eq!((core.state().sp, core.state().other_sp), (A, B));
 }
 
 /// MSPLIM and PSPLIM hold `LIMIT` = `R[n][31:3]` and read back as `LIMIT:'000'` [DDI0553 rB.z §C2.4.125 p.757]
@@ -103,15 +104,15 @@ fn the_stack_limits_keep_bits_31_to_3() {
         &mrs(3, PSPLIM),
     ]);
     let mut core = core(&text);
-    core.state.r[0] = 0x2000_0107;
-    core.state.r[1] = 0x2000_020F;
+    core.state_mut().r[0] = 0x2000_0107;
+    core.state_mut().r[1] = 0x2000_020F;
     halt(&mut core);
     assert_eq!(
-        (core.state.msplim, core.state.psplim),
+        (core.state().msplim, core.state().psplim),
         (0x2000_0100, 0x2000_0208)
     );
     assert_eq!(
-        (core.state.r[2], core.state.r[3]),
+        (core.state().r[2], core.state().r[3]),
         (0x2000_0100, 0x2000_0208)
     );
 }
@@ -127,18 +128,18 @@ fn unprivileged_access_to_the_stack_limits_reads_0_and_ignores_writes() {
         &mrs(3, PSPLIM),
     ]);
     let mut core = core(&text);
-    core.state.control = NPRIV;
-    core.state.msplim = 0x2000_0100;
-    core.state.psplim = 0x2000_0200;
-    core.state.r[0] = 0x3000_0000;
-    core.state.r[2] = u32::MAX;
-    core.state.r[3] = u32::MAX;
+    core.state_mut().control = NPRIV;
+    core.state_mut().msplim = 0x2000_0100;
+    core.state_mut().psplim = 0x2000_0200;
+    core.state_mut().r[0] = 0x3000_0000;
+    core.state_mut().r[2] = u32::MAX;
+    core.state_mut().r[3] = u32::MAX;
     halt(&mut core);
     assert_eq!(
-        (core.state.msplim, core.state.psplim),
+        (core.state().msplim, core.state().psplim),
         (0x2000_0100, 0x2000_0200)
     );
-    assert_eq!((core.state.r[2], core.state.r[3]), (0, 0));
+    assert_eq!((core.state().r[2], core.state().r[3]), (0, 0));
 }
 
 /// PRIMASK.PM is `R[n][0]`, and reads back in bit 0 [DDI0553 rB.z §C2.4.125 p.757 line 72]
@@ -152,11 +153,11 @@ fn primask_holds_bit_0() {
         &mrs(3, PRIMASK),
     ]);
     let mut core = core(&text);
-    core.state.r[0] = u32::MAX;
-    core.state.r[1] = 0xFFFF_FFFE;
+    core.state_mut().r[0] = u32::MAX;
+    core.state_mut().r[1] = 0xFFFF_FFFE;
     halt(&mut core);
     assert_eq!(
-        (core.state.r[2], core.state.r[3], core.state.primask),
+        (core.state().r[2], core.state().r[3], core.state().primask),
         (1, 0, 0)
     );
 }
@@ -176,22 +177,26 @@ fn unprivileged_access_to_the_masks_reads_0_and_ignores_writes() {
         &mrs(4, BASEPRI_MAX),
     ]);
     let mut core = core(&text);
-    core.state.control = NPRIV;
-    core.state.primask = 1;
-    core.state.basepri = 0x40;
-    core.state.faultmask = 1;
-    core.state.r[5] = 0x20;
+    core.state_mut().control = NPRIV;
+    core.state_mut().primask = 1;
+    core.state_mut().basepri = 0x40;
+    core.state_mut().faultmask = 1;
+    core.state_mut().r[5] = 0x20;
     for r in [access!(r[1]), access!(r[2]), access!(r[3]), access!(r[4])] {
-        *r(&mut core.state) = u32::MAX;
+        *r(core.state_mut()) = u32::MAX;
     }
     halt(&mut core);
-    let masks = [core.state.primask, core.state.basepri, core.state.faultmask];
+    let masks = [
+        core.state().primask,
+        core.state().basepri,
+        core.state().faultmask,
+    ];
     assert_eq!(masks, [1, 0x40, 1]);
     let read = [
-        core.state.r[1],
-        core.state.r[2],
-        core.state.r[3],
-        core.state.r[4],
+        core.state().r[1],
+        core.state().r[2],
+        core.state().r[3],
+        core.state().r[4],
     ];
     assert_eq!(read, [0; 4]);
 }
@@ -204,17 +209,19 @@ fn basepri_keeps_the_implemented_priority_bits() {
     for (bits, written, kept) in [(4, 0x1234_56FF, 0xF0), (3, 0xFF, 0xE0), (8, 0x1F, 0x1F)] {
         let mut core = core(&text);
         let priority_bits = PriorityBits::new(bits).expect("a valid count of priority bits");
-        core.isa = Armv8m::new(
-            Armv8mConfig {
-                priority_bits,
-                dsp: true,
-            },
-            cost,
-        )
-        .expect("a valid Armv8-M configuration");
-        core.state.r[0] = written;
+        core.set_isa(
+            Armv8m::new(
+                Armv8mConfig {
+                    priority_bits,
+                    dsp: true,
+                },
+                cost,
+            )
+            .expect("a valid Armv8-M configuration"),
+        );
+        core.state_mut().r[0] = written;
         halt(&mut core);
-        let values = [core.state.basepri, core.state.r[1], core.state.r[2]];
+        let values = [core.state().basepri, core.state().r[1], core.state().r[2]];
         assert_eq!(values, [kept; 3], "{bits} bits");
     }
 }
@@ -232,10 +239,10 @@ fn basepri_max_writes_only_a_higher_priority() {
     ];
     for (basepri, written, expected) in cases {
         let mut core = core(&program(&[&msr(BASEPRI_MAX, 0)]));
-        core.state.basepri = basepri;
-        core.state.r[0] = written;
+        core.state_mut().basepri = basepri;
+        core.state_mut().r[0] = written;
         halt(&mut core);
-        assert_eq!(core.state.basepri, expected, "{basepri:#x} {written:#x}");
+        assert_eq!(core.state().basepri, expected, "{basepri:#x} {written:#x}");
     }
 }
 
@@ -253,11 +260,11 @@ fn faultmask_is_set_only_above_priority_minus_1() {
     ];
     for (ipsr, faultmask, written, expected) in cases {
         let mut core = core(&program(&[&msr(FAULTMASK, 0), &mrs(1, FAULTMASK)]));
-        core.state.ipsr = ipsr;
-        core.state.faultmask = faultmask;
-        core.state.r[0] = written | 0xFFFF_FFFE;
+        core.state_mut().ipsr = ipsr;
+        core.state_mut().faultmask = faultmask;
+        core.state_mut().r[0] = written | 0xFFFF_FFFE;
         halt(&mut core);
-        let values = (core.state.faultmask, core.state.r[1]);
+        let values = (core.state().faultmask, core.state().r[1]);
         assert_eq!(values, (expected, expected), "{ipsr} {faultmask} {written}");
     }
 }
@@ -276,17 +283,17 @@ fn control_writes_npriv_and_spsel_and_a_change_of_spsel_swaps_the_stacks_in_thre
         &mrs(4, CONTROL),
     ]);
     let mut core = core(&text);
-    core.state.sp = A;
-    core.state.other_sp = B;
-    core.state.r[0] = 0xFFFF_FFFE;
-    core.state.r[1] = NPRIV;
-    core.state.r[2] = 0;
+    core.state_mut().sp = A;
+    core.state_mut().other_sp = B;
+    core.state_mut().r[0] = 0xFFFF_FFFE;
+    core.state_mut().r[1] = NPRIV;
+    core.state_mut().r[2] = 0;
     // msr control, r0: SPSEL 1, the process stack B; msr control, r1: nPRIV 1, SPSEL 0, the main stack A again;
     // msr control, r2: now unprivileged, ignored.
     halt(&mut core);
-    assert_eq!((core.state.r[3], core.state.r[4]), (SPSEL, NPRIV));
-    assert_eq!(core.state.control, NPRIV);
-    assert_eq!((core.state.sp, core.state.other_sp), (A, B));
+    assert_eq!((core.state().r[3], core.state().r[4]), (SPSEL, NPRIV));
+    assert_eq!(core.state().control, NPRIV);
+    assert_eq!((core.state().sp, core.state().other_sp), (A, B));
 }
 
 /// In Handler mode the main stack is active whatever SPSEL says [DDI0553 rB.z §B3.8 p.78]: SPSEL changes, the stack
@@ -294,13 +301,13 @@ fn control_writes_npriv_and_spsel_and_a_change_of_spsel_swaps_the_stacks_in_thre
 #[test]
 fn control_spsel_in_handler_mode_keeps_the_stacks() {
     let mut core = core(&program(&[&msr(CONTROL, 0)]));
-    core.state.ipsr = SV_CALL;
-    core.state.sp = A;
-    core.state.other_sp = B;
-    core.state.r[0] = SPSEL;
+    core.state_mut().ipsr = SV_CALL;
+    core.state_mut().sp = A;
+    core.state_mut().other_sp = B;
+    core.state_mut().r[0] = SPSEL;
     halt(&mut core);
-    assert_eq!(core.state.control, SPSEL);
-    assert_eq!((core.state.sp, core.state.other_sp), (A, B));
+    assert_eq!(core.state().control, SPSEL);
+    assert_eq!((core.state().sp, core.state().other_sp), (A, B));
 }
 
 /// Privileged `MRS` of IPSR and XPSR returns the exception number; EPSR reads as zero
@@ -308,13 +315,16 @@ fn control_spsel_in_handler_mode_keeps_the_stacks() {
 #[test]
 fn mrs_of_the_xpsr_views_in_handler_mode_returns_the_ipsr() {
     let mut core = core(&program(&[&mrs(0, IPSR), &mrs(1, XPSR)]));
-    core.state.ipsr = SV_CALL;
+    core.state_mut().ipsr = SV_CALL;
     for flag in [access!(n), access!(c), access!(q)] {
-        *flag(&mut core.state) = 1;
+        *flag(core.state_mut()) = 1;
     }
-    core.state.ge = 0b1010;
+    core.state_mut().ge = 0b1010;
     halt(&mut core);
-    assert_eq!((core.state.r[0], core.state.r[1]), (SV_CALL, 0xA80A_000B));
+    assert_eq!(
+        (core.state().r[0], core.state().r[1]),
+        (SV_CALL, 0xA80A_000B)
+    );
 }
 
 /// A write that can unmask an interrupt ends in a sync at the next instruction (armv8m-isa.md, "System
@@ -333,9 +343,9 @@ fn a_write_that_can_unmask_an_interrupt_ends_in_a_sync() {
     ];
     for write in writes {
         let mut core = core(&program(&[write, &[0xBF00]]));
-        assert_eq!(run(&mut core, 100_000), RunEnd::Sync, "{write:x?}");
+        assert_eq!(step(&mut core), CoreState::Running, "{write:x?}");
         let len = 2 * u32::try_from(write.len()).expect("a write length that fits u32");
-        assert_eq!(core.state.pc, CODE + len, "{write:x?}");
+        assert_eq!(core.state().pc, CODE + len, "{write:x?}");
         assert!(state_is(&core, ExecutionState::Running));
         assert_eq!(now(&core), cycles(CostClass::System));
     }
@@ -352,12 +362,12 @@ fn a_write_that_cannot_unmask_runs_on() {
     ];
     for write in writes {
         let mut core = core(&program(&[write]));
-        core.state.r[0] = 0x40;
-        core.state.r[1] = 0;
+        core.state_mut().r[0] = 0x40;
+        core.state_mut().r[1] = 0;
         let len = 2 * u32::try_from(write.len()).expect("a write length that fits u32");
         let end = run(&mut core, 100_000);
-        assert_eq!(end, RunEnd::Breakpoint { pc: CODE + len }, "{write:x?}");
-        assert_eq!(core.state.pc, CODE + len, "{write:x?}");
+        assert_eq!(end, halted_at(CODE + len), "{write:x?}");
+        assert_eq!(core.state().pc, CODE + len, "{write:x?}");
     }
 }
 
@@ -377,8 +387,8 @@ fn unpredictable_mrs_and_msr_read_zero_or_write_their_register_or_are_undefined(
     ];
     for encoding in undefined {
         let mut core = core(&encoding);
-        assert_eq!(step(&mut core), RunEnd::Sync, "{encoding:x?}");
-        assert_eq!(core.state.pc, CODE, "{encoding:x?}");
+        assert_eq!(step(&mut core), sync(&core), "{encoding:x?}");
+        assert_eq!(core.state().pc, CODE, "{encoding:x?}");
         assert!(raised(&core, Exception::UndefInstr), "{encoding:x?}");
     }
     let executed = [
@@ -392,11 +402,15 @@ fn unpredictable_mrs_and_msr_read_zero_or_write_their_register_or_are_undefined(
     ];
     for (encoding, r0, sp) in executed {
         let mut core = core(&encoding);
-        core.state.r[0] = 0x40;
-        assert_ne!(step(&mut core), RunEnd::Sync, "{encoding:x?}");
+        core.state_mut().r[0] = 0x40;
+        assert_eq!(step(&mut core), CoreState::Running, "{encoding:x?}");
         assert!(raised(&core, Exception::None), "{encoding:x?}");
-        assert_eq!(core.state.pc, CODE + 4, "{encoding:x?}");
-        assert_eq!((core.state.r[0], core.state.sp), (r0, sp), "{encoding:x?}");
+        assert_eq!(core.state().pc, CODE + 4, "{encoding:x?}");
+        assert_eq!(
+            (core.state().r[0], core.state().sp),
+            (r0, sp),
+            "{encoding:x?}"
+        );
     }
 }
 
@@ -411,8 +425,8 @@ fn cps_sets_and_clears_primask_and_faultmask() {
     ]);
     let mut core = core(&text);
     halt(&mut core);
-    assert_eq!((core.state.r[0], core.state.r[1]), (1, 1));
-    assert_eq!((core.state.primask, core.state.faultmask), (0, 0));
+    assert_eq!((core.state().r[0], core.state().r[1]), (1, 1));
+    assert_eq!((core.state().primask, core.state().faultmask), (0, 0));
 }
 
 /// `CPSID f` sets FAULTMASK only when the execution priority is above -1 [DDI0553 rB.z §C2.4.43 p.607 line 11];
@@ -421,9 +435,13 @@ fn cps_sets_and_clears_primask_and_faultmask() {
 fn cpsid_f_is_ignored_in_hardfault_and_nmi() {
     for ipsr in [HARD_FAULT, NMI] {
         let mut core = core(&program(&[&[0xB671, 0xB672]]));
-        core.state.ipsr = ipsr;
+        core.state_mut().ipsr = ipsr;
         halt(&mut core);
-        assert_eq!((core.state.faultmask, core.state.primask), (0, 1), "{ipsr}");
+        assert_eq!(
+            (core.state().faultmask, core.state().primask),
+            (0, 1),
+            "{ipsr}"
+        );
     }
 }
 
@@ -431,10 +449,10 @@ fn cpsid_f_is_ignored_in_hardfault_and_nmi() {
 #[test]
 fn unprivileged_cps_is_ignored() {
     let mut core = core(&program(&[&[0xB672, 0xB671, 0xB661]]));
-    core.state.control = NPRIV;
-    core.state.faultmask = 1;
+    core.state_mut().control = NPRIV;
+    core.state_mut().faultmask = 1;
     halt(&mut core);
-    assert_eq!((core.state.primask, core.state.faultmask), (0, 1));
+    assert_eq!((core.state().primask, core.state().faultmask), (0, 1));
 }
 
 /// CPS anywhere in an IT block raises UNDEFINSTR on the M33, whatever the condition [100230 r1p0-08 §C.7 p.124];
@@ -443,10 +461,10 @@ fn unprivileged_cps_is_ignored() {
 #[test]
 fn cps_in_an_it_block_is_undefined_whatever_the_condition() {
     let mut core = core(&[0xBF08, 0xB672]); // it eq; cpsid i
-    assert_eq!(run(&mut core, 100_000), RunEnd::Sync);
-    assert_eq!(core.state.pc, CODE + 2);
+    assert_eq!(run(&mut core, 100_000), sync(&core));
+    assert_eq!(core.state().pc, CODE + 2);
     assert!(raised(&core, Exception::UndefInstr));
-    assert_eq!((core.state.itstate, core.state.primask), (0x08, 0));
+    assert_eq!((core.state().itstate, core.state().primask), (0x08, 0));
 }
 
 /// CPS with neither I nor F is CONSTRAINED UNPREDICTABLE, UNDEFINED or a NOP [DDI0553 rB.z §C2.4.43 p.606]: the
@@ -455,10 +473,10 @@ fn cps_in_an_it_block_is_undefined_whatever_the_condition() {
 #[test]
 fn cps_without_i_and_f_is_a_nop() {
     let mut core = core(&[0xB670]);
-    core.state.primask = 1;
-    assert_ne!(step(&mut core), RunEnd::Sync);
+    core.state_mut().primask = 1;
+    assert_eq!(step(&mut core), CoreState::Running);
     assert!(raised(&core, Exception::None));
-    assert_eq!((core.state.pc, core.state.primask), (CODE + 2, 1));
+    assert_eq!((core.state().pc, core.state().primask), (CODE + 2, 1));
 }
 
 /// With the Main Extension the implemented priority bits are 3 to 8: 8 to 256 priority numbers

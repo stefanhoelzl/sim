@@ -9,20 +9,23 @@ mod aligned;
 mod flags;
 mod kept;
 
+use crate::{Timed, faulted, raised};
 use core::any::Any;
 use core::cell::RefCell;
+use sim::CoreState;
 
+use crate::End;
 use sim::memory::{Bus, Chip, Transfer, Width};
-use sim::time::{CycleAt, CycleCount, Cycles1};
+use sim::time::{CycleAt, Cycles1};
 use sim::{AccessKind, Fault, FaultKind};
-use sim::{CycleBudget, RunEnd};
-use sim_engine::__private::{blocks, code_range, stats, with_arena, write};
-use sim_engine::Core;
+use sim_engine::__private::{blocks, code_range, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Stop};
 use sim_test_support::allocations;
 
-use crate::{ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, chip_of, core_on, isa, run};
+use crate::{
+    ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, chip_of, isa, run, timed_on,
+};
 
 /// The flash of the stop tests' chip: room for their longest program.
 const SMALL_CODE: u32 = 0x1000;
@@ -64,15 +67,15 @@ fn memory(code: &[u16], ram: usize) -> Bus<Small> {
 }
 
 /// A core at the start of `code` with the small memory and the registers `regs` set.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Small>> {
-    core_on(memory(code, 0x80), regs)
+fn core(code: &[u16], regs: &[(Field, u32)]) -> Timed<Small> {
+    timed_on(memory(code, 0x80), regs)
 }
 
 /// What a run leaves: its end and the core.
-type Outcome<C = Small> = (RunEnd, Ran<C>);
+type Outcome<C = Small> = (End, Ran<C>);
 
 /// A core of the tests.
-type Ran<C = Small> = Core<Armv8m, Bus<C>>;
+type Ran<C = Small> = Timed<C>;
 
 thread_local! {
     /// The core each translator of the test ran last, by the translator's address: a run from a core of the same code
@@ -141,10 +144,11 @@ fn ran_with<C: Chip>(translator: &Translator<Armv8m, C>, start: &Ran<C>) -> Ran<
         .collect();
     for (addr, byte) in writes {
         let transfer = Transfer::new(addr, Width::W8).expect("a byte transfer is aligned");
-        write(&mut ran, transfer, u32::from(byte)).expect("the byte of a window writes back");
+        ran.write(transfer, u32::from(byte))
+            .expect("the byte of a window writes back");
     }
-    ran.isa = start.isa.clone();
-    (ran.state, ran.clock, ran.budget) = (start.state, start.clock, start.budget);
+    ran.set_isa(start.isa().clone());
+    (*ran.state_mut(), ran.clock, ran.now) = (*start.state(), start.clock, start.now);
     ran
 }
 
@@ -184,14 +188,14 @@ fn difference<C: Chip>(
     (end, ours): &Outcome<C>,
     (expected, theirs): &Outcome<C>,
 ) -> Option<String> {
-    let same = (end, &ours.state, ours.budget, ours.bus())
-        == (expected, &theirs.state, theirs.budget, theirs.bus());
+    let same = (end, ours.state(), ours.now(), ours.bus())
+        == (expected, theirs.state(), theirs.now(), theirs.bus());
     (!same).then(|| {
         format!(
             "{:?}: {end:?} {:x?}, at cap 1 {expected:?} {:x?}",
-            (ours.budget, theirs.budget),
-            ours.state,
-            theirs.state
+            (ours.now(), theirs.now()),
+            *ours.state(),
+            *theirs.state()
         )
     })
 }
@@ -212,20 +216,20 @@ fn on_reference<C: Chip>(
     last: u64,
 ) -> Vec<Outcome<C>> {
     let mut start = start.clone();
-    start.isa = isa(1);
-    (start.budget.now().get()..=last)
+    start.set_isa(isa(1));
+    (start.now().get()..=last)
         .map(|deadline| run_from(reference, &start, deadline))
         .collect()
 }
 
 /// `start` stops at each deadline from its now on to `last` as the run at block cap 1 does: from the start, and after
 /// a stop at each of the deadlines `firsts`, from which it goes on.
-fn check_from(start: &Core<Armv8m, Bus<Small>>, last: u64, firsts: &[u64]) {
+fn check_from(start: &Timed<Small>, last: u64, firsts: &[u64]) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut reference = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut on_cap_1 = start.clone();
-    on_cap_1.isa = isa(1);
-    let now = start.budget.now().get();
+    on_cap_1.set_isa(isa(1));
+    let now = start.now().get();
     // Each translator's runs in the order of `at_cap_1`'s and `run_from`'s, each on the core it ran last, compared
     // before its next run: no clone per run.
     for deadline in now..=last {
@@ -235,10 +239,8 @@ fn check_from(start: &Core<Armv8m, Bus<Small>>, last: u64, firsts: &[u64]) {
         keep(&translator, ours.1);
         for &first in firsts.iter().filter(|&&first| first < deadline) {
             let (mut end, mut stopped) = run_taken(&mut translator, start, first);
-            if end == RunEnd::BudgetSpent {
+            if end == CoreState::Running {
                 end = run(&mut translator, &mut stopped, deadline);
-            } else {
-                stopped.budget.set_deadline(CycleAt::new(deadline));
             }
             let ours = (end, stopped);
             assert_eq!(
@@ -253,13 +255,13 @@ fn check_from(start: &Core<Armv8m, Bus<Small>>, last: u64, firsts: &[u64]) {
 }
 
 /// As [`check_from`], with each deadline before `last` as a first one.
-fn check(start: &Core<Armv8m, Bus<Small>>, last: u64) {
-    let firsts: Vec<u64> = (start.budget.now().get()..last).collect();
+fn check(start: &Timed<Small>, last: u64) {
+    let firsts: Vec<u64> = (start.now().get()..last).collect();
     check_from(start, last, &firsts);
 }
 
 /// `code` with r0 to r3 as `values` and each setting of the flags N, Z, C, V.
-fn each_flags(code: &[u16], values: [u32; 4]) -> impl Iterator<Item = Core<Armv8m, Bus<Small>>> {
+fn each_flags(code: &[u16], values: [u32; 4]) -> impl Iterator<Item = Timed<Small>> {
     let registers: [Field; 4] = [access!(r[0]), access!(r[1]), access!(r[2]), access!(r[3])];
     let flags: [Field; 4] = [access!(n), access!(z), access!(c), access!(v)];
     (0..16_u32).map(move |bits| {
@@ -282,10 +284,10 @@ fn a_run_stops_at_the_boundary_where_its_deadline_falls() {
     ] {
         assert_eq!(
             run(&mut translator, &mut core, deadline),
-            RunEnd::BudgetSpent
+            CoreState::Running
         );
-        assert_eq!((core.budget.now(), core.state.pc), (CycleAt::new(now), pc));
-        assert_eq!(core.state.r[..3], regs);
+        assert_eq!((core.now(), core.state().pc), (CycleAt::new(now), pc));
+        assert_eq!(core.state().r[..3], regs);
     }
 }
 
@@ -311,16 +313,16 @@ fn a_stop_at_each_boundary_between_loads_of_several_words_is_exact() {
         80,
     );
     let extra = 0x8181_8181;
-    assert_eq!(end, RunEnd::BudgetSpent);
+    assert_eq!(end, CoreState::Running);
     assert_eq!(
-        (done.state.pc, done.budget.now()),
+        (done.state().pc, done.now()),
         (CODE + 10, CycleAt::new(7 + 50 + 7 + 7 + 120))
     );
     assert_eq!(
-        done.state.r[..8],
+        done.state().r[..8],
         [CODE + 8, extra, extra, EXTRA + 8, 0, 0, extra, extra]
     );
-    assert_eq!(done.state.sp, RAM + 8);
+    assert_eq!(done.state().sp, RAM + 8);
 }
 
 #[test]
@@ -371,13 +373,13 @@ fn a_block_with_accesses_beside_the_ram_and_the_flash_stops_at_each_of_its_bound
 }
 
 /// The fault of `LDR r1, [r2]` (T1, §C2.4.78) at `pc`, r2 unmapped.
-fn unmapped(pc: u32) -> RunEnd {
+fn unmapped(pc: u32) -> End {
     let fault = Fault {
         kind: FaultKind::Bus,
         addr: UNMAPPED,
         access: AccessKind::Read,
     };
-    RunEnd::Fault { pc, fault }
+    faulted(pc, fault)
 }
 
 #[test]
@@ -397,16 +399,13 @@ fn a_patched_run_that_faults_leaves_the_block_as_it_was() {
     let mut start = core(&program, &[(access!(r[2]), UNMAPPED)]);
     let mut translator = Translator::new().expect("the translator builds");
     let (end, faulted) = run_from(&mut translator, &start, 5);
-    assert_eq!(
-        (end, faulted.budget.now()),
-        (unmapped(CODE + 2), CycleAt::new(1))
-    );
+    assert_eq!((end, faulted.now()), (unmapped(CODE + 2), CycleAt::new(1)));
     // The same block with the address in the RAM stops there, then runs on to its end.
-    start.state.r[2] = RAM;
+    start.state_mut().r[2] = RAM;
     let expected = at_cap_1(&start, 7);
     for (deadline, now) in [(5, 5), (6, 6), (7, 126)] {
         let ours = run_from(&mut translator, &start, deadline);
-        assert_eq!(ours.1.budget.now(), CycleAt::new(now));
+        assert_eq!(ours.1.now(), CycleAt::new(now));
         let theirs = &expected[usize::try_from(deadline).expect("a deadline fits a usize")];
         assert_eq!(difference(&ours, theirs), None);
     }
@@ -504,11 +503,16 @@ fn check_after_stop((stopping, skipped): (u16, u32)) {
         let mut translator =
             with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
         let (end, mut stopped) = run_from(&mut translator, &start, 1000);
-        assert!(end == unmapped(CODE + 4) || end == RunEnd::Sync, "{end:?}");
-        stopped.state.pc += skipped;
-        stopped.state.exception = 0;
-        assert_eq!(stopped.state.pc, CODE + 6);
-        check(&stopped, stopped.budget.now().get() + 5);
+        assert!(
+            end == unmapped(CODE + 4)
+                || end == raised(Exception::UndefInstr, CODE + 4)
+                || end == raised(Exception::Svc, CODE + 6),
+            "{end:?}"
+        );
+        stopped.state_mut().pc += skipped;
+        stopped.state_mut().exception = 0;
+        assert_eq!(stopped.state().pc, CODE + 6);
+        check(&stopped, stopped.now().get() + 5);
     }
 }
 
@@ -523,19 +527,19 @@ fn a_stop_leaves_the_block_s_bytes_as_they_were_and_the_block_chained() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&ADDS_LOOP, &[]);
     // A hundred iterations of 121 cycles, the back edge chained; then the stop between ADDS and B.
-    assert_eq!(run(&mut translator, &mut core, 12_100), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 12_100), CoreState::Running);
     let before = blocks(&translator);
     let end = run(&mut translator, &mut core, 12_101);
     assert_eq!(
-        (end, core.budget.now()),
-        (RunEnd::BudgetSpent, CycleAt::new(12_101))
+        (end, core.now()),
+        (CoreState::Running, CycleAt::new(12_101))
     );
-    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 2, 101));
+    assert_eq!((core.state().pc, core.state().r[0]), (CODE + 2, 101));
     assert_eq!(blocks(&translator), before);
     // The run goes on from the stop through the chained back edge: one block, nothing compiled or patched.
     let warm = stats(&translator);
-    assert_eq!(run(&mut translator, &mut core, 24_200), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc, core.state.r[0]), (CODE, 200));
+    assert_eq!(run(&mut translator, &mut core, 24_200), CoreState::Running);
+    assert_eq!((core.state().pc, core.state().r[0]), (CODE, 200));
     let now = stats(&translator);
     assert_eq!((now.blocks, now.patches), (warm.blocks, warm.patches));
     assert_eq!(blocks(&translator), before);
@@ -549,17 +553,14 @@ fn a_stop_of_a_block_whose_exit_is_not_yet_chained_leaves_it_to_be_chained() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[]);
     // 47 NOPs, 50 cycles each: the stop is at the last boundary.
-    assert_eq!(
-        run(&mut translator, &mut core, 47 * 50),
-        RunEnd::BudgetSpent
-    );
-    assert_eq!(core.state.pc, CODE + 94);
-    core.state.pc = CODE;
-    core.budget = CycleBudget::new(CycleAt::ZERO);
-    assert_eq!(run(&mut translator, &mut core, 5000), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 47 * 50), CoreState::Running);
+    assert_eq!(core.state().pc, CODE + 94);
+    core.jump(CODE);
+    core.now = 0;
+    assert_eq!(run(&mut translator, &mut core, 5000), CoreState::Running);
     // 48 NOPs 2400, then B . 120 each: 2400 + 22 * 120 = 5040.
-    assert_eq!(core.budget.now(), CycleAt::new(5040));
-    assert_eq!(core.state.pc, CODE + 96);
+    assert_eq!(core.now(), CycleAt::new(5040));
+    assert_eq!(core.state().pc, CODE + 96);
     // Both direct exits, the cut's and B's, were patched to their targets once.
     assert_eq!(stats(&translator).patches, 2);
 }
@@ -569,12 +570,18 @@ fn check_unmapped_target(program: &[u16]) {
     let start = core(program, &[(access!(r[0]), UNMAPPED + 1)]);
     let mut translator = Translator::new().expect("the translator builds");
     let (end, mut ours) = run_from(&mut translator, &start, 1);
-    assert_eq!(
-        (end, ours.budget.now()),
-        (RunEnd::BudgetSpent, CycleAt::new(120))
-    );
+    assert_eq!((end, ours.now()), (CoreState::Running, CycleAt::new(120)));
     let end = run(&mut translator, &mut ours, 121);
-    assert!(matches!(end, RunEnd::Fault { .. }), "{end:?}");
+    assert!(
+        matches!(
+            end,
+            CoreState::Stopped {
+                stop: Stop::Exception(_),
+                ..
+            }
+        ),
+        "{end:?}"
+    );
     check(&start, 130);
 }
 
@@ -594,10 +601,10 @@ fn a_stop_after_a_flush_is_exact() {
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
     let mut translator =
         with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
-    let mut first = crate::core(&CALL_LOOP, &[]);
-    assert_eq!(run(&mut translator, &mut first, 1000), RunEnd::BudgetSpent);
+    let mut first = crate::timed(&CALL_LOOP, &[]);
+    assert_eq!(run(&mut translator, &mut first, 1000), CoreState::Running);
     crate::one_code::fill(&mut translator);
-    let second = crate::core(&program, &[]);
+    let second = crate::timed(&program, &[]);
     for (deadline, expected) in (0..=126).zip(at_cap_1(&second, 126)) {
         let ours = run_from(&mut translator, &second, deadline);
         assert_eq!(difference(&ours, &expected), None);
@@ -609,16 +616,15 @@ fn a_stop_after_a_flush_is_exact() {
 fn stops_allocate_nothing() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&CALL_LOOP, &[]);
-    assert_eq!(run(&mut translator, &mut core, 400), RunEnd::BudgetSpent);
+    assert_eq!(run(&mut translator, &mut core, 400), CoreState::Running);
     let mut ends = Vec::with_capacity(2000);
     let counted = allocations(|| {
         for deadline in 400..2400 {
-            core.budget.set_deadline(CycleAt::new(deadline));
-            ends.push(translator.run(&mut core));
+            ends.push(crate::run(&mut translator, &mut core, deadline));
         }
     });
-    assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
-    assert!(core.budget.now().get() >= 2399);
+    assert!(ends.iter().all(|&e| e == CoreState::Running), "{ends:?}");
+    assert!(core.now().get() >= 2399);
     assert_eq!(counted, 0);
 }
 
@@ -647,13 +653,13 @@ fn compiling_a_block_with_local_labels_allocates_nothing() {
     let program = [&[0xE7FF], &local_labels()[..]].concat();
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[]);
-    assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
-    core.budget.set_deadline(CycleAt::new(10_000));
+    assert_eq!(run(&mut translator, &mut core, 1), CoreState::Running);
+    let deadline = 10_000;
     let mut end = None;
-    let counted = allocations(|| end = Some(translator.run(&mut core)));
+    let counted = allocations(|| end = Some(crate::run(&mut translator, &mut core, deadline)));
     assert_eq!(
         (end, stats(&translator).blocks),
-        (Some(RunEnd::BudgetSpent), 7)
+        (Some(CoreState::Running), 7)
     );
     assert_eq!(counted, 0);
 }
@@ -665,16 +671,15 @@ fn a_stop_past_stale_flags_allocates_nothing() {
         let program = [&[0xE7FF], &long_span(filler)[..]].concat();
         let mut translator = Translator::new().expect("the translator builds");
         let mut core = core(&program, &[]);
-        assert_eq!(run(&mut translator, &mut core, 1), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 1), CoreState::Running);
         let mut ends = Vec::with_capacity(100);
         let counted = allocations(|| {
             for deadline in 121..170 {
-                core.budget.set_deadline(CycleAt::new(deadline));
-                ends.push(translator.run(&mut core));
+                ends.push(crate::run(&mut translator, &mut core, deadline));
             }
         });
-        assert!(ends.iter().all(|&e| e == RunEnd::BudgetSpent), "{ends:?}");
-        assert_eq!(core.budget.now(), CycleAt::new(169));
+        assert!(ends.iter().all(|&e| e == CoreState::Running), "{ends:?}");
+        assert_eq!(core.now(), CycleAt::new(169));
         assert_eq!(counted, 0, "{filler:x?}");
     }
 }
@@ -685,10 +690,7 @@ fn a_run_to_the_last_cycle_ends_at_its_fault() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x3001, 0x6811], &[(access!(r[2]), UNMAPPED)]);
     let end = run(&mut translator, &mut core, u64::MAX);
-    assert_eq!(
-        (end, core.budget.now()),
-        (unmapped(CODE + 2), CycleAt::new(1))
-    );
+    assert_eq!((end, core.now()), (unmapped(CODE + 2), CycleAt::new(1)));
 }
 
 /// ADDS r0, #1, whose flags nobody reads; 46 times `filler`, of 32 bits and a cycle each, which writes no flag; CMP r0, #0;
@@ -746,37 +748,33 @@ fn a_stop_past_stale_flags_compiles_its_span_once() {
     let start = core(&[0x3001, 0x4480, 0xB2C2, 0x2800, B_SELF], &[]);
     let mut translator = Translator::new().expect("the translator builds");
     let (end, stopped) = run_from(&mut translator, &start, 3);
-    assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 6));
+    assert_eq!((end, stopped.state().pc), (CoreState::Running, CODE + 6));
     assert_eq!(stats(&translator).blocks, 2);
     for _ in 0..3 {
         let (_, again) = run_from(&mut translator, &start, 3);
-        assert_eq!(again.state, stopped.state);
+        assert_eq!(*again.state(), *stopped.state());
     }
     assert_eq!(stats(&translator).blocks, 2);
 }
 
 /// `fillers` blocks of STMDB r0, {r0-r12, lr} (T1, §C2.4.223) and B to the next (T2), then the program of a long span: a
 /// core at the first block and one at the span's program.
-fn fillers_and_span(fillers: u32) -> (Core<Armv8m, Bus<Small>>, Core<Armv8m, Bus<Small>>) {
+fn fillers_and_span(fillers: u32) -> (Timed<Small>, Timed<Small>) {
     let mut program = [0xE900, 0x5FFF, 0xE7FF].repeat(fillers as usize);
     let span_at = CODE + 2 * u32::try_from(program.len()).expect("the program's length fits a u32");
     program.extend(long_span(FILLERS[0]));
     let start = core(&program, &[(access!(r[0]), RAM + 0x40)]);
     let mut spanning = start.clone();
-    spanning.state.pc = span_at;
+    spanning.jump(span_at);
     (start, spanning)
 }
 
 /// Runs the `k`-th of the fillers of [`fillers_and_span`] on the chip `translator` ran last.
-fn run_filler(
-    translator: &mut Translator<Armv8m, Small>,
-    start: &Core<Armv8m, Bus<Small>>,
-    k: u32,
-) {
+fn run_filler(translator: &mut Translator<Armv8m, Small>, start: &Timed<Small>, k: u32) {
     let mut filling = start.clone();
-    filling.state.pc = CODE + 6 * k;
+    filling.jump(CODE + 6 * k);
     let (end, _) = run_from(translator, &filling, 25);
-    assert_eq!(end, RunEnd::BudgetSpent);
+    assert_eq!(end, CoreState::Running);
 }
 
 /// The bytes of the block of a filler of [`fillers_and_span`], measured on an arena of 1 MiB.
@@ -854,33 +852,33 @@ fn boundaries_that_fill_their_room_flush_the_arena() {
     let mut program = [NOP].repeat(0x7FFF);
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
-    let mut core = crate::core(&program, &[]);
+    let mut core = crate::timed(&program, &[]);
     let end = 50 * 0x7FFF;
-    assert_eq!(run(&mut translator, &mut core, end), RunEnd::BudgetSpent);
-    assert_eq!(core.state.pc, CODE + 2 * 0x7FFF);
+    assert_eq!(run(&mut translator, &mut core, end), CoreState::Running);
+    assert_eq!(core.state().pc, CODE + 2 * 0x7FFF);
     assert_eq!(stats(&translator).flushes, 1);
 }
 
 /// `start` run to `first`, its state altered by `alter`, and run on to each deadline to `last`, as the runs at block cap 1.
 fn check_altered(
     (translator, reference): &mut (Translator<Armv8m, Small>, Translator<Armv8m, Small>),
-    start: &Core<Armv8m, Bus<Small>>,
+    start: &Timed<Small>,
     (first, last): (u64, u64),
     alter: &impl Fn(&mut Armv8mState),
 ) {
     let (_, mut stopped) = run_from(translator, start, first);
     // The runs of `on_reference`, in their order, each on the reference's core it ran last; only the last one cloned.
     let mut on_cap_1 = start.clone();
-    on_cap_1.isa = isa(1);
-    for deadline in on_cap_1.budget.now().get()..first {
+    on_cap_1.set_isa(isa(1));
+    for deadline in on_cap_1.now().get()..first {
         let (_, core) = run_taken(reference, &on_cap_1, deadline);
         keep(reference, core);
     }
     let mut expected = run_from(reference, &on_cap_1, first).1;
-    assert_eq!(stopped.state, expected.state);
-    alter(&mut stopped.state);
-    alter(&mut expected.state);
-    let now = stopped.budget.now().get();
+    assert_eq!(*stopped.state(), *expected.state());
+    alter(stopped.state_mut());
+    alter(expected.state_mut());
+    let now = stopped.now().get();
     for deadline in now..=last {
         let theirs = run_taken(reference, &expected, deadline);
         let ours = run_taken(translator, &stopped, deadline);
@@ -893,7 +891,7 @@ fn check_altered(
 /// A translator whose arena holds the blocks of `start`'s program up to `last` from its start, and one for the runs at cap
 /// 1.
 fn translators(
-    start: &Core<Armv8m, Bus<Small>>,
+    start: &Timed<Small>,
     last: u64,
 ) -> (Translator<Armv8m, Small>, Translator<Armv8m, Small>) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
@@ -1033,19 +1031,18 @@ fn a_resume_with_a_deadline_at_the_last_cycle_runs_the_rest_of_the_block() {
     for first in [1, 2, 3] {
         let (_, mut stopped) = run_from(&mut translator, &start, first);
         assert_eq!(
-            stopped.state.pc,
+            stopped.state().pc,
             CODE + 2 * u32::try_from(first).expect("the deadline fits a u32")
         );
         for now in [0, first] {
-            stopped.budget = CycleBudget::new(CycleAt::new(u64::MAX));
-            stopped.budget.charge(CycleCount::new(now));
+            stopped.now = now;
             for _ in 0..10 {
                 // The rest of the first block, 3 - first and B's 120, then 30 ADDS.
                 let (end, ours) = run_from(&mut translator, &stopped, u64::MAX);
                 assert_eq!(end, unmapped(CODE + 68), "from {first}");
-                assert_eq!(ours.budget.now().get(), now + (3 - first) + 120 + 30);
+                assert_eq!(ours.now().get(), now + (3 - first) + 120 + 30);
                 assert_eq!(
-                    (ours.state.r[0], ours.state.r[1], ours.state.r[3]),
+                    (ours.state().r[0], ours.state().r[1], ours.state().r[3]),
                     (1, 1, 30)
                 );
             }
@@ -1066,7 +1063,7 @@ fn a_span_s_block_that_ends_early_writes_over_no_code() {
         for deadline in [100, 3, 2, 130, 3, 400] {
             for cap in [48, 1] {
                 let mut other = start.clone();
-                other.isa = isa(cap);
+                other.set_isa(isa(cap));
                 let ours = run_from(&mut translator, &other, deadline);
                 let theirs = &expected[usize::try_from(deadline).expect("a deadline fits a usize")];
                 assert_eq!(difference(&ours, theirs), None, "cap {cap}");
@@ -1094,18 +1091,18 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
         })
         .expect("each class costs at least a cycle")
     };
-    start.isa = Armv8m::new(config, cost).expect("the Armv8m configuration is valid");
+    start.set_isa(Armv8m::new(config, cost).expect("the Armv8m configuration is valid"));
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let most = (1 << 23) - 1;
     let (end, stopped) = run_from(&mut translator, &start, most);
-    assert_eq!((end, stopped.state.pc), (RunEnd::BudgetSpent, CODE + 8));
-    assert_eq!(stopped.budget.now().get(), most);
+    assert_eq!((end, stopped.state().pc), (CoreState::Running, CODE + 8));
+    assert_eq!(stopped.now().get(), most);
     let flushes = stats(&translator).flushes;
     // The next instruction takes its cycles, from a block of its own, on the chip of the first run: no flush.
     let (end, ran) = run_from(&mut translator, &stopped, most + 1);
-    assert_eq!(end, RunEnd::BudgetSpent);
-    assert_eq!((ran.state.pc, ran.state.r[0]), (CODE + 12, 3));
-    assert_eq!(ran.budget.now().get(), most + (1 << 22));
+    assert_eq!(end, CoreState::Running);
+    assert_eq!((ran.state().pc, ran.state().r[0]), (CODE + 12, 3));
+    assert_eq!(ran.now().get(), most + (1 << 22));
     assert_eq!(stats(&translator).blocks, 2);
     assert_eq!(stats(&translator).flushes, flushes);
 }
@@ -1121,8 +1118,8 @@ fn a_resume_compiles_nothing() {
     // One chip for both passes: a clone takes a fresh code key, which flushes the cache.
     let mut core = start.clone();
     for pass in 0..2 {
-        core.isa = start.isa.clone();
-        (core.state, core.clock, core.budget) = (start.state, start.clock, start.budget);
+        core.set_isa(start.isa().clone());
+        (*core.state_mut(), core.clock, core.now) = (*start.state(), start.clock, start.now);
         for deadline in 1..=9 {
             // The boundaries after the second ADDS on are stale: the first stop there runs the span's instructions as a
             // block of their own, kept; the second pass finds every block and span kept, and compiles nothing.
@@ -1152,13 +1149,13 @@ fn a_resume_at_the_longest_block_s_last_boundary_compiles_nothing() {
     for deadline in 1..=47 {
         assert_eq!(
             run(&mut translator, &mut core, deadline),
-            RunEnd::BudgetSpent
+            CoreState::Running
         );
     }
-    assert_eq!(core.state.pc, CODE + 188);
+    assert_eq!(core.state().pc, CODE + 188);
     // From that boundary on too.
-    assert_eq!(run(&mut translator, &mut core, 48), RunEnd::BudgetSpent);
-    assert_eq!((core.state.pc, core.state.r[0]), (CODE + 192, 48));
+    assert_eq!(run(&mut translator, &mut core, 48), CoreState::Running);
+    assert_eq!((core.state().pc, core.state().r[0]), (CODE + 192, 48));
     assert_eq!(stats(&translator).blocks, 1);
 }
 
@@ -1169,33 +1166,32 @@ fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
         0x3001, 0x2805, 0x4141, 0x2300, 0x6010, B_SELF, 0x3401, 0x2C09, 0x4770,
     ];
     let start = core(&program, &[(access!(r[2]), RAM), (access!(c), 1)]);
-    let interrupted = |core: &mut Core<Armv8m, Bus<Small>>,
-                       translator: &mut Translator<Armv8m, Small>,
-                       at: u64| {
-        let mut ends = vec![run(translator, core, at)];
-        // As an exception entry and return do: the pc, the link register, and the flags put aside.
-        let aside = core.state;
-        core.state.pc = CODE + 12;
-        core.state.lr = aside.pc | 1;
-        core.state.itstate = 0;
-        let now = core.budget.now().get();
-        // ADDS 1, CMP 1, BX 120.
-        ends.push(run(translator, core, now + 122));
-        let (n, z, c, v) = (aside.n, aside.z, aside.c, aside.v);
-        core.state = Armv8mState {
-            n,
-            z,
-            c,
-            v,
-            ..core.state
+    let interrupted =
+        |core: &mut Timed<Small>, translator: &mut Translator<Armv8m, Small>, at: u64| {
+            let mut ends = vec![run(translator, core, at)];
+            // As an exception entry and return do: the pc, the link register, and the flags put aside.
+            let aside = *core.state();
+            core.jump(CODE + 12);
+            core.state_mut().lr = aside.pc | 1;
+            core.state_mut().itstate = 0;
+            let now = core.now().get();
+            // ADDS 1, CMP 1, BX 120.
+            ends.push(run(translator, core, now + 122));
+            let (n, z, c, v) = (aside.n, aside.z, aside.c, aside.v);
+            *core.state_mut() = Armv8mState {
+                n,
+                z,
+                c,
+                v,
+                ..*core.state()
+            };
+            ends.push(run(translator, core, now + 122 + 3));
+            ends
         };
-        ends.push(run(translator, core, now + 122 + 3));
-        ends
-    };
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     for at in 1..=9 {
         let (mut ours, mut theirs) = (start.clone(), start.clone());
-        theirs.isa = isa(1);
+        theirs.set_isa(isa(1));
         let ends = interrupted(&mut ours, &mut translator, at);
         let expected = interrupted(
             &mut theirs,
@@ -1203,7 +1199,7 @@ fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
             at,
         );
         assert_eq!(ends, expected, "at {at}");
-        assert_eq!((&ours.state, ours.budget), (&theirs.state, theirs.budget));
+        assert_eq!((ours.state(), ours.now()), (theirs.state(), theirs.now()));
         assert_eq!(ours.bus(), theirs.bus());
     }
 }

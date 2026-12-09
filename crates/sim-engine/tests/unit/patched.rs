@@ -6,17 +6,18 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
+use crate::End;
+use crate::{Timed, at_bkpt, bkpt};
+use sim::CoreState;
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
-use sim::time::CycleAt;
-use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::stats;
-use sim_engine::{Core, Translator};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The base of each test chip's one target.
 const BASE: u32 = 0x2000_0000;
@@ -47,7 +48,7 @@ impl<M: MemoryView + Clone + core::fmt::Debug + Default + PartialEq + 'static> C
 }
 
 /// A core of `One<M>` with `code` at `at`, the registers `regs` set.
-fn core<M>(code: &[u16], at: u32, regs: &[(usize, u32)]) -> Core<Armv8m, Bus<One<M>>>
+fn core<M>(code: &[u16], at: u32, regs: &[(usize, u32)]) -> Timed<One<M>>
 where
     One<M>: Chip<State = M>,
     M: Default,
@@ -66,25 +67,19 @@ where
     for &(r, value) in regs {
         state.r[r] = value;
     }
-    Core::new(
-        isa(48),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        bus,
-    )
+    crate::timed_of(isa(48), state, bus)
 }
 
 /// Runs `core` to its BKPT: its end and the translator's flushes.
-fn run<C: Chip>(core: &mut Core<Armv8m, Bus<C>>) -> (RunEnd, u64) {
+fn run<C: Chip>(core: &mut Timed<C>) -> (End, u64) {
     let mut translator = Translator::<Armv8m, C>::new().expect("the translator builds");
-    core.budget.set_deadline(CycleAt::new(10_000));
-    let end = translator.run(core);
+    let deadline = 10_000;
+    let end = crate::run(&mut translator, core, deadline);
     (end, stats(&translator).flushes)
 }
 
 /// The halfword at `offset` of the target's bytes.
-fn halfword<C: Chip>(core: &Core<Armv8m, Bus<C>>, offset: usize) -> u16 {
+fn halfword<C: Chip>(core: &Timed<C>, offset: usize) -> u16 {
     let bytes = core.bus().view(BASE).expect("the target has bytes");
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
@@ -105,16 +100,13 @@ where
     ];
     let mut core = core::<M>(&program, at, &regs);
     let (end, flushes) = run(&mut core);
-    assert_eq!(
-        (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 2)
-    );
+    assert_eq!((end, flushes), (bkpt(BASE + at + 6), 2));
     let offset = at as usize;
     assert_eq!(
         (halfword(&core, offset - 2), halfword(&core, offset)),
         (0xABCD, STRH)
     );
-    assert_eq!(core.state.r[0], 1);
+    assert_eq!(core.state().r[0], 1);
 }
 
 /// In a memory, code at 0x8000 of 64 KiB of RAM.
@@ -137,8 +129,8 @@ fn a_store_that_changes_code_after_a_flag_setter_keeps_its_flags() {
     let regs = [(1, u32::from(NOP)), (2, BASE + 4), (5, u32::MAX)];
     let mut core = core::<Ram<0x100>>(&program, 0, &regs);
     let (end, _) = run(&mut core);
-    let s = core.state;
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 6 });
+    let s = *core.state();
+    assert_eq!(end, bkpt(BASE + 6));
     assert_eq!((s.r[0], s.r[5], s.z, s.c), (0, 0, 1, 1));
 }
 
@@ -179,8 +171,8 @@ impl MemoryView for Rewriter {
 fn a_load_whose_callback_changes_code_leaves_at_its_instruction_s_end() {
     let mut core = core::<Rewriter>(&[LDR, MOVS_1, BKPT], 0, &[(2, BASE + 12)]);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 2));
-    assert_eq!((core.state.r[0], core.state.r[1]), (7, BASE + 5));
+    assert_eq!((end, flushes), (bkpt(BASE + 4), 2));
+    assert_eq!((core.state().r[0], core.state().r[1]), (7, BASE + 5));
 }
 
 /// `LDR.W pc, [r2]` (T3, §C2.4.78) of the rewriting word, which changes its own second halfword: no code follows a
@@ -190,7 +182,7 @@ fn a_load_whose_callback_changes_code_leaves_at_its_instruction_s_end() {
 fn a_load_of_the_pc_that_changes_code_patches_no_exit() {
     let mut core = core::<Rewriter>(&[0xF8D2, 0xF000, BKPT], 0, &[(2, BASE + 12)]);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 4 }, 2));
+    assert_eq!((end, flushes), (bkpt(BASE + 4), 2));
 }
 
 /// 32 bytes whose last word's read runs a callback that writes `MOVS r0, #7` (T1, §C2.4.119) at offset 16 and answers
@@ -236,33 +228,32 @@ fn a_load_of_the_pc_that_rewrites_its_cached_target_runs_the_new_code() {
     let regs = [(2, BASE + 28), (3, BASE + 17), (4, BASE + 3), (5, BASE + 9)];
     let mut core = core::<Retarget>(&program, 0, &regs);
     let (end, flushes) = run(&mut core);
-    assert_eq!((end, flushes), (RunEnd::Breakpoint { pc: BASE + 8 }, 2));
-    assert_eq!(core.state.r[0], 7);
+    assert_eq!((end, flushes), (bkpt(BASE + 8), 2));
+    assert_eq!(core.state().r[0], 7);
 }
 
 /// `start` run to its BKPT in one run and in a run split at every cycle, each on a translator of its own: the split run
 /// stops at every boundary, so that a stop's patch lies at the end of each instruction, also at the boundary the
 /// patched exit writes over; both end at the BKPT with the same state, cycles, and memory. The run in one run.
-fn split_as_one<M>(start: &Core<Armv8m, Bus<One<M>>>) -> Core<Armv8m, Bus<One<M>>>
+fn split_as_one<M>(start: &Timed<One<M>>) -> Timed<One<M>>
 where
     One<M>: Chip<State = M>,
 {
     let mut one = start.clone();
     let (end, _) = run(&mut one);
-    assert!(matches!(end, RunEnd::Breakpoint { .. }), "{end:?}");
+    assert!(at_bkpt(end), "{end:?}");
     let mut split = start.clone();
     let mut translator = Translator::<Armv8m, One<M>>::new().expect("the translator builds");
-    let mut split_end = RunEnd::BudgetSpent;
-    for deadline in 1..=one.budget.now().get() {
-        split.budget.set_deadline(CycleAt::new(deadline));
-        split_end = translator.run(&mut split);
-        if split_end != RunEnd::BudgetSpent {
+    let mut split_end = CoreState::Running;
+    for deadline in 1..=one.now().get() {
+        split_end = crate::run(&mut translator, &mut split, deadline);
+        if split_end != CoreState::Running {
             break;
         }
     }
     assert_eq!(split_end, end);
-    assert_eq!(split.state, one.state);
-    assert_eq!(split.budget.now(), one.budget.now());
+    assert_eq!(*split.state(), *one.state());
+    assert_eq!(split.now(), one.now());
     assert_eq!(split.bus(), one.bus());
     one
 }
@@ -282,11 +273,8 @@ where
     let regs = [(1, 0x2106_2005), (2, BASE + at + 8), (3, 0xBE00_2307)];
     let start = core::<M>(&program, at, &regs);
     let (end, flushes) = run(&mut start.clone());
-    assert_eq!(
-        (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 14 }, 2)
-    );
-    let s = split_as_one(&start).state;
+    assert_eq!((end, flushes), (bkpt(BASE + at + 14), 2));
+    let s = *split_as_one(&start).state();
     let regs = (s.r[0], s.r[1], s.r[2], s.r[3], s.r[4], s.r[5]);
     assert_eq!(regs, (5, 6, BASE + at + 16, 7, 5, 4));
 }
@@ -319,19 +307,16 @@ where
         (4, u32::from(STRH)),
     ];
     let mut start = core::<M>(&program, at, &regs);
-    start.isa = isa(2);
+    start.set_isa(isa(2));
     let (end, flushes) = run(&mut start.clone());
-    assert_eq!(
-        (end, flushes),
-        (RunEnd::Breakpoint { pc: BASE + at + 6 }, 2)
-    );
+    assert_eq!((end, flushes), (bkpt(BASE + at + 6), 2));
     let one = split_as_one(&start);
     let offset = at as usize;
     assert_eq!(
         (
             halfword(&one, offset - 2),
             halfword(&one, offset),
-            one.state.r[0]
+            one.state().r[0]
         ),
         (0xABCD, STRH, 1)
     );
@@ -357,11 +342,11 @@ fn a_load_that_changes_code_in_a_run_split_at_every_cycle_is_as_one_run() {
         0,
         &[(2, BASE + 12)],
     ));
-    assert_eq!(one.state.r[0], 7);
+    assert_eq!(one.state().r[0], 7);
     let mut program = [BKPT; 10];
     program[..5].copy_from_slice(&[0x4718, 0x462C, 0xF8D2, 0xF000, BKPT]);
     program[8..].copy_from_slice(&[MOVS_1, 0x4720]);
     let regs = [(2, BASE + 28), (3, BASE + 17), (4, BASE + 3), (5, BASE + 9)];
     let one = split_as_one(&core::<Retarget>(&program, 0, &regs));
-    assert_eq!(one.state.r[0], 7);
+    assert_eq!(one.state().r[0], 7);
 }

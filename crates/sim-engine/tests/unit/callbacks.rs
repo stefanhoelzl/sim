@@ -10,16 +10,16 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
+use crate::{End, Timed, bkpt, faulted};
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
-use sim::time::CycleAt;
-use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd};
-use sim_engine::__private::{marked, stats, write};
-use sim_engine::{Core, Translator};
+use sim::{AccessKind, Fault, FaultKind};
+use sim_engine::__private::{marked, stats};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The window of the device: its bytes, code among them, and its registers.
 const BASE: u32 = 0x2000_0000;
@@ -109,7 +109,7 @@ const BKPT: u16 = 0xBE00;
 const PROBE: u32 = BASE + 0x10;
 
 /// A core on the device whose bytes below its registers are BKPTs, but for `code` at its start.
-fn core(code: &[u16]) -> Core<Armv8m, Bus<OneDevice>> {
+fn core(code: &[u16]) -> Timed<OneDevice> {
     let mut bus = Bus::<OneDevice>::new(Device);
     let bytes = bus.view_mut(BASE).expect("the device has a view");
     for (at, halfword) in bytes[..INTO_CODE as usize]
@@ -120,28 +120,21 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<OneDevice>> {
     {
         *at = halfword.to_le_bytes();
     }
-    Core::new(
+    crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     )
 }
 
 /// Runs the BKPT at `pc` on `translator`: its block widens the device's range over its halfword.
-fn translate(
-    translator: &mut Translator<Armv8m, OneDevice>,
-    core: &mut Core<Armv8m, Bus<OneDevice>>,
-    pc: u32,
-) {
-    core.state.pc = pc;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-    assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
+fn translate(translator: &mut Translator<Armv8m, OneDevice>, core: &mut Timed<OneDevice>, pc: u32) {
+    core.jump(pc);
+    let deadline = core.now().get() + 100;
+    assert_eq!(crate::run(translator, core, deadline), bkpt(pc));
 }
 
 /// A word written to each register through the core's write, over the code translated at the device's start: the
@@ -158,7 +151,8 @@ fn a_write_callback_changes_the_code_only_where_it_stores_into_translated_bytes(
         let flushes = stats(&translator).flushes;
         let transfer =
             Transfer::new(BASE + register, Width::W32).expect("an aligned word transfer");
-        write(&mut core, transfer, 0x0000_2001).expect("the bus accepts the write");
+        core.write(transfer, 0x0000_2001)
+            .expect("the bus accepts the write");
         let label = format!("{register:#x}");
         assert_eq!(marked(&core, BASE), !changed, "{label}");
         translate(&mut translator, &mut core, PROBE);
@@ -183,38 +177,36 @@ fn a_read_callback_that_changes_translated_bytes_discards_the_code() {
     const { assert!(Bus::<OneDevice>::READS_CHANGE) };
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x6811, 0x2001, BKPT]);
-    core.state.r[2] = BASE + READ_INTO_CODE;
+    core.state_mut().r[2] = BASE + READ_INTO_CODE;
     translate(&mut translator, &mut core, PROBE);
     let flushes = stats(&translator).flushes;
-    core.state.pc = BASE;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
+    core.jump(BASE);
+    let deadline = core.now().get() + 100;
     assert_eq!(
-        translator.run(&mut core),
-        RunEnd::Breakpoint { pc: BASE + 4 }
+        crate::run(&mut translator, &mut core, deadline),
+        bkpt(BASE + 4)
     );
-    assert_eq!((core.state.r[0], core.state.r[1]), (7, 0));
+    assert_eq!((core.state().r[0], core.state().r[1]), (7, 0));
     assert_eq!(stats(&translator).flushes, flushes + 2);
 }
 
 /// The run of `LDR r1, [r2]` (T1, §C2.4.78), `MOVS r0, #1` (T1, §C2.4.119), and BKPT from the device's start, r2
 /// `addr`, after a run that takes the core's key: its end, the core, and the flushes of the run.
-fn load(addr: u32) -> (RunEnd, Core<Armv8m, Bus<OneDevice>>, u64) {
+fn load(addr: u32) -> (End, Timed<OneDevice>, u64) {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[0x6811, 0x2001, BKPT]);
-    core.state.r[2] = addr;
+    core.state_mut().r[2] = addr;
     translate(&mut translator, &mut core, PROBE);
     let flushes = stats(&translator).flushes;
-    core.state.pc = BASE;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-    let end = translator.run(&mut core);
+    core.jump(BASE);
+    let deadline = core.now().get() + 100;
+    let end = crate::run(&mut translator, &mut core, deadline);
     let flushes = stats(&translator).flushes - flushes;
     (end, core, flushes)
 }
 
 /// The halfword at `offset` of the device's bytes.
-fn halfword(core: &Core<Armv8m, Bus<OneDevice>>, offset: usize) -> u16 {
+fn halfword(core: &Timed<OneDevice>, offset: usize) -> u16 {
     let bytes = core.bus().view(BASE).expect("the device has a view");
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
@@ -225,8 +217,8 @@ fn halfword(core: &Core<Armv8m, Bus<OneDevice>>, offset: usize) -> u16 {
 #[test]
 fn a_split_load_whose_read_callback_changes_translated_bytes_discards_the_code() {
     let (end, core, flushes) = load(BASE + 0x39);
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 4 });
-    assert_eq!((core.state.r[0], core.state.r[1], flushes), (7, 0, 2));
+    assert_eq!(end, bkpt(BASE + 4));
+    assert_eq!((core.state().r[0], core.state().r[1], flushes), (7, 0, 2));
 }
 
 /// Loads of the same form that change no translated code: of the device's bytes, of a register whose read callback
@@ -241,9 +233,9 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
     ] {
         let (end, core, flushes) = load(addr);
         let label = format!("{addr:#x}");
-        assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 4 }, "{label}");
+        assert_eq!(end, bkpt(BASE + 4), "{label}");
         assert_eq!(
-            (core.state.r[0], core.state.r[1], flushes),
+            (core.state().r[0], core.state().r[1], flushes),
             (1, loaded, 1),
             "{label}"
         );
@@ -259,7 +251,7 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
         addr: 0x1000_0000,
         access: AccessKind::Read,
     };
-    assert_eq!(end, RunEnd::Fault { pc: BASE, fault });
+    assert_eq!(end, faulted(BASE, fault));
 }
 
 /// A split load of the same form past the device's end, a halfword at 0x3E and one at 0x40, which no window holds:
@@ -272,7 +264,7 @@ fn a_split_load_past_the_device_faults_at_its_second_transfer() {
         addr: BASE + 0x3E,
         access: AccessKind::Read,
     };
-    assert_eq!((end, flushes), (RunEnd::Fault { pc: BASE, fault }, 1));
+    assert_eq!((end, flushes), (faulted(BASE, fault), 1));
 }
 
 /// A plain store into the translated code, outside the registers, changes it: the transfer's bytes are its change.
@@ -282,8 +274,7 @@ fn a_plain_store_into_translated_code_changes_it() {
     let mut core = core(&[]);
     translate(&mut translator, &mut core, BASE);
     let flushes = stats(&translator).flushes;
-    write(
-        &mut core,
+    core.write(
         Transfer::new(BASE, Width::W16).expect("an aligned halfword transfer"),
         0x2001,
     )

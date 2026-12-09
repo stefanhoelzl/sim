@@ -75,12 +75,14 @@ use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::Width;
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
-use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, MapReg, Translate};
+use sim::{BlockCycles, BlockKey, BlockOut, Execution, HostFlags, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
-use crate::{Armv8m, Armv8mState, CostClass, Resolution, Unpredictable};
+use crate::{
+    Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable,
+};
 
 /// The function that writes an instance's code: its encoding's, which decodes the word again.
 pub(crate) type Emit = fn(u32, &mut Emitter<'_>);
@@ -608,9 +610,66 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // or longer, follows the last one (the invariant `no-jump-into-a-patch`).
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
+    type Stop = Stop;
 
-    fn set_pc(state: &mut Armv8mState, pc: u32) {
-        state.pc = pc;
+    /// The state the ISA value holds, the same at every call, with no side effect.
+    unsafe fn state_mut(&mut self) -> &mut Armv8mState {
+        &mut self.state
+    }
+
+    /// What the state says the PE does: an exception raised stops it until the exception block of feature 3, as
+    /// raised, before escalation; else sleeping, halted, or locked up as the execution state says.
+    fn execution(&self) -> Execution<Stop> {
+        // The common case, at every run's start: running, no exception raised, decided without decoding the words.
+        let running = (ExecutionState::Running.into(), Exception::None.into());
+        if (self.state.execution_state, self.state.exception) == running {
+            return Execution::Running;
+        }
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an ExecutionState)"
+        )]
+        let execution =
+            ExecutionState::try_from(self.state.execution_state).expect("an ExecutionState");
+        match execution {
+            // Running here has an exception raised.
+            ExecutionState::Running => {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
+                )]
+                let exception = Exception::try_from(self.state.exception).expect("an Exception");
+                Execution::Stopped(Stop::Exception(exception))
+            }
+            ExecutionState::Sleeping => Execution::Sleeping,
+            ExecutionState::Halted => Execution::Stopped(Stop::Halted),
+            ExecutionState::Lockup => Execution::Stopped(Stop::Lockup),
+        }
+    }
+
+    /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc.
+    fn fault(&mut self, fault: Fault) {
+        self.state.exception = Self::exception_for(fault).into();
+    }
+
+    /// The breakpoint at the state's pc: with halting debug enabled the core halts at it [DDI0553 rB.z §B13.4.4
+    /// p.334]; without, it can neither halt nor raise `DebugMonitor` (no SCS, `DEMCR.MON_EN` 0 from reset) and escalates
+    /// to `HardFault`, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
+    fn breakpoint(&mut self) {
+        if self.state.halting_debug & 1 == 1 {
+            self.state.execution_state = ExecutionState::Halted.into();
+        } else {
+            self.state.exception = Exception::DebugEvent.into();
+        }
+    }
+
+    /// Leaves Debug state ([`Armv8m::resume`]).
+    fn resume(&mut self, return_address: u32) {
+        Self::resume(self, return_address);
+    }
+
+    fn set_pc(&mut self, pc: u32) {
+        self.state.pc = pc;
     }
 
     /// The core's alignment with the default memory map: an aligned access is one transfer; an unaligned one under
@@ -661,28 +720,28 @@ unsafe impl Translate for Armv8m {
         self.write_block(code, entry, Some(count), out)
     }
 
-    fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {
-        emitter::stopped(state, word, flags);
+    fn stopped(&mut self, word: u32, flags: HostFlags) {
+        emitter::stopped(&mut self.state, word, flags);
     }
 
-    fn resumed(state: &mut Armv8mState, word: u32) -> Option<HostFlags> {
-        emitter::resumed(state, word)
+    fn resumed(&mut self, word: u32) -> Option<HostFlags> {
+        emitter::resumed(&mut self.state, word)
     }
 
     /// The blocks that start outside an IT block at each halfword from the pc back to the first of a block of the cap of
     /// 32-bit instructions. One that started inside an IT block isn't looked for.
-    fn earlier_keys(&self, state: &Armv8mState) -> impl Iterator<Item = BlockKey> {
-        let (pc, word) = (state.pc, (state.t & 1) << 8);
+    fn earlier_keys(&self) -> impl Iterator<Item = BlockKey> {
+        let (pc, word) = (self.state.pc, (self.state.t & 1) << 8);
         (2..=LONGEST).step_by(2).map(move |back| BlockKey {
             pc: pc.wrapping_sub(back),
             word,
         })
     }
 
-    fn key(&self, state: &Armv8mState) -> BlockKey {
+    fn key(&self) -> BlockKey {
         BlockKey {
-            pc: state.pc,
-            word: state.itstate & 0xFF | (state.t & 1) << 8,
+            pc: self.state.pc,
+            word: self.state.itstate & 0xFF | (self.state.t & 1) << 8,
         }
     }
 

@@ -10,7 +10,7 @@
 //! let start = CycleAt::new(10);
 //! assert_eq!(start + CycleCount::new(5) - start, CycleCount::new(5));
 //! let clock = Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
-//! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(250_000_000_000)));
+//! assert_eq!(clock.after(Instant::from_ps(0), CycleCount::new(1)), Some(Instant::from_ps(250_000_000_000)));
 //! assert_eq!(clock.cycle_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
 //! ```
 
@@ -252,8 +252,8 @@ impl From<Freq> for u64 {
 #[error("{0} Hz is outside 1 Hz to 10^12 Hz")]
 pub struct FreqOutOfRange(pub u64);
 
-/// A core's clock: cycle `n` has its edge at the instant `n` periods after the machine started, its period a whole
-/// number of picoseconds.
+/// A core's clock: the instant `n` cycles after a start is `n` periods after it, a period a whole number of
+/// picoseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Clock {
     /// The picoseconds of a cycle, at least 1.
@@ -261,13 +261,13 @@ pub struct Clock {
 }
 
 impl Clock {
-    /// The clock of frequency `freq`, with cycle 0 at the machine's start.
+    /// The clock of frequency `freq`.
     ///
     /// ```
-    /// use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
+    /// use sim::time::{Clock, CycleCount, Freq, Instant, PeriodNotWhole};
     ///
     /// let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-    /// assert_eq!(clock.edge(CycleAt::new(2)), Some(Instant::from_ps(12_500)));
+    /// assert_eq!(clock.after(Instant::from_ps(0), CycleCount::new(2)), Some(Instant::from_ps(12_500)));
     /// let f = Freq::from_hz(48_000_000)?;
     /// assert_eq!(Clock::new(f), Err(PeriodNotWhole(f)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -286,10 +286,14 @@ impl Clock {
         }
     }
 
-    /// The instant of the edge of `cycle`, `n` periods, or `None` past the last instant.
+    /// The instant `cycles` periods after `start`; `None` past the last instant.
     #[must_use]
-    pub fn edge(self, cycle: CycleAt) -> Option<Instant> {
-        cycle.0.checked_mul(self.period).map(Instant)
+    pub fn after(self, start: Instant, cycles: CycleCount) -> Option<Instant> {
+        cycles
+            .0
+            .checked_mul(self.period)
+            .and_then(|ticks| start.0.checked_add(ticks))
+            .map(Instant)
     }
 
     /// The first cycle whose edge is at or after `instant`, `ceil(t / period)`: at most `t`, since a period is at least

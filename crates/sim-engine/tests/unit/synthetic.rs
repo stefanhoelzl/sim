@@ -11,16 +11,15 @@
 //!
 //! The encodings follow DDI0553 rB.z, each at its form.
 
-use sim::CycleBudget;
-use sim::RunEnd;
+use crate::End;
+use crate::{Timed, at_bkpt};
 use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View};
-use sim::time::CycleAt;
 use sim_engine::__private::without_fast_path;
-use sim_engine::{Core, Translator};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Absent, Flash, Ram};
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The flash that holds the forms, a memory of 64 KiB.
 const CODE: u32 = 0x0800_0000;
@@ -373,7 +372,7 @@ chip!(Nine, NineState, [
 ], &[]);
 
 /// A core of `C` at the code, its every target's bytes the pattern, the forms in its flash.
-fn core<C: Synthetic>() -> Core<Armv8m, Bus<C>> {
+fn core<C: Synthetic>() -> Timed<C> {
     let mut bus = Bus::new(C::state());
     for target in C::TARGETS {
         if let Some(bytes) = bus.view_mut(target.base) {
@@ -391,15 +390,13 @@ fn core<C: Synthetic>() -> Core<Armv8m, Bus<C>> {
             code[at..at + 2].copy_from_slice(&halfword.to_le_bytes());
         }
     }
-    Core::new(
+    crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             pc: CODE,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     )
 }
@@ -407,17 +404,16 @@ fn core<C: Synthetic>() -> Core<Armv8m, Bus<C>> {
 /// Runs form `form` at `addr` on `core`, a store's value `value`: its end.
 fn step<C: Chip>(
     translator: &mut Translator<Armv8m, C>,
-    core: &mut Core<Armv8m, Bus<C>>,
+    core: &mut Timed<C>,
     (form, addr, value): (usize, u32, u32),
-) -> RunEnd {
+) -> End {
     let place = u32::try_from(form).expect("a form's index fits a u32") * PLACE;
-    core.state.pc = CODE + place;
-    core.state.r[1] = value;
-    core.state.r[2] = addr;
-    core.state.r[3] = 0;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 1_000));
-    translator.run(core)
+    core.jump(CODE + place);
+    core.state_mut().r[1] = value;
+    core.state_mut().r[2] = addr;
+    core.state_mut().r[3] = 0;
+    let deadline = core.now().get() + 1_000;
+    crate::run(translator, core, deadline)
 }
 
 /// The addresses of interest of `C`: from 4 bytes before each edge to 4 bytes past it.
@@ -455,14 +451,10 @@ fn check<C: Synthetic>() {
             );
             let label = format!("form {form} at {addr:#010x}");
             assert_eq!(ends.0, ends.1, "{label}: the end");
-            assert_eq!(on_fast.state, on_helper.state, "{label}: the state");
-            assert_eq!(
-                on_fast.budget.now(),
-                on_helper.budget.now(),
-                "{label}: the cycles"
-            );
+            assert_eq!(*on_fast.state(), *on_helper.state(), "{label}: the state");
+            assert_eq!(on_fast.now(), on_helper.now(), "{label}: the cycles");
             assert!(on_fast.bus() == on_helper.bus(), "{label}: the bus");
-            *done += usize::from(matches!(ends.0, RunEnd::Breakpoint { .. }));
+            *done += usize::from(at_bkpt(ends.0));
         }
     }
     // Every form completes somewhere: the cases reach accesses that succeed, not only faults.

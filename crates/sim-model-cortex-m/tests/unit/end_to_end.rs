@@ -9,10 +9,11 @@ use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
+use sim_isa_armv8m::Stop as Reason;
 use sim_model_bench::cpu_only::{
     CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, machine,
 };
-use sim_model_cortex_m::{Stop, StopReason};
+use sim_model_cortex_m::Stop;
 
 use crate::{BKPT, at, word};
 
@@ -148,7 +149,8 @@ fn the_sum_of_an_array_in_sram_runs_to_its_bkpt_in_the_cycles_of_the_cost_table(
     assert_eq!(
         core.stop(),
         Some(Stop {
-            reason: StopReason::Halted,
+            reason: Reason::Halted,
+            pc: END,
             at: at(CYCLES),
         })
     );
@@ -247,7 +249,8 @@ fn the_machine_runs_at_160_mhz_with_halting_debug() {
     assert_eq!(
         core.stop(),
         Some(Stop {
-            reason: StopReason::Halted,
+            reason: Reason::Halted,
+            pc: MAIN,
             at: Instant::from_ps(6_250),
         })
     );
