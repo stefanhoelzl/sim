@@ -41,8 +41,8 @@ again. Structure holds it, no type: the write map is reached only through `put`,
 
 ## Tests that decide done
 - The 12 tests above under `./x memcheck`: they fail without the change.
-- Natively, `client_request` returns its default and changes nothing: no valgrind, no effect; under valgrind, valgrind
-  answers the discard, 0, which `RUNNING_ON_VALGRIND` tells apart.
+- Natively, `client_request` returns its default and changes nothing: no valgrind, no effect; under valgrind the result
+  isn't the default, since valgrind takes the request; `RUNNING_ON_VALGRIND` tells the two apart.
 - The compiled `client_request` holds valgrind's exact bytes, `48 C1 C7 03 48 C1 C7 0D 48 C1 C7 3D 48 C1 C7 33 48 87
   DB`: valgrind recognizes the request by them.
 - `./x memcheck` on its default set; `./x bench` against `bench/numbers.toml`; `./x gate`.

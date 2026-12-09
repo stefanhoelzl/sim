@@ -32,7 +32,9 @@ METADATA_TIMEOUT = 120  # seconds
 
 def dependents(metadata, root=ENGINE):
     """ROOT and the workspace packages of `cargo metadata --no-deps`'s METADATA that depend on it, directly or through
-    another, by a normal or a dev-dependency; sorted."""
+    another, by a normal or a dev-dependency; sorted. Computed here, not by nextest's `rdeps()` filterset, because
+    `-p` limits what cargo builds and what nextest lists through the valgrind runner to these packages, where a filter
+    only selects among the tests of every package after they are built and listed."""
     deps = {p["name"]: {d["name"] for d in p["dependencies"] if d.get("kind") != "build"}
             for p in metadata["packages"]}
     found, grew = {root}, True
@@ -65,7 +67,11 @@ def main(argv):
         print(f"memcheck: cargo metadata: {e}", file=sys.stderr)
         return 1
     env = {k: v for k, v in os.environ.items() if k != SWITCH} | {RUNNER: runner()}
-    jobs = int(os.environ.get("CARGO_BUILD_JOBS") or os.cpu_count() or 1)
+    try:
+        jobs = int(os.environ.get("CARGO_BUILD_JOBS") or os.cpu_count() or 1)
+    except ValueError:
+        print(f"memcheck: CARGO_BUILD_JOBS is no integer: {os.environ['CARGO_BUILD_JOBS']!r}", file=sys.stderr)
+        return 1
     # No core files: valgrind writes a vgcore into the test's package directory, outside target/, where the core limit
     # allows one.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))

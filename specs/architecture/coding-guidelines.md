@@ -127,8 +127,8 @@ Tests and coverage: see [testing](testing.md).
   `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and expects it at the trait or the impl.
 - Named exception: valgrind's client request, one `asm!` block in the engine's unsafe module (`client_request`), the
   instruction sequence of valgrind.h for amd64. Valgrind's interface for a JIT is that sequence, which only inline
-  assembly emits; the engine discards valgrind's translations of every range of code it writes through it, and
-  outside valgrind the sequence changes nothing. `./x memcheck` runs it.
+  assembly emits; the engine issues it after every write of code, for the range written, and outside valgrind the
+  sequence changes nothing. `./x memcheck` runs it.
 - Named exception: the one `unsafe impl GlobalAlloc` of the test-only crate `sim-test-support`, the counting allocator
   of the allocation tests, which only forwards each method to `System`.
 - Named exception: the unit tests' watchdog of `sim-test-support` (testing.md, "Unit tests"), Linux only: its signal

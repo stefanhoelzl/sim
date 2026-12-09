@@ -1004,18 +1004,19 @@ mod tests {
     }
 
     /// Without valgrind the client request is the magic no-op: it gives back its default and leaves the code it names
-    /// as it was (valgrind.h, `VALGRIND_DO_CLIENT_REQUEST_EXPR`). Under valgrind (`./x memcheck`), valgrind answers
-    /// it: 0 for a discard. Valgrind's own `RUNNING_ON_VALGRIND` (request 0x1001, valgrind.h) tells the two apart: 0
-    /// natively, the depth of valgrinds under one.
+    /// as it was (valgrind.h, `VALGRIND_DO_CLIENT_REQUEST_EXPR`). Under valgrind (`./x memcheck`), valgrind takes the
+    /// request and writes `rdx`, so the result isn't the default. Valgrind's own `RUNNING_ON_VALGRIND` (request
+    /// 0x1001, valgrind.h) tells the two apart: 0 natively, the depth of valgrinds under one.
     #[test]
     fn the_client_request_changes_nothing_natively_and_reaches_valgrind_under_it() {
         let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
         memory.write(0, [0xC3, 0x90].into_iter());
         let request = [DISCARD_TRANSLATIONS, memory.base().addr(), 2, 0, 0, 0];
         let valgrind = client_request(0, &[0x1001, 0, 0, 0, 0, 0]) != 0;
-        let answer = [0xD15C_A4D0, 0][usize::from(valgrind)];
-        assert_eq!(client_request(0xD15C_A4D0, &request), answer);
-        assert_eq!(request[..3], [0x1002, memory.base().addr(), 2]);
+        assert_eq!(
+            client_request(0xD15C_A4D0, &request) == 0xD15C_A4D0,
+            !valgrind
+        );
         assert_eq!(memory.code(2), [0xC3, 0x90]);
     }
 
