@@ -12,7 +12,8 @@
 /// `SIZE`, whose ranges are out of order, overlap, are empty, end past the `SIZE`, or start or end off a multiple of 4,
 /// or that has a byte past `BACKED` in no range, between two ranges or after the last. The case that passes makes
 /// trybuild build every case, not only check it, so that the errors that come at
-/// monomorphization show.
+/// monomorphization show. No crate outside the ISA's reads, writes, or makes a field of its state (`state_*`): the
+/// fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable.
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();

@@ -17,6 +17,9 @@ dynasmrt.workspace = true
 [dev-dependencies]
 # The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
 sim-model-bench.workspace = true
+# The compile test that no crate outside the ISA's reaches a field of its state, without the `testing` seam (a dev
+# cycle).
+sim-isa-armv8m.workspace = true
 # The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
 trybuild.workspace = true

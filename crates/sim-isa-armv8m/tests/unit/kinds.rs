@@ -1,12 +1,12 @@
 //! The kinds the fields hold, read back typed; the exception of a fault; BKPT without halting debug; the refill a
 //! charge must hold.
 
-use sim::RunEnd;
+use sim::CoreState;
 use sim::time::Cycles1;
 use sim::{AccessKind, Fault, FaultKind};
 use sim_isa_armv8m::{
     Armv8m, Armv8mConfig, CostClass, Exception, ExecutionState, InvalidStateValue, PriorityBits,
-    RefillTooLarge, StatusRegister as R, Syndrome,
+    RefillTooLarge, StatusRegister as R, Stop, Syndrome,
 };
 
 use crate::{CODE, core, raised, state_is, step};
@@ -113,15 +113,16 @@ fn a_fault_raises_its_exception() {
 }
 
 /// Without halting debug a BKPT can neither halt nor raise `DebugMonitor`, and escalates to `HardFault`, DEBUGEVT,
-/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105]: the ISA ends the run at it
-/// and raises nothing; the core model escalates (sim-model-cortex-m breakpoints.rs, L9).
+/// at its own address [DDI0553 rB.z §B13.4.1 p.322 RDVCR] [DDI0553 rB.z §B3.18 p.105]: the engine resolves the
+/// breakpoint through the ISA (`Translate::breakpoint`), which raises DEBUGEVT there, and the run stops at it.
 #[test]
 fn bkpt_without_halting_debug_ends_the_run_with_a_breakpoint() {
     let mut core = core(&[0xBE00]);
-    core.state.halting_debug = 0;
-    assert_eq!(step(&mut core), RunEnd::Breakpoint { pc: CODE });
-    assert_eq!(core.state.pc, CODE);
-    assert!(raised(&core, Exception::None));
+    core.state_mut().halting_debug = 0;
+    let stop = Stop::Exception(Exception::DebugEvent);
+    assert_eq!(step(&mut core), CoreState::Stopped { stop, pc: CODE });
+    assert_eq!(core.state().pc, CODE);
+    assert!(raised(&core, Exception::DebugEvent));
     assert!(state_is(&core, ExecutionState::Running));
 }
 

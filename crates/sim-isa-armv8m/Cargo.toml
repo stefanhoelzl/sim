@@ -15,13 +15,20 @@ dynasmrt.workspace = true
 # The block code's lists: the instructions and the cold paths, bounded by the cap, on the stack.
 arrayvec.workspace = true
 
+[features]
+# The tests' seam: the state's fields and `Armv8m::state`, until the debug interface deletes it
+# (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
+testing = []
+
 [dev-dependencies]
+# The integration tests and the ISA vectors set and read the state through the seam.
+sim-isa-armv8m = { workspace = true, features = ["testing"] }
 # The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
 sim-model-bench.workspace = true
 # The test that writing a block allocates nothing counts the allocations; the sweeps take a test per combination.
 sim-test-support.workspace = true
-# The unit tests and the ISA vectors run on the translator.
-sim-engine.workspace = true
+# The unit tests and the ISA vectors run on the translator, and reach a core's ISA value through its seam.
+sim-engine = { workspace = true, features = ["testing"] }
 # It runs them as the Cortex-M33 resolves the UNPREDICTABLE cases.
 sim-model-cortex-m.workspace = true
 # The ISA vector runner reads tests/vectors/thumb/*.json.

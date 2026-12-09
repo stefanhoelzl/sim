@@ -4,19 +4,19 @@
 //! Device memory is address bits 31:29 0b010, 0b101, 0b110, and 0b111 [DDI0553 rB.z §E2.1.101 p.1960-1961]. And the
 //! translator's fetch from an execute-never address [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29].
 
+use sim::CoreState;
 use sim::Translate;
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
-use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
-use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
 use sim_model_bench::memory::Flash;
 
-use crate::isa;
+use crate::{End, TestCore, fault_at, isa};
 
 /// A part of an access as the bus takes it: a piece a target saw, or the fault that stopped the access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,7 +271,7 @@ sim_test_support::test_routes!(
 
 /// A core whose pc is `pc`, on the chip of [`EDGES`], its flash `MOVS r0, #1` (T1, §C2.4.119), `B .` (T2, §C2.4.19),
 /// and `MOVS r0, #1` twice, so that a pc at a window's start or 6 past it runs a `MOVS`; its deadline cycle 1.
-fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
+fn core(pc: u32) -> TestCore<Edges> {
     let code = [0x2001_u16, 0xE7FE, 0x2001, 0x2001];
     let code: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     let mut bus = Bus::new(Edges { code: Flash });
@@ -280,18 +280,18 @@ fn core(pc: u32) -> Core<Armv8m, Bus<Edges>> {
             .expect("each edge target has a view")
             .copy_from_slice(&code);
     }
-    Core::new(
-        isa(),
-        Armv8mState {
-            t: 1,
-            pc,
-            ..Armv8mState::default()
-        },
-        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::new(1)),
-        bus,
-    )
+    let mut isa = isa();
+    *isa.state_mut() = Armv8mState {
+        t: 1,
+        pc,
+        ..Armv8mState::default()
+    };
+    TestCore::new(Core::new(isa, bus))
+}
+
+/// Runs `core` to its deadline, cycle 1, on a translator of its own.
+fn run(core: &mut TestCore<Edges>) -> End {
+    core.run_on(&mut Translator::new().expect("the translator builds"), 1)
 }
 
 /// A fetch at the first and the last halfwords of the execute-never ranges faults `ExecuteNever` before the route,
@@ -313,18 +313,14 @@ fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
             addr: pc,
             access: AccessKind::Fetch,
         };
-        let end = Translator::new()
-            .expect("the translator builds")
-            .run(&mut core);
-        assert_eq!(end, RunEnd::Fault { pc, fault }, "{pc:#x}");
-        assert_eq!((core.state.r[0], core.budget.now()), (0, CycleAt::ZERO));
+        let end = run(&mut core);
+        assert_eq!(end, fault_at(pc, fault), "{pc:#x}");
+        assert_eq!((core.state().r[0], core.now()), (0, CycleAt::ZERO));
     }
     for pc in [0x3FFF_FFFE, 0x6000_0000, 0x9FFF_FFFE] {
         let mut core = core(pc);
-        let end = Translator::new()
-            .expect("the translator builds")
-            .run(&mut core);
-        assert_eq!((end, core.state.r[0]), (RunEnd::BudgetSpent, 1), "{pc:#x}");
+        let end = run(&mut core);
+        assert_eq!((end, core.state().r[0]), (CoreState::Running, 1), "{pc:#x}");
     }
     let fault = Fault {
         kind: FaultKind::ExecuteNever,

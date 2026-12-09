@@ -19,13 +19,17 @@ use std::borrow::Cow;
 
 use core::num::NonZeroUsize;
 
+use core::ops::{Deref, DerefMut};
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::{Clock, CycleAt, Cycles1, Freq};
-use sim::{CycleBudget, RunEnd};
+
+use sim::time::Instant;
+use sim::{Budget, CoreState};
 use sim_engine::__private::with_arena;
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
+use sim_isa_armv8m::Stop;
 use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
@@ -447,9 +451,90 @@ fn memory(code: &[u16]) -> Bus<Memories> {
     bus
 }
 
+/// A core and the cycles it ran from the machine's start at its clock, which the cuts keep: a core holds no clock and no
+/// budget, and a run counts its cycles from its own start. It is the core, by `Deref`.
+#[derive(Debug)]
+pub(crate) struct Clocked<C: Chip> {
+    core: Core<Armv8m, Bus<C>>,
+    pub(crate) now: CycleAt,
+    pub(crate) clock: Clock,
+}
+
+impl<C: Chip> Clocked<C> {
+    /// The core of `isa` with the state `state` on `bus`, at cycle 0 at 160 MHz.
+    pub(crate) fn new(mut isa: Armv8m, state: Armv8mState, bus: Bus<C>) -> Self {
+        *isa.state_mut() = state;
+        Self {
+            core: Core::new(isa, bus),
+            now: CycleAt::ZERO,
+            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+                .expect("a clock of 160 MHz"),
+        }
+    }
+
+    /// The core's state, through the `testing` seam.
+    pub(crate) const fn state(&self) -> &Armv8mState {
+        self.core.isa().state()
+    }
+
+    /// The core's state, to set it, through the `testing` seam.
+    pub(crate) fn state_mut(&mut self) -> &mut Armv8mState {
+        self.core.isa_mut().state_mut()
+    }
+
+    /// Runs the core on `translator` until the cycle `deadline`, none past it, from the instant of the cycles it ran:
+    /// the core's state at the end, the cycles counted.
+    pub(crate) fn run(
+        &mut self,
+        translator: &mut Translator<Armv8m, C>,
+        deadline: CycleAt,
+    ) -> CoreState<Stop> {
+        let budget = Budget {
+            start: self.instant(),
+            clock: self.clock,
+            cycles: deadline - self.now,
+        };
+        let progress = translator.run(&mut self.core, budget);
+        self.now = self.now + progress.cycles;
+        progress.core
+    }
+
+    /// The instant of the cycles the core ran; past the instants' range, the last instant.
+    pub(crate) fn instant(&self) -> Instant {
+        self.clock
+            .after(Instant::from_ps(0), self.now - CycleAt::ZERO)
+            .unwrap_or(Instant::MAX)
+    }
+}
+
+/// A clone with its cycles: a clone of the core, with a fresh key.
+impl<C: Chip> Clone for Clocked<C> {
+    fn clone(&self) -> Self {
+        Self {
+            core: self.core.clone(),
+            now: self.now,
+            clock: self.clock,
+        }
+    }
+}
+
+impl<C: Chip> Deref for Clocked<C> {
+    type Target = Core<Armv8m, Bus<C>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
+}
+
+impl<C: Chip> DerefMut for Clocked<C> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.core
+    }
+}
+
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its
 /// last quarter, its ISA with the case's DSP option and block cap.
-pub(crate) fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
+pub(crate) fn core(case: &Case) -> Clocked<Memories> {
     let mut state = Armv8mState::default();
     for (r, &value) in state
         .r
@@ -469,12 +554,9 @@ pub(crate) fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     (state.control, state.ipsr) = (s.control, s.ipsr);
     (state.primask, state.basepri, state.faultmask) = (s.primask, s.basepri, s.faultmask);
     let cap = NonZeroUsize::new(case.cap).expect("a block cap of at least 1");
-    Core::new(
+    Clocked::new(
         with_block_cap(isa_with(case.dsp), cap).expect("the block cap is valid"),
         state,
-        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("a clock of 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
         memory(&case.code),
     )
 }
@@ -490,11 +572,10 @@ fn set_flags(state: &mut Armv8mState, flags: [bool; 4]) {
 /// block cap 1.
 pub(crate) fn step(
     translator: &mut Translator<Armv8m, Memories>,
-    core: &mut Core<Armv8m, Bus<Memories>>,
-) -> RunEnd {
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 1));
-    translator.run(core)
+    core: &mut Clocked<Memories>,
+) -> CoreState<Stop> {
+    let deadline = CycleAt::new(core.now.get() + 1);
+    core.run(translator, deadline)
 }
 
 /// The cycle at which the run of `case` at block cap 1 on a fresh translator leaves the program or reaches its last
@@ -509,14 +590,14 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
     let last = CODE + 2 * u32::try_from(case.code.len() - 1).expect("the code's length fits a u32");
     let mut retired = false;
     for _ in 0..WALK {
-        let from = core.state.pc;
+        let from = core.state().pc;
         let end = step(&mut translator, &mut core);
-        retired |= from == at && end == RunEnd::BudgetSpent;
-        if end != RunEnd::BudgetSpent || !(CODE..last).contains(&core.state.pc) {
+        retired |= from == at && end == CoreState::Running;
+        if end != CoreState::Running || !(CODE..last).contains(&core.state().pc) {
             break;
         }
     }
-    (core.budget.now().get(), retired)
+    (core.now.get(), retired)
 }
 
 /// A fresh translator with the test's arena.
@@ -544,23 +625,18 @@ fn differing_field(a: &Armv8mState, b: &Armv8mState) -> Option<String> {
 }
 
 /// The first difference between the core `ours` and the reference's.
-pub(crate) fn difference<C: Chip>(
-    ours: &Core<Armv8m, Bus<C>>,
-    reference: &Core<Armv8m, Bus<C>>,
-) -> Option<String> {
-    let (a, b) = (&ours.state, &reference.state);
+pub(crate) fn difference<C: Chip>(ours: &Clocked<C>, reference: &Clocked<C>) -> Option<String> {
+    let (a, b) = (ours.state(), reference.state());
     if a.pc != b.pc {
         return Some(format!("pc {:#x}, the reference's {:#x}", a.pc, b.pc));
     }
     if let Some(field) = differing_field(a, b) {
         return Some(format!("at {:#x}: {field}", a.pc));
     }
-    if ours.budget.now() != reference.budget.now() {
+    if ours.now != reference.now {
         return Some(format!(
             "at {:#x}: cycle {:?}, the reference's {:?}",
-            a.pc,
-            ours.budget.now(),
-            reference.budget.now()
+            a.pc, ours.now, reference.now
         ));
     }
     (ours.bus() != reference.bus()).then(|| format!("at {:#x}: the memory differs", a.pc))
@@ -569,22 +645,21 @@ pub(crate) fn difference<C: Chip>(
 /// Runs `core` on a fresh translator to each of `deadlines` after its now in turn, until one run ends otherwise than
 /// by the budget; a run that ends by the budget ends at or after its deadline.
 fn sliced(
-    mut core: Core<Armv8m, Bus<Memories>>,
+    mut core: Clocked<Memories>,
     deadlines: impl Iterator<Item = CycleAt>,
-) -> Result<(Core<Armv8m, Bus<Memories>>, RunEnd), String> {
+) -> Result<(Clocked<Memories>, CoreState<Stop>), String> {
     let mut translator = translator();
-    let mut end = RunEnd::BudgetSpent;
+    let mut end = CoreState::Running;
     for deadline in deadlines {
-        if core.budget.now() >= deadline {
+        if core.now >= deadline {
             continue;
         }
-        core.budget.set_deadline(deadline);
-        end = translator.run(&mut core);
-        if end != RunEnd::BudgetSpent {
+        end = core.run(&mut translator, deadline);
+        if end != CoreState::Running {
             break;
         }
-        if core.budget.now() < deadline {
-            return Err(format!("the budget isn't spent at {:?}", core.budget.now()));
+        if core.now < deadline {
+            return Err(format!("the budget isn't spent at {:?}", core.now));
         }
     }
     Ok((core, end))
@@ -612,12 +687,13 @@ pub(crate) fn stops_as_cap_1(case: &Case, cuts: Cuts) -> Result<(), String> {
     let (mut translator, mut reference) = (translator(), translator());
     let mut flags = cuts.flags.map(Rng::new);
     for deadline in cuts.deadlines() {
-        if ours.budget.now() >= deadline {
+        if ours.now >= deadline {
             continue;
         }
-        ours.budget.set_deadline(deadline);
-        theirs.budget.set_deadline(deadline);
-        let ends = (translator.run(&mut ours), reference.run(&mut theirs));
+        let ends = (
+            ours.run(&mut translator, deadline),
+            theirs.run(&mut reference, deadline),
+        );
         if ends.0 != ends.1 {
             return Err(format!(
                 "cut {deadline:?}: end {:?}, at cap 1 {:?}",
@@ -627,13 +703,13 @@ pub(crate) fn stops_as_cap_1(case: &Case, cuts: Cuts) -> Result<(), String> {
         if let Some(d) = difference(&ours, &theirs) {
             return Err(format!("cut {deadline:?}, at cap 1: {d}"));
         }
-        if ends.0 != RunEnd::BudgetSpent {
+        if ends.0 != CoreState::Running {
             break;
         }
         if let Some(rng) = &mut flags {
             let drawn = flags_of(rng.below(16));
-            set_flags(&mut ours.state, drawn);
-            set_flags(&mut theirs.state, drawn);
+            set_flags(ours.state_mut(), drawn);
+            set_flags(theirs.state_mut(), drawn);
         }
     }
     Ok(())

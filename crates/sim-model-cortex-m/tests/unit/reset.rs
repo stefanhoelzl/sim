@@ -2,8 +2,8 @@
 //! that leaves the core in lockup, stopped at instant 0.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Exception, ExecutionState};
-use sim_model_cortex_m::{Stop, StopReason};
+use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
+use sim_model_cortex_m::Stop;
 
 use crate::{BKPT, ENTRY, FLASH, Flash, STACK, at, config, core, core_on, core_with};
 
@@ -30,7 +30,7 @@ fn reset_reads_the_vector_table_at_vtor() {
     assert_eq!(core.cycles(), CycleAt::ZERO);
 }
 
-/// The core sets `DHCSR.C_DEBUGEN` from its config after reset (the note's `CortexM::new`).
+/// The core passes `DHCSR.C_DEBUGEN` from its config to reset (the note's `CortexM::new`).
 #[test]
 fn halting_debug_follows_the_config() {
     assert_eq!(core_with(&[BKPT], true).state().halting_debug, 1);
@@ -43,7 +43,8 @@ fn halting_debug_follows_the_config() {
 fn a_faulting_vector_read_locks_up_at_instant_0() {
     let mut core = core_on(Flash::table(), config(0x1000_0000, true));
     let lockup = Some(Stop {
-        reason: StopReason::Lockup,
+        reason: Reason::Lockup,
+        pc: 0xEFFF_FFFE,
         at: Instant::from_ps(0),
     });
     assert_eq!(core.stop(), lockup);
@@ -72,7 +73,8 @@ fn a_reset_vector_with_bit_0_clear_stops_at_the_first_instruction_with_invstate(
     assert_eq!(
         core.stop(),
         Some(Stop {
-            reason: StopReason::Exception(Exception::InvState),
+            reason: Reason::Exception(Exception::InvState),
+            pc: ENTRY,
             at: at(1),
         })
     );

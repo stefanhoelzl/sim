@@ -2,8 +2,8 @@
 //! debugger set, bit 0 ignored; a later BKPT halts it again; the halt and the resume take no time.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Exception, ExecutionState};
-use sim_model_cortex_m::{NotHalted, Stop, StopReason};
+use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
+use sim_model_cortex_m::{NotHalted, Stop};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, at, config, core, core_on};
 
@@ -11,9 +11,10 @@ use crate::{BKPT, ENTRY, FLASH, Flash, at, config, core, core_on};
 /// first halt at cycle 2, at ENTRY + 2.
 const TWO_HALTS: [u16; 5] = [0x2001, BKPT, 0x2002, 0x3001, BKPT];
 
-fn halted(cycles: u64) -> Stop {
+fn halted(cycles: u64, pc: u32) -> Stop {
     Stop {
-        reason: StopReason::Halted,
+        reason: Reason::Halted,
+        pc,
         at: at(cycles),
     }
 }
@@ -24,7 +25,10 @@ fn halted(cycles: u64) -> Stop {
 fn a_resume_past_a_bkpt_runs_on_to_the_next_halt() {
     let mut core = core(&TWO_HALTS);
     core.run_until(at(100));
-    assert_eq!((core.stop(), core.state().pc), (Some(halted(2)), ENTRY + 2));
+    assert_eq!(
+        (core.stop(), core.state().pc),
+        (Some(halted(2, ENTRY + 2)), ENTRY + 2)
+    );
     assert_eq!(core.resume(ENTRY + 4), Ok(()));
     assert_eq!(core.stop(), None);
     assert_eq!(core.state().pc, ENTRY + 4);
@@ -34,7 +38,10 @@ fn a_resume_past_a_bkpt_runs_on_to_the_next_halt() {
     );
     assert_eq!(core.cycles(), CycleAt::new(2));
     assert_eq!(core.run_until(at(100)), at(100));
-    assert_eq!((core.stop(), core.state().pc), (Some(halted(5)), ENTRY + 8));
+    assert_eq!(
+        (core.stop(), core.state().pc),
+        (Some(halted(5, ENTRY + 8)), ENTRY + 8)
+    );
     assert_eq!(core.state().r[0], 3);
 }
 
@@ -46,7 +53,7 @@ fn bit_0_of_the_return_address_is_ignored() {
     assert_eq!(core.resume((ENTRY + 4) | 1), Ok(()));
     assert_eq!((core.state().pc, core.state().t), (ENTRY + 4, 1));
     core.run_until(at(100));
-    assert_eq!(core.stop(), Some(halted(5)));
+    assert_eq!(core.stop(), Some(halted(5, ENTRY + 8)));
 }
 
 /// Resuming at the BKPT itself halts at it again, one BKPT later.
@@ -56,7 +63,10 @@ fn a_resume_at_the_bkpt_halts_again() {
     core.run_until(at(100));
     assert_eq!(core.resume(ENTRY + 2), Ok(()));
     core.run_until(at(100));
-    assert_eq!((core.stop(), core.state().pc), (Some(halted(3)), ENTRY + 2));
+    assert_eq!(
+        (core.stop(), core.state().pc),
+        (Some(halted(3, ENTRY + 2)), ENTRY + 2)
+    );
 }
 
 /// Only a halted core leaves Debug state: a running core, one stopped by an exception, and a locked-up one say so
@@ -70,7 +80,8 @@ fn a_core_that_is_not_halted_does_not_resume() {
     let mut svc = core(&[0xDF00, BKPT]); // svc #0; bkpt
     svc.run_until(at(100));
     let stop = Some(Stop {
-        reason: StopReason::Exception(Exception::Svc),
+        reason: Reason::Exception(Exception::Svc),
+        pc: ENTRY + 2,
         at: at(1),
     });
     assert_eq!(svc.resume(ENTRY + 2), Err(NotHalted(stop)));
@@ -78,7 +89,8 @@ fn a_core_that_is_not_halted_does_not_resume() {
 
     let mut locked = core_on(Flash::table(), config(0x1000_0000, true));
     let lockup = Some(Stop {
-        reason: StopReason::Lockup,
+        reason: Reason::Lockup,
+        pc: 0xEFFF_FFFE,
         at: Instant::from_ps(0),
     });
     assert_eq!(locked.resume(FLASH), Err(NotHalted(lockup)));

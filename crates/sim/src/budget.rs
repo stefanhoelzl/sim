@@ -1,61 +1,40 @@
-//! The cycle budget of a run: the core's now and the deadline the run ends at.
+//! A run of a core: the [`Budget`] it may spend and the [`Progress`] it reports
+//! (specs/planned/exceptions/run-interface.md).
 
-use crate::time::{CycleAt, CycleCount};
+use crate::time::{Clock, CycleCount, Instant};
 
-/// A core's now and its deadline. An instruction starts only while `now()` is before the deadline, and always
-/// finishes, so a run ends at the first instruction boundary at or after the deadline.
-///
-/// ```
-/// use sim::CycleBudget;
-/// use sim::time::{CycleAt, CycleCount};
-///
-/// let mut budget = CycleBudget::new(CycleAt::new(10));
-/// budget.charge(CycleCount::new(12));
-/// assert_eq!(budget.now(), CycleAt::new(12));
-/// budget.set_deadline(CycleAt::new(20));
-/// assert_eq!(budget.now(), CycleAt::new(12));
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CycleBudget {
-    now: CycleAt,
-    deadline: CycleAt,
+/// What a run of a core may spend: its cycles from its start instant at its clock. The start and the clock serve only
+/// the instants of its accesses; the run counts its cycles from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Budget {
+    /// The instant of the run's first cycle.
+    pub start: Instant,
+    /// The core's clock, constant within the run.
+    pub clock: Clock,
+    /// The cycles the run may spend: an instruction starts only before they are spent, and always finishes.
+    pub cycles: CycleCount,
 }
 
-impl CycleBudget {
-    /// The budget at the core's start, cycle 0, that ends at `deadline`.
-    #[must_use]
-    pub const fn new(deadline: CycleAt) -> Self {
-        Self {
-            now: CycleAt::ZERO,
-            deadline,
-        }
-    }
+/// What a run spent, and the core's state after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Progress<S> {
+    /// The cycles the code spent: at least the budget's, by the rest of the last instruction, where the core runs on;
+    /// what it ran, where it stopped.
+    pub cycles: CycleCount,
+    /// The core's state after the run.
+    pub core: CoreState<S>,
+}
 
-    /// The core's now: the cycle of the last instruction boundary.
-    #[must_use]
-    pub const fn now(&self) -> CycleAt {
-        self.now
-    }
-
-    /// The deadline of the run.
-    #[must_use]
-    pub const fn deadline(&self) -> CycleAt {
-        self.deadline
-    }
-
-    /// Whether an instruction may start: `now()` is before the deadline.
-    #[must_use]
-    pub fn has_time(&self) -> bool {
-        self.now < self.deadline
-    }
-
-    /// Moves now on by `cycles`.
-    pub fn charge(&mut self, cycles: CycleCount) {
-        self.now = self.now + cycles;
-    }
-
-    /// Sets the deadline of the next run; now stays.
-    pub fn set_deadline(&mut self, deadline: CycleAt) {
-        self.deadline = deadline;
-    }
+/// The core's state after a run, `S` the ISA's stop reasons ([`Translate::Stop`](crate::Translate::Stop)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CoreState<S> {
+    /// It runs on: the run spent its budget, also where the core sleeps.
+    Running,
+    /// It stopped, and runs no instruction until it is resumed.
+    Stopped {
+        /// Why.
+        stop: S,
+        /// The pc where the run ended.
+        pc: u32,
+    },
 }

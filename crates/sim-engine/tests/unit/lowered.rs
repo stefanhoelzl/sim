@@ -8,15 +8,15 @@
 //! [`Lying`], whose target's functions answer a constant, so that a value read tells a served read. The encodings
 //! follow DDI0553 rB.z, each at its instruction.
 
+use crate::End;
+use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, MemoryView, Shape, Target};
-use sim::time::CycleAt;
-use sim::{CycleBudget, RunEnd};
 use sim_engine::__private::{blocks, marked, stats};
-use sim_engine::{Core, Translator};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The base of each test chip's one target.
 const BASE: u32 = 0x2000_0000;
@@ -50,7 +50,7 @@ impl<M: MemoryView + Clone + core::fmt::Debug + Default + PartialEq + 'static> C
 }
 
 /// A core of `One<M>` with `STRH r1, [r2]; BKPT` at 0x800 and a `BKPT` at 0x100.
-fn core<M>() -> Core<Armv8m, Bus<One<M>>>
+fn core<M>() -> Timed<One<M>>
 where
     One<M>: Chip<State = M>,
     M: Default,
@@ -59,7 +59,7 @@ where
 }
 
 /// A core of `One<M>` with each halfword of `code` at its offset.
-fn with_code<M>(code: &[(usize, u16)]) -> Core<Armv8m, Bus<One<M>>>
+fn with_code<M>(code: &[(usize, u16)]) -> Timed<One<M>>
 where
     One<M>: Chip<State = M>,
     M: Default,
@@ -69,14 +69,12 @@ where
     for &(at, halfword) in code {
         bytes[at..at + 2].copy_from_slice(&halfword.to_le_bytes());
     }
-    Core::new(
+    crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     )
 }
@@ -84,16 +82,15 @@ where
 /// Runs `core` from `pc` on `translator` to its end, a store of 0xBE00 at `store` on the way.
 fn run<C: Chip>(
     translator: &mut Translator<Armv8m, C>,
-    core: &mut Core<Armv8m, Bus<C>>,
+    core: &mut Timed<C>,
     pc: u32,
     store: u32,
-) -> RunEnd {
-    core.state.pc = pc;
-    core.state.r[1] = u32::from(BKPT);
-    core.state.r[2] = store;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 1_000));
-    translator.run(core)
+) -> End {
+    core.jump(pc);
+    core.state_mut().r[1] = u32::from(BKPT);
+    core.state_mut().r[2] = store;
+    let deadline = core.now().get() + 1_000;
+    crate::run(translator, core, deadline)
 }
 
 /// The first translation from the RAM lowers its limit: one flush. A translation below it lowers it again: a second,
@@ -103,13 +100,10 @@ fn a_translation_below_the_limit_lowers_it_once_and_drops_the_blocks_before() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core::<Memory>();
     let end = run(&mut translator, &mut core, BASE + 0x800, BASE + 0x400);
-    assert_eq!(
-        (end, stats(&translator).flushes),
-        (RunEnd::Breakpoint { pc: BASE + 0x802 }, 1)
-    );
+    assert_eq!((end, stats(&translator).flushes), (bkpt(BASE + 0x802), 1));
     assert_eq!(
         run(&mut translator, &mut core, BASE + 0x100, 0),
-        RunEnd::Breakpoint { pc: BASE + 0x100 }
+        bkpt(BASE + 0x100)
     );
     assert_eq!(stats(&translator).flushes, 2);
     assert!(
@@ -136,7 +130,7 @@ fn a_second_translator_s_lowering_reaches_the_first() {
     assert!(marked(&core, BASE + 0x100));
     let flushes = stats(&first).flushes;
     let end = run(&mut first, &mut core, BASE + 0x800, BASE + 0x100);
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 0x802 });
+    assert_eq!(end, bkpt(BASE + 0x802));
     assert!(
         !marked(&core, BASE + 0x100),
         "the store into translated code changed the code"
@@ -180,7 +174,7 @@ where
         "the store below changed no code"
     );
     let end = run(&mut translator, &mut core, BASE + 0x800, BASE + 0x100);
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 0x802 });
+    assert_eq!(end, bkpt(BASE + 0x802));
     assert!(
         !marked(&core, BASE + 0x100),
         "the store at the limit changed the code"
@@ -213,10 +207,10 @@ fn a_lowering_inside_the_chain_leaves_its_exit_unpatched_and_the_run_goes_on() {
     let ran = |translator: &Translator<Armv8m, One<Memory>>| {
         (stats(translator).flushes, stats(translator).patches)
     };
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 0x100 });
+    assert_eq!(end, bkpt(BASE + 0x100));
     assert_eq!(ran(&translator), (2, 0));
     let end = run(&mut translator, &mut core, BASE + 0x800, 0);
-    assert_eq!(end, RunEnd::Breakpoint { pc: BASE + 0x100 });
+    assert_eq!(end, bkpt(BASE + 0x100));
     assert_eq!(ran(&translator), (2, 1));
 }
 
@@ -249,22 +243,20 @@ fn reads_to_the_end<M: MemoryView + 'static>(len: u32) {
     }
     let end = len as usize;
     bytes[end - 4..end].copy_from_slice(&[0x44, 0x33, 0x22, 0x11]);
-    let mut core = Core::new(
+    let mut core = crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     );
-    core.state.r[0] = BASE;
-    core.state.r[4] = BASE + len - 2;
-    core.state.r[6] = BASE + len - 1;
+    core.state_mut().r[0] = BASE;
+    core.state_mut().r[4] = BASE + len - 2;
+    core.state_mut().r[6] = BASE + len - 1;
     let ran = run(&mut translator, &mut core, BASE, BASE + len - 4);
-    assert_eq!(ran, RunEnd::Breakpoint { pc: BASE + 8 }, "{len:#x}");
-    let state = &core.state;
+    assert_eq!(ran, bkpt(BASE + 8), "{len:#x}");
+    let state = core.state();
     assert_eq!(
         (state.r[1], state.r[3], state.r[5], state.r[7]),
         (0x1122_3344, 0x1122, 0x11, 0x8823_6811),

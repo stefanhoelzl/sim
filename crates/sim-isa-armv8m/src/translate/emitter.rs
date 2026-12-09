@@ -593,7 +593,7 @@ impl<'o> Emitter<'o> {
         self.ended = true;
     }
 
-    /// The breakpoint at the instruction, which ends the run for the core model to resolve: the state as before it,
+    /// The breakpoint at the instruction, which the engine resolves by `Translate::breakpoint`: the state as before it,
     /// the instruction's cycles charged [DDI0553 rB.z §C2.4.25 p.579].
     pub(crate) fn breakpoint(&mut self) {
         let itstate = self.itstate.bits();
@@ -603,15 +603,27 @@ impl<'o> Emitter<'o> {
         self.ended = true;
     }
 
-    /// Stops the run at the next instruction (today's `End::Sync`): the flags and the advanced ITSTATE in their
-    /// words, the instruction's cycles charged, and `RunEnd::Sync` at the next pc, through the raise exit, which
-    /// writes no exception: the instructions that can unmask an interrupt or change what the core runs, and SVC,
-    /// which writes its own.
+    /// Leaves for the engine at the next instruction, the state changed without an exception: the flags and the
+    /// advanced ITSTATE in their words, the instruction's cycles charged, through the exit of a changed state, where the
+    /// engine asks where the core goes on: the instructions that can unmask an interrupt or change whether the core
+    /// runs.
     pub(crate) fn stop(&mut self) {
+        self.leave_after(Raise::State);
+    }
+
+    /// Raises the exception the instruction wrote into the state at the next instruction, as [`Emitter::stop`] leaves
+    /// otherwise: SVC [DDI0553 rB.z §C1.3.7 p.465].
+    pub(crate) fn raise_after(&mut self) {
+        self.leave_after(Raise::Exception);
+    }
+
+    /// Leaves by the raise exit `exit` at the next instruction: the flags and the advanced ITSTATE in their words, the
+    /// instruction's cycles charged.
+    fn leave_after(&mut self, exit: fn(u32) -> Raise) {
         let itstate = self.itstate.advance().bits();
         self.leave(itstate);
         let (next, cycles) = (self.site.next, self.cycles(false));
-        self.out.exit_raise(Raise::Exception(next), cycles);
+        self.out.exit_raise(exit(next), cycles);
         self.ended = true;
     }
 

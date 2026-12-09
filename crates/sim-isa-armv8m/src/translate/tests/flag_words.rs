@@ -7,8 +7,8 @@ use std::path::Path;
 
 use dynasmrt::{DynasmApi as _, dynasm};
 use sim::memory::{Bus, Chip, Target};
-use sim::time::{Clock, CycleAt, Freq};
-use sim::{CycleBudget, RunEnd};
+use sim::time::{Clock, CycleCount, Freq, Instant};
+use sim::{Budget, CoreState};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
@@ -19,7 +19,7 @@ use super::{
 };
 use crate::__private::with_block_cap;
 use crate::translate::decode;
-use crate::{Armv8m, Armv8mState};
+use crate::{Armv8m, Armv8mState, Stop};
 
 /// `B .` (T2, §C2.4.19).
 const B_SELF: u16 = 0xE7FE;
@@ -321,14 +321,7 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
     bus.view_mut(RAM)
         .expect("the RAM window has a view")
         .fill(0x81);
-    Core::new(
-        capped(1),
-        Armv8mState::default(),
-        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        bus,
-    )
+    Core::new(capped(1), bus)
 }
 
 /// Runs the sample at `pc` on `core` at ITSTATE `itstate` from the flag words `flags`, R0 to R12 from `base` on and the
@@ -338,7 +331,7 @@ fn run_sample(
     core: &mut Core<Armv8m, Bus<Samples>>,
     ((pc, itstate), (base, exclusive)): ((u32, u8), (u32, u32)),
     flags: [u32; 6],
-) -> (RunEnd, Armv8mState, [u32; 6]) {
+) -> (CoreState<Stop>, Armv8mState, [u32; 6]) {
     let mut state = Armv8mState {
         r: core::array::from_fn(|k| {
             base + 0x40 * u32::try_from(k).expect("a register index that fits u32")
@@ -355,11 +348,15 @@ fn run_sample(
     for (word, flag) in words(&mut state).into_iter().zip(flags) {
         *word = flag;
     }
-    core.state = state;
-    core.budget = CycleBudget::new(CycleAt::ZERO);
-    core.budget.set_deadline(CycleAt::new(1));
-    let end = translator.run(core);
-    let mut state = core.state;
+    *core.isa_mut().state_mut() = state;
+    let budget = Budget {
+        start: Instant::from_ps(0),
+        clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+            .expect("a clock at 160 MHz"),
+        cycles: CycleCount::new(1),
+    };
+    let end = translator.run(core, budget).core;
+    let mut state = core.isa().state;
     let after = words(&mut state).map(core::mem::take);
     (end, state, after)
 }

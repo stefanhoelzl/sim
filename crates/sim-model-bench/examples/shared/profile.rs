@@ -30,7 +30,7 @@ use sim_model_bench::cpu_only::{TestMachine, machine};
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::CortexM;
 
-use crate::halt::halted_at;
+use crate::halt::{halted_at, resume_past};
 use crate::results::write_results;
 
 /// The bound of each run: far beyond any benchmark.
@@ -123,8 +123,7 @@ fn run<M: TestMachine>(core: &mut CortexM<M>) -> Result<Ran, String> {
                 });
             }
         }
-        core.resume(core.state().pc + 2)
-            .map_err(|e| e.to_string())?;
+        resume_past(core)?;
         if at == Some(1) {
             window(core);
         } else {

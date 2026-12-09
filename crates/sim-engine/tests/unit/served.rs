@@ -6,14 +6,15 @@
 //!
 //! The encodings follow DDI0553 rB.z, each at its form.
 
+use crate::{End, Timed, bkpt};
+use sim::CoreState;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::CycleAt;
-use sim::{AccessKind, CycleBudget, Fault, FaultKind, RunEnd};
-use sim_engine::{Core, Translator};
+use sim::{AccessKind, Fault, FaultKind};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The flash of the code.
 const CODE: u32 = 0x0800_0000;
@@ -66,7 +67,7 @@ impl Chip for Lying {
 const PROGRAM: [u16; 4] = [0x6811, 0xBE00, 0x6011, 0xBE00];
 
 /// A core of the test chip, every byte of its targets `0x11`.
-fn core() -> Core<Armv8m, Bus<Lying>> {
+fn core() -> Timed<Lying> {
     let mut bus = Bus::new(());
     for target in Lying::TARGETS {
         bus.view_mut(target.base)
@@ -77,14 +78,12 @@ fn core() -> Core<Armv8m, Bus<Lying>> {
     for (at, halfword) in PROGRAM.iter().enumerate() {
         code[2 * at..2 * at + 2].copy_from_slice(&halfword.to_le_bytes());
     }
-    Core::new(
+    crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     )
 }
@@ -92,27 +91,24 @@ fn core() -> Core<Armv8m, Bus<Lying>> {
 /// Runs the load (`store` false) or the store of `value` at `addr` on `core`: its end and r1.
 fn access(
     translator: &mut Translator<Armv8m, Lying>,
-    core: &mut Core<Armv8m, Bus<Lying>>,
+    core: &mut Timed<Lying>,
     (store, addr, value): (bool, u32, u32),
-) -> (RunEnd, u32) {
-    core.state.pc = CODE + if store { 4 } else { 0 };
-    core.state.r[1] = value;
-    core.state.r[2] = addr;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-    (translator.run(core), core.state.r[1])
+) -> (End, u32) {
+    core.jump(CODE + if store { 4 } else { 0 });
+    core.state_mut().r[1] = value;
+    core.state_mut().r[2] = addr;
+    let deadline = core.now().get() + 100;
+    (crate::run(translator, core, deadline), core.state().r[1])
 }
 
 /// The fault of a read at `addr`, its `kind`.
-const fn read_fault(kind: FaultKind, addr: u32) -> RunEnd {
-    RunEnd::Fault {
-        pc: CODE,
-        fault: Fault {
-            kind,
-            addr,
-            access: AccessKind::Read,
-        },
-    }
+const fn read_fault(kind: FaultKind, addr: u32) -> End {
+    let fault = Fault {
+        kind,
+        addr,
+        access: AccessKind::Read,
+    };
+    crate::faulted(CODE, fault)
 }
 
 /// A load the code serves reads the bytes; one it doesn't reads the target's answer, or faults: the memory and the
@@ -122,7 +118,7 @@ const fn read_fault(kind: FaultKind, addr: u32) -> RunEnd {
 fn a_served_load_reads_the_bytes_and_a_missed_one_the_target() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core();
-    let breakpoint = RunEnd::Breakpoint { pc: CODE + 2 };
+    let breakpoint = bkpt(CODE + 2);
     let cases = [
         (MEMORY + 0x10, (breakpoint, 0x1111_1111)),
         (NORMAL + 4, (breakpoint, 0x1111_1111)),
@@ -158,7 +154,7 @@ fn a_served_store_writes_the_bytes_and_a_missed_one_the_target() {
         (DEVICE + 12, true),
         (DEVICE + 4, false),
     ] {
-        let breakpoint = RunEnd::Breakpoint { pc: CODE + 6 };
+        let breakpoint = bkpt(CODE + 6);
         assert_eq!(
             access(&mut translator, &mut core, (true, addr, 0x2233_4455)).0,
             breakpoint
@@ -181,7 +177,7 @@ fn a_served_store_writes_the_bytes_and_a_missed_one_the_target() {
 }
 
 /// Every byte of the targets of `core` but the flash's set to `byte`, through the bus, outside a run.
-fn fill(core: &mut Core<Armv8m, Bus<Lying>>, byte: u8) {
+fn fill(core: &mut Timed<Lying>, byte: u8) {
     for base in [MEMORY, NORMAL, DEVICE] {
         core.bus_mut()
             .view_mut(base)
@@ -191,7 +187,7 @@ fn fill(core: &mut Core<Armv8m, Bus<Lying>>, byte: u8) {
 }
 
 /// The word at `addr` of `core`'s target at `base`.
-fn word_at(core: &Core<Armv8m, Bus<Lying>>, base: u32, addr: u32) -> u32 {
+fn word_at(core: &Timed<Lying>, base: u32, addr: u32) -> u32 {
     let bytes = core.bus().view(base).expect("the target has bytes");
     let at = (addr - base) as usize;
     u32::from_le_bytes(
@@ -205,7 +201,7 @@ fn word_at(core: &Core<Armv8m, Bus<Lying>>, base: u32, addr: u32) -> u32 {
 /// writes `core`'s bytes.
 fn serves(
     translator: &mut Translator<Armv8m, Lying>,
-    core: &mut Core<Armv8m, Bus<Lying>>,
+    core: &mut Timed<Lying>,
     (byte, value): (u8, u32),
 ) {
     let read = u32::from_ne_bytes([byte; 4]);
@@ -214,10 +210,10 @@ fn serves(
         (NORMAL, NORMAL + 4),
         (DEVICE, DEVICE + 8),
     ] {
-        let breakpoint = RunEnd::Breakpoint { pc: CODE + 2 };
+        let breakpoint = bkpt(CODE + 2);
         let load = access(translator, core, (false, addr, 0));
         assert_eq!(load, (breakpoint, read), "{addr:#x}");
-        let breakpoint = RunEnd::Breakpoint { pc: CODE + 6 };
+        let breakpoint = bkpt(CODE + 6);
         let store = access(translator, core, (true, addr, value));
         assert_eq!(store.0, breakpoint, "{addr:#x}");
         assert_eq!(word_at(core, base, addr), value, "{addr:#x}");
@@ -266,18 +262,24 @@ fn the_steady_state_of_accesses_through_the_routines_allocates_nothing() {
     for (at, halfword) in ROUTINE_LOOP.iter().enumerate() {
         flash[8 + 2 * at..10 + 2 * at].copy_from_slice(&halfword.to_le_bytes());
     }
-    core.state.pc = CODE + 8;
-    (core.state.r[2], core.state.r[3], core.state.r[5]) = (NORMAL + 4, NORMAL + 8, DEVICE + 8);
-    core.budget.set_deadline(CycleAt::new(10_000));
-    assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-    core.budget.set_deadline(CycleAt::new(1_000_000));
-    let mut end = None;
-    let counted = sim_test_support::allocations(|| end = Some(translator.run(&mut core)));
-    assert_eq!(end, Some(RunEnd::BudgetSpent));
+    core.jump(CODE + 8);
+    let regs = &mut core.state_mut().r;
+    (regs[2], regs[3], regs[5]) = (NORMAL + 4, NORMAL + 8, DEVICE + 8);
+    let deadline = 10_000;
     assert_eq!(
-        (core.state.r[1], core.state.r[4]),
+        crate::run(&mut translator, &mut core, deadline),
+        CoreState::Running
+    );
+    let deadline = 1_000_000;
+    let mut end = None;
+    let counted = sim_test_support::allocations(|| {
+        end = Some(crate::run(&mut translator, &mut core, deadline));
+    });
+    assert_eq!(end, Some(CoreState::Running));
+    assert_eq!(
+        (core.state().r[1], core.state().r[4]),
         (0x1111_1111, 0x1111_1111)
     );
-    assert!(core.state.r[0] > 2_000, "{}", core.state.r[0]);
+    assert!(core.state().r[0] > 2_000, "{}", core.state().r[0]);
     assert_eq!(counted, 0);
 }

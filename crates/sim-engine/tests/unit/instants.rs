@@ -5,15 +5,15 @@
 //! `cost`) at 160 MHz, 6 250 ps a cycle. At the extremes of the clocks and the cycle line, with every class 1 cycle,
 //! each instant is the edge of its cycle (instant.md, "Tests that decide done").
 
+use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
-use sim::{CycleBudget, RunEnd};
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, CostClass, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{B_SELF, CODE, RAM, isa, run};
+use crate::{B_SELF, CODE, RAM, Timed, isa, run};
 
 /// The recording target's base, beside the flash and the RAM.
 const DEVICE: u32 = 0x4000_0000;
@@ -142,26 +142,20 @@ fn chip(code: &[u16]) -> Bus<Chip> {
 }
 
 /// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the ISA `isa`.
-fn core_with(code: &[u16], isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
-    let mut state = Armv8mState {
-        t: 1,
-        pc: CODE,
-        sp: RAM + CHIP_RAM,
-        ..Armv8mState::default()
-    };
+fn core_with(code: &[u16], mut isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
+    let state = isa.state_mut();
+    (state.t, state.pc, state.sp) = (1, CODE, RAM + CHIP_RAM);
     state.r[2] = DEVICE;
-    Core::new(
-        isa,
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        chip(code),
-    )
+    Core::new(isa, chip(code))
 }
 
 fn core(code: &[u16]) -> Core<Armv8m, Bus<Chip>> {
     core_with(code, isa(48))
+}
+
+/// [`core`] with its cycles.
+fn timed(code: &[u16]) -> Timed<Chip> {
+    Timed::new(core(code))
 }
 
 /// What the recorder saw: each access's offset, width, and instant in ps.
@@ -187,7 +181,7 @@ const EXPECTED: [(u32, Width, u64); 3] = [
 #[test]
 fn each_slow_access_reaches_its_target_at_its_instruction_s_first_edge() {
     let mut translator = Translator::new().expect("the translator builds");
-    let mut core = core(&PROGRAM);
+    let mut core = timed(&PROGRAM);
     run(&mut translator, &mut core, 200);
     assert_eq!(seen(&core), EXPECTED);
 }
@@ -196,14 +190,11 @@ fn each_slow_access_reaches_its_target_at_its_instruction_s_first_edge() {
 #[test]
 fn a_run_entered_at_a_boundary_gives_the_same_instants() {
     let mut translator = Translator::new().expect("the translator builds");
-    let mut whole = core(&PROGRAM);
+    let mut whole = timed(&PROGRAM);
     run(&mut translator, &mut whole, 200);
-    let mut split = core(&PROGRAM);
+    let mut split = timed(&PROGRAM);
     run(&mut translator, &mut split, 2);
-    assert_eq!(
-        (split.budget.now(), split.state.pc),
-        (CycleAt::new(4), CODE + 4)
-    );
+    assert_eq!((split.now(), split.state().pc), (CycleAt::new(4), CODE + 4));
     run(&mut translator, &mut split, 200);
     assert_eq!(seen(&split), EXPECTED);
 }
@@ -211,7 +202,7 @@ fn a_run_entered_at_a_boundary_gives_the_same_instants() {
 #[test]
 fn a_run_split_at_every_cycle_gives_the_same_instants() {
     let mut translator = Translator::new().expect("the translator builds");
-    let mut core = core(&PROGRAM);
+    let mut core = timed(&PROGRAM);
     for deadline in 1..=200 {
         run(&mut translator, &mut core, deadline);
     }
@@ -222,7 +213,7 @@ fn a_run_split_at_every_cycle_gives_the_same_instants() {
 #[test]
 fn every_access_of_one_stm_has_the_same_instant() {
     let mut translator = Translator::new().expect("the translator builds");
-    let mut core = core(&[0x2001, 0xC20B, B_SELF]);
+    let mut core = timed(&[0x2001, 0xC20B, B_SELF]);
     run(&mut translator, &mut core, 200);
     assert_eq!(
         seen(&core),
@@ -249,7 +240,7 @@ fn a_block_whose_cycles_saturate_gives_the_instant_of_the_saturated_count() {
     let isa = Armv8m::new(config, cost).expect("the ISA takes the configuration");
     let mut translator = Translator::new().expect("the translator builds");
     // MOVS r0, #1; LDR r1, [r2]; B .
-    let mut core = core_with(&[0x2001, 0x6811, B_SELF], isa);
+    let mut core = Timed::new(core_with(&[0x2001, 0x6811, B_SELF], isa));
     run(&mut translator, &mut core, 1 << 26);
     let saturated = (1 << 23) - 1;
     assert_eq!(seen(&core), [(0, Width::W32, saturated * PERIOD)]);
@@ -303,12 +294,12 @@ fn check_extremes(hz: u64, slice: u64) {
         };
         let want: Vec<u64> = BRANCHED_ACCESSES.into_iter().map_while(edge).collect();
         let mut translator = Translator::new().expect("the translator builds");
-        let mut core = core_with(&BRANCHED, isa_of_ones());
-        core.clock = clock;
-        core.budget.charge(CycleCount::new(start));
+        let mut core = Timed::new(core_with(&BRANCHED, isa_of_ones()));
+        // The run starts at the instant of the cycle `start`, saturating: the core holds no cycle count.
+        (core.clock, core.now) = (clock, start);
         for _ in 0..20 {
-            let now = core.budget.now().get();
-            if run(&mut translator, &mut core, now.saturating_add(slice)) != RunEnd::BudgetSpent {
+            let now = core.now().get();
+            if run(&mut translator, &mut core, now.saturating_add(slice)) != CoreState::Running {
                 break;
             }
         }
@@ -329,3 +320,36 @@ sim_test_support::test_each!(check_extremes; [
     slices_of_200 = 200,
     to_the_end = u64::MAX,
 ]);
+
+/// A run that starts at an instant other than 0 gives each access its instant from that start: [`PROGRAM`]'s accesses
+/// at cycles 1, 4, and 9 after a start of 1 000 000 ps; and in a run cut after the `LDR`, at cycle 4, the next run
+/// starts at the instant of those cycles and gives the same instants.
+#[test]
+fn a_run_started_at_a_later_instant_gives_each_access_its_instant_from_that_start() {
+    use sim::time::Instant;
+    use sim::{Budget, CoreState};
+
+    let start = Instant::from_ps(1_000_000);
+    let clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+        .expect("a clock at 160 MHz");
+    let budget = |start, cycles| Budget {
+        start,
+        clock,
+        cycles: CycleCount::new(cycles),
+    };
+    let want = EXPECTED.map(|(offset, width, ps)| (offset, width, ps + 1_000_000));
+    let mut translator = Translator::new().expect("the translator builds");
+    let mut whole = core(&PROGRAM);
+    let ran = translator.run(&mut whole, budget(start, 200));
+    assert_eq!(ran.core, CoreState::Running);
+    assert_eq!(seen(&whole), want);
+    let mut split = core(&PROGRAM);
+    let first = translator.run(&mut split, budget(start, 2));
+    assert_eq!(first.cycles, CycleCount::new(4));
+    let later = clock
+        .after(start, first.cycles)
+        .expect("an instant of the line");
+    assert_eq!(later, Instant::from_ps(1_000_000 + 4 * PERIOD));
+    translator.run(&mut split, budget(later, 200));
+    assert_eq!(seen(&split), want);
+}

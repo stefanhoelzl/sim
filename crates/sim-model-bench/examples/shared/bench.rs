@@ -16,7 +16,7 @@ use sim::time::Instant;
 use sim_model_bench::cpu_only::{TestMachine, machine};
 use sim_model_cortex_m::CortexM;
 
-use crate::halt::halted_at;
+use crate::halt::{halted_at, resume_past};
 use crate::results::write_results;
 
 /// The bound of the whole run: far beyond any benchmark; the harness's timeout ends a run that hangs.
@@ -73,8 +73,7 @@ fn bench<M: TestMachine>(path: &str) -> Result<bool, String> {
             }
         }
         harness.stopped(byte)?;
-        core.resume(core.state().pc + 2)
-            .map_err(|e| e.to_string())?;
+        resume_past(&mut core)?;
     }
 }
 

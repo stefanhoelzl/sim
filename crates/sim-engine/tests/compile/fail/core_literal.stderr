@@ -1,21 +1,19 @@
 error: cannot construct `Core<_, _>` with struct literal syntax due to private fields
-  --> tests/compile/fail/core_literal.rs:19:17
+  --> tests/compile/fail/core_literal.rs:18:17
    |
-19 |     let _core = Core {
+18 |     let _core = Core {
    |                 ^^^^
-...
-24 |         bus: Bus::<Rom>::new(Flash),
+19 |         isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+   |         --------------------------------------------------- private field
+20 |         bus: Bus::<Rom>::new(Flash),
    |         --------------------------- private field
    |
    = note: ...and other private field `code` that was not provided
 help: you might have meant to use the `new` associated function
    |
-19 -     let _core = Core {
-20 -         isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
-21 -         state: Armv8mState::default(),
-22 -         clock: Clock::new(Freq::from_hz(1).unwrap()).unwrap(),
-23 -         budget: CycleBudget::new(CycleAt::ZERO),
-24 -         bus: Bus::<Rom>::new(Flash),
-25 -     };
-19 +     let _core = Core::new(_, _, _, _, _);
+18 -     let _core = Core {
+19 -         isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+20 -         bus: Bus::<Rom>::new(Flash),
+21 -     };
+18 +     let _core = Core::new(_, _);
    |

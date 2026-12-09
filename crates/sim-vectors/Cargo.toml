@@ -23,8 +23,10 @@ sim-vectors-format.workspace = true
 sim-model-bench.workspace = true
 # The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
-# The test of the generator's own rules runs the instructions on the translator.
-sim-engine.workspace = true
+# The test of the generator's own rules runs the instructions on the translator, and sets and reads the state of the
+# core's ISA value through the seams.
+sim-engine = { workspace = true, features = ["testing"] }
+sim-isa-armv8m = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

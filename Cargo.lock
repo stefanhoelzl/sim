@@ -264,6 +264,7 @@ version = "0.0.0"
 dependencies = [
  "dynasmrt",
  "object",
+ "sim-isa-armv8m",
  "sim-macros",
  "sim-model-bench",
  "sim-test-support",
@@ -275,10 +276,12 @@ dependencies = [
 name = "sim-engine"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "dynasmrt",
  "libc",
  "memmap2",
  "sim",
+ "sim-engine",
  "sim-isa-armv8m",
  "sim-model-bench",
  "sim-model-cortex-m",
@@ -297,6 +300,7 @@ dependencies = [
  "serde_json",
  "sim",
  "sim-engine",
+ "sim-isa-armv8m",
  "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
@@ -337,6 +341,7 @@ dependencies = [
  "sim-engine",
  "sim-isa-armv8m",
  "sim-model-bench",
+ "sim-model-cortex-m",
  "sim-test-support",
  "thiserror",
 ]

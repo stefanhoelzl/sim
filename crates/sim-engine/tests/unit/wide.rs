@@ -5,19 +5,18 @@
 //! is code.rs's, on the ROM); and two chips of different layouts run in turns on translators of their own. What a target sees is
 //! `Wide`'s, which runs no code; these tests read the values loaded and the bytes stored.
 
+use crate::{Timed, bkpt, faulted};
+use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::CycleAt;
 use sim::{AccessKind, Fault, FaultKind};
-use sim::{CycleBudget, RunEnd};
-use sim_engine::__private::{marked, stats, write};
-use sim_engine::Core;
+use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 use sim_test_support::wide::{WINDOWS, byte};
 
-use crate::{clock, isa, run};
+use crate::{isa, run};
 
 sim_test_support::wide_code_chip!();
 
@@ -33,7 +32,7 @@ fn value(index: usize, offset: u32, width: Width) -> u32 {
 }
 
 /// A core at 0 of the chip `WideCode` whose target 0 holds [`PROGRAM`], r0 and r2 at `load` and `store`.
-fn core(load: u32, store: u32) -> Core<Armv8m, Bus<WideCode>> {
+fn core(load: u32, store: u32) -> Timed<WideCode> {
     let mut wide = WideCode::bus();
     let code = PROGRAM.iter().flat_map(|h| h.to_le_bytes());
     for (at, byte) in wide
@@ -49,24 +48,18 @@ fn core(load: u32, store: u32) -> Core<Armv8m, Bus<WideCode>> {
         ..Armv8mState::default()
     };
     (state.r[0], state.r[2]) = (load, store);
-    Core::new(
-        isa(48),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        wide,
-    )
+    crate::timed_of(isa(48), state, wide)
 }
 
 /// The bytes of target `index` of `core`'s chip.
-fn bytes(core: &Core<Armv8m, Bus<WideCode>>, index: usize) -> &[u8] {
+fn bytes(core: &Timed<WideCode>, index: usize) -> &[u8] {
     core.bus()
         .view(WINDOWS[index].0)
         .expect("each window has a view")
 }
 
 /// The word at `offset` of target `index`'s RAM.
-fn word(core: &Core<Armv8m, Bus<WideCode>>, index: usize, offset: usize) -> u32 {
+fn word(core: &Timed<WideCode>, index: usize, offset: usize) -> u32 {
     let bytes = bytes(core, index);
     u32::from_le_bytes(
         bytes[offset..offset + 4]
@@ -83,10 +76,10 @@ fn a_load_and_a_store_of_one_transfer_reach_each_target() {
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x20, base + 0x40);
         let end = run(&mut translator, &mut core, 1000);
-        assert_eq!(end, RunEnd::Breakpoint { pc: 4 }, "{index}");
+        assert_eq!(end, bkpt(4), "{index}");
         let loaded = value(index, 0x20, Width::W32);
         assert_eq!(
-            (core.state.r[1], word(&core, index, 0x40)),
+            (core.state().r[1], word(&core, index, 0x40)),
             (loaded, loaded)
         );
     }
@@ -100,10 +93,10 @@ fn an_unaligned_load_and_store_take_their_transfers_in_each_target() {
     for (index, (base, _)) in WINDOWS.into_iter().enumerate() {
         let mut core = core(base + 0x21, base + 0x43);
         let end = run(&mut translator, &mut core, 1000);
-        assert_eq!(end, RunEnd::Breakpoint { pc: 4 }, "{index}");
+        assert_eq!(end, bkpt(4), "{index}");
         let loaded = value(index, 0x21, Width::W32);
         let stored = (word(&core, index, 0x40) >> 24) | (word(&core, index, 0x44) << 8);
-        assert_eq!((core.state.r[1], stored), (loaded, loaded));
+        assert_eq!((core.state().r[1], stored), (loaded, loaded));
     }
 }
 
@@ -117,7 +110,7 @@ fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
         addr: 0x1000_0000,
         access: AccessKind::Read,
     };
-    let fault = RunEnd::Fault { pc: 0, fault: read };
+    let fault = faulted(0, read);
     assert_eq!(run(&mut translator, &mut load, 1000), fault);
     let mut store = core(0x20, 0x0900_0100);
     let write = Fault {
@@ -125,12 +118,9 @@ fn a_load_and_a_store_past_the_windows_fault_on_the_bus() {
         addr: 0x0900_0100,
         access: AccessKind::Write,
     };
-    let fault = RunEnd::Fault {
-        pc: 2,
-        fault: write,
-    };
+    let fault = faulted(2, write);
     assert_eq!(run(&mut translator, &mut store, 1000), fault);
-    assert_eq!(store.state.r[1], value(0, 0x20, Width::W32));
+    assert_eq!(store.state().r[1], value(0, 0x20, Width::W32));
 }
 
 /// An unaligned load whose second transfer lies past target 9's window faults at its address after its first transfer;
@@ -146,7 +136,7 @@ fn a_split_access_past_a_window_faults_after_its_first_transfer() {
         addr: last,
         access: AccessKind::Read,
     };
-    let fault = RunEnd::Fault { pc: 0, fault: read };
+    let fault = faulted(0, read);
     assert_eq!(run(&mut translator, &mut load, 1000), fault);
     let mut store = core(0x20, last);
     let write = Fault {
@@ -154,10 +144,7 @@ fn a_split_access_past_a_window_faults_after_its_first_transfer() {
         addr: last,
         access: AccessKind::Write,
     };
-    let fault = RunEnd::Fault {
-        pc: 2,
-        fault: write,
-    };
+    let fault = faulted(2, write);
     assert_eq!(run(&mut translator, &mut store, 1000), fault);
     let loaded = value(0, 0x20, Width::W32);
     let bytes = &bytes(&store, 9)[(size - 2) as usize..];
@@ -165,7 +152,7 @@ fn a_split_access_past_a_window_faults_after_its_first_transfer() {
 }
 
 /// The core of [`core`] whose `LDR` loads `code` from target 0 at 0x20.
-fn changing(store: u32, code: u32) -> Core<Armv8m, Bus<WideCode>> {
+fn changing(store: u32, code: u32) -> Timed<WideCode> {
     let mut changing = core(0x20, store);
     let ram = changing.bus_mut().view_mut(0).expect("target 0 has a view");
     ram[0x20..0x24].copy_from_slice(&code.to_le_bytes());
@@ -179,7 +166,7 @@ fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = changing(4, 0xBE00_2301);
     let end = run(&mut translator, &mut core, 1000);
-    assert_eq!((end, core.state.r[3]), (RunEnd::Breakpoint { pc: 6 }, 1));
+    assert_eq!((end, core.state().r[3]), (bkpt(6), 1));
     assert_eq!(stats(&translator).flushes, 2);
 }
 
@@ -189,9 +176,9 @@ fn a_store_of_one_transfer_over_the_code_changes_it_at_the_next_instruction() {
 fn a_split_store_over_the_code_changes_it_at_the_next_instruction() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = changing(5, 0x00BE_0023);
-    core.state.r[3] = 5;
+    core.state_mut().r[3] = 5;
     let end = run(&mut translator, &mut core, 1000);
-    assert_eq!((end, core.state.r[3]), (RunEnd::Breakpoint { pc: 6 }, 0));
+    assert_eq!((end, core.state().r[3]), (bkpt(6), 0));
     assert_eq!(stats(&translator).flushes, 2);
 }
 
@@ -248,20 +235,14 @@ fn a_translator_s_debug_shows_its_engine() {
 const COUNT: [u16; 4] = [0x6801, 0x3101, 0x6001, 0xE7FB];
 
 /// A core of `bus` at `pc` running [`COUNT`] on the word at `counter`.
-fn counting<C: Chip>(bus: Bus<C>, pc: u32, counter: u32) -> Core<Armv8m, Bus<C>> {
+fn counting<C: Chip>(bus: Bus<C>, pc: u32, counter: u32) -> Timed<C> {
     let mut state = Armv8mState {
         t: 1,
         pc,
         ..Armv8mState::default()
     };
     state.r[0] = counter;
-    Core::new(
-        isa(48),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        bus,
-    )
+    crate::timed_of(isa(48), state, bus)
 }
 
 /// `WideCode` with [`COUNT`] at 0 and its counter in target 3, and the second chip with it at its base and its counter
@@ -285,15 +266,15 @@ fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
         Translator::new().expect("the translator builds"),
     );
     for turn in 1..=10 {
-        assert_eq!(run(&mut on_big, &mut big, 128 * turn), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut on_big, &mut big, 128 * turn), CoreState::Running);
         assert_eq!(
             run(&mut on_small, &mut small, 128 * turn),
-            RunEnd::BudgetSpent
+            CoreState::Running
         );
     }
     let start = value(3, 0x80, Width::W32);
     assert_eq!(
-        (word(&big, 3, 0x80), big.state.r[1]),
+        (word(&big, 3, 0x80), big.state().r[1]),
         (start + 10, start + 10)
     );
     let ram = small
@@ -305,7 +286,7 @@ fn two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own() {
             .try_into()
             .expect("the counter's four bytes"),
     );
-    assert_eq!((count, small.state.r[1]), (10, 10));
+    assert_eq!((count, small.state().r[1]), (10, 10));
 }
 
 /// `BKPT #0` (§C2.4.25), little-endian.
@@ -315,7 +296,7 @@ const BKPT: [u8; 2] = [0x00, 0xBE];
 const PROBE: u32 = 0xF0;
 
 /// A core on `wide` with the probe's BKPT, and the BKPT at each offset of `marks` in target `index`.
-fn marking(mut wide: Bus<WideCode>, index: usize, marks: &[u32]) -> Core<Armv8m, Bus<WideCode>> {
+fn marking(mut wide: Bus<WideCode>, index: usize, marks: &[u32]) -> Timed<WideCode> {
     wide.view_mut(0).expect("target 0 has a view")[PROBE as usize..][..2].copy_from_slice(&BKPT);
     for &offset in marks {
         let bytes = wide
@@ -327,34 +308,24 @@ fn marking(mut wide: Bus<WideCode>, index: usize, marks: &[u32]) -> Core<Armv8m,
         t: 1,
         ..Armv8mState::default()
     };
-    Core::new(
-        isa(48),
-        state,
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        wide,
-    )
+    crate::timed_of(isa(48), state, wide)
 }
 
 /// Runs the BKPT at `pc`, which marks its halfword.
-fn translate(
-    translator: &mut Translator<Armv8m, WideCode>,
-    core: &mut Core<Armv8m, Bus<WideCode>>,
-    pc: u32,
-) {
-    core.state.pc = pc;
-    let deadline = core.budget.now().get() + 100;
-    assert_eq!(run(translator, core, deadline), RunEnd::Breakpoint { pc });
+fn translate(translator: &mut Translator<Armv8m, WideCode>, core: &mut Timed<WideCode>, pc: u32) {
+    core.jump(pc);
+    let deadline = core.now().get() + 100;
+    assert_eq!(run(translator, core, deadline), bkpt(pc));
 }
 
 /// Writes `value` of `width` at `addr` through the core's write, each transfer, and gives whether the code changed:
 /// whether the probe's run flushes `translator`. The write's fault, if any.
 fn written(
     translator: &mut Translator<Armv8m, WideCode>,
-    core: &mut Core<Armv8m, Bus<WideCode>>,
+    core: &mut Timed<WideCode>,
     (addr, width, value): (u32, Width, u32),
 ) -> (Result<(), Fault>, bool) {
-    let done = Transfers::split(addr, width).write(value, |t, v| write(core, t, v));
+    let done = Transfers::split(addr, width).write(value, |t, v| core.write(t, v));
     let flushes = stats(translator).flushes;
     translate(translator, core, PROBE);
     (done, stats(translator).flushes != flushes)

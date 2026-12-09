@@ -18,6 +18,8 @@ sim-model-cortex-m.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The runners and the tests read the verdict in r0, and the profile the state's layout, through the seam.
+sim-model-cortex-m = { workspace = true, features = ["testing"] }
 # The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
 # The path test writes its ELF file (no binary fixtures).

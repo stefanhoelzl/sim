@@ -1,7 +1,6 @@
 # Milestone: exceptions
 
-Status: in planning; no feature started. Builds on memory-access after its feature 18 (11d33ff42), and merges after it.
-A fresh milestone read follows this version (the human, 2026-12-08).
+Status: in planning; feature 0 done. Builds on main after memory-access's merge (b98ecda34).
 
 ## Goal
 The framework supports core exceptions for any architecture: a core takes an exception, runs its handler, and returns,
@@ -29,10 +28,25 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 | # | Feature | Builds on | Status |
 |---|---|---|---|
 | 0 | [`irqbench`](irqbench.md): the SVC kernels and their mix as firmware, checked on QEMU and Renode with their checksums; nothing of sim, so in parallel with 1 to 3 ([Benchmarks](#benchmarks)) | | done ([report](irqbench-report.md)) |
-| 1 | The core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | open |
+| 1 | [The run's interface](run-interface.md): the core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | done |
 | 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | design note drafted ([spike](spikes/stepping.md)) |
-| 3 | The exception and return blocks: `Translate` emits them, the engine compiles them as blocks, at their first use after a flush, and routes a raise, an access fault, and a fetch fault there; tested with a toy ISA in the engine's tests | 2 | open |
+| 3 | The exception and return blocks: `Translate` emits them, the engine compiles them as blocks, at their first use after a flush, and routes a raise, an access fault, and a fetch fault there through feature 1's `fault`; tested with a toy ISA in the engine's tests | 2 | open |
 | 4 | Armv8-M's exception and return blocks for synchronous exceptions: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return`, `A-vector-table-data-read`, and `A-stack-limit-check` with its 400 `stkof` vectors; `irqbench`'s SVC kernel in `./x bench` | 3 | open |
+
+## Measured
+Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
+existing ELFs keep their bytes ([report](irqbench-report.md)). Design read eleven findings; diff read seven, fixed. The
+gate failed only in coverage, one `sim-engine` test stopped by the CPU watchdog at a load of 44 to 46, which passed
+alone; the human chose to go on (2026-12-08). `./x test-tools tools/bench` failed once in five runs at a load of about
+55, its failing test not recorded. Agents' time from 2026-12-08 12:20 UTC (tools/session-timing.py): the author 1.0 h,
+the diff read 0.1 h, the lead 1.1 h.
+
+Feature 1 (the run's interface and the ISA's state): `./x gate` passes on the finished tree (145 s); the engine's tests
+under valgrind memcheck, run by hand, 0 errors; no window of `./x bench` rises over 0.25 % (coremark +0.21 %). Design
+read thirteen findings, four with the human's answers; the author's question on reaching the ISA value answered by the
+human (`Core::resume`, the stopped pc); diff read four findings and two questions, fixed. The other authors' tests are
+drafts the human agreed. Agents' time from 2026-12-09 09:00 UTC (tools/session-timing.py): the author 3.6 h, the reads
+0.2 h, the lead 2.8 h.
 
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":
@@ -82,7 +96,7 @@ milestone (2026-12-06), with one change: the core's clock and budget leave `Core
   fn run(&mut self, core: &mut Core<I, B>, budget: Budget) -> Progress;
   struct Budget { start: Instant, clock: Clock, cycles: CycleCount }
   struct Progress<S> { cycles: CycleCount, core: CoreState<S> }   // cycles used, and the core's state after the run
-  enum CoreState<S> { Running, Stopped(S) }                         // S: the ISA's `Translate::Stop`
+  enum CoreState<S> { Running, Stopped { stop: S, pc: u32 } }   // S: the ISA's `Translate::Stop`
   ```
   A run ends with the core `Running`, its budget spent, or `Stopped` (halted, locked up). A sleeping core uses its budget
   up: the run returns as when the budget is spent, and the caller delivers its events and runs the core again, which a
@@ -127,8 +141,8 @@ The human's (2026-12-08), in place of the discussion's earlier event helper, exc
   fetch from it into the exception block (`FAILED_APPROACHES.md`, "An exit kind is not an architectural fact"). The
   exception block has a key the ISA reserves the same way, so the engine names neither.
 - **Faults that arise in Rust** (the human, 2026-12-08, from the milestone read): a fetch fault while translating
-  (`block`, `chain`, `fill` return `RunEnd::Fault` today) goes to `Translate::fetch_fault(state, fault)`, which writes the
-  cause (IBUSERR, IACCVIOL) into the state, and the engine goes on at the exception block's key, as a raise does. A
+  (`block`, `chain`, `fill` return `RunEnd::Fault` today) goes to `Translate::fault`, feature 1's item for an access's
+  fault and a fetch's alike, which writes the cause (IBUSERR, IACCVIOL) into the state, and the engine goes on at the exception block's key, as a raise does. A
   breakpoint becomes the ISA's (feature 4): its code tests `halting_debug` and halts the core through the exit for a
   changed state, or raises DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322] through the exception exit; `RunEnd::Breakpoint`,
   `Raise::Breakpoint`, and `CortexM`'s handling of it go.
@@ -176,16 +190,19 @@ What users of the framework use changes, each item agreed word for word in its f
   used (feature 1).
 - `sim::time::Clock`: its edge of an absolute cycle, "cycle 0 at the machine's start", becomes the instant a number of
   cycles after a given instant, since a run counts its cycles from its `Budget.start` (feature 1).
-- `Core`'s fields and `Core::new`: no clock and no budget (feature 1); the state held by the ISA value (feature 1,
-  [Taking an exception](#taking-an-exception)).
-- `CortexM`: `cycles` (feature 1); its `StopReason` goes for the ISA's stop type (feature 4).
+- `Core`'s fields and `Core::new`: no clock and no budget, the state held by the ISA value, and no state public
+  (feature 1, [run-interface.md](run-interface.md#public-api)): registers are reached by the debug interface later
+  (the backlog's `A-debug-interface`), a seam behind `testing` until then.
+- `CortexM`: `cycles` (feature 1); `state` goes, `Stop` gains the halted `pc`, and `StopReason` goes for the ISA's
+  stop type (feature 1), whose interim `Exception` goes in feature 4.
 - One stop type: `CoreState::Stopped` names the ISA's `Translate::Stop`, so that `sim` names no Arm type; `Armv8m`'s
   is `Stop { Halted, Lockup }`, and `CortexM` uses it, with no enum of its own (the human, 2026-12-08, from the milestone
   read).
 
-Crate interfaces: `Translate` gains the stepping translation (feature 2), `Stop` and `execution` (feature 1), and the
-exception and return blocks with `fetch_fault` (feature 3); it loses `earlier_keys`, `resumed`, and `translate_first`
-(feature 2). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 4).
+Crate interfaces: `Translate` gains `Stop`, `state_mut`, `execution`, `fault`, `breakpoint`, and `resume` (feature 1,
+[run-interface.md](run-interface.md#public-api)), the stepping translation (feature 2), and the exception and return
+blocks (feature 3), which take feature 1's `fault`; it loses `earlier_keys`, `resumed`, and `translate_first`
+(feature 2) and `breakpoint` (feature 4). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 4).
 
 ## Later: NVIC, SysTick, and interrupt lines
 The shared understanding of the human and the lead (2026-12-08): a peripheral that makes an interrupt due raises a line,
@@ -206,7 +223,8 @@ asks only its controller what is due.
 
 ## The milestone read
 The first, on e509840c4 (2026-12-06), read a design the human has since changed (2026-12-08); its findings were folded in
-or went with what they named, and a fresh read follows. The findings are in git history (681c8b224 on this branch).
+or went with what they named. The second, on eaa3fb685 (2026-12-08), had thirteen findings, each folded in with the
+human's answers. Both are in git history, under the commits named here before this branch's rebases.
 
 ## Deferred
 - How changed code is reported and what it invalidates (the human, 2026-12-03): settled by memory-access's feature 14

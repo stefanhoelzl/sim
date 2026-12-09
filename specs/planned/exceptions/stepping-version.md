@@ -1,10 +1,10 @@
 # Feature 2: stops without patching
 
 Status: drafted; the human agreed variant B, compiled lazily (2026-12-03). No design read yet. Milestone:
-[exceptions](README.md). Designed against memory-access after its feature 18 (11d33ff42), which changed the engine
+[exceptions](README.md). Designed against main after memory-access's merge (b98ecda34), which changed the engine
 since the [spike](spikes/stepping.md) measured it on feature 8's code.
 
-Oracle tests: 11d33ff42 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: b98ecda34 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-engine/tests/cuts/` `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
@@ -12,7 +12,7 @@ Oracle tests: 11d33ff42 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/
 ## Goal
 A stop inside a block writes no code once the block has its stepping version, and costs fewer host instructions than
 today's patching on the spike's four benchmarks. The target per stop is set from a measurement of today's product and of
-the port on 11d33ff42, before the design read: the spike's 382 to 436 against 1 563 to 1 927 were on feature 8's code
+the port on b98ecda34, before the design read: the spike's 382 to 436 against 1 563 to 1 927 were on feature 8's code
 and don't carry over. Done when the target holds, the oracle tests pass, the windows of `./x bench` don't rise past
 2 %, and `./x gate` passes.
 

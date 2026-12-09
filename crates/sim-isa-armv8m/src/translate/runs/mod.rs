@@ -29,12 +29,14 @@ use sim::Fault;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{CycleBudget, RunEnd, Translate as _};
+use sim::{Budget, CoreState, Translate as _};
 use sim_engine::Core;
 use sim_engine::Translator;
 
 use super::tests::{Memories, Recorder};
-use crate::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Resolutions};
+use crate::{
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Resolutions, Stop,
+};
 
 /// A field of the state, by its accessor.
 type Field = fn(&mut Armv8mState) -> &mut u32;
@@ -102,13 +104,13 @@ fn read<C: Chip>(soc: &Bus<C>, addr: u32, width: Width) -> Result<u32, Fault> {
 }
 
 /// A core at the start of `code` on the test chip ([`memory`]), as [`core_on`] makes it.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> TestCore<Memories> {
     core_on(memory(code), regs)
 }
 
 /// A core on `bus` at the flash's start, in Thumb state, the stack in the middle of the RAM, the registers `regs` set;
 /// the DSP extension present, every UNPREDICTABLE case UNDEFINSTR after its condition test.
-fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
+fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> TestCore<C> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + RAM_SIZE / 2,
@@ -118,28 +120,120 @@ fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> 
         *field(&mut state) = value;
     }
     state.pc = CODE;
-    Core::new(
-        isa_with(true, crate::unpredictable::undefined),
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        bus,
-    )
+    let mut isa = isa_with(true, crate::unpredictable::undefined);
+    *isa.state_mut() = state;
+    TestCore::new(Core::new(isa, bus))
+}
+
+/// The end of a run: the core running, or stopped with its stop and pc.
+type End = CoreState<Stop>;
+
+/// A core with the cycles it used and its clock, which the tests keep beside it, since a core holds neither, and whose
+/// runs end at a cycle counted from the core's start.
+#[derive(Clone, Debug)]
+struct TestCore<C: Chip> {
+    core: Core<Armv8m, Bus<C>>,
+    clock: Clock,
+    now: CycleAt,
+}
+
+impl<C: Chip> TestCore<C> {
+    /// `core` at cycle 0 at 160 MHz.
+    fn new(core: Core<Armv8m, Bus<C>>) -> Self {
+        Self {
+            core,
+            clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+                .expect("a clock at 160 MHz"),
+            now: CycleAt::ZERO,
+        }
+    }
+
+    /// The core's state.
+    fn state(&self) -> &Armv8mState {
+        &self.core.isa().state
+    }
+
+    /// The core's state, to set it.
+    fn state_mut(&mut self) -> &mut Armv8mState {
+        self.core.isa_mut().state_mut()
+    }
+
+    /// The core's ISA value.
+    fn isa(&self) -> &Armv8m {
+        self.core.isa()
+    }
+
+    /// Replaces the core's ISA value by `isa`, the state kept.
+    fn set_isa(&mut self, mut isa: Armv8m) {
+        *isa.state_mut() = *self.state();
+        *self.core.isa_mut() = isa;
+    }
+
+    /// The bus.
+    fn bus(&self) -> &Bus<C> {
+        self.core.bus()
+    }
+
+    /// The cycles the core used.
+    const fn now(&self) -> CycleAt {
+        self.now
+    }
+
+    /// Runs the core on `translator` until the cycle `deadline`.
+    fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
+        let budget = Budget {
+            start: self
+                .clock
+                .after(Instant::from_ps(0), self.now - CycleAt::ZERO)
+                .unwrap_or(Instant::MAX),
+            clock: self.clock,
+            cycles: CycleAt::new(deadline) - self.now,
+        };
+        let progress = translator.run(&mut self.core, budget);
+        self.now = self.now + progress.cycles;
+        progress.core
+    }
+}
+
+/// The end of a run stopped by the exception the state of `core` holds, at its pc: today's raise.
+fn sync<C: Chip>(core: &TestCore<C>) -> End {
+    let exception = Exception::try_from(core.state().exception).expect("an exception");
+    CoreState::Stopped {
+        stop: Stop::Exception(exception),
+        pc: core.state().pc,
+    }
+}
+
+/// The end of a run stopped at `pc` by UNDEFINSTR.
+const fn undefined_at(pc: u32) -> End {
+    CoreState::Stopped {
+        stop: Stop::Exception(Exception::UndefInstr),
+        pc,
+    }
+}
+
+/// The end of a run stopped at `pc` by the exception of `fault`.
+fn fault_at(pc: u32, fault: Fault) -> End {
+    CoreState::Stopped {
+        stop: Stop::Exception(Armv8m::exception_for(fault)),
+        pc,
+    }
 }
 
 /// Runs `core` on a new translator until the cycle `deadline`.
-fn run<C: Chip>(core: &mut Core<Armv8m, Bus<C>>, deadline: u64) -> RunEnd {
-    core.budget.set_deadline(CycleAt::new(deadline));
-    Translator::new().expect("the translator builds").run(core)
+fn run<C: Chip>(core: &mut TestCore<C>, deadline: u64) -> End {
+    core.run_on(
+        &mut Translator::new().expect("the translator builds"),
+        deadline,
+    )
 }
 
 /// Runs the first block of `core`, which a program ends with `B .`, to its end: the deadline falls in its last
 /// instruction, a cycle after the cycles of those before it.
-fn first_block<C: Chip>(core: &mut Core<Armv8m, Bus<C>>) -> RunEnd {
+fn first_block<C: Chip>(core: &mut TestCore<C>) -> End {
     let mut items = super::Items::new();
-    let key = core.isa.key(&core.state);
-    core.isa
+    let key = core.isa().key();
+    core.isa()
         .form(&mut Recorder::new(core.bus()), key, &mut items)
         .expect("the first block forms");
     let last = items.len() - 1;

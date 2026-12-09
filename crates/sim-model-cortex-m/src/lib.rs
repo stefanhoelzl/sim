@@ -31,9 +31,11 @@ pub mod __private {
 
 use sim::memory::{Bus, Chip};
 use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
-use sim::{CycleBudget, RunEnd};
+use sim::{Budget, CoreState, Execution, Translate};
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits};
+#[cfg(feature = "testing")]
+use sim_isa_armv8m::Armv8mState;
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 /// The options of a Cortex-M33.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,41 +48,33 @@ pub struct CortexMConfig {
     pub halting_debug: bool,
 }
 
-/// Why a core stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StopReason {
-    /// Halted in Debug state by BKPT.
-    Halted,
-    /// Sleeping after WFI or WFE; nothing can wake the core in this milestone.
-    Sleeping,
-    /// Locked up: a vector read at reset faulted.
-    Lockup,
-    /// An exception this milestone can't take, as raised, before escalation.
-    Exception(Exception),
-}
-
 /// A resume of a core that isn't halted: its stop, `None` for a running core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, thiserror::Error)]
 #[error("the core isn't halted: {0:?}")]
 pub struct NotHalted(pub Option<Stop>);
 
-/// A core's stop: its reason, and the instant of the edge after the stopping instruction's cost.
+/// A core's stop: its reason, the pc where it stopped, and the instant of the edge after the stopping instruction's
+/// cost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Stop {
-    /// Why the core stopped.
-    pub reason: StopReason,
+    /// Why the core stopped, its ISA's reason.
+    pub reason: sim_isa_armv8m::Stop,
+    /// The pc where it stopped: for a halt, the debug return address a debugger learns there.
+    pub pc: u32,
     /// When.
     pub at: Instant,
 }
 
-/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock, the translator that runs it, and its stop.
+/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock and the cycles it used, the translator that runs
+/// it, and its stop.
 ///
 /// ```
 /// use sim::memory::{Bus, Chip, Shape, Target};
 /// use sim_model_bench::memory::{Flash, Ram};
 /// use sim::time::{Freq, Instant};
 /// use sim_engine::Translator;
-/// use sim_model_cortex_m::{CortexM, CortexMConfig, StopReason};
+/// use sim_isa_armv8m::Stop;
+/// use sim_model_cortex_m::{CortexM, CortexMConfig};
 ///
 /// #[derive(Clone, Debug, PartialEq)]
 /// struct MyChip {
@@ -115,31 +109,36 @@ pub struct Stop {
 /// let mut core = CortexM::new(config, bus, Translator::new()?)?;
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
-/// assert_eq!((stop.reason, stop.at), (StopReason::Halted, Instant::from_ps(12_500)));
-/// assert_eq!(core.state().r[0], 42);
+/// assert_eq!((stop.reason, stop.pc, stop.at), (Stop::Halted, 10, Instant::from_ps(12_500)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct CortexM<C: Chip> {
     core: Core<Armv8m, Bus<C>>,
     translator: Translator<Armv8m, C>,
+    /// The core clock.
+    clock: Clock,
+    /// The cycles the core used since the machine's start: now is the clock's instant of them.
+    cycles: CycleAt,
     stop: Option<Stop>,
 }
 
-/// The core, its translator, and its stop.
+/// The core, its translator, its clock and cycles, and its stop.
 impl<C: Chip> core::fmt::Debug for CortexM<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CortexM")
             .field("core", &self.core)
             .field("translator", &self.translator)
+            .field("clock", &self.clock)
+            .field("cycles", &self.cycles)
             .field("stop", &self.stop)
             .finish()
     }
 }
 
 impl<C: Chip> CortexM<C> {
-    /// The core of `config` on `bus`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) that then sets
-    /// halting debug. A faulting vector read leaves the core locked up, stopped at instant 0. The translator runs the
-    /// core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
+    /// The core of `config` on `bus`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) with halting
+    /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
+    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
     ///
     /// # Errors
     /// [`PeriodNotWhole`] for a core clock whose period isn't a whole number of picoseconds.
@@ -162,56 +161,57 @@ impl<C: Chip> CortexM<C> {
             clippy::expect_used,
             reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the u32 charge of a block's exit)"
         )]
-        let isa = Armv8m::new(isa_config, costs::m4)
+        let mut isa = Armv8m::new(isa_config, costs::m4)
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
-        let mut state = Armv8mState::default();
-        Armv8m::reset(&mut state, &bus, config.vtor);
-        state.halting_debug = u32::from(config.halting_debug);
-        let mut cortex = Self {
-            core: Core::new(isa, state, clock, CycleBudget::new(CycleAt::ZERO), bus),
+        isa.reset(&bus, config.vtor, config.halting_debug);
+        let stop = stopped_at_reset(&isa);
+        Ok(Self {
+            core: Core::new(isa, bus),
             translator,
-            stop: None,
-        };
-        cortex.stop_if(reason(&cortex.core.state));
-        Ok(cortex)
+            clock,
+            cycles: CycleAt::ZERO,
+            stop,
+        })
     }
 
     /// Runs the core until `t`: returns the instant it reached, the edge of its cycle count at or after `t` (the
-    /// overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run.
+    /// overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A sleeping core
+    /// spends the time and stays asleep.
     pub fn run_until(&mut self, t: Instant) -> Instant {
         if self.stop.is_some() {
             return t;
         }
-        self.core
-            .budget
-            .set_deadline(self.core.clock.cycle_at_or_after(t));
-        loop {
-            let end = self.translator.run(&mut self.core);
-            if end == RunEnd::BudgetSpent {
-                return self.now();
-            }
-            let reason = resolved(end, &mut self.core.state);
-            if self.stop_if(reason) {
-                return t;
+        let budget = Budget {
+            start: self.now(),
+            clock: self.clock,
+            cycles: self.clock.cycle_at_or_after(t) - self.cycles,
+        };
+        let progress = self.translator.run(&mut self.core, budget);
+        self.cycles = self.cycles + progress.cycles;
+        match progress.core {
+            CoreState::Running => self.now(),
+            CoreState::Stopped { stop: reason, pc } => {
+                let at = self.now();
+                self.stop = Some(Stop { reason, pc, at });
+                t
             }
         }
     }
 
     /// Leaves Debug state, as a debugger that has set the return address and cleared `DHCSR.C_HALT` does
-    /// [DDI0553 rB.z §B13.6 p.341 RBFGT, RGGMJ]: the core runs on from `return_address`, its bit 0 ignored, EPSR.T as
-    /// it was (RXCCB). The stop is cleared and the cycles stay: leaving Debug state takes no time.
+    /// (`Armv8m::resume`): the core runs on from `return_address`. The stop is cleared and the cycles stay: leaving
+    /// Debug state takes no time.
     ///
     /// # Errors
     /// [`NotHalted`], with the core's stop, if the core isn't halted; the core is left as it was.
     pub fn resume(&mut self, return_address: u32) -> Result<(), NotHalted> {
         match self.stop {
             Some(Stop {
-                reason: StopReason::Halted,
+                reason: sim_isa_armv8m::Stop::Halted,
                 ..
             }) => {
-                self.core.state.pc = return_address & !1;
-                self.core.state.execution_state = ExecutionState::Running.into();
+                self.core.resume(return_address);
                 self.stop = None;
                 Ok(())
             }
@@ -228,13 +228,15 @@ impl<C: Chip> CortexM<C> {
     /// The core's cycle count: the cycle of its last instruction boundary.
     #[must_use]
     pub const fn cycles(&self) -> CycleAt {
-        self.core.budget.now()
+        self.cycles
     }
 
-    /// The core's registers and state.
+    /// The core's registers and state: the tests' seam, until the debug interface deletes it
+    /// (specs/planned/exceptions/run-interface.md, "Public API").
+    #[cfg(feature = "testing")]
     #[must_use]
     pub const fn state(&self) -> &Armv8mState {
-        &self.core.state
+        self.core.isa().state()
     }
 
     /// The bus the core runs on: its memory and its peripherals.
@@ -243,71 +245,23 @@ impl<C: Chip> CortexM<C> {
         self.core.bus()
     }
 
-    /// The edge of the core's cycle count; past the instants' range, the last instant.
+    /// The instant of the core's cycle count from the machine's start; past the instants' range, the last instant.
     fn now(&self) -> Instant {
-        edge_or_last(self.core.clock, self.core.budget.now())
-    }
-
-    /// Stops the core now with `reason`, if there is one; whether it stopped.
-    fn stop_if(&mut self, reason: Option<StopReason>) -> bool {
-        let at = self.now();
-        self.stop = reason.map(|reason| Stop { reason, at });
-        self.stop.is_some()
+        self.clock
+            .after(Instant::from_ps(0), self.cycles - CycleAt::ZERO)
+            .unwrap_or(Instant::MAX)
     }
 }
 
-/// The edge of cycle `cycles` of `clock`; past the instants' range, the last instant.
-fn edge_or_last(clock: Clock, cycles: CycleAt) -> Instant {
-    clock.edge(cycles).unwrap_or(Instant::MAX)
-}
-
-/// Why a run that ended with `end`, not by the budget, stops the core, a breakpoint resolved first; `None` while it
-/// runs on.
-fn resolved(end: RunEnd, state: &mut Armv8mState) -> Option<StopReason> {
-    if matches!(end, RunEnd::Breakpoint { .. }) {
-        breakpoint(state);
-    }
-    stopped(end, state)
-}
-
-/// Why a run that ended with `end`, not by the budget, stops the core; `None` while it runs on.
-fn stopped(end: RunEnd, state: &Armv8mState) -> Option<StopReason> {
-    match end {
-        RunEnd::BudgetSpent | RunEnd::Sync | RunEnd::Breakpoint { .. } => reason(state),
-        RunEnd::Fault { fault, .. } => Some(StopReason::Exception(Armv8m::exception_for(fault))),
-    }
-}
-
-/// The state after a breakpoint instruction, at its address, as the core resolves it: with halting debug enabled the
-/// core halts at it [DDI0553 rB.z §B13.4.4 p.334]; without, it can neither halt nor raise `DebugMonitor` (no SCS,
-/// `DEMCR.MON_EN` 0 from reset) and escalates to `HardFault`, DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR].
-fn breakpoint(state: &mut Armv8mState) {
-    if state.halting_debug & 1 == 1 {
-        state.execution_state = ExecutionState::Halted.into();
-    } else {
-        state.exception = Exception::DebugEvent.into();
-    }
-}
-
-/// Why the state the ISA left stops the core: halted, sleeping, locked up, or an exception raised; `None` while it
-/// runs with no exception.
-fn reason(state: &Armv8mState) -> Option<StopReason> {
-    #[expect(
-        clippy::expect_used,
-        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an ExecutionState)"
-    )]
-    let execution = ExecutionState::try_from(state.execution_state).expect("an ExecutionState");
-    #[expect(
-        clippy::expect_used,
-        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
-    )]
-    let exception = Exception::try_from(state.exception).expect("an Exception");
-    match (execution, exception) {
-        (ExecutionState::Running, Exception::None) => None,
-        (ExecutionState::Running, exception) => Some(StopReason::Exception(exception)),
-        (ExecutionState::Sleeping, _) => Some(StopReason::Sleeping),
-        (ExecutionState::Halted, _) => Some(StopReason::Halted),
-        (ExecutionState::Lockup, _) => Some(StopReason::Lockup),
+/// The stop of `isa` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.
+fn stopped_at_reset(isa: &Armv8m) -> Option<Stop> {
+    match isa.execution() {
+        Execution::Stopped(reason) => Some(Stop {
+            reason,
+            pc: isa.key().pc,
+            at: Instant::from_ps(0),
+        }),
+        Execution::Running | Execution::Sleeping => None,
     }
 }
 
@@ -316,7 +270,6 @@ const PRIORITY_BITS: PriorityBits = PriorityBits::Four;
 
 #[cfg(test)]
 mod tests {
-    use sim::{AccessKind, Fault, FaultKind};
     use sim_isa_armv8m::{Resolution as R, Unpredictable as U};
 
     use super::*;
@@ -367,46 +320,5 @@ mod tests {
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");
         }
-    }
-
-    /// A cycle count whose edge is past the last instant, `u64::MAX` cycles at 6 250 ps each at 160 MHz, gives the
-    /// last instant (the note's "past its range, `Instant::MAX`"); cycle 2's edge is at 12 500 ps.
-    #[test]
-    fn a_cycle_count_past_the_range_of_instants_gives_the_last_instant() {
-        let clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("160 MHz has a whole period in picoseconds");
-        assert_eq!(edge_or_last(clock, CycleAt::new(u64::MAX)), Instant::MAX);
-        assert_eq!(
-            edge_or_last(clock, CycleAt::new(2)),
-            Instant::from_ps(12_500)
-        );
-    }
-
-    fn fault(kind: FaultKind, access: AccessKind) -> RunEnd {
-        let fault = Fault {
-            kind,
-            addr: 2,
-            access,
-        };
-        RunEnd::Fault { pc: 0, fault }
-    }
-
-    /// Each end of a run that isn't the budget's, and what it stops the core with: the state's reason after a sync;
-    /// a fault's exception (an unaligned access: UNALIGNED [DDI0553 rB.z §B3.27 p.130]; a fetch's bus fault, one
-    /// in a range with a read callback among them: IBUSERR [DDI0553 rB.z §D1.2.7 p.1469]); and UNDEFINSTR for an UNPREDICTABLE
-    /// instruction, the M33's choice [100230 r1p0-08 §C.2 p.121].
-    #[test]
-    fn each_end_of_a_run_stops_the_core_as_the_m33_does() {
-        let mut state = Armv8mState::default();
-        assert_eq!(stopped(RunEnd::Sync, &state), None);
-        state.exception = Exception::Svc.into();
-        let svc = Some(StopReason::Exception(Exception::Svc));
-        assert_eq!(stopped(RunEnd::Sync, &state), svc);
-        let unaligned = fault(FaultKind::Unaligned, AccessKind::Read);
-        let exception = Some(StopReason::Exception(Exception::Unaligned));
-        assert_eq!(stopped(unaligned, &state), exception);
-        let fetch = fault(FaultKind::Bus, AccessKind::Fetch);
-        let ibuserr = Some(StopReason::Exception(Exception::InstructionBusError));
-        assert_eq!(stopped(fetch, &state), ibuserr);
     }
 }

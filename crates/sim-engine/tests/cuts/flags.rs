@@ -8,11 +8,9 @@
 //! instructions and the bits within a form come from the row's hash. A test per form of the first instruction runs the
 //! rows of its form. Every class costs a cycle, so that each deadline is another boundary.
 
-use sim::CycleBudget;
+use crate::cases::Clocked;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::{Clock, CycleAt, Freq};
-use sim_engine::Core;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
+use sim_isa_armv8m::Armv8mState;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
@@ -218,7 +216,7 @@ fn case(row: &[usize], seed: u64) -> Case {
 }
 
 /// The core of `case` at its program's start.
-fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
+fn core(case: &Case) -> Clocked<Memories> {
     let mut state = Armv8mState {
         t: 1,
         sp: RAM + SIZE / 2,
@@ -229,14 +227,7 @@ fn core(case: &Case) -> Core<Armv8m, Bus<Memories>> {
     state.r[..6].copy_from_slice(&case.values);
     state.r[6..8].copy_from_slice(&case.addresses);
     set_flags(&mut state, case.flags);
-    Core::new(
-        isa(48),
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("a clock of 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        memory(&case.code),
-    )
+    Clocked::new(isa(48), state, memory(&case.code))
 }
 
 /// The memories: the code's flash, the RAM, and the region beside it.

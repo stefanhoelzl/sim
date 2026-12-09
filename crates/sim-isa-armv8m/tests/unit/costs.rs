@@ -79,11 +79,11 @@ const MEMBERS: [Case; 35] = [
 /// in the RAM; r1 the RAM; r2 and r3 small; LR odd, in the code; SP in the RAM.
 fn charged(insn: &[u16]) -> u64 {
     let mut core = core(insn);
-    core.state.r[0] = RAM + 1;
-    core.state.r[1] = RAM;
-    core.state.r[2] = 3;
-    core.state.r[3] = 5;
-    core.state.lr = CODE + 1;
+    core.state_mut().r[0] = RAM + 1;
+    core.state_mut().r[1] = RAM;
+    core.state_mut().r[2] = 3;
+    core.state_mut().r[3] = 5;
+    core.state_mut().lr = CODE + 1;
     step(&mut core);
     now(&core)
 }
@@ -109,7 +109,7 @@ fn each_member_of_a_class_charges_its_cycles() {
 #[test]
 fn inv_state_charges_the_exception_class() {
     let mut core = core(ALU.0);
-    core.state.t = 0;
+    core.state_mut().t = 0;
     step(&mut core);
     assert_eq!(now(&core), cycles(C::Exception));
 }

@@ -5,15 +5,14 @@
 //!
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 
+use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
-use sim::time::CycleAt;
-use sim::{CycleBudget, RunEnd};
-use sim_engine::__private::{marked, stats, write};
-use sim_engine::{Core, Translator};
+use sim_engine::__private::{marked, stats};
+use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The lower target of the 16 MB of two.
 const LOW: u32 = 0x2000_0000;
@@ -64,7 +63,7 @@ fn each_target_s_shape_is_its_model_s() {
 const BKPT: u16 = 0xBE00;
 
 /// A core on the test chip whose every halfword is a BKPT, and a translator.
-fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
+fn machine() -> (Translator<Armv8m, Two>, Timed<Two>) {
     let mut bus = Bus::new(Pair {
         low: Ram,
         high: Ram,
@@ -74,25 +73,22 @@ fn machine() -> (Translator<Armv8m, Two>, Core<Armv8m, Bus<Two>>) {
             .expect("each window has a view")
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
-    let core = Core::new(
+    let core = crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     );
     (Translator::new().expect("the translator builds"), core)
 }
 
 /// Runs the BKPT at `pc`: its block's fetch widens its target's range over its halfword.
-fn translate(translator: &mut Translator<Armv8m, Two>, core: &mut Core<Armv8m, Bus<Two>>, pc: u32) {
-    core.state.pc = pc;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-    assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
+fn translate(translator: &mut Translator<Armv8m, Two>, core: &mut Timed<Two>, pc: u32) {
+    core.jump(pc);
+    let deadline = core.now().get() + 100;
+    assert_eq!(crate::run(translator, core, deadline), bkpt(pc));
 }
 
 /// A fetch from the end of the lower target and one from the start of the higher target, one 16 MB apart from no
@@ -111,7 +107,8 @@ fn a_fetch_into_each_of_two_targets_in_one_16_mb_widens_only_its_own_range() {
     let flushes = stats(&translator).flushes;
     for addr in [LOW, HIGH, HIGH + 0x3C] {
         let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
-        write(&mut core, transfer, 0x2001).expect("the bus accepts the write");
+        core.write(transfer, 0x2001)
+            .expect("the bus accepts the write");
     }
     translate(&mut translator, &mut core, low);
     assert_eq!(stats(&translator).flushes, flushes);
@@ -132,7 +129,8 @@ fn a_write_between_two_translated_pieces_of_one_target_discards_the_code() {
         translate(&mut translator, &mut core, LOW + 0x40);
         let flushes = stats(&translator).flushes;
         let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
-        write(&mut core, transfer, u32::from(BKPT)).expect("the bus accepts the write");
+        core.write(transfer, u32::from(BKPT))
+            .expect("the bus accepts the write");
         translate(&mut translator, &mut core, LOW + 0x40);
         let label = format!("{addr:#x}");
         assert_eq!(stats(&translator).flushes != flushes, flushed, "{label}");

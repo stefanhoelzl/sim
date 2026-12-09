@@ -4,18 +4,18 @@
 
 use core::num::NonZeroUsize;
 
-use sim::RunEnd;
-use sim::memory::{Bus, Chip, Transfer, Width};
+use sim::CoreState;
+use sim::memory::{Bus, BusFault, Chip, Transfer, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim_engine::__private::{stats, write};
-use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
+use sim_isa_armv8m::Stop;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_vectors::rng::Rng;
 
-use crate::cases::{difference, translator};
+use crate::cases::{Clocked, difference, translator};
 
 /// The bytes of the RAM and of the region beside it.
 pub(crate) const SIZE: u32 = 0x80;
@@ -78,19 +78,34 @@ pub(crate) fn isa(cap: usize) -> Armv8m {
 /// The base and the bytes of each window of a chip that a program may write.
 pub(crate) type Windows<C> = fn(&Bus<C>) -> Vec<(u32, &[u8])>;
 
+/// What the programs' sides do to a core beside a run.
+impl<C: Chip> Clocked<C> {
+    /// Puts `isa` in the place of the core's ISA value, with the core's state.
+    fn set_isa(&mut self, mut isa: Armv8m) {
+        *isa.state_mut() = *self.state();
+        *self.isa_mut() = isa;
+    }
+
+    /// The core's write of `value` in `transfer` from Rust, at the instant of the cycles it ran.
+    fn write(&mut self, transfer: Transfer, value: u32) -> Result<(), BusFault> {
+        let at = self.instant();
+        write(self, transfer, value, at)
+    }
+}
+
 /// A translator and the core it runs every run on, whose chip keeps the key of its code over them: a clone of a start's
 /// chip would take a fresh key and flush the translator's blocks (specs/planned/memory-access/code-in-ram.md).
 struct Side<C: Chip> {
     translator: Translator<Armv8m, C>,
-    core: Core<Armv8m, Bus<C>>,
+    core: Clocked<C>,
     windows: Windows<C>,
 }
 
 impl<C: Chip> Side<C> {
     /// The side whose core is `start` with the ISA `isa`.
-    fn new(start: &Core<Armv8m, Bus<C>>, isa: Armv8m, windows: Windows<C>) -> Self {
+    fn new(start: &Clocked<C>, isa: Armv8m, windows: Windows<C>) -> Self {
         let mut core = start.clone();
-        core.isa = isa;
+        core.set_isa(isa);
         Self {
             translator: translator(),
             core,
@@ -111,29 +126,28 @@ impl<C: Chip> Side<C> {
             .collect();
         for (addr, byte) in writes {
             let transfer = Transfer::new(addr, Width::W8).expect("a byte transfer is aligned");
-            write(&mut self.core, transfer, u32::from(byte))
+            self.core
+                .write(transfer, u32::from(byte))
                 .expect("the byte of a window writes back");
         }
         assert!(self.core.bus() == start, "the chip's memory is the start's");
     }
 
     /// A run of `start` to `deadline`, at this side's ISA and on its chip.
-    fn run(&mut self, start: &Core<Armv8m, Bus<C>>, deadline: u64) -> RunEnd {
+    fn run(&mut self, start: &Clocked<C>, deadline: u64) -> CoreState<Stop> {
         self.write_back(start.bus());
-        self.core.state = start.state;
-        self.core.clock = start.clock;
-        self.core.budget = start.budget;
-        self.core.budget.set_deadline(CycleAt::new(deadline));
-        self.translator.run(&mut self.core)
+        *self.core.state_mut() = *start.state();
+        (self.core.clock, self.core.now) = (start.clock, start.now);
+        self.core.run(&mut self.translator, CycleAt::new(deadline))
     }
 }
 
 /// Runs `start` on the first of the sides and, at cap 1, on the other to `deadline`, and compares their cores.
 fn compare<C: Chip>(
     [ours, theirs]: &mut [Side<C>; 2],
-    start: &Core<Armv8m, Bus<C>>,
+    start: &Clocked<C>,
     deadline: u64,
-) -> Result<RunEnd, String> {
+) -> Result<CoreState<Stop>, String> {
     let end = ours.run(start, deadline);
     let expected_end = theirs.run(start, deadline);
     if end != expected_end {
@@ -148,21 +162,21 @@ fn compare<C: Chip>(
 /// and each stop after a resume at each stop, the flags there as they were or the bits of `altered`, as the run at
 /// block cap 1 stops; every run's blocks stay compiled for the next.
 pub(crate) fn stops_and_resumes<C: Chip>(
-    start: &Core<Armv8m, Bus<C>>,
+    start: &Clocked<C>,
     halfwords: usize,
     altered: Option<u32>,
     windows: Windows<C>,
 ) -> Result<(), String> {
     // Each instruction costs a cycle, and so does each refill.
     let last = u64::try_from(halfwords).expect("the count of halfwords fits a u64") + 2;
-    let mut sides = [start.isa.clone(), isa(1)].map(|isa| Side::new(start, isa, windows));
+    let mut sides = [start.isa().clone(), isa(1)].map(|isa| Side::new(start, isa, windows));
     for first in 0..=last {
-        if compare(&mut sides, start, first)? != RunEnd::BudgetSpent {
+        if compare(&mut sides, start, first)? != CoreState::Running {
             break;
         }
         let mut stopped = sides[0].core.clone();
         if let Some(flags) = altered {
-            set_flags(&mut stopped.state, flags);
+            set_flags(stopped.state_mut(), flags);
         }
         for deadline in first + 1..=last {
             compare(&mut sides, &stopped, deadline)?;

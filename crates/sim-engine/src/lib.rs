@@ -16,6 +16,12 @@
 //! (specs/planned/vectors-and-speed/early-exits.md). A full arena flushes the cache. The code reaches memory only
 //! through the engine's access, which the core's alignment and its bus lead (specs/planned/memory-access/helper.md).
 //!
+//! A run takes a [`sim::Budget`], its start instant, the clock, and the cycles it may spend, counts its own cycles from
+//! 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
+//! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
+//! state, a raise, a fault, a breakpoint, or a changed state, the engine asks the ISA ([`sim::Translate::execution`]):
+//! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run.
+//!
 //! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
 //! its chip the range of the bytes a translator fetched through it, and the key of its code. The bus answers each write
 //! of the core with what it changed of a target's bytes; a change in the target's range takes a fresh key, whether or
@@ -25,39 +31,44 @@
 //! instruction (specs/planned/memory-access/code-in-ram.md).
 //!
 //! ```
-//! use core::num::NonZeroUsize;
-//!
 //! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
-//! use sim::time::{Clock, CycleAt, Cycles1, Freq};
-//! use sim::{CycleBudget, RunEnd};
+//! use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+//! use sim::{Budget, CoreState, Progress};
 //! use sim_engine::{Core, Translator};
-//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
 //!
 //! let priority_bits = PriorityBits::Four;
-//! let isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
-//! // MOVS r0, #42; ADDS r0, #1; B .
-//! let code: Vec<u8> = [0x202A_u16, 0x3001, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()).collect();
-//! // A chip of one flash at 0 that holds the code.
+//! let mut isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
+//! // The vector table: the stack, then the reset handler at 8, Thumb; MOVS r0, #42; ADDS r0, #1; BKPT.
+//! let mut flash: Vec<u8> = [0x100_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
+//! flash.extend([0x202A_u16, 0x3001, 0xBE00, 0].iter().flat_map(|h| h.to_le_bytes()));
+//! // A chip of one flash at 0 that holds them.
 //! struct OneFlash;
 //! impl Chip for OneFlash {
-//!     type State = Flash<8>;
-//!     const TARGETS: &'static [Target<Flash<8>>] = &[Target {
+//!     type State = Flash<16>;
+//!     const TARGETS: &'static [Target<Flash<16>>] = &[Target {
 //!         base: 0,
-//!         shape: Shape::of::<Flash<8>>(),
+//!         shape: Shape::of::<Flash<16>>(),
 //!         read: sim::memory::read,
 //!         write: sim::memory::write,
 //!     }];
 //! }
 //! let mut bus = Bus::<OneFlash>::new(Flash);
-//! bus.view_mut(0).expect("the flash has a view")[..code.len()].copy_from_slice(&code);
-//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-//! let state = Armv8mState { t: 1, ..Armv8mState::default() };
-//! let budget = CycleBudget::new(CycleAt::new(2));
-//! let mut core = Core::new(isa, state, clock, budget, bus);
+//! bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
+//! isa.reset(&bus, 0, true);
+//! let mut core = Core::new(isa, bus);
 //! let mut translator = Translator::new()?;
-//! assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-//! assert_eq!((core.state.pc, core.state.r[0]), (4, 43));
+//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
+//! let budget = |start, cycles| Budget { start, clock, cycles: CycleCount::new(cycles) };
+//! // Two cycles from the machine's start: MOVS and ADDS.
+//! let first = translator.run(&mut core, budget(Instant::from_ps(0), 2));
+//! assert_eq!(first, Progress { cycles: CycleCount::new(2), core: CoreState::Running });
+//! // The next run starts at the instant of those cycles, and stops at the BKPT, halted.
+//! let start = clock.after(Instant::from_ps(0), first.cycles).ok_or("an instant")?;
+//! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
+//! let second = translator.run(&mut core, budget(start, 100));
+//! assert_eq!(second, Progress { cycles: CycleCount::new(1), core: halted });
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -78,12 +89,14 @@ use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 use std::io;
 
+use arrayvec::ArrayVec;
+
 use sim::Fault;
 use sim::memory::{Bus, Chip, Code as BusCode};
-use sim::time::{Clock, CycleCount};
+use sim::time::CycleCount;
 use sim::{
-    BlockKey, BlockOut, Boundary, CycleBudget, ExitReason, HostFlags, Layout, RoutineSlots, RunEnd,
-    Translate,
+    BlockKey, BlockOut, Boundary, Budget, CoreState, Execution, ExitReason, HostFlags, Layout,
+    Progress, RoutineSlots, Translate,
 };
 
 use __private::Stats;
@@ -104,22 +117,20 @@ const ARENA: usize = 64 << 20;
 /// after its run.
 const KEPT: usize = 64 << 10;
 
-/// A core: its ISA, state, clock, cycle budget, the bus `B` it runs on, a [`Bus`] of a chip type, and its code
+/// The most keys [`Translate::earlier_keys`] gives: Armv8-M's are 94, one per halfword back from the pc to the first of
+/// a block of its cap, 48, of 32-bit instructions.
+const EARLIER_KEYS: usize = 128;
+
+/// A core: its ISA value, which holds its state, the bus `B` it runs on, a [`Bus`] of a chip type, and its code
 /// tracking: per target the range of the bytes its translators fetched, and the key of its code.
 ///
-/// The bus is private: it changes only through [`Core::bus_mut`], which forgets what was translated, or through the
-/// core's own writes, whose answers it tests against the ranges. It is the last field, so that a core coerces to one of `dyn`
-/// [`Code`](sim::memory::Code), as the engine runs it.
+/// It holds no clock and no budget: a run takes them ([`Budget`]). Every field is private. The bus changes only through [`Core::bus_mut`], which forgets what was translated, or
+/// through the core's own writes, whose answers it tests against the ranges. It is the last field, so that a core
+/// coerces to one of `dyn` [`Code`](sim::memory::Code), as the engine runs it.
 #[derive(Debug)]
 pub struct Core<I: Translate, B: ?Sized> {
-    /// The instruction set and the cost of its classes.
-    pub isa: I,
-    /// The state: the pc and the registers.
-    pub state: I::State,
-    /// The core clock: the edge of each cycle.
-    pub clock: Clock,
-    /// The core's now and the deadline of its run.
-    pub budget: CycleBudget,
+    /// The instruction set, the cost of its classes, and the state.
+    isa: I,
     /// The translated range of each target, and the key of the code.
     code: Code,
     /// The bus it runs on: its memory and its peripherals.
@@ -127,17 +138,19 @@ pub struct Core<I: Translate, B: ?Sized> {
 }
 
 impl<I: Translate, C: Chip> Core<I, Bus<C>> {
-    /// The core on `bus`, every range empty, a fresh key.
+    /// The core of `isa`, with its state, on `bus`, every range empty, a fresh key.
     #[must_use]
-    pub fn new(isa: I, state: I::State, clock: Clock, budget: CycleBudget, bus: Bus<C>) -> Self {
+    pub fn new(isa: I, bus: Bus<C>) -> Self {
         Self {
             isa,
-            state,
-            clock,
-            budget,
             code: Code::new::<C>(),
             bus,
         }
+    }
+
+    /// Leaves the stop the core is in, as a debugger does ([`Translate::resume`]): it runs on from `return_address`.
+    pub fn resume(&mut self, return_address: u32) {
+        self.isa.resume(return_address);
     }
 }
 
@@ -154,18 +167,26 @@ impl<I: Translate, B: ?Sized> Core<I, B> {
         self.code.changed();
         &mut self.bus
     }
+
+    /// The ISA value, with its state: the tests' seam, until the debug interface deletes it
+    /// (specs/planned/exceptions/run-interface.md, "Public API").
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub const fn isa(&self) -> &I {
+        &self.isa
+    }
+
+    /// The ISA value, to set its state: the tests' seam, as [`Core::isa`].
+    #[cfg(feature = "testing")]
+    pub const fn isa_mut(&mut self) -> &mut I {
+        &mut self.isa
+    }
 }
 
 /// A clone with a bus of its own, a fresh key, and every range empty: no translation is kept for it yet.
 impl<I: Translate + Clone, C: Chip> Clone for Core<I, Bus<C>> {
     fn clone(&self) -> Self {
-        Self::new(
-            self.isa.clone(),
-            self.state,
-            self.clock,
-            self.budget,
-            self.bus.clone(),
-        )
+        Self::new(self.isa.clone(), self.bus.clone())
     }
 }
 
@@ -191,8 +212,8 @@ pub mod __private {
 
     /// The core's write of `value` in `transfer` from Rust, the function the helpers call.
     ///
-    /// The bus's write, then the test of the target's range, at the edge of the core's now. An accepted write into
-    /// translated code takes a fresh key, which the next run sees.
+    /// The bus's write at the instant `at`, then the test of the target's range. An accepted write into translated
+    /// code takes a fresh key, which the next run sees.
     ///
     /// # Errors
     /// The [`BusFault`] of the bus's write.
@@ -200,8 +221,8 @@ pub mod __private {
         core: &mut Core<I, Bus<C>>,
         transfer: Transfer,
         value: u32,
+        at: Instant,
     ) -> Result<(), BusFault> {
-        let at = core.clock.edge(core.budget.now()).unwrap_or(Instant::MAX);
         let mut changed = 0;
         code::write(
             (&mut core.code, &mut core.bus),
@@ -397,13 +418,14 @@ impl<I: Translate, C: Chip> Translator<I, C> {
             })
     }
 
-    /// Runs `core` from its pc until its budget is spent, at the first instruction boundary at or after its deadline, a
-    /// raise, a breakpoint, or a fault. A core that holds another key of its code than the cache flushes the
-    /// cache first.
-    pub fn run(&mut self, core: &mut Core<I, Bus<C>>) -> RunEnd {
+    /// Runs `core` from its pc with `budget`: until its cycles are spent, at the first instruction boundary at or after
+    /// them, the core then running, also where it sleeps, which spends them; or until the core stops, as its ISA answers
+    /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle from
+    /// the budget's start. A core that holds another key of its code than the cache flushes the cache first.
+    pub fn run(&mut self, core: &mut Core<I, Bus<C>>, budget: Budget) -> Progress<I::Stop> {
         // invariant-not-enforced: space-is-the-core (bus.md): the core is a `Core<I, Bus<C>>`, the core of the
         // helpers the engine's code calls.
-        self.engine.run(core)
+        self.engine.run(core, budget)
     }
 }
 
@@ -447,6 +469,8 @@ struct Engine<I: Translate> {
     table: usize,
     /// The write limits the translator's code holds, and where they lie in the routines.
     limits: Limits,
+    /// The cycles of the run being made.
+    spend: Spend,
     isa: PhantomData<fn() -> I>,
 }
 
@@ -475,6 +499,7 @@ impl<I: Translate> Engine<I> {
                 chipset,
                 refreshed: None,
                 table: 0,
+                spend: Spend::default(),
                 isa: PhantomData,
             })
     }
@@ -687,9 +712,9 @@ impl<I: Translate> Engine<I> {
         out: &mut BlockOut,
         entry: *const u8,
         count: NonZeroUsize,
-    ) -> Result<Option<RunEnd>, Fault> {
+    ) -> Result<Option<End<I>>, Fault> {
         let span = Span {
-            key: core.isa.key(&core.state),
+            key: core.isa.key(),
             count,
         };
         let base = self.arena.base();
@@ -706,7 +731,7 @@ impl<I: Translate> Engine<I> {
             if let Some(Placed { start, end }) = taken {
                 self.arena.take_back(start, end);
             }
-            ended(reason, self.stack.context().pc, self.stack.context().fault)
+            self.ended(&mut core.isa, reason)
         })
     }
 
@@ -735,37 +760,40 @@ impl<I: Translate> Engine<I> {
     }
 
     /// Runs `core` with the code written into `out`, entered through the stub at `entry`: the key check first, at the
-    /// run's entry and at each return to Rust.
+    /// run's entry and at each return to Rust; the core's state at the end. Before its first block, the run asks the ISA
+    /// what the core does: a sleeping core spends the budget, a stopped one ends the run.
     fn run_with(
         &mut self,
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
-    ) -> RunEnd {
+    ) -> End<I> {
         self.check(core);
-        if core.budget.has_time()
+        if let Some(end) = self.settled(&core.isa) {
+            return end;
+        }
+        if self.spend.has_time()
             && !self.cache.is_empty()
-            && self.cache.get(core.isa.key(&core.state)).is_none()
+            && self.cache.get(core.isa.key()).is_none()
             && let Some(end) = self.resumed(core, out, entry)
         {
             return end;
         }
         loop {
             self.check(core);
-            if !core.budget.has_time() {
-                return RunEnd::BudgetSpent;
+            if !self.spend.has_time() {
+                return CoreState::Running;
             }
-            let key = core.isa.key(&core.state);
+            let key = core.isa.key();
             let end = match self.span.take() {
                 None => self
                     .block(core, out, key)
                     .map(|block| self.enter(core, out, entry, block)),
                 Some(count) => self.once(core, out, entry, count),
             };
-            match end {
-                Ok(None) => {}
-                Ok(Some(end)) => return end,
-                Err(fault) => return RunEnd::Fault { pc: key.pc, fault },
+            let end = end.unwrap_or_else(|fault| self.faulted(&mut core.isa, fault));
+            if let Some(end) = end {
+                return end;
             }
         }
     }
@@ -777,7 +805,7 @@ impl<I: Translate> Engine<I> {
         out: &mut BlockOut,
         entry: *const u8,
         block: usize,
-    ) -> Option<RunEnd> {
+    ) -> Option<End<I>> {
         let at = At {
             stub: entry,
             code: block,
@@ -794,7 +822,7 @@ impl<I: Translate> Engine<I> {
         out: &mut BlockOut,
         entry: *const u8,
         reason: ExitReason,
-    ) -> Option<RunEnd> {
+    ) -> Option<End<I>> {
         if reason == ExitReason::Partial {
             return self.partial(core, out, entry);
         }
@@ -811,18 +839,16 @@ impl<I: Translate> Engine<I> {
         at: At,
         stop: Option<(Boundary, u32)>,
     ) -> ExitReason {
-        let start = i64::try_from(left(core) - 1).unwrap_or(i64::MAX);
+        let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
         let key = core.code.key();
         let context = self.stack.context_mut();
         context.budget = start - i64::from(at.charged);
-        // The cycle at which the budget is 0: an access's cycle is it less the budget less the access word
-        // (specs/planned/memory-access/instant.md, "Why the cycle is right").
-        context.end = core.budget.now() + CycleCount::new(start.unsigned_abs());
-        context.clock = core.clock;
-        context.state = (&raw mut core.state).cast();
+        // The run's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
+        // (specs/planned/memory-access/instant.md, "Why the cycle is right"), counted from the run's start.
+        context.end = CycleCount::new(self.spend.spent() + start.unsigned_abs());
         // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
-        // the ISA and the chip type of the engine's access, without its type.
-        context.space = native::bus_of(&raw mut *core);
+        // the ISA and the chip type of the engine's access, without its type; the state's from the same pointer, first.
+        (context.state, context.space) = native::pointers(core);
         let seen = (key, context.space.addr());
         if self.refreshed != Some(seen) {
             let table = (self.arena.memory(), self.table);
@@ -841,18 +867,15 @@ impl<I: Translate> Engine<I> {
             self.stack.context_mut().budget = start - i64::from(cycles);
             self.stack.context_mut().pc = boundary.pc;
             let flags = HostFlags::new(self.stack.context().flags);
-            I::stopped(&mut core.state, boundary.word, flags);
+            core.isa.stopped(boundary.word, flags);
         }
         if reason == ExitReason::CodeChanged {
-            I::stopped(
-                &mut core.state,
-                self.stack.context().word,
-                HostFlags::default(),
-            );
+            core.isa
+                .stopped(self.stack.context().word, HostFlags::default());
         }
-        core.budget
-            .charge(CycleCount::new(start.abs_diff(self.stack.context().budget)));
-        I::set_pc(&mut core.state, self.stack.context().pc);
+        self.spend
+            .charge(start.abs_diff(self.stack.context().budget));
+        core.isa.set_pc(self.stack.context().pc);
         reason
     }
 
@@ -865,27 +888,41 @@ impl<I: Translate> Engine<I> {
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
-    ) -> Option<RunEnd> {
-        while core.budget.has_time() {
+    ) -> Option<End<I>> {
+        while self.spend.has_time() {
             let start = self.stack.context().patch - self.arena.base();
-            let inside = self.boundaries.inside(start, 0, left(core));
+            let inside = self.boundaries.inside(start, 0, self.spend.left());
             match self.run_inside(core, entry, inside)? {
                 ExitReason::Partial => {}
                 reason => return self.exited(core, out, reason),
             }
         }
-        Some(RunEnd::BudgetSpent)
+        Some(CoreState::Running)
     }
 
     /// The cached block that holds the pc of the state of `core` at one of its boundaries, where it can go on from the
-    /// state: its offset in the arena, the boundary's number, the state it goes on from, and the host flags.
-    fn holding(&self, core: &Core<I, dyn BusCode>) -> Option<(usize, usize, I::State, HostFlags)> {
-        let (base, pc) = (self.arena.base(), core.isa.key(&core.state).pc);
-        core.isa.earlier_keys(&core.state).find_map(|key| {
+    /// state: its offset in the arena, the boundary's number, the state it goes on from, and the host flags. The core's
+    /// state is as it was.
+    fn holding(
+        &self,
+        core: &mut Core<I, dyn BusCode>,
+    ) -> Option<(usize, usize, I::State, HostFlags)> {
+        let (base, pc) = (self.arena.base(), core.isa.key().pc);
+        let mut keys = ArrayVec::<BlockKey, EARLIER_KEYS>::new();
+        for key in core.isa.earlier_keys() {
+            #[expect(
+                clippy::expect_used,
+                reason = "invariant-not-enforced: earlier-keys-fit (an ISA gives at most EARLIER_KEYS, Armv8-M 94)"
+            )]
+            keys.try_push(key).expect("the earlier keys fit");
+        }
+        let before = *native::state_of(&mut core.isa);
+        keys.into_iter().find_map(|key| {
             let start = self.cache.get(key)? - base;
             let (from, word) = self.boundaries.find(start, pc)?;
-            let mut state = core.state;
-            I::resumed(&mut state, word).map(|flags| (start, from, state, flags))
+            let flags = core.isa.resumed(word);
+            let state = core::mem::replace(native::state_of(&mut core.isa), before);
+            flags.map(|flags| (start, from, state, flags))
         })
     }
 
@@ -898,11 +935,11 @@ impl<I: Translate> Engine<I> {
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         entry: *const u8,
-    ) -> Option<RunEnd> {
+    ) -> Option<End<I>> {
         let (start, from, state, flags) = self.holding(core)?;
-        let inside = self.boundaries.inside(start, from, left(core));
+        let inside = self.boundaries.inside(start, from, self.spend.left());
         if inside.boundary.is_some() || inside.span.is_none() {
-            core.state = state;
+            *native::state_of(&mut core.isa) = state;
         }
         self.stack.context_mut().flags = flags.bits();
         let reason = self.run_inside(core, self.arena.at(self.resume), inside)?;
@@ -951,28 +988,62 @@ impl<I: Translate> Engine<I> {
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         reason: ExitReason,
-    ) -> Option<RunEnd> {
-        let pc = self.stack.context().pc;
+    ) -> Option<End<I>> {
         match reason {
-            ExitReason::Unchained | ExitReason::Miss if !core.budget.has_time() => {
-                Some(RunEnd::BudgetSpent)
+            ExitReason::Unchained | ExitReason::Miss if !self.spend.has_time() => {
+                Some(CoreState::Running)
             }
-            ExitReason::Unchained => self.chain(core, out, pc),
-            ExitReason::Miss => self.fill(core, out, pc),
-            reason => ended(reason, pc, self.stack.context().fault),
+            ExitReason::Unchained => self.chain(core, out),
+            ExitReason::Miss => self.fill(core, out, self.stack.context().pc),
+            reason => self.ended(&mut core.isa, reason),
+        }
+    }
+
+    /// How the run goes on after an exit for `reason` that needs no block: a raise, a fault, a breakpoint, and a changed
+    /// state as the ISA says, after it resolves the fault or the breakpoint; `None` for a lookup, for a stop, and for a
+    /// change of translated code, after which the run goes on, to the key check, while there is time.
+    fn ended(&mut self, isa: &mut I, reason: ExitReason) -> Option<End<I>> {
+        match reason {
+            ExitReason::Fault => isa.fault(self.stack.context().fault),
+            ExitReason::Breakpoint => isa.breakpoint(),
+            ExitReason::Raise | ExitReason::State => {}
+            ExitReason::Lookup
+            | ExitReason::Unchained
+            | ExitReason::Miss
+            | ExitReason::Partial
+            | ExitReason::Stop
+            | ExitReason::CodeChanged => return None,
+        }
+        self.settled(isa)
+    }
+
+    /// How the run goes on after the fetch of a block faulted while translating: the ISA writes the fault, and says.
+    fn faulted(&mut self, isa: &mut I, fault: Fault) -> Option<End<I>> {
+        isa.fault(fault);
+        self.settled(isa)
+    }
+
+    /// How the run goes on by what the ISA says the core does: on, for a running core; at the budget's end, spent, for a
+    /// sleeping one; ended at its pc for a stopped one.
+    fn settled(&mut self, isa: &I) -> Option<End<I>> {
+        match isa.execution() {
+            Execution::Running => None,
+            Execution::Sleeping => {
+                self.spend.rest();
+                Some(CoreState::Running)
+            }
+            Execution::Stopped(stop) => Some(CoreState::Stopped {
+                stop,
+                pc: isa.key().pc,
+            }),
         }
     }
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
-    fn chain(
-        &mut self,
-        core: &mut Core<I, dyn BusCode>,
-        out: &mut BlockOut,
-        pc: u32,
-    ) -> Option<RunEnd> {
+    fn chain(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
         // The exit leaves the address past its patch site, whose start the jump is written at.
         let (site, flushes) = (self.stack.context().patch - arena::JUMP, self.stats.flushes);
-        let key = core.isa.key(&core.state);
+        let key = core.isa.key();
         match self.block(core, out, key) {
             Ok(target) if self.stats.flushes == flushes => {
                 self.arena.patch(site, target);
@@ -980,7 +1051,7 @@ impl<I: Translate> Engine<I> {
                 None
             }
             Ok(_) => None,
-            Err(fault) => Some(RunEnd::Fault { pc, fault }),
+            Err(fault) => self.faulted(&mut core.isa, fault),
         }
     }
 
@@ -990,16 +1061,16 @@ impl<I: Translate> Engine<I> {
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
         pc: u32,
-    ) -> Option<RunEnd> {
+    ) -> Option<End<I>> {
         self.stats.misses += 1;
-        let key = core.isa.key(&core.state);
+        let key = core.isa.key();
         match self.block(core, out, key) {
             Ok(target) => {
                 let slot = (pc >> 1) as usize & (native::TABLE - 1);
                 self.stack.context_mut().table[slot] = Entry::new(pc, target);
                 None
             }
-            Err(fault) => Some(RunEnd::Fault { pc, fault }),
+            Err(fault) => self.faulted(&mut core.isa, fault),
         }
     }
 }
@@ -1102,38 +1173,67 @@ struct Placed {
     end: usize,
 }
 
-/// The cycles before the deadline of `core`, which isn't reached.
-fn left<I: Translate>(core: &Core<I, dyn BusCode>) -> u64 {
-    core.budget.deadline().get() - core.budget.now().get()
+/// The core's state at the end of a run of the ISA `I`.
+type End<I> = CoreState<<I as Translate>::Stop>;
+
+/// The cycles of a run, both counted from its start: its budget, and what it spent so far.
+#[derive(Clone, Copy, Debug, Default)]
+struct Spend {
+    budget: u64,
+    spent: u64,
 }
 
-/// How the run ends after an exit for `reason` at `pc` that needs no block, `fault` the context's; `None` for a
-/// lookup, for a stop, and for a change of translated code, after which the run goes on, to the key check, while there
-/// is time. One function for every ISA, not one per `Engine<I>`.
-fn ended(reason: ExitReason, pc: u32, fault: Fault) -> Option<RunEnd> {
-    match reason {
-        ExitReason::Raise => Some(RunEnd::Sync),
-        ExitReason::Breakpoint => Some(RunEnd::Breakpoint { pc }),
-        ExitReason::Fault => Some(RunEnd::Fault { pc, fault }),
-        ExitReason::Lookup
-        | ExitReason::Unchained
-        | ExitReason::Miss
-        | ExitReason::Partial
-        | ExitReason::Stop
-        | ExitReason::CodeChanged => None,
+impl Spend {
+    /// A run's spend before its first instruction: nothing of `budget` spent.
+    const fn new(budget: CycleCount) -> Self {
+        Self {
+            budget: budget.get(),
+            spent: 0,
+        }
+    }
+
+    /// The cycles spent so far.
+    const fn spent(self) -> u64 {
+        self.spent
+    }
+
+    /// Whether an instruction may start: the budget isn't spent.
+    const fn has_time(self) -> bool {
+        self.spent < self.budget
+    }
+
+    /// The cycles before the budget is spent, which it isn't.
+    const fn left(self) -> u64 {
+        self.budget - self.spent
+    }
+
+    /// Adds `cycles` to those spent.
+    const fn charge(&mut self, cycles: u64) {
+        self.spent = self.spent.saturating_add(cycles);
+    }
+
+    /// Spends the rest of the budget: a sleeping core's.
+    fn rest(&mut self) {
+        self.spent = self.spent.max(self.budget);
     }
 }
 
 impl<I: Translate> Engine<I> {
     /// Runs `core` as [`Translator::run`] does, its bus that of the engine's access.
-    fn run(&mut self, core: &mut Core<I, dyn BusCode>) -> RunEnd {
+    fn run(&mut self, core: &mut Core<I, dyn BusCode>, budget: Budget) -> Progress<I::Stop> {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.isa);
         let mut out = self.out(&core.isa, stubs);
         let entry = self.arena.at(stubs.entry);
+        self.spend = Spend::new(budget.cycles);
+        let context = self.stack.context_mut();
+        (context.start, context.clock) = (budget.start, budget.clock);
         let end = self.run_with(core, &mut out, entry);
         self.out = Some(out);
-        end
+        Progress {
+            cycles: CycleCount::new(self.spend.spent()),
+            core: end,
+        }
     }
 }
 
@@ -1142,8 +1242,8 @@ impl<I: Translate> Engine<I> {
 #[cfg(test)]
 mod tests {
     use sim::memory::{Shape, Target};
-    use sim::time::{CycleAt, Cycles1, Freq};
-    use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
+    use sim::time::{Clock, Cycles1, Freq, Instant};
+    use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
     use sim_model_bench::memory::Flash;
 
     use super::*;
@@ -1193,7 +1293,7 @@ mod tests {
         assert_eq!(CHIP.len(), 1);
         assert_eq!((CHIP[0].base % 4, CHIP[0].shape.size() % 4), (0, 0));
         for code in [&[0x4770][..], &[0x3001, 0xE7FD]] {
-            let core = core(code, 1);
+            let core = core(code);
             assert_eq!(
                 core.bus().view(0).expect("the flash has a view").len() % 2,
                 0
@@ -1204,39 +1304,51 @@ mod tests {
     // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
-    /// A core at the start of `code` with `cycles` to run, each instruction a cycle.
-    fn core(code: &[u16], cycles: u64) -> Core<Armv8m, Bus<FlashChip>> {
+    /// A core at the start of `code`, each instruction a cycle.
+    fn core(code: &[u16]) -> Core<Armv8m, Bus<FlashChip>> {
         let priority_bits = PriorityBits::Four;
         let config = Armv8mConfig {
             priority_bits,
             dsp: true,
         };
-        let isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the Armv8m configuration is valid");
+        let mut isa =
+            Armv8m::new(config, |_| Cycles1::ONE).expect("the Armv8m configuration is valid");
+        isa.state_mut().t = 1;
         let bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         let mut bus = Bus::new(Flash);
         bus.view_mut(0).expect("the flash has a view")[..bytes.len()].copy_from_slice(&bytes);
-        Core::new(
-            isa,
-            Armv8mState {
-                t: 1,
-                ..Armv8mState::default()
-            },
-            Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
+        Core::new(isa, bus)
+    }
+
+    /// A budget of `cycles` from the machine's start at 160 MHz.
+    fn budget(cycles: u64) -> Budget {
+        Budget {
+            start: Instant::from_ps(0),
+            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
                 .expect("a clock of 160 MHz"),
-            CycleBudget::new(CycleAt::new(cycles)),
-            bus,
-        )
+            cycles: CycleCount::new(cycles),
+        }
+    }
+
+    /// The core's state at the end of a run of `cycles` of `core` on `translator`.
+    fn run(
+        translator: &mut Translator<Armv8m, FlashChip>,
+        core: &mut Core<Armv8m, Bus<FlashChip>>,
+        cycles: u64,
+    ) -> End<Armv8m> {
+        translator.run(core, budget(cycles)).core
     }
 
     #[test]
     fn the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it() {
         // ADDS r0, #1 (T2, §C2.4.5) and B back to it (T2, §C2.4.19), 1 and 2 cycles: 334 loops.
-        let mut core = core(&[0x3001, 0xE7FD], 1002);
+        let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
+        translator.engine.spend = Spend::new(CycleCount::new(1002));
         let stubs = translator.engine.stubs(&core.isa);
         assert!(translator.engine.arena.written());
         let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key(&core.state);
+        let key = core.isa.key();
         let block = translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1263,29 +1375,31 @@ mod tests {
         );
         // The chained loop runs to its stop at a block's end, and nothing writes.
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
-        assert_eq!(end, Some(RunEnd::BudgetSpent));
+        assert_eq!(end, Some(CoreState::Running));
         assert!(!translator.engine.arena.written());
     }
 
     #[test]
     fn a_stop_inside_a_block_leaves_the_written_flag_set() {
         // ADDS r0, #1, a cycle; B back to it, 2: the deadline falls between them, where the bytes are written back.
-        let mut core = core(&[0x3001, 0xE7FD], 1000);
+        let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
-        assert_eq!((core.budget.now().get(), core.state.pc), (1000, 2));
+        let progress = translator.run(&mut core, budget(1000));
+        assert_eq!(progress.core, CoreState::Running);
+        assert_eq!((progress.cycles.get(), core.isa.key().pc), (1000, 2));
         assert!(translator.engine.arena.written());
     }
 
     #[test]
     fn a_miss_of_a_cached_block_leaves_the_written_flag_clear() {
         // BX lr (§C2.4.29) to itself.
-        let mut core = core(&[0x4770], 1000);
-        core.state.lr = 1;
+        let mut core = core(&[0x4770]);
+        core.isa.state_mut().lr = 1;
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
+        translator.engine.spend = Spend::new(CycleCount::new(1000));
         let stubs = translator.engine.stubs(&core.isa);
         let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key(&core.state);
+        let key = core.isa.key();
         let block = translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1296,26 +1410,28 @@ mod tests {
         assert!(!translator.engine.arena.written());
         // The next entry of the run follows no write, and the filled table leads it to the stop.
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
-        assert_eq!(end, Some(RunEnd::BudgetSpent));
+        assert_eq!(end, Some(CoreState::Running));
         assert!(!translator.engine.arena.written());
     }
 
     #[test]
     fn a_run_s_start_arms_the_flag_and_its_first_entry_clears_it() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
-        let mut core = core(&[0x3001, 0xE7FD], 1002);
+        let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 1002), CoreState::Running);
         assert!(!translator.engine.arena.written());
         // A run whose budget is spent enters nothing: the flag stays as its start left it.
         let warm = translator.engine.stats;
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 0), CoreState::Running);
         assert_eq!(translator.engine.stats, warm);
         assert!(translator.engine.arena.written());
         // A run over the warm cache to the end of loop 3334 writes nothing: its first entry clears the flag, and the
         // second runs the last loop, whose 3 cycles are all that is left.
-        core.budget.set_deadline(CycleAt::new(10_002));
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(
+            run(&mut translator, &mut core, 10_002 - 1002),
+            CoreState::Running
+        );
         let entries = warm.entries + 2;
         assert_eq!(translator.engine.stats, Stats { entries, ..warm });
         assert!(!translator.engine.arena.written());
@@ -1325,14 +1441,14 @@ mod tests {
     #[test]
     fn the_steady_state_leaves_the_written_flag_clear() {
         // ADDS r0, #1; B back to it, 3 cycles: 334 loops, the stop at a block's end.
-        let mut core = core(&[0x3001, 0xE7FD], 1002);
+        let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 1002), CoreState::Running);
         let stats = translator.engine.stats;
         // Every step of a run before an entry, over a warm cache, but its arming: none writes.
         let stubs = translator.engine.stubs(&core.isa);
         let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key(&core.state);
+        let key = core.isa.key();
         translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1353,11 +1469,10 @@ mod tests {
             .all(|e| (e.pc, e.code) == (0, empty))
     }
 
-    /// `BX lr` (§C2.4.29) at 0 to itself, its core with `cycles` to run: an indirect exit to pc 0, the pc of an empty
-    /// entry.
-    fn branch_to_0(cycles: u64) -> Core<Armv8m, Bus<FlashChip>> {
-        let mut core = core(&[0x4770], cycles);
-        core.state.lr = 1;
+    /// `BX lr` (§C2.4.29) at 0 to itself: an indirect exit to pc 0, the pc of an empty entry.
+    fn branch_to_0() -> Core<Armv8m, Bus<FlashChip>> {
+        let mut core = core(&[0x4770]);
+        core.isa.state_mut().lr = 1;
         core
     }
 
@@ -1365,10 +1480,10 @@ mod tests {
     fn a_new_table_is_empty_before_and_after_the_stubs_and_a_branch_to_0_misses_it() {
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert!(table_is_empty(&translator));
-        let mut core = branch_to_0(10);
+        let mut core = branch_to_0();
         translator.engine.stubs(&core.isa);
         assert!(table_is_empty(&translator));
-        assert_eq!(translator.run(&mut core), RunEnd::BudgetSpent);
+        assert_eq!(run(&mut translator, &mut core, 10), CoreState::Running);
         assert_eq!(translator.engine.stats.misses, 1);
         assert!(!table_is_empty(&translator));
     }
@@ -1376,11 +1491,17 @@ mod tests {
     #[test]
     fn a_flush_empties_the_table_and_a_branch_to_0_misses_it_again() {
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
-        assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
+        assert_eq!(
+            run(&mut translator, &mut branch_to_0(), 10),
+            CoreState::Running
+        );
         assert!(!table_is_empty(&translator));
         translator.engine.flush();
         assert!(table_is_empty(&translator));
-        assert_eq!(translator.run(&mut branch_to_0(10)), RunEnd::BudgetSpent);
+        assert_eq!(
+            run(&mut translator, &mut branch_to_0(), 10),
+            CoreState::Running
+        );
         assert_eq!(translator.engine.stats.misses, 2);
     }
 }

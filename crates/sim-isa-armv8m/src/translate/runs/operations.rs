@@ -1,10 +1,10 @@
 //! The divides' guards, the flag-clobbering scope, and the DSP option.
 
-use sim::RunEnd;
+use sim::CoreState;
 
 use crate::Exception;
 
-use super::{B_SELF, CODE, core, first_block, flags, isa_with, with_flags};
+use super::{B_SELF, CODE, core, first_block, flags, isa_with, sync, with_flags};
 
 /// `UDIV r0, r1, r2` [DDI0553 rB.z §C2.4.260 p.972] and `SDIV r0, r1, r2` [DDI0553 rB.z §C2.4.177 p.841].
 const UDIV: [u16; 2] = [0xFBB1, 0xF0F2];
@@ -21,9 +21,9 @@ fn divided(division: [u16; 2], dividend: u32, divisor: u32) -> u32 {
     let mut core = core(&[division[0], division[1], B_SELF], &regs);
     first_block(&mut core);
     // The divide 5, B 20 and its refill 100.
-    assert_eq!(core.budget.now().get(), 125);
-    assert_eq!(flags(&core.state), [1, 0, 1, 0]);
-    core.state.r[0]
+    assert_eq!(core.now().get(), 125);
+    assert_eq!(flags(core.state()), [1, 0, 1, 0]);
+    core.state().r[0]
 }
 
 /// A divisor of 0 gives 0, `IntegerZeroDivideTrappingEnabled()` false (`CCR.DIV_0_TRP` 0, out of scope); the
@@ -74,10 +74,10 @@ fn the_flags_of_an_earlier_instruction_survive_one_that_clobbers_the_host_flags(
         ];
         let mut core = core(&[ADDS, code[0], code[1], B_SELF], &regs);
         first_block(&mut core);
-        assert_eq!(core.state.r[0], 0x8000_0000, "{code:04x?}");
-        assert_eq!(flags(&core.state), ADDS_FLAGS, "{code:04x?}");
+        assert_eq!(core.state().r[0], 0x8000_0000, "{code:04x?}");
+        assert_eq!(flags(core.state()), ADDS_FLAGS, "{code:04x?}");
         // ADDS 1, the instruction, B 20 and its refill 100.
-        assert_eq!(core.budget.now().get(), 121 + cycles, "{code:04x?}");
+        assert_eq!(core.now().get(), 121 + cycles, "{code:04x?}");
     }
 }
 
@@ -103,10 +103,10 @@ fn adc_and_sbc_take_the_carry_of_the_instruction_before() {
             let regs = [(access!(r[1]), 0xFFFF_FFFF), (access!(r[2]), 1)];
             let mut core = core(&program, &regs);
             first_block(&mut core);
-            assert_eq!(core.state.r[3], r3, "{program:04x?}");
-            assert_eq!(core.state.c, 1, "{program:04x?}");
+            assert_eq!(core.state().r[3], r3, "{program:04x?}");
+            assert_eq!(core.state().c, 1, "{program:04x?}");
             // The flag setter 1, ADC or SBC 1, B 20 and its refill 100.
-            assert_eq!(core.budget.now().get(), 122, "{program:04x?}");
+            assert_eq!(core.now().get(), 122, "{program:04x?}");
         }
     }
 }
@@ -119,9 +119,9 @@ fn cbz_keeps_the_flags_of_an_earlier_instruction() {
         let regs = [(access!(r[0]), 0xC000_0000), (access!(r[4]), r4)];
         let mut core = core(&[ADDS, 0xB104, B_SELF, B_SELF], &regs);
         first_block(&mut core);
-        assert_eq!(flags(&core.state), ADDS_FLAGS, "r4 {r4}");
+        assert_eq!(flags(core.state()), ADDS_FLAGS, "r4 {r4}");
         // ADDS 1, CBZ 20, and the refill 100 where it branches.
-        assert_eq!((core.state.pc, core.budget.now().get()), (pc, cycles));
+        assert_eq!((core.state().pc, core.now().get()), (pc, cycles));
     }
 }
 
@@ -143,12 +143,12 @@ const DSP: [[u16; 2]; 6] = [
 fn a_dsp_instruction_without_the_extension_raises_undefined() {
     for code in DSP {
         let mut core = core(&[code[0], code[1], B_SELF], &[(access!(r[0]), 0x1234)]);
-        core.isa = isa_with(false, crate::unpredictable::undefined);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{code:04x?}");
+        core.set_isa(isa_with(false, crate::unpredictable::undefined));
+        assert_eq!(first_block(&mut core), sync(&core), "{code:04x?}");
         let raised = u32::from(Exception::UndefInstr);
-        assert_eq!(core.state.exception, raised, "{code:04x?}");
-        assert_eq!((core.state.pc, core.state.r[0]), (CODE, 0x1234));
-        assert_eq!(core.budget.now().get(), 40, "{code:04x?}");
+        assert_eq!(core.state().exception, raised, "{code:04x?}");
+        assert_eq!((core.state().pc, core.state().r[0]), (CODE, 0x1234));
+        assert_eq!(core.now().get(), 40, "{code:04x?}");
     }
 }
 
@@ -162,11 +162,11 @@ fn a_dsp_instruction_without_the_extension_whose_condition_fails_is_a_nop() {
             &[0xBF08, code[0], code[1], B_SELF],
             &[(access!(r[0]), 0x1234)],
         );
-        core.isa = isa_with(false, crate::unpredictable::undefined);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{code:04x?}");
-        assert_eq!(core.state.exception, u32::from(Exception::None));
-        assert_eq!((core.state.pc, core.state.itstate), (CODE + 6, 0));
-        assert_eq!((core.state.r[0], core.budget.now().get()), (0x1234, 70));
+        core.set_isa(isa_with(false, crate::unpredictable::undefined));
+        assert_eq!(first_block(&mut core), CoreState::Running, "{code:04x?}");
+        assert_eq!(core.state().exception, u32::from(Exception::None));
+        assert_eq!((core.state().pc, core.state().itstate), (CODE + 6, 0));
+        assert_eq!((core.state().r[0], core.now().get()), (0x1234, 70));
     }
 }
 
@@ -177,8 +177,8 @@ fn a_dsp_instruction_with_the_extension_runs() {
     let regs = [(access!(r[1]), 0x0003_FFFE), (access!(r[2]), 5)];
     let mut core = core(&[DSP[0][0], DSP[0][1], B_SELF], &regs);
     first_block(&mut core);
-    assert_eq!(core.state.r[0], (-10_i32).cast_unsigned());
-    assert_eq!(core.budget.now().get(), 122);
+    assert_eq!(core.state().r[0], (-10_i32).cast_unsigned());
+    assert_eq!(core.now().get(), 122);
     let regs = [
         (access!(r[1]), 0x8000),
         (access!(r[2]), 0x8000),
@@ -186,8 +186,8 @@ fn a_dsp_instruction_with_the_extension_runs() {
     ];
     let mut core = self::core(&[DSP[1][0], DSP[1][1], B_SELF], &regs);
     first_block(&mut core);
-    assert_eq!((core.state.r[0], core.state.q), (0x8000_0000, 1));
-    assert_eq!(core.budget.now().get(), 123);
+    assert_eq!((core.state().r[0], core.state().q), (0x8000_0000, 1));
+    assert_eq!(core.now().get(), 123);
 }
 
 /// NOP T1 and T2 do nothing but take their cycles [DDI0553 rB.z §C2.4.130 p.770]: the hint 31, then B 20 and its
@@ -198,9 +198,9 @@ fn a_nop_takes_its_cycles_and_nothing_else() {
         let mut regs = vec![(access!(r[0]), 7)];
         regs.extend(with_flags([1, 0, 1, 1]));
         let mut core = core(code, &regs);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent);
-        assert_eq!((core.state.r[0], flags(&core.state)), (7, [1, 0, 1, 1]));
-        assert_eq!(core.budget.now().get(), 151, "{code:04x?}");
+        assert_eq!(first_block(&mut core), CoreState::Running);
+        assert_eq!((core.state().r[0], flags(core.state())), (7, [1, 0, 1, 1]));
+        assert_eq!(core.now().get(), 151, "{code:04x?}");
     }
 }
 
@@ -212,16 +212,16 @@ fn udf_raises_undefined_where_its_condition_passes() {
         let mut program = udf.to_vec();
         program.push(B_SELF);
         let mut core = core(&program, &[]);
-        assert_eq!(first_block(&mut core), RunEnd::Sync, "{udf:04x?}");
+        assert_eq!(first_block(&mut core), sync(&core), "{udf:04x?}");
         let raised = u32::from(Exception::UndefInstr);
-        assert_eq!((core.state.exception, core.state.pc), (raised, CODE));
-        assert_eq!(core.budget.now().get(), 40);
+        assert_eq!((core.state().exception, core.state().pc), (raised, CODE));
+        assert_eq!(core.now().get(), 40);
         let mut program = vec![0xBF08];
         program.extend(udf);
         program.extend([B_SELF, B_SELF]);
         let mut core = self::core(&program, &[(access!(z), 0)]);
-        assert_eq!(first_block(&mut core), RunEnd::BudgetSpent, "{udf:04x?}");
-        assert_eq!(core.state.exception, u32::from(Exception::None));
-        assert_eq!(core.budget.now().get(), 70);
+        assert_eq!(first_block(&mut core), CoreState::Running, "{udf:04x?}");
+        assert_eq!(core.state().exception, u32::from(Exception::None));
+        assert_eq!(core.now().get(), 70);
     }
 }

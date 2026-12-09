@@ -1,10 +1,9 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
-use sim::RunEnd;
 use sim::memory::Bus;
-use sim_isa_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState};
+use sim_isa_armv8m::{Armv8mState, Exception, ExecutionState};
 
-use crate::{CODE, RAM, RAM_SIZE, chip, raised, step};
+use crate::{CODE, RAM, RAM_SIZE, chip, raised, step, sync};
 
 /// A vector table at `CODE`: `SP_main` `0x2000_8003`, the reset vector `start`; then `code` from `CODE + 8` on.
 fn space(start: u32, code: &[u16]) -> Bus<crate::Memories> {
@@ -14,6 +13,15 @@ fn space(start: u32, code: &[u16]) -> Bus<crate::Memories> {
         .collect();
     bytes.extend(code.iter().flat_map(|h| h.to_le_bytes()));
     chip(bytes)
+}
+
+/// `Armv8m::reset` of an ISA value that holds `state`, from `code` with the vector table at `vtor`, halting debug as
+/// `state` holds it, the debugger's; `state` becomes the state after it.
+fn reset(state: &mut Armv8mState, code: &Bus<crate::Memories>, vtor: u32) {
+    let mut isa = crate::isa();
+    *isa.state_mut() = *state;
+    isa.reset(code, vtor, state.halting_debug == 1);
+    *state = *isa.state();
 }
 
 /// A state with every field 0x5A, as a run leaves it, and halting debug enabled.
@@ -56,7 +64,7 @@ fn used() -> Armv8mState {
 #[test]
 fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
     let mut state = used();
-    Armv8m::reset(&mut state, &space(CODE + 9, &[]), CODE);
+    reset(&mut state, &space(CODE + 9, &[]), CODE);
     assert_eq!((state.pc, state.t), (CODE + 8, 1));
     assert_eq!((state.sp, state.lr), (0x2000_8000, u32::MAX));
     let zeros = Armv8mState {
@@ -79,7 +87,7 @@ fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
 #[test]
 fn reset_uses_only_the_tbloff_bits_of_vtor() {
     let mut state = used();
-    Armv8m::reset(&mut state, &space(CODE + 9, &[]), CODE + 0x7F);
+    reset(&mut state, &space(CODE + 9, &[]), CODE + 0x7F);
     assert_eq!(state.pc, CODE + 8);
 }
 
@@ -90,18 +98,18 @@ fn a_reset_vector_with_bit_0_clear_gives_t_0_and_inv_state() {
     let mut core = crate::core(&[0]);
     *core.bus_mut() = space(CODE + 8, &[0x2001]);
     let bus = core.bus().clone();
-    Armv8m::reset(&mut core.state, &bus, CODE);
-    assert_eq!((core.state.pc, core.state.t), (CODE + 8, 0));
-    assert_eq!(step(&mut core), RunEnd::Sync);
+    core.core.isa_mut().reset(&bus, CODE, true);
+    assert_eq!((core.state().pc, core.state().t), (CODE + 8, 0));
+    assert_eq!(step(&mut core), sync(&core));
     assert!(raised(&core, Exception::InvState));
-    assert_eq!(core.state.pc, CODE + 8);
+    assert_eq!(core.state().pc, CODE + 8);
 }
 
 /// A vector read that faults locks the PE up (lines 51-53), its pc 0xEFFFFFFE [DDI0553 rB.z §B3.33 p.146 RMBTM].
 #[test]
 fn a_faulting_vector_read_locks_up() {
     let mut state = used();
-    Armv8m::reset(&mut state, &space(CODE + 9, &[]), RAM + RAM_SIZE);
+    reset(&mut state, &space(CODE + 9, &[]), RAM + RAM_SIZE);
     assert_eq!(state.execution_state, u32::from(ExecutionState::Lockup));
     assert_eq!(state.pc, 0xEFFF_FFFE);
 }

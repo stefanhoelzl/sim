@@ -40,12 +40,12 @@ use core::num::NonZeroUsize;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
-use sim::{CycleBudget, RunEnd};
+use sim::{Budget, CoreState};
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
 use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits, Stop,
 };
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
@@ -179,7 +179,7 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the
 /// stack pointer at `STACK`; halting debug enabled, so that the BKPT that ends a test halts [DDI0553 rB.z §B13.4.4
 /// p.334].
-fn core(code: &[u16]) -> Core<Armv8m, Bus<Memories>> {
+fn core(code: &[u16]) -> TestCore<Memories> {
     let bytes = code.iter().flat_map(|h| h.to_le_bytes()).collect();
     let state = Armv8mState {
         t: 1,
@@ -188,42 +188,134 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Memories>> {
         pc: CODE,
         ..Armv8mState::default()
     };
-    Core::new(
-        isa(),
-        state,
-        Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
-        CycleBudget::new(CycleAt::ZERO),
-        chip(bytes),
-    )
+    let mut isa = isa();
+    *isa.state_mut() = state;
+    TestCore::new(Core::new(isa, chip(bytes)))
+}
+
+/// The end of a run: the core running, or stopped with its stop and pc.
+type End = CoreState<Stop>;
+
+/// A core with the cycles it used and its clock, which the tests keep beside it, since a core holds neither: its runs
+/// end at a cycle counted from the core's start.
+#[derive(Clone, Debug)]
+struct TestCore<C: Chip> {
+    core: Core<Armv8m, Bus<C>>,
+    clock: Clock,
+    now: CycleAt,
+}
+
+impl<C: Chip> TestCore<C> {
+    /// `core` at cycle 0 at 160 MHz.
+    fn new(core: Core<Armv8m, Bus<C>>) -> Self {
+        Self {
+            core,
+            clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
+                .expect("a clock at 160 MHz"),
+            now: CycleAt::ZERO,
+        }
+    }
+
+    /// The core's state, through the `testing` seam.
+    fn state(&self) -> &Armv8mState {
+        self.core.isa().state()
+    }
+
+    /// The core's state, to set it.
+    fn state_mut(&mut self) -> &mut Armv8mState {
+        self.core.isa_mut().state_mut()
+    }
+
+    /// Replaces the core's ISA value by `isa`, the state kept.
+    fn set_isa(&mut self, mut isa: Armv8m) {
+        *isa.state_mut() = *self.state();
+        *self.core.isa_mut() = isa;
+    }
+
+    /// The bus.
+    fn bus(&self) -> &Bus<C> {
+        self.core.bus()
+    }
+
+    /// The bus, to change it outside a run.
+    fn bus_mut(&mut self) -> &mut Bus<C> {
+        self.core.bus_mut()
+    }
+
+    /// The cycles the core used.
+    const fn now(&self) -> CycleAt {
+        self.now
+    }
+
+    /// Runs the core on `translator` until the cycle `deadline`.
+    fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
+        let budget = Budget {
+            start: self
+                .clock
+                .after(Instant::from_ps(0), self.now - CycleAt::ZERO)
+                .unwrap_or(Instant::MAX),
+            clock: self.clock,
+            cycles: CycleAt::new(deadline) - self.now,
+        };
+        let progress = translator.run(&mut self.core, budget);
+        self.now = self.now + progress.cycles;
+        progress.core
+    }
+}
+
+/// The end of a run stopped by the exception the state of `core` holds, at its pc: today's raise.
+fn sync<C: Chip>(core: &TestCore<C>) -> End {
+    let exception = Exception::try_from(core.state().exception).expect("an exception");
+    CoreState::Stopped {
+        stop: Stop::Exception(exception),
+        pc: core.state().pc,
+    }
+}
+
+/// The end of a run stopped at `pc` by the exception of `fault`.
+fn fault_at(pc: u32, fault: sim::Fault) -> End {
+    CoreState::Stopped {
+        stop: Stop::Exception(Armv8m::exception_for(fault)),
+        pc,
+    }
+}
+
+/// The end of a run halted at the breakpoint at `pc`: halting debug is enabled.
+const fn halted_at(pc: u32) -> End {
+    CoreState::Stopped {
+        stop: Stop::Halted,
+        pc,
+    }
 }
 
 /// Runs `core` once, to `deadline`, on a translator of its own.
-fn run(core: &mut Core<Armv8m, Bus<Memories>>, deadline: u64) -> RunEnd {
-    core.budget.set_deadline(CycleAt::new(deadline));
-    Translator::new().expect("the translator builds").run(core)
+fn run(core: &mut TestCore<Memories>, deadline: u64) -> End {
+    core.run_on(
+        &mut Translator::new().expect("the translator builds"),
+        deadline,
+    )
 }
 
 /// Runs one instruction: the deadline one cycle after now.
-fn step(core: &mut Core<Armv8m, Bus<Memories>>) -> RunEnd {
-    let deadline = core.budget.now().get() + 1;
+fn step(core: &mut TestCore<Memories>) -> End {
+    let deadline = core.now().get() + 1;
     run(core, deadline)
 }
 
 /// The cycles of the core so far.
-fn now(core: &Core<Armv8m, Bus<Memories>>) -> u64 {
-    core.budget.now().get()
+const fn now(core: &TestCore<Memories>) -> u64 {
+    core.now().get()
 }
 
 /// The word at `addr`, read on a clone of the chip: the memory as the run left it.
-fn word(core: &Core<Armv8m, Bus<Memories>>, addr: u32) -> u32 {
+fn word(core: &TestCore<Memories>, addr: u32) -> u32 {
     let mut soc = core.bus().clone();
     Transfers::split(addr, Width::W32)
         .read(&mut |t| soc.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
         .expect("the word at the address reads")
 }
 
-fn set_word(core: &mut Core<Armv8m, Bus<Memories>>, addr: u32, value: u32) {
+fn set_word(core: &mut TestCore<Memories>, addr: u32, value: u32) {
     Transfers::split(addr, Width::W32)
         .write(value, &mut |t, v| {
             core.bus_mut().write(t, v, || Instant::from_ps(0))
@@ -237,12 +329,12 @@ fn cycles(class: CostClass) -> u64 {
 }
 
 /// Whether the last instruction raised `exception`.
-fn raised(core: &Core<Armv8m, Bus<Memories>>, exception: Exception) -> bool {
-    core.state.exception == u32::from(exception)
+fn raised(core: &TestCore<Memories>, exception: Exception) -> bool {
+    core.state().exception == u32::from(exception)
 }
 
-fn state_is(core: &Core<Armv8m, Bus<Memories>>, state: ExecutionState) -> bool {
-    core.state.execution_state == u32::from(state)
+fn state_is(core: &TestCore<Memories>, state: ExecutionState) -> bool {
+    core.state().execution_state == u32::from(state)
 }
 
 /// The two halfwords of `MRS Rd, <SYSm>` [DDI0553 rB.z §C2.4.125 p.755].
@@ -273,26 +365,23 @@ mod sysm {
 /// `BKPT #0`: halts the core at its own address; the tests end their code with it.
 const BKPT: u16 = 0xBE00;
 
-/// Runs `core` until it ends at a BKPT, one run per deadline of `slices`; a run that ends with a sync is run again
-/// to the same deadline.
+/// Runs `core` until it halts at a BKPT, one run per deadline of `slices`.
 ///
 /// # Errors
-/// A fault, or the slices end before the BKPT.
+/// Another stop, or the slices end before the BKPT.
 fn run_to_halt(
-    core: &mut Core<Armv8m, Bus<Memories>>,
+    core: &mut TestCore<Memories>,
     slices: impl IntoIterator<Item = u64>,
 ) -> Result<(), String> {
     let mut translator = Translator::new().expect("the translator builds");
     for deadline in slices {
-        core.budget.set_deadline(CycleAt::new(deadline));
-        loop {
-            match translator.run(core) {
-                RunEnd::Breakpoint { .. } => return Ok(()),
-                RunEnd::Sync => {}
-                RunEnd::BudgetSpent => break,
-                fault @ RunEnd::Fault { .. } => {
-                    return Err(format!("{fault:x?} at cycle {}", now(core)));
-                }
+        match core.run_on(&mut translator, deadline) {
+            CoreState::Stopped {
+                stop: Stop::Halted, ..
+            } => return Ok(()),
+            CoreState::Running => {}
+            stop @ CoreState::Stopped { .. } => {
+                return Err(format!("{stop:x?} at cycle {}", now(core)));
             }
         }
     }
@@ -300,7 +389,7 @@ fn run_to_halt(
 }
 
 /// Runs `core` to its BKPT in one run.
-fn halt(core: &mut Core<Armv8m, Bus<Memories>>) {
+fn halt(core: &mut TestCore<Memories>) {
     run_to_halt(core, [100_000]).expect("the core halts at its BKPT");
 }
 

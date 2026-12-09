@@ -6,16 +6,14 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
+use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
-use sim::time::CycleAt;
-use sim::{CycleBudget, RunEnd};
-use sim_engine::__private::{marked, stats, write};
-use sim_engine::Core;
+use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::{clock, isa};
+use crate::isa;
 
 /// The lower window of the 16 MB of two.
 const LOW: u32 = 0x2000_0000;
@@ -94,7 +92,7 @@ fn each_target_s_shape_is_its_model_s() {
 const BKPT: u16 = 0xBE00;
 
 /// A core on the test chip whose every halfword is a BKPT.
-fn core() -> Core<Armv8m, Bus<Three>> {
+fn core() -> Timed<Three> {
     let rams = Rams {
         low: Ram,
         high: Ram,
@@ -106,28 +104,21 @@ fn core() -> Core<Armv8m, Bus<Three>> {
             .expect("each window has a view")
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
-    Core::new(
+    crate::timed_of(
         isa(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
         },
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
         bus,
     )
 }
 
 /// Runs the BKPT at `pc` on `translator`: its block widens its target's range over its halfword.
-fn translate(
-    translator: &mut Translator<Armv8m, Three>,
-    core: &mut Core<Armv8m, Bus<Three>>,
-    pc: u32,
-) {
-    core.state.pc = pc;
-    core.budget
-        .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-    assert_eq!(translator.run(core), RunEnd::Breakpoint { pc });
+fn translate(translator: &mut Translator<Armv8m, Three>, core: &mut Timed<Three>, pc: u32) {
+    core.jump(pc);
+    let deadline = core.now().get() + 100;
+    assert_eq!(crate::run(translator, core, deadline), bkpt(pc));
 }
 
 /// The halfword of the probe, a BKPT the tests run to read the key: never written.
@@ -137,12 +128,13 @@ const PROBE: u32 = LOW + 0xF0;
 /// code: whether the next run, the probe's, flushes `translator`.
 fn changes(
     translator: &mut Translator<Armv8m, Three>,
-    core: &mut Core<Armv8m, Bus<Three>>,
+    core: &mut Timed<Three>,
     addr: u32,
     value: u32,
 ) -> bool {
     let transfer = Transfer::new(addr, Width::W16).expect("an aligned halfword transfer");
-    write(core, transfer, value).expect("the bus accepts the write");
+    core.write(transfer, value)
+        .expect("the bus accepts the write");
     let flushes = stats(translator).flushes;
     translate(translator, core, PROBE);
     stats(translator).flushes != flushes
@@ -154,18 +146,17 @@ fn changes(
 fn a_host_write_through_bus_mut_into_translated_code_runs_the_new_code() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core();
-    let mut run_with = |core: &mut Core<Armv8m, Bus<Three>>, movs: u16| {
+    let mut run_with = |core: &mut Timed<Three>, movs: u16| {
         core.bus_mut()
             .view_mut(LOW)
             .expect("the low window has a view")[..2]
             .copy_from_slice(&movs.to_le_bytes());
-        core.state.pc = LOW;
-        core.budget
-            .set_deadline(CycleAt::new(core.budget.now().get() + 100));
-        let end = translator.run(core);
-        (end, core.state.r[0])
+        core.jump(LOW);
+        let deadline = core.now().get() + 100;
+        let end = crate::run(&mut translator, core, deadline);
+        (end, core.state().r[0])
     };
-    let bkpt = RunEnd::Breakpoint { pc: LOW + 2 };
+    let bkpt = bkpt(LOW + 2);
     assert_eq!(run_with(&mut core, 0x2001), (bkpt, 1));
     assert_eq!(run_with(&mut core, 0x2007), (bkpt, 7));
     assert_eq!(stats(&translator).flushes, 2);
@@ -252,16 +243,10 @@ sim_test_support::test_routes!(each_access_takes_its_route_to_the_data = DataOnl
 /// translated range, in its window's 16 MB or any other.
 #[test]
 fn a_core_that_fetched_nothing_writes_and_widens_no_range() {
-    let mut core = Core::new(
-        isa(48),
-        Armv8mState::default(),
-        clock(),
-        CycleBudget::new(CycleAt::ZERO),
-        Bus::<DataOnly>::new(Ram),
-    );
+    let mut core = crate::timed_of(isa(48), Armv8mState::default(), Bus::<DataOnly>::new(Ram));
     for addr in [0x2000_0004, 0x3000_0004] {
         let transfer = Transfer::new(addr, Width::W32).expect("an aligned word transfer");
-        let written = write(&mut core, transfer, 0x1234_5678).is_ok();
+        let written = core.write(transfer, 0x1234_5678).is_ok();
         assert_eq!(written, addr == 0x2000_0004, "{addr:#x}");
         assert!(!marked(&core, addr), "{addr:#x}");
     }

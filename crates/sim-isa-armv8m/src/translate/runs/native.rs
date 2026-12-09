@@ -33,7 +33,7 @@ fn a_shift_by_an_immediate_gives_each_flag() {
             // Each shift r0 from r1; ADCS r2, r3 (T1), of 0 and 0: the carry.
             let mut carried = core(&[shift, 0x415A, B_SELF], &start);
             first_block(&mut carried);
-            assert_eq!(carried.state.r[2], carry, "{value:x} {shift:04x}");
+            assert_eq!(carried.state().r[2], carry, "{value:x} {shift:04x}");
             // The shift; ITE MI, EQ, CS, and VS (§C2.4.66), each MOVcond rd, #2 and MOV!cond rd, #1 (T1), r4 to r7.
             let mut code = vec![shift];
             for (it, d) in [(0xBF4C, 4), (0xBF0C, 5), (0xBF2C, 6), (0xBF6C, 7)] {
@@ -42,9 +42,9 @@ fn a_shift_by_an_immediate_gives_each_flag() {
             code.push(B_SELF);
             let mut read = core(&code, &start);
             first_block(&mut read);
-            assert_eq!(read.state.r[0], result, "{value:x} {shift:04x}");
-            assert_eq!(flags(&read.state), expected, "{value:x} {shift:04x}");
-            assert_eq!(read.state.r[4..8], expected.map(|flag| 1 + flag));
+            assert_eq!(read.state().r[0], result, "{value:x} {shift:04x}");
+            assert_eq!(flags(read.state()), expected, "{value:x} {shift:04x}");
+            assert_eq!(read.state().r[4..8], expected.map(|flag| 1 + flag));
         }
     }
 }
@@ -68,13 +68,13 @@ fn a_low_product_is_right_whether_the_host_flags_are_free_or_live() {
         ];
         let mut free = core(&[code, &[B_SELF]].concat(), &start);
         first_block(&mut free);
-        assert_eq!(free.state.r[into], result, "{code:04x?}");
+        assert_eq!(free.state().r[into], result, "{code:04x?}");
         let expected = if sets { [1, 0, 0, 1] } else { [0, 1, 0, 1] };
-        assert_eq!(flags(&free.state), expected, "{code:04x?}");
+        assert_eq!(flags(free.state()), expected, "{code:04x?}");
         let mut live = core(&[&[0x3801], code, &[B_SELF]].concat(), &start);
         first_block(&mut live);
-        assert_eq!(live.state.r[into], result, "{code:04x?}");
-        assert_eq!(flags(&live.state), [1, 0, 0, 0], "{code:04x?}");
+        assert_eq!(live.state().r[into], result, "{code:04x?}");
+        assert_eq!(flags(live.state()), [1, 0, 0, 0], "{code:04x?}");
     }
 }
 
@@ -93,6 +93,6 @@ fn mla_of_high_registers_is_right_with_the_host_flags_live() {
     ];
     let mut core = core(&[0x3001, 0xFB01, 0x9308, 0x4164, B_SELF], &start);
     first_block(&mut core);
-    assert_eq!(core.state.r[3], 0x8000_000D);
-    assert_eq!(core.state.r[4], 11);
+    assert_eq!(core.state().r[3], 0x8000_000D);
+    assert_eq!(core.state().r[4], 11);
 }
