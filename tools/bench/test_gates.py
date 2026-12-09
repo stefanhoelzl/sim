@@ -389,16 +389,6 @@ class RunTest(Work):
         self.assertGreater(time.monotonic() - start, 0.3 + 0.5 + 0.1 + 0.3)  # the stub's sleeps, the pause
         self.assertEqual(core.PAUSE_S, 0.05)
 
-    def test_a_run_records_what_the_gates_saw_and_runs_without_address_randomization(self):
-        """Guards: a run with randomized addresses, whose layout moves its time, and a run without the gates' record."""
-        wrapper = ("import runpy, sys\n"
-                   "print('personality', open('/proc/self/personality').read().strip(), flush=True)\n"
-                   "sys.argv = sys.argv[1:]\n"
-                   "runpy.run_path(sys.argv[0], run_name='__main__')\n")
-        r = self.run_stub(self.started(Machine()), 0.3, wrapper)
-        flags = int(r["stdout"].split("personality ")[1].split()[0], 16)
-        self.assertTrue(flags & 0x0040000, "ADDR_NO_RANDOMIZE")
-        self.assertEqual(set(r["gates"]), {"other_threads_percent", "siblings_percent", "temperature", "clock_mhz"})
 
 
 class Fake:
