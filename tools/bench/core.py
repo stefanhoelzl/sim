@@ -25,7 +25,6 @@ PAUSE_S = 0.05  # the idle (a sleep) at the stop '1' before its go, outside the 
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # name a disk or image, not the machine
-NO_ASLR = ["setarch", "-R"]  # every measured process: no address randomization, unprivileged
 
 # The gates (the human's, 2026-12-07). The evidence: bench/reference/reference.json's probes, each taken over a whole
 # window or at its end: sim's quiet runs of 2026-12-07 (330), sim's busy runs of 2026-12-06 (330, commit 977cd1006),
@@ -356,19 +355,18 @@ def kill_groups(procs):
 
 
 def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, monitor=None, stop_at=None):
-    """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS, without address randomization: the wall time from the
-    go of the stop '1' to the stop '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv
-    of the simulator's pid, the text after which it starts). MONITOR (a started Monitor) watches the run up to the stop
-    '2' and stops it at the first gate exceeded or at STOP_AT (monotonic): GateExceeded. RunFailed unless verdict()
-    passes. Returns {"window_s", "memory", "load1", "siblings_percent", "others_percent" (over the window),
-    "temperature", "clock_mhz" (at its end), "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
+    """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS: the wall time from the go of the stop '1' to the stop
+    '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv of the simulator's pid, the
+    text after which it starts). MONITOR (a started Monitor) watches the run up to the stop '2' and stops it at the
+    first gate exceeded or at STOP_AT (monotonic): GateExceeded. RunFailed unless verdict() passes. Returns {"window_s",
+    "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature", "clock_mhz" (at its end), "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
     for name in ("stop", "go"):
         os.mkfifo(run_dir / name)
         fds[name] = os.open(run_dir / name, os.O_RDWR)  # never blocks; the far side may open and close it
-    pin = ["taskset", "-c", ",".join(map(str, cpus)), *NO_ASLR]
+    pin = ["taskset", "-c", ",".join(map(str, cpus))]
     procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0]}
     gated = None
     lock = monitor.lock if monitor else contextlib.nullcontext()
@@ -385,7 +383,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 procs.append(subprocess.Popen([*pin, *map(str, cmd)], cwd=run_dir, stdin=subprocess.DEVNULL, stdout=out,
                                               stderr=log, start_new_session=True, **kw))
                 return procs[-1]
-            proc = popen(argv, so, env=env)  # taskset and setarch exec the simulator: its pid is the process's
+            proc = popen(argv, so, env=env)  # taskset execs the simulator: its pid is the process's
             if monitor:
                 monitor.watch(kill, stop_at)
             if gdb:

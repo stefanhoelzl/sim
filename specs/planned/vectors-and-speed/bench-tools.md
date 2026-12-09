@@ -191,7 +191,8 @@ in the median than the quiet ones), and no record refused them
   ranking (`cpufreq/amd_pstate_prefcore_ranking`) puts highest, the cores that boost highest; core 0 only if needed;
   the monitor on a CPU outside them. On the author's Ryzen 7 7840U these are CPUs 6 and 10 (ranking 232). Without
   the ranking files, the highest-numbered cores, as before.
-- **No address randomization:** every measured process runs under `setarch -R`, sim's runner and the competitors.
+- **Address randomization stays on** (decided by the human, 2026-12-09): with the pause, turning it off (`setarch -R`)
+  made no measurable difference, 10 runs each of four benchmarks (medians within 0.7 %, no bimodality either way).
 - **A pause before the window** (decided by the human, 2026-12-08): at the stop `1` of every simulator, `measure()`
   sleeps 50 ms (`PAUSE_S`) before its go, and the window's clock starts at the go. Why: a run's window was fast or
   about 18 % slower at equal instructions, after the host core's branch predictor state carried in from before it;
