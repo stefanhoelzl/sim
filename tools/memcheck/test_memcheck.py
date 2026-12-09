@@ -1,6 +1,6 @@
 """`./x memcheck`: a memcheck error, a failed test, or a hang counted as a pass, an ignored test run, or the watchdog's
 limits lifted outside its runs would each pass something wrong silently (tooling-guidelines.md)."""
-import contextlib, importlib.machinery, importlib.util, io, os, pathlib, shutil, sys, time, unittest
+import contextlib, importlib.machinery, importlib.util, io, os, pathlib, shutil, subprocess, sys, time, unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -132,6 +132,37 @@ class RunTest(unittest.TestCase):
         self.assertFalse(running(child), "the group's kill left the child running")
 
 
+@unittest.skipUnless(shutil.which("valgrind") and shutil.which("cc"), "needs valgrind and cc")
+class ValgrindTest(unittest.TestCase):
+    """The command's options on a real valgrind: a read of freed memory is an error, and the program's own exit isn't."""
+
+    def setUp(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        WORK.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, WORK, True)
+
+    def program(self, name, body):
+        """The C program NAME of the BODY of its `main`, built in WORK."""
+        source, binary = WORK / f"{name}.c", WORK / name
+        source.write_text("#include <stdlib.h>\nint main(void) { " + body + " }\n")
+        subprocess.run(["cc", "-O0", "-g", "-o", binary, source], check=True, timeout=60)
+        return binary
+
+    def run_program(self, binary):
+        return memcheck.run_one(["valgrind", *memcheck.VALGRIND_OPTS, str(binary)], WORK, dict(os.environ),
+                                WORK / f"{binary.name}.log", 120)
+
+    def test_an_invalid_read_is_an_error(self):
+        binary = self.program("freed", "int *p = malloc(sizeof *p); p[0] = 1; free(p); return p[0] == 1;")
+        kind, lines = self.run_program(binary)
+        self.assertEqual(kind, "error")
+        self.assertEqual(lines[0], "Invalid read of size 4")
+
+    def test_a_clean_program_passes_and_its_own_failure_fails(self):
+        self.assertEqual(self.run_program(self.program("clean", "return 0;")), ("pass", []))
+        self.assertEqual(self.run_program(self.program("fails", "return 101;"))[0], "fail")
+
+
 class SwitchTest(unittest.TestCase):
     def test_x_clears_the_switch_for_every_command(self):
         x = load_x()
@@ -149,6 +180,10 @@ class SwitchTest(unittest.TestCase):
 
         def fake_run_one(argv, cwd, env, log, timeout):
             calls.append(("run", env))
+            self.assertEqual(argv, ["/usr/bin/valgrind", "-q", "--tool=memcheck", "--smc-check=all",
+                                    "--error-exitcode=99", "--leak-check=no", "/t/unit-1", "--exact", "stops::a",
+                                    "--test-threads=1"])
+            self.assertEqual((cwd, timeout), ("/c/sim-engine", 300))
             return "pass", []
 
         with mock.patch.dict(os.environ, {memcheck.SWITCH: "1", "CARGO_BUILD_JOBS": "2"}), \
