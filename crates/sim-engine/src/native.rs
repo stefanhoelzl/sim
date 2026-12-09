@@ -958,6 +958,33 @@ mod tests {
         assert!(refused(|m| m.write(usize::MAX, [0; 2].into_iter())));
     }
 
+    /// Without valgrind the client request is the magic no-op: it gives back its default and leaves the code it names
+    /// as it was (valgrind.h, `VALGRIND_DO_CLIENT_REQUEST_EXPR`).
+    #[test]
+    fn the_client_request_changes_nothing_natively() {
+        let mut memory = CodeMemory::new(SIZE).expect("a code memory of SIZE bytes maps");
+        memory.write(0, [0xC3, 0x90].into_iter());
+        let request = [DISCARD_TRANSLATIONS, memory.base().addr() as u64, 2, 0, 0, 0];
+        assert_eq!(client_request(0xD15C_A4D0, &request), 0xD15C_A4D0);
+        assert_eq!(request[..3], [0x1002, memory.base().addr() as u64, 2]);
+        assert_eq!(memory.code(2), [0xC3, 0x90]);
+    }
+
+    /// Valgrind recognizes a client request by its bytes alone: the preamble `rol rdi` by 3, 13, 61, and 51, then
+    /// `xchg rbx, rbx` (valgrind.h of valgrind 3.22, amd64). The compiled request holds them, in this order.
+    #[test]
+    fn the_client_request_is_valgrind_s_byte_sequence() {
+        const SEQUENCE: [u8; 19] = [
+            0x48, 0xC1, 0xC7, 0x03, 0x48, 0xC1, 0xC7, 0x0D, 0x48, 0xC1, 0xC7, 0x3D, 0x48, 0xC1, 0xC7,
+            0x33, 0x48, 0x87, 0xDB,
+        ];
+        let function = client_request as fn(u64, &[u64; 6]) -> u64;
+        // SAFETY: the function's code lies in the test binary's text, mapped readable for the process's life; the
+        // 256 bytes from its start lie inside the text, which is far longer.
+        let code = unsafe { core::slice::from_raw_parts(function as *const u8, 256) };
+        assert!(code.windows(SEQUENCE.len()).any(|w| w == SEQUENCE));
+    }
+
     #[test]
     fn a_code_longer_than_the_memory_is_refused() {
         assert!(refused(|m| drop(m.code(SIZE + 1).to_vec())));
