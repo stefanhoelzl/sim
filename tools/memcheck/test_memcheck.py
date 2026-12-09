@@ -118,7 +118,9 @@ class RunTest(unittest.TestCase):
         self.assertEqual(error[0], "error")
         self.assertEqual(error[1][0], "Invalid read of size 8")
         self.assertEqual(self.run_script("echo \"thread 'a' panicked at x\"; exit 101")[0], "fail")
-        self.assertEqual(self.run_script("kill -SEGV $$"), ("fail", ["exit -11"]))
+        self.assertEqual(self.run_script("echo 'test a ...'; kill -SEGV $$"),
+                         ("signal", ["killed by SIGSEGV", "test a ..."]))
+        self.assertEqual(self.run_script("kill -KILL $$"), ("signal", ["killed by SIGKILL"]))
 
     def test_a_hang_is_killed_with_its_children_at_the_timeout(self):
         pid_file = WORK / "child"

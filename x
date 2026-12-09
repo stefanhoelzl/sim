@@ -29,8 +29,8 @@
                                        crates whose lints allow unsafe (no forbid of unsafe_code): generated code runs
                                        only through their unsafe entry, which Rust's checks don't cover; the watchdog's
                                        limits lifted, 300 s of wall time per test; jobs: CARGO_BUILD_JOBS, else every
-                                       core; a line per test that doesn't pass, then the counts; exit 1 on any; logs in
-                                       target/memcheck-logs/
+                                       core; a line per test that doesn't pass (ERROR, FAIL, SIGNAL, TIMEOUT), then the
+                                       counts; exit 1 on any; logs in target/memcheck-logs/
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their
