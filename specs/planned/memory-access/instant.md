@@ -169,3 +169,7 @@ The lead accepted every finding (2026-12-03); each rewrites the section it names
 - `has_time`'s callers, the negative budget at a side exit, and the boundaries left out
   ([Why the cycle is right](#why-the-cycle-is-right)).
 - The sentences that go and those that stay ([What changes](#what-changes)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (eeb8c3801, 1aa3b4289 and 643969e59) were
+prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

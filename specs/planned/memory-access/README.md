@@ -107,7 +107,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 - [bounds.md](bounds.md): feature 11's design note, the repeated bounds checks
 - [bus.md](bus.md): feature 12's design note, the bus and its master
 - [route.md](route.md): feature 13's design note, the bus's route and the frameless helper; it supersedes the draft
-  `frameless-helper.md`, which stays on its branch `feature-13-draft` as evidence
+  `frameless-helper.md` on branch `feature-13-draft`, which wasn't kept
 - [code-tracking.md](code-tracking.md): feature 14's design note, code tracking by the target's answer
 - [inline-models.md](inline-models.md): feature 15's design note, models inlined into the access
 - [views.md](views.md): feature 16's design note, every target's view
@@ -123,3 +123,7 @@ translator gives `membench-system` and `membench-arrays` a baseline. A benchmark
 ## Decisions
 The milestone's are in [concept.md](concept.md#decisions); those for what it leaves out are in
 [later.md](later.md#decisions).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (b754bebb8, b547b9de7, 977cd1006 and 865aa8648)
+were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

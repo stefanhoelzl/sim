@@ -483,3 +483,7 @@ Over all 55 windows -3.78 % (Rust -6.82 %), `generated` equal on all 55; every w
 split reads cost more than today's `Soc::read` over pieces, the `Alignment` of the cold path copied into the helper and
 the core's fault after the transfers. The human accepted it (2026-12-05), and approved the six `draft:` commits of the
 other authors' tests.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (3386e0c41 and 25ee2c5c5) were prototypes, spikes,
+baselines, or states before a rebase; they weren't kept, and the numbers here stand.

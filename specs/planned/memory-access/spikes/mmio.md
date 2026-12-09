@@ -239,3 +239,7 @@ expiry), a linear read 1 record line. The container refuses `setarch -R` (person
 - The handler framework's bookkeeping per operation costs 10 times the call site, so the targets for D, E, and
   interrupts are decided by the framework's design (an agenda, precomputed dependents), not by the calling
   convention.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (8adac8823 and c6f09d535) were prototypes, spikes,
+baselines, or states before a rebase; they weren't kept, and the numbers here stand.

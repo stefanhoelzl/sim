@@ -296,3 +296,7 @@ What changed in each mechanism, and what the design must take from it:
   Exception stacking into a transfer's page does not advance the master yet (the dma spike's case h, not built here).
 - **Not built**: the irq spike's in-run stops (item 6); per-unit invalidation for S-6 in flash; bulk for paced or
   peripheral channels.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (9c8b48276, 57b482a9e, 98d80af86 and dc9ea92fb)
+were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

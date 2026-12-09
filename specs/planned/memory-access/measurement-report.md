@@ -35,6 +35,9 @@ ideas ranked; the human decides the fast path from it (features 8 and on). The r
 From the repository root, at this feature's tip; `S` is `target/scratch/f7`, `M` is
 `specs/planned/memory-access/measurement`, `E` the directory of the gate's ELFs (`build.elf_dir()`), and `R` the
 line-table build's examples. Each callgrind run is counts.py's command (counts.py:301-302); load changes no number.
+Of this run's `S`, the final wall-time table is kept as
+[spikes/data/f7/quiet-final.txt](spikes/data/f7/quiet-final.txt); its split, counts, source tree, and the reference
+runs' logs weren't kept, and the numbers here stand.
 
 ```sh
 # the split: the product's runners with line tables, in a target directory of their own
@@ -298,7 +301,7 @@ No benchmark writes into translated code in its window: no write reaches a halfw
 set): 1 179 461 writes in the mix, every write of it, each of which a per-site grant sends to the path; their data
 lies a page boundary above their code (5a's [layout](code-in-ram-firmware-report.md#the-layout)). 5a's
 `code-self-modifying`, counted with the runner's flush check reduced to a warning
-(`target/scratch/f7/counts/code-self-modifying/counts.tsv`): 329 accesses at 130 sites, 159 writes to RAM, 147 of
+(its `counts.tsv`, not kept): 329 accesses at 130 sites, 159 writes to RAM, 147 of
 them with the code flag set, 82 over a mark, 76 that changed code (its 76 flushes), and 133 to a page of 1 KB or 4 KB
 that holds a mark.
 
@@ -642,9 +645,10 @@ repository's running:
    --benchmark` (pass 4, ending 11:56), then `embench-matmult-int` and `embench-minver` once more (pass 5, ending 12:01). Their
    ratios across the passes stayed within 1.5 % (`embench-matmult-int`) and 3 % (`embench-minver`, from pass 3 on).
 
-Under the human's bounds of 2026-12-03 every benchmark of the file passes. The logs are in `target/scratch/f7/`:
-`reference-all.log` (pass 1), `reference-rerun.log` (pass 2), `reference-pass3.log`, `reference-pass4.log`, and
-`reference-pass5.log`, with pass 2's file as `reference-pass2.json`. Only pass 1 started after the logged 30-minute
+Under the human's bounds of 2026-12-03 every benchmark of the file passes. The passes' logs
+(`reference-all.log` for pass 1, `reference-rerun.log` for pass 2, `reference-pass3.log` to `reference-pass5.log`) and
+pass 2's file `reference-pass2.json` weren't kept; the final table is
+[spikes/data/f7/quiet-final.txt](spikes/data/f7/quiet-final.txt). Only pass 1 started after the logged 30-minute
 quiet wait (`quiet.log`); passes 2 to 5 started on the human's word that the machine was idle, and the human accepted
 the file on that basis (2026-12-03), since every run the ratios use passes `quiet.py`'s bounds.
 
@@ -660,3 +664,8 @@ the file on that basis (2026-12-03), since every run the ratios use passes `quie
   it ran the RAM check first, then the cold path's flash check.
 - **`split.py --today`** reads 865aa8648's runs; the note gave today's inline path no script of its own.
 - No test of another author was edited. One tool test was added (`test_wall_time.py`).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (865aa8648, 741e5e2e3, 3ac6d5b3b, 70fa52b63,
+40bcc3f36, 71a1183e5 and 21a8d89a9) were prototypes, spikes, baselines, or states before a rebase; they weren't kept,
+and the numbers here stand.

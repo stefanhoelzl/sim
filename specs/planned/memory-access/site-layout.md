@@ -192,3 +192,7 @@ Each from the author's work, 2026-12-07; the drafted edits of other authors' tes
    `a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowering`; no assertion changes.
 8. **`./x bench` against feature 17's tip**: `generated` equal on every benchmark; each window -0.18 % to +0.00 %,
    all -0.04 %; Rust -2.11 % to +0.77 %. Wall time waits for `./x bench-reference` under its gates.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (478d007ea, 1efde2143 and 9c5e37f5a) were
+prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

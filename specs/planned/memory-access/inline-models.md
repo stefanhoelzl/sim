@@ -4,12 +4,14 @@ Status: built, on memory-access; agreed by the human (2026-12-06, [Decisions](#d
 included; its design read's findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 13's frameless helper ([route.md](route.md)) and feature 14's answer
 of a write ([code-tracking.md](code-tracking.md)). The code it cites is memory-access's at 1e2059198 (features 1 to
-14), the base of the numbers. Evidence, none of it merged:
-- the inlining study on 3386e0c41, `target/scratch/inline-model.md` of worktree `agent-a1320e25a9ee5607e`, and the
-  frameless study on c2b35af76, `target/scratch/frameless-bus.md` of worktree `agent-ada351210e1fc6973` (V1:
+14), the base of the numbers. Evidence, none of it merged: the studies' reports and result tables are in
+[spikes/data/](spikes/data/); their prototypes (the branches and commits named below), scripts, listings, and dumps
+weren't kept, and the numbers here stand:
+- the inlining study on 3386e0c41, [inline-model.md](spikes/data/inline-model/inline-model.md), and the
+  frameless study on c2b35af76, [frameless-bus.md](spikes/data/frameless-bus/frameless-bus.md) (V1:
   `#[inline(always)]` on the bench model and on named target functions; with the frameless helper, 19 to 26 host
   instructions fewer per peripheral access);
-- this note's prototypes, branch `feature-15-proto` on 1e2059198, each against 1e2059198:
+- this note's prototypes, branch `feature-15-proto` on 1e2059198 (not kept), each against 1e2059198:
   - N (`patch-named.diff`): named target functions `#[inline(always)]` alone; the binary of 1e2059198;
   - Q (uncommitted): `read_block` `#[inline(always)]`, closures; `BenchCounter::read` stays a call, 3 pushes;
   - Q3 (uncommitted): `BenchCounter::read` `#[inline(always)]` alone; `read_block` stays a call, 3 pushes;
@@ -19,10 +21,9 @@ of a write ([code-tracking.md](code-tracking.md)). The code it cites is memory-a
     `#[cold]`; RC (b2bc74536): R and `BenchCounter::write` `#[cold]`;
   - S1 (c9d5b27b5) and S2 (7d74bb2a5): Q2 with `split_read`'s transfers through an out-of-line `read_one`, or with its
     bus behind `core::hint::black_box` ([Decisions](#decisions), 3);
-- the tables, listings, and scripts in `.claude/
-  worktrees/agent-a0e1b259021eaa91f/target/scratch/f15/` (below, `F15`): `bench-*.txt` (`./x bench`), `lst/`
-  (frames and sizes), `r0-base.s` and `r0-r.s` (form 0's listing), `tables-maps.md` and `tables-split.md` (the
-  seven maps), and `maps.sh`, which runs feature 14's port of the route maps' scripts on any tree.
+- the tables of the seven maps, `tables-maps.md` and `tables-split.md` in [spikes/data/f15/](spikes/data/f15/)
+  (below, `F15`); its `./x bench` outputs, the frames and sizes, form 0's listings `r0-base.s` and `r0-r.s`, and the
+  script `maps.sh`, which ran feature 14's port of the route maps' scripts on any tree, weren't kept.
 
 Oracle tests: as [feature 13's](route.md), at 1e2059198.
 
@@ -165,7 +166,7 @@ apart from the blocks' fold, and the tail is the compiler's. The word writes are
 Targets: every window at or below 1e2059198's `bench/numbers.toml` but `membench-registers-writes` at most +0.13 per
 access ([Decisions](#decisions), 4), `generated` equal; on each of the eight register benchmarks at most 0.3 per access
 above Q2's; the CPU-only runner byte for byte 1e2059198's; the listing check. The author measures the seven maps at the
-end from the root of the author's tree, uncommitted: `F15/maps.sh tip` (it applies the maps' hooks,
+end from the root of the author's tree, uncommitted (these scripts weren't kept): `F15/maps.sh tip` (it applies the maps' hooks,
 `F15/maps-src/machine-maps.patch`, on top of the tree's own `machine.rs`, and restores it), then
 `uv run --no-project python -I F15/tables.py F15/rm base q2 tip`: worst regret at most 0.5 % in that group. A step
 that misses goes to the lead ([principles](../../architecture/principles.md#measured-not-assumed)).
@@ -287,3 +288,8 @@ The design read's findings (2026-12-06), each rewriting the section it names:
 7. The CPU-only runner's check is a `cmp` ([The listing check](#the-listing-check)).
 8. bench-board.md has no line on the targets' functions: the step and the lead's line go.
 9. The variants N, Q, Q2, and Q3 are in the evidence.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (1e2059198, 3386e0c41, c2b35af76, ac657fa98,
+ddef3212b, 5dd0dd688, 466f29bf3, b2bc74536, c9d5b27b5 and 7d74bb2a5) were prototypes, spikes, baselines, or states
+before a rebase; they weren't kept, and the numbers here stand.

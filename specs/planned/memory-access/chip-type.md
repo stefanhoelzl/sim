@@ -347,3 +347,7 @@ The lead accepted all 17 findings (2026-12-04); each rewrites the section it nam
   the unit value ([Tests](#tests-that-decide-done)).
 - `noting_change` and `Written`'s `#[must_use]`; `MyChip`'s derives; the arms' `#[expect]`
   ([Interfaces](#interfaces), [How it works](#how-it-works)).
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (643969e59, 82a7cdece, 36be0eef4 and 417d647b2)
+were prototypes, spikes, baselines, or states before a rebase; they weren't kept, and the numbers here stand.

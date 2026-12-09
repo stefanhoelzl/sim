@@ -4,15 +4,18 @@ Status: built, on memory-access; agreed by the human (2026-12-05, [Decisions](#d
 findings are in ([Changes](#changes-after-the-design-read)). Milestone:
 [memory-access](README.md). It builds on feature 13's route ([route.md](route.md)) and replaces the code tracking that
 feature 5b built ([code-in-ram.md](code-in-ram.md)) and feature 12 moved into the core ([bus.md](bus.md)). The code it
-cites is c2b35af76's with feature 13 as route.md describes it. Evidence, none of it merged:
-- the code tracking study, `target/scratch/codetrack/codetrack.md` of worktree `agent-a0e9cac6f28a2731b`: branch
+cites is c2b35af76's with feature 13 as route.md describes it. Evidence, none of it merged: the studies' reports and result tables
+are in [spikes/data/](spikes/data/); their prototypes and spikes (the branches and commits named below), scripts, and
+logs weren't kept, and the numbers here stand:
+- the code tracking study, [codetrack.md](spikes/data/codetrack/codetrack.md): the prototype
   `codetrack` (66ce55e4a) on `route-maps-c`, with the write's answer handed to a closure (`Bus::write_seen`), the drafts
   of the other authors' tests (563944bea), and the reference note `memory-map.md`;
 - the first prototype of the returned answer, `proto-f14-answer` (823dc0eb3), and three shapes on it,
   `spike-f14-s1` (088ba3da9), `spike-f14-s2` (e1a6010b8), and `spike-f14-s3` (e59dc13f4); tables in
-  `target/scratch/n1314/tables.md` of worktree `agent-a897bb82fa97421c6`;
-- the answer spike, `target/scratch/answer-spike.md` of worktree `agent-a127520354039bb5a`: the shapes `x1`, `x1b`,
-  `x2`, and `x3`; `x1b` (`spike-f14-x1b`, 566179fa1) is this design; tables in that worktree's `target/scratch/as/`.
+  [n1314/tables.md](spikes/data/n1314/tables.md);
+- the answer spike, [answer-spike.md](spikes/data/answer-spike/answer-spike.md): the shapes `x1`, `x1b`,
+  `x2`, and `x3`; `x1b` (`spike-f14-x1b`, 566179fa1) is this design; its tables in
+  [answer-spike/as/tables.md](spikes/data/answer-spike/as/tables.md).
 
 Oracle tests: as [feature 13's](route.md), at feature 13's commit.
 
@@ -632,3 +635,8 @@ The design read's findings (2026-12-05), each rewriting the section it names; 1 
 11. `a_segment_across_two_regions_is_an_error` becomes a segment past the flash's end; `Firmware` borrows the ELF bytes
     ([RAM, flash, and the loader](#ram-flash-and-the-loader)).
 12. One name, `holds`, for `Code` and `Range`; `#[non_exhaustive]` is said of model authors constructing the answer.
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (c2b35af76, 66ce55e4a, 563944bea, 823dc0eb3,
+088ba3da9, e1a6010b8, e59dc13f4, 566179fa1 and 347647344) were prototypes, spikes, baselines, or states before a rebase;
+they weren't kept, and the numbers here stand.

@@ -247,3 +247,7 @@ Accepted by the lead after the diff read, 2026-12-03:
   | `Translator::resumed` | 44 | 43 | -1 |
   | `window`, now `profile::profile::window` | 2 | 2 | 0 |
   | the window | 251 503 103 | 251 502 899 | -204 |
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (3ac6d5b3b and c1575bc6a) were prototypes, spikes,
+baselines, or states before a rebase; they weren't kept, and the numbers here stand.

@@ -193,3 +193,7 @@ the pair's 12 runs.
 | `copies` | 11.39 / 6.49 / 5.93 | 13.56 / 7.02 / 6.59 | 1.41 / 0.66 / 0.64 | 1.23 / 0.67 / 0.63 | 6.2 to 14.3 |
 | `interpreter` | 12.39 / 7.30 / 6.63 | 7.05 / 8.11 / 6.46 | 5.71 / 3.31 / 5.41 | 3.93 / 1.61 / 3.82 | 6.2 to 12.8 |
 | the mix | 15.88 / 6.83 / 15.46 | 17.14 / 7.40 / 14.85 | 2.83 / 1.14 / 2.44 | 2.97 / 1.15 / 2.46 | 6.6 to 17.8 |
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (bdc28e221) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

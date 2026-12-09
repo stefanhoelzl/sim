@@ -187,3 +187,7 @@ uv run --no-project python -I $P/run.py qemu-icount mmio $S/q.elf $S/runs --qemu
 ```
 Renode needs no build. `run.py` writes the `.resc` and the `.repl` of each run and starts Renode and GDB as
 `tools/bench/sims/renode.py` does.
+
+## Commits not kept
+The commit this note names that neither main nor memory-access holds (612d996ff) was a prototype, spike, baseline, or
+state before a rebase; it wasn't kept, and the numbers here stand.

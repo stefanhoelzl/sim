@@ -1,0 +1,23 @@
+| runner | benchmark | cycles:u | instructions:u | op_cache_hit_miss.op_cache_miss:u | ic_tag_hit_miss.instruction_cache_miss:u |
+|---|---|---:|---:|---:|---:|
+| main | embench-statemate | 1252778993 | 5930925599 | 3669044 | 1960800 |
+| f17 | embench-statemate | 1480339467 | 5930929270 | 100792657 | 7271301 |
+| L | embench-statemate | 1356660286 | 5930929263 | 61599000 | 6574828 |
+| R | embench-statemate | 1503955286 | 5930929127 | 90733957 | 4510150 |
+| B | embench-statemate | 1395112351 | 5930929019 | 71246663 | 12495131 |
+| LRB | embench-statemate | 1303754013 | 5930929000 | 12381548 | 3356788 |
+| LRBW | embench-statemate | 1235066506 | 5930928979 | 14177851 | 3916101 |
+| main | embench-matmult-int | 2517900335 | 11480147297 | 126370 | 77953 |
+| f17 | embench-matmult-int | 2762410628 | 11480150785 | 174113 | 131481 |
+| L | embench-matmult-int | 2745440907 | 11480150657 | 94051 | 67074 |
+| R | embench-matmult-int | 2743991896 | 11480150658 | 157123 | 111110 |
+| B | embench-matmult-int | 2753636150 | 11480150623 | 134963 | 93027 |
+| LRB | embench-matmult-int | 2737287345 | 11480150438 | 105364 | 75399 |
+| LRBW | embench-matmult-int | 2512626221 | 11480150396 | 83741 | 60957 |
+| main | embench-nettle-sha256 | 1779404713 | 6831488018 | 252045826 | 109989844 |
+| f17 | embench-nettle-sha256 | 1789689101 | 6831491604 | 254015669 | 110224485 |
+| L | embench-nettle-sha256 | 1821589696 | 6831491594 | 222464174 | 128484955 |
+| R | embench-nettle-sha256 | 1682096185 | 6831491412 | 227705815 | 92678879 |
+| B | embench-nettle-sha256 | 1724122152 | 6831491078 | 227389921 | 110895873 |
+| LRB | embench-nettle-sha256 | 1652937412 | 6831491290 | 214372317 | 115714883 |
+| LRBW | embench-nettle-sha256 | 1605403639 | 6831491302 | 207294197 | 108882641 |

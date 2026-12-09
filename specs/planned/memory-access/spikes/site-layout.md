@@ -1,9 +1,10 @@
 # Spike: the fast path's site at main's wall time
 
 The evidence of feature 18's design note ([site-layout.md](../site-layout.md)): the prototype of the three decided fixes
-and of every write limit as an immediate, the measurements that led to them, and the counts of its flushes. Branch
-`feature-18-proto` (2960406c8; the three fixes at e8fc14964); its scripts and tables in `target/scratch/` of
-worktree `agent-ad4ac497d8a7e7e09`.
+and of every write limit as an immediate, the measurements that led to them, and the counts of its flushes. The
+prototype, branch `feature-18-proto` (2960406c8; the three fixes at e8fc14964), wasn't kept; its wall-time tables are
+in [data/site-layout/](data/site-layout/); its scripts, logs, runner builds, ELFs, and arena dumps weren't kept, and
+the numbers here stand.
 
 ## The prototype
 Each fix behind a build-time switch of `option_env!`, so that one tree builds every variant:
@@ -73,3 +74,7 @@ membench-arrays-cipher             15062339   +0.00 %      2806087   -0.18 %    
 membench-code                      79406134   +0.00 %     31382771   +0.07 %    110788905   +0.02 %
 all                              1571629771   +0.00 %    446952122   +0.01 %   2018581893   +0.00 %
 ```
+
+## Commits not kept
+The commits this note names that neither main nor memory-access holds (2960406c8 and e8fc14964) were prototypes, spikes,
+baselines, or states before a rebase; they weren't kept, and the numbers here stand.
