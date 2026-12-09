@@ -24,12 +24,12 @@ fn fetch(addr: u32) -> Fault {
 }
 
 #[test]
-fn an_arena_below_256_kib_or_of_2_gib_or_more_is_an_error() {
-    for bytes in [(256 << 10) - 1, 1 << 31, usize::MAX] {
+fn an_arena_below_512_kib_or_of_2_gib_or_more_is_an_error() {
+    for bytes in [(512 << 10) - 1, 1 << 31, usize::MAX] {
         let error = with_arena::<Armv8m, Memories>(bytes).expect_err("the arena size is refused");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{bytes}");
     }
-    assert!(with_arena::<Armv8m, Memories>(256 << 10).is_ok());
+    assert!(with_arena::<Armv8m, Memories>(512 << 10).is_ok());
     assert!(with_arena::<Armv8m, Memories>((1 << 31) - 1).is_ok());
 }
 
@@ -258,8 +258,8 @@ fn the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it() {
     assert_eq!((core.state().r[4], core.state().r[5]), (0x13E, 0x13F));
 }
 
-/// A stop at the boundary after a load multiple runs the stop routine at the context's base, and a resume there enters
-/// through the resume stub at the base.
+/// A stop at the boundary after a load multiple leaves the stepping version at the context's base, and a run on from
+/// there enters the version at the base.
 #[test]
 fn a_stop_and_a_resume_after_a_stage_run_at_the_context_s_base() {
     // LDM r0!, {r1, r2} from the flash (7); ADDS r6, #1 (1); B .

@@ -91,7 +91,7 @@ fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     // MOVS r0, #1; MOVS r1, #2 and MOVS r0, #3; MOVS r1, #4 (T1, §C2.4.119), a cycle each, each with B ., in which the
     // deadline falls.
     let mut translator =
-        with_arena(256 << 10).expect("a translator with the smallest arena builds");
+        with_arena(512 << 10).expect("a translator with the smallest arena builds");
     let first = [0x2001, 0x2102, B_SELF];
     let mut core_one = timed(&first, &[]);
     assert_eq!(run(&mut translator, &mut core_one, 3), CoreState::Running);
@@ -109,10 +109,11 @@ fn a_flushed_block_s_address_runs_the_different_code_placed_there() {
     assert_eq!((core_two.state().r[0], core_two.state().r[1]), (3, 4));
     let after = blocks(&translator);
     // The filler's block where the first core's was, and the second core's block there after its key flushed the
-    // filler's: other code each. The flushes: the filler's key, the full arena, the second core's key.
+    // filler's: other code each, the second core's stepping version after it. The flushes: the filler's key, the full
+    // arena, the second core's key.
     let starts = (filled[0].range.start, after[0].range.start, after[0].pc);
     let expected = (before[0].range.start, before[0].range.start, before[0].pc);
     let flushes = stats(&translator).flushes;
-    assert_eq!((flushes, after.len(), starts), (3, 1, expected));
+    assert_eq!((flushes, after.len(), starts), (3, 2, expected));
     assert!(filled[0].code != before[0].code && after[0].code != before[0].code);
 }

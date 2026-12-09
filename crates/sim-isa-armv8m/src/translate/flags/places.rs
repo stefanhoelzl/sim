@@ -3,7 +3,7 @@
 
 use super::Place;
 
-/// Where a flag is: bits 1:0 are its place in a boundary's word, bit 2 says it is in both, bit 3 that it is dropped, no
+/// Where a flag is: bits 1:0 are its place, bit 2 says it is in both, bit 3 that it is dropped, no
 /// later instruction reading it before one writes it. It holds one of the six bytes of `at` and `DROPPED`
 /// (invariant-not-enforced: loc-byte-valid).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,11 +53,6 @@ impl Loc {
 pub(super) struct Places([Loc; 4]);
 
 impl Places {
-    /// Each flag at its place of `locs`.
-    pub(super) const fn new(locs: [Loc; 4]) -> Self {
-        Self(locs)
-    }
-
     /// Where each flag is.
     pub(super) const fn each(self) -> [Loc; 4] {
         self.0
@@ -73,12 +68,6 @@ impl Places {
         self.0[i] = loc;
     }
 
-    /// The places as the bits of a boundary's word, two for each flag.
-    pub(super) fn word(self) -> u32 {
-        let places = self.bytes() & 0x0303_0303;
-        (places | places >> 6 | places >> 12 | places >> 18) & 0xFF
-    }
-
     /// After an instruction that changes EFLAGS: what was there is gone. The state words hold what was in both; a flag
     /// that was only in EFLAGS is dropped.
     pub(super) fn forget_host(&mut self) {
@@ -87,11 +76,6 @@ impl Places {
         let host = places & !(places >> 1) & 0x0101_0101;
         let kept = (places ^ host) & !0x0404_0404;
         self.0 = (kept | host << 3).to_le_bytes().map(Loc);
-    }
-
-    /// Whether a flag is dropped.
-    pub(super) fn dropped(self) -> bool {
-        self.bytes() & 0x0808_0808 != 0
     }
 
     /// Whether every flag is in its state word: there alone, or in both.
@@ -107,7 +91,7 @@ impl Places {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Place, Tracker};
+    use super::super::Place;
     use super::{Loc, Places};
 
     /// Every place.
@@ -129,21 +113,8 @@ mod tests {
         let each: [Option<Place>; 6] = core::array::from_fn(|k| PLACES.get(k).copied());
         for k in 0..6_usize.pow(4) {
             let four = [1, 6, 36, 216].map(|step| each[k / step % 6]);
-            check(four, Places::new(four.map(loc)));
+            check(four, Places(four.map(loc)));
         }
-    }
-
-    /// The bits of `four` in a boundary's word.
-    fn word_of(four: [Option<Place>; 4]) -> u32 {
-        four.iter().rev().fold(0, |word, place| {
-            let bits = match place {
-                Some(Place::Mem | Place::Both) | None => 0,
-                Some(Place::Host) => 1,
-                Some(Place::Const(false)) => 2,
-                Some(Place::Const(true)) => 3,
-            };
-            word << 2 | bits
-        })
     }
 
     #[test]
@@ -178,21 +149,6 @@ mod tests {
     }
 
     #[test]
-    fn the_word_holds_two_bits_for_each_flag() {
-        each_four(|four, places| assert_eq!(places.word(), word_of(four), "{four:?}"));
-    }
-
-    #[test]
-    fn the_tracker_s_word_holds_the_places_and_whether_cf_is_inverted() {
-        each_four(|four, loc| {
-            for (inverted, bit) in [(false, 0), (true, 0x100)] {
-                let word = word_of(four) | bit;
-                assert_eq!(Tracker { loc, inverted }.word(), word, "{four:?}");
-            }
-        });
-    }
-
-    #[test]
     fn forgetting_eflags_drops_what_is_only_there() {
         each_four(|four, mut places| {
             places.forget_host();
@@ -201,14 +157,7 @@ mod tests {
                 Some(Place::Const(value)) => Some(Place::Const(value)),
                 Some(Place::Host) | None => None,
             });
-            assert_eq!(places, Places::new(want.map(loc)), "{four:?}");
-        });
-    }
-
-    #[test]
-    fn dropped_if_one_flag_is() {
-        each_four(|four, places| {
-            assert_eq!(places.dropped(), four.contains(&None), "{four:?}");
+            assert_eq!(places, Places(want.map(loc)), "{four:?}");
         });
     }
 

@@ -1,18 +1,16 @@
 //! Less code for the same work (specs/planned/lean-code/less-code.md): the flags stored only where they are read, the
-//! native shifts and multiplications, and the short encodings, each instruction's code read between the boundaries of its
-//! block. The expected code is written from the instructions each one is to be. The forms of the encoder
-//! (minimal-encodings.md: `mov`, `lea`, the shifts and the operations by an immediate) take a REX prefix only where a
+//! native shifts and multiplications, and the short encodings, each instruction's code read between the starts of the
+//! instructions of its block. The expected code is written from the instructions each one is to be. The forms of the
+//! encoder (minimal-encodings.md: `mov`, `lea`, the shifts and the operations by an immediate) take a REX prefix only where a
 //! register needs one and a SIB byte only for an index or an rsp or r12 base; the others, which dynasm writes, a REX
 //! prefix on every dynamic register (40 where none needs it).
 
 use core::mem::offset_of;
 
 use dynasmrt::{DynasmApi as _, dynasm};
-use sim::{BlockKey, BlockOut, HostReg, MapReg, Translate as _};
+use sim::{BlockOut, HostReg, MapReg};
 
-use super::{
-    CODE, Colds, Emitter, Flags, RAX, RDX, Recorder, X64, chip, emitter_in, isa, layout, x64,
-};
+use super::{CODE, Colds, Emitter, Flags, RAX, RDX, X64, emitter_in, instructions, layout, x64};
 use crate::Armv8mState;
 use crate::it::Cond;
 use crate::translate::flags::Keep;
@@ -39,32 +37,9 @@ fn at(offset: usize) -> i8 {
     i8::try_from(offset).expect("a field offset that fits 8 bits")
 }
 
-/// What the block of `code` has between its boundaries: the code of each instruction, that of the last one with the
-/// block's exits; and the span of each boundary.
-fn instructions(code: &[u16]) -> (Vec<Vec<u8>>, Vec<u32>) {
-    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(0x1000, 0);
-    let space = chip(bytes, Vec::new());
-    let mut out = BlockOut::new(layout());
-    let key = BlockKey {
-        pc: CODE,
-        word: 1 << 8,
-    };
-    isa()
-        .translate(&mut Recorder::new(&space), key, &mut out)
-        .expect("the block translates");
-    let spans = out.boundaries().iter().map(|b| b.span).collect();
-    let mut starts = vec![out.entry() as usize];
-    starts.extend(out.boundaries().iter().map(|b| b.code as usize));
-    let code: Vec<u8> = out.finish().expect("the block's code assembles").collect();
-    starts.push(code.len());
-    let parts = starts.windows(2).map(|w| code[w[0]..w[1]].to_vec());
-    (parts.collect(), spans)
-}
-
 /// The code of instruction `k` of the block of `code`.
 fn instruction(code: &[u16], k: usize) -> Vec<u8> {
-    instructions(code).0.swap_remove(k)
+    instructions(code).swap_remove(k)
 }
 
 /// The code of the first instruction of the block of `code`, whose flags live on at the block's end.
@@ -119,17 +94,16 @@ fn test(a: &mut X64, d: HostReg) {
 /// ADDS r0, #1; ADCS r1, r0 (T1, §C2.4.2); CMP: the carry stays in CF, no flag is stored: `add; adc`.
 #[test]
 fn a_carry_chain_whose_flags_die_stores_none() {
-    let (parts, spans) = instructions(&[ADDS, 0x4141, CMP, B_SELF]);
+    let parts = instructions(&[ADDS, 0x4141, CMP, B_SELF]);
     // `add esi, 1`: 83 /0 ib, no REX prefix.
     assert_eq!(parts[0], [0x83, 0xC6, 0x01]);
     assert_eq!(parts[1], adc(R1, R0));
-    assert_eq!(spans, [0, 1, 0]);
 }
 
 /// SUBS r0, #1 (T2); SBCS r1, r0 (T1, §C2.4.174); CMP: NOT C in CF: `sub; sbb`.
 #[test]
 fn a_borrow_chain_whose_flags_die_stores_none() {
-    let (parts, _) = instructions(&[0x3801, 0x4181, CMP, B_SELF]);
+    let parts = instructions(&[0x3801, 0x4181, CMP, B_SELF]);
     // `sub esi, 1`: 83 /5 ib, no REX prefix.
     assert_eq!(parts[0], [0x83, 0xEE, 0x01]);
     let sbb = x64(|a| dynasm!(a ; .arch x64 ; sbb Rd(R1.id()), Rd(R0.id())));
@@ -216,14 +190,6 @@ fn a_partial_setter_stores_the_flags_it_keeps_that_are_read() {
     }
 }
 
-/// ADDS r0, #1; MOVS r1, #0 (T1, §C2.4.119); CLZ r3, r0; ADCS r2, r0; B .: the `lzcnt` drops V, which ADCS overwrites:
-/// the boundary behind it holds no state, and a run stops there from the one before it.
-#[test]
-fn a_boundary_behind_a_dropped_flag_is_a_span_from_the_last_one() {
-    let (_, spans) = instructions(&[ADDS, 0x2100, 0xFAB0, 0xF380, 0x4142, B_SELF]);
-    assert_eq!(spans, [0, 0, 1, 0]);
-}
-
 /// TST.W r0, r1, LSL #3 (T2) and MOVS.W r2, r1, ROR #5 (T3, §C2.4.120), whose carry LSLS r3, r1, #1 overwrites unread: no
 /// `bt` and `setc`; with the carry live at the block's end, `bt` of its bit and its store.
 #[test]
@@ -264,7 +230,7 @@ fn with_dropped_flags(read: impl FnOnce(&mut Emitter<'_>)) {
         after: Flags::NONE,
     };
     x.clobbers_flags(|_| ());
-    assert!(x.dropped());
+    assert!(x.flags.dropped());
     read(&mut x);
 }
 

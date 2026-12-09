@@ -9,7 +9,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::{self, Alu, Index, Mem, Scale, Size};
 use sim::__private::{Assemble, AssembleFlags, Assembler};
 use sim::desc::{Reg, RegNotPc};
-use sim::{BlockCycles, BlockKey, BlockOut, HostFlags, HostReg, Raise};
+use sim::{BlockCycles, BlockKey, BlockOut, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
@@ -88,36 +88,11 @@ struct Skip {
     it_word: Option<u8>,
 }
 
-/// The bits of a boundary's word where ITSTATE starts, above the flags' places, and where the value of its state word that
-/// the code knows does, above it; the bit that says whether the code knows one.
-const ITSTATE_AT: u32 = 9;
-const IT_WORD_AT: u32 = 17;
-const IT_WORD_KNOWN_AT: u32 = 25;
-
-/// ITSTATE at a boundary of the word `word`.
-const fn itstate_at(word: u32) -> u32 {
-    word >> ITSTATE_AT & 0xFF
-}
-
-/// Completes `state` at a boundary of the word [`Emitter::boundary`] gave it, the code holding the host flags `flags`:
-/// the flags that aren't in their words, and ITSTATE, whose word the code may not have written.
-pub(super) fn stopped(state: &mut Armv8mState, word: u32, flags: HostFlags) {
-    Tracker::at(word).stopped(state, flags);
-    state.itstate = itstate_at(word);
-}
-
-/// Makes `state` the one the code holds at a boundary of the word `word`, if its ITSTATE is the boundary's and its flags
-/// are no other than the constants the code goes on with: ITSTATE's state word is the one the code knows, which it writes
-/// only where that changes; the host flags are the state's, whatever is read of them.
-pub(super) fn resumed(state: &mut Armv8mState, word: u32) -> Option<HostFlags> {
-    let flags = Tracker::at(word).resumed(state)?;
-    if state.itstate & 0xFF != itstate_at(word) {
-        return None;
-    }
-    if word >> IT_WORD_KNOWN_AT & 1 == 1 {
-        state.itstate = word >> IT_WORD_AT & 0xFF;
-    }
-    Some(flags)
+/// Completes `state` where a store that changed code left, at the word [`Emitter::code_changed`] gave its exit: ITSTATE,
+/// whose state word the code may not have written. Every flag is in its state word there: the access stored them all
+/// (`before_access`), and both paths of a conditional one join with them stored.
+pub(super) fn stopped(state: &mut Armv8mState, word: u32) {
+    state.itstate = word & 0xFF;
 }
 
 /// The emitter of one block.
@@ -191,24 +166,18 @@ impl<'o> Emitter<'o> {
         self.out.begin(pc, BlockCycles::new(max));
     }
 
-    /// Marks the boundary in front of the instruction at `pc`, `cycles` of the block before it, `span` instructions after
-    /// the last one whose flags the code computed.
-    pub(super) fn boundary(&mut self, pc: u32, cycles: u32, span: u32) {
-        let word = self.boundary_word();
-        self.out.boundary(pc, cycles, word, span);
+    /// The start of the stepping version of the block whose most expensive exit costs `max` cycles.
+    pub(super) const fn begin_stepping(&mut self, max: u32) {
+        self.out.begin_stepping(BlockCycles::new(max));
     }
 
-    /// The word of a boundary here: where the flags are, ITSTATE, and the value of its state word the code knows.
-    fn boundary_word(&self) -> u32 {
-        let it_word = self.it_word.map_or(0, |known| {
-            u32::from(known) << IT_WORD_AT | 1 << IT_WORD_KNOWN_AT
-        });
-        self.flags.word() | u32::from(self.itstate.bits()) << ITSTATE_AT | it_word
-    }
-
-    /// Whether the code dropped a flag: a boundary here doesn't hold the state.
-    pub(super) fn dropped(&self) -> bool {
-        self.flags.dropped()
+    /// The boundary of a stepping version in front of the instruction at `pc`, `cycles` of the block before it, of the
+    /// key word `word`: every flag and the instruction's ITSTATE in their state words, then the check of the deadline,
+    /// after which EFLAGS hold no flag.
+    pub(super) fn step(&mut self, pc: u32, cycles: u32, word: u32) {
+        self.leave(word.to_le_bytes()[0]);
+        self.flags = Tracker::default();
+        self.out.step(pc, cycles, word);
     }
 
     /// Writes the instance of `word` with `effects` at `site`: the condition test of an IT block, its code, which `emit`
@@ -234,10 +203,16 @@ impl<'o> Emitter<'o> {
 
     /// The exit to the next instruction where an access changed translated code, which the engine patches a jump to over
     /// the code here (`patched-exit`): the flags only in EFLAGS to their words first, since the exit's give-back changes
-    /// EFLAGS, so that the boundary's word holds none there.
+    /// EFLAGS; its word is ITSTATE ([`stopped`]).
     fn code_changed(&mut self) -> DynamicLabel {
         self.clobber();
-        let (word, cycles) = (self.boundary_word(), self.cycles(false));
+        // invariant-not-enforced: flags-stored-at-a-changed-exit (handler-tier/translator.md): the exit's word holds no
+        // flag, since the access stored them all and the paths of a conditional one join with them stored.
+        assert!(
+            self.flags.all_stored(),
+            "every flag is in its word where a store that changed code leaves"
+        );
+        let (word, cycles) = (u32::from(self.itstate.bits()), self.cycles(false));
         self.out.changed_exit(self.site.next, cycles, word)
     }
 

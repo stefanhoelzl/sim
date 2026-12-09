@@ -36,7 +36,9 @@ if __name__=='__main__':
     s,line,ci,cn=load(p)
     def grp(f):
         if f.startswith('0x'):return 'generated'
-        if 'native::helper' in f or 'memory::Described' in f or 'CPU_ONLY' in f or 'CpuOnly' in f: return 'access'
+        # On 40a41fa19 the access is the engine's helpers and what they call of the bus and the models; the runner's
+        # window and the translator's fetch are no access.
+        if re.search(r'sim_engine::native::(read|write|read_unaligned|write_cold|wiped|read_changed|split_read|split_write|instant|edge|faulted|entered|patch_exit)\b',f) or re.search(r'sim::memory::(read|write)\b|sim_model_bench::memory|Bus<.*>::(read|write)|memory::Described',f): return 'access'
         return f
     memh=sum(v for (a,b),v in ci.items() if 'memcpy' in b and grp(a)=='access'); mem=sum(v for f,v in s.items() if 'memcpy' in f)
     g=collections.Counter()

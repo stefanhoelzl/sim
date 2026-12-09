@@ -29,9 +29,9 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 |---|---|---|---|
 | 0 | [`irqbench`](irqbench.md): the SVC kernels and their mix as firmware, checked on QEMU and Renode with their checksums; nothing of sim, so in parallel with 1 to 3 ([Benchmarks](#benchmarks)) | | done ([report](irqbench-report.md)) |
 | 1 | [The run's interface](run-interface.md): the core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | done |
-| 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | design note drafted ([spike](spikes/stepping.md)) |
+| 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | done |
 | 3 | The exception and return blocks: `Translate` emits them, the engine compiles them as blocks, at their first use after a flush, and routes a raise, an access fault, and a fetch fault there through feature 1's `fault`; tested with a toy ISA in the engine's tests | 2 | open |
-| 4 | Armv8-M's exception and return blocks for synchronous exceptions: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return`, `A-vector-table-data-read`, and `A-stack-limit-check` with its 400 `stkof` vectors; `irqbench`'s SVC kernel in `./x bench` | 3 | open |
+| 4 | Armv8-M's exception and return blocks for synchronous exceptions: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return`, `A-vector-table-data-read`, and `A-stack-limit-check` with its 400 `stkof` vectors; `irqbench`'s SVC kernel in `./x bench`; its profiling run on `irqbench` looks for runs that enter a stepping version at a return's pc in place of a block (feature 2's diff read) | 3 | open |
 
 ## Measured
 Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
@@ -47,6 +47,14 @@ read thirteen findings, four with the human's answers; the author's question on 
 human (`Core::resume`, the stopped pc); diff read four findings and two questions, fixed. The other authors' tests are
 drafts the human agreed. Agents' time from 2026-12-09 09:00 UTC (tools/session-timing.py): the author 3.6 h, the reads
 0.2 h, the lead 2.8 h.
+
+Feature 2 (stops without patching): a stop costs 405 / 350 / 349 / 408 host instructions on coremark, aha-mont64,
+statemate, and wikisort, against 2 331 / 2 464 / 2 668 / 2 561, under the 600 target; `./x gate` passes (431 s), no window
+of `./x bench` rising over 0.01 %; memcheck by hand partial (40 of the lib's tests and 218 of the unit binary's clean, the
+rest stopped by the watchdog under valgrind), which the human accepts until `x memcheck` lands. Design read twelve findings
+with the human's answers (512 KiB, the tests as drafts); the author blocked once on the ISA vector harness's arena, which
+the human agreed to 512 KiB; diff read ten findings, fixed. The other authors' tests are drafts the human agreed.
+Agents' time from 2026-12-09 13:00 UTC (tools/session-timing.py): the author 2.2 h, the reads 0.2 h, the lead 2.5 h.
 
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":

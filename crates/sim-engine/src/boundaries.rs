@@ -1,146 +1,122 @@
-//! The boundaries inside each block of the arena, where a run whose deadline falls inside a block stops, and where a run
-//! that starts inside one goes on (specs/planned/vectors-and-speed/early-exits.md). One store for the whole arena, in the order of the arena, which
-//! fills from its start; its room is reserved up front, and a block whose boundaries don't fit it is one that doesn't fit
-//! the arena, so a block's boundaries never grow it.
+//! The boundaries of the stepping versions of the arena's blocks (specs/planned/exceptions/stepping-version.md), where a
+//! run that starts inside a block enters its version: a table keyed by the boundary's whole key, the pc and the ISA's
+//! word, whose slot holds the place of the boundary's check in the arena and the cycles of the block's charge still
+//! left there. Its room is reserved up front, one boundary per [`BYTES`] of arena; a version whose boundaries don't fit
+//! flushes the arena before it is placed, so the table never grows.
 
-use core::num::NonZeroUsize;
+use std::io;
 
-use sim::{BlockCycles, BlockOut, Boundary};
+use sim::{BlockCycles, BlockKey, BlockOut};
 
 use crate::arena::ALIGN;
+use crate::cache::TranslationCache;
 
-/// The bytes of the arena the store has room for one boundary for: the gate's 20 benchmarks take 130 on the whole and
+/// The bytes of the arena the table has room for one boundary for: the gate's 20 benchmarks take 130 on the whole and
 /// 65.0 at the least (nettle-sha256), with each block at a 64-byte line, which this leaves a quarter of margin below
-/// (specs/planned/lean-code/spikes/block-alignment/). A store that fills first flushes the arena with it.
+/// (specs/planned/lean-code/spikes/block-alignment/). A table that fills first flushes the arena with it.
 const BYTES: usize = 48;
 
-/// A block of the arena.
-#[derive(Clone, Copy, Debug)]
-struct Block {
-    /// The offset in the arena of its code.
-    start: usize,
-    /// The offset in its code past its check of the budget.
-    entry: usize,
-    /// The cycles the check takes off the budget.
-    max: u32,
-    /// The index of its first boundary.
-    first: usize,
-}
-
-/// Where a run enters a block, past its check or at a boundary, and how it stops inside it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Inside {
-    /// The offset in the arena of the code the run enters.
+/// Where a run enters a stepping version at a boundary: the offset in the arena of the boundary's check, and the cycles
+/// of the block's charge still left there, which the entry takes off the budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
     pub(crate) code: usize,
-    /// The block's cycles before that.
-    pub(crate) before: u32,
-    /// The cycles to take off the budget there.
     pub(crate) charge: u32,
-    /// The boundary it stops at and the offset in the arena of its code: none if it doesn't stop inside the block, or
-    /// stops where it enters.
-    pub(crate) boundary: Option<(usize, Boundary)>,
-    /// The instructions from there on to the boundary where the deadline falls, if it isn't there.
-    pub(crate) span: Option<NonZeroUsize>,
 }
 
-/// The blocks of an arena and their boundaries.
+/// The boundaries of the stepping versions of an arena, and where each version starts, for the block map.
 #[derive(Debug)]
 pub(crate) struct Boundaries {
-    blocks: Vec<Block>,
-    records: Vec<Boundary>,
-    /// The most boundaries it holds.
-    room: usize,
+    table: TranslationCache,
+    /// The offset in the arena of each version and the pc of its block, in the order they were placed.
+    versions: Vec<(usize, u32)>,
 }
 
 impl Boundaries {
-    /// An empty store for an arena of `bytes`, with room for the most blocks it holds, one at each multiple of
-    /// [`ALIGN`].
-    pub(crate) fn with_capacity(bytes: usize) -> Self {
-        let room = bytes / BYTES;
-        Self {
-            blocks: Vec::with_capacity(bytes / ALIGN),
-            records: Vec::with_capacity(room),
-            room,
-        }
+    /// An empty table for an arena of `bytes`.
+    ///
+    /// # Errors
+    /// The error of the table's mapping.
+    pub(crate) fn with_capacity(bytes: usize) -> io::Result<Self> {
+        TranslationCache::with_capacity(bytes / BYTES).map(|table| Self {
+            table,
+            versions: Vec::with_capacity(bytes / ALIGN),
+        })
     }
 
     /// Whether `count` boundaries fit after those it holds.
     pub(crate) const fn fits(&self, count: usize) -> bool {
-        self.records.len() + count <= self.room
+        self.table.fits(count)
     }
 
-    /// Keeps the boundaries of the block `out` last wrote, placed at the offset `start` of the arena, past every block
-    /// kept before.
+    /// Keeps the boundaries of the stepping version `out` last wrote, placed at the offset `start` of the arena, but those
+    /// whose cycles are the most there are: they may be more, so what the rest of the block costs isn't known there.
     pub(crate) fn push(&mut self, start: usize, out: &BlockOut) {
-        self.push_entered(start, out);
-        self.records.extend_from_slice(out.boundaries());
+        let max = out.max().get();
+        let boundaries = out.boundaries();
+        for b in boundaries.iter().filter(|b| b.cycles < BlockCycles::MAX) {
+            let key = BlockKey {
+                pc: b.pc,
+                word: b.word,
+            };
+            let entry = Entry {
+                code: start + b.code as usize,
+                charge: max - b.cycles.get(),
+            };
+            self.table.insert(key, entry.into());
+        }
+        if let Some(first) = boundaries.first() {
+            self.versions.push((start, first.pc));
+        }
     }
 
-    /// Keeps the block `out` last wrote, placed at the offset `start` of the arena, past every block kept before, without
-    /// its boundaries: a block a stop compiled, which a run enters only past its check and leaves at its end, so that no
-    /// deadline falls inside it.
-    pub(crate) fn push_entered(&mut self, start: usize, out: &BlockOut) {
-        self.blocks.push(Block {
-            start,
-            entry: out.entry() as usize,
-            max: out.max().get(),
-            first: self.records.len(),
-        });
+    /// Where a run that starts at `key` enters a stepping version, if a boundary of one is there.
+    pub(crate) fn at(&self, key: BlockKey) -> Option<Entry> {
+        self.table.get(key).map(Entry::from)
     }
 
-    /// Where a run goes on past the check of the block at the offset `start` of the arena, an offset in the arena, and
-    /// the cycles the check takes off the budget.
-    pub(crate) fn entered(&self, start: usize) -> (usize, u32) {
-        let (block, _) = self.at(start);
-        (start + block.entry, block.max)
+    /// The offset in the arena of each version and the pc of its block.
+    pub(crate) fn versions(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        self.versions.iter().copied()
     }
 
-    /// Forgets every block.
+    /// Forgets every boundary and every version.
     pub(crate) fn clear(&mut self) {
-        self.blocks.clear();
-        self.records.clear();
+        self.table.clear();
+        self.versions.clear();
     }
+}
 
-    /// The block at the offset `start` of the arena and its boundaries.
-    fn at(&self, start: usize) -> (Block, &[Boundary]) {
-        let after = self.blocks.partition_point(|block| block.start <= start);
-        let block = self.blocks[after - 1];
-        let end = self
-            .blocks
-            .get(after)
-            .map_or(self.records.len(), |next| next.first);
-        (block, &self.records[block.first..end])
+/// The slot's translation: the offset in its low 32 bits, never 0 since the stubs come first, the charge above them.
+impl From<Entry> for usize {
+    fn from(entry: Entry) -> Self {
+        entry.code | (entry.charge as Self) << 32
     }
+}
 
-    /// The boundary at the pc `pc` inside the block at the offset `start` of the arena, where a run goes on: its number,
-    /// from 1 on, and its word. None where the block's cycles are the most there are: they may be more, so what the rest
-    /// of the block costs isn't known.
-    pub(crate) fn find(&self, start: usize, pc: u32) -> Option<(usize, u32)> {
-        let (_, boundaries) = self.at(start);
-        (1..).zip(boundaries).find_map(|(number, b)| {
-            (b.pc == pc && b.cycles < BlockCycles::MAX).then_some((number, b.word))
-        })
+impl From<usize> for Entry {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "each cast takes its own bits of the translation; the host is 64-bit: a usize holds both"
+    )]
+    fn from(translation: usize) -> Self {
+        Self {
+            code: translation & 0xFFFF_FFFF,
+            charge: (translation >> 32) as u32,
+        }
     }
+}
 
-    /// How a run with `left` cycles before its deadline goes on inside the block at the offset `start` of the arena, from
-    /// its boundary `from`, 0 its start: it stops at the first boundary at or after the deadline, or, where the code
-    /// doesn't hold the state there, at the last one before it where it does, or where the run goes on from.
-    pub(crate) fn inside(&self, start: usize, from: usize, left: u64) -> Inside {
-        let (block, boundaries) = self.at(start);
-        let number = |n: usize| n.checked_sub(1).and_then(|k| boundaries.get(k));
-        let (code, before) =
-            number(from).map_or((block.entry, 0), |b| (b.code as usize, b.cycles.get()));
-        let deadline = left.saturating_add(u64::from(before));
-        let k = 1 + boundaries.partition_point(|b| u64::from(b.cycles.get()) < deadline);
-        let stop = from.max(k - number(k).map_or(0, |b| b.span as usize));
-        Inside {
-            code: start + code,
-            before,
-            charge: block.max - before,
-            boundary: number(stop)
-                .filter(|_| stop > from)
-                .map(|&b| (start + b.code as usize, b)),
-            span: NonZeroUsize::new(k - stop),
+#[cfg(test)]
+mod tests {
+    use super::Entry;
+
+    /// An entry's offset and charge come back from its slot: an arena's offsets are below 2 GiB and a charge below 2^23.
+    #[test]
+    fn an_entry_comes_back_from_its_slot() {
+        for (code, charge) in [(64, 0), (0x7FFF_FFC0, (1 << 23) - 1), (0x1_0040, 121)] {
+            let entry = Entry { code, charge };
+            assert_eq!(Entry::from(usize::from(entry)), entry);
         }
     }
 }

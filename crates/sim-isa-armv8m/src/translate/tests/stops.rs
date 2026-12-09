@@ -1,22 +1,22 @@
-//! What the engine's patched stops rely on in the code a block gets (specs/planned/vectors-and-speed/early-exits.md,
-//! translator.md "Invariants not enforced by types"), over samples of every encoding: `exit-within-max` and
-//! `no-jump-into-a-patch`; and the word of a boundary, from which the state is completed.
+//! What the engine's stops rely on in the code a block and its stepping version get
+//! (specs/planned/exceptions/stepping-version.md, translator.md "Invariants not enforced by types"), over samples of
+//! every encoding: `exit-within-max` and `no-jump-into-a-patch`; and the word of a version's boundary.
 
 pub(super) mod allocations;
 mod native;
 
 use dynasmrt::components::{LabelRegistry, StaticLabel};
 use sim::memory::Bus;
-use sim::{BlockCycles, Boundary, HostFlags};
+use sim::{BlockCycles, Boundary};
 
 use super::{
     Armv8m, Armv8mConfig, BlockKey, BlockOut, CODE, CodeOnly, Cycles1, Instance, PriorityBits,
     Recorder, Translate, code_only, instances, instances_of, layout, undefined,
 };
-use crate::translate::{decode, emitter};
+use crate::translate::decode;
 use crate::{CostClass, Resolution, Resolutions};
 
-/// The bytes of the jump the engine patches at a boundary.
+/// The bytes of the jump an access patches at the end of an instruction whose access changed code.
 const PATCH: u32 = 5;
 
 /// NOP (T1, §C2.4.128), which writes no code; CMP r0, #0 (T1, §C2.4.40), which writes every flag and reads none; B .
@@ -93,6 +93,18 @@ fn write(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
     .expect("the code translates");
 }
 
+/// Writes the stepping version of the block of `code` at key word `word` into `out`, up to its finish: the seam that
+/// checks versions as blocks are checked.
+fn write_stepping(isa: &Armv8m, code: &[u16], word: u32, out: &mut BlockOut) {
+    out.clear();
+    isa.translate_stepping(
+        &mut Recorder::new(&space(code)),
+        BlockKey { pc: CODE, word },
+        out,
+    )
+    .expect("the code translates");
+}
+
 /// One in 32 of the samples of `encoding`, each its word's instance: the tables may decode a sample as a more specific
 /// encoding's.
 fn samples(encoding: &str) -> impl Iterator<Item = (String, Instance)> {
@@ -120,15 +132,18 @@ fn programs(instance: &Instance) -> [(Vec<u16>, u32); 4] {
 }
 
 /// An exit that costs more than its block's max fails the write or the finish: no sample of `encoding`, in or out of an
-/// IT block, resolved as any core resolves it, has one.
+/// IT block, resolved as any core resolves it, has one, in its block or in its stepping version, whose boundaries' exits
+/// give back what their cycles cost less than the max.
 pub(super) fn check_exits_within_max(encoding: &str) {
     let mut out = BlockOut::new(layout());
     let programs: Vec<_> = samples(encoding).flat_map(|(_, i)| programs(&i)).collect();
     for (cost, resolutions) in COSTS.into_iter().flat_map(|c| RESOLUTIONS.map(|r| (c, r))) {
         let isa = isa(cost, resolutions);
         for (code, word) in &programs {
-            write(&isa, code, *word, &mut out);
-            assert!(out.finish().is_ok());
+            for writes in [write, write_stepping] {
+                writes(&isa, code, *word, &mut out);
+                assert!(out.finish().is_ok());
+            }
         }
     }
 }
@@ -144,7 +159,8 @@ fn no_exit_of_invstate_costs_more_than_its_block_s_max() {
     }
 }
 
-/// A class that costs more than a block's cycles hold: the block's exit charges the most there are, and no exit more.
+/// A class that costs more than a block's cycles hold: the block's exit charges the most there are, and no exit more;
+/// the boundaries of its stepping version, after its first one, hold the most there are past the first instruction.
 #[test]
 fn the_cycles_of_a_block_saturate() {
     let mut out = BlockOut::new(layout());
@@ -155,9 +171,12 @@ fn the_cycles_of_a_block_saturate() {
         .expect("a refill of 1 fits a charge");
         write(&isa, &[NOP, NOP, B_SELF], OUTSIDE, &mut out);
         assert_eq!(out.max(), BlockCycles::MAX);
+        assert!(out.finish().is_ok());
+        write_stepping(&isa, &[NOP, NOP, B_SELF], OUTSIDE, &mut out);
+        assert_eq!(out.max(), BlockCycles::MAX);
         let cycles: Vec<BlockCycles> = out.boundaries().iter().map(|b| b.cycles).collect();
         let most = u64::from(BlockCycles::MAX.get());
-        let expected = [cost.min(most), most].map(|c| {
+        let expected = [0, cost.min(most), most].map(|c| {
             BlockCycles::new(u32::try_from(c).expect("a cost of at most BlockCycles::MAX fits u32"))
         });
         assert_eq!(cycles, expected);
@@ -271,7 +290,6 @@ fn patched_wrongly(
             cycles: BlockCycles::new(0),
             pc: 0,
             word: 0,
-            span: 0,
         });
     boundaries
         .iter()
@@ -290,7 +308,8 @@ fn the_local_labels_hold_those_of_the_saturating_and_dividing_code() {
     );
 }
 
-/// No jump of a block of samples of `encoding` lands inside the bytes a patch at one of its boundaries covers.
+/// No jump of a block of samples of `encoding`, nor of its stepping version, lands inside the bytes a patch at the end
+/// of an instruction or at one of the version's boundaries covers.
 pub(super) fn check_no_jump_into_a_patch(encoding: &str) {
     let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
@@ -298,18 +317,20 @@ pub(super) fn check_no_jump_into_a_patch(encoding: &str) {
     let mut out = BlockOut::new(layout());
     for (name, instance) in samples(encoding) {
         for (code, word) in programs(&instance) {
-            write(&isa, &code, word, &mut out);
-            let wrong = patched_wrongly(&mut out, &names, &mut seen);
-            assert_eq!(wrong, None, "{name} at {word:#x}");
-            assert!(out.finish().is_ok());
+            for writes in [write, write_stepping] {
+                writes(&isa, &code, word, &mut out);
+                let wrong = patched_wrongly(&mut out, &names, &mut seen);
+                assert_eq!(wrong, None, "{name} at {word:#x}");
+                assert!(out.finish().is_ok());
+            }
         }
     }
     assert!(seen[1] > 0, "{seen:?}");
 }
 
 /// Across one in 64 samples of every encoding, each first in its block outside an IT block (each encoding's test
-/// checks its own blocks in every place), the patch check sees more than 2 000 jump targets and 2 000 boundaries: it
-/// reads the labels the code jumps to.
+/// checks its own blocks in every place), the patch check of their stepping versions sees more than 2 000 jump targets
+/// and 2 000 boundaries: it reads the labels the code jumps to.
 #[test]
 fn the_patch_check_sees_the_jump_targets_of_the_samples() {
     let names = local_names();
@@ -318,159 +339,11 @@ fn the_patch_check_sees_the_jump_targets_of_the_samples() {
     let mut out = BlockOut::new(layout());
     for instance in instances(64) {
         let (code, word) = programs(&instance)[1].clone();
-        write(&isa, &code, word, &mut out);
+        write_stepping(&isa, &code, word, &mut out);
         patched_wrongly(&mut out, &names, &mut seen);
         assert!(out.finish().is_ok());
     }
     assert!(seen.iter().all(|&n| n > 2_000), "{seen:?}");
-}
-
-/// Whether the boundary after `instance` at the key word `word` holds stale flags: flags it writes that no code computes,
-/// since the next instruction overwrites them.
-fn stale(instance: &Instance, word: u32) -> bool {
-    let effects = instance.effects();
-    super::written(effects) != super::Flags::NONE
-        && (word == OUTSIDE || effects.writes.1 == super::Writes::Always)
-}
-
-/// Each sample of `encoding` whose flags the next instruction overwrites, in and out of an IT block: the boundary after
-/// it is a span of one instruction from the last one; the boundary after the next instruction, whose flags live, holds
-/// the state.
-pub(super) fn check_stale_spans(encoding: &str) {
-    let isa = isa(COSTS[2], |_| Resolution::Execute);
-    let mut out = BlockOut::new(layout());
-    for (name, instance) in samples(encoding) {
-        let effects = instance.effects();
-        let ends = effects.writes_pc || effects.ends_block();
-        for word in [OUTSIDE, LAST] {
-            let mut code = halfwords(&instance);
-            code.extend([CMP, B_SELF]);
-            write(&isa, &code, word, &mut out);
-            let written: Vec<u32> = out.boundaries().iter().map(|b| b.span).collect();
-            let both = [u32::from(stale(&instance, word)), 0];
-            let expected = if ends { &[][..] } else { &both };
-            // IT, whose block's compare keeps every flag, writes none itself.
-            assert_eq!(written, expected, "{name} at {word:#x}");
-            assert!(out.finish().is_ok());
-        }
-    }
-}
-
-/// Across the samples of all encodings (each encoding's test checks its own spans), more than 100 boundaries are stale.
-#[test]
-fn more_than_100_boundaries_of_the_samples_are_stale() {
-    let samples = instances(32);
-    let spans: usize = samples
-        .map(|instance| {
-            [OUTSIDE, LAST]
-                .into_iter()
-                .filter(|&word| stale(&instance, word))
-                .count()
-        })
-        .sum();
-    assert!(spans > 100, "{spans}");
-}
-
-/// The places of the flags at each boundary of `code`, with EFLAGS' CF inverted or not, as the block writes them into the
-/// word: from words of 0s and 1s, the flags that `stopped` takes from EFLAGS, all set, or from a constant.
-fn completed(code: &[u16], host: u64) -> Vec<[u32; 4]> {
-    let mut out = BlockOut::new(layout());
-    write(&isa(COSTS[2], undefined), code, OUTSIDE, &mut out);
-    let words: Vec<u32> = out.boundaries().iter().map(|b| b.word).collect();
-    assert!(out.finish().is_ok());
-    words
-        .into_iter()
-        .map(|word| {
-            let mut state = crate::Armv8mState {
-                n: 2,
-                z: 2,
-                c: 2,
-                v: 2,
-                ..crate::Armv8mState::default()
-            };
-            emitter::stopped(&mut state, word, HostFlags::new(host));
-            [state.n, state.z, state.c, state.v]
-        })
-        .collect()
-}
-
-/// The flags of `pushfq`: CF, ZF, SF, and OF.
-const CF: u64 = 1;
-const ZF: u64 = 1 << 6;
-const SF: u64 = 1 << 7;
-const OF: u64 = 1 << 11;
-
-/// 2 where a flag stays as its word is. Each flag comes from its place: in its word before any setter; in EFLAGS after
-/// ADDS r0, #1 (T2, §C2.4.5), and after CMP r0, #0, C inverted; N and Z constants after MOVS r0, #0 (T1, §C2.4.119), C
-/// and V those of before.
-#[test]
-fn each_place_of_a_flag_completes_the_state() {
-    let adds = [NOP, 0x3001, B_SELF];
-    assert_eq!(completed(&adds, 0), [[2; 4], [0; 4]]);
-    assert_eq!(completed(&adds, CF | ZF | SF | OF), [[2; 4], [1; 4]]);
-    for (k, bit) in [SF, ZF, CF, OF].into_iter().enumerate() {
-        let mut expected = [0; 4];
-        expected[k] = 1;
-        assert_eq!(completed(&adds, bit), [[2; 4], expected]);
-        expected[2] = 1 - expected[2];
-        assert_eq!(completed(&[NOP, CMP, B_SELF], bit), [[2; 4], expected]);
-    }
-    let constants = [0x3001, 0x2000, B_SELF];
-    assert_eq!(
-        completed(&constants, CF)[1],
-        [0, 1, 1, 0],
-        "ADDS r0, #1; MOVS r0, #0"
-    );
-    // ADDS r0, #1; STR r0, [r1] (T1, §C2.4.224): every flag in its word after the access.
-    assert_eq!(completed(&[0x3001, 0x6008, NOP, B_SELF], CF)[1], [2; 4]);
-}
-
-/// ITSTATE comes from the boundary, not from the state's word: ITT EQ (§C2.4.66); MOVEQ r1, #1 (T1); MOVEQ r2, #2; B .:
-/// 0x04, then 0x08, then 0.
-#[test]
-fn itstate_at_a_boundary_completes_the_state() {
-    let mut out = BlockOut::new(layout());
-    let code = [0xBF04, 0x2101, 0x2202, B_SELF];
-    write(&isa(COSTS[2], undefined), &code, OUTSIDE, &mut out);
-    let itstates: Vec<u32> = out
-        .boundaries()
-        .iter()
-        .map(|b| {
-            let mut state = crate::Armv8mState {
-                itstate: 0xFF,
-                ..crate::Armv8mState::default()
-            };
-            emitter::stopped(&mut state, b.word, HostFlags::default());
-            state.itstate
-        })
-        .collect();
-    assert_eq!(itstates, [0x04, 0x08, 0]);
-}
-
-/// A resume takes the ITSTATE state word a boundary knows: at ITT EQ's last instruction (0x08) with the word still the
-/// first's (0x04), as the code leaves it inside an IT block, the state's word becomes 0x04; with the word unknown it
-/// stays 0x08.
-#[test]
-fn a_resume_takes_the_itstate_word_its_boundary_knows() {
-    for (known, expected) in [(Some(0x04), 0x04), (None, 0x08)] {
-        let (mut out, mut cold) = (BlockOut::new(layout()), super::Colds::new());
-        let key = BlockKey {
-            pc: CODE,
-            word: LAST,
-        };
-        let mut x = super::Emitter::new(&mut out, &mut cold, key, super::options(undefined));
-        x.it_word = known;
-        x.begin_block(CODE, 1);
-        x.boundary(CODE, 0, 0);
-        x.into_out();
-        let word = out.boundaries()[0].word;
-        let mut state = crate::Armv8mState {
-            itstate: 0x08,
-            ..crate::Armv8mState::default()
-        };
-        assert!(emitter::resumed(&mut state, word).is_some(), "{known:?}");
-        assert_eq!(state.itstate, expected, "{known:?}");
-    }
 }
 
 /// A block's max is the most expensive exit of its last instruction: with an exception's 1000 cycles, every other
@@ -490,20 +363,18 @@ fn the_max_of_a_block_is_its_last_instruction_s_own_exit() {
     }
 }
 
-/// A flag setter resolved as a NOP writes no flag: MSR `APSR_nzcvqg`, r0 (T1, F380 8C00) without the DSP extension,
-/// the case `GeWithoutDsp`, resolved as a NOP; CMP r0, #0; B .: the boundaries after the NOP and after CMP hold the
-/// state.
+/// A version's boundaries take the key's word, EPSR.T and the ITSTATE of the instruction after each, not the state's:
+/// ITT EQ (§C2.4.66); MOVEQ r1, #1 (T1); MOVEQ r2, #2; B .: 0, then 0x04, then 0x08, then 0. The version's max is the
+/// block's.
 #[test]
-fn a_flag_setter_resolved_as_a_nop_leaves_no_stale_flag() {
-    let without_dsp = Armv8mConfig {
-        dsp: false,
-        ..config()
-    };
-    let isa = Armv8m::new(without_dsp, |_| Cycles1::ONE)
-        .expect("the configuration without DSP is valid")
-        .with_unpredictable(RESOLUTIONS[1]);
+fn a_version_s_boundaries_take_the_key_s_word_and_its_max_the_block_s() {
     let mut out = BlockOut::new(layout());
-    write(&isa, &[0xF380, 0x8C00, CMP, B_SELF], OUTSIDE, &mut out);
-    let spans: Vec<u32> = out.boundaries().iter().map(|b| b.span).collect();
-    assert_eq!(spans, [0, 0]);
+    let code = [0xBF04, 0x2101, 0x2202, B_SELF];
+    let isa = isa(COSTS[2], undefined);
+    write(&isa, &code, OUTSIDE, &mut out);
+    let max = out.max();
+    write_stepping(&isa, &code, OUTSIDE, &mut out);
+    let words: Vec<u32> = out.boundaries().iter().map(|b| b.word).collect();
+    assert_eq!(words, [OUTSIDE, OUTSIDE | 0x04, OUTSIDE | 0x08, OUTSIDE]);
+    assert_eq!(out.max(), max);
 }

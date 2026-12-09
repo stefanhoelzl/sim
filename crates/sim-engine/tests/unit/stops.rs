@@ -7,7 +7,8 @@
 
 mod aligned;
 mod flags;
-mod kept;
+mod repeated;
+mod stepping;
 
 use crate::{Timed, faulted, raised};
 use core::any::Any;
@@ -18,7 +19,7 @@ use crate::End;
 use sim::memory::{Bus, Chip, Transfer, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{AccessKind, Fault, FaultKind};
-use sim_engine::__private::{blocks, code_range, stats, with_arena};
+use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits, Stop};
 use sim_test_support::allocations;
@@ -523,26 +524,32 @@ mod a_boundary_whose_flags_nobody_computed_after_a_stop_or_a_fault_is_exact {
 }
 
 #[test]
-fn a_stop_leaves_the_block_s_bytes_as_they_were_and_the_block_chained() {
+fn a_stop_leaves_the_block_and_its_version_as_they_were_and_chained() {
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&ADDS_LOOP, &[]);
-    // A hundred iterations of 121 cycles, the back edge chained; then the stop between ADDS and B.
+    // A hundred iterations of 121 cycles, the back edge chained; then the stop between ADDS and B, which compiles the
+    // block's stepping version.
     assert_eq!(run(&mut translator, &mut core, 12_100), CoreState::Running);
-    let before = blocks(&translator);
     let end = run(&mut translator, &mut core, 12_101);
     assert_eq!(
         (end, core.now()),
         (CoreState::Running, CycleAt::new(12_101))
     );
     assert_eq!((core.state().pc, core.state().r[0]), (CODE + 2, 101));
-    assert_eq!(blocks(&translator), before);
-    // The run goes on from the stop through the chained back edge: one block, nothing compiled or patched.
-    let warm = stats(&translator);
-    assert_eq!(run(&mut translator, &mut core, 24_200), CoreState::Running);
-    assert_eq!((core.state().pc, core.state().r[0]), (CODE, 200));
-    let now = stats(&translator);
-    assert_eq!((now.blocks, now.patches), (warm.blocks, warm.patches));
-    assert_eq!(blocks(&translator), before);
+    assert_eq!(blocks(&translator).len(), 2);
+    // The run goes on from the stop in the version, whose exit it chains to the block: nothing compiled or written
+    // after that.
+    let mut after = Vec::new();
+    for (deadline, pc, r0) in [(24_200, CODE, 200), (24_201, CODE + 2, 201)] {
+        let end = run(&mut translator, &mut core, deadline);
+        assert_eq!(
+            (end, core.state().pc, core.state().r[0]),
+            (CoreState::Running, pc, r0)
+        );
+        let stats = stats(&translator);
+        after.push((stats.blocks, stats.patches, blocks(&translator)));
+    }
+    assert_eq!(after[0], after[1]);
 }
 
 #[test]
@@ -561,8 +568,9 @@ fn a_stop_of_a_block_whose_exit_is_not_yet_chained_leaves_it_to_be_chained() {
     // 48 NOPs 2400, then B . 120 each: 2400 + 22 * 120 = 5040.
     assert_eq!(core.now(), CycleAt::new(5040));
     assert_eq!(core.state().pc, CODE + 96);
-    // Both direct exits, the cut's and B's, were patched to their targets once.
-    assert_eq!(stats(&translator).patches, 2);
+    // Both direct exits, the cut's in the version and B's, were patched to their targets once, and the checks of the
+    // NOPs' block and of B's to their versions.
+    assert_eq!(stats(&translator).patches, 4);
 }
 
 /// A spent budget at the exit of `program`, 120 cycles, to an unmapped address is spent before the fault.
@@ -600,7 +608,7 @@ fn a_stop_after_a_flush_is_exact() {
     // #4; B .: on the general tests' chip, whose flash holds the filler.
     let program = [0x3001, 0x3101, 0xE7FF, 0x2203, 0x2304, B_SELF];
     let mut translator =
-        with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
+        with_arena(512 << 10).expect("the translator with an arena of 512 KiB builds");
     let mut first = crate::timed(&CALL_LOOP, &[]);
     assert_eq!(run(&mut translator, &mut first, 1000), CoreState::Running);
     crate::one_code::fill(&mut translator);
@@ -649,7 +657,8 @@ fn local_labels() -> Vec<u16> {
 
 #[test]
 fn compiling_a_block_with_local_labels_allocates_nothing() {
-    // After the translator's first block: B to the next (T2).
+    // After the translator's first block, B to the next (T2), and its version: the five blocks, B ., and the version of
+    // B . compiled in the counted run.
     let program = [&[0xE7FF], &local_labels()[..]].concat();
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&program, &[]);
@@ -659,7 +668,7 @@ fn compiling_a_block_with_local_labels_allocates_nothing() {
     let counted = allocations(|| end = Some(crate::run(&mut translator, &mut core, deadline)));
     assert_eq!(
         (end, stats(&translator).blocks),
-        (Some(CoreState::Running), 7)
+        (Some(CoreState::Running), 9)
     );
     assert_eq!(counted, 0);
 }
@@ -721,12 +730,12 @@ mod a_span_of_46_instructions_is_exact_at_each_boundary {
 }
 
 #[test]
-fn a_span_of_46_instructions_is_exact_and_compiled_once() {
+fn a_stop_inside_a_block_of_46_fillers_is_exact_and_compiles_its_version_once() {
     // ADDS r0, #1, whose flags nobody reads, and ADD.W r0, r0, #1 (T3, §C2.4.5), which writes no flag, in its place: the
-    // stop at 40 equals the run at cap 1 with either; past ADDS it runs the span's 40 instructions as a block of their own,
-    // compiled at the first stop and not at the second.
+    // stop at 40 equals the run at cap 1 with either; it runs the block's stepping version, compiled at the first stop
+    // and not at the second.
     for filler in FILLERS {
-        for (first, compiled) in [(&[0x3001][..], 2), (&[0xF100, 0x0001], 1)] {
+        for first in [&[0x3001][..], &[0xF100, 0x0001]] {
             let start = core(&[first, &long_span(filler)[1..]].concat(), &[]);
             let expected = at_cap_1(&start, 40)
                 .pop()
@@ -735,7 +744,7 @@ fn a_span_of_46_instructions_is_exact_and_compiled_once() {
             for _ in 0..2 {
                 let ours = run_from(&mut translator, &start, 40);
                 assert_eq!(difference(&ours, &expected), None, "{filler:x?}");
-                assert_eq!(stats(&translator).blocks, compiled, "{filler:x?}");
+                assert_eq!(stats(&translator).blocks, 2, "{filler:x?}");
             }
         }
     }
@@ -777,31 +786,33 @@ fn run_filler(translator: &mut Translator<Armv8m, Small>, start: &Timed<Small>, 
     assert_eq!(end, CoreState::Running);
 }
 
-/// The bytes of the block of a filler of [`fillers_and_span`], measured on an arena of 1 MiB.
+/// The smallest arena, 512 KiB.
+const SMALLEST: usize = 512 << 10;
+
+/// The bytes a filler of [`fillers_and_span`] compiles, its block and the stepping version its stop at 25 compiles,
+/// measured on an arena of 1 MiB.
 fn filler_bytes() -> usize {
     let (start, _) = fillers_and_span(1);
     let mut measured = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     run_filler(&mut measured, &start, 0);
-    blocks(&measured)
-        .iter()
-        .find(|block| block.pc == CODE)
-        .expect("the filler compiled its block")
-        .code
-        .len()
+    let map = blocks(&measured);
+    assert_eq!(map.len(), 2, "the filler's block and its version");
+    map.iter().map(|block| block.range.len()).sum()
 }
 
 #[test]
 fn a_stop_past_stale_flags_is_exact_past_the_flush_of_a_full_arena() {
-    // The fillers fill the smallest arena, 256 KiB, once, on one chip of one key: the one flush is the full arena's, and
-    // the stop after it compiles its kept span again. As many fillers as the arena holds of their blocks, and one more.
+    // The fillers fill the smallest arena once, on one chip of one key: the one flush is the full arena's, and the stop
+    // after it compiles the long block and its version again. As many fillers as the arena holds of their blocks and
+    // versions, and one more.
     let fillers =
-        u32::try_from((256 << 10) / filler_bytes() + 1).expect("the fillers' count fits a u32");
+        u32::try_from(SMALLEST / filler_bytes() + 1).expect("the fillers' count fits a u32");
     let (start, spanning) = fillers_and_span(fillers);
     let expected = at_cap_1(&spanning, 40)
         .pop()
         .expect("the run at block cap 1 to 40");
     let mut translator =
-        with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
+        with_arena(512 << 10).expect("the translator with an arena of 512 KiB builds");
     for k in 0..fillers {
         run_filler(&mut translator, &start, k);
         let ours = run_from(&mut translator, &spanning, 40);
@@ -811,51 +822,25 @@ fn a_stop_past_stale_flags_is_exact_past_the_flush_of_a_full_arena() {
 }
 
 #[test]
-fn a_span_placed_in_a_full_arena_flushes_it_and_is_exact() {
-    let fillers = 256;
-    let (start, spanning) = fillers_and_span(fillers);
-    let expected = at_cap_1(&spanning, 40)
-        .pop()
-        .expect("the run at block cap 1 to 40");
-    // The length of the span's code, the block a stop at 40 compiles past a run to 60.
-    let mut measured = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
-    run_from(&mut measured, &spanning, 60);
-    let before = blocks(&measured).len();
-    run_from(&mut measured, &spanning, 40);
-    let compiled = blocks(&measured);
-    let [.., span] = &compiled[before..] else {
-        panic!("the stop compiled no span");
-    };
-    // The span's program on the smallest arena, then the fillers until its room is less than the span's code.
-    let arena = 256 << 10;
-    let mut translator = with_arena(arena).expect("the translator with an arena of 256 KiB builds");
-    run_from(&mut translator, &spanning, 60);
-    let mut next = 0..fillers;
-    while arena - code_range(&translator).len() >= span.code.len() {
-        run_filler(
-            &mut translator,
-            &start,
-            next.next().expect("a filler left before the arena fills"),
-        );
-    }
-    assert_eq!(stats(&translator).flushes, 0);
-    let ours = run_from(&mut translator, &spanning, 40);
-    assert_eq!(difference(&ours, &expected), None);
-    let left = blocks(&translator).len();
-    assert_eq!((stats(&translator).flushes, left), (1, 1));
-}
-
-#[test]
 fn boundaries_that_fill_their_room_flush_the_arena() {
-    // The code region full of NOPs, which take no code: 682 blocks of 47 boundaries and 1 of fewer, where the smallest
-    // arena has room for 21 845 boundaries.
+    // The code region full of NOPs, which take no code, 50 cycles each: 682 blocks of 48 and 1 of 32 with B .. A stop
+    // after the first NOP of each block compiles its version, of a boundary per instruction: 32 768 boundaries, where
+    // an arena of 1 MiB has room for 21 845.
     let mut program = [NOP].repeat(0x7FFF);
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut core = crate::timed(&program, &[]);
-    let end = 50 * 0x7FFF;
-    assert_eq!(run(&mut translator, &mut core, end), CoreState::Running);
-    assert_eq!(core.state().pc, CODE + 2 * 0x7FFF);
+    for k in 0..=682 {
+        let deadline = 48 * 50 * k + 50;
+        assert_eq!(
+            run(&mut translator, &mut core, deadline),
+            CoreState::Running
+        );
+        assert_eq!(
+            core.state().pc,
+            CODE + 2 * 48 * u32::try_from(k).expect("a block's number fits a u32") + 2
+        );
+    }
     assert_eq!(stats(&translator).flushes, 1);
 }
 
@@ -1098,12 +1083,13 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
     assert_eq!((end, stopped.state().pc), (CoreState::Running, CODE + 8));
     assert_eq!(stopped.now().get(), most);
     let flushes = stats(&translator).flushes;
-    // The next instruction takes its cycles, from a block of its own, on the chip of the first run: no flush.
+    // The next instruction takes its cycles, from a block of its own and its version, on the chip of the first run: no
+    // flush. The first run compiled the block and its version.
     let (end, ran) = run_from(&mut translator, &stopped, most + 1);
     assert_eq!(end, CoreState::Running);
     assert_eq!((ran.state().pc, ran.state().r[0]), (CODE + 12, 3));
     assert_eq!(ran.now().get(), most + (1 << 22));
-    assert_eq!(stats(&translator).blocks, 2);
+    assert_eq!(stats(&translator).blocks, 4);
     assert_eq!(stats(&translator).flushes, flushes);
 }
 
@@ -1141,7 +1127,7 @@ fn a_resume_compiles_nothing() {
 #[test]
 fn a_resume_at_the_longest_block_s_last_boundary_compiles_nothing() {
     // ADD.W r0, r0, #1 (T3) 48 times; B .: no stale flags, the longest block, whose last boundary is 188 bytes past its
-    // start, and one block compiled.
+    // start, and one block and its version compiled.
     let mut program = [0xF100, 0x0001].repeat(48);
     program.push(B_SELF);
     let mut translator = Translator::new().expect("the translator builds");
@@ -1156,7 +1142,7 @@ fn a_resume_at_the_longest_block_s_last_boundary_compiles_nothing() {
     // From that boundary on too.
     assert_eq!(run(&mut translator, &mut core, 48), CoreState::Running);
     assert_eq!((core.state().pc, core.state().r[0]), (CODE + 192, 48));
-    assert_eq!(stats(&translator).blocks, 1);
+    assert_eq!(stats(&translator).blocks, 2);
 }
 
 #[test]

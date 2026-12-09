@@ -477,8 +477,9 @@ fn a_direct_exit_is_patched_at_its_first_use_and_then_chained() {
     assert_eq!((core.state().pc, core.state().r[0]), (CODE, 9));
     let stats = stats(&translator);
     // One block; its back edge leaves to Rust once and is patched; the second entry runs to the block's start at 968,
-    // whose 121 cycles don't fit the 32 left, and the third from there through the last iteration.
-    assert_eq!((stats.blocks, stats.patches, stats.entries), (1, 1, 3));
+    // whose 121 cycles don't fit the 32 left: its stepping version, compiled there and the block's check patched to it,
+    // runs the last iteration from the third.
+    assert_eq!((stats.blocks, stats.patches, stats.entries), (2, 2, 3));
 }
 
 #[test]
@@ -492,13 +493,13 @@ fn an_indirect_exit_misses_the_table_once_then_hits() {
     assert_eq!(core.state().pc, CODE);
     assert_eq!((core.state().r[0], core.state().lr), (3, CODE + 5));
     // Entries: the first, after BL's and B's unchained exits, after the BX's miss, and from the start of B's block at 963,
-    // whose 120 cycles don't fit the 37 left.
+    // whose 120 cycles don't fit the 37 left: B's stepping version, compiled there, its block's check patched to it.
     assert_eq!(
         stats(&translator),
         Stats {
-            blocks: 3,
+            blocks: 4,
             entries: 5,
-            patches: 2,
+            patches: 3,
             misses: 1,
             flushes: 0
         }
@@ -853,21 +854,21 @@ fn a_flushed_translator_runs_other_code_at_the_same_addresses() {
     let mut second = timed(&[0x2002, B_SELF], &[]);
     assert_eq!(run(&mut translator, &mut second, 2), CoreState::Running);
     assert_eq!((first.state().r[0], second.state().r[0]), (1, 2));
-    // Two flushes: the seam's, and the one at the second chip's code key.
+    // Two flushes: the seam's, and the one at the second chip's code key; each core's block and its stepping version.
     let stats = stats(&translator);
-    assert_eq!((stats.blocks, stats.flushes), (2, 2));
+    assert_eq!((stats.blocks, stats.flushes), (4, 2));
 }
 
 #[test]
 fn a_full_arena_flushes_the_cache() {
-    // 4096 blocks `MOVS r0, #k; B` to the next one (T2, -2: the next halfword pair), then B .: each takes at least a
-    // line of 64 bytes, more than the smallest arena, 256 KiB, holds past its stubs.
-    let blocks = 4096;
+    // 8192 blocks `MOVS r0, #k; B` to the next one (T2, -2: the next halfword pair), then B .: each takes at least a
+    // line of 64 bytes, more than the smallest arena, 512 KiB, holds past its stubs.
+    let blocks = 8192;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).expect("a value below 256 fits a u16");
     let mut program: Vec<u16> = (0..blocks).flat_map(|k| [movs(k), 0xE7FF]).collect();
     program.push(B_SELF);
     let mut translator =
-        with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
+        with_arena(512 << 10).expect("the translator with an arena of 512 KiB builds");
     let mut core = timed(&program, &[]);
     // A block: MOVS 1, B 20, refill 100.
     let end = 121 * u64::from(blocks);
@@ -907,17 +908,17 @@ fn a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_st
     let mut program = [0xE900, 0x5FFF].repeat(48);
     program.push(B_SELF);
     let mut translator =
-        with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
+        with_arena(512 << 10).expect("the translator with an arena of 512 KiB builds");
     let mut core = timed(&program, &[(access!(r[0]), RAM + 0x100)]);
     assert_eq!(run(&mut translator, &mut core, 1129), CoreState::Running);
     assert_eq!(core.state().pc, CODE + 4 * 48);
-    // The stubs and the block in the smallest arena, with no flush: the block fits past the stubs, with room to
-    // spare (under half of it).
+    // The stubs, the block, and its stepping version, which the stop compiles, in the smallest arena, with no flush:
+    // they fit past the stubs, with room to spare (under half of it).
     let range = code_range(&translator);
-    assert!(range.end - range.start < (256 << 10) / 2, "{range:x?}");
+    assert!(range.end - range.start < (512 << 10) / 2, "{range:x?}");
     assert_eq!(
         (stats(&translator).blocks, stats(&translator).flushes),
-        (1, 0)
+        (2, 0)
     );
 }
 
@@ -940,8 +941,9 @@ fn host_bytes(range: Range<usize>) -> Vec<u8> {
 }
 
 /// `CALL_LOOP`'s first loop compiles BL's block at `CODE`, then `f` at `CODE + 6` (BL's unchained exit), then B's
-/// at `CODE + 4` (the BX's miss); with no flush the arena holds them in that order, after the stubs. The map lists
-/// each with the range from its start to the next one's, the last to the end of the code, and the bytes there.
+/// at `CODE + 4` (the BX's miss), then the stepping version of B's at the stop inside it; with no flush the arena holds
+/// them in that order, after the stubs. The map lists each with the range from its start to the next one's, the last to
+/// the end of the code, and the bytes there.
 #[test]
 fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
     let mut translator = Translator::new().expect("the translator builds");
@@ -949,8 +951,8 @@ fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
     assert_eq!(run(&mut translator, &mut core, 1000), CoreState::Running);
     let map = blocks(&translator);
     let pcs: Vec<u32> = map.iter().map(|b| b.pc).collect();
-    assert_eq!(pcs, [CODE, CODE + 6, CODE + 4]);
-    assert_eq!(stats(&translator).blocks, 3);
+    assert_eq!(pcs, [CODE, CODE + 6, CODE + 4, CODE + 4]);
+    assert_eq!(stats(&translator).blocks, 4);
     let arena = code_range(&translator);
     for pair in map.windows(2) {
         assert_eq!(pair[0].range.end, pair[1].range.start, "{map:x?}");
@@ -973,7 +975,7 @@ fn the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes() {
 fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     let program = [0x2001, 0x2102, 0x2203, B_SELF];
     let mut translator =
-        with_arena(256 << 10).expect("the translator with an arena of 256 KiB builds");
+        with_arena(512 << 10).expect("the translator with an arena of 512 KiB builds");
     let mut first = timed(&program, &[]);
     assert_eq!(run(&mut translator, &mut first, 4), CoreState::Running);
     let before = blocks(&translator);
@@ -986,7 +988,8 @@ fn the_block_map_after_a_flush_lists_only_the_blocks_compiled_since() {
     assert_eq!(run(&mut translator, &mut second, 4), CoreState::Running);
     let after = blocks(&translator);
     let flushes = stats(&translator).flushes;
-    assert_eq!((flushes, before.len(), after.len()), (3, 1, 1));
+    // Each core's block and the stepping version its stop compiled.
+    assert_eq!((flushes, before.len(), after.len()), (3, 2, 2));
     let at = (after[0].range.start, after[0].pc);
     assert_eq!(at, (before[0].range.start, CODE));
     for block in &after {

@@ -1,15 +1,15 @@
 //! The carry kept across a flag-clobbering scope (specs/planned/lean-code/flags-in-registers.md): where C is the only flag
 //! to keep that is only in CF and a scratch register is free, the scope saves it in that register's low byte before its
 //! body and puts it back into CF after it; else it stores the flags as before. Each instruction's code is read between the
-//! boundaries of its block; the encoder's `mov` (minimal-encodings.md) takes a REX prefix only where a register needs
-//! one, and dynasm's dynamic registers give every other instruction one.
+//! starts of the instructions of its block; the encoder's `mov` (minimal-encodings.md) takes a REX prefix only where a
+//! register needs one, and dynasm's dynamic registers give every other instruction one.
 
 use core::mem::offset_of;
 
 use dynasmrt::{DynasmApi as _, DynasmLabelApi as _, dynasm};
-use sim::{BlockKey, BlockOut, HostReg, Translate as _};
+use sim::HostReg;
 
-use super::{CODE, RAX, RCX, RDX, Recorder, chip, holds, isa, layout, x64};
+use super::{RAX, RCX, RDX, holds, instructions, x64};
 use crate::Armv8mState;
 
 /// `B .` (T2, §C2.4.19), which ends each program.
@@ -39,29 +39,6 @@ const R1: HostReg = HostReg::Rdi;
 const R2: HostReg = HostReg::R8;
 const R3: HostReg = HostReg::R9;
 const R4: HostReg = HostReg::R10;
-
-/// The code of each instruction of the block of `code`, that of the last one with the block's exits.
-fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
-    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
-    bytes.resize(0x1000, 0);
-    let space = chip(bytes, Vec::new());
-    let mut out = BlockOut::new(layout());
-    let key = BlockKey {
-        pc: CODE,
-        word: 1 << 8,
-    };
-    isa()
-        .translate(&mut Recorder::new(&space), key, &mut out)
-        .expect("the block translates");
-    let mut starts = vec![out.entry() as usize];
-    starts.extend(out.boundaries().iter().map(|b| b.code as usize));
-    let code: Vec<u8> = out.finish().expect("the block's code assembles").collect();
-    starts.push(code.len());
-    starts
-        .windows(2)
-        .map(|w| code[w[0]..w[1]].to_vec())
-        .collect()
-}
 
 /// The displacement of C's state word.
 fn c_word() -> i8 {

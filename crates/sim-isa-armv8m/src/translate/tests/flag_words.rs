@@ -508,9 +508,8 @@ fn capped(cap: usize) -> Armv8m {
         .expect("the capped ISA builds")
 }
 
-/// The code of the block of `PROGRAM`, or of its first `count` instructions, and the bytes its translation fetched:
-/// the halfwords its fetch read.
-fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
+/// The code of the block of `PROGRAM`, and the bytes its translation fetched: the halfwords its fetch read.
+fn fetched(isa: &Armv8m) -> (Vec<u8>, u32) {
     let bytes = PROGRAM.iter().flat_map(|h| h.to_le_bytes()).collect();
     let soc = chip(bytes, Vec::new());
     let mut fetch = Recorder::new(&soc);
@@ -519,11 +518,8 @@ fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
         word: 1 << 8,
     };
     let mut out = BlockOut::new(layout());
-    match count.and_then(NonZeroUsize::new) {
-        None => isa.translate(&mut fetch, key, &mut out),
-        Some(count) => isa.translate_first(&mut fetch, key, count, &mut out),
-    }
-    .expect("the program translates");
+    isa.translate(&mut fetch, key, &mut out)
+        .expect("the program translates");
     let addresses: Vec<u32> = (CODE..CODE + ENDS[4])
         .step_by(2)
         .filter(|addr| fetch.fetched.contains(addr))
@@ -541,22 +537,10 @@ fn fetched(isa: &Armv8m, count: Option<usize>) -> (Vec<u8>, u32) {
     )
 }
 
-/// The block of a stop fetches no instruction past its count, and is the block of that cap.
+/// A block fetches no instruction past its cap.
 #[test]
-fn the_block_of_a_stop_is_formed_as_far_as_it_is_cut() {
-    for (count, end) in (1..).zip(ENDS.into_iter().chain([12])) {
-        let (code, fetched_end) = fetched(&isa(), Some(count));
-        assert_eq!(fetched_end, end, "{count}");
-        assert_eq!(code, fetched(&capped(count), None).0, "{count}");
-    }
-}
-
-/// The block of a stop is no longer than the cap.
-#[test]
-fn the_block_of_a_stop_keeps_to_the_cap() {
+fn a_block_keeps_to_the_cap() {
     for (cap, end) in (1..).zip(ENDS) {
-        let block = fetched(&capped(cap), None);
-        assert_eq!(block.1, end, "{cap}");
-        assert_eq!(fetched(&capped(cap), Some(6)), block, "{cap}");
+        assert_eq!(fetched(&capped(cap)).1, end, "{cap}");
     }
 }
