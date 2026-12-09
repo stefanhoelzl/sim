@@ -202,9 +202,10 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   start and a loaded machine. The command kills a run past it by its process group.
 - `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
   check's included, run without the limits.
-- Output: per test that doesn't pass, its name and its first error, valgrind's first error or the test's panic; the
-  full logs in `target/memcheck-logs/`; a last line with the counts of passed tests, tests with errors, failed tests,
-  and timed-out tests. It exits with 1 when a test didn't pass.
+- Output: per test that doesn't pass, its name and its first error, valgrind's first error or the test's panic, after
+  the name of the signal where one ended it (a fatal signal of the test, which valgrind passes on, or an out-of-memory
+  kill); the full logs in `target/memcheck-logs/`; a last line with the counts of passed tests, tests with errors,
+  failed tests, tests killed by a signal, and timed-out tests. It exits with 1 when a test didn't pass.
 
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate

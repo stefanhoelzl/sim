@@ -7,16 +7,17 @@
 instrumentation. The packages by default are the crates whose lint policy allows `unsafe` (unsafe_crates): every
 member of the root workspace whose crate root or `[lints]` doesn't forbid `unsafe_code`, so a crate that comes to
 allow it joins. Generated code runs only through their `unsafe` entry, and Rust's checks cover neither it nor that
-code, so their tests are memcheck's scope. Each binary lists its tests (`--list`, its ignored ones left out), and a test whose name contains a
-FILTER (every test without one) runs alone, `<binary> --exact <test>`, under valgrind with VALGRIND_OPTS in the
-package's directory, as cargo runs it, with SWITCH set: the watchdog of sim-test-support then holds no limit, since
-under valgrind a test takes 20 to 50 times its CPU. TIMEOUT bounds each run's wall time in its place; a run past it is
-killed by its process group. `jobs()` runs go at once. A run's output, its own and valgrind's, goes to
-target/memcheck-logs/<binary>.<test>.log.
+code, so their tests are memcheck's scope. Each binary lists its tests (`--list`, its ignored ones left out), and a
+test whose name contains a FILTER (every test without one) runs alone, `<binary> --exact <test>`, under valgrind with
+VALGRIND_OPTS in the package's directory, as cargo runs it, with SWITCH set: the watchdog of sim-test-support then
+holds no limit, since under valgrind a test takes many times its CPU (TIMEOUT). TIMEOUT bounds each run's wall time in
+its place; a run past it is killed by its process group. `jobs()` runs go at once. A run's output, its own and
+valgrind's, goes to target/memcheck-logs/<binary>.<test>.log.
 
 The first line names the count of tests, binaries, and jobs, and the timeout. Each test that doesn't pass gets a line,
-`ERROR`, `FAIL`, or `TIMEOUT` and its binary and name, then its first error (first_error). The last line counts the
-passed, errors, failed, and timed out tests and the runs' wall time. Exit 1 when any test didn't pass. Standard
+`ERROR`, `FAIL`, `SIGNAL`, or `TIMEOUT` and its binary and name, then its first error (first_error), after the name
+of the signal that ended it for `SIGNAL`. The last line counts the passed tests, those with errors, the failed ones,
+those killed by a signal, and the timed-out ones, and the runs' wall time. Exit 1 when any test didn't pass. Standard
 library only."""
 import concurrent.futures, json, os, pathlib, re, shutil, signal, subprocess, sys, time, tomllib
 
@@ -143,8 +144,16 @@ def first_error(log):
 
 
 def outcome(code):
-    """`pass`, `error`, or `fail` of a run that ended with CODE (Popen's: negative for a signal)."""
-    return "pass" if code == 0 else "error" if code == ERROR_EXIT else "fail"
+    """`pass`, `error`, `signal`, or `fail` of a run that ended with CODE (Popen's: negative for a signal)."""
+    return "pass" if code == 0 else "error" if code == ERROR_EXIT else "signal" if code < 0 else "fail"
+
+
+def signal_name(number):
+    """The name of the signal NUMBER, `SIGSEGV`, else `signal NUMBER`."""
+    try:
+        return signal.Signals(number).name
+    except ValueError:
+        return f"signal {number}"
 
 
 def run_one(argv, cwd, env, log, timeout):
@@ -165,6 +174,8 @@ def run_one(argv, cwd, env, log, timeout):
     if code == 0:
         return "pass", []
     lines = first_error(pathlib.Path(log).read_text(errors="replace"))
+    if code < 0:  # valgrind ends by the signal that ended the test, and an OOM kill by SIGKILL
+        return "signal", [f"killed by {signal_name(-code)}", *lines]
     return outcome(code), lines or [f"exit {code}"]
 
 
@@ -221,7 +232,7 @@ def main(argv):
         argv = [valgrind, *VALGRIND_OPTS, exe, "--exact", name, "--test-threads=1"]
         return run_one(argv, cwd, env, LOGS / f"{target}.{name.replace('::', '.')}.log", TIMEOUT)
 
-    counts = dict.fromkeys(("pass", "error", "fail", "timeout"), 0)
+    counts = dict.fromkeys(("pass", "error", "fail", "signal", "timeout"), 0)
     with concurrent.futures.ThreadPoolExecutor(jobs()) as pool:
         futures = {pool.submit(one, *run): run for run in runs}
         for future in concurrent.futures.as_completed(futures):
@@ -231,7 +242,7 @@ def main(argv):
                 target, _, _, name = futures[future]
                 print("\n".join([f"{kind.upper()} {target} {name}", *(f"  {line}" for line in lines)]), flush=True)
     print(f"memcheck: {counts['pass']} passed, {counts['error']} with errors, {counts['fail']} failed, "
-          f"{counts['timeout']} timed out, of {len(runs)} in {time.monotonic() - start:.0f} s", flush=True)
+          f"{counts['signal']} killed by a signal, {counts['timeout']} timed out, of {len(runs)} in {time.monotonic() - start:.0f} s", flush=True)
     return 0 if counts["pass"] == len(runs) else 1
 
 
