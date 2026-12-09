@@ -62,24 +62,35 @@ class UnsafeCratesTest(unittest.TestCase):
 
     def workspace(self, level, crates):
         """A workspace whose `[workspace.lints.rust]` has `unsafe_code = LEVEL`, with CRATES {name: (its manifest's
-        extra text, its lib.rs)}."""
+        extra text, its src/lib.rs or {path: text} of its source files)}."""
         (WORK / "crates").mkdir(parents=True)
-        (WORK / "Cargo.toml").write_text(f'[workspace]\nmembers = ["crates/*"]\n\n'
+        (WORK / "Cargo.toml").write_text(f'[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n\n'
                                          f'[workspace.lints.rust]\nunsafe_code = "{level}"\n')
-        for name, (extra, lib) in crates.items():
-            (WORK / "crates" / name / "src").mkdir(parents=True)
-            (WORK / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n{extra}')
-            (WORK / "crates" / name / "src/lib.rs").write_text(lib)
+        for name, (extra, files) in crates.items():
+            (WORK / "crates" / name).mkdir(parents=True)
+            (WORK / "crates" / name / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2024"\n{extra}')
+            for path, text in ({"src/lib.rs": files} if isinstance(files, str) else files).items():
+                (WORK / "crates" / name / path).parent.mkdir(parents=True, exist_ok=True)
+                (WORK / "crates" / name / path).write_text(text)
         return memcheck.unsafe_crates(WORK)
 
     def test_a_crate_that_forbids_unsafe_is_left_out_and_any_other_is_in(self):
         inherits = "[lints]\nworkspace = true\n"
         crates = {"denies": (inherits, "#![deny(unsafe_code)]\n"),
                   "expects": (inherits, "//! a crate\n#[expect(unsafe_code)]\nfn f() {}\n"),
-                  "root-forbids": (inherits, "//! a crate\n#![forbid(unsafe_code)]\n"),
+                  "root-forbids": (inherits, {"src/lib.rs": "//! a crate\n#![forbid(unsafe_code)]\n",
+                                              "tests/t.rs": "// a test target's root doesn't count\n"}),
                   "lints-forbid": ('[lints.rust]\nunsafe_code = { level = "forbid" }\n', ""),
                   "says-forbid": (inherits, "// not #![forbid(unsafe_code)] here\n")}
         self.assertEqual(self.workspace("deny", crates), ["denies", "expects", "says-forbid"])
+
+    def test_a_crate_is_left_out_only_where_each_of_its_roots_forbids_unsafe(self):
+        forbids, allows = "#![forbid(unsafe_code)]\n", "fn main() {}\n"
+        crates = {"main-allows": ("", {"src/lib.rs": forbids, "src/main.rs": allows}),
+                  "both-forbid": ("", {"src/lib.rs": forbids, "src/main.rs": forbids + allows}),
+                  "bin-allows": ("", {"src/lib.rs": forbids, "src/bin/tool.rs": allows})}
+        self.assertEqual(self.workspace("deny", crates), ["bin-allows", "main-allows"])
 
     def test_a_workspace_that_forbids_unsafe_leaves_out_its_inheriting_crates(self):
         crates = {"inherits": ("[lints]\nworkspace = true\n", ""), "own": ("", "")}
