@@ -67,220 +67,220 @@ valgrind = "valgrind-3.22.0"
 
 [benchmarks."coremark"]
 generated = 14407989
-rust = 2705782
+rust = 2712935
 
 [benchmarks."embench-aha-mont64"]
 generated = 10850048
-rust = 41586
+rust = 41706
 
 [benchmarks."embench-crc32"]
 generated = 16372925
-rust = 21192
+rust = 21312
 
 [benchmarks."embench-cubic"]
 generated = 17601496
-rust = 36162
+rust = 36301
 
 [benchmarks."embench-edn"]
 generated = 17932341
-rust = 37707
+rust = 37846
 
 [benchmarks."embench-huffbench"]
 generated = 12493108
-rust = 36973
+rust = 37112
 
 [benchmarks."embench-matmult-int"]
 generated = 19133748
-rust = 38435
+rust = 38574
 
 [benchmarks."embench-minver"]
 generated = 15760696
-rust = 39426
+rust = 39565
 
 [benchmarks."embench-nbody"]
 generated = 11155251
-rust = 17601
+rust = 17680
 
 [benchmarks."embench-nettle-aes"]
 generated = 15606044
-rust = 43901
+rust = 44040
 
 [benchmarks."embench-nettle-sha256"]
 generated = 11386007
-rust = 37566
+rust = 37705
 
 [benchmarks."embench-nsichneu"]
 generated = 15993430
-rust = 46450
+rust = 46589
 
 [benchmarks."embench-picojpeg"]
 generated = 16814126
-rust = 42738
+rust = 42877
 
 [benchmarks."embench-qrduino"]
 generated = 13621278
-rust = 41850
+rust = 41989
 
 [benchmarks."embench-sglib-combined"]
 generated = 14566309
-rust = 26232
+rust = 26352
 
 [benchmarks."embench-slre"]
 generated = 14322941
-rust = 22957
+rust = 23077
 
 [benchmarks."embench-st"]
 generated = 14517888
-rust = 50656
+rust = 50795
 
 [benchmarks."embench-statemate"]
 generated = 9885040
-rust = 38248
+rust = 38387
 
 [benchmarks."embench-ud"]
 generated = 15163125
-rust = 32298
+rust = 32418
 
 [benchmarks."embench-wikisort"]
 generated = 10599110
-rust = 30833
+rust = 30931
 
 [benchmarks."membench-system-queue"]
 generated = 13508585
-rust = 616233
+rust = 617868
 
 [benchmarks."membench-system-stream"]
 generated = 13634266
-rust = 1425925
+rust = 1429813
 
 [benchmarks."membench-system-lists"]
 generated = 15089971
-rust = 1037752
+rust = 1040412
 
 [benchmarks."membench-system-alloc"]
 generated = 14082623
-rust = 1171754
+rust = 1174604
 
 [benchmarks."membench-system-packets"]
 generated = 14021723
-rust = 2824720
+rust = 2832149
 
 [benchmarks."membench-system-calls"]
 generated = 18719630
-rust = 1112911
+rust = 1115593
 
 [benchmarks."membench-system-copies"]
 generated = 13188403
-rust = 777867
+rust = 780324
 
 [benchmarks."membench-system-interpreter"]
 generated = 15041897
-rust = 1637784
+rust = 1641993
 
 [benchmarks."membench-arrays-dot"]
 generated = 15732269
-rust = 1472362
+rust = 1475086
 
 [benchmarks."membench-arrays-biquad"]
 generated = 12864917
-rust = 610703
+rust = 611963
 
 [benchmarks."membench-arrays-fft"]
 generated = 16447169
-rust = 920873
+rust = 921929
 
 [benchmarks."membench-arrays-strided"]
 generated = 13496520
-rust = 826213
+rust = 828595
 
 [benchmarks."membench-arrays-cipher"]
 generated = 15062339
-rust = 2781742
+rust = 2786098
 
 [benchmarks."membench-arrays-hash"]
 generated = 11234172
-rust = 850518
+rust = 852249
 
 [benchmarks."membench-arrays-bignum"]
 generated = 15201650
-rust = 458591
+rust = 459672
 
 [benchmarks."membench-arrays-pixels"]
 generated = 12947576
-rust = 908724
+rust = 911072
 
 [benchmarks."membench-system"]
 generated = 54664670
-rust = 10272866
+rust = 10299847
 
 [benchmarks."membench-arrays"]
 generated = 252488905
-rust = 8477211
+rust = 8493197
 
 [benchmarks."membench-code-queue"]
 generated = 20005287
-rust = 5916567
+rust = 5918202
 
 [benchmarks."membench-code-stream"]
 generated = 18990184
-rust = 5915600
+rust = 5919488
 
 [benchmarks."membench-code-lists"]
 generated = 20654569
-rust = 5786736
+rust = 5789396
 
 [benchmarks."membench-code-alloc"]
 generated = 18861965
-rust = 5154334
+rust = 5157184
 
 [benchmarks."membench-code-packets"]
 generated = 19662243
-rust = 7501584
+rust = 7509013
 
 [benchmarks."membench-code-calls"]
 generated = 30184032
-rust = 10983999
+rust = 10986681
 
 [benchmarks."membench-code-copies"]
 generated = 19928547
-rust = 6136610
+rust = 6139067
 
 [benchmarks."membench-code-interpreter"]
 generated = 16676159
-rust = 3637732
+rust = 3641941
 
 [benchmarks."membench-code"]
 generated = 79406134
-rust = 31153852
+rust = 31180833
 
 [benchmarks."membench-registers-poll-short"]
 generated = 45407096
-rust = 42329002
+rust = 42329366
 
 [benchmarks."membench-registers-timebase"]
 generated = 68115165
-rust = 40898836
+rust = 40899513
 
 [benchmarks."membench-registers-status"]
 generated = 64722336
-rust = 41624781
+rust = 41626127
 
 [benchmarks."membench-registers-items"]
 generated = 108158150
-rust = 37979808
+rust = 37980442
 
 [benchmarks."membench-registers-writes"]
 generated = 40167460
-rust = 36130774
+rust = 36130981
 
 [benchmarks."membench-registers-config"]
 generated = 75177429
-rust = 34942288
+rust = 34942782
 
 [benchmarks."membench-registers-poll-long"]
 generated = 46408160
-rust = 44544463
+rust = 44544827
 
 [benchmarks."membench-registers"]
 generated = 53494670
-rust = 43789777
+rust = 43793404
