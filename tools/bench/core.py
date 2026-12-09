@@ -111,6 +111,8 @@ class Monitor:
         self.profile_quiet = profile_quiet  # the pre-check needs PROFILE: none is held for the run
         self.siblings = set().union(*(thread_siblings(c) for c in self.cpus)) - set(self.cpus)
         self.max_mhz = max_mhz or max_clock_mhz(self.cpus)
+        if not self.max_mhz:  # the clock gate needs it: no silent run without it
+            raise BenchError(f"no cpufreq/cpuinfo_max_freq of the CPUs {self.cpus}: the clock gate has no limit")
         self.samples = collections.deque()
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -185,7 +187,7 @@ class Monitor:
             return f"the platform profile is {w['profile']!r}, not {PROFILE!r}"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
             return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
-        if run and w["clock_mhz"] is not None and self.max_mhz and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
+        if run and w["clock_mhz"] is not None and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
             return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {CLOCK_SHARE:.0%} of "
                     f"{self.max_mhz:.0f} MHz)")
         if not run and w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
