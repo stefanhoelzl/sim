@@ -188,27 +188,18 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 ### Memcheck
 A design note that changes `unsafe` code may ask that the engine's tests pass under valgrind's memcheck; its author
 runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not a gate.
-- Scope: by default the tests of the crates whose lint policy allows `unsafe`, every member of the root workspace whose
-  `[lints]` don't forbid `unsafe_code`, nor each of its crate roots, its library's and its binaries' (by
-  `cargo metadata`), so a crate that comes to allow it joins. Generated code runs
-  only through their `unsafe` entry, and Rust's checks cover neither that code nor the entry, so their tests are the
-  scope. `-p` names other packages; a FILTER narrows to the tests whose name contains it.
-- The command builds the test binaries in the normal test build, without coverage instrumentation, and runs each
-  selected test in its own process under `valgrind --tool=memcheck --smc-check=all`: the engine's code lies in a
-  file-backed map, whose changed code valgrind's default check ignores. Leaks aren't checked. It runs as many tests at
-  once as cargo has build jobs, `CARGO_BUILD_JOBS` where it is set, else every core.
+- Scope: without `-p`, `sim-engine` and every package of the workspace that depends on it (by `cargo metadata`):
+  generated code runs only through `sim-engine`'s entry, and Rust's checks cover neither. A FILTER narrows the tests
+  as nextest's filters do.
+- The command is `cargo nextest run`, a process per test, with `valgrind --tool=memcheck --smc-check=all` as the
+  target's runner: the engine's code lies in a file-backed map, whose changed code valgrind's default check ignores.
+  A memcheck error ends the test with exit code 99, so nextest counts it as failed and the command exits nonzero.
 - Under memcheck a program runs about 20 to 30 times slower (Valgrind User Manual, Quick Start Guide, section 3), so
-  the command sets `SIM_WATCHDOG_MEMCHECK` in its runs' environment, and the watchdog then holds no limit. A wall time
-  of 300 s per test catches a hang in its place: a unit test takes at most 300 ms of CPU without valgrind, so at most
-  about 15 s under memcheck by an estimate of 50 times, the manual's figure with a margin; 300 s leaves 20 times that
-  for valgrind's start and a loaded machine. The command kills a run past it by its process group.
+  the runner sets `SIM_WATCHDOG_MEMCHECK` for the test processes, and the watchdog then holds no limit. The nextest
+  profile in `tools/memcheck/nextest.toml` ends a test at 300 s in its place: by an estimate of 50 times, a unit test
+  takes at most about 15 s, so 300 s leaves 20 times that for valgrind's start and a loaded machine.
 - `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
   check's included, run without the limits.
-- Output: per test that doesn't pass, its package, its test target, its name, and its first error, valgrind's first
-  error or the test's panic, after the name of the signal where one ended it (a fatal signal of the test, which
-  valgrind passes on, or the kernel's SIGKILL when memory runs out); the full logs in `target/memcheck-logs/`, a file per test named after
-  its package, target, and name; a last line with the counts of passed tests, tests with errors, failed tests, tests
-  killed by a signal, and timed-out tests. It exits with 1 when a test didn't pass.
 
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
