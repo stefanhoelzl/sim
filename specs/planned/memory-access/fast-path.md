@@ -220,8 +220,9 @@ the boundary from the never-run `jmp`'s displacement, writes `jmp exit_i` over t
 arena's write map, and runs `CPUID`, since the code is written at another address than it runs at. The instruction
 completes its remaining transfers (the stale limits only lower), reaches the jump, and leaves with `CodeChanged`; the
 flush drops the block. A change of code takes effect at the next instruction.
-- **The boundary inside a block**: the engine's stops patch the same 5 bytes, and every encoding's
-  `no_jump_into_a_patch` checks that no jump lands inside them (sim-isa-armv8m src/translate/tests/stops.rs:257).
+- **The boundary inside a block**: every encoding's `no_jump_into_a_patch` checks that no jump lands inside the 5 bytes,
+  in a block and in its stepping version, whose boundary's stores and check follow the instruction there
+  (sim-isa-armv8m src/translate/tests/stops.rs:310; [stepping-version.md](../exceptions/stepping-version.md)).
 - **The end of a block's last instruction**: the block's exit follows, `give_back`'s `add r15, imm` (4 or 7 bytes, or
   none) and the chainable `jmp` (5 bytes), whose `after` label lies past it. The check is extended to every
   changed-exit boundary; a block that ends in such an access is tested. A chained jump is never patched into a block

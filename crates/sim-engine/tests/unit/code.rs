@@ -290,8 +290,8 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     // A loop at the start, outside the translated range: `STR r1, [r2]` (T1, §C2.4.224) into data that holds no code, and `B` back
     // to it (T2, §C2.4.19), 124 cycles a pass. The first run's key check flushes the cache once and clears the changed
     // byte, and the loop's first block, below every byte translated before, lowers the write limit, one flush more; so
-    // the loop's store exits no block: a warm run of eight passes enters the code twice, from the stop inside the loop
-    // and where the last pass doesn't fit the budget.
+    // the loop's store exits no block: a warm run of eight passes enters the code once, at the stop inside the loop,
+    // and goes on through the last pass, which doesn't fit the budget, in the loop's stepping version.
     let at = Instant::from_ps(0);
     Transfers::split(RAM, Width::W32)
         .write(0xE7FD_6011, &mut |t, v| core.bus_mut().write(t, v, || at))
@@ -310,7 +310,7 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
     );
     let ran = stats(&translator);
     assert_eq!((core.state().pc, ran.flushes), (RAM, 3));
-    assert_eq!((ran.entries, ran.blocks), (warm.entries + 2, warm.blocks));
+    assert_eq!((ran.entries, ran.blocks), (warm.entries + 1, warm.blocks));
 }
 
 /// A warm run of [`NEXT`] for 200 passes, each changing the code, flushes and translates again and allocates nothing.

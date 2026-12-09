@@ -12,10 +12,10 @@
 //! that a later one reads: all of them before a memory access, an exit, or inside an IT block, where an instruction
 //! may leave the block. The code keeps no other flag: one that only EFLAGS hold is dropped where they change.
 //!
-//! Each boundary between two instructions is recorded with where the flags are and ITSTATE, from which
-//! [`Translate::stopped`] completes the state of a run that stops there
-//! (specs/planned/vectors-and-speed/early-exits.md), and with the instructions since the last boundary whose flags the code
-//! computed and dropped none of.
+//! A block's stepping version (specs/planned/exceptions/stepping-version.md) has the same instructions, every flag kept,
+//! and at each boundary, the first one's too, every flag and ITSTATE in their state words and the check of the deadline,
+//! the boundary's word the key's there. The exit of a change of code records where the flags are and ITSTATE, from which
+//! [`Translate::stopped`] completes the state.
 
 /// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
 /// names a field other than a flag word.
@@ -68,14 +68,13 @@ use memory::Cold;
 pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
 
 use core::mem::offset_of;
-use core::num::NonZeroUsize;
 
 use arrayvec::ArrayVec;
 use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::Width;
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
-use sim::{BlockCycles, BlockKey, BlockOut, Execution, HostFlags, MapReg, Translate};
+use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::it::ItState;
@@ -96,10 +95,6 @@ pub(crate) type Lowering = sim::desc::__private::Lowering<Emit, Effects, CostCla
 /// The most instructions of a block.
 pub(crate) const BLOCK_CAP: usize = 48;
 
-/// The bytes from a block's start to its last instruction at most: a block of the cap of 32-bit instructions.
-#[expect(clippy::cast_possible_truncation, reason = "the cap is 48")]
-const LONGEST: u32 = 4 * (BLOCK_CAP as u32 - 1);
-
 /// The most cold paths one instruction writes: one per access, a load of 14 registers the most; a load of the pc from an
 /// unaligned address writes one more, beside one access; the faults of its accesses are the block's exits (the
 /// invariant `cold-paths-bounded`).
@@ -114,6 +109,16 @@ pub(crate) type Colds = ArrayVec<Cold, COLDS>;
 
 /// The instructions of a block, at most the cap.
 type Items = ArrayVec<Item, BLOCK_CAP>;
+
+#[cfg(test)]
+thread_local! {
+    /// The offset in its code of each instruction of the block `Armv8m::write_block` wrote last on this thread: the
+    /// read-only seam of the tests that read an instruction's code, since a block records no boundary; an array of the cap,
+    /// so that recording allocates nothing.
+    pub(crate) static STARTS: core::cell::RefCell<ArrayVec<usize, BLOCK_CAP>> = const {
+        core::cell::RefCell::new(ArrayVec::new_const())
+    };
+}
 
 /// EPSR.T in a key word: bit 8, above ITSTATE.
 pub(crate) const T_BIT: u32 = 1 << 8;
@@ -337,12 +342,12 @@ impl Armv8m {
         }
     }
 
-    /// Writes the block that starts at `entry` into `out`, or its first `count` instructions.
+    /// Writes the block that starts at `entry` into `out` as `form` says: the block, or its stepping version.
     fn write_block(
         &self,
         code: &mut dyn Fetch,
         entry: BlockKey,
-        count: Option<NonZeroUsize>,
+        form: Form,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
         let options = Options {
@@ -360,26 +365,32 @@ impl Armv8m {
         };
         if entry.word & T_BIT == 0 {
             site.cost = site.exception;
-            x.begin_block(entry.pc, site.exception);
+            form.begin(&mut x, entry.pc, site.exception);
+            if form == Form::Stepping {
+                x.step(entry.pc, 0, entry.word);
+            }
             x.invalid_state(&site);
             x.into_out();
             return Ok(());
         }
         let mut items = Items::new();
-        let next = match count {
-            None => self.form(code, entry, &mut items),
-            Some(count) => self.form_first(code, entry, count.get(), &mut items),
-        }?;
-        liveness(&mut items);
-        x.begin_block(entry.pc, max(&items, &site));
-        let (mut cycles, mut stale) = (0_u32, Stale::default());
-        for (k, item) in items.iter().enumerate() {
-            if k > 0 {
-                x.boundary(item.pc, cycles, stale.span);
+        let next = self.form(code, entry, &mut items)?;
+        match form {
+            Form::Block => liveness(&mut items),
+            Form::Stepping => items.iter_mut().for_each(|item| item.live = Flags::ALL),
+        }
+        form.begin(&mut x, entry.pc, max(&items, &site));
+        let mut cycles = 0_u32;
+        #[cfg(test)]
+        STARTS.with_borrow_mut(ArrayVec::clear);
+        for item in &items {
+            if form == Form::Stepping {
+                x.step(item.pc, cycles, T_BIT | u32::from(item.itstate.bits()));
             }
+            #[cfg(test)]
+            STARTS.with_borrow_mut(|starts| starts.push(x.out.offset() as usize));
             write(&mut x, item, &item.site(cycles, &site));
             cycles = cycles.saturating_add(item.cost);
-            stale = stale.after(item, x.dropped());
         }
         x.end(next, cycles);
         x.into_out();
@@ -389,20 +400,8 @@ impl Armv8m {
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
     /// faults, at most the cap; the address after the last one.
     fn form(&self, code: &mut dyn Fetch, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
-        self.form_first(code, key, self.cap, items)
-    }
-
-    /// [`Self::form`] of no more than the first `count` instructions.
-    fn form_first(
-        &self,
-        code: &mut dyn Fetch,
-        key: BlockKey,
-        count: usize,
-        items: &mut Items,
-    ) -> Result<u32, Fault> {
         let (mut pc, mut itstate) = (key.pc, ItState::new(key.word.to_le_bytes()[0]));
-        let most = self.cap.min(count);
-        while items.len() < most {
+        while items.len() < self.cap {
             let (hw1, hw2, len) = match fetch(code, pc) {
                 Ok(halfwords) => halfwords,
                 Err(fault) if items.is_empty() => return Err(fault),
@@ -516,41 +515,24 @@ impl Item {
             after,
         }
     }
+}
 
-    /// The flags it writes.
-    fn written(&self) -> Flags {
-        match (self.plan, self.effects.writes.1) {
-            (Plan::Resolved(_), _) => Flags::NONE,
-            (_, Writes::OutsideItBlock) if self.itstate.in_block() => Flags::NONE,
-            _ => self.effects.kills(),
+/// What [`Armv8m::write_block`] writes of a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// The block: its check of the budget at its start, and only the flags a later instruction reads.
+    Block,
+    /// Its stepping version: the whole state and the check of the deadline at each boundary, no check at its start.
+    Stepping,
+}
+
+impl Form {
+    /// The start of the block at `pc` whose most expensive exit costs `max` cycles, in this form.
+    fn begin(self, x: &mut Emitter<'_>, pc: u32, max: u32) {
+        match self {
+            Self::Block => x.begin_block(pc, max),
+            Self::Stepping => x.begin_stepping(max),
         }
-    }
-}
-
-/// The flags that no code of the block computed or that it dropped, at a boundary.
-#[derive(Clone, Copy, Debug, Default)]
-struct Stale {
-    flags: Flags,
-    /// The instructions since the last boundary with none.
-    span: u32,
-}
-
-impl Stale {
-    /// At the boundary after `item`: the flags it writes, if no flag is read after it, else without them; `dropped`
-    /// whether the code dropped a flag.
-    fn after(self, item: &Item, dropped: bool) -> Self {
-        let written = item.written();
-        let flags = if item.live == Flags::NONE {
-            self.flags | written
-        } else {
-            self.flags & !written
-        };
-        let span = if flags == Flags::NONE && !dropped {
-            0
-        } else {
-            self.span + 1
-        };
-        Self { flags, span }
     }
 }
 
@@ -605,9 +587,12 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
 // `offset_of!`), within `size_of::<Armv8mState>()`, and guest memory only through `BlockOut::read` and `BlockOut::write`;
 // it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
-// paths written before `BlockOut::finish`. A boundary's code is where an instruction's code starts: a jump lands there
-// or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes
-// or longer, follows the last one (the invariant `no-jump-into-a-patch`).
+// paths written before `BlockOut::finish`. The end of an instruction whose access may change code, where the access
+// patches its exit, is where the next instruction's code starts, in a stepping version its boundary's stores and check:
+// a jump lands there or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the
+// block's exit, 5 bytes or longer, follows the last one (the invariant `no-jump-into-a-patch`). At a stepping version's
+// boundary, `Emitter::step` leaves every flag and ITSTATE in the state, no scratch register holds a value, and no stage
+// is open, since a stage opens and closes inside one instruction.
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -707,35 +692,21 @@ unsafe impl Translate for Armv8m {
         entry: BlockKey,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(code, entry, None, out)
+        self.write_block(code, entry, Form::Block, out)
     }
 
-    fn translate_first(
+    /// The block's instructions, every flag kept, each boundary's key word EPSR.T and the instruction's ITSTATE.
+    fn translate_stepping(
         &self,
         code: &mut dyn Fetch,
         entry: BlockKey,
-        count: NonZeroUsize,
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
-        self.write_block(code, entry, Some(count), out)
+        self.write_block(code, entry, Form::Stepping, out)
     }
 
-    fn stopped(&mut self, word: u32, flags: HostFlags) {
-        emitter::stopped(&mut self.state, word, flags);
-    }
-
-    fn resumed(&mut self, word: u32) -> Option<HostFlags> {
-        emitter::resumed(&mut self.state, word)
-    }
-
-    /// The blocks that start outside an IT block at each halfword from the pc back to the first of a block of the cap of
-    /// 32-bit instructions. One that started inside an IT block isn't looked for.
-    fn earlier_keys(&self) -> impl Iterator<Item = BlockKey> {
-        let (pc, word) = (self.state.pc, (self.state.t & 1) << 8);
-        (2..=LONGEST).step_by(2).map(move |back| BlockKey {
-            pc: pc.wrapping_sub(back),
-            word,
-        })
+    fn stopped(&mut self, word: u32) {
+        emitter::stopped(&mut self.state, word);
     }
 
     fn key(&self) -> BlockKey {

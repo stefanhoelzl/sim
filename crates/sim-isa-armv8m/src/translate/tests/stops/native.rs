@@ -5,6 +5,7 @@ use sim::BlockOut;
 
 use super::{
     B_SELF, COSTS, FIRST, LAST, OUTSIDE, isa, layout, local_names, patched_wrongly, write,
+    write_stepping,
 };
 use crate::Resolution;
 
@@ -45,8 +46,8 @@ const FORMS: [&[u16]; 26] = [
     &[0x6008],
 ];
 
-/// No jump lands inside the patch of a boundary of `FORMS[first]` followed by each form, in and out of an IT block:
-/// some jump and some boundary are seen, since `FORMS` holds instructions with a jump.
+/// No jump lands inside a patch of the block or the stepping version of `FORMS[first]` followed by each form, in and out
+/// of an IT block: some jump and some boundary are seen, since `FORMS` holds instructions with a jump.
 fn check_first_form(first: usize) {
     let names = local_names();
     let isa = isa(COSTS[2], |_| Resolution::Execute);
@@ -56,10 +57,12 @@ fn check_first_form(first: usize) {
         for word in [OUTSIDE, FIRST, LAST] {
             // MOVS r0, #1, which writes no code; CMP r0, #0, which kills every flag.
             let code = [FORMS[first], second, &[0x2001, 0x2800, B_SELF][..]].concat();
-            write(&isa, &code, word, &mut out);
-            let wrong = patched_wrongly(&mut out, &names, &mut seen);
-            assert_eq!(wrong, None, "{code:04x?} at {word:#x}");
-            assert!(out.finish().is_ok());
+            for writes in [write, write_stepping] {
+                writes(&isa, &code, word, &mut out);
+                let wrong = patched_wrongly(&mut out, &names, &mut seen);
+                assert_eq!(wrong, None, "{code:04x?} at {word:#x}");
+                assert!(out.finish().is_ok());
+            }
         }
     }
     assert!(seen.iter().all(|&n| n > 0), "{seen:?}");

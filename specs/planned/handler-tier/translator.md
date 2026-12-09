@@ -63,9 +63,8 @@ Between the engine and an ISA (in `sim::exec`):
 - Only for generated code and tests, `#[doc(hidden)]` (decision D): `sim::__private` (`Assemble`,
   `AssembleFlags`, `Assembler`: where `x86!` writes), `sim::desc::__private` (the lowering an `#[instruction]`
   generates), `sim_isa_armv8m::__private::with_block_cap(Armv8m, NonZeroUsize) -> Armv8m` (the cap seam), and
-  `sim_engine::__private` (`Stats`, `with_arena(bytes)` for an arena of 256 KiB to below 2 GiB,
-  `with_kept(bytes, kept)` for a table of kept blocks that keeps `kept`, `flush`, which forgets every block, `stats`,
-  `code_range`, `require_bmi2`). `sim_engine::__private` serves the translator's profile too: `blocks` and
+  `sim_engine::__private` (`Stats`, `with_arena(bytes)` for an arena of 512 KiB to below 2 GiB, `flush`, which forgets
+  every block, `stats`, `code_range`, `require_bmi2`). `sim_engine::__private` serves the translator's profile too: `blocks` and
   `BlockInfo`, the block map ([overhead-profile.md](../vectors-and-speed/overhead-profile.md)).
 
 ## The Emitter (crate interface of `sim-isa-armv8m`)
@@ -136,7 +135,7 @@ slots.
   `unsafe extern "C"` function (its `# Safety` the context it is entered with) that can't unwind, stores a fault in
   the context, and jumps to the fault exit.
 - **Chaining:** a direct exit is a `jmp` patched to its target at first use, by one write of its displacement; an
-  indirect exit probes a direct-mapped table in the context and exits to Rust on a miss. The arena is fixed, of 256 KiB
+  indirect exit probes a direct-mapped table in the context and exits to Rust on a miss. The arena is fixed, of 512 KiB
   to below 2 GiB, so a rel32 reaches across it and any block fits past the stubs; a full arena flushes the cache.
 
 ## Tests that decide "done"
@@ -168,11 +167,12 @@ slots.
 - **`stub-labels-resolve`** (`sim-engine` lib.rs, `Translator::stubs`): the stubs' code finishes; its one label is
   defined by the stubs themselves. No type carries it: dynasm-rs reports an undefined label only when it finalizes.
   Exit: none needed; the stubs are fixed code. Tests: every engine test writes the stubs at its first run.
-- **`block-fits-arena`** (`sim-engine` lib.rs, `Translator::block`): a block fits the arena emptied of every block.
-  No type carries it: a block's size is known when it is written; the smallest arena, 256 KiB, holds the largest
-  block of the cap past the stubs, with room to spare. Exit: a cap in bytes, if an emitter ever writes far more.
-  Tests: `a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs`,
-  `a_full_arena_flushes_the_cache`.
+- **`block-fits-arena`** (`sim-engine` lib.rs, `Engine::place`): a block, or a block's stepping version, fits the
+  arena emptied of every block. No type carries it: a block's size is known when it is written; the smallest arena,
+  512 KiB, holds the largest block of the cap and its stepping version past the stubs and the routines, with room to
+  spare. Exit: a cap in bytes, if an emitter ever writes far more. Tests:
+  `a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs`,
+  `the_longest_block_and_its_version_fit_the_smallest_arena`, `a_full_arena_flushes_the_cache`.
 - **`exit-reason-word`** (`sim-engine` lib.rs, `Translator::enter`): the reason word the generated code leaves in
   the context is an `ExitReason`. No type carries it: the code writes a `u32`; only `BlockOut`'s exits and the
   stubs write it, each an `ExitReason as u32`. Exit: none needed while they are the only writers. Tests: every
@@ -225,6 +225,16 @@ slots.
   one outside it. Tests:
   `a_program_whose_flags_die_is_exact_at_each_stop_resume_and_fault`, over random programs against block cap 1;
   the `stops::flags` tests of each exclusive store at each target and of each conditional setter before each killer.
+- **`flags-stored-at-a-changed-exit`** (`sim-isa-armv8m` translate/emitter.rs, `Emitter::code_changed`): where a store
+  that changed translated code leaves, every flag is in its state word, so that the exit's word is ITSTATE alone and
+  `Translate::stopped` completes ITSTATE alone. No type carries it: the flag tracking is per instruction at compile
+  time; it holds since each access stores every flag before its call (`Emitter::before_access`), no instruction that
+  accesses memory writes a flag after its access, and the two paths of a conditional access join with the flags stored
+  where their places differ. Exit: an exit word that carries the flags' places, as before
+  [stepping-version.md](../exceptions/stepping-version.md), if an instruction ever sets flags after an access. Tests:
+  the `forms::code_change` tests of each store, `a_store_into_the_next_instruction_in_an_it_block_runs_the_new_one`,
+  and `a_change_of_code_inside_a_version_takes_effect_at_the_next_instruction`, which translate every store that may
+  change code, in and out of an IT block, in a block and a version.
 - **`loc-byte-valid`** (`sim-isa-armv8m` translate/flags/places.rs, `Loc`): a `Loc` holds one of its six bytes: the five
   of `Loc::at` and `Loc::DROPPED` ([flag-places.md](../lean-compiler/flag-places.md)). No type carries it: an enum is a
   byte for free, but a byte becomes an enum again only by a match per flag, the cost the bytes remove, or by `unsafe`.
@@ -244,7 +254,7 @@ slots.
   where every flag is kept.
 - **`no-boundary-in-a-stage`** (`sim-isa-armv8m` translate/memory.rs, `Emitter::load_multiple` and
   `Emitter::write_cold`): no boundary lies inside a stage: the ISA ends each stage it opens (`BlockOut::unstage`) in the
-  same instruction, before the next boundary, where the stop routine and the resume stub run at the context's base;
+  same instruction, before the next boundary, where a stepping version leaves and is entered at the context's base;
   and a cold label is jumped to and bound only at the depth where it was made: the ISA jumps to a `ColdLabel` from the
   code that made it and binds it only through `BlockOut::bind_cold`. No type carries either: `BlockOut::stage` gives a
   `Stage` that only `unstage` takes, but Rust lets a value be dropped unused, and a boundary lies between two

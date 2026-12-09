@@ -60,15 +60,17 @@ fn compiling_allocates_nothing_once_the_translator_is_warm() {
     ];
     let mut core = with_extra(&program, &regs);
     let mut translator = Translator::new().expect("the translator builds");
-    // The warm-up block alone: MOVS, a cycle, then B, in which the deadline falls; the run stops at its exit.
+    // The warm-up block and its stepping version: MOVS, a cycle, then B, in which the deadline falls; the run stops at
+    // its exit.
     assert_eq!(run(&mut translator, &mut core, 2), CoreState::Running);
-    assert_eq!((core.state().pc, stats(&translator).blocks), (CODE + 4, 1));
+    assert_eq!((core.state().pc, stats(&translator).blocks), (CODE + 4, 2));
     let deadline = 100_000;
     let mut end = None;
     let counted = allocations(|| end = Some(crate::run(&mut translator, &mut core, deadline)));
     assert_eq!(end, Some(CoreState::Running));
-    // The four blocks and `B .` compiled, each run.
-    assert_eq!(stats(&translator).blocks, 5);
+    // The four blocks and `B .` compiled, each run, after the warm-up block's version, and the version of `B .`, in which
+    // the deadline falls.
+    assert_eq!(stats(&translator).blocks, 7);
     let ran = (
         core.state().pc,
         core.state().r[1],

@@ -18,7 +18,7 @@ pub(crate) const FILL: u32 = CODE + 0x1000;
 const FILLER_BLOCK: u64 = 121;
 
 /// The filler: from [`FILL`] to the end of the code region, blocks of `MOVS r0, #k` (T1, §C2.4.119) and `B` to the
-/// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 256 KiB, holds.
+/// next (T2, §C2.4.19, -2: the next halfword pair), then `B .`: more blocks than the smallest arena, 512 KiB, holds.
 pub(crate) fn filler() -> Timed<Memories> {
     let blocks = (CODE + CODE_SIZE - FILL - 2) / 4;
     let movs = |k: u32| 0x2000 | u16::try_from(k % 256).expect("a value below 256 fits a halfword");
@@ -32,7 +32,7 @@ pub(crate) fn filler() -> Timed<Memories> {
 }
 
 /// Runs the filler on `translator` a block at a time until the translator flushes its cache for a full arena, and gives
-/// it back: its first block's run flushes the blocks of another core's code, by the key; the block compiled last, the
+/// it back: its first block's run flushes the blocks of another core's code, by the key; the code compiled last, the
 /// one that flushed the full arena, is the only one the arena holds, at its first byte after the stubs, and the
 /// filler's r0 is its `MOVS`'s.
 pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Timed<Memories> {
@@ -51,16 +51,17 @@ pub(crate) fn fill(translator: &mut Translator<Armv8m, Memories>) -> Timed<Memor
     filler
 }
 
-/// The filler fills the smallest arena, 256 KiB: its blocks before the flush, the flush, and the one block after it; its
-/// r0 is that block's `MOVS`'s.
+/// The filler fills the smallest arena, 512 KiB: its blocks before the flush, each with its stepping version, since each
+/// run's budget is its block's cycles, which the block's check doesn't take, the flush, and the one version after it;
+/// its r0 is that block's `MOVS`'s.
 #[test]
 fn the_filler_fills_the_smallest_arena_once() {
     let mut translator =
-        with_arena(256 << 10).expect("a translator with the smallest arena builds");
+        with_arena(512 << 10).expect("a translator with the smallest arena builds");
     let filler = fill(&mut translator);
     let stats = stats(&translator);
     let blocks = (filler.state().pc - FILL) / 4;
-    assert_eq!((stats.flushes, stats.blocks), (1, u64::from(blocks)));
+    assert_eq!((stats.flushes, stats.blocks), (1, 2 * u64::from(blocks)));
     assert_eq!(filler.state().r[0], (blocks - 1) % 256);
     assert_eq!(self::blocks(&translator).len(), 1);
 }

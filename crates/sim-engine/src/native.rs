@@ -96,12 +96,11 @@ pub(crate) struct Context {
     pub(crate) pc: u32,
     /// The [`sim::ExitReason`] of an exit.
     pub(crate) reason: u32,
-    /// The host address just past the patch site of an unchained exit, or of the block of a partial exit.
+    /// The host address just past the patch site of an unchained exit, or past the jump of a partial exit's check, which
+    /// the engine patches.
     pub(crate) patch: usize,
     /// The stack pointer of the entry stub, which the exit stub restores.
     rsp: u64,
-    /// The host flags: at a patched stop, as `pushfq` gives them; at an entry at a boundary, those it loads.
-    pub(crate) flags: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
     /// The core being run, a `Core<I, Bus<C>>` of the ISA and the chip type of the helpers the code calls: its address,
@@ -205,7 +204,6 @@ impl CodeStack {
             (&raw mut (*context).reason).write(0);
             (&raw mut (*context).patch).write(0);
             (&raw mut (*context).rsp).write(0);
-            (&raw mut (*context).flags).write(0);
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
             (&raw mut (*context).clock).write(NO_CLOCK);
@@ -267,7 +265,6 @@ pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
 pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
 pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
 pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
-pub(crate) const FLAGS: i32 = offset(offset_of!(Context, flags));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
 pub(crate) const EXIT: i32 = offset(offset_of!(Context, exit));
@@ -459,13 +456,14 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     if core::mem::take(&mut memory.written) {
         __cpuid(0);
     }
-    // SAFETY: `entry` is the entry or the resume stub the engine assembled at the start of its arena, which follows
-    // the System V ABI of this signature: it saves the callee-saved registers, and returns through the exit stub
-    // after the code it jumps to, a block of the same arena compiled for this context's layout, at its start or
-    // past its check, or through the resume stub at one of its boundaries, the state and the host flags as the ISA
-    // left them for it (`Translate::resumed`). A jump the engine wrote over a boundary's code leads to the stop
-    // routine, which leaves as any exit does. The arena isn't written while the code runs, since writes take the
-    // memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an access that changed translated
+    // SAFETY: `entry` is the entry stub the engine assembled at the start of its arena, which follows the System V ABI
+    // of this signature: it saves the callee-saved registers, and returns through the exit stub after the code it jumps
+    // to, of the same arena compiled for this context's layout: a block at its start, or a stepping version at the
+    // check of one of its boundaries, where the state is whole and the host flags hold nothing the code reads
+    // (`Translate`'s `# Safety`), with the rest of the block's charge taken off the budget. No entry reaches a boundary
+    // inside the 5 bytes of a patched exit: the change of code that patched it took a fresh key, whose flush forgot the
+    // version and its boundaries before the run that follows enters again. The arena isn't written while the code
+    // runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an access that changed translated
     // code writes, on this thread, between its call and its return, `jmp` to its instruction's exit over the 5 bytes at
     // the end of that instruction, which the running code reaches only after the return, then runs `CPUID`; the exit
     // leaves as any exit does, and the flush that follows drops the block. What was written before it runs after the
@@ -605,15 +603,6 @@ pub(crate) fn pointers<I: Translate>(core: &mut Core<I, dyn BusCode>) -> (*mut u
     // ISA value.
     let state = unsafe { (*core).isa.state_mut() };
     ((&raw mut *state).cast(), bus_of(core))
-}
-
-/// The state `isa` holds, for the engine's copy of it around [`Translate::resumed`] at a run's start
-/// (`Engine::holding`), which tries the state of a boundary and puts the state back. Feature 2 of the exceptions
-/// milestone deletes `holding` and `resumed`, and this copy with them: the stepping version's table replaces them.
-pub(crate) fn state_of<I: Translate>(isa: &mut I) -> &mut I::State {
-    // SAFETY: the engine calls `Translate::state_mut` here for its copy of the state around `Translate::resumed`, as
-    // its `# Safety` allows, outside any entry into the code: no state pointer of a run is in use.
-    unsafe { isa.state_mut() }
 }
 
 /// The context's `space` of `core`: the address of its bus, with the provenance of the whole core, so that a helper
@@ -1111,14 +1100,14 @@ mod tests {
         }
     }
 
-    /// The indirect table lies at offset 240, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 776 bytes (specs/planned/memory-access/instant.md, "What changes";
+    /// The indirect table lies at offset 224, a multiple of 16, the size of its entries, so that each entry lies in one
+    /// 16-byte line; the context holds 65 760 bytes (specs/planned/memory-access/instant.md, "What changes";
     /// site-layout.md, "What changes").
     #[test]
-    fn the_table_lies_at_offset_240_a_multiple_of_its_entries() {
+    fn the_table_lies_at_offset_224_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
-        assert_eq!((table, table % 16), (240, 0));
-        assert_eq!(size_of::<Context>(), 65_776);
+        assert_eq!((table, table % 16), (224, 0));
+        assert_eq!(size_of::<Context>(), 65_760);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

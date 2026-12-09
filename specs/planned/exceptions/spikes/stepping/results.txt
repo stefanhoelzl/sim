@@ -97,3 +97,217 @@ s/embench-statemate.2.cg stops 19987 generated/stop 8249 access/stop 25788 REST/
 s/embench-wikisort.base.cg stops 19990 generated/stop 6836 access/stop 16014 REST/stop 1709
 s/embench-wikisort.1.cg stops 19990 generated/stop 6872 access/stop 16015 REST/stop 698
 s/embench-wikisort.2.cg stops 19990 generated/stop 6819 access/stop 16015 REST/stop 430
+
+# on 40a41fa19 (exceptions feature 1): base the unmodified product, 0 the study build's patching, 1 variant A, 2 variant B;
+# a stop every 1 000 cycles, ELFs of tools/bench/build.py --bench cpu-only, callgrind --smc-check=all --dump-instr=yes (agg.py)
+s2/coremark.base.cg stops 19991 generated/stop 3419 access/stop 0 REST/stop 2328
+step (0, 0, 0) code 237056
+s2/coremark.0.cg stops 19991 generated/stop 3419 access/stop 0 REST/stop 2354
+step (0, 0, 0) code 237056
+s2/coremark.1.cg stops 19991 generated/stop 3437 access/stop 0 REST/stop 814
+step (209, 203072, 1393) code 413568
+s2/coremark.2.cg stops 19991 generated/stop 3383 access/stop 0 REST/stop 536
+step (209, 203072, 1393) code 413568
+s2/embench-aha-mont64.base.cg stops 19994 generated/stop 2861 access/stop 0 REST/stop 2461
+step (0, 0, 0) code 50624
+s2/embench-aha-mont64.0.cg stops 19994 generated/stop 2861 access/stop 0 REST/stop 2492
+step (0, 0, 0) code 50624
+s2/embench-aha-mont64.1.cg stops 19994 generated/stop 2889 access/stop 0 REST/stop 749
+step (28, 38976, 347) code 80512
+s2/embench-aha-mont64.2.cg stops 19994 generated/stop 2837 access/stop 0 REST/stop 477
+step (28, 38976, 347) code 80512
+s2/embench-statemate.base.cg stops 19987 generated/stop 3224 access/stop 0 REST/stop 2664
+step (0, 0, 0) code 67520
+s2/embench-statemate.0.cg stops 19987 generated/stop 3224 access/stop 0 REST/stop 2691
+step (0, 0, 0) code 67520
+s2/embench-statemate.1.cg stops 19987 generated/stop 3256 access/stop 0 REST/stop 743
+step (28, 64192, 268) code 131712
+s2/embench-statemate.2.cg stops 19987 generated/stop 3204 access/stop 0 REST/stop 474
+step (28, 64192, 268) code 131712
+s2/embench-wikisort.base.cg stops 19990 generated/stop 4131 access/stop 0 REST/stop 2558
+step (0, 0, 0) code 148352
+s2/embench-wikisort.0.cg stops 19990 generated/stop 4131 access/stop 0 REST/stop 2583
+step (0, 0, 0) code 148352
+s2/embench-wikisort.1.cg stops 19990 generated/stop 4166 access/stop 0 REST/stop 803
+step (151, 150016, 901) code 294784
+s2/embench-wikisort.2.cg stops 19990 generated/stop 4114 access/stop 0 REST/stop 529
+step (151, 150016, 901) code 294784
+# the largest parts of REST per stop, the product and B
+s2/coremark.base.cg stops 19991 generated/stop 3419 access/stop 0 REST/stop 2328
+     879.1 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::resumed
+     343.8 <sim_engine::boundaries::Boundaries>::at
+     293.0 <sim_engine::cache::TranslationCache>::probe
+     179.8 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::execute
+     177.8 memcpy
+     161.8 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::partial
+     146.0 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::run
+      42.0 steps::window::<sim_model_bench::cpu_only::CpuOnly>
+s2/coremark.2.cg stops 19991 generated/stop 3383 access/stop 0 REST/stop 536
+     164.9 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::run
+     108.3 <sim_engine::cache::TranslationCache>::probe
+      81.8 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::execute
+      49.3 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::check
+      42.0 steps::window::<sim_model_bench::cpu_only::CpuOnly>
+      29.4 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::exited
+       8.0 <sim_isa_armv8m::Armv8m as sim::exec::block::Translate>::execution
+       7.7 <sim_isa_armv8m::Armv8m>::write_block
+s2/embench-statemate.base.cg stops 19987 generated/stop 3224 access/stop 0 REST/stop 2664
+    1014.2 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::resumed
+     637.5 <sim_engine::cache::TranslationCache>::probe
+     251.3 <sim_engine::boundaries::Boundaries>::at
+     175.7 memcpy
+     171.9 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::execute
+     157.7 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::partial
+     141.1 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::run
+      42.0 steps::window::<sim_model_bench::cpu_only::CpuOnly>
+s2/embench-statemate.2.cg stops 19987 generated/stop 3204 access/stop 0 REST/stop 474
+     162.9 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::run
+     105.6 <sim_engine::cache::TranslationCache>::probe
+      81.0 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::execute
+      47.1 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::check
+      42.0 steps::window::<sim_model_bench::cpu_only::CpuOnly>
+      27.4 <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::exited
+       8.0 <sim_isa_armv8m::Armv8m as sim::exec::block::Translate>::execution
+       0.0 steps::measured::<sim_model_bench::cpu_only::CpuOnly>
+# warm-up and break-even (am.py): m0 is the unmodified product; per compile is compile_steps with its placement
+coremark compiles 209 per compile 14994
+  stops 10 stepping blocks 12 B minus patching per stop 9857
+  stops 100 stepping blocks 64 B minus patching per stop 11005
+  stops 1000 stepping blocks 132 B minus patching per stop 113
+  stops 2000 stepping blocks 153 B minus patching per stop -798
+embench-aha-mont64 compiles 28 per compile 23538
+  stops 10 stepping blocks 11 B minus patching per stop 19672
+  stops 100 stepping blocks 22 B minus patching per stop 1766
+  stops 1000 stepping blocks 28 B minus patching per stop -1541
+  stops 2000 stepping blocks 28 B minus patching per stop -1765
+embench-statemate compiles 28 per compile 29960
+  stops 10 stepping blocks 7 B minus patching per stop 26030
+  stops 100 stepping blocks 27 B minus patching per stop 4817
+  stops 1000 stepping blocks 28 B minus patching per stop -1509
+  stops 2000 stepping blocks 28 B minus patching per stop -1859
+embench-wikisort compiles 151 per compile 14909
+  stops 10 stepping blocks 3 B minus patching per stop 267
+  stops 100 stepping blocks 19 B minus patching per stop 1567
+  stops 1000 stepping blocks 70 B minus patching per stop -775
+  stops 2000 stepping blocks 105 B minus patching per stop -1288
+embench-picojpeg compiles 108 per compile 17902
+  stops 10 stepping blocks 9 B minus patching per stop 26435
+  stops 100 stepping blocks 24 B minus patching per stop 5153
+  stops 1000 stepping blocks 75 B minus patching per stop -1629
+  stops 2000 stepping blocks 84 B minus patching per stop -2200
+embench-nsichneu compiles 620 per compile 9455
+  stops 10 stepping blocks 13 B minus patching per stop 10615
+  stops 100 stepping blocks 118 B minus patching per stop 10302
+  stops 1000 stepping blocks 620 B minus patching per stop 4582
+  stops 2000 stepping blocks 620 B minus patching per stop 1395
+# the compile's parts (cs.py)
+coremark per compile 14994 instructions/version 6.6650717703349285
+        2529 16.9% <sim_isa_armv8m::Armv8m>::write_block
+        1562 10.4% <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::place
+         998  6.7% <sim::exec::block::BlockOut>::call
+         995  6.6% <dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain
+         719  4.8% <sim::exec::block::BlockOut>::leave
+         619  4.1% <sim_isa_armv8m::translate::emitter::Emitter>::step
+         598  4.0% <sim_engine::cache::TranslationCache>::probe
+         509  3.4% <sim_isa_armv8m::translate::emitter::Emitter>::into_out
+         491  3.3% <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::compile_steps
+         488  3.3% <sim_isa_armv8m::translate::emitter::Emitter>::access_memory
+embench-statemate per compile 29960 instructions/version 9.571428571428571
+        3818 12.7% <sim::exec::block::BlockOut>::call
+        3719 12.4% <sim_isa_armv8m::Armv8m>::write_block
+        3223 10.8% <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::place
+        2195  7.3% <dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain
+        1749  5.8% <sim_isa_armv8m::translate::emitter::Emitter>::into_out
+        1619  5.4% <sim_isa_armv8m::translate::emitter::Emitter>::access_memory
+        1515  5.1% <sim::exec::block::BlockOut>::leave
+        1045  3.5% sim_isa_armv8m::translate::write
+        1018  3.4% <sim_isa_armv8m::translate::emitter::Emitter>::access
+         974  3.3% <dynasmrt::x64::X64Relocation as dynasmrt::relocations::Relocation>::write_value
+embench-aha-mont64 per compile 23538 instructions/version 12.392857142857142
+        4638 19.7% <sim_isa_armv8m::Armv8m>::write_block
+        2121  9.0% <sim_engine::Engine<sim_isa_armv8m::Armv8m>>::place
+        1231  5.2% <dynasmrt::VecAssembler<dynasmrt::x64::X64Relocation>>::drain
+        1152  4.9% <sim_isa_armv8m::translate::emitter::Emitter>::step
+        1056  4.5% <sim::exec::block::BlockOut>::leave
+        1037  4.4% <sim_engine::cache::TranslationCache>::probe
+         915  3.9% <sim::exec::block::BlockOut>::call
+         863  3.7% <sim_isa_armv8m::translate::emitter::Emitter>::leave
+         779  3.3% sim::exec::enc::alu_imm::<sim::exec::block::Clobbers>
+         778  3.3% sim_isa_armv8m::translate::write
+# wall time, ns per 100 cycles, 15 rounds, (median, min); run = no stops (w.py with the product's runner as base)
+ 14:03:01 up 19:57,  4 users,  load average: 23.22, 17.62, 12.84
+coremark {'base': (380, 366), 0: (387, 370), 1: (154, 145), 2: (129, 124), 'run': (27, 25)} (median,min) ns per 100 cycles; run = no stops
+embench-aha-mont64 {'base': (389, 383), 0: (401, 391), 1: (134, 131), 2: (111, 107), 'run': (24, 23)} (median,min) ns per 100 cycles; run = no stops
+embench-statemate {'base': (352, 342), 0: (361, 357), 1: (133, 131), 2: (115, 109), 'run': (21, 20)} (median,min) ns per 100 cycles; run = no stops
+embench-wikisort {'base': (404, 392), 0: (411, 391), 1: (159, 155), 2: (138, 134), 'run': (34, 30)} (median,min) ns per 100 cycles; run = no stops
+ 14:03:06 up 19:57,  4 users,  load average: 22.08, 17.48, 12.82
+# hashes of the cycles and the state at every stop, BKPT #1 to BKPT #2, 55 gate images x stops every 7, 97, 1009 cycles:
+# base, 0, 1, and 2 equal in all 165; 55 549 863 stops each
+coremark.7 base: stops 572715 cycles 4381017 halted Some(2) hash e6fbd1c817f45631
+coremark.7 2: stops 572715 cycles 4381017 halted Some(2) hash e6fbd1c817f45631
+embench-wikisort.1009 base: stops 2605 cycles 5269557 halted Some(2) hash b3ecc23615dccd46
+embench-wikisort.1009 2: stops 2605 cycles 5269557 halted Some(2) hash b3ecc23615dccd46
+membench-registers.97 base: stops 103409 cycles 10099966 halted Some(2) hash e916b2251fb08400
+membench-registers.97 2: stops 103409 cycles 10099966 halted Some(2) hash e916b2251fb08400
+# cargo test -p sim-engine -p sim-isa-armv8m -p sim-model-cortex-m: SIM_STEP=0, then SIM_STEP=2, then SIM_STEP=2 SIM_STEP_TRANSLATE=1
+tests-m0
+test result: ok. 43 passed; 0 failed; 0 ignored
+test result: ok. 367 passed; 0 failed; 0 ignored
+test result: ok. 461 passed; 0 failed; 0 ignored
+test result: ok. 3312 passed; 0 failed; 0 ignored
+test result: ok. 1035 passed; 0 failed; 1 ignored
+test result: ok. 157 passed; 0 failed; 0 ignored
+test result: ok. 12 passed; 0 failed; 0 ignored
+test result: ok. 55 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+test result: ok. 4 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+tests-m2
+test result: FAILED. 40 passed; 3 failed; 0 ignored
+test result: ok. 367 passed; 0 failed; 0 ignored
+test result: FAILED. 440 passed; 21 failed; 0 ignored
+test result: ok. 3312 passed; 0 failed; 0 ignored
+test result: ok. 1035 passed; 0 failed; 1 ignored
+test result: ok. 157 passed; 0 failed; 0 ignored
+test result: ok. 12 passed; 0 failed; 0 ignored
+test result: ok. 55 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+test result: ok. 4 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+tests-all-steps
+test result: FAILED. 40 passed; 3 failed; 0 ignored
+test result: ok. 367 passed; 0 failed; 0 ignored
+test result: FAILED. 440 passed; 21 failed; 0 ignored
+test result: FAILED. 2970 passed; 342 failed; 0 ignored
+test result: ok. 1035 passed; 0 failed; 1 ignored
+test result: ok. 157 passed; 0 failed; 0 ignored
+test result: ok. 12 passed; 0 failed; 0 ignored
+test result: ok. 55 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+test result: ok. 4 passed; 0 failed; 0 ignored
+test result: ok. 1 passed; 0 failed; 0 ignored
+# failed under SIM_STEP=2 (the same 24 in sim-engine under SIM_STEP_TRANSLATE=1, beside 342 of sim-isa-armv8m's lib)
+test a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs ... FAILED
+test a_direct_exit_is_patched_at_its_first_use_and_then_chained ... FAILED
+test a_flushed_translator_runs_other_code_at_the_same_addresses ... FAILED
+test allocations::compiling_allocates_nothing_once_the_translator_is_warm ... FAILED
+test an_indirect_exit_misses_the_table_once_then_hits ... FAILED
+test code::a_store_that_changes_code_then_faults_flushes_once ... FAILED
+test one_code::the_filler_fills_the_smallest_arena_once ... FAILED
+test stops::a_resume_at_the_longest_block_s_last_boundary_compiles_nothing ... FAILED
+test stops::a_resume_where_the_block_s_cycles_are_saturated_compiles ... FAILED
+test stops::a_span_of_46_instructions_is_exact_and_compiled_once ... FAILED
+test stops::a_span_placed_in_a_full_arena_flushes_it_and_is_exact ... FAILED
+test stops::a_stop_leaves_the_block_s_bytes_as_they_were_and_the_block_chained ... FAILED
+test stops::a_stop_of_a_block_whose_exit_is_not_yet_chained_leaves_it_to_be_chained ... FAILED
+test stops::aligned::every_block_starts_at_a_64_byte_line ... FAILED
+test stops::compiling_a_block_with_local_labels_allocates_nothing ... FAILED
+test stops::kept::a_full_table_takes_the_block_back_and_its_stop_is_exact ... FAILED
+test stops::kept::a_repeated_stop_past_stale_flags_compiles_nothing ... FAILED
+test stops::kept::a_stop_past_stale_flags_after_another_region_layout_is_exact ... FAILED
+test stops::kept::a_table_keeps_the_spans_it_has_room_for_and_takes_the_next_back ... FAILED
+test stops::kept::the_block_map_lists_a_kept_span_as_a_block_of_its_own ... FAILED
+test tests::a_miss_of_a_cached_block_leaves_the_written_flag_clear ... FAILED
+test tests::a_run_s_start_arms_the_flag_and_its_first_entry_clears_it ... FAILED
+test tests::a_stop_inside_a_block_leaves_the_written_flag_set ... FAILED
+test the_block_map_lists_each_cached_block_in_the_arena_s_order_with_its_bytes ... FAILED

@@ -20,9 +20,9 @@
 //! The budget (specs/planned/vectors-and-speed/early-exits.md): a block takes its max, the cycles of its most expensive
 //! exit, off the budget at its start and goes on if what is left isn't negative; each exit gives back what it costs
 //! less. Where the max doesn't fit, the block gives it back and leaves with [`ExitReason::Partial`], and the engine
-//! stops the run inside the block, at the [`Boundary`] its deadline names.
-
-use core::num::NonZeroUsize;
+//! goes on in the block's stepping version (specs/planned/exceptions/stepping-version.md), which checks the deadline at
+//! each [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
+//! block's check to the version, so that a stop there writes no code again.
 
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
@@ -179,16 +179,16 @@ pub trait Fetch {
 /// [`ColdLabel`] only from the depth where the label was made, and binds it only through [`BlockOut::bind_cold`], once;
 /// it reads and writes memory only within `size_of::<State>()` of [`BlockOut::STATE`], and guest memory only through
 /// [`BlockOut::read`] and [`BlockOut::write`]; and it leaves the block only through the exits of [`BlockOut`]. Every
-/// label it jumps to is defined in the block. The engine overwrites the 5 bytes at a [`Boundary`]'s code by a jump to
-/// its stop routine, and enters a block at its start or past its check, at [`BlockOut::entry`]: nothing jumps into those
-/// bytes past the first, they lie in the block's code, and at a boundary the stack pointer is the context's base, no
-/// stage open, the scratch registers and the xmm registers hold no value, and the state's bytes and the host flags are
-/// as [`Translate::stopped`] reads them. It also enters a block at a boundary, with the state
-/// and the host flags as [`Translate::resumed`] leaves them, the status flags alone ([`HostFlags`]: no other bit of the
-/// flags register changes), for which the same holds. [`Translate::translate_first`] keeps
-/// the same rules. [`Translate::state_mut`] returns the same state at every call, with no side effect, and only the
-/// engine calls it: for the run's state pointer, which it takes as [`BlockOut::STATE`] at each entry, and for its copy
-/// around [`Translate::resumed`].
+/// label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine enters
+/// a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the version's
+/// charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
+/// xmm registers, and the host flags hold no value, and the state is whole, every flag and ITSTATE in the state. The
+/// engine also patches the 32-bit displacement of a block's check, its jump to the partial exit, to the version's first
+/// boundary. A boundary may lie inside the 5 bytes an access patches at the end of an instruction whose access changed
+/// translated code (`patched-exit`); the engine enters no boundary of that version after the patch, since the change
+/// takes a fresh key of the code, whose flush forgets the version first. [`Translate::state_mut`] returns the same state
+/// at every call, with no side effect, and only the engine calls it: for the run's state pointer, which it takes as
+/// [`BlockOut::STATE`] at each entry.
 #[expect(
     unsafe_code,
     reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
@@ -205,8 +205,8 @@ pub unsafe trait Translate {
     /// ([`Translate::load_map`]).
     ///
     /// # Safety
-    /// Only the engine calls it: for the run's state pointer and for its copy around [`Translate::resumed`]. An
-    /// implementation returns the same state at every call, with no side effect.
+    /// Only the engine calls it, for the run's state pointer. An implementation returns the same state at every call,
+    /// with no side effect.
     #[expect(
         unsafe_code,
         reason = "the engine takes the state's address for the code it runs (coding-guidelines.md, \"unsafe\")"
@@ -245,31 +245,23 @@ pub unsafe trait Translate {
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
-    /// Writes the code of the first `count` instructions of the block that starts at `entry` into `out`, as a block of
-    /// their own; of the whole block, if it has no more.
+    /// Writes the stepping version of the block that starts at `entry` into `out`: the same instructions, which charge
+    /// as the block does, with no check of the budget at its start ([`BlockOut::begin_stepping`]); at each instruction
+    /// boundary, the first one's too, the whole state, every flag in the state, and the check of the deadline
+    /// ([`BlockOut::step`]), whose [`Boundary`]'s word is the key's there.
     ///
     /// # Errors
     /// As [`Translate::translate`].
-    fn translate_first(
+    fn translate_stepping(
         &self,
         code: &mut dyn Fetch,
         entry: BlockKey,
-        count: NonZeroUsize,
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
-    /// Completes the state where a run stopped at a boundary inside a block: from the boundary's `word`, which the ISA
-    /// gave [`BlockOut::boundary`] or [`BlockOut::changed_exit`], and the host flags the code held there. The engine sets
-    /// the pc, and the registers of the map are in the state already.
-    fn stopped(&mut self, word: u32, flags: HostFlags);
-
-    /// Makes the state the one the code holds at a boundary of the word `word`, whose pc is the state's, and gives the
-    /// host flags the code goes on from there with; none if the code goes on as if the state were another: the state is
-    /// then any.
-    fn resumed(&mut self, word: u32) -> Option<HostFlags>;
-
-    /// The keys of the blocks that may hold the instruction at the state's pc after their first one, the nearest first.
-    fn earlier_keys(&self) -> impl Iterator<Item = BlockKey>;
+    /// Completes the state where a run left after a store that changed translated code, from the `word` the ISA gave
+    /// [`BlockOut::changed_exit`]. The engine sets the pc, and the registers of the map are in the state already.
+    fn stopped(&mut self, word: u32);
 
     /// The key of the block that starts at the state: a run's start, an indirect miss.
     fn key(&self) -> BlockKey;
@@ -286,9 +278,9 @@ pub unsafe trait Translate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum ExitReason {
-    /// The stop routine, to which the engine patched a jump in at an instruction boundary inside a block, with the host
-    /// flags in the context.
-    Stop,
+    /// The deadline reached at a boundary of a stepping version ([`BlockOut::step`]), at the pc, the state whole: the
+    /// run ends there, its budget spent.
+    Step,
     /// A direct exit not yet chained: the engine finds the block of the state and writes the jump to it over the NOP.
     Unchained,
     /// An indirect exit whose pc the table doesn't hold: the engine finds the block of the state and fills the table.
@@ -301,8 +293,8 @@ pub enum ExitReason {
     Fault,
     /// A breakpoint instruction at the pc: the engine resolves it by [`Translate::breakpoint`].
     Breakpoint,
-    /// A block's max doesn't fit the budget: nothing of it ran, and the engine stops inside it at the deadline, or runs
-    /// it without its check.
+    /// A block's max doesn't fit the budget: nothing of it ran, the address past its check's jump in the context; the
+    /// engine goes on in the block's stepping version and patches the jump to it.
     Partial,
     /// A store changed translated code: the run left at the next instruction, the boundary's word in the context, from
     /// which [`Translate::stopped`] completes the state; the engine flushes its cache and goes on.
@@ -322,7 +314,7 @@ impl TryFrom<u32> for ExitReason {
 
     fn try_from(word: u32) -> Result<Self, InvalidExitReason> {
         [
-            Self::Stop,
+            Self::Step,
             Self::Unchained,
             Self::Miss,
             Self::Lookup,
@@ -397,84 +389,18 @@ impl From<BlockCycles> for u32 {
     }
 }
 
-/// An instruction boundary inside a block, where the engine stops a run whose deadline falls there.
-///
-/// It writes a jump of 5 bytes to its stop routine over the code; a run may also go on there
-/// (specs/planned/vectors-and-speed/early-exits.md).
+/// An instruction boundary of a stepping version, at its check of the deadline ([`BlockOut::step`]): where a run whose
+/// deadline falls there leaves, and where a run that starts at its key enters the version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Boundary {
-    /// The offset in the block's code where the jump goes.
+    /// The offset in the version's code of its check, where a run enters.
     pub code: u32,
     /// The block's cycles before the boundary.
     pub cycles: BlockCycles,
     /// The address of the instruction after the boundary.
     pub pc: u32,
-    /// What [`Translate::stopped`] completes the state from, and [`Translate::resumed`] prepares it from.
+    /// The ISA's key word of a block that starts there: with the pc, the key of the boundary.
     pub word: u32,
-    /// The instructions since the last boundary whose state the code holds: 0 at such a boundary.
-    pub span: u32,
-}
-
-/// The host's status flags: a flags register with no other bit set but bit 1, which reads as 1 (Intel SDM vol. 1 §3.4.3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HostFlags(u64);
-
-/// Every flag clear.
-impl Default for HostFlags {
-    fn default() -> Self {
-        Self::new(0)
-    }
-}
-
-impl HostFlags {
-    /// CF, PF, AF, ZF, SF, and OF.
-    const STATUS: u64 = 0x8D5;
-
-    /// The status flags of the flags register `bits`, as `pushfq` gives it.
-    #[must_use]
-    pub const fn new(bits: u64) -> Self {
-        Self(bits & Self::STATUS | 2)
-    }
-
-    /// The flags CF, ZF, SF, and OF, the others clear.
-    #[must_use]
-    pub fn of([carry, zero, sign, overflow]: [bool; 4]) -> Self {
-        let bits = [(carry, 0), (zero, 6), (sign, 7), (overflow, 11)];
-        Self::new(
-            bits.into_iter()
-                .fold(0, |flags, (flag, at)| flags | u64::from(flag) << at),
-        )
-    }
-
-    /// The flags register.
-    #[must_use]
-    pub const fn bits(self) -> u64 {
-        self.0
-    }
-
-    /// CF.
-    #[must_use]
-    pub const fn carry(self) -> bool {
-        self.0 & 1 != 0
-    }
-
-    /// ZF.
-    #[must_use]
-    pub const fn zero(self) -> bool {
-        self.0 >> 6 & 1 != 0
-    }
-
-    /// SF.
-    #[must_use]
-    pub const fn sign(self) -> bool {
-        self.0 >> 7 & 1 != 0
-    }
-
-    /// OF.
-    #[must_use]
-    pub const fn overflow(self) -> bool {
-        self.0 >> 11 & 1 != 0
-    }
 }
 
 /// The engine's layout of the context and the addresses a block's code reaches, as the engine gives them; each offset
@@ -486,7 +412,8 @@ pub struct Layout {
     /// The offset of the `u32` [`ExitReason`].
     pub reason: i32,
     /// The offset of the `u64` address an unchained exit leaves: just past its patch site, a 5-byte NOP the engine
-    /// overwrites with `jmp rel32`; a partial exit leaves the address of its block.
+    /// overwrites with `jmp rel32`; a partial exit leaves the address past its check's jump, whose 32-bit displacement
+    /// the engine patches.
     pub patch: i32,
     /// The offset of the indirect table: entries of 16 bytes, a `u32` pc and the `u64` address of its block at 8.
     pub table: i32,
@@ -714,8 +641,10 @@ impl AccessTable {
 /// The code of a path to the exit the block writes after its hot code.
 #[derive(Clone, Copy, Debug)]
 enum Cold {
-    /// The max given back and a partial exit at the pc, of the block that starts at the second label.
+    /// The max given back and a partial exit at the pc, the end of the check's jump at the second label.
     Partial(ColdLabel, u32, DynamicLabel),
+    /// The deadline reached at a boundary of a stepping version: the exit to the pc after the cycles.
+    Step(ColdLabel, u32, u32),
     /// An unchained exit to the pc, its patch site, a 5-byte NOP, just before the second label.
     Unchained(ColdLabel, u32, DynamicLabel),
     /// A miss of the indirect table, the pc in eax.
@@ -784,8 +713,6 @@ pub struct BlockOut {
     cold: Vec<Cold>,
     /// The cycles of the block's most expensive exit.
     max: BlockCycles,
-    /// The offset past the check of the budget.
-    entry: u32,
     boundaries: Vec<Boundary>,
     /// The depth of the code written next.
     depth: Depth,
@@ -826,7 +753,6 @@ impl BlockOut {
             layout,
             cold: Vec::with_capacity(LABELS),
             max: BlockCycles::MAX,
-            entry: 0,
             boundaries: Vec::with_capacity(LABELS),
             depth: Depth(0),
         }
@@ -838,7 +764,6 @@ impl BlockOut {
         self.cold.clear();
         self.boundaries.clear();
         self.max = BlockCycles::MAX;
-        self.entry = 0;
         self.depth = Depth(0);
         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
         // ones, in that order; the fourth drain succeeds at the latest.
@@ -961,13 +886,7 @@ impl BlockOut {
         self.max
     }
 
-    /// The offset in the block's code past its check of the budget.
-    #[must_use]
-    pub const fn entry(&self) -> u32 {
-        self.entry
-    }
-
-    /// The boundaries inside the block, in the order of their cycles.
+    /// The boundaries of a stepping version, in the order of their cycles; none in a block.
     #[must_use]
     pub fn boundaries(&self) -> &[Boundary] {
         &self.boundaries
@@ -987,12 +906,17 @@ impl BlockOut {
     /// the budget. Clobbers the host flags.
     pub fn begin(&mut self, pc: u32, max: BlockCycles) {
         self.max = max;
-        let (start, partial) = (self.asm.new_dynamic_label(), self.cold_label());
-        x64!(self.asm ; =>start);
+        let (partial, after) = (self.cold_label(), self.asm.new_dynamic_label());
         self.change_budget(Alu::Sub, max);
-        x64!(self.asm ; js =>partial.label);
-        self.entry = self.offset();
-        self.cold.push(Cold::Partial(partial, pc, start));
+        x64!(self.asm ; js =>partial.label ; =>after);
+        self.cold.push(Cold::Partial(partial, pc, after));
+    }
+
+    /// Starts the stepping version of a block whose most expensive exit costs `max`: no code, since a run enters it with
+    /// the block's max, or the rest of it, taken off the budget already; its first boundary ([`BlockOut::step`]) checks
+    /// the deadline.
+    pub const fn begin_stepping(&mut self, max: BlockCycles) {
+        self.max = max;
     }
 
     /// What `cycles` of the block cost less than its max.
@@ -1029,17 +953,29 @@ impl BlockOut {
         );
     }
 
-    /// Marks the boundary in front of the code written next, of the instruction at `pc`, after `cycles` of the block;
-    /// `word` and `span` as [`Boundary`]'s.
-    pub fn boundary(&mut self, pc: u32, cycles: u32, word: u32, span: u32) {
-        let (code, cycles) = (self.offset(), BlockCycles::new(cycles));
+    /// The boundary of a stepping version in front of the instruction at `pc`, after `cycles` of the block, `word` the
+    /// key's there, the state whole: its check of the deadline, `cmp r15, cycles - max` and `jl` to the exit that gives
+    /// back what the cycles cost less than the max and leaves at `pc` with [`ExitReason::Step`]. Clobbers the host
+    /// flags.
+    pub fn step(&mut self, pc: u32, cycles: u32, word: u32) {
+        let (code, label) = (self.offset(), self.cold_label());
+        let cycles = BlockCycles::new(cycles);
         self.boundaries.push(Boundary {
             code,
             cycles,
             pc,
             word,
-            span,
         });
+        let rest = self.less_than_max(cycles.get()).cast_signed();
+        enc::alu_imm(
+            &mut Clobbers(&mut self.asm),
+            Alu::Cmp,
+            Size::Qword,
+            Self::BUDGET,
+            -rest,
+        );
+        x64!(self.asm ; jl =>label.label);
+        self.cold.push(Cold::Step(label, pc, cycles.get()));
     }
 
     /// Leaves for the engine with `reason` at the pc `pc`, at depth 0.
@@ -1238,14 +1174,19 @@ impl BlockOut {
     fn write_cold(&mut self, cold: Cold) {
         let (pc, patch) = (self.layout.pc, self.layout.patch);
         match cold {
-            Cold::Partial(label, at, start) => {
+            Cold::Partial(label, at, after) => {
                 self.bind_cold(label);
                 x64!(self.asm
-                    ; lea rax, [=>start]
+                    ; lea rax, [=>after]
                     ; mov QWORD [rsp + patch], rax
                 );
                 self.give_back(0);
                 self.leave_at(at, ExitReason::Partial);
+            }
+            Cold::Step(label, at, cycles) => {
+                self.bind_cold(label);
+                self.give_back(cycles);
+                self.leave_at(at, ExitReason::Step);
             }
             Cold::Unchained(label, at, after) => {
                 self.bind_cold(label);
@@ -1504,12 +1445,12 @@ mod tests {
     fn a_block_starts_with_its_check_of_the_budget() {
         let mut out = BlockOut::new(layout());
         out.begin(0x100, BlockCycles::MAX);
+        let entry = out.offset();
         out.exit_direct(0x200, 1);
         let mut check = Assembler::new(0);
         let max = BlockCycles::MAX.get().cast_signed();
         x64!(check ; sub r15, max);
         let check = check.finalize().expect("the budget check assembles");
-        let entry = out.entry();
         let code: Vec<u8> = out
             .finish()
             .expect("the block with a direct exit finishes")
@@ -1546,8 +1487,9 @@ mod tests {
         ] {
             let mut out = BlockOut::new(layout());
             out.begin(0x100, BlockCycles::new(max));
+            let entry = out.offset();
             out.exit_direct(0x200, max - back);
-            let entry = out.entry() as usize;
+            let entry = usize::try_from(entry).expect("an offset fits a usize");
             let code: Vec<u8> = out
                 .finish()
                 .expect("the block with its give-back finishes")
@@ -1561,18 +1503,18 @@ mod tests {
     fn a_cleared_block_forgets_its_boundaries_and_its_max() {
         let mut out = BlockOut::new(layout());
         out.begin(0x100, BlockCycles::new(10));
-        out.boundary(0x102, 5, 7, 1);
+        let code = out.offset();
+        out.step(0x102, 5, 7);
         let boundary = Boundary {
-            code: out.entry(),
+            code,
             cycles: BlockCycles::new(5),
             pc: 0x102,
             word: 7,
-            span: 1,
         };
         assert_eq!((out.max().get(), out.boundaries()), (10, &[boundary][..]));
         out.clear();
         assert_eq!(out.max(), BlockCycles::MAX);
-        assert_eq!((out.entry(), out.boundaries()), (0, &[][..]));
+        assert_eq!((out.offset(), out.boundaries()), (0, &[][..]));
     }
 
     #[test]
@@ -1589,38 +1531,11 @@ mod tests {
         }
     }
 
-    /// Only the status flags and bit 1, which reads as 1, are ever in the flags register an entry loads: CF, PF, AF, ZF,
-    /// SF, and OF; not TF, IF, DF, IOPL, NT, RF, AC, or ID (Intel SDM vol. 1 §3.4.3).
-    #[test]
-    fn host_flags_hold_the_status_flags_alone() {
-        assert_eq!(HostFlags::new(u64::MAX).bits(), 0x8D7);
-        assert_eq!(HostFlags::new(0).bits(), 2);
-        assert_eq!(HostFlags::default().bits(), 2);
-        for bit in [8, 9, 10, 12, 13, 14, 16, 17, 18, 19, 20, 21, 63] {
-            assert_eq!(HostFlags::new(1 << bit).bits(), 2, "bit {bit}");
-        }
-    }
-
-    /// Each status flag is its bit of the flags register, whatever the others are (Intel SDM vol. 1 §3.4.3).
-    #[test]
-    fn each_host_flag_is_its_bit() {
-        let flags = |bits| {
-            let f = HostFlags::new(bits);
-            [f.carry(), f.zero(), f.sign(), f.overflow()]
-        };
-        for (i, bit) in [0, 6, 7, 11].into_iter().enumerate() {
-            let only = core::array::from_fn(|k| k == i);
-            assert_eq!(flags(1 << bit), only);
-            assert_eq!(flags(!(1 << bit)), only.map(|b: bool| !b));
-            assert_eq!(HostFlags::of(only).bits(), 1 << bit | 2);
-        }
-    }
-
     /// Each exit reason's word names it; the word after the last names none.
     #[test]
     fn an_exit_reason_word_names_its_reason() {
         for reason in [
-            ExitReason::Stop,
+            ExitReason::Step,
             ExitReason::Unchained,
             ExitReason::Miss,
             ExitReason::Lookup,

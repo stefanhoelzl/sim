@@ -276,7 +276,6 @@ dependencies = [
 name = "sim-engine"
 version = "0.0.0"
 dependencies = [
- "arrayvec",
  "dynasmrt",
  "libc",
  "memmap2",

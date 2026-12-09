@@ -24,6 +24,7 @@ mod flag_words;
 mod less_code;
 mod quiet;
 mod site;
+mod stepping;
 mod stops;
 mod verdicts;
 
@@ -1115,27 +1116,26 @@ fn a_store_and_no_load_tests_for_a_change_of_code() {
     assert!(passes(&code) && !holds(&code, &test), "{code:02x?}");
 }
 
-/// No span of a stop holds an instruction that writes memory, so no block run by `once` changes code: liveness keeps
-/// every flag live before an access, so the boundaries before and after a store hold every flag, span 0 (code-in-ram.md,
-/// "Changes by the author"). Each program: `ADDS r0, #1` twice (T2, §C2.4.5), the first one's flags dead; a store, `STR
-/// r0, [r1]` (T1, §C2.4.224), `STRH r0, [r1]` (T1, §C2.4.228), `PUSH {r0}` (T1, §C2.4.155), or `STM r1!, {r0}` (T1,
-/// §C2.4.222); `ADDS r0, #1` twice; `B .` (T2, §C2.4.19). The boundary after the first ADDS has span 1.
-#[test]
-fn no_span_holds_a_store() {
-    for store in [0x6008, 0x8008, 0xB401, 0xC101] {
-        let program: [u16; 6] = [0x3001, 0x3001, store, 0x3001, 0x3001, 0xE7FE];
-        let bytes = program.iter().flat_map(|h| h.to_le_bytes()).collect();
-        let space = chip(bytes, Vec::new());
-        let mut out = BlockOut::new(layout());
-        let key = BlockKey {
-            pc: CODE,
-            word: 1 << 8,
-        };
-        isa()
-            .translate(&mut Recorder::new(&space), key, &mut out)
-            .expect("the block translates");
-        let span = |pc: u32| out.boundaries().iter().find(|b| b.pc == pc).map(|b| b.span);
-        let spans = [span(CODE + 2), span(CODE + 4), span(CODE + 6)];
-        assert_eq!(spans, [Some(1), Some(0), Some(0)], "{store:#06x}");
-    }
+/// What the block of `code` has between the starts of its instructions: the code of each instruction, that of the last
+/// one with the block's exits. Each instruction's start is the one `Armv8m::write_block` records (`STARTS`): a block
+/// records no boundary.
+pub(super) fn instructions(code: &[u16]) -> Vec<Vec<u8>> {
+    let mut bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
+    bytes.resize(0x1000, 0);
+    let space = chip(bytes, Vec::new());
+    let mut out = BlockOut::new(layout());
+    let key = BlockKey {
+        pc: CODE,
+        word: 1 << 8,
+    };
+    isa()
+        .translate(&mut Recorder::new(&space), key, &mut out)
+        .expect("the block translates");
+    let mut starts = super::STARTS.with_borrow(|starts| starts.to_vec());
+    let code: Vec<u8> = out.finish().expect("the block's code assembles").collect();
+    starts.push(code.len());
+    starts
+        .windows(2)
+        .map(|w| code[w[0]..w[1]].to_vec())
+        .collect()
 }

@@ -1,16 +1,14 @@
-//! The entry, exit, miss, and stop stubs, System V: the entry saves the callee-saved host registers, aligns the stack to
-//! 16, keeps the stack pointer in the context, makes the context's base the stack pointer, the top of the code's stack,
-//! fills the map's registers from the state and the budget's register from the context, and jumps to the block; the
-//! exit stores the budget's register, restores the stack pointer, stores the map's registers, and returns. The miss
-//! stub is where an empty entry of the indirect table leads, the stop stub (the stop routine) where the engine's patched
-//! jumps lead: it keeps the host flags before any instruction changes them. The resume stub is the entry stub that also
-//! loads the host flags from the context, for an entry at a boundary inside a block. Every stub runs at depth 0, the
-//! stack pointer the context's base.
+//! The entry, exit, and miss stubs, System V: the entry saves the callee-saved host registers, aligns the stack to 16,
+//! keeps the stack pointer in the context, makes the context's base the stack pointer, the top of the code's stack, fills
+//! the map's registers from the state and the budget's register from the context, and jumps to the code, a block's start
+//! or a stepping version's boundary; the exit stores the budget's register, restores the stack pointer, stores the map's
+//! registers, and returns. The miss stub is where an empty entry of the indirect table leads. Every stub runs at depth 0,
+//! the stack pointer the context's base.
 
 use dynasmrt::{DynasmApi, DynasmLabelApi, dynasm};
 use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};
 
-use crate::native::{BUDGET, FLAGS, PC, REASON, RSP, STATE};
+use crate::native::{BUDGET, PC, REASON, RSP, STATE};
 
 /// The offset of the miss stub in the stubs' code, the first: known before they are written, so the indirect table is
 /// built once, with the translator.
@@ -21,8 +19,6 @@ pub(crate) const MISS: usize = 0;
 pub(crate) struct Stubs {
     pub(crate) entry: usize,
     pub(crate) exit: usize,
-    pub(crate) stop: usize,
-    pub(crate) resume: usize,
 }
 
 /// The callee-saved registers the entry stub saves, in push order.
@@ -63,30 +59,7 @@ pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize])
         dynasm!(asm ; .arch x64 ; pop Rq(r.id()));
     }
     dynasm!(asm ; .arch x64 ; ret);
-    let stop = asm.offset().0;
-    // `pop` computes its address after it increments rsp (Intel SDM vol. 2B, POP): the field at depth 0.
-    dynasm!(asm
-        ; .arch x64
-        ; pushfq
-        ; pop QWORD [rsp + FLAGS]
-        ; mov DWORD [rsp + REASON], ExitReason::Stop as i32
-        ; jmp =>exit_label
-    );
-    let resume = asm.offset().0;
-    write_entry(asm, registers, fields);
-    // `push` computes its address before it decrements rsp (Intel SDM vol. 2B, PUSH): the field at depth 0.
-    dynasm!(asm
-        ; .arch x64
-        ; push QWORD [rsp + FLAGS]
-        ; popfq
-        ; jmp rax
-    );
-    Stubs {
-        entry,
-        exit,
-        stop,
-        resume,
-    }
+    Stubs { entry, exit }
 }
 
 /// Writes the entry stub up to its jump to the code at rax: the context in rdi becomes the stack pointer.

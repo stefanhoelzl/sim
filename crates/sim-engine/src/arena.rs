@@ -16,9 +16,10 @@ pub(crate) const ALIGN: usize = 64;
 /// The bytes of a jump with a 32-bit displacement, and of an unchained exit's patch site.
 pub(crate) const JUMP: usize = 5;
 
-/// The fewest bytes of an arena, 256 KiB: past the stubs it holds any block of the cap (the largest, 48 stores of 14
-/// registers, takes under 128 KiB, which a test checks on the smallest arena).
-const MIN: usize = 256 << 10;
+/// The fewest bytes of an arena, 512 KiB: past the stubs and the routines it holds any block of the cap with its
+/// stepping version (the largest, 48 stores of 14 registers, takes 247 KiB with its version, which a test checks on the
+/// smallest arena; the U585's routines take about 62 KB).
+const MIN: usize = 512 << 10;
 
 /// The bytes every arena is below, 2 GiB: a chained jump's rel32 reaches any address of it from any other.
 const MAX: usize = 1 << 31;
@@ -43,7 +44,7 @@ impl Arena {
         if !(MIN..MAX).contains(&size) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "an arena holds at least 256 KiB and less than 2 GiB",
+                "an arena holds at least 512 KiB and less than 2 GiB",
             ));
         }
         CodeMemory::new(size).map(|memory| Self {
@@ -94,17 +95,6 @@ impl Arena {
         at
     }
 
-    /// The end of the code last placed, before its alignment.
-    pub(crate) const fn end(&self) -> usize {
-        self.end
-    }
-
-    /// Forgets the code placed last, at the offset `at`, the code before it ending at `end`.
-    pub(crate) const fn take_back(&mut self, at: usize, end: usize) {
-        self.used = at;
-        self.end = end;
-    }
-
     /// Writes a jump to the host address `target` over the patch site at the host address `site`, an unchained exit's
     /// 5-byte NOP.
     pub(crate) fn patch(&mut self, site: usize, target: usize) {
@@ -114,17 +104,11 @@ impl Arena {
             .write(site - self.base(), jump(site, target).into_iter());
     }
 
-    /// Writes a jump to the offset `target` over the bytes at the offset `at`; the bytes it was written over.
-    pub(crate) fn divert(&mut self, at: usize, target: usize) -> [u8; JUMP] {
-        let mut kept = [0; JUMP];
-        kept.copy_from_slice(&self.code()[at..at + JUMP]);
-        self.restore(at, jump(at, target));
-        kept
-    }
-
-    /// Writes back the bytes at the offset `at` that [`Arena::divert`] wrote over.
-    pub(crate) fn restore(&mut self, at: usize, bytes: [u8; JUMP]) {
-        self.memory.write(at, bytes.into_iter());
+    /// Points the 32-bit displacement of the jump that ends at the host address `end`, a block's check, to the host
+    /// address `target`.
+    pub(crate) fn point(&mut self, end: usize, target: usize) {
+        self.memory
+            .write(end - 4 - self.base(), displacement(end, target).into_iter());
     }
 
     /// Whether code was written, or a run started, since the last entry.
@@ -146,13 +130,18 @@ impl Arena {
 
 /// The bytes of `jmp rel32` (E9) at `at` to `target`, both addresses or both offsets of one arena: the displacement is
 /// from the jump's end.
+pub(crate) const fn jump(at: usize, target: usize) -> [u8; JUMP] {
+    let [a, b, c, d] = displacement(at + JUMP, target);
+    [0xE9, a, b, c, d]
+}
+
+/// The bytes of the rel32 of a jump that ends at `end` and leads to `target`, both in one arena.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the arena is smaller than 2 GiB: the displacement's low 32 bits are its rel32"
 )]
-pub(crate) const fn jump(at: usize, target: usize) -> [u8; JUMP] {
-    let [a, b, c, d] = (target.wrapping_sub(at + JUMP) as u32).to_le_bytes();
-    [0xE9, a, b, c, d]
+const fn displacement(end: usize, target: usize) -> [u8; 4] {
+    (target.wrapping_sub(end) as u32).to_le_bytes()
 }
 
 #[cfg(test)]
@@ -176,18 +165,6 @@ mod tests {
     }
 
     #[test]
-    fn code_taken_back_leaves_its_place_to_the_next_code() {
-        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
-        arena.place([1, 2, 3].into_iter());
-        let end = arena.end();
-        let at = arena.place([4; 100].into_iter());
-        arena.take_back(at, end);
-        assert_eq!(arena.code(), [1, 2, 3]);
-        assert_eq!(arena.place([5].into_iter()), at);
-        assert_eq!(arena.code()[at..], [5]);
-    }
-
-    #[test]
     fn a_patch_writes_a_jump_over_the_site_to_its_target() {
         let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
         arena.place(0..32_u8);
@@ -200,21 +177,6 @@ mod tests {
             assert_eq!(arena.code()[..2], [0, 1]);
             assert!(arena.code()[7..].iter().copied().eq(7..32));
         }
-    }
-
-    #[test]
-    fn a_diverted_jump_leads_to_its_target_and_is_written_back() {
-        let mut arena = Arena::new(MIN).expect("an arena of the least size maps");
-        arena.place(0..32_u8);
-        // jmp rel32 (E9) at 2 to 24 and to 0: from its end at 7.
-        for (target, rel) in [(24, 17_i32), (0, -7)] {
-            assert_eq!(arena.divert(2, target), [2, 3, 4, 5, 6]);
-            assert_eq!(arena.code()[2], 0xE9);
-            assert_eq!(arena.code()[3..7], rel.to_le_bytes());
-            assert_eq!((arena.code()[1], arena.code()[7]), (1, 7));
-            arena.restore(2, [2, 3, 4, 5, 6]);
-        }
-        assert_eq!(arena.code()[..8], [0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

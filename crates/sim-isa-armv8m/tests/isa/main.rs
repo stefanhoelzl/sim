@@ -1053,8 +1053,8 @@ struct Runner<C: Chip = Windows> {
 impl<C: Chip> Runner<C> {
     fn new() -> Self {
         Self {
-            translator: sim_engine::__private::with_arena(256 << 10)
-                .expect("a translator with an arena of 256 KiB"),
+            translator: sim_engine::__private::with_arena(512 << 10)
+                .expect("a translator with an arena of 512 KiB"),
             pcs: BTreeSet::new(),
         }
     }

@@ -12,8 +12,6 @@ sim.workspace = true
 dynasmrt.workspace = true
 libc.workspace = true
 memmap2.workspace = true
-# The keys of the blocks that may hold a run's first pc, on the stack.
-arrayvec.workspace = true
 
 [features]
 # The tests' seam: a core's ISA value, `Core::isa` and `Core::isa_mut`, until the debug interface deletes it

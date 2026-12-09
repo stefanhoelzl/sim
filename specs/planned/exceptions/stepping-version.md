@@ -1,70 +1,138 @@
 # Feature 2: stops without patching
 
-Status: drafted; the human agreed variant B, compiled lazily (2026-12-03). No design read yet. Milestone:
-[exceptions](README.md). Designed against main after memory-access's merge (b98ecda34), which changed the engine
-since the [spike](spikes/stepping.md) measured it on feature 8's code.
+Status: drafted; the human agreed variant B, compiled lazily (2026-12-03); its design read's twelve findings folded in,
+with the human's answers ([Changes after the design read](#changes-after-the-design-read)). Milestone:
+[exceptions](README.md). Designed against feature 1's code (40a41fa19), on which the [spike](spikes/stepping.md) was
+ported and measured again.
 
-Oracle tests: b98ecda34 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: 40a41fa19 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-engine/tests/cuts/` `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
 
 ## Goal
-A stop inside a block writes no code once the block has its stepping version, and costs fewer host instructions than
-today's patching on the spike's four benchmarks. The target per stop is set from a measurement of today's product and of
-the port on b98ecda34, before the design read: the spike's 382 to 436 against 1 563 to 1 927 were on feature 8's code
-and don't carry over. Done when the target holds, the oracle tests pass, the windows of `./x bench` don't rise past
-2 %, and `./x gate` passes.
+A stop inside a block writes no code once the block has its stepping version, and costs at most 600 host instructions,
+against today's 2 328 to 2 664, on the spike's four benchmarks (coremark, aha-mont64, statemate, wikisort), a stop every
+1 000 cycles, without the generated code and the accesses. The spike's port of variant B on 40a41fa19 measured 474 to
+536 ([its section](spikes/stepping.md)); 600 is that with a margin. Done when:
+- the target holds, measured as [The measurement](#the-measurement) says, its numbers input to the diff read;
+- the oracle tests pass, and the other authors' tests change as [Tests](#tests-that-decide-done) lists, as drafts the
+  human agrees;
+- the windows of `./x bench` don't rise past 2 %, and `./x gate` passes.
 
 ## How
 ```text
- block:    sub r15, max ; js ──► partial ──► engine: compiles the stepping version, points the js at it
-                             └────────────► (from then on) stepping version
- stepping: check 0 ; instruction 0 ; check 1 ; instruction 1 ; ... ; the block's exits
+ block:     sub r15, max ; js ──► Partial exit ──► engine: compiles the stepping version, patches the js
+                              └─────────────────► (from then on) the version's check 0
+ version:   check 0 ; instruction 0 ; check 1 ; instruction 1 ; ... ; the block's exits
+ check k:   the flags and ITSTATE to their words ; cmp r15, c_k - max ; jl ──► the Step exit at pc_k
 ```
 - **The stepping version** holds the whole state at each boundary: every flag and ITSTATE in their state words, no
-  liveness. Each boundary compares `r15` with the cycles the block's charge still holds there; where the deadline is
-  reached, it gives those back and leaves at that pc. It charges as the block does, so an access's instant is the same.
-- **Entry at the start:** `r15` is the same at the block's `js` and at the stepping version's first check, so the `js`
-  leads there directly, patched once, where both have the same max.
-- **A run that starts inside a block** (after a stop there) finds the stepping boundary by one lookup, in a table reserved
-  up front and keyed by the whole `BlockKey`, the pc and ITSTATE, since `resumed`, which checks ITSTATE today, goes; it
-  enters there with the rest of the block charged. A boundary whose cycles are saturated isn't in the table. A branch to
-  such a pc compiles a block from it, as today; an entry the indirect table can name is a candidate for interrupts
-  ([README](README.md#taking-an-exception)) (the human, 2026-12-08).
-- **EPSR.T 0:** the block of one INVSTATE has its one check too.
-- **A flush** forgets the stepping versions and the table with the blocks.
+  liveness. Each check compares `r15` with the cycles the block's charge still holds there; where the deadline is
+  reached, it gives those back and leaves at that pc by an exit of its own, `ExitReason::Step` (the README's "Two exits
+  for two meanings"), which `ended` turns into the end of the run with its budget spent. It charges as the block does,
+  so an access's instant is the same.
+- **No start check of its own:** the version begins with check 0 and has no `sub r15, max ; js` and no Partial path,
+  since both ways in (the patched `js` and the table) enter at check 0, where `r15` is already the block's. Its max is
+  the block's (`max(&items, &site)`, translate/mod.rs:377, which liveness doesn't change).
+- **Entry at the start:** at the block's `js`, `r15` is the budget less max; check 0 fires only for a budget below 0,
+  which no block entry has, so instruction 0 runs. The Partial exit writes the end of its `js` into the context's
+  `patch`, as the unchained exit does (exec/block.rs:1241-1248), and the engine compiles the version and patches the
+  `js` to its check 0 as `chain` patches a jump (lib.rs:1043-1056), only where no flush came between.
+- **A run that starts inside a block** (after a stop there) finds the boundary by one lookup, in a table keyed by the
+  whole `BlockKey`, the pc and ITSTATE (translate/mod.rs:744), since `resumed`, which checks ITSTATE today, goes; it
+  enters there with the rest of the block charged. A boundary whose cycles are saturated isn't in the table, and a run
+  that starts at such a pc compiles a block from it, as today. An entry the indirect table can name is a candidate for
+  interrupts ([README](README.md#taking-an-exception)) (the human, 2026-12-08).
+- **The table and its room:** each boundary's place and charge is a slot of the table (cache.rs's open addressing,
+  reserved up front), one per boundary of the arena's versions, sized as `Boundaries` is today (one per 48 bytes of
+  arena); a version whose boundaries don't fit flushes before it is placed, as a block's do today, so the table never
+  grows and the hot path allocates nothing. `Boundaries`' block list goes with the search it served.
+- **EPSR.T 0:** the block of one INVSTATE has its check 0 too.
+- **A flush** forgets the versions and the table with the blocks.
 - **Memory-access's patched exit** ([fast-path.md](../memory-access/fast-path.md#the-patched-exit)) writes a `jmp`
-  over the 5 bytes at an instruction's boundary where an access changed code. It needs the invariant that no jump lands
-  inside those bytes (`no_jump_into_a_patch`), which this feature keeps: in normal blocks as today, and in stepping
-  versions, whose stores can change code too; each stepping boundary starts with its check of at least 5 bytes.
+  over the 5 bytes at the end of an instruction whose access changed code. Its invariant, that no jump lands inside
+  those bytes (`no_jump_into_a_patch`), holds in normal blocks as today and in versions, whose stores change code too.
+  A check's flag stores come before its compare, so a recorded boundary can lie inside a changed exit's 5 bytes; no
+  entry reaches it, since a change of code takes a fresh key and the flush that follows forgets the version and the
+  table before any run enters again. `Translate`'s `# Safety` (exec/block.rs:178-187) and `enter`'s SAFETY comment
+  (native.rs:415-419) say so for an entry at a version's boundary.
+- **The smallest arena** is 512 KiB (`arena.rs` `MIN`), in place of 256 KiB (the human, 2026-12-09): the longest block
+  and its version take 247 KiB, and the U585's routines about 62 KB more ([fast-path.md](../memory-access/fast-path.md)).
+  The invariant `block-fits-arena` (handler-tier/translator.md:171, lib.rs:693-701) covers a block and its version,
+  with a test of the longest version.
+- **The block map** (`__private::blocks`, lib.rs:323-355), which the profile reads (sim-model-bench
+  examples/shared/profile.rs), lists each version as a block of its own.
+
+## The measurement
+The target is per stop, so `./x bench`, which runs each benchmark to its end without a periodic stop, doesn't measure
+it. The spike's runner, [steps.rs](spikes/stepping/steps.rs), in sim-model-bench's examples, stops every 1 000 cycles,
+about 20 000 times, on the competitor build's ELFs (`build.py --bench cpu-only`, through `uv run --no-project`, since
+`./x` has no command for it), under callgrind with `--smc-check=all`; [agg.py](spikes/stepping/agg.py) splits the host
+instructions per stop. The author runs it on the four benchmarks before and after, and the diff read checks the
+numbers.
 
 ## Mechanisms
-Adds the stepping version and the table of its boundaries. Replaces and deletes: `Arena::divert` and `restore`, the stop
-routine and `ExitReason::Stop`, the resume stub, the search back (`Translate::earlier_keys`, `resumed`), the boundary
-records of normal blocks, spans with `translate_first`, the kept blocks (`__private::with_kept`, `KEPT`), and
-`take_back`. `Translate::stopped` and the boundary's word stay for `CodeChanged`, as does `CPUID` after a patch and at a
-run's start. The invariant `no_jump_into_a_patch` and its check stay, extended to stepping versions.
+Adds the stepping version, its exit `ExitReason::Step`, and the table of its boundaries. Replaces and deletes:
+- the stop by a patch: `Arena::divert` and `restore`, the stop routine and `ExitReason::Stop`, `Translate::stopped`'s
+  `HostFlags` argument (always the default without the stop, lib.rs:874), `HostFlags`, and the context's `flags`
+  (native.rs:100);
+- the resume by a search: the resume stub, `Translate::earlier_keys` and `resumed`, `EARLIER_KEYS` and its
+  `ArrayVec`, `Engine::holding` and `resumed`, and `native::state_of` (native.rs:563-565, which says this feature
+  deletes it);
+- the boundary records of normal blocks: `Boundary::span`, `Boundaries::inside` and `find`, `Inside`, and
+  `Boundaries`' block list; the emitter's `Stale` and `dropped`;
+- the spans: `translate_first`, the kept blocks (`__private::with_kept`, `KEPT`), `cache::Span`, which leaves the
+  cache's `Key` trait one implementation (cache.rs:26-133, folded into the cache), `Placed`, `take_back`, and
+  `Arena::end`.
+
+What stays only for a store that changes code (`ExitReason::CodeChanged`): `Translate::stopped` with the boundary's word,
+and `CPUID` after a patch and at a run's start. The invariant `no_jump_into_a_patch` and its check stay, extended to
+versions. Docs that follow: fast-path.md:221-222 ("the engine's stops patch the same 5 bytes"), exec/block.rs:20-23,
+boundaries.rs:1-4, cache.rs:199-202, and handler-tier/translator.md:171.
 
 ## Public API
-None. Crate interfaces: `Translate` gains the stepping translation and loses the methods above; `BlockOut` gains the
-stepping check.
+None. Crate interfaces: `Translate` gains the stepping translation and loses `earlier_keys`, `resumed`, and
+`translate_first`, and `stopped` loses its `HostFlags`; `BlockOut` gains the stepping check; `ExitReason` gains `Step`
+and loses `Stop`; `Boundary`'s word is the key's and its `span` goes; `HostFlags` goes; `arena::MIN` is 512 KiB, which
+the `with_arena` seam's documented bound and edges.rs:28 follow.
 
 ## Tests that decide "done"
-- The exactness assertions of `crates/sim-engine/tests/unit/stops.rs` and the properties against cap 1, unedited.
-- Tests of today's layout or compile counts (25 under the spike, [list](spikes/stepping.md#the-products-tests)): each
-  is rewritten by behavior or deleted with its mechanism, as drafts the lead takes over.
-- The author's own, against cap 1: a fault, a change of code (the patched exit inside a stepping version), and a flush
-  inside a stepping version; a resume after the state changed
-  from outside; memory compared, not the registers alone; a run whose repeated stops compile and allocate nothing.
+- **The oracle tests**, unedited, but the ISA vector harness's arena (crates/sim-isa-armv8m/tests/isa/main.rs:1038),
+  256 KiB to 512 KiB, a draft the human agreed (2026-12-09): its setup follows the smallest arena, no expected outcome
+  changes.
+- **Exactness carried over:** every assertion of today's tests that compares a stop's or a resume's state with the run
+  at cap 1 (`at_cap_1`, state equality) keeps its expected values, in the test that replaces it where its test goes.
+- **Other authors' tests that change** (the human agrees each as a draft, 2026-12-09):
+  - sim-engine, the 24 the port failed ([results.txt](spikes/stepping/results.txt), lines 290-313): their counts of
+    blocks, entries, patches, and flushes, the block map, the written flag, `enter`'s value, and the smallest arena's
+    size are rewritten by behavior (the engine's `stats` where a count is the behavior) or follow 512 KiB; the tests of
+    the kept spans (`stops::kept::*`, `with_kept`) and of the spans (`a_span_of_46_instructions_is_exact_and_compiled_once`,
+    `a_span_placed_in_a_full_arena_flushes_it_and_is_exact`) go with their mechanism, their exactness carried over;
+  - sim-isa-armv8m: `stale_spans` (translate/tests/stops.rs:339), the `translate_first` test (flag_words.rs:524),
+    the `resumed` test (stops.rs:471), and the spans' tests (less_code.rs:56, :222) go with their mechanism; the
+    `no_jump_into_a_patch` checks (stops.rs:305, stops/native.rs:63), whose `seen[1] > 0` looks for normal blocks'
+    boundaries, check versions instead, through a test seam that calls the stepping translation directly.
+- **The author's own**, against cap 1: a fault, a change of code (the patched exit inside a version), and a flush inside
+  a version; a resume after the state changed from outside; a run starting at a saturated boundary; a sleeping core's
+  run (feature 1's check at a run's start) across a version; memory compared, not the registers alone; repeated stops
+  that compile and allocate nothing; the longest version in the smallest arena; the block map listing a version.
+- **The measurement** above.
 
 ## Risks
-Each figure is the spike's, on feature 8's code (cfaf4ed0a and 142c3b848), to be measured again after the port.
-- A version costs 9 000 to 27 000 host instructions at its first stop, and pays off after about 8 to 25 stops in its
-  block.
-- The largest stepping version must fit the smallest arena, and the buffers of `BlockOut`.
-- The arena's code grew by 1.6 to 2.1 times; code that changes often compiles its versions again.
+The port's figures, on 40a41fa19 ([the spike](spikes/stepping.md)):
+- A version costs 9 455 (nsichneu) to 29 960 (statemate) host instructions at its first stop, and pays off after about
+  7 to 14 stops in its block; over a run, B is cheaper than patching after 1 000 to 2 000 stops, but on nsichneu, where
+  620 of 642 blocks get a version, it is still 1 395 per stop behind at 2 000 stops.
+- The arena's code grows 1.59 to 1.99 times on the four benchmarks, 2.27 on nsichneu; code that changes often compiles
+  its versions again.
+- Wall time per stop, a stop every 100 cycles, at a load of about 22 on 16 cores: product 352 to 404 ns, B 111 to 138.
 - The spike measured periodic stops without a handler between stop and resume.
-- Under the spike's variant B, `compile_rules` of sim-isa-armv8m timed out on a loaded machine, as one test did without
-  it; against fast-tests' limit of CPU per test, the port measures it.
-- The first stop in a block compiles its stepping version and patches the block's `js`, which writes code once.
+- The first stop in a block compiles its version and patches the block's `js`, which writes code once.
+
+## Changes after the design read
+The design read's twelve findings (2026-12-09), folded in, and the human's answers: the smallest arena 512 KiB; the
+other authors' tests as drafts, by name, their exactness carried over. The others: the measurement's runner named; the
+deletion list completed; no start check in a version and the `js` patched as `chain` patches; the boundaries in the
+reserved table, which flushes when full; the exit `Step`; the invariant's real reason with the safety texts; the block
+map; "a run that starts at"; the stale docs; the crate interfaces.
