@@ -25,18 +25,18 @@ three do that, perf is used by `./x perf` alone, and `./x gate` passes.
 - **The path count can't be silently dead:** the block map names the pinned registers (r14, r15, from the engine's
   constants; an unknown layout fails), the file also holds the state loads and stores counted per benchmark, and a
   zero fails; an empty window, a missing `window` symbol, or an executed address it can't decode fail loudly.
-- **`--write`** writes `bench/numbers.toml`: the numbers; compiler, CPU, C library, valgrind, objdump, the ELFs'
+- **`--write`** writes `bench/numbers.toml`: the numbers; compiler, C library, valgrind, objdump, the ELFs'
   hashes of the loaded segments, a format number, 0.259 and 11. **`REF`** compares with that commit's file (`git
-  show`), else the tree's; no file, unknown format, a missing key, or another tool, CPU, or ELF: "not comparable",
+  show`), else the tree's; no file, unknown format, a missing key, or another tool or ELF: "not comparable",
   one line, no number. It prints what the estimate can't see: 1 to 3 % on one benchmark, caches, branch prediction,
   Rust's and the guest's own forwardings.
 
 ## The gate
 In place of the perf speed check: the file must be current, each number within 0.1 % of the measured (forwardings below
-1 000: equal), else "write it anew"; another tool or CPU than the file's fails too. The summary's speed line reports, and
+1 000: equal), else "write it anew"; another tool than the file's fails too. The summary's speed line reports, and
 never fails on, the benchmarks whose estimate or window instructions rise more than 2 % over `main`'s committed file
 (where HEAD is `main`'s own commit, over the parent's): how many, the worst with its percent, all in the log; not
-comparable (no file on `main`, another tool, CPU, or ELF, no local `main`) is said with its reason. The committed numbers
+comparable (no file on `main`, another tool or ELF, no local `main`) is said with its reason. The committed numbers
 are the record; the human approves the rises with the merge (the human, 2026-12-01).
 
 ## `./x bench-reference [--all] [--simulator S,...] [--benchmark B,...]`
@@ -98,8 +98,11 @@ as kept, rewritten by whom, or deleted, with its reason; the lead decides before
 ## Risks
 - The 0.259 and the 11 were fitted on this CPU after seeing results, on 8 variants.
 - A count holds for the process as a whole while the runner is single-threaded (principles.md:49).
-- libc's dispatch follows the CPU valgrind emulates; the CPU model and valgrind's version in the file cover it. Counts
-  on another machine are never equal, so only the author's host writes the file.
+- libc's and Rust's feature detection follow the CPU valgrind emulates, not the host's: valgrind 3.22.0 gives every
+  host with AVX2 and a few other flags the same synthetic Haswell, and `bench.tools()` requires those flags. Measured
+  (2026-12-10): all 55 benchmarks gave identical counts on an AMD Ryzen 7 7840U, an Intel Xeon Platinum 8573C, and two
+  AMD EPYC 7763, with the same glibc, valgrind, and rustc, so any such host writes and checks the file. A valgrind
+  release with another synthetic CPU changes the counts; its pinned version in the file catches it.
 
 ## Changed after the feature
 Decided by the human (2026-12-03):

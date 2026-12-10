@@ -39,7 +39,7 @@ class FileTest(unittest.TestCase):
             bench.parse(bench.text(numbers(embench_crc32={"generated": 0})))
         bench.parse(bench.text(numbers(embench_crc32={"rust": 0})))
 
-    def test_another_tool_cpu_or_elf_is_not_comparable(self):
+    def test_another_tool_or_elf_is_not_comparable(self):
         for part, name in (*(("tools", t) for t in bench.TOOLS), ("elfs", "embench-ud")):
             other = copy.deepcopy(numbers())
             other[part][name] = "another"
@@ -48,6 +48,57 @@ class FileTest(unittest.TestCase):
                 with self.assertRaises(bench.NotUsable):
                     bench.comparable(lambda: bench.text(numbers()), other)
         self.assertIsNone(bench.differs(numbers(), numbers()))
+
+    def test_main_s_file_with_a_cpu_parses_and_is_comparable(self):
+        """Guards: main's file, written before `cpu` left the tools, read as unusable or as another tool."""
+        held = bench.text(numbers()).replace("[tools]\n", '[tools]\ncpu = "AMD Ryzen 7 7840U"\n')
+        self.assertIn("cpu = ", held)
+        self.assertEqual(bench.parse(held), numbers())
+        self.assertEqual(bench.comparable(lambda: held, numbers()), numbers())
+
+
+class HostTest(unittest.TestCase):
+    """The tools of the numbers and the host flags they require, on a /proc/cpuinfo of a root of its own."""
+
+    VERSIONS = {"rustc": "rustc 1.0", "valgrind": "valgrind-3.22.0"}
+
+    def setUp(self):
+        self.root = WORK / self.id().rsplit(".", 1)[-1]
+        shutil.rmtree(self.root, ignore_errors=True)
+        (self.root / "proc").mkdir(parents=True)
+
+    def tools(self, flags):
+        (self.root / "proc/cpuinfo").write_text(f"processor\t: 0\nmodel name\t: CPU A\nflags\t\t: {' '.join(flags)}\n\n"
+                                                 "processor\t: 1\nflags\t\t: \n")
+        with mock.patch.object(bench.common, "run", lambda argv, **_: self.VERSIONS[argv[0]] + "\n"):
+            return bench.tools(self.root)
+
+    def test_the_tools_are_rustc_libc_and_valgrind_without_the_cpu(self):
+        found = self.tools(["fpu", *bench.HOST_FLAGS, "sse4_2"])
+        self.assertEqual(tuple(found), bench.TOOLS)
+        self.assertEqual(set(found), {"rustc", "libc", "valgrind"})
+        self.assertEqual((found["rustc"], found["valgrind"]), ("rustc 1.0", "valgrind-3.22.0"))
+        self.assertNotIn("CPU A", found.values())
+
+    def test_a_host_without_a_required_flag_fails_in_one_line(self):
+        """Guards: a host whose valgrind offers another synthetic CPU measured as if its numbers were comparable."""
+        for flag in bench.HOST_FLAGS:
+            with self.subTest(flag), self.assertRaises(bench.BenchError) as e:
+                self.tools([f for f in bench.HOST_FLAGS if f != flag] + [f"{flag}x"])
+            self.assertNotIn("\n", str(e.exception))
+            self.assertIn(f" {flag}", str(e.exception))
+        with self.assertRaises(bench.BenchError):
+            self.tools([])
+
+    def test_the_flags_are_those_that_choose_valgrind_s_synthetic_cpu_or_reach_it(self):
+        self.assertEqual(set(bench.HOST_FLAGS), {"ssse3", "cx16", "avx", "avx2", "f16c", "rdrand", "rdseed", "abm",
+                                                 "bmi1", "rdtscp"})
+
+    def test_the_flags_are_checked_before_the_build(self):
+        with mock.patch.object(bench, "tools", side_effect=bench.BenchError("no avx2")), \
+                mock.patch.object(bench.common, "run", side_effect=AssertionError("built")), \
+                self.assertRaises(bench.BenchError):
+            bench.measure(mock.Mock(speed={"cpu-only": {"package": "p", "example": "e", "features": []}}))
 
 
 class RealtimeTest(unittest.TestCase):

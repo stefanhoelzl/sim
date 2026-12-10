@@ -5,7 +5,6 @@ format = 2
 
 [tools]
 rustc = "rustc 1.99.0 (b940084d7 2026-09-28)"
-cpu = "AMD Ryzen 7 7840U w/ Radeon  780M Graphics"
 libc = "glibc 2.39"
 valgrind = "valgrind-3.22.0"
 

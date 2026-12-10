@@ -21,9 +21,8 @@ The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests 
 target/check-logs/.
 
 Both are scoped (specs/planned/ci/scoped-gate.md): a check group that the change against the merge-base with main
-(change.py) can't reach (scope.py) is skipped, and so is the speed check on a host with another CPU model
-(speed.host_skip); each skipped check is a line `<name> skip 0 s  <reason>`. With --full, or without a ref main, every
-check runs but the speed check on another CPU model."""
+(change.py) can't reach (scope.py) is skipped; each skipped check is a line `<name> skip 0 s  <reason>`. With
+--full, or without a ref main, every check runs."""
 import json, os, pathlib, re, shutil, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -256,7 +255,7 @@ def workspace_checks(ws, kind):
     if gate and ws.bench:
         checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS, "--release"), bounded, cwd)))
     if gate and ws.speed:
-        checks.append(("speed", host_bound(speed.check(ws, env))))
+        checks.append(("speed", speed.check(ws, env)))
     if gate:
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
                    ("coverage", coverage(ws, cargo, env, cwd, marks)),
@@ -274,26 +273,15 @@ def docs_check(check):
     return run_docs
 
 
-def host_bound(check):
-    """CHECK, marked as one that runs only on the host its data names (speed.host_skip)."""
-    check.host_bound = True
-    return check
-
-
-def select(groups, scoped, paths, host_skip):
+def select(groups, scoped, paths):
     """([(name, check)] to run, [(name, reason)] skipped) of GROUPS, [(group, [(name, check)])], on the change PATHS
-    (None: no change): each check of a group that the Scope SCOPED doesn't run is skipped, and a host-bound check
-    where HOST_SKIP() gives a reason."""
+    (None: no change): each check of a group that the Scope SCOPED doesn't run is skipped."""
     checks, skipped = [], []
     for group, entries in groups:
-        if not scoped.runs(group, paths):
+        if scoped.runs(group, paths):
+            checks += entries
+        else:
             skipped += [(name, "no change reaches it") for name, _ in entries]
-            continue
-        for name, check in entries:
-            if getattr(check, "host_bound", False) and (reason := host_skip()):
-                skipped.append((name, reason))
-            else:
-                checks.append((name, check))
     return checks, skipped
 
 
@@ -315,7 +303,7 @@ def all_checks(kind, paths, wss, scoped):
         groups += [(scope.TOOL_TESTS, [("tool tests", commands([sys.executable, "tools/gate/tool_tests.py",
                                                                  "test-tools"]))]),
                    (scope.DOCS, [("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))])]
-    return select(groups, scoped, paths, speed.host_skip)
+    return select(groups, scoped, paths)
 
 
 def tree_state():

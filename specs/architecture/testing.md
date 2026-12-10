@@ -137,12 +137,11 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   host instructions of the generated code and of Rust, the same under any machine load. The committed
   `bench/numbers.toml` must be current, within 0.1 %, else the check fails. Its line reports, and doesn't fail on, the
   benchmarks whose window's instructions rise more than 2 % over `main`'s file (on `main`'s own commit, over its
-  parent's), or why nothing is comparable (no file or no `main`, another format, other tools, another CPU, or other ELF
-  files). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
+  parent's), or why nothing is comparable (no file or no `main`, another format, other tools, or other ELF files). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
   uses: the last measured factor of each benchmark, scaled by its window's instructions
   ([bench-tools.md](../planned/vectors-and-speed/bench-tools.md#approximate-real-time-factor)). `./x bench --write`
-  writes the file. On a host whose CPU model differs from the file's `cpu`, the gate skips the check before it builds
-  anything; the same CPU with another `rustc`, valgrind, or C library fails it.
+  writes the file. The check runs on every host with the CPU flags `bench.tools()` requires, whose model doesn't
+  matter: under valgrind each sees the same synthetic CPU. Another `rustc`, valgrind, or C library fails it.
 
 ### Where each change gets its tests
 - Every code change: unit tests.

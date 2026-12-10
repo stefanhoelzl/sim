@@ -30,7 +30,9 @@ from common import BENCHMARKS, ROOT, BenchError  # noqa: E402
 
 FORMAT = 2
 PATH = "bench/numbers.toml"
-TOOLS = ("rustc", "cpu", "libc", "valgrind")
+TOOLS = ("rustc", "libc", "valgrind")
+# The host CPU flags (/proc/cpuinfo) that choose valgrind's synthetic CPU or reach the measured program (tools)
+HOST_FLAGS = ("ssse3", "cx16", "avx", "avx2", "f16c", "rdrand", "rdseed", "abm", "bmi1", "rdtscp")
 NUMBERS = ("generated", "rust")  # of a benchmark; their sum is its window
 MAY_BE_ZERO = ("rust",)
 WINDOW = "profile::window"  # the runners' function between the triggers, in their module `profile`
@@ -130,14 +132,26 @@ def measure_all(runners, elf_dir, out=OUT):
         raise BenchError("a process of the runs died") from None
 
 
-def cpu():
-    """The host's CPU model, the `cpu` of the numbers' tools."""
-    return common.cpuinfo().get("model name", "")
+def tools(root=pathlib.Path("/")):
+    """What the numbers depend on beyond the code and the ELFs: {tool: its version}; a BenchError where the host, by
+    ROOT's /proc/cpuinfo, lacks one of HOST_FLAGS.
 
-
-def tools():
-    """What the numbers depend on beyond the code and the ELFs: {tool: its version}."""
-    return {"rustc": common.run(["rustc", "--version"]).strip(), "cpu": cpu(),
+    The CPU isn't among them: under valgrind the measured program sees valgrind's synthetic CPU, not the host's. In
+    valgrind 3.22.0, coregrind/m_machine.c, VG_(machine_get_hwcaps), turns the host's CPUID into VEX's hwcaps: AVX
+    only where the OS enabled the AVX state for XSAVE, in its standard layout; AVX2, BMI1, RDSEED, F16C, and RDRAND
+    only with AVX. The CPUID case (0xA2) of VEX/priv/guest_amd64_toIR.c, dis_ESC_0F, picks the synthetic CPU by them:
+    amd64g_dirtyhelper_CPUID_avx2 (VEX/priv/guest_amd64_helpers.c, a Core i7-4910MQ) needs SSSE3, CX16, and AVX2, and
+    the host's F16C, RDRAND, and RDSEED pass through into it (CPUID 1 ECX bits 29 and 30, CPUID 7 EBX bit 18). That CPU
+    advertises LZCNT, BMI1, and RDTSCP, which guest_amd64_toIR.c decodes as such only with the host's LZCNT (`abm`),
+    BMI, and RDTSCP hwcaps (LZCNT without it as BSR). A host with each of HOST_FLAGS gets the same CPU and the same
+    instructions, whatever its model, but for one case no flag shows: a host whose CPUID 1 has AVX while its XSAVE leaf
+    lacks the YMM state (a hypervisor that leaves it out) keeps the `avx` flag on Linux, and valgrind gives it
+    another CPU; its counts then differ, and the speed check fails "write it anew"."""
+    flags = set(common.cpuinfo(root).get("flags", "").split())
+    if missing := [f for f in HOST_FLAGS if f not in flags]:
+        raise BenchError(f"the host lacks the CPU flags {' '.join(missing)}: valgrind would give the measured program "
+                         "another CPU than the numbers' (bench.tools)")
+    return {"rustc": common.run(["rustc", "--version"]).strip(),
             "libc": " ".join(os.confstr("CS_GNU_LIBC_VERSION").split()),
             "valgrind": common.run(["valgrind", "--version"]).strip()}
 
@@ -186,7 +200,7 @@ def text(numbers):
 
 
 def differs(a, b):
-    """Why the numbers A and B aren't comparable (another tool or CPU, or the ELF of a benchmark both hold), or None."""
+    """Why the numbers A and B aren't comparable (another tool, or the ELF of a benchmark both hold), or None."""
     for name, value in a["tools"].items():
         if value != b["tools"][name]:
             return f"{name}: {value} against {b['tools'][name]}"
@@ -285,7 +299,9 @@ def table(measured, base, factors):
 
 def measure(ws, env=None, log=None):
     """The numbers of the tree: per machine, the example of the workspace WS's speed check (its gate data `speed`),
-    built in the release profile (the builds' output to LOG), measured on the gate's ELFs of that machine."""
+    built in the release profile (the builds' output to LOG), measured on the gate's ELFs of that machine; a host
+    without the flags tools() requires fails before the builds."""
+    used = tools()
     runners = {}
     for machine, speed in ws.speed.items():
         common.run(["cargo", "build", "--release", "-p", speed["package"], "--example", speed["example"],
@@ -296,7 +312,7 @@ def measure(ws, env=None, log=None):
         elfs = build.elf_dir()
     except (build.BuildError, OSError) as e:
         raise BenchError(f"bench build: {e}") from None
-    return {"tools": tools(), "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
+    return {"tools": used, "elfs": {b: common.elf_hash(elfs / f"{b}.elf") for b in BENCHMARKS},
             "benchmarks": measure_all(runners, elfs)}
 
 
