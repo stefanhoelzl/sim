@@ -11,7 +11,7 @@ evidence behind it is in [the facts about the process](facts.md).
  human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
                    (one page)      (fresh)                                              │
                                                                                          ▼
-  lead merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff read (fresh)
+  /ship merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff read (fresh)
 ```
 
 ## Principles
@@ -50,7 +50,7 @@ evidence behind it is in [the facts about the process](facts.md).
 | Role | Does |
 |---|---|
 | human | agrees each design note's public API and architecture choices; decides separate CodeHydra workspaces; approves each merge into `main` |
-| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, merges into `main` on the human's approval |
+| lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, ships the milestone through `/ship`, which merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
 | reviewer | read-only and fresh: the milestone read, the design read, and the diff read (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
@@ -95,8 +95,9 @@ as a whole: the milestone read, one round, against the code, the [principles](..
 `FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
 design note. Why: a feature's design read sees only its own slice of the decisions that span the milestone.
 
-It ends when its last feature lands and `./x gate` passes on the tip. The lead merges it into `main` with git once the
-human approves that merge; when asking for it, the lead names the benchmarks that the speed check's line reports.
+It ends when its last feature lands, its pull request's workflow passes, and a local `./x bench` against `main` has
+run. `/ship` merges it into `main` once the human approves that merge; when asking for it, the lead names the
+benchmarks that `./x bench`'s rises report.
 
 ## Measuring
 After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
@@ -154,7 +155,7 @@ An agent adds no step, check, or limit of its own; it raises the change with its
 The human accepted these risks:
 - A skipped read, a weakened test outside the oracle tests, or an edited oracle test the diff read misses is not
   detected by a machine.
-- There is no CI, and nothing stops a `git push` to `main`.
+- Nothing stops a `git push` to `main` until `/ship-init` sets the branch ruleset.
 - The speed check's numbers depend on the CPU model, so only one machine writes `bench/numbers.toml` and passes the check.
 - One read per design and per diff can miss what a second round would find; the gate and the oracles are the
   backstop.
@@ -170,4 +171,4 @@ to a decision is a link to its doc's heading, and git history keeps how a decisi
 - Authors and reviewers run on Opus; small, well-specified tasks go to a cheaper model (Sonnet), and a task that fails
   its gate twice goes to Opus. Why: the trial of a cheaper implementer passed with no gate failure and one small
   finding.
-- The lead merges into `main`, and only on the human's approval of that merge; agents never push.
+- `/ship` merges into `main`, and only on the human's approval of that merge.
