@@ -15,6 +15,10 @@
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 use sim_test_support as _;
 
+// Feature 5's tests: the derived exceptions, a pending exception taken when it becomes due, and the stack limits.
+mod derived;
+mod limits;
+
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Transfers};
@@ -659,60 +663,6 @@ fn a_raise_in_an_it_block_stacks_itstate_and_the_return_restores_it() {
     assert_eq!((s.r[0], s.itstate), (1, 0));
 }
 
-/// A store of the frame that faults stops the core until derived exceptions (synchronous-exceptions.md, "Out"), at the
-/// return address of the exception being taken.
-#[test]
-fn a_frame_store_that_faults_stops_the_core() {
-    let mut m = machine(&[SVC, BKPT], &[]);
-    m.state_mut().sp = 0x3000_0000;
-    assert_eq!(
-        m.run(10_000),
-        CoreState::Stopped {
-            stop: Stop::Derived,
-            pc: CODE + 2
-        }
-    );
-}
-
-/// A load of the frame that faults on a return stops the core until derived exceptions, at the `EXC_RETURN` value.
-#[test]
-fn a_frame_load_that_faults_stops_the_core() {
-    let mut m = machine(&[BX_LR], &[]);
-    let s = m.state_mut();
-    (s.ipsr, s.active, s.lr, s.sp) = (SV_CALL, 1 << SV_CALL, THREAD_MSP, 0x3000_0000);
-    assert_eq!(
-        m.run(10_000),
-        CoreState::Stopped {
-            stop: Stop::Derived,
-            pc: THREAD_MSP
-        }
-    );
-}
-
-/// A frame at the end of the RAM is stacked and popped whole; one 8 bytes higher, across the end, faults on its words
-/// past it, the store's at the SVC's return address, the load's at the `EXC_RETURN` value: the frame's one test of its
-/// memory is against the end less the frame.
-#[test]
-fn a_frame_across_the_end_of_its_memory_faults() {
-    let end = RAM + RAM_SIZE;
-    let derived = |pc| CoreState::Stopped {
-        stop: Stop::Derived,
-        pc,
-    };
-    let mut m = machine(&[SVC, BKPT], &[(SV_CALL, &[BX_LR])]);
-    m.state_mut().r[0] = 0xA0;
-    m.state_mut().sp = end;
-    assert_eq!(m.halt(), CODE + 2);
-    assert_eq!((m.state().sp, m.word(end - 0x20)), (end, 0xA0));
-    let mut m = machine(&[SVC, BKPT], &[]);
-    m.state_mut().sp = end + 8;
-    assert_eq!(m.run(10_000), derived(CODE + 2));
-    let mut m = machine(&[BX_LR], &[]);
-    let s = m.state_mut();
-    (s.ipsr, s.active, s.lr, s.sp) = (SV_CALL, 1 << SV_CALL, THREAD_MSP, end - 0x18);
-    assert_eq!(m.run(10_000), derived(THREAD_MSP));
-}
-
 /// A frame stacked over translated code: the store leaves by the exit for changed code, so the code runs as written.
 /// From `F` in the RAM: B to `F` + 0x20; there SVC, its frame at `F`, R0 the two BKPTs 0xBE00BE00, then B back to `F`.
 /// The return reaches `F`'s new BKPT, not the B translated before.
@@ -728,24 +678,6 @@ fn a_frame_stacked_over_translated_code_runs_the_code_as_written() {
     assert_eq!(m.halt(), f);
     let s = m.state();
     assert_eq!((s.sp, s.ipsr, s.active), (f + 0x20, 0, 0));
-}
-
-/// The tail chain of an INVPC whose vector's load faults stops the core until derived exceptions at the `EXC_RETURN`
-/// value, the return address of the exception being taken [§E2.1.196 p.2012 lines 81-90]: VTOR at an address no target
-/// holds.
-#[test]
-fn a_tail_chain_whose_vector_faults_stops_at_the_exc_return_value() {
-    let mut m = machine(&[BX_LR], &[]);
-    let s = m.state_mut();
-    (s.ipsr, s.active, s.lr, s.vtor) = (SV_CALL, 0, THREAD_MSP, 0x3000_0000);
-    assert_eq!(
-        m.run(10_000),
-        CoreState::Stopped {
-            stop: Stop::Derived,
-            pc: THREAD_MSP
-        }
-    );
-    assert_eq!(m.state().cfsr, INVPC);
 }
 
 /// SVC with PRIMASK set: the execution priority is 0 [§E2.1.128 p.1978-1979], which `SVCall's` 0 isn't above, so it

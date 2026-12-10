@@ -1,7 +1,7 @@
 //! Data processing: ADD (immediate), ADD (SP plus immediate), ADD (register), CMN (immediate), CMP (immediate),
 //! MOV (immediate), MOV (register) with the aliases LSL, LSR, ASR (immediate), and MUL. The operations follow
 //! DDI0553 rB.z's text; the condition test is the step's. `HaveMainExt()` holds; a SEE whose target is described
-//! is its more specific pattern. `RSPCheck` writes the register: the stack limits are stored, not checked.
+//! is its more specific pattern. `RSPCheck` of SP checks its stack's limit before the write, and raises STKOF below it.
 
 use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
@@ -41,6 +41,7 @@ impl AddImm {
     fn effects(&self) -> Effects {
         Effects {
             writes: writes(Flags::ALL, self.setflags),
+            stack_limit: self.d.number() == 13,
             ..Effects::default()
         }
     }
@@ -117,6 +118,7 @@ impl AddSpImm {
     fn effects(&self) -> Effects {
         Effects {
             writes: writes(Flags::ALL, self.setflags),
+            stack_limit: self.d.number() == 13,
             ..Effects::default()
         }
     }
@@ -299,6 +301,7 @@ impl AddReg {
             reads: rrx_reads(self.shift_t),
             writes: writes(Flags::ALL, setflags),
             writes_pc: to_pc,
+            stack_limit: !to_pc && self.d.number() == 13,
             ..Effects::default()
         }
     }
@@ -493,6 +496,7 @@ impl MovReg {
             reads: rrx_reads(self.shift_t),
             writes: writes(Flags::N.or(Flags::Z).or(c), setflags),
             writes_pc: to_pc,
+            stack_limit: !to_pc && self.d.number() == 13,
             in_it_block: self
                 .unshifted_t2
                 .then_some(Unpredictable::UnshiftedMovInItBlock),

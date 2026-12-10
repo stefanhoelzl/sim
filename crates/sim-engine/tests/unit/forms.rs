@@ -384,7 +384,7 @@ fn check_access(
             access: form.access,
         };
         let _ = fault;
-        crate::derived(CODE + 2)
+        crate::locked_up()
     });
     assert_eq!(end, expected_end, "{label}");
     let loaded = (0..form.width.bytes()).fold(0, |value, k| value | byte(addr + k) << (8 * k));

@@ -61,15 +61,19 @@ pub(crate) enum Operand {
     Reg(Rd),
 }
 
-/// `dest = first + operand`, the flags of the addition written if `flags`.
+/// `dest = first + operand`, the flags of the addition written if `flags`. A sum into SP is checked against its stack's
+/// limit before the flags are (`RSPCheck` [DDI0553 rB.z §E2.1.356 p.2067]).
 pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, flags: bool) {
+    if flags && dest.number() == 13 {
+        let probe = x.scratch();
+        lea_sum(x, probe, first, operand);
+        x.sp_limit(probe);
+        x.free(probe);
+    }
     let sum = x.target(dest);
     if !flags {
-        match operand {
-            Operand::Imm(imm) => x.lea(sum, first, imm.cast_signed()),
-            Operand::Reg(other) => lea_index(x, sum, first, other, Scale::One),
-        }
-        return x.write(dest, sum);
+        lea_sum(x, sum, first, operand);
+        return rsp_write(x, dest, sum);
     }
     // An addend already in the sum's register stays there: the addition commutes.
     let (start, operand) = match operand {
@@ -91,6 +95,23 @@ pub(crate) fn add(x: &mut Emitter, dest: RegNotPc, first: Rd, operand: Operand, 
         }
     }
     x.write(dest, sum);
+}
+
+/// `RSPCheck[d] = value` [DDI0553 rB.z §E2.1.356 p.2067] of an instruction that sets no flag: a write of SP checks its
+/// stack's limit first.
+pub(crate) fn rsp_write(x: &mut Emitter, d: RegNotPc, value: Rd) {
+    if d.number() == 13 {
+        x.sp_limit(value);
+    }
+    x.write(d, value);
+}
+
+/// `to = first + operand` by `lea`, the flags kept.
+fn lea_sum(x: &mut Emitter, to: Rd, first: Rd, operand: Operand) {
+    match operand {
+        Operand::Imm(imm) => x.lea(to, first, imm.cast_signed()),
+        Operand::Reg(other) => lea_index(x, to, first, other, Scale::One),
+    }
 }
 
 /// `Shift(R[source], kind, amount, APSR.C)`: the register itself for LSL 0, else a scratch register; every flag to keep

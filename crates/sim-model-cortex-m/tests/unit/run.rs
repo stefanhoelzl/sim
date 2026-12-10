@@ -277,10 +277,9 @@ fn each_target_of_the_status_chip_s_shape_is_its_model_s() {
 /// faults in a range with a read callback): `ldr r0, [pc, #8]` loads `RAM`, `ldr r1, [r0]` reads the status through
 /// its callback, `str r1, [r0]` stores it into the bytes through the write callback, so that the bytes there are not
 /// zero, `adds r0, #1` sets the Thumb bit, `bx r0` branches to the status word, whose fetch faults, charged nothing.
-/// LDR literal 2, LDR 2 (p.3-32), STR 2, BX 1+P = 3 (p.3-33), ADDS 1 (p.3-31): the stop at cycle 10. The chip has
-/// no RAM at the stack, so the store of the exception's frame faults: the core stops there until derived exceptions
-/// (synchronous-exceptions.md, "Out"), at the fault's return address, the status word, the entry charged nothing; its
-/// cause is in the state already.
+/// LDR literal 2, LDR 2 (p.3-32), STR 2, BX 1+P = 3 (p.3-33), ADDS 1 (p.3-31): the fault at cycle 10. The chip has
+/// no RAM at the stack, so the store of the exception's frame faults, STKERR, whose `BusFault`, escalated, doesn't beat
+/// the `HardFault` being entered, which is taken [DDI0553 rB.z §E2.1.103 p.1962 lines 47-50]: its handler's BKPT.
 #[test]
 fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     // ldr r0, [pc, #8]; ldr r1, [r0]; str r1, [r0]; adds r0, #1; bx r0; bkpt, never reached; the word RAM.
@@ -300,11 +299,14 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     )
     .expect("the core builds");
     run(&mut core);
-    assert_eq!(core.stop(), Some(stop(Reason::Derived, 10, RAM)));
-    assert_eq!((core.state().pc, core.state().r[1]), (RAM, STATUS_READ));
+    assert_eq!(core.stop(), Some(taken(10, HARD_FAULT)));
+    assert_eq!(core.state().r[1], STATUS_READ);
     // The cause, recorded before the entry stacks its frame: BFSR.IBUSERR, CFSR bit 8, and HFSR.FORCED of its
-    // escalation [DDI0553 rB.z §D1.2.7 p.1469, §E2.1.195 p.2011].
-    assert_eq!((core.state().cfsr, core.state().hfsr), (1 << 8, 1 << 30));
+    // escalation [DDI0553 rB.z §D1.2.7 p.1469, §E2.1.195 p.2011]; the frame's STKERR, CFSR bit 12 [§D1.2.7 p.1468].
+    assert_eq!(
+        (core.state().cfsr, core.state().hfsr),
+        (1 << 8 | 1 << 12, 1 << 30)
+    );
     assert_eq!(
         core.bus().view(RAM).expect("the RAM has a view")[..4],
         STATUS_READ.to_le_bytes()

@@ -41,6 +41,9 @@ macro_rules! field {
     (ge) => {
         $crate::translate::field!(@flag_word)
     };
+    (limits) => {
+        compile_error!("the stack limits are written by `write_limit`, with the larger (translate::limit)")
+    };
     ($name:ident) => {
         ::sim::BlockOut::field(::core::mem::offset_of!($crate::Armv8mState, $name))
     };
@@ -52,6 +55,7 @@ mod emitter;
 mod exception;
 mod flag_word;
 mod flags;
+mod limit;
 mod memory;
 #[cfg(test)]
 mod runs;
@@ -66,6 +70,7 @@ use exception::EXCEPTION_KEY;
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
+pub(crate) use limit::{read_limit, write_limit};
 use memory::Cold;
 pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
 
@@ -424,7 +429,9 @@ impl Armv8m {
                 || matches!(plan, Plan::Resolved(r) if raises(r));
             let may_leave = match plan {
                 Plan::Resolved(resolution) => raises(resolution),
-                Plan::Emit(..) => ends || effects.memory || itstate.in_block(),
+                Plan::Emit(..) => {
+                    ends || effects.memory || effects.stack_limit || itstate.in_block()
+                }
             };
             let next = pc.wrapping_add(len);
             items.push(Item {
@@ -496,7 +503,8 @@ impl Item {
     }
 
     /// The most cycles of its exits, each `cycles` of the block before it: its own, with the refill where it writes
-    /// the pc, or an exception's where it may raise one instead (a load of the pc from an unaligned address).
+    /// the pc, or an exception's where it may raise one instead (a load of the pc from an unaligned address, a write of
+    /// SP below its limit).
     fn most(&self, site: &Site, cycles: u32) -> u32 {
         let e = self.effects;
         let own = if e.writes_pc {
@@ -504,7 +512,7 @@ impl Item {
         } else {
             self.cost
         };
-        let most = if e.writes_pc && e.memory {
+        let most = if (e.writes_pc && e.memory) || e.stack_limit {
             own.max(site.exception)
         } else {
             own
@@ -561,13 +569,13 @@ fn liveness(items: &mut Items) {
     }
 }
 
-/// The cycles of the most expensive exit of the block of `items`: the last one's, the only one that leaves the block but
-/// by a fault, which costs less.
+/// The cycles of the most expensive exit of the block of `items`: the last one's, or the STKOF of an earlier write of
+/// SP, whose exception may cost more than the instructions after it; a fault costs less.
 fn max(items: &Items, site: &Site) -> u32 {
     let mut before = 0_u32;
     let mut max = 0;
     for item in items {
-        max = item.most(site, before);
+        max = max.max(item.most(site, before));
         before = before.saturating_add(item.cost);
     }
     max
@@ -642,7 +650,7 @@ unsafe impl Translate for Armv8m {
     }
 
     /// What the execution state says the PE does: running, also with an exception raised, which the exception block
-    /// takes; sleeping; or halted, locked up, or stopped by a fault of an exception's frame or vector.
+    /// takes; sleeping; or halted or locked up.
     fn execution(&self) -> Execution<Stop> {
         #[expect(
             clippy::expect_used,
@@ -655,21 +663,24 @@ unsafe impl Translate for Armv8m {
             ExecutionState::Sleeping => Execution::Sleeping,
             ExecutionState::Halted => Execution::Stopped(Stop::Halted),
             ExecutionState::Lockup => Execution::Stopped(Stop::Lockup),
-            ExecutionState::Derived => Execution::Stopped(Stop::Derived),
         }
     }
 
     /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc, its return address; BFAR the address
     /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466]. A data access with an exception raised is the
-    /// exception block's, and one at an address with the prefix 0xFF, where no instruction runs, the return block's: a
-    /// fault of the frame or the vector, which stops the core until derived exceptions, at the return address of the
-    /// exception being taken, or at the `EXC_RETURN` value.
+    /// exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address with the
+    /// prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z §E2.1.294
+    /// p.2040-2041]. Each goes into `derived`, which the block, at the same key, takes on its rare path.
     fn fault(&mut self, fault: Fault) {
         let state = &mut self.state;
         let raised = state.exception != u32::from(Exception::None);
         if fault.access != AccessKind::Fetch && (raised || state.pc >= EXC_RETURN_PREFIX) {
-            state.execution_state = ExecutionState::Derived.into();
-            state.exception = Exception::None.into();
+            let derived = match (raised, fault.access) {
+                (true, AccessKind::Write) => Exception::StackingError,
+                (true, _) => Exception::VectorTable,
+                (false, _) => Exception::UnstackingError,
+            };
+            state.derived = derived.into();
             return;
         }
         let exception = Self::exception_for(fault);

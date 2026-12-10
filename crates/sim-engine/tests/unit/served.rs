@@ -102,10 +102,9 @@ fn access(
 }
 
 /// The end of a read at `addr` that faults with `kind`: the fault taken, whose frame, at SP 0 less 0x20, where the chip
-/// has no memory, can't be stacked: the derived stop at the load (specs/planned/exceptions/synchronous-exceptions.md,
-/// "Out"), whatever the fault's kind and address.
+/// has no memory, can't be stacked: the lockup of [`crate::locked_up`], whatever the fault's kind and address.
 const fn read_fault(_kind: FaultKind, _addr: u32) -> End {
-    crate::derived(CODE)
+    crate::locked_up()
 }
 
 /// A load the code serves reads the bytes; one it doesn't reads the target's answer, or faults: the memory and the

@@ -1,7 +1,7 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
 use sim::memory::Bus;
-use sim_isa_armv8m::{Armv8mState, Exception, ExecutionState};
+use sim_isa_armv8m::{Armv8mState, Exception, ExecutionState, StackLimits};
 
 use crate::{CODE, RAM, RAM_SIZE, chip, raised, step, sync};
 
@@ -27,7 +27,7 @@ fn reset(state: &mut Armv8mState, code: &Bus<crate::Memories>, vtor: u32) {
 /// A state with every field 0x5A, as a run leaves it, and halting debug enabled.
 fn used() -> Armv8mState {
     let w = 0x5A;
-    Armv8mState {
+    let mut state = Armv8mState {
         r: [w; 13],
         sp: w,
         other_sp: w,
@@ -45,12 +45,12 @@ fn used() -> Armv8mState {
         basepri: w,
         faultmask: w,
         control: w,
-        msplim: w,
-        psplim: w,
+        limits: StackLimits::default(),
         exclusive: w,
         event: w,
         execution_state: w,
         exception: w,
+        derived: w,
         halting_debug: 1,
         pc: 0x1234,
         ret: w,
@@ -62,7 +62,10 @@ fn used() -> Armv8mState {
         shpr: [w; 3],
         shcsr: w,
         vtor: w,
-    }
+    };
+    state.limits.set_msplim(w);
+    state.limits.set_psplim(w);
+    state
 }
 
 /// `SP_main` from vector word 0 with bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc from word 1 with bit 0

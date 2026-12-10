@@ -64,10 +64,8 @@ pub struct Armv8mState {
     faultmask: u32,
     /// CONTROL: nPRIV (bit 0) and SPSEL (bit 1).
     control: u32,
-    /// MSPLIM, bits 2:0 zero. Stored, not checked.
-    msplim: u32,
-    /// PSPLIM, bits 2:0 zero. Stored, not checked.
-    psplim: u32,
+    /// MSPLIM and PSPLIM, and the larger of them.
+    limits: StackLimits,
     /// The local exclusive monitor: 0 open, 1 exclusive. The M33's granule is the whole memory, so the monitor
     /// tags no address [100230 r1p0-08 §C.9 p.125].
     exclusive: u32,
@@ -75,8 +73,13 @@ pub struct Armv8mState {
     event: u32,
     /// An [`ExecutionState`].
     execution_state: u32,
-    /// The [`Exception`] the last instruction raised, 0 for none.
+    /// The exception being taken, 0 for none: the [`Exception`] an instruction or a fault raised, until the exception
+    /// block decides what its entry takes; then the number of that exception, with [`TAKING`] or [`TAKING_NO_FRAME`].
     exception: u32,
+    /// The [`Exception`] of a fault of the exception being taken or returned from, 0 for none: of a store of its frame,
+    /// STKOF of its frame, or of its vector's load, which the exception block takes as a derived exception
+    /// [DDI0553 rB.z §E2.1.103 p.1962-1963]; or of a load of a frame, which the return block takes [§E2.1.196 p.2012].
+    derived: u32,
     /// `DHCSR.C_DEBUGEN`, 1 if halting debug is enabled: BKPT halts only then [DDI0553 rB.z §B13.4.4 p.334]. The
     /// debugger's, which `Armv8m::reset` takes; a warm reset doesn't change it [DDI0553 rB.z §D1.2.39 p.1537].
     halting_debug: u32,
@@ -128,12 +131,12 @@ impl Armv8mState {
         basepri: 0,
         faultmask: 0,
         control: 0,
-        msplim: 0,
-        psplim: 0,
+        limits: StackLimits::ZERO,
         exclusive: 0,
         event: 0,
         execution_state: 0,
         exception: 0,
+        derived: 0,
         halting_debug: 0,
         pc: 0,
         ret: 0,
@@ -146,6 +149,92 @@ impl Armv8mState {
         shcsr: 0,
         vtor: 0,
     };
+}
+
+seam_or_crate! {
+/// The stack limits, MSPLIM and PSPLIM, bits 2:0 zero [DDI0553 rB.z §D1.2.177 p.1757], which `ViolatesSPLim` compares
+/// [§E2.1.432 p.2093], and the larger of them, which a write of SP compares first: at or above it, no limit is
+/// violated, and only below it the code looks the active stack's limit up (`LookUpSPLim` [§E2.1.278 p.2036]).
+///
+/// Its fields are private: in Rust only its setters write a limit, each with the larger; in the generated code only
+/// `Emitter::write_limit`, the code of MSR, which `field!` leaves the only one that names them (the invariant
+/// `limit-larger`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "testing", derive(Default))]
+struct StackLimits {
+    msplim: u32,
+    psplim: u32,
+    larger: u32,
+}
+}
+
+impl StackLimits {
+    /// Both limits 0, their reset value [DDI0553 rB.z §E2.1.402 p.2081 lines 40-42].
+    pub(crate) const ZERO: Self = Self {
+        msplim: 0,
+        psplim: 0,
+        larger: 0,
+    };
+
+    /// The offsets in [`Armv8mState`] of MSPLIM, PSPLIM, and the larger: the generated code's, which only
+    /// `translate::limit` reads (the invariant `limit-larger`).
+    pub(crate) const MSPLIM_AT: usize = core::mem::offset_of!(Armv8mState, limits.msplim);
+    pub(crate) const PSPLIM_AT: usize = core::mem::offset_of!(Armv8mState, limits.psplim);
+    pub(crate) const LARGER_AT: usize = core::mem::offset_of!(Armv8mState, limits.larger);
+
+    #[cfg(test)]
+    /// MSPLIM's word, for the crate's unit tests, which set and compare the state word by word (`runs::Field`).
+    pub(crate) const fn msplim_mut(&mut self) -> &mut u32 {
+        &mut self.msplim
+    }
+
+    #[cfg(test)]
+    /// PSPLIM's word, as [`StackLimits::msplim_mut`].
+    pub(crate) const fn psplim_mut(&mut self) -> &mut u32 {
+        &mut self.psplim
+    }
+
+    #[cfg(test)]
+    /// The larger limit's word, as [`StackLimits::msplim_mut`].
+    pub(crate) const fn larger_mut(&mut self) -> &mut u32 {
+        &mut self.larger
+    }
+
+    #[cfg(feature = "testing")]
+    /// MSPLIM.
+    #[must_use]
+    pub const fn msplim(self) -> u32 {
+        self.msplim
+    }
+
+    #[cfg(feature = "testing")]
+    /// PSPLIM.
+    #[must_use]
+    pub const fn psplim(self) -> u32 {
+        self.psplim
+    }
+
+    #[cfg(feature = "testing")]
+    /// The larger of MSPLIM and PSPLIM.
+    #[must_use]
+    pub const fn larger(self) -> u32 {
+        self.larger
+    }
+
+    #[cfg(feature = "testing")]
+    /// Sets MSPLIM to `limit` with bits 2:0 clear, and the larger.
+    pub fn set_msplim(&mut self, limit: u32) {
+        self.msplim = limit & !7;
+        self.larger = self.msplim.max(self.psplim);
+    }
+
+    #[cfg(feature = "testing")]
+    /// Sets PSPLIM to `limit` with bits 2:0 clear, and the larger.
+    pub fn set_psplim(&mut self, limit: u32) {
+        self.psplim = limit & !7;
+        self.larger = self.msplim.max(self.psplim);
+    }
 }
 
 /// Opaque: no field, which no crate outside the ISA's reads.
@@ -170,12 +259,10 @@ pub enum ExecutionState {
     Sleeping,
     /// Halted in Debug state, by BKPT with halting debug enabled.
     Halted,
-    /// Locked up: a vector read at reset faulted [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53], or a `HardFault` that must
-    /// escalate [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44].
+    /// Locked up: a vector read at reset faulted [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53], a `HardFault` must escalate
+    /// [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44], a fault of an entry's vector can't beat the exception being entered
+    /// [§E2.1.103 p.1962 lines 17-31], or a return's fault can't pend [§E2.1.196 p.2011-2012 lines 23-60].
     Lockup,
-    /// Stopped by a fault of the frame's stores or loads or of the vector's load, which a derived exception takes later
-    /// (specs/planned/exceptions/synchronous-exceptions.md, "Out").
-    Derived,
 }
 
 impl From<ExecutionState> for u32 {
@@ -188,16 +275,10 @@ impl TryFrom<u32> for ExecutionState {
     type Error = InvalidStateValue;
 
     fn try_from(word: u32) -> Result<Self, InvalidStateValue> {
-        [
-            Self::Running,
-            Self::Sleeping,
-            Self::Halted,
-            Self::Lockup,
-            Self::Derived,
-        ]
-        .into_iter()
-        .find(|&state| u32::from(state) == word)
-        .ok_or(InvalidStateValue(word))
+        [Self::Running, Self::Sleeping, Self::Halted, Self::Lockup]
+            .into_iter()
+            .find(|&state| u32::from(state) == word)
+            .ok_or(InvalidStateValue(word))
     }
 }
 
@@ -206,10 +287,10 @@ impl TryFrom<u32> for ExecutionState {
 pub enum Stop {
     /// Halted in Debug state, by BKPT with halting debug enabled.
     Halted,
-    /// Locked up: a vector read at reset faulted, or a `HardFault` that must escalate.
+    /// Locked up: a vector read at reset faulted [DDI0553 rB.z §E2.1.402 p.2081 lines 51-53], a `HardFault` must escalate
+    /// [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44], a fault of an entry's vector can't beat the exception being entered
+    /// [§E2.1.103 p.1962 lines 17-31], or a return's fault can't pend [§E2.1.196 p.2011-2012 lines 23-60].
     Lockup,
-    /// A fault of the frame's stores or loads or of the vector's load, until derived exceptions.
-    Derived,
 }
 
 seam_or_crate! {
@@ -247,8 +328,26 @@ enum Exception {
     /// doesn't match the mode it returns to [DDI0553 rB.z §E2.1.420 p.2089 lines 43-48] [DDI0553 rB.z §E2.1.330 p.2057
     /// lines 64-71]; taken without a frame of its own, the returning one's still on the stack.
     InvPc,
+    /// `UsageFault`, `UFSR.STKOF`: a write of SP below its stack's limit, by an instruction or by an entry's frame
+    /// [DDI0553 rB.z §E2.1.12 p.1931 lines 23-39].
+    StackOverflow,
+    /// `BusFault`, `BFSR.STKERR`: a bus error on a store of an entry's frame [DDI0553 rB.z §E2.1.294 p.2041 lines
+    /// 122-124].
+    StackingError,
+    /// `BusFault`, `BFSR.UNSTKERR`: a bus error on a load of a return's frame [DDI0553 rB.z §E2.1.294 p.2040 lines 45-47].
+    UnstackingError,
+    /// `HardFault`, `HFSR.VECTTBL`: a bus error on the load of an entry's vector, terminal [DDI0553 rB.z §E2.1.294 p.2040
+    /// lines 42-44] [DDI0553 rB.z §E2.1.426 p.2091].
+    VectorTable,
 }
 }
+
+/// The state's word `exception` once the exception block has decided what it takes: [`TAKING`] or [`TAKING_NO_FRAME`],
+/// with the exception's number in bits 7:0. `TAKING_NO_FRAME` takes it without `PushStack`: a tail chain, whose frame
+/// is on the stack [DDI0553 rB.z §E2.1.400 p.2079], or a derived exception's, whose entry has stacked
+/// [DDI0553 rB.z §E2.1.103 p.1962 lines 61-64]. A cause, an [`Exception`], is below both.
+pub(crate) const TAKING: u32 = 1 << 8;
+pub(crate) const TAKING_NO_FRAME: u32 = 1 << 9;
 
 seam_or_crate! {
 /// A fault status register.
@@ -285,7 +384,7 @@ pub(crate) const SV_CALL: u32 = 11;
 pub(crate) const DEBUG_MONITOR: u32 = 12;
 
 impl Exception {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 16] = [
         Self::None,
         Self::Svc,
         Self::UndefInstr,
@@ -298,6 +397,10 @@ impl Exception {
         Self::InstructionAccessViolation,
         Self::DebugEvent,
         Self::InvPc,
+        Self::StackOverflow,
+        Self::StackingError,
+        Self::UnstackingError,
+        Self::VectorTable,
     ];
 
     seam_or_crate! {
@@ -312,10 +415,15 @@ impl Exception {
             | Self::InvState
             | Self::Unaligned
             | Self::DivByZero
-            | Self::InvPc => USAGE_FAULT,
-            Self::InstructionBusError | Self::PreciseBusError => BUS_FAULT,
+            | Self::InvPc
+            | Self::StackOverflow => USAGE_FAULT,
+            Self::InstructionBusError
+            | Self::PreciseBusError
+            | Self::StackingError
+            | Self::UnstackingError => BUS_FAULT,
             Self::InstructionAccessViolation => MEM_MANAGE,
             Self::DebugEvent => DEBUG_MONITOR,
+            Self::VectorTable => HARD_FAULT,
         })
     }
     }
@@ -332,11 +440,15 @@ impl Exception {
             Self::InvState => (StatusRegister::Ufsr, 1),
             Self::InvPc => (StatusRegister::Ufsr, 2),
             Self::NoCp => (StatusRegister::Ufsr, 3),
+            Self::StackOverflow => (StatusRegister::Ufsr, 4),
             Self::Unaligned => (StatusRegister::Ufsr, 8),
             Self::DivByZero => (StatusRegister::Ufsr, 9),
             Self::InstructionBusError => (StatusRegister::Bfsr, 0),
             Self::PreciseBusError => (StatusRegister::Bfsr, 1),
+            Self::UnstackingError => (StatusRegister::Bfsr, 3),
+            Self::StackingError => (StatusRegister::Bfsr, 4),
             Self::InstructionAccessViolation => (StatusRegister::Mmfsr, 0),
+            Self::VectorTable => (StatusRegister::Hfsr, 1),
             Self::DebugEvent => (StatusRegister::Hfsr, 31),
         };
         Some(Syndrome { register, bit })

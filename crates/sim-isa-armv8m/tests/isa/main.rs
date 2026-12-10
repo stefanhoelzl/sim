@@ -1,7 +1,6 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every case of
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
-//! instruction and gives that outcome; a line `-<reason>` has none and is skipped, and so is a line whose outcome is
-//! `!stack_overflow`, which the derived exceptions build (the exceptions milestone's feature 5). One test per class and
+//! instruction and gives that outcome; a line `-<reason>` has none and is skipped. One test per class and
 //! encoding on the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file), each instruction a block of
 //! its own; each test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON
 //! files this feature doesn't run are listed with their reasons, and tests check that every file is run or skipped and
@@ -972,8 +971,9 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
         state.faultmask = s.faultmask;
         state.basepri = s.basepri;
         state.control = s.control;
-        // The stack limits, which the translator stores and the exception model checks (feature 5).
-        (state.msplim, state.psplim) = (s.msplim, s.psplim);
+        // The stack limits, which the instructions that write SP and the exception entry check.
+        state.limits.set_msplim(s.msplim);
+        state.limits.set_psplim(s.psplim);
     }
     state.ge = (xpsr >> 16) & 0xF;
     state.itstate = itstate(xpsr);
@@ -1041,6 +1041,7 @@ fn exception(end: CoreState<Stop>, pc: u32, state: &Armv8mState) -> Option<&'sta
         (1, "inv_state"),
         (2, "inv_pc"),
         (3, "no_cp"),
+        (4, "stack_overflow"),
         (8, "unaligned"),
         (9, "div_by_zero"),
     ];
@@ -1090,8 +1091,8 @@ const fn special(state: &Armv8mState) -> Special {
         faultmask: state.faultmask,
         basepri: state.basepri,
         control: state.control,
-        msplim: state.msplim,
-        psplim: state.psplim,
+        msplim: state.limits.msplim(),
+        psplim: state.limits.psplim(),
     }
 }
 
@@ -1293,8 +1294,7 @@ fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
 }
 
 /// The vectors of the class `slug` of the texts of its inputs and its expected file, the lines whose id `keep` takes:
-/// each input with its expected line, in order; a line whose outcome is `!stack_overflow` is skipped, for
-/// [`STACK_OVERFLOW`].
+/// each input with its expected line, in order.
 fn parse(
     slug: &str,
     inputs: &str,
@@ -1308,20 +1308,9 @@ fn parse(
         .inputs
         .iter()
         .zip(&expected.lines)
-        .filter(|(i, e)| keep(&i.id()) && !overflows(e))
+        .filter(|(i, _)| keep(&i.id()))
         .map(|(i, e)| vector(slug, i, e))
         .collect())
-}
-
-/// Why a vector whose expected outcome is `!stack_overflow` is skipped: only a stack limit check raises STKOF, which the
-/// derived exceptions build (specs/planned/exceptions/derived-exceptions.md, the exceptions milestone's feature 5); a row
-/// that passes on the board passes on a simulator that doesn't check, so the skip hides nothing else.
-const STACK_OVERFLOW: &str =
-    "the stack limit check raises STKOF: feature 5 of the exceptions milestone";
-
-/// Whether the expected line `e` is a stack limit's exception, skipped for [`STACK_OVERFLOW`].
-fn overflows(e: &format::Expected) -> bool {
-    e.outcome == format::Outcome::Exception(format::Exception::StackOverflow)
 }
 
 /// Three inputs and their expected lines: a completion with a monitor, a memory pattern, and changes, with the masks it
@@ -1410,19 +1399,17 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
     assert_eq!(only.len(), 1);
 }
 
-/// A line whose expected outcome is `!stack_overflow` is skipped, and nothing else: another exception and a
-/// completion stay; an input's limits are its vector's, and an outcome's change of them its outcome's.
+/// A line whose expected outcome is `!stack_overflow` is read as that exception, as any other; an input's limits are
+/// its vector's, and an outcome's change of them its outcome's.
 #[test]
-fn a_stack_overflow_row_alone_is_skipped() {
+fn a_stack_overflow_row_and_the_limits_are_read() {
     let expected = EXPECTED.replacen("!undef_instr", "!stack_overflow", 1);
     let vectors =
         parse("add-immediate", INPUTS, &expected, |_| true).expect("the example vectors parse");
-    let names: Vec<&str> = vectors.iter().map(|v| v.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["add-immediate/T3 0c5", "add-immediate/T3 0c7"],
-        "{STACK_OVERFLOW}"
-    );
+    let Outcome::Exception(kind) = &vectors[1].outcome else {
+        panic!("an exception")
+    };
+    assert_eq!(kind.as_str(), Some("stack_overflow"));
     let inputs = INPUTS.replacen("basepri=20", "basepri=20,msplim=2001b000,psplim=8", 1);
     let expected = EXPECTED.replacen("basepri=40", "basepri=40 msplim=0", 1);
     let vectors =

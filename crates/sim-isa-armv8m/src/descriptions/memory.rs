@@ -1,8 +1,9 @@
 //! Loads and stores: LDR, LDRB, LDRH, LDRSB, LDRSH (immediate, literal, register); STR, STRB, STRH (immediate,
 //! register), with the aliases POP and PUSH of one register; LDRD (immediate, literal), STRD (immediate); LDM,
 //! LDMDB, STM, STMDB, with POP and PUSH of several. `MemU[]` is an access of any alignment, `MemA[]` one of natural
-//! alignment. The stack limit checks (`RSPCheck`, `ViolatesSPLim`) aren't described: the limits are stored, not
-//! checked. The unprivileged forms (LDRT and the others) access as the privileged ones: with no MPU modeled,
+//! alignment. A writeback of SP checks the stack limit before any access (`ViolatesSPLim`, `RSPCheck`), and a
+//! violation accesses nothing, at or above the limit either, the simulator's choice [DDI0553 rB.z §B3.21 p.117]; a load
+//! into SP doesn't check, the board's choice [§B3.21 p.116]. The unprivileged forms (LDRT and the others) access as the privileged ones: with no MPU modeled,
 //! privilege changes no access, which the backlog item `A-mpu-enforce` takes; they are unprivileged in every mode
 //! [DDI0553 rB.z §E2.1.301 p.2045]. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
 
@@ -94,6 +95,22 @@ impl Indexed {
         let base = x.reg(self.n.into());
         Some((self.n, x.address(base, Offset::Imm(self.offset))))
     }
+
+    /// Whether it writes SP back, with the stack limit's check.
+    const fn writes_sp(self) -> bool {
+        self.wback && self.n.number() == 13
+    }
+
+    /// The stack limit's check of a writeback of SP, before the access: of the offset address, the value written
+    /// (`ViolatesSPLim` of `offset_addr` [DDI0553 rB.z §C2.4.78 p.669 lines 6-12, §C2.4.224 p.913 lines 6-17]).
+    fn sp_limit(self, x: &mut Emitter) {
+        if self.writes_sp() {
+            let base = x.reg(self.n.into());
+            let value = x.address(base, Offset::Imm(self.offset));
+            x.sp_limit(value);
+            x.free(value);
+        }
+    }
 }
 
 /// Where a single access goes.
@@ -178,6 +195,18 @@ impl Address {
         }
     }
 
+    /// The stack limit's check of a writeback of SP, before the access ([`Indexed::sp_limit`]).
+    fn sp_limit(self, x: &mut Emitter) {
+        if let Self::Imm(indexed) = self {
+            indexed.sp_limit(x);
+        }
+    }
+
+    /// Whether it writes SP back, with the stack limit's check.
+    const fn writes_sp(self) -> bool {
+        matches!(self, Self::Imm(indexed) if indexed.writes_sp())
+    }
+
     /// The access of `transfer` at this address, of the alignment `align`.
     fn access(self, transfer: Transfer, align: Align) -> Access {
         let (base, offset, writeback, post) = match self {
@@ -259,6 +288,7 @@ impl Load {
     /// the loaded value stays [100230 r1p0-08 §C.11 p.126]. A load of the pc is `LoadWritePC`, its address tested
     /// where the core doesn't execute an unaligned one.
     fn emit(self, x: &mut Emitter, (width, extend): Shape) {
+        self.address.sp_limit(x);
         let a = self.address.emit(x);
         let data = x.load(width, extend, SINGLE, a);
         let written = self.address.offset_address(x);
@@ -284,6 +314,7 @@ impl Load {
             memory: true,
             case: self.case,
             writes_pc: self.to_pc,
+            stack_limit: self.address.writes_sp(),
             ..Effects::default()
         }
     }
@@ -344,6 +375,7 @@ impl Store {
     /// The access, then the base's writeback: with writeback of the stored register, its initial value is stored
     /// [100230 r1p0-08 §C.11 p.127].
     fn emit(self, x: &mut Emitter, width: Width) {
+        self.address.sp_limit(x);
         let a = self.address.emit(x);
         let value = x.reg(self.t.into());
         x.store(width, SINGLE, a, value);
@@ -356,6 +388,7 @@ impl Store {
         Effects {
             memory: true,
             writes_memory: true,
+            stack_limit: self.address.writes_sp(),
             case: self.case,
             ..Effects::default()
         }
@@ -1320,6 +1353,9 @@ impl Dual {
     /// LDRD from `first`, the address of the first word: both words staged, then the writeback of `indexed`, if
     /// any, then the two registers: a loaded base takes the loaded value [100230 r1p0-08 §C.11 p.126].
     fn load(self, x: &mut Emitter, first: translate::Base, indexed: Option<Indexed>) {
+        if let Some(indexed) = indexed {
+            indexed.sp_limit(x);
+        }
         let stage = x.load_multiple(first, 2, SEVERAL);
         if let Some((n, value)) = indexed.and_then(|i| i.offset_address(x)) {
             x.write(n, value);
@@ -1336,6 +1372,7 @@ impl Dual {
     /// STRD at `indexed`: the first word, then the second, each addressed from the base, then the writeback; a stored
     /// base is stored with its initial value [100230 r1p0-08 §C.11 p.127].
     fn store(self, x: &mut Emitter, indexed: Indexed) {
+        indexed.sp_limit(x);
         for (k, t) in [(0, self.t), (4, self.t2)] {
             let a = indexed.emit(x);
             if k != 0 {
@@ -1349,10 +1386,12 @@ impl Dual {
         }
     }
 
-    fn effects(self) -> Effects {
+    /// The effects of the two words at `indexed`, if any.
+    fn effects(self, indexed: Option<Indexed>) -> Effects {
         Effects {
             memory: true,
             case: self.case,
+            stack_limit: indexed.is_some_and(Indexed::writes_sp),
             ..Effects::default()
         }
     }
@@ -1400,7 +1439,7 @@ impl LdrdImm {
     }
 
     fn effects(&self) -> Effects {
-        self.0.effects()
+        self.0.effects(Some(self.1))
     }
 
     fn cost(&self) -> CostClass {
@@ -1443,7 +1482,7 @@ impl LdrdLit {
     fn effects(&self) -> Effects {
         Effects {
             unaligned: Some(Unpredictable::UnalignedLdrdLiteral),
-            ..self.0.effects()
+            ..self.0.effects(None)
         }
     }
 
@@ -1482,7 +1521,7 @@ impl StrdImm {
     fn effects(&self) -> Effects {
         Effects {
             writes_memory: true,
-            ..self.0.effects()
+            ..self.0.effects(Some(self.1))
         }
     }
 
@@ -1554,6 +1593,25 @@ impl Multiple {
         }
     }
 
+    /// The stack limit's check of a writeback of SP, before any access: a load from SP up, LDM and POP, checks SP before
+    /// its loads, the board's choice of "SPLIM exception on invalid memory access" [DDI0553 rB.z §C2.4.76 p.662 lines
+    /// 4-18] (specs/hardware/cortex-m33/ref/registers-and-modes.md section 7); every other the value written, the base
+    /// after the access (LDMDB [§C2.4.77 p.665-666 lines 3-9], STM [§C2.4.222 p.907 lines 3-10], STMDB [§C2.4.223
+    /// p.909 lines 3-9]).
+    fn sp_limit(self, x: &mut Emitter, before: bool, load: bool) {
+        if !self.writes_sp() {
+            return;
+        }
+        let base = x.reg(self.n.into());
+        if load && !before {
+            return x.sp_limit(base);
+        }
+        let value = x.scratch();
+        x.lea(value, base, self.end(before));
+        x.sp_limit(value);
+        x.free(value);
+    }
+
     /// The base after the access: the count of words added or, `before`, subtracted.
     fn end(self, before: bool) -> i32 {
         if before {
@@ -1566,6 +1624,7 @@ impl Multiple {
     /// LDM and LDMDB: every word staged before the first register write; the base's own word, if listed, is its
     /// new value [100230 r1p0-08 §C.4 p.122]; the pc's word, if listed, `LoadWritePC`.
     fn load(self, x: &mut Emitter, before: bool) {
+        self.sp_limit(x, before, true);
         let registers = self.registers;
         let set_pc = registers >> 15 & 1 == 1;
         let n = self.n.number();
@@ -1609,6 +1668,7 @@ impl Multiple {
     /// STM and STMDB: each store addressed from the base again, which no store changes; a fault keeps the stores
     /// before it; a listed base is stored with its initial value [100230 r1p0-08 §C.4 p.122].
     fn store(self, x: &mut Emitter, before: bool) {
+        self.sp_limit(x, before, false);
         let registers = self.registers;
         let mut offset = self.start(before);
         for r in (0..15)
@@ -1634,6 +1694,7 @@ impl Multiple {
             memory: true,
             case: self.case,
             writes_pc: self.registers >> 15 & 1 == 1,
+            stack_limit: self.writes_sp(),
             ..Effects::default()
         }
     }
@@ -1642,9 +1703,15 @@ impl Multiple {
         Effects {
             memory: self.count > 0,
             writes_memory: self.count > 0,
+            stack_limit: self.writes_sp(),
             case: self.case,
             ..Effects::default()
         }
+    }
+
+    /// Whether it writes SP back, with the stack limit's check.
+    const fn writes_sp(self) -> bool {
+        self.wback && self.n.number() == 13
     }
 
     fn count(self) -> u8 {

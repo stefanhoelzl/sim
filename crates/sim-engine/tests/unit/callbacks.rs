@@ -10,7 +10,7 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use crate::{End, Timed, bkpt, derived};
+use crate::{End, STKERR, Timed, bkpt, locked_up};
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
@@ -245,11 +245,12 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
         );
     }
     let (end, core, _) = load(0x1000_0000);
-    // The fault taken: its frame at SP 0 can't be stacked, no memory there [DDI0553 rB.z §E2.1.335 p.2061].
-    assert_eq!(end, derived(BASE));
+    // The fault taken: its frame at SP 0 can't be stacked, no memory there [DDI0553 rB.z §E2.1.335 p.2061], STKERR, and
+    // the core locks up (`locked_up`).
+    assert_eq!(end, locked_up());
     assert_eq!(
         core.state().cfsr,
-        1 << 9 | 1 << 15,
+        1 << 9 | 1 << 15 | STKERR,
         "PRECISERR and BFARVALID [DDI0553 rB.z §D1.2.7 p.1469]"
     );
 }
@@ -259,10 +260,10 @@ fn a_load_that_changes_no_translated_bytes_keeps_the_code() {
 #[test]
 fn a_split_load_past_the_device_faults_at_its_second_transfer() {
     let (end, core, flushes) = load(BASE + 0x3E);
-    assert_eq!((end, flushes), (derived(BASE), 1));
+    assert_eq!((end, flushes), (locked_up(), 1));
     assert_eq!(
         core.state().cfsr,
-        1 << 9 | 1 << 15,
+        1 << 9 | 1 << 15 | STKERR,
         "PRECISERR and BFARVALID [DDI0553 rB.z §D1.2.7 p.1469]"
     );
 }

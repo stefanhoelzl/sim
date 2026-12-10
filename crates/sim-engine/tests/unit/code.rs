@@ -8,7 +8,7 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use crate::End;
-use crate::{Timed, at_bkpt, bkpt, derived};
+use crate::{STKERR, Timed, at_bkpt, bkpt, locked_up};
 use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
@@ -262,7 +262,7 @@ fn a_core_of_other_code_or_a_clone_flushes_the_cache_for_its_key_and_its_lowerin
 /// `STR r1, [r0]` (T1, §C2.4.224) of a word at the RAM's last byte, over the instruction right after it, `MOVS r0, #1`
 /// in the RAM's last halfword: its byte in the RAM changes the code, its halfword past the window faults. The run, whose
 /// first translation lowers the RAM's write limit, one flush, flushes once for the change before it takes the fault, and
-/// stops at the frame's store, which no memory holds.
+/// locks up after the frame's store, which no memory holds.
 #[test]
 fn a_store_that_changes_code_then_faults_flushes_once() {
     let mut translator = Translator::new().expect("the translator builds");
@@ -273,10 +273,9 @@ fn a_store_that_changes_code_then_faults_flushes_once() {
         48,
     );
     // The store's bus fault, PRECISERR with BFARVALID [DDI0553 rB.z §D1.2.7 p.1469], is taken: its frame, at SP 0 less 0x20, where the
-    // chip has no memory, can't be stacked.
-    let pc = RAM + SIZE - 4;
-    assert_eq!(run_to_bkpt(&mut translator, &mut core, [100]), derived(pc));
-    assert_eq!(core.state().cfsr, 1 << 9 | 1 << 15);
+    // chip has no memory, can't be stacked, STKERR, and the core locks up (`locked_up`).
+    assert_eq!(run_to_bkpt(&mut translator, &mut core, [100]), locked_up());
+    assert_eq!(core.state().cfsr, 1 << 9 | 1 << 15 | STKERR);
     // The lowering's flush, and the key check's after the fault, before the exception block compiles, which flushes
     // for the change and clears the changed byte.
     assert_eq!(stats(&translator).flushes, 2);
@@ -349,7 +348,7 @@ mod tracking {
     use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
-    use crate::{Timed, bkpt, derived, isa};
+    use crate::{STKERR, Timed, bkpt, isa, locked_up};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
@@ -558,18 +557,20 @@ mod tracking {
     fn a_fetch_that_reads_nothing_is_a_bus_fault_and_widens_no_range() {
         let mut translator = Translator::new().expect("the translator builds");
         let mut core = core();
-        for addr in [DATA, 0x80] {
+        // The second fetch faults in `HardFault`, which the first locked up in: it locks up at once, nothing stacked
+        // [DDI0553 rB.z §E2.1.78 p.1950 lines 43-44].
+        for (addr, stkerr) in [(DATA, STKERR), (0x80, 0)] {
             core.jump(addr);
             core.state_mut().cfsr = 0;
             let deadline = 100;
-            // IBUSERR [DDI0553 rB.z §D1.2.7 p.1469], taken: its frame, at SP 0 less 0x20, where the chip has no memory,
-            // can't be stacked.
+            // IBUSERR [DDI0553 rB.z §D1.2.7 p.1469], escalated: its frame, at SP 0 less 0x20, where the chip has no memory,
+            // can't be stacked, STKERR, and the core locks up (`locked_up`).
             assert_eq!(
                 crate::run(&mut translator, &mut core, deadline),
-                derived(addr),
+                locked_up(),
                 "{addr:#x}"
             );
-            assert_eq!(core.state().cfsr, 1 << 8, "{addr:#x}");
+            assert_eq!(core.state().cfsr, 1 << 8 | stkerr, "{addr:#x}");
             assert_eq!(
                 core.bus().fetch(addr, Width::W16),
                 Err(BusFault::new()),

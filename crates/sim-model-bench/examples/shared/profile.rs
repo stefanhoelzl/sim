@@ -37,7 +37,7 @@ use crate::results::write_results;
 const BOUND: Instant = Instant::from_ps(u64::MAX / 2);
 
 /// The words of the state the generated code reads and writes, by name, but R0 to R12.
-const FIELDS: [(&str, usize); 25] = [
+const FIELDS: [(&str, usize); 26] = [
     ("sp", offset_of!(Armv8mState, sp)),
     ("other_sp", offset_of!(Armv8mState, other_sp)),
     ("lr", offset_of!(Armv8mState, lr)),
@@ -54,8 +54,10 @@ const FIELDS: [(&str, usize); 25] = [
     ("basepri", offset_of!(Armv8mState, basepri)),
     ("faultmask", offset_of!(Armv8mState, faultmask)),
     ("control", offset_of!(Armv8mState, control)),
-    ("msplim", offset_of!(Armv8mState, msplim)),
-    ("psplim", offset_of!(Armv8mState, psplim)),
+    // `StackLimits`, `repr(C)`: MSPLIM, PSPLIM, and the larger of them, a word each.
+    ("msplim", offset_of!(Armv8mState, limits)),
+    ("psplim", offset_of!(Armv8mState, limits) + 4),
+    ("splim_larger", offset_of!(Armv8mState, limits) + 8),
     ("exclusive", offset_of!(Armv8mState, exclusive)),
     ("event", offset_of!(Armv8mState, event)),
     ("execution_state", offset_of!(Armv8mState, execution_state)),
