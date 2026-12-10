@@ -8,6 +8,7 @@ Reference notes for the STM32U585 SoC (board crate). All files here are protecte
 | [ref/inventory.toml](ref/inventory.toml) | The inventory data behind inventory.md |
 | [ref/memory-map.md](ref/memory-map.md) | Memories and the clock after reset |
 | [ref/timing-convention.md](ref/timing-convention.md) | Global timing convention ("no hidden latency") for peripheral specs and tests |
+| [ref/signals.md](ref/signals.md) | On-chip signals: clocks, resets, interrupt lines, GPIO and EXTI, DMA requests, timer triggers |
 
 The core as integrated in this SoC is described next to the core model:
 - [u585-core-config.md](../cortex-m33/ref/u585-core-config.md): the M33 configuration in the U585
