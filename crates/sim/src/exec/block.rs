@@ -1498,6 +1498,36 @@ mod tests {
         assert_eq!(entry as usize, check.len() + 6);
     }
 
+    /// The check's `js rel32` (0F 88) leads to the partial exit's cold code, which starts with its patch site, the 5-byte
+    /// NOP `0F 1F 44 00 00`, and whose `lea rax, [rip + disp32]` (48 8D 05) leaves the address past the NOP.
+    #[test]
+    fn a_partial_exit_starts_with_a_nop_which_the_check_s_jump_leads_to() {
+        let mut out = BlockOut::new(layout());
+        out.begin(0x100, BlockCycles::new(10));
+        let entry = usize::try_from(out.offset()).expect("an offset fits a usize");
+        out.exit_direct(0x200, 10);
+        let code: Vec<u8> = out
+            .finish()
+            .expect("the block of one direct exit finishes")
+            .collect();
+        assert_eq!(code[entry - 6..entry - 4], [0x0F, 0x88], "{code:02x?}");
+        let rel = |at: usize| {
+            let bytes = code[at..at + 4].try_into().expect("four bytes");
+            isize::try_from(i32::from_le_bytes(bytes)).expect("an i32 fits an isize")
+        };
+        let site = entry
+            .checked_add_signed(rel(entry - 4))
+            .expect("the partial exit lies in the block");
+        let after = site + 5;
+        assert_eq!(
+            code[site..after],
+            [0x0F, 0x1F, 0x44, 0x00, 0x00],
+            "{code:02x?}"
+        );
+        assert_eq!(code[after..after + 3], [0x48, 0x8D, 0x05], "{code:02x?}");
+        assert_eq!((after + 7).checked_add_signed(rel(after + 3)), Some(after));
+    }
+
     /// The changes of the budget in r15: `sub r/m64, imm8` is REX.W 83 /5 ib and `add` 83 /0 ib, with `imm32` 81 /5 id
     /// and 81 /0 id (Intel SDM vol. 2, SUB, ADD); r15 is `ModRM` of mod 3 and rm 7, with REX.B (vol. 2, table 2-2): EF for
     /// digit 5, C7 for digit 0, REX 49.

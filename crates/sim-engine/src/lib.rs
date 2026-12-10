@@ -1203,6 +1203,58 @@ mod tests {
         assert!(translator.engine.arena.written());
     }
 
+    /// The stepping version's patch writes `jmp rel32` (E9) over the partial exit's NOP and leaves the check's `js rel32`
+    /// (0F 88), which leads to that NOP, as it was.
+    #[test]
+    fn a_patch_to_the_version_writes_over_the_partial_exit_s_nop_and_keeps_the_check() {
+        // ADDS r0, #1; B back to it, 3 cycles: 333 loops, then a block whose max doesn't fit the cycle left.
+        let mut core = core(&[0x3001, 0xE7FD]);
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
+        translator.engine.spend = Spend::new(CycleCount::new(1000));
+        let stubs = translator.engine.stubs(&core.isa);
+        let mut out = translator.engine.out(&core.isa, stubs);
+        let key = core.isa.key();
+        let block = translator
+            .engine
+            .block(&mut core, &mut out, key)
+            .expect("the block at the entry translates");
+        let entry = translator.engine.arena.at(stubs.entry);
+        // The first entry chains the back edge; the second runs the loop to its partial exit.
+        let end = translator
+            .engine
+            .enter(&mut core, &mut out, At::new(entry, block, 0));
+        assert_eq!((end, translator.engine.stats.patches), (None, 1));
+        let unpatched = translator.engine.arena.code().to_vec();
+        let version = translator.engine.arena.next();
+        let end = translator
+            .engine
+            .enter(&mut core, &mut out, At::new(entry, block, 0));
+        assert_eq!((end, translator.engine.stats.patches), (None, 2));
+        let (base, patched) = (translator.engine.arena.base(), translator.engine.arena.code());
+        let start = block - base;
+        let js = start
+            + unpatched[start..start + 16]
+                .windows(2)
+                .position(|w| w == [0x0F, 0x88])
+                .expect("the block starts with its check");
+        assert_eq!(patched[js..js + 6], unpatched[js..js + 6]);
+        let rel = |code: &[u8], at: usize| {
+            let bytes = code[at..at + 4].try_into().expect("four bytes");
+            isize::try_from(i32::from_le_bytes(bytes)).expect("an i32 fits an isize")
+        };
+        let after = translator.engine.stack.context().patch - base;
+        let site = after - 5;
+        assert_eq!((js + 6).checked_add_signed(rel(patched, js + 2)), Some(site));
+        assert_eq!(unpatched[site..after], [0x0F, 0x1F, 0x44, 0x00, 0x00]);
+        assert_eq!(patched[site], 0xE9);
+        assert_eq!(
+            after
+                .checked_add_signed(rel(patched, site + 1))
+                .map(|to| base + to),
+            Some(version)
+        );
+    }
+
     #[test]
     fn a_stop_inside_a_block_writes_no_code_once_the_block_has_its_version() {
         // ADDS r0, #1, a cycle; B back to it, 2: the deadline falls between them. The first stop there compiles the
