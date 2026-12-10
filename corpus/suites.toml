@@ -5,6 +5,10 @@
 #   expected_failures = [{ name = "<test>", reason = "<why it cannot build>" }]
 # No suite lists one today.
 
+# Read by connections' feature 1: kernel, drivers/timer, drivers/serial/uart_stm32.c, drivers/adc,
+# drivers/clock_control, drivers/interrupt_controller, drivers/gpio/gpio_stm32.c, drivers/entropy/entropy_stm32.c,
+# drivers/spi/spi_context.h, arch/arm/core/cortex_m, include/zephyr/arch/arm, include/zephyr/drivers/timer, subsys/pm,
+# soc/st/stm32, dts/arm/st/u5, boards/st/b_u585i_iot02a, samples/drivers/adc.
 [[suite]]
 name = "zephyr"
 repo = "https://github.com/zephyrproject-rtos/zephyr"
@@ -13,6 +17,8 @@ commit = "dccb09599635bdff17633fa7e9dab014b91dce90"
 board = "b_u585i_iot02a"
 uses = ["samples/hello_world", "tests/arch/arm/*", "tests/kernel/*", "tests/drivers/*"]
 
+# Read by connections' feature 1: embassy-executor/src/platform, embassy-stm32/src, embassy-stm32/build.rs,
+# embassy-time/src, embassy-time-driver, embassy-time-queue-utils, embassy-mcxa/src.
 [[suite]]
 name = "embassy"
 repo = "https://github.com/embassy-rs/embassy"
@@ -28,6 +34,7 @@ ref = "v6.4.0"
 commit = "af1b110e46a1720349f6f125e386e126767699bd"
 uses = ["CMSIS/CoreValidation"]
 
+# Read by connections' feature 1: Drivers/STM32U5xx_HAL_Driver, Projects/NUCLEO-U575ZI-Q.
 [[suite]]
 name = "stm32cubeu5"
 repo = "https://github.com/STMicroelectronics/STM32CubeU5"
@@ -38,7 +45,9 @@ uses = ["Projects/B-U585I-IOT02A"]
 # Source-only suites (`kind = "source"`): projects only read, by feature 1 of the memory-access milestone
 # (specs/planned/memory-access/firmware-profile.md, "The projects"). Fetched at the pinned commit, shallow, with the
 # `submodules` listed; nothing is built. Zephyr, Embassy and STM32CubeU5 are read from their suites above.
-# `uses`: the subsystems the note's row names.
+# `uses`: the subsystems the note's row names, then on a line of their own those that feature 1 of the connections
+# milestone read beyond them (specs/planned/connections/signal-profile.md, "The projects"). The subsystems it read in
+# Zephyr, Embassy, and STM32CubeU5 are in each suite's comment above, since their `uses` names what the corpus builds.
 
 [[suite]]
 name = "freertos-kernel"
@@ -46,7 +55,9 @@ kind = "source"
 repo = "https://github.com/FreeRTOS/FreeRTOS-Kernel"
 ref = "V11.3.3"
 commit = "89592801dd8b73329a7583719b7e3567b50910e5"
-uses = ["queue.c", "stream_buffer.c", "list.c", "portable/MemMang"]
+uses = ["queue.c", "stream_buffer.c", "list.c", "portable/MemMang",
+    "tasks.c", "timers.c", "include/FreeRTOS.h", "portable/GCC/ARM_CM33_NTZ"
+]
 
 [[suite]]
 name = "threadx"
@@ -54,7 +65,9 @@ kind = "source"
 repo = "https://github.com/eclipse-threadx/threadx"
 ref = "v6.5.2.202603b_rel"
 commit = "b2868c3d2849aab95d04cedcf8885d3f81798c86"
-uses = ["common/src/tx_block_*", "common/src/tx_byte_*", "common/src/tx_queue_*"]
+uses = ["common/src/tx_block_*", "common/src/tx_byte_*", "common/src/tx_queue_*",
+    "ports/cortex_m33/gnu", "common/inc/tx_api.h", "utility/low_power"
+]
 
 [[suite]]
 name = "nuttx"
@@ -62,7 +75,11 @@ kind = "source"
 repo = "https://github.com/apache/nuttx"
 ref = "nuttx-13.1.0"
 commit = "2b5c0de5e933281c209f954a63b99cf10c132346"
-uses = ["fs", "drivers"]
+uses = ["fs", "drivers",
+    "arch/arm/src/stm32u5", "arch/arm/src/common/stm32", "arch/arm/src/armv8-m", "arch/arm/include/armv8-m",
+    "sched/sched", "sched/wdog", "sched/clock", "sched/Kconfig", "boards/arm/stm32u5/b-u585i-iot02a",
+    "boards/arm/common/stm32"
+]
 
 [[suite]]
 name = "mcuxsdk-core"
@@ -78,7 +95,9 @@ kind = "source"
 repo = "https://github.com/NordicSemiconductor/nrfx"
 ref = "v4.7.1"
 commit = "5822caf07442042310103c391dd91cbcaaaa1beb"
-uses = ["drivers"]
+uses = ["drivers",
+    "hal", "helpers"
+]
 
 [[suite]]
 name = "pico-sdk"
@@ -86,7 +105,10 @@ kind = "source"
 repo = "https://github.com/raspberrypi/pico-sdk"
 ref = "2.3.1"
 commit = "079c6f39023649b154152db30f1d781e884879bc"
-uses = ["src/rp2_common/hardware_*"]
+uses = ["src/rp2_common/hardware_*",
+    "src/common/pico_time", "src/common/pico_sync", "src/rp2_common/pico_multicore",
+    "src/rp2_common/pico_runtime_init", "src/rp2_common/pico_flash", "src/rp2_common/pico_clib_interface"
+]
 
 [[suite]]
 name = "esp-idf"
@@ -94,7 +116,10 @@ kind = "source"
 repo = "https://github.com/espressif/esp-idf"
 ref = "v6.1.1"
 commit = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
-uses = ["components/hal", "components/esp_hw_support"]
+uses = ["components/hal", "components/esp_hw_support",
+    "components/esp_pm", "components/esp_driver_uart", "components/esp_adc", "components/esp_timer",
+    "components/freertos", "examples/peripherals"
+]
 
 [[suite]]
 name = "mspm0-sdk"
@@ -102,7 +127,9 @@ kind = "source"
 repo = "https://github.com/TexasInstruments/mspm0-sdk"
 ref = "mspm0_sdk_2_11_00_07"
 commit = "e6793f41ce464fe78f03f100e715d5e30b43f25a"
-uses = ["source/ti/driverlib"]
+uses = ["source/ti/driverlib",
+    "examples/nortos/LP_MSPM0G3507/driverlib", "source/ti/comm_modules"
+]
 
 [[suite]]
 name = "lwip"
@@ -110,7 +137,10 @@ kind = "source"
 repo = "https://git.savannah.nongnu.org/git/lwip.git"
 ref = "STABLE-2_2_1_RELEASE"
 commit = "77dcd25a72509eb83f72b033d219b1d40cd8eb95"
-uses = ["src/core/pbuf.c", "src/core/inet_chksum.c", "src/core/memp.c", "src/core/mem.c"]
+uses = ["src/core/pbuf.c", "src/core/inet_chksum.c", "src/core/memp.c", "src/core/mem.c",
+    "src/core/timeouts.c", "src/api/tcpip.c", "src/core/tcp.c", "src/core/ipv4/etharp.c", "src/include/lwip",
+    "contrib/ports/freertos", "contrib/examples/ethernetif", "contrib/examples/example_app"
+]
 
 [[suite]]
 name = "tinyusb"
@@ -118,7 +148,10 @@ kind = "source"
 repo = "https://github.com/hathach/tinyusb"
 ref = "0.21.0"
 commit = "dae3f9a366bfcddbf9dcf1b48d7500286a849539"
-uses = ["src/common/tusb_fifo.c", "src/device"]
+uses = ["src/common/tusb_fifo.c", "src/device",
+    "src/portable/synopsys/dwc2", "src/portable/st/stm32_fsdev", "src/osal", "src/class/cdc", "src/class/audio",
+    "examples/device/cdc_msc", "hw/mcu/dialog/da1469x/src"
+]
 
 [[suite]]
 name = "mbedtls"
@@ -126,7 +159,9 @@ kind = "source"
 repo = "https://github.com/Mbed-TLS/mbedtls"
 ref = "v4.3.0"
 commit = "eafb4a72592addfd5ba1326caad2f3e9adef49ad"
-uses = ["library/ssl_msg.c", "tf-psa-crypto/drivers/builtin/src"]
+uses = ["library/ssl_msg.c", "tf-psa-crypto/drivers/builtin/src",
+    "library/timing.c", "include/mbedtls"
+]
 submodules = ["tf-psa-crypto"]
 
 [[suite]]
@@ -135,7 +170,10 @@ kind = "source"
 repo = "https://github.com/apache/mynewt-nimble"
 ref = "nimble_1_10_0_tag"
 commit = "a7a156f28954819e158b62dd613008f22f9cf73b"
-uses = ["nimble/host", "nimble/controller", "porting/nimble/src/os_mbuf.c"]
+uses = ["nimble/host", "nimble/controller", "porting/nimble/src/os_mbuf.c",
+    "nimble/drivers/nrf5x", "porting/nimble/src/hal_timer.c", "porting/npl/freertos", "porting/npl/riot",
+    "babblesim/hw"
+]
 
 [[suite]]
 name = "openthread"
@@ -143,7 +181,10 @@ kind = "source"
 repo = "https://github.com/openthread/openthread"
 ref = "v2026.12.0"
 commit = "bc967cb5ef3f9a5cc880d2327b1c7a222768bb99"
-uses = ["src/core/common/message.cpp", "src/core/mac"]
+uses = ["src/core/common/message.cpp", "src/core/mac",
+    "src/core/common/timer.cpp", "src/core/common/time_ticker.cpp", "src/core/thread", "src/core/config",
+    "include/openthread/platform", "examples/apps/cli", "examples/platforms/simulation"
+]
 
 [[suite]]
 name = "fatfs"
@@ -151,7 +192,9 @@ kind = "source"
 repo = "https://github.com/STMicroelectronics/stm32-mw-fatfs"
 ref = "r0.16_stm32cube_20261120"
 commit = "620520d23f72b49503f7cd030a14197a3598a36a"
-uses = ["source/ff.c"]
+uses = ["source/ff.c",
+    "source/drivers/sd", "source/drivers/template", "source/ffconf_template.h"
+]
 
 [[suite]]
 name = "littlefs"
@@ -207,7 +250,9 @@ kind = "source"
 repo = "https://github.com/lvgl/lvgl"
 ref = "v9.6.0"
 commit = "80ca777e37a2b176770726a02e07a6fb79ef0b39"
-uses = ["src/draw/sw", "src/display"]
+uses = ["src/draw/sw", "src/display",
+    "src/misc", "src/tick", "src/core", "src/indev", "src/drivers", "Kconfig"
+]
 
 [[suite]]
 name = "mcuboot"
@@ -215,7 +260,9 @@ kind = "source"
 repo = "https://github.com/mcu-tools/mcuboot"
 ref = "v2.5.0"
 commit = "725d63c9d5bc1bb572d802e7a768daf504186daf"
-uses = ["boot/bootutil"]
+uses = ["boot/bootutil",
+    "boot/boot_serial", "boot/zephyr"
+]
 
 [[suite]]
 name = "px4"
@@ -223,7 +270,10 @@ kind = "source"
 repo = "https://github.com/PX4/PX4-Autopilot"
 ref = "v1.18.0"
 commit = "935addf1d6bec6e955b155494a52e7eb4b750eb3"
-uses = ["src/drivers", "platforms/common/uORB", "src/modules/ekf2"]
+uses = ["src/drivers", "platforms/common/uORB", "src/modules/ekf2",
+    "platforms/nuttx/src/px4/stm/stm32_common", "platforms/common/px4_work_queue", "src/modules/mavlink",
+    "src/lib/rc", "src/lib/mixer_module", "src/lib/drivers/gyroscope", "src/modules/sensors", "boards/px4/fmu-v6x"
+]
 
 [[suite]]
 name = "ardupilot"
@@ -231,7 +281,10 @@ kind = "source"
 repo = "https://github.com/ArduPilot/ardupilot"
 ref = "Copter-4.7.3"
 commit = "d9c5097c3d8333435712ffed86bca8ce00c4bb46"
-uses = ["libraries/AP_InertialSensor", "libraries/AP_NavEKF3", "libraries/AP_HAL_ChibiOS"]
+uses = ["libraries/AP_InertialSensor", "libraries/AP_NavEKF3", "libraries/AP_HAL_ChibiOS",
+    "libraries/AP_Scheduler", "libraries/SRV_Channel", "libraries/AP_RCProtocol", "libraries/AP_GPS",
+    "libraries/AP_SerialManager"
+]
 
 [[suite]]
 name = "tf-m"
@@ -239,7 +292,9 @@ kind = "source"
 repo = "https://git.trustedfirmware.org/TF-M/trusted-firmware-m.git"
 ref = "TF-Mv2.3.1"
 commit = "0b40d7806136baadf489febf8e2f91bf87aca63d"
-uses = ["secure_fw/spm", "secure_fw/partitions"]
+uses = ["secure_fw/spm", "secure_fw/partitions",
+    "platform/ext/common", "platform/ext/target/stm", "platform/ext/target/arm/mps2"
+]
 
 [[suite]]
 name = "micropython"
@@ -247,7 +302,9 @@ kind = "source"
 repo = "https://github.com/micropython/micropython"
 ref = "v1.29.0"
 commit = "0fd6c573ea815774668bbb16b8e197c8822368b2"
-uses = ["py/gc.c", "py/vm.c", "py/obj.c"]
+uses = ["py/gc.c", "py/vm.c", "py/obj.c",
+    "ports/stm32", "shared/runtime", "ports/alif", "ports/rp2", "ports/mimxrt", "ports/samd", "ports/nrf"
+]
 
 [[suite]]
 name = "zmk"
@@ -255,4 +312,6 @@ kind = "source"
 repo = "https://github.com/zmkfirmware/zmk"
 ref = "v0.3.0"
 commit = "edf5c0814fd3ea202e43aad2d68fd32e882a518c"
-uses = ["app/module/drivers/kscan", "app/src/matrix_transform.c", "app/src/hid.c"]
+uses = ["app/module/drivers/kscan", "app/src/matrix_transform.c", "app/src/hid.c",
+    "app/module/dts/bindings/kscan", "app/src/activity.c", "app/Kconfig"
+]

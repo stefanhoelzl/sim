@@ -39,12 +39,12 @@ exceptions milestone.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([Benchmarks](#the-study)) | | open |
+| 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
 | 2 | The kernels as firmware on the competitors: bench models of their own on QEMU, Renode, and Unicorn where each can host them, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | open |
 | 3 | Exact clocks in `sim::time`: a rational period, an anchor, gating, dividers on a source's grid, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s start an edge of the anchored clock, with the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` listed as crate interfaces (backlog `A-clock-definitions`) | exceptions | open |
 | 4 | `Signal<T>` and the wiring: the waveform trait, the level and clock forms and those the kernels use, a revision, the sample before an edge, the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
 | 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a wake per revision against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
-| 6 | `SignalDecoder<F, T>`: the decoders the kernels use, static on the wiring or run-time on a consumer's input | 5 | open |
+| 6 | `SignalDecoder<F, T>`: the run-time decoders the kernels use on a consumer's input (`sigbench`'s serial kernel); no static decoder, which no kernel uses | 5 | open |
 | 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5, 6 | open |
 
 ## Benchmarks
@@ -99,6 +99,9 @@ other; `Budget`'s start an edge of the anchored clock; only what the kernels use
 
 ## Files
 - [concept.md](concept.md): the milestone's concept and its decisions
+- [signal-profile.md](signal-profile.md): feature 1's design note, the signal patterns of open firmware
+- [signal-report.md](signal-report.md) and [study/](study/): feature 1's report, its patterns, kernels, and decisions,
+  and the readers' notes per kind of project
 
 ## Decisions
 The concept's are in [concept.md](concept.md#decisions). The human's, 2026-12-09:
