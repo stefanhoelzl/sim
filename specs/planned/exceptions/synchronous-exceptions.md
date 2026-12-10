@@ -27,7 +27,7 @@ the common path. Done when:
   and the runs that enter a stepping version at a return's pc;
 - the 55 benchmarks' windows don't rise past 2 %, and `./x gate` passes.
 
-Out: a fault while stacking or unstacking, its derived exception, and the stack-limit check (STKOF), which feature 4
+Out: a fault while stacking or unstacking, its derived exception, and the stack-limit check (STKOF), which feature 5
 builds (the human, 2026-12-09); until then such a fault stops the core with the interim `Stop::Derived`. Also out:
 interrupts, the NVIC, SysTick, the SCB's registers, and PendSV ([Later](README.md#later-nvic-systick-and-interrupt-lines));
 the FPU's lazy stacking (the core has no FPU); tail-chaining and late arrival, which only asynchronous exceptions need;
@@ -66,7 +66,7 @@ the FPU's lazy stacking (the core has no FPU); tail-chaining and late arrival, w
   `ExceptionTaken` [§E2.1.122]: LR = EXC_RETURN, the vector read as a data load at VTOR + 4n [§E2.1.426]
   (`A-vector-table-data-read`), `ActivateException` [§E2.1.16], the syndrome bit, the exclusive monitor cleared, the
   event register set, EPSR.T from the vector's bit 0, the jump to the handler through the indirect table. A store or the
-  vector's load that faults sets `Stop::Derived` and stops the core, until feature 4. UNKNOWN registers keep their old
+  vector's load that faults sets `Stop::Derived` and stops the core, until feature 5. UNKNOWN registers keep their old
   values.
 - **The return:** `BXWritePC` and `BranchReturn` test the prefix 0xFF before the T bit [§E2.1.33-34 p.1937], so BX, POP,
   LDM, and LDR into the pc, whose `Interworking::Bx` path (control.rs:32, memory.rs:279, :1608) writes EPSR.T from bit 0
@@ -75,7 +75,7 @@ the FPU's lazy stacking (the core has no FPU); tail-chaining and late arrival, w
   `FetchInstr` fetches before it tests T [§E2.1.137 p.1981]. The return block, at each EXC_RETURN value: in Thread mode
   that fetch's fault [§B3.22 p.118]; else `ExceptionReturn` [§E2.1.121], `ValidateExceptionReturn` with INVPC
   [§E2.1.420], `DeActivate` [§E2.1.91], `PopStack` [§E2.1.330], the jump back through the indirect table; a load that
-  faults while unstacking sets `Stop::Derived`, until feature 4. EXC_RETURN values without the Security Extension:
+  faults while unstacking sets `Stop::Derived`, until feature 5. EXC_RETURN values without the Security Extension:
   0xFFFF_FFB0, B8, BC ([tzen0.md](../../hardware/cortex-m33/ref/tzen0.md), read on the board).
 - **The return address:** the next instruction for SVC, also escalated, with ITSTATE advanced (emitter.rs:597-603); the
   faulting one for every other exception, with ITSTATE as it was (:606-613) [§B3.18 p.105].
@@ -98,14 +98,14 @@ As the README's "Oracle tests" section agreed, as drafts the human agrees:
 
 ## Mechanisms
 Adds the exception and return blocks and their keys, the patchable exception exit, `ret`, the rare-path call form, the
-exception state's fields, the two cost classes, and the interim `Stop::Derived`, which feature 4 deletes. Replaces and
+exception state's fields, the two cost classes, and the interim `Stop::Derived`, which feature 5 deletes. Replaces and
 deletes: `Stop::Exception` and `execution`'s arm for a raised exception; `Translate::breakpoint`, `Raise::Breakpoint`, and
 `ExitReason::Breakpoint` (feature 1's interim); the raise exit's end of the run; the harness's `exception()` mapping on
 `Stop::Exception`. The `exception` field stays as the cause the exception block reads.
 
 ## Public API
 - Agreed word for word (the human, 2026-12-09). `sim_isa_armv8m::Stop` is `{ Halted, Lockup, Derived }`, `Derived` until
-  feature 4, as the README's "Public API" has it
+  feature 5, as the README's "Public API" has it
   without `Exception`.
 - `CostClass` gains `ExceptionEntry` and `ExceptionReturn` (the human, 2026-12-09).
 - `sim_isa_armv8m::Exception`, `Syndrome`, and `StatusRegister` become crate-private, the tests reaching them through the
@@ -134,7 +134,7 @@ exit; `BlockOut` gains the rare-path call form; `Layout` the helper's address.
 ## Risks
 - The cost classes are the M4's until a capture.
 - The ISA vectors' harness change is an oracle change; the board's results, the kinds, stay unchanged.
-- A fault while stacking stops the core until feature 4.
+- A fault while stacking stops the core until feature 5.
 
 ## Changes by the author
 - `sim` and `dynasmrt` build at opt-level 1 in the test and coverage builds, beside sim-engine's and sim-isa-armv8m's
@@ -160,7 +160,7 @@ The departures the diff read accepted (2026-12-09), recorded here:
 
 ## Changes after the design read
 The design read's sixteen findings (2026-12-09), folded in, and the human's answers: two cost classes, 12 and 10, cited;
-the derived exceptions and the stack-limit check split into feature 4; `Exception`, `Syndrome`, and `StatusRegister`
+the derived exceptions and the stack-limit check split into feature 4 (now 5); `Exception`, `Syndrome`, and `StatusRegister`
 crate-private. The others: the prefix tested before T; the branches without interworking take the fetch fault; `ret` and
 the patchable exception exit; the rare path's signature, safety, and memcheck; the harness's table, its rules, and
 DEBUGEVT; the drafts of `Stop::Exception`'s sites; a return into an IT block by a real exit; the blocks' stepping

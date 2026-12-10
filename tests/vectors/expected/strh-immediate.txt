@@ -465,6 +465,18 @@ T3 it-run-4|1 1|xpsr=dd057800 w=20019a59:fdff
 T3 it-skip-4|0 1|xpsr=bd048000
 T3 it-undefined-run-1|0 0|!undef_instr
 T3 it-undefined-skip-1|0 1|xpsr=410d0000
+T3 limit-at-msp|0 0|r13=2001b8b8 msp=2001b8b8 w=2001b8b8:9d3a
+T3 limit-at-psp|0 0|r13=2001b9fc psp=2001b9fc w=2001b9fc:9d3a
+T3 limit-at-same|0 0|r13=2001b8b8 psp=2001b8b8 w=2001b8b8:9d3a
+T3 limit-above-msp|0 0|!stack_overflow
+T3 limit-above-psp|0 0|!stack_overflow
+T3 limit-above-same|0 0|!stack_overflow
+T3 limit-between-msp|0 0|r13=2001b8b8 msp=2001b8b8 w=2001b8b8:9d3a
+T3 limit-between-psp|0 0|r13=2001b9fc psp=2001b9fc w=2001b9fc:9d3a
+T3 limit-between-same|0 0|r13=2001b8b8 psp=2001b8b8 w=2001b8b8:9d3a
+T3 limit-both-msp|0 0|!stack_overflow
+T3 limit-both-psp|0 0|!stack_overflow
+T3 limit-both-same|0 0|!stack_overflow
 T3 unpredictable-Rt-sp|0 0|!undef_instr
 T3 unpredictable-Rt-sp-it|0 0|xpsr=41000000
 T3 unpredictable-Rt-pc|0 0|!undef_instr

@@ -112,6 +112,30 @@ Conventions: README.md.
 - Instruction faulting with STKOF: no accesses below the limit; accesses above are IMPLEMENTATION
   DEFINED [DDI0553 rB.z §B3.21 p.117]. M33 note on SP-limit checking [100230 r1p0-08 §C.6 p.123].
 - Regression area: STKOF (Renode, testing.md).
+- On the board, the limit column's rows (`limit-<level>-<stack>` of tests/vectors/expected/, levels as in
+  tests/vectors/README.md "The limit column") [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, `./x vectors record
+  --verify`]:
+  - A writeback increment is checked against the final value, not min(old, new) (capture-queue item 23): with
+    old < limit <= new, STR (immediate) T4, STRB and STRH (immediate) T3, LDRB and LDRH (immediate) T3, LDRSB and
+    LDRSH (immediate) T2, LDRD (immediate) T1, and STM T2 complete with SP the value written (rows
+    `limit-between-msp`, `-psp`, `-same` of str-immediate.txt, strb-immediate.txt, strh-immediate.txt,
+    ldrb-immediate.txt, ldrh-immediate.txt, ldrsb-immediate.txt, ldrsh-immediate.txt, ldrd-immediate.txt,
+    stm-stmia-stmea.txt), as `RSPCheck` checks the value written [DDI0553 rB.z §E2.1.356 p.2067]; a limit above it
+    raises STKOF (their `limit-above-*` rows).
+  - LDM with SP as base and writeback (LDM T2 `e8bd 5555`, POP T3 `bcff`) raises STKOF on every row whose limit lies
+    above SP before, the `limit-at-*` rows too, where the final value equals the limit and passes (rows `T2` and
+    `T3 limit-*` of ldm-ldmia-ldmfd.txt). That fits the IMPLEMENTATION DEFINED "SPLIM exception on invalid memory
+    access" as TRUE: with `n == 13 && wback`, the check is `ViolatesSPLim(LookUpSP(), address)` with address R[n],
+    SP before, and raises the UsageFault before any load [DDI0553 rB.z §C2.4.76 p.662 lines 4-18].
+  - LDR with SP as destination isn't checked: LDR (immediate) T3 and T4, LDR (literal) T2, and LDR (register) T2
+    complete with SP the value loaded, below the limit (rows `limit-above-*` of ldr-immediate.txt, ldr-literal.txt, and
+    ldr-register.txt), one of the choices [DDI0553 rB.z §B3.21 p.116] permits, where a writeback of SP above its limit
+    raises STKOF (str-immediate.txt T4 and strb-immediate.txt T3 `limit-above-*`). An LDRT with Rt 13 is UNPREDICTABLE
+    [DDI0553 rB.z §C2.4.102 p.712].
+  - MSR to MSP and PSP isn't checked (rows `T1 limit-above-*` of msr-register.txt complete with the stack pointer
+    written below its limit), nor MSR to MSPLIM and PSPLIM (rows `T1 080` and `T1 08d`, `T1 093` and `T1 09e` of
+    msr-register.txt write a limit above the stack pointer and complete), as the pseudocode's `skipLimitCheck` says
+    [DDI0553 rB.z §C2.4.126 p.762].
 
 ## 8. IT state and interrupt-continuable instructions
 - ITSTATE lives in EPSR.IT; `ITAdvance`, `InITBlock`, `LastInITBlock`, `SetITSTATEAndCommit`

@@ -194,6 +194,29 @@ wide_registers!(
     Target,
 );
 
+/// An address base the instruction doesn't write, of 4 bits, never the pc.
+///
+/// Its encoding SEEs 1111 (`Rn: BaseNotPc[4] != 0b1111`): the decode tables give those words to another encoding, so
+/// its register is R0 to R14, a [`RegNotPc`] without a check (a word of its SEE, which the tables don't give it, reads
+/// as R0). Its kind is [`FieldKind::Base`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BaseNotPc(RegNotPc);
+
+impl Field<Armv8m, 4> for BaseNotPc {
+    const KIND: FieldKind = FieldKind::Base;
+
+    fn from_bits(bits: u32) -> Self {
+        Self(RegNotPc::new(bits).unwrap_or_default())
+    }
+}
+
+impl BaseNotPc {
+    /// The register.
+    pub(crate) const fn reg(self) -> RegNotPc {
+        self.0
+    }
+}
+
 /// A destination register that may be the pc: the register, 0 for the pc, and whether it is the pc. An operation
 /// writes the register only where it isn't the pc.
 pub(crate) trait Destination: Register {

@@ -6,7 +6,7 @@
 //! on its own route.
 
 use crate::Error;
-use crate::board::{Board, Got, Owned, outcome, record_of};
+use crate::board::{Board, Got, Owned, Step, outcome, record_of};
 use fw_host::hardware_test::swd::Target;
 use sim_vectors_format::{
     Exception, Input, InputFile, Outcome, Recorded, ResultFile, is_bkpt, is_executed_wfi, near_sp,
@@ -34,7 +34,7 @@ struct Runs {
 }
 
 impl<T: Target> Board<'_, T> {
-    /// The runs `idx` of `inputs` on `mode` (the careful path for those in `careful`), each with its masks.
+    /// The runs `idx` of `inputs` on `mode` (the careful path for those in `careful`), each with its masks and its limits.
     fn runs(
         &mut self,
         inputs: &[Input],
@@ -47,8 +47,15 @@ impl<T: Target> Board<'_, T> {
             .iter()
             .map(|&j| record_of(&inputs[j], masks(&inputs[j], r.masked)))
             .collect();
-        let c: Vec<bool> = r.idx.iter().map(|&j| careful(j)).collect();
-        self.batch(&records, mode, 0, &c)
+        let steps: Vec<Step> = r
+            .idx
+            .iter()
+            .map(|&j| Step {
+                careful: careful(j),
+                limits: (inputs[j].state.msplim, inputs[j].state.psplim),
+            })
+            .collect();
+        self.batch(&records, mode, 0, &steps)
     }
 
     /// The unmasked or masked (`masked`) runs of `idx`: each on its route, a redo or a lost one again on the careful

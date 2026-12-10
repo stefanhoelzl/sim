@@ -3,7 +3,7 @@
 //! gives.
 
 use super::*;
-use crate::board::{Got, Owned, Seen};
+use crate::board::{Got, Owned, Seen, Step};
 use crate::debug::{AIRCR, DBGMCU_IDCODE, DCRDR, DCRSR, DEMCR, DHCSR, FLASH_OPTR, ICSR, reg};
 use sim_vectors_format::{Expected, Input, Insn, Recorded, ResultFile, layout};
 use std::cell::RefCell;
@@ -464,20 +464,35 @@ fn image() -> Image {
     }
 }
 
-/// Inputs of `lines` (`<id>|<insn>|<regs>|<special>|<memory>|<monitor>`, the regs with R13 and the pc filled in).
+/// The keys of the special registers, in the order of a line's `special` numbers.
+const SPECIAL: [&str; 7] = [
+    "xpsr",
+    "msp",
+    "psp",
+    "primask",
+    "faultmask",
+    "basepri",
+    "control",
+];
+
+/// Inputs of `lines` (an id, an instruction, the special registers, and the monitor each; R0 to R12 1 to 13, R14 14,
+/// R13 the stack pointer CONTROL selects, the pc `0x2000_8000`, the memory 0).
 fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
     let mut text = String::from("I|TEST|armv8m.main+dsp\n");
     for (id, insn, special, monitor) in lines {
-        let control = special.split(' ').nth(6).unwrap_or("0");
-        let sp = if u32::from_str_radix(control, 16).expect("the control field is hex") & 2 != 0 {
-            "2001b984"
-        } else {
-            "2001b840"
-        };
-        let _ = writeln!(
-            text,
-            "{id}|{insn}|1 2 3 4 5 6 7 8 9 a b c d {sp} e 20008000|{special}|w0|{monitor}"
-        );
+        let (encoding, row) = id.split_once(' ').expect("an id is an encoding and a row");
+        let _ = write!(text, "enc={encoding},i={row},insn={insn}");
+        for r in 0..13 {
+            let _ = write!(text, ",r{r}={:x}", r + 1);
+        }
+        let _ = write!(text, ",r14=e,r15=20008000");
+        for (k, v) in SPECIAL.iter().zip(special.split(' ')) {
+            let _ = write!(text, ",{k}={v}");
+        }
+        if !monitor.is_empty() {
+            let _ = write!(text, ",mon={monitor}");
+        }
+        text.push('\n');
     }
     InputFile::parse(&text).expect("the inputs parse")
 }
@@ -589,7 +604,7 @@ fn a_bkpt_runs_on_its_own_route() {
     let rec = record_of(&i.inputs[0], (0, 0));
     let resets = b.counts.resets;
     assert_eq!(
-        b.batch(&[rec], Mode::Bkpt, BKPT_IN_HARDFAULT, &[false])
+        b.batch(&[rec], Mode::Bkpt, BKPT_IN_HARDFAULT, &[Step::default()])
             .expect("the batch runs"),
         [Got::Lockup]
     );
@@ -865,7 +880,12 @@ impl Fake {
         } else {
             sp_of(&self.record(self.i))
         };
-        self.dcrdr = if v & 0x7F == reg::SP { sp } else { 0 };
+        // SP the case's, another register what the debugger wrote last.
+        self.dcrdr = if v & 0x7F == reg::SP {
+            sp
+        } else {
+            self.regs.get(&(v & 0x7F)).copied().unwrap_or(0)
+        };
     }
 
     /// A write of `v` to `AIRCR`: with its key and `SYSRESETREQ`, a reset [DDI0553 rB.z §D1.2.3 p.1458], caught where
@@ -1064,7 +1084,7 @@ fn a_port_error_in_the_release_fails_it() {
 /// A port error at the self-test's end, in the BKPT inside the `HardFault` handler or the reset after it, fails it.
 #[test]
 fn a_port_error_in_the_selftests_bkpt_fails_it() {
-    let inputs = "I|TEST|armv8m.main+dsp\nT1 000|be00|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 0 0 0 0|w0|\n";
+    let inputs = "I|TEST|armv8m.main+dsp\nenc=T1,i=000,insn=be00,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,r14=0,r15=20008000,xpsr=1000000\n";
     let expected = "E|TEST|stm32u575\nT1 000|0 0|!bkpt\n";
     let mut fake = Fake::new(Rc::new(bkpt_or_adds));
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
@@ -1096,7 +1116,7 @@ fn a_selftest_of_other_files_says_why_it_fails() {
         .expect_err("unknown inputs are an error")
         .to_string();
     assert!(e.starts_with("runner image: self-test inputs"), "{e}");
-    let inputs = "I|TEST|armv8m.main+dsp\nT1 000|3001|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 0 0 0 0|w0|\n";
+    let inputs = "I|TEST|armv8m.main+dsp\nenc=T1,i=000,insn=3001,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,r14=0,r15=20008000,xpsr=1000000\n";
     let e = selftest_of(&mut b, inputs, "nope")
         .expect_err("an unknown expectation is an error")
         .to_string();
@@ -1540,6 +1560,12 @@ fn reg_write(regsel: u32, v: u32) -> [(u32, u32); 2] {
     [(DCRDR, v), (DCRSR, REGWNR | regsel)]
 }
 
+/// The debugger's part of a careful halting run, the limits 0.
+const CAREFUL: Step = Step {
+    careful: true,
+    limits: (0, 0),
+};
+
 /// The debug-register words the fake saw, without when.
 fn words_of(log: &RefCell<Vec<(u32, u32, Since)>>) -> Vec<(u32, u32)> {
     log.borrow().iter().map(|&(a, v, _)| (a, v)).collect()
@@ -1551,8 +1577,8 @@ fn words_of(log: &RefCell<Vec<(u32, u32, Since)>>) -> Vec<(u32, u32)> {
 /// changed only while halted [DDI0553 rB.z §D1.2.39 p.1536]; the registers by `DCRDR` and `DCRSR` (REGSEL 0x0F the
 /// pc, 0x10 the xPSR with `EPSR.T` set, 0x14 CONTROL to PRIMASK, 0x0D SP, 0x1E and 0x1F the stack limits)
 /// [DDI0553 rB.z §D1.2.34 p.1514-1516]; the NMI pended by `ICSR.PENDNMISET` [DDI0553 rB.z §D1.2.126 p.1675]. The
-/// reset never runs the flash image; a halting run steps, a careful one reads SP and clears the limits, a batch
-/// with halting debug off ends at a halt.
+/// reset never runs the flash image; a halting run writes the case's limits other than 0, steps, reads the limits,
+/// and clears those other than 0, a careful one reads SP too, a batch with halting debug off ends at a halt.
 #[test]
 fn the_debugger_writes_the_armv8m_words() {
     let i = inputs(&[("T1 000", "3001", PLAIN, ""), ("T1 001", "3002", PLAIN, "")]);
@@ -1564,11 +1590,15 @@ fn the_debugger_writes_the_armv8m_words() {
     let mut fake = Fake::new(Rc::new(adds));
     let log = Rc::clone(&fake.debug_writes);
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
-    b.batch(&records[..1], Mode::Halting, 0, &[false])
+    let limited = Step {
+        careful: false,
+        limits: (0x2001_B000, 0x2001_B988),
+    };
+    b.batch(&records[..1], Mode::Halting, 0, &[limited])
         .expect("the batch runs");
-    b.batch(&records[..1], Mode::Halting, 0, &[true])
+    b.batch(&records[..1], Mode::Halting, 0, &[CAREFUL])
         .expect("the batch runs");
-    b.batch(&records, Mode::Monitor, 0, &[false, false])
+    b.batch(&records, Mode::Monitor, 0, &[Step::default(); 2])
         .expect("the batch runs");
     let counts = b.counts;
     b.release().expect("the board releases");
@@ -1580,8 +1610,6 @@ fn the_debugger_writes_the_armv8m_words() {
     ];
     let resume = (DHCSR, KEY | C_DEBUGEN | C_MASKINTS);
     let start = [reg_write(0x0F, 0x2003_0600), reg_write(0x10, T)].concat();
-    let step = (DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS);
-    let collect = [(ICSR, PENDNMISET), resume];
     let mut want = vec![
         (DHCSR, KEY | C_DEBUGEN | C_HALT),
         (DEMCR, VC_CORERESET),
@@ -1593,16 +1621,9 @@ fn the_debugger_writes_the_armv8m_words() {
     want.extend(reg_write(0x14, 0));
     want.extend(reg_write(0x0F, 0x2003_0500));
     want.push(resume);
-    // The plain halting run.
-    want.extend(&start);
-    want.extend([resume, step]);
-    want.extend(collect);
-    // The careful one: SP read, in the stack window.
-    want.extend(&start);
-    want.extend([resume, step, (DCRSR, 0x0D)]);
-    want.extend(reg_write(0x1E, 0));
-    want.extend(reg_write(0x1F, 0));
-    want.extend(collect);
+    // The plain halting run, then the careful one, which reads SP, in the stack window.
+    want.extend(halting_words(limited));
+    want.extend(halting_words(CAREFUL));
     // The batch with halting debug off.
     want.extend(&start);
     want.push((DHCSR, KEY));
@@ -1611,6 +1632,31 @@ fn the_debugger_writes_the_armv8m_words() {
     want.extend(halt);
     want.extend([(DEMCR, 0), (AIRCR, VECTKEY_SYSRESETREQ), (DHCSR, KEY)]);
     assert_eq!(words_of(&log), want);
+}
+
+/// The debugger's words of a halting run of `step` whose case the fake leaves its limits: the batch's start, the resume
+/// to the BKPT, the case's limits written where they aren't 0, the step, SP read on the careful path, the limits read and
+/// set to 0 where they aren't, and the NMI's collect.
+fn halting_words(step: Step) -> Vec<(u32, u32)> {
+    let resume = (DHCSR, KEY | C_DEBUGEN | C_MASKINTS);
+    let mut want = [reg_write(0x0F, 0x2003_0600), reg_write(0x10, T)].concat();
+    want.push(resume);
+    let limited = step.limits != (0, 0);
+    if limited {
+        want.extend(reg_write(0x1E, step.limits.0));
+        want.extend(reg_write(0x1F, step.limits.1));
+    }
+    want.push((DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS));
+    if step.careful {
+        want.push((DCRSR, 0x0D));
+    }
+    want.extend([(DCRSR, 0x1E), (DCRSR, 0x1F)]);
+    if limited {
+        want.extend(reg_write(0x1E, 0));
+        want.extend(reg_write(0x1F, 0));
+    }
+    want.extend([(ICSR, PENDNMISET), resume]);
+    want
 }
 
 /// A careful run whose SP is too near the data window's start for the 0x24 bytes under it goes to the mailbox: the
@@ -1625,7 +1671,7 @@ fn an_sp_too_near_the_windows_start_goes_to_the_mailbox() {
     let log = Rc::clone(&fake.debug_writes);
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let image = image();
-    b.batch(&[rec], Mode::Halting, 0, &[true])
+    b.batch(&[rec], Mode::Halting, 0, &[CAREFUL])
         .expect("the batch runs");
     drop(b);
     let w = words_of(&log);
@@ -1670,7 +1716,7 @@ fn a_batch_waits_for_its_runner() {
     let log = Rc::clone(&fake.debug_writes);
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let got = b
-        .batch(&records, Mode::Monitor, 0, &[false; 30])
+        .batch(&records, Mode::Monitor, 0, &[Step::default(); 30])
         .expect("the batch runs");
     assert!(matches!(got[29], Got::Lost(_)), "{:?}", got[29]);
     let log = log.borrow();
@@ -1687,7 +1733,7 @@ fn a_batch_waits_for_its_runner() {
     fake.slow = 3;
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
     let got = b
-        .batch(&records[..1], Mode::Monitor, 0, &[false])
+        .batch(&records[..1], Mode::Monitor, 0, &[Step::default()])
         .expect("the batch runs");
     assert!(
         matches!(got[..], [Got::Run(Owned::Final { .. }, _)]),
@@ -1753,6 +1799,7 @@ fn an_outcome_takes_the_masks_word_and_the_frames_bytes() {
     let frame = sp - 0x20;
     let seen = Seen {
         frame: Some((sp - 0x24, vec![0xEE; 0x24])),
+        limits: None,
     };
     let o = Owned::Final {
         frame,
@@ -1794,7 +1841,7 @@ fn an_images_segment_and_symbols_may_come_anywhere() {
 /// lockup isn't one.
 #[test]
 fn the_selftest_takes_the_outcome_its_masks_name() {
-    let text = "I|TEST|armv8m.main+dsp\nT1 000|3001|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20008000|1000000 2001b840 2001b984 1 1 0 0|w0|\n";
+    let text = "I|TEST|armv8m.main+dsp\nenc=T1,i=000,insn=3001,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,r14=0,r15=20008000,xpsr=1000000,primask=1,faultmask=1\n";
     let inputs = InputFile::parse(text).expect("the inputs parse");
     let mut fake = Fake::new(Rc::new(adds));
     let mut b = Board::open(&mut fake, image()).expect("the board opens");
@@ -1840,4 +1887,62 @@ fn a_halting_run_away_from_sp_reads_no_sp() {
     let w = words_of(&log);
     assert!(w.contains(&(DHCSR, KEY | C_DEBUGEN | C_STEP | C_MASKINTS)));
     assert!(!w.contains(&(DCRSR, 0x0D)), "{w:x?}");
+}
+
+/// A halting run's outcome has the limits the debugger read after its step, a run it didn't step the input's; a case
+/// with a limit takes the debugger's step, which writes the case's limits before the step and clears them after it.
+#[test]
+fn an_outcome_has_the_limits_the_debugger_read() {
+    let mut input = inputs(&[("T1 000", "3001", PLAIN, "")]).inputs.remove(0);
+    input.state.msplim = 0x2001_B000;
+    input.state.psplim = 0x2001_B988;
+    let owned = Owned::Final {
+        frame: 0,
+        mask: 0,
+        values: vec![],
+        bytes: vec![],
+    };
+    let limits = |seen: &Seen| match crate::board::outcome(&input, (0, 0), &owned, seen) {
+        Ok(Outcome::Final(end)) => (end.msplim, end.psplim),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(limits(&Seen::default()), (0x2001_B000, 0x2001_B988));
+    let seen = Seen {
+        frame: None,
+        limits: Some((8, 0x10)),
+    };
+    assert_eq!(limits(&seen), (8, 0x10));
+    let file = InputFile {
+        class: "TEST".into(),
+        inputs: vec![input],
+    };
+    let mut fake = Fake::new(Rc::new(adds));
+    let log = Rc::clone(&fake.debug_writes);
+    let recorded = record_on(&mut fake, &file, false).expect("the recording runs");
+    let Outcome::Final(end) = &recorded.results[0].plain else {
+        panic!("{:?}", recorded.results[0].plain)
+    };
+    assert_eq!((end.msplim, end.psplim), (0x2001_B000, 0x2001_B988));
+    let words = words_of(&log);
+    let step = words
+        .iter()
+        .position(|&(at, v)| at == DHCSR && v & C_STEP != 0)
+        .expect("the run is stepped");
+    let written = [reg_write(0x1E, 0x2001_B000), reg_write(0x1F, 0x2001_B988)].concat();
+    assert_eq!(words[step - 4..step], written);
+    let cleared = [reg_write(0x1E, 0), reg_write(0x1F, 0)].concat();
+    assert_eq!(words[step + 3..step + 7], cleared);
+}
+
+/// A port error in the write, the read, or the clear of a case's limits fails the record.
+#[test]
+fn a_port_error_around_the_limits_fails_the_record() {
+    let mut input = inputs(&[("T1 000", "3001", PLAIN, "")]).inputs.remove(0);
+    input.state.msplim = 0x2001_B000;
+    input.state.psplim = 0x2001_B988;
+    let file = InputFile {
+        class: "TEST".into(),
+        inputs: vec![input],
+    };
+    fails_at_each_access(&file, ADDS);
 }

@@ -1,7 +1,8 @@
 //! An encoding's pattern, `#[encoding(parts...)]`: binary literals are fixed bits, their width from their digits;
 //! `name: Type[width]` is a field of the type `Type`, and a later `name[width]` joins more bits to it, in pattern
-//! order. A pattern has 16 or 32 bits, and its decode function's parameters are its fields, by name and in order,
-//! each of its field's type.
+//! order; `name: Type[width] != 0b...` (or a later part's `name[width] != 0b...`) a SEE, the part's value whose words
+//! are another encoding's, one per pattern, of a 32-bit pattern in its first halfword. A pattern has 16 or 32 bits,
+//! and its decode function's parameters are its fields, by name and in order, each of its field's type.
 
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
@@ -24,12 +25,14 @@ impl Field {
     }
 }
 
-/// A pattern: its width, its fixed bits and their values, and its fields.
+/// A pattern: its width, its fixed bits and their values, its fields, and its SEE's bits and value.
 pub(crate) struct Pattern {
     pub(crate) bits: u32,
     pub(crate) mask: u32,
     pub(crate) value: u32,
     pub(crate) fields: Vec<Field>,
+    /// The SEE's bits and value in the first halfword.
+    pub(crate) see: Option<(u16, u16)>,
 }
 
 /// One part of a pattern.
@@ -42,6 +45,7 @@ enum Part {
         name: Ident,
         ty: Option<Box<Type>>,
         width: u32,
+        see: Option<u32>,
     },
 }
 
@@ -88,7 +92,31 @@ fn field(input: ParseStream<'_>, name: Ident) -> syn::Result<Part> {
     if !(1..=32).contains(&width) {
         return err(name.span(), "a field is 1 to 32 bits wide");
     }
-    Ok(Part::Field { name, ty, width })
+    let see = if input.peek(Token![!=]) {
+        let value = input
+            .parse::<Token![!=]>()
+            .and_then(|_| input.parse::<LitInt>())?;
+        Some(see(&value, width)?)
+    } else {
+        None
+    };
+    Ok(Part::Field {
+        name,
+        ty,
+        width,
+        see,
+    })
+}
+
+/// A SEE's value: a binary literal of the part's `width`.
+fn see(lit: &LitInt, width: u32) -> syn::Result<u32> {
+    match fixed(lit) {
+        Ok(Part::Fixed { value, width: w }) if w == width => Ok(value),
+        _ => err(
+            lit.span(),
+            "a SEE is a binary literal `0b...` of its part's width",
+        ),
+    }
 }
 
 fn parts(input: ParseStream<'_>) -> syn::Result<Vec<Part>> {
@@ -158,6 +186,7 @@ pub(crate) fn parse(attr: TokenStream, name: &Ident) -> syn::Result<Pattern> {
         mask: 0,
         value: 0,
         fields: Vec::new(),
+        see: None,
     };
     let mut shift = bits;
     for part in parts {
@@ -167,13 +196,44 @@ pub(crate) fn parse(attr: TokenStream, name: &Ident) -> syn::Result<Pattern> {
                 pattern.mask |= (u32::MAX >> (32 - width)) << shift;
                 pattern.value |= value << shift;
             }
-            Part::Field { name, ty, width } => {
+            Part::Field {
+                name,
+                ty,
+                width,
+                see,
+            } => {
                 shift -= width;
+                if let Some(value) = see {
+                    add_see(&mut pattern, (&name, value), shift, width)?;
+                }
                 add(&mut pattern.fields, (name, ty), shift, width)?;
             }
         }
     }
     Ok(pattern)
+}
+
+/// Gives `pattern` the SEE `value` of the part `name` of `width` bits at `shift`, as bits of its first halfword: one per
+/// pattern, of a 32-bit one in its first halfword, where the decode tables look for it.
+fn add_see(
+    pattern: &mut Pattern,
+    (name, value): (&Ident, u32),
+    shift: u32,
+    width: u32,
+) -> syn::Result<()> {
+    if pattern.see.is_some() {
+        return err(name.span(), "a pattern has one SEE");
+    }
+    if pattern.bits == 32 && shift < 16 {
+        return err(
+            name.span(),
+            "a SEE of a 32-bit pattern lies in its first halfword",
+        );
+    }
+    let at = shift - (pattern.bits - 16);
+    let half = |x: u32| u16::try_from(x << at).unwrap_or_default();
+    pattern.see = Some((half(u32::MAX >> (32 - width)), half(value)));
+    Ok(())
 }
 
 /// A type's text without spaces: `Imm<5>`.

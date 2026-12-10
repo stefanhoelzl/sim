@@ -17,9 +17,11 @@ IT block whose condition fails (`-it`), and where the privilege changes what it 
 (`-unprivileged`); the cases only an IT block makes UNPREDICTABLE, run and skipped
 (`it-<case>-run-<left>`, `it-<case>-skip-<left>`); each should-be field at its other value and each of its bits flipped
 alone (`should-be-<field>[-<bit>]`); and a store-exclusive at an address its size doesn't divide with the monitor set
-there by a byte's load-exclusive (`unaligned<offset>-monitor`). Every part of a case is a level, a marker, or a function
-of its row's number, each value written down with the fault it shows (`sim_vectors::plan::values`). `expect` counts the
-pairs and triples the design's rows show and names the others with their reasons.
+there by a byte's load-exclusive (`unaligned<offset>-monitor`); and where a word writes a stack pointer, a row of each
+level of its limit with each of SPSEL's levels (`limit-<level>-<stack>`, [the limit column](#the-limit-column)).
+Every part of a case is a level, a marker, or a function of its row's number, each value written down with the fault
+it shows (`sim_vectors::plan::values`). `expect` counts the pairs and triples the design's rows show and names the
+others, and the limit's levels no row holds, with their reasons.
 
 Protected paths: `inputs/` and `expected/` change only by the human's decision on each change (the integer vectors,
 vectors-and-speed features 3 and 17, fast-tests features 8 and 12b, vector-pipeline features 2 and 3, and hw-oracle
@@ -34,24 +36,34 @@ change of the oracle's setup shows as the diff. Each command overwrites its file
 | `inputs/<class>.txt` | the cases of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`) or `undefined`, from the plan |
 | `results/<class>.txt` | the board's results of a class's inputs, each with its input's hash |
 | `expected/<class>.txt` | the outcome each input is tested for |
-| `thumb/fp_*.json`, `thumb/stkof.json` | format 2: the vectors of the FP and stack-limit classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
+| `thumb/fp_*.json` | format 2: the vectors of the FP classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
 
 ## The files
 
-Every number is lower-case hex without a prefix; fields are separated by `|`, every line has its kind's fields, an
-empty field included; a header line, then one line per case in the plan's order. `<id>` is `<encoding> <row>`,
-unique per class. An outcome is format A's field 7: `!<kind>`, or the changes, empty where only the pc moved on.
-- **`inputs/<class>.txt`:** header `I|<class name>|armv8m.main+dsp`; a line
-  `<id>|<insn>|<r0..r15>|<xpsr msp psp primask faultmask basepri control>|<memory>|<monitor>`. PRIMASK and FAULTMASK
-  are the case's own. The memory is a pattern token: `w<word>` every word that word; `f<k>` the function `k`
-  (0 odd, 1 even, 2 half, 3 word); `t<bits>` the branch-target words; `s` the store bytes; a `/sp` suffix clears the
-  low two bits of every byte. It fills three regions, then the instruction is written at R15: from R15 rounded down to
-  4 minus 0x1010, 0x2030 bytes, within the code window; the whole data window; the whole stack window. The rest of
-  the memory is zero.
+Every number is lower-case hex without a prefix; a header line, then one line per case in the plan's order. An input's
+line is `key=value` fields separated by `,`; the fields of the other lines are separated by `|`, every line has its
+kind's fields, an empty field included. `<id>` is `<encoding> <row>`, unique per class. An outcome is format A's field
+7: `!<kind>`, or the changes, empty where only the pc moved on.
+- **`inputs/<class>.txt`:** header `I|<class name>|armv8m.main+dsp`; a line `enc=<encoding>,i=<row>,insn=<insn>`,
+  then in this order a `key=value` for each part of the state that isn't its default (the line names only what
+  differs): `r0` to `r12`, `r14`, `r15`, `xpsr`, `msp`, `psp`, `primask`, `faultmask`, `basepri`, `control`,
+  `msplim`, `psplim`, `mem` (the memory's pattern token), and `mon` (the monitor). One state has one line; a reader
+  takes a field at its default too, and rejects an unknown, repeated, or out-of-order key. The row's name may hold `,`
+  and `=`, as a triple's does: it runs to `,insn=`. R13 has no key: it is the stack pointer CONTROL.SPSEL selects,
+  which a reader derives. The defaults, `sim_vectors_format::DEFAULT`: R0 to R12 and R14 the markers (`MARKERS`:
+  `a46f3a05` `78430ed9` `4c17e2ad` `5520eb81` `29f4bf8a` `fdc8935e` `d19c6732` `daa5703b` `ae79440f` `824d18e3`
+  `8b21ecb7` `5f2af5c0` `33fec994`, and `10db713c`), R15 0, MSP `2001b840`, PSP `2001b984`, the limits 0, the rest 0,
+  the memory `w0`, the monitor open. PRIMASK and FAULTMASK are the case's own. The memory is a pattern token:
+  `w<word>` every word that word; `f<k>` the function `k` (0 odd, 1 even, 2 half, 3 word); `t<bits>` the
+  branch-target words; `s` the store bytes; a `/sp` suffix clears the low two bits of every byte. It fills three
+  regions, then the instruction is written at R15: from R15 rounded down to 4 minus 0x1010, 0x2030 bytes, within the
+  code window; the whole data window; the whole stack window. The rest of the memory is zero.
 - **`results/<class>.txt`:** header `R|<class name>|stm32u575`; a line `<id>|<hash>|<outcome with PRIMASK and
   FAULTMASK 0>|<outcome with the case's own, or ->`. The second outcome is `-` where the case's masks are both 0 or
-  the first run didn't complete. The hash is FNV-1a of 64 bits of the input's line, in hex: `record` steps again
-  every input without a line of its id and hash, and a line of a removed id goes.
+  the first run didn't complete. The hash is FNV-1a of 64 bits of the input's filled state, in hex: of its full
+  line, every key written, its default too, and R13, so that a line written another way hashes the same and a
+  changed default changes every hash. `record` steps again every input without a line of its id and hash, and a line
+  of a removed id goes.
 - **`expected/<class>.txt`:** header `E|<class name>|stm32u575`; a line `<id>|<primask faultmask>|<outcome>`: the
   case's masks where its masked run completed, else 0 0.
 
@@ -66,23 +78,23 @@ puts the core to sleep, no interrupt pending, is `!sleep`.
 (`undef_instr`, `inv_state`, `inv_pc`, `no_cp`, `unaligned`, `div_by_zero`, `stack_overflow`, `bus_fault`,
 `mem_manage`, `secure_fault`, `svc`, `bkpt`, `other:<text>`); or the instruction completed, and the field names what
 differs from the state before, separated by spaces, each once: `r<n>=` (R0 to R14), `pc=` where it isn't the next
-instruction's address, `xpsr=`, `msp=`, `psp=`, `primask=`, `faultmask=`, `basepri=`, `control=`, and a
-`w=<addr>:<bytes>` per run of changed bytes of the regions; empty where only the pc moved on.
+instruction's address, `xpsr=`, `msp=`, `psp=`, `primask=`, `faultmask=`, `basepri=`, `control=`, `msplim=`,
+`psplim=`, and a `w=<addr>:<bytes>` per run of changed bytes of the regions; empty where only the pc moved on.
 
 ### An input's state
 
 - `<id>`: the encoding's name in the decode tables (`T3`, or `T16` and `T32` for an undefined word) and the row's
   name: a design row's number (`0c5`), a triple's (`e...`), an offset of an unaligned base (`unaligned1`), a place in
-  an IT block (`it-run-last`, `it-skip-inner`), a condition with its NZCV (`it08-4`), an undefined word's number
-  (`00`).
+  an IT block (`it-run-last`, `it-skip-inner`), a condition with its NZCV (`it08-4`), a limit's level with SPSEL's
+  (`limit-between-psp`), an undefined word's number (`00`).
 - `<insn>`: the halfwords, the first first (`4408`, `f102 0301`); in memory each halfword is little-endian, the first
   at the lower address.
-- R0 to R15: R13 is the stack pointer CONTROL.SPSEL selects (a reader rejects a line where it isn't), R15 the
+- R0 to R15: R13 is the stack pointer CONTROL.SPSEL selects (no key of the line), R15 the
   instruction's address.
 - The xPSR: N Z C V Q at bits 31:27, IT\[1:0\] at 26:25, T (always 1) at 24, GE\[3:0\] at 19:16, IT\[7:2\] at 15:10,
   IPSR 0. MSP and PSP: multiples of 4 in the stack window. PRIMASK and FAULTMASK: bit 0; an oracle runs a case with
   them only where it completed with both 0. BASEPRI: bits 7:4 (4 priority bits); CONTROL: nPRIV (bit 0) and SPSEL
-  (bit 1).
+  (bit 1). MSPLIM and PSPLIM: multiples of 8 (a reader rejects another).
 - The monitor: `<addr>:<size>`, the local monitor in Exclusive Access state for that address and size, as after a
   load-exclusive of them; empty, Open Access.
 
@@ -95,16 +107,16 @@ The byte at the address `a` of each pattern, before a `/sp` suffix clears its lo
 - `t<bits>`: byte `a mod 4`, little-endian, of the word `0x2000_4000 + ((a >> 2) mod 256) × 64 + <bits>`.
 - `s`: the high nibble `(a mod 16) × 5 + 3` mod 16, the low nibble 6.
 
-Fixed context (not stored): Thread mode, Non-secure state (an STM32U575 with TZEN = 0), the event register set, MSPLIM
-and PSPLIM 0, no FP context, CCR at reset (`UNALIGN_TRP` and `DIV_0_TRP` 0), the MPU confining the case to the windows,
-the code window read-only; Memory map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window
-`0x2001_8000 + 12K`, stack window `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them
+Fixed context (not stored): Thread mode, Non-secure state (an STM32U575 with TZEN = 0), the event register set, no FP
+context, CCR at reset (`UNALIGN_TRP` and `DIV_0_TRP` 0), the MPU confining the case to the windows, the code window
+read-only; Memory map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window `0x2001_8000 + 12K`, stack
+window `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them
 (`sim_vectors_format::layout`).
 
-Consuming a case: set R0 to R15, the xPSR, the special registers (PRIMASK and FAULTMASK the expected line's), and both
-stack pointers; fill the three regions from the pattern, the rest zero, then write `insn` at the pc; set the monitor;
-run exactly one instruction; compare the registers, the xPSR, the special registers, the stack pointers, and the
-outcome's writes, or the exception's kind.
+Consuming a case: set R0 to R15, the xPSR, the special registers (PRIMASK and FAULTMASK the expected line's), both
+stack pointers, and their limits; fill the three regions from the pattern, the rest zero, then write `insn` at the pc;
+set the monitor; run exactly one instruction; compare the registers, the xPSR, the special registers, the stack
+pointers and their limits, and the outcome's writes, or the exception's kind.
 
 Formats 1 and 2, the legacy generator's JSON, have no special registers and no stack pointers but R13 (privileged, on
 the main stack, CONTROL 0); format 2 adds a state's FP registers and fixed context
@@ -191,13 +203,37 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
 - `expect` builds each encoding's plan again, so that the inputs are its rows, and takes each case's outcome from its
   result: the masked run's with the case's masks where it completed, else the one with 0. It fails with the ids of
   the inputs without a current result. It prints per class the cases, the pairs and triples shown of those claimed,
-  a `never` line per encoding with the pairs of chosen classes and the triples no combination or register can show,
-  by reason, and the totals.
+  a `never` line per encoding with the pairs of chosen classes and the triples no combination or register can show
+  and the limit's levels no row holds, by reason, and the totals.
 - The classes of `inputs` run on `--jobs` threads (else `CARGO_BUILD_JOBS`, which `./x` sets, else 1); the files
   are the same on any number; `expect` runs one class after another. No file is written before every class is done,
   and none if one fails.
 - Exclusives: the monitor of a store-exclusive is set for its own address and size where its column says so; CLREX
   and the load-exclusives get none, or one at the data window's middle or elsewhere, with each size.
+
+### The limit column
+
+An encoding whose words write a stack pointer (`sim_vectors::plan::limits`) has rows of its own after its others, one
+for each level of the limit with each of SPSEL's levels (MSP, PSP, and PSP with MSP the same), named
+`limit-<level>-<stack>`. The words: a write of SP as a destination or a writeback of SP as a base, by the translator's
+facts (ADD and SUB to SP, MOV to SP, PUSH, POP, LDM, LDMDB, STM, and STMDB on SP, the writeback forms of the loads and
+stores with SP as base, a load into SP), and MSR to MSP and PSP by its `SYSm`. The levels, of the stack the word writes
+(`LookUpSPLim` [§E2.1.278 p.2036], by SPSEL, or MSR's register), multiples of 8 [§D1.2.177 p.1757], against SP
+before (`old`) and the value written (`new`, its bits 1:0 0), compared raw as `ViolatesSPLim` does [§E2.1.432]:
+- `reset`: 0, which every other row has;
+- `at`: the multiple of 8 at or below `new`, which passes, as the stack may reach the limit [§B3.21 p.115];
+- `above`: the next multiple of 8 above `new`, which faults;
+- `between`: the next multiple of 8 above `old`, where it is at or below `new`, which only an increment has
+  (capture-queue item 23: a writeback's check against the final value or against min(old, new));
+- `both`: the next multiple of 8 above both, a limit raised above SP [§B3.21 p.116].
+
+The other stack's limit is the multiple of 8 just above its pointer, so that a check of the wrong stack faults. Each
+row is the first design row whose word stands, writes a stack, has an effect, moves SP (a decrement by 8 at least, so
+that `above` lies at or below SP), and holds the level, with its SPSEL; a level no row holds (no multiple of 8
+between, a limit that wraps past 2^32) is a `never` with its reason, which
+`expect` names. The plan computes `new` from the row's fields, its values, and its memory: an immediate's add or
+subtract, a register's with its shift, a list's count and a writeback's offset, a load's word from the pattern, MSR's
+register; a test compares it with the translator's run of each row.
 
 ## The board
 
@@ -213,7 +249,11 @@ its lock `fw-probe` (specs/planned/hw-oracle/oracle.md):
   halting debug and DebugMonitor off, and escalates to a HardFault with HFSR.DEBUGEVT; a WFI its IT block doesn't
   skip runs the same way and puts the core to sleep, seen in DHCSR.S_SLEEP and ended with a halt; a masked run, and
   an unmasked one the DebugMonitor step can't take (an open monitor, an access within 0x24 bytes under SP, a case
-  that sets PRIMASK or FAULTMASK, an MSR to an SP or a stack limit), stops at a BKPT, and the debugger steps it with
-  halting debug.
+  that sets PRIMASK or FAULTMASK, an MSR to an SP or a stack limit, a case with a limit other than 0, since the
+  DebugMonitor step's frame would be stacked against it), stops at a BKPT, and the debugger steps it with halting
+  debug: it writes the case's MSPLIM and PSPLIM before the step where they aren't 0 (they are 0 at the BKPT), reads
+  them after it into the outcome, and sets them to 0 where they aren't before it pends the runner's NMI, so that the
+  NMI stacks. A fault's kind is the runner's: UFSR.STKOF is
+  `stack_overflow`.
 - The self-test, which `record` runs first (`vectors-oracle selftest` alone), steps a case of each kind with an
   expected line, and a BKPT inside the HardFault handler, which must lock the core up.

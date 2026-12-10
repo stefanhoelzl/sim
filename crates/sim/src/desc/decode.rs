@@ -24,19 +24,47 @@ pub enum Decode {
 /// What a decode function gives: the instruction, or why there is none.
 pub type Decoded<I> = Result<I, Decode>;
 
-/// A pattern: the fixed bits and their values, and the width, 16 or 32.
+/// A pattern: the fixed bits and their values, the width, 16 or 32, and a SEE: a field value whose words are another
+/// encoding's, which the decode tables give the next pattern that matches them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Pattern {
     mask: u32,
     value: u32,
     bits: u8,
+    see_mask: u32,
+    see_value: u32,
 }
 
 impl Pattern {
     /// The pattern of `bits` bits whose `mask` bits are `value`.
     #[must_use]
     pub const fn new(mask: u32, value: u32, bits: u8) -> Self {
-        Self { mask, value, bits }
+        Self {
+            mask,
+            value,
+            bits,
+            see_mask: 0,
+            see_value: 0,
+        }
+    }
+
+    /// The pattern whose words with the first halfword's bits `mask` at `value` are another encoding's, a SEE: a field's
+    /// value (the `encoding` attribute's `name: Type[width] != 0b...`). Of a 32-bit pattern it names the first halfword,
+    /// where the decode tables look for it, and of a 16-bit one the halfword.
+    #[must_use]
+    pub const fn see(self, mask: u16, value: u16) -> Self {
+        let shift = if self.bits == 32 { 16 } else { 0 };
+        Self {
+            see_mask: (mask as u32) << shift,
+            see_value: (value as u32) << shift,
+            ..self
+        }
+    }
+
+    /// Whether `insn` is a word of its SEE, another encoding's.
+    #[must_use]
+    pub const fn sees(self, insn: u32) -> bool {
+        self.see_mask != 0 && insn & self.see_mask == self.see_value
     }
 
     /// The fixed bits.
@@ -57,10 +85,10 @@ impl Pattern {
         self.bits
     }
 
-    /// Whether `insn` (a halfword, or `hw1:hw2`) matches.
+    /// Whether `insn` (a halfword, or `hw1:hw2`) matches: its fixed bits, and not its SEE.
     #[must_use]
     pub const fn matches(self, insn: u32) -> bool {
-        insn & self.mask == self.value
+        insn & self.mask == self.value && !self.sees(insn)
     }
 }
 

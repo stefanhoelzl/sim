@@ -58,6 +58,15 @@ T1 it-run-3|0 1|xpsr=89043c00 w=2001b96c:81eb20558abff4295e93c8fd32679cd1c0f52a5
 T1 it-skip-3|1 1|xpsr=110c5400
 T1 it-run-4|0 1|xpsr=a50d9000 w=2001b824:81eb20558abff4295e93c8fd32679cd1c0f52a5f94c9fe333c71db10
 T1 it-skip-4|1 0|xpsr=b50f9800
+T1 limit-at-msp|1 1|r13=2001b808 msp=2001b808 w=2001b808:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T1 limit-at-psp|1 1|r13=2001b94c psp=2001b94c w=2001b94c:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T1 limit-at-same|1 1|r13=2001b808 psp=2001b808 w=2001b808:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T1 limit-above-msp|0 0|!stack_overflow
+T1 limit-above-psp|0 0|!stack_overflow
+T1 limit-above-same|0 0|!stack_overflow
+T1 limit-both-msp|0 0|!stack_overflow
+T1 limit-both-psp|0 0|!stack_overflow
+T1 limit-both-same|0 0|!stack_overflow
 T1 unpredictable-Rn-lr|0 0|r14=20019a50 w=20019a50:053a6fa4589a0120
 T1 unpredictable-Rn-lr-it|0 0|xpsr=71000000
 T1 unpredictable-Rn-pc|0 0|!undef_instr
@@ -228,6 +237,15 @@ T2 it-run-3|1 0|r13=2001b974 xpsr=d9064400 psp=2001b974 w=2001b974:053a6fa481eb2
 T2 it-skip-3|0 0|xpsr=a9075400
 T2 it-run-4|1 1|r13=2001b820 xpsr=fd059000 msp=2001b820 w=2001b820:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da
 T2 it-skip-4|0 1|xpsr=6d049c00
+T2 limit-at-msp|0 0|r13=2001b820 msp=2001b820 w=2001b820:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da
+T2 limit-at-psp|0 0|r13=2001b964 psp=2001b964 w=2001b964:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da
+T2 limit-at-same|0 0|r13=2001b820 psp=2001b820 w=2001b820:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da
+T2 limit-above-msp|0 0|!stack_overflow
+T2 limit-above-psp|0 0|!stack_overflow
+T2 limit-above-same|0 0|!stack_overflow
+T2 limit-both-msp|0 0|!stack_overflow
+T2 limit-both-psp|0 0|!stack_overflow
+T2 limit-both-same|0 0|!stack_overflow
 T2 unpredictable-register_list-0|0 0|
 T2 unpredictable-register_list-0-it|0 0|xpsr=81000000
 T2 unpredictable-register_list-below|0 1|

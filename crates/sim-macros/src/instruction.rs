@@ -377,21 +377,17 @@ fn entry(
     f: &ImplItemFn,
     pattern: &Pattern,
 ) -> TokenStream {
-    let (mask, value, bits) = (
-        pattern.mask,
-        pattern.value,
-        u8::try_from(pattern.bits).unwrap_or(32),
-    );
     let (extracts, fields) = (extracts(pattern, isa), fields(pattern, isa));
     let length = pattern.bits / 8;
     let name = &f.sig.ident;
     let label = name.to_string().to_uppercase();
     let insn = word(pattern);
     let translation = translation_of(owner, traits);
+    let pattern_tokens = pattern_tokens(pattern);
     quote! {
         ::sim::desc::__private::Encoding::new(
             #label,
-            ::sim::desc::__private::Pattern::new(#mask, #value, #bits),
+            #pattern_tokens,
             &[#(#fields),*],
             |#insn| #owner::#name(#(#extracts),*).map(|_| ::sim::desc::__private::Record::new(
                 &<#owner as ::sim::desc::Instruction>::ENTRY,
@@ -399,6 +395,20 @@ fn entry(
             )),
             |#insn| #owner::#name(#(#extracts),*).map(|decoded| #translation::facts(&decoded)),
         )
+    }
+}
+
+/// The `Pattern` of `pattern`: its fixed bits, its width, and its SEE where it has one.
+fn pattern_tokens(pattern: &Pattern) -> TokenStream {
+    let (mask, value, bits) = (
+        pattern.mask,
+        pattern.value,
+        u8::try_from(pattern.bits).unwrap_or(32),
+    );
+    let new = quote!(::sim::desc::__private::Pattern::new(#mask, #value, #bits));
+    match pattern.see {
+        Some((see_mask, see_value)) => quote!(#new.see(#see_mask, #see_value)),
+        None => new,
     }
 }
 

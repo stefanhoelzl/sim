@@ -115,6 +115,15 @@ T1 it-run-3|0 1|r0=80000000 r2=80000000 r4=80000000 r6=80000000 r8=80000000 r10=
 T1 it-skip-3|1 1|xpsr=e10c4400
 T1 it-run-4|0 1|r0=ea45a078 r1=845cb712 r2=9b73ce29 r3=b20de540 r4=c924fc57 r5=e03b966e r6=f752ad08 r7=9169c41f r8=a803db36 r9=bf1af24d r10=d6318c64 r11=ed48a37b r12=875fba15 xpsr=950d8800
 T1 it-skip-4|1 0|xpsr=50f9400
+T1 limit-at-msp|1 1|r0=60bb16ee r2=77d22d88 r4=11e9449f r6=28835bb6 r8=3f9a72cd r10=56b10ce4 r12=6dc823fb r13=2001b820 r14=7df3a95 msp=2001b820
+T1 limit-at-psp|1 1|r0=54af0ae2 r2=6bc621f9 r4=5dd3893 r6=1cf44faa r8=338e66c1 r10=4aa57dd8 r12=61bc17ef r13=2001b964 r14=78d32e89 psp=2001b964
+T1 limit-at-same|1 1|r0=60bb16ee r2=77d22d88 r4=11e9449f r6=28835bb6 r8=3f9a72cd r10=56b10ce4 r12=6dc823fb r13=2001b820 r14=7df3a95 psp=2001b820
+T1 limit-above-msp|0 0|!stack_overflow
+T1 limit-above-psp|0 0|!stack_overflow
+T1 limit-above-same|0 0|!stack_overflow
+T1 limit-both-msp|0 0|!stack_overflow
+T1 limit-both-psp|0 0|!stack_overflow
+T1 limit-both-same|0 0|!stack_overflow
 T1 unpredictable-Rn-lr|0 0|r0=d7328d65 r14=ee49a47c
 T1 unpredictable-Rn-lr-it|0 0|xpsr=c1000000
 T1 unpredictable-Rn-pc|0 0|!undef_instr

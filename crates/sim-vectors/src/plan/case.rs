@@ -8,8 +8,7 @@
 
 use super::others::xpsr_it;
 use super::values::{
-    APSRS, EDGES, FUNCTIONS, INDEXES, MARKERS, Memory, PCS, PRIORITIES, TARGET_BITS, TARGETS,
-    preserved,
+    APSRS, EDGES, FUNCTIONS, INDEXES, Memory, PCS, PRIORITIES, TARGET_BITS, TARGETS, preserved,
 };
 use sim_isa_armv8m::fields::FieldKind;
 
@@ -19,18 +18,13 @@ use super::typed::Fields;
 use super::{Column, Monitor, Plan, Prepared, ROLES, Row, facts};
 use crate::cases::{self, Case, Left, Position, condition_passed};
 use crate::format::layout;
-use crate::format::{Exclusive, SPSEL, State, XPSR_T};
+use crate::format::{DEFAULT, Exclusive, SPSEL, State, XPSR_T};
 
 /// The address of an access that crosses no page: a multiple of 8, two bits of its low byte set.
 pub(super) const MIDDLE: u32 = layout::DATA + 0x1A58;
 
 /// The last word of a page of 4 KiB.
 pub(super) const PAGE_END: u32 = layout::DATA + 0x1FFC;
-
-/// MSP and PSP, different in many bits, a multiple of 8 and one of 4: the stack window's middle, which a load or store at
-/// an offset of SP stays around.
-const MSP: u32 = layout::STACK + 0x840;
-const PSP: u32 = layout::STACK + 0x984;
 
 /// The address of a monitor that no access of its case has.
 pub(super) const ELSEWHERE: u32 = layout::DATA + 0x100;
@@ -46,24 +40,35 @@ pub(crate) fn preserved_state(number: usize) -> State {
     let bit = |k: usize| u32::from(preserved(number, k));
     let bits = |ks: &[usize]| ks.iter().rev().fold(0, |v, &k| v << 1 | bit(k));
     let control = bits(&[10, 21]);
-    let mut regs = [0; 16];
-    regs[..15].copy_from_slice(&MARKERS);
-    let psp = if bit(11) == 1 { MSP } else { PSP };
-    regs[13] = if control & SPSEL == 0 { MSP } else { psp };
+    let mut regs = DEFAULT.regs;
+    let psp = if bit(11) == 1 {
+        DEFAULT.msp
+    } else {
+        DEFAULT.psp
+    };
     regs[15] = PCS[bits(&[14, 22, 29]) as usize];
-    State {
+    let mut state = State {
         regs,
         // NZCVQ at 31:27, GE at 19:16.
         xpsr: XPSR_T | bits(&[20, 9, 18, 7, 31]) << 27 | bits(&[3, 6, 12, 24]) << 16,
-        msp: MSP,
+        msp: DEFAULT.msp,
         psp,
         primask: 0,
         faultmask: 0,
         basepri: bits(&[1, 2, 4, 8]) << 4,
         control,
-        mem: Vec::new(),
-        exclusive: None,
-    }
+        ..DEFAULT
+    };
+    state.regs[13] = state.selected_sp();
+    state
+}
+
+/// Selects SPSEL's level `level` in `s` (the levels of [`Column::Spsel`]): MSP, PSP, or PSP with MSP the same; R13 the
+/// stack pointer selected.
+pub(super) fn select(s: &mut State, level: usize) {
+    s.control = s.control & !SPSEL | u32::from(level != 0) << 1;
+    s.psp = if level == 2 { s.msp } else { DEFAULT.psp };
+    s.regs[13] = s.selected_sp();
 }
 
 /// PRIMASK and FAULTMASK of the rerun of the row `number`.
@@ -141,16 +146,10 @@ impl Plan {
         if let Some(p) = level(Column::Unprivileged) {
             state.control = state.control & !1 | p;
         }
-        if let Some(s) = level(Column::Spsel) {
-            // The levels: MSP, PSP, and PSP with MSP the same.
-            state.control = state.control & !SPSEL | s.min(1) << 1;
-            state.psp = if s == 2 { MSP } else { PSP };
+        match self.level(row, Column::Spsel) {
+            Some(s) => select(state, s),
+            None => state.regs[13] = state.selected_sp(),
         }
-        state.regs[13] = if state.control & SPSEL == 0 {
-            state.msp
-        } else {
-            state.psp
-        };
         if let Some(l) = self.level(row, Column::Basepri) {
             state.basepri = PRIORITIES[l];
         }

@@ -113,7 +113,12 @@ pub(crate) fn selftest_of<T: Target>(
         .map(|i| record_of(i, (0, 0)))
         .find(vectors_protocol::Record::is_bkpt);
     if let Some(rec) = bkpt {
-        let got = board.batch(&[rec], Mode::Bkpt, BKPT_IN_HARDFAULT, &[false])?;
+        let got = board.batch(
+            &[rec],
+            Mode::Bkpt,
+            BKPT_IN_HARDFAULT,
+            &[board::Step::default()],
+        )?;
         board.reset_load()?;
         if got != [board::Got::Lockup] {
             wrong.push(format!(

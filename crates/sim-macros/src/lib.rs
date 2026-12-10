@@ -5,7 +5,8 @@
 //! - `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[encoding]` functions become the
 //!   `Instruction` implementation, its `emit`, `effects`, and `cost` the translator's `Translation`.
 //! - `#[encoding(parts...)]` on a decode function: the pattern of fixed bits and typed fields, `name: Type[width]`,
-//!   a later `name[width]` joining more bits to the field.
+//!   a later `name[width]` joining more bits to the field; `name: Type[width] != 0b...` a SEE, the field's value whose
+//!   words are another encoding's, which the decode tables give the next pattern that matches them.
 //! - `x86!(x; ...)`: x86-64 assembly into a block (specs/planned/handler-tier/translator.md), a thin wrapper over
 //!   `dynasm!`; an instruction that writes the host flags only inside a scope of the ISA that may write them.
 

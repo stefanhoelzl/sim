@@ -2,30 +2,24 @@
 //! one line per case; `<id>` is `<encoding> <row>`, unique per class.
 //!
 //! ```text
-//!  I|<class>|<isa>         <id>|<insn>|<r0..r15>|<xpsr msp psp primask faultmask basepri control>|<memory>|<monitor>
+//!  I|<class>|<isa>         enc=<encoding>,i=<row>,insn=<insn>[,<key>=<value>]... (the fields not at their default)
 //!  R|<class>|stm32u575     <id>|<hash>|<outcome, masks 0>|<outcome, the case's masks, or ->
 //!  E|<class>|stm32u575     <id>|<primask faultmask>|<outcome>
 //! ```
 //!
-//! A results line carries the hash of its input's line ([`crate::input_hash`]): a line whose id or hash no input has
+//! A results line carries the hash of its input's filled state ([`Input::hash`]): a line whose id or hash no input has
 //! is stale, and `record` steps that input again.
 
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
-// The tests read an error as its text.
-#[cfg(test)]
-use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use super::text::{
-    header, header_fields, numbers, outcome, parse_insn, parse_outcome, parse_state, plain,
-    write_exclusive, write_state,
-};
+use super::line::{input_line, parse_input};
+use super::text::{header, header_fields, numbers, outcome, parse_outcome};
 use super::{Block, FormatError, ISA, Insn, Outcome, State};
-use crate::{Pattern, input_hash, regions};
-use core::fmt::Write as _;
+use crate::{Pattern, regions};
 
 /// The oracle of every result and expected outcome: the STM32U575 of the NUCLEO-U575ZI-Q.
 pub const ORACLE: &str = "stm32u575";
@@ -127,8 +121,9 @@ impl InputFile {
     /// The file of `text`.
     ///
     /// # Errors
-    /// [`FormatError::Header`] for another first line, [`FormatError::Line`] for a line that isn't an input, whose
-    /// R13 isn't the stack pointer CONTROL.SPSEL selects, or whose id another line has.
+    /// [`FormatError::Header`] for another first line, [`FormatError::Line`] for a line that isn't an input (an unknown,
+    /// repeated, or out-of-order key, `r13` among them, which the reader derives, or a limit not a multiple of 8), or
+    /// whose id another line has.
     pub fn parse(text: &str) -> Result<Self, FormatError> {
         let mut lines = text.lines();
         let fields = header_fields("inputs", 'I', lines.next().unwrap_or_default(), 2)?;
@@ -160,49 +155,6 @@ impl InputFile {
     }
 }
 
-/// The line of `input` in its inputs file, without the line break.
-///
-/// # Errors
-/// [`FormatError::Text`] for an encoding or a row with a separator or a line break.
-pub fn input_line(input: &Input) -> Result<String, FormatError> {
-    let mut out = String::with_capacity(256);
-    out.push_str(&input.encoding);
-    out.push(' ');
-    out.push_str(&input.row);
-    plain(&out)?;
-    let _ = write!(out, "|{}", input.insn);
-    write_state(&mut out, &input.state);
-    let _ = write!(out, "|{}", input.pattern);
-    write_exclusive(&mut out, &input.state);
-    Ok(out)
-}
-
-impl Input {
-    /// The hash of its line ([`input_hash`]).
-    ///
-    /// # Errors
-    /// [`FormatError::Text`] for an encoding or a row with a separator or a line break.
-    pub fn hash(&self) -> Result<u64, FormatError> {
-        input_line(self).map(|line| input_hash(line.as_bytes()))
-    }
-}
-
-/// The input of a line.
-fn parse_input(line: &str) -> Result<Input, String> {
-    let fields: Vec<&str> = line.split('|').collect();
-    let [id, insn, regs, special, memory, exclusive] = fields[..] else {
-        return Err(format!("{} fields, not 6", fields.len()));
-    };
-    let (encoding, row) = id.split_once(' ').ok_or("no encoding and row")?;
-    Ok(Input {
-        encoding: encoding.into(),
-        row: row.into(),
-        insn: parse_insn(insn)?,
-        state: parse_state(regs, special, exclusive)?,
-        pattern: memory.parse()?,
-    })
-}
-
 /// Fails unless `class` is the inputs'.
 fn same_class(class: &str, inputs: &InputFile) -> Result<(), FormatError> {
     if class == inputs.class {
@@ -220,7 +172,7 @@ fn same_class(class: &str, inputs: &InputFile) -> Result<(), FormatError> {
 pub struct Recorded {
     /// The input's id.
     pub id: String,
-    /// The hash of the input's line when it was recorded.
+    /// The hash of the input's filled state when it was recorded.
     pub hash: u64,
     /// The outcome with PRIMASK and FAULTMASK 0.
     pub plain: Outcome,
@@ -268,7 +220,7 @@ impl ResultFile {
         Ok(out)
     }
 
-    /// The current results of `text` for `inputs`: the lines whose id an input has and whose hash is its line's; the
+    /// The current results of `text` for `inputs`: the lines whose id an input has and whose hash is its filled state's; the
     /// others, stale, go.
     ///
     /// # Errors

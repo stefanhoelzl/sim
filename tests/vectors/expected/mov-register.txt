@@ -156,6 +156,18 @@ T1 it-run-3|1 0|r0=10000 xpsr=c9065400
 T1 it-skip-3|0 0|xpsr=39076400
 T1 it-run-4|1 1|r13=20002004 xpsr=9d052800 psp=20002004
 T1 it-skip-4|0 1|xpsr=4d043400
+T1 limit-at-msp|0 1|r13=1273e8d4 msp=1273e8d4
+T1 limit-at-psp|0 1|r13=1273e8d4 psp=1273e8d4
+T1 limit-at-same|0 1|r13=1273e8d4 psp=1273e8d4
+T1 limit-above-msp|0 0|!stack_overflow
+T1 limit-above-psp|0 0|!stack_overflow
+T1 limit-above-same|0 0|!stack_overflow
+T1 limit-between-msp|1 0|r13=80000000 msp=80000000
+T1 limit-between-psp|1 0|r13=80000000 psp=80000000
+T1 limit-between-same|1 0|r13=80000000 psp=80000000
+T1 limit-both-msp|0 0|!stack_overflow
+T1 limit-both-psp|0 0|!stack_overflow
+T1 limit-both-same|0 0|!stack_overflow
 T1 it-pc-write-run-2|0 0|!undef_instr
 T1 it-pc-write-skip-2|0 0|!undef_instr
 T2 000|0 0|r1=0 xpsr=41000000
@@ -631,6 +643,18 @@ T3 it-run-3|1 0|r0=1 xpsr=e9065c00
 T3 it-skip-3|0 0|xpsr=79076c00
 T3 it-run-4|1 1|r0=ffffffff xpsr=dd052c00
 T3 it-skip-4|0 1|xpsr=8d043800
+T3 limit-at-msp|1 1|r13=80000000 msp=80000000
+T3 limit-at-psp|1 1|r13=80000000 psp=80000000
+T3 limit-at-same|1 1|r13=80000000 psp=80000000
+T3 limit-above-msp|0 0|!stack_overflow
+T3 limit-above-psp|0 0|!stack_overflow
+T3 limit-above-same|0 0|!stack_overflow
+T3 limit-between-msp|1 1|r13=80000000 msp=80000000
+T3 limit-between-psp|1 1|r13=80000000 psp=80000000
+T3 limit-between-same|1 1|r13=80000000 psp=80000000
+T3 limit-both-msp|0 0|!stack_overflow
+T3 limit-both-psp|0 0|!stack_overflow
+T3 limit-both-same|0 0|!stack_overflow
 T3 unpredictable-Rd-sp|0 0|!undef_instr
 T3 unpredictable-Rd-sp-it|0 0|xpsr=41000000
 T3 unpredictable-Rd-pc|0 0|!undef_instr

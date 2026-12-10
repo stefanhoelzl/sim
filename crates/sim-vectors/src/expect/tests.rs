@@ -27,6 +27,8 @@ fn end(input: &Input, masks: (u32, u32), r0: u32) -> Outcome {
         faultmask: s.faultmask,
         basepri: s.basepri,
         control: s.control,
+        msplim: s.msplim,
+        psplim: s.psplim,
         writes: Vec::new(),
     }))
 }

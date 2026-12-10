@@ -74,6 +74,8 @@ pub(crate) struct Summary {
     pub(crate) align: bool,
     /// The monitor.
     pub(crate) monitor: Monitor,
+    /// A word writes a stack pointer, which gives the encoding the limit column ([`Plan::limits`]).
+    pub(crate) stack: bool,
     /// What the words read and write besides their accesses.
     pub(crate) words: Words,
     /// The state the words read, as the columns of [`STATE`] in that order, each with its levels.
@@ -153,6 +155,7 @@ impl Plan {
             every_carry = Some(every_carry.unwrap_or(true) && carry);
             s.words.privileged |= facts.privileged;
             s.words.sp_register |= masked(Some(&facts)).is_some();
+            s.stack |= self.writes_stack(f, &facts).is_some();
             let state = self.state_read(f, &facts);
             for (read, now) in reads.iter_mut().zip(state) {
                 *read |= now;

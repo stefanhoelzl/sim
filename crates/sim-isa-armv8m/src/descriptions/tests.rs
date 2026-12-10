@@ -63,3 +63,49 @@ fn sign_extend_copies_the_top_bit() {
     assert_eq!(sign_extend(0x100, 9), 0xFFFF_FF00);
     assert_eq!(sign_extend(0x8000_0000, 32), 0x8000_0000);
 }
+
+/// A word whose `Rn` 1111 is a SEE of the literal form decodes as the literal form, by the tables: the unprivileged
+/// loads (LDRT's [DDI0553 rB.z §C2.4.102 p.712], and its siblings'), the loads' register forms, the memory hints'
+/// register and negative forms [§C2.4.140 p.788, §C2.4.141 p.790], and the reserved hints of their shapes
+/// [§C2.3.7.8 p.520]; another `Rn` stays the encoding's own.
+#[test]
+fn an_rn_of_1111_is_the_literal_forms() {
+    let found = |hw1, hw2| {
+        let (i, e) = super::TABLES.lookup32(hw1, hw2).expect("the word decodes");
+        (i.name(), e.name())
+    };
+    let literal = [
+        ((0xF85F, 0x0E01), ("LDR (literal)", "T2")),
+        ((0xF81F, 0x0E01), ("LDRB (literal)", "T1")),
+        ((0xF83F, 0x0E01), ("LDRH (literal)", "T1")),
+        ((0xF91F, 0x0E01), ("LDRSB (literal)", "T1")),
+        ((0xF93F, 0x0E01), ("LDRSH (literal)", "T1")),
+        ((0xF85F, 0x0012), ("LDR (literal)", "T2")),
+        ((0xF81F, 0x0012), ("LDRB (literal)", "T1")),
+        ((0xF83F, 0x0012), ("LDRH (literal)", "T1")),
+        ((0xF91F, 0x0012), ("LDRSB (literal)", "T1")),
+        ((0xF93F, 0x0012), ("LDRSH (literal)", "T1")),
+        ((0xF81F, 0xFC01), ("PLD (literal)", "T1")),
+        ((0xF81F, 0xF001), ("PLD (literal)", "T1")),
+        ((0xF83F, 0xF001), ("PLD (literal)", "T1")),
+        ((0xF91F, 0xFC01), ("PLI (immediate, literal)", "T3")),
+        ((0xF91F, 0xF001), ("PLI (immediate, literal)", "T3")),
+        ((0xF93F, 0xF001), ("Reserved hint", "LITERAL")),
+        ((0xF93F, 0xFC01), ("Reserved hint", "LITERAL")),
+    ];
+    for ((hw1, hw2), want) in literal {
+        assert_eq!(found(hw1, hw2), want, "{hw1:04x} {hw2:04x}");
+    }
+    assert_eq!(found(0xF852, 0x0E01), ("LDRT", "T1"));
+    assert_eq!(found(0xF852, 0x0012), ("LDR (register)", "T2"));
+    assert_eq!(found(0xF812, 0xFC01), ("PLD, PLDW (immediate)", "T2"));
+}
+
+/// A base its encoding SEEs at 1111 is a register other than the pc without a check: R0 to R14.
+#[test]
+fn a_seen_base_is_a_register_other_than_the_pc() {
+    use crate::fields::BaseNotPc;
+    for n in 0..15 {
+        assert_eq!(field::<BaseNotPc, 4>(n).reg().number(), n);
+    }
+}

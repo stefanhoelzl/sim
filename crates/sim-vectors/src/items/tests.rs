@@ -147,16 +147,12 @@ fn the_committed_words_classify(slug: &str) -> usize {
     let mut plans = BTreeMap::new();
     let mut forbidden_plans = BTreeMap::new();
     let mut words = 0;
-    for line in &lines {
-        let mut fields = line.split('|');
-        let id = fields.next().expect("the line has an id");
-        let insn: Insn = fields
-            .next()
-            .expect("the line has an instruction")
-            .parse()
-            .expect("the word parses as an instruction");
-        let (encoding, row) = id.split_once(' ').expect("the id has a space");
-        let forbidden = row.starts_with("unpredictable-");
+    let text = format!("I|{class}|{}\n{}\n", crate::format::ISA, lines.join("\n"));
+    let inputs = crate::format::InputFile::parse(&text).expect("the inputs parse");
+    for input in &inputs.inputs {
+        let (encoding, insn): (&str, Insn) = (&input.encoding, input.insn);
+        let id = input.id();
+        let forbidden = input.row.starts_with("unpredictable-");
         let plan = plans
             .entry(encoding)
             .or_insert_with(|| Plan::new(at(class, encoding)));

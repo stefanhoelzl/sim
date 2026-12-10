@@ -1,5 +1,6 @@
 //! The three files, each kind of line read and written back byte for byte, and their errors.
 
+use alloc::string::ToString;
 use alloc::{format, vec};
 
 use super::*;
@@ -9,10 +10,14 @@ use crate::{Memory, layout};
 /// Four inputs: a completion's with a monitor and masks of its own, a pattern for SP, a branch target's, and a store's.
 const INPUTS: &str = "\
 I|ADD (immediate)|armv8m.main+dsp
-T3 0c5|f102 0301|0 1 2 3 4 5 6 7 8 9 a b c 2001b840 e 2000a5ac|1000000 2001b840 2001b984 1 0 20 0|w78563412|20019a58:4
-T3 0c6|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b984 0 2000a5ae|1000000 2001b840 2001b984 0 1 0 3|f2/sp|
-T1 it-run-last|1c01|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20002000|1001800 2001b840 2001b984 0 0 0 0|t3|
-T2 e01 a|1c01|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 20002002|1000000 2001b840 2001b984 0 0 0 0|s|
+enc=T3,i=0c5,insn=f102 0301,r0=0,r1=1,r2=2,r3=3,r4=4,r5=5,r6=6,r7=7,r8=8,r9=9,r10=a,r11=b,r12=c,\
+r14=e,r15=2000a5ac,xpsr=1000000,primask=1,basepri=20,mem=w78563412,mon=20019a58:4
+enc=T3,i=0c6,insn=f102 0301,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,\
+r14=0,r15=2000a5ae,xpsr=1000000,faultmask=1,control=3,mem=f2/sp
+enc=T1,i=it-run-last,insn=1c01,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,\
+r14=0,r15=20002000,xpsr=1001800,mem=t3
+enc=T2,i=e01 a,insn=1c01,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,\
+r14=0,r15=20002002,xpsr=1000000,mem=s
 ";
 
 /// Their results on the board, each with its input's hash: a completion with writes and its masked run, an exception,
@@ -60,21 +65,23 @@ fn each_file_is_read_and_written_back_byte_for_byte() {
     );
 }
 
-/// An input's hash is FNV-1a of its line as the inputs file writes it, without the line break.
+/// An input's hash is FNV-1a of its filled state, its full line: every key written, its default too.
 #[test]
-fn an_inputs_hash_is_its_lines() {
+fn an_inputs_hash_is_its_filled_states() {
     let i = inputs();
     let line = INPUTS
         .lines()
         .nth(1)
         .expect("the inputs have a second line");
     assert_eq!(
-        input_line(&i.inputs[0]).expect("the input renders as a line"),
+        crate::input_line(&i.inputs[0]).expect("the input renders as a line"),
         line
     );
+    let full = crate::format::line::full_line(&i.inputs[0]).expect("the input has a full line");
+    assert!(full.contains(",msp=2001b840,psp=2001b984,") && full.ends_with(",mon=20019a58:4"));
     assert_eq!(
         i.inputs[0].hash().expect("the input hashes"),
-        crate::input_hash(line.as_bytes())
+        crate::input_hash(full.as_bytes())
     );
     assert_ne!(
         i.inputs[0].hash().expect("the input hashes"),
@@ -217,18 +224,36 @@ fn an_inputs_file_that_isnt_one_is_an_error() {
         (INPUTS.replacen("I|", "R|", 1), "header"),
         (INPUTS.replacen("|armv8m.main+dsp", "|armv7m", 1), "header"),
         (INPUTS.replacen("|armv8m.main+dsp", "", 1), "header"),
-        (INPUTS.replacen("T2 e01 a", "T3 0c5", 1), "line 5"),
-        (INPUTS.replacen("|w78563412|", "|q|", 1), "line 2"),
-        (INPUTS.replacen("T3 0c6|", "T30c6|", 1), "line 3"),
-        (INPUTS.replacen("|f2/sp|", "|f2/sp", 1), "line 3"),
-        (INPUTS.replacen("|1c01|", "|1c0|", 1), "line 4"),
-        (INPUTS.replacen("0 1 0 3|", "0 1 0 1|", 1), "line 3"),
-        (INPUTS.replacen("|20019a58:4", "|20019a58", 1), "line 2"),
-        (INPUTS.replacen("|20019a58:4", "|20019a58:x", 1), "line 2"),
-        (INPUTS.replacen("|20019a58:4", "|2001xa58:4", 1), "line 2"),
-        (INPUTS.replacen("|0 1 2 3 4", "|0 1 2 3", 1), "line 2"),
         (
-            INPUTS.replacen("|1000000 2001b840", "|1000000 2001b84x", 1),
+            INPUTS.replacen("enc=T2,i=e01 a", "enc=T3,i=0c5", 1),
+            "line 5",
+        ),
+        (INPUTS.replacen("mem=w78563412", "mem=q", 1), "line 2"),
+        (INPUTS.replacen("enc=T3,i=0c6", "enc=T30c6", 1), "line 3"),
+        (INPUTS.replacen("mem=f2/sp", "mem=f2/sp,", 1), "line 3"),
+        (INPUTS.replacen("insn=1c01", "insn=1c0", 1), "line 4"),
+        (
+            INPUTS.replacen("r14=0,r15=2000a5ae", "r13=2001b984,r14=0,r15=2000a5ae", 1),
+            "line 3",
+        ),
+        (
+            INPUTS.replacen("mon=20019a58:4", "mon=20019a58", 1),
+            "line 2",
+        ),
+        (
+            INPUTS.replacen("mon=20019a58:4", "mon=20019a58:x", 1),
+            "line 2",
+        ),
+        (
+            INPUTS.replacen("mon=20019a58:4", "mon=2001xa58:4", 1),
+            "line 2",
+        ),
+        (INPUTS.replacen("r3=3,r4=4", "r4=4,r3=3", 1), "line 2"),
+        (INPUTS.replacen("r3=3,", "r3=3,r3=3,", 1), "line 2"),
+        (INPUTS.replacen("r3=3,", "r33=3,", 1), "line 2"),
+        (INPUTS.replacen("xpsr=1000000", "xpsr=100000x", 1), "line 2"),
+        (
+            INPUTS.replacen("basepri=20", "basepri=20,msplim=4", 1),
             "line 2",
         ),
     ];

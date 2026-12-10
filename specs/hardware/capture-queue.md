@@ -81,6 +81,11 @@ Questions only real silicon can settle; collected until a capture session is wor
 21. TIM G-TIM-12: after UDIS returns to 0 (or ARPE goes 1 → 0) with ARR ≠ ARR_act, does ARR_act follow immediately or only at the next UEV (modeled: next UEV)? UDIS sampled at t_w + 1 k.
 22. RCC OPEN-T-RCC-3 (RCC-077/087, draft 44581b86): instant a peripheral reset asserts after an RSTR bit is set and releases after it is cleared (modeled: t_w + 1 hc for both, human 2026-10-31); measure with DWT CYCCNT around RSTR set/clear and a register read of the reset peripheral. Also: does an RSTR bit reset a peripheral whose clock enable is 0 (modeled: yes, human 2026-10-31)?
 23. STKOF writeback (A-stack-limit-P2, fp-and-stack-limit.md §7.2): for pre/post-indexed increments the modeled min(old, new) check differs from the pseudocode final-value check only after a limit was raised above SP; which one does the core use?
+    **Answered** on the NUCLEO-U575ZI-Q: the final value. The writeback increments of STR, STRB, STRH, LDRB, LDRH,
+    LDRSB, LDRSH, LDRD, and STM complete with old < limit <= new; LDM and POP on SP fault there, by the IMPLEMENTATION
+    DEFINED check of SP before the loads; rows `limit-between-*` of tests/vectors/expected/, in
+    [registers-and-modes.md](cortex-m33/ref/registers-and-modes.md#7-stack-limit-registers-msplim--psplim-and-stkof)
+    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x2001_6482, `./x vectors record --verify`].
 24. USART reserved TXFTCFG/RXFTCFG codes 110/111 with FIFOEN=1: which threshold applies (model: as 101, warns; A-usart-debt 2).
 25. USART TDR write while UE=0: accepted into the queue, and do ISR flags change before UE=1 (model: flags stay at reset, value takes effect at UE=1; A-usart-debt 2).
 26. USART PRESC>1: position of the first usart_ker_ck_pres cycle after UE 0->1 (model: the enabling write's kernel cycle; A-usart-debt 2).
