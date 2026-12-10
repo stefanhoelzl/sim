@@ -2125,7 +2125,7 @@ unprivileged_stores! {
 /// (`pldw`) the case [`Unpredictable::Preload`], which the Cortex-M33 executes, one of the choices DDI0553 permits
 /// [DDI0553 rB.z §C1.4.3 p.468 RWMVJ] (NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`: of `Rm` 13,
 /// tests/vectors/results/pld-pldw-register.txt T1 `unpredictable-Rm-sameRn`; of `Rm` 15, the same file's T1
-/// `unpredictable-Rm-pc` at 014e3b3ed, `f838 f03f`); a PLD's and a PLI's UNPREDICTABLE in decoding, which raises
+/// `unpredictable-Rm-pc-preload`, `f83e f00f`); a PLD's and a PLI's UNPREDICTABLE in decoding, which raises
 /// UNDEFINSTR (T1 `unpredictable-Rm-pc`, `f818 f02f`; pli-register.txt).
 fn hint(pldw: bool, m: Index<4>) -> Decoded<Option<Unpredictable>> {
     if m.sp_or_pc() && pldw {

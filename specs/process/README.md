@@ -76,8 +76,9 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
 5. **Diff read** by one fresh reviewer: logic, one mechanism per concept, tests that can't fail, and edited oracle
    tests (`git diff` against the commit of the first step's `Oracle tests:` line or the author's first commit).
    The author fixes; the lead checks each fix against its finding. There is no re-read.
-6. **One commit:** the lead squashes the feature onto the milestone branch. A conflict means a rebase and
-   `./x gate` again.
+6. **One commit:** the lead squashes the feature onto the milestone branch, its docs commits since the last feature's
+   (design note, decisions, reads, measured entries) folded into it, so a milestone is about one commit per feature.
+   A commit a doc cites names that feature's commit. A conflict means a rebase and `./x gate` again.
 7. **Clean up:** the lead removes every worktree the feature's agents used (draft, spike, author, reviewers), with
    its build directory, and deletes their branches once the squash holds them. Evidence a note or spike report cites
    is committed with it first; nothing a doc cites lives only in a worktree.

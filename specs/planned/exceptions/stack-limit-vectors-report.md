@@ -35,7 +35,7 @@ write SP; LDRT with Rt 13 is UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712], and 
 (literal) T2's ([the SEE](#the-see-of-rn-1111)); LDR (immediate) T2 and LDR (literal) T1 can't, their Rt being 3 bits.
 
 ## The checks
-`./x gate` on b0206bc05 passes: `gate pass 328 s`, coverage at 100 % in both workspaces, neither the coverage timeout
+`./x gate` on b0206bc05 (feature 4's branch, squashed as 6ae1a3ffd) passes: `gate pass 328 s`, coverage at 100 % in both workspaces, neither the coverage timeout
 of `strd_immediate` nor a port-error test of vectors-oracle hit; `./x check` passes. Earlier, `./x check` on the machine at a load of 29 aborted once
 on `undefined::second::t32` and once on an engine test's 300 ms of CPU, both untouched by this feature.
 

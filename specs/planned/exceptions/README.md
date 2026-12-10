@@ -1,6 +1,8 @@
 # Milestone: exceptions
 
-Status: in planning; feature 0 done. Builds on main after memory-access's merge (087124688).
+Status: done, its six features landed and `./x gate` passing on the tip (2026-12-10); the merge into `main` goes with
+memory-access's next merge, which takes these commits in (the human, 2026-12-10). Builds on main after memory-access's
+merge (087124688).
 
 ## Goal
 The framework supports core exceptions for any architecture: a core takes an exception, runs its handler, and returns,
@@ -268,14 +270,16 @@ asks only its controller what is due.
 - The discussion's decision of 2026-12-06 on the PPB bus and its write rule moves there with them.
 
 ## The milestone read
-The first, on 087124688 (2026-12-06), read a design the human has since changed (2026-12-08); its findings were folded in
-or went with what they named. The second, on 087124688 (2026-12-08), had thirteen findings, each folded in with the
+The first (2026-12-06) read a design the human has since changed (2026-12-08); its findings were folded in
+or went with what they named. The second (2026-12-08) had thirteen findings, each folded in with the
 human's answers. Both are in git history, under the commits named here before this branch's rebases.
 
 ## Deferred
-- The comparison with QEMU, QEMU `-icount`, and Renode on a quiet machine (the human, 2026-12-09): feature 3's runs were
-  at a load of 30 to 55; `./x bench-reference` runs once more on a quiet machine before the milestone merges into `main`,
-  and its numbers go into `bench/reference/reference.json`.
+- The comparison with QEMU, QEMU `-icount`, and Renode on a quiet machine (the human, 2026-12-09): run on 2026-12-10
+  from a quiet start, the load rising to 14 during it; 51 of the 59 benchmarks within the tool's precision, the 8 it
+  marks (irqbench's four, membench-arrays-strided, membench-registers-items, -config, and membench-registers) run
+  again in memory-access's quiet run, which takes this milestone in, so the numbers are taken once (the human,
+  2026-12-10).
 - How changed code is reported and what it invalidates (the human, 2026-12-03): settled by memory-access's feature 14
   ([code-tracking.md](../memory-access/code-tracking.md)).
 - How a peripheral sets an earlier deadline from an access (the human, 2026-12-03). Until then a load or store answers as
