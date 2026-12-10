@@ -22,7 +22,7 @@
 //! less. Where the max doesn't fit, the block gives it back and leaves with [`ExitReason::Partial`], and the engine
 //! goes on in the block's stepping version (specs/planned/exceptions/stepping-version.md), which checks the deadline at
 //! each [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
-//! block's check to the version, so that a stop there writes no code again.
+//! partial exit's NOP, where the block's check leads, to the version, so that a stop there writes no code again.
 
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
@@ -32,8 +32,8 @@ use super::enc::{self, Alu, Size};
 use super::{Align, Alignment, Execution, Fault};
 use crate::memory::{MapAccess, Width};
 
-/// The patch site of an unchained exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093, vol. 2B,
-/// NOP, "Recommended Multi-Byte Sequence of NOP Instruction").
+/// The patch site of an unchained or a partial exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093,
+/// vol. 2B, NOP, "Recommended Multi-Byte Sequence of NOP Instruction").
 const NOP5: [u8; 5] = [0x0F, 0x1F, 0x44, 0x00, 0x00];
 
 /// The assembler a block is written with.
@@ -185,8 +185,8 @@ pub trait Fetch {
 /// a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the version's
 /// charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
 /// xmm registers, and the host flags hold no value, and the state is whole, every flag and ITSTATE in the state. The
-/// engine also patches the 32-bit displacement of a block's check, its jump to the partial exit, to the version's first
-/// boundary. A boundary may lie inside the 5 bytes an access patches at the end of an instruction whose access changed
+/// engine also writes a jump to the version's first boundary over the partial exit's patch site, where a block's check
+/// leads. A boundary may lie inside the 5 bytes an access patches at the end of an instruction whose access changed
 /// translated code (`patched-exit`); the engine enters no boundary of that version after the patch, since the change
 /// takes a fresh key of the code, whose flush forgets the version first. [`Translate::state_mut`] returns the same state
 /// at every call, with no side effect, and only the engine calls it: for the run's state pointer, which it takes as
@@ -294,8 +294,9 @@ pub enum ExitReason {
     Lookup,
     /// A memory access faulted, at the pc, the fault in the context: the engine gives it [`Translate::fault`].
     Fault,
-    /// A block's max doesn't fit the budget: nothing of it ran, the address past its check's jump in the context; the
-    /// engine goes on in the block's stepping version and patches the jump to it.
+    /// A block's max doesn't fit the budget: nothing of it ran, the address past the exit's patch site, a 5-byte NOP the
+    /// check's jump leads to, in the context; the engine goes on in the block's stepping version and writes a jump to it
+    /// over the NOP.
     Partial,
     /// A store changed translated code: the run left at the next instruction, the boundary's word in the context, from
     /// which [`Translate::stopped`] completes the state; the engine flushes its cache and goes on.
@@ -410,8 +411,7 @@ pub struct Layout {
     /// The offset of the `u32` [`ExitReason`].
     pub reason: i32,
     /// The offset of the `u64` address an unchained exit leaves: just past its patch site, a 5-byte NOP the engine
-    /// overwrites with `jmp rel32`; a partial exit leaves the address past its check's jump, whose 32-bit displacement
-    /// the engine patches.
+    /// overwrites with `jmp rel32`; a partial exit leaves the address past its own patch site, likewise.
     pub patch: i32,
     /// The offset of the indirect table: entries of 16 bytes, a `u32` pc and the `u64` address of its block at 8.
     pub table: i32,
@@ -642,8 +642,8 @@ impl AccessTable {
 /// The code of a path to the exit the block writes after its hot code.
 #[derive(Clone, Copy, Debug)]
 enum Cold {
-    /// The max given back and a partial exit at the pc, the end of the check's jump at the second label.
-    Partial(ColdLabel, u32, DynamicLabel),
+    /// A partial exit at the pc: its patch site, a 5-byte NOP, where the check's jump leads, then the max given back.
+    Partial(ColdLabel, u32),
     /// The deadline reached at a boundary of a stepping version: the exit to the pc after the cycles.
     Step(ColdLabel, u32, u32),
     /// An unchained exit to the pc, its patch site, a 5-byte NOP, just before the second label.
@@ -907,10 +907,10 @@ impl BlockOut {
     /// the budget. Clobbers the host flags.
     pub fn begin(&mut self, pc: u32, max: BlockCycles) {
         self.max = max;
-        let (partial, after) = (self.cold_label(), self.asm.new_dynamic_label());
+        let partial = self.cold_label();
         self.change_budget(Alu::Sub, max);
-        x64!(self.asm ; js =>partial.label ; =>after);
-        self.cold.push(Cold::Partial(partial, pc, after));
+        x64!(self.asm ; js =>partial.label);
+        self.cold.push(Cold::Partial(partial, pc));
     }
 
     /// Starts the stepping version of a block whose most expensive exit costs `max`: no code, since a run enters it with
@@ -1211,9 +1211,14 @@ impl BlockOut {
     fn write_cold(&mut self, cold: Cold) {
         let (pc, patch) = (self.layout.pc, self.layout.patch);
         match cold {
-            Cold::Partial(label, at, after) => {
+            Cold::Partial(label, at) => {
                 self.bind_cold(label);
+                let after = self.asm.new_dynamic_label();
+                // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the
+                // stepping version's patch.
+                self.asm.extend(&NOP5);
                 x64!(self.asm
+                    ; =>after
                     ; lea rax, [=>after]
                     ; mov QWORD [rsp + patch], rax
                 );

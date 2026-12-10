@@ -12,7 +12,7 @@
 //! A run enters the generated code from Rust and returns at a stop, a fault, or an exit only Rust can take:
 //! a direct exit or a raise at its first use, which Rust patches to its target, an indirect exit the table misses, which
 //! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust runs on in the block's stepping
-//! version, compiled there and chained to by a patch of the block's check: the version leaves at the instruction
+//! version, compiled there and chained to by a patch of the partial exit's NOP: the version leaves at the instruction
 //! boundary where the deadline falls, and a run that starts at a boundary enters it there, by a table of the boundaries
 //! (specs/planned/exceptions/stepping-version.md). A full arena flushes the cache. The code reaches memory only
 //! through the engine's access, which the core's alignment and its bus lead (specs/planned/memory-access/helper.md).
@@ -629,20 +629,19 @@ impl<I: Translate> Engine<I> {
         Ok(self.arena.base() + start)
     }
 
-    /// Patches the `site` of the exit the context names, an unchained exit's or a block's check, to the code `find` gives
-    /// for the state, unless finding it flushed the arena; a fault of its fetch as the ISA says.
+    /// Writes a jump to the code `find` gives for the state over the patch site of the exit the context names, an
+    /// unchained or a partial exit's NOP, unless finding it flushed the arena; a fault of its fetch as the ISA says.
     fn patch_to(
         &mut self,
         core: &mut Core<I, dyn BusCode>,
         out: &mut BlockOut,
-        site: Site,
         find: impl FnOnce(&mut Self, &mut Core<I, dyn BusCode>, &mut BlockOut) -> Result<usize, Fault>,
     ) -> Option<End<I>> {
-        // The exit leaves the address past its site.
+        // The exit leaves the address past its patch site.
         let (after, flushes) = (self.stack.context().patch, self.stats.flushes);
         match find(self, core, out) {
             Ok(target) if self.stats.flushes == flushes => {
-                site.patch(&mut self.arena, after, target);
+                self.arena.patch(after - arena::JUMP, target);
                 self.stats.patches += 1;
                 None
             }
@@ -651,12 +650,13 @@ impl<I: Translate> Engine<I> {
         }
     }
 
-    /// After the partial exit of the block of the state: compiles the block's stepping version and patches the block's
-    /// check to its first boundary, so that the run's next entry, at the block, goes on in the version.
+    /// After the partial exit of the block of the state: compiles the block's stepping version and writes a jump to its
+    /// first boundary over the exit's NOP, where the block's check leads, so that the run's next entry, at the block,
+    /// goes on in the version.
     #[cold]
     #[inline(never)]
     fn stepped(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
-        self.patch_to(core, out, Site::Check, |engine, core, out| {
+        self.patch_to(core, out, |engine, core, out| {
             let key = core.isa.key();
             engine.compile(core, out, key, Form::Stepping)
         })
@@ -864,7 +864,7 @@ impl<I: Translate> Engine<I> {
 
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
     fn chain(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
-        self.patch_to(core, out, Site::Exit, |engine, core, out| {
+        self.patch_to(core, out, |engine, core, out| {
             let key = core.isa.key();
             engine.block(core, out, key)
         })
@@ -903,26 +903,6 @@ enum Form {
     Block,
     /// Its stepping version, through [`Translate::translate_stepping`].
     Stepping,
-}
-
-/// What a patch writes before the address an exit leaves in the context.
-#[derive(Clone, Copy, Debug)]
-enum Site {
-    /// An unchained exit's patch site, its 5-byte NOP: a jump over it whole (nop-exit.md).
-    Exit,
-    /// A block's check, the conditional jump to its partial exit: its 32-bit displacement (stepping-version.md).
-    Check,
-}
-
-impl Site {
-    /// Writes the jump of the site that ends at the host address `after` to the host address `target`. Outside the
-    /// generic [`Engine`], so that each site is one region for every ISA and every caller.
-    fn patch(self, arena: &mut Arena, after: usize, target: usize) {
-        match self {
-            Self::Exit => arena.patch(after - arena::JUMP, target),
-            Self::Check => arena.point(after, target),
-        }
-    }
 }
 
 /// The host address of the miss stub of the stubs at the start of `arena`, where an empty entry of the indirect table
@@ -1230,7 +1210,10 @@ mod tests {
             .engine
             .enter(&mut core, &mut out, At::new(entry, block, 0));
         assert_eq!((end, translator.engine.stats.patches), (None, 2));
-        let (base, patched) = (translator.engine.arena.base(), translator.engine.arena.code());
+        let (base, patched) = (
+            translator.engine.arena.base(),
+            translator.engine.arena.code(),
+        );
         let start = block - base;
         let js = start
             + unpatched[start..start + 16]
@@ -1244,7 +1227,10 @@ mod tests {
         };
         let after = translator.engine.stack.context().patch - base;
         let site = after - 5;
-        assert_eq!((js + 6).checked_add_signed(rel(patched, js + 2)), Some(site));
+        assert_eq!(
+            (js + 6).checked_add_signed(rel(patched, js + 2)),
+            Some(site)
+        );
         assert_eq!(unpatched[site..after], [0x0F, 0x1F, 0x44, 0x00, 0x00]);
         assert_eq!(patched[site], 0xE9);
         assert_eq!(

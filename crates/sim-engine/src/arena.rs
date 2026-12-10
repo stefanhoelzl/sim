@@ -95,20 +95,13 @@ impl Arena {
         at
     }
 
-    /// Writes a jump to the host address `target` over the patch site at the host address `site`, an unchained exit's
-    /// 5-byte NOP.
+    /// Writes a jump to the host address `target` over the patch site at the host address `site`, an unchained or a
+    /// partial exit's 5-byte NOP.
     pub(crate) fn patch(&mut self, site: usize, target: usize) {
-        // invariant-not-enforced: nop-exit (nop-exit.md): `site` is the start of an unchained exit's patch site, the
-        // 5 bytes of its NOP, which the jump overwrites whole.
+        // invariant-not-enforced: nop-exit (nop-exit.md): `site` is the start of an unchained or a partial exit's
+        // patch site, the 5 bytes of its NOP, which the jump overwrites whole.
         self.memory
             .write(site - self.base(), jump(site, target).into_iter());
-    }
-
-    /// Points the 32-bit displacement of the jump that ends at the host address `end`, a block's check, to the host
-    /// address `target`.
-    pub(crate) fn point(&mut self, end: usize, target: usize) {
-        self.memory
-            .write(end - 4 - self.base(), displacement(end, target).into_iter());
     }
 
     /// Whether code was written, or a run started, since the last entry.
