@@ -9,7 +9,7 @@ use sim::desc::Isa as _;
 use sim::time::Cycles1;
 use sim_isa_armv8m::__private::{Verdict, verdict};
 use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
+use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 use crate::design::{design, pairs_of};
 use crate::format::{Insn, State, layout};
@@ -107,29 +107,27 @@ impl Left {
     }
 }
 
-/// Whether `insn` stands at `position`, as the plan asks (the one predicate, which a row of an UNPREDICTABLE word
-/// bypasses): no instruction of another extension the board implements ([`foreign`]), and not UNPREDICTABLE by the
-/// translator's verdict at a pc that is a multiple of 4 and that place in an IT block of EQ. An UNDEFINED word stands:
-/// it raises UNDEFINSTR.
-pub(crate) fn stands(insn: Insn, position: Position) -> bool {
-    !foreign(insn) && !unpredictable(insn, layout::CODE, position)
+/// Whether `insn`, whose verdict at its place is `verdict` ([`verdict_at`]), stands there, as the plan asks (the one
+/// predicate, which a row of an UNPREDICTABLE word bypasses): no instruction of another extension the board implements
+/// ([`foreign`]), and not UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an
+/// IT block of EQ. An UNDEFINED word stands: it raises UNDEFINSTR. A plan asks the verdict once per word and place.
+pub(crate) fn stands_by(insn: Insn, verdict: Verdict) -> bool {
+    !foreign(insn) && !matches!(verdict, Verdict::Unpredictable(_))
 }
 
-/// Whether `insn` is UNPREDICTABLE at `position`, as a plan of UNPREDICTABLE words asks (specs/planned/hw-oracle/item4.md):
-/// no instruction of another extension the board implements ([`foreign`]), and UNPREDICTABLE by the translator's verdict
-/// at a pc that is a multiple of 4 and that place in an IT block of EQ.
-pub(crate) fn unpredictable_at(insn: Insn, position: Position) -> bool {
-    !foreign(insn) && unpredictable(insn, layout::CODE, position)
+/// Whether `insn`, whose verdict at its place is `verdict` ([`verdict_at`]), is UNPREDICTABLE there, as a plan of
+/// UNPREDICTABLE words asks (specs/planned/hw-oracle/item4.md): no instruction of another extension the board implements
+/// ([`foreign`]), and UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an IT
+/// block of EQ.
+pub(crate) fn unpredictable_by(insn: Insn, verdict: Verdict) -> bool {
+    !foreign(insn) && matches!(verdict, Verdict::Unpredictable(_))
 }
 
-/// Whether `insn` executes outside an IT block at a pc that is a multiple of 4: an instruction by the translator's
-/// verdict, neither UNDEFINED nor UNPREDICTABLE, and of no other extension.
-pub(crate) fn executes(insn: Insn) -> bool {
-    let halfwords = match insn {
-        Insn::Narrow(hw) => [hw, 0],
-        Insn::Wide(hw1, hw2) => [hw1, hw2],
-    };
-    !foreign(insn) && verdict(&ISA, halfwords, layout::CODE, 0) == Verdict::Instruction
+/// Whether `insn`, whose verdict outside an IT block is `verdict` ([`verdict_at`]), executes there at a pc that is a
+/// multiple of 4: an instruction by the translator's verdict, neither UNDEFINED nor UNPREDICTABLE, and of no other
+/// extension.
+pub(crate) fn executes_by(insn: Insn, verdict: Verdict) -> bool {
+    !foreign(insn) && verdict == Verdict::Instruction
 }
 
 /// The places a plan asks whether a word is its: outside an IT block, and the last and the last but one of a block, where
@@ -148,16 +146,17 @@ pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
 
 /// Whether the translator's verdict on `insn` at `pc` and `position` is UNPREDICTABLE.
 fn unpredictable(insn: Insn, pc: u32, position: Position) -> bool {
-    case_of(insn, pc, position).is_some()
+    matches!(verdict_of(insn, pc, position), Verdict::Unpredictable(_))
 }
 
-/// The UNPREDICTABLE case of `insn` at a pc that is a multiple of 4 and `position`, by the translator's verdict.
-pub(crate) fn case_at(insn: Insn, position: Position) -> Option<Unpredictable> {
-    case_of(insn, layout::CODE, position)
+/// The translator's verdict on `insn` at a pc that is a multiple of 4 and `position`: its UNPREDICTABLE case, if any,
+/// and what [`stands_by`], [`unpredictable_by`], and [`executes_by`] read.
+pub(crate) fn verdict_at(insn: Insn, position: Position) -> Verdict {
+    verdict_of(insn, layout::CODE, position)
 }
 
-/// The UNPREDICTABLE case of the translator's verdict on `insn` at `pc` and `position`, none where it isn't one.
-fn case_of(insn: Insn, pc: u32, position: Position) -> Option<Unpredictable> {
+/// The translator's verdict on `insn` at `pc` and `position`.
+fn verdict_of(insn: Insn, pc: u32, position: Position) -> Verdict {
     let halfwords = match insn {
         Insn::Narrow(hw) => [hw, 0],
         Insn::Wide(hw1, hw2) => [hw1, hw2],
@@ -167,10 +166,7 @@ fn case_of(insn: Insn, pc: u32, position: Position) -> Option<Unpredictable> {
         // The condition EQ, with `left` instructions left.
         Position::Left(left) => left.mark(),
     };
-    match verdict(&ISA, halfwords, pc, itstate) {
-        Verdict::Unpredictable(case) => Some(case),
-        Verdict::Undefined | Verdict::Instruction => None,
-    }
+    verdict(&ISA, halfwords, pc, itstate)
 }
 
 /// The ISA of the verdict: the board's, with the DSP extension and four priority bits.

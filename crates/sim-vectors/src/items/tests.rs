@@ -8,8 +8,8 @@ use sim_isa_armv8m::fields::FieldKind;
 use sim_isa_armv8m::descriptions::TABLES;
 
 use crate::format::Insn;
-use crate::plan::Plan;
 use crate::plan::typed::{Level, at, column, fields, values};
+use crate::plan::{Forbidden, Plan};
 
 /// The class of the value `v` of a field of `kind` and test values `levels`, a shift's with its `amount`: its place
 /// among the levels.
@@ -157,15 +157,15 @@ fn the_committed_words_classify(slug: &str) -> usize {
             .expect("the word parses as an instruction");
         let (encoding, row) = id.split_once(' ').expect("the id has a space");
         let forbidden = row.starts_with("unpredictable-");
+        let plan = plans
+            .entry(encoding)
+            .or_insert_with(|| Plan::new(at(class, encoding)));
         let classes = if forbidden {
-            let plan = forbidden_plans
+            let forbidden = forbidden_plans
                 .entry(encoding)
-                .or_insert_with(|| Plan::unpredictable(at(class, encoding)));
-            plan.field_classes(insn.word())
+                .or_insert_with(|| Forbidden::of(plan));
+            forbidden.field_classes(insn.word())
         } else {
-            let plan = plans
-                .entry(encoding)
-                .or_insert_with(|| Plan::new(at(class, encoding)));
             plan.field_classes(insn.word())
         };
         assert!(classes.iter().all(|c| !c.is_empty()), "{id}");

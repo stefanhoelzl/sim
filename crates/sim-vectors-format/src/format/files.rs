@@ -13,15 +13,19 @@
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
+// The tests read an error as its text.
+#[cfg(test)]
+use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use super::text::{
     header, header_fields, numbers, outcome, parse_insn, parse_outcome, parse_state, plain,
-    state_fields,
+    write_exclusive, write_state,
 };
 use super::{Block, FormatError, ISA, Insn, Outcome, State};
 use crate::{Pattern, input_hash, regions};
+use core::fmt::Write as _;
 
 /// The oracle of every result and expected outcome: the STM32U575 of the NUCLEO-U575ZI-Q.
 pub const ORACLE: &str = "stm32u575";
@@ -161,16 +165,16 @@ impl InputFile {
 /// # Errors
 /// [`FormatError::Text`] for an encoding or a row with a separator or a line break.
 pub fn input_line(input: &Input) -> Result<String, FormatError> {
-    let [regs, special, exclusive] = state_fields(&input.state);
-    let fields = [
-        plain(&input.id())?.to_owned(),
-        input.insn.to_string(),
-        regs,
-        special,
-        input.pattern.to_string(),
-        exclusive,
-    ];
-    Ok(fields.join("|"))
+    let mut out = String::with_capacity(256);
+    out.push_str(&input.encoding);
+    out.push(' ');
+    out.push_str(&input.row);
+    plain(&out)?;
+    let _ = write!(out, "|{}", input.insn);
+    write_state(&mut out, &input.state);
+    let _ = write!(out, "|{}", input.pattern);
+    write_exclusive(&mut out, &input.state);
+    Ok(out)
 }
 
 impl Input {

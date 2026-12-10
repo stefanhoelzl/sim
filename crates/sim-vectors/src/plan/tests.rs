@@ -7,7 +7,7 @@ use super::*;
 use sim::desc::Isa as _;
 
 use super::choose::{Class as Chosen, Group};
-use crate::cases::{condition_passed, found};
+use crate::cases::{condition_passed, found, stands_by, verdict_at};
 use crate::format::layout;
 use crate::format::{ExpectedFile, Input, InputFile, SPSEL, State};
 use crate::plan::typed::at;
@@ -1855,7 +1855,7 @@ fn each_rows_word_is_its_encodings_and_stands_where_the_row_is(instruction: &str
     for row in rows {
         let insn = p.word(&row).expect("the row has a word");
         assert_eq!(found(insn), Some(p.at), "{instruction} {}", row.name);
-        assert!(crate::cases::stands(insn, row.position));
+        assert!(stands_by(insn, verdict_at(insn, row.position)));
     }
 }
 

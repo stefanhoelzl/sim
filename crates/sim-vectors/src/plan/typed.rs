@@ -121,6 +121,14 @@ impl Bits {
 
     /// The word of the field's value `v`: its bits at these.
     pub(crate) const fn deposit(self, v: u32) -> u32 {
+        if self.0 == 0 {
+            return 0;
+        }
+        // Bits next to each other: the value shifted there, as `extract` reads them.
+        let low = self.0 >> self.0.trailing_zeros();
+        if low & low.wrapping_add(1) == 0 {
+            return v << self.0.trailing_zeros() & self.0;
+        }
         let (mut mask, mut v, mut word) = (self.0, v, 0);
         while mask != 0 {
             word |= (v & 1) << mask.trailing_zeros();

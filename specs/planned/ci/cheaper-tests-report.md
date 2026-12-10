@@ -514,3 +514,106 @@ Feature 4b's seven changes as built (without the opt-level change), the root wor
 - At most 150 ms: the `unpredictable` `the_cases_only_an_it_block_shows_*`, `orn_register`, `eor_register` 0.15,
   `orr_register`, `committed::msr_register` 0.14, `smlsld`, `smlald` 0.13, `smmls`, `smlawb` 0.11, `smmla` 0.10,
   `pkhbt` 0.09.
+
+## The redesign spike
+The spike of feature 4c ([the note](cheaper-vector-tests.md#after-the-generator-spike)): the generator redesigned for
+the tests the generator spike left over, every committed file under `tests/vectors` byte-equal, on the throwaway
+branch `ci-feature-4c-spike` from `77fd466d7` with `87f0c9f5d` reverted (`09dc4c3d7`, no opt-level change). Each
+prototype is a commit of its own, none for merging. After each, every `sim-vectors` test passed (1715, the 219
+`committed` among them) and clippy was clean. The lead set the threshold to 200 ms during the spike, 150 ms the aim.
+
+### Method
+- Ir: [the generator spike's method](#method-2), the test thread's Ir under callgrind at `09dc4c3d7` (base) and after
+  each change. Profiled: strd, `b`, the stack test, `adc_register` (adc), unp1, and the two
+  `combinations::{ldrd,smlal}::registers` tests (ldrd-c, smlal-c).
+- Cycles: `./x perf stat -e cycles:u` and `perf record`, the least of 5 to 9 runs on the loaded development machine.
+- The runner: [the baseline's method](#the-baseline-on-the-runner), `ubuntu-24.04`, three runs one after another of
+  the root workspace (load average 4.6 to 5.7 at each run's end), every test passing, at `e59ffb2c7` (mid) and at
+  `2b2205e2c` (the tip); then three more at the tip with the per-encoding split (`ac22e5b09`) applied.
+
+### The changes, measured
+Ir of the step, per test (strd, b, stack, adc, unp1, ldrd-c, smlal-c); "-" not measured.
+
+| Commit | Mechanism, and why it is exact | Ir |
+|---|---|---|
+| `0b0789acb` | An input's line is written into one string, and `Insn::from_word` takes the halfwords without an array's map (`sim-vectors-format` runs at opt-level 0). The text and the halfwords are those of the code before, field by field. | 0.89, 0.87, 0.98, 0.79, 0.88, -, - |
+| `d6314949b`, `0e87d55ea` | The cover's pick ranks the holders of its pins by their score capped at `most`, then by their place from the row's number on, walking a bit set per level. The scan before kept the first strictly best and stopped at the first reaching `most`: that is the first in its order of the most capped scores. | 0.90, 0.98, 0.84, 1.00, 1.00, -, - |
+| (same) | Each masked level's missing pairs per combination are counted where a pick first pins it and kept by `take`. The `with` term summed the table over a combination's field levels; the same pairs counted per pin. | (in the row above) |
+| `45feb5bf4` | The plan's memos (probes, edges, choices, fixes, facts) are an open table of a fixed hash. They are read only by lookups, so no order is seen. | 0.91, 0.95, 0.95, 0.95, 0.86, -, - |
+| `819e308b9` | Rows::unpredictable's second plan shares the first's entry per word: whether the tables find the encoding, the verdict at each of the three places, and each standing's probe, in one lookup. The predicates read the same verdict `cases::stands` asks (`stands_by`, `unpredictable_by`, `executes_by`). | 0.92, 0.93, 1.00, 0.93, 0.88, 0.92, 0.96 |
+| `bcfc923d0` | `allowed_words` keeps its memos in the open table, the later classes numbered once per combination, and gives each word once. Its one reader builds sets of values. | -, -, -, -, -, 0.67, 0.79 |
+| `ea4372580` | A register field's choices come from bit sets of the free and the held registers. Group by group, the n-th free register in order, then the first of each held value, as the loops chose. | 0.99, 1.00, 0.99, 0.97, 0.97, 0.81, 0.76 |
+| `e59ffb2c7` | A row's and a combination's pairs are walked over the set bits by a closure, only the effect's column where there is one, with fewer vectors per combination. The order is `pairs_of_sets`'s and the filter `shows`'s. | 0.87, 0.85, 0.84, 0.92, 0.84, 0.93, 0.91 |
+| `6fc1a9c92` | A row past the plan walks the combinations from its start, testing its pins as bits of the holders. Same order, same test. | 0.98, 0.94, 1.00, 0.97, 0.96, 1.00, 1.00 |
+| `5fa21e0ed`, `cc4856359` | Whether a word needs an aligned pc is asked once per word; `fixes` keeps its scratch; a field's sorted test values are found once. | 0.96, 0.98, 0.99, 0.98, 0.92, 0.99, 1.00 |
+| `d0f9be692` | `Group::of` by a match, `Bits::deposit` of adjacent bits by a shift, `Plan::insn` built in `sim-vectors`. Found by cycles: Ir hid them (7 % and 5 % of strd's cycles). | 0.94, 0.95, 0.97, 0.96, 0.88, 0.94, 0.98 |
+| `2b2205e2c` | `meet_more` keeps each row's two registers and their groups per field pair, updated where a row changes. | 0.97, 1.00, 0.96, 0.98, 1.00, 0.98, 0.99 |
+| all | | **0.49, 0.56, 0.59, 0.56, 0.42, 0.42, 0.50** |
+
+Measured and dropped: the `with` term kept per masked level alone, with the scan unchanged (1.00 to 1.01): keeping
+the counts cost what the sum saved; the scan's visits (2 689 a row, about 100 Ir each) were the cost.
+
+### What the measurements say
+- The runner's CPU falls less than the Ir: at `e59ffb2c7` strd's Ir is 0.61 of base and its CPU 0.25 s, against the
+  generator spike's 0.28 s with the opt-level change. The work removed was cheap per instruction (iterator adapters,
+  `sim-vectors-format` at opt-level 0); what stays is the translator's verdicts, the memos' lookups, and the
+  allocator. Locally strd's cycles fell 397 M to 256 M (0.64) where its Ir fell 0.54.
+- Ir hides hot spots: `perf record` on cycles put `Group::of` (from `meet`, 330 000 calls in the stack test) at 7 % of strd, under 1 %
+  of its Ir.
+
+### The runner's numbers
+CPU in s, the median of three runs (min to max); "mid" is `e59ffb2c7`, one median. Over 150 ms: "150"; over 200 ms:
+none.
+
+| Test | Generator spike | Mid | Tip | |
+|---|---|---|---|---|
+| `committed::strd_immediate` | 0.28 | 0.25 | 0.19 (0.18 to 0.20) | 150 |
+| `committed::b` | 0.23 | 0.23 | 0.17 (0.14 to 0.17) | 150 |
+| `combinations::ldrd::registers` | 0.26 | 0.19 | 0.16 (0.16 to 0.17) | 150 |
+| `combinations::smlal::registers` | 0.23 | 0.16 | 0.13 (0.12 to 0.13) | |
+| `committed::smlalbb_smlalbt_smlaltb_smlaltt` | 0.19 | 0.15 | 0.12 (0.12 to 0.13) | |
+| `stack::strd_immediate_t1::stays_inside_the_stack_window` | 0.18 | 0.17 | 0.12 | |
+| `unpredictable::tests::no_standing_or_foreign_word_is_among_the_unpredictable_rows` | 0.16 | 0.14 | 0.12 (0.09 to 0.12) | |
+| `unpredictable::tests::the_cases_only_an_it_block_shows_have_their_rows` | 0.15 | 0.14 | 0.12 | |
+| `committed::sbc_register` | 0.15 | 0.15 | 0.11 (0.09 to 0.12) | |
+| `committed::smlabb_smlabt_smlatb_smlatt` | 0.17 | 0.14 | 0.10 (0.10 to 0.11) | |
+| `committed::ldrd_immediate` | 0.16 | 0.14 | 0.10 | |
+| `committed::and_register` | 0.16 | 0.14 | 0.10 (0.08 to 0.11) | |
+| `committed::adc_register` | 0.18 | 0.14 | 0.10 (0.10 to 0.11) | |
+| `committed::rsb_register` | 0.15 | 0.14 | 0.10 (0.10 to 0.11) | |
+| `committed::add_register` | 0.15 | 0.14 | 0.10 | |
+| `committed::sub_register` | 0.14 | 0.13 | 0.10 (0.09 to 0.12) | |
+| `committed::eor_register`, `bic_register`, `orr_register`, `orn_register` | 0.12 to 0.15 | 0.13 | 0.10 (0.09 to 0.10) | |
+| `committed::smlsld_smlsldx`, `smlald_smlaldx` | 0.12 | 0.10 | 0.08 | |
+| `committed::smlawb_smlawt`, `smmls_smmlsr`, `smmla_smmlar`, `pkhbt_pkhtb` | 0.09 to 0.10 | 0.08 to 0.09 | 0.05 to 0.07 | |
+
+All 24 plan-build tests and the two combinations tests are under 200 ms; 23 of the 24 under 150 ms, and the
+combinations tests 1 of 2. Over 150 ms: strd 0.19, `b` 0.17, ldrd-c 0.16. With the per-encoding split, `b` T3 is
+0.16 (0.16 to 0.17), the other encodings of `b`, `and_register`, and `add_register` 0.00 to 0.10; strd is one
+encoding.
+
+### Over 150 ms, and what it would take
+- strd needs another 0.8 of its CPU; `b` T3 and ldrd-c 0.9. strd's cycles are spread: the cover (the pick's walk 9 %,
+  `take` 5 %), the two plans' passes and edges, `fixes`, the memos' lookups, the allocator; no part over 10 %.
+- The next cuts, none built: the pick's walk over the holders bounded by each combination's score plus its pins'
+  most (exact where the bound is strictly below the best); the level bit sets and `holders` built once per encoding
+  for both plans; fewer vectors per row in `finish` and `choose`; `edges` shared as a slice, not cloned.
+- Outside this spike's tests, the runner's root run still has over 200 ms only the watchdog's own abort test and
+  `expect::tests::the_triples_no_row_can_show_are_named` (0.21), MSR (register)'s two plan builds; its counts test
+  is 0.17.
+
+## Feature 4c on the runner
+Feature 4c's eleven changes as built ([the note](generator-redesign.md)),
+[the baseline's method](#the-baseline-on-the-runner): `ubuntu-24.04`, `nproc` 4, an AMD EPYC 9V74 (the baseline's was an Intel Xeon 6975P-C), the gate's coverage command
+for both workspaces, three runs one after another (load average 4.4 to 5.1 at each workspace's end), every test
+passing: 7558 in the root workspace, 570 in `hardware/fw`. CPU in s, the median of three runs (min to max).
+- Over 200 ms: the watchdog's own abort test 0.35; `vectors-oracle`
+  `a_port_error_around_a_stuck_run_fails_the_record` 0.32 (0.31 to 0.32) and
+  `a_port_error_around_a_lockup_fails_the_record` 0.25 (0.23 to 0.29): the process CPU, the test thread's and the watchdog thread's, as in the baseline (0.30 there).
+- Over 150 ms, at most 200 ms: `vectors-oracle` `a_port_error_in_the_selftests_bkpt_fails_it` 0.16.
+- `sim-vectors`, every test at most 150 ms: the cover's new `the_ranked_pick_is_the_plain_scans_for_strd` 0.15
+  (0.14 to 0.15), `reads::reserved_hint_t2` 0.13, `committed::b` 0.08, `committed::strd_immediate` 0.07,
+  `expect` `msr_register` 0.07, `the_triples_no_row_can_show_are_named` 0.06, `combinations::ldrd::registers` 0.06,
+  `combinations::smlal::registers` 0.05, `smlalbb` 0.05, the stack test 0.04, the other `committed` tests 0.05 or
+  less.
+- Locally, `committed::strd_immediate`'s cycles fell from 132 M after change 2 to 74 M at the tip (0.56).

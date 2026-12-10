@@ -129,7 +129,7 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
 - Which words stand: the decode tables give each word its encoding, its fields (by the decoder's names, which the
   columns, the levels, and the triple rows' ids take), and their types; a word stands where it is no instruction of
   another extension the board implements and the translator's verdict at a word-aligned pc and its place in an IT
-  block isn't UNPREDICTABLE (`sim_vectors::cases::stands`). An UNDEFINED word stands: it raises UNDEFINSTR, also where
+  block isn't UNPREDICTABLE (`sim_vectors::cases::stands_by`). An UNDEFINED word stands: it raises UNDEFINSTR, also where
   DDI0553 makes it UNPREDICTABLE too [§C1.3.4 RNZWQ]. A word UNPREDICTABLE at the pc plus 2 (LDRD (literal)) stands
   at a word's pc only. The translator's facts give what a word accesses and reads; the plan's hints hold only test
   design. A test compares the facts' reads with the translator's runs.

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::cases::{Left, Position, case_at, foreign, stands, unpredictable_at};
+use crate::cases::{Left, Position, foreign, stands_by, unpredictable_by, verdict_at};
 use crate::format::{Exclusive, Insn};
 use crate::inputs::Rows;
 use crate::plan::case::MIDDLE;
@@ -249,7 +249,11 @@ fn a_hint_and_ldm_have_their_should_be_bits_flipped() {
     let (r, _) = row(&rows, "should-be-z");
     assert_eq!(bits(r.word, (13, 13)), 1);
     let base = Insn::from_word(r.word.word() & !(1 << 13), true);
-    assert!(stands(base, Position::Outside), "{:?}", r.word);
+    assert!(
+        stands_by(base, verdict_at(base, Position::Outside)),
+        "{:?}",
+        r.word
+    );
 }
 
 /// The store-exclusives at an address their size doesn't divide, the monitor in Exclusive state at that address by a
@@ -306,12 +310,16 @@ fn no_standing_or_foreign_word_is_among_the_unpredictable_rows() {
         assert!(!rows.is_empty(), "{instruction}");
         for (r, _) in &rows {
             assert!(!foreign(r.word), "{}", r.name);
+            let (here, outside) = (
+                verdict_at(r.word, r.position),
+                verdict_at(r.word, Position::Outside),
+            );
             if r.name.starts_with("unpredictable-") {
-                assert!(unpredictable_at(r.word, r.position), "{}", r.name);
-                assert!(!stands(r.word, Position::Outside), "{}", r.name);
+                assert!(unpredictable_by(r.word, here), "{}", r.name);
+                assert!(!stands_by(r.word, outside), "{}", r.name);
             } else if r.name.starts_with("it-") {
                 assert!(
-                    stands(r.word, Position::Outside) && case_at(r.word, r.position).is_some(),
+                    stands_by(r.word, outside) && unpredictable_by(r.word, here),
                     "{}",
                     r.name
                 );

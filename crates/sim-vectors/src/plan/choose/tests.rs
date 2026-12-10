@@ -197,6 +197,34 @@ fn a_register_is_its_group_or_an_earlier_fields() {
     assert_eq!(of_class(&choices, Class::Same("Rn")), [3]);
 }
 
+/// Each register is among its own group's registers: [`Group::of`]'s match restates [`Group::registers`].
+#[test]
+fn each_register_is_among_its_groups_registers() {
+    for r in 0..16 {
+        assert!(Group::of(r).registers().contains(&r), "R{r}");
+    }
+}
+
+/// A register field of every encoding of the tables has at most 4 bits, so that its register is a bit of a set of 16
+/// ([`registers`]).
+#[test]
+fn every_register_field_has_at_most_4_bits() {
+    let tables = sim_isa_armv8m::descriptions::TABLES.instructions();
+    for (i, instruction) in tables.iter().enumerate() {
+        for (e, encoding) in instruction.encodings().iter().enumerate() {
+            for field in crate::plan::typed::fields((i, e)) {
+                assert!(
+                    !field.is_register() || field.bits.len() <= 4,
+                    "{} {}: {}",
+                    instruction.name(),
+                    encoding.name(),
+                    field.name
+                );
+            }
+        }
+    }
+}
+
 /// A combination's classes give no word where a field doesn't choose its first class after the fields before it: UBFX's
 /// width has no edge at lsb 0.
 #[test]

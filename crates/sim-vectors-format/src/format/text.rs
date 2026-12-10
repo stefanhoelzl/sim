@@ -12,6 +12,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 /// The names of the special registers in the order of a line, with their values in a state and a final state.
 const SPECIAL: [&str; 7] = [
@@ -52,7 +53,7 @@ impl Exception {
 
 /// `text`, if it has no separator and no line break.
 pub(super) fn plain(text: &str) -> Result<&str, FormatError> {
-    if text.contains(['|', '\n', '\r']) {
+    if text.bytes().any(|b| matches!(b, b'|' | b'\n' | b'\r')) {
         Err(FormatError::Text(text.into()))
     } else {
         Ok(text)
@@ -116,15 +117,25 @@ const fn final_specials(f: &Final) -> [u32; 7] {
     ]
 }
 
-/// The fields of the registers, the special registers, and the monitor of `s`.
-pub(super) fn state_fields(s: &State) -> [String; 3] {
-    let regs: Vec<String> = s.regs.iter().map(|r| format!("{r:x}")).collect();
-    let special: Vec<String> = specials(s).iter().map(|r| format!("{r:x}")).collect();
-    let exclusive = s
-        .exclusive
-        .map(|e| format!("{:x}:{}", e.addr, e.size))
-        .unwrap_or_default();
-    [regs.join(" "), special.join(" "), exclusive]
+/// Writes the fields of the registers, the special registers, and the monitor of `s` to `out`, each after a `|`.
+pub(super) fn write_state(out: &mut String, s: &State) {
+    for values in [&s.regs[..], &specials(s)[..]] {
+        out.push('|');
+        for (i, r) in values.iter().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            let _ = write!(out, "{r:x}");
+        }
+    }
+}
+
+/// Writes the field of the monitor of `s` to `out`, after a `|`.
+pub(super) fn write_exclusive(out: &mut String, s: &State) {
+    out.push('|');
+    if let Some(e) = s.exclusive {
+        let _ = write!(out, "{:x}:{}", e.addr, e.size);
+    }
 }
 
 /// The state of the fields of its registers, its special registers, and its monitor, without memory.

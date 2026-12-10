@@ -455,7 +455,7 @@ fn shown_by(dir: &std::path::Path, file: &str) -> Shown {
             entry.2 += 1;
             continue;
         };
-        entry.0.extend(crate::plan::pairs_of_sets(&sets));
+        crate::plan::each_pair_of(&sets, None, |p| entry.0.extend([p]));
     }
     out
 }

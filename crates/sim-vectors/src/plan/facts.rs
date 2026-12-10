@@ -4,8 +4,6 @@
 //! of several words or one that must be aligned, the monitor, the carry as an operation, the privilege, and the state
 //! it reads. A word the decoder doesn't decode has no facts.
 
-use std::collections::BTreeMap;
-
 use sim::desc::Decode;
 use sim_isa_armv8m::facts::{
     Access, Base, Facts, Monitor as Does, Offset, Size, SpSource, State, Transfer,
@@ -108,7 +106,7 @@ impl Plan {
     }
 
     /// The facts of the words of the combinations, decoded once.
-    pub(super) fn know(&self) -> BTreeMap<u32, Option<Facts>> {
+    pub(super) fn know(&self) -> super::memo::Map<u32, Option<Facts>> {
         let words = self.combos.iter().map(|c| c.word);
         words.map(|w| (w, self.decode_facts(w))).collect()
     }
