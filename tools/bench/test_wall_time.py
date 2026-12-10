@@ -168,6 +168,14 @@ class KeyTest(Work):
 
 
 class IcountTest(Work):
+    def setUp(self):
+        super().setUp()
+        # The adapters take QEMU from its tool module when used, which builds QEMU when it is missing: a fixed path
+        # keeps this test to the command line and the key.
+        patcher = mock.patch("tool.qemu.path", return_value=pathlib.Path("/qemu/bin/qemu-system-arm"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_the_command_is_plain_qemus_with_the_arguments_and_the_key_holds_them(self):
         """Guards: plain QEMU measured under the other name, and a time of other arguments taken as current."""
         qemu, icount = reference.qemu, reference.qemu_icount
