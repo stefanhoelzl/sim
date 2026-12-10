@@ -4,7 +4,8 @@ How builds and tests run: the machine, the native builds, the pinned container, 
 image definition is in this directory.
 
 ## Machine
-There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
+The GitHub Actions workflow `.github/workflows/gate.yml` runs `./x gate --full` on every pull request and push to
+`main`. Beside it, everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
 Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate`, with the pinned tools that their stage
 modules install on first use; `./x vectors` runs the ISA vector generator natively too. The pinned podman container
 (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and `pdftotext`, which the skills run.

@@ -1,0 +1,64 @@
+# The full gate on every pull request, every push to main, and on demand (specs/planned/ci/workflow.md).
+name: gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: gate-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+      - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/sim-dev
+          key: gate-tools-${{ runner.os }}-${{ hashFiles('env/versions.toml', 'tools/tool/**') }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: ./x gate --full
+      - name: Disk use
+        if: ${{ !cancelled() }}
+        run: |
+          df -h /
+          du -sh target ~/.cache/sim-dev ~/.cargo ~/.rustup || true
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f target/gate-summary.txt ]; then
+            {
+              echo '```text'
+              cat target/gate-summary.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "the gate wrote no summary; see the step's log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: gate-logs
+          path: |
+            target/gate-summary.txt
+            target/gate-logs/
+          retention-days: 14
+          if-no-files-found: warn

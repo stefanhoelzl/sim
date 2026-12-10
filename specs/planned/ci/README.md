@@ -71,7 +71,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|
 | 1 | [Tool modules and stage modules](tool-modules.md): a module per pinned tool and the shared fetch, the stages through them, `x` a dispatcher; `./x tools` and the systemd scope deleted | done |
 | 2 | [The scoped gate](scoped-gate.md): `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | done |
-| 3 | The workflow: `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | open |
+| 3 | [The workflow](workflow.md): `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | built; its runs on the draft pull request wait for the first push |
 
 The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Each
 feature updates the docs that state a fact it changes, in the same commit: feature 1 `env/README.md`, the tooling
@@ -114,8 +114,8 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 - The summary names each skipped check with its reason, as for the speed check's "skipped: other host".
 
 ### Feature 3: the workflow and the process
-- One gate workflow on `ubuntu-24.04` beside `.github/workflows/ssh-runner-ubuntu.yml`, sharing its setup steps
-  and its cargo cache key: `pull_request`, `push` to `main`, and `workflow_dispatch`. Steps: checkout, uv,
+- One gate workflow on `ubuntu-24.04` beside `.github/workflows/ssh-runner-ubuntu.yml`, with its setup steps
+  and a cargo cache key of its own (the human, design read): `pull_request`, `push` to `main`, and `workflow_dispatch`. Steps: checkout, uv,
   the Rust toolchain from `rust-toolchain.toml`, the caches, `./x gate --full`, the summary into the job's step
   summary, and `target/gate-summary.txt` with `target/gate-logs/` as an artifact kept 14 days, on every run.
 - Hardening: `permissions: contents: read`, no secrets, `pull_request` and never `pull_request_target`, a
