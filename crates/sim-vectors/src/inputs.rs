@@ -58,27 +58,30 @@ impl Rows {
     }
 }
 
-/// The inputs of `class`.
+/// The inputs of `class`: its encodings' in their order.
 pub(crate) fn inputs(class: Class) -> InputFile {
-    let mut inputs = Vec::new();
-    for e in 0..class.encodings().len() {
-        match class {
-            Class::Described(i) => {
-                let plan = Plan::new((i, e));
-                let rows = Rows::of(&plan);
-                let cases = rows
-                    .all()
-                    .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)));
-                inputs.extend(cases);
-                let past = Rows::unpredictable(&plan).into_iter();
-                inputs.extend(past.map(|(row, p)| input(p, &row.name)));
-            }
-            Class::Undefined => inputs.extend(undefined_inputs(class, e)),
-        }
-    }
+    let inputs = (0..class.encodings().len()).flat_map(|e| encoding_inputs(class, e));
     InputFile {
         class: class.name().into(),
-        inputs,
+        inputs: inputs.collect(),
+    }
+}
+
+/// The inputs of the encoding `e` of `class`: of a described one the cases of its rows, then those of the rows past
+/// its plan.
+pub(crate) fn encoding_inputs(class: Class, e: usize) -> Vec<Input> {
+    match class {
+        Class::Described(i) => {
+            let plan = Plan::new((i, e));
+            let rows = Rows::of(&plan);
+            let cases = rows
+                .all()
+                .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)));
+            let past = Rows::unpredictable(&plan).into_iter();
+            let past = past.map(|(row, p)| input(p, &row.name));
+            cases.chain(past).collect()
+        }
+        Class::Undefined => undefined_inputs(class, e),
     }
 }
 

@@ -72,8 +72,10 @@ Proposed; each design note may split or merge them.
 | 1 | [Tool modules and stage modules](tool-modules.md): a module per pinned tool and the shared fetch, the stages through them, `x` a dispatcher; `./x tools` and the systemd scope deleted | done |
 | 2 | [The scoped gate](scoped-gate.md): `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | done |
 | 3 | [The workflow](workflow.md): `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | built; its runs on the draft pull request wait for the first push |
+| 4 | [The slow unit tests under a target with margin](cheaper-vector-tests.md): the first CI run aborted five `sim-vectors` tests at the watchdog's 300 ms under coverage; every crate's tests at 150 ms or more of run 1 get under a measured target, the limit stays (the human, 2026-12-10) | 4a: done, its gate green once 4b lands (the coverage check aborted 4b's `strd_immediate` at a local load of 40 to 55); 4b ([the generator](cheaper-generator.md)): design read done; 4c: the generator's redesign, a spike running |
 
-The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Each
+The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Feature 4
+comes from feature 3's first run; the workflow's test runs wait for it. Each
 feature updates the docs that state a fact it changes, in the same commit: feature 1 `env/README.md`, the tooling
 guidelines, and `AGENTS.md`'s commands; feature 2 the process README's gate section, `specs/architecture/testing.md`,
 and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for skipped checks; feature 3 the rest.

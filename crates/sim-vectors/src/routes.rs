@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use crate::format::{Input, InputFile, Mode, condition_passed, route};
 
-/// The committed inputs of the class `slug`.
-fn committed(slug: &str) -> InputFile {
+/// The committed inputs of the class `slug`, which `inputs::tests::committed` compares with the plan's, byte for byte.
+pub(crate) fn committed(slug: &str) -> InputFile {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
     let text =
         std::fs::read_to_string(dir.join(format!("{slug}.txt"))).expect("the inputs file reads");
