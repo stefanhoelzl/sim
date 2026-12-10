@@ -630,7 +630,7 @@ def build_suite(s, recipe, key, env_image, jobs, keep):
         manifest = {"suite": s["name"], "repo": s["repo"], "ref": s.get("ref"), "commit": s["commit"],
                     "cache_key": key, "env_image": env_image}
         if isinstance(recipe, Source):
-            # relative to the cache root (/cache in the container, ~/.cache/sim-dev/cache on the host)
+            # relative to the cache root (/cache in the container, cache/ of the tool cache on the host)
             manifest.update(kind="source", submodules=recipe.submodules, source=str(recipe.src.relative_to(CACHE)))
             done = f"source in {recipe.src}"
         else:

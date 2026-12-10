@@ -62,22 +62,12 @@ RUN tar -xzf /dl/cargo-machete-0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-m
     && install -m 755 /tmp/cargo-machete-v0.9.2-x86_64-unknown-linux-musl/cargo-machete /usr/local/bin/ \
     && rm -rf /tmp/cargo-machete-*
 
-# Berkeley TestFloat 3e `testfloat_gen` (IEEE test vectors with results and exception flags) on Berkeley SoftFloat 3e
-# built with the Arm VFP NaN specialization (fp-and-stack-limit.md §9.1). Own layer, like cargo-machete. The sources
-# are unpacked, compiled and deleted here; only the generator binary stays.
-RUN mkdir /tmp/testfloat && cd /tmp/testfloat \
-    && unzip -q /dl/berkeley-softfloat-3e/SoftFloat-3e.zip && unzip -q /dl/berkeley-testfloat-3e/TestFloat-3e.zip \
-    && make -C SoftFloat-3e/build/Linux-x86_64-GCC SPECIALIZE_TYPE=ARM-VFPv2 -j"$(nproc)" \
-    && make -C TestFloat-3e/build/Linux-x86_64-GCC testfloat_gen -j"$(nproc)" \
-    && install -m 755 TestFloat-3e/build/Linux-x86_64-GCC/testfloat_gen /usr/local/bin/ \
-    && cd / && rm -rf /tmp/testfloat
-
 # cargo-mutants (`./x mutants`: mutation testing of an item's changed Rust code). Own layer, like cargo-machete.
 RUN tar -xzf /dl/cargo-mutants-27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
     && cargo-mutants mutants --version
 
 # Vale (./x gate, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
-# under /opt/vale; the native gate uses the copies ./x tools installs in ~/.cache/sim-dev/vale.
+# under /opt/vale; the native gate uses the copies Vale's tool module installs in the tool cache (tools/tool/vale.py).
 # Own layer.
 RUN tar -xzf /dl/vale-3.26.0/vale_3.26.0_Linux_64-bit.tar.gz -C /tmp vale \
     && install -m 755 /tmp/vale /usr/local/bin/vale && rm /tmp/vale \

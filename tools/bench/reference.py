@@ -16,7 +16,7 @@ meanwhile; no check refuses a run for load, which is recorded.
 The ratio of a simulator is its best time over ours, our runs 1, 3, and 5. Our runs 2, 4, and 6 check it: where their
 best differs from the first by more than AA_LIMIT, the ratios show a "?". A failure is one line on stderr and exit 1.
 """
-import argparse, datetime, json, pathlib, re, signal, sys
+import argparse, datetime, json, os, pathlib, re, signal, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -26,9 +26,10 @@ import common  # noqa: E402
 import core  # noqa: E402
 from common import BENCHMARKS, CLOCK_HZ, BenchError, RunFailed, best  # noqa: E402
 from sims import qemu, qemu_icount, renode, sim, unicorn  # noqa: E402
+from tool import mold  # noqa: E402
+from tool.install import ToolError  # noqa: E402
 
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
-COMPETITORS = [s for s in SIMULATORS if s != sim.NAME]
 ROUNDS = 3  # a competitor's runs
 RUNS = {s: 2 * ROUNDS if s == sim.NAME else ROUNDS for s in SIMULATORS}  # ours: the ratio's and the check's
 AA_LIMIT = 0.08  # of our two sets of runs
@@ -153,9 +154,6 @@ class Context:
     """The CPUs, the ELFs, sim's runner, and every entry's key; run_one, and numbers, the tree's of `./x bench`."""
 
     def __init__(self):
-        for s in COMPETITORS:
-            if not SIMULATORS[s].BINARY.exists():
-                raise BenchError(f"no {SIMULATORS[s].BINARY}; ./x tools installs it")
         self.cpus = core.choose_cpus()
         try:
             self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in SIMULATORS.values()}
@@ -221,4 +219,8 @@ def on_signal(signum, _frame):
 if __name__ == "__main__":
     for sig in core.CLEANUP_SIGNALS:
         signal.signal(sig, on_signal)
+    try:
+        os.environ["PATH"] = os.pathsep.join([*mold.env(), *filter(None, [os.environ.get("PATH")])])
+    except ToolError as e:
+        sys.exit(f"x bench-reference: {e}")
     common.command(main, "bench-reference")

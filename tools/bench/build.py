@@ -3,8 +3,9 @@
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md), and
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), built
-natively with the pinned arm-none-eabi-gcc that `./x tools` installs. Each ELF links its target's memory.ld, then a
-section layout of bench/firmware/common/: sections-ram.ld for membench-code, sections.ld for the others.
+natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
+links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
+sections.ld for the others.
 
   tools/bench/build.py [--bench TARGET]
 
@@ -15,8 +16,8 @@ for its mixes (10 for membench-registers'), and the empty window empty.elf (empt
 platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
-source cache ~/.cache/sim-dev/cache/src-aside/<name>-<commit> (the container's /cache/src-aside); only the compiler
-and the linker run on them. The ELFs go to ~/.cache/sim-dev/bench/<key>/<benchmark>.elf with a manifest.json; the key
+source cache cache/src-aside/<name>-<commit> of the tool cache (the container's /cache/src-aside); only the compiler
+and the linker run on them. The ELFs go to bench/<key>/<benchmark>.elf of the tool cache with a manifest.json; the key
 is the sha256 of bench/firmware/, this script, both commits, the compiler's version, and the build's target and sizes,
 so a cached key is never rebuilt. It prints the directory; the gate and `./x bench` import this file and call
 `elf_dir()`, reference.py `elf_dir(TARGET)`. A failure is one line on stderr (BuildError for an importer), the failed
@@ -25,11 +26,15 @@ command's output in target/bench-build.log, and exit 1.
 import hashlib, json, pathlib, shutil, subprocess, sys, tomllib, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT / "tools") not in sys.path:  # for the package tool
+    sys.path.insert(0, str(ROOT / "tools"))
+from tool import arm_gcc, cache  # noqa: E402
+from tool.install import ToolError  # noqa: E402
+
 FW = ROOT / "bench/firmware"
-CACHE = pathlib.Path.home() / ".cache" / "sim-dev"
+CACHE = cache.root()  # the tool cache
 SOURCES = CACHE / "cache" / "src-aside"
 OUT = CACHE / "bench"
-GCC = CACHE / "bin" / "arm-none-eabi-gcc"
 LOG = ROOT / "target" / "bench-build.log"
 TARGET = "cpu-only"  # the gate's platform layer, bench/firmware/targets/<TARGET>/
 CFLAGS = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-O2", "-g", "-std=gnu11", "-Wall", "-Wextra",
@@ -116,6 +121,11 @@ def pin(source_id):
     return entry["url"], entry["revision"].split()[0]
 
 
+def gcc():
+    """arm-none-eabi-gcc of the pinned Arm GNU toolchain, installed first where needed; ToolError where it can't be."""
+    return arm_gcc.path() / "bin/arm-none-eabi-gcc"
+
+
 def run(cmd, cwd=None):
     """The stdout of CMD; a failure writes its output to LOG and raises a BuildError."""
     cmd = [str(c) for c in cmd]
@@ -170,7 +180,7 @@ def fetch_git(name, url, commit):
 def link(elf, target, srcs, objs, incs, defs, libs=(), layout="sections.ld"):
     """ELF from our sources SRCS (with our warnings) and the objects OBJS, on the platform layer TARGET: its memory.ld,
     then the section layout LAYOUT of bench/firmware/common/."""
-    run([GCC, *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS,
+    run([gcc(), *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS,
          "-T", FW / "targets" / target / "memory.ld", "-T", FW / "common" / layout,
          f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
 
@@ -182,7 +192,7 @@ def compile_upstream(srcs, defs, incs, objdir):
     objs = []
     for src in srcs:
         obj = objdir / f"{src.stem}.o"
-        run([GCC, *flags, "-w", *defs, *(f"-I{i}" for i in incs), "-c", src, "-o", obj])
+        run([gcc(), *flags, "-w", *defs, *(f"-I{i}" for i in incs), "-c", src, "-o", obj])
         objs.append(obj)
     return objs
 
@@ -247,11 +257,12 @@ def elf_dir(target=None):
     """The directory of the ELFs of the build sizes(TARGET), built unless their key is cached. Raises BuildError or
     OSError."""
     build_sizes = sizes(target)
-    if not GCC.exists():
-        raise BuildError(f"no {GCC}; ./x tools installs it")
-    gcc = run([GCC, "--version"]).splitlines()[0]
+    try:
+        gcc_version = run([gcc(), "--version"]).splitlines()[0]
+    except ToolError as e:
+        raise BuildError(str(e)) from None
     (url, commit), (embench_url, embench_commit) = pin("coremark-git"), pin("embench-iot-git")
-    key = cache_key(commit, embench_commit, gcc, build_sizes)
+    key = cache_key(commit, embench_commit, gcc_version, build_sizes)
     dest = OUT / key
     if not (dest / "manifest.json").exists():
         coremark = fetch_git("coremark", url, commit)
@@ -260,7 +271,7 @@ def elf_dir(target=None):
         stage.mkdir(parents=True)
         try:
             build(stage, coremark, embench, build_sizes)
-            manifest = {"key": key, "gcc": gcc, "cflags": CFLAGS, "ldflags": LDFLAGS, "target": build_sizes["target"],
+            manifest = {"key": key, "gcc": gcc_version, "cflags": CFLAGS, "ldflags": LDFLAGS, "target": build_sizes["target"],
                         "coremark": {"repo": url, "commit": commit, "iterations": build_sizes["iterations"]},
                         "embench": {"repo": embench_url, "commit": embench_commit, "defines": build_sizes["embench"]},
                         "elfs": {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.glob("*.elf"))}}

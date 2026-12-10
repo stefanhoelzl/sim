@@ -13,7 +13,7 @@ comparison is over the benchmarks both hold: one the file lacks is shown as new,
 any machine load, as long as the code and the tools are. Beside them, and not in the file, it prints an approximate
 realtime factor per benchmark (realtime), scaled from the last measured one.
 """
-import argparse, concurrent.futures.process, json, os, pathlib, re, shutil, statistics, sys, tomllib
+import argparse, concurrent.futures.process, json, os, pathlib, re, shutil, signal, statistics, sys, tomllib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -21,6 +21,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "gate"))
 import build  # noqa: E402
 import common  # noqa: E402
 import workspace  # noqa: E402
+from tool import mold  # noqa: E402
+from tool.install import ToolError  # noqa: E402
 from common import BENCHMARKS, ROOT, BenchError  # noqa: E402
 
 FORMAT = 2
@@ -109,8 +111,8 @@ def measure_one(runner, elf, out):
 
 
 def jobs():
-    """The runs at once: the build jobs of the gate's scope (`x` sets CARGO_BUILD_JOBS)."""
-    return int(os.environ.get("CARGO_BUILD_JOBS") or 1)
+    """The runs at once: cargo's build jobs, CARGO_BUILD_JOBS where it is set, else every core."""
+    return int(os.environ.get("CARGO_BUILD_JOBS") or os.cpu_count() or 1)
 
 
 def measure_all(runners, elf_dir, out=OUT):
@@ -333,4 +335,10 @@ def tree_text(path):
 
 
 if __name__ == "__main__":
+    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
+        signal.signal(sig, signal.SIG_DFL)
+    try:
+        os.environ["PATH"] = os.pathsep.join([*mold.env(), *filter(None, [os.environ.get("PATH")])])
+    except ToolError as e:
+        sys.exit(f"x bench: {e}")
     common.command(main, "bench")

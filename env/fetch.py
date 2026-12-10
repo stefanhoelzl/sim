@@ -1,52 +1,28 @@
 #!/usr/bin/env python3
 """Download every [[download]] in env/versions.toml, or those the arguments name, into the download cache and verify
-SHA-256.
+SHA-256, through the tool modules' shared fetch (tools/tool/fetch.py).
 
 Each artifact lands in its own directory: <cache>/dl/<name>-<version>/<file>. Nothing is executed here.
 """
-import hashlib, pathlib, sys, tomllib, urllib.request
+import pathlib, sys
 
-ROOT = pathlib.Path(__file__).resolve().parent
-CACHE = pathlib.Path.home() / ".cache" / "sim-dev" / "dl"
-
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def fetch(item):
-    dest_dir = CACHE / f"{item['name']}-{item['version']}"
-    dest = dest_dir / item["url"].rsplit("/", 1)[1]
-    if dest.exists() and sha256(dest) == item["sha256"]:
-        return dest
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    print(f"fetch {item['name']} {item['version']}", file=sys.stderr)
-    req = urllib.request.Request(item["url"], headers={"User-Agent": "sim-dev-fetch"})
-    with urllib.request.urlopen(req) as r, open(tmp, "wb") as f:
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
-    got = sha256(tmp)
-    if got != item["sha256"]:
-        tmp.unlink()
-        sys.exit(f"ERROR sha256 mismatch for {item['name']}: expected {item['sha256']} got {got}")
-    tmp.rename(dest)
-    return dest
+sys.dont_write_bytecode = True  # -I ignores PYTHONDONTWRITEBYTECODE: no __pycache__ in tools/tool
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))  # for the package tool, under -I too
+from tool import fetch  # noqa: E402
 
 
 def main():
-    versions = tomllib.loads((ROOT / "versions.toml").read_text())
     names = sys.argv[1:]
-    if unknown := sorted(set(names) - {item["name"] for item in versions["download"]}):
+    known = [item["name"] for item in fetch.downloads()]
+    if unknown := sorted(set(names) - set(known)):
         sys.exit(f"fetch: no download {unknown[0]} in versions.toml")
-    for item in versions["download"]:
-        if not names or item["name"] in names:
-            fetch(item)
-    print(CACHE)
+    try:
+        for name in known:
+            if not names or name in names:
+                fetch.fetch(name)
+    except fetch.ToolError as e:
+        sys.exit(f"fetch: {e}")
+    print(fetch.CACHE / "dl")
 
 
 if __name__ == "__main__":

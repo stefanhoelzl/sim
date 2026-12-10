@@ -1,6 +1,7 @@
 // The bench peripherals of membench-registers on Renode 1.17.0: one peripheral over their whole window that holds no
 // behavior of its own and passes every word access to the C model, bench_peripherals.c, through P/Invoke into the
-// library libbench_peripherals.so that `./x tools` builds (specs/planned/memory-access/bench-peripherals-competitors.md).
+// library libbench_peripherals.so that tools/tool/bench_peripherals.py builds
+// (specs/planned/memory-access/bench-peripherals-competitors.md).
 // tools/bench/sims/renode.py includes this file in each run's .resc, which Renode compiles at its start, adds the
 // peripheral at the fixed base, and puts the library's directory on the library path.
 //

@@ -5,37 +5,49 @@ image definition is in this directory.
 
 ## Machine
 There is no CI. Everything runs locally, and no service, timer, or daemon stays running. Agents run on the host.
-Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate` each run in a systemd user scope of
-their own, with the tools that `./x tools` installs; `./x vectors` runs the ISA vector generator
-natively too. The pinned podman container (`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and
-`pdftotext`, which the skills run.
+Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate`, with the pinned tools that their stage
+modules install on first use; `./x vectors` runs the ISA vector generator natively too. The pinned podman container
+(`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and `pdftotext`, which the skills run.
+
+## Tool cache
+The tool cache is `sim-dev` in the user's cache directory: `$XDG_CACHE_HOME/sim-dev` when `XDG_CACHE_HOME` is an
+absolute path, else `~/.cache/sim-dev`. `tools/tool/cache.py` computes it, and every tool takes it from there;
+`tools/linker/cc-mold` computes the same in shell. It holds the pinned tools (`bin/`, `native/`, `vale/`), their
+downloads (`dl/`), the benchmark ELFs (`bench/`), the container's cache volume (`cache/`, at `/cache`), and the source
+documents (`sources/`, read-only at `/sources`). Every worktree shares it.
 
 ## Native builds
-- The scope gets the share of the machine a polite container gets: its memory cap without swap (`MemoryMax`), the
-  same CPU weight (`CPUWeight`), `CARGO_BUILD_JOBS`, and the lowest CPU and I/O priority (`nice -n 19`, `ionice -c3`).
-- On SIGINT, SIGTERM, or SIGHUP, `x` stops the scope, so nothing of the run keeps running. A SIGKILL of `x` can't be
-  caught; the scope then ends with its last process.
-- `./x tools` installs the native tools pinned in `env/versions.toml` (mold, nextest, Vale, and the others) into
-  `~/.cache/sim-dev/bin`, and builds Unicorn's C library, the Arm GNU toolchain, QEMU, and TestFloat into
-  `~/.cache/sim-dev/native`, each from its pinned download. Rust comes from `rust-toolchain.toml`.
+- `x` runs the stage module of each command under uv, its table `COMMANDS`. From a terminal, `x` execs the stage, so
+  the terminal's ^C and hangup reach the stage and everything it starts. Without a terminal, the stage runs in a
+  process group of its own; on SIGINT, SIGTERM, or SIGHUP, `x` sends SIGTERM to that group, waits up to 90 s for it to
+  end, then sends SIGKILL, so stopping `x` by its PID stops what it started. A SIGKILL of `x` can't be caught; the stage
+  then keeps running. Native commands run without `nice`, `ionice`, a job share, or a memory cap.
+- Each pinned tool is a module in `tools/tool/` that installs the tool into the [tool cache](#tool-cache) on first use,
+  from its download pinned in `env/versions.toml` and checked by its sha256: mold, nextest, cargo-llvm-cov,
+  cargo-mutants, cargo-machete, cargo-deny, and Vale into `bin/`, with Vale's styles and dictionaries in `vale/`; the
+  Arm GNU toolchain, Unicorn's C library, QEMU, and Renode into `native/`. A tool has a lock, so a second worktree waits for an install, and a stamp of its pin, so
+  a new pin installs it anew. A missing tool on a machine without network fails in one line. Rust comes from
+  `rust-toolchain.toml`.
+- Plain cargo, an editor's too, links through `tools/linker/cc-mold`: mold from the tool cache's `bin/`, else from
+  `PATH` (the container), else mold's tool module installs it first.
 - QEMU's build adds the bench peripherals' device, `tools/bench/peripherals/qemu-bench-peripherals.c`, and their C
   model to its source before `configure`, and installs into a tree keyed by their hash,
-  `~/.cache/sim-dev/native/qemu-<version>-bench-<hash>` (`tools/bench/peripherals/qemu_tree.py`): a change of either
+  `native/qemu-<version>-bench-<hash>` of the tool cache (`tools/tool/qemu.py`): a change of either
   builds a new tree, about 5 minutes, and worktrees with another device keep theirs beside it. The QEMU adapters run
-  their checkout's tree; `bin/qemu-system-arm` links the tree of the last `./x tools`. Without
+  their checkout's tree; `bin/qemu-system-arm` links the tree of the last build. Without
   `-device bench-peripherals` every such binary behaves as the archive's.
-- For `./x bench-reference`, `./x tools` also unpacks Renode's portable release, pinned in `env/versions.toml` with its
-  .NET runtime bundled, into `~/.cache/sim-dev/native/renode-<version>`, compiles the Unicorn runner
+- For `./x bench-reference`, the tool modules also unpack Renode's portable release, pinned in `env/versions.toml` with its
+  .NET runtime bundled, into `native/renode-<version>`, compile the Unicorn runner
   `tools/bench/unicorn/run.c` and the bench peripherals' C model with the host's `cc` against that Unicorn into
-  `~/.cache/sim-dev/native/bench-unicorn`, and compiles the C model alone into the library that Renode's peripheral
-  calls, `libbench_peripherals.so` in `~/.cache/sim-dev/native/bench-peripherals-<hash>`, keyed by the model's hash.
+  `native/bench-unicorn`, and compile the C model alone into the library that Renode's peripheral
+  calls, `libbench_peripherals.so` in `native/bench-peripherals-<hash>`, keyed by the model's hash.
   It runs natively at normal priority, since it measures wall time: each simulator alone, one after another, pinned to the
   same two physical cores, so nothing else should run meanwhile. No check refuses a run; the load, the temperature, and
   the clock are recorded. Renode's GDB server listens on every address, so Renode runs in a user and network namespace of
   its own with only the loopback (`unshare`), and GDB joins it (`nsenter`): the host must allow unprivileged user
   namespaces. `ldd` hashes the libraries the simulators link. It runs the entries of `bench/reference/reference.json` that
   are missing or whose key changed (the machine, the measuring code, the simulator, the ELF); the file is committed.
-- `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind), in the gate's scope;
+- `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind);
   `./x bench-reference` counts with it too before it measures sim. Nothing pins it; `bench/numbers.toml` records its
   version, the Rust compiler's, the CPU model, and the C library, and a different one fails the speed check with "write
   it anew" (`./x bench --write`).
@@ -67,7 +79,8 @@ A version bump is its own piece of work.
 
 ## Image identity
 `./x env <cmd>` runs a command in the image. The image tag is a hash of `env/Containerfile`, `env/versions.toml`,
-`env/python-requirements.lock`, and `env/fetch.py`. The tool computes the tag from the checkout, builds the image only if
+`env/python-requirements.lock`, `env/fetch.py`, and `tools/tool/fetch.py`, the download that `env/fetch.py` shares with
+the tool modules. The tool computes the tag from the checkout, builds the image only if
 it is missing, and otherwise reuses it, so an old branch gets its own image. Downloads go to a persistent cache volume.
 
 ## Firmware corpus
@@ -88,9 +101,8 @@ hash. Adjustments for boards and runners live as overlays in the repository, and
   so paths shown to the host keep the worktree form.
 
 ## Persistence and cleanup
-Only data persists: container images and `~/.cache/sim-dev`, which holds the native tools, the cache volume (sccache,
-downloads, the corpus, and PDFs), and Vale's styles. To remove all of it:
-`podman rmi -f $(podman images -q localhost/sim-env)` and `podman unshare rm -rf ~/.cache/sim-dev`.
+Only data persists: container images and the [tool cache](#tool-cache). To remove all of it (the tool cache in its
+default place): `podman rmi -f $(podman images -q localhost/sim-env)` and `podman unshare rm -rf ~/.cache/sim-dev`.
 
 ## Text for the human to read
 Text the human reads word for word opens as diffs in pinned tabs, one call per file. `ch ws diff` opens a preview tab, so
@@ -102,7 +114,7 @@ ch ws vscode-command --command vscode.diff --args \
 ```
 
 ## Tooling language
-`./x` and the development tooling are Python. `x` uses the standard library only; the gate runs under uv
-(`uv run --no-project`), and the corpus build inside the container. Rust-native checks, such as benchmarks, live as
+`./x` and the development tooling are Python. `x` uses the standard library only and runs each stage module under uv
+(`uv run --no-project`); the corpus build runs inside the container. Rust-native checks, such as benchmarks, live as
 Rust tests and binaries in the workspace. Rules for the tools are in
 the [tooling guidelines](../specs/tooling-guidelines.md).

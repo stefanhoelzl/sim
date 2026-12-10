@@ -7,8 +7,8 @@ import os, pathlib, re, select, shutil, signal, subprocess, time
 
 import build
 from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  # noqa: F401  (run, sha256: the adapters)
+from tool import arm_gcc
 
-BIN = pathlib.Path.home() / ".cache/sim-dev/bin"
 CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's CPU and time threads
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
@@ -16,7 +16,7 @@ CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # nam
 
 
 def symbol(elf, name):
-    found = [p[0] for p in (line.split() for line in run([BIN / "arm-none-eabi-nm", elf]).splitlines())
+    found = [p[0] for p in (line.split() for line in run([arm_gcc.path() / "bin/arm-none-eabi-nm", elf]).splitlines())
              if len(p) == 3 and p[2] == name]
     if not found:
         raise BenchError(f"{elf}: no symbol {name}")

@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * `./x tools` (x's build_qemu) copies this file and the C model into the source's hw/misc/ and lists both in its
+ * tools/tool/qemu.py copies this file and the C model into the source's hw/misc/ and lists both in its
  * meson.build. No board changes: a TYPE_DEVICE without a bus, as generic-loader, so `-device bench-peripherals` adds
  * it to any machine; its realize maps one region of BP_SIZE bytes at BP_BASE into the system memory. The region takes
  * aligned 4-byte accesses only, and an offset outside the five blocks is a decode error: either is a bus error for

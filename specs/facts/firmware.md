@@ -13,7 +13,7 @@ Short names for sources:
   (15 open-source projects, 579 access sites; 7 running scenarios, 218 sites). Same directory: `sites_report.txt` (`SR`).
 - `RL` = `.../a44438ed-5cd3-41b9-88ed-7fd626bb1217/scratchpad/real-load.md`: corpus images run 100 ms simulated on the
   sim (study branch, 2026-11), with per-register counters.
-- `ZE` = `~/.cache/sim-dev/cache/src-aside/zephyr-f319e58b88aec714/zephyr/`, `EM` = `.../embassy-a5f221d6b02271f8/`,
+- `ZE` = `cache/src-aside/zephyr-f319e58b88aec714/zephyr/` of the [tool cache](../../env/README.md#tool-cache), `EM` = `.../embassy-a5f221d6b02271f8/`,
   `CU` = `.../stm32cubeu5-da34904d4fb48a1b/Drivers/STM32U5xx_HAL_Driver/Src/` (pinned corpus sources).
 
 Caveat on cost numbers: HF and RS quote Ir figures from before phase 1b (P1 about 460 Ir, P2 1 180, P3 490, P4 610 per
