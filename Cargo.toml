@@ -10,9 +10,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 
-# The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py). Every member is
-# a host crate with tests. `sim` is the one mutant group, its own tests its test package (specs/architecture/testing.md
-# "Mutation testing").
+# The data `./x gate` and `./x check` read of this workspace (tools/gate/workspace.py). Every member is a host crate
+# with tests.
 #
 # `bench`: the test class `bench` (the crates' `tests/benchmarks/`) runs in the gate on the ELFs of tools/bench/build.py,
 # whose directory it gets in SIM_BENCH. `speed`: the speed check (tools/gate/speed.py) measures, per machine, the
@@ -35,23 +34,6 @@ features = []
 package = "sim-model-bench"
 example = "bench-machine-profile"
 features = []
-
-[workspace.metadata.gate.mutant-groups.sim]
-crates = ["sim"]
-test-packages = ["sim", "sim-isa-armv8m", "sim-engine"]
-
-[workspace.metadata.gate.mutant-groups.sim-vectors]
-crates = ["sim-vectors"]
-test-packages = ["sim-vectors"]
-
-[workspace.metadata.gate.mutant-groups.sim-vectors-format]
-crates = ["sim-vectors-format"]
-test-packages = ["sim-vectors-format", "sim-vectors"]
-
-# The bench machine's crate, its own tests its test package (bench-peripherals.md, Decisions).
-[workspace.metadata.gate.mutant-groups.sim-model-bench]
-crates = ["sim-model-bench"]
-test-packages = ["sim-model-bench"]
 
 # The lint tables are hardware/fw/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root
 # clippy.toml's lists and limits apply too.
@@ -156,6 +138,16 @@ lto = "fat"
 
 # The fuzzer of the translator's cut properties, `./x fuzz`: optimized, with the invariant checks active.
 [profile.fuzz]
+inherits = "release"
+debug = false
+lto = false
+codegen-units = 16
+debug-assertions = true
+overflow-checks = true
+
+# The mutation run, `./x mutants` (gamma.toml): optimized, with the invariant checks active, equal to `fuzz`, which
+# the spike measured, and a profile of its own, since `fuzz` may change for fuzzing.
+[profile.mutants]
 inherits = "release"
 debug = false
 lto = false

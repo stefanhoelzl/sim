@@ -867,6 +867,15 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   `perf` runs through `./x perf`; callgrind gives instruction counts. (A-machine-1a-β)
 - [tooling] **Python's tarfile `data` filter on the QEMU source** rejects an absolute symlink in the archive: unpack
   with the `tar` filter. Source: decisions.md:632-633.
+- [tooling] [tests] **cargo-mutants' rebuild per mutant.** A mutant of `sim` or of the ISA rebuilds most of the graph,
+  since the dev-dependencies cross: `sim`'s caught mutants took 1408 s of build against 56 s of test, and the
+  exceptions milestone with the ISA, the engine, and the model in scope came to about 1.5 h, against 38 min for its
+  2280 mutants in cargo-gamma's one build. ([spike](specs/planned/mutants/spikes/gamma.md))
+- [tooling] [tests] **cargo-gamma in the dev profile or under nextest.** In the dev profile the watchdog aborts tests
+  the load slows, and cargo-gamma counts every failure as a kill: 13 mutants killed there survive optimized (a
+  `Debug` string killed after 66 s, a reversed table after 19 min). Under `--nextest`, a process per test costs 0.2
+  to 0.7 s, and its baseline trips the watchdog (`fp_nocp` past 300 ms of CPU). The mutation run uses an optimized
+  profile with debug assertions and cargo-gamma's own runner. ([spike](specs/planned/mutants/spikes/gamma.md))
 
 ## Builds and the environment
 - [env] **`./x env` doesn't inherit the caller's environment**: set variables inside (`./x env env VAR=x <cmd>`), or a

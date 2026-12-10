@@ -70,5 +70,5 @@ Each rule holds without exceptions.
 | `./x test-tools [PATH...]` | the few tool tests, which the gate runs too; run them when you change a tool |
 | `./x bench [REF] [--write]` | the deterministic numbers of the simulator's speed, the same under any load, beside REF's; `--write` writes the file the gate checks |
 | `./x bench-reference` | wall time against QEMU, QEMU with `-icount`, Renode, and Unicorn, on a quiet machine |
-| `./x mutants --base REF` | the mutation run, once per milestone, input of the last diff read |
+| `./x mutants --base REF [--survivors]` | the mutation run on cargo-gamma, once per milestone; the author sorts its survivors before the last diff read |
 | `./x` | lists every command |

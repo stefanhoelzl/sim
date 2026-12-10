@@ -273,7 +273,23 @@ impl Fetch for Fetching<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::Range;
+    use sim::memory::{Chip, Shape, Target, TargetId, Width};
+    use sim_model_bench::memory::Flash;
+
+    use super::{Code, Range};
+
+    /// The test chip: a flash of 4 KiB at 0x1000.
+    struct FlashChip;
+
+    impl Chip for FlashChip {
+        type State = Flash<0x1000>;
+        const TARGETS: &'static [Target<Flash<0x1000>>] = &[Target {
+            base: 0x1000,
+            shape: Shape::of::<Flash<0x1000>>(),
+            read: sim::memory::read,
+            write: sim::memory::write,
+        }];
+    }
 
     /// The range of `len` bytes from `lo`.
     const fn range(lo: u32, len: u32) -> Range {
@@ -301,5 +317,27 @@ mod tests {
         assert_eq!(r.widened(0x200, 2), range(0x100, 0x102));
         assert_eq!(r.widened(0x104, 2), r);
         assert_eq!(Range::default().widened(u32::MAX - 1, 2).len, 4);
+    }
+
+    /// The bytes below a hull from `base` on (`Code::below`): all from the hull's end on, since the hull ends at or
+    /// below `base`; none from its last byte; the bytes up to its first byte from below it.
+    #[test]
+    fn the_bytes_below_a_hull_end_at_its_first_byte_and_none_lie_below_from_its_last() {
+        let mut code = Code::new::<FlashChip>();
+        let id =
+            TargetId::holding::<FlashChip>(0x1100).expect("the flash's window holds the address");
+        code.widen(id, 0x1100, Width::W32);
+        code.fold();
+        assert_eq!(code.below(id, 0x1104), u32::MAX, "the hull ends at base");
+        assert_eq!(
+            code.below(id, 0x1103),
+            0,
+            "the hull holds base, its last byte"
+        );
+        assert_eq!(
+            code.below(id, 0x1000),
+            0x100,
+            "the hull starts 0x100 bytes above base"
+        );
     }
 }

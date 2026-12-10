@@ -62,9 +62,9 @@ Style is the linters' and Vale's.
 5. **Green but wrong:** branches keyed on test values, swallowed errors, stubs, behavior that matches the test but
    not the cited requirement.
 6. **Design rules** of the design read, on the diff.
-7. **Surviving mutants,** when the brief includes a mutation run: a missing unit test goes back to the author; one
-   only an oracle test could catch becomes a backlog item; an equivalent one needs a sentence why no test can see
-   it.
+7. **Surviving mutants,** when the brief includes a mutation run: the author's sorting of its `survived.txt`. Each
+   skip's reason holds, each noise item is noise, each missing test's mutant is gone from the rerun's
+   `survived-rerun.txt` (`--survivors`), and a survivor only an oracle test could catch is a backlog item.
 8. **A peripheral spec:** check about five requirements against their cited pages, each with a test.
 
 ## Verdict

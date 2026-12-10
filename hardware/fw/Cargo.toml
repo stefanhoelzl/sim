@@ -13,7 +13,7 @@ edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 
-# The data `./x gate`, `./x check`, and `./x mutants` read of this workspace (tools/gate/workspace.py).
+# The data `./x gate` and `./x check` read of this workspace (tools/gate/workspace.py).
 # The firmware binaries build for thumbv8m.main-none-eabihf only. They and the host binary are outside coverage (the
 # README's "Limits"): the firmware binaries run only on hardware, and the host binary holds only the nusb adapter, the
 # probe-rs Session adapter, and the command-line main. Every other member is a host crate with tests.
@@ -23,29 +23,6 @@ target-only = ["fw", "fw-target-test", "vectors-runner"]
 coverage-exempt = ["fw", "fw-target-test", "fw-host-cli", "vectors-runner"]
 # The binary of vectors-oracle: its probe-rs adapter on the STLINK-V3E and the command line, beside fw-host-cli's.
 coverage-exempt-files = ["hardware/fw/host/vectors-oracle/src/main.rs", "hardware/fw/host/vectors-oracle/src/adapter.rs"]
-
-# The crate groups of `./x mutants`: one run per group mutates its crates and counts a mutant killed by any test of its
-# test packages. fw-protocol, fw-core, and fw-host hold every decision of the firmware and its host side, and the tests
-# of fw-core and fw-host use fw-protocol, so they count for its mutants. The binaries have no tests, so no group.
-[workspace.metadata.gate.mutant-groups.fw-protocol]
-crates = ["fw-protocol"]
-test-packages = ["fw-protocol", "fw-core", "fw-host"]
-
-[workspace.metadata.gate.mutant-groups.fw-core]
-crates = ["fw-core"]
-test-packages = ["fw-core"]
-
-[workspace.metadata.gate.mutant-groups.vectors-protocol]
-crates = ["vectors-protocol"]
-test-packages = ["vectors-protocol", "vectors-oracle"]
-
-[workspace.metadata.gate.mutant-groups.vectors-oracle]
-crates = ["vectors-oracle"]
-test-packages = ["vectors-oracle"]
-
-[workspace.metadata.gate.mutant-groups.fw-host]
-crates = ["fw-host"]
-test-packages = ["fw-host"]
 
 # The lint tables are legacy/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml's
 # lists and limits apply too, since clippy reads the nearest clippy.toml up from each crate.
@@ -116,3 +93,12 @@ probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin
 debug = true
 lto = "fat"
 codegen-units = 1
+
+# The mutation run, `./x mutants` (gamma.toml): optimized, with the invariant checks active, as the root's.
+[profile.mutants]
+inherits = "release"
+debug = false
+lto = false
+codegen-units = 16
+debug-assertions = true
+overflow-checks = true

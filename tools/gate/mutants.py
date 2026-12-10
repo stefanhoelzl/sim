@@ -1,143 +1,234 @@
 # /// script
 # requires-python = ">=3.13"
 # ///
-"""`./x mutants --base REF [--group NAME]...`: cargo-mutants over the Rust changed since REF, the input of the diff read
-of a milestone's last feature; with `--group`, only the named mutant groups (a name no workspace has is an error).
+"""`./x mutants --base REF [--survivors]`: cargo-gamma over the Rust changed since REF, the input of the diff read of a
+milestone's last feature (specs/architecture/testing.md "Mutation testing"); with `--survivors`, a rerun of the mutants
+the last full run listed.
 
-For each mutant group of each workspace's data (workspace.py), one run of cargo-mutants (its tool module) in the
-workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
-group's crates, `--test-package` its test packages, the unit tests through nextest (the test classes' targets are
-`test = false`, so nextest doesn't build them), `jobs()` mutants at a time,
-each in its own copy of the tree with its own target directory and its share of the cores as nextest's test threads,
-a build that runs past `BUILD_TIMEOUT` seconds a timeout.
-The test timeout comes from the group's own tests. cargo-mutants' baseline runs only the tests of the mutated crates
-and sets its timeout from them, while each mutant runs every test package of the group, which takes far longer (the
-`sim` group: 85 tests in 0.08 s against 662 in about 15 s, so every mutant that kept the tests passing timed out at
-20 s, as a hang does; lean-code feature 9). So before each group the command builds the group's test packages in
-the source tree and times one run of them with the mutants' packages, unit tests, and test threads, the timed run.
-It passes `--timeout`, cargo-mutants' explicit test timeout, of `test_timeout()` of the timed run: 5 times it, at
-least 20 s, the multiplier and minimum of cargo-mutants' auto timeout. `--timeout`, not `--minimum-test-timeout`, so
-that no auto timeout enters; the build keeps `--build-timeout`.
-Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree below target/mutants/tmp/, a workspace
-below the root at its depth with its path dependencies outside it linked to the source tree's (`copy_dir`, `links`). The first
-line names the job count and its inputs; then two lines per group: its test timeout with the time it comes from, and
-the caught, missed, timeout, and unviable counts with the path of the missed list. Exit 1 when a mutant was missed,
-the group's tests fail in the source tree, or cargo-mutants failed. Standard library only, with the tool modules."""
-import json, math, os, pathlib, shutil, signal, subprocess, sys, time
+For each workspace with a `gamma.toml` (workspace.py's `discover`), which names what cargo-gamma mutates (`packages`),
+whose tests decide, its profile, mutators, and build timeout, one run of cargo-gamma (its tool module) in the
+workspace's directory:
+1. target/mutants/<ws>/ emptied (`<ws>` is `root` or the workspace's directory with `/` as `-`); with `--survivors`,
+   only its rerun/ and survived-rerun.txt, so the full run's report and survived.txt stay for the diff read;
+2. the workspace's `git diff --relative REF` cut to the files below the `src/` of the packages gamma.toml names
+   (`cut`): cargo-gamma refuses a diff that names Rust source outside its selection, and the code outside `src/` is
+   tests and examples. An empty cut prints `<ws>: no changed code` and runs nothing;
+3. `cargo-gamma gamma run` (`tool_args`): a full run `--in-diff` the cut, its artifacts in target/mutants/<ws>/; with
+   `--survivors`, `--mutant` with the ID of each mutant the full run's survived.txt lists (`rerun_ids`), its artifacts
+   in target/mutants/<ws>/rerun/. Explicit IDs get fresh verdicts of every kind; cargo-gamma's own `--only-survivors`
+   reruns only plain survivors, no timeout, out-of-memory, uncovered, pending, not-built, or flaky mutant
+   (cargo-gamma-lib's elements/digest.rs). Its output goes to console.log in the artifact directory. With
+   `--cache-dir` target/mutants/cache/<ws>/: cargo-gamma keeps its copy of the tracked tree, its build, its lock, and
+   its campaign state there, so a rerun reuses the last build; deleting the directory starts cold. Not
+   XDG_CACHE_HOME, the default layout's scratch directory, which cargo-gamma refuses inside the workspace. The copy
+   holds only the workspace's tracked tree, so hardware/fw's copy has no rust-toolchain.toml and no
+   .cargo/config.toml of its own: it builds with the root's toolchain, target directory, and linker only because the
+   cache lies below ROOT/target, where rustup and cargo find the root's files by walking up. The run has RUN_TIMEOUT;
+4. `verdict`: an exit other than 0 is the workspace's failure, reported before any report is read; else one line of
+   the counts of the report and target/mutants/<ws>/survived.txt (survived-rerun.txt of a rerun), one line per
+   mutant of every count but killed, unviable, and suppressed.
+Exit 1 when cargo-gamma fails or the run's list holds a mutant. Standard library only, with the tool modules."""
+import contextlib, json, os, pathlib, posixpath, shutil, signal, subprocess, sys, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
-from host import host_memory  # noqa: E402
-import tool.mold, tool.mutants, tool.nextest  # noqa: E402
+import tool.gamma, tool.mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 import workspace  # noqa: E402
 
 OUT = ROOT / "target/mutants"
-# RAM bytes of one job: a hung build grows its rustc about 1 GB a minute, so BUILD_TIMEOUT stops it near 2.5 GB
-# (vectors-and-speed feature 2).
-JOB_MEMORY = 3 << 30
-# A mutant of a loop that a crate's compile-time tables run (sim::desc::tables) never ends its build: the timeout
-# makes it a timeout, as a test that never ends is (handler-tier feature 6). Seconds, not a multiple of the base
-# build, which a warm target directory makes a few seconds; above a mutant's real build, which takes well under a
-# minute, below a hung one's memory.
-BUILD_TIMEOUT = 150
-COMPLETED = (0, 2, 3)  # cargo-mutants' exit codes of a completed run: all caught, missed mutants, timeouts
-OUTCOMES = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
-# The multiplier and minimum of cargo-mutants' auto test timeout, applied to the timed run.
-TIMEOUT_MULTIPLIER = 5
-MINIMUM_TEST_TIMEOUT = 20  # seconds
-# Seconds of the source tree's build of a group's test packages, which can be cold, and of their timed run.
-TIMING_BUILD_TIMEOUT = 3600
-TIMING_TEST_TIMEOUT = 1800
+CONFIG = "gamma.toml"  # cargo-gamma's configuration, which it reads from the directory it runs in
+REPORT = "gamma-report.json"
+LIST, RERUN, RERUN_LIST = "survived.txt", "rerun", "survived-rerun.txt"  # the full run's list, the rerun's artifacts
+RUN_TIMEOUT = 3 * 3600  # seconds of one workspace's run; the spike's milestone took 38 min
+GIT_TIMEOUT = 600  # seconds of `git diff`
+STOP_TIMEOUT = 60  # seconds cargo-gamma has to end on SIGTERM before SIGKILL
+# The counts of a run, in the order of its line, and those whose mutants go to survived.txt.
+COUNTS = ["killed", "survived", "timed out", "out of memory", "no coverage", "pending", "not built", "flaky",
+          "unviable", "suppressed"]
+NOT_LISTED = {"killed", "unviable", "suppressed"}
+# The outcomes the report's statuses `Survived` and `Ignored` hold, told apart by the prefix of their statusReason
+# (cargo-gamma-lib's elements/report.rs: TIMEOUT_PREFIX, OUT_OF_MEMORY_PREFIX, NOT_BUILT_PREFIX, FLAKY_PREFIX); the
+# rest of `Ignored` is a suppression.
+PREFIXES = {"Survived": [("timed out: ", "timed out"), ("out of memory: ", "out of memory")],
+            "Ignored": [("not built: ", "not built"), ("flaky: ", "flaky")]}
+STATUSES = {"Killed": "killed", "Survived": "survived", "NoCoverage": "no coverage", "Pending": "pending",
+            "CompileError": "unviable", "Ignored": "suppressed"}
+USAGE = "mutants: usage: ./x mutants --base REF [--survivors]"
 
 
-def test_timeout(seconds):
-    """The whole seconds of the test timeout of a group whose test packages ran once in SECONDS."""
-    return max(MINIMUM_TEST_TIMEOUT, math.ceil(TIMEOUT_MULTIPLIER * seconds))
+class ReportError(Exception):
+    """A gamma-report.json this tool can't read: one line naming the file."""
 
 
-def verdict(group, code, outcomes, missed_list):
-    """(ok, line) of the run of GROUP that exited with CODE and wrote OUTCOMES (its outcomes.json, {} when none)."""
-    counts = dict.fromkeys(OUTCOMES.values(), 0)
-    for o in outcomes.get("outcomes", []):
-        if o.get("summary") in OUTCOMES and o.get("scenario") != "Baseline":
-            counts[OUTCOMES[o["summary"]]] += 1
-    line = f"{group}: " + ", ".join(f"{n} {kind}" for kind, n in counts.items())
-    if code not in COMPLETED:
-        return False, f"{line}; cargo-mutants failed with exit {code}"
-    if counts["missed"]:
-        return False, f"{line}; missed: {missed_list}"
+def cut(diff, src_dirs):
+    """The part of the unified diff DIFF (`git diff` with the prefixes a/ and b/) of the files below one of SRC_DIRS
+    (paths relative to the diff's directory), each file's text unchanged. A file's path is its new one, the old one
+    for a deleted file."""
+    kept, block = [], []
+    for line in diff.splitlines(keepends=True):
+        if line.startswith("diff --git ") and block:
+            kept += block if below(block_path(block), src_dirs) else []
+            block = []
+        block.append(line)
+    if block:
+        kept += block if below(block_path(block), src_dirs) else []
+    return "".join(kept)
+
+
+def block_path(block):
+    """The path of the file of one file's part of a diff: its `+++ b/` path, else its `--- a/` path, else the header's
+    second path."""
+    paths = {}
+    for line in block:
+        if line.startswith("@@"):
+            break
+        for marker in ("+++ b/", "--- a/"):
+            if line.startswith(marker):
+                paths[marker] = line[len(marker):].rstrip("\n").rstrip("\t")
+    if paths:
+        return paths.get("+++ b/", paths.get("--- a/"))
+    return block[0].rstrip("\n").split(" b/", 1)[-1]
+
+
+def below(path, dirs):
+    """Whether the relative PATH lies below one of DIRS."""
+    return any(path.startswith(d.rstrip("/") + "/") for d in dirs)
+
+
+def counts_of(report, ws_dir):
+    """({count: mutants} of COUNTS, [(path relative to the root, line, column, text, mutator, id)] of the mutants to
+    list, in file order) of the gamma-report.json table REPORT of the workspace in WS_DIR."""
+    counts, listed = dict.fromkeys(COUNTS, 0), []
+    try:
+        for path, entry in report["files"].items():
+            for m in entry["mutants"]:
+                status, reason = m["status"], m.get("statusReason")
+                if status not in STATUSES:
+                    raise ReportError(f"status {status} of a mutant in {path}, not one cargo-gamma 0.9 writes")
+                kind = next((k for p, k in PREFIXES.get(status, []) if (reason or "").startswith(p)), STATUSES[status])
+                counts[kind] += 1
+                if kind not in NOT_LISTED:
+                    start = m["location"]["start"]
+                    listed.append((workspace.rel(ws_dir, path), start["line"], start["column"],
+                                   reason or m.get("description"), m["mutatorName"], m["id"]))
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ReportError(f"no key {e}" if isinstance(e, KeyError) else f"unexpected structure: {e}") from None
+    return counts, sorted(listed, key=lambda s: s[:3])
+
+
+def read_report(path, ws_dir):
+    """counts_of the gamma-report.json at PATH; one that can't be read is a ReportError naming it."""
+    try:
+        return counts_of(json.loads(path.read_text()), ws_dir)
+    except (OSError, ValueError, ReportError) as e:
+        raise ReportError(f"{rel(path)}: {e}") from None
+
+
+def verdict(name, ws_dir, code, artifacts, listing=None):
+    """(ok, line) of the run of the workspace NAME in WS_DIR that exited with CODE and wrote its artifacts to
+    ARTIFACTS; with CODE 0, writes its list LISTING (ARTIFACTS/survived.txt by default). A failed run's directory may
+    hold an earlier run's report, which is not read. A report that can't be read is a ReportError."""
+    listing = listing or artifacts / LIST
+    if code != 0:
+        return False, f"{name}: cargo-gamma failed with exit {code}; {rel(artifacts / 'console.log')}"
+    counts, listed = read_report(artifacts / REPORT, ws_dir)
+    listing.write_text("".join(
+        f"{path}:{line}:{column}: {f'{text} ' if text else ''}[{mutator}]\n"
+        for path, line, column, text, mutator, _ in listed))
+    line = f"{name}: " + ", ".join(f"{n} {kind}" for kind, n in counts.items())
+    if listed:
+        return False, f"{line}; survivors: {rel(listing)}"
     return True, line
 
 
-def copy_dir(tmp, ws):
-    """The TMPDIR of the runs of the workspace WS below TMP: at the workspace's depth, the directory of its parent
-    (TMP/hardware of hardware/fw), so that cargo-mutants' copy of it, a directory there, reaches the paths outside it
-    by the manifest's relative paths as the source tree does (../../crates of hardware/fw)."""
-    return tmp / pathlib.PurePosixPath(ws.dir).parent if ws.dir else tmp
+def rerun_ids(out, ws_dir):
+    """The IDs of the mutants the full run's survived.txt in OUT lists, in its order, from the full run's report there;
+    a missing report is a ReportError."""
+    return [m[-1] for m in read_report(out / REPORT, ws_dir)[1]]
 
 
-def links(ws):
-    """The top directories, relative to the root, of the path dependencies outside the workspace WS, which TMP links to
-    the source tree's: no group of WS mutates them (crates of crates/sim-test-support)."""
-    return sorted({pathlib.PurePosixPath(p).parts[0] for p in ws.outside})
+def tool_args(program, out, name, ids):
+    """The argv of cargo-gamma, the program PROGRAM, for the workspace NAME with the artifact directory OUT: a full run on the cut in
+    OUT/diff where IDS is None, else a rerun of exactly the mutants IDS, its artifacts in OUT/rerun."""
+    if ids is None:
+        select, artifacts = ["--in-diff", str(out / "diff")], out
+    else:
+        select, artifacts = [a for i in ids for a in ("--mutant", i)], out / RERUN
+    return [str(program), "gamma", "run", *select, "--artifact-dir", str(artifacts), "--cache-dir",
+            str(OUT / "cache" / name), "--color", "never", "--progress", "never"]
 
 
-def copy_env(env):
-    """ENV of a cargo-mutants run: each copy builds in its own target directory, target/native below the copy's
-    workspace, a relative path cargo takes from the directory it runs in. A workspace below the root has no
-    .cargo/config.toml of its own; its copy finds the root's above target/mutants/tmp, whose target-dir is the source
-    tree's, where every copy would build and test the source tree's binaries (the fw groups' mutants all ran there)."""
-    return {**env, "CARGO_BUILD_TARGET_DIR": "target/native"}
+def rel(path):
+    """PATH relative to the root where it lies below it."""
+    path = pathlib.Path(path)
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
-def jobs(cores, meminfo_text):
-    """(jobs, test threads of each job, the run's first line) of a machine with CORES (os.cpu_count()) and
-    /proc/meminfo's MEMINFO_TEXT, read once at the run's start. Half the cores, since a mutant's build is mostly one
-    rustc; the memory available beyond the host's share (host_memory: the run has no cgroup cap), JOB_MEMORY a job;
-    at least 1. Each job's tests get its share of the cores: nextest would start a thread per core in every job, and
-    the jobs would slow each other past the test timeout, which one run of the tests alone sets."""
-    fields = {}
-    for line in meminfo_text.splitlines():
-        name, _, rest = line.partition(":")
-        fields[name] = rest.split()
+def ws_name(ws_dir):
+    """The name of the workspace in WS_DIR: `root`, or its directory with `/` as `-`."""
+    return ws_dir.replace("/", "-") if ws_dir else "root"
+
+
+def src_dirs(ws, config_path):
+    """The `src/` directories, relative to the workspace WS, of the packages its gamma.toml (CONFIG_PATH) names."""
     try:
-        total, available = (int(fields[name][0]) * 1024 for name in ("MemTotal", "MemAvailable"))
-    except (KeyError, IndexError, ValueError):
-        sys.exit("mutants: /proc/meminfo has no MemTotal or no MemAvailable line")
-    cores = cores or 1
-    host = host_memory(total)
-    n = max(1, min(cores // 2, (available - host) // JOB_MEMORY))
-    threads = max(1, cores // n)
-    return n, threads, (f"mutants: {n} jobs, {threads} test threads each, of {cores} cores, "
-                        f"{available / 2**30:g} GiB available, the host keeping {host / 2**30:g} GiB")
-
-
-USAGE = "mutants: usage: ./x mutants --base REF [--group NAME]..."
+        packages = workspace.strings(workspace.read_toml(ROOT, config_path), "packages", config_path)
+    except tomllib.TOMLDecodeError as e:
+        raise workspace.WorkspaceError(f"{config_path}: {e}") from None
+    if missing := [p for p in packages if p not in ws.members]:
+        raise workspace.WorkspaceError(f"{config_path}: packages names {missing[0]}, no member")
+    if not packages:
+        raise workspace.WorkspaceError(f"{config_path}: packages names no package")
+    return [posixpath.join(posixpath.relpath(ws.members[p], ws.dir or "."), "src") for p in packages]
 
 
 def parse_args(argv):
-    """REF and the groups named by `--group` (none: every group) of `argv`; None where it isn't the usage."""
-    base, groups = None, []
-    it = iter(argv)
+    """(REF, survivors) of `argv`; None where it isn't the usage."""
+    base, survivors, it = None, False, iter(argv)
     for a in it:
-        v = next(it, None)
-        if v is None or v.startswith("-"):
-            return None
-        if a == "--base" and base is None:
-            base = v
-        elif a == "--group":
-            groups.append(v)
+        if a == "--survivors" and not survivors:
+            survivors = True
+        elif a == "--base" and base is None:
+            base = next(it, None)
+            if base is None or base.startswith("-"):
+                return None
         else:
             return None
-    return (base, groups) if base is not None else None
+    return (base, survivors) if base is not None else None
 
 
-def unknown_groups(wss, groups):
-    """The names of `groups` that no workspace's mutant groups have."""
-    known = {g for ws in wss for g in ws.mutant_groups}
-    return [g for g in groups if g not in known]
+def empty(out, survivors):
+    """OUT emptied (created when missing) for a full run; for a rerun (SURVIVORS), only OUT/rerun/ and
+    OUT/survived-rerun.txt, so the full run's report and list stay."""
+    if survivors:
+        (out / RERUN_LIST).unlink(missing_ok=True)
+        out = out / RERUN
+    out.mkdir(parents=True, exist_ok=True)
+    for p in out.iterdir():
+        shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+
+
+def run_tool(argv, cwd, env, log):
+    """ARGV's exit code, run in CWD with ENV in a session of its own, its output into the file LOG. Past RUN_TIMEOUT
+    (subprocess.TimeoutExpired), or when this process ends early, its process group gets SIGTERM, then SIGKILL after
+    STOP_TIMEOUT."""
+    with open(log, "w") as out:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            return proc.wait(timeout=RUN_TIMEOUT)
+        finally:
+            if proc.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGTERM)
+                try:
+                    proc.wait(timeout=STOP_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
 
 
 def main(argv):
@@ -145,93 +236,73 @@ def main(argv):
     if parsed is None:
         print(USAGE, file=sys.stderr)
         return 1
-    base, groups = parsed
+    base, survivors = parsed
     try:
-        program = tool.mutants.path()
-        path = [*tool.mutants.env(), *tool.nextest.env(), *tool.mold.env()]
+        program = tool.gamma.path()
+        path = [*tool.gamma.env(), *tool.mold.env()]
     except ToolError as e:
         print(f"x mutants: {e}", file=sys.stderr)
         return 1
     try:
-        wss = [workspace.load(ROOT, d) for d in workspace.discover(ROOT)]
+        wss = [(workspace.load(ROOT, d), workspace.rel(d, CONFIG))
+               for d in workspace.discover(ROOT) if (ROOT / d / CONFIG).is_file()]
+        dirs = {ws.dir: src_dirs(ws, config) for ws, config in wss}
     except workspace.WorkspaceError as e:
         print(f"mutants: {e}", file=sys.stderr)
         return 1
-    if unknown := unknown_groups(wss, groups):
-        print(f"mutants: no mutant group {', '.join(unknown)}", file=sys.stderr)
-        return 1
-    n_jobs, threads, line = jobs(os.cpu_count(), pathlib.Path("/proc/meminfo").read_text())
-    print(line, flush=True)
-    tmp = OUT / "tmp"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    # cargo-mutants builds in a copy of the tree, where the relative linker of .cargo/config.toml can't be executed;
-    # the linker is a host tool, not code under mutation, so the copy uses the source tree's by its absolute path.
-    env = {**os.environ, "TMPDIR": str(tmp), "PATH": os.pathsep.join([*path, os.environ.get("PATH", "")]),
-           "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(ROOT / "tools/linker/cc-mold")}
+    env = {**os.environ, "PATH": os.pathsep.join([*path, os.environ.get("PATH", "")])}
     ok = True
-    for ws in wss:
-        cwd = ROOT / ws.dir
-        ws_tmp = copy_dir(tmp, ws)
-        ws_tmp.mkdir(parents=True, exist_ok=True)
-        for top in links(ws):
-            if not (tmp / top).exists():
-                (tmp / top).symlink_to(ROOT / top, target_is_directory=True)
-        env = {**env, "TMPDIR": str(ws_tmp)}
-        diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "--relative", base], cwd=cwd,
-                              capture_output=True, text=True, timeout=600)
-        if diff.returncode:
-            print(f"mutants: git diff {base} failed: {diff.stderr.strip()}", file=sys.stderr)
+    for ws, _ in wss:
+        try:
+            ok &= run_workspace(program, ws, dirs[ws.dir], base, survivors, env)
+        except (OSError, ReportError) as e:
+            print(f"mutants: {ws_name(ws.dir)}: {e}", file=sys.stderr)
             return 1
-        for group, spec in ws.mutant_groups.items():
-            if groups and group not in groups:
-                continue
-            out = OUT / group
-            shutil.rmtree(out, ignore_errors=True)
-            out.mkdir(parents=True)
-            (out / "diff").write_text(diff.stdout)
-            # The group's test packages in the source tree with the mutants' unit tests and test threads: built, then
-            # the timed run.
-            packages = [a for c in spec["test_packages"] for a in ("--package", c)]
-            with open(out / "timing.log", "w") as log:
-                try:
-                    code = subprocess.run(["cargo", "nextest", "run", "--no-run", *packages], cwd=cwd, env=env,
-                                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                          timeout=TIMING_BUILD_TIMEOUT).returncode
-                    start = time.monotonic()
-                    code = code or subprocess.run(["cargo", "nextest", "run", *packages,
-                                                   f"--test-threads={threads}"], cwd=cwd, env=env,
-                                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                                  timeout=TIMING_TEST_TIMEOUT).returncode
-                    seconds = time.monotonic() - start
-                except subprocess.TimeoutExpired as e:
-                    code = f"a timeout after {e.timeout} s"
-            if code:
-                print(f"mutants: {group}: the test packages fail in the source tree ({code}); "
-                      f"{(out / 'timing.log').relative_to(ROOT)}", file=sys.stderr)
-                return 1
-            timeout = test_timeout(seconds)
-            print(f"{group}: test timeout {timeout} s, from the timed run of its test packages in {seconds:.1f} s",
-                  flush=True)
-            argv_tool = [str(program), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
-                         "--jobs", str(n_jobs),
-                         "--build-timeout", str(BUILD_TIMEOUT), "--timeout", str(timeout),
-                         *(a for c in spec["crates"] for a in ("--package", c)),
-                         *(a for c in spec["test_packages"] for a in ("--test-package", c)),
-                         "--test-tool", "nextest", f"--cargo-test-arg=--test-threads={threads}"]
-            with open(out / "console.log", "w") as log:
-                code = subprocess.run(argv_tool, cwd=cwd, env=copy_env(env),
-                                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
-            outcomes_file = out / "mutants.out/outcomes.json"
-            outcomes = json.loads(outcomes_file.read_text()) if outcomes_file.is_file() else {}
-            group_ok, line = verdict(group, code, outcomes, (out / "mutants.out/missed.txt").relative_to(ROOT))
-            ok &= group_ok
-            print(line, flush=True)
-    shutil.rmtree(tmp, ignore_errors=True)
     return 0 if ok else 1
 
 
+def run_workspace(program, ws, src, base, survivors, env):
+    """Whether the run of cargo-gamma, the program PROGRAM, on the workspace WS, with the `src/` directories SRC of its packages, passed; prints its line.
+    A failed write or `git diff` is an OSError, a full run's report a rerun can't read a ReportError."""
+    name, cwd, out = ws_name(ws.dir), ROOT / ws.dir, OUT / ws_name(ws.dir)
+    empty(out, survivors)
+    try:
+        diff = subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                               "--relative", base], cwd=cwd, capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise OSError(f"git diff {base} ran past {GIT_TIMEOUT} s") from None
+    if diff.returncode:
+        raise OSError(f"git diff {base} failed: {diff.stderr.strip()}")
+    if not (changed := cut(diff.stdout, src)):
+        print(f"{name}: no changed code", flush=True)
+        return True
+    if survivors:
+        if not (ids := rerun_ids(out, ws.dir)):
+            print(f"{name}: no survivors to rerun", flush=True)
+            return True
+        artifacts, listing = out / RERUN, out / RERUN_LIST
+    else:
+        (out / "diff").write_text(changed)
+        ids, artifacts, listing = None, out, out / LIST
+    log = artifacts / "console.log"
+    try:
+        code = run_tool(tool_args(program, out, name, ids), cwd, env, log)
+        ws_ok, line = verdict(name, ws.dir, code, artifacts, listing)
+    except subprocess.TimeoutExpired:
+        code, ws_ok, line = None, False, f"{name}: cargo-gamma ran past {RUN_TIMEOUT} s; {rel(log)}"
+    except ReportError as e:
+        code, ws_ok, line = None, False, f"{name}: {e}"
+    if code == 0:
+        print(line, flush=True)
+    else:
+        print(f"mutants: {line}", file=sys.stderr, flush=True)
+    return ws_ok
+
+
 if __name__ == "__main__":
-    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
-        signal.signal(sig, signal.SIG_DFL)
-    sys.exit(main(sys.argv[2:]))
+    # cargo-gamma runs in a session of its own (run_tool), which x's stop of this stage's group doesn't reach: a
+    # signal ends this process through run_tool's finally, which stops cargo-gamma's group within STOP_TIMEOUT, below
+    # x's END_TIMEOUT.
+    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
+    sys.exit(main(sys.argv[2:]))  # argv[1] is the command, `mutants`

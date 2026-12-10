@@ -21,8 +21,9 @@
                                        stale and shows the ratios (tools/bench/reference.py; commit it); --force:
                                        every one; --simulator S,..., --benchmark B,...: only these; natively
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
-  ./x mutants --base REF [--group G]   cargo-mutants per mutant group on the Rust changed since REF; exit 1 on a
-                                       missed mutant; target/mutants/; --group G (repeatable): only these groups
+  ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
+                                       surviving mutant; target/mutants/; --survivors: reruns the full run's listed
+                                       mutants into survived-rerun.txt
   ./x corpus [SUITE...] [--jobs N]     build the pinned firmware corpus into /cache/corpus (skips cached keys)
   ./x vectors ARGS                     the ISA vectors on tests/vectors: inputs, expect, and list natively; record
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their
