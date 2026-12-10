@@ -1,0 +1,21 @@
+# The setup both jobs of gate.yml share: the caches of the toolchain, the crates, and the tool cache, the toolchain, and
+# uv. The keys are the same in both, so the caches the job on main saves are the ones pull requests restore.
+name: setup
+description: the caches, the Rust toolchain, and uv
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ~/.rustup/toolchains
+        key: gate-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+    - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
+      shell: bash
+    - uses: actions/cache@v6.1.0
+      with:
+        path: ~/.cache/sim-dev
+        key: gate-tools-${{ runner.os }}-${{ hashFiles('env/versions.toml', 'tools/tool/**') }}
+    - uses: astral-sh/setup-uv@v10.4.2
