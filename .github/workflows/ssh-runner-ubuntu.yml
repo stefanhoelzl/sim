@@ -2,7 +2,7 @@
 # Run `ssh-runner init --update` after changing the config, then commit and push:
 # the workflow that runs is the one on GitHub, not the one in your working tree.
 # ssh-runner-template: 8
-# ssh-runner-config: 5ad0208c35a8435b
+# ssh-runner-config: 6e38e16eed2c067e
 name: ssh-runner ubuntu
 run-name: ssh-runner ubuntu ${{ inputs.session_id }}
 
@@ -44,16 +44,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
-      - uses: actions/cache@v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.rustup/toolchains
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+      - uses: ./.github/actions/setup   # gate.yml's setup: the toolchain, uv, and CI's caches
+      # An ssh command runs without the steps' PATH (uv, cargo). Ubuntu's ~/.bashrc returns early for a non-interactive
+      # shell, so the PATH is sourced from its first line. Silent: any output breaks rsync.
+      - name: PATH of the ssh shells
+        run: |
+          printf 'export PATH=%q\n' "$PATH" > "$HOME/.ssh-runner-env"
+          sed -i '1i . "$HOME/.ssh-runner-env"' "$HOME/.bashrc"
 
       - name: Start sshd and the cloudflared tunnel
         env:

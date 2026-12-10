@@ -2,16 +2,13 @@ name: ubuntu
 runs-on: ubuntu-24.04
 checkout: true
 steps:
-  - uses: astral-sh/setup-uv@v10.4.2
-  - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
-  - uses: actions/cache@v6.1.0
-    with:
-      path: |
-        ~/.cargo/registry
-        ~/.cargo/git
-        ~/.rustup/toolchains
-      key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
-      restore-keys: cargo-${{ runner.os }}-
+  - uses: ./.github/actions/setup   # gate.yml's setup: the toolchain, uv, and CI's caches
+  # An ssh command runs without the steps' PATH (uv, cargo). Ubuntu's ~/.bashrc returns early for a non-interactive
+  # shell, so the PATH is sourced from its first line. Silent: any output breaks rsync.
+  - name: PATH of the ssh shells
+    run: |
+      printf 'export PATH=%q\n' "$PATH" > "$HOME/.ssh-runner-env"
+      sed -i '1i . "$HOME/.ssh-runner-env"' "$HOME/.bashrc"
 sync:
   delete: true
   exclude: [.git, target, hardware/fw/target, .cache, .claude/worktrees, __pycache__]
