@@ -1,0 +1,21 @@
+# The output of each sigbench ELF (specs/planned/connections/sigbench-competitors.md), in membench's format
+# (bench/firmware/membench/expected.txt): one line `<elf> <line>` per line of its output, in output order; a line
+# starting with `#` is a comment. A kernel's ELF prints one line, `checksum: 0x%08x` of its last call; the mix prints
+# its kernels' lines in its sequence's order. No line holds a count of polls. A run passes when its output is exactly
+# its lines and r0 is 1. Read by common.verdict (tools/bench/common.py).
+#
+# The values of QEMU -icount, the exact oracle, which Renode agrees on in the competitor build
+# (specs/planned/connections/sigbench-competitors-report.md); a call's result doesn't depend on the calls before it,
+# so the gate's build prints the same lines.
+sigbench-periodic checksum: 0x5b73e406
+sigbench-deadline checksum: 0xfdeea914
+sigbench-serial checksum: 0x8971e878
+sigbench-sampling checksum: 0x954d63ae
+sigbench-chain checksum: 0x323cc25f
+sigbench-clocks checksum: 0xd0e4e886
+sigbench checksum: 0x5b73e406
+sigbench checksum: 0xfdeea914
+sigbench checksum: 0x8971e878
+sigbench checksum: 0x954d63ae
+sigbench checksum: 0x323cc25f
+sigbench checksum: 0xd0e4e886

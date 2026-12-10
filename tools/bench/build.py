@@ -2,8 +2,8 @@
 """The benchmark ELFs (specs/architecture/benchmarks.md, "The benchmark firmware"), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
-membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), and irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md), built
+membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
+(specs/planned/exceptions/irqbench.md), and sigbench's kernels (specs/planned/connections/sigbench-competitors.md), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
 sections.ld for the others.
@@ -13,8 +13,8 @@ sections.ld for the others.
 Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
 iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (specs/architecture/benchmarks.md) on the platform
 layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's kernels and 150
-for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's), and the empty window empty.elf
-(empty-port/). A
+for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's and sigbench's), and the empty
+window empty.elf (empty-port/). A
 platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
@@ -106,6 +106,17 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
+# sigbench (specs/planned/connections/sigbench-competitors.md, bench/firmware/sigbench/): its six kernels, each built
+# from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
+# MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
+# each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. Out of
+# common.BENCHMARKS until sim has its bench models (connections feature 7); common.verdict checks their lines, of
+# bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only QEMU -icount and
+# Renode run them.
+SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
+               for k, calls in {"periodic": 1, "deadline": 5, "serial": 1, "sampling": 1, "chain": 2,
+                                "clocks": 1}.items()},
+            "sigbench": None}
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
 # The test firmware of the fast path's u585p map (bench/firmware/plainregs/, fast-path.md, Decision 17): never
@@ -116,10 +127,13 @@ PLAINREGS = {"plainregs-reads": [], "plainregs-writes": ["-DWRITES"], "plainregs
 # 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement"). A part with
 # scales of its own has them under its name: registers' competitor build makes about 10 M accesses to the bench
 # peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed"); irqbench's 1 in both builds,
-# since at 1 its slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md).
-MEMBENCH_SCALE = {"kernels": 1, "mixes": 1, "irqbench": {"kernels": 1, "mixes": 1}}
+# since at 1 its slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md); sigbench's competitor
+# build sizes each kernel to about 1 s of guest time, and the mix, one sequence of about 3.9 s, is 1 in both
+# (sigbench-competitors.md, "Speed").
+MEMBENCH_SCALE = {"kernels": 1, "mixes": 1, "irqbench": {"kernels": 1, "mixes": 1},
+                  "sigbench": {"kernels": 1, "mixes": 1}}
 BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150, "registers": {"kernels": 10, "mixes": 10},
-                        "irqbench": {"kernels": 1, "mixes": 1}}
+                        "irqbench": {"kernels": 1, "mixes": 1}, "sigbench": {"kernels": 40, "mixes": 1}}
 COMMAND_TIMEOUT = 600  # seconds, of each command
 
 
@@ -223,7 +237,7 @@ def sizes(target=None):
 
 def build(stage, coremark, embench, build_sizes):
     """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, embench-*.elf, membench-*.elf, code-*.elf,
-    plainregs-*.elf, irqbench*.elf, and for the bench build empty.elf."""
+    plainregs-*.elf, irqbench*.elf, sigbench*.elf, and for the bench build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
     common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
@@ -275,6 +289,17 @@ def build(stage, coremark, embench, build_sizes):
         else:
             srcs = [irq / "main_irqbench.c", *sources.values()]
             defs = [f"-DMEMBENCH_SCALE={scale['mixes']}", "-DIRQBENCH_MIX"]
+        link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs)
+    sig, incs, scale = FW / "sigbench", [FW / "sigbench", membench, FW / "common"], build_sizes["membench"]["sigbench"]
+    sources = {name: sig / f"{name.removeprefix('sigbench-')}.c" for name, kernel in SIGBENCH.items() if kernel}
+    for name, kernel in SIGBENCH.items():
+        if kernel:
+            srcs = [membench / "main_kernel.c", sources[name]]
+            defs = [f"-DMEMBENCH_SCALE={scale['kernels']}", f"-DMEMBENCH_ELF={kernel[0]}",
+                    f"-DMEMBENCH_CALLS={kernel[1]}"]
+        else:
+            srcs = [sig / "main_sigbench.c", *sources.values()]
+            defs = [f"-DMEMBENCH_SCALE={scale['mixes']}"]
         link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs)
 
 

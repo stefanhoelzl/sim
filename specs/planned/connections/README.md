@@ -40,12 +40,20 @@ exceptions milestone.
 | # | Feature | Builds on | Status |
 |---|---|---|---|
 | 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
-| 2 | The kernels as firmware on the competitors: bench models of their own on QEMU, Renode, and Unicorn where each can host them, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | open |
+| 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
 | 3 | Exact clocks in `sim::time`: a rational period, an anchor, gating, dividers on a source's grid, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s start an edge of the anchored clock, with the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` listed as crate interfaces (backlog `A-clock-definitions`) | exceptions | open |
 | 4 | `Signal<T>` and the wiring: the waveform trait, the level and clock forms and those the kernels use, a revision, the sample before an edge, the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
 | 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a wake per revision against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
 | 6 | `SignalDecoder<F, T>`: the run-time decoders the kernels use on a consumer's input (`sigbench`'s serial kernel); no static decoder, which no kernel uses | 5 | open |
 | 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5, 6 | open |
+
+## Measured
+Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
+`-icount` and Renode, 5 of 5 runs each, every share within 0.33 points of the report's. Design reads nine and eleven
+findings, the Renode spike, and the diff read's six findings, all folded or fixed. The gate failed only in coverage,
+`sim-vectors` `strd_immediate` aborted by the CPU watchdog at a load of 12 to 15, which passed alone; the feature
+changes no crate, and the human chose to go on. Agents' time from 2026-12-09 13:20 UTC (tools/session-timing.py),
+the concept's interview included: the lead 5.7 h; subagents 5.1 h, of it the reads 0.3 h and the spike 0.4 h.
 
 ## Benchmarks
 
@@ -94,14 +102,18 @@ depends on this milestone.
   ([concept](concept.md#signals)).
 
 ## The milestone read
-On dec9f7d36 (2026-12-09): eleven findings, folded in with the human's answers (the core is a model like every
-other; `Budget`'s start an edge of the anchored clock; only what the kernels use is built).
+On the milestone's first draft, folded into 3b95b5d71 (2026-12-09): eleven findings, folded in with the human's
+answers (the core is a model like every other; `Budget`'s start an edge of the anchored clock; only what the kernels
+use is built).
 
 ## Files
 - [concept.md](concept.md): the milestone's concept and its decisions
 - [signal-profile.md](signal-profile.md): feature 1's design note, the signal patterns of open firmware
 - [signal-report.md](signal-report.md) and [study/](study/): feature 1's report, its patterns, kernels, and decisions,
   and the readers' notes per kind of project
+- [sigbench-competitors.md](sigbench-competitors.md): feature 2's design note, sigbench on the competitors
+- [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
+  spike, the instant of a bus access on Renode
 
 ## Decisions
 The concept's are in [concept.md](concept.md#decisions). The human's, 2026-12-09:
