@@ -17,6 +17,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [mutants/](mutants/README.md): the mutation run on cargo-gamma, done
 - [memory-access/](memory-access/README.md): one access path for load, store, and fetch, done
 - [exceptions/](exceptions/README.md): core exceptions for any architecture, done
+- [connections/](connections/README.md): signals between models and their timed events, in planning
 
 The finished milestones merged into `main` before these are at commit `983c36404`
 (`git show 983c36404:specs/planned/<milestone>/README.md`): handler-tier, the direct x86-64 translator; fast-tests;
