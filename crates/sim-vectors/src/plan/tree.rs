@@ -1,12 +1,13 @@
 //! The combinations of an encoding's chosen classes: one pass over each field's choices ([`Plan::choices`]), given the
 //! exact values of the fields before it, builds every combination whose word the tables find for the encoding and that
 //! stands (the plan's standing predicate, [`crate::cases::stands`]). A value of several classes has each. A field's
-//! levels are the classes its combinations have; the pairs the combinations show are those a row can show.
+//! levels are the classes its combinations have; the pairs the combinations show are those a row can show, which a plan
+//! of UNPREDICTABLE words, having no design, doesn't keep.
 
 use super::choose::{Choice, Chooser, Class, Probe, choosers};
 use super::typed::{Bits, Field, Fields};
 use super::values::PCS;
-use super::{Column, Monitor, NAMED, Plan, Row, STACKS, holds, names, pairs_of_sets};
+use super::{Column, Monitor, NAMED, Pairs, Plan, Row, STACKS, holds, names, pairs_of_sets};
 use crate::cases::{Position, case_at, found};
 use crate::format::Insn;
 use crate::items::Pair;
@@ -333,7 +334,8 @@ impl Plan {
 
     /// Each combination's levels of the field columns, the levels its word holds of the others, and the indexes of its
     /// pairs of two fields; the pairs they show. The pairs of the other columns are marked once per tuple of their
-    /// levels, those of a field's level with them once per tuple.
+    /// levels, those of a field's level with them once per tuple. A plan that keeps no pairs ([`Pairs::Dropped`]) has only
+    /// the levels.
     fn reach(&mut self) {
         let fields = self.field_count();
         let mut tuples: Vec<Vec<u32>> = Vec::new();
@@ -348,6 +350,9 @@ impl Plan {
             combo.columns = self.column_sets(&combo.levels);
             let masks = self.masks(self.fields_of(combo.word));
             combo.held = masks[fields..].to_vec();
+            if self.pairs == Pairs::Dropped {
+                continue;
+            }
             combo.pairs = self.field_pairs(&combo.columns);
             for &i in &combo.pairs {
                 self.reach[i] = true;
@@ -547,42 +552,72 @@ impl Plan {
         position: Position,
         mut accept: impl FnMut(&Row) -> bool,
     ) -> Option<Row> {
-        self.candidates(row, pins, position).find(|row| accept(row))
+        let mut candidates = self.candidates(row, pins, position, |_| true);
+        candidates.find(|row| accept(row))
     }
 
-    /// The rows of [`Plan::chosen_row`], one of each combination that holds `pins` and that `accept` takes, in the order
-    /// of the row's choices.
-    pub(super) fn chosen_rows(
+    /// The row of [`Plan::chosen_row`] where `accept` reads only the row's word: a combination's word is tested before
+    /// its row is built.
+    pub(super) fn chosen_word_row(
         &self,
         row: (&str, usize),
         pins: &[Option<usize>],
         position: Position,
-        mut accept: impl FnMut(&Row) -> bool,
-    ) -> Vec<Row> {
-        self.candidates(row, pins, position)
-            .filter(|row| accept(row))
-            .collect()
+        accept: impl FnMut(Insn) -> bool,
+    ) -> Option<Row> {
+        self.candidates(row, pins, position, accept).next()
     }
 
-    /// The rows `name`, number `number`, at `position`, of the combinations from the `start`-th on that hold `pins`. A
-    /// row whose word doesn't stand at its place shows nothing and has no case: none is built.
+    /// The rows of [`Plan::chosen_word_row`], one of each combination that holds `pins` and whose word `accept` takes, in
+    /// the order of the row's choices.
+    pub(super) fn chosen_word_rows(
+        &self,
+        row: (&str, usize),
+        pins: &[Option<usize>],
+        position: Position,
+        accept: impl FnMut(Insn) -> bool,
+    ) -> Vec<Row> {
+        self.candidates(row, pins, position, accept).collect()
+    }
+
+    /// The rows `name`, number `number`, at `position`, of the combinations from the `start`-th on that hold `pins` and
+    /// whose word `accept` takes. A row whose word doesn't stand at its place shows nothing and has no case, and one whose
+    /// word `accept` doesn't take is none of these: neither is built.
     fn candidates<'p>(
         &'p self,
         (name, number): (&'p str, usize),
         pins: &'p [Option<usize>],
         position: Position,
+        mut accept: impl FnMut(Insn) -> bool + 'p,
     ) -> impl Iterator<Item = Row> + 'p {
         let n = self.combos.len();
         let start = self.start_of(number);
         let fields = self.field_count();
-        let holds = move |combo: &Combo| {
+        let mut holds = move |k: usize| {
+            let combo = &self.combos[k];
             let mut pinned = pins.iter().enumerate();
             pinned.all(|(c, pin)| pin.is_none_or(|l| combo.set(c, fields) >> l & 1 == 1))
-                && (self.standing)(self.insn(combo.word), position)
+                && self.combo_stands(k, position)
+                && accept(self.insn(combo.word))
         };
-        let combos = (0..n).map(move |i| &self.combos[(start + i) % n]);
-        let held = combos.filter(move |combo| holds(combo));
-        held.map(move |combo| self.build((name, number), combo, pins, position))
+        let held = (0..n)
+            .map(move |i| (start + i) % n)
+            .filter(move |&k| holds(k));
+        held.map(move |k| self.build((name, number), &self.combos[k], pins, position))
+    }
+
+    /// Whether the word of the combination `k` stands at `position`, decided once per combination and place.
+    fn combo_stands(&self, k: usize, position: Position) -> bool {
+        let place = match position {
+            Position::Outside => 0,
+            Position::Left(left) => usize::from(left.count()),
+        };
+        let known = self.standings.borrow()[k][place];
+        known.unwrap_or_else(|| {
+            let stands = (self.standing)(self.insn(self.combos[k].word), position);
+            self.standings.borrow_mut()[k][place] = Some(stands);
+            stands
+        })
     }
 
     /// The first combination of the row `number`'s choices: the combinations spread over the numbers.

@@ -47,6 +47,14 @@ pub(super) struct Cover<'t> {
     scores: Vec<usize>,
     /// The combinations that show each pair of two field columns, by its index.
     holders: Vec<Vec<usize>>,
+    /// Per field column, the most of its levels a combination has.
+    widest: Vec<usize>,
+    /// The levels of each column of each combination (a bit each), the combinations one after another: what the pick
+    /// checks the pins against.
+    sets: Vec<u32>,
+    /// Each combination's levels of the field columns, as indexes into the field columns' levels one after another: what
+    /// the pick sums the pins' missing pairs over.
+    levels: Vec<Vec<usize>>,
     /// Per field and first class, the rows of their own registers so far: the next register of a group's.
     uses: Vec<Vec<usize>>,
     /// The pairs of register numbers of two register fields the rows have, each with its fields.
@@ -117,6 +125,14 @@ impl<'t> Cover<'t> {
             by_level,
             scores: plan.combos.iter().map(|c| c.pairs.len()).collect(),
             holders,
+            widest: (0..plan.field_count())
+                .map(|a| {
+                    let widths = plan.combos.iter().map(|x| x.columns[a].count_ones());
+                    widths.max().unwrap_or(0) as usize
+                })
+                .collect(),
+            sets: flat_sets(plan),
+            levels: flat_levels(plan),
             met: BTreeSet::new(),
         }
     }
@@ -484,7 +500,8 @@ impl<'t> Cover<'t> {
     }
 
     /// The combination that holds `pins` and shows the most missing pairs with them, the first from `number` on; the first
-    /// that shows every pair it can ends the search.
+    /// that shows every pair it can ends the search. A combination whose missing pairs plus the most the pins can add to
+    /// them don't beat the best so far is passed over.
     fn pick(&self, pins: &[Option<usize>], number: usize) -> Option<usize> {
         let t = self.plan;
         let fields = t.field_count();
@@ -492,26 +509,34 @@ impl<'t> Cover<'t> {
             .filter_map(|c| pins[c].map(|l| (c, l)))
             .collect();
         let table = self.table(&pinned);
-        let tops = table
+        let tops: Vec<usize> = table
             .iter()
-            .map(|levels| levels.iter().copied().max().unwrap_or(0));
-        let most = fields * fields.saturating_sub(1) / 2 + tops.sum::<usize>();
+            .map(|levels| levels.iter().copied().max().unwrap_or(0))
+            .collect();
+        let most = fields * fields.saturating_sub(1) / 2 + tops.iter().sum::<usize>();
+        // The most the pins add to a combination's missing pairs: one whose own can't beat the best so far with it is
+        // passed over before its levels are checked and summed.
+        let bound: usize = tops.iter().zip(&self.widest).map(|(t, w)| t * w).sum();
         let shortest = pinned
             .iter()
             .filter(|(c, _)| *c < fields)
             .map(|&(c, l)| &self.by_level[c][l])
             .min_by_key(|list| list.len());
         let n = shortest.map_or(t.combos.len(), Vec::len);
+        // The field columns' levels one after another, as `levels` indexes them.
+        let table = table.concat();
+        let columns = t.counts.len();
         let mut best: Option<(usize, usize)> = None;
         for i in 0..n {
             let k = shortest.map_or((number + i) % n, |list| list[(number + i) % n]);
-            let combo = &t.combos[k];
-            if !self.holds(combo, &pinned) {
+            if best.is_some_and(|(s, _)| self.scores[k] + bound <= s) {
                 continue;
             }
-            let with: usize = (combo.columns.iter().enumerate())
-                .map(|(a, &set)| bits(set).map(|x| table[a][x]).sum::<usize>())
-                .sum();
+            let sets = &self.sets[k * columns..(k + 1) * columns];
+            if !pinned.iter().all(|&(c, l)| sets[c] >> l & 1 == 1) {
+                continue;
+            }
+            let with: usize = self.levels[k].iter().map(|&x| table[x]).sum();
             let score = self.scores[k] + with;
             if best.is_some_and(|(s, _)| score <= s) {
                 continue;
@@ -542,14 +567,6 @@ impl<'t> Cover<'t> {
         (0..fields)
             .map(|a| (0..t.counts[a]).map(|x| count(a, x)).collect())
             .collect()
-    }
-
-    /// Whether `combo` holds the levels of `pinned`, its columns' levels.
-    fn holds(&self, combo: &Combo, pinned: &[(usize, usize)]) -> bool {
-        let fields = self.plan.field_count();
-        pinned
-            .iter()
-            .all(|&(c, l)| combo.set(c, fields) >> l & 1 == 1)
     }
 
     /// Takes the pair of index `at` from the missing ones, and from the scores of the combinations that hold it.
@@ -656,6 +673,30 @@ impl<'t> Cover<'t> {
     fn effect(&self, levels: &[usize], f: Fields) -> Option<usize> {
         self.plan.without_effect(levels, f)
     }
+}
+
+/// The levels of each column of each combination of `plan` (a bit each), the combinations one after another.
+fn flat_sets(plan: &Plan) -> Vec<u32> {
+    let (fields, columns) = (plan.field_count(), plan.counts.len());
+    let each = plan.combos.iter();
+    each.flat_map(|x| (0..columns).map(move |c| x.set(c, fields)))
+        .collect()
+}
+
+/// Each combination's levels of the field columns of `plan`, as indexes into the field columns' levels one after
+/// another: the levels of a column start after those of the columns before it, the field columns being the first.
+fn flat_levels(plan: &Plan) -> Vec<Vec<usize>> {
+    let counts = &plan.counts[..plan.field_count()];
+    let starts: Vec<usize> = counts
+        .iter()
+        .scan(0, |at, &n| Some(std::mem::replace(at, *at + n)))
+        .collect();
+    let levels = |x: &Combo| {
+        let each = x.columns.iter().zip(&starts);
+        each.flat_map(|(&set, &start)| bits(set).map(move |l| start + l))
+            .collect()
+    };
+    plan.combos.iter().map(levels).collect()
 }
 
 #[cfg(test)]

@@ -30,7 +30,7 @@ impl Plan {
     /// so that the class is the field's own (a reserved class a row per value), each followed by the same last in an IT
     /// block whose condition fails, and where the privilege changes what it or its field's neighbour does, by the same
     /// unprivileged, its registers all ones so that a write shows; then the cases only an IT block makes UNPREDICTABLE.
-    pub(crate) fn forbidden_rows(&self, from: usize) -> Vec<Row> {
+    pub(super) fn forbidden_rows(&self, from: usize) -> Vec<Row> {
         let mut out = Vec::new();
         let classes = (0..self.slots.len())
             .flat_map(|k| (0..self.slots[k].classes.len()).map(move |l| (k, l)));
@@ -66,13 +66,13 @@ impl Plan {
         let slot = &self.slots[k];
         let class = slot.classes[l];
         let name = format!("unpredictable-{}-{}", slot.name, class.name());
-        let accept = |row: &Row| self.own(row.word.word(), k);
+        let accept = |insn: Insn| self.own(insn.word(), k);
         let Some(pins) = self.pins_of((k, l)) else {
             return Vec::new();
         };
         let at = (name.as_str(), number);
         if class != Class::Reserved {
-            let row = self.chosen_row(at, &pins, Position::Outside, accept);
+            let row = self.chosen_word_row(at, &pins, Position::Outside, accept);
             return row
                 .map(|row| {
                     let matters = self.privilege_matters(row.word.word(), k);
@@ -82,7 +82,7 @@ impl Plan {
                 .collect();
         }
         // The rows whose privilege matters first, so that a value of several places has first the one that shows it.
-        let mut rows = self.chosen_rows(at, &pins, Position::Outside, accept);
+        let mut rows = self.chosen_word_rows(at, &pins, Position::Outside, accept);
         rows.sort_by_key(|row| !self.privilege_matters(row.word.word(), k));
         let mut out: Vec<Reserved> = Vec::new();
         for value in rows.iter().flat_map(|row| self.reserved_rows(row, k)) {
@@ -309,9 +309,9 @@ impl Plan {
             let run = if executes { "run" } else { "skip" };
             let name = format!("it-{named}-{run}-{}", left.count());
             let pins = vec![None; self.counts.len()];
-            let accept = |row: &Row| only_in_it(row.word, left).is_some_and(|(c, _)| c == case);
+            let accept = |insn: Insn| only_in_it(insn, left).is_some_and(|(c, _)| c == case);
             let position = Position::Left(left);
-            let row = self.chosen_row((&name, from + out.len()), &pins, position, accept);
+            let row = self.chosen_word_row((&name, from + out.len()), &pins, position, accept);
             out.extend(row.map(|row| Row { executes, ..row }));
         }
         out
@@ -349,15 +349,15 @@ impl Plan {
     /// The row `name`, number `number`, of the first combination from its number on whose word with the bits `mask`
     /// flipped the tables find for this encoding and isn't of another extension, its word so flipped.
     fn flipped_row(&self, (name, number): (&str, usize), mask: u32) -> Option<Row> {
-        let flipped = |row: &Row| self.insn(row.word.word() ^ mask);
-        let found_here = |row: &Row| {
-            let insn = flipped(row);
+        let flipped = |insn: Insn| self.insn(insn.word() ^ mask);
+        let found_here = |insn: Insn| {
+            let insn = flipped(insn);
             found(insn) == Some(self.at) && !foreign(insn)
         };
         let pins = vec![None; self.counts.len()];
-        let row = self.chosen_row((name, number), &pins, Position::Outside, found_here);
+        let row = self.chosen_word_row((name, number), &pins, Position::Outside, found_here);
         row.map(|row| Row {
-            word: flipped(&row),
+            word: flipped(row.word),
             ..row
         })
     }

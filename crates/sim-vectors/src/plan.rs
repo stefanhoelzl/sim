@@ -144,6 +144,44 @@ pub(crate) struct Prepared {
     pub(crate) masks: (u32, u32),
 }
 
+/// Whether a plan keeps the pairs its combinations show, which only its design reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pairs {
+    /// It keeps them: a plan whose rows are a design's.
+    Kept,
+    /// It keeps none: a plan of UNPREDICTABLE words, whose rows are past the design.
+    Dropped,
+}
+
+/// The plan of an encoding's UNPREDICTABLE words ([`Plan::unpredictable`]): its rows are past the design, so it keeps
+/// no pairs and has no design; it gives only its rows and their cases.
+#[derive(Debug)]
+pub(crate) struct Forbidden(Plan);
+
+impl Forbidden {
+    /// Its rows, numbered from `from` ([`Plan::forbidden_rows`]).
+    pub(crate) fn forbidden_rows(&self, from: usize) -> Vec<Row> {
+        self.0.forbidden_rows(from)
+    }
+
+    /// The case of `row`, `None` if the row doesn't stand at its place ([`Plan::case`]).
+    pub(crate) fn case(&self, row: &Row) -> Option<Prepared> {
+        self.0.case(row)
+    }
+
+    /// The case of `row` whatever its word ([`Plan::prepare`]).
+    #[cfg(test)]
+    pub(crate) fn prepare(&self, row: &Row) -> Prepared {
+        self.0.prepare(row)
+    }
+
+    /// The classes of each field of `word` ([`Plan::field_classes`]).
+    #[cfg(test)]
+    pub(crate) fn field_classes(&self, word: u32) -> Vec<Vec<choose::Class>> {
+        self.0.field_classes(word)
+    }
+}
+
 /// An encoding's plan.
 #[derive(Debug)]
 pub(crate) struct Plan {
@@ -156,6 +194,8 @@ pub(crate) struct Plan {
     /// Whether a word is the plan's at a place: [`cases::stands`], or in a plan of UNPREDICTABLE words
     /// [`cases::unpredictable_at`].
     standing: fn(Insn, Position) -> bool,
+    /// Whether it keeps the pairs its combinations show: a plan without them has no design.
+    pairs: Pairs,
     /// Its hint.
     hint: &'static Hint,
     /// The decoder's fields but the should-be ones.
@@ -190,24 +230,36 @@ pub(crate) struct Plan {
     fixing: std::cell::RefCell<std::collections::BTreeMap<(usize, u32), bool>>,
     /// The choices the pass takes of a field of values of its own, by its bits and the fields before it, found once.
     passed: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<choose::Choice>>>,
+    /// Whether the word of each combination stands at each place, by combination and then place (outside an IT block,
+    /// then 1 to 4 instructions left), found once ([`Plan::combo_stands`]).
+    standings: std::cell::RefCell<Vec<[Option<bool>; 5]>>,
 }
 
 impl Plan {
     /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where [`cases::stands`]
     /// says.
     pub(crate) fn new(at: (usize, usize)) -> Self {
-        Self::with_standing(at, cases::stands)
+        Self::with_standing(at, cases::stands, Pairs::Kept)
     }
 
     /// The plan of the UNPREDICTABLE words of the encoding `e` of the instruction `i` of the tables, its words those
     /// [`cases::unpredictable_at`] calls UNPREDICTABLE at their place, its types of values of their own with every value
-    /// the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md).
-    pub(crate) fn unpredictable(at: (usize, usize)) -> Self {
-        Self::with_standing(at, cases::unpredictable_at)
+    /// the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md). It keeps no pairs, so it has no design.
+    pub(crate) fn unpredictable(at: (usize, usize)) -> Forbidden {
+        Forbidden(Self::with_standing(
+            at,
+            cases::unpredictable_at,
+            Pairs::Dropped,
+        ))
     }
 
-    /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where `standing` says.
-    fn with_standing((i, e): (usize, usize), standing: fn(Insn, Position) -> bool) -> Self {
+    /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where `standing` says, with
+    /// the pairs its combinations show where `pairs` says.
+    fn with_standing(
+        (i, e): (usize, usize),
+        standing: fn(Insn, Position) -> bool,
+        pairs: Pairs,
+    ) -> Self {
         let entry = &TABLES.instructions()[i];
         let described = &entry.encodings()[e];
         let fields = typed::fields((i, e));
@@ -217,6 +269,7 @@ impl Plan {
             instruction: entry.name(),
             described,
             standing,
+            pairs,
             hint: hints::of(entry.name(), described.name()),
             slots: tree::slots(&fields),
             fields,
@@ -234,8 +287,11 @@ impl Plan {
             owned: std::cell::RefCell::default(),
             fixing: std::cell::RefCell::default(),
             passed: std::cell::RefCell::default(),
+            standings: std::cell::RefCell::default(),
         };
         plan.combinations();
+        // The combinations are final.
+        *plan.standings.get_mut() = vec![[None; 5]; plan.combos.len()];
         plan
     }
 

@@ -400,9 +400,12 @@ impl Plan {
         if let Some(edges) = self.edges.borrow().get(&key) {
             return edges.clone();
         }
-        let last = self.edges_at(c, (word, 1));
+        // Those with the later fields at their last test values are found only where there are some at their first.
         let mut edges = self.edges_at(c, (word, 0));
-        edges.retain(|v| last.contains(v));
+        if !edges.is_empty() {
+            let last = self.edges_at(c, (word, 1));
+            edges.retain(|v| last.contains(v));
+        }
         self.edges.borrow_mut().insert(key, edges.clone());
         edges
     }
