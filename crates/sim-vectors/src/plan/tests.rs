@@ -21,7 +21,7 @@ fn plan(instruction: &str, encoding: &str) -> Plan {
 
 /// The plan of `instruction`'s `encoding` of which no word stands.
 fn without_words(instruction: &str, encoding: &str) -> Plan {
-    Plan::with_standing(at(instruction, encoding), |_, _| false)
+    Plan::with_standing(at(instruction, encoding), |_, _| false, Pairs::Kept)
 }
 
 /// The test values of the field `name` of `instruction`'s `encoding`, its type's.

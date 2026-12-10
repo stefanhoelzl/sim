@@ -502,3 +502,15 @@ Nine stay over: strd 0.28, `b` 0.23 (T3 0.21 split), smlalbb 0.19, `adc_register
   must keep every file byte-equal, and each is a design change of the generator, not a spike's.
 - Else the human's other branch of question 1 in [the spike](#questions-for-the-human): a home for these checks
   outside the unit tests' limits.
+
+## Feature 4b on the runner
+Feature 4b's seven changes as built (without the opt-level change), the root workspace's coverage command on
+`ubuntu-24.04`, three runs, the median CPU in s; 4a's MSR change on top.
+- Over 200 ms, to 4c: `committed::strd_immediate` 0.32, `combinations::ldrd::registers` 0.26, `committed::b` 0.24,
+  `combinations::smlal::registers` 0.23.
+- Over 150 ms, at most 200 ms: `smlalbb` 0.20, `stack::strd_immediate_t1` 0.19, `smlabb`, `sbc_register`,
+  `ldrd_immediate`, `add_register` 0.17, `sub_register`, `rsb_register`, `bic_register`, `and_register`,
+  `adc_register`, `unpredictable` `no_standing_or_foreign_word_*`, MSR `the_pairs_and_triples_are_counted` 0.16.
+- At most 150 ms: the `unpredictable` `the_cases_only_an_it_block_shows_*`, `orn_register`, `eor_register` 0.15,
+  `orr_register`, `committed::msr_register` 0.14, `smlsld`, `smlald` 0.13, `smmls`, `smlawb` 0.11, `smmla` 0.10,
+  `pkhbt` 0.09.

@@ -95,25 +95,16 @@ impl Plan {
             0
         };
         let pins = vec![None; self.counts.len()];
-        let row = self.chosen_row((name, k), &pins, position, |row| {
-            let row = Row {
-                offset,
-                ..row.clone()
-            };
-            self.asked(&row, word)
-        });
+        // The candidates' words stand at `position` (`Plan::candidates`), and the kind of a word doesn't read the row's
+        // offset.
+        let row = self.chosen_row((name, k), &pins, position, |row| self.asks(row, word));
         row.map(|row| Row { offset, ..row })
     }
 
-    /// Whether the word of `row` stands at its place and is the one `word` asks for.
-    fn asked(&self, row: &Row, word: Word) -> bool {
-        self.case(row)
-            .is_some_and(|prepared| self.asks(row, &prepared.case, word))
-    }
-
-    /// Whether the case `case` of `row` is of the word `word` asks for.
-    fn asks(&self, row: &Row, case: &crate::cases::Case, word: Word) -> bool {
-        let f = self.fields_of(case.insn.word());
+    /// Whether the word of `row` is of the word `word` asks for. A row's case has the row's word as its instruction, so
+    /// the word decides without the case.
+    fn asks(&self, row: &Row, word: Word) -> bool {
+        let f = self.fields_of(row.word.word());
         let base = self.role_registers(f)[0].is_some_and(|n| !matches!(n, 13 | 15));
         let undefined = self.undefined(f);
         match word {

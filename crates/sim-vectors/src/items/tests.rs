@@ -145,6 +145,7 @@ fn the_committed_words_classify(slug: &str) -> usize {
     let (class, lines) = committed(slug);
     let class = class.as_str();
     let mut plans = BTreeMap::new();
+    let mut forbidden_plans = BTreeMap::new();
     let mut words = 0;
     for line in &lines {
         let mut fields = line.split('|');
@@ -156,14 +157,17 @@ fn the_committed_words_classify(slug: &str) -> usize {
             .expect("the word parses as an instruction");
         let (encoding, row) = id.split_once(' ').expect("the id has a space");
         let forbidden = row.starts_with("unpredictable-");
-        let plan = plans.entry((encoding, forbidden)).or_insert_with(|| {
-            if forbidden {
-                Plan::unpredictable(at(class, encoding))
-            } else {
-                Plan::new(at(class, encoding))
-            }
-        });
-        let classes = plan.field_classes(insn.word());
+        let classes = if forbidden {
+            let plan = forbidden_plans
+                .entry(encoding)
+                .or_insert_with(|| Plan::unpredictable(at(class, encoding)));
+            plan.field_classes(insn.word())
+        } else {
+            let plan = plans
+                .entry(encoding)
+                .or_insert_with(|| Plan::new(at(class, encoding)));
+            plan.field_classes(insn.word())
+        };
         assert!(classes.iter().all(|c| !c.is_empty()), "{id}");
         words += 1;
     }
