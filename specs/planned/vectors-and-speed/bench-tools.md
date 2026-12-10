@@ -152,8 +152,8 @@ in the median than the quiet ones), and no record refused them
 - **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores. Each gate
   holds over a sliding window of the last second, not over one sample:
   - the run's SMT siblings: at most 10 % of one CPU;
-  - the clock of the run's CPUs, only in its window, from the go after the pause to the stop `2` (an idle CPU's
-    clock is low, as at a start that waits for a debugger, and in the pause): at least 90 % of their
+  - the clock of the run's CPUs, only in its window, from the go of the stop `1` to the stop `2` (an idle CPU's
+    clock is low, as at a start that waits for a debugger): at least 90 % of their
     `cpuinfo_max_freq` (a machine without it fails at the start). It catches throttling, so no temperature stops a run;
     the run records its temperature.
 
@@ -192,20 +192,22 @@ in the median than the quiet ones), and no record refused them
   ranking (`cpufreq/amd_pstate_prefcore_ranking`) puts highest, the cores that boost highest; core 0 only if needed;
   the monitor on a CPU outside them. On the author's Ryzen 7 7840U these are CPUs 6 and 10 (ranking 232). Without
   the ranking files, the highest-numbered cores, as before.
-- **Address randomization stays on** (decided by the human, 2026-12-09): with the pause, turning it off (`setarch -R`)
-  made no measurable difference, 10 runs each of four benchmarks (medians within 0.7 %, no bimodality either way).
-- **A pause before the window** (decided by the human, 2026-12-08): at the stop `1` of every simulator, `measure()`
-  sleeps 50 ms (`PAUSE_S`) before its go, and the window's clock starts at the go. Why: a run's window was fast or
-  about 18 % slower at equal instructions, after the host core's branch predictor state carried in from before it;
-  an idle of 20 ms or more resets that state (0 slow runs of 40 against 25 of 40 without it), where a 5 ms sleep or a
-  200 ms spin does not. The monitor takes no clock from samples during the pause, when the CPU idles.
+- **Address randomization stays on** (decided by the human, 2026-12-09): with the 50 ms pause of then, turning it off
+  (`setarch -R`) made no measurable difference, 10 runs each of four benchmarks (medians within 0.7 %, no bimodality either way).
+- **No pause before the window** (decided by the human, 2026-12-09, memory-access feature 19's Decision 6): at the
+  stop `1` of every simulator, `measure()` gives the go at once, and the window's clock starts at the go. From
+  2026-12-08 it slept 50 ms first, because a run's window was fast or about 18 % slower at equal instructions, after
+  sim's stale branch targets left the host core's branch predictor in a slow state that an idle of 20 ms or more
+  reset. Feature 19 (an unchained exit's patch site is a NOP) removed that cause: without the pause, 0 stale-target
+  runs in 50, where main with the pause stayed slow on the alloc kernels
+  ([the spike](../memory-access/spikes/nop-exit.md#the-pause)).
 - **`--check`** runs each accepted combination once more under the same gates and flags a second time that differs
   by more than `CHECK_LIMIT`; nothing of it is recorded. Not the default.
 - **`--against FILE|REF`** prints sim's time per benchmark beside that of another reference file, or of the file
   committed at REF, and the change; it runs nothing. An Embench kernel named without its `embench-` prefix, as in a
   file from before the prefix, matches its current name.
 - **`--sim-runner FILE --out FILE`** (decided by the human, 2026-12-08) measures sim alone with the runner of
-  another tree's build, for example `main`'s, on the cpu-only benchmarks, under the same gates and pause. The entries
+  another tree's build, for example `main`'s, on the cpu-only benchmarks, under the same gates. The entries
   go to the `--out` file, not to the reference file; their key's simulator part is that runner's hash and its
   libraries'; they hold no instruction count. Before any run, each benchmark's ELF must equal that of sim's entry in
   the reference file, so that both runners run the same guest code. `--against` then compares the two files.

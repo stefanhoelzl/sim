@@ -15,13 +15,6 @@ CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's
 #   a CPU outside them. Here (Ryzen 7 7840U): CPUs 6 and 10 (ranking 232; then 12: 226, 14: 220, 4: 214, 8: 208,
 #   0: 202, 2: 196), where the highest-numbered ones, 12 and 14, were chosen before. Without the ranking files, the
 #   highest-numbered cores.
-PAUSE_S = 0.05  # the idle (a sleep) at the stop '1' before its go, outside the window, for every simulator. Why: the
-#   window's speed depended on the host core's branch predictor state carried in from before it: on the Zen 4 host,
-#   per process a fast or a slow state, about 18 % more cycles at equal instructions (decoder redirects 0.2 M or
-#   20-25 M on embench-cubic, every other front-end counter equal), on main's sim and feature 18's alike, at a rate that
-#   drifted over hours. An idle of 20 ms or more lets the core reach its deep C-state, which resets that state.
-#   Without it 8, 7, 10, 0 of 10 runs of cubic, aha-mont64, nbody, statemate were slow (main's runner: 8, 5, 9, 4), with
-#   it 0 of 10 each (2026-12-08, memory-access feature 18's profile); a 5 ms sleep or a 200 ms spin was not enough.
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # name a disk or image, not the machine
@@ -42,8 +35,8 @@ SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.
 #   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
 CLOCK_SHARE = 0.90  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4621 MHz; the human's, 2026-12-08). Busy
 #   sim at 4000 to 4300 MHz: +18.6 % slower in the median, at 4300 to 4500: +6.5 %. The last paused sim run's window
-#   clock: lowest 4525 MHz, median 4716, 5 of 55 windows under 4621. It counts only in a run's window, from the go after the pause to the stop '2': an
-#   idle CPU's clock is low (a start waiting for a debugger, the pause).
+#   clock: lowest 4525 MHz, median 4716, 5 of 55 windows under 4621. It counts only in a run's window, from the go of
+#   the stop '1' to the stop '2': an idle CPU's clock is low (a start waiting for a debugger).
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
@@ -145,7 +138,7 @@ class Monitor:
         timing = self.timing
         s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
         if not (timing and self.timing):  # a probe that began before the go read the idle clock too
-            s.clock = None  # before the window (a start, the pause) a CPU may idle: not the run's clock
+            s.clock = None  # before the window (a start, a debugger's wait) a CPU may idle: not the run's clock
         with self.lock:
             s.watched = self.runs if self.watching else None
             self.samples.append(s)
@@ -397,7 +390,6 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                     break
                 stops.append(byte.decode(errors="replace"))
                 if stops[-1] == "1":
-                    time.sleep(PAUSE_S)
                     if monitor:
                         monitor.timed()
                     ticks["1"] = cpu_ticks()

@@ -75,12 +75,12 @@ class GateTest(unittest.TestCase):
         self.assertLess(first, 7.0 + 1.0)  # within the first window
 
     def test_the_clock_counts_in_the_run_only_against_the_cpus_max(self):
-        """Guards: a throttled run passing, or an idle start before the window (a debugger's wait, the pause) failing."""
+        """Guards: a throttled run passing, or an idle start before the window (a debugger's wait) failing."""
         machine = Machine()
         m = monitor(machine, max_mhz=5000.0)
         run_for(m, machine, 7.0)
         m.watch()
-        machine.clock_mhz = 800.0  # the start, then the pause: idle
+        machine.clock_mhz = 800.0  # the start: idle
         run_for(m, machine, 3.0)
         self.assertIsNone(m.reason)
         m.timed()
@@ -164,25 +164,33 @@ class HostTest(Work):
         self.assertEqual(len(cpus), 1)
         self.assertNotIn(cpus[0], {CPU, *SIBLINGS})
 
-    def test_the_go_of_the_stop_1_waits_the_pause_outside_the_window(self):
-        """Guards: no idle before the window (a host predictor state carried in), or the idle timed in the window."""
+    def test_the_window_and_the_clock_gate_start_at_the_go_of_the_stop_1(self):
+        """Guards: a window timed from before the stop '1' (the start in it), or a clock gate counting the idle start."""
         events, counter = [], iter(range(1, 100))
-        real_sleep = time.sleep
 
-        def sleep(s):
-            events.append(("sleep", s))
-            real_sleep(0)
+        class Watch:
+            reason = None
+
+            def watch(self, deadline):
+                events.append(("watch", None))
+
+            def timed(self):
+                events.append(("timed", None))
+
+            def sample(self):
+                pass
+
+            def unwatch(self):
+                return None, {}
 
         def perf_counter():
             events.append(("clock", n := next(counter)))
             return float(n)
-        with mock.patch.object(core.time, "sleep", sleep), mock.patch.object(core.time, "perf_counter", perf_counter):
+        with mock.patch.object(core.time, "perf_counter", perf_counter):
             r = core.measure([sys.executable, "-B", HERE / "testdata/stub_sim.py", "120", 0], self.dir / "run",
-                             benchmark="embench-crc32", cpus=[CPU], iterations=10)
-        pause = events.index(("sleep", core.PAUSE_S))
-        self.assertEqual([e for e, _ in events[pause - 1:pause + 2]], ["clock", "sleep", "clock"])  # at '1', then go
-        self.assertEqual(r["window_s"], 1.0)  # from the clock after the pause (2) to the stop '2' (3)
-        self.assertEqual(core.PAUSE_S, 0.05)
+                             benchmark="embench-crc32", cpus=[CPU], iterations=10, monitor=Watch())
+        self.assertEqual([e for e, _ in events[:5]], ["watch", "clock", "timed", "clock", "clock"])  # '1', the go, '2'
+        self.assertEqual(r["window_s"], 1.0)  # from the clock at the go (2) to the stop '2' (3)
 
 
 class Fake:
