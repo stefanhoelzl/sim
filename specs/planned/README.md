@@ -14,6 +14,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [targets.md](targets.md): what "correct" means, and the targets
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
 - [ci/](ci/README.md): the full gate in GitHub Actions, a scoped gate locally, and tool modules, in planning
+- [mutants/](mutants/README.md): the mutation run on cargo-gamma, in planning
 - [memory-access/](memory-access/README.md): one access path for load, store, and fetch, in planning
 - [handler-tier/](handler-tier/README.md): the direct x86-64 translator, done
 - [fast-tests/](fast-tests/README.md): unit tests under 100 ms and deterministic tests in the gate, done
