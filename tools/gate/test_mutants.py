@@ -1,124 +1,149 @@
-"""The verdict of `./x mutants`: a missed mutant is reported as missed and fails the run. Its job count and its test
-timeout: a count too high slows every job past the test timeout, and a timeout too short makes a mutant that should be
-missed count as a timeout."""
-import os, pathlib, sys, unittest
+"""The diff cut and the verdict of `./x mutants`: a cut that keeps a file cargo-gamma refuses or drops a changed one,
+and a verdict that counts a timeout as a kill or leaves a survivor out of survived.txt, would each pass a milestone's
+missing tests silently."""
+import json, pathlib, shutil, sys, unittest, uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mutants  # noqa: E402
 
-OUTCOMES = {"outcomes": [{"scenario": "Baseline", "summary": "Success"},
-                         {"scenario": {"Mutant": {}}, "summary": "CaughtMutant"},
-                         {"scenario": {"Mutant": {}}, "summary": "MissedMutant"}]}
-GIB_KB = 1 << 20  # kB of a GiB, /proc/meminfo's unit
+ROOT = mutants.ROOT
 
 
-def meminfo(total_gib, available_gib):
-    """/proc/meminfo's text of a machine with TOTAL_GIB of RAM, AVAILABLE_GIB of it available."""
-    return (f"MemTotal:       {int(total_gib * GIB_KB)} kB\nMemFree:         1024 kB\n"
-            f"MemAvailable:   {int(available_gib * GIB_KB)} kB\nBuffers:          512 kB\n")
+def file_diff(path, hunks=("@@ -1,2 +1,3 @@\n a\n+b\n c\n",)):
+    """The `git diff` text of a change to the file PATH with HUNKS."""
+    return (f"diff --git a/{path} b/{path}\nindex 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n"
+            + "".join(hunks))
+
+
+class CutTest(unittest.TestCase):
+    """cut(diff, the workspace-relative `src/` directories of the packages gamma.toml names) -> the diff of the files
+    below them."""
+
+    def test_only_the_files_below_a_named_packages_src_stay_with_their_hunks(self):
+        kept = file_diff("crates/a/src/x/lib.rs", ("@@ -1,2 +1,3 @@\n a\n+b\n c\n",
+                                                   "@@ -10,3 +11,2 @@\n d\n-e\n f\n"))
+        diff = (file_diff("crates/a/tests/t.rs") + kept + file_diff("crates/b/src/lib.rs")
+                + file_diff("crates/a/Cargo.toml"))
+        self.assertEqual(mutants.cut(diff, ["crates/a/src"]), kept)
+
+    def test_an_empty_cut_is_empty(self):
+        self.assertEqual(mutants.cut(file_diff("crates/b/src/lib.rs"), ["crates/a/src"]), "")
+        self.assertEqual(mutants.cut("", ["crates/a/src"]), "")
+
+
+def mutant(status, line, mutator, reason=None, description="replace a with b", column=5):
+    """One mutant of a gamma-report.json: its status, `statusReason`, and `description` (None: no key)."""
+    m = {"id": f"{line}-{column}-{mutator}", "mutatorName": mutator, "status": status,
+         "location": {"start": {"line": line, "column": column}, "end": {"line": line, "column": column + 3}}}
+    if reason is not None:
+        m["statusReason"] = reason
+    if description is not None:
+        m["description"] = description
+    return m
+
+
+# Each kind of outcome once, the files and the mutants within them out of order. cargo-gamma-lib's report.rs: a
+# timeout and an out-of-memory mutant export as `Survived`, a not-built mutant, a flake, and a suppression as
+# `Ignored`, each told apart by its statusReason.
+REPORT = {"schemaVersion": "2", "files": {
+    "src/z.rs": {"language": "rust", "source": "", "mutants": [
+        mutant("Pending", 9, "relational.lt_to_le", description=None),
+        mutant("Killed", 1, "arith.add_to_sub", reason="failed `t::a`"),
+    ]},
+    "src/a.rs": {"language": "rust", "source": "", "mutants": [
+        mutant("Ignored", 30, "stmt.delete", reason="not built: the build could not be converged"),
+        mutant("Survived", 20, "literal.int_zero", reason="timed out: the test run exceeded its budget"),
+        mutant("CompileError", 3, "iter.max_to_min", reason="rustc E0599: no method"),
+        mutant("Survived", 4, "bool.and_to_or", description="replace a && b with a || b", column=12),
+        mutant("NoCoverage", 25, "fn_value.default", reason="no selected runtime test reached this mutation site"),
+        mutant("Ignored", 7, "relational.eq_to_ne", reason="suppressed by directive: the cache"),
+        mutant("Survived", 4, "stmt.delete", reason="out of memory: 2 GiB", column=3),
+        mutant("Ignored", 40, "arith.mul_to_div", reason="flaky: t::b failed without the mutant"),
+        mutant("Survived", 50, "literal.int_one", description=None),
+    ]},
+}}
 
 
 class VerdictTest(unittest.TestCase):
-    def test_a_missed_mutant_is_reported_and_fails(self):
-        ok, line = mutants.verdict("g", 2, OUTCOMES, "m.txt")
+    """verdict(name, workspace directory, cargo-gamma's exit code, artifact directory) -> (ok, line), and
+    survived.txt in the artifact directory."""
+
+    def setUp(self):
+        self.out = ROOT / "target/test-mutants" / uuid.uuid4().hex[:8]
+        self.out.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, self.out, True)
+        self.rel = self.out.relative_to(ROOT)
+
+    def write(self, report):
+        (self.out / "gamma-report.json").write_text(json.dumps(report))
+
+    def test_every_outcome_counted_and_every_one_but_a_kill_unviable_or_suppression_listed(self):
+        self.write(REPORT)
+        ok, line = mutants.verdict("hardware-fw", "hardware/fw", 0, self.out)
         self.assertFalse(ok)
-        self.assertEqual(line, "g: 1 caught, 1 missed, 0 timeout, 0 unviable; missed: m.txt")
+        self.assertEqual(line, "hardware-fw: 1 killed, 2 survived, 1 timed out, 1 out of memory, 1 no coverage, "
+                               "1 pending, 1 not built, 1 flaky, 1 unviable, 1 suppressed; "
+                               f"survivors: {self.rel}/survived.txt")
+        self.assertEqual((self.out / "survived.txt").read_text().splitlines(), [
+            "hardware/fw/src/a.rs:4:3: out of memory: 2 GiB [stmt.delete]",
+            "hardware/fw/src/a.rs:4:12: replace a && b with a || b [bool.and_to_or]",
+            "hardware/fw/src/a.rs:20:5: timed out: the test run exceeded its budget [literal.int_zero]",
+            "hardware/fw/src/a.rs:25:5: no selected runtime test reached this mutation site [fn_value.default]",
+            "hardware/fw/src/a.rs:30:5: not built: the build could not be converged [stmt.delete]",
+            "hardware/fw/src/a.rs:40:5: flaky: t::b failed without the mutant [arith.mul_to_div]",
+            "hardware/fw/src/a.rs:50:5: [literal.int_one]",
+            "hardware/fw/src/z.rs:9:5: [relational.lt_to_le]",
+        ])
 
-    def test_all_caught_passes(self):
-        self.assertTrue(mutants.verdict("g", 0, {"outcomes": OUTCOMES["outcomes"][:2]}, "m.txt")[0])
+    def test_kills_unviable_and_suppressed_mutants_alone_pass(self):
+        files = {"src/a.rs": {"language": "rust", "source": "", "mutants": [
+            mutant("Killed", 1, "arith.add_to_sub", reason="failed `t::a`"),
+            mutant("CompileError", 2, "iter.max_to_min"),
+            mutant("Ignored", 3, "stmt.delete", reason="suppressed by directive: equivalent", description=None)]}}
+        self.write({"schemaVersion": "2", "files": files})
+        ok, line = mutants.verdict("root", "", 0, self.out)
+        self.assertTrue(ok)
+        self.assertEqual(line, "root: 1 killed, 0 survived, 0 timed out, 0 out of memory, 0 no coverage, 0 pending, "
+                               "0 not built, 0 flaky, 1 unviable, 1 suppressed")
+        self.assertEqual((self.out / "survived.txt").read_text(), "")
 
+    def test_a_failed_run_fails_without_reading_the_report_in_its_directory(self):
+        # An earlier run's report, every mutant killed: read, it would pass.
+        self.write({"schemaVersion": "2", "files": {"src/a.rs": {"language": "rust", "source": "", "mutants": [
+            mutant("Killed", 1, "arith.add_to_sub", reason="failed `t::a`")]}}})
+        ok, line = mutants.verdict("root", "", 3, self.out)
+        self.assertFalse(ok)
+        self.assertEqual(line, f"root: cargo-gamma failed with exit 3; {self.rel}/console.log")
+        self.assertFalse((self.out / "survived.txt").exists())
 
-class JobsTest(unittest.TestCase):
-    """jobs(cores, meminfo_text) -> (jobs, test threads of each job, the run's first line)."""
+    def test_a_rerun_passes_every_listed_mutant_and_keeps_the_full_runs_list(self):
+        # cargo-gamma's --only-survivors reruns plain survivors alone (cargo-gamma-lib's elements/digest.rs): the
+        # rerun names every listed mutant by its ID, a timeout and an uncovered one included.
+        self.write(REPORT)
+        mutants.verdict("root", "", 0, self.out)
+        full = (self.out / "survived.txt").read_text()
+        mutants.empty(self.out, survivors=True)
+        ids = mutants.rerun_ids(self.out, "")
+        self.assertEqual(ids, ["4-3-stmt.delete", "4-12-bool.and_to_or", "20-5-literal.int_zero",
+                               "25-5-fn_value.default", "30-5-stmt.delete", "40-5-arith.mul_to_div",
+                               "50-5-literal.int_one", "9-5-relational.lt_to_le"])
+        args = mutants.tool_args("cargo-gamma", self.out, "root", ids)
+        self.assertEqual([v for a, v in zip(args, args[1:]) if a == "--mutant"], ids)
+        self.assertNotIn("--in-diff", args)
+        self.assertEqual(args[args.index("--artifact-dir") + 1], str(self.out / "rerun"))
+        # The rerun kills the survivor at a.rs:4:12; the rest survive again.
+        rerun = json.loads(json.dumps(REPORT))
+        for m in rerun["files"]["src/a.rs"]["mutants"]:
+            if m["id"] == "4-12-bool.and_to_or":
+                m.update(status="Killed", statusReason="failed `t::c`")
+        (self.out / "rerun/gamma-report.json").write_text(json.dumps(rerun))
+        ok, line = mutants.verdict("root", "", 0, self.out / "rerun", self.out / "survived-rerun.txt")
+        self.assertFalse(ok)
+        self.assertTrue(line.startswith("root: 2 killed, 1 survived, 1 timed out, "), line)
+        self.assertEqual((self.out / "survived.txt").read_text(), full)
+        rerun_list = (self.out / "survived-rerun.txt").read_text().splitlines()
+        self.assertEqual(rerun_list, [s for s in full.splitlines() if ":4:12:" not in s])
 
-    def test_cores_limit(self):
-        # 64 GiB keeping 16: 44 GiB over the host's share, 14 jobs of memory; 4 cores, 2 jobs.
-        jobs, threads, line = mutants.jobs(4, meminfo(64, 60))
-        self.assertEqual((jobs, threads), (2, 2))
-        self.assertEqual(line, "mutants: 2 jobs, 2 test threads each, of 4 cores, 60 GiB available, "
-                               "the host keeping 16 GiB")
-
-    def test_memory_limit(self):
-        # The note's machine: 16 cores, 31 GiB keeping 7.75; 7 jobs idle, 3 with 17 GiB available.
-        self.assertEqual(mutants.jobs(16, meminfo(31, 30))[:2], (7, 2))
-        self.assertEqual(mutants.jobs(16, meminfo(31, 17))[:2], (3, 5))
-
-    def test_memory_below_the_hosts_share_runs_one_job(self):
-        self.assertEqual(mutants.jobs(16, meminfo(31, 5))[:2], (1, 16))
-
-    def test_no_cpu_count_is_one_core(self):
-        self.assertEqual(mutants.jobs(None, meminfo(64, 60))[:2], (1, 1))
-
-    def test_no_memavailable_fails_with_one_line(self):
-        text = "".join(line + "\n" for line in meminfo(31, 17).splitlines() if not line.startswith("MemAvailable:"))
-        with self.assertRaises(SystemExit) as cm:
-            mutants.jobs(16, text)
-        msg = cm.exception.code
-        self.assertIsInstance(msg, str)  # sys.exit(str): the line on stderr, exit code 1
-        self.assertTrue(msg.startswith("mutants: "), msg)
-        self.assertNotIn("\n", msg)
-
-
-class TestTimeoutTest(unittest.TestCase):
-    """test_timeout(seconds of one run of the group's test packages) -> cargo-mutants' --timeout: too short, every
-    mutant the tests survive counts as a timeout instead of missed."""
-
-    def test_five_times_the_run_rounded_up(self):
-        self.assertEqual(mutants.test_timeout(15.1), 76)
-
-    def test_at_least_twenty_seconds(self):
-        self.assertEqual(mutants.test_timeout(0.08), 20)
-
-
-
-
-class CopyTest(unittest.TestCase):
-    """A workspace below the root is copied at its depth, and its path dependencies outside it resolve to the source
-    tree's: hardware/fw's ../../crates (the fw groups' copies found no crates/sim-test-support)."""
-
-    def test_the_fw_workspace_reads_its_paths_outside_it(self):
-        fw = mutants.workspace.load(mutants.ROOT, "hardware/fw")
-        self.assertEqual(fw.outside, ["crates/sim-test-support", "crates/sim-vectors-format"])
-        self.assertEqual(mutants.workspace.load(mutants.ROOT, "").outside, [])
-
-    def test_a_workspace_below_the_root_is_copied_at_its_depth(self):
-        tmp = pathlib.Path("/t")
-        fw = mutants.workspace.load(mutants.ROOT, "hardware/fw")
-        self.assertEqual(mutants.copy_dir(tmp, fw), tmp / "hardware")
-        self.assertEqual(mutants.links(fw), ["crates"])
-        root = mutants.workspace.load(mutants.ROOT, "")
-        self.assertEqual((mutants.copy_dir(tmp, root), mutants.links(root)), (tmp, []))
-        # The copy's ../../crates is TMP/crates.
-        copy = mutants.copy_dir(tmp, fw) / "cargo-mutants-fw-x.tmp"
-        self.assertEqual(os.path.normpath(copy / "../../crates"), "/t/crates")
-
-
-    def test_each_copy_builds_in_its_own_target(self):
-        # A relative target directory, which cargo takes from each copy's own directory, over the root's config,
-        # whose target-dir is the source tree's.
-        env = mutants.copy_env({"PATH": "/bin"})
-        self.assertEqual(env, {"PATH": "/bin", "CARGO_BUILD_TARGET_DIR": "target/native"})
-        self.assertFalse(os.path.isabs(env["CARGO_BUILD_TARGET_DIR"]))
-
-
-
-class ArgsTest(unittest.TestCase):
-    """`--base REF` and any number of `--group NAME`, in any order; without `--group` every group runs; a group no
-    workspace has is an error."""
-
-    def test_the_base_and_the_groups(self):
-        self.assertEqual(mutants.parse_args(["--base", "abc"]), ("abc", []))
-        self.assertEqual(mutants.parse_args(["--group", "a", "--base", "abc", "--group", "b"]), ("abc", ["a", "b"]))
-
-    def test_anything_else_is_the_usage(self):
-        for argv in ([], ["--base"], ["--base", "-x"], ["--group", "a"], ["--base", "a", "--base", "b"],
-                     ["--base", "a", "--group"], ["--base", "a", "--group", "--base"], ["--base", "a", "x", "y"]):
-            self.assertIsNone(mutants.parse_args(argv), argv)
-
-    def test_a_group_no_workspace_has_is_unknown(self):
-        wss = [mutants.workspace.load(mutants.ROOT, d) for d in ("", "hardware/fw")]
-        self.assertEqual(mutants.unknown_groups(wss, ["vectors-protocol", "vectors-oracle", "sim"]), [])
-        self.assertEqual(mutants.unknown_groups(wss, ["sim", "nope"]), ["nope"])
 
 if __name__ == "__main__":
     unittest.main()

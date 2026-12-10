@@ -1,6 +1,5 @@
 """The share of the machine the host keeps for the desktop, its cores and its RAM: of the env stage's polite containers
-(tools/env/env.py), and of `./x mutants`, which runs with no cgroup cap and reuses the RAM share. Standard library
-only."""
+(tools/env/env.py). Standard library only."""
 
 
 def host_cores(cores):

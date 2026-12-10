@@ -62,10 +62,6 @@ RUN tar -xzf /dl/cargo-machete-0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-m
     && install -m 755 /tmp/cargo-machete-v0.9.2-x86_64-unknown-linux-musl/cargo-machete /usr/local/bin/ \
     && rm -rf /tmp/cargo-machete-*
 
-# cargo-mutants (`./x mutants`: mutation testing of an item's changed Rust code). Own layer, like cargo-machete.
-RUN tar -xzf /dl/cargo-mutants-27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
-    && cargo-mutants mutants --version
-
 # Vale (./x gate, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
 # under /opt/vale; the native gate uses the copies Vale's tool module installs in the tool cache (tools/tool/vale.py).
 # Own layer.

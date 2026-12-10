@@ -8,11 +8,11 @@ import os, pathlib, signal, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from tool import deny, llvm_cov, machete, mold, mutants, nextest  # noqa: E402
+from tool import deny, gamma, llvm_cov, machete, mold, nextest  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 # The cargo subcommands that are pinned tools, which cargo finds by name on PATH.
-SUBCOMMANDS = {"nextest": nextest, "llvm-cov": llvm_cov, "deny": deny, "machete": machete, "mutants": mutants}
+SUBCOMMANDS = {"nextest": nextest, "llvm-cov": llvm_cov, "deny": deny, "machete": machete, "gamma": gamma}
 
 
 def env(argv, base):

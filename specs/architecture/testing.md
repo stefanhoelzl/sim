@@ -60,7 +60,7 @@ A check marked "later" in the table joins the gate with the first code it checks
   like the compile tests. A class only of the workspaces whose gate data sets `bench`; the gate runs it in the
   `release` profile on the ELF files of `tools/bench/build.py`. Not counted for coverage and not in `./x check`.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
-  should catch. A mutant no test catches survives.
+  should catch. A mutant that no test catches survives.
 
 ## How it works
 ### Unit tests
@@ -155,25 +155,34 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   checks that each one fails.
 
 ### Mutation testing
-- `./x mutants --base <ref>` runs `cargo-mutants --in-diff` on the Rust code changed since the ref, once per mutant
-  group of the workspace data (`mutant-groups` in `[workspace.metadata.gate]` of the `Cargo.toml` of the workspace). A
-  mutant counts as caught by any test of its group's test packages, which include the downstream requirement tests.
-  A test timeout decides a hang: five times the timed run, at least 20 s. The timed run is one run of the group's test
-  packages in the source tree, with the mutants' unit filter and test threads. cargo-mutants' own baseline doesn't set
-  the timeout, because it runs only the tests of the mutated packages.
-- Scope: the mutant groups the workspace data names. The execution, machine, and front-end crates are in no group,
-  because their caches, lazy paths, and fast paths produce equivalent mutants by design; the oracles and the speed
-  check cover them. `sim-macros` and `sim-test-support` are in no group either: the tests of the crates that use the
-  macros cover their code, and a wrong count of the counting allocator fails its own unit tests and the allocation
-  tests of the crates that use it.
-- The mutants build in a copy under `target/mutants/`, so the source tree stays untouched; the output per group is
-  cargo-mutants' own. The command prints a first line with its job count and the count's inputs (cores, available
-  memory, the host's share), then per group a line with its test timeout and a line with the path of its missed
-  list.
-- It runs once per milestone, at its last feature, before the diff read; it's review input, not a gate. The
-  reviewer judges each survivor: a missing test goes back to the author, and an equivalent mutant
-  needs a sentence in the verdict. A survivor that isn't equivalent and that only an oracle test could catch
-  becomes a backlog item for the spec pipeline.
+- `./x mutants --base <ref>` runs cargo-gamma on the Rust code changed since the ref, once per Cargo workspace with a
+  `gamma.toml`, cargo-gamma's configuration: the packages it mutates, the test packages whose tests decide, the
+  profile, the mutation kinds (`mutators`), and the build timeout. cargo-gamma compiles every mutant into one build
+  behind a runtime switch and runs, for each mutant, the tests that reach it. The command cuts the diff of the
+  workspace to the `src/` of the packages it mutates; the code outside `src/` is tests and examples.
+- Scope: in the root workspace, `sim`, the ISA, the engine, the Cortex-M model, the vector crates, and the bench
+  machine; in `hardware/fw`, the library crates of the firmware and its host side. `sim-macros` and
+  `sim-test-support` stay out: the tests of the crates that use the macros cover their code, and a wrong count of the
+  counting allocator fails its own unit tests and the allocation tests of the crates that use it.
+- The build is the profile `mutants`: optimized, with debug assertions and overflow checks. In the dev profile the
+  watchdog aborts tests that the load slows, and cargo-gamma counts every failure as a caught mutant. The tests run
+  under cargo-gamma's own runner, not nextest, whose baseline trips the watchdog. cargo-gamma's default mutation kinds
+  run, without the two string-literal ones, whose mutants are each a `Debug` or a name string.
+- cargo-gamma copies the tracked tree and builds the copy below `target/mutants/cache/`, so the source tree stays
+  untouched, and a run reuses the last build. Per workspace, `target/mutants/<ws>/` holds cargo-gamma's report and
+  `survived.txt`, one line per mutant that no test caught: a survivor, a timeout, an out-of-memory mutant, an uncovered
+  one, a pending one, one not built, or a flaky one. The command prints a line of the counts per workspace, and exits
+  1 when cargo-gamma fails or `survived.txt` lists a mutant.
+- `--survivors` reruns, by its ID, every mutant that the last full run's `survived.txt` lists, so each gets a fresh
+  verdict, a timeout and an uncovered one included; cargo-gamma's own `--only-survivors` reruns only the plain
+  survivors. The rerun writes its report to `target/mutants/<ws>/rerun/` and its list to `survived-rerun.txt`, keeps
+  the full run's `survived.txt`, and exits 1 when its own list holds a mutant.
+- It runs once per milestone, at its last feature, beside `./x gate` and before the diff read; it's review input, not
+  a gate. The author sorts every line of `survived.txt`: it writes a missing test; it marks an equivalent mutant
+  with `// #[gamma::skip(<mutator>, reason = "...")]` beside its code; it lists noise, such as a `Debug` impl or a log
+  text, with a reason; and a survivor that only an oracle test could catch becomes a backlog item for the spec
+  pipeline. Then `./x mutants --base <ref> --survivors` shows in `survived-rerun.txt` that the new tests catch their
+  mutants. The diff read checks the sorting against both lists.
 
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
@@ -235,5 +244,7 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   nextest's CPU; under coverage they would share the counters, and nextest's process per test keeps each test's CPU
   its own.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
+- cargo-gamma runs the mutation run, in one build for every mutant. Why: cargo-mutants rebuilds for each mutant, so
+  the ISA and the engine in scope cost about 1.5 h a milestone (`FAILED_APPROACHES.md`).
 - A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
   from a host build of its pinned commit).

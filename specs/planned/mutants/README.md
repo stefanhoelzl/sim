@@ -1,6 +1,6 @@
 # Milestone: the mutation run on cargo-gamma
 
-Status: in planning. On main at 4c792dcdf. The human decides each design note's public API and architecture choices.
+Status: feature 1 done, the milestone awaits the merge into main. On main at 4c792dcdf. The human decides each design note's public API and architecture choices.
 
 ## Goal
 The mutation run covers the code a milestone changes in every crate where a missing test can hide, the ISA and the

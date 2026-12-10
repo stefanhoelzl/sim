@@ -4,7 +4,7 @@
 `discover(root)` finds every workspace under ROOT (legacy/ left out) and fails on a package that belongs to none;
 `load(root, ws_dir)` reads one from the working tree: its members (the root package too, if it has one) and the members
 each depends on, from the manifests (no `cargo metadata`), and its gate data
-(`target`, `target-only`, `coverage-exempt`, `coverage-exempt-files`, `mutant-groups`, `bench`, `speed`). The unit
+(`target`, `target-only`, `coverage-exempt`, `coverage-exempt-files`, `bench`, `speed`). The unit
 tests are every test target `cargo test --tests` selects (UNIT_ARGS); a test class is a test target of its own name in
 each crate that has one, `test = false` in its manifest, so that `cargo test` runs it only by name (`class_args`).
 Every error is a WorkspaceError of one line naming the file. Standard library only."""
@@ -13,7 +13,7 @@ import dataclasses, os, pathlib, posixpath, tomllib
 MANIFEST = "Cargo.toml"
 LEFT_OUT = {"testdata", "target", ".git", "legacy"}  # directories discover skips at any depth
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-GATE_KEYS = {"target", "target-only", "coverage-exempt", "coverage-exempt-files", "mutant-groups", "bench", "speed"}
+GATE_KEYS = {"target", "target-only", "coverage-exempt", "coverage-exempt-files", "bench", "speed"}
 SPEED_KEYS = {"package", "example", "features"}
 # The test classes of every workspace, each with the name of its test target (`tests/<name>/`); the unit tests are
 # the rest.
@@ -39,12 +39,9 @@ class Workspace:
     target: str | None
     target_only: list
     coverage_exempt: list
-    mutant_groups: dict  # {group: {"crates": [...], "test_packages": [...]}}
     coverage_exempt_files: list = dataclasses.field(default_factory=list)  # paths relative to the root
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
     speed: dict | None = None  # the speed check: {machine: {"package", "example", "features": [...]}}
-    # The directories, relative to the root, of the path dependencies of [workspace.dependencies] outside the workspace.
-    outside: list = dataclasses.field(default_factory=list)
 
     @property
     def test_classes(self):
@@ -157,15 +154,6 @@ def speed_data(gate, where):
     return speed
 
 
-def outside_paths(ws_dir, table):
-    """The directories, relative to the root, of the path dependencies of TABLE's [workspace.dependencies] (the
-    manifest of the workspace in WS_DIR) that lie outside the workspace, sorted."""
-    deps = table.get("workspace", {}).get("dependencies", {})
-    paths = (rel(ws_dir, d["path"]) for d in deps.values() if isinstance(d, dict) and isinstance(d.get("path"), str))
-    inside = rel(ws_dir)
-    return sorted(p for p in paths if inside and p != inside and not p.startswith(inside + "/"))
-
-
 def load(root, ws_dir):
     """The Workspace in the directory WS_DIR ("" for the root) of the working tree ROOT."""
     path = rel(ws_dir, MANIFEST)
@@ -182,19 +170,14 @@ def load(root, ws_dir):
         if not isinstance(name, str):
             raise WorkspaceError(f"{member_path}: no [package] name")
         dirs[name], tables[name] = member_dir, manifest
-    groups = {}
-    for group, spec in gate.get("mutant-groups", {}).items():
-        groups[group] = {"crates": strings(spec, "crates", f"{where}.mutant-groups.{group}"),
-                         "test_packages": strings(spec, "test-packages", f"{where}.mutant-groups.{group}")}
     if not isinstance(gate.get("bench", False), bool):
         raise WorkspaceError(f"{where}: bench must be true or false")
     ws = Workspace(dir=ws_dir, members=dirs, deps={n: member_deps(n, m, dirs) for n, m in tables.items()},
                    target=gate.get("target"), target_only=strings(gate, "target-only", where),
-                   coverage_exempt=strings(gate, "coverage-exempt", where), mutant_groups=groups,
+                   coverage_exempt=strings(gate, "coverage-exempt", where),
                    coverage_exempt_files=strings(gate, "coverage-exempt-files", where), bench=gate.get("bench", False),
-                   speed=speed_data(gate, f"{where}.speed"), outside=outside_paths(ws_dir, table))
-    named = [*ws.target_only, *ws.coverage_exempt, *(c for g in groups.values() for c in g["crates"] + g["test_packages"]),
-             *(s["package"] for s in (ws.speed or {}).values())]
+                   speed=speed_data(gate, f"{where}.speed"))
+    named = [*ws.target_only, *ws.coverage_exempt, *(s["package"] for s in (ws.speed or {}).values())]
     if missing := [c for c in named if c not in dirs]:
         raise WorkspaceError(f"{where}: names {missing[0]}, no member")
     if ws.target_only and not isinstance(ws.target, str):

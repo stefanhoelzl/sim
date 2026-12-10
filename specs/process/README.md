@@ -70,7 +70,9 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
 3. **Author:** the tests first, as the first commit, then the code, with `./x check` while working. For a peripheral,
    the extractors and the reconciler write the requirement tests first.
 4. **`./x gate`** once, on the finished tree. At the milestone's last feature, `./x mutants --base <milestone
-   start>` runs too, and its survivors go to the diff read.
+   start>` runs too; the author sorts and fixes its survivors, `--survivors` reruns them and shows the fixes, and the
+   sorting goes to the diff read with the full run's `survived.txt` and the rerun's `survived-rerun.txt`
+   ([mutation testing](../architecture/testing.md#mutation-testing)).
 5. **Diff read** by one fresh reviewer: logic, one mechanism per concept, tests that can't fail, and edited oracle
    tests (`git diff` against the commit of the first step's `Oracle tests:` line or the author's first commit).
    The author fixes; the lead checks each fix against its finding. There is no re-read.
