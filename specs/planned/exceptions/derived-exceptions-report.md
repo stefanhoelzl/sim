@@ -48,7 +48,7 @@ from feature 3's 212 to 220: the entry's store of its target and its check of th
 return's tests of `derived` and of the pending word. Their windows rise 2.0 to 3.2 %, the handlers' PUSH and POP
 checked too.
 
-**The gate**, with the drafts applied, on 88be9c1b8: `gate pass 324 s`, coverage at 100 %, no watchdog abort. The
+**The gate**, with the drafts applied, on 88be9c1b8 (feature 5's branch, squashed as 0c8e396eb): `gate pass 324 s`, coverage at 100 %, no watchdog abort. The
 first gate, before the larger limit, failed only in coverage: the watchdog stopped `sim-isa-armv8m::isa
 undefined::second::t32` at 300 ms of CPU at a load of about 22, the known load flake; under callgrind, its CPU limit
 lifted in scratch copies, the test runs 1 240.3 M host instructions before this feature and 1 258.7 M after it, +1.5 %.
