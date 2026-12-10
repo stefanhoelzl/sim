@@ -446,6 +446,18 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   copy rule the generated code gains 6.0 % but compiles 155 % more. Measured on a base with the flags' failed store
   forwardings (its cycles are about 1.7 times those of byte reads): look again after the memory-access milestone, not before. Source:
   specs/planned/vectors-and-speed/spikes/longer-blocks.md, longer-blocks-bound.md; the human ended it, 2026-12-01.
+- [jit] [bench] **A chain that retargets a jump the host has run** keeps the host's predicted target stale: 10 to 30 M
+  decoder redirects (`bp_de_redirect`) and the window up to +23 % on the benchmarks that translate inside it. Ruled out
+  as its cause, each keeping the state: the SMC clears, the dual mapping (one `rwx` mapping), the code's layout and
+  aliasing, and batching the patches. The site is a NOP until the chain. A gate check of the counter guards nothing:
+  whether a kernel triggers the state depends on its layout (the firmware of 7 December did, the next didn't).
+  Source: specs/planned/memory-access/spikes/nop-exit.md, nop-exit.md.
+- [jit-hot-path] [bench] **Bytes extended into the assembler by value** (`out.asm.extend(NOP5)`, or dynasm's `.bytes`)
+  in `exit_direct` made fat LTO stop inlining dynasmrt's `X64Relocation::write_value` into `VecAssembler::drain`: the
+  Rust of every CPU-only benchmark's window +1.1 to +1.9 %, none of it in the changed function. Ruled out: the engine's
+  side (the one jump writer, the patch at the site's start) and the label's order before the jump, each built with the
+  old emission, `write_value` inlined. By reference (`extend(&NOP5)`) or byte by byte, it stays inlined: Rust -0.2 to
+  +0.7 %. An `nm` of the runner for the symbol tells in one build. Source: memory-access feature 19.
 
 ## JIT: condition flags
 - [jit-hot-path] **N and Z in one slot** need a 64-bit word (N = Z = 1 is reachable through MSR, exception return,

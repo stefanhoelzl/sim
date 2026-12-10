@@ -970,12 +970,12 @@ impl<I: Translate> Engine<I> {
         out: &mut BlockOut,
         pc: u32,
     ) -> Option<RunEnd> {
-        // The exit leaves the address past its jump; the displacement is the jump's last 4 bytes.
-        let (field, flushes) = (self.stack.context().patch - 4, self.stats.flushes);
+        // The exit leaves the address past its patch site, whose start the jump is written at.
+        let (site, flushes) = (self.stack.context().patch - arena::JUMP, self.stats.flushes);
         let key = core.isa.key(&core.state);
         match self.block(core, out, key) {
             Ok(target) if self.stats.flushes == flushes => {
-                self.arena.patch(field, target);
+                self.arena.patch(site, target);
                 self.stats.patches += 1;
                 None
             }
@@ -1242,10 +1242,25 @@ mod tests {
             .block(&mut core, &mut out, key)
             .expect("the block at the entry translates");
         let entry = translator.engine.arena.at(stubs.entry);
+        let unchained = translator.engine.arena.code().to_vec();
         // The block's back edge leaves at its first use: its patch writes after the entry.
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
         assert_eq!((end, translator.engine.stats.patches), (None, 1));
         assert!(translator.engine.arena.written());
+        // The back edge's site, the 5 bytes before the address its exit left, was a NOP and is a jump to the block.
+        let after = translator.engine.stack.context().patch - translator.engine.arena.base();
+        let site = after - 5;
+        assert_eq!(unchained[site..after], [0x0F, 0x1F, 0x44, 0x00, 0x00]);
+        let chained = translator.engine.arena.code();
+        let rel = i32::from_le_bytes(chained[site + 1..after].try_into().expect("four bytes"));
+        assert_eq!(chained[site], 0xE9);
+        assert_eq!(
+            translator.engine.arena.base()
+                + after
+                    .checked_add_signed(rel as isize)
+                    .expect("the block lies in the arena"),
+            block
+        );
         // The chained loop runs to its stop at a block's end, and nothing writes.
         let end = translator.engine.enter(&mut core, &mut out, entry, block);
         assert_eq!(end, Some(RunEnd::BudgetSpent));

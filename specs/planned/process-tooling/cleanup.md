@@ -163,7 +163,8 @@ tool still exists in the rebuild; legacy keeps it readable at `legacy-final`.
 
 Dead ends of the dropped items (the milestone's rule): the dropped code-health, docs-sync, ci-native, machine, and pins
 items are debts or open fixes of legacy code, not approaches that failed, so they add none. The jit-perf, reactive-
-state, and hybrid drops have theirs already: "A-region-flags" (FAILED_APPROACHES.md:437), the reactive-state sections
+state, and hybrid drops have theirs already: "A-region-flags" (FAILED_APPROACHES.md, "Condition flags as SSA inside
+loop regions"), the reactive-state sections
 (:458 to the end of that series), and the hybrid tests (:207); task 6 keeps them as Q3's table classifies them.
 
 Proposed file heads:

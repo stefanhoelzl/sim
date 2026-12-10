@@ -32,6 +32,10 @@ use super::enc::{self, Alu, Size};
 use super::{Align, Alignment, Fault};
 use crate::memory::{MapAccess, Width};
 
+/// The patch site of an unchained exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093, vol. 2B,
+/// NOP, "Recommended Multi-Byte Sequence of NOP Instruction").
+const NOP5: [u8; 5] = [0x0F, 0x1F, 0x44, 0x00, 0x00];
+
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
 
@@ -254,7 +258,7 @@ pub enum ExitReason {
     /// The stop routine, to which the engine patched a jump in at an instruction boundary inside a block, with the host
     /// flags in the context.
     Stop,
-    /// A direct exit not yet chained: the engine finds the block of the state and patches the jump.
+    /// A direct exit not yet chained: the engine finds the block of the state and writes the jump to it over the NOP.
     Unchained,
     /// An indirect exit whose pc the table doesn't hold: the engine finds the block of the state and fills the table.
     Miss,
@@ -443,8 +447,8 @@ pub struct Layout {
     pub pc: i32,
     /// The offset of the `u32` [`ExitReason`].
     pub reason: i32,
-    /// The offset of the `u64` address an unchained exit leaves: just past its jump, whose 32-bit displacement
-    /// the engine patches; a partial exit leaves the address of its block.
+    /// The offset of the `u64` address an unchained exit leaves: just past its patch site, a 5-byte NOP the engine
+    /// overwrites with `jmp rel32`; a partial exit leaves the address of its block.
     pub patch: i32,
     /// The offset of the indirect table: entries of 16 bytes, a `u32` pc and the `u64` address of its block at 8.
     pub table: i32,
@@ -674,7 +678,7 @@ impl AccessTable {
 enum Cold {
     /// The max given back and a partial exit at the pc, of the block that starts at the second label.
     Partial(ColdLabel, u32, DynamicLabel),
-    /// An unchained exit to the pc, its jump's displacement just before the second label.
+    /// An unchained exit to the pc, its patch site, a 5-byte NOP, just before the second label.
     Unchained(ColdLabel, u32, DynamicLabel),
     /// A miss of the indirect table, the pc in eax.
     Miss(ColdLabel),
@@ -1018,13 +1022,18 @@ impl BlockOut {
         );
     }
 
-    /// The exit to the pc `target` after `cycles` of the block, the state holding the rest of its key: a jump, chained
-    /// to the target at its first use. Clobbers the host flags.
+    /// The exit to the pc `target` after `cycles` of the block, the state holding the rest of its key: the patch site,
+    /// a 5-byte NOP, then a jump to the unchained exit; the engine writes a jump to the target over the NOP at the
+    /// exit's first use, so the site holds no branch the host ran before. Clobbers the host flags.
     pub fn exit_direct(&mut self, target: u32, cycles: u32) {
         self.at_base(|out| {
             let (unchained, after) = (out.cold_label(), out.asm.new_dynamic_label());
             out.give_back(cycles);
-            x64!(out.asm ; jmp =>unchained.label ; =>after);
+            // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the chain.
+            // By reference: extended by value, the bytes made LLVM stop inlining dynasmrt's `write_value` into
+            // `VecAssembler::drain`, the Rust of every benchmark's window +1.1 to +1.9 % (FAILED_APPROACHES.md).
+            out.asm.extend(&NOP5);
+            x64!(out.asm ; =>after ; jmp =>unchained.label);
             out.cold.push(Cold::Unchained(unchained, target, after));
         });
     }
@@ -1374,6 +1383,44 @@ mod tests {
             .map(Iterator::collect::<Vec<u8>>)
             .unwrap_or_default();
         assert_eq!(count(&code, &[0x89, 0xC8]), 2, "{code:02x?}");
+    }
+
+    /// An unchained exit is its give-back, the patch site, the 5-byte NOP `0F 1F 44 00 00` (Intel SDM vol. 2B, NOP), then
+    /// `jmp rel32` (E9) to its cold code, whose `lea rax, [rip + disp32]` (48 8D 05) leaves the address past the NOP.
+    #[test]
+    fn an_unchained_exit_is_a_nop_then_a_jump_to_its_cold_code() {
+        let mut out = BlockOut::new(layout());
+        out.begin(0x100, BlockCycles::new(10));
+        out.exit_direct(0x200, 9);
+        let code: Vec<u8> = out
+            .finish()
+            .expect("the block of one direct exit finishes")
+            .collect();
+        let site = code
+            .windows(4)
+            .position(|w| w == give_back(1))
+            .expect("the exit gives back a cycle")
+            + 4;
+        let after = site + 5;
+        assert_eq!(
+            code[site..after],
+            [0x0F, 0x1F, 0x44, 0x00, 0x00],
+            "{code:02x?}"
+        );
+        assert_eq!(code[after], 0xE9, "{code:02x?}");
+        let rel = |at: usize| {
+            let bytes = code[at..at + 4].try_into().expect("four bytes");
+            isize::try_from(i32::from_le_bytes(bytes)).expect("an i32 fits an isize")
+        };
+        let cold = (after + 5)
+            .checked_add_signed(rel(after + 1))
+            .expect("the cold code lies in the block");
+        let lea = cold
+            + code[cold..]
+                .windows(3)
+                .position(|w| w == [0x48, 0x8D, 0x05])
+                .expect("the cold code leaves the address past the NOP");
+        assert_eq!((lea + 7).checked_add_signed(rel(lea + 3)), Some(after));
     }
 
     /// `add r15, cycles`: the give-back of an exit: REX.W and B 49, `add r/m64, imm8` 83 /0 ib or, where the cycles

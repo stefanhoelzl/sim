@@ -104,7 +104,7 @@ p2_timebase by 2 % (RS/p410d-prof.md:3-6,27-34); `size_of` of hot enums (a lost 
 - Guest state is not carried in host registers across blocks: carrying only the budget as a tail-call argument cost
   +10 % on real firmware though chain micro rows got -15 % (execution.md:354-356; FAILED_APPROACHES.md:257-261).
   Flags as SSA within regions gained nothing, because every slow-path cold exit writes them back
-  (FAILED_APPROACHES.md:437-444).
+  (FAILED_APPROACHES.md, "Condition flags as SSA inside loop regions").
 
 ### Time and the cycle budget
 - Each instruction's cycles come from a cost table, written into its `InstrStart` at translation, so a block's cost
