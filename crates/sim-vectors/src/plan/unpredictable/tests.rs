@@ -492,3 +492,36 @@ fn a_hinted_class_has_a_row_of_each_case() {
             .all(|r| !r.name.contains("-encoding") && !r.name.contains("-baseinlist"))
     );
 }
+
+/// A row of a case is of a word that has the case, from whichever combination its number starts: of PLD, PLDW
+/// (register) T1's `Rm` 15, a word that preloads or none.
+#[test]
+fn a_case_row_has_the_case() {
+    use sim_isa_armv8m::Unpredictable;
+    let forbidden = Forbidden::of(&Plan::new(at("PLD, PLDW (register)", "T1")));
+    let p = &forbidden.0;
+    let k = p
+        .slots
+        .iter()
+        .position(|s| s.name == "Rm")
+        .expect("a field Rm");
+    let l = p.slots[k]
+        .classes
+        .iter()
+        .position(|c| c.name() == "pc")
+        .expect("Rm's class pc");
+    let mut found = 0;
+    for number in 0..p.combos.len() {
+        let row = p.case_row(number, (k, l), (Unpredictable::Preload, "preload"));
+        if let Some((row, _)) = row {
+            found += 1;
+            assert_eq!(
+                verdict_at(row.word, Position::Outside),
+                Verdict::Unpredictable(Unpredictable::Preload),
+                "{number}: {:08x}",
+                row.word.word()
+            );
+        }
+    }
+    assert!(found > 0, "no row of the case");
+}

@@ -3,10 +3,10 @@
 Status: drafted; the human agreed its scope, the cost of entry and return, and the Rust helper for the rare path
 (2026-12-09); its design read's sixteen findings folded in, the human's three answers among them
 ([Changes after the design read](#changes-after-the-design-read)). Milestone: [exceptions](README.md), its sections
-"Taking an exception" and "Oracle tests". Designed against feature 2's code (e19d728b5). The Armv8-M rules are in
+"Taking an exception" and "Oracle tests". Designed against feature 2's code (d9c369b29). The Armv8-M rules are in
 [exception-model.md](../../hardware/cortex-m33/ref/exception-model.md), each cited there.
 
-Oracle tests: e19d728b5 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: d9c369b29 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-engine/tests/cuts/` `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/irqbench/expected.txt`
 `bench/firmware/code-in-ram/` `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`

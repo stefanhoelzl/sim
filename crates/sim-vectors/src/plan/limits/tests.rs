@@ -88,16 +88,17 @@ sim_test_support::test_each!(no_other; [
     share_36 = 36, share_37 = 37, share_38 = 38, share_39 = 39,
 ]);
 
-/// A form's column: a row or a never for each level but the reset value and each of SPSEL's levels; each row holds its
-/// level against the value written, and its new SP is the translator's.
+/// A form's column: a row or a never for each level but the reset value and each of SPSEL's levels, of MSR with each
+/// target stack; each row holds its level against the value written, and its new SP is the translator's.
 fn check(name: &str) {
     let plan = plan_of(name);
     let design = plan.design();
     let limits = plan.limits(&design.rows);
+    let targets = if name.starts_with("MSR") { 2 } else { 1 };
     assert_eq!(
         limits.rows.len() + limits.left.len(),
-        12,
-        "{name}: 4 levels by 3 stacks"
+        12 * targets,
+        "{name}: 4 levels by 3 stacks, by {targets} target stacks"
     );
     for (row, why) in &limits.left {
         assert!(
@@ -217,9 +218,9 @@ fn selects(s: &State, stack: usize, at: &str) {
     assert_eq!(s.regs[13], selected, "{at}: R13");
 }
 
-/// The level and SPSEL's level of a limit row's name, `limit-<level>-<stack>`.
+/// The level and SPSEL's level of a limit row's name, `limit-<level>-<stack>`, of MSR to PSP `-to-psp` after it.
 fn level_and_stack(name: &str) -> (usize, usize) {
-    let mut parts = name.splitn(3, '-').skip(1);
+    let mut parts = name.split('-').skip(1);
     let mut find = |names: &[&str]| {
         let part = parts.next().expect("a limit row's name has its parts");
         names
@@ -353,26 +354,22 @@ fn state_of(s: &State) -> Armv8mState {
     }
 }
 
-/// A shift is the architecture's: LSL, LSR and ASR by 32 past the word, ROR, and RRX shifting the carry in [DDI0553 rB.z
-/// §E2.1.366 p.2063].
+/// A register source shifts its register left by its amount, the one shift a word that writes SP has (LSL 0 to 3
+/// [DDI0553 rB.z §C2.4.4 p.534]): SUB SP, SP, Rm, LSL n writes SP minus Rm times 2^n.
 #[test]
-fn a_shift_is_the_architectures() {
-    use sim_isa_armv8m::descriptions::SRType;
-    let v = 0x8000_00F1;
-    let cases = [
-        (SRType::Lsl, 4, 0x0000_0F10),
-        (SRType::Lsl, 32, 0),
-        (SRType::Lsr, 4, 0x0800_000F),
-        (SRType::Lsr, 32, 0),
-        (SRType::Asr, 4, 0xF800_000F),
-        (SRType::Asr, 32, 0xFFFF_FFFF),
-        (SRType::Ror, 4, 0x1800_000F),
-        (SRType::Rrx, 1, 0x4000_0078),
-    ];
-    for (t, n, want) in cases {
-        assert_eq!(super::shift(t, n, v, 0), want, "{t:?} {n}");
+fn a_register_source_shifts_left() {
+    let plan = plan_of("SUB (SP minus register) T1");
+    let mut s = crate::format::DEFAULT;
+    s.regs[13] = s.msp;
+    s.regs[3] = 0x10;
+    for n in 0..4u16 {
+        // SUB.W SP, SP, R3, LSL #n: `imm3` 0, `Rd` 13, `imm2` n, `type` 00, `Rm` 3.
+        let insn = Insn::Wide(0xEBAD, 0x0D03 | n << 6);
+        let w = plan
+            .written(insn, &s, crate::format::DEFAULT_MEMORY)
+            .expect("SUB to SP writes a stack");
+        assert_eq!(w.new, s.msp - (0x10 << n), "LSL #{n}");
     }
-    assert_eq!(super::shift(SRType::Rrx, 1, v, 1), 0xC000_0078);
 }
 
 /// A word that writes no stack pointer writes nothing.
@@ -382,6 +379,99 @@ fn a_word_that_writes_no_stack_writes_nothing() {
     let memory = crate::format::DEFAULT_MEMORY;
     let add = plan_of("ADD (immediate) T3");
     assert_eq!(add.written(Insn::Wide(0xF102, 0x0301), &s, memory), None);
+}
+
+/// MSR PSP, Rn writes Rn with its low two bits clear to PSP, whatever SPSEL selects [DDI0553 rB.z §C2.4.125 p.755,
+/// §B3.8 p.79].
+#[test]
+fn msr_psp_writes_rn_to_psp() {
+    let mut s = crate::format::DEFAULT;
+    s.regs[3] = 0x2000_1237;
+    let msr = plan_of("MSR (register) T1");
+    // MSR PSP, R3: `SYSm` 9, `mask` 10.
+    let w = msr.written(
+        Insn::Wide(0xF383, 0x8809),
+        &s,
+        crate::format::DEFAULT_MEMORY,
+    );
+    let want = super::Written {
+        stack: Stack::Process,
+        old: s.psp,
+        new: 0x2000_1234,
+    };
+    assert_eq!(w, Some(want));
+}
+
+/// MSR's column has rows of each target stack: those named `limit-<level>-<stack>` write MSP, those named
+/// `limit-<level>-<stack>-to-psp` PSP, each with each of SPSEL's levels.
+#[test]
+fn msr_has_limit_rows_of_each_target_stack() {
+    let plan = plan_of("MSR (register) T1");
+    let limits = plan.limits(&plan.design().rows);
+    let mut to_psp = 0;
+    for (row, p) in &limits.rows {
+        let w = plan
+            .written(p.case.insn, &p.case.state, pattern(p))
+            .expect("a limit row's word writes a stack");
+        let psp = row.name.ends_with("-to-psp");
+        to_psp += usize::from(psp);
+        let want = if psp { Stack::Process } else { Stack::Main };
+        assert_eq!(w.stack, want, "{}", row.name);
+    }
+    assert!(to_psp > 0, "no row of MSR to PSP");
+}
+
+/// A design row of MSR to MSP writes no stack unprivileged, where MSR to MSP is ignored, and MSP privileged
+/// [DDI0553 rB.z §B3.21 p.116, §C2.4.125 p.755].
+#[test]
+fn msr_to_msp_writes_a_stack_only_privileged() {
+    use crate::plan::Column;
+    let plan = plan_of("MSR (register) T1");
+    let c = plan
+        .columns
+        .iter()
+        .position(|&x| x == Column::Unprivileged)
+        .expect("MSR has the column of nPRIV");
+    let design = plan.design();
+    let unprivileged = design
+        .rows
+        .iter()
+        .find(|r| r.levels[c] == 1 && r.word.word() & 0xFF == 8 && plan.word(r).is_some())
+        .expect("a design row of MSR to MSP unprivileged");
+    let mut levels = unprivileged.levels.clone();
+    levels[c] = 0;
+    let privileged = Row {
+        levels,
+        ..unprivileged.clone()
+    };
+    assert_eq!(plan.writes_with_effect(unprivileged), None);
+    assert_eq!(
+        plan.writes_with_effect(&privileged),
+        Some(super::Target::Register(Stack::Main))
+    );
+}
+
+/// A row of SUB (SP minus immediate) T1 tells a check of the value written from one of SP before where it subtracts 8,
+/// not 4: the level above the value written lies at or below SP.
+#[test]
+fn a_decrement_below_8_holds_no_level() {
+    let plan = plan_of("SUB (SP minus immediate) T1");
+    let design = plan.design();
+    let base = design
+        .rows
+        .iter()
+        .find(|r| plan.word(r).is_some())
+        .expect("a design row that stands");
+    let target = super::Target::Selected(super::Source::Immediate);
+    // SUB SP, SP, #imm7:'00'.
+    for (imm7, held) in [(2, true), (1, false)] {
+        let row = Row {
+            word: Insn::Narrow(0xB080 | imm7),
+            ..base.clone()
+        };
+        let got = plan.limited((&row, target), (1, 0), "limit-at-msp");
+        assert_eq!(got.is_ok(), held, "#{}", imm7 * 4);
+    }
 }
 
 /// `expect` takes the limit column's rows after an encoding's others, fails where one has no input, and names the

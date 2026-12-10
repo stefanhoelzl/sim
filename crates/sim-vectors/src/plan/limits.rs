@@ -10,8 +10,8 @@
 //! limit is the multiple of 8 just above its pointer, so that a check of the wrong stack faults.
 //!
 //! ```text
-//!  design rows ──► those whose word writes a stack and has an effect ──► per level and stack: the first that moves
-//!                                                                     │   SP and holds it
+//!  design rows ──► those whose word writes a stack and has an effect ──► per target stack of MSR, per level and
+//!                                                                     │   stack: the first that moves SP and holds it
 //!                                                                     └──► none: a never, with its reason
 //! ```
 //!
@@ -20,9 +20,8 @@
 //! pattern; MSR's register; each with its low two bits clear, as `_SP` writes it [DDI0553 rB.z §B3.8 p.79, §E2.1.12 p.1931].
 
 use sim::desc::Field as _;
-use sim_isa_armv8m::descriptions::SRType;
 use sim_isa_armv8m::facts::{Access, Base, Facts, Offset, SpSource};
-use sim_isa_armv8m::fields::{FieldKind, ModImm, ShiftAmount, ShiftType};
+use sim_isa_armv8m::fields::{FieldKind, ModImm};
 
 use super::case::select;
 use super::typed::Fields;
@@ -34,6 +33,11 @@ pub(crate) const LEVELS: [&str; 5] = ["reset", "at", "above", "between", "both"]
 
 /// The names of SPSEL's levels: MSP, PSP, and PSP with MSP the same.
 pub(crate) const STACK_NAMES: [&str; 3] = ["msp", "psp", "same"];
+
+/// The stacks MSR writes, each with the suffix of its rows' names: MSP's rows named as every other encoding's, PSP's
+/// `-to-psp` after them.
+const MSR_TARGETS: [(Option<Stack>, &str); 2] =
+    [(Some(Stack::Main), ""), (Some(Stack::Process), "-to-psp")];
 
 /// Why a level's limit wraps past 2^32.
 const WRAPS: &str = "the limit wraps past 2^32";
@@ -84,7 +88,7 @@ pub(crate) struct Written {
 #[derive(Debug, Default)]
 pub(crate) struct Limits {
     /// The rows, each a design row's word at a level and with a stack, named `limit-<level>-<stack>`, with its case;
-    /// by level, then stack.
+    /// by level, then stack; of MSR, those to MSP, then those to PSP, named `limit-<level>-<stack>-to-psp`.
     pub(crate) rows: Vec<(Row, Prepared)>,
     /// The name of each row no design row's word can hold, and why.
     pub(crate) left: Vec<(String, &'static str)>,
@@ -93,8 +97,7 @@ pub(crate) struct Limits {
 impl Plan {
     /// The limit column's rows of the design's `rows`: for each level but the reset value and each of SPSEL's levels,
     /// the first row whose word stands, writes a stack, has an effect, moves SP (a decrement by 8 at least), and holds
-    /// the level; empty where no word writes a
-    /// stack.
+    /// the level, of MSR once for each stack it writes, MSP and PSP; empty where no word writes a stack.
     pub(crate) fn limits(&self, rows: &[Row]) -> Limits {
         let mut out = Limits::default();
         if !self.summary.stack {
@@ -104,16 +107,34 @@ impl Plan {
             .iter()
             .filter_map(|r| self.writes_with_effect(r).map(|t| (r, t)))
             .collect();
+        let targets: &[(Option<Stack>, &str)] = if self.is_msr() {
+            &MSR_TARGETS
+        } else {
+            &[(None, "")]
+        };
+        for &(target, suffix) in targets {
+            let of_target: Vec<(&Row, Target)> = candidates
+                .iter()
+                .copied()
+                .filter(|&(_, t)| target.is_none_or(|s| t == Target::Register(s)))
+                .collect();
+            self.levels(&of_target, suffix, &mut out);
+        }
+        out
+    }
+
+    /// Adds to `out` the rows of `candidates`, each of one target stack, for each level but the reset value and each of
+    /// SPSEL's levels, named `limit-<level>-<stack>` and `suffix`; else the name with why none holds it.
+    fn levels(&self, candidates: &[(&Row, Target)], suffix: &str, out: &mut Limits) {
         for (level, l) in LEVELS.iter().enumerate().skip(1) {
             for (stack, s) in STACK_NAMES.iter().enumerate() {
-                let name = format!("limit-{l}-{s}");
-                match self.first_holding(&candidates, (level, stack), &name) {
+                let name = format!("limit-{l}-{s}{suffix}");
+                match self.first_holding(candidates, (level, stack), &name) {
                     Ok(row) => out.rows.push(row),
                     Err(why) => out.left.push((name, why)),
                 }
             }
         }
-        out
     }
 
     /// The first of `candidates` at `level` with SPSEL's level `stack`, named `name`; else why the last can't hold it.
@@ -216,9 +237,10 @@ impl Plan {
         };
         match source {
             Source::Load(a) => loaded(self.insn(f.word()), s.regs[15], pattern, address(a, s)),
+            // A register source that writes SP stands only with LSL 0 to 3 [DDI0553 rB.z §C2.4.4 p.534]: its amount is
+            // the shift's, 0 where the encoding has none.
             Source::Register(rm) => {
-                let (kind, amount) = shift_of(f);
-                let second = shift(kind, amount, s.regs[rm as usize], s.xpsr >> 29 & 1);
+                let second = s.regs[rm as usize] << f.of_kind(FieldKind::ShiftAmount);
                 self.operation(first, second)
             }
             Source::Immediate => self.operation(first, self.immediate(f)),
@@ -329,27 +351,6 @@ fn address(a: Access, s: &State) -> u32 {
         Offset::Index { register, shift } => s.regs[register as usize] << shift,
     };
     base.wrapping_add(offset)
-}
-
-/// The shift of the word of `f` (`DecodeImmShift` [DDI0553 rB.z §E2.1.97 p.1959]): LSL 0 where the encoding has none.
-fn shift_of(f: Fields) -> (SRType, u32) {
-    let t = ShiftType::from_bits(f.of_kind(FieldKind::ShiftType));
-    t.decode(ShiftAmount::from_bits(f.of_kind(FieldKind::ShiftAmount)))
-}
-
-/// `v` shifted by `t` and `n` (`Shift` [DDI0553 rB.z §E2.1.366 p.2063]), RRX shifting `carry` in.
-fn shift(t: SRType, n: u32, v: u32, carry: u32) -> u32 {
-    match (t, n) {
-        (SRType::Lsl, n) => v.checked_shl(n).unwrap_or(0),
-        (SRType::Lsr, n) => v.checked_shr(n).unwrap_or(0),
-        (SRType::Asr, n) => v
-            .cast_signed()
-            .checked_shr(n.min(31))
-            .unwrap_or(0)
-            .cast_unsigned(),
-        (SRType::Ror, n) => v.rotate_right(n),
-        (SRType::Rrx, _) => carry << 31 | v >> 1,
-    }
 }
 
 #[cfg(test)]

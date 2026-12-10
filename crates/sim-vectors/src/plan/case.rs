@@ -51,7 +51,6 @@ pub(crate) fn preserved_state(number: usize) -> State {
         regs,
         // NZCVQ at 31:27, GE at 19:16.
         xpsr: XPSR_T | bits(&[20, 9, 18, 7, 31]) << 27 | bits(&[3, 6, 12, 24]) << 16,
-        msp: DEFAULT.msp,
         psp,
         primask: 0,
         faultmask: 0,

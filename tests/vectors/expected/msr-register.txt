@@ -605,6 +605,18 @@ T1 limit-between-same|1 0|msp=80000000
 T1 limit-both-msp|0 0|r13=10040040 msp=10040040
 T1 limit-both-psp|0 0|msp=10040040
 T1 limit-both-same|0 0|msp=10040040
+T1 limit-at-msp-to-psp|0 0|psp=f0000000
+T1 limit-at-psp-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-at-same-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-above-msp-to-psp|0 0|psp=f0000000
+T1 limit-above-psp-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-above-same-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-between-msp-to-psp|0 0|psp=f0000000
+T1 limit-between-psp-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-between-same-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-both-msp-to-psp|0 0|psp=f0000000
+T1 limit-both-psp-to-psp|0 0|r13=f0000000 psp=f0000000
+T1 limit-both-same-to-psp|0 0|r13=f0000000 psp=f0000000
 T1 unpredictable-Rn-sp|0 0|!undef_instr
 T1 unpredictable-Rn-sp-it|1 1|xpsr=1000000
 T1 unpredictable-Rn-pc|0 0|!undef_instr
