@@ -242,5 +242,72 @@ class IrqbenchTest(Work):
                     common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
 
 
+class SigbenchTest(Work):
+    """sigbench (specs/planned/connections/sigbench-competitors.md): its six kernels and their mix, checked by
+    common.verdict against their lines of bench/firmware/sigbench/expected.txt, and no benchmark until sim has its bench
+    models (connections feature 7)."""
+
+    KERNELS = ["periodic", "deadline", "serial", "sampling", "chain", "clocks"]
+
+    def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
+        """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
+        another kernel's entry points or file, or a sigbench ELF among the benchmarks of `./x bench`, where sim has no
+        bench blocks yet."""
+        self.assertEqual(list(build.SIGBENCH), [*(f"sigbench-{k}" for k in self.KERNELS), "sigbench"])
+        self.assertIsNone(build.SIGBENCH["sigbench"])
+        for k in self.KERNELS:
+            with self.subTest(k):
+                prefix, calls = build.SIGBENCH[f"sigbench-{k}"]
+                self.assertEqual(prefix, f"sigbench_{k}")
+                self.assertGreater(calls, 0)
+                self.assertTrue((common.ROOT / f"bench/firmware/sigbench/{k}.c").exists())
+        self.assertFalse(set(build.SIGBENCH) & set(common.BENCHMARKS))
+
+    def test_membench_lines_reads_the_sigbench_file(self):
+        """Guards: a sigbench ELF's lines read from another list's file, so that a name in the wrong file decides a
+        run."""
+        membench, sigbench = self.dir / "membench.txt", self.dir / "sigbench.txt"
+        membench.write_text(f"{KERNEL} checksum: 0x00000001\nsigbench-chain checksum: 0x00000002\n")
+        sigbench.write_text(f"sigbench-chain checksum: 0x00000003\n{KERNEL} checksum: 0x00000004\n")
+        with mock.patch.object(common, "MEMBENCH_EXPECTED", membench), \
+                mock.patch.object(common, "SIGBENCH_EXPECTED", sigbench):
+            self.assertEqual(common.membench_lines(KERNEL), ["checksum: 0x00000001"])
+            self.assertEqual(common.membench_lines("sigbench-chain"), ["checksum: 0x00000003"])
+            (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+            (self.dir / "out.bin").write_text("checksum: 0x00000003\n")
+            common.verdict("sigbench-chain", ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            (self.dir / "out.bin").write_text("checksum: 0x00000002\n")
+            with self.assertRaises(common.RunFailed):
+                common.verdict("sigbench-chain", ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+    def test_every_elf_has_its_lines_without_polls_and_the_mix_prints_its_kernels(self):
+        """A call's result doesn't depend on the calls before it, so the mix's lines are its kernels' own, in its
+        sequence; each ELF's lines come from the sigbench file and hold checksums only, never a count of polls."""
+        for b in build.SIGBENCH:
+            with self.subTest(b):
+                lines = common.membench_lines(b)
+                for line in lines:
+                    self.assertRegex(line, r"^checksum: 0x[0-9a-f]{8}$")
+                self.assertIn(f"{b} {lines[0]}", common.SIGBENCH_EXPECTED.read_text().splitlines())
+        self.assertEqual(common.membench_lines("sigbench"),
+                         [common.membench_lines(f"sigbench-{k}")[0] for k in self.KERNELS])
+
+    def test_a_run_with_one_wrong_line_fails(self):
+        """Guards: a sigbench run whose output has one wrong line, or a line with one bit flipped, passing its
+        verdict."""
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in build.SIGBENCH:
+            lines = common.membench_lines(b)
+            (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in lines))
+            common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            for k, line in enumerate(lines):
+                value = int(re.search(r"0x([0-9a-f]{8})$", line)[1], 16)
+                for bad_line in (*(f"checksum: 0x{value ^ (1 << bit):08x}" for bit in range(32)), None):
+                    bad = [*lines[:k], *([bad_line] if bad_line else []), *lines[k + 1:]]
+                    (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in bad))
+                    with self.subTest(b, line=k, bad=bad_line), self.assertRaises(common.RunFailed):
+                        common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+
 if __name__ == "__main__":
     unittest.main()
