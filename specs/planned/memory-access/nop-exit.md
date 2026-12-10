@@ -49,7 +49,11 @@ vol. 2B, NOP, the table "Recommended Multi-Byte Sequence of NOP Instruction", PD
   before `exited` (lib.rs:926-939). After the chain, only a flush, which drops the block, or a stop's `divert` and
   `restore` changes them. No type carries it: machine code. Sites: `exit_direct`, `Cold::Unchained`, `chain`, and
   `Arena::patch`, which names it in an `invariant-not-enforced: nop-exit` comment as `patch_exit` names
-  `patched-exit` (native.rs:782). Exit: a patch 1 byte off writes into the instruction before the site, or a rel32
+  `patched-exit` (native.rs:782). Since 2026-12-10 it covers a partial exit's patch site too (the exceptions
+  milestone's [stepping-version.md](../exceptions/stepping-version.md#the-partial-exits-nop)): the 5 bytes before its
+  `after`, at the start of its cold code, where the block's check `js` leads, are the NOP until `stepped` writes the
+  jump to the stepping version over all 5 through `patch_to` and `Arena::patch`; the `js` is never written. Its sites:
+  `Cold::Partial` in `write_cold` and `stepped`. Exit: a patch 1 byte off writes into the instruction before the site, or a rel32
   after a NOP's opcode runs torn code. Tests: [below](#tests-that-decide-done).
 - **No concurrent execution.** `chain` patches from Rust after the run has left the generated code (`exited`,
   lib.rs:949-964): no code of the arena runs while it writes, on any thread, since `enter` borrows the code memory by

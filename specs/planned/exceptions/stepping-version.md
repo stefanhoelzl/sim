@@ -22,8 +22,8 @@ against today's 2 328 to 2 664, on the spike's four benchmarks (coremark, aha-mo
 
 ## How
 ```text
- block:     sub r15, max ; js ──► Partial exit ──► engine: compiles the stepping version, patches the js
-                              └─────────────────► (from then on) the version's check 0
+ block:     sub r15, max ; js ──► Partial exit: nop5 ; ... ──► engine: compiles the stepping version, writes over the nop5
+                                         └──► (from then on) jmp to the version's check 0
  version:   check 0 ; instruction 0 ; check 1 ; instruction 1 ; ... ; the block's exits
  check k:   the flags and ITSTATE to their words ; cmp r15, c_k - max ; jl ──► the Step exit at pc_k
 ```
@@ -33,12 +33,13 @@ against today's 2 328 to 2 664, on the spike's four benchmarks (coremark, aha-mo
   for two meanings"), which `ended` turns into the end of the run with its budget spent. It charges as the block does,
   so an access's instant is the same.
 - **No start check of its own:** the version begins with check 0 and has no `sub r15, max ; js` and no Partial path,
-  since both ways in (the patched `js` and the table) enter at check 0, where `r15` is already the block's. Its max is
-  the block's (`max(&items, &site)`, translate/mod.rs:377, which liveness doesn't change).
+  since both ways in (the partial exit's patched NOP and the table) enter at check 0, where `r15` is already the
+  block's. Its max is the block's (`max(&items, &site)`, translate/mod.rs:377, which liveness doesn't change).
 - **Entry at the start:** at the block's `js`, `r15` is the budget less max; check 0 fires only for a budget below 0,
-  which no block entry has, so instruction 0 runs. The Partial exit writes the end of its `js` into the context's
-  `patch`, as the unchained exit does (exec/block.rs:1241-1248), and the engine compiles the version and patches the
-  `js` to its check 0 as `chain` patches a jump (lib.rs:1043-1056), only where no flush came between.
+  which no block entry has, so instruction 0 runs. The Partial exit's cold code starts with its patch site, a
+  5-byte NOP, and writes the end of it into the context's `patch`, as the unchained exit does; the engine compiles the
+  version and writes `jmp` to its check 0 over the NOP as `chain` does, only where no flush came between. The `js` keeps
+  its target ([The partial exit's NOP](#the-partial-exits-nop)).
 - **A run that starts inside a block** (after a stop there) finds the boundary by one lookup, in a table keyed by the
   whole `BlockKey`, the pc and ITSTATE (translate/mod.rs:744), since `resumed`, which checks ITSTATE today, goes; it
   enters there with the rest of the block charged. A boundary whose cycles are saturated isn't in the table, and a run
@@ -128,7 +129,7 @@ The port's figures, on b5103efb3 ([the spike](spikes/stepping.md)):
   its versions again.
 - Wall time per stop, a stop every 100 cycles, at a load of about 22 on 16 cores: product 352 to 404 ns, B 111 to 138.
 - The spike measured periodic stops without a handler between stop and resume.
-- The first stop in a block compiles its version and patches the block's `js`, which writes code once.
+- The first stop in a block compiles its version and patches its partial exit's NOP, which writes code once.
 
 ## Changes after the design read
 The design read's twelve findings (2026-12-09), folded in, and the human's answers: the smallest arena 512 KiB; the
@@ -136,3 +137,19 @@ other authors' tests as drafts, by name, their exactness carried over. The other
 deletion list completed; no start check in a version and the `js` patched as `chain` patches; the boundaries in the
 reserved table, which flushes when full; the exit `Step`; the invariant's real reason with the safety texts; the block
 map; "a run that starts at"; the stale docs; the crate interfaces.
+
+## The partial exit's NOP
+Decided by the human, 2026-12-10, after the merge: the partial exit's cold code starts with a patch site, the 5-byte
+NOP of [nop-exit.md](../memory-access/nop-exit.md), where the check's `js` leads; `stepped` writes `jmp` to the
+version's check 0 over it through `Arena::patch`, and the `js` is never written. This replaces the rel32 patch of the
+`js` (`Site::Check`, `Arena::point`), so every patch of the engine has one shape, a whole jump over a NOP, and the
+invariant `nop-exit` covers both sites. The block's way into the version is one jump longer: `js` to the cold code,
+then the `jmp`.
+
+Why, though nothing measured a stale state: the spike on branch `step-site` (not kept; its prototype a75b97c44 and
+the runner `steps`) counted whole-process `bp_de_redirect:u` of coremark, statemate, nsichneu, and aha-mont64 with a
+stop every 100 or 1 000 cycles or none, 5 interleaved runs of each against its base, at a load of 6 to 45. No run of
+either reached the 10 to 30 M of feature 19's stale state: the base 0.14 to 4.7 M, the prototype 0.10 to 6.9 M, the
+two overlapping in every kernel and period (the prototype higher on coremark at 100, 1.6 to 2.2 M against 0.7 to
+1.7 M, lower on statemate at 100, 0.12 to 0.24 M against 0.49 to 0.55 M). Its `./x bench`: the generated code
++0.00 %, the Rust -1.9 to +0.2 %.

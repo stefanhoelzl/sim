@@ -96,8 +96,7 @@ pub(crate) struct Context {
     pub(crate) pc: u32,
     /// The [`sim::ExitReason`] of an exit.
     pub(crate) reason: u32,
-    /// The host address just past the patch site of an unchained exit, or past the jump of a partial exit's check, which
-    /// the engine patches.
+    /// The host address just past the patch site of an unchained or a partial exit, which the engine patches.
     pub(crate) patch: usize,
     /// The stack pointer of the entry stub, which the exit stub restores.
     rsp: u64,
