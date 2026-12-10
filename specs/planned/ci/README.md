@@ -161,8 +161,10 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 ## Decisions
 - The local gate is scoped and CI's gate is full. Why: the full gate once per milestone on a clean machine, and
   cheap gates per feature.
-- Pull requests, pushes to `main`, and manual runs trigger the workflow. Why: the push to `main` checks the merged tree
-  and fills the caches that pull requests read.
+- Pull requests and manual runs run the gate; a push to `main` only fills the caches that pull requests read (the
+  human, 2026-12-10, after the merge). Why: the ruleset merges only an up-to-date pull request whose gate passed, by
+  rebase, so the merged tree is the one already checked; without the run on `main`, every pull request's first run
+  would be cold (9.5 min against 7.8 min).
 - One pull request per milestone, through `/ship`. Why: the milestone is the unit that reaches `main`.
 - Hosted `ubuntu-24.04`, x86-64 Linux only. Why: free for a public repository, clean on each run; the other hosts
   stay parked.

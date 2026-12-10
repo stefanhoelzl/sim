@@ -1,4 +1,6 @@
-# The full gate on every pull request, every push to main, and on demand (specs/planned/ci/workflow.md).
+# The full gate on every pull request and on demand (specs/planned/ci/workflow.md); on a push to main only the caches
+# that pull requests restore. The ruleset merges only an up-to-date pull request whose gate passed, by rebase, so the
+# tree a merge pushes to main is the one its pull request's gate already checked.
 name: gate
 
 on:
@@ -16,29 +18,18 @@ concurrency:
 
 jobs:
   gate:
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15  # the cold run took 9.5 min (ci milestone), with half of it as margin
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2  # a push to main compares with HEAD^ (tools/gate/speed.py, main_text)
+          fetch-depth: 2  # a run on main compares with HEAD^ (tools/gate/speed.py, main_text)
       - name: Fetch main
         if: ${{ github.event_name == 'pull_request' }}
         run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/heads/main  # the speed check compares with main
-      - uses: actions/cache@v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.rustup/toolchains
-          key: gate-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
-      - run: rustup show active-toolchain || rustup toolchain install   # installs rust-toolchain.toml's pin
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cache/sim-dev
-          key: gate-tools-${{ runner.os }}-${{ hashFiles('env/versions.toml', 'tools/tool/**') }}
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: ./.github/actions/setup
       - run: sudo apt-get update && sudo apt-get install -y valgrind   # the speed check's callgrind
       - run: ./x gate --full
       - name: Disk use
@@ -67,3 +58,18 @@ jobs:
             target/gate-logs/
           retention-days: 14
           if-no-files-found: warn
+
+  caches:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: cargo fetch --locked && cargo fetch --locked --manifest-path hardware/fw/Cargo.toml
+      - name: The gate's tools and the benchmark ELFs, into the tool cache
+        run: |
+          for tool in mold nextest llvm_cov deny machete vale arm_gcc; do uv run --no-project "tools/tool/$tool.py"; done
+          uv run --no-project tools/bench/build.py
