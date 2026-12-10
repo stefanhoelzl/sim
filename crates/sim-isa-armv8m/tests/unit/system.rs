@@ -108,7 +108,7 @@ fn the_stack_limits_keep_bits_31_to_3() {
     core.state_mut().r[1] = 0x2000_020F;
     halt(&mut core);
     assert_eq!(
-        (core.state().msplim, core.state().psplim),
+        (core.state().limits.msplim(), core.state().limits.psplim()),
         (0x2000_0100, 0x2000_0208)
     );
     assert_eq!(
@@ -129,14 +129,14 @@ fn unprivileged_access_to_the_stack_limits_reads_0_and_ignores_writes() {
     ]);
     let mut core = core(&text);
     core.state_mut().control = NPRIV;
-    core.state_mut().msplim = 0x2000_0100;
-    core.state_mut().psplim = 0x2000_0200;
+    core.state_mut().limits.set_msplim(0x2000_0100);
+    core.state_mut().limits.set_psplim(0x2000_0200);
     core.state_mut().r[0] = 0x3000_0000;
     core.state_mut().r[2] = u32::MAX;
     core.state_mut().r[3] = u32::MAX;
     halt(&mut core);
     assert_eq!(
-        (core.state().msplim, core.state().psplim),
+        (core.state().limits.msplim(), core.state().limits.psplim()),
         (0x2000_0100, 0x2000_0200)
     );
     assert_eq!((core.state().r[2], core.state().r[3]), (0, 0));

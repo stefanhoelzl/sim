@@ -14,7 +14,7 @@ use sim::{BlockCycles, BlockKey, BlockOut, HostReg, Raise};
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
 use super::{Colds, Emit, MAP, Site};
-use crate::exceptions::EXC_RETURN_PREFIX;
+use crate::exceptions::{DUE, EXC_RETURN_PREFIX};
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, ExecutionState, Resolution, Resolutions};
 
@@ -654,11 +654,22 @@ impl<'o> Emitter<'o> {
     /// Leaves for the engine at the next instruction, the state changed without an exception: the flags and the
     /// advanced ITSTATE in their words, the instruction's cycles charged, through the exit of a changed state, where the
     /// engine asks where the core goes on: the instructions that can unmask an interrupt or change whether the core
-    /// runs.
+    /// runs. With an exception pending, the rare path first takes it where the change made it due
+    /// (`PendingExceptionDetails` [DDI0553 rB.z §E2.1.196 p.2012 lines 69-92]), its return address the next instruction:
+    /// the engine goes on at the exception block.
     pub(crate) fn stop(&mut self) {
         let itstate = self.itstate.advance().bits();
         self.leave(itstate);
         let (next, cycles) = (self.site.next, self.cycles(false));
+        let (pending, ret) = (field!(pending), field!(ret));
+        let none = self.out.asm().new_dynamic_label();
+        self.flags.forget_host();
+        asm!(self
+            ; cmp DWORD [r14 + pending], 0 ; je =>none
+            ; mov DWORD [r14 + ret], next.cast_signed()
+        );
+        self.out.rare(DUE);
+        asm!(self; =>none);
         self.out.exit_raise(Raise::State(next), cycles);
         self.ended = true;
     }

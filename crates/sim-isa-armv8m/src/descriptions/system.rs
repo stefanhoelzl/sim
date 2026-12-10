@@ -20,7 +20,9 @@ use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 use crate::facts::{Facts, State};
 use crate::fields::{Dst, Flag, Imm, MsrMask, Opaque, Register, ShouldBe, Src, SysM};
 use crate::translate::field;
-use crate::translate::{Effects, Emitter, FlagScope, FlagWord, Flags, Mark, Rd, Writes};
+use crate::translate::{
+    Effects, Emitter, FlagScope, FlagWord, Flags, Mark, Rd, Writes, read_limit, write_limit,
+};
 use crate::{Armv8m, CostClass, Exception, ExecutionState, Unpredictable};
 
 /// The state field offsets the system instructions use.
@@ -263,17 +265,36 @@ fn read_stack_pointer(x: &mut Emitter, main: bool, s: Rd) {
 /// MRS of a limit or a mask into `s`, privileged only; `BASEPRI_MAX` reads BASEPRI.
 fn read_privileged(x: &mut Emitter, reg: Special, s: Rd) {
     let at = match reg {
-        Special::Msplim => field!(msplim),
-        Special::Psplim => field!(psplim),
         Special::Primask => field!(primask),
         Special::Faultmask => field!(faultmask),
         _ => field!(basepri),
+    };
+    let limit = match reg {
+        Special::Msplim => Some(false),
+        Special::Psplim => Some(true),
+        _ => None,
     };
     let (i, w) = (s.id(), WORDS);
     x.clobbers_flags(|f| {
         x86!(f; mov Rd(i), 0);
         unless_privileged!(f, w);
-        x86!(f ; mov Rd(i), DWORD [r14 + at] ; unprivileged:);
+        if let Some(process) = limit {
+            read_limit(f, process, s);
+        } else {
+            x86!(f ; mov Rd(i), DWORD [r14 + at]);
+        }
+        x86!(f; unprivileged:);
+    });
+}
+
+/// MSR of MSPLIM, or of PSPLIM where `process`, from `v`, privileged only, by the generated code's one writer of the
+/// limits, which keeps the larger of them with `t` ([`write_limit`]).
+fn write_limit_privileged(x: &mut Emitter, process: bool, (v, t): (Rd, Rd)) {
+    let w = WORDS;
+    x.clobbers_flags(|f| {
+        unless_privileged!(f, w);
+        write_limit(f, process, (v, t));
+        x86!(f; unprivileged:);
     });
 }
 
@@ -303,6 +324,9 @@ impl Msr {
             Special::Control => write_control(x, (v, t)),
             Special::BasepriMax => write_basepri_max(x, (v, t)),
             Special::Faultmask => write_faultmask(x, v),
+            Special::Msplim | Special::Psplim => {
+                write_limit_privileged(x, self.reg == Special::Psplim, (v, t));
+            }
             reg => write_privileged(x, reg, v),
         }
         x.free(t);
@@ -489,12 +513,9 @@ fn negative_priority(f: &mut FlagScope<'_, '_>, ipsr: i32) {
     );
 }
 
-/// MSR of a limit, PRIMASK, or BASEPRI from `v`, privileged only: the limits `R[n][31:3]:'000'`, PRIMASK bit 0,
-/// BASEPRI its implemented bits.
+/// MSR of PRIMASK or BASEPRI from `v`, privileged only: PRIMASK bit 0, BASEPRI its implemented bits.
 fn write_privileged(x: &mut Emitter, reg: Special, v: Rd) {
     let (at, mask) = match reg {
-        Special::Msplim => (field!(msplim), -8),
-        Special::Psplim => (field!(psplim), -8),
         Special::Primask => (field!(primask), 1),
         _ => (field!(basepri), x.basepri_mask().cast_signed()),
     };

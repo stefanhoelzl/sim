@@ -1,6 +1,7 @@
 # Feature 5: derived exceptions and the stack limits
 
-Status: design read done (2026-12-09), its ten findings and the human's two answers in. Milestone:
+Status: design read done (2026-12-09), its ten findings and the human's two answers in; the board's answers of
+feature 4 in (2026-12-10). Milestone:
 [exceptions](README.md); split off feature 3 by the human (2026-12-09), after feature 4, the stack-limit vectors on the
 board. Designed against feature 3's code (50cc5c411). The Armv8-M rules are in
 [exception-model.md](../../hardware/cortex-m33/ref/exception-model.md) sections 2, 3, 9, and 10 and
@@ -38,11 +39,11 @@ register (SHPR), which waits for an SCB model; the Security Extension's stack ch
   wrong once two exceptions are pending, as `DerivedLateArrival` leaves the original and the derived one
   [§E2.1.103 lines 55-64]. The entry takes its target from the state's `exception`, the one being taken, and pending
   bits stay the record of what waits; the `bsf` goes.
-- **A pending exception becomes due:** one check, `PendingExceptionDetails` [§E2.1.329], compares the highest-priority
+- **A pending exception becomes due:** one check, `PendingExceptionDetails` [§E2.1.324 p.2053], compares the highest-priority
   pending exception (group priority, then number, [§B3.13 p.95], `ComparePriorities` [§E2.1.53]) with the execution
   priority; where it wins, it's taken. It runs at the end of the return block (the tail chain without unstacking, as
-  feature 3's INVPC path does [§E2.1.400]) and at the State exit, which CPS and MSR to the masks already take. Its common
-  case is one test of a zero pending word.
+  feature 3's INVPC path does [§E2.1.400]) and at the State exit, which CPS and MSR to the masks already take, and WFI,
+  WFE, and SEV with them. Its common case is one test of a zero pending word.
 - **A stacking store's fault:** it leaves by `ExitReason::Fault` to `Translate::fault()` (mod.rs:667), which records the
   derived cause in a new field, `derived`, beside `exception` and `ret`; the run resumes at `key()`, the exception
   block's top, whose entry tests `derived` off its common path and goes to the rare path. The rare path, in Rust, runs
@@ -54,24 +55,28 @@ register (SHPR), which waits for an SCB model; the Security Extension's stack ch
   [§E2.1.196 p.2012], by `return_fault` and the tail chain, the frame left on the stack, or lockup; `fault()` records it
   for the return block as for a stacking fault, since `key()` has no exception then.
 - **The limit, chosen at run time:** `LookUpSPLim` [§E2.1.278] by the mode and CONTROL.SPSEL, which the block key
-  doesn't hold (mod.rs:752-759): each check reads `ipsr` and `control` and the limit from the state, no cached copy (a
-  cached active limit is FAILED_APPROACHES.md's lazy freshness flag unless every writer updates it). The author
-  measures its cost per PUSH and POP against the windows; the entry's check lands on irqbench's SVC path.
+  doesn't hold (mod.rs:752-759): each check compares first against the larger of the two limits, which the state's
+  `StackLimits` keeps beside them and every writer of a limit writes with it (the invariant `limit-larger`, the human's
+  choice after the first measurement, 2026-12-10), and only below it reads `ipsr`, `control`, and the active limit from
+  the state; no active limit is kept. The author measures its cost per PUSH and POP against the windows; the entry's
+  check lands on irqbench's SVC path.
 - **The limit before the accesses:** the pseudocode checks the new SP before any access and skips them on a violation:
   STMDB lines 4-13 [§C2.4.223 p.909-910], STR (immediate) lines 6-17 [§C2.4.224 p.913], LDR (immediate)
   [§C2.4.78 p.669-670], STRD [§C2.4.229 p.923], "no accesses below the limit" [§B3.21 p.117]. So the check comes
   first, per form: PUSH and STMDB on SP, POP and LDM (IA and DB) on SP, ADD, SUB, and MOV to SP, and the writeback
   forms with SP as base of LDR, LDRB, LDRH, LDRSB, LDRSH, LDRD, STR, STRB, STRH, and STRD, `_SP` lines 29-30 and
-  `RSPCheck` [§E2.1.12 p.1931-1932, §E2.1.356 p.2067]. MSR to MSP, PSP, and the limits doesn't check
-  [§C2.4.126 p.762]. `ViolatesSPLim` [§E2.1.432] with CCR.STKOFHFNMIGN 0 from reset.
+  `RSPCheck` [§E2.1.12 p.1931-1932, §E2.1.356 p.2067]: against the final value, as the board does (item 23). LDM and
+  POP on SP check the SP before the loads, the board's choice of LDM's "SPLIM exception on invalid memory access"
+  [§C2.4.76 p.662 lines 4-18], so every limit above the old SP faults. LDR into SP doesn't check, the board's choice
+  [§B3.21 p.116]. MSR to MSP, PSP, and the limits doesn't check [§C2.4.126 p.762]. registers-and-modes.md section 7
+  holds each answer with its rows. `ViolatesSPLim` [§E2.1.432] with CCR.STKOFHFNMIGN 0 from reset.
 - **The entry's limit:** `PushStack` [§E2.1.335 p.2061] checks the frame's address; below the limit, SP is set to the
   limit, the stores below it are skipped, and STKOF is the derived exception, through the same rare path.
-- **IMPLEMENTATION DEFINED, each recorded with its choice and reason**, the board's where feature 4 recorded it: LDR
-  with SP as destination [§B3.21 p.116]; the stores at or above the limit of a faulting entry ("push non-violating
-  locations", [§E2.1.335 lines 13-16]), which decides whether a store's fault and STKOF merge (lines 94-96,
-  `MergeExcInfo`); the accesses at or above the limit of a faulting instruction [§B3.21 p.117]; LDM's STKOF on an
-  invalid access [§C2.4.76 p.662 lines 11-21]; VECTTBL with or without FORCED [§B3.12 p.91]; a frame wrapping around 0
-  [§B3.21 p.116]; the writeback's check against the final value or against min(old, new) (capture-queue item 23).
+- **IMPLEMENTATION DEFINED, the board's answers taken** (above); the ones no vector shows, each recorded with its
+  choice and reason: the stores at or above the limit of a faulting entry ("push non-violating locations",
+  `Stack` [§E2.1.394 p.2077 lines 13-16]), which decides whether a store's fault and STKOF merge (`PushStack`
+  [§E2.1.335 p.2062 lines 94-96], `MergeExcInfo`); the accesses at or above the limit of a faulting instruction [§B3.21 p.117]; VECTTBL with or without FORCED
+  [§B3.12 p.91]; a frame wrapping around 0 [§B3.21 p.116].
 
 ## Mechanisms
 Adds `derived` and the rare path's derived cases, the check of a pending exception (return block, State exit), the
@@ -86,9 +91,9 @@ the comments that name the interim stop (memory.rs:4-5, mod.rs:643-666, state.rs
 No other public item changes.
 
 ## Oracle tests
-Feature 4's stack-limit vectors are the oracle; `stkof.json` is gone by then. As drafts the human agrees: the vector
-harness's changes for the limits, if feature 4 leaves any (`Initial` setting `msplim` and `psplim`, the outcome's
-UFSR.STKOF, the frame's place after an STKOF entry, isa/main.rs:388-400, :1031-1038, :1559-1569); and the other
+Feature 4's stack-limit vectors are the oracle (the harness reads and compares the limits already). As drafts the
+human agrees: the harness's skip of the `!stack_overflow` rows deleted, and what an STKOF entry needs of it (the
+frame's place, isa/main.rs's `taken`); and the other
 authors' tests that assert the derived stop, 21 sites in 11 files, each asserting the derived exception taken or the
 lockup the pseudocode gives:
 - sim-engine `tests/unit/main.rs:536` `derived()`, used in callbacks.rs (2), code.rs (2), forms.rs, served.rs, and
@@ -105,6 +110,19 @@ lockup the pseudocode gives:
   unchanged and no store below the limit; none for MSR; a limit raised above SP faulting at the next write; an entry
   below the limit.
 - The windows of `./x bench`; PUSH and POP are in every benchmark.
+
+## Invariants not enforced by types
+- **`limit-larger`** (the human's choice after the windows' first measurement, 2026-12-10): the state's
+  `StackLimits` holds the larger of MSPLIM and PSPLIM beside them, which a write of SP compares first, 2 host
+  instructions; only below it the code looks the active stack's limit up. In Rust a type carries it: the fields are
+  private, and only the `testing` seam's setters, each with the larger, and `ZERO`, of reset, write them. In the
+  generated code no type can: the code writes the state by offsets. `field!` refuses `limits`, and only
+  `translate::limit` reads the offsets, whose `write_limit`, MSR's, writes a limit and the larger in one sequence;
+  the crate's own unit tests alone reach the words raw, under `cfg(test)`.
+  It isn't the lazy freshness flag of FAILED_APPROACHES.md: no value is computed later or skipped, every write of a
+  limit writes the larger in the same step, and no writer can reach a limit without it. Its exit: a state the
+  generated code reaches through typed accessors. The tests that check it from outside: `limits::` of
+  tests/exceptions, the seam's setters, reset, MSR to each limit, and a lowered limit at the next write of SP.
 
 ## Risks
 - The limit check adds code before PUSH's and POP's accesses, which the windows measure.

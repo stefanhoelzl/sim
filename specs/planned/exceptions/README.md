@@ -34,7 +34,7 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 | 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | done |
 | 3 | [Synchronous exceptions](synchronous-exceptions.md): the ISA's exception and return blocks, which the engine compiles as blocks at their first use after a flush and routes a raise, an access fault, and a fetch fault to through feature 1's `fault`; with Armv8-M's: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return` and `A-vector-table-data-read`; `irqbench`'s SVC kernel in `./x bench`; its profiling run on `irqbench` looks for runs that enter a stepping version at a return's pc in place of a block (feature 2's diff read) | 2 | done ([report](synchronous-exceptions-report.md)) |
 | 4 | [Stack-limit vectors on the board](stack-limit-vectors.md): an input line as `key=value` against a default state (the human, 2026-12-09); the SP-writing encodings planned with MSPLIM and PSPLIM levels, the limits in the vectors' format, the protocol, and the board runner, `inputs`, `record`, and `expect`, the backlog's `A-stack-limit-check` (its oracle half) and `A-vectors-stack-limits`; answers capture-queue item 23; `thumb/stkof.json` goes (the human, 2026-12-09) | 3 | done ([report](stack-limit-vectors-report.md)) |
-| 5 | [Derived exceptions and the stack limits](derived-exceptions.md): a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; a pending exception taken when it becomes due, at a return and at a change of a mask; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), checked against feature 4's board vectors | 4 | design note drafted, design read done |
+| 5 | [Derived exceptions and the stack limits](derived-exceptions.md): a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; a pending exception taken when it becomes due, at a return and at a change of a mask; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), checked against feature 4's board vectors | 4 | done ([report](derived-exceptions-report.md)) |
 
 ## Measured
 Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
@@ -78,6 +78,17 @@ a SEE exclusion in the decode tables (LDRT and its siblings, the register loads,
 it. Design read eleven findings and the human's format answer; diff reads seven and eight findings, fixed; `./x gate`
 passes (140 s, coverage 100 %, bench +0.00 %). The other authors' tests and the protected vector files are changes the
 human agreed.
+
+Feature 5 (derived exceptions and the stack limits): a fault of a frame's store, the vector's load, or a frame's load is
+taken as DerivedLateArrival and HandleExceptionTransitions say (STKERR, VECTTBL, UNSTKERR, FORCED, lockups), the
+entry's target explicit; a pending exception is taken when it becomes due, at a return and at every State exit; the
+stack limit checked before any access, per form as the board answered, and at the entry; `Stop::Derived` gone. The
+limit check's cost, by the human's choice: one word holding the larger limit, compared first (2 host instructions),
+its writers structural (`limit-larger`); 2 of the 55 windows stay above 2 %, accepted (membench-system-calls +2.64 %,
+embench-wikisort +2.15 %); irqbench 219 to 226.6 host instructions per SVC, the moving estimate moved to 227. All 1 036
+ISA vector tests pass, the board's 174 STKOF rows among them. Design read ten findings and two answers, the board's
+answers added; diff read eight findings, fixed; `./x gate` passes (337 s, coverage 100 %); memcheck by hand on the
+author's 23 tests clean. The other authors' tests are drafts the human agreed.
 
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":

@@ -314,15 +314,18 @@ fn a_fetch_from_an_execute_never_address_faults_whatever_target_lies_there() {
             access: AccessKind::Fetch,
         };
         let end = run(&mut core);
-        // The exception's cause recorded, MMFSR.IACCVIOL [DDI0553 rB.z §D1.2.167 p.1741]; the chip holds no stack, so a
-        // store of its frame faults and stops the core at its return address until derived exceptions
-        // (specs/planned/exceptions/synchronous-exceptions.md, "Out").
-        let derived = CoreState::Stopped {
-            stop: Stop::Derived,
-            pc,
+        // The exception's cause recorded, MMFSR.IACCVIOL [DDI0553 rB.z §D1.2.167 p.1741], escalated to `HardFault`; the
+        // chip holds no stack, so a store of its frame faults, STKERR [DDI0553 rB.z §D1.2.7 p.1468], which doesn't beat
+        // the `HardFault` being entered; no vector table either, so its vector's load faults, VECTTBL, and the core locks
+        // up [DDI0553 rB.z §E2.1.103 p.1962 lines 17-31].
+        let lockup = CoreState::Stopped {
+            stop: Stop::Lockup,
+            pc: 0xEFFF_FFFE,
         };
-        assert_eq!(end, derived, "{pc:#x}");
-        let iaccviol = Armv8m::exception_for(fault).syndrome().map(|s| 1 << s.bit);
+        assert_eq!(end, lockup, "{pc:#x}");
+        let iaccviol = Armv8m::exception_for(fault)
+            .syndrome()
+            .map(|s| 1 << s.bit | 1 << 12);
         assert_eq!(Some(core.state().cfsr), iaccviol, "{pc:#x}");
         assert_eq!((core.state().r[0], core.now()), (0, CycleAt::ZERO));
     }

@@ -528,15 +528,20 @@ const fn bkpt(pc: u32) -> End {
     halted(pc)
 }
 
-/// The end of a run whose exception, raised at the return address `pc`, couldn't stack its frame: the chip has no
-/// memory at the stack pointer, which stops the core until derived exceptions
-/// (specs/planned/exceptions/synchronous-exceptions.md, "Out").
-const fn derived(pc: u32) -> End {
+/// The end of a run whose fault, escalated to `HardFault`, couldn't stack its frame, the chip with no memory at the stack
+/// pointer: the store's STKERR, a `BusFault` escalated to `HardFault` too, doesn't beat the `HardFault` being entered,
+/// which is taken [DDI0553 rB.z §E2.1.103 p.1962 lines 47-50]; where no memory holds its vector, VECTTBL can't beat it
+/// either (lines 17-31), and where one does, a vector with bit 0 clear takes INVSTATE in `HardFault`, which escalates
+/// [§E2.1.78 p.1950 lines 43-44]: either way the core locks up [§B3.33 p.148], at 0xEFFFFFFE.
+const fn locked_up() -> End {
     CoreState::Stopped {
-        stop: Stop::Derived,
-        pc,
+        stop: Stop::Lockup,
+        pc: 0xEFFF_FFFE,
     }
 }
+
+/// CFSR's STKERR, the derived fault of a frame that can't be stacked [DDI0553 rB.z §D1.2.7 p.1468].
+const STKERR: u32 = 1 << 12;
 
 /// The end of a run halted at `pc`.
 const fn halted(pc: u32) -> End {

@@ -1,7 +1,7 @@
 //! The arithmetic instructions beside feature 1's: ADC, SBC, SUB, and RSB, each of an immediate and of a register;
 //! CMP and CMN of a register; ADD (SP plus register), SUB (SP minus immediate), SUB (SP minus register); ADR, MOVT,
 //! and MOV, MOVS (register-shifted register). A SEE of another described instruction is its more specific pattern.
-//! `RSPCheck` writes the register: the stack limits are stored, not checked.
+//! `RSPCheck` of SP checks its stack's limit before the write, and raises STKOF below it.
 
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
 
@@ -87,7 +87,10 @@ impl Arith {
     }
 
     fn effects(self, op: ArithOp) -> Effects {
-        arith_effects(Some(op), self.second, self.setflags)
+        Effects {
+            stack_limit: self.d.number() == 13,
+            ..arith_effects(Some(op), self.second, self.setflags)
+        }
     }
 
     /// The facts of `op`: the flags it reads, SP of the encodings of SP, which name no field for it, and a write of
@@ -629,7 +632,10 @@ impl AddSpReg {
                 ..Effects::default()
             };
         }
-        arith_effects(None, self.second, self.setflags)
+        Effects {
+            stack_limit: self.d.number() == 13,
+            ..arith_effects(None, self.second, self.setflags)
+        }
     }
 
     /// SP, which the encodings name in no field, and a write of SP.

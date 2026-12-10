@@ -69,27 +69,12 @@ fn a_resume_at_the_bkpt_halts_again() {
     );
 }
 
-/// Only a halted core leaves Debug state: a running core, one stopped by a fault of an exception's frame, and a
-/// locked-up one say so and stay as they were.
+/// Only a halted core leaves Debug state: a running core and a locked-up one say so and stay as they were.
 #[test]
 fn a_core_that_is_not_halted_does_not_resume() {
     let mut running = core(&TWO_HALTS);
     assert_eq!(running.resume(ENTRY + 4), Err(NotHalted(None)));
     assert_eq!(running.state().pc, ENTRY);
-
-    // svc #0; bkpt, the stack where nothing answers: the frame's store faults, which stops the core until derived
-    // exceptions (synchronous-exceptions.md, "Out"), at the SVC's return address, the next instruction's
-    // [DDI0553 rB.z §B3.18 p.105], the SVC's cycle charged and none of the entry's.
-    let flash = Flash::table().word(FLASH, 0x1000_0000);
-    let mut svc = core_on(flash.code(ENTRY, &[0xDF00, BKPT]), config(FLASH, true));
-    svc.run_until(at(100));
-    let stop = Some(Stop {
-        reason: Reason::Derived,
-        pc: ENTRY + 2,
-        at: at(1),
-    });
-    assert_eq!(svc.resume(ENTRY + 2), Err(NotHalted(stop)));
-    assert_eq!((svc.stop(), svc.state().pc), (stop, ENTRY + 2));
 
     let mut locked = core_on(Flash::table(), config(0x1000_0000, true));
     let lockup = Some(Stop {

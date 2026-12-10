@@ -103,11 +103,11 @@ fail. Host instructions per SVC, entry and return, the handler's guest code left
 | the return's hit of the table at EXC_RETURN, the mode check | 20 | |
 | the frame's 8 loads | 55 | as the stores |
 | the mode and registers restored, the jump back | 25 | |
-| **an SVC's entry and return** | **225**, aimed at 250 | |
+| **an SVC's entry and return** | **227**, aimed at 250 | moved from 225 by feature 5's pending and limit checks (the human, 2026-12-10) |
 
 Left out: the first compile of the two blocks after a flush, and the rare path through Rust. It moves with feature 3
 (the cost per SVC measured, the gap to it explained part by part) and the profiling run (what its report finds
-reachable). For orientation only: QEMU takes an Armv8-M exception
+reachable). Measured: 212 to 220 after feature 3; 219 to 226.6 after feature 5 (svc-unprivileged the most). For orientation only: QEMU takes an Armv8-M exception
 in a C helper after it leaves its generated code, which suggests thousands of host instructions; not measured.
 
 ## Tests that decide "done"

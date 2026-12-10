@@ -54,17 +54,33 @@ fn mode(mode: Mode) -> [(Field, u32); 4] {
     }
 }
 
-/// The special registers of a test: N 1, Z 0, C 1, V 0, Q 1, GE 0b1010; the limits, PRIMASK 1, BASEPRI 0x40,
-/// FAULTMASK 1.
-const SPECIAL: [(Field, u32); 11] = [
+/// MSPLIM's, PSPLIM's, and the larger limit's words, which the state's `StackLimits` keeps private.
+fn msplim(state: &mut crate::Armv8mState) -> &mut u32 {
+    state.limits.msplim_mut()
+}
+
+/// PSPLIM's word.
+fn psplim(state: &mut crate::Armv8mState) -> &mut u32 {
+    state.limits.psplim_mut()
+}
+
+/// The larger limit's word.
+fn larger(state: &mut crate::Armv8mState) -> &mut u32 {
+    state.limits.larger_mut()
+}
+
+/// The special registers of a test: N 1, Z 0, C 1, V 0, Q 1, GE 0b1010; the limits and the larger, PRIMASK 1, BASEPRI
+/// 0x40, FAULTMASK 1.
+const SPECIAL: [(Field, u32); 12] = [
     (access!(n), 1),
     (access!(z), 0),
     (access!(c), 1),
     (access!(v), 0),
     (access!(q), 1),
     (access!(ge), 0b1010),
-    (access!(msplim), 0x2000_0100),
-    (access!(psplim), 0x2000_0200),
+    (msplim as Field, 0x2000_0100),
+    (psplim as Field, 0x2000_0200),
+    (larger as Field, 0x2000_0200),
     (access!(primask), 1),
     (access!(basepri), 0x40),
     (access!(faultmask), 1),
@@ -201,9 +217,15 @@ const WRITES: [(&str, u16, u16, Writes, bool); 15] = [
         0b10,
         10,
         [
-            &[(access!(msplim), 0x5005_00A0)],
+            &[
+                (msplim as Field, 0x5005_00A0),
+                (larger as Field, 0x5005_00A0),
+            ],
             &[],
-            &[(access!(msplim), 0x5005_00A0)],
+            &[
+                (msplim as Field, 0x5005_00A0),
+                (larger as Field, 0x5005_00A0),
+            ],
         ],
         false,
     ),
@@ -212,9 +234,15 @@ const WRITES: [(&str, u16, u16, Writes, bool); 15] = [
         0b10,
         11,
         [
-            &[(access!(psplim), 0x5005_00A0)],
+            &[
+                (psplim as Field, 0x5005_00A0),
+                (larger as Field, 0x5005_00A0),
+            ],
             &[],
-            &[(access!(psplim), 0x5005_00A0)],
+            &[
+                (psplim as Field, 0x5005_00A0),
+                (larger as Field, 0x5005_00A0),
+            ],
         ],
         false,
     ),

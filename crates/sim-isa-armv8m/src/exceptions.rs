@@ -1,27 +1,39 @@
-//! The exception model's rare decisions, which the exception and return blocks leave to Rust through
-//! `Translate::rare` (specs/planned/exceptions/synchronous-exceptions.md, "The engine"): whether an exception escalates
-//! to `HardFault` or locks the core up, transcribed from the pseudocode with its function names
+//! The exception model's rare decisions, which the exception and return blocks and the exit of a changed state leave to
+//! Rust through `Translate::rare` (specs/planned/exceptions/synchronous-exceptions.md, "The engine";
+//! derived-exceptions.md): whether an exception escalates to `HardFault` or locks the core up, what a fault of an entry
+//! or a return takes, and which pending exception is due, transcribed from the pseudocode with its function names
 //! (specs/architecture/testing.md, "Decisions"). Without the Security Extension, the NVIC, and the SCB's registers: no
-//! exception is Secure, PRIGROUP is 0, and `DEMCR.MON_EN` is 0.
+//! exception is Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is raised.
 //!
 //! ```text
-//!  exception block ──► the cause in exception ──► take: CreateException, HandleException ──► pending, or Lockup
-//!  return block ─────► EXC_RETURN in kind ──────► return_fault: INVPC ─────────────────────► pending, or Lockup
+//!  exception block ──► TAKE: a derived fault ──► DerivedLateArrival ──────────────────► the target, or Lockup
+//!                            a cause ─────────► CreateException, HandleException ───► due: the entry, or Lockup
+//!  a State exit ─────► DUE ─────────────────────────────────────────────────────────► due: the entry, or none
+//!  return block ─────► EXC_RETURN in kind: INVPC, UNSTKERR, or none ► pending, Lockup ► due: the tail chain, or none
 //! ```
+//!
+//! What it decides to take it writes into the state's `exception`, the exception's number with
+//! [`TAKING`](crate::state::TAKING) or [`TAKING_NO_FRAME`](crate::state::TAKING_NO_FRAME), which the exception block
+//! takes: the target explicitly, the pending bits the record of what waits.
 
 use crate::Armv8mState;
 use crate::reset::LOCKUP_PC;
 use crate::state::{
     BUS_FAULT, DEBUG_MONITOR, Exception, ExecutionState, HARD_FAULT, MEM_MANAGE, StatusRegister,
-    USAGE_FAULT,
+    TAKING, TAKING_NO_FRAME, USAGE_FAULT,
 };
 
-/// The `kind` of [`rare`] the exception block passes: take the exception of the cause in the state.
+/// The `kind` of [`rare`] the exception block passes: take the exception being taken, or a derived one.
 pub(crate) const TAKE: u32 = 0;
+
+/// The `kind` of [`rare`] the exit of a changed state passes with an exception pending, after every instruction that
+/// takes it: CPS and MSR, which can change PRIMASK, FAULTMASK, or BASEPRI, and WFI, WFE, and SEV; take the exception if
+/// it is due, at the return address the code wrote into `ret`.
+pub(crate) const DUE: u32 = 1;
 
 /// The prefix of an `EXC_RETURN` value, bits 31:24 0xFF [DDI0553 rB.z §D1.2.96 p.1628], which `IsReturn` tests in Handler
 /// mode [DDI0553 rB.z §E2.1.263 p.2033]: an address at or above it is the return block's, and a [`rare`] `kind` with it
-/// the value of a return that faulted.
+/// the value of a return.
 pub(crate) const EXC_RETURN_PREFIX: u32 = 0xFF00_0000;
 
 /// `HighestPri()`, the priority of no exception [DDI0553 rB.z §E2.1.215 p.2016].
@@ -34,17 +46,21 @@ const FORCED: u32 = 1 << 30;
 /// CFSR.BFARVALID: BFSR bit 7 [DDI0553 rB.z §D1.2.7 p.1467].
 const BFARVALID: u32 = 1 << 15;
 
-/// CONTROL.SPSEL and `EXC_RETURN.Mode` [DDI0553 rB.z §D1.2.96 p.1629].
+/// CONTROL.SPSEL [DDI0553 rB.z §D1.2.29 p.1517]; `EXC_RETURN.SPSEL` and `EXC_RETURN.Mode` [DDI0553 rB.z §D1.2.96 p.1629].
 const SPSEL: u32 = 1 << 1;
+const RETURN_SPSEL: u32 = 1 << 2;
 const MODE: u32 = 1 << 3;
 
 /// The size of a basic frame [DDI0553 rB.z §E2.1.62 p.1947 line 11].
 const FRAME: u32 = 0x20;
 
-/// The rare path of the exception block (`kind` [`TAKE`]) and of the return block (`kind` an `EXC_RETURN` value).
+/// The rare path of the exception block (`kind` [`TAKE`]), of the exit of a changed state ([`DUE`]), and of the return
+/// block (`kind` an `EXC_RETURN` value).
 pub(crate) fn rare(state: &mut Armv8mState, kind: u32) {
     if kind & EXC_RETURN_PREFIX == EXC_RETURN_PREFIX {
-        return_fault(state, kind);
+        returned(state, kind);
+    } else if kind == DUE {
+        enter(state, TAKING);
     } else {
         take(state);
     }
@@ -59,14 +75,15 @@ struct ExcInfo {
     lockup: bool,
 }
 
-/// The exception of the cause the state holds: its syndrome bit, which the raising instruction records, then
-/// `CreateException` and `HandleException` [DDI0553 rB.z §E2.1.195 p.2011].
+/// The exception block's decision: a derived exception's (`DerivedLateArrival`); else the cause the state holds, its
+/// syndrome bit, which the raising instruction records, then `CreateException` and `HandleException` [DDI0553 rB.z
+/// §E2.1.195 p.2011], and the entry of the exception due, which is the one pended [§E2.1.196 p.2012 lines 69-92].
 fn take(state: &mut Armv8mState) {
-    #[expect(
-        clippy::expect_used,
-        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
-    )]
-    let cause = Exception::try_from(state.exception).expect("an Exception");
+    if state.derived != u32::from(Exception::None) {
+        derived_late_arrival(state);
+        return;
+    }
+    let cause = cause_in(state.exception);
     #[expect(
         clippy::expect_used,
         reason = "invariant-not-enforced: cause-raised (the exception block runs only while a cause is raised)"
@@ -74,10 +91,42 @@ fn take(state: &mut Armv8mState) {
     let number = cause.number().expect("a raised cause");
     record(state, cause);
     let info = create_exception(state, number);
-    handle_exception(state, info);
+    if info.lockup {
+        lockup(state);
+        return;
+    }
+    pend(state, info);
+    enter(state, TAKING);
 }
 
-/// Records the syndrome bit of `cause` in CFSR, and BFARVALID with PRECISERR; HFSR.DEBUGEVT is
+/// The [`Exception`] of a state word.
+fn cause_in(word: u32) -> Exception {
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: slot-words (only the ISA writes the field, with an Exception)"
+    )]
+    Exception::try_from(word).expect("an Exception")
+}
+
+/// `PendingExceptionDetails()` [DDI0553 rB.z §E2.1.324 p.2053-2054], which the pseudocode declares only: the pending
+/// exception of the highest priority, the lowest group priority, then subpriority, then number [§B3.13 p.95], if its
+/// group priority is above the execution priority [§B3.13 p.93] (`ComparePriorities` [§E2.1.53 p.1943]).
+fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
+    (2..32)
+        .filter(|&n| state.pending & 1 << n != 0)
+        .map(|n| (exception_priority(state, n, false), n))
+        .min()
+        .map(|(_, n)| n)
+        .filter(|&n| exception_priority(state, n, true) < execution_priority(state))
+}
+
+/// The exception due, if any, into the state's `exception` with `taking`, else none.
+fn enter(state: &mut Armv8mState, taking: u32) {
+    state.exception =
+        pending_exception_details(state).map_or(Exception::None.into(), |n| taking | n);
+}
+
+/// Records the syndrome bit of `cause` in CFSR or HFSR, and BFARVALID with PRECISERR; HFSR.DEBUGEVT is
 /// `HandleException`'s.
 fn record(state: &mut Armv8mState, cause: Exception) {
     let Some(syndrome) = cause.syndrome() else {
@@ -87,7 +136,11 @@ fn record(state: &mut Armv8mState, cause: Exception) {
         StatusRegister::Mmfsr => 0,
         StatusRegister::Bfsr => 8,
         StatusRegister::Ufsr => 16,
-        StatusRegister::Hfsr => return,
+        StatusRegister::Hfsr if cause == Exception::DebugEvent => return,
+        StatusRegister::Hfsr => {
+            state.hfsr |= 1 << syndrome.bit;
+            return;
+        }
     };
     state.cfsr |= 1 << (shift + u32::from(syndrome.bit));
     if cause == Exception::PreciseBusError {
@@ -126,26 +179,30 @@ fn exception_details(state: &Armv8mState, exception: u32) -> bool {
         DEBUG_MONITOR => false,
         _ => true,
     };
-    exception_priority(state, exception) >= execution_priority(state) || !can_pend
+    exception_priority(state, exception, true) >= execution_priority(state) || !can_pend
 }
 
-/// `ExceptionPriority(n, FALSE, TRUE)` [DDI0553 rB.z §E2.1.120 p.1971-1972] of an exception this core takes or holds
+/// `ExceptionPriority(n, FALSE, group_pri)` [DDI0553 rB.z §E2.1.120 p.1971-1972] of an exception this core takes or holds
 /// active, `HardFault` or a system handler 4 to 15: `HardFault`'s fixed -1, a system handler's from SHPR1 to SHPR3,
-/// without its subpriority bit for PRIGROUP 0. No NMI is raised, and Reset is never active.
-fn exception_priority(state: &Armv8mState, n: u32) -> i32 {
+/// without its subpriority bit for PRIGROUP 0 where `group_pri`. No NMI is raised, and Reset is never active.
+fn exception_priority(state: &Armv8mState, n: u32, group_pri: bool) -> i32 {
     if n == HARD_FAULT {
         return -1;
     }
     let byte = n - 4;
     let result = i32::from(state.shpr[(byte / 4) as usize].to_le_bytes()[(byte % 4) as usize]);
-    result - result % 2
+    if group_pri {
+        result - result % 2
+    } else {
+        result
+    }
 }
 
 /// `RawExecutionPriority()` [DDI0553 rB.z §E2.1.340 p.2063-2064]: the highest priority of the active exceptions.
 fn raw_execution_priority(state: &Armv8mState) -> i32 {
     (2..32)
         .filter(|&n| state.active & 1 << n != 0)
-        .map(|n| exception_priority(state, n))
+        .map(|n| exception_priority(state, n, true))
         .fold(HIGHEST_PRI, i32::min)
 }
 
@@ -166,15 +223,11 @@ fn execution_priority(state: &Armv8mState) -> i32 {
     boosted.min(raw_execution_priority(state))
 }
 
-/// `HandleException(excInfo)` [DDI0553 rB.z §E2.1.195 p.2011]: lockup, or the escalation's syndrome and the exception
-/// pending. No synchronous cause asks for `HardFault` itself, so a `HardFault` taken is an escalation: the pseudocode's
-/// test that the original fault isn't `HardFault` always holds.
-fn handle_exception(state: &mut Armv8mState, info: ExcInfo) {
-    if info.lockup {
-        lockup(state);
-        return;
-    }
-    if info.fault == HARD_FAULT {
+/// `HandleException(excInfo)` without its lockup [DDI0553 rB.z §E2.1.195 p.2011], and the same of a fault while
+/// returning [§E2.1.196 p.2012 lines 61-67] and of a derived exception [§E2.1.103 p.1962 lines 55-59]: the escalation's
+/// syndrome, HFSR.DEBUGEVT for `DebugMonitor`, else FORCED, and the exception pending.
+fn pend(state: &mut Armv8mState, info: ExcInfo) {
+    if info.fault == HARD_FAULT && info.orig_fault != HARD_FAULT {
         state.hfsr |= if info.orig_fault == DEBUG_MONITOR {
             DEBUGEVT
         } else {
@@ -191,22 +244,103 @@ fn lockup(state: &mut Armv8mState) {
     state.exception = Exception::None.into();
 }
 
-/// The INVPC of an exception return to `exc_return` from an exception that isn't active [DDI0553 rB.z §E2.1.420
-/// p.2089-2090], or whose frame's IPSR doesn't match its mode [DDI0553 rB.z §E2.1.330 p.2057 lines 64-71], after the
-/// return block deactivated it and set CONTROL.SPSEL: `CreateException(UsageFault)`, then `HandleExceptionTransitions`'
-/// handling of a fault while returning [DDI0553 rB.z §E2.1.196 p.2011-2012 lines 17-67]: the core locks up with the
-/// frame consumed and IPSR by the return's mode, R0 to R12, LR, and the xPSR UNKNOWN, which keep their values; else
-/// FORCED where it escalated, and the exception pending, which the exception block takes without a frame.
-fn return_fault(state: &mut Armv8mState, exc_return: u32) {
-    record(state, Exception::InvPc);
-    let info = create_exception(state, USAGE_FAULT);
-    if !info.lockup {
-        // The original fault is `UsageFault`: FORCED where it escalated.
-        if info.fault == HARD_FAULT {
-            state.hfsr |= FORCED;
-        }
-        state.pending |= 1 << info.fault;
+/// `DerivedLateArrival` [DDI0553 rB.z §E2.1.103 p.1962-1963] of the fault in `derived` on the entry of the exception the
+/// state's `exception` names, the original: a store of its frame (STKERR), its frame below the limit (STKOF), or its
+/// vector's load (VECTTBL), which is terminal. After a fault of the frame, `ExceptionTaken`'s `EXC_RETURN` [§E2.1.122
+/// p.1973 lines 29-36], which `PushStack` gives [§E2.1.335 p.2062 lines 98-102], goes into LR: the stores stopped before
+/// the block wrote it. The derived exception is taken where it beats the original, else the original; where it can't
+/// and the derived one is terminal or locks up, the core enters the original with faults ignored and locks up. Then the
+/// target is taken without a frame (`IgnoreFaults_STACK`); a fault of its vector arrives here again (lines 65-69).
+fn derived_late_arrival(state: &mut Armv8mState) {
+    let derived = cause_in(state.derived);
+    state.derived = Exception::None.into();
+    record(state, derived);
+    if derived != Exception::VectorTable {
+        state.lr = partial_exc_return(state);
+    }
+    let original = state.exception & 0xFF;
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: slot-words (only `Translate::fault` writes `derived`, with a fault's cause)"
+    )]
+    let info = create_exception(state, derived.number().expect("a fault's cause"));
+    let derived_first = (exception_priority(state, info.fault, false), info.fault);
+    let beats = derived_first < (exception_priority(state, original, false), original);
+    if !beats && (derived == Exception::VectorTable || info.lockup) {
+        activate_exception(state, original);
+        lockup(state);
         return;
+    }
+    let target = if beats { info.fault } else { original };
+    pend(state, info);
+    state.exception = TAKING_NO_FRAME | target;
+}
+
+/// The `EXC_RETURN` of an entry from the state: 0xFFFFFFB8 from Thread mode, 0xFFFFFFB0 from Handler mode, SPSEL
+/// CONTROL.SPSEL [DDI0553 rB.z §E2.1.335 p.2062 lines 98-102, §E2.1.122 p.1973 lines 29-36].
+fn partial_exc_return(state: &Armv8mState) -> u32 {
+    let mode = if state.ipsr == 0 { MODE } else { 0 };
+    0xFFFF_FFB0 | mode | (state.control & SPSEL) << 1
+}
+
+/// `ExceptionTaken(n, .., IgnoreFaults_ALL, ..)` without its vector, which faulted or isn't read [DDI0553 rB.z §E2.1.122
+/// p.1974 lines 80-86]: `ActivateException` [§E2.1.16 p.1932-1933], IPSR, ITSTATE 0, CONTROL.SPSEL 0, the main stack
+/// active, `n` active and no longer pending; the local monitor open and the event register set. EPSR.T, of the vector,
+/// is UNKNOWN: it keeps its value.
+fn activate_exception(state: &mut Armv8mState, n: u32) {
+    if state.ipsr == 0 && state.control & SPSEL != 0 {
+        core::mem::swap(&mut state.sp, &mut state.other_sp);
+    }
+    state.ipsr = n;
+    state.itstate = 0;
+    state.control &= !SPSEL;
+    state.pending &= !(1 << n);
+    state.active |= 1 << n;
+    state.exclusive = 0;
+    state.event = 1;
+}
+
+/// The end of `HandleExceptionTransitions` after the return block's `ExceptionReturn` to `exc_return` [DDI0553 rB.z
+/// §E2.1.196 p.2011-2012 lines 17-92], with the returning exception deactivated and CONTROL.SPSEL set: a fault of the
+/// return, INVPC [§E2.1.420 p.2089-2090] [§E2.1.330 p.2057 lines 64-71] in `exception` or UNSTKERR in `derived`, pends
+/// or locks up as `return_fault` says; then the exception due, if any, is tail-chained with the frame left on the stack
+/// [§E2.1.400 p.2079]: `EXC_RETURN` with PREFIX ones and `FType` 1 into LR, SPSEL CONTROL.SPSEL and ES 0 as
+/// `ExceptionTaken` writes them [§E2.1.122 p.1973 lines 29-36], its return address the value. UNSTKERR left the frame's
+/// stack active, the process stack for a return to it: the main one is active again, as in Handler mode.
+fn returned(state: &mut Armv8mState, exc_return: u32) {
+    let fault = if state.derived == u32::from(Exception::None) {
+        cause_in(state.exception)
+    } else {
+        if exc_return & (MODE | RETURN_SPSEL) == MODE | RETURN_SPSEL {
+            core::mem::swap(&mut state.sp, &mut state.other_sp);
+        }
+        cause_in(state.derived)
+    };
+    state.derived = Exception::None.into();
+    if fault != Exception::None && return_fault(state, exc_return, fault) {
+        return;
+    }
+    enter(state, TAKING_NO_FRAME);
+    if state.exception != u32::from(Exception::None) {
+        state.ret = exc_return;
+        state.lr = (exc_return & !0b101) | 0xFF00_0010 | (state.control & SPSEL) << 1;
+    }
+}
+
+/// The fault `fault` of a return to `exc_return`, INVPC or UNSTKERR: its syndrome, `CreateException` [§E2.1.78
+/// p.1949-1950], then `HandleExceptionTransitions`' handling of a fault while returning [DDI0553 rB.z §E2.1.196
+/// p.2011-2012 lines 17-67]: the core locks up with the frame consumed and IPSR by the return's mode, R0 to R12, LR, and
+/// the xPSR UNKNOWN, which keep their values; else the exception pends. Whether it locked up.
+fn return_fault(state: &mut Armv8mState, exc_return: u32, fault: Exception) -> bool {
+    record(state, fault);
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: slot-words (a return's fault is INVPC or UNSTKERR, each with a number)"
+    )]
+    let info = create_exception(state, fault.number().expect("a fault's number"));
+    if !info.lockup {
+        pend(state, info);
+        return false;
     }
     let thread = exc_return & MODE != 0;
     // ConsumeExcStackFrame(excReturn, '0') [DDI0553 rB.z §E2.1.62 p.1947]: the frame's stack, the process stack for
@@ -220,4 +354,5 @@ fn return_fault(state: &mut Armv8mState, exc_return: u32) {
         state.ipsr = if thread { 0 } else { HARD_FAULT };
     }
     lockup(state);
+    true
 }

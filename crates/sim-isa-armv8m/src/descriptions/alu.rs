@@ -12,7 +12,9 @@ use sim::__private::Assemble;
 use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, x86};
 
-use super::emit::{Operand, add, imm8, rrx_reads, sets_flags, shift_by, shifted, writes};
+use super::emit::{
+    Operand, add, imm8, rrx_reads, rsp_write, sets_flags, shift_by, shifted, writes,
+};
 use super::{Carry, SRType, SetFlags};
 use crate::facts::SpSource;
 use crate::fields::{ModImm, ShiftAmount, ShiftType};
@@ -308,8 +310,9 @@ pub(crate) fn logic(
     } else {
         x.clobbers_flags(body);
     }
+    // MOV to SP sets no flag [DDI0553 rB.z §C2.4.120 p.745].
     if let Some(d) = d {
-        x.write(d, t);
+        rsp_write(x, d, t);
     }
 }
 
@@ -377,13 +380,16 @@ pub(crate) fn arith(
     if let (ArithOp::Sub, Operand::Imm(i), false) = (op, v, flags) {
         let t = x.target(d);
         x.lea(t, first, i.wrapping_neg().cast_signed());
-        return x.write(d, t);
+        return rsp_write(x, d, t);
     }
     let (start, subtrahend) = if op == ArithOp::Rsb {
         (v, Operand::Reg(first))
     } else {
         (Operand::Reg(first), v)
     };
+    if d.number() == 13 {
+        sp_limit_of(x, op, (start, subtrahend));
+    }
     let t = x.target_avoiding(d, reg_of(subtrahend));
     let body = |f: &mut FlagScope<'_, '_>| {
         copy(f, t, start);
@@ -396,6 +402,19 @@ pub(crate) fn arith(
         (false, _) => x.clobbers_flags(body),
     }
     x.write(d, t);
+}
+
+/// The stack limit's check of SP minus a register, or of SUBS to SP, before its flags: `start op subtrahend` into a
+/// scratch register first, the flags kept (`RSPCheck` [DDI0553 rB.z §C2.4.237 p.938, §C2.4.238 p.940, §E2.1.356
+/// p.2067]).
+fn sp_limit_of(x: &mut Emitter, op: ArithOp, (start, subtrahend): (Operand, Operand)) {
+    let probe = x.scratch();
+    x.clobbers_flags(|f| {
+        copy(f, probe, start);
+        arith_op(f, op, probe, subtrahend);
+    });
+    x.sp_limit(probe);
+    x.free(probe);
 }
 
 /// A comparison of a register and a register shifted by an immediate.

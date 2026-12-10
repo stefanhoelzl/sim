@@ -75,6 +75,10 @@ pub(crate) enum Writes {
 }
 
 /// What an instance does besides its registers.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a table of an instance's independent effects, one row each, which the liveness pass reads"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Effects {
     /// The flags it reads.
@@ -87,6 +91,9 @@ pub(crate) struct Effects {
     pub(crate) writes_memory: bool,
     /// Whether it writes the pc.
     pub(crate) writes_pc: bool,
+    /// Whether it writes SP with the stack limit's check, which may raise STKOF in place of completing, the state as
+    /// before it: an exit of the block (`RSPCheck` [DDI0553 rB.z §E2.1.356 p.2067]).
+    pub(crate) stack_limit: bool,
     /// The ITSTATE it sets, if it sets one.
     pub(crate) sets_itstate: Option<u8>,
     /// The UNPREDICTABLE case it is wherever it stands.
@@ -125,6 +132,7 @@ impl Effects {
             memory: _,
             writes_memory: _,
             writes_pc: _,
+            stack_limit: _,
             sets_itstate: _,
             case,
             in_it_block,

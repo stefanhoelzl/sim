@@ -77,7 +77,7 @@ pub use costs::{CostClass, RefillTooLarge};
 use state::Exception;
 pub use state::{Armv8mState, ExecutionState, InvalidStateValue, Stop};
 #[cfg(feature = "testing")]
-pub use state::{Exception, StatusRegister, Syndrome};
+pub use state::{Exception, StackLimits, StatusRegister, Syndrome};
 pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 
 use sim::time::Cycles1;
