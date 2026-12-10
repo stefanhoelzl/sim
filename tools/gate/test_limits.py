@@ -38,14 +38,25 @@ class CurrentTest(unittest.TestCase):
                     self.assertIn("write it anew", detail)
                     self.assertIn("embench-crc32", detail)
 
-    def test_another_tool_cpu_or_elf_is_stale(self):
-        for part, name in (("tools", "rustc"), ("tools", "cpu"), ("tools", "valgrind"), ("elfs", "embench-ud")):
+    def test_another_tool_or_elf_is_stale(self):
+        for part, name in (("tools", "rustc"), ("tools", "libc"), ("tools", "valgrind"), ("elfs", "embench-ud")):
             other = copy.deepcopy(numbers())
             other[part][name] = "another"
             with self.subTest(name):
                 ok, detail = self.judge(other)
                 self.assertFalse(ok)
                 self.assertIn(name, detail)
+
+    def test_main_s_file_with_a_cpu_and_another_valgrind_is_stale(self):
+        """Guards: the file with `cpu` (written before it left the tools) taken as current under another valgrind."""
+        held = bench.text(numbers()).replace("[tools]\n", '[tools]\ncpu = "CPU A"\n')
+        other = copy.deepcopy(numbers())
+        other["tools"]["valgrind"] = "valgrind-3.23.0"
+        ok, detail = speed.judge(speed.numbers(lambda: held), other, numbers())
+        self.assertFalse(ok)
+        self.assertIn("valgrind", detail)
+        self.assertIn(speed.ANEW, detail)
+        self.assertTrue(speed.judge(speed.numbers(lambda: held), numbers(), numbers())[0])
 
     def test_an_unusable_file_fails(self):
         ok, detail = speed.judge("format 2, not 1", numbers(), numbers())

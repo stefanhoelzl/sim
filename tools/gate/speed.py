@@ -5,8 +5,8 @@ It fails where bench/numbers.toml isn't current: of these tools and ELFs, every 
 number within CURRENT_PERMILLE of the measured. Its line reports, and never fails on, the benchmarks whose window's
 instructions rise more than LIMIT_PERCENT over main's file (on main's own commit, over the parent's); the comparison is
 over the benchmarks both hold, and it counts the others as new. It ends with the approximate realtime factors
-(bench.realtime), which no verdict uses. On a host whose CPU model differs from the file's, the gate doesn't add it
-(host_skip)."""
+(bench.realtime), which no verdict uses. It runs on every host with the CPU flags bench.tools requires: under
+valgrind, each of them measures the same synthetic CPU."""
 import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -89,16 +89,6 @@ def numbers(source):
         return bench.parse(source())
     except NotUsable as e:
         return str(e)
-
-
-def host_skip(source=lambda: bench.tree_text(ROOT / bench.PATH), cpu=bench.cpu):
-    """The reason the speed check doesn't run on this host, or None: a CPU model, CPU(), other than the `cpu` of the
-    numbers file's text, SOURCE(). A file that can't be used gives none: the check runs and fails "write it anew"."""
-    try:
-        held = bench.parse(source())["tools"]["cpu"]
-    except NotUsable:
-        return None
-    return None if held == (here := cpu()) else f"other host ({here})"
 
 
 def check(ws, env=None):

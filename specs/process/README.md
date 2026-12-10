@@ -95,9 +95,9 @@ as a whole: the milestone read, one round, against the code, the [principles](..
 `FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
 design note. Why: a feature's design read sees only its own slice of the decisions that span the milestone.
 
-It ends when its last feature lands, its pull request's workflow passes, and a local `./x bench` against `main` has
-run. `/ship` merges it into `main` once the human approves that merge; when asking for it, the lead names the
-benchmarks that `./x bench`'s rises report.
+It ends when its last feature lands and its pull request's workflow passes. `/ship` merges it into `main` once the
+human approves that merge; when asking for it, the lead names the benchmarks whose rises the speed line of the
+workflow's summary reports.
 
 ## Measuring
 After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
@@ -108,9 +108,9 @@ A feature that measures its own cycles runs `./x bench-reference --simulator sim
 `./x bench` sees no speedup at equal instructions, and scales its approximate real-time factor from that measurement.
 
 ## The gate
-`./x gate --full` runs every check but the speed check on another CPU model. For each Cargo workspace (the root
-one and `hardware/fw/`, by its `[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests,
-the doctests, the unit tests once under `llvm-cov` with nextest (each test binary under the
+`./x gate --full` runs every check. For each Cargo workspace (the root one and `hardware/fw/`, by its
+`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, the unit tests
+once under `llvm-cov` with nextest (each test binary under the
 [watchdog](../architecture/testing.md#unit-tests)) at 100 % regions outside `coverage-exempt`, `cargo deny`, and
 `cargo machete`; where the workspace sets them, the benchmark tests
 (`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
@@ -123,10 +123,9 @@ first code it checks. `./x check` is the fast subset: formatting, clippy, and th
 `./x gate` and `./x check` without `--full` are scoped to the change: the paths that differ between the merge-base
 with `main` and the working tree, uncommitted edits and untracked files included. A check group, each workspace's
 checks (the speed check with the root workspace's) or the tool tests, runs unless every changed path is on its skip
-list in `tools/gate/scope.toml`; the link check and Vale always run. The speed check is skipped on a host whose CPU
-model differs from the `cpu` of `bench/numbers.toml`. A skipped check is a line `<name> skip 0 s  <reason>`, the
-summary's first lines name the base, and its last line counts the skipped checks. Without a ref `main`, every check
-runs but the speed check on another CPU model.
+list in `tools/gate/scope.toml`; the link check and Vale always run. A skipped check is a line
+`<name> skip 0 s  <reason>`, the summary's first lines name the base, and its last line counts the skipped checks.
+Without a ref `main`, every check runs.
 
 ## Public API
 Public API is everything users of the framework use: CLI options, GDB features, file formats, and whatever a
@@ -156,7 +155,8 @@ The human accepted these risks:
 - A skipped read, a weakened test outside the oracle tests, or an edited oracle test the diff read misses is not
   detected by a machine.
 - Nothing stops a `git push` to `main` until `/ship-init` sets the branch ruleset.
-- The speed check's numbers depend on the CPU model, so only one machine writes `bench/numbers.toml` and passes the check.
+- The speed check measures valgrind's synthetic CPU: a host without the CPU flags that `bench.tools()` requires
+  fails it, and a valgrind with another synthetic CPU needs the file written anew.
 - One read per design and per diff can miss what a second round would find; the gate and the oracles are the
   backstop.
 - The tools have almost no tests; a tool bug that fails loudly shows the next time the tool runs.

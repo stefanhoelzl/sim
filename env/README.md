@@ -50,8 +50,9 @@ documents (`sources/`, read-only at `/sources`). Every worktree shares it.
   are missing or whose key changed (the machine, the measuring code, the simulator, the ELF); the file is committed.
 - `./x bench` and the gate's speed check run the benchmarks under the host's valgrind (callgrind);
   `./x bench-reference` counts with it too before it measures sim. Nothing pins it; `bench/numbers.toml` records its
-  version, the Rust compiler's, the CPU model, and the C library, and a different one fails the speed check with "write
-  it anew" (`./x bench --write`).
+  version, the Rust compiler's, and the C library, and a different one fails the speed check with "write it anew"
+  (`./x bench --write`). The CPU model doesn't count: valgrind gives the measured program a synthetic CPU on every
+  host with the CPU flags `bench.tools()` requires (`HOST_FLAGS`), and a host without one fails in one line.
 
 ## Container
 - Mounts: only the repository, the caches, and the toolchains. No home directory, SSH, credentials, or other projects.

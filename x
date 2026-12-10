@@ -8,10 +8,9 @@
   ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
   ./x cargo ARGS...                    native cargo
   ./x check [--full]                   fmt, clippy, and the unit tests of every Cargo workspace; seconds
-  ./x gate [--full]                    every check a tree must pass to land; target/gate-summary.txt; both skip the
+  ./x gate [--full]                    every check a tree must pass to land; target/gate-summary.txt; skips the
                                        checks the change against the merge-base with main can't reach
-                                       (tools/gate/scope.toml), and the speed check on another CPU; --full: only
-                                       the speed check on another CPU
+                                       (tools/gate/scope.toml); --full: every check
   ./x bench [REF] [--write]            sim's deterministic numbers (tools/bench/bench.py): under callgrind, per
                                        benchmark, the window's host instructions of generated code and Rust, beside
                                        REF's bench/numbers.toml (the tree's without REF), and an approximate realtime

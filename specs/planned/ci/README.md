@@ -27,17 +27,16 @@ Done when:
   SIGINT, SIGTERM, or SIGHUP; from a terminal, `x` execs it;
 - `./x gate` and `./x check` skip a check when the change against the merge-base with `main` can't reach it, and
   `./x gate --full` runs every check;
-- the speed check runs on the machine that wrote `bench/numbers.toml` and is skipped, said in the summary, on a host
-  with another CPU model;
-- a GitHub Actions workflow runs `./x gate --full` on every pull request, on every push to `main`, and on demand,
-  and uploads the summary and the logs;
+- the speed check runs on every host with the CPU flags `bench.tools()` requires, whatever its CPU model;
+- a GitHub Actions workflow runs `./x gate --full`, the speed check included, on every pull request, on every push to
+  `main`, and on demand, and uploads the summary and the logs;
 - the process, `AGENTS.md`, `env/README.md`, the tooling guidelines, the testing guidelines, and the reviewer's
   agent file describe this state;
 - `/ship-init` has set up `.ship/` from the workflow, its local gate `./x gate`, and the milestone's own pull request
   passes the workflow.
 
 Out of scope: hosts other than x86-64 Linux (ideas.md, `CI-requirements`); the branch ruleset and the required checks,
-which `/ship-init` sets up; the speed check on a hosted runner; `./x mutants`, `./x bench-reference`, `./x hw`,
+which `/ship-init` sets up; `./x mutants`, `./x bench-reference`, `./x hw`,
 `./x corpus`, and `./x vectors` in CI; the containers' CPU and memory settings (`env_command`, `x:128`).
 
 ## Concepts
@@ -60,9 +59,9 @@ which `/ship-init` sets up; the speed check on a hosted runner; `./x mutants`, `
   root crates it depends on by path, `hardware/fw/Cargo.toml:108`, `:110`), the speed check with the root
   workspace's, and the tool tests. The link check and Vale run on every change, on the whole tree.
 - **Full gate:** `./x gate --full`, every check on everything, as `./x gate` today.
-- **Foreign host:** a host whose CPU model differs from the `cpu` of `bench/numbers.toml`'s `[tools]`. Another
-  `rustc`, valgrind, or C library on the machine with that CPU still fails the check with "write it anew", as today
-  (`tools/gate/speed.py:57-58`).
+- **Synthetic CPU:** the CPU valgrind shows the measured program in place of the host's; valgrind 3.22.0 gives every
+  host with the CPU flags `bench.tools()` requires the same one, so the counts don't depend on the CPU model. Another
+  `rustc`, valgrind, or C library still fails the check with "write it anew" (`tools/gate/speed.py`, `judge`).
 
 ## Features
 Proposed; each design note may split or merge them.
@@ -73,6 +72,7 @@ Proposed; each design note may split or merge them.
 | 2 | [The scoped gate](scoped-gate.md): `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | done |
 | 3 | [The workflow](workflow.md): `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | done: its runs on `ci` (below) |
 | 4 | [The slow unit tests under a target with margin](cheaper-vector-tests.md): the first CI run aborted five `sim-vectors` tests at the watchdog's 300 ms under coverage; every crate's tests at 150 ms or more of run 1 get under a measured target, the limit stays (the human, 2026-12-10) | 4a: done; 4b ([the generator](cheaper-generator.md)): done, 4 tests over 200 ms left to 4c; `./x gate` pass 345 s at 55764f027; 4c ([the redesign](generator-redesign.md)): done, every `sim-vectors` test at most 150 ms on the runner |
+| 5 | [The speed check in CI](speed-in-ci.md): callgrind's counts are the same on every x86-64 host with AVX2, so the `cpu` key and the host skip go, and the workflow installs valgrind (the human, 2026-12-10) | done, its CI run with the milestone's pull request |
 
 The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Feature 4
 comes from feature 3's first run; the workflow's test runs wait for it. Each
@@ -112,8 +112,9 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
   and what the tool tests read (every workspace manifest, `bench/firmware/*/expected.txt`,
   `bench/reference/reference.json`). `./x mutants` keeps its own diff: it needs a patch against its `--base`, not
   the paths of a change (design read).
-- The speed check reads the host's CPU model before it builds or runs anything, so a foreign host needs no valgrind.
-- The summary names each skipped check with its reason, as for the speed check's "skipped: other host".
+- The speed check read the host's CPU model before it built or ran anything, so a foreign host needed no valgrind;
+  feature 5 deleted that skip ([speed-in-ci.md](speed-in-ci.md)).
+- The summary names each skipped check with its reason.
 
 ### Feature 3: the workflow and the process
 - One gate workflow on `ubuntu-24.04` beside `.github/workflows/ssh-runner-ubuntu.yml`, with its setup steps
@@ -165,15 +166,17 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 - One pull request per milestone, through `/ship`. Why: the milestone is the unit that reaches `main`.
 - Hosted `ubuntu-24.04`, x86-64 Linux only. Why: free for a public repository, clean on each run; the other hosts
   stay parked.
-- The speed check stays local, skipped on a foreign host without a CI flag. Why: callgrind passes the host's CPUID
-  through, so glibc's dispatch and the feature detection take other paths on another CPU.
+- The speed check runs in CI, inside the one gate job, no parallel job (the human, 2026-12-10). Why: under valgrind
+  glibc and Rust's feature detection see valgrind's synthetic CPU, and all 55 benchmarks gave identical counts on four
+  hosts of three CPU models ([speed-in-ci.md](speed-in-ci.md)); it costs 27 s to 30 s and apt's valgrind 20 s to
+  40 s.
 - Tools install on first use, through one module per tool; `./x tools` goes. Why: a machine fetches only what its
   commands need, and CI needs no install step.
 - `x` dispatches to stage modules, and stage modules call tool modules. Why: one place per tool and per command.
 - The systemd scope goes; only a process-group kill on signals replaces it, with no priority, job share, or memory
   cap. Why: the human's choice for simplicity; the group kill keeps `AGENTS.md` rule 7 (milestone read).
-- A milestone ends with its pull request's workflow green and a local `./x bench` against `main` for the speed line.
-  Why: the workflow skips the speed check (the human, milestone read).
+- A milestone ends with its pull request's workflow green and the human's approval; the speed line comes from the
+  workflow's summary, with no local `./x bench` (the human, 2026-12-10). Why: the workflow runs the speed check.
 - `/ship-init` runs after feature 3, before the milestone's pull request, with `./x gate` as its local gate. Why: it
   reads the workflow, and its gates must not repeat the gate's checks.
 - Scoping by whole checks with skip lists, no crate graph; the docs checks always. Why: the measurement, crate-level
