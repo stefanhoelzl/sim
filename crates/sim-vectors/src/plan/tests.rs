@@ -1074,7 +1074,8 @@ fn a_base_has_its_columns_offset_and_crossing_and_an_index_its_value() {
         let f = p.fields_of(case.insn.word());
         let (n, m) = (f.get("Rn") as usize, f.get("Rm") as usize);
         // A load of the pc has its address aligned (a_load_of_the_pc_is_from_an_aligned_address).
-        if n >= 13 || n == m || m >= 13 || f.get("Rt") == 15 {
+        let sp_or_pc = |r: usize| r == 13 || r == 15;
+        if sp_or_pc(n) || n == m || sp_or_pc(m) || f.get("Rt") == 15 {
             continue;
         }
         let level = |c: Column| level_of(&p, &row, c).expect("the row has a level of the column");
@@ -2183,11 +2184,11 @@ mod stack {
         ldrex_t1 = ("LDREX T1", 21),
         ldrexb_t1 = ("LDREXB T1", 12),
         ldrexh_t1 = ("LDREXH T1", 12),
-        ldrt_t1 = ("LDRT T1", 14),
-        ldrbt_t1 = ("LDRBT T1", 18),
-        ldrht_t1 = ("LDRHT T1", 18),
-        ldrsbt_t1 = ("LDRSBT T1", 18),
-        ldrsht_t1 = ("LDRSHT T1", 18),
+        ldrt_t1 = ("LDRT T1", 13),
+        ldrbt_t1 = ("LDRBT T1", 13),
+        ldrht_t1 = ("LDRHT T1", 13),
+        ldrsbt_t1 = ("LDRSBT T1", 13),
+        ldrsht_t1 = ("LDRSHT T1", 13),
         ldr_immediate_t1 = ("LDR (immediate) T1", 0),
         ldr_immediate_t3 = ("LDR (immediate) T3", 13),
         ldr_immediate_t4 = ("LDR (immediate) T4", 23),

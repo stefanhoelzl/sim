@@ -3,8 +3,8 @@
 
 use crate::Error;
 use crate::debug::{
-    C_DEBUGEN, C_MASKINTS, C_STEP, DBGKEY, DHCSR, Debug, ICSR, Image, S_HALT, S_LOCKUP, S_REGRDY,
-    S_SLEEP, TIMEOUT, reg,
+    C_DEBUGEN, C_MASKINTS, C_STEP, DBGKEY, DHCSR, Debug, ICSR, Image, S_HALT, S_LOCKUP, S_SLEEP,
+    TIMEOUT, reg,
 };
 use crate::wall::Deadline;
 use fw_host::hardware_test::swd::Target;
@@ -12,11 +12,24 @@ use sim_vectors_format::{Block, Exception, Final, Input, Insn, Outcome, changed_
 use std::time::Duration;
 use vectors_protocol::{Body, Clock, Fault, Mode, Record, decode, header, map, msg};
 
-/// What the host saw of a halting run on the careful path: the bytes under SP the collect's frame covers.
+/// What the host saw of a halting run: on the careful path the bytes under SP the collect's frame covers, and MSPLIM and
+/// PSPLIM after the step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Seen {
     /// The first address and the 0x24 bytes from it.
     pub(crate) frame: Option<(u32, Vec<u8>)>,
+    /// MSPLIM and PSPLIM after the step; none of a run the debugger didn't step.
+    pub(crate) limits: Option<(u32, u32)>,
+}
+
+/// The debugger's part of a halting run besides its record: whether it reads SP and the bytes under it (the careful
+/// path), and MSPLIM and PSPLIM, which it writes before the step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// The careful path.
+    pub(crate) careful: bool,
+    /// MSPLIM and PSPLIM.
+    pub(crate) limits: (u32, u32),
 }
 
 /// One run's result, before it is an outcome.
@@ -150,21 +163,21 @@ impl<'t, T: Target> Board<'t, T> {
         }
     }
 
-    /// Runs `records` on `mode` with `options` ([`vectors_protocol::BKPT_IN_HARDFAULT`]); `careful` the records whose
-    /// halting run reads SP and the bytes under it. One result per record, in order.
+    /// Runs `records` on `mode` with `options` ([`vectors_protocol::BKPT_IN_HARDFAULT`]); `steps` the debugger's part of
+    /// each record's halting run. One result per record, in order.
     pub(crate) fn batch(
         &mut self,
         records: &[Record],
         mode: Mode,
         options: u32,
-        careful: &[bool],
+        steps: &[Step],
     ) -> Result<Vec<Got>, Error> {
         let mut got = Vec::with_capacity(records.len());
         let mut start = 0;
         while start < records.len() {
             let end = (start + batch_size(mode)).min(records.len());
             let part = &records[start..end];
-            let (done, lost) = self.one_batch(part, mode, options, &careful[start..end])?;
+            let (done, lost) = self.one_batch(part, mode, options, &steps[start..end])?;
             let Some((at, g)) = lost else {
                 got.extend(done);
                 start = end;
@@ -173,7 +186,7 @@ impl<'t, T: Target> Board<'t, T> {
             // The records of a batch that lost a run are lost with it: those before the run again, then on after it.
             self.reset_load()?;
             if at > 0 {
-                got.extend(self.batch(&part[..at], mode, options, &careful[start..start + at])?);
+                got.extend(self.batch(&part[..at], mode, options, &steps[start..start + at])?);
             }
             got.push(g);
             start += at + 1;
@@ -187,7 +200,7 @@ impl<'t, T: Target> Board<'t, T> {
         records: &[Record],
         mode: Mode,
         options: u32,
-        careful: &[bool],
+        steps: &[Step],
     ) -> Result<Partial, Error> {
         self.counts.batches += 1;
         let words: Vec<u32> = records.iter().flat_map(Record::to_words).collect();
@@ -211,7 +224,7 @@ impl<'t, T: Target> Board<'t, T> {
         self.d.reg_write(reg::PC, self.image.thread_entry)?;
         self.d.reg_write(reg::XPSR, 1 << 24)?;
         if mode == Mode::Halting {
-            return self.halting(records, careful);
+            return self.halting(records, steps);
         }
         // Halting debug off: the runner steps or escalates each run alone; the host polls the header.
         self.d.w32(DHCSR, DBGKEY)?;
@@ -247,7 +260,7 @@ impl<'t, T: Target> Board<'t, T> {
 
     /// The halting batch: each run at its BKPT, stepped, and collected by the NMI. A run after which the runner doesn't
     /// halt again (the core locked up, as when the NMI can't stack under `FAULTMASK`) is lost, with those before it.
-    fn halting(&mut self, records: &[Record], careful: &[bool]) -> Result<Partial, Error> {
+    fn halting(&mut self, records: &[Record], steps: &[Step]) -> Result<Partial, Error> {
         self.d.w32(DHCSR, DBGKEY | C_DEBUGEN | C_MASKINTS)?;
         let mut seen = vec![Seen::default(); records.len()];
         let mut last = 0;
@@ -266,7 +279,7 @@ impl<'t, T: Target> Board<'t, T> {
                     let r = records
                         .get(i)
                         .ok_or_else(|| Error::Board(format!("no record {i}")))?;
-                    seen[i] = self.step(r, careful.get(i).copied().unwrap_or(false))?;
+                    seen[i] = self.step(r, steps.get(i).copied().unwrap_or_default())?;
                 }
                 msg::DONE => return Ok((self.outcomes(records, msg::arg(m), &seen)?, None)),
                 _ => return Err(Error::Board(format!("runner message {m:#010x}"))),
@@ -275,8 +288,9 @@ impl<'t, T: Target> Board<'t, T> {
     }
 
     /// The debugger's part of a halting run, the core at the BKPT on the case's pc: the instruction, the xPSR where
-    /// `ITSTATE` isn't 0, the step, SP and the bytes under it on the careful path, the NMI, the resume.
-    fn step(&mut self, r: &Record, careful: bool) -> Result<Seen, Error> {
+    /// `ITSTATE` isn't 0, MSPLIM and PSPLIM, the step, SP and the bytes under it on the careful path, MSPLIM and PSPLIM
+    /// read and set to 0, so that the NMI stacks, the NMI, the resume.
+    fn step(&mut self, r: &Record, step: Step) -> Result<Seen, Error> {
         self.counts.steps += 1;
         let pc = r.regs[15];
         let bytes = r.insn.to_le_bytes();
@@ -284,16 +298,17 @@ impl<'t, T: Target> Board<'t, T> {
         if r.xpsr & 0x0600_FC00 != 0 {
             self.d.reg_write(reg::XPSR, r.xpsr)?;
         }
+        // The limits are 0 at the BKPT: after a reset, and since each step, the runner's NMI, and its fault entry clear
+        // them; a case's other than 0 is written.
+        if step.limits != (0, 0) {
+            self.d.reg_write(reg::MSPLIM, step.limits.0)?;
+            self.d.reg_write(reg::PSPLIM, step.limits.1)?;
+        }
         self.d
             .w32(DHCSR, DBGKEY | C_DEBUGEN | C_STEP | C_MASKINTS)?;
         let mut seen = Seen::default();
-        if careful {
-            let (sp, dhcsr) = self.d.reg_read(reg::SP)?;
-            if dhcsr & S_HALT == 0 || dhcsr & S_REGRDY == 0 {
-                return Err(Error::Board(format!(
-                    "the step didn't halt: DHCSR {dhcsr:#010x}"
-                )));
-            }
+        if step.careful {
+            let sp = self.halted_read(reg::SP)?;
             if (layout::DATA + 0x24..=layout::STACK_TOP).contains(&sp) {
                 let w = self.d.words(sp - 0x24, 9)?;
                 seen.frame = Some((sp - 0x24, w.iter().flat_map(|x| x.to_le_bytes()).collect()));
@@ -302,13 +317,29 @@ impl<'t, T: Target> Board<'t, T> {
                 self.d.write_words(self.image.launch + 108, &[1, sp])?;
                 self.d.reg_write(reg::SP, self.image.scratch_top)?;
             }
-            // A case that raised a stack limit: the NMI must stack (the limits aren't in the outcome).
+        }
+        let msplim = self.halted_read(reg::MSPLIM)?;
+        let limits = (msplim, self.halted_read(reg::PSPLIM)?);
+        seen.limits = Some(limits);
+        // The NMI must stack, whatever limit the case set or wrote: both 0.
+        if limits != (0, 0) {
             self.d.reg_write(reg::MSPLIM, 0)?;
             self.d.reg_write(reg::PSPLIM, 0)?;
         }
         self.d.w32(ICSR, 1 << 31)?;
         self.d.w32(DHCSR, DBGKEY | C_DEBUGEN | C_MASKINTS)?;
         Ok(seen)
+    }
+
+    /// The core register `sel` after the step: an error where the core isn't halted.
+    fn halted_read(&mut self, sel: u32) -> Result<u32, Error> {
+        let (v, dhcsr) = self.d.reg_read(sel)?;
+        if dhcsr & S_HALT == 0 {
+            return Err(Error::Board(format!(
+                "the step didn't halt: DHCSR {dhcsr:#010x}"
+            )));
+        }
+        Ok(v)
     }
 
     /// The `n` outcome words, one result per record.
@@ -412,7 +443,8 @@ pub fn classify(f: &Fault, insn: Insn) -> Result<Exception, String> {
     }
 }
 
-/// The outcome of `input` with `masks` from the runner's record `o` and what the host `seen`.
+/// The outcome of `input` with `masks` from the runner's record `o` and what the host `seen`: MSPLIM and PSPLIM the
+/// debugger read after its step, else the input's, which a run it didn't step leaves.
 ///
 /// # Errors
 /// A fault of no known kind, a redo (the caller runs it again), or a completion with fewer values than its mask names.
@@ -447,6 +479,7 @@ pub(crate) fn outcome(
     let mut after: Vec<Block> = state.mem.clone();
     apply_writes(&mut after, bytes, seen, frame);
     let extra = v[19];
+    let (msplim, psplim) = seen.limits.unwrap_or((state.msplim, state.psplim));
     let mut regs = [0; 16];
     regs.copy_from_slice(&v[..16]);
     Ok(Outcome::Final(Box::new(Final {
@@ -458,6 +491,8 @@ pub(crate) fn outcome(
         faultmask: extra >> 16 & 1,
         basepri: extra >> 24,
         control: extra & 3,
+        msplim,
+        psplim,
         writes: changed_runs(&state.mem, &after),
     })))
 }

@@ -5,12 +5,14 @@
 
 use std::collections::BTreeSet;
 
+use sim_isa_armv8m::__private::Verdict;
+
 use crate::cases::{Left, Position, foreign, stands_by, unpredictable_by, verdict_at};
 use crate::format::{Exclusive, Insn};
 use crate::inputs::Rows;
 use crate::plan::case::MIDDLE;
 use crate::plan::typed::at;
-use crate::plan::{Plan, Prepared, Row};
+use crate::plan::{Forbidden, Plan, Prepared, Row};
 
 /// The rows past the plan of `instruction`'s `encoding`, with their cases.
 fn past(instruction: &str, encoding: &str) -> Vec<(Row, Prepared)> {
@@ -457,4 +459,36 @@ fn each_case_only_an_it_block_makes_has_its_name() {
     assert_eq!(case_name(U::PcWriteInItBlock), Some("pc-write"));
     assert_eq!(case_name(U::NestedIt), Some("nested-it"));
     assert_eq!(case_name(U::Encoding), None);
+}
+
+/// Where the hint asks (PLD, PLDW (register) T1, the case Preload), a class of an UNPREDICTABLE field has a row of the
+/// case where its first row hasn't, after the other rows: a PLDW of Rm 15, which executes, beside the PLD's row, which
+/// raises; another encoding has its one row per class.
+#[test]
+fn a_hinted_class_has_a_row_of_each_case() {
+    let p = Forbidden::of(&Plan::new(at("PLD, PLDW (register)", "T1")));
+    let rows = p.forbidden_rows(0);
+    let named = |name: &str| rows.iter().find(|r| r.name == name);
+    let row = named("unpredictable-Rm-pc-preload").expect("a PLDW of Rm 15");
+    let word = row.word.word();
+    assert_eq!(
+        (word >> 21 & 1, word & 0xF),
+        (1, 15),
+        "{word:08x}: W 1, Rm 15"
+    );
+    assert_ne!(word >> 16 & 0xF, 13, "{word:08x}: Rn not SP");
+    assert_eq!(
+        verdict_at(row.word, Position::Outside),
+        Verdict::Unpredictable(sim_isa_armv8m::Unpredictable::Preload)
+    );
+    assert!(named("unpredictable-Rm-pc").is_some());
+    let last = rows.iter().rposition(|r| !r.name.ends_with("-it"));
+    let first_case = rows.iter().position(|r| r.name.ends_with("-preload"));
+    assert!(first_case.is_some() && last >= first_case);
+    let other = Forbidden::of(&Plan::new(at("LDM, LDMIA, LDMFD", "T2"))).forbidden_rows(0);
+    assert!(
+        other
+            .iter()
+            .all(|r| !r.name.contains("-encoding") && !r.name.contains("-baseinlist"))
+    );
 }

@@ -575,6 +575,18 @@ T4 it-run-4|1 1|xpsr=9d056400 w=20019a59:fdffffff
 T4 it-skip-4|0 1|xpsr=3d046c00
 T4 it-undefined-run-1|0 0|!undef_instr
 T4 it-undefined-skip-1|0 1|xpsr=e10d0000
+T4 limit-at-msp|0 1|r13=2001b8a4 msp=2001b8a4 w=2001b840:fdffffff
+T4 limit-at-psp|0 1|r13=2001b9e8 psp=2001b9e8 w=2001b984:fdffffff
+T4 limit-at-same|0 1|r13=2001b8a4 psp=2001b8a4 w=2001b840:fdffffff
+T4 limit-above-msp|0 0|!stack_overflow
+T4 limit-above-psp|0 0|!stack_overflow
+T4 limit-above-same|0 0|!stack_overflow
+T4 limit-between-msp|0 1|r13=2001b8a4 msp=2001b8a4 w=2001b840:fdffffff
+T4 limit-between-psp|0 1|r13=2001b9e8 psp=2001b9e8 w=2001b984:fdffffff
+T4 limit-between-same|0 1|r13=2001b8a4 psp=2001b8a4 w=2001b840:fdffffff
+T4 limit-both-msp|0 0|!stack_overflow
+T4 limit-both-psp|0 0|!stack_overflow
+T4 limit-both-same|0 0|!stack_overflow
 T4 unpredictable-Rt-pc|0 0|!undef_instr
 T4 unpredictable-Rt-pc-it|0 0|xpsr=e1000000
 T4 unpredictable-Rt-sameRn|0 1|w=20019a59:599a0120

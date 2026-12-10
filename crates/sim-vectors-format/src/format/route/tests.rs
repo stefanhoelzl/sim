@@ -7,20 +7,34 @@ use core::fmt::Write as _;
 use super::*;
 use crate::InputFile;
 
+/// The keys of the special registers, in the order of a line's `special` numbers.
+const SPECIAL: [&str; 7] = [
+    "xpsr",
+    "msp",
+    "psp",
+    "primask",
+    "faultmask",
+    "basepri",
+    "control",
+];
+
 /// An input file of `lines`: an id, an instruction, the special registers, and the monitor each.
 fn inputs(lines: &[(&str, &str, &str, &str)]) -> InputFile {
     let mut text = String::from("I|TEST|armv8m.main+dsp\n");
     for (id, insn, special, monitor) in lines {
-        let control = special.split(' ').nth(6).unwrap_or("0");
-        let sp = if u32::from_str_radix(control, 16).expect("the control field is hex") & 2 != 0 {
-            "2001b984"
-        } else {
-            "2001b840"
-        };
-        let _ = writeln!(
-            text,
-            "{id}|{insn}|1 2 3 4 5 6 7 8 9 a b c d {sp} e 20008000|{special}|w0|{monitor}"
-        );
+        let (encoding, row) = id.split_once(' ').expect("an id is an encoding and a row");
+        let _ = write!(text, "enc={encoding},i={row},insn={insn}");
+        for r in 0..13 {
+            let _ = write!(text, ",r{r}={:x}", r + 1);
+        }
+        let _ = write!(text, ",r14=e,r15=20008000");
+        for (k, v) in SPECIAL.iter().zip(special.split(' ')) {
+            let _ = write!(text, ",{k}={v}");
+        }
+        if !monitor.is_empty() {
+            let _ = write!(text, ",mon={monitor}");
+        }
+        text.push('\n');
     }
     InputFile::parse(&text).expect("the inputs parse")
 }
@@ -164,4 +178,17 @@ fn an_access_from_the_stack_window_takes_the_debuggers_step() {
         let input = with_register(insn, (r, value));
         assert_eq!(route(&input), mode, "{insn} r{r} {value:x}");
     }
+}
+
+/// A case with a limit other than 0 takes the debugger's step: the `DebugMonitor` step's frame would be stacked against
+/// the limit. Both limits 0, the `DebugMonitor` step's.
+#[test]
+fn a_limit_other_than_0_takes_the_debuggers_step() {
+    let mut input = with_register("3001", (1, 0));
+    assert_eq!(route(&input), Mode::Monitor);
+    input.state.msplim = 0x2001_B000;
+    assert_eq!(route(&input), Mode::Halting);
+    input.state.msplim = 0;
+    input.state.psplim = 8;
+    assert_eq!(route(&input), Mode::Halting);
 }

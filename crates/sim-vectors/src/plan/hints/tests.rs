@@ -155,3 +155,13 @@ fn writes_take_effect_only_of_a_value_and_its_register() {
     add.hint = &OF_ADD;
     assert_eq!(add.state_triples(), []);
 }
+
+/// A hint takes its UNPREDICTABLE cases, built at run time as [`HINTS`] at compile time; PLD, PLDW (register) T1 names
+/// Preload, another encoding none.
+#[test]
+fn a_hint_takes_its_unpredictable_cases() {
+    let hint = h("X", "T9").cases(&[(Unpredictable::Preload, "preload")]);
+    assert_eq!(hint.cases, [(Unpredictable::Preload, "preload")]);
+    assert_eq!(of("PLD, PLDW (register)", "T1").cases, hint.cases);
+    assert_eq!(of("PLD, PLDW (immediate)", "T1").cases, []);
+}

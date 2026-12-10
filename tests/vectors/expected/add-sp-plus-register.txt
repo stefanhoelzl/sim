@@ -61,6 +61,18 @@ T1 it-run-3|1 0|r14=2002b983 xpsr=89062c00
 T1 it-skip-3|0 0|xpsr=19074400
 T1 it-run-4|1 1|r13=40037080 xpsr=2d058800 msp=40037080
 T1 it-skip-4|0 1|xpsr=3d049000
+T1 limit-at-msp|0 1|r13=40037080 msp=40037080
+T1 limit-at-psp|0 1|r13=40037308 psp=40037308
+T1 limit-at-same|0 1|r13=40037080 psp=40037080
+T1 limit-above-msp|0 0|!stack_overflow
+T1 limit-above-psp|0 0|!stack_overflow
+T1 limit-above-same|0 0|!stack_overflow
+T1 limit-between-msp|0 1|r13=40037080 msp=40037080
+T1 limit-between-psp|0 1|r13=40037308 psp=40037308
+T1 limit-between-same|0 1|r13=40037080 psp=40037080
+T1 limit-both-msp|0 0|!stack_overflow
+T1 limit-both-psp|0 0|!stack_overflow
+T1 limit-both-same|0 0|!stack_overflow
 T1 it-pc-write-run-2|0 0|!undef_instr
 T1 it-pc-write-skip-2|0 0|!undef_instr
 T2 000|0 0|
@@ -127,6 +139,18 @@ T2 it-run-3|1 0|r13=2002b984 xpsr=b9063400 psp=2002b984
 T2 it-skip-3|0 0|xpsr=a9074400
 T2 it-run-4|1 1|r13=20013840 xpsr=dd058800 msp=20013840
 T2 it-skip-4|0 1|xpsr=4d049400
+T2 limit-at-msp|1 0|r13=a001b840 msp=a001b840
+T2 limit-at-psp|1 0|r13=a001b984 psp=a001b984
+T2 limit-at-same|1 0|r13=a001b840 psp=a001b840
+T2 limit-above-msp|0 0|!stack_overflow
+T2 limit-above-psp|0 0|!stack_overflow
+T2 limit-above-same|0 0|!stack_overflow
+T2 limit-between-msp|1 0|r13=a001b840 msp=a001b840
+T2 limit-between-psp|1 0|r13=a001b984 psp=a001b984
+T2 limit-between-same|1 0|r13=a001b840 psp=a001b840
+T2 limit-both-msp|0 0|!stack_overflow
+T2 limit-both-psp|0 0|!stack_overflow
+T2 limit-both-same|0 0|!stack_overflow
 T3 000|0 0|r0=2001b840
 T3 001|1 0|r8=2001b985 xpsr=1010000
 T3 002|0 1|r14=a001b83f
@@ -393,6 +417,18 @@ T3 it-run-3|1 0|r0=2401b784 xpsr=c9063400
 T3 it-skip-3|0 0|xpsr=39074c00
 T3 it-run-4|1 1|r0=2001b83f xpsr=ad058c00
 T3 it-skip-4|0 1|xpsr=bd049400
+T3 limit-at-msp|1 1|r13=a001b840 msp=a001b840
+T3 limit-at-psp|1 1|r13=a001b984 psp=a001b984
+T3 limit-at-same|1 1|r13=a001b840 psp=a001b840
+T3 limit-above-msp|0 0|!stack_overflow
+T3 limit-above-psp|0 0|!stack_overflow
+T3 limit-above-same|0 0|!stack_overflow
+T3 limit-between-msp|1 1|r13=a001b840 msp=a001b840
+T3 limit-between-psp|1 1|r13=a001b984 psp=a001b984
+T3 limit-between-same|1 1|r13=a001b840 psp=a001b840
+T3 limit-both-msp|0 0|!stack_overflow
+T3 limit-both-psp|0 0|!stack_overflow
+T3 limit-both-same|0 0|!stack_overflow
 T3 unpredictable-Rd-pc|0 0|!undef_instr
 T3 unpredictable-Rd-pc-it|0 0|xpsr=91000000
 T3 unpredictable-sr_type-0/31|0 0|!undef_instr

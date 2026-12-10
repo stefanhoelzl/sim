@@ -1,10 +1,11 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every case of
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
-//! instruction and gives that outcome; a line `-<reason>` has none and is skipped. One test per class and encoding on
-//! the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file), each instruction a block of its own;
-//! each test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON files
-//! this feature doesn't run are listed with their reasons, and tests check that every file is run or skipped and that
-//! every encoding of a class has its test. Unit tests, counted for coverage.
+//! instruction and gives that outcome; a line `-<reason>` has none and is skipped, and so is a line whose outcome is
+//! `!stack_overflow`, which the derived exceptions build (the exceptions milestone's feature 5). One test per class and
+//! encoding on the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file), each instruction a block of
+//! its own; each test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON
+//! files this feature doesn't run are listed with their reasons, and tests check that every file is run or skipped and
+//! that every encoding of a class has its test. Unit tests, counted for coverage.
 //!
 //! A test's vectors share one memory and one translator, flushed before a vector whose pc it holds a block at, so that
 //! no block of an earlier vector runs in its place. Before a vector runs, only the regions that differ from the last
@@ -17,8 +18,8 @@
 //! 64K`, read-only, since code runs only from read-only regions, the data window `0x2001_8000 + 12K` and the stack
 //! window `0x2001_B000 + 8K`, read-write, the rest unmapped. A JSON file of format 2 keeps the AN505 map its generator
 //! had: RAM `0x1000_0000..0x1040_0000`, read-write but the code window `0x1010_0000 + 128K`, read-only. Thread mode; a
-//! case of the inputs sets CONTROL, PRIMASK, FAULTMASK (those its expected line holds with), BASEPRI, and both stack
-//! pointers and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
+//! case of the inputs sets CONTROL, PRIMASK, FAULTMASK (those its expected line holds with), BASEPRI, both stack
+//! pointers, and their limits, and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
 //! them 0. The board runs with TZEN 0, so the PE is Non-secure; an `_NS` register of MRS and MSR, which the decoder
 //! rejects, is among the rows of UNPREDICTABLE words, as every forbidden value of a field
 //! (specs/planned/hw-oracle/item4.md). A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
@@ -62,7 +63,7 @@ const AN505_CODE: u32 = 0x1010_0000;
 const AN505_CODE_END: u32 = AN505_CODE + 0x2_0000;
 
 /// The JSON files of `tests/vectors/thumb/` this feature doesn't run, with the reason.
-const SKIPPED: [(&str, &str); 14] = [
+const SKIPPED: [(&str, &str); 13] = [
     ("fp_arith.json", FPU),
     ("fp_cmp.json", FPU),
     ("fp_context.json", FPU),
@@ -76,10 +77,6 @@ const SKIPPED: [(&str, &str); 14] = [
     ("fp_rint.json", FPU),
     ("fp_sqrt.json", FPU),
     ("fp_v8.json", FPU),
-    (
-        "stkof.json",
-        "the stack limits are stored, not checked: the check raises an exception, which waits for the exception model",
-    ),
 ];
 const FPU: &str = "the FPU comes with its own feature; without it, these instructions raise NOCP";
 
@@ -399,7 +396,7 @@ struct Initial {
     exclusive: Option<serde_json::Value>,
 }
 
-/// The special registers and both stack pointers of a case of the inputs.
+/// The special registers, both stack pointers, and their limits of a case of the inputs.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 struct Special {
     msp: u32,
@@ -408,6 +405,8 @@ struct Special {
     faultmask: u32,
     basepri: u32,
     control: u32,
+    msplim: u32,
+    psplim: u32,
 }
 
 /// CONTROL.SPSEL: the process stack is R13 in Thread mode.
@@ -453,25 +452,19 @@ fn exception_name(e: &format::Exception) -> serde_json::Value {
 /// line's masks, and its outcome.
 fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
     let s = input.state.with_masks(e.masks);
-    let special = |msp, psp, primask, faultmask, basepri, control| Special {
-        msp,
-        psp,
-        primask,
-        faultmask,
-        basepri,
-        control,
-    };
     let initial = Initial {
         regs: s.regs,
         xpsr: s.xpsr,
-        special: Some(special(
-            s.msp,
-            s.psp,
-            s.primask,
-            s.faultmask,
-            s.basepri,
-            s.control,
-        )),
+        special: Some(Special {
+            msp: s.msp,
+            psp: s.psp,
+            primask: s.primask,
+            faultmask: s.faultmask,
+            basepri: s.basepri,
+            control: s.control,
+            msplim: s.msplim,
+            psplim: s.psplim,
+        }),
         mem: Vec::new(),
         exclusive: s
             .exclusive
@@ -482,14 +475,16 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
         format::Outcome::Final(end) => Outcome::Final(Final {
             regs: end.regs,
             xpsr: end.xpsr,
-            special: Some(special(
-                end.msp,
-                end.psp,
-                end.primask,
-                end.faultmask,
-                end.basepri,
-                end.control,
-            )),
+            special: Some(Special {
+                msp: end.msp,
+                psp: end.psp,
+                primask: end.primask,
+                faultmask: end.faultmask,
+                basepri: end.basepri,
+                control: end.control,
+                msplim: end.msplim,
+                psplim: end.psplim,
+            }),
             writes: end
                 .writes
                 .iter()
@@ -977,6 +972,8 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
         state.faultmask = s.faultmask;
         state.basepri = s.basepri;
         state.control = s.control;
+        // The stack limits, which the translator stores and the exception model checks (feature 5).
+        (state.msplim, state.psplim) = (s.msplim, s.psplim);
     }
     state.ge = (xpsr >> 16) & 0xF;
     state.itstate = itstate(xpsr);
@@ -1079,7 +1076,7 @@ fn left<C: Chip>(run: &mut Run<C>) -> &mut Bus<C> {
         .expect("a completed run keeps its memory")
 }
 
-/// The special registers and both stack pointers of `state`, in Thread mode.
+/// The special registers, both stack pointers, and their limits of `state`, in Thread mode.
 const fn special(state: &Armv8mState) -> Special {
     let (msp, psp) = if state.control & SPSEL == 0 {
         (state.sp, state.other_sp)
@@ -1093,6 +1090,8 @@ const fn special(state: &Armv8mState) -> Special {
         faultmask: state.faultmask,
         basepri: state.basepri,
         control: state.control,
+        msplim: state.msplim,
+        psplim: state.psplim,
     }
 }
 
@@ -1294,7 +1293,8 @@ fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
 }
 
 /// The vectors of the class `slug` of the texts of its inputs and its expected file, the lines whose id `keep` takes:
-/// each input with its expected line, in order.
+/// each input with its expected line, in order; a line whose outcome is `!stack_overflow` is skipped, for
+/// [`STACK_OVERFLOW`].
 fn parse(
     slug: &str,
     inputs: &str,
@@ -1308,17 +1308,31 @@ fn parse(
         .inputs
         .iter()
         .zip(&expected.lines)
-        .filter(|(i, _)| keep(&i.id()))
+        .filter(|(i, e)| keep(&i.id()) && !overflows(e))
         .map(|(i, e)| vector(slug, i, e))
         .collect())
+}
+
+/// Why a vector whose expected outcome is `!stack_overflow` is skipped: only a stack limit check raises STKOF, which the
+/// derived exceptions build (specs/planned/exceptions/derived-exceptions.md, the exceptions milestone's feature 5); a row
+/// that passes on the board passes on a simulator that doesn't check, so the skip hides nothing else.
+const STACK_OVERFLOW: &str =
+    "the stack limit check raises STKOF: feature 5 of the exceptions milestone";
+
+/// Whether the expected line `e` is a stack limit's exception, skipped for [`STACK_OVERFLOW`].
+fn overflows(e: &format::Expected) -> bool {
+    e.outcome == format::Outcome::Exception(format::Exception::StackOverflow)
 }
 
 /// Three inputs and their expected lines: a completion with a monitor, a memory pattern, and changes, with the masks it
 /// holds with; an exception; and a lockup.
 const INPUTS: &str = "I|ADD (immediate)|armv8m.main+dsp\n\
-    T3 0c5|f102 0301|0 1 2 3 4 5 6 7 8 9 a b c 2001b840 e 2000a5ac|1000000 2001b840 2001b984 1 0 20 0|w78563412|20019a58:4\n\
-    T3 0c6|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b984 0 2000a5ae|1000000 2001b840 2001b984 0 0 0 3|f2/sp|\n\
-    T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 2000a5ae|1000000 2001b840 2001b984 0 1 0 0|s|\n";
+    enc=T3,i=0c5,insn=f102 0301,r0=0,r1=1,r2=2,r3=3,r4=4,r5=5,r6=6,r7=7,r8=8,r9=9,r10=a,r11=b,r12=c,r14=e,\
+    r15=2000a5ac,xpsr=1000000,primask=1,basepri=20,mem=w78563412,mon=20019a58:4\n\
+    enc=T3,i=0c6,insn=f102 0301,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,\
+    r14=0,r15=2000a5ae,xpsr=1000000,control=3,mem=f2/sp\n\
+    enc=T3,i=0c7,insn=f102 0301,r0=0,r1=0,r2=0,r3=0,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,r10=0,r11=0,r12=0,\
+    r14=0,r15=2000a5ae,xpsr=1000000,faultmask=1,mem=s\n";
 const EXPECTED: &str = "E|ADD (immediate)|stm32u575\n\
     T3 0c5|1 0|r3=2 xpsr=81000000 basepri=40 w=20018001:aa\n\
     T3 0c6|0 0|!undef_instr\n\
@@ -1396,20 +1410,46 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
     assert_eq!(only.len(), 1);
 }
 
+/// A line whose expected outcome is `!stack_overflow` is skipped, and nothing else: another exception and a
+/// completion stay; an input's limits are its vector's, and an outcome's change of them its outcome's.
+#[test]
+fn a_stack_overflow_row_alone_is_skipped() {
+    let expected = EXPECTED.replacen("!undef_instr", "!stack_overflow", 1);
+    let vectors =
+        parse("add-immediate", INPUTS, &expected, |_| true).expect("the example vectors parse");
+    let names: Vec<&str> = vectors.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["add-immediate/T3 0c5", "add-immediate/T3 0c7"],
+        "{STACK_OVERFLOW}"
+    );
+    let inputs = INPUTS.replacen("basepri=20", "basepri=20,msplim=2001b000,psplim=8", 1);
+    let expected = EXPECTED.replacen("basepri=40", "basepri=40 msplim=0", 1);
+    let vectors =
+        parse("add-immediate", &inputs, &expected, |_| true).expect("the example vectors parse");
+    let limits = |s: Option<Special>| s.map(|s| (s.msplim, s.psplim));
+    assert_eq!(limits(vectors[0].initial.special), Some((0x2001_B000, 8)));
+    let Outcome::Final(end) = &vectors[0].outcome else {
+        panic!("a completion")
+    };
+    assert_eq!(limits(end.special), Some((0, 8)));
+}
+
 /// A malformed line is an error with its line's number, as are files of another format or of other lengths.
 #[test]
 fn a_malformed_line_is_an_error() {
     let bad_inputs = [
-        INPUTS.replacen("|0 1 2 3 4", "|0 1 2 3", 1),
-        INPUTS.replacen("|w78563412|", "|x1|", 1),
-        INPUTS.replacen("|w78563412|", "|f4|", 1),
-        INPUTS.replacen("|w78563412|", "|sx|", 1),
-        INPUTS.replacen("|w78563412|", "|wA|", 1),
-        INPUTS.replacen("|20019a58:4", "", 1),
-        INPUTS.replacen("1000000 2001b840 2001b984 1 0 20 0", "1000000 2001b840 2001b984 1 0 20 2", 1),
+        INPUTS.replacen("r3=3,r4=4", "r4=4,r3=3", 1),
+        INPUTS.replacen("mem=w78563412", "mem=x1", 1),
+        INPUTS.replacen("mem=w78563412", "mem=f4", 1),
+        INPUTS.replacen("mem=w78563412", "mem=sx", 1),
+        INPUTS.replacen("mem=w78563412", "mem=wA", 1),
+        INPUTS.replacen("mon=20019a58:4", "mon=20019a58", 1),
+        INPUTS.replacen("r14=e,", "r13=2001b840,r14=e,", 1),
+        INPUTS.replacen("basepri=20", "basepri=20,msplim=4", 1),
         INPUTS.replacen("I|", "A|", 1),
-        INPUTS.replacen("T3 0c7", "T3 0c8", 1),
-        INPUTS.replacen("T3 0c7|f102 0301|0 0 0 0 0 0 0 0 0 0 0 0 0 2001b840 0 2000a5ae|1000000 2001b840 2001b984 0 1 0 0|s|\n", "", 1),
+        INPUTS.replacen("i=0c7", "i=0c8", 1),
+        INPUTS[..INPUTS.find("enc=T3,i=0c7").expect("the third input")].to_owned(),
     ];
     let bad_expected = [
         EXPECTED.replacen("r3=2", "r15=2", 1),

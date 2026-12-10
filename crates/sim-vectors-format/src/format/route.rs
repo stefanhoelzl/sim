@@ -1,7 +1,8 @@
 //! The route of an input's unmasked run on the board (specs/planned/hw-oracle/spikes/runner.md): a BKPT its own, and a
 //! WFI its IT block doesn't skip the BKPT's, where it sleeps; to the debugger an open monitor, which the exception return
 //! into the case clears, an access within 0x24 bytes under SP, where the step's frame lies, a case that sets `PRIMASK` or
-//! `FAULTMASK` (MSR, CPSID), and an MSR to MSP, PSP, `MSPLIM`, or `PSPLIM`; the `DebugMonitor` step the rest. The
+//! `FAULTMASK` (MSR, CPSID), an MSR to MSP, PSP, `MSPLIM`, or `PSPLIM`, and a case with a limit other than 0, since the
+//! `DebugMonitor` step's frame would be stacked against it; the `DebugMonitor` step the rest. The
 //! encodings are told by their fixed bits alone, whatever their should-be bits hold [DDI0553 rB.z §C2.4.126 p.760,
 //! §C2.4.43 p.606, §C2.4.491 p.1436].
 
@@ -14,7 +15,8 @@ pub fn route(input: &Input) -> Mode {
     if is_bkpt(input) || is_executed_wfi(input) {
         return Mode::Bkpt;
     }
-    if sets_a_mask_or_sp(input) || near_sp(input) || input.state.exclusive.is_some() {
+    let limited = input.state.msplim != 0 || input.state.psplim != 0;
+    if sets_a_mask_or_sp(input) || near_sp(input) || input.state.exclusive.is_some() || limited {
         Mode::Halting
     } else {
         Mode::Monitor

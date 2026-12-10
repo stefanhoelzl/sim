@@ -273,27 +273,9 @@ pub(crate) const INDEXES: [Listed; 8] = [
     v(0xFFFF_FEFF, "a negative index taken as a byte"),
 ];
 
-/// The registers a row sets nothing of, R0 to R14: byte n of them, R0's lowest first, is the n-th of 5, 58, 111, ...
-/// (steps of 53 modulo 256) but 0, 1, 0x7F, 0x80, 0xFF, and those of low nibble 6. So no two bytes of all are equal: a
-/// register read or written for another, a byte lane, and a byte in place of a word each show. 7 words are negative, and
-/// 7 or 8 bytes of every lane; the low two bits take each value.
-pub(crate) const MARKERS: [u32; 15] = [
-    0xA46F_3A05,
-    0x7843_0ED9,
-    0x4C17_E2AD,
-    0x5520_EB81,
-    0x29F4_BF8A,
-    0xFDC8_935E,
-    0xD19C_6732,
-    0xDAA5_703B,
-    0xAE79_440F,
-    0x824D_18E3,
-    0x8B21_ECB7,
-    0x5F2A_F5C0,
-    0x33FE_C994,
-    0x07D2_9D68,
-    0x10DB_713C,
-];
+/// The registers a row sets nothing of, R0 to R14, the default state's (`sim_vectors_format::MARKERS`).
+#[cfg(test)]
+pub(crate) use crate::format::MARKERS;
 
 /// BASEPRI's levels where an instruction reads it: each of the 4 priority bits' values [DDI0553 rB.z §B3.13], none, and the
 /// highest to the lowest priority, which `BASEPRI_MAX` compares.

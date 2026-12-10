@@ -230,6 +230,18 @@ T3 it-run-3|1 0|r14=bd98704b xpsr=e9064c00
 T3 it-skip-3|0 0|xpsr=b9075c00
 T3 it-run-4|1 1|r0=0 xpsr=9d052400
 T3 it-skip-4|0 1|xpsr=4d043000
+T3 limit-at-msp|0 1|r13=80 msp=80
+T3 limit-at-psp|0 1|r13=80 psp=80
+T3 limit-at-same|0 1|r13=80 psp=80
+T3 limit-above-msp|0 1|r13=80 msp=80
+T3 limit-above-psp|0 1|r13=80 psp=80
+T3 limit-above-same|0 1|r13=80 psp=80
+T3 limit-between-msp|1 1|r13=20785430 msp=20785430
+T3 limit-between-psp|1 1|r13=20785430 psp=20785430
+T3 limit-between-same|1 1|r13=20785430 psp=20785430
+T3 limit-both-msp|0 1|r13=80 msp=80
+T3 limit-both-psp|0 1|r13=80 psp=80
+T3 limit-both-same|0 1|r13=80 psp=80
 T3 it-pc-write-run-2|0 0|!undef_instr
 T3 it-pc-write-skip-2|0 0|!undef_instr
 T4 000|0 0|!undef_instr
@@ -339,6 +351,18 @@ T4 it-run-4|1 1|r1=800000 xpsr=ed052800
 T4 it-skip-4|0 1|xpsr=7d043000
 T4 it-undefined-run-1|0 0|!undef_instr
 T4 it-undefined-skip-1|0 1|xpsr=f10d0000
+T4 limit-at-msp|0 1|r2=20019ffd r13=8000 msp=8000
+T4 limit-at-psp|0 1|r2=20019ffd r13=8000 psp=8000
+T4 limit-at-same|0 1|r2=20019ffd r13=8000 psp=8000
+T4 limit-above-msp|0 1|r2=20019ffd r13=8000 msp=8000
+T4 limit-above-psp|0 1|r2=20019ffd r13=8000 psp=8000
+T4 limit-above-same|0 1|r2=20019ffd r13=8000 psp=8000
+T4 limit-between-msp|1 1|r13=bc98f0c8 msp=bc98f0c8
+T4 limit-between-psp|1 1|r13=bc98f0c8 psp=bc98f0c8
+T4 limit-between-same|1 1|r13=bc98f0c8 psp=bc98f0c8
+T4 limit-both-msp|0 1|r2=20019ffd r13=8000 msp=8000
+T4 limit-both-psp|0 1|r2=20019ffd r13=8000 psp=8000
+T4 limit-both-same|0 1|r2=20019ffd r13=8000 psp=8000
 T4 unpredictable-Rt-sameRn|0 0|r0=f752ad08
 T4 unpredictable-Rt-sameRn-it|0 0|xpsr=f1000000
 T4 unpredictable-W-1|0 1|r0=ad08603b

@@ -5,7 +5,7 @@
 //! hash) fails the step with its id.
 //!
 //! The plan of each encoding is built again, so that the inputs are its rows and the pairs and triples the expected
-//! outcomes show are counted, with those no row can show.
+//! outcomes show are counted, with those no row can show, and the limit column's levels no row holds named.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -160,6 +160,10 @@ impl<'a> Run<'a> {
             .flat_map(|row| plan.shows(row).unwrap_or_default())
             .collect();
         self.count(plan, &rows, &shown, &vectors);
+        for (row, _) in &rows.limits.rows {
+            let at = self.next(&format!("{encoding} {}", row.name))?;
+            self.decide(at);
+        }
         for (row, _) in Rows::unpredictable(plan) {
             let at = self.next(&format!("{encoding} {}", row.name))?;
             self.decide(at);
@@ -198,6 +202,15 @@ impl<'a> Run<'a> {
         if let Some((_, why)) = rows.triples.left.first() {
             lines.push(format!("{} triples: {why}", rows.triples.left.len()));
         }
+        let mut limits: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, why) in &rows.limits.left {
+            *limits.entry(why).or_default() += 1;
+        }
+        lines.extend(
+            limits
+                .iter()
+                .map(|(why, n)| format!("{n} limit levels: {why}")),
+        );
         if !lines.is_empty() {
             self.out
                 .never

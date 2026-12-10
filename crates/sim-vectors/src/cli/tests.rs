@@ -92,6 +92,8 @@ fn write_results(root: &Path, slug: &str, skip: usize) {
                     faultmask: s.faultmask,
                     basepri: s.basepri,
                     control: s.control,
+                    msplim: s.msplim,
+                    psplim: s.psplim,
                     writes: Vec::new(),
                 }))
             }),

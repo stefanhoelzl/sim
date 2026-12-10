@@ -92,7 +92,10 @@ pub enum Unpredictable {
     StatusOverlap,
     /// A preload of the pc with bit 21 set, the `(0)` of PLD (literal) [DDI0553 rB.z §C2.4.139 p.787], also as PLD
     /// (immediate) T2 or PLD (register) of `Rn` 15 [DDI0553 rB.z §C2.4.140 p.788] [DDI0553 rB.z §C2.4.141 p.790]; and a
-    /// PLD (register) of `Rm` 15 [DDI0553 rB.z §C2.4.141 p.790]. Its instance preloads nothing, as every preload here.
+    /// PLDW (register) of `Rm` 13 or 15 [DDI0553 rB.z §C2.4.141 p.790], which the Cortex-M33 executes, one of the
+    /// choices DDI0553 permits [DDI0553 rB.z §C1.4.3 p.468 RWMVJ] (NUCLEO-U575ZI-Q: of `Rm` 13,
+    /// tests/vectors/results/pld-pldw-register.txt T1 `unpredictable-Rm-sameRn`; of `Rm` 15, its T1 `unpredictable-Rm-pc`
+    /// at 014e3b3ed, `f838 f03f`). Its instance preloads nothing, as every preload here.
     Preload,
 }
 

@@ -1,14 +1,16 @@
 //! The first step: a class's inputs from its plan alone, no oracle.
 //!
 //! Each encoding's rows ([`crate::plan`]): the design's, the triples', and the others', each the case of its row where its
-//! word stands; the undefined words ([`undefined`]), one in 8 last in an IT block of AL. An input's PRIMASK and
+//! word stands, then the limit column's, each with its case; the undefined words ([`undefined`]), one in 8 last in an IT block of AL. An input's PRIMASK and
 //! FAULTMASK are the case's own, which an oracle sets only where the case completes with both 0.
 
 use crate::cases::{Class, undefined};
 use crate::format::{Input, InputFile, Memory, Pattern};
-use crate::plan::{Design, Forbidden, Plan, Prepared, Row, Triples, masks, preserved_state};
+use crate::plan::{
+    Design, Forbidden, Limits, Plan, Prepared, Row, Triples, masks, preserved_state,
+};
 
-/// An encoding's rows, in the order of its inputs: the design's, the triples', then the others.
+/// An encoding's rows, in the order of its inputs: the design's, the triples', the others, then the limit column's.
 pub(crate) struct Rows {
     /// The design: its rows, and the pairs no row can show.
     pub(crate) design: Design,
@@ -16,6 +18,8 @@ pub(crate) struct Rows {
     pub(crate) triples: Triples,
     /// The rows in IT blocks, of an unaligned base, and of a condition.
     pub(crate) others: Vec<Row>,
+    /// The limit column's rows, each with its case, and the levels none holds.
+    pub(crate) limits: Limits,
 }
 
 impl Rows {
@@ -23,14 +27,16 @@ impl Rows {
     pub(crate) fn of(plan: &Plan) -> Self {
         let design = plan.design();
         let triples = plan.triples(&design.rows);
+        let limits = plan.limits(&design.rows);
         Self {
             design,
             triples,
             others: plan.others(),
+            limits,
         }
     }
 
-    /// Every row, in the order of the inputs.
+    /// Every row but the limit column's, in the order of the inputs.
     pub(crate) fn all(&self) -> impl Iterator<Item = &Row> {
         let rows = self.design.rows.iter().chain(&self.triples.rows);
         rows.chain(&self.others)
@@ -67,19 +73,22 @@ pub(crate) fn inputs(class: Class) -> InputFile {
     }
 }
 
-/// The inputs of the encoding `e` of `class`: of a described one the cases of its rows, then those of the rows past
-/// its plan.
+/// The inputs of the encoding `e` of `class`: of a described one the cases of its rows, then those of its limit column's
+/// rows, then those of the rows past its plan.
 pub(crate) fn encoding_inputs(class: Class, e: usize) -> Vec<Input> {
     match class {
         Class::Described(i) => {
             let plan = Plan::new((i, e));
             let rows = Rows::of(&plan);
-            let cases = rows
+            let mut inputs: Vec<Input> = rows
                 .all()
-                .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)));
+                .filter_map(|row| plan.case(row).map(|p| input(p, &row.name)))
+                .collect();
+            let limited = rows.limits.rows.into_iter();
+            inputs.extend(limited.map(|(row, p)| input(p, &row.name)));
             let past = Rows::unpredictable(&plan).into_iter();
-            let past = past.map(|(row, p)| input(p, &row.name));
-            cases.chain(past).collect()
+            inputs.extend(past.map(|(row, p)| input(p, &row.name)));
+            inputs
         }
         Class::Undefined => undefined_inputs(class, e),
     }

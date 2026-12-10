@@ -117,6 +117,18 @@ T2 it-run-3|0 1|xpsr=79043c00 w=2001b984:81eb20558abff4295e93c8fd32679cd1c0f52a5
 T2 it-skip-3|1 1|xpsr=810c4c00
 T2 it-run-4|0 1|xpsr=d50d8c00 w=2001b840:81eb20558abff4295e93c8fd32679cd1c0f52a5f94c9fe333c71db10
 T2 it-skip-4|1 0|xpsr=450f9800
+T2 limit-at-msp|1 1|r13=2001b878 msp=2001b878 w=2001b840:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-at-psp|1 1|r13=2001b9bc psp=2001b9bc w=2001b984:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-at-same|1 1|r13=2001b878 psp=2001b878 w=2001b840:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-above-msp|0 0|!stack_overflow
+T2 limit-above-psp|0 0|!stack_overflow
+T2 limit-above-same|0 0|!stack_overflow
+T2 limit-between-msp|1 1|r13=2001b878 msp=2001b878 w=2001b840:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-between-psp|1 1|r13=2001b9bc psp=2001b9bc w=2001b984:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-between-same|1 1|r13=2001b878 psp=2001b878 w=2001b840:053a6fa4d90e4378ade2174c81eb20558abff4295e93c8fd32679cd13b70a5da0f4479aee3184d82b7ec218bc0f52a5f94c9fe333c71db10
+T2 limit-both-msp|0 0|!stack_overflow
+T2 limit-both-psp|0 0|!stack_overflow
+T2 limit-both-same|0 0|!stack_overflow
 T2 unpredictable-Rn-lr|0 0|r14=20019a60 w=20019a58:053a6fa4589a0120
 T2 unpredictable-Rn-lr-it|0 0|xpsr=e1000000
 T2 unpredictable-Rn-pc|0 0|!undef_instr

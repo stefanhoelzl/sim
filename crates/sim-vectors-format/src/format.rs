@@ -6,6 +6,7 @@
 //! field 7, what differs from the state it ran from.
 
 mod files;
+mod line;
 mod route;
 pub(crate) mod text;
 
@@ -17,9 +18,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
 
-pub use files::{
-    Expected, ExpectedFile, Fills, Input, InputFile, ORACLE, Recorded, ResultFile, input_line,
-};
+pub use files::{Expected, ExpectedFile, Fills, Input, InputFile, ORACLE, Recorded, ResultFile};
+pub use line::{DEFAULT, DEFAULT_MEMORY, MARKERS, input_line};
 pub use route::{is_bkpt, is_executed_wfi, near_sp, route};
 
 use crate::{Memory, Pattern};
@@ -54,6 +54,9 @@ pub enum FormatError {
     /// Hex text of odd length or with a character that isn't a hex digit.
     #[error("bad hex string {0:?}")]
     Hex(String),
+    /// An input whose R13, the input's id, isn't the stack pointer CONTROL.SPSEL selects, which a line can't hold.
+    #[error("{0}: R13 isn't the stack pointer SPSEL selects")]
+    Stack(String),
 }
 
 /// One instruction: a 16-bit one, or the two halfwords of a 32-bit one, the first at the lower address.
@@ -190,6 +193,10 @@ pub struct State {
     pub basepri: u32,
     /// CONTROL.nPRIV (bit 0) and CONTROL.SPSEL (bit 1).
     pub control: u32,
+    /// MSPLIM, a multiple of 8.
+    pub msplim: u32,
+    /// PSPLIM, a multiple of 8.
+    pub psplim: u32,
     /// The memory an oracle writes before the step and compares after it; the rest is zero.
     pub mem: Vec<Block>,
     /// The monitor; absent, Open Access.
@@ -215,6 +222,10 @@ pub struct Final {
     pub basepri: u32,
     /// CONTROL.nPRIV and CONTROL.SPSEL.
     pub control: u32,
+    /// MSPLIM.
+    pub msplim: u32,
+    /// PSPLIM.
+    pub psplim: u32,
     /// The bytes of the initial blocks whose value changed, as runs.
     pub writes: Vec<Block>,
 }
@@ -264,15 +275,20 @@ pub enum Outcome {
 }
 
 impl State {
-    /// Whether R13 is the stack pointer CONTROL.SPSEL selects.
+    /// The stack pointer CONTROL.SPSEL selects in Thread mode, R13: MSP or PSP.
     #[must_use]
-    pub const fn sp_is_selected(&self) -> bool {
-        let selected = if self.control & SPSEL == 0 {
+    pub const fn selected_sp(&self) -> u32 {
+        if self.control & SPSEL == 0 {
             self.msp
         } else {
             self.psp
-        };
-        self.regs[13] == selected
+        }
+    }
+
+    /// Whether R13 is the stack pointer CONTROL.SPSEL selects.
+    #[must_use]
+    pub const fn sp_is_selected(&self) -> bool {
+        self.regs[13] == self.selected_sp()
     }
 
     /// The state with PRIMASK and FAULTMASK `masks`.

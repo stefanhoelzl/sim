@@ -465,3 +465,93 @@ fn the_types_clone_and_construct_at_run_time() {
     );
     assert!(tables.lookup16(0x46A5).is_some());
 }
+
+// ---- A SEE: a field value that is another encoding ----
+
+#[test]
+fn a_pattern_with_a_see_matches_no_word_of_it() {
+    let p = Pattern::new(0xFF00, 0x4600, 16).see(0x000F, 0x000F);
+    assert!(p.matches(0x46A5) && !p.matches(0x46AF));
+    assert!(p.sees(0x46AF) && !p.sees(0x46A5));
+    assert_eq!((p.mask(), p.value(), p.bits()), (0xFF00, 0x4600, 16));
+    assert!(!Pattern::new(0xFF00, 0x4600, 16).sees(0x46AF));
+    // Of a 32-bit pattern, a SEE names bits of the first halfword, whatever the second holds.
+    let wide = Pattern::new(0xFFF0_0000, 0xF0F0_0000, 32).see(0x000F, 0x000F);
+    assert!(wide.sees(0xF0FF_0000) && wide.sees(0xF0FF_1234));
+    assert!(!wide.sees(0xF0F0_000F));
+}
+
+/// A word a pattern's SEE names goes to the next pattern that matches it, though the SEE's has more fixed bits; the
+/// pattern keeps its other words.
+#[test]
+fn a_see_hands_its_words_to_the_next_pattern() {
+    static SEEING: [Encoding<Probe>; 2] = [
+        Encoding::new("T1", Pattern::new(0xF000, 0x4000, 16), &[], never, no_facts),
+        Encoding::new(
+            "T2",
+            Pattern::new(0xFF00, 0x4600, 16).see(0x000F, 0x000F),
+            &[],
+            never,
+            no_facts,
+        ),
+    ];
+    let table = table16(&[&entry(&SEEING)]);
+    let name = |hw: usize| SEEING[usize::from(table[hw] & 31)].name();
+    assert_eq!((name(0x46A5), name(0x46AF)), ("T2", "T1"));
+}
+
+/// The 32-bit tables of an instruction whose `T2` has a SEE of the first halfword's low nibble 1111, more specific than
+/// its `T1`.
+const SEE_WIDE_ENTRY: InstructionEntry<Probe> = InstructionEntry::new(
+    "Seeing",
+    &[
+        Encoding::new(
+            "T1",
+            Pattern::new(0xFFF0_0000, 0xF0F0_0000, 32),
+            &[],
+            never,
+            no_facts,
+        ),
+        Encoding::new(
+            "T2",
+            Pattern::new(0xFFF0_F000, 0xF0F0_1000, 32).see(0x000F, 0x000F),
+            &[],
+            never,
+            no_facts,
+        ),
+    ],
+);
+#[expect(
+    clippy::large_const_arrays,
+    reason = "the plan is const-evaluated only: it sizes the statics of the tables"
+)]
+const SEE_PLAN: Plan = Plan::new(&[&SEE_WIDE_ENTRY]);
+static SEE_FIRST: [u16; SEE_PLAN.span()] = SEE_PLAN.first();
+static SEE_GROUPS: [Group; SEE_PLAN.group_count()] = SEE_PLAN.groups();
+static SEE_POOL: [u16; SEE_PLAN.pool_len()] = SEE_PLAN.pool(&[&SEE_WIDE_ENTRY]);
+static SEE_WIDE: [&InstructionEntry<Probe>; 1] = [&SEE_WIDE_ENTRY];
+
+/// A SEE of the first halfword hands its words to the next 32-bit pattern; the pattern keeps its other words.
+#[test]
+fn a_see_of_the_first_halfword_hands_its_words_to_the_next_32_bit_pattern() {
+    static NONE16: [u16; HALFWORDS] = [0; HALFWORDS];
+    let tables = Tables::new(
+        &SEE_WIDE,
+        &NONE16,
+        sim::desc::__private::Wide::new(&SEE_PLAN, &SEE_FIRST, &SEE_GROUPS, &SEE_POOL),
+    );
+    let name = |hw1, hw2| tables.lookup32(hw1, hw2).map(|(_, e)| e.name());
+    assert_eq!(name(0xF0F3, 0x1000), Some("T2"));
+    assert_eq!(name(0xF0FF, 0x1000), Some("T1"));
+    assert_eq!(name(0xF0F3, 0x2000), Some("T1"));
+}
+
+/// The plan of a SEE built at run time (coverage doesn't count `const` evaluation) is the constant one.
+#[test]
+fn a_plan_with_a_see_built_at_run_time_is_the_constant_one() {
+    with_a_large_stack(|| {
+        let plan = Plan::new(&[&SEE_WIDE_ENTRY]);
+        assert_eq!(plan.first::<{ SEE_PLAN.span() }>(), SEE_FIRST);
+        assert_eq!(plan.groups::<{ SEE_PLAN.group_count() }>(), SEE_GROUPS);
+    });
+}

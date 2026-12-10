@@ -16,6 +16,8 @@ fn state(n: u32) -> State {
         faultmask: 0,
         basepri: 0x20,
         control: 1,
+        msplim: 0,
+        psplim: 0,
         mem: vec![],
         exclusive: None,
     }

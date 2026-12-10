@@ -29,20 +29,59 @@ impl Plan {
     /// of it, a row whose word is UNPREDICTABLE outside an IT block and stands with that field at another of its choices,
     /// so that the class is the field's own (a reserved class a row per value), each followed by the same last in an IT
     /// block whose condition fails, and where the privilege changes what it or its field's neighbour does, by the same
-    /// unprivileged, its registers all ones so that a write shows; then the cases only an IT block makes UNPREDICTABLE.
+    /// unprivileged, its registers all ones so that a write shows; then the cases only an IT block makes UNPREDICTABLE;
+    /// then, of the cases the hint names ([`super::hints::Hint::cases`]), a row per class whose first row hasn't the case.
     pub(super) fn forbidden_rows(&self, from: usize) -> Vec<Row> {
         let mut out = Vec::new();
+        let mut firsts = Vec::new();
         let classes = (0..self.slots.len())
             .flat_map(|k| (0..self.slots[k].classes.len()).map(move |l| (k, l)));
         for (k, l) in classes {
             let rows = self.field_rows(from + out.len(), (k, l));
             for (row, matters) in rows {
+                firsts.push(((k, l), self.case_of(row.word.word(), Position::Outside)));
                 out.extend(self.with_copies(row, matters));
             }
         }
         let places = self.place_rows(from + out.len());
         out.extend(places);
+        for &((k, l), first) in &firsts {
+            for &(case, name) in self.hint.cases.iter().filter(|(c, _)| first != Some(*c)) {
+                let row = self.case_row(from + out.len(), (k, l), (case, name));
+                out.extend(
+                    row.into_iter()
+                        .flat_map(|(row, matters)| self.with_copies(row, matters)),
+                );
+            }
+        }
         out
+    }
+
+    /// The row of the class `l` of the field `k` whose word has the UNPREDICTABLE case `case`, named
+    /// `unpredictable-<field>-<class>-<name>`, the row `number`, with whether the privilege matters to it; none where no
+    /// combination's word has it.
+    fn case_row(
+        &self,
+        number: usize,
+        (k, l): (usize, usize),
+        (case, name): (Unpredictable, &str),
+    ) -> Option<(Row, bool)> {
+        let slot = &self.slots[k];
+        let name = format!(
+            "unpredictable-{}-{}-{name}",
+            slot.name,
+            slot.classes[l].name()
+        );
+        let accept = |insn: Insn| {
+            self.own(insn.word(), k) && self.case_of(insn.word(), Position::Outside) == Some(case)
+        };
+        let row = self.pins_of((k, l)).and_then(|pins| {
+            self.chosen_word_row((name.as_str(), number), &pins, Position::Outside, accept)
+        });
+        row.map(|row| {
+            let matters = self.privilege_matters(row.word.word(), k);
+            (row, matters)
+        })
     }
 
     /// `row` and its copies: where the privilege `matters`, privileged with its registers all ones; last in an IT block

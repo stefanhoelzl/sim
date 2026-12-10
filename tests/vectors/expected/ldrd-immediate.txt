@@ -127,6 +127,18 @@ T1 it-run-4|0 1|r0=bd98704b r9=d4af0a62 xpsr=250d7c00
 T1 it-skip-4|1 0|xpsr=850f8800
 T1 it-undefined-run-1|0 0|!undef_instr
 T1 it-undefined-skip-1|0 1|xpsr=390a0000
+T1 limit-at-msp|1 1|r1=80000000 r13=2001ba40 r14=80000000 msp=2001ba40
+T1 limit-at-psp|1 1|r1=80000000 r13=2001bb84 r14=80000000 psp=2001bb84
+T1 limit-at-same|1 1|r1=80000000 r13=2001ba40 r14=80000000 psp=2001ba40
+T1 limit-above-msp|0 0|!stack_overflow
+T1 limit-above-psp|0 0|!stack_overflow
+T1 limit-above-same|0 0|!stack_overflow
+T1 limit-between-msp|1 1|r1=80000000 r13=2001ba40 r14=80000000 msp=2001ba40
+T1 limit-between-psp|1 1|r1=80000000 r13=2001bb84 r14=80000000 psp=2001bb84
+T1 limit-between-same|1 1|r1=80000000 r13=2001ba40 r14=80000000 psp=2001ba40
+T1 limit-both-msp|0 0|!stack_overflow
+T1 limit-both-psp|0 0|!stack_overflow
+T1 limit-both-same|0 0|!stack_overflow
 T1 unpredictable-Rt-sp|0 0|!undef_instr
 T1 unpredictable-Rt-sp-it|0 0|xpsr=31000000
 T1 unpredictable-Rt-pc|0 0|!undef_instr

@@ -315,7 +315,7 @@ mod tests {
             (U::LoadPcAndLr, R::Execute),
             // strex T1 unpredictable-Rd-sameRn: stored, then the status [DDI0553 rB.z §C2.4.230 p.924].
             (U::StatusOverlap, R::Execute),
-            // pld-pldw-register T1 unpredictable-Rm-pc: completes [DDI0553 rB.z §C1.4.3 p.468 RWMVJ].
+            // pld-pldw-register T1 unpredictable-Rm-sameRn: a PLDW completes [DDI0553 rB.z §C1.4.3 p.468 RWMVJ].
             (U::Preload, R::Execute),
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");

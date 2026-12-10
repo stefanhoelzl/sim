@@ -2,7 +2,7 @@
 //!
 //! Every number is lower-case hex without a prefix. An outcome is `!<exception>`, or the completed state's
 //! differences from the state it ran from: `r<n>=` (R0 to R14), `pc=` where it isn't the next instruction's, `xpsr=`,
-//! `msp=`, `psp=`, `primask=`, `faultmask=`, `basepri=`, `control=`, and a `w=<addr>:<bytes>` per run of changed
+//! `msp=`, `psp=`, `primask=`, `faultmask=`, `basepri=`, `control=`, `msplim=`, `psplim=`, and a `w=<addr>:<bytes>` per run of changed
 //! bytes, separated by spaces; nothing where only the pc moved on.
 
 use super::{
@@ -12,10 +12,9 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::fmt::Write as _;
 
 /// The names of the special registers in the order of a line, with their values in a state and a final state.
-const SPECIAL: [&str; 7] = [
+const SPECIAL: [&str; 9] = [
     "xpsr",
     "msp",
     "psp",
@@ -23,6 +22,8 @@ const SPECIAL: [&str; 7] = [
     "faultmask",
     "basepri",
     "control",
+    "msplim",
+    "psplim",
 ];
 
 /// The exceptions by their names.
@@ -92,7 +93,7 @@ pub(super) fn block(b: &Block) -> String {
 }
 
 /// The special registers of `s` in the order of [`SPECIAL`].
-const fn specials(s: &State) -> [u32; 7] {
+const fn specials(s: &State) -> [u32; 9] {
     [
         s.xpsr,
         s.msp,
@@ -101,11 +102,13 @@ const fn specials(s: &State) -> [u32; 7] {
         s.faultmask,
         s.basepri,
         s.control,
+        s.msplim,
+        s.psplim,
     ]
 }
 
 /// The special registers of `f` in the order of [`SPECIAL`].
-const fn final_specials(f: &Final) -> [u32; 7] {
+const fn final_specials(f: &Final) -> [u32; 9] {
     [
         f.xpsr,
         f.msp,
@@ -114,50 +117,9 @@ const fn final_specials(f: &Final) -> [u32; 7] {
         f.faultmask,
         f.basepri,
         f.control,
+        f.msplim,
+        f.psplim,
     ]
-}
-
-/// Writes the fields of the registers, the special registers, and the monitor of `s` to `out`, each after a `|`.
-pub(super) fn write_state(out: &mut String, s: &State) {
-    for values in [&s.regs[..], &specials(s)[..]] {
-        out.push('|');
-        for (i, r) in values.iter().enumerate() {
-            if i > 0 {
-                out.push(' ');
-            }
-            let _ = write!(out, "{r:x}");
-        }
-    }
-}
-
-/// Writes the field of the monitor of `s` to `out`, after a `|`.
-pub(super) fn write_exclusive(out: &mut String, s: &State) {
-    out.push('|');
-    if let Some(e) = s.exclusive {
-        let _ = write!(out, "{:x}:{}", e.addr, e.size);
-    }
-}
-
-/// The state of the fields of its registers, its special registers, and its monitor, without memory.
-pub(super) fn parse_state(regs: &str, special: &str, exclusive: &str) -> Result<State, String> {
-    let [xpsr, msp, psp, primask, faultmask, basepri, control] = numbers::<7>(special)?;
-    let state = State {
-        regs: numbers::<16>(regs)?,
-        xpsr,
-        msp,
-        psp,
-        primask,
-        faultmask,
-        basepri,
-        control,
-        mem: Vec::new(),
-        exclusive: parse_exclusive(exclusive)?,
-    };
-    if state.sp_is_selected() {
-        Ok(state)
-    } else {
-        Err("r13 isn't the stack pointer CONTROL.SPSEL selects".into())
-    }
 }
 
 /// The text of `o`, the outcome of `insn` from `s`.
@@ -213,7 +175,7 @@ fn parse_block(text: &str) -> Result<Block, String> {
 }
 
 /// The monitor `<addr>:<size>`, none where empty.
-fn parse_exclusive(text: &str) -> Result<Option<Exclusive>, String> {
+pub(super) fn parse_exclusive(text: &str) -> Result<Option<Exclusive>, String> {
     if text.is_empty() {
         return Ok(None);
     }
@@ -247,6 +209,8 @@ pub(super) fn parse_outcome(text: &str, s: &State, insn: Insn) -> Result<Outcome
         faultmask: s.faultmask,
         basepri: s.basepri,
         control: s.control,
+        msplim: s.msplim,
+        psplim: s.psplim,
         writes: Vec::new(),
     };
     end.regs[15] = s.regs[15].wrapping_add(insn.size());
@@ -281,6 +245,8 @@ fn apply(end: &mut Final, change: &str) -> Result<(), String> {
         "faultmask" => &mut end.faultmask,
         "basepri" => &mut end.basepri,
         "control" => &mut end.control,
+        "msplim" => &mut end.msplim,
+        "psplim" => &mut end.psplim,
         r => {
             // Decimal, as written: no sign, no leading zero.
             let n: usize = r

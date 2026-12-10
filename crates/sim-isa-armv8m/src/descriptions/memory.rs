@@ -13,7 +13,8 @@ use sim::memory::Width;
 use super::helpers::SP;
 use crate::facts::{self, Access, Facts, Size, SpSource, Transfer};
 use crate::fields::{
-    Base, Destination, Dst, DstPc, Flag, Hint, Imm, Index, RegList, Register, ShouldBe, Src, WbBase,
+    Base, BaseNotPc, Destination, Dst, DstPc, Flag, Hint, Imm, Index, RegList, Register, ShouldBe,
+    Src, WbBase,
 };
 use crate::translate::{
     self, Effects, Emitter, Extend, Interworking, Offset, PC_LOAD_ALIGNMENT, Rd,
@@ -247,15 +248,11 @@ impl Load {
         Ok(Self::new((t, false), address))
     }
 
-    /// The register forms: `m IN {13,15}` UNPREDICTABLE. `n` 15 is the literal form, whose pattern fixes fewer bits
-    /// than this one, so this decoding gives it: the literal's `imm12`, subtracted, is the second halfword's low
-    /// twelve bits, `0b000000:imm2:Rm`.
-    fn register(rn: Base<4>, (imm2, rm): (Imm<2>, Index<4>)) -> Decoded<Address> {
-        let Some(n) = RegNotPc::new(rn.number()) else {
-            return Ok(Address::literal(0, imm2.value() << 4 | rm.number()));
-        };
+    /// The register forms: `m IN {13,15}` UNPREDICTABLE; `n` 15 is the literal form, the encodings' SEE, which the
+    /// tables give the literal form.
+    fn register(rn: BaseNotPc, (imm2, rm): (Imm<2>, Index<4>)) -> Decoded<Address> {
         let m = rm.not_sp_or_pc()?;
-        Ok(Address::reg(n, m, imm2.value()))
+        Ok(Address::reg(rn.reg(), m, imm2.value()))
     }
 
     /// The access of `(width, extend)`, then the base's writeback, then the transfer register: with writeback into it,
@@ -534,8 +531,8 @@ impl LdrReg {
         )))
     }
 
-    #[encoding(0b111110000101, Rn: Base<4>[4], Rt: DstPc[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-    fn t2(Rn: Base<4>, Rt: DstPc, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+    #[encoding(0b111110000101, Rn: BaseNotPc[4] != 0b1111, Rt: DstPc[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: BaseNotPc, Rt: DstPc, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         let address = Load::register(Rn, (imm2, Rm))?;
         Ok(Self(Load::new(Rt.destination(), address)))
     }
@@ -658,8 +655,8 @@ impl LdrbReg {
         )))
     }
 
-    #[encoding(0b111110000001, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+    #[encoding(0b111110000001, Rn: BaseNotPc[4] != 0b1111, Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: BaseNotPc, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -781,8 +778,8 @@ impl LdrhReg {
         )))
     }
 
-    #[encoding(0b111110000011, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+    #[encoding(0b111110000011, Rn: BaseNotPc[4] != 0b1111, Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: BaseNotPc, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -896,8 +893,8 @@ impl LdrsbReg {
         )))
     }
 
-    #[encoding(0b111110010001, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+    #[encoding(0b111110010001, Rn: BaseNotPc[4] != 0b1111, Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: BaseNotPc, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -1011,8 +1008,8 @@ impl LdrshReg {
         )))
     }
 
-    #[encoding(0b111110010011, Rn: Base<4>[4], Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-    fn t2(Rn: Base<4>, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+    #[encoding(0b111110010011, Rn: BaseNotPc[4] != 0b1111, Rt: Dst<4>[4], 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+    fn t2(Rn: BaseNotPc, Rt: Dst<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
         Load::narrow(Rt, Load::register(Rn, (imm2, Rm))?).map(Self)
     }
 }
@@ -1951,32 +1948,17 @@ impl Stmdb {
     }
 }
 
-/// The address of an unprivileged load from `[Rn, #imm8]`, `None` for `n` 15, the literal form of the same width
-/// (SEE), which this pattern fixes more bits of: its `imm12`, subtracted, is `0b1110:imm8`, decoded as the literal
-/// form does ([`unprivileged_literal`]).
-fn unprivileged_address(rn: Base<4>, imm8: Imm<8>) -> Option<Address> {
-    RegNotPc::new(rn.number()).map(|n| Address::offset(n, imm8.value()))
+/// LDRT of `rt` from `[Rn, #imm8]`: `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712]; `n` 15 is LDR
+/// (literal), the encoding's SEE, which the tables give the literal form.
+fn unprivileged_load(rt: DstPc, rn: BaseNotPc, imm8: Imm<8>) -> Decoded<Load> {
+    let address = Address::offset(rn.reg(), imm8.value());
+    Ok(Load::new((rt.not_sp_or_pc()?, false), address))
 }
 
-/// The literal form's address of an unprivileged load with `n` 15.
-const fn unprivileged_literal(imm8: Imm<8>) -> Address {
-    Address::literal(0, 0xE00 | imm8.value())
-}
-
-/// LDRT of `rt` from `[Rn, #imm8]`: `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z §C2.4.102 p.712]; with `n` 15 LDR
-/// (literal), whose Rt may be the pc.
-fn unprivileged_load(rt: DstPc, rn: Base<4>, imm8: Imm<8>) -> Decoded<Load> {
-    match unprivileged_address(rn, imm8) {
-        Some(address) => Ok(Load::new((rt.not_sp_or_pc()?, false), address)),
-        None => Ok(Load::new(rt.destination(), unprivileged_literal(imm8))),
-    }
-}
-
-/// The unprivileged load of a byte or a halfword into `rt` from `[Rn, #imm8]`, or with `n` 15 the literal form's:
-/// [`Load::narrow`] either way.
-fn unprivileged_narrow_load(rt: Dst<4>, rn: Base<4>, imm8: Imm<8>) -> Decoded<Load> {
-    let address = unprivileged_address(rn, imm8).unwrap_or(unprivileged_literal(imm8));
-    Load::narrow(rt, address)
+/// The unprivileged load of a byte or a halfword into `rt` from `[Rn, #imm8]` ([`Load::narrow`]); `n` 15 is the literal
+/// form, the encoding's SEE.
+fn unprivileged_narrow_load(rt: Dst<4>, rn: BaseNotPc, imm8: Imm<8>) -> Decoded<Load> {
+    Load::narrow(rt, Address::offset(rn.reg(), imm8.value()))
 }
 
 /// The unprivileged store of `rt` at `[Rn, #imm8]`: `n` 15 UNDEFINED, `t IN {13,15}` UNPREDICTABLE [DDI0553 rB.z
@@ -2012,8 +1994,9 @@ macro_rules! unprivileged_loads {
                     CostClass::Load
                 }
 
-                #[encoding($hw1, Rn: Base<4>[4], Rt: $rt[4], 0b1110, imm8: Imm<8>[8])]
-                fn t1(Rn: Base<4>, Rt: $rt, imm8: Imm<8>) -> Decoded<Self> {
+                /// `Rn` 1111 is the literal form of the same width (SEE), whose pattern fixes fewer bits.
+                #[encoding($hw1, Rn: BaseNotPc[4] != 0b1111, Rt: $rt[4], 0b1110, imm8: Imm<8>[8])]
+                fn t1(Rn: BaseNotPc, Rt: $rt, imm8: Imm<8>) -> Decoded<Self> {
                     $load(Rt, Rn, imm8).map(Self)
                 }
             }
@@ -2070,19 +2053,18 @@ unprivileged_stores! {
     Strht, "STRHT [DDI0553 rB.z §C2.4.235 p.935]", 0b111110000010, W16;
 }
 
-/// A memory hint's registers and its UNPREDICTABLE case: none is accessed. With `Rn` 15 a register or negative
-/// immediate form's pattern fixes more bits than the literal form's, which `Rn` 15 is [DDI0553 rB.z §C2.4.141 p.790]: a
-/// NOP as well, its case that of `W` (`pld`, a PLD's; none of a PLI) as [`pld_literal`] says. Else an index
-/// `m IN {13,15}` is UNPREDICTABLE, but a PLD's of 15, the case [`Unpredictable::Preload`], which the Cortex-M33
-/// executes [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, tests/vectors/results/pld-pldw-register.txt; a PLI's
-/// raises UNDEFINSTR, pli-register.txt].
-fn hint(pld: Option<bool>, rn: Base<4>, rm: Option<Index<4>>) -> Decoded<Option<Unpredictable>> {
-    match rm {
-        _ if rn.number() == 15 => Ok(pld_literal(pld.unwrap_or(false))),
-        Some(m) if m.number() == 15 && pld.is_some() => Ok(Some(Unpredictable::Preload)),
-        Some(m) => m.not_sp_or_pc().map(|_| None),
-        None => Ok(None),
+/// A register form of a memory hint's UNPREDICTABLE case, of its index `m`: none is accessed. `Rn` 15 is the literal
+/// form, the encodings' SEE [DDI0553 rB.z §C2.4.141 p.790]. An index `m IN {13,15}` is UNPREDICTABLE: a PLDW's
+/// (`pldw`) the case [`Unpredictable::Preload`], which the Cortex-M33 executes, one of the choices DDI0553 permits
+/// [DDI0553 rB.z §C1.4.3 p.468 RWMVJ] (NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`: of `Rm` 13,
+/// tests/vectors/results/pld-pldw-register.txt T1 `unpredictable-Rm-sameRn`; of `Rm` 15, the same file's T1
+/// `unpredictable-Rm-pc` at 014e3b3ed, `f838 f03f`); a PLD's and a PLI's UNPREDICTABLE in decoding, which raises
+/// UNDEFINSTR (T1 `unpredictable-Rm-pc`, `f818 f02f`; pli-register.txt).
+fn hint(pldw: bool, m: Index<4>) -> Decoded<Option<Unpredictable>> {
+    if m.sp_or_pc() && pldw {
+        return Ok(Some(Unpredictable::Preload));
     }
+    m.not_sp_or_pc().map(|_| None)
 }
 
 /// The case of PLD (literal) with its bit 21 (`W` of PLDW's encodings) set, a (0) of its diagram [DDI0553 rB.z
@@ -2111,17 +2093,10 @@ fn preload((base, offset): Hinted) -> Facts {
     .with_stack()
 }
 
-/// The address of a memory hint's form of a base register `rn` plus `offset`; with `Rn` 15 the literal form's, whose
-/// `imm12` is the second halfword's low twelve bits `low12`, added where `add` (the form's bit 23, U of the literal
-/// form) is set ([`hint`]).
-fn hinted(rn: Base<4>, offset: facts::Offset, (add, low12): (bool, u32)) -> Hinted {
-    match RegNotPc::new(rn.number()) {
-        Some(n) => (facts::Base::Register(n.number()), offset),
-        None => (
-            facts::Base::Pc,
-            facts::Offset::Immediate(signed(low12, add)),
-        ),
-    }
+/// The address of a memory hint's form of a base register `rn` plus `offset`; `Rn` 15 is the literal form, the
+/// encodings' SEE, which the tables give the literal form.
+fn hinted(rn: BaseNotPc, offset: facts::Offset) -> Hinted {
+    (facts::Base::Register(rn.reg().number()), offset)
 }
 
 /// The address of a literal form, `imm12` added where `add`.
@@ -2130,25 +2105,22 @@ fn literal_hint(add: Flag, imm12: Imm<12>) -> Hinted {
     (facts::Base::Pc, facts::Offset::Immediate(offset))
 }
 
-/// A memory hint's index register `rm` shifted by `shift`, and the second halfword's low twelve bits.
-fn indexed_hint(shift: Imm<2>, rm: Index<4>) -> (facts::Offset, u32) {
-    let offset = facts::Offset::Index {
+/// A memory hint's index register `rm` shifted by `shift`.
+fn indexed_hint(shift: Imm<2>, rm: Index<4>) -> facts::Offset {
+    facts::Offset::Index {
         register: rm.number(),
         shift: shift.value(),
-    };
-    (offset, shift.value() << 4 | rm.number())
+    }
 }
 
-/// A memory hint's negative immediate `imm8`, and the second halfword's low twelve bits.
-fn negative_hint(imm8: Imm<8>) -> (facts::Offset, u32) {
-    let offset = facts::Offset::Immediate(signed(imm8.value(), false));
-    (offset, 0xC00 | imm8.value())
+/// A memory hint's negative immediate `imm8`.
+const fn negative_hint(imm8: Imm<8>) -> facts::Offset {
+    facts::Offset::Immediate(signed(imm8.value(), false))
 }
 
-/// A memory hint's positive immediate `imm12`, and the second halfword's low twelve bits.
-fn positive_hint(imm12: Imm<12>) -> (facts::Offset, u32) {
-    let offset = facts::Offset::Immediate(signed(imm12.value(), true));
-    (offset, imm12.value())
+/// A memory hint's positive immediate `imm12`.
+const fn positive_hint(imm12: Imm<12>) -> facts::Offset {
+    facts::Offset::Immediate(signed(imm12.value(), true))
 }
 
 /// The memory hints, NOPs with no cache to preload, each holding the address it names, none for a reserved hint of no
@@ -2196,39 +2168,41 @@ memory_hints! {
         }
     };
     PldImm, "PLD, PLDW (immediate) [DDI0553 rB.z §C2.4.140 p.788]", {
-        /// Rn 15 is the literal form, the more specific pattern.
-        #[encoding(0b1111100010, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
-        fn t1(W: Flag, Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
+        /// Rn 15 is the literal form, the encoding's SEE.
+        #[encoding(0b1111100010, W: Flag[1], 0b1, Rn: BaseNotPc[4] != 0b1111, 0b1111, imm12: Imm<12>[12])]
+        fn t1(W: Flag, Rn: BaseNotPc, imm12: Imm<12>) -> Decoded<Self> {
             let _ = W;
-            let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
+            let offset = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
-        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
-        fn t2(W: Flag, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let (offset, low12) = negative_hint(imm8);
-            hint(Some(W.is_set()), Rn, None).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
+        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn t2(W: Flag, Rn: BaseNotPc, imm8: Imm<8>) -> Decoded<Self> {
+            let _ = W;
+            let offset = negative_hint(imm8);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
     };
     PldReg, "PLD, PLDW (register) [DDI0553 rB.z §C2.4.141 p.790]", {
-        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: Base<4>[4], 0b1111, 0b000000, shift: Imm<2>[2], Rm: Index<4>[4])]
-        fn t1(W: Flag, Rn: Base<4>, shift: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let (offset, low12) = indexed_hint(shift, Rm);
-            hint(Some(W.is_set()), Rn, Some(Rm)).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
+        #[encoding(0b1111100000, W: Flag[1], 0b1, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b000000, shift: Imm<2>[2], Rm: Index<4>[4])]
+        fn t1(W: Flag, Rn: BaseNotPc, shift: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+            let offset = indexed_hint(shift, Rm);
+            let case = hint(W.is_set(), Rm)?;
+            Ok(Self(Some(hinted(Rn, offset)), case))
         }
     };
     PliImm, "PLI (immediate, literal) [DDI0553 rB.z §C2.4.142 p.791]", {
-        /// Rn 15 is the literal form T3, the more specific pattern.
-        #[encoding(0b111110011001, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
-        fn t1(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
-            let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
+        /// Rn 15 is the literal form T3, the encoding's SEE.
+        #[encoding(0b111110011001, Rn: BaseNotPc[4] != 0b1111, 0b1111, imm12: Imm<12>[12])]
+        fn t1(Rn: BaseNotPc, imm12: Imm<12>) -> Decoded<Self> {
+            let offset = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
-        #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
-        fn t2(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let (offset, low12) = negative_hint(imm8);
-            hint(None, Rn, None).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
+        #[encoding(0b111110010001, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn t2(Rn: BaseNotPc, imm8: Imm<8>) -> Decoded<Self> {
+            let offset = negative_hint(imm8);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
         #[encoding(0b11111001, U: Flag[1], 0b0011111, 0b1111, imm12: Imm<12>[12])]
@@ -2237,10 +2211,11 @@ memory_hints! {
         }
     };
     PliReg, "PLI (register) [DDI0553 rB.z §C2.4.143 p.793]", {
-        #[encoding(0b111110010001, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-        fn t1(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let (offset, low12) = indexed_hint(imm2, Rm);
-            hint(None, Rn, Some(Rm)).map(|case| Self(Some(hinted(Rn, offset, (false, low12))), case))
+        #[encoding(0b111110010001, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+        fn t1(Rn: BaseNotPc, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+            let offset = indexed_hint(imm2, Rm);
+            let case = hint(false, Rm)?;
+            Ok(Self(Some(hinted(Rn, offset)), case))
         }
     };
     ReservedHint, "Reserved hint [DDI0553 rB.z §C2.2.9.4 p.486, §C2.3.4.1 p.511, §C2.3.7.8 p.520]", {
@@ -2262,25 +2237,25 @@ memory_hints! {
         }
 
         /// LDRSH (register)'s shape with Rt 15 [DDI0553 rB.z §C2.3.7.8 p.520]: a preload's address.
-        #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
-        fn register(Rn: Base<4>, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
-            let (offset, low12) = indexed_hint(imm2, Rm);
-            Ok(Self(Some(hinted(Rn, offset, (false, low12))), None))
+        #[encoding(0b111110010011, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b000000, imm2: Imm<2>[2], Rm: Index<4>[4])]
+        fn register(Rn: BaseNotPc, imm2: Imm<2>, Rm: Index<4>) -> Decoded<Self> {
+            let offset = indexed_hint(imm2, Rm);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
         /// LDRSH (immediate) T2's negative offset with Rt 15 [DDI0553 rB.z §C2.3.7.10 p.520].
-        #[encoding(0b111110010011, Rn: Base<4>[4], 0b1111, 0b1100, imm8: Imm<8>[8])]
-        fn negative(Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
-            let (offset, low12) = negative_hint(imm8);
-            Ok(Self(Some(hinted(Rn, offset, (false, low12))), None))
+        #[encoding(0b111110010011, Rn: BaseNotPc[4] != 0b1111, 0b1111, 0b1100, imm8: Imm<8>[8])]
+        fn negative(Rn: BaseNotPc, imm8: Imm<8>) -> Decoded<Self> {
+            let offset = negative_hint(imm8);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
-        /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521]; Rn 15 is the literal form, the more
-        /// specific pattern.
-        #[encoding(0b111110011011, Rn: Base<4>[4], 0b1111, imm12: Imm<12>[12])]
-        fn positive(Rn: Base<4>, imm12: Imm<12>) -> Decoded<Self> {
-            let (offset, low12) = positive_hint(imm12);
-            Ok(Self(Some(hinted(Rn, offset, (true, low12))), None))
+        /// LDRSH (immediate) T1 with Rt 15 [DDI0553 rB.z §C2.3.7.13 p.521]; Rn 15 is the literal form, the
+        /// encoding's SEE.
+        #[encoding(0b111110011011, Rn: BaseNotPc[4] != 0b1111, 0b1111, imm12: Imm<12>[12])]
+        fn positive(Rn: BaseNotPc, imm12: Imm<12>) -> Decoded<Self> {
+            let offset = positive_hint(imm12);
+            Ok(Self(Some(hinted(Rn, offset)), None))
         }
 
         /// LDRSH (literal) with Rt 15 [DDI0553 rB.z §C2.3.7.14 p.522].

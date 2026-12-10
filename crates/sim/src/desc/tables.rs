@@ -3,7 +3,8 @@
 //! The 16-bit table has one entry per halfword. The 32-bit tables cover the first halfwords from the lowest one a
 //! 32-bit pattern matches: each has a group, the set of encodings whose first halfword matches, and each group a
 //! table in one pool, indexed by the bits of the second halfword its encodings fix, gathered. An entry packs the
-//! instruction and the encoding; in every entry the most specific pattern wins, the one with the most fixed bits.
+//! instruction and the encoding; in every entry the most specific pattern wins, the one with the most fixed bits, but
+//! where its SEE names the word, which goes to the next pattern that matches it.
 //! Each pattern enumerates the entries it matches, so the work is the patterns' coverage. Which table decodes an
 //! instruction is the ISA's [`Isa::length`](super::Isa::length).
 
@@ -106,22 +107,24 @@ pub const fn table16<I: Isa>(instructions: &[&InstructionEntry<I>]) -> [u16; HAL
     table
 }
 
-/// Puts the 16-bit pattern `p`'s `entry` into every halfword it matches.
+/// Puts the 16-bit pattern `p`'s `entry` into every halfword it matches, but those of its SEE.
 const fn place16(table: &mut [u16], counts: &mut [u8], p: Pattern, entry: u16) {
     let free = !p.mask() & 0xFFFF;
     let mut s = Some(0);
     while let Some(bits) = s {
-        place(
-            table,
-            counts,
-            (p.value() | bits) as usize,
-            (entry, fixed(p)),
-        );
+        let hw = p.value() | bits;
+        if !p.sees(hw) {
+            place(table, counts, hw as usize, (entry, fixed(p)));
+        }
         s = next_subset(bits, free);
     }
 }
 
 /// Each encoding of `instructions` in order: its instruction, its index there, and its pattern.
+#[expect(
+    clippy::large_stack_arrays,
+    reason = "a const fn whose arrays live in const evaluation: the tables are statics"
+)]
 const fn flat<I: Isa>(
     instructions: &[&InstructionEntry<I>],
 ) -> ([(u16, Pattern); MAX_ENCODINGS], usize) {
@@ -158,12 +161,8 @@ const fn lowest(encodings: &[(u16, Pattern)]) -> usize {
     low
 }
 
-/// Per first halfword from `low` on, the set of 32-bit encodings that match it and the second-halfword bits they
-/// fix.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the low half of a mask is 16 bits"
-)]
+/// Per first halfword from `low` on, the set of 32-bit encodings that match it, but those whose SEE, in the first
+/// halfword, names it, and the second-halfword bits they fix.
 #[expect(
     clippy::large_stack_arrays,
     reason = "a const fn whose arrays live in const evaluation: the tables are statics"
@@ -175,18 +174,35 @@ const fn per_first(encodings: &[(u16, Pattern)], low: usize) -> ([Set; SPAN], [u
     while k < encodings.len() {
         let p = encodings[k].1;
         if p.bits() == 32 {
-            let (free, v1) = (!(p.mask() >> 16) & 0xFFFF, p.value() >> 16);
-            let mut s = Some(0);
-            while let Some(bits) = s {
-                let h = (v1 | bits) as usize - low;
-                sets[h][k / 64] |= 1 << (k % 64);
-                masks[h] |= p.mask() as u16;
-                s = next_subset(bits, free);
-            }
+            add_first(&mut sets, &mut masks, (k, p), low);
         }
         k += 1;
     }
     (sets, masks)
+}
+
+/// Adds the 32-bit encoding `k` of the pattern `p` to the set of each first halfword from `low` on it matches, but those
+/// its SEE names, and its second-halfword bits to their masks.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the low half of a mask is 16 bits"
+)]
+const fn add_first(
+    sets: &mut [Set; SPAN],
+    masks: &mut [u16; SPAN],
+    (k, p): (usize, Pattern),
+    low: usize,
+) {
+    let (free, v1) = (!(p.mask() >> 16) & 0xFFFF, p.value() >> 16);
+    let mut s = Some(0);
+    while let Some(bits) = s {
+        if !p.sees((v1 | bits) << 16) {
+            let h = (v1 | bits) as usize - low;
+            sets[h][k / 64] |= 1 << (k % 64);
+            masks[h] |= p.mask() as u16;
+        }
+        s = next_subset(bits, free);
+    }
 }
 
 const fn set_eq(a: &Set, b: &Set) -> bool {

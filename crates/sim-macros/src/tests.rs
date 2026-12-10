@@ -523,3 +523,85 @@ fn an_encodings_parameters_are_its_fields() {
     }));
     assert_eq!(error(out), "an encoding returns `Decoded<Self>`");
 }
+
+// ---- A SEE: `name: Type[width] != 0b...`, a field value that is another encoding ----
+
+/// A field's SEE gives the pattern's `see`: the field's bits and the value, which hands those words to the next
+/// pattern.
+#[test]
+fn a_fields_see_gives_the_patterns_see() {
+    let tr = translation();
+    let out = expanded(expand_instruction(add_imm(quote! {
+        #tr
+        #[encoding(0b111110000101, Rn: Reg[4] != 0b1111, Rt: Reg[4], 0b1110, imm8: Imm[8])]
+        fn t1(Rn: Reg, Rt: Reg, imm8: Imm) -> Decoded<Self> { todo!() }
+    })));
+    let fragment = quote!(
+        ::sim::desc::__private::Pattern::new(4293922560u32, 4165996032u32, 32u8).see(15u16, 15u16)
+    );
+    assert!(out.contains(&fragment.to_string()), "{fragment} in {out}");
+    // A later part of a field may have the SEE.
+    let out = expanded(expand_instruction(add_imm(quote! {
+        #tr
+        #[encoding(0b010001, imm: Imm[2], Rd: Reg[4], imm[4] != 0b1111)]
+        fn t1(imm: Imm, Rd: Reg) -> Decoded<Self> { todo!() }
+    })));
+    let fragment =
+        quote!(::sim::desc::__private::Pattern::new(64512u32, 17408u32, 16u8).see(15u16, 15u16));
+    assert!(out.contains(&fragment.to_string()), "{fragment} in {out}");
+    let out = expanded(expand_encoding(
+        quote!(0b01000110, Rd: Reg[4] != 0b1111, Rm: Reg[4]),
+        quote!(
+            fn t1(Rd: Reg, Rm: Reg) -> Decoded<Self> {
+                todo!()
+            }
+        ),
+    ));
+    assert!(out.contains("fn t1"), "{out}");
+}
+
+/// A SEE is a binary literal of its part's width, one per pattern, and of a 32-bit pattern in its first halfword.
+#[test]
+fn a_see_is_one_value_of_its_part_in_the_first_halfword() {
+    let item = quote!(
+        fn t1(Rn: Reg, Rt: Reg, imm8: Imm) -> Decoded<Self> {
+            todo!()
+        }
+    );
+    let width = "a SEE is a binary literal `0b...` of its part's width";
+    let cases = [
+        (
+            quote!(0b111110000101, Rn: Reg[4] != 0b111, Rt: Reg[4], 0b1110, imm8: Imm[8]),
+            width,
+        ),
+        (
+            quote!(0b111110000101, Rn: Reg[4] != 15, Rt: Reg[4], 0b1110, imm8: Imm[8]),
+            width,
+        ),
+        (
+            quote!(0b111110000101, Rn: Reg[4] != 0b1111, Rt: Reg[4] != 0b1111, 0b1110, imm8: Imm[8]),
+            "a pattern has one SEE",
+        ),
+        (
+            quote!(0b111110000101, Rn: Reg[4], Rt: Reg[4] != 0b1111, 0b1110, imm8: Imm[8]),
+            "a SEE of a 32-bit pattern lies in its first halfword",
+        ),
+    ];
+    for (pattern, message) in cases {
+        assert_eq!(error(expand_encoding(pattern, item.clone())), message);
+    }
+}
+
+/// A SEE's value is a literal: another token after `!=` is an error.
+#[test]
+fn a_see_is_a_literal() {
+    let out = expand_encoding(
+        quote!(0b111110000101, Rn: Reg[4] != Fifteen, Rt: Reg[4], 0b1110, imm8: Imm[8]),
+        quote!(
+            fn t1(Rn: Reg, Rt: Reg, imm8: Imm) -> Decoded<Self> {
+                todo!()
+            }
+        ),
+    );
+    assert_eq!(error(out), "expected integer literal");
+}

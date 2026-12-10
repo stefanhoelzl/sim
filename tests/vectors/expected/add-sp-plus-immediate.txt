@@ -99,6 +99,18 @@ T2 it-run-3|1 0|xpsr=29062400
 T2 it-skip-3|0 0|xpsr=b9073400
 T2 it-run-4|1 1|xpsr=1d051000
 T2 it-skip-4|0 1|xpsr=ad041c00
+T2 limit-at-msp|1 1|r13=2001ba3c msp=2001ba3c
+T2 limit-at-psp|1 1|r13=2001bb80 psp=2001bb80
+T2 limit-at-same|1 1|r13=2001ba3c psp=2001ba3c
+T2 limit-above-msp|0 0|!stack_overflow
+T2 limit-above-psp|0 0|!stack_overflow
+T2 limit-above-same|0 0|!stack_overflow
+T2 limit-between-msp|1 1|r13=2001ba3c msp=2001ba3c
+T2 limit-between-psp|1 1|r13=2001bb80 psp=2001bb80
+T2 limit-between-same|1 1|r13=2001ba3c psp=2001ba3c
+T2 limit-both-msp|0 0|!stack_overflow
+T2 limit-both-psp|0 0|!stack_overflow
+T2 limit-both-same|0 0|!stack_overflow
 T3 000|0 0|r0=2001b841
 T3 001|1 0|r8=2001b985 xpsr=1010000
 T3 002|0 1|r13=2001b93c psp=2001b93c
@@ -172,6 +184,18 @@ T3 it-run-3|1 0|r0=2001b895 xpsr=9062400
 T3 it-skip-3|0 0|xpsr=c9073c00
 T3 it-run-4|1 1|r13=2056b9d8 xpsr=6d051400 psp=2056b9d8
 T3 it-skip-4|0 1|xpsr=fd041c00
+T3 limit-at-msp|0 1|r13=2001b93c msp=2001b93c
+T3 limit-at-psp|0 1|r13=2001ba80 psp=2001ba80
+T3 limit-at-same|0 1|r13=2001b93c psp=2001b93c
+T3 limit-above-msp|0 0|!stack_overflow
+T3 limit-above-psp|0 0|!stack_overflow
+T3 limit-above-same|0 0|!stack_overflow
+T3 limit-between-msp|0 1|r13=2001b93c msp=2001b93c
+T3 limit-between-psp|0 1|r13=2001ba80 psp=2001ba80
+T3 limit-between-same|0 1|r13=2001b93c psp=2001b93c
+T3 limit-both-msp|0 0|!stack_overflow
+T3 limit-both-psp|0 0|!stack_overflow
+T3 limit-both-same|0 0|!stack_overflow
 T3 unpredictable-Rd-pc|0 0|!undef_instr
 T3 unpredictable-Rd-pc-it|0 0|xpsr=11000000
 T4 000|0 0|r0=2001b840
@@ -374,5 +398,17 @@ T4 it-run-3|1 0|r0=2001c904 xpsr=69062c00
 T4 it-skip-3|0 0|xpsr=f9073c00
 T4 it-run-4|1 1|xpsr=3d051400
 T4 it-skip-4|0 1|xpsr=d042000
+T4 limit-at-msp|1 0|r13=2001c83c msp=2001c83c
+T4 limit-at-psp|1 0|r13=2001c980 psp=2001c980
+T4 limit-at-same|1 0|r13=2001c83c psp=2001c83c
+T4 limit-above-msp|0 0|!stack_overflow
+T4 limit-above-psp|0 0|!stack_overflow
+T4 limit-above-same|0 0|!stack_overflow
+T4 limit-between-msp|1 0|r13=2001c83c msp=2001c83c
+T4 limit-between-psp|1 0|r13=2001c980 psp=2001c980
+T4 limit-between-same|1 0|r13=2001c83c psp=2001c83c
+T4 limit-both-msp|0 0|!stack_overflow
+T4 limit-both-psp|0 0|!stack_overflow
+T4 limit-both-same|0 0|!stack_overflow
 T4 unpredictable-Rd-pc|0 0|!undef_instr
 T4 unpredictable-Rd-pc-it|0 0|xpsr=21000000

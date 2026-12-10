@@ -9,6 +9,7 @@ use super::values::{
     BITS, BOUNDED, DIVISION, GENERAL, HALVES, IMMEDIATE, LANES, Listed, SATURATING, STATUS,
 };
 use sim::desc::Field as _;
+use sim_isa_armv8m::Unpredictable;
 use sim_isa_armv8m::descriptions::SRType;
 use sim_isa_armv8m::fields::{FieldKind, ModImm, ShiftAmount, ShiftType};
 
@@ -59,6 +60,9 @@ pub(crate) struct Hint {
     pub(crate) writes: Option<&'static Writes>,
     /// Whether its rows hold every condition with each NZCV and every ITSTATE an IT instruction makes.
     pub(crate) conditions: bool,
+    /// The UNPREDICTABLE cases, each with its name, of which a class of an UNPREDICTABLE field gets a row where its first
+    /// row hasn't the case: a case whose resolution the class's first row doesn't show.
+    pub(crate) cases: &'static [(Unpredictable, &'static str)],
 }
 
 /// The hint of `instruction`'s `encoding` of nothing but the general values.
@@ -74,6 +78,7 @@ const fn h(instruction: &'static str, encoding: &'static str) -> Hint {
         state: &[],
         writes: None,
         conditions: false,
+        cases: &[],
     }
 }
 
@@ -123,6 +128,11 @@ impl Hint {
             writes: Some(writes),
             ..self
         }
+    }
+
+    /// The hint, its UNPREDICTABLE rows showing the cases `cases` too.
+    const fn cases(self, cases: &'static [(Unpredictable, &'static str)]) -> Self {
+        Self { cases, ..self }
     }
 
     /// The hint, its rows holding every condition and ITSTATE.
@@ -266,7 +276,9 @@ const MSR_WRITES: Writes = Writes {
 
 /// Every hint, in the tables' order.
 #[rustfmt::skip]
-static HINTS: [Hint; 111] = [
+static HINTS: [Hint; 112] = [
+    // A PLDW of Rm 15 executes, a PLD of Rm 15 raises (pld-pldw-register.txt): the first row of the class shows a PLD's.
+    h("PLD, PLDW (register)", "T1").cases(&[(Unpredictable::Preload, "preload")]),
     h("ADD (immediate)", "T1").values(IMMEDIATE).chosen("Rn", AROUND_PLAIN),
     h("ADD (immediate)", "T2").values(IMMEDIATE).chosen("Rdn", AROUND_PLAIN),
     h("ADD (immediate)", "T3").values(IMMEDIATE).chosen("Rn", AROUND_MODIFIED),

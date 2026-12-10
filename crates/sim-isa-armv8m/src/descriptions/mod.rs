@@ -330,11 +330,6 @@ static TABLE16: [u16; HALFWORDS] = table16(Armv8m::INSTRUCTIONS);
 const PLAN: Plan = Plan::new(Armv8m::INSTRUCTIONS);
 static FIRST: [u16; PLAN.span()] = PLAN.first();
 static GROUPS: [Group; PLAN.group_count()] = PLAN.groups();
-#[expect(
-    long_running_const_eval,
-    reason = "the pool of the 32-bit tables is computed at compile time: with the rest of the instructions its \
-              evaluation passes the lint's step count, a second or two, not a loop"
-)]
 static POOL: [u16; PLAN.pool_len()] = PLAN.pool(Armv8m::INSTRUCTIONS);
 
 /// The decoder of the described instructions.

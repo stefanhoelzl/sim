@@ -132,14 +132,14 @@ impl Pattern {
     }
 }
 
-/// The hash of an input's line, FNV-1a of 64 bits: a results line carries it, so that `record` steps again only the
-/// inputs whose line changed.
+/// FNV-1a of 64 bits of `bytes`, the hash of an input's filled state (its full line, `Input::hash`): a results line
+/// carries it, so that `record` steps again only the inputs whose state changed.
 #[must_use]
-pub const fn input_hash(line: &[u8]) -> u64 {
+pub const fn input_hash(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut i = 0;
-    while i < line.len() {
-        h ^= line[i] as u64;
+    while i < bytes.len() {
+        h ^= bytes[i] as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
         i += 1;
     }

@@ -33,7 +33,8 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 | 1 | [The run's interface](run-interface.md): the core's clock and budget out of `Core`, and its state into the ISA value: `run(core, Budget) -> Progress`, `CoreState`; an exception, a fault, and a breakpoint stop the core as today, as `CoreState::Stopped`, until feature 3; the exit for a changed state and `Translate::execution` | memory-access | done |
 | 2 | [Stops without patching](stepping-version.md): the stepping version of a block, ported to memory-access's engine | 1 | done |
 | 3 | [Synchronous exceptions](synchronous-exceptions.md): the ISA's exception and return blocks, which the engine compiles as blocks at their first use after a flush and routes a raise, an access fault, and a fetch fault to through feature 1's `fault`; with Armv8-M's: SVC and faults, entry, return, escalation, lockup, BKPT's halt or DEBUGEVT, with the architecture's reset values of the priorities and the vector table; the backlog's `A-exc-return` and `A-vector-table-data-read`; `irqbench`'s SVC kernel in `./x bench`; its profiling run on `irqbench` looks for runs that enter a stepping version at a return's pc in place of a block (feature 2's diff read) | 2 | done ([report](synchronous-exceptions-report.md)) |
-| 4 | Derived exceptions and the stack limits: a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, MSTKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), the backlog's `A-stack-limit-check` with its `stkof` vectors, the 61 of the FPU skipped since the core has none | 3 | open |
+| 4 | [Stack-limit vectors on the board](stack-limit-vectors.md): an input line as `key=value` against a default state (the human, 2026-12-09); the SP-writing encodings planned with MSPLIM and PSPLIM levels, the limits in the vectors' format, the protocol, and the board runner, `inputs`, `record`, and `expect`, the backlog's `A-stack-limit-check` (its oracle half) and `A-vectors-stack-limits`; answers capture-queue item 23; `thumb/stkof.json` goes (the human, 2026-12-09) | 3 | done ([report](stack-limit-vectors-report.md)) |
+| 5 | [Derived exceptions and the stack limits](derived-exceptions.md): a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; a pending exception taken when it becomes due, at a return and at a change of a mask; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), checked against feature 4's board vectors | 4 | design note drafted, design read done |
 
 ## Measured
 Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
@@ -66,6 +67,17 @@ answers (two cost classes, feature 4 split off, the kinds crate-private); the au
 `bkpt_t1`, opt-level 1 for `sim` and `dynasmrt` in test builds, `ExecutionState::Derived`); a gate counted as passed
 with `strd_immediate`'s timeout under coverage recorded; diff read eleven findings and two questions, fixed. The other
 authors' tests are drafts the human agreed.
+
+Feature 4 (the stack-limit vectors on the board): input lines as `key=value` against a default state, R13 derived;
+MSPLIM and PSPLIM in the inputs and outcomes; 366 limit rows of 32 encodings in 22 classes, 18 levels named `never`;
+the board recorded all 68 777 inputs (about 45 minutes with `--verify`, one probe error resumed), then 2 446, 2, and 4
+changed ones, `expect` 68 517 cases; the board's answers in registers-and-modes.md section 7 (item 23: the final
+value is checked; LDM and POP on SP check the old SP; LDR into SP and MSR don't check). Grown by the human's decisions:
+a SEE exclusion in the decode tables (LDRT and its siblings, the register loads, PLD, PLDW, PLI at Rn = 15), a PLD
+(register) model fix from the board's rows (PLD with Rm 13 or 15 UNDEFINED, PLDW executes), and the PLDW rows that show
+it. Design read eleven findings and the human's format answer; diff reads seven and eight findings, fixed; `./x gate`
+passes (140 s, coverage 100 %, bench +0.00 %). The other authors' tests and the protected vector files are changes the
+human agreed.
 
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":
