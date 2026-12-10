@@ -135,8 +135,18 @@ The core is a model like every other: a producer and a consumer of signals, with
   time is a count of edges of its anchored clock, not cycles at one constant clock.
 - Its run's `Budget` carries the start as an edge of the anchored clock, so that an access's instant is
   anchor + (k + n) x period, rounded once (feature 3; a change of the run interface agreed by the human, 2026-12-09).
-- It produces signals as any model (sleep state, an event output), and later consumes interrupt lines through the
-  models it owns, the NVIC on its PPB, which are models of the chip's wiring like every other.
+- It produces signals as any model (sleep state, an event output).
+- **Interrupt lines are inputs of the core model.** Its interrupt controller (the NVIC on its PPB) is part of the core
+  model, called synchronously, never a model of its own joined to the core by signals: the core's exception sequences
+  (return, deactivation, the tail-chain check, late arrival, escalation) read and change the controller's state several
+  times within one step, which a signal seen after its edge can't serve (`FAILED_APPROACHES.md`, "Splitting the core's
+  exception state into peripherals"). So the framework adds nothing for interrupts beyond connections: a revision of a
+  core input ends a run at the next instruction boundary and wakes a sleeping core; how the core latches a line,
+  prioritizes, and preempts is the core model's (backlog `A-nvic-scb-systick`).
+- **The event input** (Armv8-M's RXEV, which the EXTI drives on the U585) is a core input as well: a revision sets the
+  event register and wakes a `WFE`, with no interrupt controller. It isn't built in this milestone: the study found
+  no firmware that sleeps on it without an interrupt ([signal-report.md](signal-report.md#the-event-input)); it comes
+  with `A-nvic-scb-systick`, as do interrupt lines as core inputs and a sleeping core's wake.
 - The loop "run the core to the agenda's head, wake the due models, run again" replaces `CortexM::run_until`; feature
   5's note names its owner.
 
@@ -178,6 +188,10 @@ The human's, 2026-12-09, in the interview:
 
 The human's, 2026-12-09, from the milestone read:
 - The core is a model like every other, a producer and a consumer. Why: one mechanism for every model.
+- Interrupts need no framework interface: the controller is part of the core model, and the lines are core inputs on
+  connections. Why: the core and its controller can't be split by signals; the rest is the core model's logic.
+- Interrupt-driven kernels wait for the NVIC (`A-irqbench-kernels`); this milestone proves a signal into the core with
+  the event input, if firmware has the pattern. Why: a minimal NVIC would make this the NVIC's milestone.
 - `Budget`'s start is an edge of the anchored clock. Why: a rational period rounds once, from the anchor.
 - Only the forms and decoders the agreed kernels use are built; the rest stays design. Why: no mechanism without a
   user in the milestone.
