@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x vectors ARGS`: the ISA vectors on tests/vectors. `inputs`, `expect`, and `list` run the binary `sim-vectors`
 natively by the cargo stage in the release profile in the repository's root; `record [--class C] [--all] [--verify]`
 runs vectors-oracle on the board by the env stage's `./x hw`, its self-test first; `gen [--class C]` runs inputs,

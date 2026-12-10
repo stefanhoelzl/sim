@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
 on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement is core.py's.
 

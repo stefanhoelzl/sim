@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x env`, `./x hw`, `./x perf`, and `./x corpus`: a command in the pinned dev container, built once per environment
 definition. The image tag is a content hash of ENV_FILES, so any checkout computes its own tag and gets the matching
 image. Without a terminal, the podman client (and `ch lock run` for `./x hw`) runs in a process group of its own: x's

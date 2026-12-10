@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x mutants --base REF [--group NAME]...`: cargo-mutants over the Rust changed since REF, the input of the diff read
 of a milestone's last feature; with `--group`, only the named mutant groups (a name no workspace has is an error).
 

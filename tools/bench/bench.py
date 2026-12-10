@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x bench`: the deterministic numbers of our simulator (specs/planned/vectors-and-speed/bench-tools.md), and the file
 bench/numbers.toml that holds them, which the gate's speed check (tools/gate/speed.py) reads.
 
@@ -127,9 +130,14 @@ def measure_all(runners, elf_dir, out=OUT):
         raise BenchError("a process of the runs died") from None
 
 
+def cpu():
+    """The host's CPU model, the `cpu` of the numbers' tools."""
+    return common.cpuinfo().get("model name", "")
+
+
 def tools():
     """What the numbers depend on beyond the code and the ELFs: {tool: its version}."""
-    return {"rustc": common.run(["rustc", "--version"]).strip(), "cpu": common.cpuinfo().get("model name", ""),
+    return {"rustc": common.run(["rustc", "--version"]).strip(), "cpu": cpu(),
             "libc": " ".join(os.confstr("CS_GNU_LIBC_VERSION").split()),
             "valgrind": common.run(["valgrind", "--version"]).strip()}
 

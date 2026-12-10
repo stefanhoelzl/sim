@@ -25,8 +25,8 @@ Done when:
 - stage modules call pinned tools only through tool modules, and `x` calls only stage modules, for every command;
 - `x` runs no systemd scope; run without a terminal, a stage runs in a process group of its own, which `x` kills on
   SIGINT, SIGTERM, or SIGHUP; from a terminal, `x` execs it;
-- `./x gate` and `./x check` run only the checks and tests that the change against the merge-base with `main` can
-  affect, and `./x gate --full` runs every check;
+- `./x gate` and `./x check` skip a check when the change against the merge-base with `main` can't reach it, and
+  `./x gate --full` runs every check;
 - the speed check runs on the machine that wrote `bench/numbers.toml` and is skipped, said in the summary, on a host
   with another CPU model;
 - a GitHub Actions workflow runs `./x gate --full` on every pull request, on every push to `main`, and on demand,
@@ -54,18 +54,11 @@ which `/ship-init` sets up; the speed check on a hosted runner; `./x mutants`, `
   they are.
 - **Dispatcher:** `x` parses the command and calls its stage module; it holds no tool or install code.
 - **Scoped gate:** the default `./x gate` and `./x check`. The change is the paths that differ between the
-  merge-base with `main` and the working tree, uncommitted edits included. A crate is affected when one of its files
-  changed, one of its declared inputs changed, or a crate it depends on is affected, across workspaces too
-  (`hardware/fw/` depends on root crates by path, `hardware/fw/Cargo.toml:108`, `:110`). A crate's inputs are the
-  files outside it that its tests read: `tests/vectors/` for the ISA tests and `sim-vectors`
-  (`crates/sim-isa-armv8m/tests/isa/main.rs:1159`, `crates/sim-vectors/src/routes.rs:14`), `bench/firmware/` and
-  the Arm GNU toolchain's pin for the bench class. A change to `Cargo.lock`, `rust-toolchain.toml`, `.cargo/`,
-  `clippy.toml`, `deny.toml`, `env/versions.toml`, or a workspace's gate data, in the workspace or a directory above
-  it, affects every crate of that workspace. The Rust checks run on the affected crates. The link check and Vale run
-  on the whole tree on every change, since a renamed heading breaks links in unchanged files and both take under a
-  second. The tool tests run whole when a file they import or read changed (`tools/`, `x`, `corpus/build.py`, ...).
-  The speed check runs when its package is affected or `bench/`, `tools/bench/`, `tools/gate/speed.py`, or
-  `env/versions.toml` changed.
+  merge-base with `main` and the working tree, uncommitted edits included. The unit is a whole check, never a part of
+  one: each check has a skip list of paths known not to reach it, and it runs unless every changed path is on that
+  list. A path no list names runs every check. The groups: each workspace's Rust checks (for `hardware/fw/` also the
+  root crates it depends on by path, `hardware/fw/Cargo.toml:108`, `:110`), the speed check with the root
+  workspace's, and the tool tests. The link check and Vale run on every change, on the whole tree.
 - **Full gate:** `./x gate --full`, every check on everything, as `./x gate` today.
 - **Foreign host:** a host whose CPU model differs from the `cpu` of `bench/numbers.toml`'s `[tools]`. Another
   `rustc`, valgrind, or C library on the machine with that CPU still fails the check with "write it anew", as today
@@ -77,7 +70,7 @@ Proposed; each design note may split or merge them.
 | # | Feature | Status |
 |---|---|---|
 | 1 | [Tool modules and stage modules](tool-modules.md): a module per pinned tool and the shared fetch, the stages through them, `x` a dispatcher; `./x tools` and the systemd scope deleted | done |
-| 2 | The scoped gate: `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | open |
+| 2 | [The scoped gate](scoped-gate.md): `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | done |
 | 3 | The workflow: `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | open |
 
 The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Each
@@ -106,21 +99,17 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
   the image's tag (`x:48`), uses the shared fetch.
 
 ### Feature 2: the scoped gate
-- The change and the affected crates come from the manifests and `git diff --name-only` against
-  `git merge-base main HEAD`, plus the untracked files. One change function serves the gate and `./x mutants`, which
-  computes its own today (`tools/gate/mutants.py:173`); the "Change" section of
-  [gate-tiers.md](../process-tooling/gate-tiers.md) is the starting point, with cross-workspace dependencies through
-  `Workspace.outside` (`tools/gate/workspace.py:46-47`).
-- First a measurement: the affected set and the scoped gate's time for each feature of the last milestone, against
-  the full gate's 117 s warm (memory-access, 2026-12-07). The scoped gate brings back the change detection that
-  [lean](../lean/proposal.md) removed when the full gate took 14 s; if the saving is small, the human decides whether
-  it stays.
-- Then a spike on scoped coverage: scoped after full, full after scoped, and two scoped sets one after the other. A
-  changing `-p` set changes feature unification and renames instrumented artifacts, and `cargo llvm-cov -p` leaves
-  stale executables (FAILED_APPROACHES.md:273-282); the spike fixes the clean rule.
-- The tool tests' trigger comes from a grep of every path they import or read, not from the directory alone: a
-  path-based skip misses a data file read through a helper module (FAILED_APPROACHES.md:821-823), for example
-  `corpus/build.py`, which `tools/corpus/test_corpus.py:8` loads.
+- The measurement ([scoping-measurement.md](scoping-measurement.md)) found crate-level scoping not worth its
+  mechanism: any change to a root crate affects at least 6 of its 9 crates through the dev-dependency cycles, which run
+  99 % of the unit tests, about 8 % saved; nearly all the saving comes from whole checks (a design-only change needs
+  only the docs checks, 2.5 s; `hardware/fw/` 38 s; the tool tests 31.5 s). So the gate skips whole checks (the
+  human, 2026-12-09), and needs no crate graph, no declared inputs, and no coverage on a part of a workspace.
+- The skip lists are the design note's, checked against the misses the measurement found: `hardware/fw/tests/cover.rs`
+  through `#[path]`, `hardware/fw/README.md` as crate docs with doctests, the bench class's build inputs
+  (`tools/bench/build.py`, the Arm GCC module, the benchmark sources in `sources/manifest.toml`), `tools/linker/cc-mold`,
+  and what the tool tests read (every workspace manifest, `bench/firmware/*/expected.txt`,
+  `bench/reference/reference.json`). `./x mutants` keeps its own diff: it needs a patch against its `--base`, not
+  the paths of a change (design read).
 - The speed check reads the host's CPU model before it builds or runs anything, so a foreign host needs no valgrind.
 - The summary names each skipped check with its reason, as for the speed check's "skipped: other host".
 
@@ -145,6 +134,9 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 ## Measurements
 - Feature 1 (session-timing.py from the milestone's start): wall 1.1 h for the lead and 1.1 h of subagents, of them
   0.1 h in reviews; gate pass 198 s on the author's tip.
+- Feature 2, before its design note: [the scoped gate's saving](scoping-measurement.md) on memory-access's features.
+- Feature 2 (session-timing.py from 2026-12-09 20:00 UTC): 2.1 h of subagents, of them 1.4 h the measurement and
+  0.1 h in reviews; `./x gate --full` pass 168 s on the author's tip.
 
 ## Risks
 - The cold full gate on a hosted runner (4 vCPU, 16 GB) takes an estimated 20 to 40 minutes; feature 3 measures it
@@ -152,8 +144,7 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 - The unit tests' watchdog (300 ms of CPU, 30 s of wall time per test) and the gate's 180 s per test binary
   (`tools/gate/gate.py:34`) have run only on the 16-thread development machine; feature 3's first run shows whether
   they hold on 4 vCPU. A change of those limits is the human's decision (`AGENTS.md` rule 9).
-- Scoping can skip a test that a change affects through an input that no crate declares; the full gate on the pull
-  request is the backstop.
+- A skip list can name a path that does reach its check; the full gate on the pull request is the backstop.
 
 ## Decisions
 - The local gate is scoped and CI's gate is full. Why: the full gate once per milestone on a clean machine, and
@@ -174,8 +165,8 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
   Why: the workflow skips the speed check (the human, milestone read).
 - `/ship-init` runs after feature 3, before the milestone's pull request, with `./x gate` as its local gate. Why: it
   reads the workflow, and its gates must not repeat the gate's checks.
-- Granularity: affected crates by the dependency graph and their declared inputs; the tool tests whole; the docs
-  checks on the whole tree. Why: the tool tests cost 11 s and the docs checks under a second.
+- Scoping by whole checks with skip lists, no crate graph; the docs checks always. Why: the measurement, crate-level
+  scoping saved about 8 % on memory-access's features (the human, 2026-12-09).
 - CI caches no target directory. Why: the checkout's mtimes rebuild the path crates anyway, and stale instrumented
   executables would reach coverage (milestone read).
 - Actions by tag, not by SHA. Why: the human's choice.
