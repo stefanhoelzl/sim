@@ -6,7 +6,7 @@
 
 use crate::cases::{Class, undefined};
 use crate::format::{Input, InputFile, Memory, Pattern};
-use crate::plan::{Design, Plan, Prepared, Row, Triples, masks, preserved_state};
+use crate::plan::{Design, Forbidden, Plan, Prepared, Row, Triples, masks, preserved_state};
 
 /// An encoding's rows, in the order of its inputs: the design's, the triples', then the others.
 pub(crate) struct Rows {
@@ -37,12 +37,12 @@ impl Rows {
     }
 
     /// The rows past `plan`'s, each with its case, in the order of their inputs after its others
-    /// (specs/planned/hw-oracle/item4.md): those of the plan of its encoding's UNPREDICTABLE words
-    /// ([`Plan::forbidden_rows`]), its should-be fields at their other values ([`Plan::should_be_rows`]), whose case
-    /// no verdict decides, and its store-exclusives at an address their size doesn't divide with the monitor set there
+    /// (specs/planned/hw-oracle/item4.md): those of the plan of its encoding's UNPREDICTABLE words ([`Forbidden::of`],
+    /// [`Plan::forbidden_rows`]), its should-be fields at their other values ([`Plan::should_be_rows`]), whose case no
+    /// verdict decides, and its store-exclusives at an address their size doesn't divide with the monitor set there
     /// ([`Plan::exclusive_rows`]).
     pub(crate) fn unpredictable(plan: &Plan) -> Vec<(Row, Prepared)> {
-        let forbidden = Plan::unpredictable(plan.at());
+        let forbidden = Forbidden::of(plan);
         let rows = forbidden.forbidden_rows(0).into_iter();
         let mut out: Vec<(Row, Prepared)> = rows
             .filter_map(|row| forbidden.case(&row).map(|p| (row, p)))

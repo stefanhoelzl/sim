@@ -86,8 +86,13 @@ impl Insn {
 
     /// The instruction of `word`: its low halfword if `wide` is false, else `hw1:hw2`.
     #[must_use]
+    // Compiled in its caller's crate: the plan of `sim-vectors`, optimized where this crate isn't, asks it of every word
+    // it probes.
+    #[inline]
     pub fn from_word(word: u32, wide: bool) -> Self {
-        let [hw1, hw2] = [word >> 16, word & 0xFFFF].map(|h| u16::try_from(h).unwrap_or_default());
+        // Each halfword alone, without an array's map: the plan asks this of every word it probes.
+        let hw1 = u16::try_from(word >> 16).unwrap_or_default();
+        let hw2 = u16::try_from(word & 0xFFFF).unwrap_or_default();
         if wide {
             Self::Wide(hw1, hw2)
         } else {
@@ -283,14 +288,13 @@ impl State {
 
 impl fmt::Display for Pattern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let token = match self.memory {
-            Memory::Word(word) => format!("w{word:x}"),
-            Memory::Function(k) => format!("f{k}"),
-            Memory::Targets(bits) => format!("t{bits:x}"),
-            Memory::Store => "s".into(),
-        };
-        let suffix = if self.sp { "/sp" } else { "" };
-        f.write_str(&(token + suffix))
+        let sp = if self.sp { "/sp" } else { "" };
+        match self.memory {
+            Memory::Word(word) => write!(f, "w{word:x}{sp}"),
+            Memory::Function(k) => write!(f, "f{k}{sp}"),
+            Memory::Targets(bits) => write!(f, "t{bits:x}{sp}"),
+            Memory::Store => write!(f, "s{sp}"),
+        }
     }
 }
 

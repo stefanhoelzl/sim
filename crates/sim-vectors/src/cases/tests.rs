@@ -1,6 +1,11 @@
 use super::*;
 use crate::format::XPSR_T;
 
+/// Whether `insn` stands at `position`, by the translator's verdict there.
+fn stands(insn: Insn, position: Position) -> bool {
+    stands_by(insn, verdict_at(insn, position))
+}
+
 /// What the tables find for `insn`: the instruction's and the encoding's index.
 fn found(insn: Insn) -> Option<(usize, usize)> {
     match insn {

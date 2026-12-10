@@ -251,6 +251,9 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   plan's pass had found them. The translator's verdict once per thread in a map: 1.05 to 1.11, the lookup costs more
   than the verdicts it saves. Source: ci feature 4b's generator spike, `e51b449d1`, `16b6bd736`, `2f1e517e5`,
   `8317a1974` (specs/planned/ci/cheaper-tests-report.md, "The generator spike"). (ci)
+- [tests] **The cover's `with` term kept per masked level, with the scan unchanged** (Ir 1.00 to 1.01): keeping the counts
+  cost what the sum saved; the scan's visits (2 689 a row, about 100 Ir each) were the cost. Source: ci feature 4c's
+  redesign spike (specs/planned/ci/cheaper-tests-report.md, "The redesign spike"). (ci)
 
 ## Coverage (llvm-cov)
 - [coverage] **llvm-cov counts the best single instantiation per function and per test binary, not their union.**

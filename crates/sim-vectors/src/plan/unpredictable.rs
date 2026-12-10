@@ -20,12 +20,12 @@ use sim_isa_armv8m::fields::FieldKind;
 use super::choose::{Choice, Class};
 use super::others::Word;
 use super::typed;
-use super::{Column, Monitor, Plan, Row};
-use crate::cases::{self, Left, Position, foreign, found};
+use super::{Column, Monitor, Plan, Row, memo};
+use crate::cases::{Left, Position, foreign, found};
 use crate::format::Insn;
 
 impl Plan {
-    /// The rows of a plan of UNPREDICTABLE words ([`Plan::unpredictable`]), numbered from `from`: per field and per class
+    /// The rows of a plan of UNPREDICTABLE words ([`super::Forbidden::of`]), numbered from `from`: per field and per class
     /// of it, a row whose word is UNPREDICTABLE outside an IT block and stands with that field at another of its choices,
     /// so that the class is the field's own (a reserved class a row per value), each followed by the same last in an IT
     /// block whose condition fails, and where the privilege changes what it or its field's neighbour does, by the same
@@ -219,24 +219,19 @@ impl Plan {
         let slot = &self.slots[j];
         let field = slot.bits.deposit(u32::MAX) | slot.amount.deposit(u32::MAX);
         // The field's own value doesn't matter: its choices are those of the fields before it.
-        let key = (j, word & !field);
+        let key = memo::key(field, word & !field);
         if let Some(&fixes) = self.fixing.borrow().get(&key) {
             return fixes;
         }
-        let mut choices = Vec::new();
+        // The choices' scratch, kept across the calls: nothing it calls asks it again.
+        let mut choices = self.scratch.take();
         self.choices(&slot.chooser, word, 0, &mut choices);
         let fixes = choices
             .iter()
             .any(|c| self.executes(self.with_choice(word, j, c)));
+        self.scratch.replace(choices);
         self.fixing.borrow_mut().insert(key, fixes);
         fixes
-    }
-
-    /// Whether `word` executes: the tables find this encoding, and the translator's verdict is an instruction outside an IT
-    /// block ([`cases::executes`]), so that a word UNDEFINED by a field's value doesn't count.
-    fn executes(&self, word: u32) -> bool {
-        let insn = self.insn(word);
-        found(insn) == Some(self.at) && cases::executes(insn)
     }
 
     /// `word` with the field `k` at `choice`.
@@ -296,7 +291,7 @@ impl Plan {
         let mut seen: Vec<((Unpredictable, &str), Left)> = Vec::new();
         let places = [Left::One, Left::Two].into_iter().flat_map(|left| {
             let combos = self.combos.iter();
-            combos.filter_map(move |c| only_in_it(self.insn(c.word), left).map(|case| (case, left)))
+            combos.filter_map(move |c| self.only_in_it(c.word, left).map(|case| (case, left)))
         });
         for (case, left) in places {
             if !seen.iter().any(|(c, _)| c.0 == case.0) {
@@ -309,7 +304,10 @@ impl Plan {
             let run = if executes { "run" } else { "skip" };
             let name = format!("it-{named}-{run}-{}", left.count());
             let pins = vec![None; self.counts.len()];
-            let accept = |insn: Insn| only_in_it(insn, left).is_some_and(|(c, _)| c == case);
+            let accept = |insn: Insn| {
+                let only = self.only_in_it(insn.word(), left);
+                only.is_some_and(|(c, _)| c == case)
+            };
             let position = Position::Left(left);
             let row = self.chosen_word_row((&name, from + out.len()), &pins, position, accept);
             out.extend(row.map(|row| Row { executes, ..row }));
@@ -377,16 +375,16 @@ impl Plan {
         }
         out
     }
-}
 
-/// The UNPREDICTABLE case of `insn` with `left` instructions of an IT block left where it stands outside a block, one
-/// only an IT block makes, with its name ([`case_name`]).
-fn only_in_it(insn: Insn, left: Left) -> Option<(Unpredictable, &'static str)> {
-    let stands = cases::stands(insn, Position::Outside);
-    let case = stands
-        .then(|| cases::case_at(insn, Position::Left(left)))
-        .flatten()?;
-    case_name(case).map(|name| (case, name))
+    /// The UNPREDICTABLE case of `word` with `left` instructions of an IT block left where it stands outside a block
+    /// ([`Plan::stands_outside`]), one only an IT block makes, with its name ([`case_name`]).
+    fn only_in_it(&self, word: u32, left: Left) -> Option<(Unpredictable, &'static str)> {
+        let stands = self.stands_outside(word);
+        let case = stands
+            .then(|| self.case_of(word, Position::Left(left)))
+            .flatten()?;
+        case_name(case).map(|name| (case, name))
+    }
 }
 
 /// The name of the case `case` in a row's id, each its own, of the cases only an IT block makes UNPREDICTABLE; none of

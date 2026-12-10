@@ -4,13 +4,13 @@
 //! field; a type of values of its own the values the decoder accepts there, a reserved hint's number one of them by the
 //! rotation; another field its type's test values ([`Field::levels`]), and where their words' standing differs, the
 //! UNPREDICTABLE edges between them: a value that stands next to one that doesn't ([`Edge`]), found by bisecting. Whether
-//! a whole word stands is the leaf's to decide ([`crate::cases::stands`]).
+//! a whole word stands is the leaf's to decide ([`crate::cases::stands_by`], [`Plan::probe`]).
 
-use super::Plan;
 use super::typed::{Bits, Field};
+use super::{Plan, memo};
 use sim_isa_armv8m::facts::Facts;
 
-use crate::cases::{PLACES, Position, case_at, found};
+use crate::cases::Position;
 
 /// A register group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,10 +42,22 @@ impl Group {
         }
     }
 
-    /// The group of the register `r`.
-    pub(crate) fn of(r: u32) -> Self {
-        let mut all = Self::ALL.into_iter();
-        all.find(|g| g.registers().contains(&r)).unwrap_or(Self::Pc)
+    /// Its registers, a bit each.
+    const fn set(self) -> u16 {
+        let (first, last) = (*self.registers().start(), *self.registers().end());
+        u16::MAX >> (15 - (last - first)) << first
+    }
+
+    /// The group of the register `r`: whose [`Group::registers`] hold it, by a match that restates them; any other
+    /// number the pc's.
+    pub(crate) const fn of(r: u32) -> Self {
+        match r {
+            0..=7 => Self::Low,
+            8..=12 => Self::High,
+            13 => Self::Sp,
+            14 => Self::Lr,
+            _ => Self::Pc,
+        }
     }
 }
 
@@ -162,6 +174,8 @@ pub(crate) struct Chooser {
     earlier: Vec<(&'static str, Bits)>,
     /// Its type's test values, with a shift's amount.
     patterns: Vec<(u32, u32)>,
+    /// Its test values without their amounts, in order, each once: what its edges lie between.
+    values: Vec<u32>,
     /// Whether no field follows it.
     last: bool,
 }
@@ -194,6 +208,7 @@ pub(crate) fn choosers(fields: &[Field]) -> Vec<Chooser> {
             ],
             earlier: earlier.clone(),
             patterns: field.levels.clone(),
+            values: sorted_values(&field.levels),
             last: k + 1 == slots.len(),
         });
         if field.is_register() {
@@ -202,6 +217,14 @@ pub(crate) fn choosers(fields: &[Field]) -> Vec<Chooser> {
         before |= field.bits.deposit(u32::MAX) | amount_of(field).deposit(u32::MAX);
     }
     out
+}
+
+/// The values of the test values `levels` without their amounts, in order, each once.
+fn sorted_values(levels: &[(u32, u32)]) -> Vec<u32> {
+    let mut values: Vec<u32> = levels.iter().map(|&(v, _)| v).collect();
+    values.sort_unstable();
+    values.dedup();
+    values
 }
 
 impl Chooser {
@@ -244,7 +267,7 @@ impl Plan {
     /// ([`Plan::own_class`]), found once per field and fields before it: the rows of a plan of UNPREDICTABLE words ask
     /// them again for each word.
     pub(super) fn own_choices(&self, c: &Chooser, word: u32) -> Vec<Choice> {
-        let key = (c.bits.deposit(u32::MAX), word & c.before);
+        let key = memo::key(c.bits.deposit(u32::MAX), word & c.before);
         if let Some(choices) = self.owned.borrow().get(&key) {
             return choices.clone();
         }
@@ -267,7 +290,7 @@ impl Plan {
     /// row of the class takes each ([`Plan::own_choices`]). Where an earlier field rejects every value, each stays, so
     /// that the later fields keep theirs.
     fn pass_choices(&self, c: &Chooser, word: u32) -> Vec<Choice> {
-        let key = (c.bits.deposit(u32::MAX), word & c.before);
+        let key = memo::key(c.bits.deposit(u32::MAX), word & c.before);
         if let Some(choices) = self.passed.borrow().get(&key) {
             return choices.clone();
         }
@@ -303,8 +326,7 @@ impl Plan {
     /// Whether the plan keeps `word` as a value of a type of values of its own: the decoder accepts it, or it is
     /// UNPREDICTABLE outside an IT block (rejected, or an instance's case) and the word is the plan's.
     fn kept(&self, word: u32) -> bool {
-        let insn = self.insn(word);
-        let unpredictable = case_at(insn, Position::Outside).is_some();
+        let unpredictable = self.case_of(word, Position::Outside).is_some();
         self.accepts(word) || unpredictable && self.stands(word)
     }
 
@@ -373,30 +395,11 @@ impl Plan {
         self.probe(self.fixed.1 | c.probe(word, (v, 0), rest))
     }
 
-    /// What `word` is, asked of the tables and the standing predicate once per word: it stands where it stands at one of
-    /// the [`PLACES`], so that a plan of UNPREDICTABLE words has those that only an IT block makes UNPREDICTABLE; a word
-    /// that stands at one of them stands outside an IT block too.
-    pub(super) fn probe(&self, word: u32) -> Probe {
-        if let Some(&probe) = self.probes.borrow().get(&word) {
-            return probe;
-        }
-        let insn = self.insn(word);
-        let probe = if found(insn) != Some(self.at) {
-            Probe::Other
-        } else if PLACES.iter().any(|&place| (self.standing)(insn, place)) {
-            Probe::Stands
-        } else {
-            Probe::Unpredictable
-        };
-        self.probes.borrow_mut().insert(word, probe);
-        probe
-    }
-
     /// The edges of the field of `c` given the fields set in `word`: those it has with the later fields at their first test
     /// values and at their last, so that an UNPREDICTABLE condition of a later field (BFI's msb below its lsb) makes none
     /// of this one.
     fn edges(&self, c: &Chooser, word: u32) -> Vec<u32> {
-        let key = (c.bits.deposit(u32::MAX), word & c.before);
+        let key = memo::key(c.bits.deposit(u32::MAX), word & c.before);
         if let Some(edges) = self.edges.borrow().get(&key) {
             return edges.clone();
         }
@@ -414,9 +417,7 @@ impl Plan {
     /// test values, in order, of which one word of this encoding stands and the other is UNPREDICTABLE, the value that
     /// stands next to one that is; a test value may be one.
     fn edges_at(&self, c: &Chooser, at: (u32, usize)) -> Vec<u32> {
-        let mut values: Vec<u32> = c.patterns.iter().map(|&(v, _)| v).collect();
-        values.sort_unstable();
-        values.dedup();
+        let values = &c.values;
         let probes: Vec<Probe> = values.iter().map(|&v| self.probed(c, at, v)).collect();
         let unpredictable = |v: u32| self.probed(c, at, v) == Probe::Unpredictable;
         let mut out = Vec::new();
@@ -511,39 +512,56 @@ fn bisect((mut low, mut high): (u32, u32), from: bool, unpredictable: impl Fn(u3
     if from { high } else { low }
 }
 
-/// A register field's choices: a register of each group, and the same as each earlier register field.
+/// A register field's choices: a register of each group, the one `rotation` names of those that fit the field and no
+/// earlier register field holds, in order; and the same as each earlier register field, the first that holds it. The
+/// registers are bit sets of 16: a register field has at most 4 bits (`every_register_field_has_at_most_4_bits`).
 fn registers(c: &Chooser, word: u32, rotation: usize, out: &mut Vec<Choice>) {
-    let held = |j: usize| c.earlier[j].1.extract(word);
+    let held = c
+        .earlier
+        .iter()
+        .map(|&(name, bits)| (name, bits.extract(word)));
+    let fits = u16::MAX >> (16 - (1 << c.bits.len()));
+    let taken = held.clone().fold(0, |set, (_, r)| set | register(r));
     let groups = if c.bits.len() == 4 {
         &Group::ALL[..]
     } else {
         &Group::ALL[..1]
     };
     for &g in groups {
-        let (mut free, mut count) = ([0; 8], 0);
-        let taken = |v: u32| (0..c.earlier.len()).any(|j| held(j) == v);
-        for v in g.registers().filter(|&v| c.fits(v) && !taken(v)) {
-            (free[count], count) = (v, count + 1);
-        }
-        if count > 0 {
+        let free = g.set() & fits & !taken;
+        if free != 0 {
             out.push(Choice {
-                value: free[rotation % count],
+                value: nth_bit(free, rotation % free.count_ones() as usize),
                 amount: 0,
                 class: Class::Group(g),
             });
         }
     }
-    for (j, &(name, _)) in c.earlier.iter().enumerate() {
-        let v = held(j);
-        let first = !(0..j).any(|i| held(i) == v);
-        if first && c.fits(v) {
+    let mut met = 0;
+    for (name, r) in held {
+        if met & register(r) == 0 && c.fits(r) {
             out.push(Choice {
-                value: v,
+                value: r,
                 amount: 0,
                 class: Class::Same(name),
             });
         }
+        met |= register(r);
     }
+}
+
+/// The register `r` as a bit of a set of registers.
+const fn register(r: u32) -> u16 {
+    1 << r
+}
+
+/// The `n`-th of the bits set in `set`, the lowest the 0-th.
+fn nth_bit(set: u16, n: usize) -> u32 {
+    let mut left = set;
+    for _ in 0..n {
+        left &= left - 1;
+    }
+    left.trailing_zeros()
 }
 
 #[cfg(test)]

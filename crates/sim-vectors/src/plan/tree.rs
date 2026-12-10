@@ -1,14 +1,14 @@
 //! The combinations of an encoding's chosen classes: one pass over each field's choices ([`Plan::choices`]), given the
 //! exact values of the fields before it, builds every combination whose word the tables find for the encoding and that
-//! stands (the plan's standing predicate, [`crate::cases::stands`]). A value of several classes has each. A field's
+//! stands (the plan's standing, [`crate::cases::stands_by`]). A value of several classes has each. A field's
 //! levels are the classes its combinations have; the pairs the combinations show are those a row can show, which a plan
 //! of UNPREDICTABLE words, having no design, doesn't keep.
 
 use super::choose::{Choice, Chooser, Class, Probe, choosers};
 use super::typed::{Bits, Field, Fields};
 use super::values::PCS;
-use super::{Column, Monitor, NAMED, Pairs, Plan, Row, STACKS, holds, names, pairs_of_sets};
-use crate::cases::{Position, case_at, found};
+use super::{Column, Monitor, NAMED, Pairs, Plan, Row, STACKS, each_pair_of, holds, names};
+use crate::cases::Position;
 use crate::format::Insn;
 use crate::items::Pair;
 
@@ -44,18 +44,36 @@ impl<'l> Memo<'l> {
     fn field(&mut self, plan: &Plan, key: (usize, u32, u32, usize)) -> Option<u32> {
         let (k, word, set, rotation) = key;
         let choices = &mut self.choices;
+        let number = (
+            (k as u64) << 32 | rotation as u64,
+            u64::from(set) << 32 | u64::from(word),
+        );
         *self
             .fields
-            .entry(key)
+            .entry(number)
             .or_insert_with(|| plan.field_word(word, (k, set), rotation, choices))
     }
 
-    /// The word after the fields of `levels` past `k`, after `word`, set once per word and later classes.
-    fn rest(&mut self, plan: &Plan, levels: &'l [u32], (k, word): (usize, u32)) -> Option<u32> {
+    /// The number of the later fields' classes `later`, in the order they are met.
+    fn later(&mut self, later: &'l [u32]) -> usize {
+        let next = self.laters.len();
+        *self.laters.entry(later).or_insert(next)
+    }
+
+    /// The word after the fields of `levels` past `k`, after `word`, set once per word and later classes, which
+    /// [`Memo::later`] numbered `later`.
+    fn rest(
+        &mut self,
+        plan: &Plan,
+        levels: &[u32],
+        (k, word): (usize, u32),
+        later: usize,
+    ) -> Option<u32> {
         let choices = &mut self.choices;
+        let number = ((k as u64) << 32 | later as u64, u64::from(word));
         *self
             .rests
-            .entry((k, word, &levels[k + 1..]))
+            .entry(number)
             .or_insert_with(|| plan.rest(&mut State::at(word), levels, k + 1, choices))
     }
 }
@@ -71,14 +89,16 @@ impl State {
     }
 }
 
-/// What [`Plan::allowed_words`] keeps across the combinations: the word after a rotated field, by the field, the word
-/// before it, its classes, and its rotation; the word after the rest, by the field, the word so far, and the later
-/// fields' classes; and the choices' scratch.
+/// What [`Plan::allowed_words`] keeps across the combinations, in maps of the plan's hash ([`super::memo`]), each key
+/// two numbers: the word after a rotated field, by the field and its rotation, and its classes and the word before it;
+/// the word after the rest, by the field and the number of the later fields' classes, and the word so far; the later
+/// fields' classes met, each numbered once; and the choices' scratch.
 #[cfg(test)]
 #[derive(Default)]
 struct Memo<'l> {
-    fields: std::collections::BTreeMap<(usize, u32, u32, usize), Option<u32>>,
-    rests: std::collections::BTreeMap<(usize, u32, &'l [u32]), Option<u32>>,
+    fields: super::memo::Map<(u64, u64), Option<u32>>,
+    rests: super::memo::Map<(u64, u64), Option<u32>>,
+    laters: std::collections::BTreeMap<&'l [u32], usize>,
     choices: Vec<Choice>,
 }
 
@@ -191,10 +211,7 @@ impl Plan {
                 continue;
             }
             let same = choices.iter().filter(|c| (c.value, c.amount) == value);
-            let classes: Vec<Class> = same.map(|c| c.class).collect();
-            let set = classes
-                .into_iter()
-                .fold(0, |set, class| set | 1 << self.class_index(k, class));
+            let set = same.fold(0, |set, c| set | 1 << self.class_index(k, c.class));
             self.push(s, k, set, choice);
             self.grow(k + 1, s, buffers);
             self.pop(s, k);
@@ -263,10 +280,9 @@ impl Plan {
     /// Whether the decoder accepts `word` as this encoding's: the tables find it, it decodes, and outside an IT block
     /// it is in no UNPREDICTABLE case of its instance's (a reserved `SYSm`, which decodes for the Cortex-M33's table).
     pub(super) fn accepts(&self, word: u32) -> bool {
-        let insn = self.insn(word);
-        found(insn) == Some(self.at)
+        self.found_here(word)
             && self.described.decode(word).is_ok()
-            && case_at(insn, Position::Outside).is_none()
+            && self.case_of(word, Position::Outside).is_none()
     }
 
     /// The instruction of `word`.
@@ -348,8 +364,9 @@ impl Plan {
         let mut combos = std::mem::take(&mut self.combos);
         for combo in &mut combos {
             combo.columns = self.column_sets(&combo.levels);
-            let masks = self.masks(self.fields_of(combo.word));
-            combo.held = masks[fields..].to_vec();
+            let mut held = self.masks(self.fields_of(combo.word));
+            held.drain(..fields);
+            combo.held = held;
             if self.pairs == Pairs::Dropped {
                 continue;
             }
@@ -387,10 +404,9 @@ impl Plan {
 
     /// Marks every pair of the levels of `sets` (a bit each) as reached.
     fn mark(&mut self, sets: &[u32]) {
-        let marked: Vec<usize> = pairs_of_sets(sets).map(|p| self.index(p)).collect();
-        for i in marked {
-            self.reach[i] = true;
-        }
+        let mut reach = std::mem::take(&mut self.reach);
+        each_pair_of(sets, None, |p| reach[self.index(p)] = true);
+        self.reach = reach;
     }
 
     /// The indexes of the pairs of two field columns of the field columns' levels `sets` (a bit each).
@@ -399,8 +415,9 @@ impl Plan {
         if fields.len() == 1 && self.counts.len() > 1 {
             return Vec::new();
         }
-        let pairs = pairs_of_sets(fields).map(|p| self.index(p));
-        pairs.collect()
+        let mut pairs = Vec::new();
+        each_pair_of(fields, None, |p| pairs.push(self.index(p)));
+        pairs
     }
 
     /// The index of `pair`, its first column before its second.
@@ -428,8 +445,8 @@ impl Plan {
         registers.map(|s| (s.name, s.bits)).collect()
     }
 
-    /// The words of every combination, each register or number field rotated over its values alone; whether a word
-    /// stands is decided once per word.
+    /// The words of every combination, each register or number field rotated over its values alone, each once: whether
+    /// a word stands is asked once, and of a combination's word not at all, since it stands.
     #[cfg(test)]
     pub(crate) fn allowed_words(&self) -> Vec<u32> {
         let rotating =
@@ -438,17 +455,21 @@ impl Plan {
             rotating.flat_map(|k| (0..1usize << self.slots[k].bits.len()).map(move |r| (k, r)));
         let each: Vec<(usize, usize)> = each.collect();
         let mut out = Vec::new();
-        let mut stands = std::collections::BTreeMap::new();
+        // Each word met, with whether it stands.
+        let mut seen: super::memo::Map<u32, bool> = super::memo::Map::default();
         let mut memo = Memo::default();
         for combo in &self.combos {
-            out.push(combo.word);
-            let words = self.rotated(&combo.levels, &each, &mut memo);
             out.extend(
-                words
-                    .into_iter()
-                    .flatten()
-                    .filter(|&w| *stands.entry(w).or_insert_with(|| self.stands(w))),
+                seen.insert(combo.word, true)
+                    .is_none()
+                    .then_some(combo.word),
             );
+            let words = self.rotated(&combo.levels, &each, &mut memo);
+            let new = words.into_iter().flatten();
+            let new = new.filter(|&w| {
+                !seen.contains_key(&w) && *seen.entry(w).or_insert_with(|| self.stands(w))
+            });
+            out.extend(new);
         }
         out
     }
@@ -456,7 +477,7 @@ impl Plan {
     /// [`Self::instantiate`] of `levels` at each rotation of `each`, a field's alone, in that order. The fields before
     /// the rotated one are the unrotated word's. A field's value depends only on the word so far, its classes, and its
     /// rotation, so `memo` keeps the rotated field's word by those, and the rest's by the word so far and the later
-    /// fields' classes, across the combinations.
+    /// fields' classes, numbered once per field, across the combinations.
     #[cfg(test)]
     fn rotated<'l>(
         &self,
@@ -466,12 +487,18 @@ impl Plan {
     ) -> Vec<Option<u32>> {
         let prefixes = self.prefixes(levels, &mut memo.choices);
         let mut words = Vec::with_capacity(each.len());
+        let mut later = None;
         for &(k, rotation) in each {
+            let numbered = match later {
+                Some((field, n)) if field == k => n,
+                _ => memo.later(&levels[k + 1..]),
+            };
+            later = Some((k, numbered));
             let at = prefixes
                 .get(k)
                 .map(|prefix| (k, prefix.word, levels[k], rotation));
             let field = at.and_then(|key| memo.field(self, key));
-            words.push(field.and_then(|word| memo.rest(self, levels, (k, word))));
+            words.push(field.and_then(|word| memo.rest(self, levels, (k, word), numbered)));
         }
         words
     }
@@ -592,18 +619,54 @@ impl Plan {
     ) -> impl Iterator<Item = Row> + 'p {
         let n = self.combos.len();
         let start = self.start_of(number);
-        let fields = self.field_count();
+        let pinned: Vec<(usize, usize)> = (pins.iter().enumerate())
+            .filter_map(|(c, pin)| pin.map(|l| (c, l)))
+            .collect();
+        let holders = self.holders_of(&pinned);
         let mut holds = move |k: usize| {
-            let combo = &self.combos[k];
-            let mut pinned = pins.iter().enumerate();
-            pinned.all(|(c, pin)| pin.is_none_or(|l| combo.set(c, fields) >> l & 1 == 1))
+            has(&holders, k)
                 && self.combo_stands(k, position)
-                && accept(self.insn(combo.word))
+                && accept(self.insn(self.combos[k].word))
         };
-        let held = (0..n)
-            .map(move |i| (start + i) % n)
-            .filter(move |&k| holds(k));
+        let held = (start..n).chain(0..start).filter(move |&k| holds(k));
         held.map(move |k| self.build((name, number), &self.combos[k], pins, position))
+    }
+
+    /// The combinations that hold each level `(c, l)` of `pinned`, a bit each in words of 64.
+    pub(super) fn holders_of(&self, pinned: &[(usize, usize)]) -> Vec<u64> {
+        let n = self.combos.len();
+        let mut out = vec![u64::MAX; n.div_ceil(64)];
+        if let Some(last) = out.last_mut().filter(|_| !n.is_multiple_of(64)) {
+            *last = (1 << (n % 64)) - 1;
+        }
+        for &(c, l) in pinned {
+            for (word, &held) in out.iter_mut().zip(&self.holding[self.starts[c] + l]) {
+                *word &= held;
+            }
+        }
+        out
+    }
+
+    /// Per column and level, the combinations that hold it, a bit each in words of 64, the columns' levels one after
+    /// another; and the first of each column's.
+    pub(super) fn level_bits(&self) -> (Vec<Vec<u64>>, Vec<usize>) {
+        let fields = self.field_count();
+        let starts: Vec<usize> = self
+            .counts
+            .iter()
+            .scan(0, |at, &n| Some(std::mem::replace(at, *at + n)))
+            .collect();
+        let words = self.combos.len().div_ceil(64);
+        let mut out = vec![vec![0; words]; self.counts.iter().sum()];
+        for (k, combo) in self.combos.iter().enumerate() {
+            let levels = starts.iter().enumerate();
+            let levels =
+                levels.flat_map(|(c, &start)| bits(combo.set(c, fields)).map(move |l| start + l));
+            for at in levels {
+                out[at][k / 64] |= 1 << (k % 64);
+            }
+        }
+        (out, starts)
     }
 
     /// Whether the word of the combination `k` stands at `position`, decided once per combination and place.
@@ -614,7 +677,7 @@ impl Plan {
         };
         let known = self.standings.borrow()[k][place];
         known.unwrap_or_else(|| {
-            let stands = (self.standing)(self.insn(self.combos[k].word), position);
+            let stands = self.stands_at(self.insn(self.combos[k].word), position);
             self.standings.borrow_mut()[k][place] = Some(stands);
             stands
         })
@@ -670,24 +733,19 @@ fn first_from(set: u32, from: usize, count: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// The bits set in `set`.
-pub(super) fn bits(set: u32) -> impl Iterator<Item = usize> {
-    let mut left = set;
+/// Whether the combination `k` is among `combinations`, a bit each in words of 64 ([`Plan::holders_of`]).
+pub(super) fn has(combinations: &[u64], k: usize) -> bool {
+    combinations[k / 64] >> (k % 64) & 1 == 1
+}
+
+/// The bits set in `set`, the lowest first: a column's levels, or 64 of the combinations ([`Plan::holders_of`]).
+pub(super) fn bits(set: impl Into<u64>) -> impl Iterator<Item = usize> {
+    let mut left: u64 = set.into();
     std::iter::from_fn(move || {
         (left != 0).then(|| {
             let b = left.trailing_zeros() as usize;
             left &= left - 1;
             b
-        })
-    })
-}
-
-/// Every pair of the levels of `sets` (a bit each): the columns a before b, then their levels.
-pub(super) fn each_pair(sets: &[u32]) -> impl Iterator<Item = (usize, usize, usize, usize)> + '_ {
-    let n = sets.len();
-    (0..n).flat_map(move |a| {
-        (a + 1..n).flat_map(move |b| {
-            bits(sets[a]).flat_map(move |x| bits(sets[b]).map(move |y| (a, b, x, y)))
         })
     })
 }

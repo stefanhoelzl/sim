@@ -20,7 +20,7 @@
 //! ```
 //!
 //! One pass over each field's choices, given the exact values of the fields before it, builds every combination of
-//! classes whose word the tables find for this encoding and that stands ([`crate::cases::stands`]); the plan knows
+//! classes whose word the tables find for this encoding and that stands ([`crate::cases::stands_by`]); the plan knows
 //! before any oracle run which pairs can be shown and which can't, and why. A value counts only where its register really holds it: not SP or
 //! the pc, not a base, an index, or a target, the first column of its register, and not one that a write of SP would
 //! change. A group's register and a number field's value vary over the rows, so that each allowed number appears in each
@@ -31,12 +31,14 @@ mod choose;
 mod cover;
 mod facts;
 mod hints;
+mod memo;
 mod others;
 mod tree;
 mod triples;
 pub(crate) mod typed;
 mod unpredictable;
 pub(crate) mod values;
+mod words;
 
 use sim::desc::__private::Encoding;
 use sim_isa_armv8m::Armv8m;
@@ -44,7 +46,7 @@ use sim_isa_armv8m::descriptions::TABLES;
 use sim_isa_armv8m::facts::Facts;
 use sim_isa_armv8m::fields::FieldKind;
 
-use crate::cases::{self, Case, Position};
+use crate::cases::{Case, Position};
 use crate::format::Insn;
 use crate::items::{Pair, pairs};
 pub(crate) use case::{masks, preserved_state};
@@ -59,6 +61,7 @@ use values::{
     AMOUNT, AMOUNTS, EDGES, FUNCTIONS, INDEXES, LOADED_TARGETS, Listed, PCS, PRIORITIES,
     TARGET_BITS, TARGETS,
 };
+use words::{Standing, Words};
 
 /// A column of an encoding's plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,12 +156,21 @@ enum Pairs {
     Dropped,
 }
 
-/// The plan of an encoding's UNPREDICTABLE words ([`Plan::unpredictable`]): its rows are past the design, so it keeps
-/// no pairs and has no design; it gives only its rows and their cases.
+/// The plan of an encoding's UNPREDICTABLE words ([`Forbidden::of`]): its rows are past the design, so it keeps no pairs
+/// and has no design; it gives only its rows and their cases.
 #[derive(Debug)]
 pub(crate) struct Forbidden(Plan);
 
 impl Forbidden {
+    /// The plan of the UNPREDICTABLE words of the encoding of `plan`, its words those
+    /// [`crate::cases::unpredictable_by`] calls UNPREDICTABLE at their place, its types of values of their own with
+    /// every value the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md). It asks the tables and
+    /// the translator only of the words `plan` hasn't asked of ([`words`]).
+    pub(crate) fn of(plan: &Plan) -> Self {
+        let words = (Standing::Unpredictable, std::rc::Rc::clone(&plan.words));
+        Self(Plan::with_words(plan.at, words, Pairs::Dropped))
+    }
+
     /// Its rows, numbered from `from` ([`Plan::forbidden_rows`]).
     pub(crate) fn forbidden_rows(&self, from: usize) -> Vec<Row> {
         self.0.forbidden_rows(from)
@@ -191,9 +203,11 @@ pub(crate) struct Plan {
     instruction: &'static str,
     /// The decoder's encoding.
     described: &'static Encoding<Armv8m>,
-    /// Whether a word is the plan's at a place: [`cases::stands`], or in a plan of UNPREDICTABLE words
-    /// [`cases::unpredictable_at`].
-    standing: fn(Insn, Position) -> bool,
+    /// Whether a word is the plan's at a place: [`crate::cases::stands_by`], or in a plan of UNPREDICTABLE words
+    /// [`crate::cases::unpredictable_by`].
+    standing: Standing,
+    /// What the tables and the translator say of each word it asks of, shared with its plan of UNPREDICTABLE words.
+    words: Words,
     /// Whether it keeps the pairs its combinations show: a plan without them has no design.
     pairs: Pairs,
     /// Its hint.
@@ -203,7 +217,7 @@ pub(crate) struct Plan {
     /// The facts of its standing words.
     summary: Summary,
     /// The facts of each combination's word, none of one the decoder doesn't decode.
-    known: std::collections::BTreeMap<u32, Option<Facts>>,
+    known: memo::Map<u32, Option<Facts>>,
     /// The field columns, then the others.
     columns: Vec<Column>,
     counts: Vec<usize>,
@@ -221,43 +235,49 @@ pub(crate) struct Plan {
     reach: Vec<bool>,
     /// The edges of a probed field, by its bits and the fields before it, found once: the choices of a field are asked
     /// again for each row and rotation.
-    edges: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<u32>>>,
-    /// What each word the plan asks of is outside an IT block ([`choose::Probe`]), found once.
-    probes: std::cell::RefCell<std::collections::BTreeMap<u32, choose::Probe>>,
+    edges: std::cell::RefCell<memo::Map<u64, Vec<u32>>>,
     /// The choices of a field of values of its own, by its bits and the fields before it, found once.
-    owned: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<choose::Choice>>>,
+    owned: std::cell::RefCell<memo::Map<u64, Vec<choose::Choice>>>,
     /// Whether a word with a field at another of its choices executes, by the field and the word without it, found once.
-    fixing: std::cell::RefCell<std::collections::BTreeMap<(usize, u32), bool>>,
+    fixing: std::cell::RefCell<memo::Map<u64, bool>>,
     /// The choices the pass takes of a field of values of its own, by its bits and the fields before it, found once.
-    passed: std::cell::RefCell<std::collections::BTreeMap<(u32, u32), Vec<choose::Choice>>>,
+    passed: std::cell::RefCell<memo::Map<u64, Vec<choose::Choice>>>,
     /// Whether the word of each combination stands at each place, by combination and then place (outside an IT block,
     /// then 1 to 4 instructions left), found once ([`Plan::combo_stands`]).
     standings: std::cell::RefCell<Vec<[Option<bool>; 5]>>,
+    /// Per column and level, the combinations that hold it, a bit each in words of 64, the columns' levels one after
+    /// another ([`Plan::holders_of`]).
+    holding: Vec<Vec<u64>>,
+    /// The first of each column's levels in `holding`.
+    starts: Vec<usize>,
+    /// The scratch of the choices of [`Plan::fixes`], kept across its calls.
+    scratch: std::cell::RefCell<Vec<choose::Choice>>,
 }
 
 impl Plan {
-    /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where [`cases::stands`]
-    /// says.
+    /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where
+    /// [`crate::cases::stands_by`] says.
     pub(crate) fn new(at: (usize, usize)) -> Self {
-        Self::with_standing(at, cases::stands, Pairs::Kept)
-    }
-
-    /// The plan of the UNPREDICTABLE words of the encoding `e` of the instruction `i` of the tables, its words those
-    /// [`cases::unpredictable_at`] calls UNPREDICTABLE at their place, its types of values of their own with every value
-    /// the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md). It keeps no pairs, so it has no design.
-    pub(crate) fn unpredictable(at: (usize, usize)) -> Forbidden {
-        Forbidden(Self::with_standing(
-            at,
-            cases::unpredictable_at,
-            Pairs::Dropped,
-        ))
+        Self::with_words(at, (Standing::Stands, Words::default()), Pairs::Kept)
     }
 
     /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where `standing` says, with
     /// the pairs its combinations show where `pairs` says.
+    #[cfg(test)]
     fn with_standing(
-        (i, e): (usize, usize),
+        at: (usize, usize),
         standing: fn(Insn, Position) -> bool,
+        pairs: Pairs,
+    ) -> Self {
+        Self::with_words(at, (Standing::Other(standing), Words::default()), pairs)
+    }
+
+    /// The plan of the encoding `e` of the instruction `i` of the tables, its words standing where `standing` says, what
+    /// the tables and the translator say of them kept in `words`, with the pairs its combinations show where `pairs`
+    /// says.
+    fn with_words(
+        (i, e): (usize, usize),
+        (standing, words): (Standing, Words),
         pairs: Pairs,
     ) -> Self {
         let entry = &TABLES.instructions()[i];
@@ -269,12 +289,13 @@ impl Plan {
             instruction: entry.name(),
             described,
             standing,
+            words,
             pairs,
             hint: hints::of(entry.name(), described.name()),
             slots: tree::slots(&fields),
             fields,
             summary: Summary::default(),
-            known: std::collections::BTreeMap::new(),
+            known: memo::Map::default(),
             columns: Vec::new(),
             counts: Vec::new(),
             fixed: (pattern.bits(), typed::fixed(described)),
@@ -283,15 +304,18 @@ impl Plan {
             offsets: Vec::new(),
             reach: Vec::new(),
             edges: std::cell::RefCell::default(),
-            probes: std::cell::RefCell::default(),
             owned: std::cell::RefCell::default(),
             fixing: std::cell::RefCell::default(),
             passed: std::cell::RefCell::default(),
             standings: std::cell::RefCell::default(),
+            holding: Vec::new(),
+            starts: Vec::new(),
+            scratch: std::cell::RefCell::default(),
         };
         plan.combinations();
         // The combinations are final.
         *plan.standings.get_mut() = vec![[None; 5]; plan.combos.len()];
+        (plan.holding, plan.starts) = plan.level_bits();
         plan
     }
 
@@ -332,11 +356,6 @@ impl Plan {
         self.fields.iter().filter(operand).map(|f| f.name).collect()
     }
 
-    /// The indices of its instruction in the tables and of its encoding in the instruction's.
-    pub(crate) const fn at(&self) -> (usize, usize) {
-        self.at
-    }
-
     /// The names of its instruction and encoding.
     pub(crate) const fn names(&self) -> (&'static str, &'static str) {
         (self.instruction, self.described.name())
@@ -375,12 +394,9 @@ impl Plan {
         let sets = self.shown_sets(row)?;
         let f = self.fields_of(row.word.word());
         let effect = self.without_effect(&row.levels, f);
-        let pairs = pairs_of_sets(&sets);
-        Some(
-            pairs
-                .filter(|&(a, _, b, _)| effect.is_none_or(|e| a == e || b == e))
-                .collect(),
-        )
+        let mut pairs = Vec::new();
+        each_pair_of(&sets, effect, |p| pairs.push(p));
+        Some(pairs)
     }
 
     /// The levels each column of `row` shows, a bit each: a field's classes, another column's level where its word
@@ -410,7 +426,7 @@ impl Plan {
 
     /// The word of `row`, if it stands at its place.
     pub(crate) fn word(&self, row: &Row) -> Option<Insn> {
-        (self.standing)(row.word, row.position).then_some(row.word)
+        self.stands_at(row.word, row.position).then_some(row.word)
     }
 
     /// Whether some combination shows `pair`.
@@ -465,7 +481,7 @@ impl Plan {
                 Column::Offset | Column::Crossing => register(0) && roles[0] != roles[1],
                 Column::Index => register(1) && roles[0] != roles[1],
                 Column::Target => register(2),
-                Column::Pc if cases::needs_aligned_pc(self.insn(f.word())) => {
+                Column::Pc if self.needs_aligned_pc(f.word()) => {
                     let aligned = PCS
                         .iter()
                         .enumerate()
@@ -696,11 +712,21 @@ const ROLES: [&[FieldKind]; 3] = [
     &[FieldKind::Target],
 ];
 
-/// The pairs of the levels `sets` (a bit each) of the columns, or each level of the one column there is.
-fn pairs_of_sets(sets: &[u32]) -> Box<dyn Iterator<Item = Pair> + '_> {
-    match sets {
-        [one] => Box::new(tree::bits(*one).map(|l| (0, l, 0, l))),
-        _ => Box::new(tree::each_pair(sets).map(|(a, b, x, y)| (a, x, b, y))),
+/// Calls `f` with each pair of the levels `sets` (a bit each) of the columns, the columns a before b, then their levels,
+/// or with each level of the one column there is; of the pairs of the column `effect` alone where it is some.
+fn each_pair_of(sets: &[u32], effect: Option<usize>, mut f: impl FnMut(Pair)) {
+    let shown = |a: usize, b: usize| effect.is_none_or(|e| e == a || e == b);
+    // The one column there is is the effect's, if there is one.
+    if let [one] = sets {
+        tree::bits(*one).for_each(|l| f((0, l, 0, l)));
+        return;
+    }
+    let n = sets.len();
+    let columns = (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b)));
+    for (a, b) in columns.filter(|&(a, b)| shown(a, b)) {
+        for x in tree::bits(sets[a]) {
+            tree::bits(sets[b]).for_each(|y| f((a, x, b, y)));
+        }
     }
 }
 

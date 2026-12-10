@@ -5,7 +5,7 @@
 
 use super::case::MIDDLE;
 use super::typed::{at, column, fields, values};
-use super::{Column, Plan};
+use super::{Column, Forbidden, Plan};
 use crate::format::Insn;
 
 /// Each register kind's values are every register of its width [DDI0553 rB.z §C1.4 p.467]: Dst (ADC (register) T2
@@ -102,7 +102,7 @@ fn the_facts_known_are_the_decoders() {
 /// index, shifted as TBH shifts it: SP + (Rm << 1).
 #[test]
 fn a_base_of_sp_beside_a_shifted_index_reaches_the_data_windows_middle() {
-    let plan = Plan::unpredictable(at("TBB, TBH", "T1"));
+    let plan = Forbidden::of(&Plan::new(at("TBB, TBH", "T1")));
     let rows = plan.forbidden_rows(0);
     let row = rows
         .iter()
