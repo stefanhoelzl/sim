@@ -22,7 +22,9 @@ ran `record --verify` and `expect --class all` on the NUCLEO-U575ZI-Q; the resul
 ## The rows
 Each level but the reset value (`at`, `above`, `between`, `both`) with each of SPSEL's levels (`msp`, `psp`, `same`):
 a row `limit-<level>-<stack>` after the encoding's others, the first design row whose word stands, writes a stack, has
-an effect, moves SP (a decrement by 8 at least, so that `above` lies at or below SP), and holds the level. The 18
+an effect, moves SP (a decrement by 8 at least, so that `above` lies at or below SP), and holds the level. MSR
+(register) has these rows once for each stack it writes, each from the design rows whose `SYSm` names that stack: to
+MSP named as above, to PSP `limit-<level>-<stack>-to-psp` after them (the human, after the mutation run). The 18
 nevers are `between`, which only an increment holds: SUB (SP minus immediate) T1 and T3, LDMDB T1, STMDB T1 and T2,
 and STRD (immediate) T1, whose design rows write SP back downwards only. SUB (SP minus immediate) T2 holds `between`
 with a subtraction that wraps past 0, a raw increment.

@@ -63,7 +63,9 @@ forms that check the limit (VLDM, VSTM, VPUSH, VPOP, LDC, STC) stay with the FP 
   other stack's limit is the multiple of 8 just above its pointer, so a check of the wrong stack faults.
 - **Which words:** derived in sim-vectors' `state_read` (plan/facts.rs:173-194) from the facts that exist: `sp_write`,
   or an access whose base is 13 with writeback, as `with_stack` derives SPSEL (facts.rs:63-81); and MSR to MSP and PSP
-  by its SYSm. No new fact. The forms: ADD and SUB to SP (immediate and register), MOV to SP, PUSH, POP, LDM, LDMDB,
+  by its SYSm. No new fact. MSR has the levels with SPSEL's levels once for each stack it writes, each the first
+  design row whose `SYSm` names that stack (the human, 2026-12-10): MSP's rows named as every other encoding's, PSP's
+  `limit-<level>-<stack>-to-psp` after them. The forms: ADD and SUB to SP (immediate and register), MOV to SP, PUSH, POP, LDM, LDMDB,
   STM, STMDB on SP, the writeback forms of LDR, LDRB, LDRH, LDRSB, LDRSH, LDRD, STR, STRB, STRH, and STRD with SP as
   base, LDR into SP.
 - **The board:** a case with a limit other than 0 goes to the debugger's halting step (`route`), since the

@@ -1,12 +1,12 @@
 # Spike: a stepping version of a block in place of patching
 
-Status: done (2026-12-03), first on cfaf4ed0a, then again on 142c3b848, after memory-access feature 8; ported to
-40a41fa19, exceptions feature 1 (2026-12-09). Study code on 40a41fa19, not merged: [stepping.diff](stepping/stepping.diff),
+Status: done (2026-12-03), first on 94c400bc9, then again on 74b302fd0, after memory-access feature 8; ported to
+b5103efb3, exceptions feature 1 (2026-12-09). Study code on b5103efb3, not merged: [stepping.diff](stepping/stepping.diff),
 the runner [steps.rs](stepping/steps.rs), the scripts beside it, and the numbers in [results.txt](stepping/results.txt).
 `SIM_STEP` chooses the mode: 0 patching, 1 variant A, 2 variant B.
 
 ## On exceptions feature 1's code
-The port carries the idea of the study code on feature 8 over to 40a41fa19, after memory-access's features 9 to 18 and
+The port carries the idea of the study code on feature 8 over to b5103efb3, after memory-access's features 9 to 18 and
 exceptions feature 1:
 - `Translate::translate_steps` writes the stepping version through the core's `Fetch`, as `translate` writes a block.
   `Emitter::step` stores every flag and ITSTATE, then `BlockOut::step` writes the boundary's check.
@@ -23,7 +23,7 @@ callgrind it needs `--smc-check=all`: the engine writes the arena through a seco
 so without it valgrind runs stale code and the product makes about 130 patches per stop.
 
 Host instructions per stop, without generated code and accesses, a stop every 1 000 cycles, about 20 000 stops. The
-product is the unmodified build of 40a41fa19:
+product is the unmodified build of b5103efb3:
 
 | | coremark | aha-mont64 | statemate | wikisort |
 |---|---:|---:|---:|---:|
@@ -84,9 +84,9 @@ The figures that count: host instructions per stop, without generated code and a
 | B | 436 | 382 | 382 | 430 |
 
 The cycles and the registers at every stop equal the product's in 92 comparisons (23 images, a stop every 97 and 1 009
-cycles, A and B). Wall time, the break-even, and the compile cost below are from cfaf4ed0a, not measured again.
+cycles, A and B). Wall time, the break-even, and the compile cost below are from 94c400bc9, not measured again.
 
-## The cost on cfaf4ed0a
+## The cost on 94c400bc9
 A stop and its resume, stops every 1 000 cycles, host instructions per stop without generated code and accesses:
 
 | | coremark | aha-mont64 | statemate | wikisort |
@@ -111,7 +111,7 @@ Time per stop, under load, patching against A against B in nanoseconds: coremark
 statemate 448, 198, 200; wikisort 431, 201, 174. B's generated code runs 20 to 54 instructions fewer per stop than
 patching's.
 
-The table of the cost on cfaf4ed0a is the unchanged product. The study build's mode 0 reads 1 610, 1 690, 1 805, and 1 705: its
+The table of the cost on 94c400bc9 is the unchanged product. The study build's mode 0 reads 1 610, 1 690, 1 805, and 1 705: its
 compiler inlines differently.
 
 ## Compile cost
@@ -127,7 +127,7 @@ stops.
   pass and one times out on the loaded machine. Under mode 2 `compile_rules` times out.
 - Under mode 2 they found two defects, fixed in the diff: a block with EPSR.T 0 had no check, and a boundary with
   saturated cycles was entered; each made a run endless. The benchmark numbers predate these fixes.
-- On 142c3b848, with both fixes, 4 226 of 4 252 pass under mode 2, `compile_rules` times out, and 25 fail. The failed
+- On 74b302fd0, with both fixes, 4 226 of 4 252 pass under mode 2, `compile_rules` times out, and 25 fail. The failed
   assertion is in each a count of blocks, entries, patches, or flushes, the block map, the written flag or the internal
   result of a step, or the code's layout; no exactness assertion failed. One asserts that the longest block fits the
   smallest arena. An assertion after the failed one in the same test did not run.

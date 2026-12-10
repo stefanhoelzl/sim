@@ -215,7 +215,8 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
 
 An encoding whose words write a stack pointer (`sim_vectors::plan::limits`) has rows of its own after its others, one
 for each level of the limit with each of SPSEL's levels (MSP, PSP, and PSP with MSP the same), named
-`limit-<level>-<stack>`. The words: a write of SP as a destination or a writeback of SP as a base, by the translator's
+`limit-<level>-<stack>`; MSR has them once for each stack it writes, to MSP so named, to PSP named
+`limit-<level>-<stack>-to-psp` after them. The words: a write of SP as a destination or a writeback of SP as a base, by the translator's
 facts (ADD and SUB to SP, MOV to SP, PUSH, POP, LDM, LDMDB, STM, and STMDB on SP, the writeback forms of the loads and
 stores with SP as base, a load into SP), and MSR to MSP and PSP by its `SYSm`. The levels, of the stack the word writes
 (`LookUpSPLim` [§E2.1.278 p.2036], by SPSEL, or MSR's register), multiples of 8 [§D1.2.177 p.1757], against SP

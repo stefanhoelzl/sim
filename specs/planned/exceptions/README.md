@@ -1,6 +1,6 @@
 # Milestone: exceptions
 
-Status: in planning; feature 0 done. Builds on main after memory-access's merge (b98ecda34).
+Status: in planning; feature 0 done. Builds on main after memory-access's merge (087124688).
 
 ## Goal
 The framework supports core exceptions for any architecture: a core takes an exception, runs its handler, and returns,
@@ -37,7 +37,7 @@ feature 2, which builds on its run and the ISA's state (the human, 2026-12-08).
 | 5 | [Derived exceptions and the stack limits](derived-exceptions.md): a fault while stacking, unstacking, or reading the vector, its syndromes (STKERR, UNSTKERR, VECTTBL) and `DerivedLateArrival`, in place of feature 3's `Stop::Derived`; a pending exception taken when it becomes due, at a return and at a change of a mask; the MSPLIM and PSPLIM check of every instruction that writes SP and of the entry's stacking (STKOF), checked against feature 4's board vectors | 4 | done ([report](derived-exceptions-report.md)) |
 
 ## Measured
-Feature 0 (21783b805): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
+Feature 0 (a6e6e93e8): `irqbench`'s three SVC kernels and their mix agree on QEMU, QEMU `-icount`, and Renode; 309
 existing ELFs keep their bytes ([report](irqbench-report.md)). Design read eleven findings; diff read seven, fixed. The
 gate failed only in coverage, one `sim-engine` test stopped by the CPU watchdog at a load of 44 to 46, which passed
 alone; the human chose to go on (2026-12-08). `./x test-tools tools/bench` failed once in five runs at a load of about
@@ -89,6 +89,10 @@ embench-wikisort +2.15 %); irqbench 219 to 226.6 host instructions per SVC, the 
 ISA vector tests pass, the board's 174 STKOF rows among them. Design read ten findings and two answers, the board's
 answers added; diff read eight findings, fixed; `./x gate` passes (337 s, coverage 100 %); memcheck by hand on the
 author's 23 tests clean. The other authors' tests are drafts the human agreed.
+
+Features 4 and 5, session timing since 2026-12-09 19:04 UTC (tools/session-timing.py): the lead 15.7 h of wall clock,
+0.3 h of it the model; two authors, 1.6 h in tools and 0.8 h of the model; five reviews, 0.6 h of wall clock, 0.4 h
+of the model; most of the wall clock waits on the human and the board.
 
 ## Benchmarks
 - The 55 benchmarks of `bench/numbers.toml` have no exception, so they are the oracle of "costs nothing when unused":
@@ -264,8 +268,8 @@ asks only its controller what is due.
 - The discussion's decision of 2026-12-06 on the PPB bus and its write rule moves there with them.
 
 ## The milestone read
-The first, on e509840c4 (2026-12-06), read a design the human has since changed (2026-12-08); its findings were folded in
-or went with what they named. The second, on eaa3fb685 (2026-12-08), had thirteen findings, each folded in with the
+The first, on 087124688 (2026-12-06), read a design the human has since changed (2026-12-08); its findings were folded in
+or went with what they named. The second, on 087124688 (2026-12-08), had thirteen findings, each folded in with the
 human's answers. Both are in git history, under the commits named here before this branch's rebases.
 
 ## Deferred

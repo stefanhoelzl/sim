@@ -2,10 +2,10 @@
 
 Status: drafted; the human agreed variant B, compiled lazily (2026-12-03); its design read's twelve findings folded in,
 with the human's answers ([Changes after the design read](#changes-after-the-design-read)). Milestone:
-[exceptions](README.md). Designed against feature 1's code (40a41fa19), on which the [spike](spikes/stepping.md) was
+[exceptions](README.md). Designed against feature 1's code (b5103efb3), on which the [spike](spikes/stepping.md) was
 ported and measured again.
 
-Oracle tests: 40a41fa19 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: b5103efb3 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-engine/tests/cuts/` `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`
@@ -13,7 +13,7 @@ Oracle tests: 40a41fa19 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/
 ## Goal
 A stop inside a block writes no code once the block has its stepping version, and costs at most 600 host instructions,
 against today's 2 328 to 2 664, on the spike's four benchmarks (coremark, aha-mont64, statemate, wikisort), a stop every
-1 000 cycles, without the generated code and the accesses. The spike's port of variant B on 40a41fa19 measured 474 to
+1 000 cycles, without the generated code and the accesses. The spike's port of variant B on b5103efb3 measured 474 to
 536 ([its section](spikes/stepping.md)); 600 is that with a margin. Done when:
 - the target holds, measured as [The measurement](#the-measurement) says, its numbers input to the diff read;
 - the oracle tests pass, and the other authors' tests change as [Tests](#tests-that-decide-done) lists, as drafts the
@@ -120,7 +120,7 @@ the `with_arena` seam's documented bound and edges.rs:28 follow.
 - **The measurement** above.
 
 ## Risks
-The port's figures, on 40a41fa19 ([the spike](spikes/stepping.md)):
+The port's figures, on b5103efb3 ([the spike](spikes/stepping.md)):
 - A version costs 9 455 (nsichneu) to 29 960 (statemate) host instructions at its first stop, and pays off after about
   7 to 14 stops in its block; over a run, B is cheaper than patching after 1 000 to 2 000 stops, but on nsichneu, where
   620 of 642 blocks get a version, it is still 1 395 per stop behind at 2 000 stops.

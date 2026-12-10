@@ -3,9 +3,9 @@
 Status: drafted; the human agreed its public API and its interim hooks (2026-12-09); its design read's thirteen findings
 folded in, the human's answers to four of them included ([Changes after the design read](#changes-after-the-design-read)).
 Milestone: [exceptions](README.md), its sections "Levels and time" and "Taking an exception". Designed against main
-after memory-access's merge (b98ecda34).
+after memory-access's merge (087124688).
 
-Oracle tests: b98ecda34 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: 087124688 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-engine/tests/cuts/` `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt` `bench/firmware/code-in-ram/`
 `crates/sim-model-cortex-m/tests/unit/end_to_end.rs`

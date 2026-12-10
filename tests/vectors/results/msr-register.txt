@@ -605,6 +605,18 @@ T1 limit-between-same|830cc01c3cb7f7b5|msp=80000000|msp=80000000
 T1 limit-both-msp|8b7cb10f6086383d|r13=10040040 msp=10040040|-
 T1 limit-both-psp|2ee0b1672e627871|msp=10040040|-
 T1 limit-both-same|4488149bbb3c6625|msp=10040040|-
+T1 limit-at-msp-to-psp|0f23a1d0b6b567bc|psp=f0000000|-
+T1 limit-at-psp-to-psp|c60a53723cb07ed2|r13=f0000000 psp=f0000000|-
+T1 limit-at-same-to-psp|b8cfe893ff6afc75|r13=f0000000 psp=f0000000|-
+T1 limit-above-msp-to-psp|492e62601d794576|psp=f0000000|-
+T1 limit-above-psp-to-psp|9739c8d01be32e58|r13=f0000000 psp=f0000000|-
+T1 limit-above-same-to-psp|1c67def317120ce7|r13=f0000000 psp=f0000000|-
+T1 limit-between-msp-to-psp|d525ba9a25c960bd|psp=f0000000|-
+T1 limit-between-psp-to-psp|a8188d2bec9011cb|r13=f0000000 psp=f0000000|-
+T1 limit-between-same-to-psp|d71ee25c2aa10597|r13=f0000000 psp=f0000000|-
+T1 limit-both-msp-to-psp|5de85e745ad59e26|psp=f0000000|-
+T1 limit-both-psp-to-psp|cacd687b09534028|r13=f0000000 psp=f0000000|-
+T1 limit-both-same-to-psp|59bb952d1dec2017|r13=f0000000 psp=f0000000|-
 T1 unpredictable-Rn-sp|e19de4441e58b316|!undef_instr|-
 T1 unpredictable-Rn-sp-it|2941e29e5f04d104|xpsr=1000000|xpsr=1000000
 T1 unpredictable-Rn-pc|634e70226c43dd99|!undef_instr|-
