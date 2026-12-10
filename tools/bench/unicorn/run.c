@@ -1,5 +1,5 @@
-/* The competitor benchmark's Unicorn runner (specs/planned/cortex-m-core/competitor-benchmark.md), built by `./x tools`
- * against the Unicorn C library it builds:
+/* The competitor benchmark's Unicorn runner (specs/planned/cortex-m-core/competitor-benchmark.md), built by
+ * tools/tool/bench_unicorn.py against the Unicorn C library of tools/tool/unicorn.py:
  *
  *   run ELF BENCH_OUT BENCH_OUT_LEN
  *

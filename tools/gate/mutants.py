@@ -1,7 +1,7 @@
 """`./x mutants --base REF [--group NAME]...`: cargo-mutants over the Rust changed since REF, the input of the diff read
 of a milestone's last feature; with `--group`, only the named mutant groups (a name no workspace has is an error).
 
-For each mutant group of each workspace's data (workspace.py), one run of the cargo-mutants of `./x tools` in the
+For each mutant group of each workspace's data (workspace.py), one run of cargo-mutants (its tool module) in the
 workspace's directory: `--in-diff` the workspace's `git diff REF` (the working tree against REF), `--package` the
 group's crates, `--test-package` its test packages, the unit tests through nextest (the test classes' targets are
 `test = false`, so nextest doesn't build them), `jobs()` mutants at a time,
@@ -19,15 +19,17 @@ Its output goes to target/mutants/<group>/mutants.out/, its copies of the tree b
 below the root at its depth with its path dependencies outside it linked to the source tree's (`copy_dir`, `links`). The first
 line names the job count and its inputs; then two lines per group: its test timeout with the time it comes from, and
 the caught, missed, timeout, and unviable counts with the path of the missed list. Exit 1 when a mutant was missed,
-the group's tests fail in the source tree, or cargo-mutants failed. Standard library only."""
-import json, math, os, pathlib, shutil, subprocess, sys, time
+the group's tests fail in the source tree, or cargo-mutants failed. Standard library only, with the tool modules."""
+import json, math, os, pathlib, shutil, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
 from host import host_memory  # noqa: E402
+import tool.mold, tool.mutants, tool.nextest  # noqa: E402
+from tool.install import ToolError  # noqa: E402
 import workspace  # noqa: E402
 
-TOOL = pathlib.Path.home() / ".cache/sim-dev/bin/cargo-mutants"
 OUT = ROOT / "target/mutants"
 # RAM bytes of one job: a hung build grows its rustc about 1 GB a minute, so BUILD_TIMEOUT stops it near 2.5 GB
 # (vectors-and-speed feature 2).
@@ -141,8 +143,11 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 1
     base, groups = parsed
-    if not os.access(TOOL, os.X_OK):
-        print(f"mutants: no {TOOL}; ./x tools installs it", file=sys.stderr)
+    try:
+        program = tool.mutants.path()
+        path = [*tool.mutants.env(), *tool.nextest.env(), *tool.mold.env()]
+    except ToolError as e:
+        print(f"x mutants: {e}", file=sys.stderr)
         return 1
     try:
         wss = [workspace.load(ROOT, d) for d in workspace.discover(ROOT)]
@@ -159,7 +164,7 @@ def main(argv):
     tmp.mkdir(parents=True)
     # cargo-mutants builds in a copy of the tree, where the relative linker of .cargo/config.toml can't be executed;
     # the linker is a host tool, not code under mutation, so the copy uses the source tree's by its absolute path.
-    env = {**os.environ, "TMPDIR": str(tmp), "PATH": os.pathsep.join([str(TOOL.parent), os.environ.get("PATH", "")]),
+    env = {**os.environ, "TMPDIR": str(tmp), "PATH": os.pathsep.join([*path, os.environ.get("PATH", "")]),
            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(ROOT / "tools/linker/cc-mold")}
     ok = True
     for ws in wss:
@@ -205,7 +210,7 @@ def main(argv):
             timeout = test_timeout(seconds)
             print(f"{group}: test timeout {timeout} s, from the timed run of its test packages in {seconds:.1f} s",
                   flush=True)
-            argv_tool = [str(TOOL), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
+            argv_tool = [str(program), "mutants", "--in-diff", str(out / "diff"), "--output", str(out), "--gitignore=true",
                          "--jobs", str(n_jobs),
                          "--build-timeout", str(BUILD_TIMEOUT), "--timeout", str(timeout),
                          *(a for c in spec["crates"] for a in ("--package", c)),
@@ -224,4 +229,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
+        signal.signal(sig, signal.SIG_DFL)
+    sys.exit(main(sys.argv[2:]))

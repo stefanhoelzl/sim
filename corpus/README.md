@@ -18,7 +18,7 @@ files plus a manifest. Agents only read the cache; a rebuild happens only throug
 `SIM_ENV_IMAGE`. A cold build of everything takes about 30-45 min on this machine (Zephyr ~20 min, Embassy ~5 min plus a one-off toolchain install, the rest seconds); network is needed for
 the first fetch only.
 
-## Cache layout (`/cache` = host `~/.cache/sim-dev/cache`)
+## Cache layout (`/cache` = `cache/` of the host's [tool cache](../env/README.md#tool-cache))
 
 | Path | Content |
 |---|---|

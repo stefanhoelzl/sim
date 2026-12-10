@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --no-project --script
-"""`./x gate` and `./x check`: a list of external commands, run natively in the scope of `./x cargo`.
+"""`./x gate` and `./x check`: a list of external commands, run natively, the pinned tools first on PATH (tool modules).
 
 The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with its `[workspace.metadata.gate]`:
 `cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; `cargo test` on the host
@@ -9,20 +9,23 @@ has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test
 crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tests share coverage counters), each test
 binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside `coverage-exempt` at
 100 % regions but the `coverage-exempt-files`;
-`cargo deny check licenses bans`; `cargo machete`. Then the tool tests (`./x test-tools`), and over the repository's
+`cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
 Markdown (docs.py): the link check and Vale. Every check runs; a line per check with its time goes to
 target/gate-summary.txt, its output to target/gate-logs/<check>.log; exit 1 when one failed.
 
 The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests of the host crates by plain
 `cargo test`, a binary's tests in one process, which shows state they share, with their marks; its logs in
 target/check-logs/."""
-import json, os, pathlib, re, shutil, subprocess, sys, time
+import json, os, pathlib, re, shutil, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True  # no __pycache__ in the tree
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
 import build as bench_build, docs, speed, workspace  # noqa: E402
+from tool import deny, llvm_cov, machete, mold, nextest  # noqa: E402
+from tool.install import ToolError  # noqa: E402
 
 TARGET = ROOT / "target"
 COMMAND_TIMEOUT = 3600  # seconds, of each command
@@ -265,7 +268,7 @@ def all_checks(full):
         sys.exit(f"gate: {e}")
     checks = [c for ws in wss for c in workspace_checks(ws, full)]
     if full:
-        checks += [("tool tests", commands([ROOT / "x", "test-tools"])),
+        checks += [("tool tests", commands([sys.executable, "tools/gate/tool_tests.py", "test-tools"])),
                    ("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))]
     return checks
 
@@ -277,10 +280,21 @@ def tree_state():
     return git("rev-parse", "HEAD").strip(), git("status", "--porcelain", "--untracked-files=normal")
 
 
+def tool_path(full):
+    """The PATH of the checks: mold's, and for the gate cargo's nextest, llvm-cov, deny, and machete, each installed
+    first where needed, before this one's."""
+    tools = [mold, *([nextest, llvm_cov, deny, machete] if full else [])]
+    return os.pathsep.join([*(e for t in tools for e in t.env()), *filter(None, [os.environ.get("PATH")])])
+
+
 def main(argv):
-    if argv not in ([], ["check"]):
-        sys.exit("gate: usage: gate.py [check]")
-    full = not argv
+    if argv not in (["gate"], ["check"]):
+        sys.exit("gate: usage: gate.py gate|check")
+    full = argv == ["gate"]
+    try:
+        os.environ["PATH"] = tool_path(full)
+    except ToolError as e:
+        sys.exit(f"x {argv[0]}: {e}")
     logs = TARGET / ("gate-logs" if full else "check-logs")
     summary = TARGET / "gate-summary.txt"
     shutil.rmtree(logs, ignore_errors=True)
@@ -312,4 +326,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
+        signal.signal(sig, signal.SIG_DFL)
     sys.exit(main(sys.argv[1:]))

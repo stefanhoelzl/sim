@@ -45,8 +45,8 @@ version = "11.1.2"
 url = "https://download.qemu.org/qemu-11.1.2.tar.xz"
 sha256 = "731b5681e4bb18be313231579b8efd0296c5b015fa36dc533874b639ba838016"
 
-# Unicorn's C library for ./x bench-reference's Unicorn runner (./x tools builds it): the source of the crate unicorn-engine,
-# which holds it; 2.1.3, with the sha256 of that crate on crates.io.
+# Unicorn's C library for ./x bench-reference's Unicorn runner (tools/tool/unicorn.py builds it): the source of the crate
+# unicorn-engine, which holds it; 2.1.3, with the sha256 of that crate on crates.io.
 [[download]]
 name = "unicorn-engine"
 version = "2.1.3"
@@ -102,18 +102,6 @@ url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.9.2/cargo-ma
 sha256 = "48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9"
 
 [[download]]
-name = "berkeley-softfloat"
-version = "3e"
-url = "https://www.jhauser.us/arithmetic/SoftFloat-3e.zip"
-sha256 = "21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746"
-
-[[download]]
-name = "berkeley-testfloat"
-version = "3e"
-url = "https://www.jhauser.us/arithmetic/TestFloat-3e.zip"
-sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
-
-[[download]]
 name = "cargo-mutants"
 version = "27.1.0"
 url = "https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz"
@@ -154,7 +142,7 @@ url = "https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/
 sha256 = "878a1a1e7d8336b8be60300c7218f366d9790c0d3a211b181d6d172e80b1248e"
 
 # Renode, the competitor benchmark's STM32L552 (./x bench, tools/bench/bench.py): the portable Linux release, MIT, its
-# .NET runtime bundled; ./x tools unpacks it into ~/.cache/sim-dev/native/renode-<version>/.
+# .NET runtime bundled; tools/tool/renode.py unpacks it into native/renode-<version>/ of the tool cache.
 [[download]]
 name = "renode-portable"
 version = "1.17.0"

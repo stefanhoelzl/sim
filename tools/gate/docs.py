@@ -1,8 +1,12 @@
 """The docs checks of `./x gate` over the repository's Markdown files outside legacy/ (tracked and untracked, not
 ignored): `links`, every relative link names a file or directory that exists and, into a Markdown file, a heading or
 HTML anchor in it; and `vale`, Vale with `.vale.ini` as it is, every alert a failure. Each returns (ok, detail, log
-text). Standard library only."""
-import os, pathlib, re, shutil, subprocess, urllib.parse
+text). Standard library only, with Vale's tool module (tools/tool/vale.py)."""
+import os, pathlib, re, shutil, subprocess, sys, urllib.parse
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))  # tools/, for the package tool
+from tool import vale  # noqa: E402
+from tool.install import ToolError  # noqa: E402
 
 FENCE = re.compile(r"^ *(`{3,}|~{3,})(.*)$")
 ATX = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
@@ -96,12 +100,6 @@ def links_check(root):
     return True, f"{len(files)} files", "no finding"
 
 
-def vale_home():
-    """(Vale's home, its binary) as `./x tools` installs them."""
-    cache = pathlib.Path.home() / ".cache/sim-dev"
-    return cache / "vale", cache / "bin/vale"
-
-
 def unknown_rules(text, styles):
     """A line per `Style.Rule` key of the .vale.ini TEXT that names no rule of the STYLES directory and is not
     Vale.Spelling: Vale would ignore such a key silently."""
@@ -157,9 +155,10 @@ def vale_check(root):
     """Vale with ROOT's .vale.ini over every Markdown file (markdown_files); the sections of .vale.ini decide what it
     checks in each. StylesPath is assembled first: the Google package and the en_US dictionary of Vale's home, and
     ROOT's styles/."""
-    home, binary = vale_home()
-    if not binary.is_file() or not (home / "styles/Google").is_dir():
-        return False, "vale: not installed; ./x tools installs it", ""
+    try:
+        home, binary = vale.home(), vale.path()
+    except ToolError as e:
+        return False, str(e), ""
     styles = pathlib.Path(root, VALE_STYLES)
     shutil.rmtree(styles, ignore_errors=True)
     shutil.copytree(home / "styles/Google", styles / "Google")

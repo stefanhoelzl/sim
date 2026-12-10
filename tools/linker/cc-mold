@@ -1,4 +1,17 @@
 #!/bin/sh
-# The linker of the native Rust builds (.cargo/config.toml): cc, looking first in the directory where ./x tools
-# puts ld.mold, so that -fuse-ld=mold finds it there; where that directory is missing, cc finds mold on PATH.
-exec cc -B"$HOME/.cache/sim-dev/bin" "$@"
+# The linker of the native Rust builds (.cargo/config.toml), whose rustflags pass -fuse-ld=mold: cc with mold, taken
+# from where mold's tool module installs it (bin/ of the tool cache, as tools/tool/cache.py computes it) when it is
+# there; else from PATH (the container); else the tool module installs it first and prints where (plain cargo on a
+# fresh machine).
+case "$XDG_CACHE_HOME" in
+    /*) bin="$XDG_CACHE_HOME/sim-dev/bin" ;;
+    *) bin="$HOME/.cache/sim-dev/bin" ;;
+esac
+if [ -e "$bin/ld.mold" ]; then
+    exec cc -B"$bin" "$@"
+fi
+if command -v mold >/dev/null 2>&1; then
+    exec cc "$@"
+fi
+mold=$(PYTHONDONTWRITEBYTECODE=1 uv run --no-project "$(dirname "$0")/../tool/mold.py") || exit 1
+exec cc -B"${mold%/*}" "$@"

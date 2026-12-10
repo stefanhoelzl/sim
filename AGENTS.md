@@ -26,6 +26,7 @@ user docs are in `legacy/`, as reference only.
 | `specs/hardware/capture-queue.md` | chip behavior that waits for a capture on real hardware |
 | `FAILED_APPROACHES.md` | dead ends, with their reasons |
 | `LICENSE`, `CONTRIBUTING.md` | the license, AGPL-3.0-or-later; the terms of a contribution and of ported code |
+| the tool cache, `sim-dev` in the user's cache directory | the pinned tools, downloads, and source documents ([env/README.md](env/README.md#tool-cache)) |
 | `sources/manifest.toml` | the source documents (manuals, datasheets, errata), never PDFs in the repository |
 | `tools/` | the gate and the other tools that `x` runs |
 | `env/` | the pinned versions and the container that builds external tools |
@@ -60,11 +61,10 @@ Each rule holds without exceptions.
 ## Commands
 | Command | Does |
 |---|---|
-| `./x cargo ARGS...` | native cargo with the polite share of the machine |
+| `./x cargo ARGS...` | native cargo |
 | `./x check` | formatting, clippy, and the unit tests: the fast check while working |
 | `./x gate` | every check, once per feature; the summary is `target/gate-summary.txt`, the logs are in `target/gate-logs/` |
 | `./x test-tools [PATH...]` | the few tool tests, which the gate runs too; run them when you change a tool |
-| `./x tools` | installs the native tools into `~/.cache/sim-dev` |
 | `./x bench [REF] [--write]` | the deterministic numbers of the simulator's speed, the same under any load, beside REF's; `--write` writes the file the gate checks |
 | `./x bench-reference` | wall time against QEMU, QEMU with `-icount`, Renode, and Unicorn, on a quiet machine |
 | `./x mutants --base REF` | the mutation run, once per milestone, input of the last diff read |

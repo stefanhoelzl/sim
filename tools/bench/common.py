@@ -3,6 +3,7 @@ the command helpers. No measuring code: `./x bench` (bench.py) and `./x bench-re
 import hashlib, pathlib, re, struct, subprocess, sys, tomllib
 
 import build
+from tool.install import ToolError
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXPECTED = ROOT / "bench/firmware/coremark-port/expected.txt"
@@ -52,11 +53,14 @@ def run(cmd, env=None, timeout=COMMAND_TIMEOUT, cwd=ROOT, log=None):
 
 
 def command(main_function, name):
-    """MAIN_FUNCTION(argv) as the command NAME: a failure is one line and exit 1."""
+    """MAIN_FUNCTION(the arguments after the command's name, sys.argv[1]) as the command NAME: a failure is one line and
+    exit 1."""
     try:
-        main_function(sys.argv[1:])
+        main_function(sys.argv[2:])
     except BenchError as e:
         sys.exit(f"{name}: {e}")
+    except ToolError as e:
+        sys.exit(f"x {name}: {e}")
     except OSError as e:
         sys.exit(f"{name}: {e.filename or ''}: {e.strerror or e}")
 
