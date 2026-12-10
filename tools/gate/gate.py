@@ -126,7 +126,11 @@ def coverage_verdict(summary, export, root, counted):
 def coverage(ws, cargo, env, cwd, marks):
     """The check of the unit tests, run once: under nextest, a process per test, with the directory MARKS in
     SIM_WATCHDOG_MARKS, a test binary without its mark failing it; and under llvm-cov, the coverage of WS's tested
-    crates."""
+    crates. The build is incremental wherever it runs, the CI runner's too: a non-incremental build at opt-level 1
+    copies small functions into the crates that call them, and llvm-cov scores a function by the first copy it reads
+    across the test binaries, often one with no counts."""
+    env = {**env, "CARGO_INCREMENTAL": "1"}
+
     def check(log):
         out, full = (log.with_name(f"{log.stem}{s}.json") for s in ("", "-full"))
         out.unlink(missing_ok=True)

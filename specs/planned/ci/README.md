@@ -71,7 +71,7 @@ Proposed; each design note may split or merge them.
 |---|---|---|
 | 1 | [Tool modules and stage modules](tool-modules.md): a module per pinned tool and the shared fetch, the stages through them, `x` a dispatcher; `./x tools` and the systemd scope deleted | done |
 | 2 | [The scoped gate](scoped-gate.md): `./x gate` and `./x check` on the change against the merge-base with `main`, `./x gate --full`, the speed check skipped on a foreign host | done |
-| 3 | [The workflow](workflow.md): `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | built; its runs on the draft pull request wait for the first push |
+| 3 | [The workflow](workflow.md): `.github/workflows/`, the caches, the artifacts; the end of a milestone in the process README, `AGENTS.md` rule 8, the limits, and the ideas backlog | done: its runs on `ci` (below) |
 | 4 | [The slow unit tests under a target with margin](cheaper-vector-tests.md): the first CI run aborted five `sim-vectors` tests at the watchdog's 300 ms under coverage; every crate's tests at 150 ms or more of run 1 get under a measured target, the limit stays (the human, 2026-12-10) | 4a: done; 4b ([the generator](cheaper-generator.md)): done, 4 tests over 200 ms left to 4c; `./x gate` pass 345 s at 55764f027; 4c ([the redesign](generator-redesign.md)): done, every `sim-vectors` test at most 150 ms on the runner |
 
 The order holds: feature 2 scopes the stages that feature 1 builds, and feature 3 runs the gate of feature 2. Feature 4
@@ -139,6 +139,15 @@ and the reviewer's "every check passed" (`.claude/agents/reviewer.md:53`) for sk
 - Feature 2, before its design note: [the scoped gate's saving](scoping-measurement.md) on memory-access's features.
 - Feature 2 (session-timing.py from 2026-12-09 20:00 UTC): 2.1 h of subagents, of them 1.4 h the measurement and
   0.1 h in reviews; `./x gate --full` pass 168 s on the author's tip.
+- Feature 3, its runs on `ci` under a temporary push trigger, the human's go for the pushes (2026-12-10): run 1 found the
+  slow tests (feature 4) and a tool test that built QEMU; run 3 a coverage gap of non-incremental builds (the gate's
+  coverage build now incremental); run 4 (48578259164) the first green, cold: the job 9 min 30 s, the gate 8 min 3 s,
+  the caches saved 579 MiB (cargo) and 469 MiB (tools) in 55 s, 73 GB of 145 GB free, `target` 13 GB; run 5
+  (48580576632) cached: 7 min 47 s, the gate 7 min 16 s, both caches hit; a superseded run cancelled (48582394353);
+  a broken link red with its summary and logs uploaded (48582628977). `timeout-minutes` 15. sccache measured and
+  dropped (FAILED_APPROACHES.md, "sccache in CI"), and so was `rust-cache` ("`Swatinem/rust-cache` in CI"); the
+  runners came on five CPUs (Intel Xeon 6975P-C, Platinum 8573C and 8370C, AMD EPYC 9V74 and 9V45), which move the
+  gate by about 20 %.
 
 ## Risks
 - The cold full gate on a hosted runner (4 vCPU, 16 GB) takes an estimated 20 to 40 minutes; feature 3 measures it
