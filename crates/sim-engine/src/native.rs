@@ -31,6 +31,7 @@ use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 use crate::Core;
+use crate::arena;
 use crate::code::{self, Code};
 use crate::map::{MEMORIES, Map};
 use crate::routine::{self, Routines};
@@ -95,7 +96,7 @@ pub(crate) struct Context {
     pub(crate) pc: u32,
     /// The [`sim::ExitReason`] of an exit.
     pub(crate) reason: u32,
-    /// The host address just past the jump an unchained exit asks to patch, or of the block of a partial exit.
+    /// The host address just past the patch site of an unchained exit, or of the block of a partial exit.
     pub(crate) patch: usize,
     /// The stack pointer of the entry stub, which the exit stub restores.
     rsp: u64,
@@ -835,10 +836,9 @@ fn patch_exit(context: &mut Context) {
     let (end, jump) = unsafe {
         let back = at(exit - 4).cast::<i32>().read_unaligned();
         let end = exit.wrapping_add_signed(back as isize);
-        (end, core::slice::from_raw_parts_mut(at(end), 5))
+        (end, core::slice::from_raw_parts_mut(at(end), arena::JUMP))
     };
-    let [a, b, c, d, ..] = exit.wrapping_sub(end + 5).to_le_bytes();
-    put(jump, end, [0xE9, a, b, c, d].into_iter());
+    put(jump, end, arena::jump(end, exit).into_iter());
     __cpuid(0);
 }
 

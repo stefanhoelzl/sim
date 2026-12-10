@@ -139,7 +139,7 @@ Decided by the human (2026-12-07): `./x bench-reference` measures each run under
 records one accepted run per combination of benchmark and simulator. The six runs of sim, the three of a competitor, and
 the A/A check are gone. Why: on a busy machine, repeated runs measured the load (sim's runs of 2026-12-06 were 29 % slower
 in the median than the quiet ones), and no record refused them
-(FAILED_APPROACHES.md:486-489, "Wall clock on a loaded host").
+(FAILED_APPROACHES.md, "Wall clock on a loaded host").
 
 ```text
  combination ──► pre-check ──► run ──────────────► accepted: written at once

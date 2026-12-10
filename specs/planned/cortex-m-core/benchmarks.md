@@ -22,7 +22,8 @@ tests of `sim-model-cortex-m`; and `./x gate` checks the interpreter's speed on 
   the test compares the output's lines exactly: "2K validation run parameters for coremark.", seedcrc 0x18f2,
   crclist 0xe3c1, crcmatrix 0x0747, crcstate 0x8d84 (`core_main.c:36-50`), crcfinal for 10 iterations (from a host
   build of the same commit, the oracle outside our core, its value and its derivation cited in the test,
-  FAILED_APPROACHES.md:440), the 10-second ERROR line, "Errors detected", and no other line with "ERROR".
+  FAILED_APPROACHES.md, "Validate the whole benchmark result"), the 10-second ERROR line, "Errors detected", and
+  no other line with "ERROR".
   The expected lines live in one file, `bench/firmware/coremark-port/expected.txt`, which this test and feature 5's
   harness both read.
 - Embench: `CPU_MHZ` 1 (a workload, never a score; the real-time factor of feature 5 uses our guest time), each
