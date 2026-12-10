@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x cargo ARGS` and `./x fuzz SECONDS`: native cargo with mold, and with the pinned tool of a cargo subcommand
 (SUBCOMMANDS) first on PATH, each installed on first use. A tool that can't be installed is one line,
 `x <command>: <tool>: <reason>`, and exit 1."""

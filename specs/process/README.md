@@ -107,16 +107,25 @@ A feature that measures its own cycles runs `./x bench-reference --simulator sim
 `./x bench` sees no speedup at equal instructions, and scales its approximate real-time factor from that measurement.
 
 ## The gate
-`./x gate` takes no arguments. For each Cargo workspace (the root one and `hardware/fw/`, by its
-`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, the unit tests once
-under `llvm-cov` with nextest (each test binary under the [watchdog](../architecture/testing.md#unit-tests)) at 100 %
-regions outside `coverage-exempt`, `cargo deny`, and `cargo machete`; where the workspace sets them, the benchmark tests
+`./x gate --full` runs every check but the speed check on another CPU model. For each Cargo workspace (the root
+one and `hardware/fw/`, by its `[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests,
+the doctests, the unit tests once under `llvm-cov` with nextest (each test binary under the
+[watchdog](../architecture/testing.md#unit-tests)) at 100 % regions outside `coverage-exempt`, `cargo deny`, and
+`cargo machete`; where the workspace sets them, the benchmark tests
 (`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
 be current; the summary reports the rises over 2 % against `main`'s; see
 [System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
 then the tool tests, and for the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and the unit tests under plain `cargo test`.
+
+`./x gate` and `./x check` without `--full` are scoped to the change: the paths that differ between the merge-base
+with `main` and the working tree, uncommitted edits and untracked files included. A check group, each workspace's
+checks (the speed check with the root workspace's) or the tool tests, runs unless every changed path is on its skip
+list in `tools/gate/scope.toml`; the link check and Vale always run. The speed check is skipped on a host whose CPU
+model differs from the `cpu` of `bench/numbers.toml`. A skipped check is a line `<name> skip 0 s  <reason>`, the
+summary's first lines name the base, and its last line counts the skipped checks. Without a ref `main`, every check
+runs but the speed check on another CPU model.
 
 ## Public API
 Public API is everything users of the framework use: CLI options, GDB features, file formats, and whatever a

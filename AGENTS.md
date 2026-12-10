@@ -62,8 +62,9 @@ Each rule holds without exceptions.
 | Command | Does |
 |---|---|
 | `./x cargo ARGS...` | native cargo |
-| `./x check` | formatting, clippy, and the unit tests: the fast check while working |
-| `./x gate` | every check, once per feature; the summary is `target/gate-summary.txt`, the logs are in `target/gate-logs/` |
+| `./x check [--full]` | formatting, clippy, and the unit tests: the fast check while working |
+| `./x gate` | every check the change against `main` can reach, once per feature; the summary is `target/gate-summary.txt`, the logs are in `target/gate-logs/` |
+| `./x gate --full` | every check, the skip lists left out |
 | `./x test-tools [PATH...]` | the few tool tests, which the gate runs too; run them when you change a tool |
 | `./x bench [REF] [--write]` | the deterministic numbers of the simulator's speed, the same under any load, beside REF's; `--write` writes the file the gate checks |
 | `./x bench-reference` | wall time against QEMU, QEMU with `-icount`, Renode, and Unicorn, on a quiet machine |

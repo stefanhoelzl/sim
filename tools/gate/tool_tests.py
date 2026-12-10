@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x test-tools [PATH...]`: the tool tests, one unittest discovery per test location, each under uv in a session of
 its own, so that a timeout kills its whole process group (uv and the Python it starts). Without PATHS every directory
 under tools/ holding a `test_*.py` outside any testdata/ directory; with PATHS each file as its directory and its
@@ -7,6 +10,7 @@ import contextlib, os, pathlib, signal, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TIMEOUT = 300  # seconds, of the tool tests of one directory
+PYTHON = ">=3.13"  # as the stages' requires-python: PurePosixPath.full_match (scope.py)
 
 
 def argvs(root, paths):
@@ -21,7 +25,7 @@ def argvs(root, paths):
         tools = pathlib.Path(root) / "tools"
         locations = [(d, "test_*.py") for d in sorted({p.parent for p in tools.rglob("test_*.py")
                                                          if "testdata" not in p.relative_to(tools).parts})]
-    return [["uv", "run", "--no-project", "python", "-B", "-m", "unittest", "discover", "-s", str(d), "-p", pattern]
+    return [["uv", "run", "--no-project", "--python", PYTHON, "python", "-B", "-m", "unittest", "discover", "-s", str(d), "-p", pattern]
             for d, pattern in locations]
 
 

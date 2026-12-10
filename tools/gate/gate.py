@@ -1,4 +1,7 @@
 #!/usr/bin/env -S uv run --no-project --script
+# /// script
+# requires-python = ">=3.13"
+# ///
 """`./x gate` and `./x check`: a list of external commands, run natively, the pinned tools first on PATH (tool modules).
 
 The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with its `[workspace.metadata.gate]`:
@@ -10,12 +13,17 @@ crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tes
 binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside `coverage-exempt` at
 100 % regions but the `coverage-exempt-files`;
 `cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
-Markdown (docs.py): the link check and Vale. Every check runs; a line per check with its time goes to
-target/gate-summary.txt, its output to target/gate-logs/<check>.log; exit 1 when one failed.
+Markdown (docs.py): the link check and Vale. A line per check with its time goes to target/gate-summary.txt, its
+output to target/gate-logs/<check>.log; exit 1 when one failed.
 
 The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests of the host crates by plain
 `cargo test`, a binary's tests in one process, which shows state they share, with their marks; its logs in
-target/check-logs/."""
+target/check-logs/.
+
+Both are scoped (specs/planned/ci/scoped-gate.md): a check group that the change against the merge-base with main
+(change.py) can't reach (scope.py) is skipped, and so is the speed check on a host with another CPU model
+(speed.host_skip); each skipped check is a line `<name> skip 0 s  <reason>`. With --full, or without a ref main, every
+check runs but the speed check on another CPU model."""
 import json, os, pathlib, re, shutil, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -23,7 +31,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the tree
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
-import build as bench_build, docs, speed, workspace  # noqa: E402
+import build as bench_build, change, docs, scope, speed, workspace  # noqa: E402
 from tool import deny, llvm_cov, machete, mold, nextest  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
@@ -213,8 +221,8 @@ def unit_check(argv, marks, env, cwd):
     return check
 
 
-def workspace_checks(ws, full):
-    """[(name, check)] of the workspace WS: the gate's when FULL, else the check's."""
+def workspace_checks(ws, kind):
+    """[(name, check)] of the workspace WS, of the KIND "gate" or "check"."""
     manifest = ROOT / ws.dir / workspace.MANIFEST
     env = {**os.environ, "CARGO_TARGET_DIR": str(workspace.target_dir(ROOT, ws.dir))}
     cwd = ROOT / ws.dir
@@ -226,7 +234,8 @@ def workspace_checks(ws, full):
     # `--all-targets` leaves out the `test = false` targets of the test classes: each is named.
     classes = [a for name in ws.test_classes for a in workspace.class_args(ws, name)]
     clippy = [cargo("clippy", *packages(host), "--all-targets", *classes, *DENY_WARNINGS)] if host else []
-    if full and ws.target_only:
+    gate = kind == "gate"
+    if gate and ws.target_only:
         clippy.append(cargo("clippy", "--target", ws.target, *packages(ws.target_only), "--all-targets", *DENY_WARNINGS))
     bounded = {**env, RUNNER: f"timeout --kill-after=10 {WALL_BOUND}"}
 
@@ -235,16 +244,16 @@ def workspace_checks(ws, full):
     marks = workspace.target_dir(ROOT, ws.dir) / "watchdog-marks"
     checks = [("fmt", commands(cargo("fmt", "--all", "--check"), env=env, cwd=cwd)),
               ("clippy", commands(*clippy, env=env, cwd=cwd))]
-    if not full:
+    if not gate:
         checks.append(("tests", unit_check(cargo("test", *packages(host), *workspace.UNIT_ARGS), marks, env, cwd)))
-    if full:
+    if gate:
         checks += [(name, commands(test_class(name), env=bounded, cwd=cwd))
                    for name in ws.test_classes if name != workspace.BENCH_CLASS]
-    if full and ws.bench:
+    if gate and ws.bench:
         checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS, "--release"), bounded, cwd)))
-    if full and ws.speed:
-        checks.append(("speed", speed.check(ws, env)))
-    if full:
+    if gate and ws.speed:
+        checks.append(("speed", host_bound(speed.check(ws, env))))
+    if gate:
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
                    ("coverage", coverage(ws, cargo, env, cwd, marks)),
                    ("deny", commands(cargo("deny", "check", "licenses", "bans"), env=env, cwd=cwd)),
@@ -261,16 +270,48 @@ def docs_check(check):
     return run_docs
 
 
-def all_checks(full):
+def host_bound(check):
+    """CHECK, marked as one that runs only on the host its data names (speed.host_skip)."""
+    check.host_bound = True
+    return check
+
+
+def select(groups, scoped, paths, host_skip):
+    """([(name, check)] to run, [(name, reason)] skipped) of GROUPS, [(group, [(name, check)])], on the change PATHS
+    (None: no change): each check of a group that the Scope SCOPED doesn't run is skipped, and a host-bound check
+    where HOST_SKIP() gives a reason."""
+    checks, skipped = [], []
+    for group, entries in groups:
+        if not scoped.runs(group, paths):
+            skipped += [(name, "no change reaches it") for name, _ in entries]
+            continue
+        for name, check in entries:
+            if getattr(check, "host_bound", False) and (reason := host_skip()):
+                skipped.append((name, reason))
+            else:
+                checks.append((name, check))
+    return checks, skipped
+
+
+def load():
+    """(the workspaces, their Scope) of the working tree."""
     try:
         wss = [workspace.load(ROOT, d) for d in workspace.discover(ROOT)]
-    except workspace.WorkspaceError as e:
+        return wss, scope.load(ROOT, wss)
+    except (workspace.WorkspaceError, scope.ScopeError) as e:
         sys.exit(f"gate: {e}")
-    checks = [c for ws in wss for c in workspace_checks(ws, full)]
-    if full:
-        checks += [("tool tests", commands([sys.executable, "tools/gate/tool_tests.py", "test-tools"])),
-                   ("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))]
-    return checks
+
+
+def all_checks(kind, paths, wss, scoped):
+    """([(name, check)] to run, [(name, reason)] skipped) of the KIND "gate" or "check" of the workspaces WSS on the
+    change PATHS (None: no change, every check), by select with the Scope SCOPED. Each check's environment is the
+    PATH at this call."""
+    groups = [(scope.workspace_group(ws.dir), workspace_checks(ws, kind)) for ws in wss]
+    if kind == "gate":
+        groups += [(scope.TOOL_TESTS, [("tool tests", commands([sys.executable, "tools/gate/tool_tests.py",
+                                                                 "test-tools"]))]),
+                   (scope.DOCS, [("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))])]
+    return select(groups, scoped, paths, speed.host_skip)
 
 
 def tree_state():
@@ -280,31 +321,45 @@ def tree_state():
     return git("rev-parse", "HEAD").strip(), git("status", "--porcelain", "--untracked-files=normal")
 
 
-def tool_path(full):
-    """The PATH of the checks: mold's, and for the gate cargo's nextest, llvm-cov, deny, and machete, each installed
-    first where needed, before this one's."""
-    tools = [mold, *([nextest, llvm_cov, deny, machete] if full else [])]
+def tool_path(cargo_tools):
+    """The PATH of the checks: mold's, and where CARGO_TOOLS (the gate's workspace checks run) cargo's nextest,
+    llvm-cov, deny, and machete, each installed first where needed, before this one's."""
+    tools = [mold, *([nextest, llvm_cov, deny, machete] if cargo_tools else [])]
     return os.pathsep.join([*(e for t in tools for e in t.env()), *filter(None, [os.environ.get("PATH")])])
 
 
+def line(name, verdict, seconds, detail):
+    return f"{name:<24} {verdict} {seconds:>5.0f} s  {detail}".rstrip()
+
+
 def main(argv):
-    if argv not in (["gate"], ["check"]):
-        sys.exit("gate: usage: gate.py gate|check")
-    full = argv == ["gate"]
+    if argv[:1] not in (["gate"], ["check"]) or argv[1:] not in ([], ["--full"]):
+        sys.exit("gate: usage: gate.py gate|check [--full]")
+    kind, full = argv[0], argv[1:] == ["--full"]
     try:
-        os.environ["PATH"] = tool_path(full)
-    except ToolError as e:
-        sys.exit(f"x {argv[0]}: {e}")
-    logs = TARGET / ("gate-logs" if full else "check-logs")
+        base, base_text = change.base(ROOT, full)
+        paths = None if base is None else change.paths(ROOT, base)
+    except change.ChangeError as e:
+        sys.exit(f"x {kind}: {e}")
+    logs = TARGET / ("gate-logs" if kind == "gate" else "check-logs")
     summary = TARGET / "gate-summary.txt"
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
-    if full:
+    if kind == "gate":
         summary.unlink(missing_ok=True)
     state = tree_state()
-    lines, failed, begin = [f"commit {state[0]}", f"tree {'dirty' if state[1] else 'clean'}"], False, time.monotonic()
+    wss, scoped = load()
+    try:  # before the checks, which take the PATH into their environment
+        os.environ["PATH"] = tool_path(kind == "gate" and any(scoped.runs(scope.workspace_group(ws.dir), paths)
+                                                             for ws in wss))
+    except ToolError as e:
+        sys.exit(f"x {kind}: {e}")
+    checks, skipped = all_checks(kind, paths, wss, scoped)
+    lines = [f"commit {state[0]}", f"tree {'dirty' if state[1] else 'clean'}", f"base {base_text}",
+             *(line(name, "skip", 0, reason) for name, reason in skipped)]
+    failed, begin = False, time.monotonic()
     print("\n".join(lines), flush=True)
-    for name, check in all_checks(full):
+    for name, check in checks:
         log, start = logs / f"{name.replace(' ', '-').replace('/', '-').rstrip('.-')}.log", time.monotonic()
         log.write_text("")
         try:
@@ -312,15 +367,15 @@ def main(argv):
         except Exception as e:  # noqa: BLE001  (a check that can't finish fails; the others still run)
             ok, detail = False, f"{type(e).__name__}: {e}"
         failed |= not ok
-        lines.append(f"{name:<24} {'pass' if ok else 'FAIL'} {time.monotonic() - start:>5.0f} s  {detail}".rstrip())
+        lines.append(line(name, "pass" if ok else "FAIL", time.monotonic() - start, detail))
         print(lines[-1], flush=True)
     if (now := tree_state()) != state:
         lines.append(f"changed during the run: commit {now[0]}, tree {'dirty' if now[1] else 'clean'}")
         print(lines[-1], flush=True)
-    lines.append(f"{'gate' if full else 'check'} {'FAIL' if failed else 'pass'} {time.monotonic() - begin:.0f} s "
+    lines.append(f"{kind} {'FAIL' if failed else 'pass'} {time.monotonic() - begin:.0f} s, {len(skipped)} skipped "
                  f"(logs: {logs.relative_to(ROOT)})")
     print(lines[-1], flush=True)
-    if full:
+    if kind == "gate":
         summary.write_text("\n".join(lines) + "\n")
     return 1 if failed else 0
 

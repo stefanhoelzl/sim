@@ -67,7 +67,9 @@ A check marked "later" in the table joins the gate with the first code it checks
 Rust tests per module. The Rust test harness runs each test on a thread named after it. `./x check` runs them with
 plain `cargo test`, the tests of a binary in one process, which shows state they share; the gate runs them once, under
 coverage with nextest, a process per test, so that no two tests share the coverage counters, whose contention inflates
-a thread's CPU. The gate also runs the compile tests and the doctests. See [the gate](../process/README.md#the-gate).
+a thread's CPU. The gate also runs the compile tests and the doctests. `./x check` and the gate skip the checks of a
+workspace that the change against `main` can't reach; `./x gate --full` runs every check. See
+[the gate](../process/README.md#the-gate).
 - Every rule has a test of its class: a runtime rule a unit test, a compile-time rule a compile test.
 - The watchdog (`sim-test-support`) holds every unit test to its limits. Each unit-test target links the crate
   (`use sim_test_support as _;`), and a constructor starts one thread in its binary that reads each thread's CPU time
@@ -139,7 +141,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   files). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
   uses: the last measured factor of each benchmark, scaled by its window's instructions
   ([bench-tools.md](../planned/vectors-and-speed/bench-tools.md#approximate-real-time-factor)). `./x bench --write`
-  writes the file.
+  writes the file. On a host whose CPU model differs from the file's `cpu`, the gate skips the check before it builds
+  anything; the same CPU with another `rustc`, valgrind, or C library fails it.
 
 ### Where each change gets its tests
 - Every code change: unit tests.

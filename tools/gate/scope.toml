@@ -1,0 +1,69 @@
+# The skip lists of the scoped gate (specs/planned/ci/scoped-gate.md), read by tools/gate/scope.py from the working
+# tree. A check group runs unless every changed path matches its `skip` list; a glob matches with
+# PurePosixPath.full_match, whose `*` stays within one path segment and `**` spans segments. A list names only what is
+# known not to reach its group, each entry with its reason. The docs checks (links, Vale) have no list: they always
+# run. `./x gate --full` runs every check.
+
+# The root workspace's checks, the speed check with them.
+[workspace."."]
+skip = [
+  "specs/**",                  # Markdown; no crate includes or reads it
+  "legacy/**",                 # reference only; workspace discovery leaves it out
+  "hardware/**",               # hardware/fw is a workspace of its own; no root crate reads it
+  ".claude/**",                # agent and skill text
+  ".github/**",                # the workflows; the gate doesn't read them
+  "styles/**",                 # Vale's styles: the docs checks
+  ".vale.ini",                 # Vale's settings: the docs checks
+  "*.md",                      # the top-level Markdown; crate docs are each crate's own README.md
+  "corpus/**",                 # the firmware corpus of ./x corpus; no crate test reads it
+  "tools/hw/**",               # ./x hw; not imported by the gate
+  "tools/corpus/**",           # the corpus's tool tests
+  "tools/*/test_*.py",         # tool tests: their own group
+  "tools/bench/reference.py",  # ./x bench-reference; not imported by the gate
+  "tools/bench/sims/**",       # the reference simulators' adapters of ./x bench-reference
+  "tools/bench/unicorn/**",    # the Unicorn runner of ./x bench-reference
+  "tools/bench/peripherals/**",  # the competitors' bench peripherals of ./x bench-reference
+  "bench/reference/**",        # the speed check reads reference.json only for its realtime line, no verdict
+                               # (tools/bench/bench.py:219-225)
+  "env/Containerfile",         # the dev container; the gate runs natively
+  "env/seccomp-perf.json",     # the perf container's seccomp profile
+]
+
+# hardware/fw's checks: the root list without hardware/**, plus what only the root workspace reads. Never its own
+# directory (tests/cover.rs through #[path], README.md as crate docs) or crates/** (its path dependencies,
+# hardware/fw/Cargo.toml).
+[workspace."hardware/fw"]
+skip = [
+  "specs/**",                  # Markdown; no crate includes or reads it
+  "legacy/**",                 # reference only; workspace discovery leaves it out
+  ".claude/**",                # agent and skill text
+  ".github/**",                # the workflows; the gate doesn't read them
+  "styles/**",                 # Vale's styles: the docs checks
+  ".vale.ini",                 # Vale's settings: the docs checks
+  "*.md",                      # the top-level Markdown; hardware/fw's crate docs are its own README.md
+  "corpus/**",                 # the firmware corpus of ./x corpus; no crate test reads it
+  "tools/hw/**",               # ./x hw; not imported by the gate
+  "tools/corpus/**",           # the corpus's tool tests
+  "tools/*/test_*.py",         # tool tests: their own group
+  "tools/bench/**",            # the benchmarks' tools: the root workspace's bench and speed checks
+  "bench/**",                  # the benchmarks: the root workspace's bench and speed checks
+  "env/Containerfile",         # the dev container; the gate runs natively
+  "env/seccomp-perf.json",     # the perf container's seccomp profile
+]
+
+# The tool tests (./x test-tools). The files workspace.load reads never skip them, wherever a list names them: every
+# Cargo.toml and the coverage-exempt-files of each workspace (test_mutants.py loads every workspace, which reads each
+# manifest and checks that each exempt file exists, tools/gate/workspace.py).
+[tool-tests]
+skip = [
+  "specs/**",                  # Markdown; no tool test reads it
+  "legacy/**",                 # reference only
+  ".claude/**",                # agent and skill text
+  ".github/**",                # the workflows; no tool test reads them
+  "styles/**",                 # Vale's styles: the docs checks
+  ".vale.ini",                 # Vale's settings: the docs checks
+  "*.md",                      # the top-level Markdown
+  "crates/**",                 # Rust; the tool tests read only its manifests and exempt files
+  "hardware/fw/**",            # Rust; the tool tests read only its manifests and exempt files
+  "tests/vectors/**",          # the ISA vectors; the Rust tests read them, no tool test
+]
