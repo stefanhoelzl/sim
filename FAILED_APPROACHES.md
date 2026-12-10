@@ -458,6 +458,17 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   side (the one jump writer, the patch at the site's start) and the label's order before the jump, each built with the
   old emission, `write_value` inlined. By reference (`extend(&NOP5)`) or byte by byte, it stays inlined: Rust -0.2 to
   +0.7 %. An `nm` of the runner for the symbol tells in one build. Source: memory-access feature 19.
+- [jit-hot-path] [bench] **A `VecAssembler::finalize` instantiated with each engine** (the stubs' `asm.finalize()` in
+  the generic `Engine::stubs`) lost the `!range` of the relocation's size byte under fat LTO once exceptions' run
+  interface (b3e5df559) met memory-access's code: IPSCCP then gave `write_value` no argument ranges, its `buf[0]` bounds
+  check stayed, its cost rose from 235 to 290 against the threshold 250, and it stayed out of line in every caller,
+  `drain` too: Rust +1.5 % beyond the two sides' rises, the generated code equal. Ruled out by the rebase: the NOP's
+  emission in `chainable` (byte by byte, or none) and `#[inline(never)]` on `chainable`. The stubs assembled in
+  non-generic `stubs::assemble`, through the crate's one `finalize`, which the routines share, keep it inlined. Find
+  the cause with LLVM's view, not by bisecting source: `RUSTFLAGS="-Cllvm-args=-pass-remarks=inline
+  -Cllvm-args=-pass-remarks-missed=inline"` gives each call site's cost and threshold at the LTO stage (`-Cremark`
+  shows only the crates' own stage), and `-Cllvm-args=-print-before=inline -Cllvm-args=-filter-print-funcs=SYMBOL` the
+  callee's argument ranges and its callers' loads. Source: the rebase of exceptions onto memory-access.
 
 ## JIT: condition flags
 - [jit-hot-path] **N and Z in one slot** need a 64-bit word (N = Z = 1 is reachable through MSR, exception return,
