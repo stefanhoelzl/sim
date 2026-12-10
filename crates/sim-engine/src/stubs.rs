@@ -31,8 +31,23 @@ const SAVED: [HostReg; 6] = [
     HostReg::R15,
 ];
 
+/// The stubs' code at `base` for the map of `registers`, each filled from its field at the offset of `fields`, and
+/// their offsets. Not generic, so that every engine's stubs assemble through the one `VecAssembler::finalize` of this
+/// crate, which the routines' share: a copy instantiated with each engine made fat LTO stop inlining dynasmrt's
+/// `X64Relocation::write_value` into the block's `VecAssembler::drain` (`FAILED_APPROACHES.md`, `[jit-hot-path]`).
+pub(crate) fn assemble(base: usize, registers: &[MapReg], fields: &[usize]) -> (Vec<u8>, Stubs) {
+    let mut asm = Assembler::new(base);
+    let stubs = write(&mut asm, registers, fields);
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: stub-labels-resolve (the stubs' one label is defined by the stubs)"
+    )]
+    let code = asm.finalize().expect("the stubs' labels resolve");
+    (code, stubs)
+}
+
 /// Writes the stubs for the map of `registers`, each filled from its field at the offset of `fields`, into `asm`.
-pub(crate) fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) -> Stubs {
+fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) -> Stubs {
     let exit_label = asm.new_dynamic_label();
     // First, so that its offset is MISS: the table holds its address before the stubs are written.
     dynasm!(asm

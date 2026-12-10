@@ -469,13 +469,7 @@ impl<I: Translate> Engine<I> {
         if let Some(stubs) = self.stubs {
             return stubs;
         }
-        let mut asm = sim::Assembler::new(self.arena.base());
-        let stubs = stubs::write(&mut asm, isa.save_map(), isa.load_map());
-        #[expect(
-            clippy::expect_used,
-            reason = "invariant-not-enforced: stub-labels-resolve (the stubs' one label is defined by the stubs)"
-        )]
-        let code = asm.finalize().expect("the stubs' labels resolve");
+        let (code, stubs) = stubs::assemble(self.arena.base(), isa.save_map(), isa.load_map());
         self.arena.place(code.into_iter());
         let context = self.stack.context_mut();
         (context.code_run, context.code_write) =
