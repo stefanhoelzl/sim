@@ -821,9 +821,19 @@ impl Memory {
         space
     }
 
-    /// The memory of `vector` before its run from `space`, the memory the last vector's run left (none for the first:
-    /// all zero): the last vector's instruction and writes put back, then only the regions that differ from the last
-    /// vector's written, a region it no longer has zeroed, and the vector's blocks (format 2) and instruction.
+    /// The memory the next vector starts from: `left`, the memory the last run left where it completed; else none, a
+    /// fresh memory, which holds nothing the last vector put there.
+    fn left<C: Chip>(&mut self, left: Option<Bus<C>>) -> Option<Bus<C>> {
+        if left.is_none() {
+            (self.regions, self.points) = (Vec::new(), Vec::new());
+        }
+        left
+    }
+
+    /// The memory of `vector` before its run from `space`, the memory the last vector's run left (none for the first
+    /// and after a run that didn't complete: all zero): the last vector's instruction and writes put back, then only
+    /// the regions that differ from the last vector's written, a region it no longer has zeroed, and the vector's
+    /// blocks (format 2) and instruction.
     fn before<C: Format>(&mut self, space: Option<Bus<C>>, vector: &Vector) -> Bus<C> {
         let mut b = space.unwrap_or_else(C::zeros);
         for (addr, byte) in std::mem::take(&mut self.points).into_iter().rev() {
@@ -981,10 +991,18 @@ enum Ran {
     },
 }
 
-/// A vector's run: what it gave, and the memory it left.
+/// A vector's run: what it gave, and the memory it left where it completed: after an exception or a sleep none, so that
+/// a run that ends otherwise copies no memory, and the next vector starts from a fresh one.
 struct Run<C: Chip = Windows> {
     ran: Ran,
-    memory: Bus<C>,
+    memory: Option<Bus<C>>,
+}
+
+/// The memory a completed `run` left.
+fn left<C: Chip>(run: &mut Run<C>) -> &mut Bus<C> {
+    run.memory
+        .as_mut()
+        .expect("a completed run keeps its memory")
 }
 
 /// The special registers and both stack pointers of `state`, in Thread mode.
@@ -1071,10 +1089,8 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
             special: special(state),
         }
     };
-    Run {
-        ran,
-        memory: core.bus().clone(),
-    }
+    let memory = matches!(ran, Ran::Final { .. }).then(|| core.bus().clone());
+    Run { ran, memory }
 }
 
 /// The instruction's halfwords, the first at the lower address.
@@ -1115,7 +1131,11 @@ fn verdict<C: Chip>(vector: &Vector, outcome: &Outcome, run: &Run<C>) -> Result<
             Some(want) if want != *special => Err(format!(
                 "special registers: expected {want:x?}, got {special:x?}"
             )),
-            _ => compare(vector, expected, (regs, *xpsr, &run.memory)),
+            _ => {
+                let left = run.memory.as_ref();
+                let left = left.expect("a completed run keeps its memory");
+                compare(vector, expected, (regs, *xpsr, left))
+            }
         },
     }
 }
@@ -1452,7 +1472,7 @@ fn divergences_on<C: Format>(vectors: &[&Vector], mut runner: Runner<C>) -> Vec<
         if let Err(e) = checked {
             failures.push(format!("{}: {e}", v.name));
         }
-        space = Some(run.memory);
+        space = memory.left(run.memory);
     }
     failures
 }
@@ -1473,10 +1493,9 @@ fn after<C: Chip>(before: &Bus<C>, vector: &Vector) -> Option<Bus<C>> {
 /// Fails where `run` left another memory than `expected`, the memory before it with its outcome's writes: a store the
 /// outcome doesn't name, at the first such byte of the data and stack windows.
 fn strays<C: Chip>(expected: Option<&Bus<C>>, run: &Run<C>) -> Result<(), String> {
-    match expected {
-        Some(e) if *e != run.memory => {
-            let first =
-                (DATA..STACK + STACK_SIZE).find(|&a| byte_at(e, a) != byte_at(&run.memory, a));
+    match (expected, run.memory.as_ref()) {
+        (Some(e), Some(left)) if e != left => {
+            let first = (DATA..STACK + STACK_SIZE).find(|&a| byte_at(e, a) != byte_at(left, a));
             Err(match first {
                 Some(a) => format!("a store the outcome doesn't name at {a:#010x}"),
                 None => "a store the outcome doesn't name".to_owned(),
@@ -1508,7 +1527,7 @@ fn a_classs_vectors_give_their_outcomes_in_reverse_order_on_one_memory() {
             let run = ran_on(&mut runner, core_on(v, before));
             assert_eq!(verdict(v, &v.outcome, &run), Ok(()), "{}", v.name);
             assert_eq!(strays(expected.as_ref(), &run), Ok(()), "{}", v.name);
-            space = Some(run.memory);
+            space = memory.left(run.memory);
         }
     }
 }
@@ -1525,12 +1544,12 @@ fn a_store_the_outcome_does_not_name_diverges() {
     let mut run = ran(core_on(&v, before));
     assert_eq!(strays(expected.as_ref(), &run), Ok(()));
     let at = STACK + 4;
-    let was = byte_at(&run.memory, at).expect("the stack window holds the byte");
-    poke(&mut run.memory, at, &[was ^ 1]);
+    let was = byte_at(left(&mut run), at).expect("the stack window holds the byte");
+    poke(left(&mut run), at, &[was ^ 1]);
     let stray = strays(expected.as_ref(), &run).expect_err("a changed stack byte is a stray store");
     assert_eq!(stray, "a store the outcome doesn't name at 0x2001b004");
-    poke(&mut run.memory, at, &[was]);
-    poke(&mut run.memory, CODE, &[1]);
+    poke(left(&mut run), at, &[was]);
+    poke(left(&mut run), CODE, &[1]);
     let elsewhere =
         strays(expected.as_ref(), &run).expect_err("a changed code byte is a stray store");
     assert_eq!(elsewhere, "a store the outcome doesn't name");
@@ -1550,8 +1569,8 @@ fn a_write_the_run_does_not_make_diverges() {
         panic!("a completion")
     };
     let at = end.writes[0].addr;
-    let was = byte_at(&run.memory, at).expect("a window holds the written byte");
-    poke(&mut run.memory, at, &[was ^ 1]);
+    let was = byte_at(left(&mut run), at).expect("a window holds the written byte");
+    poke(left(&mut run), at, &[was ^ 1]);
     let diverged =
         verdict(&v, &v.outcome, &run).expect_err("a byte other than the outcome's diverges");
     assert!(

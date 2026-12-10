@@ -155,12 +155,28 @@ fn run_from<C: Chip>(
     start: &Ran<C>,
     deadline: u64,
 ) -> Outcome<C> {
+    let (end, core) = run_taken(translator, start, deadline);
+    let outcome = core.clone();
+    keep(translator, core);
+    (end, outcome)
+}
+
+/// As [`run_from`], the outcome's core the run's own, not a clone: `translator` runs on it again once [`keep`] gives it
+/// back.
+fn run_taken<C: Chip>(
+    translator: &mut Translator<Armv8m, C>,
+    start: &Ran<C>,
+    deadline: u64,
+) -> Outcome<C> {
     let mut core = ran_with(translator, start);
     let end = run(translator, &mut core, deadline);
-    let outcome = core.clone();
+    (end, core)
+}
+
+/// Keeps `core` as the core `translator` ran last, for [`ran_with`].
+fn keep<C: Chip>(translator: &Translator<Armv8m, C>, core: Ran<C>) {
     let at = core::ptr::from_ref(translator) as usize;
     RAN.with_borrow_mut(|cores| cores.push((at, Box::new(core))));
-    (end, outcome)
 }
 
 /// The first difference of `ours` from `theirs`, the run at block cap 1 to the same deadline.
@@ -206,23 +222,33 @@ fn on_reference<C: Chip>(
 /// a stop at each of the deadlines `firsts`, from which it goes on.
 fn check_from(start: &Core<Armv8m, Bus<Small>>, last: u64, firsts: &[u64]) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
+    let mut reference = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
+    let mut on_cap_1 = start.clone();
+    on_cap_1.isa = isa(1);
     let now = start.budget.now().get();
-    for (deadline, expected) in (now..=last).zip(at_cap_1(start, last)) {
-        let ours = run_from(&mut translator, start, deadline);
+    // Each translator's runs in the order of `at_cap_1`'s and `run_from`'s, each on the core it ran last, compared
+    // before its next run: no clone per run.
+    for deadline in now..=last {
+        let expected = run_taken(&mut reference, &on_cap_1, deadline);
+        let ours = run_taken(&mut translator, start, deadline);
         assert_eq!(difference(&ours, &expected), None);
+        keep(&translator, ours.1);
         for &first in firsts.iter().filter(|&&first| first < deadline) {
-            let mut ours = run_from(&mut translator, start, first);
-            if ours.0 == RunEnd::BudgetSpent {
-                ours = run_from(&mut translator, &ours.1, deadline);
+            let (mut end, mut stopped) = run_taken(&mut translator, start, first);
+            if end == RunEnd::BudgetSpent {
+                end = run(&mut translator, &mut stopped, deadline);
             } else {
-                ours.1.budget.set_deadline(CycleAt::new(deadline));
+                stopped.budget.set_deadline(CycleAt::new(deadline));
             }
+            let ours = (end, stopped);
             assert_eq!(
                 difference(&ours, &expected),
                 None,
                 "after a stop at {first}"
             );
+            keep(&translator, ours.1);
         }
+        keep(&reference, expected.1);
     }
 }
 
@@ -843,17 +869,24 @@ fn check_altered(
     alter: &impl Fn(&mut Armv8mState),
 ) {
     let (_, mut stopped) = run_from(translator, start, first);
-    let mut expected = on_reference(reference, start, first)
-        .pop()
-        .expect("the reference run to the first deadline")
-        .1;
+    // The runs of `on_reference`, in their order, each on the reference's core it ran last; only the last one cloned.
+    let mut on_cap_1 = start.clone();
+    on_cap_1.isa = isa(1);
+    for deadline in on_cap_1.budget.now().get()..first {
+        let (_, core) = run_taken(reference, &on_cap_1, deadline);
+        keep(reference, core);
+    }
+    let mut expected = run_from(reference, &on_cap_1, first).1;
     assert_eq!(stopped.state, expected.state);
     alter(&mut stopped.state);
     alter(&mut expected.state);
     let now = stopped.budget.now().get();
-    for (deadline, expected) in (now..=last).zip(on_reference(reference, &expected, last)) {
-        let ours = run_from(translator, &stopped, deadline);
-        assert_eq!(difference(&ours, &expected), None, "stopped at {first}");
+    for deadline in now..=last {
+        let theirs = run_taken(reference, &expected, deadline);
+        let ours = run_taken(translator, &stopped, deadline);
+        assert_eq!(difference(&ours, &theirs), None, "stopped at {first}");
+        keep(translator, ours.1);
+        keep(reference, theirs.1);
     }
 }
 

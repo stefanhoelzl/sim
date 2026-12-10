@@ -3,17 +3,47 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::format::Insn;
 
-/// The same plan, the same inputs; every id once.
+/// The same plan, the same inputs of the encoding `encoding` of the class `slug`; every id once, each with the
+/// encoding's name first, so that the ids of the class's encodings are apart.
+fn the_inputs_are_the_same_on_every_run_and_their_ids_unique((slug, encoding): (&str, &str)) {
+    let class = Class::find(slug).expect("the slug names a class");
+    let e = class.encodings().iter().position(|&x| x == encoding);
+    let e = e.expect("the class has the encoding");
+    let first = encoding_inputs(class, e);
+    assert_eq!(encoding_inputs(class, e), first, "{slug} {encoding}");
+    let ids: BTreeSet<String> = first.iter().map(Input::id).collect();
+    assert_eq!(ids.len(), first.len(), "{slug} {encoding}");
+    let own = format!("{encoding} ");
+    assert!(
+        ids.iter().all(|id| id.starts_with(&own)),
+        "{slug} {encoding}"
+    );
+}
+
+/// A test per encoding of CMP (register) and LDR (immediate):
+/// `the_inputs_are_the_same_on_every_run_and_their_ids_unique::cmp_register_t3`.
+mod the_inputs_are_the_same_on_every_run_and_their_ids_unique {
+    use super::the_inputs_are_the_same_on_every_run_and_their_ids_unique;
+
+    sim_test_support::test_each!(the_inputs_are_the_same_on_every_run_and_their_ids_unique; [
+        cmp_register_t1 = ("cmp-register", "T1"),
+        cmp_register_t2 = ("cmp-register", "T2"),
+        cmp_register_t3 = ("cmp-register", "T3"),
+        ldr_immediate_t1 = ("ldr-immediate", "T1"),
+        ldr_immediate_t2 = ("ldr-immediate", "T2"),
+        ldr_immediate_t3 = ("ldr-immediate", "T3"),
+        ldr_immediate_t4 = ("ldr-immediate", "T4"),
+    ]);
+}
+
+/// A class's inputs are its encodings' in their order, under the class's name.
 #[test]
-fn the_inputs_are_the_same_on_every_run_and_their_ids_unique() {
-    for slug in ["cmp-register", "ldr-immediate"] {
-        let class = Class::find(slug).expect("the slug names a class");
-        let first = inputs(class);
-        assert_eq!(inputs(class), first, "{slug}");
-        let ids: BTreeSet<String> = first.inputs.iter().map(Input::id).collect();
-        assert_eq!(ids.len(), first.inputs.len(), "{slug}");
-        assert_eq!(first.class, class.name());
-    }
+fn a_class_s_inputs_are_its_encodings_in_order() {
+    let class = Class::find("nop").expect("the slug names a class");
+    let file = inputs(class);
+    assert_eq!(file.class, class.name());
+    let each = (0..class.encodings().len()).flat_map(|e| encoding_inputs(class, e));
+    assert!(file.inputs.iter().cloned().eq(each), "{}", class.name());
 }
 
 /// The rows of each encoding in order: the design's, the triples', and the others', those whose word stands, then the

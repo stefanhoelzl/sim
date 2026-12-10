@@ -1003,10 +1003,9 @@ fn a_port_error_around_a_lockup_fails_the_record() {
     fails_at_each_access(&i, Scenario { model, ..ADDS });
 }
 
-/// A port error where SP left the windows, or where a batch runs again after a stuck run, or where the runner reports
-/// an error, fails the record.
+/// A port error where SP left the windows fails the record.
 #[test]
-fn a_port_error_around_a_wild_sp_a_stuck_run_or_an_error_fails_the_record() {
+fn a_port_error_around_a_wild_sp_fails_the_record() {
     let near = inputs(&[("T1 000", "9001", PLAIN, "")]);
     let model = |_: &Record, _: Mode| End::Stacked;
     fails_at_each_access(
@@ -1017,12 +1016,22 @@ fn a_port_error_around_a_wild_sp_a_stuck_run_or_an_error_fails_the_record() {
             ..ADDS
         },
     );
+}
+
+/// A port error where a batch runs again after a stuck run fails the record.
+#[test]
+fn a_port_error_around_a_stuck_run_fails_the_record() {
     let two = inputs(&[("T1 000", "3001", PLAIN, ""), ("T1 001", "3002", PLAIN, "")]);
     let model = |r: &Record, m: Mode| match (m, r.insn) {
         (Mode::Monitor, 0x3002) => End::Stuck,
         _ => adds(r, m),
     };
     fails_at_each_access(&two, Scenario { model, ..ADDS });
+}
+
+/// A port error where the runner reports an error fails the record.
+#[test]
+fn a_port_error_around_an_error_fails_the_record() {
     let one = inputs(&[("T1 000", "3001", PLAIN, "")]);
     fails_at_each_access(
         &one,

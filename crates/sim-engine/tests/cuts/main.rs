@@ -166,18 +166,18 @@ const FIXED: &[Fixed] = &[
     },
 ];
 
-/// The fixed case `FIXED[index]` holds both properties.
-fn the_fixed_case_holds_both_properties(index: usize) {
+/// The fixed case `FIXED[index]` holds the property `holds`.
+fn the_fixed_case_holds(index: usize, holds: fn(&Case, Cuts) -> Result<(), String>) {
     let fixed = &FIXED[index];
-    let verdict = cases::check(&fixed.case, fixed.cuts);
+    let verdict = holds(&fixed.case, fixed.cuts);
     assert_eq!(verdict, Ok(()), "{}", fixed.name);
 }
 
-/// A test per fixed case, by its index in [`FIXED`].
+/// A test per fixed case, by its index in [`FIXED`], and per property, each on translators of its own.
 mod fixed {
-    use super::the_fixed_case_holds_both_properties;
+    use super::the_fixed_case_holds;
 
-    sim_test_support::test_each!(the_fixed_case_holds_both_properties; [
+    sim_test_support::test_each!(the_fixed_case_holds; [
         c1c00_at_block_cap_1_one_run = 0,
         c1c00_at_block_cap_1 = 1,
         bf01_e8bb_8800_4600_4600_4600_at_block_cap_1 = 2,
@@ -185,6 +185,9 @@ mod fixed {
         e8cb_0141_fb15_f030_at_block_cap_2_r11_0 = 4,
         cf00_at_block_cap_7 = 5,
         e843_4500_at_block_cap_1_r3_0xd9 = 6,
+    ]; [
+        ends_as_one_run = crate::cases::ends_as_one_run,
+        stops_as_cap_1 = crate::cases::stops_as_cap_1,
     ]);
 
     /// The tests above take every fixed case: a new one needs its own test.

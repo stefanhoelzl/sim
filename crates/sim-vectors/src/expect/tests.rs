@@ -4,6 +4,9 @@
 use super::*;
 use crate::format::{Exception, Final};
 use crate::inputs::inputs;
+// The committed inputs, parsed: a plan's build costs a unit test its time, and `inputs::tests::committed` holds them
+// equal to the plan's.
+use crate::routes::committed;
 
 fn class(slug: &str) -> Class {
     Class::find(slug).expect("the slug names a class")
@@ -168,7 +171,7 @@ pub(crate) fn the_pairs_and_triples_are_counted((slug, pairs, triples): Counted)
         left,
         of: shown + left,
     };
-    let i = inputs(class(slug));
+    let i = committed(slug);
     let e = expect(class(slug), &i, &results(&i)).expect("the expectation builds");
     assert_eq!(
         (e.pairs, e.triples),
@@ -181,7 +184,7 @@ pub(crate) fn the_pairs_and_triples_are_counted((slug, pairs, triples): Counted)
 #[test]
 fn the_triples_no_row_can_show_are_named() {
     let c = class("msr-register");
-    let i = inputs(c);
+    let i = committed("msr-register");
     let e = expect(c, &i, &results(&i)).expect("the expectation builds");
     assert!(e.triples.shown > 0 && e.triples.left > 0, "{:?}", e.triples);
     assert!(

@@ -244,6 +244,13 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   prefix, so a leaf adds one or two pairs); the greedy walk with one candidate gave 491, with eight cost more than
   today on five of eleven encodings. Large columns from an orthogonal array, the rest greedy, gave 324. Source:
   fast-tests feature 12b's spike, worktree-agent-a1e9f4e1a5ed2230a bf2c1b4e4. (fast-tests)
+- [tests] **Four cheaper picks of the ISA vectors' cover that cost more.** Walking the combinations from the most missing
+  pairs down: Ir 1.18 to 1.31, since the first combination that shows every pair it can ends the scan in order, and the
+  walk must see every one that can reach it. A bound per block of 32 combinations: 1.04 to 1.06, no block fell under
+  the best (0 to 4 against bounds of 2 to 5). `fixes` seeking an executing choice before a field's edges: 1.00, the
+  plan's pass had found them. The translator's verdict once per thread in a map: 1.05 to 1.11, the lookup costs more
+  than the verdicts it saves. Source: ci feature 4b's generator spike, `e51b449d1`, `16b6bd736`, `2f1e517e5`,
+  `8317a1974` (specs/planned/ci/cheaper-tests-report.md, "The generator spike"). (ci)
 
 ## Coverage (llvm-cov)
 - [coverage] **llvm-cov counts the best single instantiation per function and per test binary, not their union.**
