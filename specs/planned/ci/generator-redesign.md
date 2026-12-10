@@ -68,8 +68,9 @@ predicates is updated, including links only `cargo doc --document-private-items`
 ## Tests that decide done
 - Every committed file under `tests/vectors` byte-equal: the 219 `committed` tests and every other `sim-vectors` test
   pass after each change.
-- A unit test of the cover: the ranked pick against the plain scan over every row of the covers of the stack test's
-  encoding and `and_register`.
+- A unit test of the cover: the ranked pick against the plain scan over every row of the covers of UBFX T1 and
+  `and_register`. STRD (immediate) T1, the stack test's encoding, was dropped from it: its cover is too long for a unit
+  test on the slowest CI runner, even split in four (the human, 2026-12-10); the `committed` tests pick its rows.
 - A unit test of `Group::of`: each register 0 to 15 is among its own group's registers.
 - Per change, a planted bug the author tries and a test that fails for it: 2, ties by score alone (not place), no cap
   at `most`, and `take` skipping a count; 3, a lookup that returns another key's entry; 4, the verdict of the wrong

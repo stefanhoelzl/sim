@@ -256,6 +256,12 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   redesign spike (specs/planned/ci/cheaper-tests-report.md, "The redesign spike"). (ci)
 
 ## Coverage (llvm-cov)
+- [coverage] **A non-incremental build at opt-level 1 copies small functions into each crate that calls them**, and
+  llvm-cov scores a function by the first copy it reads across the test binaries, often one with no counts: on the CI
+  runner (non-incremental) `Exception::number` and `PriorityBits::new` of sim-isa-armv8m showed 0 regions with every
+  test passing, while the merged profile held their counts; incremental builds make no copies. The gate's coverage
+  build sets `CARGO_INCREMENTAL=1` wherever it runs. Source: ci milestone, CI run 48570552897, the triage of
+  worktree-agent-abd1b587b9893078a. (ci)
 - [coverage] **llvm-cov counts the best single instantiation per function and per test binary, not their union.**
   A function's region figure is that of its one instantiation with the most covered regions; the lines view can show
   every arm run while the gate fails (hardware/fw/probe/fw-core/src/usb_identity/json.rs: 204 of 205 regions).
@@ -820,6 +826,15 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   steady state and cost 12 to 13 Ir per action; flat marks are enough. Source: facts/lessons.md:97-98.
 
 ## Gate and tools
+- [tooling] **sccache in CI** saved 30 s to 45 s of a 7 min 47 s cached run (gate 434 s to 391 s; `compile` and
+  `bench` faster, coverage untouched): sccache refuses incremental builds, and the coverage build must be incremental
+  (see "Coverage"), so the wrapper would need a second rule, and its 687 cache entries (482 MB) sat beside the 1 GB of
+  tools and crates. Source: ci milestone, runs 48585219833 and 48586749171; the earlier native spike,
+  specs/planned/process-tooling/spike-native-cache.md. (ci)
+- [tooling] **`Swatinem/rust-cache` in CI** restored its 437 MiB of compiled dependencies (`compile` rebuilt 17 crates of
+  82) but showed no gain over the runners' spread: the gate took 487 s on an Intel Xeon Platinum 8370C against 434 s
+  without it on a Xeon 6975P-C, and 405 s still empty on an AMD EPYC 9V45; five runner CPUs moved the gate by about
+  20 %, more than the dependencies cost. Source: ci milestone, runs 48598617411 and 48600416469. (ci)
 - [gate] **Suppressions and allow-lists.** A noise rule that suppresses a hit logs what it suppressed. Allow-lists
   read from the base ref made a first or moved list count as empty; the gate reads them from the working tree and
   the review sees their change in the diff (R57). (A-machine-1a-β)
