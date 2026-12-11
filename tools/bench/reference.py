@@ -262,6 +262,10 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
 #   HoldProfile, unprivileged, from after its pre-check (which doesn't need the profile: a wait at the held profile
 #   lets the chip run hotter) to the end of its run, accepted or not, then ReleaseProfile; the connection stays open for
 #   the whole command, and a crash releases the hold by closing it; the daemon then restores the profile before.
+#   After each release and at the close, ProfileHold.restore sets the profile from before the command again where the
+#   daemon left core.PROFILE with no hold. Why (2026-12-11, tuned-ppd's PPD interface): the daemon sometimes drops a
+#   hold by itself about 50 ms after it switched to the profile, without restoring (in 2 of 3 short commands of 2 to 5 runs), and
+#   the next hold then takes core.PROFILE for the profile before; a command left the human's balanced at performance.
 #   Without the daemon on the system bus, the command fails at once unless the profile reads core.PROFILE
 #   (core.require_performance), and the pre-check requires it too.
 PROFILE_DAEMONS = (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
@@ -301,7 +305,7 @@ class ProfileHold:
 
     def __init__(self, bus=SystemBus, profile=core.platform_profile, check=core.require_performance, sleep=time.sleep):
         self.open_bus, self.profile, self.check, self.sleep = bus, profile, check, sleep
-        self.bus = self.daemon = None
+        self.bus = self.daemon = self.before = None  # before: the daemon's profile at the open
 
     def open(self):
         """The daemon found on the system bus (read-only), else the check at once: BenchError unless the profile reads
@@ -312,7 +316,7 @@ class ProfileHold:
             self.bus = None  # no system bus: the check alone
         for name, path in PROFILE_DAEMONS if self.bus else ():
             try:
-                self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfile"))
+                self.before = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfile"))[0][1]
             except BusError:
                 continue  # this name isn't on the bus: the next, else the check alone
             self.daemon = name, path
@@ -351,9 +355,24 @@ class ProfileHold:
                 self.bus.call(name, path, name, "ReleaseProfile", "u", (cookie,))
             except (OSError, BusError):
                 pass  # closing the connection releases it too
+            self.restore()
+
+    def restore(self):
+        """The daemon's profile from the open set again where it reads core.PROFILE and no one holds it."""
+        if not self.daemon or self.before in (None, core.PROFILE):
+            return
+        name, path = self.daemon
+        try:
+            active = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfile"))[0][1]
+            holds = self.bus.call(name, path, PROPERTIES, "Get", "ss", (name, "ActiveProfileHolds"))[0][1]
+            if active == core.PROFILE and not holds:
+                self.bus.call(name, path, PROPERTIES, "Set", "ssv", (name, "ActiveProfile", ("s", self.before)))
+        except (OSError, BusError):
+            pass  # the daemon's own restore is all there is
 
     def close(self):
         if self.bus:
+            self.restore()
             self.bus.close()
             self.bus = None
 

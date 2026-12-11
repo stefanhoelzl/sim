@@ -174,7 +174,9 @@ in the median than the quiet ones), and no record refused them
   the attempt fails as a gate), and `ReleaseProfile` ends the hold after the run, accepted or not, before the next
   pre-check. Why per attempt: a pre-check waited 1 h 40 min at 96.5 °C with the profile held, which lets the chip run
   hotter. The connection stays open for the whole command; a crash ends the hold by closing it, and the daemon
-  restores the profile before. The machine key, which records each pinned CPU's EPP, is read under a hold too. The
+  restores the profile before. After each release and at the end, the command sets the profile it found at its start
+  again where the daemon reads `performance` with no hold: tuned-ppd sometimes drops a hold by itself just after its
+  switch, without restoring, and the next hold then keeps `performance` (2026-12-11). The machine key, which records each pinned CPU's EPP, is read under a hold too. The
   D-Bus client is `jeepney`, a pure Python package that the script metadata of `tools/bench/reference.py` pins. The
   monitor stops a run (as a gate) whose own samples read another profile. Without the daemon, the command fails at
   once unless the profile reads `performance`, and the pre-check requires it too; a machine without the file passes.
