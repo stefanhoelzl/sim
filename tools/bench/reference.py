@@ -310,11 +310,12 @@ def compare(ours, theirs, benchmarks=BENCHMARKS):
     return "\n".join(lines)
 
 
-# The platform profile (the human's, 2026-12-08): each attempt holds core.PROFILE through power-profiles-daemon's D-Bus
-#   HoldProfile, unprivileged, from after its pre-check (which doesn't need the profile: a wait at the held profile
-#   lets the chip run hotter) to the end of its run, accepted or not, then ReleaseProfile; the connection stays open for
-#   the whole command, and a crash releases the hold by closing it; the daemon then restores the profile before.
-#   After each release and at the close, ProfileHold.restore sets the profile from before the command again where the
+# The platform profile (the human's, 2026-12-08): core.PROFILE is held through power-profiles-daemon's D-Bus
+#   HoldProfile, unprivileged, once from the first attempt (after the builds) to the end of the command (the human's,
+#   2026-12-11; from 2026-12-09 it was held per run, so that a wait didn't run the chip hotter); an attempt whose profile
+#   reads another (the daemon dropped the hold) takes it again. The connection stays open for the whole command, and a
+#   crash releases the hold by closing it; the daemon then restores the profile before.
+#   At the close, ProfileHold.restore sets the profile from before the command again where the
 #   daemon left core.PROFILE with no hold. Why (2026-12-11, tuned-ppd's PPD interface): the daemon sometimes drops a
 #   hold by itself about 50 ms after it switched to the profile, without restoring (in 2 of 3 short commands of 2 to 5 runs), and
 #   the next hold then takes core.PROFILE for the profile before; a command left the human's balanced at performance.
@@ -357,7 +358,7 @@ class ProfileHold:
 
     def __init__(self, bus=SystemBus, profile=core.platform_profile, check=core.require_performance, sleep=time.sleep):
         self.open_bus, self.profile, self.check, self.sleep = bus, profile, check, sleep
-        self.bus = self.daemon = self.before = None  # before: the daemon's profile at the open
+        self.bus = self.daemon = self.before = self.cookie = None  # before: the daemon's profile at the open
 
     def open(self):
         """The daemon found on the system bus (read-only), else the check at once: BenchError unless the profile reads
@@ -384,15 +385,14 @@ class ProfileHold:
 
     @contextlib.contextmanager
     def attempt(self):
-        """core.PROFILE held around one run (with the daemon): core.GateExceeded unless the profile reads it within
-        PROFILE_WAIT_S; released after the run, whatever its end."""
-        if not self.daemon:
-            yield
-            return
-        name, path = self.daemon
-        cookie = self.bus.call(name, path, name, "HoldProfile", "sss",
-                               (core.PROFILE, "bench-reference measures wall time", APPLICATION))[0]
-        try:
+        """core.PROFILE for one run (with the daemon): held from the first attempt to the close; a hold the daemon
+        dropped (the profile reads another) is taken again. core.GateExceeded unless the profile reads it within
+        PROFILE_WAIT_S."""
+        if self.daemon and (self.cookie is None or self.profile() not in (None, core.PROFILE)):
+            self.release()
+            name, path = self.daemon
+            self.cookie = self.bus.call(name, path, name, "HoldProfile", "sss",
+                                        (core.PROFILE, "bench-reference measures wall time", APPLICATION))[0]
             for _ in range(round(PROFILE_WAIT_S / 0.1)):
                 if self.profile() in (None, core.PROFILE):
                     break
@@ -401,13 +401,18 @@ class ProfileHold:
                 self.check()
             except BenchError as e:
                 raise core.GateExceeded(f"{e}, {PROFILE_WAIT_S} s after power-profiles-daemon's hold") from None
-            yield
-        finally:
-            try:
-                self.bus.call(name, path, name, "ReleaseProfile", "u", (cookie,))
-            except (OSError, BusError):
-                pass  # closing the connection releases it too
-            self.restore()
+        yield
+
+    def release(self):
+        """The hold given back, if any (closing the connection gives it back too)."""
+        if self.cookie is None:
+            return
+        name, path = self.daemon
+        try:
+            self.bus.call(name, path, name, "ReleaseProfile", "u", (self.cookie,))
+        except (OSError, BusError):
+            pass
+        self.cookie = None
 
     def restore(self):
         """The daemon's profile from the open set again where it reads core.PROFILE and no one holds it."""
@@ -424,6 +429,8 @@ class ProfileHold:
 
     def close(self):
         if self.bus:
+            if self.daemon:
+                self.release()
             self.restore()
             self.bus.close()
             self.bus = None

@@ -187,16 +187,17 @@ in the median than the quiet ones), and no record refused them
 - **Mains power:** a run starts only while a power supply of the type Mains is online, and the check refuses a run
   with a sample off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
-- **The platform profile** (decided by the human, 2026-12-08): each attempt holds `performance` for its run alone,
-  through power-profiles-daemon's D-Bus `HoldProfile` on the system bus (the name
-  `org.freedesktop.UPower.PowerProfiles`, else `net.hadess.PowerProfiles`), which needs no root. The hold starts after
-  the pre-check passes, the run starts once `/sys/firmware/acpi/platform_profile` reads `performance` (within 5 s, else
-  the attempt fails as a gate), and `ReleaseProfile` ends the hold after the run, accepted or not, before the next
-  pre-check. Why per attempt: a pre-check waited 1 h 40 min at 96.5 °C with the profile held, which lets the chip run
-  hotter. The connection stays open for the whole command; a crash ends the hold by closing it, and the daemon
-  restores the profile before. After each release and at the end, the command sets the profile it found at its start
-  again where the daemon reads `performance` with no hold: tuned-ppd sometimes drops a hold by itself just after its
-  switch, without restoring, and the next hold then keeps `performance` (2026-12-11). The machine key, which records each pinned CPU's EPP, is read under a hold too. The
+- **The platform profile** (decided by the human, 2026-12-08): the command holds `performance` once, from its first
+  attempt (after the builds) to its end (the human, 2026-12-11), through power-profiles-daemon's D-Bus `HoldProfile` on
+  the system bus (the name `org.freedesktop.UPower.PowerProfiles`, else `net.hadess.PowerProfiles`), which needs no
+  root. An attempt whose `/sys/firmware/acpi/platform_profile` reads another profile (the daemon dropped the hold) takes
+  it again and starts once it reads `performance` (within 5 s, else the attempt fails as a gate). From 2026-12-09 to
+  2026-12-11 the hold was per run, because a pre-check had waited 1 h 40 min at 96.5 °C with the profile held, which
+  lets the chip run hotter; the pre-check's temperature limit catches that, at the cost of a longer wait. The connection
+  stays open for the whole command; a crash ends the hold by closing it, and the daemon restores the profile before. At
+  the end, the command sets the profile it found at its start again where the daemon reads `performance` with no hold:
+  tuned-ppd sometimes drops a hold by itself just after its switch, without restoring, and the next hold then keeps
+  `performance` (2026-12-11). The machine key, which records each pinned CPU's EPP, is read under a hold too. The
   D-Bus client is `jeepney`, a pure Python package that the script metadata of `tools/bench/reference.py` pins. The
   check refuses a run (as a gate) whose own samples read another profile. Without the daemon, the command fails at once
   unless the profile reads `performance`, and the pre-check requires it too; a machine without the file passes. Why a
