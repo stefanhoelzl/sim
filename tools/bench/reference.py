@@ -147,6 +147,22 @@ def log_attempt(log, entry, attempt, run, over, reason):
         f.write(json.dumps(line) + "\n")
 
 
+def attempt_line(entry, attempt, run, reason):
+    """ENTRY's ATTEMPT on the console, accepted or not: the measurement RUN's window time and gate values; a refused one
+    (REASON, the check's or a failure's) starts with `# `."""
+    s, b = entry
+    g = (run or {}).get("gates") or {}
+
+    def value(key, unit, fmt="{:.0f}"):
+        return "-" if g.get(key) is None else fmt.format(g[key]) + unit
+
+    window = (run or {}).get("window_s")
+    line = (f"{b} {s}: {'-' if window is None else f'{window:.3f} s'}, siblings {value('siblings_percent', ' %')}, "
+            f"clock {value('clock_mhz', ' MHz')}, {value('temperature_go', '')}-{value('temperature', ' °C')}, "
+            f"attempt {attempt}")
+    return line if reason is None else f"# {line}: {reason}"
+
+
 def accepted(entry, run_one, stop_at, clock=time.monotonic, log=None):
     """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the failed
     attempts' reasons; the number of attempts): a run's record of the gates is checked after its end (core.check); one
@@ -167,13 +183,13 @@ def accepted(entry, run_one, stop_at, clock=time.monotonic, log=None):
             r, over, reason = e.run, {}, str(e)
         except RunFailed as e:
             log_attempt(log, entry, k, None, {}, str(e))
-            print(f"  {b} {s}: attempt {k} failed, not a gate: {e}", flush=True)
+            print(attempt_line(entry, k, None, f"failed, not a gate: {e}"), flush=True)
             return None, [*reasons, str(e)], k
         log_attempt(log, entry, k, r, over, reason)
+        print(attempt_line(entry, k, r, reason), flush=True)
         if reason is None:
             return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
         reasons.append(reason)
-        print(f"  {b} {s}: attempt {k} failed: {reason}", flush=True)
     return None, reasons or ["the overall timeout, not started"], k
 
 

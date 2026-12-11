@@ -486,15 +486,14 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
 def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None,
                 hold=contextlib.nullcontext):
     """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
-    pre-check, then the run it watches, inside HOLD() (the platform profile held for the run alone); then a line.
-    The run's "waited_s" is the pre-check's."""
+    pre-check, then the run it watches, inside HOLD() (the platform profile held for the run alone). The run's
+    "waited_s" is the pre-check's; its line is reference.py's, with the check's verdict."""
     waited = monitor.precheck(stop_at) if monitor else 0.0
     run_dir = out / adapter.NAME / benchmark
     argv, gdb, env = adapter.command(elf_dir / f"{benchmark}.elf", run_dir, index)
     with hold():
         r = measure(argv, run_dir, benchmark=benchmark, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb,
                     env=env, monitor=monitor, stop_at=stop_at)
-    print(f"{benchmark} {adapter.NAME}: {r['window_s']:.3f} s", flush=True)
     return {**r, "waited_s": round(waited, 1)}
 
 

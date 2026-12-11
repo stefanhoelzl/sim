@@ -200,6 +200,8 @@ in the median than the quiet ones), and no record refused them
   its end or never started), the record (the highest 1 s sibling share, the lowest 1 s clock and the mean clock, any
   sample off mains, the profiles read, the temperatures, at the go too), the temperature at the end, and the run's CPUs.
   Why: the times of runs refused only for the siblings, against the accepted ones, judge the sibling limit from data.
+  The console shows the same for every attempt in one line, its window time and gate values; a refused attempt's line
+  starts with `# ` and ends with its reason (the human, 2026-12-11).
 - **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is
   killed; its log line has no window time.
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
