@@ -16,8 +16,6 @@ import tool.qemu
 import tool.renode
 
 NAME, TARGET = "renode", "renode-l552"
-CORES = 2  # the cores it keeps busy (core.CLOCK_SHARES): its threads MasterTimeSource and bench.cpu[0] (2026-12-11,
-#   embench-crc32: 412 and 464 ticks of the 4.9 s window, one run CPU each)
 REPL = core.ROOT / "bench/firmware/targets/renode-l552/stm32l552-bench.repl"
 PERIPHERALS = core.ROOT / "tools/bench/peripherals"
 PERIPHERAL = PERIPHERALS / "BenchPeripherals.cs"
