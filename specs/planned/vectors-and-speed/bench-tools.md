@@ -142,30 +142,35 @@ in the median than the quiet ones), and no record refused them
 (FAILED_APPROACHES.md, "Wall clock on a loaded host").
 
 ```text
- combination ──► pre-check ──► run ──────────────► accepted: written at once
-      ▲             │           │ monitor: a gate
-      │             │           │ exceeded: killed
-      │             ▼           ▼
-      └──────── failed attempt     the overall timeout ──► not accepted: named, nothing recorded
+ combination ──► pre-check ──► run to its end ──► check ──► accepted: written at once
+      ▲             │           (monitor records)   │ a gate
+      │             │                               │ exceeded
+      │             ▼                               ▼
+      └──────── failed attempt ◄────────────────────┘     the overall timeout ──► not accepted: named, nothing recorded
+          (every attempt a line of the attempts log)
 ```
 
-- **The monitor** (`core.Monitor`) samples the probes every 100 ms on a CPU outside the run's cores. Each gate
-  holds over a sliding window of the last second, not over one sample:
+- **No gate stops a run** (decided by the human, 2026-12-11): every run goes to its end. The monitor (`core.Monitor`)
+  only records what each gate sees, and a check (`core.check`) of that record after the run accepts it or refuses it
+  with every gate exceeded. Only the overall timeout kills a run. Why: a refused run then has its window time too,
+  which the attempts log keeps.
+- **The monitor** samples the probes every 100 ms on a CPU outside the run's cores. Each gate holds over a sliding
+  window of the last second, not over one sample; the record keeps each gate's extreme over the run's windows:
   - the run's SMT siblings: at most 10 % of one CPU;
   - the clock of the run's CPUs, only in its window, from the go of the stop `1` to the stop `2` (an idle CPU's
     clock is low, as at a start that waits for a debugger): at least 80 % of their `cpuinfo_max_freq` (a machine
     without it fails at the start), for every simulator (decided by the human, 2026-12-11; 90 % before). A run's
     length and heat set its clock, not the cores it keeps busy: every run over about 1.5 s reached 95 to 100 °C and
     held it by lowering the clock under 90 %, one busy core or two (`core.CLOCK_SHARE` holds the evidence). It
-    catches throttling, so no temperature stops a run; the run records its temperature.
+    catches throttling, so no temperature refuses a run; the run records its temperature.
 
-  The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
-  No gate holds the other threads (neither the run's CPUs nor their SMT siblings): their load acts through the clock
-  and the siblings (decided by the human, 2026-12-08). One loaded thread of 12 changed nothing systematic; with 4,
-  the clock fell to about 4.1 GHz and the siblings got busy, both caught by their gates. The run records the other
-  threads' busy time, less the monitor's process's, as a share of them.
-- **Mains power:** a run starts only while a power supply of the type Mains is online, and the monitor stops a run
-  that goes off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
+  The attempt fails with every gate its record exceeds as its reason. No gate holds the other threads (neither the
+  run's CPUs nor their SMT siblings): their load acts through the clock and the siblings (decided by the human,
+  2026-12-08). One loaded thread of 12 changed nothing systematic; with 4, the clock fell to about 4.1 GHz and the
+  siblings got busy, both caught by their gates. The run records the other threads' busy time, less the monitor's
+  process's, as a share of them.
+- **Mains power:** a run starts only while a power supply of the type Mains is online, and the check refuses a run
+  with a sample off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
 - **The platform profile** (decided by the human, 2026-12-08): each attempt holds `performance` for its run alone,
   through power-profiles-daemon's D-Bus `HoldProfile` on the system bus (the name
@@ -178,18 +183,25 @@ in the median than the quiet ones), and no record refused them
   again where the daemon reads `performance` with no hold: tuned-ppd sometimes drops a hold by itself just after its
   switch, without restoring, and the next hold then keeps `performance` (2026-12-11). The machine key, which records each pinned CPU's EPP, is read under a hold too. The
   D-Bus client is `jeepney`, a pure Python package that the script metadata of `tools/bench/reference.py` pins. The
-  monitor stops a run (as a gate) whose own samples read another profile. Without the daemon, the command fails at
-  once unless the profile reads `performance`, and the pre-check requires it too; a machine without the file passes.
-  Why a profile at all: it sets the EPP and the clock policy, which the machine key records only afterward.
+  check refuses a run (as a gate) whose own samples read another profile. Without the daemon, the command fails at once
+  unless the profile reads `performance`, and the pre-check requires it too; a machine without the file passes. Why a
+  profile at all: it sets the EPP and the clock policy, which the machine key records only afterward.
 - **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
   the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout ends it.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
-  Only a gate's refusal, in the pre-check or in the run, is tried again (decided by the human, 2026-12-08). Any other
+  Only a gate's refusal, in the pre-check or after the run, is tried again (decided by the human, 2026-12-08). Any other
   failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends its combination at once with its reason,
   named at the end like one the timeout ended; a broken simulator does not spend the timeout.
   The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
   saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
-- **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is killed.
+- **The attempts log** (decided by the human, 2026-12-11): every attempt, accepted or not, appends one JSON line to
+  `target/bench-reference/attempts.jsonl`: its time, benchmark, simulator, and number; the check's verdict (accepted,
+  else the reason and the gates exceeded); and its measurement: the window time (null where the run was cut before
+  its end or never started), the record (the highest 1 s sibling share, the lowest 1 s clock and the mean clock, any
+  sample off mains, the profiles read, the temperatures, at the go too), the temperature at the end, and the run's CPUs.
+  Why: the times of runs refused only for the siblings, against the accepted ones, judge the sibling limit from data.
+- **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is
+  killed; its log line has no window time.
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
   cut counts; one never started has 0), and exits 1.
 - **The run's cores** (decided by the human, 2026-12-08): the two physical cores that amd_pstate's preferred-core
