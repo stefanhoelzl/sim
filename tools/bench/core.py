@@ -26,9 +26,9 @@ CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # nam
 #   attempts log of that day. A run's slowdown is its window time over the median of its workload's quiet runs. The
 #   experiment's runs these gates accept are within +7.5 % in nine of ten and +11.2 % at most (QEMU embench-nsichneu,
 #   +7.9 % and +11.0 %, within its quiet runs' own spread: +10.1 % and +11.0 %), and the gates accept 119 of the 124
-#   real attempts, against 78 under the gates before
-#   (specs/planned/vectors-and-speed/data/gates-2026-12-11/loose_chosen.txt, run with the other threads' limit at 10 %,
-#   where 15 % gave the same figures).
+#   real attempts, against 78 under the gates before (specs/planned/vectors-and-speed/data/gates-2026-12-11/:
+#   loose_chosen.txt, run with the other threads' limit at 10 %; loose.txt, the grid of limits, whose row of 20 % and
+#   15 % gives the same figures).
 # No gate stops a run (the human's, 2026-12-11): every run goes to its end, the Monitor and measure record what each
 #   gate sees, and check() refuses it afterward with every gate exceeded, so a refused run has its window time too (the
 #   attempts log, reference.py). Only the overall timeout cuts a run.
@@ -44,7 +44,7 @@ OTHERS_LIMIT = 15.0  # % of those threads: the highest 1 s busy share of the thr
 #   CPUs nor their siblings), less this process's own (no gate from 2026-12-08 to 2026-12-11). Evidence (the
 #   experiment, on two run cores: 12 other threads): quiet runs 2.6 % at most; one busy outside thread about 8 %; two
 #   loaded other cores 17.6 to 18.9 %, which cost +2.5 to +12 % in the median; under a limit of 20 % Renode's accepted
-#   runs reached +19 %.
+#   runs reached +19 % (loose.txt: 10 % and 15 % accept the same runs' figures, 20 % lets slower ones through).
 # No clock gate (the human's, 2026-12-11; before, it refused a run whose lowest 1 s clock in the window was under 80 %
 #   of cpuinfo_max_freq): a run's time follows its mean clock (in the experiment, time against the mean clock has an
 #   exponent of 0.95 to 1.05, about 1.03), so a lower clock is the chip's own heat, not a disturbance: a run
