@@ -1,0 +1,12 @@
+chosen: sib mean <= 20, oth max <= 10, start < 90 C, clock backstop None
+  sim/coremark             accepted 37/87: p50 +1.7, p90 +6.8, max +8.2; quiet accepted 14/15
+  qemu/embench-nsichneu    accepted 36/87: p50 +2.1, p90 +7.9, max +11.0; quiet accepted 15/15
+  sim/embench-crc32        accepted 38/87: p50 +2.7, p90 +6.0, max +10.6; quiet accepted 15/15
+  renode/embench-crc32     accepted 37/87: p50 +3.8, p90 +7.5, max +11.2; quiet accepted 15/15
+  attempts sim         new 18/21, current 16/21
+  attempts qemu        new 31/31, current 16/31
+  attempts qemu-icount new 20/20, current 16/20
+  attempts renode      new 31/32, current 15/32
+  attempts unicorn     new 19/20, current 15/20
+  refused in the log by: {'sib': 3, 'oth': 2, 'profile/mains': 2, 'clock': 0}
+  sim's attempts, temperature at the go (about the pre-check's): over 70 16/21, over 80 13/21

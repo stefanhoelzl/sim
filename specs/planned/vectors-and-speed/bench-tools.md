@@ -154,21 +154,35 @@ in the median than the quiet ones), and no record refused them
   only records what each gate sees, and a check (`core.check`) of that record after the run accepts it or refuses it
   with every gate exceeded. Only the overall timeout kills a run. Why: a refused run then has its window time too,
   which the attempts log keeps.
-- **The monitor** samples the probes every 100 ms on a CPU outside the run's cores. Each gate holds over a sliding
-  window of the last second, not over one sample; the record keeps each gate's extreme over the run's windows:
-  - the run's SMT siblings: at most 10 % of one CPU;
-  - the clock of the run's CPUs, only in its window, from the go of the stop `1` to the stop `2` (an idle CPU's
-    clock is low, as at a start that waits for a debugger): at least 80 % of their `cpuinfo_max_freq` (a machine
-    without it fails at the start), for every simulator (decided by the human, 2026-12-11; 90 % before). A run's
-    length and heat set its clock, not the cores it keeps busy: every run over about 1.5 s reached 95 to 100 °C and
-    held it by lowering the clock under 90 %, one busy core or two (`core.CLOCK_SHARE` holds the evidence). It
-    catches throttling, so no temperature refuses a run; the run records its temperature.
+- **The monitor** samples the probes every 100 ms on a CPU outside the cores of any run. The two load gates (decided
+  by the human, 2026-12-11, from a controlled experiment: sim's coremark and embench-crc32, QEMU's embench-nsichneu,
+  and Renode's embench-crc32, 99 runs each, quiet, beside a load of known duty on the run's SMT siblings, beside
+  loaded other cores, from cool, warm, and hot starts, and under each platform profile):
+  - the run's SMT siblings: their mean busy share over the window, from the go of the stop `1` to the stop `2`
+    (`core.measure`'s ticks at the window's ends), at most 20 % of one CPU. The slowdown follows the mean share, by
+    about 0.3 to 0.4 % a point (Renode about 0.8 at low shares): a share of 20 % cost 4 to 8 % in the median, one of
+    40 % cost 9 to 14 %. Before, the highest 1 s window refused a run over 10 %; the desktop's 1 s peaks of 10 to
+    15 % average 1 to 2 % over a run and cost nothing.
+  - the other threads, neither the run's CPUs nor their siblings: the highest busy share of a 1 s window, less the
+    monitor's process, at most 15 % of those threads. On a run of two cores (12 other threads), quiet runs reached
+    2.6 %, one busy outside thread about 8 %, and two loaded other cores 17.6 to 18.9 %, which cost 2.5 to 12 % in
+    the median; under a limit of 20 %, Renode's accepted runs were up to 19 % slower. From 2026-12-08 to 2026-12-11
+    no gate held them.
 
-  The attempt fails with every gate its record exceeds as its reason. No gate holds the other threads (neither the
-  run's CPUs nor their SMT siblings): their load acts through the clock and the siblings (decided by the human,
-  2026-12-08). One loaded thread of 12 changed nothing systematic; with 4, the clock fell to about 4.1 GHz and the
-  siblings got busy, both caught by their gates. The run records the other threads' busy time, less the monitor's
-  process's, as a share of them.
+  The attempt fails with every gate its record exceeds as its reason. Under these gates, the experiment's accepted
+  runs were within 7.5 % of the quiet runs' median in nine of ten and 11.2 % at most (QEMU's embench-nsichneu at
+  7.9 % and 11.0 %, within its own quiet runs' spread of 10.1 % and 11.0 %), and the gates accept 119 of the day's
+  124 real attempts, where the gates before accepted 78
+  ([the accepted runs and attempts](data/gates-2026-12-11/loose_chosen.txt), computed with the other threads' limit
+  at 10 %; at 15 % the experiment gave the same figures).
+- **No clock gate** (decided by the human, 2026-12-11; before, it refused a run whose lowest 1 s clock in its window
+  was under 80 % of `cpuinfo_max_freq`). Why: a run's time follows its mean clock (in the experiment, the time goes
+  with the mean clock to the power of 0.95 to 1.05, about 1.03), so a lower clock is the chip's own heat, not a
+  disturbance: every run over about 1.5 s reaches 95 to 100 °C and holds it by lowering the clock. Over the two load
+  gates, a backstop of 80 % refused no more runs in the experiment, and on the real attempts log the clock gate
+  refused 46 runs needlessly. The run records its lowest 1 s clock and its mean clock, both from the go of the stop `1`
+  only (an idle CPU's clock is low, as at a start that waits for a debugger), and its temperatures; no temperature
+  refuses a run.
 - **Mains power:** a run starts only while a power supply of the type Mains is online, and the check refuses a run
   with a sample off it. Why: a run on battery runs under another EPP and clock policy, which the machine key shows only
   afterward. A machine without a Mains supply passes.
@@ -186,30 +200,39 @@ in the median than the quiet ones), and no record refused them
   check refuses a run (as a gate) whose own samples read another profile. Without the daemon, the command fails at once
   unless the profile reads `performance`, and the pre-check requires it too; a machine without the file passes. Why a
   profile at all: it sets the EPP and the clock policy, which the machine key records only afterward.
-- **The pre-check** before each attempt: every window of the last 5 s is on mains power and meets the load gates, and
-  the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout ends it.
+- **The pre-check** before each attempt, for the CPUs of its run: every 1 s window of the last 5 s is on mains power
+  and meets the load gates (the siblings' share of the window at most 20 % of one CPU, the other threads' at most
+  15 %), and the temperature is under 90 °C. It waits until then, with no limit of its own; only the overall timeout
+  ends it.
 - **Attempts:** each combination is tried, in order, until an attempt is accepted; there is no limit per combination.
   Only a gate's refusal, in the pre-check or after the run, is tried again (decided by the human, 2026-12-08). Any other
   failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends its combination at once with its reason,
   named at the end like one the timeout ended; a broken simulator does not spend the timeout.
-  The accepted run is written to the file at once, with its attempt, the pre-check's wait, and the extremes the gates
-  saw (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
+  The accepted run is written to the file at once, with its attempt, the pre-check's wait, and what the gates saw
+  (`gates`), beside the probes over its window as before, so a stopped command loses no accepted run.
 - **The attempts log** (decided by the human, 2026-12-11): every attempt, accepted or not, appends one JSON line to
   `target/bench-reference/attempts.jsonl`: its time, benchmark, simulator, and number; the check's verdict (accepted,
   else the reason and the gates exceeded); and its measurement: the window time (null where the run was cut before
-  its end or never started), the record (the highest 1 s sibling share, the lowest 1 s clock and the mean clock, any
-  sample off mains, the profiles read, the temperatures, at the go too), the temperature at the end, and the run's CPUs.
-  Why: the times of runs refused only for the siblings, against the accepted ones, judge the sibling limit from data.
-  The console shows the same for every attempt in one line, its window time and gate values; a refused attempt's line
+  its end or never started), the record (the siblings' mean share over the window, the other threads' highest 1 s
+  share, the lowest 1 s clock and the mean clock, any sample off mains, the profiles read, the temperatures, at the go
+  too), the temperature at the end, and the run's CPUs. Why: the times of refused runs, against the accepted ones,
+  judge a limit from data. The console shows every attempt in one line: its window time, the siblings' mean share,
+  the other threads' share, the mean clock, and the temperatures at the go and the end; a refused attempt's line
   starts with `# ` and ends with its reason (the human, 2026-12-11).
 - **The overall timeout** (`--timeout`, minutes) alone ends the gates' attempts. A run in progress at the timeout is
   killed; its log line has no window time.
   The command names each combination not accepted with its last reason and its number of attempts (the one the timeout
   cut counts; one never started has 0), and exits 1.
-- **The run's cores** (decided by the human, 2026-12-08): the two physical cores that amd_pstate's preferred-core
-  ranking (`cpufreq/amd_pstate_prefcore_ranking`) puts highest, the cores that boost highest; core 0 only if needed;
-  the monitor on a CPU outside them. On the author's Ryzen 7 7840U these are CPUs 6 and 10 (ranking 232). Without
-  the ranking files, the highest-numbered cores, as before.
+- **The run's cores** (decided by the human, 2026-12-08 and 2026-12-11): each adapter declares the physical cores of
+  its simulator's busy threads (`CORES`), and a run gets that many, one SMT thread each, the cores that amd_pstate's
+  preferred-core ranking (`cpufreq/amd_pstate_prefcore_ranking`) puts highest, the cores that boost highest; core 0
+  only if needed. The run's siblings are those cores' other threads, and the monitor runs on a CPU outside the cores
+  of any run. Renode has 2, its threads `bench.cpu[0]` and `MasterTimeSource`: on one core's two SMT threads its
+  coremark took 41 % and its embench-crc32 58 % longer. sim, QEMU, QEMU with `-icount`, and Unicorn have 1: on one
+  CPU instead of two, sim's coremark took 0.5 % and QEMU's embench-crc32 0.1 % longer, within their spread
+  ([the runs](data/gates-2026-12-11/pin.txt)). On the author's Ryzen 7 7840U these are CPU 10 for one core and CPUs
+  6 and 10 for two (ranking 232). Without the ranking files, the highest-numbered cores, as before. Before, every
+  simulator ran on two cores.
 - **Address randomization stays on** (decided by the human, 2026-12-09): with the 50 ms pause of then, turning it off
   (`setarch -R`) made no measurable difference, 10 runs each of four benchmarks (medians within 0.7 %, no bimodality either way).
 - **No pause before the window** (decided by the human, 2026-12-09, memory-access feature 19's Decision 6): at the
@@ -233,5 +256,6 @@ in the median than the quiet ones), and no record refused them
   the best of runs 1, 3, and 5, until it is measured again. The key's number of runs is 1, so every older entry is
   stale.
 
-The limits are constants in `tools/bench/core.py` and `tools/bench/reference.py`, each with its evidence from the
-probes in `bench/reference/reference.json` and the controlled load test. The human set the gates' limits.
+The limits are constants in `tools/bench/core.py` and `tools/bench/reference.py`, each with its evidence: the probes
+in `bench/reference/reference.json`, the controlled load tests, and the experiment of 2026-12-11, whose result tables
+are in [data/gates-2026-12-11](data/gates-2026-12-11/). The human set the gates' limits.

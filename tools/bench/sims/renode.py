@@ -16,6 +16,9 @@ import tool.qemu
 import tool.renode
 
 NAME, TARGET = "renode", "renode-l552"
+CORES = 2  # the physical cores of its busy threads (core.run_adapter): bench.cpu[0] and MasterTimeSource, 88 and 72 %
+#   of a CPU in coremark's window; on one core's two SMT threads instead of two cores, coremark took 41 % and
+#   embench-crc32 58 % longer in the median (2026-12-11, specs/planned/vectors-and-speed/data/gates-2026-12-11/pin.txt)
 REPL = core.ROOT / "bench/firmware/targets/renode-l552/stm32l552-bench.repl"
 PERIPHERALS = core.ROOT / "tools/bench/peripherals"
 PERIPHERAL = PERIPHERALS / "BenchPeripherals.cs"
