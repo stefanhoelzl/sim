@@ -9,50 +9,53 @@ import build
 from common import BenchError, ROOT, RunFailed, cpuinfo, run, sha256, verdict  # noqa: F401  (run, sha256: the adapters)
 from tool import arm_gcc
 
-CORES = 2  # physical cores per run: QEMU's vCPU and main-loop threads, Renode's CPU and time threads
-# The run's cores (choose_cpus, the human's, 2026-12-08): the physical cores ranked highest by amd_pstate's preferred-core
-#   ranking (cpufreq/amd_pstate_prefcore_ranking), the cores that boost highest; core 0 only if needed; the monitor takes
-#   a CPU outside them. Here (Ryzen 7 7840U): CPUs 6 and 10 (ranking 232; then 12: 226, 14: 220, 4: 214, 8: 208,
-#   0: 202, 2: 196), where the highest-numbered ones, 12 and 14, were chosen before. Without the ranking files, the
-#   highest-numbered cores.
+# The run's cores (choose_cpus, the human's, 2026-12-08 and 2026-12-11): as many physical cores as its simulator has
+#   busy threads (its adapter's CORES: Renode 2, the others 1), one SMT thread each, the ones ranked highest by
+#   amd_pstate's preferred-core ranking (cpufreq/amd_pstate_prefcore_ranking), the cores that boost highest; core 0 only
+#   if needed; the run's siblings are those cores' other threads; the monitor takes a CPU outside the cores of any run.
+#   Here (Ryzen 7 7840U): CPU 10 for one core, CPUs 6 and 10 for two (ranking 232; then 12: 226, 14: 220, 4: 214,
+#   8: 208, 0: 202, 2: 196), where the highest-numbered ones, 12 and 14, were chosen before. Without the ranking files,
+#   the highest-numbered cores.
 RUN_TIMEOUT, ACK_TIMEOUT, START_TIMEOUT = 600, 30, 120  # seconds
 CLEANUP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # name a disk or image, not the machine
 
-# The gates (the human's, 2026-12-07). The evidence: bench/reference/reference.json's probes, each taken over a whole
-# window or at its end: sim's quiet runs of 2026-12-07 (330), sim's busy runs of 2026-12-06 (330, commit 977cd1006),
-# the competitors' runs of 2026-12-03 (660), and main's file (sim 2026-12-03, 120; competitors 2026-12-01, 240). A
-# run's slowdown is its time over the best quiet time of its benchmark (windows of 50 ms or more).
-# No gate stops a run (the human's, 2026-12-11): every run goes to its end, the Monitor records what each gate sees, and
-#   check() refuses it afterward with every gate exceeded, so a refused run has its window time too (the attempts log,
-#   reference.py). Only the overall timeout cuts a run.
+# The gates (the human's, 2026-12-11), from a controlled experiment of 2026-12-11: sim coremark and embench-crc32, QEMU
+#   embench-nsichneu, and Renode embench-crc32, 99 runs each: 15 quiet ones, a load of known duty on the run's SMT
+#   siblings, loaded other cores, cool, warm, and hot starts, each platform profile; and the 124 real attempts of the
+#   attempts log of that day. A run's slowdown is its window time over the median of its workload's quiet runs. The
+#   experiment's runs these gates accept are within +7.5 % in nine of ten and +11.2 % at most (QEMU embench-nsichneu,
+#   +7.9 % and +11.0 %, within its quiet runs' own spread: +10.1 % and +11.0 %), and the gates accept 119 of the 124
+#   real attempts, against 78 under the gates before
+#   (specs/planned/vectors-and-speed/data/gates-2026-12-11/loose_chosen.txt, run with the other threads' limit at 10 %,
+#   where 15 % gave the same figures).
+# No gate stops a run (the human's, 2026-12-11): every run goes to its end, the Monitor and measure record what each
+#   gate sees, and check() refuses it afterward with every gate exceeded, so a refused run has its window time too (the
+#   attempts log, reference.py). Only the overall timeout cuts a run.
 SAMPLE_S = 0.1  # the monitor's period
-WINDOW_S = 1.0  # the sliding window of a gate: /proc/stat counts 10 ms ticks, so 1 s of 2 sibling CPUs is 1 % steps
+WINDOW_S = 1.0  # the sliding window of the other threads' gate and the pre-check: /proc/stat counts 10 ms ticks
 QUIET_S = 5.0  # the pre-check: every window of the last 5 s meets the load gates
-# No gate on the other threads (neither the run's CPUs nor their SMT siblings): their load acts through the clock and
-#   the siblings, which have gates of their own; the run records it (other_threads_percent). Evidence (2026-12-07,
-#   synthetic load on whole other threads, one round): 1 loaded thread changed nothing systematic (-9 to +1 %); with 4,
-#   the clock fell to about 4.1 GHz and the siblings got busy, both caught by their gates. Among the recorded sim runs
-#   that passed the clock and sibling gates, the slowdown rose by about 1 point from 0 to 6 % of the other threads.
-SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.7, 8 of 294 over 10; busy sim at 10 to
-#   25: +9.4 % slower in the median, at 25 to 50: +27 %, quiet sim at 0 to 10: +1.3 %.
-CLOCK_SHARE = 0.80  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4108 MHz), for every simulator (the
-#   human's, 2026-12-11; 90 % from 2026-12-08). It counts only in a run's window, from the go of the stop '1' to the
-#   stop '2': an idle CPU's clock is low (a start waiting for a debugger). The run's length and heat set its clock, not
-#   the cores it keeps busy. Evidence (2026-12-11, quiet, 10 runs each, the gates recording only; window, temperature at
-#   its end, the lowest 1 s window clock of a run in the median, runs passing 90 % and 80 %): sim coremark 0.24 s, 65
-#   degrees C, 4823 MHz, 10 and 10; sim embench-crc32 0.45 s, 69, 4741, 10, 10; QEMU coremark 0.56 s, 77, 4691, 8, 8;
-#   QEMU embench-crc32 1.6 s, 92, 4518, 0, 8; Unicorn coremark 2.0 s, 95, 4582, 0, 10; Unicorn embench-crc32 5.3 s,
-#   99.5, 4305, 0, 9; Renode (two busy cores) coremark 1.6 s, 96, 4476, 0, 7; Renode embench-crc32 4.8 s, 99.8, 4364,
-#   0, 8. Every run over about 1.5 s reaches 95 to 100 degrees C and holds it by lowering the clock; a second busy core
-#   costs 1 to 2 % of clock at equal length and heat, and Renode's crc32 window took 4.69 to 4.88 s at a mean clock of
-#   4290 to 4470 MHz. With 4 loaded threads of 12 the clock fell to about 4.1 GHz (2026-12-07): about where this limit
-#   catches an outside load; the sibling gate catches the rest. Before: busy sim at 4000 to 4300 MHz was +18.6 % slower
-#   in the median, at 4300 to 4500 +6.5 %.
+SIBLINGS_LIMIT = 20.0  # % of one CPU: the run's SMT siblings' mean busy share over its window, from the go of the stop
+#   '1' to the stop '2' (measure's ticks; the highest 1 s window under 10 % before). Evidence (the experiment): the
+#   slowdown follows the mean share, by about 0.3 to 0.4 % a point (Renode about 0.8 at low shares); a share of 20
+#   cost +4 to +8 % in the median, 40 cost +9 to +14 %. The desktop's 1 s peaks of 10 to 15 %, which the 1 s limit
+#   refused, average 1 to 2 % over a run and cost nothing.
+OTHERS_LIMIT = 15.0  # % of those threads: the highest 1 s busy share of the threads the run doesn't use (neither its
+#   CPUs nor their siblings), less this process's own (no gate from 2026-12-08 to 2026-12-11). Evidence (the
+#   experiment, on two run cores: 12 other threads): quiet runs 2.6 % at most; one busy outside thread about 8 %; two
+#   loaded other cores 17.6 to 18.9 %, which cost +2.5 to +12 % in the median; under a limit of 20 % Renode's accepted
+#   runs reached +19 %.
+# No clock gate (the human's, 2026-12-11; before, it refused a run whose lowest 1 s clock in the window was under 80 %
+#   of cpuinfo_max_freq): a run's time follows its mean clock (in the experiment, time against the mean clock has an
+#   exponent of 0.95 to 1.05, about 1.03), so a lower clock is the chip's own heat, not a disturbance: a run
+#   over about 1.5 s reaches 95 to 100 degrees C and holds it by lowering the clock. Over the sibling and other
+#   threads' gates, a backstop of 80 % of the clock refused nothing more in the experiment, and on the real attempts
+#   log the clock gate refused 46 runs needlessly. The run records its lowest 1 s clock and its mean clock, from the go
+#   of the stop '1' only.
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature refuses a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
-#   which CLOCK_SHARE sees.
+#   which the run's time follows.
 # Mains power: a run starts only on it, and check() refuses a run with a sample off it (on_mains). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
@@ -72,20 +75,20 @@ class GateExceeded(RunFailed):
         self.run = run
 
 
-def check(gates, siblings=SIBLINGS_LIMIT, clock_share=CLOCK_SHARE, profile=PROFILE):
-    """{gate: why} of every gate the record GATES of a run (Monitor.unwatch) exceeds, in order: a sample off mains
-    power, a sample of another platform profile than PROFILE, a 1 s window's SMT siblings over SIBLINGS % of one CPU, a
-    1 s window's clock under CLOCK_SHARE of "max_mhz". Empty: accepted. A value not seen (None or absent) passes."""
+def check(gates, siblings=SIBLINGS_LIMIT, others=OTHERS_LIMIT, profile=PROFILE):
+    """{gate: why} of every gate the record GATES of a run (measure's "gates") exceeds, in order: a sample off mains
+    power, a sample of another platform profile than PROFILE, the SMT siblings' mean share over the window over
+    SIBLINGS % of one CPU, a 1 s window's other threads over OTHERS % of them. Empty: accepted. A value not seen (None
+    or absent) passes."""
     over = {}
     if gates.get("mains") is False:
         over["mains"] = "off mains power"
     if other := [p for p in gates.get("profiles") or () if p != profile]:
         over["profile"] = f"the platform profile is {other[0]!r}, not {profile!r}"
-    if (share := gates.get("siblings_percent")) is not None and share > siblings:
-        over["siblings"] = f"SMT siblings {share:.0f} % over {WINDOW_S:g} s (limit {siblings:g} %)"
-    if (mhz := gates.get("clock_mhz")) is not None and mhz < clock_share * gates["max_mhz"]:
-        over["clock"] = (f"clock {mhz:.0f} MHz over {WINDOW_S:g} s (limit {clock_share:.0%} of "
-                         f"{gates['max_mhz']:.0f} MHz)")
+    if (share := gates.get("siblings_mean_percent")) is not None and share > siblings:
+        over["siblings"] = f"SMT siblings {share:.1f} % over the window (limit {siblings:g} %)"
+    if (share := gates.get("other_threads_percent")) is not None and share > others:
+        over["others"] = f"other threads {share:.1f} % over {WINDOW_S:g} s (limit {others:g} %)"
     return over
 
 
@@ -127,20 +130,17 @@ def on_mains(root=pathlib.Path("/")):
 
 
 class Monitor:
-    """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and sees them over windows of WINDOW_S: the
-    SMT siblings' busy time of CPUS, the other threads' (less this process's own) as a share of them, the clock of CPUS
-    (in a run's window only: timed; MAX_MHZ, None: their cpuinfo_max_freq, is check's base), the temperature, mains
-    power, the platform profile. The pre-check applies the gates (quiet); a watched run's are only recorded (unwatch),
-    and the overall timeout alone is its reason to stop (measure, polling it, kills the run). PROBE, CLOCK, SLEEP:
-    stand-ins of probe, time.monotonic, time.sleep."""
+    """Samples the probes every SAMPLE_S on a CPU outside the cores of CPUS, every CPU a run may use (start), and sees
+    them over windows of WINDOW_S for the run's CPUs (use): their SMT siblings' busy time, the other threads' (less this
+    process's own) as a share of them, the clock of the run's CPUs (in a run's window only: timed), the temperature,
+    mains power, the platform profile. The pre-check applies the gates (quiet); a watched run's are only recorded
+    (unwatch), and the overall timeout alone is its reason to stop (measure, polling it, kills the run). PROBE, CLOCK,
+    SLEEP: stand-ins of probe, time.monotonic, time.sleep."""
 
-    def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep, profile_quiet=True):
-        self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
+    def __init__(self, cpus, probe=probe, clock=time.monotonic, sleep=time.sleep, profile_quiet=True):
+        self.probe, self.clock, self.sleep = probe, clock, sleep
         self.profile_quiet = profile_quiet  # the pre-check needs PROFILE: none is held for the run
-        self.siblings = set().union(*(thread_siblings(c) for c in self.cpus)) - set(self.cpus)
-        self.max_mhz = max_mhz or max_clock_mhz(self.cpus)
-        if not self.max_mhz:  # the clock gate needs it: no silent run without it
-            raise BenchError(f"no cpufreq/cpuinfo_max_freq of the CPUs {self.cpus}: the clock gate has no limit")
+        self.reserved = set(cpus).union(*(thread_siblings(c) for c in cpus))  # the runs' cores: not the monitor's
         self.samples = collections.deque()
         self.lock = threading.Lock()
         self.stopped = threading.Event()
@@ -149,11 +149,18 @@ class Monitor:
         self.seen, self.clocks, self.mains, self.profiles, self.go = {}, [], set(), set(), None  # the watched run's
         self.runs = 0  # the watched run of a sample
         self.timing = False  # from the go of the stop '1' (timed) to the end of the watch: the run's clock
+        self.use(cpus)
+
+    def use(self, cpus):
+        """The next run's CPUS (a subset of the monitor's): its siblings are their cores' other threads, its other
+        threads the rest."""
+        with self.lock:
+            self.cpus = list(cpus)
+            self.siblings = set().union(*(thread_siblings(c) for c in self.cpus)) - set(self.cpus)
 
     def start(self):
         """Pins this process to a CPU outside the runs' cores (the threads it starts follow) and starts sampling."""
-        used = self.siblings | set(self.cpus)
-        free = sorted(c for c in os.sched_getaffinity(0) if c not in used)
+        free = sorted(c for c in os.sched_getaffinity(0) if c not in self.reserved)
         if not free:
             raise BenchError("no CPU outside the runs' cores for the monitor")
         os.sched_setaffinity(0, {free[0]})
@@ -184,9 +191,9 @@ class Monitor:
                 self.observe(s)
 
     def window(self, end):
-        """{"mains" (False where a sample was off mains power), "other_threads_percent", "siblings_percent",
-        "temperature", "clock_mhz" (watched samples only, else None)} of the samples within WINDOW_S up to the sample END,
-        or None where they span no time."""
+        """{"mains" (False where a sample was off mains power), "other_threads_percent", "siblings_percent" (the
+        pre-check's), "temperature", "clock_mhz" (watched samples only, else None)} of the samples within WINDOW_S up to
+        the sample END, or None where they span no time."""
         within = [s for s in self.samples if end.t - WINDOW_S - SAMPLE_S / 2 <= s.t <= end.t]
         first, dt = within[0], end.t - within[0].t
         if dt <= 0:
@@ -208,15 +215,17 @@ class Monitor:
                 "clock_mhz": sum(clocks) / len(clocks) if clocks else None}
 
     def exceeded(self, w):
-        """The first gate of the pre-check the window W exceeds (mains power, the profile, the siblings, the
-        temperature), as text, or None."""
+        """The first gate of the pre-check the window W exceeds (mains power, the profile, the siblings and the other
+        threads over the run's limits, the temperature), as text, or None."""
         if w.get("mains") is False:
             return "off mains power"
         if w.get("profile"):
             return f"the platform profile is {w['profile']!r}, not {PROFILE!r}"
-        if w["siblings_percent"] > SIBLINGS_LIMIT:
-            return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
-        if w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
+        if w.get("siblings_percent", 0) > SIBLINGS_LIMIT:
+            return f"SMT siblings {w['siblings_percent']:.1f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
+        if w.get("other_threads_percent", 0) > OTHERS_LIMIT:
+            return f"other threads {w['other_threads_percent']:.1f} % over {WINDOW_S:g} s (limit {OTHERS_LIMIT:g} %)"
+        if w.get("temperature") is not None and w["temperature"] > TEMPERATURE_START:
             return f"temperature {w['temperature']:.1f} degrees C (limit {TEMPERATURE_START:g})"
         return None
 
@@ -232,8 +241,7 @@ class Monitor:
         self.profiles.add(s.profile)
         if w := self.window(s):
             seen = self.seen
-            for k, pick in (("other_threads_percent", max), ("siblings_percent", max), ("temperature", max),
-                            ("clock_mhz", min)):
+            for k, pick in (("other_threads_percent", max), ("temperature", max), ("clock_mhz", min)):
                 if w[k] is not None:
                     seen[k] = w[k] if seen.get(k) is None else pick(seen[k], w[k])
 
@@ -250,7 +258,7 @@ class Monitor:
                     w["profile"] = None
                 if w and (why := self.exceeded({**w, "temperature": None})):
                     return why
-            return self.exceeded({"siblings_percent": 0, "temperature": last.temperature})
+            return self.exceeded({"temperature": last.temperature})
 
     def precheck(self, deadline):
         """The seconds waited until quiet(), without a limit of its own; GateExceeded at DEADLINE (monotonic, None:
@@ -278,17 +286,18 @@ class Monitor:
             self.go = self.samples[-1].temperature if self.samples else None
 
     def unwatch(self):
-        """Ends the watch: (the overall timeout where it stopped the run, else None; the run's record, which check()
-        decides on: the highest "siblings_percent", "other_threads_percent", and "temperature", and the lowest
-        "clock_mhz" of its 1 s windows, "clock_mhz_mean" of its window's samples, "max_mhz", "temperature_go", "mains"
-        (False where a sample was off mains power, None without a Mains supply), the "profiles" its samples read)."""
+        """Ends the watch: (the overall timeout where it stopped the run, else None; the run's record, which measure
+        completes with the siblings' mean share and check() decides on: the highest "other_threads_percent" and
+        "temperature", and the lowest "clock_mhz" of its 1 s windows, "clock_mhz_mean" of its window's samples,
+        "temperature_go", "mains" (False where a sample was off mains power, None without a Mains supply), the
+        "profiles" its samples read)."""
         with self.lock:
             mains = self.mains - {None}
             record = {k: None if v is None else round(v, 1) for k, v in {
-                **dict.fromkeys(("siblings_percent", "clock_mhz", "temperature", "other_threads_percent")), **self.seen,
+                **dict.fromkeys(("clock_mhz", "temperature", "other_threads_percent")), **self.seen,
                 "clock_mhz_mean": sum(self.clocks) / len(self.clocks) if self.clocks else None,
                 "temperature_go": self.go}.items()}
-            found = self.reason, {**record, "max_mhz": self.max_mhz, "mains": False not in mains if mains else None,
+            found = self.reason, {**record, "mains": False not in mains if mains else None,
                                   "profiles": sorted(self.profiles - {None})}
             self.watching, self.deadline, self.timing = False, None, False
             return found
@@ -379,12 +388,6 @@ def clock_mhz(cpus):
     return max((f / 1000 for f in found if f is not None), default=None)
 
 
-def max_clock_mhz(cpus):
-    """The highest cpuinfo_max_freq of CPUS in MHz, or None."""
-    found = [number(f"/sys/devices/system/cpu/cpu{c}/cpufreq/cpuinfo_max_freq") for c in cpus]
-    return max((f / 1000 for f in found if f is not None), default=None)
-
-
 def kill_groups(procs):
     """SIGKILL the process group of each of PROCS not reaped yet: a reaped one's pid may be another process's now."""
     for p in procs:
@@ -402,7 +405,8 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
     decides nothing (check does, after the run), but STOP_AT (monotonic), the overall timeout, kills the run:
     GateExceeded with its probes so far ("window_s" None before the stop '2'). RunFailed unless verdict() passes.
     Returns {"window_s", "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature",
-    "clock_mhz" (at its end), "cpus", "gates" (with MONITOR: its record, Monitor.unwatch), "stdout"}."""
+    "clock_mhz" (at its end), "cpus", "gates" (with MONITOR: its record, Monitor.unwatch, with the window's
+    "siblings_percent" as "siblings_mean_percent"), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
@@ -472,34 +476,39 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     window_s = times["2"] - times["1"] if {"1", "2"} <= times.keys() else None
+    window = busy(ticks["1"], ticks["2"], cpus, window_s) if window_s else {}
     if gated:
-        result["gates"] = gated[1]
+        mean = window.get("siblings_percent")  # the sibling gate's: the ticks of the window's own ends
+        result["gates"] = {**gated[1], "siblings_mean_percent": None if mean is None else round(mean, 1)}
     if gated and gated[0]:  # the overall timeout
         raise GateExceeded(f"{benchmark}: {gated[0]}", {**result, "window_s": window_s})
     if gdb and len(procs) < 2:
         raise RunFailed(f"{benchmark}: no {gdb[1]!r} within {START_TIMEOUT} s")
     verdict(benchmark, stops, run_dir, iterations)
-    return {**result, "window_s": window_s, **busy(ticks["1"], ticks["2"], cpus, window_s),
-            "stdout": (run_dir / "stdout.txt").read_text(errors="replace")}
+    return {**result, "window_s": window_s, **window, "stdout": (run_dir / "stdout.txt").read_text(errors="replace")}
 
 
 def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None,
                 hold=contextlib.nullcontext):
-    """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
-    pre-check, then the run it watches, inside HOLD() (the platform profile held for the run alone). The run's
-    "waited_s" is the pre-check's; its line is reference.py's, with the check's verdict."""
+    """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>, pinned to the CPUs
+    of CPUS {cores: choose_cpus(cores)} for the ADAPTER's CORES, the physical cores of its busy threads: with MONITOR,
+    its pre-check for those CPUs, then the run it watches, inside HOLD() (the platform profile held for the run alone).
+    The run's "waited_s" is the pre-check's; its line is reference.py's, with the check's verdict."""
+    pinned = cpus[adapter.CORES]
+    if monitor:
+        monitor.use(pinned)
     waited = monitor.precheck(stop_at) if monitor else 0.0
     run_dir = out / adapter.NAME / benchmark
     argv, gdb, env = adapter.command(elf_dir / f"{benchmark}.elf", run_dir, index)
     with hold():
-        r = measure(argv, run_dir, benchmark=benchmark, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb,
-                    env=env, monitor=monitor, stop_at=stop_at)
+        r = measure(argv, run_dir, benchmark=benchmark, cpus=pinned, iterations=build.BENCH_COREMARK_ITERATIONS,
+                    gdb=gdb, env=env, monitor=monitor, stop_at=stop_at)
     return {**r, "waited_s": round(waited, 1)}
 
 
 # The host
 
-def choose_cpus(n=CORES, root=pathlib.Path("/")):
+def choose_cpus(n, root=pathlib.Path("/")):
     """The N physical cores this process may use (one CPU each) that amd_pstate ranks highest, the higher-numbered first
     at equal rank (without ranking files: the highest-numbered), core 0 only if needed (ROOT's /sys)."""
     cores = sorted({min(thread_siblings(c, root)) for c in os.sched_getaffinity(0)})

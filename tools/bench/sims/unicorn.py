@@ -4,6 +4,7 @@ import tool.bench_unicorn
 import tool.unicorn
 
 NAME, TARGET = "unicorn", "unicorn"
+CORES = 1  # the physical cores of its busy threads (core.run_adapter): the runner's one thread, which starts no other
 
 
 def command(elf, run_dir, index):

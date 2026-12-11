@@ -6,6 +6,9 @@ import core
 import tool.qemu
 
 NAME, TARGET = "qemu", "qemu-an505"
+CORES = 1  # the physical cores of its busy threads (core.run_adapter): its vCPU thread "CPU 0/TCG", 99 % of a CPU;
+#   on one CPU instead of two, embench-crc32 took 0.1 % longer in the median (2026-12-11,
+#   specs/planned/vectors-and-speed/data/gates-2026-12-11/pin.txt)
 
 
 def command(elf, run_dir, index):

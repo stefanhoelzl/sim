@@ -44,9 +44,8 @@ CPU_ONLY = [b for b in BENCHMARKS if build.machine(b) == "cpu-only"]  # the benc
 RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
 TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
-#   10.5 min (sim 0.4, qemu 1.2, qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each. On the
-#   recorded probes the clock gate refuses many long runs (399 of the 660 competitor runs of 2026-12-03 ended under
-#   90 % of the maximum clock), so the competitors may need many attempts.
+#   10.5 min (sim 0.4, qemu 1.2, qemu-icount 1.6, renode 3.0, unicorn 4.2), with a start and a pre-check each. The
+#   gates of 2026-12-11 accept 119 of the 124 real attempts of that day (core.py), so a refused attempt is rare.
 CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, windows of 50 ms or more, 233 pairs
 #   under the gates) differ by 1.5 % in the median, 7.8 % in nine of ten, 64.8 % at worst; the competitors' 4.6 %.
 
@@ -148,8 +147,9 @@ def log_attempt(log, entry, attempt, run, over, reason):
 
 
 def attempt_line(entry, attempt, run, reason):
-    """ENTRY's ATTEMPT on the console, accepted or not: the measurement RUN's window time and gate values; a refused one
-    (REASON, the check's or a failure's) starts with `# `."""
+    """ENTRY's ATTEMPT on the console, accepted or not: the measurement RUN's window time, gate values (the siblings'
+    mean share, the other threads' highest), mean clock, and temperatures; a refused one (REASON, the check's or a
+    failure's) starts with `# `."""
     s, b = entry
     g = (run or {}).get("gates") or {}
 
@@ -157,9 +157,10 @@ def attempt_line(entry, attempt, run, reason):
         return "-" if g.get(key) is None else fmt.format(g[key]) + unit
 
     window = (run or {}).get("window_s")
-    line = (f"{b} {s}: {'-' if window is None else f'{window:.3f} s'}, siblings {value('siblings_percent', ' %')}, "
-            f"clock {value('clock_mhz', ' MHz')}, {value('temperature_go', '')}-{value('temperature', ' °C')}, "
-            f"attempt {attempt}")
+    line = (f"{b} {s}: {'-' if window is None else f'{window:.3f} s'}, "
+            f"siblings {value('siblings_mean_percent', ' %', '{:.1f}')}, "
+            f"other threads {value('other_threads_percent', ' %', '{:.1f}')}, clock {value('clock_mhz_mean', ' MHz')}, "
+            f"{value('temperature_go', '')}-{value('temperature', ' °C')}, attempt {attempt}")
     return line if reason is None else f"# {line}: {reason}"
 
 
@@ -442,14 +443,14 @@ def runner_adapter(runner):
     def key_parts():
         return {"files": {n: common.sha256(p) for n, p in sorted({runner.name: runner,
                                                                     **core.libraries(runner)}.items())}}
-    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", __file__=sim.__file__,
+    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", CORES=sim.CORES, __file__=sim.__file__,
                                  key_parts=key_parts, command=lambda elf, run_dir, index: ([runner, elf], None, None))
 
 
 class Context:
-    """The CPUs, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count), every entry's key,
-    the gates' monitor, and the overall timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers,
-    the tree's of `./x bench`."""
+    """The CPUs by an adapter's cores, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count),
+    every entry's key (its machine part of the CPUs its simulator runs on), the gates' monitor, and the overall
+    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
     stop_at = None
 
     def __init__(self, runner=None, hold=ProfileHold):
@@ -463,7 +464,7 @@ class Context:
     def prepare(self, runner):
         self.runner = runner
         self.adapters = {sim.NAME: runner_adapter(runner)} if runner else SIMULATORS
-        self.cpus = core.choose_cpus()
+        self.cpus = {n: core.choose_cpus(n) for n in sorted({a.CORES for a in self.adapters.values()})}
         try:
             self.elfs = {a.TARGET: build.elf_dir(a.TARGET) for a in self.adapters.values()}
         except (build.BuildError, OSError) as e:
@@ -471,13 +472,13 @@ class Context:
         if not runner:
             sim.build_runner()
         with self.hold.attempt():  # the key records the EPP of the runs, which the held profile sets
-            machine = core.machine_key(self.cpus)
+            machines = {n: core.machine_key(cpus) for n, cpus in self.cpus.items()}
         parts = {s: a.key_parts() for s, a in self.adapters.items()}
-        self.keys = {(s, b): entry_key(machine, a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
+        self.keys = {(s, b): entry_key(machines[a.CORES], a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
                      for b in (CPU_ONLY if runner else BENCHMARKS) for s, a in self.adapters.items()
                      if s in simulators_of(b)}
         self.index = iter(range(1, 1 << 30))
-        self.monitor = core.Monitor(self.cpus, profile_quiet=not self.hold.daemon)
+        self.monitor = core.Monitor(sorted(set().union(*self.cpus.values())), profile_quiet=not self.hold.daemon)
 
     def run_one(self, simulator, benchmark):
         if self.monitor.thread is None:  # after the builds and the count: they keep every CPU

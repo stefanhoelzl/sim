@@ -5,6 +5,9 @@ import build
 import core
 
 NAME, TARGET = "sim", "cpu-only"
+CORES = 1  # the physical cores of its busy threads (core.run_adapter): the runner's one thread; on one CPU instead
+#   of two, coremark took 0.5 % longer in the median, within its spread (2026-12-11,
+#   specs/planned/vectors-and-speed/data/gates-2026-12-11/pin.txt)
 EXAMPLES = core.ROOT / "target/native/release/examples"
 # {machine: (package, example, features)}
 RUNNERS = {"cpu-only": ("sim-model-bench", "bench", []), "bench": ("sim-model-bench", "bench-machine", [])}
