@@ -153,11 +153,11 @@ in the median than the quiet ones), and no record refused them
   holds over a sliding window of the last second, not over one sample:
   - the run's SMT siblings: at most 10 % of one CPU;
   - the clock of the run's CPUs, only in its window, from the go of the stop `1` to the stop `2` (an idle CPU's
-    clock is low, as at a start that waits for a debugger): at least a share of their `cpuinfo_max_freq` (a machine
-    without it fails at the start) by the cores the simulator keeps busy, its adapter's `CORES`: 90 % for one (sim,
-    QEMU, QEMU with -icount, Unicorn), 80 % for two (Renode: its CPU and time threads; proposed 2026-12-11, for the
-    human to decide; `core.CLOCK_SHARE_2` holds the evidence). It catches throttling, so no temperature stops a run;
-    the run records its temperature.
+    clock is low, as at a start that waits for a debugger): at least 80 % of their `cpuinfo_max_freq` (a machine
+    without it fails at the start), for every simulator (decided by the human, 2026-12-11; 90 % before). A run's
+    length and heat set its clock, not the cores it keeps busy: every run over about 1.5 s reached 95 to 100 °C and
+    held it by lowering the clock under 90 %, one busy core or two (`core.CLOCK_SHARE` holds the evidence). It
+    catches throttling, so no temperature stops a run; the run records its temperature.
 
   The first gate exceeded kills the run's process groups by PID, and the attempt fails with that gate as its reason.
   No gate holds the other threads (neither the run's CPUs nor their SMT siblings): their load acts through the clock

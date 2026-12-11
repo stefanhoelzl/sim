@@ -2,7 +2,7 @@
 import core
 from sims import qemu
 
-NAME, TARGET, CORES = "qemu-icount", qemu.TARGET, qemu.CORES
+NAME, TARGET = "qemu-icount", qemu.TARGET
 ARGUMENTS = ["-icount", "shift=0,align=off,sleep=off"]  # the previous implementation's
 
 
