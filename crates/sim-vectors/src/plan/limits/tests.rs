@@ -307,9 +307,10 @@ fn run(insn: Insn, s: &State, pattern: Pattern) -> Option<(u32, u32)> {
     let mut core = Core::new(isa, bus);
     let mut translator = Translator::new().expect("the translator builds");
     let budget = Budget {
-        start: Instant::from_ps(0),
-        clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("the clock builds"),
+        clock: Clock::new(
+            Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+            Instant::from_ps(0),
+        ),
         cycles: CycleCount::new(1),
     };
     let _ = translator.run(&mut core, budget);

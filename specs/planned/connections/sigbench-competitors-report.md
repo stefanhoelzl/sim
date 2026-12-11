@@ -90,8 +90,9 @@ Renode takes 14 s to 26 s per second of guest time, under the note's estimate of
 6 s.
 
 ## The existing ELFs
-Before (from `git archive a7b6cfbd5`) and after (the finished tree), `common.elf_hash` of each of the 329 ELFs the
-five builds had before is the same; the builds after add the seven `sigbench` ELFs each.
+Before (from `git archive` of feature 1's commit 3c2216670 with the kernels) and after (the finished tree),
+`common.elf_hash` of each of the 329 ELFs the five builds had before is the same; the builds after add the seven
+`sigbench` ELFs each.
 `bench/firmware/membench/expected.txt` is unchanged.
 
 ## One QEMU device

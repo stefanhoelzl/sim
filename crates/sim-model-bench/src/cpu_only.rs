@@ -1,5 +1,5 @@
-//! The test machines: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz with halting debug enabled,
-//! run by the translator.
+//! The test machines: the U585's flash and SRAM as plain memory, a Cortex-M33 at 160 MHz or at a clock of the caller's
+//! with halting debug enabled, run by the translator.
 //!
 //! [`CpuOnly`] is the CPU-only machine; a [`TestMachine`] is any machine built around its memories, such as the bench
 //! machine (specs/planned/memory-access/bench-peripherals.md). The constructor parses the ELF file and copies each of
@@ -29,7 +29,7 @@ pub const SRAM_SIZE: u32 = 768 * 1024;
 /// `e_machine` of an Arm file, `EM_ARM` (the System V ABI's machine numbers).
 const EM_ARM: u16 = 40;
 
-/// The core clock of every test machine, 160 MHz.
+/// The core clock of the test machines of [`machine`] and [`machine_on`], 160 MHz.
 // compile-time: 160 MHz is in 1 Hz to 10^12 Hz.
 const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Ok(freq) => freq,
@@ -141,9 +141,6 @@ pub enum MachineError {
 /// # Errors
 /// [`MachineError::Elf`] for an ELF file that can't be parsed, [`MachineError::OutsideMemories`] for one whose segment
 /// no memory holds; [`MachineError::Host`] for a host the translator can't run on.
-///
-/// # Panics
-/// Never: the period of 160 MHz is 6250 ps, whole (invariant-not-enforced: cpu-only-clock).
 pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM<M>, Image), MachineError> {
     machine_on::<M>(elf, Translator::new())
 }
@@ -153,27 +150,33 @@ pub fn machine<M: TestMachine>(elf: &[u8]) -> Result<(CortexM<M>, Image), Machin
 ///
 /// # Errors
 /// As [`machine`]'s, the host's that of `translator`.
-///
-/// # Panics
-/// As [`machine`]'s.
 pub fn machine_on<M: TestMachine>(
     elf: &[u8],
     translator: io::Result<Translator<Armv8m, M>>,
+) -> Result<(CortexM<M>, Image), MachineError> {
+    machine_with_clock(elf, translator, CLOCK)
+}
+
+/// The test machine `M` of `elf`, run by `translator` if the host gave one, its core clock `clock`: [`machine_on`] at
+/// another frequency.
+///
+/// # Errors
+/// As [`machine_on`]'s.
+pub fn machine_with_clock<M: TestMachine>(
+    elf: &[u8],
+    translator: io::Result<Translator<Armv8m, M>>,
+    clock: Freq,
 ) -> Result<(CortexM<M>, Image), MachineError> {
     let translator = translator?;
     let firmware = parse(elf, EM_ARM)?;
     let mut bus = Bus::new(M::reset());
     load(&mut bus, &firmware)?;
     let config = CortexMConfig {
-        clock: CLOCK,
+        clock,
         vtor: FLASH,
         halting_debug: true,
     };
-    #[expect(
-        clippy::expect_used,
-        reason = "invariant-not-enforced: cpu-only-clock (160 MHz has a whole period, 6250 ps)"
-    )]
-    let core = CortexM::new(config, bus, translator).expect("160 MHz has a whole period");
+    let core = CortexM::new(config, bus, translator);
     Ok((core, firmware.image().clone()))
 }
 

@@ -19,6 +19,7 @@
     reason = "test helpers: a missing file, symbol, or stop fails its test"
 )]
 
+mod clocks;
 mod code_in_ram;
 mod cycles;
 mod harness;

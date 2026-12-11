@@ -5,7 +5,7 @@
 //! (main.rs, `cost`).
 
 use sim::memory::Bus;
-use sim::time::{CycleCount, Instant};
+use sim::time::CycleCount;
 use sim::{Budget, CoreState, Progress};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
@@ -16,7 +16,6 @@ use crate::{ADDS_LOOP, B_SELF, CODE, HARD_FAULT, Memories, SV_CALL, TAKEN, VECTO
 /// The budget of `cycles` from the machine's start at the tests' clock.
 fn budget(cycles: u64) -> Budget {
     Budget {
-        start: Instant::from_ps(0),
         clock: clock(),
         cycles: CycleCount::new(cycles),
     }

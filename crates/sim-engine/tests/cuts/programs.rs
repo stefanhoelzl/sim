@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 
 use sim::CoreState;
 use sim::memory::{Bus, BusFault, Chip, Transfer, Width};
-use sim::time::{CycleAt, Cycles1};
+use sim::time::{CycleAt, Cycles1, Instant};
 use sim_engine::__private::{stats, write};
 use sim_engine::Translator;
 use sim_isa_armv8m::__private::with_block_cap;
@@ -90,6 +90,11 @@ impl<C: Chip> Clocked<C> {
     fn write(&mut self, transfer: Transfer, value: u32) -> Result<(), BusFault> {
         let at = self.instant();
         write(self, transfer, value, at)
+    }
+
+    /// The instant of the cycles the core ran; past the instants' range, the last instant.
+    fn instant(&self) -> Instant {
+        self.clock.edge(self.now).unwrap_or(Instant::MAX)
     }
 }
 

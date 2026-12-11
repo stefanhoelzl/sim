@@ -649,6 +649,14 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   (A-machine-1a-β)
 - [time] [bench] **A u128 division per clock conversion**: 6 per slot, `__udivti3` 90 Ir, about 80 Ir per
   interrupt; convert once per change of the clock. Source: facts/lessons.md:62-64.
+- [time] [bench] [jit-hot-path] **An access's instant the optimizer can't drop.** The bus computes the instant of
+  every access (`access_at`, memory.rs) and relies on the optimizer to drop it where no target reads it. The exact
+  clock's 128-bit path out of line and able to panic kept it in every access: every plain store computed an instant,
+  membench-registers' window +41 %, membench-code's +19 to +45 %. Panic-free, but with the engine's instant helpers
+  out of reach of the crate that instantiates the access helpers (no `#[inline]`; small leaf functions inline across
+  crates by themselves, and the clock's arithmetic made them larger), an opaque call stayed in each leaf of the bus's
+  tree until LTO, and the leaves no longer folded: +2.5 % at 160 MHz. Keep the instant's arithmetic inline and free
+  of panics and opaque calls. (connections feature 3)
 - [periph] [time] **Timeline forms for discrete state.** `Step`, `Flag`, `Latch`, `Delayed`, and a
   register-composition builder went (R43): discrete changes are fields with triggers; only a running count and what
   derives from it is a timeline. Source: decisions.md:395-401.

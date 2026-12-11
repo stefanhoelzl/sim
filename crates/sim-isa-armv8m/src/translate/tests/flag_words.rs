@@ -351,9 +351,10 @@ fn run_sample(
     }
     *core.isa_mut().state_mut() = state;
     let budget = Budget {
-        start: Instant::from_ps(0),
-        clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
+        clock: Clock::new(
+            Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+            Instant::from_ps(0),
+        ),
         cycles: CycleCount::new(1),
     };
     let end = translator.run(core, budget).core;

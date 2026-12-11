@@ -17,8 +17,8 @@
 //! (specs/planned/exceptions/stepping-version.md). A full arena flushes the cache. The code reaches memory only
 //! through the engine's access, which the core's alignment and its bus lead (specs/planned/memory-access/helper.md).
 //!
-//! A run takes a [`sim::Budget`], its start instant, the clock, and the cycles it may spend, counts its own cycles from
-//! 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
+//! A run takes a [`sim::Budget`], the core's clock numbered from the run's first cycle and the cycles it may spend,
+//! counts its own cycles from 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
 //! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
 //! state, a fault or a changed state, the engine asks the ISA ([`sim::Translate::execution`]):
 //! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run.
@@ -34,7 +34,7 @@
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
-//! use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+//! use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 //! use sim::{Budget, CoreState, Progress};
 //! use sim_engine::{Core, Translator};
 //! use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
@@ -60,15 +60,14 @@
 //! isa.reset(&bus, 0, true);
 //! let mut core = Core::new(isa, bus);
 //! let mut translator = Translator::new()?;
-//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-//! let budget = |start, cycles| Budget { start, clock, cycles: CycleCount::new(cycles) };
+//! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
+//! let budget = |clock, cycles| Budget { clock, cycles: CycleCount::new(cycles) };
 //! // Two cycles from the machine's start: MOVS and ADDS.
-//! let first = translator.run(&mut core, budget(Instant::from_ps(0), 2));
+//! let first = translator.run(&mut core, budget(clock, 2));
 //! assert_eq!(first, Progress { cycles: CycleCount::new(2), core: CoreState::Running });
-//! // The next run starts at the instant of those cycles, and stops at the BKPT, halted.
-//! let start = clock.after(Instant::from_ps(0), first.cycles).ok_or("an instant")?;
+//! // The next run's clock is the same, numbered from those cycles; it stops at the BKPT, halted.
 //! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
-//! let second = translator.run(&mut core, budget(start, 100));
+//! let second = translator.run(&mut core, budget(clock.renumbered(CycleAt::ZERO + first.cycles), 100));
 //! assert_eq!(second, Progress { cycles: CycleCount::new(1), core: halted });
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -391,8 +390,9 @@ impl<I: Translate, C: Chip> Translator<I, C> {
 
     /// Runs `core` from its pc with `budget`: until its cycles are spent, at the first instruction boundary at or after
     /// them, the core then running, also where it sleeps, which spends them; or until the core stops, as its ISA answers
-    /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle from
-    /// the budget's start. A core that holds another key of its code than the cache flushes the cache first.
+    /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle, the
+    /// budget's clock's edge of the cycles the run spent before it. A core that holds another key of its code than the
+    /// cache flushes the cache first.
     pub fn run(&mut self, core: &mut Core<I, Bus<C>>, budget: Budget) -> Progress<I::Stop> {
         // invariant-not-enforced: space-is-the-core (bus.md): the core is a `Core<I, Bus<C>>`, the core of the
         // helpers the engine's code calls.
@@ -1035,7 +1035,7 @@ impl<I: Translate> Engine<I> {
         let entry = self.arena.at(stubs.entry);
         self.spend = Spend::new(budget.cycles);
         let context = self.stack.context_mut();
-        (context.start, context.clock) = (budget.start, budget.clock);
+        context.clock = budget.clock;
         let end = self.run_with(core, &mut out, entry);
         self.out = Some(out);
         Progress {
@@ -1114,9 +1114,10 @@ mod tests {
     /// A budget of `cycles` from the machine's start at 160 MHz.
     fn budget(cycles: u64) -> Budget {
         Budget {
-            start: Instant::from_ps(0),
-            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-                .expect("a clock of 160 MHz"),
+            clock: Clock::new(
+                Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+                Instant::from_ps(0),
+            ),
             cycles: CycleCount::new(cycles),
         }
     }

@@ -1,9 +1,10 @@
 //! The CPU-only machine's description and the core's clock (specs/planned/memory-access/models.md): the description
-//! sorted, its ends even, and a core clock whose period isn't whole picoseconds refused.
+//! sorted, its ends even, and a core at 48 MHz and 120 MHz run to the edge of its cycles
+//! (specs/planned/connections/clocks.md).
 
 use sim::Transfers;
 use sim::memory::{Bus, Width};
-use sim::time::{Freq, Instant, PeriodNotWhole};
+use sim::time::{Freq, Instant};
 use sim_engine::Translator;
 use sim_model_bench::cpu_only::machine_on;
 use sim_model_bench::cpu_only::{
@@ -37,23 +38,39 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CPU_ONLY);
 
-/// 48 MHz and 120 MHz have periods of 20 833.3 ps and 8 333.3 ps.
+/// 48 MHz and 120 MHz have periods of 20 833 + 1/3 ps and 8 333 + 1/3 ps. A core at each, running `B .` (T2,
+/// §C2.4.19), runs until each instant to the edge of its cycles, the cycle count's exact instant rounded up to a
+/// picosecond, at or after the instant; its cycles reach the first edge whose instant is at or after it.
 #[test]
-fn a_core_clock_whose_period_isn_t_whole_picoseconds_is_refused() {
+fn a_core_at_48_mhz_and_120_mhz_runs_to_the_edge_of_its_cycles() {
+    const TICKS: u128 = 1_000_000_000_000;
     for hz in [48_000_000, 120_000_000] {
-        let clock = Freq::from_hz(hz).expect("the frequency is not 0");
         let config = CortexMConfig {
-            clock,
+            clock: Freq::from_hz(hz).expect("the frequency is not 0"),
             vtor: FLASH,
             halting_debug: true,
         };
-        let soc = Bus::<CpuOnly>::new(cpu_only());
-        let core = CortexM::new(
-            config,
-            soc,
-            Translator::new().expect("the translator builds"),
-        );
-        assert_eq!(core.err(), Some(PeriodNotWhole(clock)), "{hz}");
+        let mut soc = Bus::<CpuOnly>::new(cpu_only());
+        // The vector table: the stack in the SRAM, the reset handler at 8, Thumb; `B .` there.
+        let flash = soc.view_mut(FLASH).expect("the flash has a view");
+        flash[..4].copy_from_slice(&(SRAM + 0x1000).to_le_bytes());
+        flash[4..8].copy_from_slice(&(FLASH + 9).to_le_bytes());
+        flash[8..10].copy_from_slice(&0xE7FE_u16.to_le_bytes());
+        let translator = Translator::new().expect("the translator builds");
+        let mut core = CortexM::new(config, soc, translator);
+        for t in [1, 20_834, 41_667, 1_000_000, 123_456_789, 1_000_000_000] {
+            let reached = core.run_until(Instant::from_ps(t));
+            let cycles = core.cycles().get();
+            let edge = (u128::from(cycles) * TICKS).div_ceil(u128::from(hz));
+            let edge = u64::try_from(edge).expect("an instant of the line");
+            assert_eq!(reached, Instant::from_ps(edge), "{hz} Hz until {t} ps");
+            let first = u128::from(t - 1) * u128::from(hz) / TICKS + 1;
+            assert!(
+                u128::from(cycles) >= first && edge >= t,
+                "{hz} Hz until {t} ps"
+            );
+        }
+        assert_eq!(core.stop(), None, "{hz} Hz");
     }
 }
 

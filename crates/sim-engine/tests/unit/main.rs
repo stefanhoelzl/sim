@@ -23,6 +23,7 @@ use sim_test_support as _;
 
 mod allocations;
 mod callbacks;
+mod clocks;
 mod code;
 mod conditions;
 mod edges;
@@ -279,8 +280,10 @@ fn memory(code: &[u16], ram_size: u32, data: &[(u32, u32)]) -> Bus<Memories> {
 
 /// The core clock of the tests, 160 MHz.
 fn clock() -> Clock {
-    Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-        .expect("a clock of 160 MHz")
+    Clock::new(
+        Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+        Instant::from_ps(0),
+    )
 }
 
 /// A core at the start of `code`, in Thumb state, with the registers `regs` set.
@@ -452,7 +455,7 @@ impl<C: Chip> Timed<C> {
     /// The instant of the cycles the core ran; past the instants' range, the last instant.
     fn instant(&self) -> Instant {
         self.clock
-            .after(Instant::from_ps(0), CycleCount::new(self.now))
+            .edge(CycleAt::new(self.now))
             .unwrap_or(Instant::MAX)
     }
 
@@ -462,11 +465,10 @@ impl<C: Chip> Timed<C> {
         sim_engine::__private::write(&mut self.core, transfer, value, at)
     }
 
-    /// The budget of a run to the cycle `deadline`: from the instant of the cycles the core ran, none past it.
+    /// The budget of a run to the cycle `deadline`: the clock renumbered at the cycles the core ran, none past it.
     fn budget(&self, deadline: u64) -> Budget {
         Budget {
-            start: self.instant(),
-            clock: self.clock,
+            clock: self.clock.renumbered(CycleAt::new(self.now)),
             cycles: CycleCount::new(deadline.saturating_sub(self.now)),
         }
     }

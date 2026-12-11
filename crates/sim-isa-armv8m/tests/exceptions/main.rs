@@ -20,7 +20,7 @@ mod derived;
 mod limits;
 
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Transfers};
 use sim_engine::{Core, Translator};
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Stop};
@@ -213,14 +213,12 @@ impl Machine {
 
     /// Runs the core for `cycles` at 160 MHz from the cycles it ran.
     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
-        let clock = Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz");
-        let start = clock
-            .after(Instant::from_ps(0), CycleCount::new(self.cycles))
-            .expect("an instant");
+        let clock = Clock::new(
+            Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+            Instant::from_ps(0),
+        );
         let budget = Budget {
-            start,
-            clock,
+            clock: clock.renumbered(CycleAt::new(self.cycles)),
             cycles: CycleCount::new(cycles),
         };
         let progress = self.translator.run(&mut self.core, budget);

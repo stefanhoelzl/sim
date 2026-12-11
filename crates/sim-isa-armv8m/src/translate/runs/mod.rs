@@ -156,8 +156,10 @@ impl<C: Chip> TestCore<C> {
     fn new(core: Core<Armv8m, Bus<C>>) -> Self {
         Self {
             core,
-            clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-                .expect("a clock at 160 MHz"),
+            clock: Clock::new(
+                Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+                Instant::from_ps(0),
+            ),
             now: CycleAt::ZERO,
         }
     }
@@ -196,11 +198,7 @@ impl<C: Chip> TestCore<C> {
     /// Runs the core on `translator` until the cycle `deadline`.
     fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
         let budget = Budget {
-            start: self
-                .clock
-                .after(Instant::from_ps(0), self.now - CycleAt::ZERO)
-                .unwrap_or(Instant::MAX),
-            clock: self.clock,
+            clock: self.clock.renumbered(self.now),
             cycles: CycleAt::new(deadline) - self.now,
         };
         let progress = translator.run(&mut self.core, budget);

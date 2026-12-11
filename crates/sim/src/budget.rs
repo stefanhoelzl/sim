@@ -1,15 +1,15 @@
 //! A run of a core: the [`Budget`] it may spend and the [`Progress`] it reports
 //! (specs/planned/exceptions/run-interface.md).
 
-use crate::time::{Clock, CycleCount, Instant};
+use crate::time::{Clock, CycleCount};
 
-/// What a run of a core may spend: its cycles from its start instant at its clock. The start and the clock serve only
-/// the instants of its accesses; the run counts its cycles from 0.
+/// What a run of a core may spend: its cycles at its clock.
+///
+/// The clock serves only the instants of its accesses: the run's cycle `n` is the clock's edge `n`, edge 0 the run's
+/// first cycle; the run counts its cycles from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Budget {
-    /// The instant of the run's first cycle.
-    pub start: Instant,
-    /// The core's clock, constant within the run.
+    /// The core's clock, constant within the run, numbered from the run's first cycle.
     pub clock: Clock,
     /// The cycles the run may spend: an instruction starts only before they are spent, and always finishes.
     pub cycles: CycleCount,
