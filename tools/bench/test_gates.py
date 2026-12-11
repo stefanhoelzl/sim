@@ -244,7 +244,8 @@ class AttemptTest(Work):
         self.assertEqual(fake.runs.count(("renode", "embench-crc32")), 1)
         run = self.stored()["qemu", "embench-crc32"]["runs"]
         self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"other_threads_percent": 2.0})])
-        self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: SMT siblings", out)
+        self.assertRegex(out, r"(?m)^# embench-crc32 qemu: .*, attempt 2: embench-crc32: SMT siblings")
+        self.assertRegex(out, r"(?m)^embench-crc32 qemu: .*, attempt 3$")
 
     def test_a_run_over_a_gate_is_refused_after_its_end_and_logged_with_its_time(self):
         """Guards: a run over a gate recorded, or a refused run's time missing from the attempts log."""
