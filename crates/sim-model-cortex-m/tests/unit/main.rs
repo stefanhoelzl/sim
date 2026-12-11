@@ -16,6 +16,7 @@ mod chip;
 mod costs;
 mod debug;
 mod end_to_end;
+mod instants;
 mod machine;
 mod reset;
 mod run;
@@ -201,7 +202,6 @@ fn core_on(flash: Flash, config: CortexMConfig) -> CortexM<Chip> {
         flash.space(),
         Translator::new().expect("the translator builds"),
     )
-    .expect("the core builds")
 }
 
 /// A core with `code` at `ENTRY`, the vector table at `FLASH`, halting debug as given.

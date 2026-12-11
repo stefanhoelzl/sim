@@ -467,8 +467,10 @@ impl<C: Chip> Clocked<C> {
         Self {
             core: Core::new(isa, bus),
             now: CycleAt::ZERO,
-            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-                .expect("a clock of 160 MHz"),
+            clock: Clock::new(
+                Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+                Instant::from_ps(0),
+            ),
         }
     }
 
@@ -482,7 +484,7 @@ impl<C: Chip> Clocked<C> {
         self.core.isa_mut().state_mut()
     }
 
-    /// Runs the core on `translator` until the cycle `deadline`, none past it, from the instant of the cycles it ran:
+    /// Runs the core on `translator` until the cycle `deadline`, none past it, its clock renumbered at the cycles it ran:
     /// the core's state at the end, the cycles counted.
     pub(crate) fn run(
         &mut self,
@@ -490,20 +492,12 @@ impl<C: Chip> Clocked<C> {
         deadline: CycleAt,
     ) -> CoreState<Stop> {
         let budget = Budget {
-            start: self.instant(),
-            clock: self.clock,
+            clock: self.clock.renumbered(self.now),
             cycles: deadline - self.now,
         };
         let progress = translator.run(&mut self.core, budget);
         self.now = self.now + progress.cycles;
         progress.core
-    }
-
-    /// The instant of the cycles the core ran; past the instants' range, the last instant.
-    pub(crate) fn instant(&self) -> Instant {
-        self.clock
-            .after(Instant::from_ps(0), self.now - CycleAt::ZERO)
-            .unwrap_or(Instant::MAX)
     }
 }
 

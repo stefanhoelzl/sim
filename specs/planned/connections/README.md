@@ -5,20 +5,21 @@ Status: in planning; its concept agreed with the human (2026-12-09), the milesto
 [signals.md](../../hardware/stm32u585/ref/signals.md).
 
 ## Goal
-Models of one chip connect by signals as well as by the bus: a producer publishes a waveform known ahead, a decoder
-converts it where the types differ, and a consumer evaluates it at its own instants and wakes through the chip's agenda
+Models of one chip connect by signals as well as by the bus: a producer publishes a waveform known ahead, and a
+consumer of the same value type evaluates it at its own instants and wakes through the chip's agenda
 when something of its own falls due. The framework's part is the mechanism, generic over the value type and over the
 chip; no STM32U585 or Cortex-M model is built on it here. The benchmarks come from how open firmware uses clocks,
 interrupt lines, serial lines, and analog inputs, as `membench` came from its memory patterns.
 
 Done when:
 - `Signal<T>`, its waveform trait, the revision at an instant, and the sample before an edge are in `sim`, with the
-  level and clock value types, and only the other forms the agreed kernels use ([concept](concept.md#signals));
-- `sim::time` has exact clocks of a rational period with an anchor and gating, and every conversion between instants,
-  edges, and periods that a model or a form needs; a core clock of 48 MHz or 120 MHz runs
-  ([concept](concept.md#clocks));
-- `SignalDecoder<F, T>` converts where the agreed kernels need it, on the wiring or on a consumer's input, a
-  run-time reconfiguration revises from its instant, and a connection of two types with no decoder doesn't compile
+  level and clock value types and their forms the kernels use; analog values stay design, and K4's converter holds
+  its input itself ([concept](concept.md#analog));
+- `sim::time` has exact clocks of a rational period with an anchor, and every conversion between instants, edges, and
+  periods that a model or a form needs; a core clock of 48 MHz or 120 MHz runs; gating stays design, since no kernel
+  gates a clock's edges ([concept](concept.md#clocks));
+- an output connects only to an input of its own value type, and a connection of two types doesn't compile;
+  conversions (`SignalDecoder`) stay design, and a consumer that needs another form decodes its input itself
   ([concept](concept.md#conversions));
 - the chip's connections and its agenda's shape are const data of the `Chip` type, the agenda's slots run-time state;
   the core is a model like every other, consuming its clock; its run ends at the agenda's head, and a model callback
@@ -26,7 +27,7 @@ Done when:
   ([concept](concept.md#timed-events-and-the-core), [the core](concept.md#the-core));
 - the bench machine has bench models on signals, and the milestone's benchmarks ([Benchmarks](#benchmarks)) run in
   `./x bench` and on the competitors with the same checksums;
-- the 55 benchmarks of `bench/numbers.toml` stay within 2 %, the ISA vectors, the benchmarks' self-checks, and slicing
+- the 59 benchmarks of `bench/numbers.toml` stay within 2 %, the ISA vectors, the benchmarks' self-checks, and slicing
   pass;
 - `./x gate` passes on the tip.
 
@@ -41,11 +42,11 @@ exceptions milestone.
 |---|---|---|---|
 | 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
-| 3 | Exact clocks in `sim::time`: a rational period, an anchor, gating, dividers on a source's grid, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s start an edge of the anchored clock, with the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` listed as crate interfaces (backlog `A-clock-definitions`) | exceptions | open |
-| 4 | `Signal<T>` and the wiring: the waveform trait, the level and clock forms and those the kernels use, a revision, the sample before an edge, the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
+| 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
+| 4 | `Signal<T>` and the wiring: the waveform trait, the level and clock forms the kernels use (no analog forms), a revision, the sample before an edge with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
 | 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a wake per revision against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
-| 6 | `SignalDecoder<F, T>`: the run-time decoders the kernels use on a consumer's input (`sigbench`'s serial kernel); no static decoder, which no kernel uses | 5 | open |
-| 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5, 6 | open |
+| 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; `sigbench`'s UART receiver decodes its line itself ([concept](concept.md#conversions)) | | dropped |
+| 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5 | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -54,6 +55,15 @@ findings, the Renode spike, and the diff read's six findings, all folded or fixe
 `sim-vectors` `strd_immediate` aborted by the CPU watchdog at a load of 12 to 15, which passed alone; the feature
 changes no crate, and the human chose to go on. Agents' time from 2026-12-09 13:20 UTC (tools/session-timing.py),
 the concept's interview included: the lead 5.7 h; subagents 5.1 h, of it the reads 0.3 h and the spike 0.4 h.
+
+Feature 3 (2026-12-10 to 12-11): a core runs at 48 MHz and 120 MHz; the instant without a division, exact on 237 M
+quotients; every one of the 59 windows +65 to +254 host instructions, `membench-registers` at 48 MHz +69 and its wall
+time within noise ([report](clocks-report.md)). Design read ten findings and the human's second rounding answer
+(one integer time line, in place of exact comparisons, which broke the round trip); diff read four findings, fixed;
+22 files of earlier tests changed as the human agreed. `./x gate` passes on the clean tip (176 s), `./x memcheck` on
+sim-engine 891 tests. Decoders and analog forms dropped from the milestone (the human). Agents' time from 2026-12-10
+00:00 UTC (tools/session-timing.py): model time the lead 0.2 h, subagents 0.4 h, the reads 0.1 h; wall time counts
+the nights the session waited and says nothing here.
 
 ## Benchmarks
 
@@ -79,7 +89,7 @@ expose to firmware (a register a timer's model sets at its instant, a polled pen
 interrupts join with the NVIC (backlog `A-irqbench-kernels`).
 
 ### Targets
-- The 55 benchmarks of `bench/numbers.toml` use no signal: the gate's speed check reports a rise over 2 %, the oracle of
+- The 59 benchmarks of `bench/numbers.toml` use no signal: the gate's speed check reports a rise over 2 %, the oracle of
   "costs nothing when unused".
 - The milestone's benchmarks: sim faster in wall time than each competitor that runs them, as `irqbench`'s target
   ([irqbench.md](../exceptions/irqbench.md#the-target)); host instructions per wake-up, per revision, and per
@@ -88,7 +98,7 @@ interrupts join with the NVIC (backlog `A-irqbench-kernels`).
 ## Public API
 What users of the framework use changes, each item agreed word for word in its feature's note
 ([process](../../process/README.md#public-api)): `Signal<T>` and the waveform trait with its forms (feature 4);
-`sim::time`'s clocks (feature 3); `SignalDecoder` (feature 6); how a model declares its outputs, its inputs, and its
+`sim::time`'s clocks (feature 3); how a model declares its outputs, its inputs, and its
 wake-up, and how a chip declares its connections (features 4 and 5), temporary crate interfaces until the public API
 for building machines, as `Target` is.
 
@@ -112,6 +122,8 @@ use is built).
 - [signal-report.md](signal-report.md) and [study/](study/): feature 1's report, its patterns, kernels, and decisions,
   and the readers' notes per kind of project
 - [sigbench-competitors.md](sigbench-competitors.md): feature 2's design note, sigbench on the competitors
+- [clocks.md](clocks.md): feature 3's design note, exact clocks; [clocks-extremes.md](clocks-extremes.md): its worked
+  values at the extremes; [clocks-report.md](clocks-report.md): its author's report, the speed measured
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
   spike, the instant of a bus access on Renode
 
@@ -121,3 +133,10 @@ The concept's are in [concept.md](concept.md#decisions). The human's, 2026-12-09
   milestone builds on it.
 - The benchmarks' kernels come from a study of open firmware's use of signals. Why: as `membench`, kernels from
   firmware and not from the design.
+
+The human's, 2026-12-11:
+- No decoders in this milestone: feature 6 is dropped, `SignalDecoder` stays design, and an output connects only to an
+  input of its own value type. Why: a smaller first milestone; the one kernel that converts, K3, needs no reusable
+  decoder, since its receiver decodes the level waveform itself, as the concept allows a consumer to.
+- No analog value type or forms in this milestone; they stay design. Why: a smaller first milestone; the one kernel
+  with an analog input, K4, keeps its input table inside its converter model, as the C model of feature 2 does.

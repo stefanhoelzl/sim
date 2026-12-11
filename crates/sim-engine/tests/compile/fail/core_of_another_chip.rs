@@ -29,7 +29,7 @@ fn main() {
         Bus::<Data>::new(Ram),
     );
     let mut translator = Translator::<Armv8m, Rom>::new().expect("the translator builds");
-    let clock = Clock::new(Freq::from_hz(1).expect("1 Hz is a frequency")).expect("a clock of 1 Hz");
-    let budget = Budget { start: Instant::from_ps(0), clock, cycles: CycleCount::ZERO };
+    let clock = Clock::new(Freq::from_hz(1).expect("1 Hz is a frequency"), Instant::from_ps(0));
+    let budget = Budget { clock, cycles: CycleCount::ZERO };
     translator.run(&mut core, budget);
 }

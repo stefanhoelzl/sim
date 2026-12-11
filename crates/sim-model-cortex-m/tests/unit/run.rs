@@ -296,8 +296,7 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
         config(FLASH, true),
         bus,
         Translator::new().expect("the translator builds"),
-    )
-    .expect("the core builds");
+    );
     run(&mut core);
     assert_eq!(core.stop(), Some(taken(10, HARD_FAULT)));
     assert_eq!(core.state().r[1], STATUS_READ);
@@ -352,8 +351,7 @@ fn code_in_the_test_chip_s_ram_runs_to_its_bkpt() {
         config(FLASH, true),
         soc,
         Translator::new().expect("the translator builds"),
-    )
-    .expect("the core builds");
+    );
     run(&mut core);
     assert_eq!(core.stop(), Some(stop(Reason::Halted, 6, STACK)));
     assert_eq!(core.state().pc, STACK);

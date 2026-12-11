@@ -14,6 +14,7 @@ mod bus;
 mod clock;
 mod code;
 mod desc;
+mod edges;
 mod elf;
 mod enc;
 mod models;

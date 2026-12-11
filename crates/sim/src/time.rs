@@ -1,5 +1,5 @@
-//! Time: world instants and durations in picoseconds, a core's cycle line, frequencies, and the clock that converts
-//! between them.
+//! Time: world instants and durations in picoseconds, frequencies, and clocks: their edges, the cycles between them,
+//! and every conversion between an instant and an edge.
 //!
 //! A point minus a point is an amount and a point plus an amount is a point; nothing else compiles. The operators
 //! saturate at the ends of the `u64` range: an instant or a cycle past the end is the last one, which never comes.
@@ -9,9 +9,9 @@
 //!
 //! let start = CycleAt::new(10);
 //! assert_eq!(start + CycleCount::new(5) - start, CycleCount::new(5));
-//! let clock = Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency")).expect("a clock of 4 Hz");
-//! assert_eq!(clock.after(Instant::from_ps(0), CycleCount::new(1)), Some(Instant::from_ps(250_000_000_000)));
-//! assert_eq!(clock.cycle_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
+//! let clock = Clock::new(Freq::from_hz(4).expect("4 Hz is a frequency"), Instant::from_ps(0));
+//! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(250_000_000_000)));
+//! assert_eq!(clock.first_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
 //! ```
 
 use core::num::NonZeroU64;
@@ -28,11 +28,11 @@ pub struct Instant(u64);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SimDuration(u64);
 
-/// A point on a core's cycle line: the number of cycles since the core started.
+/// An edge of a clock, by its number: edge `n` is `n` cycles after the clock's edge 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CycleAt(u64);
 
-/// An amount of cycles.
+/// An amount of a clock's cycles, from one of its edges to a later one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CycleCount(u64);
 
@@ -72,16 +72,16 @@ impl SimDuration {
 }
 
 impl CycleAt {
-    /// The start of the cycle line.
+    /// A clock's edge 0.
     pub const ZERO: Self = Self(0);
 
-    /// The point `cycles` cycles after the core started.
+    /// The edge `cycles` cycles after edge 0.
     #[must_use]
     pub const fn new(cycles: u64) -> Self {
         Self(cycles)
     }
 
-    /// The cycles since the core started.
+    /// The cycles from edge 0 to this edge: its number.
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
@@ -252,59 +252,258 @@ impl From<Freq> for u64 {
 #[error("{0} Hz is outside 1 Hz to 10^12 Hz")]
 pub struct FreqOutOfRange(pub u64);
 
-/// A core's clock: the instant `n` cycles after a start is `n` periods after it, a period a whole number of
-/// picoseconds.
+/// A clock: its edges in world time, an exact rational period apart.
+///
+/// Edge `n`, from 0, falls exactly at edge 0 plus `n` periods; edge 0 of [`Clock::new`] falls at its anchor. An edge
+/// is at its instant, its exact value rounded up to a whole picosecond, and every comparison of an instant with an
+/// edge compares instants: an edge's instant leads back to the edge, and nothing scheduled on an edge happens before
+/// the edge has fallen. The period of a
+/// frequency `f` is `10^12 / f` picoseconds as an exact fraction: 48 MHz has a period of 62 500 / 3 ps, so its edge 1
+/// falls at 20 833 + 1/3 ps and its instant is 20 834 ps. A divided clock keeps its source's grid: its edges are every
+/// `k`-th edge of the source. Two clocks are equal where their edges and their numbering are. Every conversion
+/// between an instant and an edge goes through a clock.
+///
+/// ```
+/// use core::num::NonZeroU64;
+/// use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+///
+/// let clock = Clock::new(Freq::from_hz(48_000_000)?, Instant::from_ps(0));
+/// assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(20_834)));
+/// assert_eq!(clock.edge(CycleAt::new(3)), Some(Instant::from_ps(62_500)));
+/// // Edge 1 falls at 20 833 + 1/3 ps, and is at its instant, 20 834 ps.
+/// assert_eq!(clock.first_at_or_after(Instant::from_ps(20_834)), CycleAt::new(1));
+/// assert_eq!(clock.first_at_or_after(Instant::from_ps(20_835)), CycleAt::new(2));
+/// assert_eq!(clock.edges_through(Instant::from_ps(62_499)), CycleCount::new(2));
+/// assert_eq!(clock.edges_through(Instant::from_ps(62_500)), CycleCount::new(3));
+/// let half = clock.divided(NonZeroU64::new(2).ok_or("2 is not 0")?, CycleAt::new(1));
+/// assert_eq!(half.edge(CycleAt::new(1)), clock.edge(CycleAt::new(3)));
+/// let run = clock.renumbered(CycleAt::new(3));
+/// assert_eq!(run.edge(CycleAt::new(1)), clock.edge(CycleAt::new(4)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Clock {
-    /// The picoseconds of a cycle, at least 1.
-    period: u64,
+    /// Edge 0's whole picoseconds: where it falls, less `offset / den` ps.
+    anchor: Instant,
+    /// Edge 0's part of a picosecond past `anchor`, in `den`ths: below `den`.
+    offset: u64,
+    /// The period's whole picoseconds, at least 1.
+    whole: u64,
+    /// The period's part of a picosecond past `whole`, in `den`ths: below `den`.
+    rem: u64,
+    /// The denominator of `offset` and `rem`, 1 to 10^12. The period's numerator, `whole × den + rem`, `den`, and
+    /// `offset` have no common divisor above 1, so that equal edges with equal numbering are equal fields.
+    den: u64,
+    /// `floor((2^64 - 1) / den)`, by which a multiply-high divides by `den` ([`Clock::quotient`]).
+    reciprocal: u64,
 }
 
 impl Clock {
-    /// The clock of frequency `freq`.
-    ///
-    /// ```
-    /// use sim::time::{Clock, CycleCount, Freq, Instant, PeriodNotWhole};
-    ///
-    /// let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-    /// assert_eq!(clock.after(Instant::from_ps(0), CycleCount::new(2)), Some(Instant::from_ps(12_500)));
-    /// let f = Freq::from_hz(48_000_000)?;
-    /// assert_eq!(Clock::new(f), Err(PeriodNotWhole(f)));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    /// [`PeriodNotWhole`] for a frequency whose period isn't a whole number of picoseconds (48 MHz, 120 MHz): until
-    /// such a clock is defined, a machine refuses it.
-    pub const fn new(freq: Freq) -> Result<Self, PeriodNotWhole> {
-        if TICKS_PER_SECOND.is_multiple_of(freq.0) {
-            Ok(Self {
-                period: TICKS_PER_SECOND / freq.0,
-            })
+    /// The clock of no edge with an instant, the one value of every clock whose edge 0 lies past the last instant, since
+    /// their edges' instants are equal, none: edge 0 at `2^64 - 1/2` ps, its period that of [`Clock::saturated`].
+    const PAST: Self = Self::of(Instant::MAX, 1, (u64::MAX, 1), 2);
+
+    /// The clock of frequency `freq` whose edge 0 falls at `anchor`.
+    #[must_use]
+    pub const fn new(freq: Freq, anchor: Instant) -> Self {
+        // The period 10^12 / f ps, reduced.
+        let divisor = gcd(TICKS_PER_SECOND, freq.0);
+        let (num, den) = (TICKS_PER_SECOND / divisor, freq.0 / divisor);
+        Self::of(anchor, 0, (num / den, num % den), den)
+    }
+
+    /// The instant of edge `n`: edge 0 plus `n` periods, exactly, rounded up to a whole picosecond; `None` past the
+    /// last instant.
+    #[must_use]
+    #[inline]
+    pub fn edge(self, n: CycleAt) -> Option<Instant> {
+        // anchor + n × whole + ceil((offset + n × rem) / den); at denominator 1, offset and rem are 0.
+        let whole = n.0.checked_mul(self.whole)?;
+        let ps = if self.den == 1 {
+            whole
         } else {
-            Err(PeriodNotWhole(freq))
+            whole.checked_add(self.part(n.0))?
+        };
+        self.anchor.0.checked_add(ps).map(Instant)
+    }
+
+    /// The first edge whose instant is at or after `t`: edge 0 for an instant at or before edge 0's.
+    #[must_use]
+    pub fn first_at_or_after(self, t: Instant) -> CycleAt {
+        // The edges whose instants lie before `t`: edge 0 where its instant does, and the edges after it through t - 1.
+        match (t.0.checked_sub(1), self.edge(CycleAt::ZERO)) {
+            (Some(before), Some(zero)) if zero.0 <= before => {
+                CycleAt(self.edges_through(Instant(before)).0 + 1)
+            }
+            _ => CycleAt::ZERO,
         }
     }
 
-    /// The instant `cycles` periods after `start`; `None` past the last instant.
+    /// The edges after edge 0 whose instants are at or before `t`: the clock's cycles up to `t`.
     #[must_use]
-    pub fn after(self, start: Instant, cycles: CycleCount) -> Option<Instant> {
-        cycles
-            .0
-            .checked_mul(self.period)
-            .and_then(|ticks| start.0.checked_add(ticks))
-            .map(Instant)
+    pub fn edges_through(self, t: Instant) -> CycleCount {
+        // An instant rounded up is at or before a whole `t` exactly where the edge's exact value is: the edges `n` from
+        // 1 with `offset + n × num` at or below `(t - anchor) × den`, one division by the numerator.
+        let Some(after) = t.0.checked_sub(self.anchor.0) else {
+            return CycleCount::ZERO;
+        };
+        if self.den == 1 {
+            return CycleCount(after / self.whole);
+        }
+        let num = u128::from(self.whole) * u128::from(self.den) + u128::from(self.rem);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "at most `after`: a period is at least 1 ps"
+        )]
+        let edges = (u128::from(after) * u128::from(self.den))
+            .checked_sub(u128::from(self.offset))
+            .map_or(0, |span| span / num) as u64;
+        CycleCount(edges)
     }
 
-    /// The first cycle whose edge is at or after `instant`, `ceil(t / period)`: at most `t`, since a period is at least
-    /// one tick.
+    /// The clock of every `k`-th edge of this one from its edge `phase`: its edge `m` is this one's edge
+    /// `phase + m × k`.
     #[must_use]
-    pub const fn cycle_at_or_after(self, instant: Instant) -> CycleAt {
-        CycleAt(instant.0.div_ceil(self.period))
+    pub fn divided(self, k: NonZeroU64, phase: CycleAt) -> Self {
+        let start = self.renumbered(phase);
+        let num = (u128::from(start.whole) * u128::from(start.den) + u128::from(start.rem))
+            .checked_mul(u128::from(k.get()));
+        Self::reduced(start.anchor, start.offset, num, start.den)
+    }
+
+    /// The same edges, numbered from edge `n` as edge 0.
+    #[must_use]
+    pub fn renumbered(self, n: CycleAt) -> Self {
+        // Edge `n` falls at anchor + n × whole + (offset + n × rem) / den. The period stays, so does its reduction: a
+        // divisor of the numerator and the denominator divides the new offset exactly where it divided the old.
+        let (part, offset) =
+            self.div_rem(u128::from(n.0) * u128::from(self.rem) + u128::from(self.offset));
+        let anchor = (u128::from(n.0) * u128::from(self.whole) + u128::from(self.anchor.0))
+            .checked_add(part)
+            .and_then(|ps| u64::try_from(ps).ok());
+        match anchor {
+            Some(anchor) if anchor < u64::MAX || offset == 0 => Self {
+                anchor: Instant(anchor),
+                offset,
+                ..self
+            },
+            _ => Self::PAST,
+        }
+    }
+
+    /// The clock of edge 0 at `anchor + offset / den` ps and a period of `whole + rem / den` ps, with the reciprocal
+    /// of `den`.
+    const fn of(anchor: Instant, offset: u64, (whole, rem): (u64, u64), den: u64) -> Self {
+        Self {
+            anchor,
+            offset,
+            whole,
+            rem,
+            den,
+            reciprocal: u64::MAX / den,
+        }
+    }
+
+    /// The clock of edge 0 at `anchor + offset / den` ps and a period of `num / den` ps (`None` past `u128`), the three
+    /// divided by their gcd; a period past the range, [`Clock::saturated`]. From [`Clock::PAST`]'s edge 0 it is
+    /// [`Clock::PAST`]: `k` of its periods are `2^64 - 1/2` ps or more, which saturate to that.
+    fn reduced(anchor: Instant, offset: u64, num: Option<u128>, den: u64) -> Self {
+        let Some((whole, rem)) = num.map(|num| wide_div_rem(num, den)) else {
+            return Self::saturated(anchor, offset);
+        };
+        // gcd(num, den) is gcd(rem, den), and dividing both keeps the whole picoseconds.
+        let divisor = gcd(gcd(rem, den), offset);
+        match u64::try_from(whole) {
+            Ok(whole) => Self::of(
+                anchor,
+                offset / divisor,
+                (whole, rem / divisor),
+                den / divisor,
+            ),
+            Err(_) => Self::saturated(anchor, offset),
+        }
+    }
+
+    /// The clock whose edge 0 falls at `anchor` and a part of a picosecond, `offset` above 0 where it has one, and whose
+    /// period passes the range, 2^64 ps or more: no edge after edge 0 has an instant from any edge 0. Such clocks compare
+    /// equal where their edges' instants do (the human's decision), so it keeps only edge 0's instant, the rounded-up
+    /// value, at an offset of 0, and a period saturated at `2^64 - 1/2` ps; [`Clock::PAST`] where edge 0 has no instant.
+    fn saturated(anchor: Instant, offset: u64) -> Self {
+        match anchor.0.checked_add(u64::from(offset != 0)) {
+            Some(edge) => Self::of(Instant(edge), 0, (u64::MAX, 1), 2),
+            None => Self::PAST,
+        }
+    }
+
+    /// `ceil((offset + n × rem) / den)`, edge `n`'s picoseconds past its whole periods at a denominator above 1, as
+    /// `floor((offset + n × rem + den - 1) / den)`: by the reciprocal below 2^64, else by a 128-bit division.
+    #[inline]
+    fn part(self, n: u64) -> u64 {
+        let up = self.offset + (self.den - 1);
+        match n.checked_mul(self.rem).and_then(|ps| ps.checked_add(up)) {
+            Some(y) => self.quotient(y),
+            None => wide_quotient(
+                u128::from(n) * u128::from(self.rem) + u128::from(up),
+                self.den,
+            ),
+        }
+    }
+
+    /// `floor(y / den)`: the multiply-high of `y` by the reciprocal is the quotient or one less, since the reciprocal is
+    /// at least `2^64 / den - 1` and `y` below 2^64; one correction.
+    #[inline]
+    fn quotient(self, y: u64) -> u64 {
+        let q = mul_high(y, self.reciprocal);
+        q + u64::from(y - q * self.den >= self.den)
+    }
+
+    /// `y / den` and `y % den`: by the reciprocal below 2^64, else by a 128-bit division.
+    fn div_rem(self, y: u128) -> (u128, u64) {
+        match u64::try_from(y) {
+            Ok(y) => {
+                let q = self.quotient(y);
+                (u128::from(q), y - q * self.den)
+            }
+            Err(_) => wide_div_rem(y, self.den),
+        }
     }
 }
 
-/// A frequency whose period isn't a whole number of picoseconds, which a [`Clock`] refuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the period of {0:?} isn't a whole number of picoseconds")]
-pub struct PeriodNotWhole(pub Freq);
+/// The greatest common divisor of `a` and `b`; `a` for a `b` of 0.
+const fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+/// `floor(y / den)` by a 128-bit division, saturating at `u64::MAX`: [`Clock::part`] past 2^64, where `n` is at least
+/// 1, so that the edge, a whole period more, has no instant. Its division is checked, though `den` is never 0, so that
+/// it can't panic: the bus takes the instant of every access, and drops an instant no target reads only where its
+/// computation has no effect (`access_at` in `memory.rs`).
+#[inline]
+fn wide_quotient(y: u128, den: u64) -> u64 {
+    y.checked_div(u128::from(den))
+        .and_then(|q| u64::try_from(q).ok())
+        .unwrap_or(u64::MAX)
+}
+
+/// The upper 64 bits of the 128-bit product `a × b`.
+#[inline]
+fn mul_high(a: u64, b: u64) -> u64 {
+    ((u128::from(a) * u128::from(b)) >> 64) as u64
+}
+
+/// `y / den` and `y % den` by a 128-bit division.
+#[cold]
+#[inline(never)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a remainder is below the denominator, a u64"
+)]
+fn wide_div_rem(y: u128, den: u64) -> (u128, u64) {
+    let den = u128::from(den);
+    (y / den, (y % den) as u64)
+}

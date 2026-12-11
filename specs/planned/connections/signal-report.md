@@ -381,10 +381,10 @@ Each item of the milestone that rests on the kernels, and the kernels that exerc
 | a divider on its source's grid, a mux that keeps its sources anchored | K6 |
 | a core clock of 48 MHz or 120 MHz | K6 (the two sources) |
 | the core consuming its clock; a revision of it ending a run | K6 |
-| an analog form: piecewise linear, a sample table | K4 |
+| an analog form: piecewise linear, a sample table | K4; not built since the human dropped analog forms (2026-12-11): K4's converter holds its input itself |
 | a UART frame's edges known ahead | K3 |
 | a replayed edge list | K5 |
-| a run-time decoder: a UART's, reconfigured at a divider or format write | K3 |
+| a run-time decoder: a UART's, reconfigured at a divider or format write | K3; not built since the human dropped decoders (2026-12-11): K3's receiver decodes its line itself |
 | a static decoder on the wiring | none: not built, stays design in the concept |
 | a clock's run-time reconfiguration | K6; K1 (a period change) |
 | the sample before an edge; a cascade a cycle per stage; the order at one instant | K4 (trigger and conversion), K5 (three timers in a chain) |

@@ -607,9 +607,10 @@ impl Runs {
             view.expect("the window is mapped").copy_from_slice(bytes);
         }
         let budget = Budget {
-            start: Instant::from_ps(0),
-            clock: Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-                .expect("the clock builds"),
+            clock: Clock::new(
+                Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+                Instant::from_ps(0),
+            ),
             cycles: CycleCount::new(1),
         };
         let end = self.translator.run(core, budget);

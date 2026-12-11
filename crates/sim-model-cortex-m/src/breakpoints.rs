@@ -101,7 +101,6 @@ fn core_with(code: &[u16], halting_debug: bool, hard_fault: u16) -> CortexM<Chip
         bus,
         Translator::new().expect("the translator builds"),
     )
-    .expect("the core builds")
 }
 
 /// `movs r0, #1`, `bkpt`, `movs r0, #2`, `adds r0, #1`, `bkpt`.

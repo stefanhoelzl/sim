@@ -284,7 +284,10 @@ fn extreme_starts(last: u64) -> Vec<u64> {
 /// each of the [`extreme_starts`], in runs of `slice` cycles up to the line's end. An instruction runs only if it
 /// starts before cycle `u64::MAX`, the latest deadline; an access past it isn't seen.
 fn check_extremes(hz: u64, slice: u64) {
-    let clock = Clock::new(Freq::from_hz(hz).expect("hz is a frequency")).expect("a clock at hz");
+    let clock = Clock::new(
+        Freq::from_hz(hz).expect("hz is a frequency"),
+        sim::time::Instant::from_ps(0),
+    );
     let period = 1_000_000_000_000 / hz;
     for start in extreme_starts(u64::MAX / period) {
         let edge = |k: u64| {
@@ -330,26 +333,30 @@ fn a_run_started_at_a_later_instant_gives_each_access_its_instant_from_that_star
     use sim::{Budget, CoreState};
 
     let start = Instant::from_ps(1_000_000);
-    let clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-        .expect("a clock at 160 MHz");
-    let budget = |start, cycles| Budget {
+    let clock = Clock::new(
+        Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
         start,
+    );
+    let budget = |clock, cycles| Budget {
         clock,
         cycles: CycleCount::new(cycles),
     };
     let want = EXPECTED.map(|(offset, width, ps)| (offset, width, ps + 1_000_000));
     let mut translator = Translator::new().expect("the translator builds");
     let mut whole = core(&PROGRAM);
-    let ran = translator.run(&mut whole, budget(start, 200));
+    let ran = translator.run(&mut whole, budget(clock, 200));
     assert_eq!(ran.core, CoreState::Running);
     assert_eq!(seen(&whole), want);
     let mut split = core(&PROGRAM);
-    let first = translator.run(&mut split, budget(start, 2));
+    let first = translator.run(&mut split, budget(clock, 2));
     assert_eq!(first.cycles, CycleCount::new(4));
     let later = clock
-        .after(start, first.cycles)
+        .edge(CycleAt::ZERO + first.cycles)
         .expect("an instant of the line");
     assert_eq!(later, Instant::from_ps(1_000_000 + 4 * PERIOD));
-    translator.run(&mut split, budget(later, 200));
+    translator.run(
+        &mut split,
+        budget(clock.renumbered(CycleAt::ZERO + first.cycles), 200),
+    );
     assert_eq!(seen(&split), want);
 }

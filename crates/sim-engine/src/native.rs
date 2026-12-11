@@ -41,7 +41,7 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, Transfer};
-use sim::time::{Clock, CycleCount, Freq, Instant};
+use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
 
 use crate::Core;
@@ -52,12 +52,8 @@ use crate::routine::{self, Routines};
 use crate::stubs;
 use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
 
-/// The clock of a context before its first entry, which sets the core's: any whole clock.
-// compile-time: 10^12 Hz has a period of 1 ps.
-const NO_CLOCK: Clock = match Clock::new(Freq::MAX) {
-    Ok(clock) => clock,
-    Err(_) => panic!("10^12 Hz has a whole period"),
-};
+/// The clock of a context before its first entry, which sets the run's: any clock.
+const NO_CLOCK: Clock = Clock::new(Freq::MAX, Instant::from_ps(0));
 
 /// The entries of the indirect table, a power of two.
 pub(crate) const TABLE: usize = 4096;
@@ -119,10 +115,10 @@ pub(crate) struct Context {
     /// The core being run, a `Core<I, Bus<C>>` of the ISA and the chip type of the helpers the code calls: its address,
     /// without its type (invariant `space-is-the-core`, bus.md).
     pub(crate) space: *mut (),
-    /// The clock of the run, its budget's.
+    /// The clock of the run, its budget's, numbered from the run's first cycle: its edge `n` is the run's cycle `n`.
     pub(crate) clock: Clock,
-    /// The run's cycle at which the budget is 0, counted from the run's start: the cycles it spent before the entry
-    /// plus the budget the entry starts with.
+    /// The run's cycle at which the budget is 0, counted from the run's first cycle: the cycles it spent before the
+    /// entry plus the budget the entry starts with.
     pub(crate) end: CycleCount,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
@@ -134,8 +130,6 @@ pub(crate) struct Context {
     /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
     pub(crate) code_write: *mut u8,
     pub(crate) code_run: usize,
-    /// The instant of the run's start, its budget's, from which an access counts its instant.
-    pub(crate) start: Instant,
     /// The indirect table, after every other word, so that those of the access site lie at 8-bit displacements.
     pub(crate) table: [Entry; TABLE],
 }
@@ -230,8 +224,7 @@ impl CodeStack {
             // A `let`, so that the block ends in a statement both semicolon lints accept.
             (&raw mut (*context).exit).write(0);
             (&raw mut (*context).code_write).write(core::ptr::null_mut());
-            (&raw mut (*context).code_run).write(0);
-            let () = (&raw mut (*context).start).write(Instant::from_ps(0));
+            let () = (&raw mut (*context).code_run).write(0);
         }
         stack.context_mut().empty_table(miss);
         stack
@@ -495,21 +488,25 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The instant of an access whose access word is `word`, at the code's budget `budget`: the instant of the run's cycle
-/// at which its instruction starts, the context's `end` less the budget, less the word, after the run's start; the last
-/// instant past the instants' range.
+/// The instant of an access whose access word is `word`, at the code's budget `budget`: the run's clock's edge of the
+/// run's cycle at which its instruction starts, the context's `end` less the budget, less the word; the last instant
+/// past the instants' range. Inline, as [`edge`], so that the crate that instantiates an access helper sees the clock's
+/// arithmetic, and drops an instant no target reads before the bus's tree takes its shape (membench-registers' window
+/// 2.5 % larger with an opaque call, which blocked the folding of its leaves).
+#[inline]
 fn instant(context: &Context, budget: i64, word: u64) -> Instant {
-    edge((context.start, context.end, context.clock), budget, word)
+    edge((context.end, &context.clock), budget, word)
 }
 
-/// The instant of [`instant`] from the context's `start`, `end`, and `clock` alone, so that a closure of it leaves the
-/// context's other fields free.
-fn edge((start, end, clock): (Instant, CycleCount, Clock), budget: i64, word: u64) -> Instant {
+/// The instant of [`instant`] from the context's `end` and `clock` alone, so that a closure of it leaves the context's
+/// other fields free.
+#[inline]
+fn edge((end, clock): (CycleCount, &Clock), budget: i64, word: u64) -> Instant {
     // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
     // operations modulo 2^64 are exact.
     let before = budget.cast_unsigned().wrapping_add(word);
-    let cycles = CycleCount::new(end.get().wrapping_sub(before));
-    clock.after(start, cycles).unwrap_or(Instant::MAX)
+    let cycles = CycleAt::new(end.get().wrapping_sub(before));
+    clock.edge(cycles).unwrap_or(Instant::MAX)
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -774,7 +771,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     };
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    let at = || edge((context.start, context.end, context.clock), budget, word);
+    let at = || edge((context.end, &context.clock), budget, word);
     match space.bus.write(transfer, value, at) {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
             // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
@@ -1097,8 +1094,10 @@ mod tests {
     fn an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant() {
         let mut stack = CodeStack::new(0).expect("a code stack maps");
         let context = stack.context_mut();
-        context.clock = Clock::new(Freq::from_hz(160_000_000).expect("160 MHz is a frequency"))
-            .expect("a clock of 160 MHz");
+        context.clock = Clock::new(
+            Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+            Instant::from_ps(0),
+        );
         context.end = CycleCount::new(107);
         assert_eq!(instant(context, 40, 10), Instant::from_ps(57 * 6_250));
         context.end = CycleCount::new(u64::MAX / 6_250 + 1);
@@ -1133,14 +1132,14 @@ mod tests {
         }
     }
 
-    /// The indirect table lies at offset 224, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 760 bytes (specs/planned/memory-access/instant.md, "What changes";
-    /// site-layout.md, "What changes").
+    /// The indirect table lies at offset 256, a multiple of 16, the size of its entries, so that each entry lies in one
+    /// 16-byte line; the context holds 65 792 bytes (specs/planned/memory-access/instant.md, "What changes";
+    /// site-layout.md, "What changes"; specs/planned/connections/clocks.md, "Tests that change").
     #[test]
-    fn the_table_lies_at_offset_224_a_multiple_of_its_entries() {
+    fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
-        assert_eq!((table, table % 16), (224, 0));
-        assert_eq!(size_of::<Context>(), 65_760);
+        assert_eq!((table, table % 16), (256, 0));
+        assert_eq!(size_of::<Context>(), 65_792);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

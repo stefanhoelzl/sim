@@ -31,8 +31,8 @@
 //! bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
 //! isa.reset(&bus, 0, true);
 //! let mut core = Core::new(isa, bus);
-//! let clock = Clock::new(Freq::from_hz(160_000_000)?)?;
-//! let budget = Budget { start: Instant::from_ps(0), clock, cycles: CycleCount::new(100) };
+//! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
+//! let budget = Budget { clock, cycles: CycleCount::new(100) };
 //! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
 //! let progress = Translator::new()?.run(&mut core, budget);
 //! assert_eq!(progress, Progress { cycles: CycleCount::new(3), core: halted });

@@ -30,7 +30,7 @@ pub mod __private {
 }
 
 use sim::memory::{Bus, Chip};
-use sim::time::{Clock, CycleAt, Freq, Instant, PeriodNotWhole};
+use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
 use sim_engine::{Core, Translator};
 #[cfg(feature = "testing")]
@@ -106,7 +106,7 @@ pub struct Stop {
 /// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram });
 /// bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
 /// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
-/// let mut core = CortexM::new(config, bus, Translator::new()?)?;
+/// let mut core = CortexM::new(config, bus, Translator::new()?);
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.pc, stop.at), (Stop::Halted, 10, Instant::from_ps(12_500)));
@@ -115,9 +115,9 @@ pub struct Stop {
 pub struct CortexM<C: Chip> {
     core: Core<Armv8m, Bus<C>>,
     translator: Translator<Armv8m, C>,
-    /// The core clock.
+    /// The core clock, its edge 0 at instant 0, the machine's start.
     clock: Clock,
-    /// The cycles the core used since the machine's start: now is the clock's instant of them.
+    /// The cycles the core used since the machine's start: now is the clock's edge of them.
     cycles: CycleAt,
     stop: Option<Stop>,
 }
@@ -140,17 +140,10 @@ impl<C: Chip> CortexM<C> {
     /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
     /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
     ///
-    /// # Errors
-    /// [`PeriodNotWhole`] for a core clock whose period isn't a whole number of picoseconds.
-    ///
     /// # Panics
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
-    pub fn new(
-        config: CortexMConfig,
-        bus: Bus<C>,
-        translator: Translator<Armv8m, C>,
-    ) -> Result<Self, PeriodNotWhole> {
-        let clock = Clock::new(config.clock)?;
+    pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
+        let clock = Clock::new(config.clock, Instant::from_ps(0));
         let isa_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
@@ -166,13 +159,13 @@ impl<C: Chip> CortexM<C> {
             .with_unpredictable(unpredictable::m33);
         isa.reset(&bus, config.vtor, config.halting_debug);
         let stop = stopped_at_reset(&isa);
-        Ok(Self {
+        Self {
             core: Core::new(isa, bus),
             translator,
             clock,
             cycles: CycleAt::ZERO,
             stop,
-        })
+        }
     }
 
     /// Runs the core until `t`: returns the instant it reached, the edge of its cycle count at or after `t` (the
@@ -183,9 +176,8 @@ impl<C: Chip> CortexM<C> {
             return t;
         }
         let budget = Budget {
-            start: self.now(),
-            clock: self.clock,
-            cycles: self.clock.cycle_at_or_after(t) - self.cycles,
+            clock: self.clock.renumbered(self.cycles),
+            cycles: self.clock.first_at_or_after(t) - self.cycles,
         };
         let progress = self.translator.run(&mut self.core, budget);
         self.cycles = self.cycles + progress.cycles;
@@ -245,11 +237,9 @@ impl<C: Chip> CortexM<C> {
         self.core.bus()
     }
 
-    /// The instant of the core's cycle count from the machine's start; past the instants' range, the last instant.
+    /// The instant of the core's cycle count, its clock's edge of it; past the instants' range, the last instant.
     fn now(&self) -> Instant {
-        self.clock
-            .after(Instant::from_ps(0), self.cycles - CycleAt::ZERO)
-            .unwrap_or(Instant::MAX)
+        self.clock.edge(self.cycles).unwrap_or(Instant::MAX)
     }
 }
 

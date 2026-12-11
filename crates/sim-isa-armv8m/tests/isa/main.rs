@@ -1022,9 +1022,10 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
 /// The budget of a run of `cycles` at 160 MHz from the machine's start: one for a vector's instruction.
 fn budget(cycles: u64) -> Budget {
     Budget {
-        start: Instant::from_ps(0),
-        clock: Clock::new(Freq::from_hz(160_000_000).expect("a nonzero frequency"))
-            .expect("a clock at 160 MHz"),
+        clock: Clock::new(
+            Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+            Instant::from_ps(0),
+        ),
         cycles: CycleCount::new(cycles),
     }
 }
