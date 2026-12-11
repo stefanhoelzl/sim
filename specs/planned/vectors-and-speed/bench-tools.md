@@ -174,7 +174,8 @@ in the median than the quiet ones), and no record refused them
   7.9 % and 11.0 %, within its own quiet runs' spread of 10.1 % and 11.0 %), and the gates accept 119 of the day's
   124 real attempts, where the gates before accepted 78
   ([the accepted runs and attempts](data/gates-2026-12-11/loose_chosen.txt), computed with the other threads' limit
-  at 10 %; at 15 % the experiment gave the same figures).
+  at 10 %; at 15 % [the grid of limits](data/gates-2026-12-11/loose.txt) gives the same figures, and at 20 %
+  QEMU's p90 rises to 10.6 % and Renode's maximum to 19.3 %).
 - **No clock gate** (decided by the human, 2026-12-11; before, it refused a run whose lowest 1 s clock in its window
   was under 80 % of `cpuinfo_max_freq`). Why: a run's time follows its mean clock (in the experiment, the time goes
   with the mean clock to the power of 0.95 to 1.05, about 1.03), so a lower clock is the chip's own heat, not a

@@ -59,9 +59,16 @@ PATH = common.REFERENCE
 OUT = core.ROOT / "target/bench/reference"
 ATTEMPTS = pathlib.Path("target/bench-reference/attempts.jsonl")  # under core.ROOT; every attempt's line. Why (the
 #   human's, 2026-12-11): a refused run's time beside the accepted ones judges a limit from data, the siblings' first.
-PRECISION = ("Precision: one run against one, on a quiet machine, under the gates: two such runs of sim differ by 1.5 % "
-             "in the median and 7.8 % in nine of ten cases, two of a competitor by 0.9 % and 4.6 %; 65 % and 133 % "
-             "at worst. Which simulator is faster, and by how much, not 3 %.")
+PRECISION = ("Precision: one run against one, under the gates: an accepted run is within about 7.5 % of a quiet run's "
+             "time in nine of ten cases and about 11 % at most, where QEMU's embench-nsichneu varies by about 10 % on "
+             "its own; recent heavy load adds 1 to 4 %, which no gate sees. Which simulator is faster, and by how "
+             "much, not 3 %.")
+# Its evidence: the experiment of 2026-12-11 under the gates of that day (core.py; the tables in
+#   specs/planned/vectors-and-speed/data/gates-2026-12-11/): the accepted runs' slowdown over the median of the quiet
+#   runs, p90 +6.0 to +7.9 % and at most +8.2 to +11.2 % per workload; QEMU embench-nsichneu's quiet runs alone spread
+#   from -2.1 to +11.0 % (loose_chosen.txt, loose.txt). Recent heavy load: the experiment's quiet control runs,
+#   interleaved with its loaded ones and passing every gate from a cool start, were +1.2 to +2.4 % slower in the median
+#   than its block of quiet runs before (QEMU embench-nsichneu +4.8 %, within its spread).
 
 
 def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
