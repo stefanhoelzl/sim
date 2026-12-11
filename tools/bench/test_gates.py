@@ -52,27 +52,23 @@ def run_for(m, machine, seconds):
 
 class GateTest(unittest.TestCase):
     def watched(self, machine, before=7.0, during=2.0, **change):
-        """(the reason, the time it was first set) of a run of DURING seconds, its window from the go, watched after
-        BEFORE quiet seconds, the machine changed by CHANGE at the watch's start."""
+        """(the reason it stopped, the record) of a run of DURING seconds, its window from the go, watched after BEFORE
+        quiet seconds, the machine changed by CHANGE at the watch's start."""
         m = monitor(machine)
         run_for(m, machine, before)
         m.watch()
         m.timed()
         for k, v in change.items():
             setattr(machine, k, v)
-        first = None
-        for _ in range(round(during / core.SAMPLE_S)):
-            machine.advance(core.SAMPLE_S)
-            m.sample()
-            first = first if first is not None or m.reason is None else machine.t
-        return m.unwatch()[0], first
+        run_for(m, machine, during)
+        return m.unwatch()
 
     @unittest.skipUnless(SIBLINGS, "no SMT sibling")
-    def test_a_load_over_the_limit_kills_the_run_once(self):
+    def test_a_load_over_the_limit_refuses_the_run_after_its_end(self):
         """Guards: a run on a busy machine recorded."""
-        reason, first = self.watched(Machine(), siblings=core.SIBLINGS_LIMIT / 100 + 0.5)
-        self.assertIn("SMT siblings", reason)
-        self.assertLess(first, 7.0 + 1.0)  # within the first window
+        reason, record = self.watched(Machine(), siblings=core.SIBLINGS_LIMIT / 100 + 0.5)
+        self.assertIsNone(reason)  # no gate stops a run
+        self.assertEqual(list(core.check(record)), ["siblings"])
 
     def test_the_clock_counts_in_the_run_only_against_the_cpus_max(self):
         """Guards: a throttled run passing, or an idle start before the window (a debugger's wait) failing."""
@@ -82,16 +78,26 @@ class GateTest(unittest.TestCase):
         m.watch()
         machine.clock_mhz = 800.0  # the start: idle
         run_for(m, machine, 3.0)
-        self.assertIsNone(m.reason)
         m.timed()
         machine.clock_mhz = 5000.0 * core.CLOCK_SHARE + 50
         run_for(m, machine, 2.0)
-        self.assertIsNone(m.unwatch()[0])
+        self.assertEqual(core.check(m.unwatch()[1]), {})
         m.watch()
         m.timed()
         machine.clock_mhz = 5000.0 * core.CLOCK_SHARE - 50
         run_for(m, machine, 2.0)
-        self.assertIn("clock", m.unwatch()[0])
+        self.assertEqual(list(core.check(m.unwatch()[1])), ["clock"])
+
+    def test_the_check_refuses_a_value_over_each_limit_and_accepts_one_at_it(self):
+        """Guards: a run over a limit accepted, or a gate it exceeded missing from its verdict."""
+        at = {"siblings_percent": core.SIBLINGS_LIMIT, "clock_mhz": core.CLOCK_SHARE * 5000.0, "max_mhz": 5000.0,
+              "mains": True, "profiles": [core.PROFILE]}
+        self.assertEqual(core.check(at), {})
+        over = {"mains": False, "profiles": [core.PROFILE, "balanced"], "siblings_percent": core.SIBLINGS_LIMIT + 0.1,
+                "clock_mhz": core.CLOCK_SHARE * 5000.0 - 0.1}
+        for gate, (k, v) in zip(("mains", "profile", "siblings", "clock"), over.items()):
+            self.assertEqual(list(core.check({**at, k: v})), [gate])
+        self.assertEqual(list(core.check({**at, **over})), ["mains", "profile", "siblings", "clock"])
 
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
@@ -100,15 +106,15 @@ class GateTest(unittest.TestCase):
         with mock.patch.object(core, "max_clock_mhz", return_value=None), self.assertRaises(common.BenchError):
             core.Monitor([CPU], probe=Machine().probe)  # no limit: no silent run without the clock gate
 
-    def test_going_off_mains_power_kills_the_run(self):
+    def test_going_off_mains_power_refuses_the_run(self):
         """Guards: a run measured on battery, at another EPP and clock policy."""
-        self.assertEqual(self.watched(Machine(), mains=False)[0], "off mains power")
+        self.assertEqual(core.check(self.watched(Machine(), mains=False)[1]), {"mains": "off mains power"})
 
-    def test_a_change_of_the_platform_profile_kills_the_run(self):
+    def test_a_change_of_the_platform_profile_refuses_the_run(self):
         """Guards: a run measured after the profile, and so the EPP and the clock policy, changed under it."""
-        self.assertEqual(self.watched(Machine(), profile="balanced")[0],
-                         "the platform profile is 'balanced', not 'performance'")
-        self.assertIsNone(self.watched(Machine(), profile=None)[0])  # no profile file: nothing to check
+        self.assertEqual(core.check(self.watched(Machine(), profile="balanced")[1]),
+                         {"profile": "the platform profile is 'balanced', not 'performance'"})
+        self.assertEqual(core.check(self.watched(Machine(), profile=None)[1]), {})  # no profile file: nothing to check
 
 
 class HostTest(Work):
@@ -239,6 +245,26 @@ class AttemptTest(Work):
         run = self.stored()["qemu", "embench-crc32"]["runs"]
         self.assertEqual([(r["attempt"], r["gates"]) for r in run], [(3, {"other_threads_percent": 2.0})])
         self.assertIn("embench-crc32 qemu: attempt 2 failed: embench-crc32: SMT siblings", out)
+
+    def test_a_run_over_a_gate_is_refused_after_its_end_and_logged_with_its_time(self):
+        """Guards: a run over a gate recorded, or a refused run's time missing from the attempts log."""
+        fake, busy = Fake(), ("qemu", "embench-crc32")
+        run_one = fake.run_one
+
+        def first_busy(s, b):  # its first run ran to its end over the sibling and clock gates
+            r = run_one(s, b)
+            if (s, b) == busy and fake.runs.count(busy) == 1:
+                r["gates"] = {"siblings_percent": core.SIBLINGS_LIMIT + 5, "clock_mhz": 3000.0, "max_mhz": 5000.0}
+            return r
+        fake.run_one = first_busy
+        out, error = self.command(fake, "--benchmark", "embench-crc32")
+        self.assertIsNone(error)
+        self.assertEqual(self.stored()[busy]["runs"][0]["attempt"], 2)
+        lines = [json.loads(line) for line in (self.dir / reference.ATTEMPTS).read_text().splitlines()]
+        self.assertEqual(len(lines), len(SIMS) + 1)  # every attempt
+        self.assertEqual([(e["attempt"], e["accepted"], e["exceeded"], e["window_s"]) for e in lines
+                          if (e["simulator"], e["benchmark"]) == busy], [(1, False, ["siblings", "clock"], 4.0),
+                                                                         (2, True, [], 4.0)])
 
     def test_a_combination_is_tried_until_the_timeout_and_the_rest_are_named(self):
         """Guards: a combination given up before the timeout, one recorded from a failed run, the accepted ones lost,

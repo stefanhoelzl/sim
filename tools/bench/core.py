@@ -1,8 +1,8 @@
 """The measuring code of `./x bench-reference` (specs/planned/vectors-and-speed/bench-tools.md): one run of a simulator
-alone on its CPUs, timed between the triggers, under the gates of a Monitor, and the machine's part of a key. Every
-reference entry's key holds this module's sha256, so it imports only common.py and build.py; a simulator's start is its
-adapter's (sims/). The stop protocol: the simulator writes '1', '2', '0', or 'f' to the FIFO `stop` at the triggers
-(BKPT #1, #2), its end (BKPT #0), or another stop, and waits for a byte on `go`."""
+alone on its CPUs, timed between the triggers, watched by a Monitor, the gates' check of what it saw, and the machine's
+part of a key. Every reference entry's key holds this module's sha256, so it imports only common.py and build.py; a
+simulator's start is its adapter's (sims/). The stop protocol: the simulator writes '1', '2', '0', or 'f' to the FIFO
+`stop` at the triggers (BKPT #1, #2), its end (BKPT #0), or another stop, and waits for a byte on `go`."""
 import collections, contextlib, os, pathlib, re, select, shutil, signal, subprocess, threading, time
 
 import build
@@ -23,6 +23,9 @@ CMDLINE_UNKEYED = ("BOOT_IMAGE", "root", "rootflags", "ostree", "resume")  # nam
 # window or at its end: sim's quiet runs of 2026-12-07 (330), sim's busy runs of 2026-12-06 (330, commit 977cd1006),
 # the competitors' runs of 2026-12-03 (660), and main's file (sim 2026-12-03, 120; competitors 2026-12-01, 240). A
 # run's slowdown is its time over the best quiet time of its benchmark (windows of 50 ms or more).
+# No gate stops a run (the human's, 2026-12-11): every run goes to its end, the Monitor records what each gate sees, and
+#   check() refuses it afterward with every gate exceeded, so a refused run has its window time too (the attempts log,
+#   reference.py). Only the overall timeout cuts a run.
 SAMPLE_S = 0.1  # the monitor's period
 WINDOW_S = 1.0  # the sliding window of a gate: /proc/stat counts 10 ms ticks, so 1 s of 2 sibling CPUs is 1 % steps
 QUIET_S = 5.0  # the pre-check: every window of the last 5 s meets the load gates
@@ -47,21 +50,43 @@ CLOCK_SHARE = 0.80  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 410
 #   catches an outside load; the sibling gate catches the rest. Before: busy sim at 4000 to 4300 MHz was +18.6 % slower
 #   in the median, at 4300 to 4500 +6.5 %.
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
-#   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
+#   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature refuses a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
 #   which CLOCK_SHARE sees.
-# Mains power: a run starts only on it, and the monitor stops a run that goes off it (on_mains, any window). Why: sim's
+# Mains power: a run starts only on it, and check() refuses a run with a sample off it (on_mains). Why: sim's
 #   5 h run of 2026-12-07 ran on battery, with the EPP balance_power its machine key shows. A machine without a Mains
 #   supply (no battery) passes.
 PROFILE = "performance"  # the ACPI platform profile of a run (the human's, 2026-12-08): reference.ProfileHold holds it
-#   around each run alone (run_adapter's HOLD), not during the pre-check; the monitor stops a run whose own samples read
-#   another (a window's watched samples). Without the daemon, the command needs it at once and the pre-check too
+#   around each run alone (run_adapter's HOLD), not during the pre-check; check() refuses a run whose own samples read
+#   another. Without the daemon, the command needs it at once and the pre-check too
 #   (Monitor's profile_quiet); a machine without the file passes. Why: the profile sets the EPP and the clock policy,
 #   which the machine key records only afterward.
 
 
 class GateExceeded(RunFailed):
-    """A run stopped by a gate, or an attempt whose pre-check did not pass in time."""
+    """An attempt refused: its pre-check or its profile not in time, or a run the overall timeout cut (RUN: its probes,
+    "window_s" None where it was cut before the stop '2'). A run check() refuses is reference.accepted's."""
+
+    def __init__(self, message, run=None):
+        super().__init__(message)
+        self.run = run
+
+
+def check(gates, siblings=SIBLINGS_LIMIT, clock_share=CLOCK_SHARE, profile=PROFILE):
+    """{gate: why} of every gate the record GATES of a run (Monitor.unwatch) exceeds, in order: a sample off mains
+    power, a sample of another platform profile than PROFILE, a 1 s window's SMT siblings over SIBLINGS % of one CPU, a
+    1 s window's clock under CLOCK_SHARE of "max_mhz". Empty: accepted. A value not seen (None or absent) passes."""
+    over = {}
+    if gates.get("mains") is False:
+        over["mains"] = "off mains power"
+    if other := [p for p in gates.get("profiles") or () if p != profile]:
+        over["profile"] = f"the platform profile is {other[0]!r}, not {profile!r}"
+    if (share := gates.get("siblings_percent")) is not None and share > siblings:
+        over["siblings"] = f"SMT siblings {share:.0f} % over {WINDOW_S:g} s (limit {siblings:g} %)"
+    if (mhz := gates.get("clock_mhz")) is not None and mhz < clock_share * gates["max_mhz"]:
+        over["clock"] = (f"clock {mhz:.0f} MHz over {WINDOW_S:g} s (limit {clock_share:.0%} of "
+                         f"{gates['max_mhz']:.0f} MHz)")
+    return over
 
 
 class Sample:
@@ -102,11 +127,12 @@ def on_mains(root=pathlib.Path("/")):
 
 
 class Monitor:
-    """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
-    SMT siblings' busy time of CPUS (and records the other threads', less this process's own, as a share of them), the
-    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature.
-    While a run is watched, the first gate exceeded is its reason (measure, polling it, kills the run). PROBE, CLOCK,
-    SLEEP: stand-ins of probe, time.monotonic, time.sleep."""
+    """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and sees them over windows of WINDOW_S: the
+    SMT siblings' busy time of CPUS, the other threads' (less this process's own) as a share of them, the clock of CPUS
+    (in a run's window only: timed; MAX_MHZ, None: their cpuinfo_max_freq, is check's base), the temperature, mains
+    power, the platform profile. The pre-check applies the gates (quiet); a watched run's are only recorded (unwatch),
+    and the overall timeout alone is its reason to stop (measure, polling it, kills the run). PROBE, CLOCK, SLEEP:
+    stand-ins of probe, time.monotonic, time.sleep."""
 
     def __init__(self, cpus, max_mhz=None, probe=probe, clock=time.monotonic, sleep=time.sleep, profile_quiet=True):
         self.cpus, self.probe, self.clock, self.sleep = list(cpus), probe, clock, sleep
@@ -119,7 +145,8 @@ class Monitor:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.thread = None
-        self.watching, self.deadline, self.reason, self.seen = False, None, None, None
+        self.watching, self.deadline, self.reason = False, None, None
+        self.seen, self.clocks, self.mains, self.profiles, self.go = {}, [], set(), set(), None  # the watched run's
         self.runs = 0  # the watched run of a sample
         self.timing = False  # from the go of the stop '1' (timed) to the end of the watch: the run's clock
 
@@ -143,7 +170,7 @@ class Monitor:
             self.sample()
 
     def sample(self):
-        """One sample; while a run is watched, its gates applied."""
+        """One sample; while a run is watched, recorded for it."""
         timing = self.timing
         s = Sample(self.clock(), *self.probe(self.cpus), watched=None)
         if not (timing and self.timing):  # a probe that began before the go read the idle clock too
@@ -154,7 +181,7 @@ class Monitor:
             while self.samples[0].t < s.t - QUIET_S - WINDOW_S - 1:
                 self.samples.popleft()
             if s.watched is not None and self.reason is None:
-                self.check(s)
+                self.observe(s)
 
     def window(self, end):
         """{"mains" (False where a sample was off mains power), "other_threads_percent", "siblings_percent",
@@ -180,33 +207,35 @@ class Monitor:
                 "temperature": sum(temperatures) / len(temperatures) if temperatures else None,
                 "clock_mhz": sum(clocks) / len(clocks) if clocks else None}
 
-    def exceeded(self, w, run=True):
-        """The first gate the window W exceeds, as text, or None; RUN: the run's gates (with the clock, without the
-        temperature), else the pre-check's (with the temperature, without the clock)."""
+    def exceeded(self, w):
+        """The first gate of the pre-check the window W exceeds (mains power, the profile, the siblings, the
+        temperature), as text, or None."""
         if w.get("mains") is False:
             return "off mains power"
         if w.get("profile"):
             return f"the platform profile is {w['profile']!r}, not {PROFILE!r}"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
             return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
-        if run and w["clock_mhz"] is not None and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
-            return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {CLOCK_SHARE:.0%} of "
-                    f"{self.max_mhz:.0f} MHz)")
-        if not run and w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
+        if w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
             return f"temperature {w['temperature']:.1f} degrees C (limit {TEMPERATURE_START:g})"
         return None
 
-    def check(self, s):
-        """The run's gates at the sample S (the lock held): the first exceeded is the reason; the extremes are seen."""
+    def observe(self, s):
+        """The watched run's record at the sample S (the lock held): the extremes of the window up to S, S's clock,
+        mains power, and profile; past the deadline, the overall timeout is the reason, and the record ends."""
         if self.deadline is not None and s.t > self.deadline:
             self.reason = "the overall timeout"
-        elif w := self.window(s):
+            return
+        if s.clock is not None:
+            self.clocks.append(s.clock)
+        self.mains.add(s.mains)
+        self.profiles.add(s.profile)
+        if w := self.window(s):
             seen = self.seen
             for k, pick in (("other_threads_percent", max), ("siblings_percent", max), ("temperature", max),
                             ("clock_mhz", min)):
                 if w[k] is not None:
                     seen[k] = w[k] if seen.get(k) is None else pick(seen[k], w[k])
-            self.reason = self.exceeded(w)
 
     def quiet(self):
         """Why the last QUIET_S are not quiet (mains power and the load gates in every window, the latest temperature
@@ -219,10 +248,9 @@ class Monitor:
                 w = self.window(s)
                 if not self.profile_quiet and w:
                     w["profile"] = None
-                if w and (why := self.exceeded({**w, "temperature": None, "clock_mhz": None}, run=False)):
+                if w and (why := self.exceeded({**w, "temperature": None})):
                     return why
-            return self.exceeded({"siblings_percent": 0, "clock_mhz": None,
-                                  "temperature": last.temperature}, run=False)
+            return self.exceeded({"siblings_percent": 0, "temperature": last.temperature})
 
     def precheck(self, deadline):
         """The seconds waited until quiet(), without a limit of its own; GateExceeded at DEADLINE (monotonic, None:
@@ -235,21 +263,33 @@ class Monitor:
         return self.clock() - start
 
     def watch(self, deadline=None):
-        """Apply the run's gates from now on; the first exceeded, or DEADLINE (monotonic), is the reason."""
+        """Record a run from now on; past DEADLINE (monotonic), the overall timeout is its reason to stop."""
         with self.lock:
-            self.watching, self.deadline, self.reason, self.seen = True, deadline, None, {}
+            self.watching, self.deadline, self.reason = True, deadline, None
+            self.seen, self.clocks, self.mains, self.profiles, self.go = {}, [], set(), set(), None
             self.runs += 1
             self.timing = False
 
     def timed(self):
-        """The window starts (the go of the stop '1'): the clock gate counts from now to the end of the watch."""
+        """The window starts (the go of the stop '1'): the run's clock counts from now to the end of the watch; the
+        temperature at the go is the last sample's."""
         with self.lock:
             self.timing = True
+            self.go = self.samples[-1].temperature if self.samples else None
 
     def unwatch(self):
-        """Ends the watch: (the reason the run was stopped or None, the extremes of its windows)."""
+        """Ends the watch: (the overall timeout where it stopped the run, else None; the run's record, which check()
+        decides on: the highest "siblings_percent", "other_threads_percent", and "temperature", and the lowest
+        "clock_mhz" of its 1 s windows, "clock_mhz_mean" of its window's samples, "max_mhz", "temperature_go", "mains"
+        (False where a sample was off mains power, None without a Mains supply), the "profiles" its samples read)."""
         with self.lock:
-            found = self.reason, {k: round(v, 1) for k, v in (self.seen or {}).items()}
+            mains = self.mains - {None}
+            record = {k: None if v is None else round(v, 1) for k, v in {
+                **dict.fromkeys(("siblings_percent", "clock_mhz", "temperature", "other_threads_percent")), **self.seen,
+                "clock_mhz_mean": sum(self.clocks) / len(self.clocks) if self.clocks else None,
+                "temperature_go": self.go}.items()}
+            found = self.reason, {**record, "max_mhz": self.max_mhz, "mains": False not in mains if mains else None,
+                                  "profiles": sorted(self.profiles - {None})}
             self.watching, self.deadline, self.timing = False, None, False
             return found
 
@@ -358,10 +398,11 @@ def kill_groups(procs):
 def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, monitor=None, stop_at=None):
     """One run of ARGV in RUN_DIR (emptied first), pinned to CPUS: the wall time from the go of the stop '1' to the stop
     '2', and the peak memory at '2', with the window's translations and marks. GDB: (argv of the simulator's pid, the
-    text after which it starts). MONITOR (a started Monitor) watches the run up to the stop '2' and stops it at the
-    first gate exceeded or at STOP_AT (monotonic): GateExceeded. RunFailed unless verdict() passes. Returns {"window_s",
-    "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature", "clock_mhz" (at its end),
-    "gates" (with MONITOR: the extremes of its windows), "stdout"}."""
+    text after which it starts). MONITOR (a started Monitor) watches the run up to the stop '2' and records it; it
+    decides nothing (check does, after the run), but STOP_AT (monotonic), the overall timeout, kills the run:
+    GateExceeded with its probes so far ("window_s" None before the stop '2'). RunFailed unless verdict() passes.
+    Returns {"window_s", "memory", "load1", "siblings_percent", "others_percent" (over the window), "temperature",
+    "clock_mhz" (at its end), "cpus", "gates" (with MONITOR: its record, Monitor.unwatch), "stdout"}."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     fds = {}
@@ -369,10 +410,10 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
         os.mkfifo(run_dir / name)
         fds[name] = os.open(run_dir / name, os.O_RDWR)  # never blocks; the far side may open and close it
     pin = ["taskset", "-c", ",".join(map(str, cpus))]
-    procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0]}
+    procs, stops, times, ticks, result = [], [], {}, {}, {"load1": os.getloadavg()[0], "cpus": list(cpus)}
     gated = None
 
-    def alive():  # a gate's reason ends the run here, in the thread that also reaps: no kill of a reaped pid
+    def alive():  # the overall timeout ends the run here, in the thread that also reaps: no kill of a reaped pid
         return not (monitor and monitor.reason) and all(p.poll() is None for p in procs)
     try:
         with open(run_dir / "stdout.txt", "w") as so, open(run_dir / "log.txt", "w") as log:
@@ -406,11 +447,9 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 elif stops[-1] == "2":
                     times["2"] = at
                     ticks["2"] = cpu_ticks()
-                    if monitor:  # a gate at the window's end is a gate, before the peak memory is read
+                    if monitor:
                         monitor.sample()  # the window's end: a run shorter than a sample has one
                         gated = monitor.unwatch()
-                        if gated[0]:
-                            break
                     result.update(temperature=temperature(), clock_mhz=clock_mhz(cpus),
                                   memory=peak_memory(proc.pid, benchmark))
                 os.write(fds["go"], b"g")
@@ -432,14 +471,14 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
                 os.close(fd)
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
-    if gated and gated[0]:
-        raise GateExceeded(f"{benchmark}: {gated[0]}")
+    window_s = times["2"] - times["1"] if {"1", "2"} <= times.keys() else None
+    if gated:
+        result["gates"] = gated[1]
+    if gated and gated[0]:  # the overall timeout
+        raise GateExceeded(f"{benchmark}: {gated[0]}", {**result, "window_s": window_s})
     if gdb and len(procs) < 2:
         raise RunFailed(f"{benchmark}: no {gdb[1]!r} within {START_TIMEOUT} s")
     verdict(benchmark, stops, run_dir, iterations)
-    window_s = times["2"] - times["1"]
-    if gated:
-        result["gates"] = gated[1]
     return {**result, "window_s": window_s, **busy(ticks["1"], ticks["2"], cpus, window_s),
             "stdout": (run_dir / "stdout.txt").read_text(errors="replace")}
 
@@ -447,7 +486,7 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
 def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None,
                 hold=contextlib.nullcontext):
     """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
-    pre-check, then the run under its gates, inside HOLD() (the platform profile held for the run alone); then a line.
+    pre-check, then the run it watches, inside HOLD() (the platform profile held for the run alone); then a line.
     The run's "waited_s" is the pre-check's."""
     waited = monitor.precheck(stop_at) if monitor else 0.0
     run_dir = out / adapter.NAME / benchmark

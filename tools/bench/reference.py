@@ -16,10 +16,11 @@ gates saw, and sim's guest cycles and instructions: the window's host instructio
 key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
 inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are missing or
 whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
-alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run under the gates
-(core.Monitor); the first that passes is written to the file at once. Only a gate's refusal is tried again, until
---timeout; any other failure ends its combination at once. The command then names each combination not accepted with
-its last reason and its attempts, and exits 1. --check runs each accepted
+alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run to its end, watched
+(core.Monitor), then the gates' check of what it saw (core.check); the first that passes is written to the file at
+once. Only a gate's refusal is tried again, until --timeout; any other failure ends its combination at once. Every
+attempt, accepted or not, is a line of target/bench-reference/attempts.jsonl. The command then names each combination
+not accepted with its last reason and its attempts, and exits 1. --check runs each accepted
 combination once more and flags a time that differs by more than CHECK_LIMIT. --against compares sim's entries with
 those of FILE or of REF's committed file, running nothing. --sim-runner measures sim alone with another tree's runner
 on the cpu-only benchmarks whose ELFs equal those of the reference file's sim entries, into the --out file, without
@@ -57,6 +58,8 @@ def simulators_of(benchmark):
 
 PATH = common.REFERENCE
 OUT = core.ROOT / "target/bench/reference"
+ATTEMPTS = pathlib.Path("target/bench-reference/attempts.jsonl")  # under core.ROOT; every attempt's line. Why (the
+#   human's, 2026-12-11): a refused run's time beside the accepted ones judges a limit from data, the siblings' first.
 PRECISION = ("Precision: one run against one, on a quiet machine, under the gates: two such runs of sim differ by 1.5 % "
              "in the median and 7.8 % in nine of ten cases, two of a competitor by 0.9 % and 4.6 %; 65 % and 133 % "
              "at worst. Which simulator is faster, and by how much, not 3 %.")
@@ -125,11 +128,31 @@ def cycles_of(benchmark, r):
     return int(found[1])
 
 
-def accepted(entry, run_one, stop_at, clock=time.monotonic):
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log_attempt(log, entry, attempt, run, over, reason):
+    """A line of the attempts log LOG (None: none): ENTRY's ATTEMPT, its verdict ("accepted", else its REASON and the
+    gates OVER, core.check's, that it "exceeded"), and the measurement RUN without its output ("window_s" None where
+    there is none)."""
+    if log is None:
+        return
+    s, b = entry
+    line = {"time": utc_now(), "benchmark": b, "simulator": s, "attempt": attempt, "accepted": reason is None,
+            "reason": reason, "exceeded": list(over), "window_s": None,
+            **{k: v for k, v in (run or {}).items() if k != "stdout"}}
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a") as f:
+        f.write(json.dumps(line) + "\n")
+
+
+def accepted(entry, run_one, stop_at, clock=time.monotonic, log=None):
     """(the first run of ENTRY by RUN_ONE(simulator, benchmark) that passes, with its "attempt", or None; the failed
-    attempts' reasons; the number of attempts): tried again after a gate (core.GateExceeded) until one passes or
-    STOP_AT (CLOCK's) comes; any other failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends it
-    at once. An attempt the timeout cuts counts; with none, the reason is the timeout."""
+    attempts' reasons; the number of attempts): a run's record of the gates is checked after its end (core.check); one
+    refused, or a gate's refusal before or around it (core.GateExceeded), is tried again until one passes or STOP_AT
+    (CLOCK's) comes; any other failure (a wrong verdict, no guest cycles, a crash, no debugger banner) ends it at once.
+    An attempt the timeout cuts counts; with none, the reason is the timeout. Each attempt is a line of LOG."""
     s, b = entry
     reasons, k = [], 0
     while clock() < stop_at:
@@ -138,23 +161,28 @@ def accepted(entry, run_one, stop_at, clock=time.monotonic):
             r = run_one(s, b)
             if s == sim.NAME:
                 r = {**r, "cycles": cycles_of(b, r)}
+            over = core.check(r.get("gates") or {})
+            reason = f"{b}: {'; '.join(over.values())}" if over else None
         except core.GateExceeded as e:
-            reasons.append(str(e))
-            print(f"  {b} {s}: attempt {k} failed: {e}", flush=True)
-            continue
+            r, over, reason = e.run, {}, str(e)
         except RunFailed as e:
+            log_attempt(log, entry, k, None, {}, str(e))
             print(f"  {b} {s}: attempt {k} failed, not a gate: {e}", flush=True)
             return None, [*reasons, str(e)], k
-        return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
+        log_attempt(log, entry, k, r, over, reason)
+        if reason is None:
+            return {**{name: v for name, v in r.items() if name != "stdout"}, "attempt": k}, reasons, k
+        reasons.append(reason)
+        print(f"  {b} {s}: attempt {k} failed: {reason}", flush=True)
     return None, reasons or ["the overall timeout, not started"], k
 
 
-def measured(entries, run_one, stop_at, clock=time.monotonic, on_accept=lambda e, r: None):
+def measured(entries, run_one, stop_at, clock=time.monotonic, on_accept=lambda e, r: None, log=None):
     """({entry: {"runs": [the accepted run], and sim's "cycles"}}, {entry: (its last reason, its attempts)}) of ENTRIES
-    (accepted), each in turn; ON_ACCEPT(entry, its result) as each is accepted."""
+    (accepted, each attempt a line of LOG), each in turn; ON_ACCEPT(entry, its result) as each is accepted."""
     results, failed = {}, {}
     for e in schedule(entries):
-        run, reasons, attempts = accepted(e, run_one, stop_at, clock)
+        run, reasons, attempts = accepted(e, run_one, stop_at, clock, log)
         if run is None:
             failed[e] = reasons[-1], attempts
             continue
@@ -165,12 +193,12 @@ def measured(entries, run_one, stop_at, clock=time.monotonic, on_accept=lambda e
     return results, failed
 
 
-def checked(results, run_one, stop_at, clock=time.monotonic):
+def checked(results, run_one, stop_at, clock=time.monotonic, log=None):
     """--check: {entry: the time of a second accepted run over the first, less 1, or the text why there is none} of
-    RESULTS; sim's guest cycles must agree."""
+    RESULTS (each attempt a line of LOG); sim's guest cycles must agree."""
     found = {}
     for e in schedule(results):
-        run, reasons, _ = accepted(e, run_one, stop_at, clock)
+        run, reasons, _ = accepted(e, run_one, stop_at, clock, log)
         if run is None:
             found[e] = f"no second run: {reasons[-1]}"
         elif run.get("cycles", results[e].get("cycles")) != results[e].get("cycles"):
@@ -192,7 +220,7 @@ def write(held, keys, results, path=PATH):
     has RUNS runs. Returns the entries."""
     if any(len(r["runs"]) != RUNS for r in results.values()):
         raise BenchError("an entry without its run; nothing written")
-    date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    date = utc_now()
     entries = {**held, **{(s, b): {"simulator": s, "benchmark": b, "date": date, "key": keys[s, b], **r}
                           for (s, b), r in results.items()}}
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -496,7 +524,7 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
     print(f"{len(todo)} of {len(ctx.keys)} entries run", flush=True)
     for e in todo:
         print(f"  {e[1]} {e[0]}: {why.get(e, 'forced')}", flush=True)
-    failed, check, written = {}, None, [held]
+    failed, check, written, log = {}, None, [held], core.ROOT / ATTEMPTS
     try:
         if todo:
             numbers = ctx.numbers() if any(s == sim.NAME for s, _ in todo) else None
@@ -505,9 +533,9 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
                 if e[0] == sim.NAME and numbers:
                     r["instructions"] = bench.window(numbers["benchmarks"][e[1]])
                 written[0] = write(written[0], ctx.keys, {e: r}, path)
-            results, failed = measured(todo, ctx.run_one, stop_at, clock, record)
+            results, failed = measured(todo, ctx.run_one, stop_at, clock, record, log)
             if a.check:
-                check = checked(results, ctx.run_one, stop_at, clock)
+                check = checked(results, ctx.run_one, stop_at, clock, log)
             if results:
                 print(f"wrote {path} ({len(results)} entries)" + ("" if a.out else "; commit it"))
     finally:
