@@ -36,7 +36,17 @@ SIBLINGS_LIMIT = 10.0  # % of one CPU, the run's SMT siblings. Quiet sim: p90 4.
 CLOCK_SHARE = 0.90  # of the run's CPUs' cpuinfo_max_freq (5134889 kHz here: 4621 MHz; the human's, 2026-12-08). Busy
 #   sim at 4000 to 4300 MHz: +18.6 % slower in the median, at 4300 to 4500: +6.5 %. The last paused sim run's window
 #   clock: lowest 4525 MHz, median 4716, 5 of 55 windows under 4621. It counts only in a run's window, from the go of
-#   the stop '1' to the stop '2': an idle CPU's clock is low (a start waiting for a debugger).
+#   the stop '1' to the stop '2': an idle CPU's clock is low (a start waiting for a debugger). It is the share of a
+#   simulator that keeps one core busy; CLOCK_SHARES holds it by the cores a simulator keeps busy (its adapter's CORES).
+CLOCK_SHARE_2 = 0.80  # of the same (4108 MHz here), for a simulator that keeps two cores busy (Renode), PROPOSED, not
+#   yet the human's. Evidence (2026-12-11, quiet, 10 runs each, the gates recording only; the lowest window clock of a
+#   run, median and lowest): Renode coremark 4476 and 3630 MHz (1.6 s, 96 degrees C at its end), embench-crc32 4364
+#   and 3988 (4.8 s, 99.8 degrees C): none passes 90 %, 15 of 20 pass 80 %. Its window time doesn't follow its clock in
+#   that range (crc32 4.69 to 4.88 s at a mean clock of 4290 to 4470 MHz). The second busy core costs about 1 to 2 %
+#   of clock against one at equal window length and heat: one-core Unicorn embench-crc32 4305 (5.3 s, 99.5 degrees C),
+#   QEMU embench-crc32 4518 (1.6 s, 92); short one-core runs stay high: sim coremark 4823 (0.24 s, 65), embench-crc32
+#   4741 (0.45 s, 69).
+CLOCK_SHARES = {1: CLOCK_SHARE, 2: CLOCK_SHARE_2}
 TEMPERATURE_START = 90.0  # degrees C (k10temp's Tctl), the pre-check only. Quiet sim runs that ended under 90 had
 #   4.82 GHz in the median, at 99 or more 4.59 GHz. No temperature stops a run: the chip runs to 100 under a sustained
 #   load (238 of 330 quiet sim runs and 631 of 660 competitor runs ended over 95) and holds it by lowering the clock,
@@ -95,7 +105,8 @@ def on_mains(root=pathlib.Path("/")):
 class Monitor:
     """Samples the probes every SAMPLE_S on a CPU the runs don't use (start) and applies the gates over WINDOW_S: the
     SMT siblings' busy time of CPUS (and records the other threads', less this process's own, as a share of them), the
-    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), the temperature.
+    clock of CPUS (in a run's window only: timed) as a share of MAX_MHZ (None: their cpuinfo_max_freq), CLOCK_SHARES
+    by the cores the run keeps busy (busy), the temperature.
     While a run is watched, the first gate exceeded is its reason (measure, polling it, kills the run). PROBE, CLOCK,
     SLEEP: stand-ins of probe, time.monotonic, time.sleep."""
 
@@ -113,6 +124,7 @@ class Monitor:
         self.watching, self.deadline, self.reason, self.seen = False, None, None, None
         self.runs = 0  # the watched run of a sample
         self.timing = False  # from the go of the stop '1' (timed) to the end of the watch: the run's clock
+        self.busy = 1  # the cores the watched run keeps busy (its adapter's CORES, run_adapter): the clock's share
 
     def start(self):
         """Pins this process to a CPU outside the runs' cores (the threads it starts follow) and starts sampling."""
@@ -180,9 +192,10 @@ class Monitor:
             return f"the platform profile is {w['profile']!r}, not {PROFILE!r}"
         if w["siblings_percent"] > SIBLINGS_LIMIT:
             return f"SMT siblings {w['siblings_percent']:.0f} % over {WINDOW_S:g} s (limit {SIBLINGS_LIMIT:g} %)"
-        if run and w["clock_mhz"] is not None and w["clock_mhz"] < CLOCK_SHARE * self.max_mhz:
-            return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {CLOCK_SHARE:.0%} of "
-                    f"{self.max_mhz:.0f} MHz)")
+        share = CLOCK_SHARES[self.busy]
+        if run and w["clock_mhz"] is not None and w["clock_mhz"] < share * self.max_mhz:
+            return (f"clock {w['clock_mhz']:.0f} MHz over {WINDOW_S:g} s (limit {share:.0%} of "
+                    f"{self.max_mhz:.0f} MHz, {self.busy} busy {'core' if self.busy == 1 else 'cores'})")
         if not run and w["temperature"] is not None and w["temperature"] > TEMPERATURE_START:
             return f"temperature {w['temperature']:.1f} degrees C (limit {TEMPERATURE_START:g})"
         return None
@@ -438,9 +451,11 @@ def measure(argv, run_dir, *, benchmark, cpus, iterations, gdb=None, env=None, m
 def run_adapter(adapter, benchmark, out, index, *, cpus, elf_dir, monitor=None, stop_at=None,
                 hold=contextlib.nullcontext):
     """One attempt at BENCHMARK on the simulator of ADAPTER (sims/) in OUT/<its name>/<benchmark>: with MONITOR, its
-    pre-check, then the run under its gates, inside HOLD() (the platform profile held for the run alone); then a line.
-    The run's "waited_s" is the pre-check's."""
+    pre-check, then the run under its gates (the clock gate's share by the ADAPTER's CORES), inside HOLD() (the
+    platform profile held for the run alone); then a line. The run's "waited_s" is the pre-check's."""
     waited = monitor.precheck(stop_at) if monitor else 0.0
+    if monitor:
+        monitor.busy = adapter.CORES  # the clock gate's share
     run_dir = out / adapter.NAME / benchmark
     argv, gdb, env = adapter.command(elf_dir / f"{benchmark}.elf", run_dir, index)
     with hold():

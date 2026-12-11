@@ -93,6 +93,37 @@ class GateTest(unittest.TestCase):
         run_for(m, machine, 2.0)
         self.assertIn("clock", m.unwatch()[0])
 
+    def test_the_clock_s_limit_is_that_of_the_cores_the_run_keeps_busy(self):
+        """Guards: a one-core run (sim) held to the lower limit of a two-core one (Renode), a throttled run passing."""
+        between = 5000.0 * (core.CLOCK_SHARES[1] + core.CLOCK_SHARES[2]) / 2
+        for busy, refused in ((1, True), (2, False)):
+            machine = Machine()
+            m = monitor(machine, max_mhz=5000.0)
+            run_for(m, machine, 7.0)
+            m.busy = busy
+            m.watch()
+            m.timed()
+            machine.clock_mhz = between
+            run_for(m, machine, 2.0)
+            self.assertEqual(m.unwatch()[0] is not None, refused, busy)
+
+    def test_an_attempt_s_clock_limit_is_its_adapter_s(self):
+        """Guards: every simulator's run held to one limit, whatever the cores its adapter keeps busy."""
+        seen = []
+        m = types.SimpleNamespace(precheck=lambda stop_at: 0.0, busy=None)
+
+        def measure(*args, **kw):
+            seen.append(kw["monitor"].busy)
+            return {"window_s": 1.0}
+        with mock.patch.object(core, "measure", measure), redirect_stdout(io.StringIO()):
+            for name, adapter in reference.SIMULATORS.items():
+                with mock.patch.object(adapter, "command", lambda elf, run_dir, index: ([], None, None)):
+                    core.run_adapter(adapter, "coremark", pathlib.Path("unused"), 1, cpus=[CPU],
+                                     elf_dir=pathlib.Path("unused"), monitor=m)
+        self.assertEqual(seen, [a.CORES for a in reference.SIMULATORS.values()])
+        self.assertEqual({n: a.CORES for n, a in reference.SIMULATORS.items()},
+                         {"sim": 1, "qemu": 1, "qemu-icount": 1, "renode": 2, "unicorn": 1})
+
     def test_the_cpus_max_is_their_cpuinfo_max_freq(self):
         path = pathlib.Path(f"/sys/devices/system/cpu/cpu{CPU}/cpufreq/cpuinfo_max_freq")
         if path.exists():

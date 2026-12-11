@@ -379,8 +379,8 @@ def runner_adapter(runner):
     def key_parts():
         return {"files": {n: common.sha256(p) for n, p in sorted({runner.name: runner,
                                                                     **core.libraries(runner)}.items())}}
-    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", __file__=sim.__file__, key_parts=key_parts,
-                                 command=lambda elf, run_dir, index: ([runner, elf], None, None))
+    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", CORES=sim.CORES, __file__=sim.__file__,
+                                 key_parts=key_parts, command=lambda elf, run_dir, index: ([runner, elf], None, None))
 
 
 class Context:
