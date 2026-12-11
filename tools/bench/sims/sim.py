@@ -5,6 +5,7 @@ import build
 import core
 
 NAME, TARGET = "sim", "cpu-only"
+CORES = 1  # the cores it keeps busy (core.CLOCK_SHARES): the runner is one thread
 EXAMPLES = core.ROOT / "target/native/release/examples"
 # {machine: (package, example, features)}
 RUNNERS = {"cpu-only": ("sim-model-bench", "bench", []), "bench": ("sim-model-bench", "bench-machine", [])}

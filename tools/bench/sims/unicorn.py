@@ -4,6 +4,7 @@ import tool.bench_unicorn
 import tool.unicorn
 
 NAME, TARGET = "unicorn", "unicorn"
+CORES = 1  # the cores it keeps busy (core.CLOCK_SHARES): the runner is one thread
 
 
 def command(elf, run_dir, index):

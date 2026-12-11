@@ -6,6 +6,8 @@ import core
 import tool.qemu
 
 NAME, TARGET = "qemu", "qemu-an505"
+CORES = 1  # the cores it keeps busy (core.CLOCK_SHARES): its vCPU thread "CPU 0/TCG", the main loop idles
+#   (2026-12-11, embench-crc32: 128 of 129 ticks of the window on the vCPU thread; its other CPU idle but for others)
 
 
 def command(elf, run_dir, index):
