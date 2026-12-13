@@ -2,10 +2,9 @@
  * the function that keeps it. Every instant is in bench-clock cycles since reset.
  *
  * The model steps from event to event: each access first fires, in time order, every model event up to its instant
- * (a timer's update or match, a UART's bit boundary or sample or idle line, a conversion's end), then acts. Events at
- * one instant fire in a fixed order: the converter, TIM0 to TIM3, the transmitters, the receivers; a trigger between
- * blocks acts inside its source event, at its instant. The rules the note leaves open, which no kernel reaches, are
- * named where they are kept ("open:").
+ * (a timer's update or match, a conversion's end), then acts. Events at one instant fire in a fixed order: the
+ * converter, TIM0 to TIM3; a trigger between blocks acts inside its source event, at its instant. The rules the note
+ * leaves open, which no kernel reaches, are named where they are kept ("open:").
  *
  * A debug build (SP_PRINT_EVENTS defined) prints the event counts to stderr at a write to CLK + 0xFFC, which only a
  * debug build of a sigbench ELF makes after its window. */
@@ -16,12 +15,11 @@
 #include <stdio.h>
 #endif
 
-#include "sig_edges.h"
 
 #define NEVER UINT64_MAX
 
-enum { TIMERS = 4, UARTS = 2, TABLE_SIZE = 16, CAPTURES = 32, FIFO = 16, RING = 32 };
-enum { B_UART0 = 4, B_UART1 = 5, B_ADC = 6, B_MX = 7, B_CLK = 8 }; /* the blocks, offset / 0x1000; TIMn at n */
+enum { TIMERS = 4, TABLE_SIZE = 16, CAPTURES = 32, RING = 32 };
+enum { B_ADC = 6, B_CLK = 8 }; /* the blocks, offset / 0x1000; TIMn at n; none at 4, 5, and 7 */
 
 /* ------------------------------------------------------------------------------------------------ the clocks */
 
@@ -66,28 +64,6 @@ struct tim {
     int level;                   /* the output */
 };
 
-#define UART_EN 0x1u
-#define UART_PCE 0x2u
-#define UART_IDLE 0x4u
-#define UART_FE 0x100u
-#define UART_PE 0x200u
-
-struct uart {
-    uint32_t cr, brr, sr; /* sr: IDLE and OVR; TXE and TC are states */
-    /* the transmitter: the FIFO, and the frame on the line, its bit `bit` from `start`, `bits` of `width` cycles */
-    uint8_t txq[FIFO];
-    uint32_t tx_head, txn;
-    int busy, bit, bits;
-    uint64_t start;
-    uint32_t width, pattern;
-    /* the receiver of the other UART's transmit line, `line` */
-    int line, hunting, framing, idle_armed;
-    uint64_t hunt_from, high_since, received_at, edge;
-    uint32_t r_width, r_bits, r_bit, r_data, r_pe;
-    uint16_t rxq[FIFO];
-    uint32_t rx_head, rxn;
-};
-
 #define ADC_EN 0x1u
 #define ADC_LEVEL 0x8u
 #define ADC_EOC 0x1u
@@ -103,11 +79,6 @@ struct adc {
     int converting;
     uint64_t end, en_at, tim0_start;
     uint32_t code;
-};
-
-struct mx {
-    uint32_t ctrl, row, scans, next;
-    uint8_t keys[4];
 };
 
 #define CLK_SWF 0x1u
@@ -126,9 +97,7 @@ struct sp {
     uint64_t last;      /* the previous access's instant */
     uint64_t next;      /* the earliest event's instant, NEVER when none */
     struct tim tim[TIMERS];
-    struct uart uart[UARTS];
     struct adc adc;
-    struct mx mx;
     struct clk clk;
     uint64_t events[SP_KINDS];
 };
@@ -136,7 +105,6 @@ struct sp {
 static void reset_state(struct sp *sp) {
     *sp = (struct sp){0};
     for (int n = 0; n < TIMERS; n++) sp->tim[n].arr = 0xFFFFFFFFu;
-    for (int u = 0; u < UARTS; u++) sp->uart[u].line = 1; /* a line is high at reset */
     sp->clk.enr = 0xFu;
     sp->next = NEVER;
 }
@@ -185,7 +153,6 @@ static uint64_t source_time(const struct sp *sp, int clock, uint64_t k) {
 /* ------------------------------------------------------------------------------------------------- the timers */
 
 static void adc_start(struct sp *sp, uint64_t t);
-static void mx_scan(struct sp *sp);
 static void clk_switch(struct sp *sp, uint64_t t);
 static void tim_fire(struct sp *sp, int n);
 static uint64_t tim_next(const struct sp *sp, int n, int *update);
@@ -302,13 +269,10 @@ static void tim_fire(struct sp *sp, int n) {
         tim_output(sp, n, t);
     }
     /* the triggers: TIMn's update starts TIMn+1 with TRGEN; TIM0's starts the converter in MODE 1; TIM3's is the
-     * matrix's scan and the clock block's switch */
+     * clock block's switch */
     if (n + 1 < TIMERS && (sp->tim[n + 1].ctrl & (TIM_EN | TIM_TRGEN)) == (TIM_EN | TIM_TRGEN)) tim_start(sp, n + 1, t);
     if (n == 0 && (sp->adc.ctrl & ADC_EN) && ((sp->adc.ctrl >> 1) & 3u) == 1u) adc_start(sp, t);
-    if (n == 3) {
-        mx_scan(sp);
-        clk_switch(sp, t);
-    }
+    if (n == 3) clk_switch(sp, t);
 }
 
 /* CMPOK: set at the third tick of the timer's source after a compare write; fired when SR is read. */
@@ -419,180 +383,6 @@ static void tim_write(struct sp *sp, int n, uint32_t reg, uint32_t value, uint64
     }
 }
 
-/* --------------------------------------------------------------------------------------------------- the UARTs */
-
-static uint32_t uart_width(uint32_t brr) { return brr < 16u ? 16u : brr; } /* BRR below 16 acts as 16 */
-static uint32_t uart_bits(uint32_t cr) { return cr & UART_PCE ? 11u : 10u; }
-
-static uint32_t parity8(uint32_t b) {
-    b ^= b >> 4;
-    b ^= b >> 2;
-    b ^= b >> 1;
-    return b & 1u;
-}
-
-/* A level change of UART U's transmit line at t, which UART U ^ 1 receives: a falling edge after the hunt's start
- * starts a frame. */
-static void line_to(struct sp *sp, int u, int level, uint64_t t) {
-    struct uart *rx = &sp->uart[u ^ 1];
-    if (level == rx->line) return;
-    rx->line = level;
-    if (level) {
-        rx->high_since = t;
-    } else if ((rx->cr & UART_EN) && rx->hunting && t >= rx->hunt_from) {
-        rx->hunting = 0;
-        rx->framing = 1;
-        rx->edge = t;
-        rx->r_width = uart_width(rx->brr);
-        rx->r_bits = uart_bits(rx->cr);
-        rx->r_bit = rx->r_data = rx->r_pe = 0;
-    }
-}
-
-/* A frame from the FIFO's head at t: a start bit 0, 8 data bits LSB first, even parity with PCE, a stop bit 1, each
- * BRR cycles, with BRR and CR as they are at its start. */
-static void tx_frame(struct sp *sp, int u, uint64_t t) {
-    struct uart *x = &sp->uart[u];
-    uint32_t byte = x->txq[x->tx_head];
-    x->tx_head = (x->tx_head + 1u) % FIFO;
-    x->txn--;
-    x->busy = 1;
-    x->bit = 0;
-    x->start = t;
-    x->width = uart_width(x->brr);
-    x->bits = (int)uart_bits(x->cr);
-    x->pattern = byte << 1 | (x->cr & UART_PCE ? parity8(byte) << 9 : 0) | 1u << (x->bits - 1);
-    line_to(sp, u, 0, t);
-}
-
-static uint64_t tx_next(const struct uart *x) {
-    return x->busy ? add_sat(x->start, mul_sat((uint64_t)x->bit + 1u, x->width)) : NEVER;
-}
-
-/* A bit boundary: the next bit, or the frame's end, where the next frame starts at once if the FIFO holds one. Open:
- * frames start only while EN is set; with EN clear the FIFO is dropped. */
-static void tx_fire(struct sp *sp, int u) {
-    struct uart *x = &sp->uart[u];
-    uint64_t t = tx_next(x);
-    if (++x->bit < x->bits) {
-        line_to(sp, u, (int)((x->pattern >> x->bit) & 1u), t);
-        return;
-    }
-    x->busy = 0;
-    if (x->txn && (x->cr & UART_EN))
-        tx_frame(sp, u, t);
-    else
-        x->txn = 0;
-}
-
-/* The receiver's next event: the next sample of its frame at edge + floor(BRR (2i + 1) / 2), or IDLE once the line
- * has been high for one of its frames after a frame was received. *SAMPLE says which. */
-static uint64_t rx_next(const struct uart *r, int *sample) {
-    uint64_t at = NEVER;
-    *sample = 0;
-    if (r->idle_armed && r->line && (r->cr & UART_EN)) {
-        uint64_t idle = add_sat(r->high_since, (uint64_t)uart_bits(r->cr) * uart_width(r->brr));
-        at = idle > r->received_at ? idle : r->received_at;
-    }
-    if (r->framing) {
-        uint64_t s = r->edge + (uint64_t)r->r_width * (2u * r->r_bit + 1u) / 2u;
-        if (s <= at) {
-            *sample = 1;
-            at = s;
-        }
-    }
-    return at;
-}
-
-static void rx_fire(struct sp *sp, int u) {
-    struct uart *r = &sp->uart[u];
-    int sample;
-    uint64_t t = rx_next(r, &sample);
-    if (!sample) {
-        r->sr |= UART_IDLE;
-        r->idle_armed = 0;
-        return;
-    }
-    uint32_t v = (uint32_t)r->line, i = r->r_bit++;
-    if (i == 0) {
-        if (v) { /* a start sample of 1 ends the frame unreceived */
-            r->framing = 0;
-            r->hunting = 1;
-            r->hunt_from = t + 1u;
-        }
-        return;
-    }
-    if (i <= 8) {
-        r->r_data |= v << (i - 1);
-    } else if (i + 1 < r->r_bits) {
-        r->r_pe = v != parity8(r->r_data);
-    }
-    if (i + 1 < r->r_bits) return;
-    /* the stop sample: the frame into the FIFO with FE and PE, then the hunt for a falling edge after it */
-    r->framing = 0;
-    r->hunting = 1;
-    r->received_at = t;
-    r->hunt_from = t + 1u;
-    r->idle_armed = 1;
-    if (r->rxn == FIFO) {
-        r->sr |= SR_OVR;
-        return;
-    }
-    r->rxq[(r->rx_head + r->rxn++) % FIFO] = (uint16_t)(r->r_data | (v ? 0 : UART_FE) | (r->r_pe ? UART_PE : 0));
-    sp->events[SP_BYTE(u)]++;
-}
-
-static uint32_t uart_read(struct sp *sp, int u, uint32_t reg) {
-    struct uart *x = &sp->uart[u];
-    switch (reg) {
-    case 0x00: return x->cr;
-    case 0x04: return x->brr;
-    case 0x0C: { /* pops the oldest frame, 0 when empty */
-        if (!x->rxn) return 0;
-        uint32_t v = x->rxq[x->rx_head];
-        x->rx_head = (x->rx_head + 1u) % FIFO;
-        x->rxn--;
-        return v;
-    }
-    case 0x10: { /* TXE, TC; IDLE and OVR, which the read clears */
-        uint32_t sr = (x->txn < FIFO ? 1u : 0u) | (!x->txn && !x->busy ? 2u : 0u) | x->sr;
-        x->sr = 0;
-        return sr;
-    }
-    case 0x14: return x->rxn;
-    case 0x18: return x->txn;
-    default: return 0;
-    }
-}
-
-static void uart_write(struct sp *sp, int u, uint32_t reg, uint32_t value, uint64_t t) {
-    struct uart *x = &sp->uart[u];
-    switch (reg) {
-    case 0x00: { /* EN rising starts the receiver's hunt; EN falling stops it. Open: a frame being received drops */
-        uint32_t old = x->cr;
-        x->cr = value & 3u;
-        if ((value & UART_EN) && !(old & UART_EN)) {
-            x->hunting = 1;
-            x->hunt_from = t;
-        } else if (!(value & UART_EN)) {
-            x->hunting = x->framing = x->idle_armed = 0;
-        }
-        break;
-    }
-    case 0x04: x->brr = value; break;
-    case 0x08: /* into the FIFO; an idle transmitter starts the frame now. Open: ignored while EN is clear */
-        if (!(x->cr & UART_EN)) break;
-        if (x->txn == FIFO) {
-            x->sr |= SR_OVR;
-            break;
-        }
-        x->txq[(x->tx_head + x->txn++) % FIFO] = (uint8_t)value;
-        if (!x->busy) tx_frame(sp, u, t);
-        break;
-    default: break;
-    }
-}
-
 /* ----------------------------------------------------------------------------------------------- the converter */
 
 /* The input at tau: a 64-entry table in uV, 50 000 j for j < 32 and 50 000 (64 - j) after, one entry per 160 000
@@ -684,42 +474,6 @@ static void adc_write(struct sp *sp, uint32_t reg, uint32_t value, uint64_t t) {
     }
 }
 
-/* -------------------------------------------------------------------------------------------------- the matrix */
-
-/* At each TIM3 update after EN, the scan n: every edge with a scan index up to n applies, and the keys latch. */
-static void mx_scan(struct sp *sp) {
-    struct mx *m = &sp->mx;
-    if (!(m->ctrl & 1u)) return;
-    m->scans++;
-    for (; m->next < SIG_EDGE_COUNT && sig_edges[m->next].scan <= m->scans; m->next++) {
-        const struct sig_edge *e = &sig_edges[m->next];
-        uint8_t bit = (uint8_t)(1u << e->col);
-        m->keys[e->row] = e->down ? (uint8_t)(m->keys[e->row] | bit) : (uint8_t)(m->keys[e->row] & ~bit);
-    }
-}
-
-static uint32_t mx_read(const struct sp *sp, uint32_t reg) {
-    const struct mx *m = &sp->mx;
-    switch (reg) {
-    case 0x00: return m->ctrl;
-    case 0x04: return m->row;
-    case 0x08: return m->row < 4u ? m->keys[m->row] : 0u;
-    case 0x0C: return m->scans;
-    default: return 0;
-    }
-}
-
-/* EN rising restarts the scans and the keys at the edge list's start. */
-static void mx_write(struct sp *sp, uint32_t reg, uint32_t value) {
-    struct mx *m = &sp->mx;
-    if (reg == 0x00) {
-        if ((value & 1u) && !(m->ctrl & 1u)) *m = (struct mx){.row = m->row};
-        m->ctrl = value & 1u;
-    } else if (reg == 0x04) {
-        m->row = value;
-    }
-}
-
 /* ---------------------------------------------------------------------------------------------- the clock block */
 
 /* A SRC or DIV write takes effect at TIM3's next update: the bus clock counts the old source's ticks up to it and the
@@ -768,7 +522,7 @@ static void clk_write(struct sp *sp, uint32_t reg, uint32_t value, uint64_t t) {
     case 0xFFC: {
         static const char *const NAMES[SP_KINDS] = {
             "wrap0", "wrap1", "wrap2", "wrap3", "match0", "match1", "match2", "match3",
-            "capture0", "capture1", "capture2", "capture3", "byte0", "byte1", "code", "switch"};
+            "capture0", "capture1", "capture2", "capture3", "code", "switch"};
         fprintf(stderr, "sig-peripherals events at %llu:", (unsigned long long)t);
         for (int k = 0; k < SP_KINDS; k++) fprintf(stderr, " %s %llu", NAMES[k], (unsigned long long)sp->events[k]);
         fprintf(stderr, "\n");
@@ -783,18 +537,14 @@ static void clk_write(struct sp *sp, uint32_t reg, uint32_t value, uint64_t t) {
 
 /* ------------------------------------------------------------------------------------------- the event stepping */
 
-/* The earliest event: its instant, and which component holds it (0 the converter, 1 to 4 the timers, 5 and 6 the
- * transmitters, 7 and 8 the receivers), the first in that order at one instant. */
+/* The earliest event: its instant, and which component holds it (0 the converter, 1 to 4 the timers), the first in
+ * that order at one instant. */
 static uint64_t earliest(const struct sp *sp, int *which) {
     uint64_t at = sp->adc.converting ? sp->adc.end : NEVER, t;
     int flag;
     *which = 0;
     for (int n = 0; n < TIMERS; n++)
         if ((t = tim_next(sp, n, &flag)) < at) at = t, *which = 1 + n;
-    for (int u = 0; u < UARTS; u++)
-        if ((t = tx_next(&sp->uart[u])) < at) at = t, *which = 5 + u;
-    for (int u = 0; u < UARTS; u++)
-        if ((t = rx_next(&sp->uart[u], &flag)) < at) at = t, *which = 7 + u;
     return at;
 }
 
@@ -805,20 +555,19 @@ static void advance(struct sp *sp, uint64_t t) {
         earliest(sp, &which);
         if (which == 0)
             adc_fire(sp);
-        else if (which <= TIMERS)
-            tim_fire(sp, which - 1);
-        else if (which <= TIMERS + UARTS)
-            tx_fire(sp, which - 1 - TIMERS);
         else
-            rx_fire(sp, which - 1 - TIMERS - UARTS);
+            tim_fire(sp, which - 1);
         sp->next = earliest(sp, &which);
     }
 }
 
 /* ------------------------------------------------------------------------------------------------- the window */
 
-/* The block of OFFSET, or -1 for one outside the nine blocks or not a word's. */
-static int block_of(uint32_t offset) { return offset >= SP_SIZE || (offset & 3u) ? -1 : (int)(offset >> 12); }
+/* The block of OFFSET, or -1 for one outside the six blocks or not a word's. */
+static int block_of(uint32_t offset) {
+    int block = (int)(offset >> 12);
+    return offset >= SP_SIZE || (offset & 3u) || (block >= TIMERS && block != B_ADC && block != B_CLK) ? -1 : block;
+}
 
 /* A timer whose CLK.ENR bit is clear: its registers read 0 and ignore writes, and it keeps counting. */
 static int gated(const struct sp *sp, int block) { return block < TIMERS && !((sp->clk.enr >> block) & 1u); }
@@ -834,12 +583,8 @@ int sp_read(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t *value) {
         *value = 0;
     else if (block < TIMERS)
         *value = tim_read(sp, block, reg, instant);
-    else if (block == B_UART0 || block == B_UART1)
-        *value = uart_read(sp, block - B_UART0, reg);
     else if (block == B_ADC)
         *value = adc_read(sp, reg);
-    else if (block == B_MX)
-        *value = mx_read(sp, reg);
     else
         *value = clk_read(sp, reg);
     return 0;
@@ -856,12 +601,8 @@ int sp_write(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t value) {
         return 0;
     if (block < TIMERS)
         tim_write(sp, block, reg, value, instant);
-    else if (block == B_UART0 || block == B_UART1)
-        uart_write(sp, block - B_UART0, reg, value, instant);
     else if (block == B_ADC)
         adc_write(sp, reg, value, instant);
-    else if (block == B_MX)
-        mx_write(sp, reg, value);
     else
         clk_write(sp, reg, value, instant);
     sp->next = earliest(sp, &which);

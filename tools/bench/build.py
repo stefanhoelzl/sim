@@ -106,7 +106,7 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
-# sigbench (specs/planned/connections/sigbench-competitors.md, bench/firmware/sigbench/): its six kernels, each built
+# sigbench (specs/planned/connections/sigbench-competitors.md, bench/firmware/sigbench/): its five kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. Out of
@@ -114,8 +114,7 @@ IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
 # bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only QEMU -icount and
 # Renode run them.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
-               for k, calls in {"periodic": 1, "deadline": 5, "serial": 1, "sampling": 1, "chain": 2,
-                                "clocks": 1}.items()},
+               for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]

@@ -22,8 +22,8 @@ class SigModelTest(Work):
         """Guards: a wrong rule of the shared behavior, which both competitors would print alike and so agree on."""
         exe = self.dir / "test_sig_peripherals"
         cc = subprocess.run(["cc", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{MODEL}",
-                             f"-I{qemu_tree.FIRMWARE}", MODEL / "test_sig_peripherals.c", MODEL / "sig_peripherals.c",
-                             "-o", exe], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
+                             MODEL / "test_sig_peripherals.c", MODEL / "sig_peripherals.c", "-o", exe],
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
         self.assertEqual(cc.returncode, 0, cc.stderr)
         r = subprocess.run([exe], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
@@ -57,26 +57,20 @@ class SigDeviceTest(Work):
 class SigTreeTest(Work):
     def setUp(self):
         super().setUp()
-        self.device, self.firmware = self.dir / "peripherals", self.dir / "firmware"
+        self.device = self.dir / "peripherals"
         shutil.copytree(qemu_tree.PERIPHERALS, self.device)
-        self.firmware.mkdir()
-        shutil.copy2(qemu_tree.FIRMWARE / qemu_tree.SIG_EDGES, self.firmware)
 
     def keys(self):
         native = self.dir / "native"
-        return (qemu_tree.tree(native, "11.1.2", self.device, self.firmware),
-                qemu_tree.stamp("11.1.2", self.device, self.firmware),
-                qemu_tree.library_dir(native, self.device, self.firmware),
-                qemu_tree.library_stamp(self.device, self.firmware))
+        return (qemu_tree.tree(native, "11.1.2", self.device), qemu_tree.stamp("11.1.2", self.device),
+                qemu_tree.library_dir(native, self.device), qemu_tree.library_stamp(self.device))
 
-    def test_the_sig_device_model_and_edge_list_key_the_tree_and_the_library(self):
-        """Guards: a QEMU or a library built from another sig model, or from another edge list than chain.c's, run
-        silently from the shared cache."""
+    def test_the_sig_device_and_model_key_the_tree_and_the_library(self):
+        """Guards: a QEMU or a library built from another sig model run silently from the shared cache."""
         first = self.keys()
         self.assertEqual(first, self.keys())
         changed = [(self.device / qemu_tree.DEVICE, False), (self.device / qemu_tree.SIG_MODEL[0], True),
-                   (self.device / qemu_tree.SIG_MODEL[1], True), (self.firmware / qemu_tree.SIG_EDGES, True),
-                   (self.device / qemu_tree.MODEL[0], True)]
+                   (self.device / qemu_tree.SIG_MODEL[1], True), (self.device / qemu_tree.MODEL[0], True)]
         for path, model in changed:
             with self.subTest(path.name):
                 kept = path.read_bytes()

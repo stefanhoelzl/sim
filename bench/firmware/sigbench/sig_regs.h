@@ -1,6 +1,6 @@
 /* The bench blocks that sigbench's kernels touch (specs/planned/connections/sigbench-competitors.md, "Behavior the
- * models share"): four timers, two UARTs wired to each other, a converter, a key matrix, and a clock block, in a
- * window of nine 4 KB blocks.
+ * models share"): four timers, a converter, and a clock block, in a window of nine 4 KB blocks, of which +0x4000,
+ * +0x5000, and +0x7000 hold none since the UARTs and the key matrix left with the external connections.
  *
  * The only address a kernel depends on is SIG_PERIPHERALS, the base of the window, the same constant on every
  * platform; every block sits at its offset from it. So a kernel is the same instructions on every platform.
@@ -29,7 +29,7 @@
  * n > 0 loads CCR from TABLE[i] at the start and at each update, then stops after n updates until the next start. The
  * output is high from each period's start to its match, low after and while stopped. TIM0's update starts TIM1 (with
  * TRGEN) and the converter (in MODE 1); TIM1's output is TIM2's input; TIM3's update is the clock block's switch
- * instant and the matrix's scan. */
+ * instant. */
 struct sig_tim_regs {
     volatile uint32_t CTRL;
     volatile uint32_t PSC;
@@ -60,30 +60,6 @@ struct sig_tim_regs {
 #define TIM_CAPT_DEPTH 32u
 #define TIM_TABLE_SIZE 16u
 
-/* UART0 (+0x4000) and UART1 (+0x5000): UART0's transmit line is UART1's receive line, and the other way round. A
- * frame is a start bit, 8 data bits LSB first, the even parity bit with PCE, and a stop bit, each BRR cycles (below 16
- * acts as 16). TDR pushes into a 16-entry transmit FIFO; RDR pops the 16-entry receive FIFO (0 when empty), each word
- * the byte with FE and PE. SR reads and clears IDLE and OVR; TXE and TC are states. */
-struct sig_uart_regs {
-    volatile uint32_t CR;
-    volatile uint32_t BRR;
-    volatile uint32_t TDR;
-    volatile uint32_t RDR;
-    volatile uint32_t SR; /* reset 0x3 */
-    volatile uint32_t RXCNT;
-    volatile uint32_t TXCNT;
-};
-#define UART_CR_EN (1u << 0)
-#define UART_CR_PCE (1u << 1) /* even parity */
-#define UART_SR_TXE (1u << 0)  /* the transmit FIFO not full */
-#define UART_SR_TC (1u << 1)   /* the transmit FIFO empty and the transmitter idle */
-#define UART_SR_IDLE (1u << 2) /* the line high for one frame of the receiver after a frame was received */
-#define UART_SR_OVR (1u << 8)
-#define UART_RDR_DATA 0xFFu
-#define UART_RDR_FE (1u << 8)
-#define UART_RDR_PE (1u << 9)
-#define UART_FIFO_DEPTH 16u
-
 /* ADC (+0x6000): a conversion samples the input at its start and pushes its code into a 32-entry ring 3 721 cycles
  * later; DR pops (0 when empty), COUNT is the ring's count. The input is a 64-entry table in uV, 50 000 x j up to j 31
  * and 50 000 x (64 - j) after, one entry per 160 000 cycles and linear between, from TIM0's start in MODE 1 and from
@@ -109,18 +85,6 @@ struct sig_adc_regs {
 #define ADC_RING_DEPTH 32u
 #define ADC_CONVERSION_CYCLES 3721u
 
-/* MX (+0x7000), 4 rows by 6 columns: at each TIM3 update after EN, the scan n (SCANS), the matrix applies every entry
- * of its edge list with a scan index up to n and latches the keys down; COL reads the latched columns of ROW's keys. */
-struct sig_mx_regs {
-    volatile uint32_t CTRL;
-    volatile uint32_t ROW;
-    volatile uint32_t COL;
-    volatile uint32_t SCANS;
-};
-#define MX_CTRL_EN (1u << 0)
-#define MX_ROWS 4u
-#define MX_COLS 6u
-
 /* CLK (+0x8000): the bus clock is every (DIV + 1)-th tick of the source, counted from reset. A SRC or DIV write takes
  * effect at TIM3's next update, the switch, which sets SWF. ENR bit n gates TIMn's register interface: clear, its
  * registers read 0 and ignore writes, and it keeps counting. A write to EVENTS, which only a debug build makes after
@@ -145,18 +109,13 @@ struct sig_clk_regs {
 #define TIM1 SIG_TIM(1u)
 #define TIM2 SIG_TIM(2u)
 #define TIM3 SIG_TIM(3u)
-#define UART0 ((struct sig_uart_regs *)(SIG_PERIPHERALS + 0x4000u))
-#define UART1 ((struct sig_uart_regs *)(SIG_PERIPHERALS + 0x5000u))
 #define ADC ((struct sig_adc_regs *)(SIG_PERIPHERALS + 0x6000u))
-#define MX ((struct sig_mx_regs *)(SIG_PERIPHERALS + 0x7000u))
 #define CLK ((struct sig_clk_regs *)(SIG_PERIPHERALS + 0x8000u))
 
 _Static_assert(offsetof(struct sig_tim_regs, BURST) == 0x24, "TIM BURST at +0x24");
 _Static_assert(offsetof(struct sig_tim_regs, TABLE) == 0x40, "TIM TABLE at +0x40");
 _Static_assert(sizeof(struct sig_tim_regs) == 0x80, "TIM TABLE ends at +0x7C");
-_Static_assert(offsetof(struct sig_uart_regs, TXCNT) == 0x18, "UART TXCNT at +0x18");
 _Static_assert(offsetof(struct sig_adc_regs, LVL) == 0x14, "ADC LVL at +0x14");
-_Static_assert(offsetof(struct sig_mx_regs, SCANS) == 0x0C, "MX SCANS at +0x0C");
 _Static_assert(offsetof(struct sig_clk_regs, EVENTS) == 0xFFC, "CLK EVENTS at +0xFFC");
 
 #endif
