@@ -1,19 +1,23 @@
 # Connections: signals between models
 
 Status: planning, the concept of the [connections milestone](README.md), agreed with the human in an interview
-(2026-12-09), not measured. Hardware facts: [signals.md](../../hardware/stm32u585/ref/signals.md).
+(2026-12-09), narrowed by the human to internal connections (2026-12-13), not measured. Hardware facts:
+[signals.md](../../hardware/stm32u585/ref/signals.md). External connections:
+[external-connections.md](external-connections.md).
 
 Models interact in two ways. A model answers the bus through its view ([views.md](../memory-access/views.md)); and a
-model produces a signal that other models consume: the RCC's clocks, a peripheral's interrupt line into the NVIC, an
-analog input of an ADC, later a pin between two chips. This concept is the second way, inside one chip, with the timed
-events of the models that consume signals: a model that consumes a clock wakes at an instant it computes from it. The
-core is a model like every other: it consumes its clock and produces and consumes signals as any model does
-([The core](#the-core)).
+model produces a signal that other models consume: the RCC's clocks, a peripheral's interrupt line into the NVIC, a
+timer's trigger into another timer. This concept is the second way, between the models of one chip, with the timed
+events of the models that consume signals: a model that consumes a clock wakes at an instant it computes from it. A
+signal has one of two value types, `Level` (interrupt lines, enables, resets, timer triggers) and `Clock`
+(`sim::time`'s anchored clock). The core is a model like every other: it consumes its clock and produces and consumes
+signals as any model does ([The core](#the-core)).
 
 ```text
- producer ──Signal<T>──► consumer
- a waveform known ahead   evaluates it at its own instants
- revised from an instant  wakes through the chip's agenda
+ producer's operation at t ──► its output's value changes ──► change: t, value before, value after
+                                                                   │ the chip's const connections
+                                                                   ▼
+                                          each consumer's reaction at t, with its target's View
 ```
 
 ## How the hardware carries a signal
@@ -31,38 +35,38 @@ core is a model like every other: it consumes its clock and produces and consume
   capture on hardware ([capture queue](../../hardware/capture-queue.md)).
 
 ## Signals
-- **`Signal<T>`**, for any value type `T`, is a waveform of `T` known ahead: the signal's future as far as its producer
-  knows it. A constant level, a periodic clock, a UART frame's edges, a replayed capture, and a ramp are waveforms.
-- **A revision** at instant t keeps the waveform before t and replaces it from t on; the consumers get it at t. The
-  past never changes, so nothing a consumer acted on is undone. A frame cut short by a TX disable is the old edges up to
-  t, then the new level.
-- **A consumer wakes** only when a waveform it consumes is revised, or when something of its own falls due on it. A
-  timer doesn't wake per edge of its clock: it computes its overflow's instant from the clock's waveform.
-- **What a wake on a revision costs is measured, not assumed.** `FAILED_APPROACHES.md` records +32.7 % on s3_timdma
-  for "waking a noted input's model for every change in an entry of its own"; its tag `[legacy]` says it belongs to
-  legacy's mechanism (an entry of legacy's instant machinery per change), which the rebuild doesn't have, so its number
-  doesn't carry over. Feature 5 measures a wake per revision, a direct call through the const wiring, against the
-  alternative its fix names (the revision only updates the consumer's state and its slot; the work runs when the slot
-  falls due) on the study's kernels, and the human decides on the numbers.
-- **A sample at instant t sees the value just before an edge at t**, as a flop samples the value from before its edge.
-  So the order in which models run at one instant changes no result, with no commit phase; a cascade through samples
-  takes a cycle per stage, as in hardware.
-- **Waveform forms are open:** a form is a type that implements the waveform trait of its value type (the value just
-  before t, the next change after t). Every conversion between instants, edges, and periods is a function of
-  `sim::time`, tested exhaustively, and no form or model computes one itself. Why: the reason legacy closed its forms
-  (R40.1, "all evaluation of time in one reviewed place") was the framework's own evaluation in generated code, which
-  the rebuild doesn't have; what remains of it is the time arithmetic, where legacy's clock bugs were.
+- **A signal is a value that changes at instants**, not a waveform known ahead. Its value types are `Level` and
+  `Clock`.
+- **A producer sets its output's value** during one of its operations: a bus callback, its own wake-up, or its
+  reaction to a change of an input. The operation's instant is the change's instant. A value equal to the current one
+  is no change, so a loop of models ends where nothing changes.
+- **The one event is a change:** its instant, the value before, and the value after. The framework delivers it at that
+  instant to each consumer's reaction, which gets its target's `View`, so that it can update its register bytes (the
+  human, 2026-12-13). A delivery allocates nothing.
+- **A consumer subscribes to events:** on change of an input (feature 4), and at edge n or every k edges of a clock it
+  consumes (feature 5, through the agenda, [Timed events](#timed-events-and-the-core)). A consumer wakes only for an
+  event it subscribed to, or for something of its own that falls due. A timer doesn't wake per edge of its clock: it
+  computes its overflow's instant from the clock's value.
+- **What a reaction per change costs is measured, not assumed.** `FAILED_APPROACHES.md` ("Waking a noted input's model
+  for every change") records +32.7 % on s3_timdma for waking a model for every change in an entry of its own; its tag
+  `[legacy]` says it belongs to legacy's mechanism (an entry of legacy's instant machinery per change), which the
+  rebuild doesn't have, so its number doesn't carry over. Feature 5 measures a reaction per change, a direct call
+  through the const wiring, against the alternative that entry names (the change only updates the consumer's state and
+  its slot; the work runs when the slot falls due) on the study's kernels, and the human decides on the numbers.
+- **A sample at instant t sees the value just before t**, as a flop samples the value from before its edge; a change
+  at t is seen from after t. So the order in which models run at one instant changes no result, with no commit phase;
+  a cascade through samples takes a cycle per stage, as in hardware.
+- **The time arithmetic is only in `sim::time`:** every conversion between instants, edges, and periods is a function
+  of `sim::time`, tested exhaustively, and no model computes one itself. Why: legacy's clock bugs were in time
+  arithmetic spread over its models (R40.1, "all evaluation of time in one reviewed place").
 - **A level signal is not a timeline of a model's state.** `FAILED_APPROACHES.md` ("Timeline forms for discrete
   state", R43) dropped `Step`, `Flag`, `Latch`, and `Delayed` for a model's discrete state: such state is fields. A
-  signal is the interface between two models, not a model's state; a level's usual waveform is a constant until its
-  next revision, which is a field with a change, as R43 asks.
-- **No frame-level signal type.** A replayed capture has only levels, so a receiver decodes edges in any case. Known
-  ahead, a frame's edges are decoded at once: at the start bit the receiver reads its sample points from the edge list
-  and schedules one wake-up, so the cost is per frame, not per edge.
+  signal is the interface between two models, not a model's state; a level is a value with a change, as R43 asks.
 
 ### Clocks
-- A clock's waveform is a rational period (an exact ratio of picoseconds) and an anchor (the instant of one edge).
-  On and off segments (gating) stay design: no kernel gates a clock's edges, so this milestone doesn't build them.
+- A clock's value is `sim::time`'s anchored clock (feature 3): a rational period (an exact ratio of picoseconds) and
+  an anchor (the instant of one edge). Its future edges are known ahead through its value; its edges are never events,
+  only a change of the clock is (a switch of source, a new divider, a new period).
 - Edge n falls exactly at anchor + n x period, and is at its instant: that value rounded up to a picosecond, once,
   the same on every host. Every comparison of an instant with an edge compares instants, on one integer time line: a
   sample at t sees the edges whose instants lie before t, the bench rule counts those at or before t, and a run ends
@@ -74,39 +78,25 @@ core is a model like every other: it consumes its clock and produces and consume
 - The constants of a conversion are computed once per change of the clock, not per conversion (legacy: a u128
   division per conversion).
 - This lifts the whole-picosecond limit of `sim::time::Clock` (48 MHz, 120 MHz; backlog `A-clock-definitions`).
+- Gating, a clock's edges stopped while its gate is off, is out of the milestone
+  ([external-connections.md](external-connections.md#gating)).
 
 ### Analog
-Design, not built in this milestone (the human, 2026-12-11): `sigbench`'s converter holds its input inside its model,
-as feature 2's C model does; when analog signals are built, this is their design.
-
-- An analog value is an integer voltage in microvolts. Its forms: constant, piecewise linear, and a sample table.
-  Why integers: every host computes the same ADC code; a float through libm may differ between hosts.
-- The consumer evaluates it at its own instants: an ADC at its sampling instant. Sample and hold, resolution, and the
-  conversion's length are the ADC's model.
-- Digital and analog on one pin is the pad's model (drive voltages, thresholds, hysteresis), with the board phase.
+Out of the milestone (the human, 2026-12-11 and 2026-12-13): `sigbench`'s converter holds its input inside its model.
+The design of analog signals is in [external-connections.md](external-connections.md#analog).
 
 ## Conversions
-Design, not built in this milestone (the human, 2026-12-11): here an output connects only to an input of its own value
-type, and a consumer that needs another form decodes its input itself, as `sigbench`'s UART receiver decodes its
-line's levels. When conversions are built, this is their design.
-
-`SignalDecoder<F, T>` is the one conversion mechanism. An output connects to an input when their value types are equal
-or a decoder from the output's to the input's exists; the wiring is const data, so the compiler checks it.
-- **Static:** a decoder the chip's wiring creates and configures once, which nothing changes later: UART frames to
-  levels, from the source alone; levels to analog, with the pad's voltages. The consumer sees only its own type.
-- **At run time:** a decoder the consumer owns, with its configuration and its decode state (the position in a
-  frame). The consumer reconfigures it through `&mut` when firmware writes its configuration (a USART's BRR); that call
-  is the instant from which the decoded signal is revised. A change needs no detection.
-- **Reusable:** a USART, an LPUART, and a logic analyser model each hold a UART decoder of the same type.
-- **The target type carries everything the consumer can observe:** a UART symbol carries its data, framing error,
-  noise, parity error, and break, so that a baud mismatch gives a framing error, never a clean frame.
+Out of the milestone (the human, 2026-12-11 and 2026-12-13): an output connects only to an input of its own value type.
+The design of `SignalDecoder` is in [external-connections.md](external-connections.md#conversions).
 
 ## Wiring
 - The connections are const data of the `Chip` type, as its targets are: every connection is known to the compiler,
   and nothing is wired at run time.
+- A connection joins an output to an input of the same value type; a connection of two value types doesn't compile.
 - A signal has one producer and any number of consumers.
 - Fan-in is a model: an OR model, or the consumer's logic over several inputs. Inside a chip, several sources reach one
-  line only through logic; wired nets (open drain, I2C) are a board's, later.
+  line only through logic; wired nets (open drain, I2C) are a board's
+  ([external-connections.md](external-connections.md#boards-and-wired-nets)).
 - A route firmware selects (the EXTI's line mux, a GPIO's alternate function, an ADC's channel) is a model's own mux,
   not a change of the wiring.
 
@@ -114,18 +104,21 @@ or a decoder from the output's to the input's exists; the wiring is const data, 
 ```text
  agenda: one slot per model ──min──► the core's run ends at the head ──► the due models wake, at their instant
                     ▲                                                            │
-                    └──── a model callback during the run moved a slot ◄─────────┘ revisions, new instants
+                    └──── a model callback during the run moved a slot ◄─────────┘ changes, new instants
 ```
 - **The agenda:** one per chip, one slot per model, holding the model's next wake-up instant. The model merges its own
   timers and handles everything due when it wakes (legacy: the order of a model's own timers then doesn't matter). Its
   shape is const, from a list of the chip's models that the `Chip` type gains beside `TARGETS`; its slots are run-time
   state. No allocation and no scan per run.
+- **Timed filters:** a consumer of a clock subscribes at edge n, or every k edges, of that clock. The framework computes
+  the edge's instant from the clock's value through `sim::time` and holds it in the consumer's slot; a change of the
+  clock recomputes it. Feature 5's note names how a filter counts its edges across a change of its clock.
 - **Where it lives:** beside the chip's state, so that a callback reaches it through the handle the bus passes with an
   access, as it passes the `View`. Feature 5's note names the `Chip` item, the handle, and the structure that keeps the
   minimum (a scan over the slots against a tournament tree over them) with its measured cost per update, the move to a
   later instant included (`FAILED_APPROACHES.md`: a scan per deadline cost +2.9 k host instructions per interrupt).
 - **The run:** the core's budget ends at the agenda's head; the due models wake between runs, at their exact instant.
-- **During a run:** only an access that runs a model's callback can move a slot or revise a signal, since plain bytes
+- **During a run:** only an access that runs a model's callback can move a slot or change a signal, since plain bytes
   run no model code. So the check whether the run's end moved earlier sits on that path alone, and the run then ends at
   the instruction boundary the new end gives (backlog `A-access-reports-change`).
 - **Leaving a block in the middle** has no mechanism yet: the exit for changed code patches code, which the exceptions
@@ -133,8 +126,8 @@ or a decoder from the output's to the input's exists; the wiring is const data, 
   exit can't be reused (backlog `A-access-reports-change`). Every access of `membench-registers` runs a callback, so the
   2 % target rests on this check's cost. Feature 5 spikes the mechanism before its note, measures it on
   `membench-registers`, names the exit it reuses or adds, and the check compiles out for a chip with no slot.
-- **Order at one instant:** the core's access at instant t comes before the models due at t, which a sample before the
-  edge makes consistent: a model's change at t is seen from after t (`FAILED_APPROACHES.md`: a step visible at its own
+- **Order at one instant:** the core's access at instant t comes before the models due at t, which a sample before t
+  makes consistent: a model's change at t is seen from after t (`FAILED_APPROACHES.md`: a step visible at its own
   instant made the run loop spin). A callback that reaches a model first brings the model up to the access's instant,
   handling everything due before it: a run overshoots its end by its last instruction, and an `LDM` or `STM` makes
   several accesses after a callback moved the head (`FAILED_APPROACHES.md`, "Catch-up from the due instant"). Feature 5
@@ -142,9 +135,9 @@ or a decoder from the output's to the input's exists; the wiring is const data, 
 
 ## The core
 The core is a model like every other: a producer and a consumer of signals, with an agenda slot.
-- It consumes its clock as a `Signal<Clock>`: a revision during a run ends the run at the next instruction boundary,
-  through the same check as any callback (the exceptions milestone: an access that changes the clock ends the run). Its
-  time is a count of edges of its anchored clock, not cycles at one constant clock.
+- It consumes its clock as a `Clock` signal: a change of it during a run ends the run at the next instruction
+  boundary, through the same check as any callback (the exceptions milestone: an access that changes the clock ends
+  the run). Its time is a count of edges of its anchored clock, not cycles at one constant clock.
 - Its run's `Budget` carries the core's clock numbered from the run's first cycle, with no start of its own, so
   that an access's instant is the clock's edge of its cycle, rounded up once (feature 3; changes of the run interface
   agreed by the human, 2026-12-09 and 2026-12-10).
@@ -152,11 +145,11 @@ The core is a model like every other: a producer and a consumer of signals, with
 - **Interrupt lines are inputs of the core model.** Its interrupt controller (the NVIC on its PPB) is part of the core
   model, called synchronously, never a model of its own joined to the core by signals: the core's exception sequences
   (return, deactivation, the tail-chain check, late arrival, escalation) read and change the controller's state several
-  times within one step, which a signal seen after its edge can't serve (`FAILED_APPROACHES.md`, "Splitting the core's
-  exception state into peripherals"). So the framework adds nothing for interrupts beyond connections: a revision of a
-  core input ends a run at the next instruction boundary and wakes a sleeping core; how the core latches a line,
+  times within one step, which a signal seen after its change can't serve (`FAILED_APPROACHES.md`, "Splitting the
+  core's exception state into peripherals"). So the framework adds nothing for interrupts beyond connections: a change
+  of a core input ends a run at the next instruction boundary and wakes a sleeping core; how the core latches a line,
   prioritizes, and preempts is the core model's (backlog `A-nvic-scb-systick`).
-- **The event input** (Armv8-M's RXEV, which the EXTI drives on the U585) is a core input as well: a revision sets the
+- **The event input** (Armv8-M's RXEV, which the EXTI drives on the U585) is a core input as well: a change sets the
   event register and wakes a `WFE`, with no interrupt controller. It isn't built in this milestone: the study found
   no firmware that sleeps on it without an interrupt ([signal-report.md](signal-report.md#the-event-input)); it comes
   with `A-nvic-scb-systick`, as do interrupt lines as core inputs and a sleeping core's wake.
@@ -164,46 +157,55 @@ The core is a model like every other: a producer and a consumer of signals, with
   5's note names its owner.
 
 ## Host and tests
-- Host code and tests drive a signal only between runs, as a revision at the current instant, and read any waveform and
-  the agenda's head at any time.
-- A trace of a signal's revisions is a later debugging feature that costs nothing while off.
+- Host code and tests set a signal's value only between runs, as a change at the current instant, and read any
+  signal's value and the agenda's head at any time.
+- A trace of a signal's changes is a later debugging feature that costs nothing while off.
 
 ## Cost
 - What takes no part costs nothing: the 59 benchmarks use no signal and stay within 2 %.
-- A revision costs per consumer; a wake-up costs per due model; the check on the callback path costs per callback. The
+- A change costs per consumer; a wake-up costs per due model; the check on the callback path costs per callback. The
   benchmarks of the [milestone](README.md#benchmarks) measure each in host instructions.
 
 ## Out of scope
-Boards, pins between chips, wired nets and their resolution; the pad's analog model; a frame-level shortcut beside the
-edges, until a profile asks for it; the trace of revisions; any STM32U585 or Cortex-M model (the NVIC, SysTick, the
+External connections, to a later milestone (backlog `A-external-connections`, design in
+[external-connections.md](external-connections.md)): pins, lines between chips, UART TX and RX, edge lists published
+ahead, revisions, decoders (`SignalDecoder`), analog signals, and gating. Also out: boards, wired nets and their
+resolution; the pad's analog model; the trace of changes; any STM32U585 or Cortex-M model (the NVIC, SysTick, the
 RCC, a timer, a USART, an ADC).
 
 ## Decisions
 The human's, 2026-12-09, in the interview:
 - The mechanism only, generic over the value type and proven on bench models. Why: no real peripheral exists yet.
+  Since 2026-12-13, two value types, `Level` and `Clock`.
 - A connection is a waveform known ahead, revised from an instant. Why: a consumer wakes only for a change or for its
-  own due instant, not per edge or per clock cycle.
+  own due instant, not per edge or per clock cycle. Replaced (2026-12-13) by a value that changes at instants, with
+  the change as the one event; the waveform's design moved to
+  [external-connections.md](external-connections.md#waveforms-known-ahead).
 - Latency is the producer's and the consumer's; the wire adds none. Why: so the hardware does it, and every stated
   delay of RM0456 sits there.
 - A sample at an edge's instant sees the value before it. Why: as a flop; no order among models at one instant.
 - `SignalDecoder<F, T>` is the one conversion, static in the wiring or owned by the consumer. Why: one mechanism; a
   run-time decoder keeps its configuration and decode state, and its reconfiguration is the revision's instant. Not
   built in this milestone (2026-12-11). Why: a smaller first milestone; a consumer decodes its input itself meanwhile.
-- No frame-level signal type. Why: a replayed capture has only levels.
+  Moved out of the milestone with the external connections (2026-12-13).
+- No frame-level signal type. Why: a replayed capture has only levels. Moved out of the milestone with the external
+  connections (2026-12-13).
 - Analog values are integer microvolts. Why: every host gives the same result. Not built in this milestone
-  (2026-12-11). Why: a smaller first milestone; K4's converter holds its input itself.
+  (2026-12-11). Why: a smaller first milestone; K4's converter holds its input itself. Moved out of the milestone with
+  the external connections (2026-12-13).
 - Clocks have a rational period and an anchor. Why: exact derived clocks that keep their source's phase.
 - An edge is at its instant, its exact value rounded up, and every comparison is between instants (2026-12-11,
   feature 3, in place of 2026-12-10's exact comparisons). Why: one integer time line, whose functions agree with each
   other; nothing scheduled on an edge happens before it has fallen, and the error is under a picosecond.
 - Gating stays design in this milestone (2026-12-10, feature 3). Why: no kernel gates a clock's edges; a timer whose
-  clock-enable bit is clear keeps counting.
-- Waveform forms are open; the time arithmetic is only in `sim::time`. Why: R40.1's reason that remains.
+  clock-enable bit is clear keeps counting. Moved out of the milestone with the external connections (2026-12-13).
+- Waveform forms are open; the time arithmetic is only in `sim::time`. Why: R40.1's reason that remains. Replaced
+  (2026-12-13): a signal has no forms, only a value; the time arithmetic stays only in `sim::time`.
 - The wiring is const data of the `Chip`; one producer per signal; fan-in is a model. Why: as the targets; a chip
   combines sources only through logic.
 - One agenda per chip, one slot per model; the run ends at its head; only a callback can move it during a run. Why: no
   allocation, no scan, and no check on plain accesses.
-- Host code drives signals between runs and observes them at any time.
+- Host code drives signals between runs and observes them at any time. Since 2026-12-13, it sets a value, as a change.
 - The timed events are part of this concept. Why: signals are their main source.
 
 The human's, 2026-12-09, from the milestone read:
@@ -215,4 +217,24 @@ The human's, 2026-12-09, from the milestone read:
 - `Budget`'s start is an edge of the anchored clock; since 2026-12-10, the clock numbered from the run's first cycle,
   no `start`. Why: a rational period rounds once, from the anchor.
 - Only the forms and decoders the agreed kernels use are built; the rest stays design. Why: no mechanism without a
-  user in the milestone.
+  user in the milestone. Replaced (2026-12-13) by the narrowing to internal connections, which builds no forms and no
+  decoders.
+
+The human's, 2026-12-13:
+- Internal connections only: signals between the models of one chip, of two value types, `Level` (interrupt lines,
+  enables, resets, timer triggers) and `Clock` (`sim::time`'s anchored clock). External connections (pins, lines
+  between chips, UART TX and RX), edge lists published ahead, revisions, decoders, analog signals, and gating go to a
+  later milestone (`A-external-connections`), their design kept in
+  [external-connections.md](external-connections.md). Why: external connections, a UART line
+  among them, are a concern of their own, handled separately; a smaller milestone keeps the chip's own lines and clocks.
+- A signal is a value that changes at instants. A producer sets its output's value during one of its operations; the
+  one event is a change, with its instant, the value before, and the value after. Why: for levels and clocks a change
+  event says all a revision would; revisions only served lines published ahead, which are external.
+- The framework delivers a change at its instant to each consumer's reaction, which gets its target's `View`. Why: a
+  consumer updates its register bytes, which firmware reads without a callback.
+- The chip's connections are const data, type-checked, and a delivery allocates nothing. Why: every connection is
+  known to the compiler; the coding guidelines' "No allocation on a hot path", and changes run inside callbacks.
+- A clock's future edges are known ahead through its value; its edges are never events, only a change of the clock is.
+  Why: a consumer computes its instants from the value, so a clock costs nothing per edge.
+- Consumers subscribe to events: on change (feature 4), and at edge n or every k edges of a clock (feature 5, through
+  the agenda). Why: a consumer wakes only for what it asked for.
