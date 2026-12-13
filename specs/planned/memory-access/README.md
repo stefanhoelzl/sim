@@ -1,7 +1,8 @@
 # Milestone: memory access, one path for load, store, and fetch
 
-Status: done, features 1 to 18, merged into `main` (the human, 2026-12-08): rebased onto main b754bebb8, the gate passing
-at b547b9de7. `./x bench-reference`'s gated measurement and the reference numbers follow on their own branch. Builds on
+Status: done. Features 1 to 18 merged into `main` (the human, 2026-12-08); features 19 and 20, `./x memcheck`,
+`./x bench-reference` under gates, and the exceptions milestone rebased onto main 1a83a802c with `./x gate --full`
+passing; the reference numbers measured on it (2026-12-13); the merge into `main` waits for the human. Builds on
 [handler-tier](../handler-tier/README.md) and [vectors-and-speed](../vectors-and-speed/README.md). Concept:
 [concept.md](concept.md).
 
