@@ -1,15 +1,15 @@
 /* The bench blocks of sigbench as one C model without dependencies, which QEMU's device (qemu-bench-peripherals.c) and
- * Renode's peripheral (BenchPeripherals.cs, through the library libbench_peripherals.so) share: four timers, two
- * UARTs wired to each other, a converter, a key matrix, and a clock block, in one window of SP_SIZE bytes at SP_BASE
- * (specs/planned/connections/sigbench-competitors.md; the behavior: its "Behavior the models share").
+ * Renode's peripheral (BenchPeripherals.cs, through the library libbench_peripherals.so) share: four timers, a
+ * converter, and a clock block, in one window of SP_SIZE bytes at SP_BASE, with no block at +0x4000, +0x5000, and
+ * +0x7000 (specs/planned/connections/sigbench-competitors.md; the behavior: its "Behavior the models share").
  *
  * The model's time is the instant of each access, which the adapter passes in: bench-clock cycles since reset, the
  * bench clock 160 MHz. Each access first brings the model up to its instant, then acts; the model computes every
- * counter, flag, capture, and received byte from the instant and its own state. No function reads a simulator's clock,
- * and none schedules an event.
+ * counter, flag, capture, and code from the instant and its own state. No function reads a simulator's clock, and none
+ * schedules an event.
  *
  * An offset is a word's offset from SP_BASE. sp_read and sp_write return 0; SP_UNMAPPED for an offset that isn't a
- * word's or lies outside the nine blocks; SP_TIME for an instant before the previous access's. Either is a bus error
+ * word's or lies outside the six blocks; SP_TIME for an instant before the previous access's. Either is a bus error
  * for the caller, and neither changes the state. An offset inside a block that names no register reads 0 and ignores
  * a write. */
 #ifndef SIG_PERIPHERALS_H
@@ -23,15 +23,13 @@
 #define SP_TIME 2
 
 /* The kinds of event sp_events counts (sigbench-competitors.md, "Events"): a timer's update (not a forced one), a
- * match, a capture into a timer's FIFO, a frame a UART received (N the receiving UART), a code into the converter's
- * ring, a switch of the clock block. */
+ * match, a capture into a timer's FIFO, a code into the converter's ring, a switch of the clock block. */
 #define SP_WRAP(n) (n)
 #define SP_MATCH(n) (4 + (n))
 #define SP_CAPTURE(n) (8 + (n))
-#define SP_BYTE(n) (12 + (n))
-#define SP_CODE 14
-#define SP_SWITCH 15
-#define SP_KINDS 16
+#define SP_CODE 12
+#define SP_SWITCH 13
+#define SP_KINDS 14
 
 struct sp;
 

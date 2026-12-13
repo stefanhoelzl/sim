@@ -1,10 +1,10 @@
 /* The sig C model's test (specs/planned/connections/sigbench-competitors.md, "Tool tests"): the note's hand-worked
- * cases, each from reset, against sp_create, sp_read, and sp_write, and sp_events after the wrap, the chain, and the
- * byte. A wrong rule in the C model would pass both competitors alike, since QEMU and Renode both call it.
+ * cases, each from reset, against sp_create, sp_read, and sp_write, and sp_events after the wrap and the chain. A
+ * wrong rule in the C model would pass both competitors alike, since QEMU and Renode both call it.
  *
  * The register offsets are the note's, written here and not taken from bench/firmware/sigbench/sig_regs.h. Each access
  * is {kind, instant, offset, value, checked, expected}: `R` reads and, where checked, expects the value; `W` writes;
- * `X` reads and `Y` writes an offset outside the nine blocks, which must return SP_UNMAPPED; `T` reads at an instant
+ * `X` reads and `Y` writes an offset outside the six blocks, which must return SP_UNMAPPED; `T` reads at an instant
  * before the previous access's, which must return SP_TIME. Prints one line per wrong access and exits 1 when any was
  * wrong. */
 #include <stdint.h>
@@ -14,17 +14,12 @@
 #include "sig_peripherals.h"
 
 enum {
-    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, UART0 = 0x4000, UART1 = 0x5000, ADC = 0x6000,
-    MX = 0x7000, CLK = 0x8000,
+    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x6000, CLK = 0x8000,
     /* a timer */
     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
     BURST = 0x24, TABLE = 0x40,
-    /* a UART (SR as a timer's) */
-    CR = 0x00, BRR = 0x04, TDR = 0x08, RDR = 0x0C, RXCNT = 0x14, TXCNT = 0x18,
     /* the converter (CTRL and SR as a timer's) */
     START = 0x04, DR = 0x08, COUNT = 0x0C, LVL = 0x14,
-    /* the matrix (CTRL as a timer's) */
-    ROW = 0x04, COL = 0x08, SCANS = 0x0C,
     /* the clock block */
     SRC = 0x00, DIV = 0x04, CSR = 0x08, ENR = 0x0C,
 };
@@ -89,7 +84,7 @@ static void done(struct sp *sp) { free(sp); }
 
 int main(void) {
     struct sp *sp;
-    /* reset: every register 0, but each timer's ARR 0xFFFF_FFFF, each UART's SR 3, and CLK.ENR 0xF */
+    /* reset: every register 0, but each timer's ARR 0xFFFF_FFFF and CLK.ENR 0xF */
     done(run("reset", (const struct access[]){
         RE(0, TIM0 + CTRL, 0), RE(0, TIM0 + PSC, 0), RE(0, TIM0 + ARR, 0xFFFFFFFFu), RE(0, TIM0 + CNT, 0),
         RE(0, TIM0 + SR, 0), RE(0, TIM0 + EGR, 0), RE(0, TIM0 + CCR, 0), RE(0, TIM0 + CAPT, 0), RE(0, TIM0 + CAPN, 0),
@@ -97,13 +92,8 @@ int main(void) {
         RE(0, TIM1 + ARR, 0xFFFFFFFFu), RE(0, TIM1 + CNT, 0), RE(0, TIM1 + SR, 0),
         RE(0, TIM2 + ARR, 0xFFFFFFFFu), RE(0, TIM2 + CTRL, 0), RE(0, TIM2 + CAPN, 0),
         RE(0, TIM3 + ARR, 0xFFFFFFFFu), RE(0, TIM3 + CCR, 0), RE(0, TIM3 + TABLE + 0x20, 0),
-        RE(0, UART0 + CR, 0), RE(0, UART0 + BRR, 0), RE(0, UART0 + TDR, 0), RE(0, UART0 + RDR, 0), RE(0, UART0 + SR, 3),
-        RE(0, UART0 + RXCNT, 0), RE(0, UART0 + TXCNT, 0),
-        RE(0, UART1 + CR, 0), RE(0, UART1 + BRR, 0), RE(0, UART1 + TDR, 0), RE(0, UART1 + RDR, 0), RE(0, UART1 + SR, 3),
-        RE(0, UART1 + RXCNT, 0), RE(0, UART1 + TXCNT, 0),
         RE(0, ADC + CTRL, 0), RE(0, ADC + START, 0), RE(0, ADC + DR, 0), RE(0, ADC + COUNT, 0), RE(0, ADC + SR, 0),
         RE(0, ADC + LVL, 0),
-        RE(0, MX + CTRL, 0), RE(0, MX + ROW, 0), RE(0, MX + COL, 0), RE(0, MX + SCANS, 0),
         RE(0, CLK + SRC, 0), RE(0, CLK + DIV, 0), RE(0, CLK + CSR, 0), RE(0, CLK + ENR, 0xF), END}));
     sp = run("a wrap", (const struct access[]){
         W(0, TIM0 + ARR, 99), W(0, TIM0 + CTRL, 1), RE(99, TIM0 + CNT, 99), RE(100, TIM0 + CNT, 0),
@@ -147,23 +137,6 @@ int main(void) {
     check("the chain", sp, "TIM2's captures", SP_CAPTURE(2), 4);
     check("the chain", sp, "TIM2's wraps", SP_WRAP(2), 0);
     done(sp);
-    sp = run("a byte at a matching baud", (const struct access[]){
-        W(0, UART0 + BRR, 1389), W(0, UART1 + BRR, 1389), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(1000, UART0 + TDR, 0x55), RE(14194, UART1 + RXCNT, 0), RE(14195, UART1 + RXCNT, 1),
-        RE(14195, UART1 + RDR, 0x55), RE(27390, UART1 + SR, 3), RE(27391, UART1 + SR, 7), END});
-    check("a byte at a matching baud", sp, "UART1's bytes", SP_BYTE(1), 1);
-    check("a byte at a matching baud", sp, "UART0's bytes", SP_BYTE(0), 0);
-    done(sp);
-    done(run("a byte at a faster receiver", (const struct access[]){
-        W(0, UART0 + BRR, 1389), W(0, UART1 + BRR, 320), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(1000, UART0 + TDR, 0x00), RE(4039, UART1 + RXCNT, 0), RE(4040, UART1 + RXCNT, 1),
-        RE(4040, UART1 + RDR, 0x100), RE(16700, UART1 + SR, 3), RE(16701, UART1 + SR, 7), END}));
-    done(run("a full receive FIFO", (const struct access[]){
-        W(0, UART0 + BRR, 16), W(0, UART1 + BRR, 16), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), RE(2712, UART1 + SR, 0x103), RE(2712, UART1 + RXCNT, 16), END}));
     done(run("triggered codes", (const struct access[]){
         W(0, ADC + CTRL, 3), W(0, TIM0 + ARR, 7999), W(0, TIM0 + CTRL, 1), RE(11720, ADC + COUNT, 0),
         RE(19721, ADC + COUNT, 2), RE(19721, ADC + DR, 3), RE(19721, ADC + DR, 6), END}));
@@ -174,9 +147,6 @@ int main(void) {
     done(sp);
     done(run("a held level", (const struct access[]){
         W(0, ADC + LVL, 1650000), W(0, ADC + CTRL, 9), W(0, ADC + START, 1), RE(3721, ADC + DR, 2048), END}));
-    done(run("the matrix", (const struct access[]){
-        W(0, MX + CTRL, 1), W(0, TIM3 + ARR, 99), W(0, TIM3 + CTRL, 1), W(0, MX + ROW, 1), RE(199, MX + COL, 0),
-        RE(200, MX + COL, 8), RE(400, MX + COL, 0), RE(400, MX + SCANS, 4), END}));
     /* 30 ticks at 48 MHz up to the switch at 100, 75 at 120 MHz after */
     sp = run("a switch", (const struct access[]){
         W(0, TIM0 + CTRL, 7), W(0, TIM3 + ARR, 99), W(0, TIM3 + CTRL, 1), W(50, CLK + SRC, 1), RE(99, CLK + CSR, 0),
@@ -191,23 +161,10 @@ int main(void) {
     done(run("a divider", (const struct access[]){
         W(0, TIM0 + CTRL, 7), W(0, TIM3 + ARR, 99), W(0, TIM3 + CTRL, 1), W(0, CLK + DIV, 1), RE(100, CLK + CSR, 1),
         RE(200, TIM0 + CNT, 45), END}));
-    /* a parity error: 0x00 without parity into a receiver with it, whose parity sample, 1 of the stop bit, differs;
-     * the stop sample at 1000 + floor(1389 x 21 / 2) is the idle line's 1 */
-    done(run("a parity error", (const struct access[]){
-        W(0, UART0 + BRR, 1389), W(0, UART1 + BRR, 1389), W(0, UART0 + CR, 1), W(0, UART1 + CR, 3),
-        W(1000, UART0 + TDR, 0x00), RE(15583, UART1 + RXCNT, 0), RE(15584, UART1 + RXCNT, 1),
-        RE(15584, UART1 + RDR, 0x200), END}));
     /* an edge of TIM0's output every 5 cycles from 0 into TIM1's FIFO: the 33rd, at 160, finds it full */
     done(run("a full capture FIFO", (const struct access[]){
         W(0, TIM1 + CTRL, 0x21), W(0, TIM0 + ARR, 9), W(0, TIM0 + CCR, 5), W(0, TIM0 + CTRL, 1),
         RE(155, TIM1 + SR, 0), RE(155, TIM1 + CAPN, 32), RE(160, TIM1 + SR, 0x100), RE(160, TIM1 + CAPN, 32), END}));
-    done(run("a full transmit FIFO", (const struct access[]){
-        W(0, UART0 + BRR, 16), W(0, UART0 + CR, 1),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0),
-        W(0, UART0 + TDR, 0), W(0, UART0 + TDR, 0), RE(0, UART0 + SR, 0), W(0, UART0 + TDR, 0),
-        RE(0, UART0 + SR, 0x100), RE(0, UART0 + TXCNT, 16), END}));
     done(run("a start during a conversion", (const struct access[]){
         W(0, ADC + CTRL, 1), W(0, ADC + START, 1), W(100, ADC + START, 1), RE(100, ADC + SR, 0x100),
         RE(3721, ADC + SR, 1), RE(3721, ADC + COUNT, 1), END}));
@@ -231,29 +188,18 @@ int main(void) {
     done(run("a bus timer's update under SWF", (const struct access[]){
         W(0, TIM0 + ARR, 29), W(0, TIM0 + CTRL, 7), W(0, TIM3 + ARR, 49), W(0, TIM3 + CTRL, 1), W(0, CLK + DIV, 0),
         RE(100, CLK + CSR, 0x101), END}));
-    /* the start sample at 1 050 sees the line high again */
-    done(run("a start sample of 1", (const struct access[]){
-        W(0, UART0 + BRR, 16), W(0, UART1 + BRR, 100), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(1000, UART0 + TDR, 0xFF), RE(3000, UART1 + RXCNT, 0), END}));
-    done(run("BRR below 16", (const struct access[]){
-        W(0, UART0 + BRR, 1), W(0, UART1 + BRR, 1), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(0, UART0 + TDR, 0x55), RE(151, UART1 + RXCNT, 0), RE(152, UART1 + RXCNT, 1), RE(152, UART1 + RDR, 0x55),
-        END}));
-    done(run("writes during a frame", (const struct access[]){
-        W(0, UART0 + BRR, 16), W(0, UART1 + BRR, 16), W(0, UART0 + CR, 1), W(0, UART1 + CR, 1),
-        W(0, UART0 + TDR, 0x00), W(10, UART0 + BRR, 1000), W(10, UART0 + CR, 3), W(10, UART1 + BRR, 1000),
-        RE(152, UART1 + RXCNT, 1), RE(152, UART1 + RDR, 0), RE(160, UART0 + SR, 3), RE(5000, UART1 + RXCNT, 0), END}));
     done(run("no trigger at a forced update", (const struct access[]){
         W(0, TIM1 + CTRL, 9), W(0, TIM0 + CTRL, 1), W(50, TIM0 + EGR, 1), RE(60, TIM1 + CNT, 0), END}));
-    /* scan 2 at 600 after the restart */
-    done(run("the matrix again", (const struct access[]){
-        W(0, MX + CTRL, 1), W(0, TIM3 + ARR, 99), W(0, TIM3 + CTRL, 1), W(0, MX + ROW, 1), RE(400, MX + SCANS, 4),
-        W(450, MX + CTRL, 0), W(450, MX + CTRL, 1), RE(450, MX + SCANS, 0), RE(600, MX + COL, 8), END}));
     /* the window's end, an unaligned offset, and offsets naming no register, none refused but outside the blocks */
     done(run("faults and offsets with no register", (const struct access[]){
-        X(0, 0x9000), Y(0, 0x9000, 1), X(0, TIM0 + CNT + 2), Y(0, UART0 + TDR + 1, 1), X(0, 0xFFFFFFFCu),
+        X(0, 0x9000), Y(0, 0x9000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
         RE(0, TIM0 + 0x28, 0), W(0, TIM0 + 0x28, 5), RE(0, TIM0 + 0x28, 0), RE(0, CLK + 0xFFC, 0),
-        W(0, CLK + 0xFFC, 1), RE(0, UART0 + 0x1C, 0), END}));
+        W(0, CLK + 0xFFC, 1), END}));
+    /* the blocks of the two UARTs (+0x4000, +0x5000) and the matrix (+0x7000), which feature 2b removed: outside the
+     * blocks, as the window's end */
+    done(run("the removed blocks", (const struct access[]){
+        X(0, 0x4000), Y(0, 0x4008, 0x55), X(0, 0x5010), Y(0, 0x5000, 1), X(0, 0x7008), Y(0, 0x7000, 1),
+        X(0, 0x7FFC), END}));
     /* sp_reset: the state back at reset in place, its time 0 again */
     sp = sp_create();
     uint32_t v = 0;

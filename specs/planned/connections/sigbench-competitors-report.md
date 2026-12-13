@@ -2,7 +2,7 @@
 
 Status: the author's report of [feature 2](sigbench-competitors.md). It holds the verdicts, the repeatability, the
 once-checks, the mix's shares, the windows, and the check of the existing ELFs' bytes. The scratch scripts that
-produced the numbers aren't committed.
+produced the numbers aren't committed. [Feature 2b](#feature-2b), the cut to internal connections, adds its own.
 
 ## Summary
 - **Both competitors agree.** The seven `sigbench` ELFs of the competitor build print the same lines, with `r0` 1, on
@@ -109,3 +109,71 @@ and `./x tools`:
 - **Plain QEMU:** `sigbench-periodic` of the competitor build stops at its first access to sigbench's window, after its
   start trigger: `stops 1f, not 120`, `r0` 0, no output.
 - Renode's peripheral and the C model are unchanged, so Renode's runs above stand.
+
+## Feature 2b
+The human's cut (2026-12-13, [Decisions](sigbench-competitors.md#decisions)): `sigbench` keeps the kernels whose
+signals are internal to a chip. K3 `serial` is gone; K5 keeps its timer chain without the key matrix; the C model
+loses its two UARTs and its matrix, whose offsets now answer a bus error, and the other blocks keep theirs, so the
+window stays `0x9000` bytes. The numbers below were taken as feature 2's
+([How the numbers were taken](#how-the-numbers-were-taken)), on the finished tree, after `./x tools`; the scratch
+directory was `target/scratch/sigbench-2b`.
+
+### The verdicts
+| ELF | Line | QEMU `-icount` | Renode | `shift=1` |
+|---|---|---|---|---|
+| `sigbench-periodic` | `checksum: 0x5b73e406`, unchanged | 5 of 5 | 5 of 5 | pass |
+| `sigbench-deadline` | `checksum: 0xfdeea914`, unchanged | 5 of 5 | 5 of 5 | pass |
+| `sigbench-sampling` | `checksum: 0x954d63ae`, unchanged | 5 of 5 | 5 of 5 | pass |
+| `sigbench-chain` | `checksum: 0xd71a4727`, new | 5 of 5 | 5 of 5 | pass |
+| `sigbench-clocks` | `checksum: 0xd0e4e886`, unchanged | 5 of 5 | 5 of 5 | pass |
+| `sigbench` | the five lines above, in that order | 5 of 5 | 5 of 5 | pass |
+
+Every run printed `r0` 1, and each run's output was byte-identical to the others of its ELF on both competitors. K5's
+line and the mix's came from QEMU `-icount` and Renode printed the same.
+
+### The mix's shares
+Per call, on each kernel's own ELF of 10 calls with the debug build on QEMU `-icount`; every count equals the
+estimate of the kernels' README.
+
+| Kernel | Events per call | Guest time per call | Repeats in the mix | Events in the mix | Share | Report's | Difference |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| K1 `periodic` | 9 wraps | 18.0 ms | 144 | 1 296 | 21.33 % | 21.43 % | -0.11 |
+| K2 `deadline` | 21 matches (15 of TIM0, 6 of TIM3) | 5.0 ms | 140 | 2 940 | 48.38 % | 48.36 % | +0.02 |
+| K4 `sampling` | 117 codes | 19.4 ms | 7 | 819 | 13.48 % | 13.60 % | -0.12 |
+| K5 `chain` | 96 captures | 6.3 ms | 4 | 384 | 6.32 % | 6.16 % | +0.16 |
+| K6 `clocks` | 4 switches, 21 wraps of TIM0, 4 of TIM3 | 21.0 ms | 22 | 638 | 10.50 % | 10.45 % | +0.05 |
+| the mix | | 3.92 s per sequence | | 6 077 | | | |
+
+The mix's debug build printed 627.2 M bench cycles at the end of its window, and its totals per kind agree with the
+counts: 819 codes, 384 captures of TIM2, 88 switches.
+
+### The windows
+Seconds, 5 runs each in a row, on a machine running other work (a load of about 14 on 16 threads); the median in
+bold. The guest time is the competitor build's: K5 now runs 4 calls per unit (`build.SIGBENCH`), so 160 calls of
+6.3 ms.
+
+| ELF | Guest time | QEMU `-icount` | Renode |
+|---|---:|---|---|
+| `sigbench-periodic` | 0.72 s | 3.36 3.53 3.31 3.51 3.39, **3.39** | 13.09 13.45 12.59 13.30 13.15, **13.15** |
+| `sigbench-deadline` | 1.00 s | 3.57 3.50 3.23 4.19 3.85, **3.57** | 10.19 12.77 15.04 13.06 12.87, **12.87** |
+| `sigbench-sampling` | 0.78 s | 6.03 5.63 5.53 5.57 5.57, **5.57** | 18.72 17.51 20.70 19.10 19.17, **19.10** |
+| `sigbench-chain` | 1.00 s | 7.85 8.03 7.89 9.05 9.23, **8.03** | 25.38 25.34 26.31 27.52 26.16, **26.16** |
+| `sigbench-clocks` | 0.84 s | 4.37 6.41 5.89 6.10 5.88, **5.89** | 20.22 20.95 21.72 21.49 21.28, **21.28** |
+| `sigbench` | 3.92 s | 17.99 14.12 20.32 16.66 19.66, **17.99** | 68.86 68.89 72.22 73.77 67.58, **68.89** |
+
+Every run is far under the 600 s of `core.RUN_TIMEOUT`.
+
+### The existing ELFs
+`common.elf_hash` of every ELF of the five builds before (2a4caf5f9) and after (the finished tree): every ELF but
+`sigbench-chain` and `sigbench` keeps its hash, the kernels K1, K2, K4, and K6 included; `sigbench-serial` is gone.
+`bench/firmware/membench/expected.txt` and `bench/firmware/irqbench/expected.txt` are unchanged.
+
+### The tests removed with their blocks
+From `tools/bench/peripherals/test_sig_peripherals.c`, feature 2's: the cases "a byte at a matching baud" (with its
+`sp_events` checks of the bytes), "a byte at a faster receiver", "a full receive FIFO", "a parity error", "a full
+transmit FIFO", "a start sample of 1", "`BRR` below 16", "writes during a frame", "the matrix", and "the matrix
+again"; the UARTs' and the matrix's reads of "reset"; and the UART accesses of "faults and offsets with no register".
+A new case, "the removed blocks", checks their offsets answer `SP_UNMAPPED`. From
+`tools/bench/test_sig_peripherals.py`, the edge list's subtest of the tree's key (the test renamed
+`test_the_sig_device_and_model_key_the_tree_and_the_library`); from `tools/bench/test_membench.py`, `serial` of
+`SigbenchTest.KERNELS`.

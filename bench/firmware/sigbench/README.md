@@ -1,7 +1,9 @@
 # sigbench
 
-The firmware of `sigbench`, the connections milestone's benchmark: six kernels, K1 `periodic` to K6 `clocks`, each the
-polled form of signal patterns of open firmware, and their mix. The kernels come from the report's patterns and
+The firmware of `sigbench`, the connections milestone's benchmark: five kernels, K1 `periodic`, K2 `deadline`,
+K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware whose signals are
+internal to a chip, and their mix. K3 `serial` and K5's key matrix left with the external connections (the human's
+cut, 2026-12-13, [Feature 2b](#feature-2b)). The kernels come from the report's patterns and
 kernels ([signal-report.md](../../../specs/planned/connections/signal-report.md#benchmarks-and-kernels)); their bench
 blocks, register map, and printing rule from
 [sigbench-competitors.md](../../../specs/planned/connections/sigbench-competitors.md#behavior-the-models-share). No
@@ -10,14 +12,12 @@ with the build, the tools, and the competitors.
 
 ## Files
 - `sig_regs.h`: the window's base `SIG_PERIPHERALS`, `0x4041_0000`, and each block's registers and bits.
-- `sig_edges.h`: the matrix's edge list, once: K5 replays it, and the C model, `tools/bench/peripherals/sig_peripherals.c`,
-  applies it.
 - `expected.txt`: each ELF's lines, which `common.verdict` checks.
 - `sigbench.h`: the kernels' entry points, membench's three per kernel, the rules every kernel keeps, and the timer
   helpers they share.
-- `periodic.c`, `deadline.c`, `serial.c`, `sampling.c`, `chain.c`, `clocks.c`: K1 to K6, each with its table's items
+- `periodic.c`, `deadline.c`, `sampling.c`, `chain.c`, `clocks.c`: K1, K2, K4, K5, K6, each with its table's items
   and the code of each in its header comment.
-- `main_sigbench.c`: the mix, the six kernels in a fixed sequence with repeat counts by events.
+- `main_sigbench.c`: the mix, the five kernels in a fixed sequence with repeat counts by events.
 
 ## How they build
 As irqbench's kernels: each kernel's own ELF, `sigbench-<kernel>`, is `membench/main_kernel.c` with
@@ -26,16 +26,15 @@ is `main_sigbench.c` with every kernel's file and `MEMBENCH_SCALE`. Both link `m
 include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds `-DSIGBENCH_EVENTS`.
 
 ## One call of each kernel
-The estimates the mix's counts rest on, from each kernel's script; a call is the same on every platform, from any
-instant, after any other kernel.
+The events the mix's counts rest on, from each kernel's script, as QEMU `-icount`'s debug build measured them on each
+kernel's own ELF (feature 2b); a call is the same on every platform, from any instant, after any other kernel.
 
 | Kernel | Its events per call ([Events](../../../specs/planned/connections/sigbench-competitors.md#events)) | Other events its models make | Guest time |
 |---|---|---|---:|
 | K1 `periodic` | 9 wraps of TIM0 | none | 18 ms |
 | K2 `deadline` | 21 matches: 15 of TIM0, 6 of TIM3 | 1 wrap of TIM0 | 5.0 ms |
-| K3 `serial` | 359 bytes: 314 in matched bursts, 45 frames of mismatched ones | none | 43 ms |
-| K4 `sampling` | 116 codes | 48 wraps of TIM0, the trigger | 19 ms |
-| K5 `chain` | 96 captures, 8 wraps of TIM3 | 3 wraps of TIM0, 48 of TIM1 | 14 ms |
+| K4 `sampling` | 117 codes | 48 wraps of TIM0, the trigger | 19 ms |
+| K5 `chain` | 96 captures | 3 wraps of TIM0, 48 of TIM1 | 6.3 ms |
 | K6 `clocks` | 4 switches, 21 wraps of TIM0, 4 of TIM3 | none | 21 ms |
 
 ## Choices
@@ -45,9 +44,8 @@ Each choice where the specification leaves a reading open, with the line it rest
 1. A timer that needs no match gets a CCR of `0xFFFF_FFFF`, above its ARR, and so never matches. Rests on "A match is
    `CNT` reaching `CCR` at a tick" with CCR's reset value 0: whether a count starting at 0 reaches a CCR of 0 is open.
 2. A kernel restarts a block by writing its CTRL to 0, then its setup, then CTRL with EN. It takes that EN write as a
-   new start, with the count from 0, and it empties a timer's capture FIFO by reading CAPT CAPN times. The matrix's
-   CTRL 0 then EN restarts SCANS and the keys at the edge list's start. Rests on "a block started at s counts the
-   ticks of its anchored source after s" and "At each `TIM3` update after `EN`, the scan n".
+   new start, with the count from 0, and it empties a timer's capture FIFO by reading CAPT CAPN times. Rests on "a
+   block started at s counts the ticks of its anchored source after s".
 3. Each call stops every block it started and checks each SR's OVR at the end; it restores CLK.ENR, and K6 restores
    SRC and DIV, so the next call of any kernel starts from the reset state of the shared blocks. Rests on "a call's
    result doesn't depend on the calls before it".
@@ -58,11 +56,12 @@ Each choice where the specification leaves a reading open, with the line it rest
 6. The mix's debug build writes 1 to CLK's `+0xFFC` after the window. Rests on "a debug build of the C model prints its
    counts at a write to `CLK` + 0xFFC, which only a debug build of the mix's ELF makes after its window"; the value is
    not given.
-7. The mix's counts make 8 755 events per sequence, shares within 0.36 points of the report's by the estimates above,
-   and about 3.9 s of guest time, not the about 2 s of "Speed". Rests on "the mix's measured shares of events match
-   the report's proportions within 0.5 points": K3's 359 events per call need a sequence of thousands of events for
-   that, and K1's 1 ms and 10 ms periods then take 2.3 s.
-8. The estimates count only the kinds the note gives each kernel. The models make events of those kinds in other
+7. The mix's counts make 6 077 events per sequence, shares within 0.16 points of the report's, and about 3.9 s of
+   guest time. Rests on "the mix's measured shares of events match the report's proportions within 0.5 points": K4's
+   117 and K5's 96 events per call need a sequence of thousands of events for that; the shorter sequences within 0.5
+   points, of 1.1 s and 2.2 s, come within 0.46 and 0.47, too near the bound, and this one is the next (feature 2b;
+   feature 2's were 8 755 events with K3's 359 per call).
+8. The counts count only the kinds the note gives each kernel. The models make events of those kinds in other
    kernels too (the table's fourth column: K4's and K5's timer wraps are wraps, as K1's and K6's), so the debug build's
    totals per kind can't split the shares by kernel; each kernel's events per call, from its own ELF, can. Rests on "A
    kernel's events are the kinds it consumes: K1 wraps; ... K6 switches and wraps".
@@ -108,26 +107,6 @@ Each choice where the specification leaves a reading open, with the line it rest
     while it is clear; a fast node's action sets it again. Rests on "whose bus clock firmware gates off while its list
     is empty".
 
-### K3 `serial`
-19. The bursts alternate direction, each starting after the previous burst's receiver showed IDLE; the call's first
-    starts after both UARTs are enabled on a high line. Rests on "it starts each burst after the receiver's `IDLE`".
-20. A matched burst never reads the receiver's SR before its last byte, so IDLE and OVR stay in it; then the kernel
-    polls it until IDLE, as `HAL_UARTEx_ReceiveToIdle` ends. Rests on "receives into a 16-byte FIFO by polling its count
-    ... and the idle flag".
-21. A mismatched burst ends two of the receiver's frames, plus 2 000 cycles, after the transmitter's TC, measured on
-    TIM0; IDLE must then be set if any frame came. Rests on "IDLE, set once the line has been high for one frame of the
-    receiver ... after a frame was received", which ends no burst of zero frames.
-22. A mismatched burst's frames, FE, and PE are checked against `init`'s run of the receiver's rule over the
-    transmitted line: a falling edge "after the stop sample" is strictly after it, and a sample at an edge's instant
-    sees the new level. `init` counts any edge or sample at such an instant as ambiguous and fails the self-check; the
-    script has none. The kernel checks the counts, not each received word. Rests on "checks the bytes of matching
-    bursts and the error counts of the mismatched" and "The receiver, hunting, takes a falling edge at e".
-23. The probes go 115 200 baud, 9 600, 500 000 with even parity, and back to 115 200 without, one side then the other;
-    a reconfiguration writes CR 0, BRR, then CR. Rests on "every few bursts it changes the baud rate or format, first of
-    one side, then the other" and "probes at 9 600 and 500 000 baud".
-24. The gaps are 0, 100 us, 1 ms, and 250 us after the four first bursts, waited on TIM0 after the receiver's IDLE.
-    Rests on "bursts of 1-256 bytes with gaps of 0-1 ms".
-
 ### K4 `sampling`
 25. The kernel reads half a ring, 16 codes, once COUNT reaches 16, and HALF must have shown since the half before; FULL
     or OVR fails. The 1 000 /s phase reads one half, 16 ms; the 20 000 /s phase two; back to back four. Rests on "the
@@ -145,11 +124,6 @@ Each choice where the specification leaves a reading open, with the line it rest
     pulse widths".
 29. Every width is folded in, the high part of each bit and the low part between bits, 31 per frame. Rests on "K5
     prints the widths of its captures, which equal the table".
-30. After the scan n the kernel reads row (n - 1) mod 4, 8 scans per call. Rests on "one row per millisecond of timer
-    time".
-31. The edge list is this kernel's `edges`, written from the report's K5 and the note's first entries; the C model's
-    table must be the same list. Rests on "The edge list is the C model's table, written by the author from the
-    report's K5, which the kernel copies; its first entries are row 1, column 3 down at scan 2 and up at scan 4".
 
 ### K6 `clocks`
 32. Timer A is the 1 ms tick, TIM0 on the bus clock, and the switches come every 5 ms, 5 of A's periods, 200 /s.
@@ -172,8 +146,20 @@ Feature 2's author changed the kernels only where the integration needed it:
    kernel replays and the one the model applies can't drift (the lead's decision on choice 31). The kernel's
    instructions that use it are unchanged; `edges` and `EDGE_COUNT` are now `sig_edges` and `SIG_EDGE_COUNT`.
 
-Nothing else changed: the six kernels and the mix pass their self-checks on QEMU `-icount` and Renode as written.
-The mix's counts stay as `main_sigbench.c` has them: measured per call on each kernel's own ELF, the events are the
-estimates of [One call of each kernel](#one-call-of-each-kernel) but K4's, 117 codes per call, one more than 116, the
-code of the back-to-back conversion in flight when the phase ends; the shares are within 0.33 points of the report's
-([the report](../../../specs/planned/connections/sigbench-competitors-report.md#the-mixs-shares)).
+Nothing else changed: the six kernels and the mix passed their self-checks on QEMU `-icount` and Renode as written.
+The mix's counts stayed as `main_sigbench.c` had them: measured per call on each kernel's own ELF, the events were the
+kernel writer's estimates but K4's, 117 codes per call, one more than 116, the code of the back-to-back conversion in
+flight when the phase ends; the shares were within 0.33 points of the report's
+([the report](../../../specs/planned/connections/sigbench-competitors-report.md#the-mixs-shares)). Feature 2b replaced
+the estimates of [One call of each kernel](#one-call-of-each-kernel) with these measured counts.
+
+## Feature 2b
+The human's cut (2026-12-13): the milestone keeps internal connections only, so `sigbench` keeps only kernels whose
+signals are internal ([the note's Decisions](../../../specs/planned/connections/sigbench-competitors.md#decisions)).
+1. K3 `serial` and its choices 19 to 24 are gone, with `serial.c`, its ELF, and its lines.
+2. K5 keeps its timer chain and loses the key matrix, its choices 30 and 31, and `sig_edges.h`; a call is 3 frames,
+   6.3 ms, so the gate's build runs 4 calls per unit. Its `verify` checks the first bits of its frames' widths where it
+   checked the keys' replay.
+3. The mix's counts follow the new proportions (choice 7). The kernels K1, K2, K4, and K6 are unchanged, byte for
+   byte (`common.elf_hash`), and print their lines of before
+   ([the report](../../../specs/planned/connections/sigbench-competitors-report.md#feature-2b)).

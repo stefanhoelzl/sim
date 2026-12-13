@@ -43,7 +43,7 @@ other features.
 |---|---|---|---|
 | 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
-| 2b | `sigbench` cut to the internal kernels: K3 `serial` removed; K5 keeps its timer chain without the pin matrix; the mix's shares recomputed from the study's votes over the remaining patterns ([The kernels](#the-kernels)); the C model loses its UARTs, the matrix, and the edge list; K5's and the mix's expected lines regenerated; nothing of sim | 2 | open |
+| 2b | `sigbench` cut to the internal kernels: K3 `serial` removed; K5 keeps its timer chain without the pin matrix; the mix's shares recomputed from the study's votes over the remaining patterns ([The kernels](#the-kernels)); the C model loses its UARTs, the matrix, and the edge list; K5's and the mix's expected lines regenerated; nothing of sim | 2 | done ([report](sigbench-competitors-report.md#feature-2b)) |
 | 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
 | 4 | ([note](signals.md), to be rewritten for the narrowed scope) `Signal` and the wiring: the value types `Level` and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's on-change reaction with its target's `View`, the sample before an instant with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, type-checked, with no allocation, the core as a model; tested on toy models | 3 | open |
 | 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
@@ -57,6 +57,11 @@ findings, the Renode spike, and the diff read's six findings, all folded or fixe
 `sim-vectors` `strd_immediate` aborted by the CPU watchdog at a load of 12 to 15, which passed alone; the feature
 changes no crate, and the human chose to go on. Agents' time from 2026-12-09 13:20 UTC (tools/session-timing.py),
 the concept's interview included: the lead 5.7 h; subagents 5.1 h, of it the reads 0.3 h and the spike 0.4 h.
+
+Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6; the five kernels and the mix 5 of 5
+on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
+fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
+touch), then passed on the tip (310 s).
 
 Feature 3 (2026-12-10 to 12-11): a core runs at 48 MHz and 120 MHz; the instant without a division, exact on 237 M
 quotients; every one of the 59 windows +65 to +254 host instructions, `membench-registers` at 48 MHz +69 and its wall

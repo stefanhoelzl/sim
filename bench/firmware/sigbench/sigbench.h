@@ -1,7 +1,8 @@
 /* The kernels of sigbench (specs/planned/connections/signal-report.md, "Benchmarks and kernels"; their bench blocks:
- * specs/planned/connections/sigbench-competitors.md, "Behavior the models share"): K1 `periodic` to K6 `clocks`, the
- * polled forms of the signal patterns of open firmware. Each kernel has membench's three entry points (membench.h),
- * so that a kernel's own ELF is built from membench/main_kernel.c:
+ * specs/planned/connections/sigbench-competitors.md, "Behavior the models share"): K1 `periodic`, K2 `deadline`,
+ * K4 `sampling`, K5 `chain`, and K6 `clocks`, the polled forms of the signal patterns of open firmware whose signals
+ * are internal to a chip (K3 `serial` left with the external connections). Each kernel has membench's three entry
+ * points (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs one repetition on the same script and returns that call's checksum; a call's result does
  *                     not depend on how many calls ran before it, nor on which kernel ran before it in the mix;
@@ -9,9 +10,9 @@
  *
  * The rules every kernel keeps:
  * - it makes only 32-bit word accesses to a register (sig_regs.h), and polls: no exception, no WFI, no WFE;
- * - its checksum folds in only values its bench models fix at their own instants: captures, codes, received bytes,
- *   error counts of frames, counts at model events. A value read at an instant the firmware picks (a counter read, a
- *   poll's length) is checked, never folded in; no count of polls is folded in or printed;
+ * - its checksum folds in only values its bench models fix at their own instants: captures, codes, counts at model
+ *   events. A value read at an instant the firmware picks (a counter read, a poll's length) is checked, never folded
+ *   in; no count of polls is folded in or printed;
  * - it fails its self-check on any overrun flag, on any check of its own, and on any poll that times out;
  * - each call stops every block it started and restores the shared state it changed (the clock block's source,
  *   divider, and gates), so the next call, of its own or of another kernel, starts from the same state. */
@@ -29,7 +30,6 @@
 
 SIGBENCH_KERNEL(sigbench_periodic)
 SIGBENCH_KERNEL(sigbench_deadline)
-SIGBENCH_KERNEL(sigbench_serial)
 SIGBENCH_KERNEL(sigbench_sampling)
 SIGBENCH_KERNEL(sigbench_chain)
 SIGBENCH_KERNEL(sigbench_clocks)

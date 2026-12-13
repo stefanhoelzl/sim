@@ -5,11 +5,11 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * tools/tool/qemu.py copies this file, both C models, and K5's edge list into the source's hw/misc/ and lists the
- * .c files in its meson.build. No board changes: a TYPE_DEVICE without a bus, as generic-loader, so
- * `-device bench-peripherals` adds it to any machine; its realize maps one region at BP_BASE over both windows, as
- * Renode's one peripheral (BenchPeripherals.cs): membench's, BP_SIZE bytes, below SIG_OFFSET, and sigbench's, SP_SIZE
- * bytes at SP_BASE, from it. The region takes aligned 4-byte accesses only.
+ * tools/tool/qemu.py copies this file and both C models into the source's hw/misc/ and lists the .c files in its
+ * meson.build. No board changes: a TYPE_DEVICE without a bus, as generic-loader, so `-device bench-peripherals` adds
+ * it to any machine; its realize maps one region at BP_BASE over both windows, as Renode's one peripheral
+ * (BenchPeripherals.cs): membench's, BP_SIZE bytes, below SIG_OFFSET, and sigbench's, SP_SIZE bytes at SP_BASE, from
+ * it. The region takes aligned 4-byte accesses only.
  *
  * sigbench's instant is the virtual clock in ns since the device's reset, one bench cycle per instruction at -icount
  * shift=0; under -icount an I/O access ends its translation block, so the clock is exact at each access. Without

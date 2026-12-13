@@ -1,6 +1,7 @@
 # Report: the signal patterns of open firmware
 
-Status: agreed by the human (2026-12-09), its questions decided ([Decisions](#decisions)). Feature 1 of
+Status: agreed by the human (2026-12-09), its questions decided ([Decisions](#decisions)); since 2026-12-13 its
+kernels are those of internal connections only, K3 and K5's pin matrix out (Decisions, 9). Feature 1 of
 [connections](README.md), design note [signal-profile.md](signal-profile.md). It sets the milestone's benchmark and
 its kernels, each traced to the patterns below, and the interrupt kernels it hands to `A-irqbench-kernels`.
 
@@ -252,22 +253,22 @@ since a HAL has no single deployment ([Decisions](#decisions), 6).
 | `periodic-tick` | 6.30 | `A-irqbench-kernels`; K1 runs its polled form without its votes |
 | `deadline-compare` | 3.41 | K2 (polled form), and `A-irqbench-kernels` |
 | `transfer-interrupt` | 2.42 | `A-irqbench-kernels` |
-| `byte-interrupt` | 1.72 | K3 (polled form), and `A-irqbench-kernels` |
+| `byte-interrupt` | 1.72 | `A-external-connections` (K3's before the cut, 2026-12-13), and `A-irqbench-kernels` |
 | `time-read` | 1.60 | K1 |
-| `burst-ring` | 1.08 | K3 (polled form) |
-| `pin-scan` | 0.98 | K5 |
+| `burst-ring` | 1.08 | `A-external-connections` (K3's before the cut, 2026-12-13) |
+| `pin-scan` | 0.98 | `A-external-connections` (K5's before the cut, 2026-12-13) |
 | `clock-switch` | 0.78 | K6 |
 | `line-mask` | 0.75 | `A-irqbench-kernels` (NVIC writes) |
 | `sampling-ring` | 0.71 | K4 |
-| `byte-poll` | 0.63 | K3 |
+| `byte-poll` | 0.63 | `A-external-connections` (K3's before the cut, 2026-12-13) |
 | `event-chain` | 0.46 | K5 |
 | `sleep-wake` | 0.32 | `A-irqbench-kernels` |
 | `sampling-poll` | 0.305 | K4 |
-| `pin-edge` | 0.265 | K5 (polled capture), and `A-irqbench-kernels` |
+| `pin-edge` | 0.265 | `A-external-connections` (K5's polled capture before the cut, 2026-12-13), and `A-irqbench-kernels` |
 | `deferred-write` | 0.20 | K2 |
 | `flag-poll` | 0.04 | `membench-registers` R1 |
-| `line-reconfigure` | 0.03 | K3 |
-| **Sum** | **22.00** | the polled kernels 12.17; `A-irqbench-kernels` and `membench-registers` 9.83 |
+| `line-reconfigure` | 0.03 | `A-external-connections` (K3's before the cut, 2026-12-13) |
+| **Sum** | **22.00** | the polled kernels 7.465 (12.17 before the cut); `A-external-connections` 4.705; `A-irqbench-kernels` and `membench-registers` 9.83 |
 
 ## Benchmarks and kernels
 One benchmark, `sigbench`, built as membench's parts are: one ELF per kernel, `sigbench-<kernel>`, and a mix
@@ -275,42 +276,53 @@ One benchmark, `sigbench`, built as membench's parts are: one ELF per kernel, `s
 exception or runs `WFI` or `WFE`: sim has no interrupt controller in this milestone ([Done when](signal-profile.md)).
 Each observes its signals only through registers its bench models set at their instants, and checks itself.
 
-A kernel's proportion is its patterns' votes over the polled kernels' sum, 12.17. The votes of `periodic-tick`, a
+A kernel's proportion is its patterns' votes over the polled kernels' sum, 7.465. The votes of `periodic-tick`, a
 pattern firmware runs by its interrupt, don't go to K1, which runs its polled form without them; they go, with the
-interrupt-only votes, 9.83 in all, to `A-irqbench-kernels` and `membench-registers` ([Decisions](#decisions), 2).
+interrupt-only votes, 9.83 in all, to `A-irqbench-kernels` and `membench-registers` ([Decisions](#decisions), 2). The
+milestone keeps internal connections only, signals between models of one chip, levels and clocks
+([Decisions](#decisions), 9): the patterns whose signals cross a chip's pins, 4.705 votes, go to
+`A-external-connections`, and the polled kernels' sum went from 12.17 to 7.465.
 
 | Kernel | Patterns (votes) | Proportion **[E]** |
 |---|---|---:|
-| K1 `periodic` | `time-read` 1.60; `periodic-tick`'s polled form, no votes | 1.60 / 12.17 = 13.1 % |
-| K2 `deadline` | `deadline-compare` 3.41, `deferred-write` 0.20 | 3.61 / 12.17 = 29.7 % |
-| K3 `serial` | `byte-interrupt` 1.72, `burst-ring` 1.08, `byte-poll` 0.63, `line-reconfigure` 0.03 | 3.46 / 12.17 = 28.4 % |
-| K4 `sampling` | `sampling-ring` 0.71, `sampling-poll` 0.305 | 1.015 / 12.17 = 8.3 % |
-| K5 `chain` | `pin-scan` 0.98, `event-chain` 0.46, `pin-edge` 0.265 | 1.705 / 12.17 = 14.0 % |
-| K6 `clocks` | `clock-switch` 0.78 | 0.78 / 12.17 = 6.4 % |
+| K1 `periodic` | `time-read` 1.60; `periodic-tick`'s polled form, no votes | 1.60 / 7.465 = 21.4 % |
+| K2 `deadline` | `deadline-compare` 3.41, `deferred-write` 0.20 | 3.61 / 7.465 = 48.4 % |
+| K4 `sampling` | `sampling-ring` 0.71, `sampling-poll` 0.305 | 1.015 / 7.465 = 13.6 % |
+| K5 `chain` | `event-chain` 0.46 | 0.46 / 7.465 = 6.2 % |
+| K6 `clocks` | `clock-switch` 0.78 | 0.78 / 7.465 = 10.4 % |
 
-The proportions round to 99.9 %. They weigh firmware's work, as membench's do; each kernel runs its hardware events
-at the rates the study found, so that sim's cost per hardware event shows in the window ([Decisions](#decisions), 1):
+The proportions sum to 100.0 %. Moved out to `A-external-connections` (the human, 2026-12-13; why: external
+connections, a UART line and a pin input among them, are a concern of their own, handled in their own milestone):
+
+| Was | Patterns (votes) | Why external |
+|---|---|---|
+| K3 `serial` | `byte-interrupt` 1.72, `burst-ring` 1.08, `byte-poll` 0.63, `line-reconfigure` 0.03 | two UARTs over a line between them |
+| K5's matrix | `pin-scan` 0.98, `pin-edge` 0.265 | a pin matrix and a pin's edges, inputs from outside the chip |
+
+The proportions before the cut (12.17 votes): K1 13.1 %, K2 29.7 %, K3 28.4 %, K4 8.3 %, K5 14.0 %, K6 6.4 %.
+
+The proportions weigh firmware's work, as membench's do; each kernel runs its hardware events at the rates the study
+found, so that sim's cost per hardware event shows in the window ([Decisions](#decisions), 1):
 
 | Kernel | The rates it runs |
 |---|---|
 | K1 | periods of 1 ms and 10 ms (the 1 000 /s and 100 /s ticks), a 32-bit counter read between |
 | K2 | deadlines from 0.5 /s to 10 000 /s, at most the 16-bit range ahead; the slow timer at 32.768 kHz beside the bus clock |
-| K3 | 115 200 baud, bursts of 1-256 bytes with gaps of 0-1 ms; probes at 9 600 and 500 000 baud |
 | K4 | a timer trigger at 1 000 /s and 20 000 /s; back to back at 43 000 results /s; the ring's half every 16 results |
-| K5 | DShot600: a bit every 1.67 µs, 16 bits per frame, 400 and 800 frames /s, so 6 800 to 13 600 timer updates /s and a capture per edge; the matrix scanned at 1 kHz |
+| K5 | DShot600: a bit every 1.67 µs, 16 bits per frame, 400 and 800 frames /s, so 6 800 to 13 600 timer updates /s and a capture per edge |
 | K6 | source switches up to 200 /s, between 48 MHz and 120 MHz |
 
 | Kernel | What it does | Firmware's polled form | What firmware observes, and how | Guest time | Keeps of its context |
 |---|---|---|---|---|---|
 | K1 `periodic` | a timer on the bus clock reloads at its period; firmware counts periods by polling its wrap flag (cleared by the read), reads the counter wrap-safe (value, flag, value) into a 64-bit time every few periods, and every N periods changes the period with a forced update | Cube LL's `LL_mDelay` polls SysTick's COUNTFLAG (`stm32u5xx_ll_utils.c:233-255`, 47 call sites in the LL examples); `LL_TIM_IsActiveFlag_UPDATE` (H4); Zephyr's and Embassy's busy waits (R18) | the wrap flag the model sets at each wrap's instant; the counter's value at the read's instant. It checks that the periods counted equal the counter's elapsed time over the period, exactly | yes; the result doesn't depend on it while a poll is shorter than a period | the tick's count without its handler; time base as facts B |
 | K2 `deadline` | a sorted list of 8-32 deadlines in timer ticks; firmware writes the earliest into a compare, clamped to a 16-bit range (far ones take intermediate matches), polls the match flag, runs the due nodes, adds nearer ones (the compare moves earlier) and cancels (later); a quarter go to a second timer on a 32.768 kHz clock, whose compare write sets an acknowledgment flag 2-3 slow cycles later, polled, and whose bus clock firmware gates off while its list is empty | the head against a counter in lwIP's `NO_SYS` loop, OpenThread's main loop, pico's `busy_wait_until` (P1, P12, H6); Cube's LPTIM driver polls `ARROK` and `CMPxOK` (`stm32u5xx_hal_lptim.c:303-447`); Embassy polls `CMPOK` (R3); Cube's USB PD port sets a compare at now plus a delay and reads its flag (`usbpd_devices_conf.h:100-119` of the B-U585I-IOT02A USB PD applications; the caller is in an absent library) | the match flag and a match capture register the model latches at the match's instant; the acknowledgment flag. It checks that each capture equals its deadline and that the deadlines ran in order | yes, through the counter only | no interrupt: a match is a polled flag |
-| K3 `serial` | two UARTs, the transmit line of each wired to the receive line of the other; firmware sends bursts of 1-256 bytes polling TX empty, receives into a 16-byte FIFO by polling its count (the DMA's remaining count's role) and the idle flag; every few bursts it changes the baud rate or format, first of one side, then the other, as a probe does, and counts the framing and parity errors of the bursts sent between | `HAL_UART_Transmit` and `HAL_UART_Receive` (H7), `HAL_UARTEx_ReceiveToIdle` (H8), NuttX's `stm32_serial_dma_poll` (R11), every console's poll (R12) | the received bytes, their error flags, and the idle flag, set by the receiver model at each frame's stop bit; it checks the bytes of matching bursts and the error counts of the mismatched | yes: bytes arrive at the baud rate | the ring is the FIFO; no DMA |
 | K4 `sampling` | a timer's update triggers a converter at 1 000 /s and 20 000 /s, which samples an analog input (a piecewise-linear ramp and a 64-entry table, in µV) and pushes each code into a 32-entry ring with a count and half and full flags; firmware polls the count and folds the new codes; a second phase starts conversions by software and polls end of conversion; a third converts back to back on the converter's own clock, 43 000 results /s | `HAL_ADC_PollForConversion` (H9), `HAL_DMA_PollForTransfer` (H10), Embassy's `blocking_read` (R14), the ring's count (R15) | the codes and the count, set at each conversion's end; it checks the codes against the input's value at each sampling instant, which the firmware computes from the period | yes; codes depend only on the instants in timer ticks | the DMA ring as a FIFO with a count |
-| K5 `chain` | per frame, 400 or 800 frames /s, firmware loads a table of 16 pulse widths, a bit every 1.67 µs; a timer's update steps a second timer through the table (DShot's DMA to the compare registers), whose output pin is captured with a timestamp per edge by a third timer; firmware polls the capture count and checks every width; then it scans a 4 x 6 pin matrix whose inputs follow a replayed edge list, one row per millisecond of timer time, and compares the keys seen | ZMK's polling matrix (L16), pin reads (H11), input capture flags (`TIM_InputCapture_Init`, H11) | the captured timestamps and the input register's levels; widths must equal the table exactly, keys must equal the list's | yes | the chain runs with no CPU between frames; no DMA model, the timer steps its own table |
+| K5 `chain` | per frame, 400 or 800 frames /s, firmware loads a table of 16 pulse widths, a bit every 1.67 µs; a timer's update steps a second timer through the table (DShot's DMA to the compare registers), whose output pin is captured with a timestamp per edge by a third timer; firmware polls the capture count and checks every width | input capture flags (`TIM_InputCapture_Init`, H11) | the captured timestamps; widths must equal the table exactly | yes | the chain runs with no CPU between frames; no DMA model, the timer steps its own table |
 | K6 `clocks` | a clock model with two sources and a divider feeds the core and the bus; timer A runs on the bus clock, timer B on a kernel clock of its own; firmware switches the source every few hundred periods, polls the switch's status, recomputes A's reload, and leaves B; after switching back it checks A's phase | the switch's status polls of every `clock-switch` site (H2, R8) | A's and B's counts at reads; it checks that B's rate stays and A's follows the switch, and that A keeps its phase on the source's grid | yes: the core's clock itself changes in sim | firmware recomputes only the tick, as the HALs do |
 
 What none keeps: interrupts, their handlers' work, and sleep (`A-irqbench-kernels`, below); the RTOS's scheduling
-around the timer; a DMA controller (the FIFOs with counts stand in).
+around the timer; a DMA controller (the FIFOs with counts stand in); a signal that crosses the chip's pins
+(`A-external-connections`: K3's line between two UARTs, K5's former pin matrix).
 
 ### For A-irqbench-kernels
 The interrupt versions, for the NVIC's milestone: `periodic-tick` at 100 and 1 000 /s with its handler's work;
@@ -340,14 +352,16 @@ planned.
 ## For feature 2
 What a bench model needs on each competitor to run each kernel. One C model per bench peripheral, as memory-access's
 6a hosted one on QEMU, Renode, and Unicorn (`bench-peripherals-competitors.md`:12-14); every model here needs time.
+The table is feature 2's, before the cut of 2026-12-13 ([Decisions](#decisions), 9): K3's UARTs and K5's pin matrix
+have moved to `A-external-connections`.
 
 | Kernel | Bench models | Needs time | QEMU, Renode, Unicorn |
 |---|---|---|---|
 | K1 | a timer: counter, period, wrap flag cleared on read, forced update | yes | the C model computes the counter from its time base at each access; the same on all three |
 | K2 | two timers: compare, match flag, match capture, a 16-bit range; the slow one's write acknowledgment 2-3 of its cycles later and a clock gate | yes | as K1; the acknowledgment is a later instant of the model's own time |
-| K3 | two UARTs with a line between them: divider, format, a 16-byte receive FIFO with a count, TX empty, idle, framing and parity errors | yes | both ends in one C model: the receiver samples the transmitter's edges at its own divider, so a mismatch gives the same errors everywhere |
+| K3 (before the cut; now `A-external-connections`) | two UARTs with a line between them: divider, format, a 16-byte receive FIFO with a count, TX empty, idle, framing and parity errors | yes | both ends in one C model: the receiver samples the transmitter's edges at its own divider, so a mismatch gives the same errors everywhere |
 | K4 | a timer with a trigger output, a converter with an analog input table and a ring with a count | yes | the converter's instants are the timer's, in the model's time |
-| K5 | three timers: one steps a second through a width table, the third captures its pin; a pin matrix driven by an edge list | yes | all in one C model |
+| K5 | three timers: one steps a second through a width table, the third captures its pin; before the cut, a pin matrix driven by an edge list, now `A-external-connections` | yes | all in one C model |
 | K6 | a clock model with two sources and a divider, two timers | yes | the competitors can't change their core's clock; the model changes only its timers' rates, and the kernel's result must not depend on the core's |
 
 The time base, which feature 2's note decides ([Risks](signal-profile.md#risks)):
@@ -363,11 +377,11 @@ the same count of bench clock cycles on the time base feature 2 chooses.
 
 In sim the bench models run on clocks of rational period, so a kernel's checksum comes from the firmware's own check,
 never from a count one simulator gave (`FAILED_APPROACHES.md`, "A per-timer event-count tolerance from one
-simulator"): each kernel's printed values are counts, captures, codes, and bytes in its bench clock's units, which are
+simulator"): each kernel's printed values are counts, captures, and codes in its bench clock's units, which are
 the same under either time base, and never the number of polls. The cycle budget, per platform clock
 (`FAILED_APPROACHES.md`, "A timer workload that saturates the core"): each event's period must exceed the firmware's
 poll and handling per event, about 10-40 instructions or 2-6 accesses here, with a margin of 4; with the access count
-an event's period (K3's: a character's time) is at least 24 accesses; the competitor build checks every rate against
+an event's period (K5's: a DShot600 bit's time) is at least 24 accesses; the competitor build checks every rate against
 it before a run.
 
 ## The milestone's uses of the kernels
@@ -376,29 +390,29 @@ Each item of the milestone that rests on the kernels, and the kernels that exerc
 | Item | Kernels |
 |---|---|
 | the level value type (flags, pins, trigger lines) | K1, K2, K4, K5 |
-| the clock value type: a rational period, an anchor | K1 to K6; a 32.768 kHz clock in K2 |
+| the clock value type: a rational period, an anchor | K1, K2, K4, K5, K6; a 32.768 kHz clock in K2 |
 | clock gating | K2 (the slow timer's bus clock off while idle) |
 | a divider on its source's grid, a mux that keeps its sources anchored | K6 |
 | a core clock of 48 MHz or 120 MHz | K6 (the two sources) |
 | the core consuming its clock; a revision of it ending a run | K6 |
 | an analog form: piecewise linear, a sample table | K4; not built since the human dropped analog forms (2026-12-11): K4's converter holds its input itself |
-| a UART frame's edges known ahead | K3 |
-| a replayed edge list | K5 |
-| a run-time decoder: a UART's, reconfigured at a divider or format write | K3; not built since the human dropped decoders (2026-12-11): K3's receiver decodes its line itself |
+| a UART frame's edges known ahead | none since K3 moved to `A-external-connections` (2026-12-13): a line between two UARTs is external |
+| a replayed edge list | none since K5's pin matrix moved to `A-external-connections` (2026-12-13): a pin input is external |
+| a run-time decoder: a UART's, reconfigured at a divider or format write | none: not built since the human dropped decoders (2026-12-11), and K3 moved to `A-external-connections` (2026-12-13) |
 | a static decoder on the wiring | none: not built, stays design in the concept |
 | a clock's run-time reconfiguration | K6; K1 (a period change) |
 | the sample before an edge; a cascade a cycle per stage; the order at one instant | K4 (trigger and conversion), K5 (three timers in a chain) |
-| a callback that moves a slot earlier, or later | K2 (every compare write), K3 (a write that starts a frame) |
+| a callback that moves a slot earlier, or later | K2 (every compare write) |
 | the run's end at the agenda's head | every kernel |
-| feature 5's wake per revision against a slot update | K5 (a chain per pulse), K4 (a trigger per sample), K3 (edges per byte) |
+| feature 5's wake per revision against a slot update | K5 (a chain per pulse), K4 (a trigger per sample) |
 | host instructions per wake-up | every kernel |
-| host instructions per revision | K3, K4, K5, K6 |
-| host instructions per callback's check | K2, K3 (each register write) |
+| host instructions per revision | K4, K5, K6 |
+| host instructions per callback's check | K2 (each register write) |
 | the core's event input; a sleeping core woken by a core input | none: not built, stays design with `A-nvic-scb-systick` |
 | interrupt lines as core inputs | none: not built, stays design with `A-nvic-scb-systick` |
 
 The items with "none" are dropped from the milestone's build and stay design in the concept ([Decisions](#decisions),
-4).
+4), or go with the external connections to `A-external-connections` ([Decisions](#decisions), 9).
 
 ## What bears on the concept
 For features 3 to 6; none of it shapes a kernel.
@@ -444,3 +458,11 @@ The human's, 2026-12-09, on this draft's eight questions:
 6. Cube's vote is the mean of three examples. Why: a HAL has no single deployment.
 7. 22 votes: the seven programs without a signal pattern in their main use have none. Why: they have no work to split.
 8. One benchmark, `sigbench`, with six kernels and a mix. Why: as membench's parts, one ELF per kernel and their mix.
+
+The human's, 2026-12-13:
+
+9. The milestone keeps internal connections only, signals between models of one chip (levels and clocks), so
+   `sigbench` keeps only kernels whose signals are internal: K3 `serial` goes, and K5 keeps its timer chain without
+   the key matrix; the votes of `byte-interrupt`, `burst-ring`, `byte-poll`, `line-reconfigure`, `pin-scan`, and
+   `pin-edge`, 4.705, go to `A-external-connections`, and the proportions are the remaining patterns' votes over 7.465.
+   Why: external connections, a UART line among them, are a concern of their own, handled in their own milestone.

@@ -243,11 +243,11 @@ class IrqbenchTest(Work):
 
 
 class SigbenchTest(Work):
-    """sigbench (specs/planned/connections/sigbench-competitors.md): its six kernels and their mix, checked by
+    """sigbench (specs/planned/connections/sigbench-competitors.md): its five kernels and their mix, checked by
     common.verdict against their lines of bench/firmware/sigbench/expected.txt, and no benchmark until sim has its bench
     models (connections feature 7)."""
 
-    KERNELS = ["periodic", "deadline", "serial", "sampling", "chain", "clocks"]
+    KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
 
     def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from

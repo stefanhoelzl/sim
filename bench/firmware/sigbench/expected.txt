@@ -9,13 +9,11 @@
 # so the gate's build prints the same lines.
 sigbench-periodic checksum: 0x5b73e406
 sigbench-deadline checksum: 0xfdeea914
-sigbench-serial checksum: 0x8971e878
 sigbench-sampling checksum: 0x954d63ae
-sigbench-chain checksum: 0x323cc25f
+sigbench-chain checksum: 0xd71a4727
 sigbench-clocks checksum: 0xd0e4e886
 sigbench checksum: 0x5b73e406
 sigbench checksum: 0xfdeea914
-sigbench checksum: 0x8971e878
 sigbench checksum: 0x954d63ae
-sigbench checksum: 0x323cc25f
+sigbench checksum: 0xd71a4727
 sigbench checksum: 0xd0e4e886
