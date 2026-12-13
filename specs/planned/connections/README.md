@@ -43,7 +43,7 @@ exceptions milestone.
 | 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
 | 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
-| 4 | `Signal<T>` and the wiring: the waveform trait, the level and clock forms the kernels use (no analog forms), a revision, the sample before an edge with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
+| 4 | ([note](signals.md)) `Signal<T>` and the wiring: the waveform trait, the level and clock forms the kernels use (no analog forms), a revision, the sample before an edge with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
 | 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a wake per revision against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; `sigbench`'s UART receiver decodes its line itself ([concept](concept.md#conversions)) | | dropped |
 | 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5 | open |
@@ -124,6 +124,7 @@ use is built).
 - [sigbench-competitors.md](sigbench-competitors.md): feature 2's design note, sigbench on the competitors
 - [clocks.md](clocks.md): feature 3's design note, exact clocks; [clocks-extremes.md](clocks-extremes.md): its worked
   values at the extremes; [clocks-report.md](clocks-report.md): its author's report, the speed measured
+- [signals.md](signals.md): feature 4's design note, signals and the wiring
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
   spike, the instant of a bus access on Renode
 
