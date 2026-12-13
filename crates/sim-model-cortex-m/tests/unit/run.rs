@@ -6,13 +6,14 @@
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
-use sim::time::{CycleAt, Instant};
+use sim::signal::Input;
+use sim::time::{Clock, CycleAt, Instant};
 
 use sim_engine::__private::blocks;
 use sim_engine::Translator;
 use sim_isa_armv8m::Stop as Reason;
 use sim_model_cortex_m::__private::translator;
-use sim_model_cortex_m::{CortexM, Stop};
+use sim_model_cortex_m::{CortexM, CortexMChip, Stop};
 
 use crate::{
     BKPT, ENTRY, FLASH, Flash, HARD_FAULT, PS_PER_CYCLE, RAM, STACK, SV_CALL, at, config, core,
@@ -23,7 +24,7 @@ use crate::{
 const LATE: u64 = 1_000;
 
 /// Runs `core` to `at(LATE)`, which a stopped core returns.
-fn run<C: sim::memory::Chip>(core: &mut CortexM<C>) {
+fn run<C: CortexMChip>(core: &mut CortexM<C>) {
     assert_eq!(core.run_until(at(LATE)), at(LATE));
 }
 
@@ -53,7 +54,7 @@ const FORCED: u32 = 1 << 30;
 const DEBUGEVT: u32 = 1 << 31;
 
 /// Runs `core` until `t` and checks the instant it returns, its cycles, and its pc.
-fn reaches<C: sim::memory::Chip>(core: &mut CortexM<C>, t: Instant, (edge, pc): (u64, u32)) {
+fn reaches<C: CortexMChip>(core: &mut CortexM<C>, t: Instant, (edge, pc): (u64, u32)) {
     assert_eq!(core.run_until(t), at(edge), "{t:?}");
     assert_eq!((core.cycles(), core.state().pc), (CycleAt::new(edge), pc));
 }
@@ -231,11 +232,17 @@ impl MemoryView for Status {
     }
 }
 
-/// The chip of the status RAM's test: the flash at [`FLASH`], the status RAM at [`RAM`], in executable memory.
+/// The chip of the status RAM's test: the flash at [`FLASH`], the status RAM at [`RAM`], in executable memory; the
+/// core's clock input.
 #[derive(Clone, Debug, PartialEq)]
 struct WithStatus {
     flash: sim_model_bench::memory::Flash<0x1000>,
     status: Status,
+    clock: Input<Clock>,
+}
+
+impl CortexMChip for WithStatus {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
 }
 
 impl Chip for WithStatus {
@@ -287,6 +294,7 @@ fn a_fetch_from_a_read_callback_s_range_stops_with_ibuserr() {
     let mut bus = Bus::<WithStatus>::new(WithStatus {
         flash: sim_model_bench::memory::Flash,
         status: Status,
+        clock: crate::clock(),
     });
     let flash = Flash::table().code(ENTRY, &program);
     bus.view_mut(FLASH)
@@ -404,7 +412,7 @@ fn a_run_in_which_the_core_stops_returns_t() {
 }
 
 /// The cycles, the stop, the pc, r0, and the translator's entries of `core`.
-fn asleep<C: sim::memory::Chip>(core: &CortexM<C>) -> (CycleAt, Option<Stop>, u32, u32, u64) {
+fn asleep<C: CortexMChip>(core: &CortexM<C>) -> (CycleAt, Option<Stop>, u32, u32, u64) {
     let entries = sim_engine::__private::stats(translator(core)).entries;
     let state = core.state();
     (core.cycles(), core.stop(), state.pc, state.r[0], entries)

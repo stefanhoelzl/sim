@@ -173,6 +173,10 @@ Tests and coverage: see [testing](testing.md).
     buffers and the translation cache reserved up front, the block's lists fixed arrays bounded by the cap; the tests
     are in `crates/sim-engine/tests/unit/allocations.rs`, with the slow-path calls and the runs that fault or raise,
     and `CortexM::run_until` in `crates/sim-model-cortex-m/tests/unit/allocations.rs`.
+  - the delivery of signals (`sim`): the waves along a chip's connections after a callback, `Bus::new`, and
+    `Bus::drive`, their two sets fixed arrays on the stack; the test is `deliveries_allocate_nothing` in
+    `crates/sim/tests/unit/allocations.rs`, and the core's runs across changes of its clock input
+    `runs_across_changes_of_the_core_s_clock_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/clock_input.rs`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 

@@ -5,11 +5,12 @@
 //! own; at 48 MHz and 120 MHz, and at 160 MHz, whose period is whole.
 
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View};
-use sim::time::{Freq, Instant};
+use sim::signal::Input;
+use sim::time::{Clock, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::Stop as Reason;
 use sim_model_bench::memory::Ram;
-use sim_model_cortex_m::{CortexM, CortexMConfig};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE};
 
@@ -51,12 +52,14 @@ impl MemoryView for Recorder<'_> {
     }
 }
 
-/// The test chip: the flash at `FLASH`, the RAM at `RAM`, and the recorder at [`DEVICE`], which records into `seen`.
+/// The test chip: the flash at `FLASH`, the RAM at `RAM`, and the recorder at [`DEVICE`], which records into `seen`;
+/// the core's clock input.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
     seen: Vec<Instant>,
+    clock: Input<Clock>,
 }
 
 const CHIP: &[Target<Chip>] = &[
@@ -87,6 +90,10 @@ const CHIP: &[Target<Chip>] = &[
 impl sim::memory::Chip for Chip {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
+impl CortexMChip for Chip {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
 }
 
 /// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`); sorted and apart, each base
@@ -154,14 +161,15 @@ const UNTIL: [u64; 8] = [
 /// each access is at the edge of its cycle from the machine's start; the `BKPT` halts at the edge of cycle 35.
 fn check(hz: u64) {
     let config = CortexMConfig {
-        clock: Freq::from_hz(hz).expect("hz is a frequency"),
         vtor: FLASH,
         halting_debug: true,
     };
+    let freq = Freq::from_hz(hz).expect("hz is a frequency");
     let mut bus = Bus::<Chip>::new(Chip {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
         seen: Vec::new(),
+        clock: Input::new(Clock::new(freq, Instant::from_ps(0))),
     });
     bus.view_mut(FLASH)
         .expect("the flash has a view")

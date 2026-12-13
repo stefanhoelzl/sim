@@ -9,9 +9,9 @@ Models interact in two ways. A model answers the bus through its view ([views.md
 model produces a signal that other models consume: the RCC's clocks, a peripheral's interrupt line into the NVIC, a
 timer's trigger into another timer. This concept is the second way, between the models of one chip, with the timed
 events of the models that consume signals: a model that consumes a clock wakes at an instant it computes from it. A
-signal has one of two value types, `Level` (interrupt lines, enables, resets, timer triggers) and `Clock`
-(`sim::time`'s anchored clock). The core is a model like every other: it consumes its clock and produces and consumes
-signals as any model does ([The core](#the-core)).
+signal has one of three value types: `Level` (interrupt lines, enables, resets), `Pulses` (a trigger's pulses, as a
+running count), and `Clock` (`sim::time`'s anchored clock). The core is a model like every other: it consumes its clock
+and produces and consumes signals as any model does ([The core](#the-core)).
 
 ```text
  producer's operation at t ──► its output's value changes ──► change: t, value before, value after
@@ -35,14 +35,21 @@ signals as any model does ([The core](#the-core)).
   capture on hardware ([capture queue](../../hardware/capture-queue.md)).
 
 ## Signals
-- **A signal is a value that changes at instants**, not a waveform known ahead. Its value types are `Level` and
-  `Clock`.
+- **A signal is a value that changes at instants**, not a waveform known ahead. Its value types are `Level`,
+  `Pulses`, and `Clock`. A trigger is `Pulses`, a running count whose change carries the pulses that came, since a
+  pulse as a `Level` set and cleared within one operation is no change (`FAILED_APPROACHES.md`, "Interest keyed on
+  'line disabled' loses pulses").
 - **A producer sets its output's value** during one of its operations: a bus callback, its own wake-up, or its
   reaction to a change of an input. The operation's instant is the change's instant. A value equal to the current one
   is no change, so a loop of models ends where nothing changes.
 - **The one event is a change:** its instant, the value before, and the value after. The framework delivers it at that
   instant to each consumer's reaction, which gets its target's `View`, so that it can update its register bytes (the
   human, 2026-12-13). A delivery allocates nothing.
+- **The changes of one instant go in waves**, breadth first: a wave commits the change of every input it reaches
+  before any reaction runs, so each input takes the value its producer's operation ended with; the reactions then run,
+  and the outputs they set make the next wave, until a wave changes no input (`FAILED_APPROACHES.md`, "A commit phase
+  that goes slot by slot"). The order of the chip's connections changes no result, loops included
+  ([signals.md](signals.md#how-it-works)).
 - **A consumer subscribes to events:** on change of an input (feature 4), and at edge n or every k edges of a clock it
   consumes (feature 5, through the agenda, [Timed events](#timed-events-and-the-core)). A consumer wakes only for an
   event it subscribed to, or for something of its own that falls due. A timer doesn't wake per edge of its clock: it
@@ -54,8 +61,8 @@ signals as any model does ([The core](#the-core)).
   through the const wiring, against the alternative that entry names (the change only updates the consumer's state and
   its slot; the work runs when the slot falls due) on the study's kernels, and the human decides on the numbers.
 - **A sample at instant t sees the value just before t**, as a flop samples the value from before its edge; a change
-  at t is seen from after t. So the order in which models run at one instant changes no result, with no commit phase;
-  a cascade through samples takes a cycle per stage, as in hardware.
+  at t is seen from after t. So the order in which models run at one instant changes no result; a cascade through
+  samples takes a cycle per stage, as in hardware.
 - **The time arithmetic is only in `sim::time`:** every conversion between instants, edges, and periods is a function
   of `sim::time`, tested exhaustively, and no model computes one itself. Why: legacy's clock bugs were in time
   arithmetic spread over its models (R40.1, "all evaluation of time in one reviewed place").
@@ -157,8 +164,8 @@ The core is a model like every other: a producer and a consumer of signals, with
   5's note names its owner.
 
 ## Host and tests
-- Host code and tests set a signal's value only between runs, as a change at the current instant, and read any
-  signal's value and the agenda's head at any time.
+- Host code and tests set a signal's value only between runs, as a change at the current instant, the core's now,
+  never ahead of it, and read any signal's value and the agenda's head at any time.
 - A trace of a signal's changes is a later debugging feature that costs nothing while off.
 
 ## Cost
@@ -176,7 +183,7 @@ RCC, a timer, a USART, an ADC).
 ## Decisions
 The human's, 2026-12-09, in the interview:
 - The mechanism only, generic over the value type and proven on bench models. Why: no real peripheral exists yet.
-  Since 2026-12-13, two value types, `Level` and `Clock`.
+  Since 2026-12-13, two value types, `Level` and `Clock`, and since feature 4's design read, `Pulses` as well.
 - A connection is a waveform known ahead, revised from an instant. Why: a consumer wakes only for a change or for its
   own due instant, not per edge or per clock cycle. Replaced (2026-12-13) by a value that changes at instants, with
   the change as the one event; the waveform's design moved to
@@ -238,3 +245,12 @@ The human's, 2026-12-13:
   Why: a consumer computes its instants from the value, so a clock costs nothing per edge.
 - Consumers subscribe to events: on change (feature 4), and at edge n or every k edges of a clock (feature 5, through
   the agenda). Why: a consumer wakes only for what it asked for.
+
+The human's, 2026-12-13, on feature 4's design read ([signals.md](signals.md#decisions)):
+- A third value type, `Pulses`, a running count of a trigger's pulses, whose change carries how many came. Why: a
+  one-cycle pulse as a `Level` set and cleared in one operation is no change, and a pulse would be lost.
+- Host code changes a value at the core's current instant only. Why: an input keeps only its last change, so a drive
+  ahead of the current instant loses the changes before it.
+- The changes of one instant go in breadth-first waves, each committing all its changes before any reaction runs, in
+  place of depth-first cascades. Why: `FAILED_APPROACHES.md`, "A commit phase that goes slot by slot"; the order of
+  the connections then changes no result, loops included.

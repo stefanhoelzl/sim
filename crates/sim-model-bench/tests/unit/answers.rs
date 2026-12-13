@@ -10,7 +10,7 @@ use crate::{AT, BLOCKS};
 /// A word write at each block's base answers `Ok(())`.
 #[test]
 fn a_bench_block_accepts_a_write() {
-    let mut machine = BenchMachine::reset();
+    let mut machine = BenchMachine::reset(crate::CLOCK);
     for base in BLOCKS {
         let target = BenchMachine::TARGETS
             .iter()
@@ -26,7 +26,7 @@ fn a_bench_block_accepts_a_write() {
 /// answered `None`: a block backs no byte and stores none, so nothing translated changed; a read answers no change.
 #[test]
 fn a_bench_block_s_write_through_the_bus_answers_none() {
-    let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset());
+    let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset(crate::CLOCK));
     for base in BLOCKS {
         let transfer = Transfer::new(base, Width::W32).expect("the block's base is word-aligned");
         assert_eq!(bus.write(transfer, 1, || AT), Ok(None), "{base:#x}");

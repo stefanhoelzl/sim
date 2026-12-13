@@ -6,6 +6,9 @@
 //! (specs/planned/memory-access/route.md, "The bench machine"). A dummy answers every access with a bus fault.
 
 use sim::memory::{Access, BusFault, Chip, Shape, Target, View};
+use sim::signal::Input;
+use sim::time::{Clock, Freq};
+use sim_model_cortex_m::CortexMChip;
 
 use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 use crate::memory::{Absent, Flash, Ram};
@@ -18,14 +21,16 @@ use crate::peripherals::{
 /// ```
 /// use sim_model_bench::BenchMachine;
 /// use sim::memory::{Bus, Chip};
+/// use sim::time::Freq;
 /// use sim_model_bench::cpu_only::{TestMachine, machine};
 ///
 /// let bases: Vec<u32> = BenchMachine::TARGETS.iter().map(|t| t.base).collect();
 /// assert_eq!(bases[..2], [0x0800_0000, 0x2000_0000]);
-/// let bus = Bus::<BenchMachine>::new(BenchMachine::reset());
+/// let bus = Bus::<BenchMachine>::new(BenchMachine::reset(Freq::from_hz(160_000_000)?));
 /// assert!(bus.view(0x2000_0000).expect("SRAM has a view").iter().all(|&b| b == 0));
 /// // An ELF file builds the machine as it builds the CPU-only one.
 /// assert!(machine::<BenchMachine>(&[]).is_err());
+/// # Ok::<(), sim::time::FreqOutOfRange>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchMachine {
@@ -335,10 +340,14 @@ impl Chip for BenchMachine {
     const TARGETS: &'static [Target<Self>] = &DESCRIPTION;
 }
 
+impl CortexMChip for BenchMachine {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.memories.clock;
+}
+
 impl TestMachine for BenchMachine {
-    fn reset() -> Self {
+    fn reset(clock: Freq) -> Self {
         Self {
-            memories: CpuOnly::reset(),
+            memories: CpuOnly::reset(clock),
             peripherals: BenchPeripherals::default(),
         }
     }

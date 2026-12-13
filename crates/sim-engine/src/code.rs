@@ -130,16 +130,29 @@ impl Code {
         self.key
     }
 
-    /// Whether `change` of an access, the naturally aligned transfer at `addr`, touches the translated range of its
-    /// target: the transfer's bytes, or the record `bus` holds where the change is recorded.
+    /// Whether `change` of an access, the naturally aligned transfer at `addr`, touches translated code: the transfer's
+    /// bytes the translated range of its target, or the record `bus` holds, where the change is recorded, the range of
+    /// any target translated from, since a reaction of the access may have stored into another target.
     #[inline]
     pub(crate) fn touched<C: Chip>(&self, change: Change, addr: u32, bus: &Bus<C>) -> bool {
-        let range = self.ranges[usize::from(change.target())];
         if change.recorded() {
-            range.overlaps(bus.changed())
+            self.stored(bus.changed())
         } else {
-            range.holds(addr)
+            self.ranges[usize::from(change.target())].holds(addr)
         }
+    }
+
+    /// Whether `addresses` touch the translated range of any target translated from.
+    fn stored(&self, addresses: &Addresses<u64>) -> bool {
+        self.translated[..self.count]
+            .iter()
+            .any(|&id| self.ranges[usize::from(id)].overlaps(addresses))
+    }
+
+    /// Whether the reactions of an access to `bus` that faulted stored into translated code, by the record `bus` holds.
+    /// Only for a chip with connections; on every other, an access that faults stores nothing.
+    pub(crate) fn faulted<C: Chip>(&self, bus: &Bus<C>) -> bool {
+        !C::CONNECTIONS.is_empty() && self.stored(bus.changed())
     }
 
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.
@@ -199,9 +212,9 @@ impl Code {
     }
 }
 
-/// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the target's range;
-/// where it changed bytes of a target inside its translated range, a change of the code, which sets `changed`, from which
-/// the access patches its instruction's exit.
+/// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the translated
+/// ranges; where it changed translated bytes, a change of the code, which sets `changed`, from which the access patches
+/// its instruction's exit. Where it faulted, the reactions' stores are tested ([`Code::faulted`]).
 ///
 /// Generic over the chip alone, so that each branch is one chip's, whatever form of an access calls it
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -215,13 +228,17 @@ pub(crate) fn write<C: Chip>(
     at: impl Fn() -> Instant,
     changed: &mut u8,
 ) -> Result<(), BusFault> {
-    if let Some(change) = bus.write(transfer, value, at)?
-        && code.touched(change, transfer.addr(), bus)
-    {
+    let answer = bus.write(transfer, value, at);
+    let touched = match answer {
+        Ok(Some(change)) => code.touched(change, transfer.addr(), bus),
+        Ok(None) => false,
+        Err(_) => code.faulted(bus),
+    };
+    if touched {
         code.changed();
         *changed = 1;
     }
-    Ok(())
+    answer.map(|_| ())
 }
 
 /// The core's read of `transfer` at the instant `at`: the bus's read, then the test of the target's range, as
@@ -236,14 +253,17 @@ pub(crate) fn read<C: Chip>(
     at: impl Fn() -> Instant,
     changed: &mut u8,
 ) -> Result<u32, BusFault> {
-    let (value, change) = bus.read(transfer, at)?;
-    if let Some(change) = change
-        && code.touched(change, transfer.addr(), bus)
-    {
+    let answer = bus.read(transfer, at);
+    let touched = match answer {
+        Ok((_, Some(change))) => code.touched(change, transfer.addr(), bus),
+        Ok((_, None)) => false,
+        Err(_) => code.faulted(bus),
+    };
+    if touched {
         code.changed();
         *changed = 1;
     }
-    Ok(value)
+    answer.map(|(value, _)| value)
 }
 
 /// What the translator reads code through: the bus's content, each fetch widening its target's range in the core's

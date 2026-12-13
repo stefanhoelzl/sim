@@ -98,12 +98,15 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::Range;
 
+use crate::signal::{self, Input, Output, Value};
 use crate::time::Instant;
 
 mod index;
 mod packed;
 mod tree;
 mod view;
+#[cfg(test)]
+mod wired;
 
 pub use view::{CallbackRange, MemoryView, View, read, write};
 
@@ -112,6 +115,10 @@ use packed::Packed;
 
 /// The most targets a chip's description has: the length of the bus's tree, of the ids, and of the core's ranges.
 pub const MAX_TARGETS: usize = 512;
+
+/// The most connections a chip lists: the bus marks the connections of a wave ([`Connection`]) one bit each, in an
+/// array of this many bits.
+pub const MAX_CONNECTIONS: usize = 1024;
 
 /// A target of a chip's description, by its index there: what a [`Change`] names, and what a fetch's address names.
 /// Only sim makes one.
@@ -206,13 +213,14 @@ impl Change {
         Self(packed::ALL[MAX_TARGETS + id.0 as usize])
     }
 
-    /// The target whose bytes changed.
+    /// The target of the access.
     #[must_use]
     pub const fn target(self) -> TargetId {
         TargetId(ALL[self.0 as usize % MAX_TARGETS])
     }
 
-    /// Whether the bus holds the record of the bytes that changed, [`Bus::changed`]; else they are the transfer's.
+    /// Whether the bus holds the record of the bytes that changed, [`Bus::changed`]; else they are the transfer's; a
+    /// record may hold bytes of other targets, which a reaction stored.
     #[must_use]
     pub const fn recorded(self) -> bool {
         self.0 as usize >= MAX_TARGETS
@@ -345,6 +353,10 @@ pub trait Chip: 'static {
     type State: Clone + Debug + PartialEq + 'static;
     /// The targets.
     const TARGETS: &'static [Target<Self::State>];
+    /// The connections between the chip's models, none by default, in the order of their producers' bases, the
+    /// producers with no target first. A list out of that order, with a base that no target has, or of more than
+    /// [`MAX_CONNECTIONS`] connections doesn't compile.
+    const CONNECTIONS: &'static [Connection<Self>] = &[];
 }
 
 /// A target of a chip as its author describes it: its window's base, the shape of its model, and the functions of the
@@ -371,6 +383,239 @@ impl<S> Clone for Target<S> {
 }
 
 impl<S> Copy for Target<S> {}
+
+/// A connection of the chip `C` as its author describes it: from a producer's output to a consumer's input of the
+/// same value type, and the consumer's reaction to a change.
+///
+/// [`OUTPUT`](Connect::OUTPUT) and [`INPUT`](Connect::INPUT) reach the two ends in the chip's state, both of the
+/// value type [`Value`](Connect::Value), so that a connection of two value types doesn't compile. `FROM` names the
+/// producer by the base of its target in [`Chip::TARGETS`]: the bus delivers along the connection after each callback
+/// of that target, which is the target whose callbacks set the output. `TO` names the consumer's target, whose
+/// [`View`] the reaction gets, and whose outputs the reaction may set. A base that no target has doesn't compile. The
+/// chip lists the connection in [`Chip::CONNECTIONS`] as [`Connection::of`] of its type.
+///
+/// ```
+/// use sim::memory::{
+///     Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target, Transfer, View,
+///     Width,
+/// };
+/// use sim::signal::{Change, Input, Level, Output};
+/// use sim::time::Instant;
+///
+/// /// A switch: a write of its word sets its line, high for a value other than 0.
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Switch {
+///     line: Output<Level>,
+/// }
+///
+/// impl MemoryView for Switch {
+///     const SIZE: u32 = 4;
+///     const BACKED: u32 = 0;
+///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: false, write: true }];
+///
+///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+///         Err(BusFault::new())
+///     }
+///
+///     fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, value: u32) -> Result<(), BusFault> {
+///         self.line.set(Level::from(value != 0));
+///         Ok(())
+///     }
+/// }
+///
+/// /// A lamp: its word, plain bytes, holds the line's level in bit 0 and the count of its changes above it.
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Lamp {
+///     line: Input<Level>,
+///     changes: u32,
+/// }
+///
+/// impl MemoryView for Lamp {
+///     const SIZE: u32 = 4;
+///     const BACKED: u32 = 4;
+///     const RANGES: &'static [CallbackRange] = &[];
+///
+///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+///         Err(BusFault::new())
+///     }
+///
+///     fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+///         Err(BusFault::new())
+///     }
+/// }
+///
+/// impl Lamp {
+///     /// The reaction to a change of its line: its word updated.
+///     fn on_line(&mut self, view: &mut View<'_>, change: Change<Level>) {
+///         self.changes += 1;
+///         let word = self.changes << 1 | u32::from(change.after == Level::High);
+///         let _ = view.store(0, Width::W32, word);
+///     }
+/// }
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Board {
+///     switch: Switch,
+///     lamp: Lamp,
+/// }
+///
+/// /// The switch's line into the lamp.
+/// struct Line;
+///
+/// impl Connect<Board> for Line {
+///     type Value = Level;
+///     const FROM: Option<u32> = Some(0x100);
+///     const TO: Option<u32> = Some(0x200);
+///     const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.switch.line;
+///     const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.lamp.line;
+///     const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) = |b, view, change| b.lamp.on_line(view, change);
+/// }
+///
+/// impl Chip for Board {
+///     type State = Self;
+///     const TARGETS: &'static [Target<Self>] = &[
+///         Target {
+///             base: 0x100,
+///             shape: Shape::of::<Switch>(),
+///             read: |b: &mut Board, view, access| sim::memory::read(&mut b.switch, view, access),
+///             write: |b: &mut Board, view, access, value| sim::memory::write(&mut b.switch, view, access, value),
+///         },
+///         Target {
+///             base: 0x200,
+///             shape: Shape::of::<Lamp>(),
+///             read: |b: &mut Board, view, access| sim::memory::read(&mut b.lamp, view, access),
+///             write: |b: &mut Board, view, access, value| sim::memory::write(&mut b.lamp, view, access, value),
+///         },
+///     ];
+///     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
+/// }
+///
+/// let (switch, lamp) = (Switch { line: Output::new(Level::Low) }, Lamp { line: Input::new(Level::Low), changes: 0 });
+/// let mut bus = Bus::<Board>::new(Board { switch, lamp });
+/// let (word, ps) = (Transfer::new(0x100, Width::W32).ok_or("aligned")?, Instant::from_ps);
+/// // A write at 1 000 ps sets the line high: the lamp reacts at that instant, and a plain read sees its word.
+/// let answer = bus.write(word, 1, || ps(1_000))?;
+/// assert_eq!(bus.fetch(0x200, Width::W32), Ok(0b11));
+/// let line = bus.state().lamp.line;
+/// assert_eq!(line.last(), Change { at: ps(1_000), before: Level::Low, after: Level::High });
+/// assert_eq!((line.sample(ps(1_000)), line.sample(ps(1_001))), (Level::Low, Level::High));
+/// // The answer's record holds the bytes the reaction stored, which the core tests against the code it translated.
+/// assert_eq!((answer.map(|change| change.recorded()), bus.changed()), (Some(true), &(0x200..0x204)));
+/// // The same level again is no change.
+/// bus.write(word, 7, || ps(2_000))?;
+/// assert_eq!(bus.state().lamp.changes, 1);
+/// // Host code sets a value between runs, as a change at the bus's now: the last delivery's instant, or later.
+/// assert_eq!(bus.now(), ps(1_000));
+/// bus.advance(ps(3_000));
+/// bus.drive(|b| b.switch.line.set(Level::Low));
+/// assert_eq!(bus.fetch(0x200, Width::W32), Ok(0b100));
+/// assert_eq!(bus.state().lamp.line.last().at, ps(3_000));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub trait Connect<C: Chip> {
+    /// The signal's value type.
+    type Value: Value;
+    /// The base of the producer's target; `None` for a producer with no target, whose value only host code sets
+    /// ([`Bus::drive`]).
+    const FROM: Option<u32>;
+    /// The base of the consumer's target, whose bytes the reaction's view holds; `None`, the default, for a consumer
+    /// with no target, such as the core, whose reaction gets a view of no bytes and whose changes reach no further.
+    const TO: Option<u32> = None;
+    /// The producer's output in the chip's state.
+    const OUTPUT: fn(&C::State) -> &Output<Self::Value>;
+    /// The consumer's input in the chip's state.
+    const INPUT: fn(&mut C::State) -> &mut Input<Self::Value>;
+    /// The consumer's reaction to a change, which its input holds already, with the view of its target's bytes; none
+    /// by default.
+    const REACTION: fn(&mut C::State, &mut View<'_>, signal::Change<Self::Value>) = |_, _, _| {};
+}
+
+/// A connection in [`Chip::CONNECTIONS`]: the delivery that the bus runs along it, which [`Connection::of`] makes from
+/// a [`Connect`] type, its value type erased into a function pointer.
+///
+/// The bus delivers the changes of one instant in waves. The first wave holds the connections whose outputs an
+/// operation may have set: those from its target after a callback, every connection after [`Bus::new`] and
+/// [`Bus::drive`]. First, each connection of the wave compares its output's value with its input's, and where they
+/// differ, the input takes the change at the bus's instant: no reaction of the wave has run yet, so every input takes
+/// the value its producer's operation ended with. Then the reactions to those changes run, in the list's order. The
+/// connections from the targets whose reactions ran make the next wave, at the same instant, until a wave changes no
+/// input. An equal value is no change, so that a loop of models ends where nothing changes; a loop whose values never
+/// settle never ends, as a ring oscillator doesn't. The list's order decides only the order of one wave's reactions.
+pub struct Connection<C: Chip + ?Sized> {
+    /// The base of the producer's target, `Connect::FROM`.
+    from: Option<u32>,
+    /// The base of the consumer's target, `Connect::TO`.
+    to: Option<u32>,
+    /// The index of the consumer's target in the description, `u16::MAX` for none, and the place of its bytes in the
+    /// region: the reaction's view.
+    consumer: (u16, (u32, u32)),
+    /// The commit: the input takes the output's value at the instant where they differ; whether it did.
+    commit: fn(&mut C::State, Instant) -> bool,
+    /// The reaction to the input's last change, with the view of the consumer's bytes.
+    react: fn(&mut C::State, &mut View<'_>),
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `C`: the debug output names `FROM` and `TO`.
+impl<C: Chip + ?Sized> Clone for Connection<C> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<C: Chip + ?Sized> Copy for Connection<C> {}
+
+impl<C: Chip + ?Sized> Debug for Connection<C> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Connection")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: Chip> Connection<C> {
+    /// The connection that `W` describes.
+    #[must_use]
+    pub const fn of<W: Connect<C>>() -> Self {
+        Self {
+            from: W::FROM,
+            to: W::TO,
+            consumer: consumer_of::<C>(W::TO),
+            commit: commit::<C, W>,
+            react: react::<C, W>,
+        }
+    }
+}
+
+/// The index of the target of `C` at the base `to`, a connection's consumer's, and the place of its bytes in the
+/// region; `u16::MAX` and no bytes where it has none, which [`All::WIRING`] rejects but for a consumer with no target.
+const fn consumer_of<C: Chip>(to: Option<u32>) -> (u16, (u32, u32)) {
+    let index = match to {
+        Some(base) => index_of(C::TARGETS, base),
+        None => None,
+    };
+    let layout = &All::<C>::LAYOUT;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "below MAX_TARGETS, which KEYS asserts, so it fits 16 bits"
+    )]
+    match index {
+        Some(index) => (index as u16, (layout.at[index], layout.len[index])),
+        None => (u16::MAX, (0, 0)),
+    }
+}
+
+/// The commit of the connection `W` at `at`: its input takes its output's value where they differ; whether it did.
+fn commit<C: Chip, W: Connect<C>>(state: &mut C::State, at: Instant) -> bool {
+    let value = (W::OUTPUT)(state).value();
+    (W::INPUT)(state).take(value, at)
+}
+
+/// The reaction of the connection `W` to its input's last change, with `view`.
+fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>) {
+    let change = (W::INPUT)(state).last();
+    (W::REACTION)(state, view, change);
+}
 
 /// A model's constants as a target holds them: the size of its window, the bytes the bus holds for it, and its callback
 /// ranges.
@@ -703,6 +948,260 @@ impl<C: Chip> All<C> {
     };
 }
 
+/// The chip's connections as the bus delivers along them, computed by the compiler from its list, which it checks.
+struct Wiring {
+    /// The connections from each target, by the target's index in the description: the first, and past the last; the
+    /// list is sorted by producer, so that they are one range.
+    from: [(u16, u16); MAX_TARGETS],
+}
+
+/// The index of the target of `targets` at `base`; none where no target has it.
+const fn index_of<S>(targets: &[Target<S>], base: u32) -> Option<usize> {
+    let mut index = 0;
+    while index < targets.len() {
+        if targets[index].base == base {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The range of connections `first` to `past` with the connection `at` after it: `at` alone where it is empty.
+const fn extended((first, past): (u16, u16), at: u16) -> (u16, u16) {
+    (if first == past { at } else { first }, at + 1)
+}
+
+/// The rank of a connection's producer, the target of `targets` at the base `from`: 0 for no target, its index plus 1
+/// for a target's, `usize::MAX` where no target has the base.
+const fn rank_of<S>(targets: &[Target<S>], from: Option<u32>) -> usize {
+    match from {
+        None => 0,
+        Some(base) => match index_of(targets, base) {
+            Some(index) => index + 1,
+            None => usize::MAX,
+        },
+    }
+}
+
+/// Whether a connection's consumer, at the base `to`, is no target or a target of `targets`.
+const fn placed<S>(targets: &[Target<S>], to: Option<u32>) -> bool {
+    match to {
+        None => true,
+        Some(base) => index_of(targets, base).is_some(),
+    }
+}
+
+impl<C: Chip> All<C> {
+    /// The wiring of `C`: at most [`MAX_CONNECTIONS`] connections, each `FROM` and `TO` a target's base, in the order of
+    /// their producers' bases, the producers with no target first. A reference to a constant, so that a delivery reads
+    /// its entries in place.
+    const WIRING: &'static Wiring = &{
+        // The description's checks first, so that a description's error comes with its own message.
+        let _ = Self::LAYOUT;
+        let (targets, list) = (C::TARGETS, C::CONNECTIONS);
+        // compile-time: the list fits the waves' sets of MAX_CONNECTIONS bits (signals.md, Decisions 1).
+        assert!(
+            list.len() <= MAX_CONNECTIONS,
+            "a chip lists at most 1024 connections"
+        );
+        let mut wiring = Wiring {
+            from: [(0, 0); MAX_TARGETS],
+        };
+        // The rank of the last connection's producer: 0 for none, else its index plus 1.
+        let mut last = 0;
+        let mut k = 0;
+        while k < list.len() {
+            let Connection { from, to, .. } = list[k];
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "below MAX_CONNECTIONS, asserted above, so it fits 16 bits"
+            )]
+            let at = k as u16;
+            let rank = rank_of(targets, from);
+            // compile-time: a connection's FROM is a target's base, so that the bus delivers along it after that
+            // target's callbacks (signals.md, Decisions 4).
+            assert!(
+                rank != usize::MAX,
+                "a connection's FROM is the base of a target"
+            );
+            // compile-time: a connection's TO is a target's base, so that its reaction's view is that target's bytes
+            // (signals.md, Decisions 4).
+            assert!(
+                placed(targets, to),
+                "a connection's TO is the base of a target"
+            );
+            // compile-time: the list is sorted by producer, those with no target first, so that a target's connections
+            // are one constant range (signals.md, Decisions).
+            assert!(
+                last <= rank,
+                "a chip's connections are in the order of their producers' bases, the producers with no target first"
+            );
+            if rank > 0 {
+                wiring.from[rank - 1] = extended(wiring.from[rank - 1], at);
+            }
+            last = rank;
+            k += 1;
+        }
+        wiring
+    };
+
+    /// The words of a wave's set that the list fills: a delivery reads no other.
+    const WORDS: usize = C::CONNECTIONS.len().div_ceil(64);
+}
+
+/// The words of a wave's set: one bit per connection.
+const WORDS: usize = MAX_CONNECTIONS / 64;
+
+/// A set of connections of a wave, one bit each by its index in the list.
+type Wave = [u64; WORDS];
+
+/// Adds the connections `first` to `past` to `wave`: a mask per word they reach.
+fn mark(wave: &mut Wave, (first, past): (u16, u16)) {
+    let (mut k, past) = (usize::from(first), usize::from(past));
+    while k < past {
+        let (word, low) = (k / 64, k % 64);
+        let high = (past - 64 * word).min(64);
+        wave[word] |= (u64::MAX >> (64 - (high - low))) << low;
+        k = 64 * word + high;
+    }
+}
+
+/// What a delivery did: whether an input changed, and the hull of the addresses its reactions stored.
+struct Delivered {
+    changed: bool,
+    stored: Hull,
+}
+
+/// The hull of addresses: the lowest, and past the highest; empty where the lowest is past the highest.
+#[derive(Clone, Copy)]
+struct Hull {
+    lo: u64,
+    hi: u64,
+}
+
+impl Hull {
+    /// No address.
+    const EMPTY: Self = Self {
+        lo: u64::MAX,
+        hi: 0,
+    };
+
+    /// The hull of `record`, offsets of the target at `base`, none for no record.
+    fn of(base: u32, record: Option<Range<u32>>) -> Self {
+        record.map_or(Self::EMPTY, |record| Self {
+            lo: u64::from(base) + u64::from(record.start),
+            hi: u64::from(base) + u64::from(record.end),
+        })
+    }
+
+    /// The hull of both.
+    fn join(self, other: Self) -> Self {
+        Self {
+            lo: self.lo.min(other.lo),
+            hi: self.hi.max(other.hi),
+        }
+    }
+
+    /// Whether it holds no address.
+    const fn is_empty(self) -> bool {
+        self.lo >= self.hi
+    }
+
+    /// Its addresses; `0..0` where it holds none.
+    const fn range(self) -> Range<u64> {
+        if self.is_empty() {
+            0..0
+        } else {
+            self.lo..self.hi
+        }
+    }
+}
+
+/// Delivers at `at` along the connections `first` of `C`, the first wave, and the waves after it, over the chip's
+/// `state` and `region`, the layout's bytes: what it did. Out of every leaf's line, so that a leaf's frame holds no
+/// wave. The two sets take turns as this wave's and the next's.
+#[inline(never)]
+fn deliver<C: Chip>(
+    state: &mut C::State,
+    region: &mut [u8],
+    first: (u16, u16),
+    at: Instant,
+) -> Delivered {
+    let mut sets = [[0; WORDS]; 2];
+    mark(&mut sets[0], first);
+    let mut delivered = Delivered {
+        changed: false,
+        stored: Hull::EMPTY,
+    };
+    // Which set is this wave's: a toggle, so that a loop that never settles never ends, with no count to overflow.
+    let mut odd = false;
+    loop {
+        let [first, second] = &mut sets;
+        let (wave, next) = if odd {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        if !commit_wave::<C>(state, wave, at) {
+            return delivered;
+        }
+        delivered.changed = true;
+        let stored = react_wave::<C>(state, region, wave, next);
+        delivered.stored = delivered.stored.join(stored);
+        odd = !odd;
+    }
+}
+
+/// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
+/// leave the wave; whether any is left.
+fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> bool {
+    let mut left = 0;
+    for (word, set) in wave.iter_mut().take(All::<C>::WORDS).enumerate() {
+        let (mut bits, mut kept) = (*set, 0);
+        while bits != 0 {
+            let bit = bits.trailing_zeros();
+            bits &= bits - 1;
+            let changed = (C::CONNECTIONS[64 * word + bit as usize].commit)(state, at);
+            kept |= u64::from(changed) << bit;
+        }
+        *set = kept;
+        left |= kept;
+    }
+    left != 0
+}
+
+/// The reactions of the connections of `wave`, in the list's order, each with the view of its consumer's bytes in
+/// `region`: the connections from the targets whose reactions ran into `next`, emptied first; the hull of their stores.
+fn react_wave<C: Chip>(
+    state: &mut C::State,
+    region: &mut [u8],
+    wave: &Wave,
+    next: &mut Wave,
+) -> Hull {
+    let wiring = All::<C>::WIRING;
+    let mut stored = Hull::EMPTY;
+    next.iter_mut()
+        .take(All::<C>::WORDS)
+        .for_each(|set| *set = 0);
+    for (word, &set) in wave.iter().take(All::<C>::WORDS).enumerate() {
+        let mut bits = set;
+        while bits != 0 {
+            let k = 64 * word + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let connection = &C::CONNECTIONS[k];
+            let (target, (at, len)) = connection.consumer;
+            let mut view = View::in_region(region, at, len);
+            (connection.react)(state, &mut view);
+            stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
+            // A consumer with no target, u16::MAX, starts no wave.
+            let from = wiring.from.get(usize::from(target)).copied();
+            mark(next, from.unwrap_or((0, 0)));
+        }
+    }
+    stored
+}
+
 /// The target of the leaf `N` of the tree of the chip `C`, a constant: an index past the description doesn't compile.
 struct Leaf<C, N>(PhantomData<(C, N)>);
 
@@ -715,6 +1214,10 @@ impl<C: Chip, N: tree::Span> Leaf<C, N> {
     /// The offset of the target's bytes in the region, and their length.
     const AT: u32 = All::<C>::LAYOUT.at[Self::INDEX];
     const LEN: u32 = All::<C>::LAYOUT.len[Self::INDEX];
+    /// The connections from the target, the first and past the last: a constant range of the list.
+    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::INDEX];
+    /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
+    const WIRED: bool = Self::FROM.0 < Self::FROM.1;
     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
     const NEEDS: usize = if Self::LEN == 0 {
         0
@@ -775,12 +1278,67 @@ impl<C: Chip> tree::Visit for BytesLeaf<C> {
     }
 }
 
-/// What a leaf reaches of the bus: the chip's state, the region, and the record of the last change. The region is its
-/// box, whose length each leaf reads itself ([`Leaf::view`]).
+/// What a leaf reaches of the bus: the chip's state, the region, the record of the last change, and the bus's now. The
+/// region is its box, whose length each leaf reads itself ([`Leaf::view`]).
 struct Parts<'a, S> {
     state: &'a mut S,
     region: &'a mut Box<[u8]>,
     changed: &'a mut Range<u64>,
+    now: &'a mut Instant,
+}
+
+/// What a delivery reaches of the bus: as [`Parts`], the region the layout's bytes.
+struct Wired<'a, S> {
+    state: &'a mut S,
+    region: &'a mut [u8],
+    changed: &'a mut Range<u64>,
+    now: &'a mut Instant,
+}
+
+impl<'a, S> Parts<'a, S> {
+    /// The parts of a delivery of `C`: a bus fault where the region ends before the layout (`region-is-the-layout`),
+    /// before any callback, so that no input changes then.
+    fn wired<C: Chip<State = S>>(self) -> Result<Wired<'a, S>, BusFault> {
+        let Self {
+            state,
+            region,
+            changed,
+            now,
+        } = self;
+        region
+            .get_mut(..All::<C>::LAYOUT.size)
+            .map(|region| Wired {
+                state,
+                region,
+                changed,
+                now,
+            })
+            .ok_or(BusFault(()))
+    }
+}
+
+/// The answer of a read: the value and the change, or a bus fault.
+type Read = Result<(u32, Option<Change>), BusFault>;
+
+/// The leaf of the node `N` for the visitor `V`: a leaf with a delivery where `N`'s target has connections, else one
+/// without, picked by the compiler, so that a target with no connection compiles to the leaf without.
+struct Pick<V, N>(PhantomData<(V, N)>);
+
+impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<ReadLeaf<'a, C, A>, N> {
+    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, N>::WIRED {
+        read_wired::<C, N, A>
+    } else {
+        read_plain::<C, N, A>
+    };
+}
+
+impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<WriteLeaf<'a, C, A>, N> {
+    const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
+        if Leaf::<C, N>::WIRED {
+            write_wired::<C, N, A>
+        } else {
+            write_plain::<C, N, A>
+        };
 }
 
 /// A read of `transfer` at the instant `at` of the bus's `parts`, at a leaf of the tree: its target's.
@@ -795,22 +1353,47 @@ impl<C: Chip, A: Fn() -> Instant> tree::Visit for ReadLeaf<'_, C, A> {
 
     #[inline]
     fn leaf<N: tree::Span>(self) -> Self::Out {
-        let Parts {
-            state,
-            region,
-            changed,
-        } = self.parts;
-        let target = &Leaf::<C, N>::TARGET;
-        let access = access_at(target, self.transfer, &self.at)?;
-        let mut view = Leaf::<C, N>::view(region)?;
-        let value = (target.read)(state, &mut view, access)? & mask(self.transfer.width);
-        let change = answer(&view, access, (target.base, Leaf::<C, N>::ID), changed);
-        Ok((value, change))
+        (Pick::<Self, N>::READ)(self)
     }
 
     fn none(self) -> Self::Out {
         Err(BusFault(()))
     }
+}
+
+/// The read of a leaf `N` whose target has no connection.
+#[inline]
+fn read_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: ReadLeaf<'_, C, A>,
+) -> Result<(u32, Option<Change>), BusFault> {
+    let Parts {
+        state,
+        region,
+        changed,
+        ..
+    } = leaf.parts;
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let mut view = Leaf::<C, N>::view(region)?;
+    let value = (target.read)(state, &mut view, access)? & mask(leaf.transfer.width);
+    let change = answer(&view, access, (target.base, Leaf::<C, N>::ID), changed);
+    Ok((value, change))
+}
+
+/// The read of a leaf `N` whose target has connections: after the callback, before its answer, the delivery.
+#[inline]
+fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: ReadLeaf<'_, C, A>,
+) -> Result<(u32, Option<Change>), BusFault> {
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let parts = leaf.parts.wired::<C>()?;
+    let mut view = View::in_region(parts.region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN);
+    let value = (target.read)(parts.state, &mut view, access);
+    let own = view.changed();
+    let at = (access, target.base, Leaf::<C, N>::ID, Leaf::<C, N>::FROM);
+    let change = wired::<C>(parts, value.map(|_| ()), own, at)?;
+    value.map(|value| (value & mask(leaf.transfer.width), change))
 }
 
 /// A write of the masked `bits` of `transfer` at the instant `at` to the bus's `parts`, as [`ReadLeaf`]'s.
@@ -826,26 +1409,50 @@ impl<C: Chip, A: Fn() -> Instant> tree::Visit for WriteLeaf<'_, C, A> {
 
     #[inline]
     fn leaf<N: tree::Span>(self) -> Self::Out {
-        let Parts {
-            state,
-            region,
-            changed,
-        } = self.parts;
-        let target = &Leaf::<C, N>::TARGET;
-        let access = access_at(target, self.transfer, &self.at)?;
-        let mut view = Leaf::<C, N>::view(region)?;
-        (target.write)(state, &mut view, access, self.bits)?;
-        Ok(answer(
-            &view,
-            access,
-            (target.base, Leaf::<C, N>::ID),
-            changed,
-        ))
+        (Pick::<Self, N>::WRITE)(self)
     }
 
     fn none(self) -> Self::Out {
         Err(BusFault(()))
     }
+}
+
+/// The write of a leaf `N` whose target has no connection.
+#[inline]
+fn write_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: WriteLeaf<'_, C, A>,
+) -> Result<Option<Change>, BusFault> {
+    let Parts {
+        state,
+        region,
+        changed,
+        ..
+    } = leaf.parts;
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let mut view = Leaf::<C, N>::view(region)?;
+    (target.write)(state, &mut view, access, leaf.bits)?;
+    Ok(answer(
+        &view,
+        access,
+        (target.base, Leaf::<C, N>::ID),
+        changed,
+    ))
+}
+
+/// The write of a leaf `N` whose target has connections: after the callback, before its answer, the delivery.
+#[inline]
+fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: WriteLeaf<'_, C, A>,
+) -> Result<Option<Change>, BusFault> {
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let parts = leaf.parts.wired::<C>()?;
+    let mut view = View::in_region(parts.region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN);
+    let done = (target.write)(parts.state, &mut view, access, leaf.bits);
+    let own = view.changed();
+    let at = (access, target.base, Leaf::<C, N>::ID, Leaf::<C, N>::FROM);
+    wired::<C>(parts, done, own, at)
 }
 
 /// The value of `width` at `addr` in the region `region` that a fetch reads, at a leaf of the tree: its target's bytes.
@@ -883,23 +1490,63 @@ impl<C: Chip> tree::Visit for FetchLeaf<'_, C> {
     }
 }
 
-/// What an access at `access` changed of the target `id` at `base`, by the record of its `view`: none where nothing
-/// was stored, the transfer's bytes where the record is them, else the record, written to `changed` as addresses. Not
-/// generic: it takes no state, so one test chip's targets take every arm.
+/// What an access at `access` changed of the target `id` at `base`, by the record of its `view` ([`answer_of`]).
 #[inline]
 fn answer(
     view: &View<'_>,
     access: Access,
+    target: (u32, TargetId),
+    changed: &mut Range<u64>,
+) -> Option<Change> {
+    answer_of(view.changed(), access, target, changed)
+}
+
+/// What an access at `access` changed of the target `id` at `base`, by `record`, the offsets its target's view stored:
+/// none where nothing was stored, the transfer's bytes where the record is them, else the record, written to `changed`
+/// as addresses. Not generic: it takes no state, so one test chip's targets take every arm.
+#[inline]
+fn answer_of(
+    record: Option<Range<u32>>,
+    access: Access,
     (base, id): (u32, TargetId),
     changed: &mut Range<u64>,
 ) -> Option<Change> {
-    let record = view.changed()?;
+    let record = record?;
     let offset = access.offset();
     if record == (offset..offset + access.width().bytes()) {
         return Some(Change::of_transfer(id));
     }
     *changed = u64::from(base) + u64::from(record.start)..u64::from(base) + u64::from(record.end);
     Some(Change::recorded_of(id))
+}
+
+/// The answer of an access of a target with connections, its callback's answer `done` and the record of its own
+/// stores `own`, at `access` of the target `id` at `base`: after the callback, before its answer, the delivery along
+/// the connections `from` at the access's instant. The record is the hull of the callback's stores and the reactions',
+/// also where the callback refused; where a reaction stored, the answer is a recorded change. A bus fault where the
+/// callback refused.
+fn wired<C: Chip>(
+    Wired {
+        state,
+        region,
+        changed,
+        now,
+    }: Wired<'_, C::State>,
+    done: Result<(), BusFault>,
+    own: Option<Range<u32>>,
+    (access, base, id, from): (Access, u32, TargetId, (u16, u16)),
+) -> Result<Option<Change>, BusFault> {
+    let at = access.instant();
+    let delivered = deliver::<C>(state, region, from, at);
+    if delivered.changed {
+        *now = (*now).max(at);
+    }
+    *changed = Hull::of(base, own.clone()).join(delivered.stored).range();
+    done?;
+    if delivered.stored.is_empty() {
+        return Ok(answer_of(own, access, (base, id), changed));
+    }
+    Ok(Some(Change::recorded_of(id)))
 }
 
 /// The value of `width` at `addr` in the `bytes` of a target with the window and the ranges `window` and `ranges`, as a
@@ -936,6 +1583,16 @@ fn access_at<S>(
     Ok(Access::new(offset, transfer.width, at()))
 }
 
+/// A record as it was.
+#[inline]
+const fn kept(_: &mut Range<u64>) {}
+
+/// A record emptied.
+#[inline]
+fn emptied(record: &mut Range<u64>) {
+    *record = 0..0;
+}
+
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description.
 ///
 /// It holds the chip's state struct, which holds the models of its targets, and one region of every target's bytes.
@@ -948,39 +1605,57 @@ fn access_at<S>(
 pub struct Bus<C: Chip> {
     state: C::State,
     region: Box<[u8]>,
-    /// The addresses from the lowest to past the highest that the last access with a recorded [`Change`] stored.
+    /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
+    /// [`Change`] stored; on a chip with connections, emptied at the start of each access ([`Bus::FRESH`]), and the
+    /// stores of the reactions of an access that faulted.
     changed: Range<u64>,
+    /// The latest instant the bus delivered a change at or was advanced to.
+    now: Instant,
 }
 
 impl<C: Chip> Bus<C> {
-    /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback.
-    /// A fetch reads only a target's bytes, and a callback of a target that backs none stores none.
+    /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
+    /// or a connection's producer has a target with a read callback and a connection's consumer a target that backs
+    /// bytes. A fetch reads only a target's bytes, and a callback of a target that backs none stores none.
     pub const READS_CHANGE: bool = {
-        let targets = C::TARGETS;
-        let mut reads = false;
+        let (targets, wiring) = (C::TARGETS, All::<C>::WIRING);
+        let (mut reads, mut produces, mut consumes) = (false, false, false);
         let mut index = 0;
         while index < targets.len() {
             let target = &targets[index];
+            let (from, to) = (wiring.from[index], index);
             let mut k = 0;
             while k < target.shape.ranges.len() {
-                reads |= target.shape.backed > 0 && target.shape.ranges[k].read;
+                let read = target.shape.ranges[k].read;
+                reads |= target.shape.backed > 0 && read;
+                produces |= from.0 < from.1 && read;
                 k += 1;
+            }
+            let mut c = 0;
+            while c < C::CONNECTIONS.len() {
+                consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
+                c += 1;
             }
             index += 1;
         }
-        reads
+        reads || produces && consumes
     };
 
-    /// The bus of `state`, with every target's bytes zero, in one region the bus allocates.
+    /// The bus of `state`, with every target's bytes zero, in one region the bus allocates, and delivers along every
+    /// connection at instant 0, its now, in waves, so that each input starts with its producer's value.
     #[must_use]
     pub fn new(state: C::State) -> Self {
-        Self {
+        let _ = All::<C>::WIRING;
+        let mut bus = Self {
             state,
             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
             // size is built on the stack.
             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
             changed: 0..0,
-        }
+            now: Instant::from_ps(0),
+        };
+        bus.deliver_all();
+        bus
     }
 
     /// The state struct.
@@ -989,9 +1664,42 @@ impl<C: Chip> Bus<C> {
         &self.state
     }
 
-    /// The state struct, to change it without a transfer.
+    /// The state struct, to change it without a transfer. A value set through it reaches no consumer: host code sets
+    /// outputs through [`Bus::drive`].
     pub const fn state_mut(&mut self) -> &mut C::State {
         &mut self.state
+    }
+
+    /// Host code's operation on the chip at the bus's now ([`Bus::now`]), between runs: `drive` sets outputs in the
+    /// state, as a model's operation does; then the bus delivers along every connection, in waves ([`Connection`]).
+    pub fn drive(&mut self, drive: impl FnOnce(&mut C::State)) {
+        drive(&mut self.state);
+        self.deliver_all();
+    }
+
+    /// The bus's now: the latest instant it delivered a change at or was advanced to; instant 0 after [`Bus::new`].
+    #[must_use]
+    pub const fn now(&self) -> Instant {
+        self.now
+    }
+
+    /// Moves the bus's now to `to`, the instant its core reached, where `to` is later; an earlier `to` changes nothing.
+    pub fn advance(&mut self, to: Instant) {
+        self.now = self.now.max(to);
+    }
+
+    /// Delivers along every connection at the bus's now; nothing where the region ends before the layout
+    /// (`region-is-the-layout`).
+    fn deliver_all(&mut self) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "at most MAX_CONNECTIONS, which WIRING asserts, so it fits 16 bits"
+        )]
+        let every = (0, C::CONNECTIONS.len() as u16);
+        // A delivery at the bus's now leaves the now as it was.
+        if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
+            deliver::<C>(&mut self.state, region, every, self.now);
+        }
     }
 
     /// The bytes of the target whose window holds `addr`; none where no target does or it backs none.
@@ -1048,18 +1756,30 @@ impl<C: Chip> Bus<C> {
     }
 
     /// The addresses from the lowest to past the highest that the last access answered with a recorded [`Change`]
-    /// stored; what the core tests against its translated code where the change is recorded.
+    /// stored; what the core tests against its translated code where the change is recorded. A record holds the bytes
+    /// that the reactions of an access stored in other targets as well, also of an access that faults.
     #[must_use]
     pub const fn changed(&self) -> &Range<u64> {
         &self.changed
     }
 
-    /// The parts a leaf reaches.
-    const fn parts(&mut self) -> Parts<'_, C::State> {
+    /// How an access starts the record: emptied on a chip with connections, so that an access that faults before a
+    /// delivery records nothing; kept on every other, which records only an access's own change. Picked by the
+    /// compiler.
+    const FRESH: fn(&mut Range<u64>) = if C::CONNECTIONS.is_empty() {
+        kept
+    } else {
+        emptied
+    };
+
+    /// The parts a leaf reaches, the record started ([`Bus::FRESH`]).
+    fn parts(&mut self) -> Parts<'_, C::State> {
+        (Self::FRESH)(&mut self.changed);
         Parts {
             state: &mut self.state,
             region: &mut self.region,
             changed: &mut self.changed,
+            now: &mut self.now,
         }
     }
 
@@ -1069,7 +1789,9 @@ impl<C: Chip> Bus<C> {
     /// ignores it.
     ///
     /// The tree of `C`'s windows leads the transfer to its target, whose window and functions are constants the
-    /// compiler builds in.
+    /// compiler builds in. After a callback, before its answer, the bus delivers along each connection from its target
+    /// at the access's instant, in waves ([`Connection`]); where a reaction stored bytes, the answer is a recorded
+    /// [`Change`] whose record holds them.
     ///
     /// # Errors
     /// A [`BusFault`] where no window holds the transfer or its target answers one.
@@ -1092,7 +1814,9 @@ impl<C: Chip> Bus<C> {
     ///
     /// The tree leads the transfer as for [`Bus::read`]. The answer is `Some` where the write changed bytes, its
     /// [`Change`] saying which: the transfer's, or a record the bus holds, [`Bus::changed`]; `None` where it stored
-    /// nothing: what the core tests against the code it translated from that target.
+    /// nothing: what the core tests against the code it translated from that target. After a callback, before its
+    /// answer, the bus delivers along each connection from its target at the access's instant, in waves
+    /// ([`Connection`]); where a reaction stored bytes, the answer is a recorded [`Change`] whose record holds them.
     ///
     /// # Errors
     /// As [`Bus::read`]'s.
@@ -1146,24 +1870,26 @@ impl<C: Chip> Clone for Bus<C> {
             state: self.state.clone(),
             region: self.region.clone(),
             changed: self.changed.clone(),
+            now: self.now,
         }
     }
 }
 
-/// Equal states and equal bytes; the windows are the type's.
+/// Equal states, equal bytes, and equal nows, which decide the instant of the next drive; the windows are the type's.
 impl<C: Chip> PartialEq for Bus<C> {
     fn eq(&self, other: &Self) -> bool {
-        self.state == other.state && self.region == other.region
+        self.state == other.state && self.region == other.region && self.now == other.now
     }
 }
 
-/// The state, the region's length, and the last record.
+/// The state, the region's length, the last record, and the now.
 impl<C: Chip> Debug for Bus<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bus")
             .field("state", &self.state)
             .field("region", &self.region.len())
             .field("changed", &self.changed)
+            .field("now", &self.now)
             .finish()
     }
 }

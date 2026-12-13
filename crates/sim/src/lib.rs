@@ -16,6 +16,7 @@ pub mod desc;
 pub mod elf;
 mod exec;
 pub mod memory;
+pub mod signal;
 pub mod time;
 
 pub use budget::{Budget, CoreState, Progress};

@@ -1,0 +1,300 @@
+//! The delivery's own tests, which reach the bus's region and the wiring's helpers: every answer of a target with
+//! connections, an access and a drive over a region shorter than the layout (`region-is-the-layout`), and the helpers
+//! the compiler runs on a chip's list.
+
+use super::{
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
+    TargetId, Transfer, View, Width, extended, index_of, placed, rank_of,
+};
+use crate::signal::{Change, Input, Level, Output};
+use crate::time::Instant;
+
+/// The lever's base and the lamp's.
+const LEVER: u32 = 0x100;
+const LAMP: u32 = 0x200;
+
+/// A producer of 16 bytes: its word at 0 sets its line on a write, high for a value other than 0, and turns it over on
+/// a read; its word at 4 stores a write's value into its own word at 8, sets the line by the value's bit 0, and refuses
+/// where its bit 1 is set, and a read turns the line over and refuses; from 8, plain bytes.
+#[derive(Clone, Debug, PartialEq)]
+struct Lever {
+    line: Output<Level>,
+}
+
+impl MemoryView for Lever {
+    const SIZE: u32 = 0x10;
+    const BACKED: u32 = 0x10;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 8,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        self.line.set(!self.line.value());
+        if access.offset() == 4 {
+            return Err(BusFault::new());
+        }
+        Ok(0)
+    }
+
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        if access.offset() == 0 {
+            self.line.set(Level::from(value != 0));
+            return Ok(());
+        }
+        view.store(8, Width::W32, value)
+            .expect("the word lies in the view");
+        self.line.set(Level::from(value & 1 != 0));
+        if value & 2 != 0 {
+            return Err(BusFault::new());
+        }
+        Ok(())
+    }
+}
+
+/// A consumer of a word of plain bytes, which holds the count of its reactions, and a word whose callbacks refuse.
+#[derive(Clone, Debug, PartialEq)]
+struct Lamp {
+    line: Input<Level>,
+    count: u32,
+}
+
+impl MemoryView for Lamp {
+    const SIZE: u32 = 8;
+    const BACKED: u32 = 4;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 4,
+        end: 8,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Err(BusFault::new())
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Err(BusFault::new())
+    }
+}
+
+/// The rig's state: the lever, the lamp, and a tap of the lever's line with no target.
+#[derive(Clone, Debug, PartialEq)]
+struct Rig {
+    lever: Lever,
+    lamp: Lamp,
+    tap: Input<Level>,
+}
+
+/// The lever's line into the lamp, whose reaction counts in its word.
+struct ToLamp;
+
+impl Connect<RigChip> for ToLamp {
+    type Value = Level;
+    const FROM: Option<u32> = Some(LEVER);
+    const TO: Option<u32> = Some(LAMP);
+    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
+    const INPUT: fn(&mut Rig) -> &mut Input<Level> = |r| &mut r.lamp.line;
+    const REACTION: fn(&mut Rig, &mut View<'_>, Change<Level>) = |r, view, _| {
+        r.lamp.count += 1;
+        let _ = view.store(0, Width::W32, r.lamp.count);
+    };
+}
+
+/// The lever's line into the tap, a consumer with no target.
+struct ToTap;
+
+impl Connect<RigChip> for ToTap {
+    type Value = Level;
+    const FROM: Option<u32> = Some(LEVER);
+    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
+    const INPUT: fn(&mut Rig) -> &mut Input<Level> = |r| &mut r.tap;
+}
+
+/// The rig: the lever at [`LEVER`], the lamp at [`LAMP`].
+struct RigChip;
+
+impl Chip for RigChip {
+    type State = Rig;
+    const TARGETS: &'static [Target<Rig>] = &[
+        Target {
+            base: LEVER,
+            shape: Shape::of::<Lever>(),
+            read: |r: &mut Rig, view, access| super::read(&mut r.lever, view, access),
+            write: |r: &mut Rig, view, access, value| {
+                super::write(&mut r.lever, view, access, value)
+            },
+        },
+        Target {
+            base: LAMP,
+            shape: Shape::of::<Lamp>(),
+            read: |r: &mut Rig, view, access| super::read(&mut r.lamp, view, access),
+            write: |r: &mut Rig, view, access, value| {
+                super::write(&mut r.lamp, view, access, value)
+            },
+        },
+    ];
+    const CONNECTIONS: &'static [Connection<Self>] =
+        &[Connection::of::<ToLamp>(), Connection::of::<ToTap>()];
+}
+
+/// The rig's bus at reset.
+fn rig() -> Bus<RigChip> {
+    Bus::new(Rig {
+        lever: Lever {
+            line: Output::new(Level::Low),
+        },
+        lamp: Lamp {
+            line: Input::new(Level::Low),
+            count: 0,
+        },
+        tap: Input::new(Level::Low),
+    })
+}
+
+/// The word transfer at `addr`.
+fn word(addr: u32) -> Transfer {
+    Transfer::new(addr, Width::W32).expect("an aligned word transfer")
+}
+
+/// The instant of `ps` picoseconds.
+fn ps(ps: u64) -> impl Fn() -> Instant {
+    move || Instant::from_ps(ps)
+}
+
+/// The lever's change, by its target and whether it is recorded.
+fn lever(change: Option<super::Change>) -> Option<(TargetId, bool)> {
+    change.map(|change| (change.target(), change.recorded()))
+}
+
+/// Each answer of a write to a target with connections: a delivery whose reaction stored, recorded; the same level
+/// again, none; a plain store of its own bytes, the transfer's; a store of its own bytes elsewhere with no delivery,
+/// recorded; a callback that refuses after it delivered, a fault whose record holds the reaction's stores.
+#[test]
+fn a_target_with_connections_answers_each_write() {
+    let mut bus = rig();
+    let id = TargetId::holding::<RigChip>(LEVER).expect("the lever's id");
+    let (recorded, plain) = (Some((id, true)), Some((id, false)));
+    assert_eq!(bus.write(word(LEVER), 1, ps(10)).map(lever), Ok(recorded));
+    assert_eq!(
+        (bus.changed(), bus.now()),
+        (&(0x200..0x204), Instant::from_ps(10))
+    );
+    assert_eq!(bus.write(word(LEVER), 1, ps(20)).map(lever), Ok(None));
+    assert_eq!(bus.write(word(LEVER + 8), 5, ps(30)).map(lever), Ok(plain));
+    assert_eq!(
+        bus.write(word(LEVER + 4), 1, ps(40)).map(lever),
+        Ok(recorded)
+    );
+    assert_eq!(
+        (bus.changed(), bus.now()),
+        (&(0x108..0x10C), Instant::from_ps(10))
+    );
+    assert_eq!(bus.write(word(LEVER + 4), 2, ps(50)), Err(BusFault::new()));
+    assert_eq!(bus.changed(), &(0x108..0x204));
+    assert_eq!(
+        (bus.state().lamp.count, bus.fetch(LAMP, Width::W32)),
+        (2, Ok(2))
+    );
+}
+
+/// Each answer of a read: a delivery whose reaction stored, recorded; a callback that refuses after it delivered, a
+/// fault; a plain load, no change; a read and a write past its window, a fault; and the lamp's refusals.
+#[test]
+fn a_target_with_connections_answers_each_read() {
+    let mut bus = rig();
+    let id = TargetId::holding::<RigChip>(LEVER).expect("the lever's id");
+    let read = bus.read(word(LEVER), ps(60));
+    assert_eq!(
+        read.map(|(value, change)| (value, lever(change))),
+        Ok((0, Some((id, true))))
+    );
+    assert_eq!(bus.read(word(LEVER + 4), ps(70)), Err(BusFault::new()));
+    assert_eq!(bus.read(word(LEVER + 8), ps(80)), Ok((0, None)));
+    assert_eq!(bus.read(word(LEVER + 0x10), ps(90)), Err(BusFault::new()));
+    assert_eq!(bus.read(word(LAMP + 4), ps(90)), Err(BusFault::new()));
+    assert_eq!(bus.write(word(LAMP + 4), 1, ps(90)), Err(BusFault::new()));
+    assert_eq!(
+        bus.write(word(LEVER + 0x10), 1, ps(90)),
+        Err(BusFault::new())
+    );
+    let state = bus.state();
+    assert_eq!(
+        (state.lamp.count, state.tap.last().at),
+        (2, Instant::from_ps(70))
+    );
+    assert_eq!(bus.fetch(LAMP, Width::W32), Ok(2));
+}
+
+/// Where the region ends before the layout (`region-is-the-layout`), a bug of sim, an access to a target with
+/// connections faults before its callback, and a drive delivers nothing: no input changes.
+#[test]
+fn over_a_region_shorter_than_the_layout_nothing_is_delivered() {
+    let mut bus = rig();
+    bus.region = Box::new([0; 3]);
+    assert_eq!(bus.write(word(LEVER), 1, ps(10)), Err(BusFault::new()));
+    assert_eq!(bus.read(word(LEVER), ps(10)), Err(BusFault::new()));
+    bus.drive(|r| r.lever.line.set(Level::High));
+    let state = bus.state();
+    assert_eq!(
+        (state.lamp.line.value(), state.tap.value(), state.lamp.count),
+        (Level::Low, Level::Low, 0)
+    );
+}
+
+/// The helpers the compiler runs on a chip's list: a target by its base, a range of connections extended, a
+/// producer's rank, and whether a consumer is placed; a connection made and copied at run time.
+#[test]
+fn the_wiring_s_helpers_find_rank_and_extend() {
+    let targets = RigChip::TARGETS;
+    assert_eq!(
+        [LEVER, LAMP, 0x300].map(|base| index_of(targets, base)),
+        [Some(0), Some(1), None]
+    );
+    assert_eq!((extended((0, 0), 3), extended((1, 3), 3)), ((3, 4), (1, 4)));
+    assert_eq!(
+        [None, Some(LAMP), Some(0x300)].map(|from| rank_of(targets, from)),
+        [0, 2, usize::MAX]
+    );
+    assert_eq!(
+        [None, Some(LAMP), Some(0x300)].map(|to| placed(targets, to)),
+        [true, true, false]
+    );
+    let (lamp, tap) = (
+        Connection::<RigChip>::of::<ToLamp>(),
+        Connection::<RigChip>::of::<ToTap>(),
+    );
+    assert_eq!(
+        (lamp.consumer, tap.consumer),
+        ((1, (0x10, 4)), (u16::MAX, (0, 0)))
+    );
+    #[expect(
+        clippy::clone_on_copy,
+        reason = "the hand-written Clone, which a copy doesn't call"
+    )]
+    let copy = lamp.clone();
+    assert_eq!(
+        format!("{copy:?}"),
+        "Connection { from: Some(256), to: Some(512), .. }"
+    );
+}
+
+/// On a chip with connections, each access starts the record empty: after a recorded change, an access that faults
+/// before any delivery, past the lever's window, leaves it empty, so that the core finds no stores there.
+#[test]
+fn an_access_that_faults_before_a_delivery_records_nothing() {
+    let mut bus = rig();
+    bus.write(word(LEVER), 1, ps(10))
+        .expect("the lever takes the write");
+    assert_eq!(bus.changed(), &(0x200..0x204));
+    assert_eq!(bus.read(word(LEVER + 0x10), ps(20)), Err(BusFault::new()));
+    assert_eq!(bus.changed(), &(0..0));
+}

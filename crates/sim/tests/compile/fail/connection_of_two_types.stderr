@@ -1,0 +1,8 @@
+error[E0326]: implemented const `INPUT` has an incompatible type for trait
+  --> tests/compile/fail/connection_of_two_types.rs:24:18
+   |
+24 |     const INPUT: fn(&mut Pair) -> &mut Input<Clock> = |p| &mut p.clock;
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Level`, found `Clock`
+   |
+   = note: expected fn pointer `for<'a> fn(&'a mut Pair) -> &'a mut Input<Level>`
+              found fn pointer `for<'a> fn(&'a mut Pair) -> &'a mut Input<Clock>`

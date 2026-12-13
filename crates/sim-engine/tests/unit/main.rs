@@ -38,6 +38,7 @@ mod patched;
 mod ranges;
 mod runs;
 mod served;
+mod signals;
 mod stops;
 mod synthetic;
 mod wide;

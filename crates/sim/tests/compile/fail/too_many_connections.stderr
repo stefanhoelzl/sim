@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: a chip lists at most 1024 connections
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Crowded>::WIRING` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /         assert!(
+  | |             list.len() <= MAX_CONNECTIONS,
+  | |             "a chip lists at most 1024 connections"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::WIRING;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Crowded>::new`
+  --> tests/compile/fail/too_many_connections.rs:28:13
+   |
+28 |     let _ = Bus::<Crowded>::new(Pair { line: Output::new(Level::Low), seen: Input::new(Level::Low) });
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
