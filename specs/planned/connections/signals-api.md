@@ -1,5 +1,8 @@
 # Feature 4: the API drafts of signals and the wiring
 
+Superseded (2026-12-13): the human narrowed the milestone to internal connections with change events
+([concept](concept.md#decisions)); this note is rewritten for the new scope.
+
 Status: drafts for the human, word for word, of [signals.md](signals.md#public-api)'s public API and crate interfaces.
 Milestone: [connections](README.md).
 

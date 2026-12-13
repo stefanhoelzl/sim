@@ -1,52 +1,54 @@
 # Milestone: connections, signals between models
 
-Status: in planning; its concept agreed with the human (2026-12-09), the milestone read done and folded in. Builds on
-[exceptions](../exceptions/README.md). Concept: [concept.md](concept.md). Hardware facts:
-[signals.md](../../hardware/stm32u585/ref/signals.md).
+Status: in planning; its concept agreed with the human (2026-12-09), the milestone read done and folded in, narrowed by
+the human to internal connections (2026-12-13). Builds on [exceptions](../exceptions/README.md). Concept:
+[concept.md](concept.md). Hardware facts: [signals.md](../../hardware/stm32u585/ref/signals.md).
 
 ## Goal
-Models of one chip connect by signals as well as by the bus: a producer publishes a waveform known ahead, and a
-consumer of the same value type evaluates it at its own instants and wakes through the chip's agenda
-when something of its own falls due. The framework's part is the mechanism, generic over the value type and over the
-chip; no STM32U585 or Cortex-M model is built on it here. The benchmarks come from how open firmware uses clocks,
-interrupt lines, serial lines, and analog inputs, as `membench` came from its memory patterns.
+Models of one chip connect by signals as well as by the bus: a signal is a value of type `Level` or `Clock` that
+changes at instants; a producer sets its output's value during one of its operations, and the framework delivers the
+change at its instant to each consumer's reaction, or wakes the consumer through the chip's agenda at an edge of a
+clock it consumes. The framework's part is the mechanism, generic over the chip; no STM32U585 or Cortex-M model is
+built on it here. The benchmarks come from how open firmware uses clocks, interrupt lines, and links between
+peripherals, as `membench` came from its memory patterns.
 
 Done when:
-- `Signal<T, F>`, its waveform trait, the revision at an instant, and the sample before an edge are in `sim`, with the
-  level and clock value types and their forms the kernels use; analog values stay design, and K4's converter holds
-  its input itself ([concept](concept.md#analog));
+- `sim` has signals of the value types `Level` and `Clock`: a producer's output set during one of its operations, the
+  change (its instant, the value before, the value after) delivered at its instant to each consumer's reaction with
+  its target's `View`, and the sample before an instant; a delivery allocates nothing ([concept](concept.md#signals));
 - `sim::time` has exact clocks of a rational period with an anchor, and every conversion between instants, edges, and
-  periods that a model or a form needs; a core clock of 48 MHz or 120 MHz runs; gating stays design, since no kernel
-  gates a clock's edges ([concept](concept.md#clocks));
-- an output connects only to an input of its own value type, and a connection of two types doesn't compile;
-  conversions (`SignalDecoder`) stay design, and a consumer that needs another form decodes its input itself
-  ([concept](concept.md#conversions));
-- the chip's connections and its agenda's shape are const data of the `Chip` type, the agenda's slots run-time state;
-  the core is a model like every other, consuming its clock; its run ends at the agenda's head, and a model callback
-  that moves a slot earlier or revises a signal the core consumes ends the run at the right instruction boundary
+  periods that a model needs; a core clock of 48 MHz or 120 MHz runs ([concept](concept.md#clocks));
+- the chip's connections and its agenda's shape are const data of the `Chip` type, type-checked, so that a connection
+  of two value types doesn't compile; the agenda's slots are run-time state ([concept](concept.md#wiring));
+- a consumer subscribes on change, at edge n of a clock, or every k edges; the core is a model like every other,
+  consuming its clock; its run ends at the agenda's head, and a model callback that moves a slot earlier or changes a
+  signal the core consumes ends the run at the right instruction boundary
   ([concept](concept.md#timed-events-and-the-core), [the core](concept.md#the-core));
-- the bench machine has bench models on signals, and the milestone's benchmarks ([Benchmarks](#benchmarks)) run in
+- the bench machine has bench models on signals, and `sigbench`'s kernels ([Benchmarks](#benchmarks)) run in
   `./x bench` and on the competitors with the same checksums;
 - the 59 benchmarks of `bench/numbers.toml` stay within 2 %, the ISA vectors, the benchmarks' self-checks, and slicing
   pass;
 - `./x gate` passes on the tip.
 
-Out of scope: what [concept.md](concept.md#out-of-scope) leaves out; the NVIC, SysTick, and the SCB, which build on this
+Out of scope: what [concept.md](concept.md#out-of-scope) leaves out, the external connections among it (pins, lines
+between chips, UART TX and RX, edge lists published ahead, revisions, decoders, analog signals, gating; backlog
+`A-external-connections`, [design](external-connections.md)); the NVIC, SysTick, and the SCB, which build on this
 milestone (backlog `A-nvic-scb-systick`); several cores; host input to a core (backlog `A-host-input`).
 
 ## Features
-Proposed; each design note may split or merge them. Features 1 and 2 need no code of sim and may run beside the
-exceptions milestone.
+Proposed; each design note may split or merge them. Features 1, 2, and 2b need no code of sim and may run beside the
+other features.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
 | 1 | The signal patterns of open firmware: a study of their source, and the benchmarks' kernels ([note](signal-profile.md), [Benchmarks](#the-study)) | | done (report agreed by the human, 2026-12-09) |
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
+| 2b | `sigbench` cut to the internal kernels: K3 `serial` removed; K5 keeps its timer chain without the pin matrix; the mix's shares recomputed from the study's votes over the remaining patterns ([The kernels](#the-kernels)); the C model loses its UARTs, the matrix, and the edge list; K5's and the mix's expected lines regenerated; nothing of sim | 2 | open |
 | 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
-| 4 | ([note](signals.md)) `Signal<T, F>` and the wiring: the waveform trait, the level and clock forms the kernels use (no analog forms), a revision, the sample before an edge with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, the core as a model; tested on toy models | 3 | open |
-| 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a wake per revision against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
-| 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; `sigbench`'s UART receiver decodes its line itself ([concept](concept.md#conversions)) | | dropped |
-| 7 | The bench models in sim and the kernels in `./x bench`, measured against the competitors | 2, 5 | open |
+| 4 | ([note](signals.md), to be rewritten for the narrowed scope) `Signal` and the wiring: the value types `Level` and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's on-change reaction with its target's `View`, the sample before an instant with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, type-checked, with no allocation, the core as a model; tested on toy models | 3 | open |
+| 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
+| 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
+| 7 | The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -88,26 +90,41 @@ Sim has no interrupt controller until the NVIC's milestone, so a kernel observes
 expose to firmware (a register a timer's model sets at its instant, a polled pending word), and the kernels on
 interrupts join with the NVIC (backlog `A-irqbench-kernels`).
 
+### The kernels
+`sigbench` after feature 2b: the study's kernels ([signal-report.md](signal-report.md#benchmarks-and-kernels)) that
+connect only models of one chip. A kernel's share is its remaining patterns' votes over their sum, 7.465:
+
+| Kernel | Patterns (votes) | Share |
+|---|---|---:|
+| K1 `periodic` | `time-read` 1.60 | 21.4 % |
+| K2 `deadline` | `deadline-compare` 3.41, `deferred-write` 0.20 | 48.4 % |
+| K4 `sampling` | `sampling-ring` 0.71, `sampling-poll` 0.305 | 13.6 % |
+| K5 `chain` | `event-chain` 0.46: the timer chain, without the pin matrix | 6.2 % |
+| K6 `clocks` | `clock-switch` 0.78 | 10.4 % |
+
+K3 `serial` (a line between two UARTs) and K5's pin matrix (a replayed edge list) need external connections and wait
+for `A-external-connections`.
+
 ### Targets
 - The 59 benchmarks of `bench/numbers.toml` use no signal: the gate's speed check reports a rise over 2 %, the oracle of
   "costs nothing when unused".
 - The milestone's benchmarks: sim faster in wall time than each competitor that runs them, as `irqbench`'s target
-  ([irqbench.md](../exceptions/irqbench.md#the-target)); host instructions per wake-up, per revision, and per
+  ([irqbench.md](../exceptions/irqbench.md#the-target)); host instructions per wake-up, per change, and per
   callback's check reported.
 
 ## Public API
 What users of the framework use changes, each item agreed word for word in its feature's note
-([process](../../process/README.md#public-api)): `Signal<T, F>` and the waveform trait with its forms (feature 4);
-`sim::time`'s clocks (feature 3); how a model declares its outputs, its inputs, and its
-wake-up, and how a chip declares its connections (features 4 and 5), temporary crate interfaces until the public API
-for building machines, as `Target` is.
+([process](../../process/README.md#public-api)): `Signal` with the value types `Level` and `Clock`, and a consumer's
+reaction to a change (feature 4); `sim::time`'s clocks (feature 3); how a model declares its outputs, its inputs, its
+reactions, and its subscriptions to a clock's edges, and how a chip declares its connections (features 4 and 5),
+temporary crate interfaces until the public API for building machines, as `Target` is.
 
 ## Backlog items it takes
-`A-model-connections`, `A-access-reports-change`, and `A-clock-definitions` (soc-boot); `A-nvic-scb-systick` then
-depends on this milestone.
+`A-model-connections` for connections inside a chip, `A-access-reports-change`, and `A-clock-definitions` (soc-boot);
+`A-nvic-scb-systick` then depends on this milestone. The external connections are `A-external-connections`.
 
 ## Open
-- A wake per revision against a revision that only updates the consumer's state and slot: the human's question
+- A reaction per change against a change that only updates the consumer's state and slot: the human's question
   whether `FAILED_APPROACHES.md`'s +32.7 % applies; it was legacy's mechanism, so feature 5 measures both
   ([concept](concept.md#signals)).
 
@@ -118,6 +135,7 @@ use is built).
 
 ## Files
 - [concept.md](concept.md): the milestone's concept and its decisions
+- [external-connections.md](external-connections.md): the design of the external connections, out of the milestone
 - [signal-profile.md](signal-profile.md): feature 1's design note, the signal patterns of open firmware
 - [signal-report.md](signal-report.md) and [study/](study/): feature 1's report, its patterns, kernels, and decisions,
   and the readers' notes per kind of project
@@ -125,20 +143,35 @@ use is built).
 - [clocks.md](clocks.md): feature 3's design note, exact clocks; [clocks-extremes.md](clocks-extremes.md): its worked
   values at the extremes; [clocks-report.md](clocks-report.md): its author's report, the speed measured
 - [signals.md](signals.md): feature 4's design note, signals and the wiring; [signals-api.md](signals-api.md): its
-  public API and crate interface drafts, word for word
+  public API and crate interface drafts; both superseded by the narrowing of 2026-12-13 and rewritten for it
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
   spike, the instant of a bus access on Renode
 
 ## Decisions
 The concept's are in [concept.md](concept.md#decisions). The human's, 2026-12-09:
 - A milestone of its own after exceptions. Why: interrupts, clocks, and serial lines all need it, and the NVIC's
-  milestone builds on it.
+  milestone builds on it. Since 2026-12-13, serial lines are out with the external connections.
 - The benchmarks' kernels come from a study of open firmware's use of signals. Why: as `membench`, kernels from
   firmware and not from the design.
 
 The human's, 2026-12-11:
 - No decoders in this milestone: feature 6 is dropped, `SignalDecoder` stays design, and an output connects only to an
   input of its own value type. Why: a smaller first milestone; the one kernel that converts, K3, needs no reusable
-  decoder, since its receiver decodes the level waveform itself, as the concept allows a consumer to.
+  decoder, since its receiver decodes the level waveform itself, as the concept allows a consumer to. Since 2026-12-13,
+  K3 is out of `sigbench`, and decoders are out with the external connections.
 - No analog value type or forms in this milestone; they stay design. Why: a smaller first milestone; the one kernel
   with an analog input, K4, keeps its input table inside its converter model, as the C model of feature 2 does.
+  Since 2026-12-13, analog signals are out with the external connections.
+
+The human's, 2026-12-13:
+- Internal connections only, of two value types, `Level` and `Clock`; external connections, edge lists published
+  ahead, revisions, decoders, analog signals, and gating go to a later milestone (`A-external-connections`). Why:
+  external connections, a UART line among them, are a concern of their own, handled separately
+  ([concept](concept.md#decisions)).
+- A signal is a value that changes at instants, and the one event is a change, delivered at its instant to each
+  consumer's reaction with its target's `View`. Why: for levels and clocks a change event says all a revision would;
+  revisions only served lines published ahead, which are external ([concept](concept.md#decisions)).
+- Feature 2b cuts `sigbench` to the internal kernels, with the shares recomputed from the study's votes. Why: K3 and
+  K5's pin matrix exercise external connections, which the milestone no longer builds.
+- Feature 4 is rewritten to the change event; feature 5 adds the timed filters; feature 7 builds the bench models of
+  the remaining kernels on 2b and 5. Why: the features follow the narrowed concept.

@@ -1,5 +1,8 @@
 # Feature 4: signals and the wiring
 
+Superseded (2026-12-13): the human narrowed the milestone to internal connections with change events
+([concept](concept.md#decisions)); this note is rewritten for the new scope.
+
 Status: design note, the human's answers folded in (2026-12-13, [Decisions](#decisions)); four choices still open
 ([For the human](#for-the-human)); the API drafts ([signals-api.md](signals-api.md)) wait for the human's word.
 Milestone: [connections](README.md). Concept: [signals](concept.md#signals),
