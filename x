@@ -17,17 +17,18 @@
                                        factor (~) scaled from the last measured one; --write writes the file, which
                                        the gate checks; any load
   ./x bench-reference [ARGS]           sim, QEMU, QEMU with -icount, Renode, and Unicorn in wall time, on a quiet
-                                       machine on mains power, holding the platform profile performance around each
-                                       run through power-profiles-daemon (else checked): runs the entries of
+                                       machine on mains power, holding the platform profile performance for the
+                                       whole command through power-profiles-daemon (else checked): runs the entries of
                                        bench/reference/reference.json that are missing or stale, each tried until one
-                                       run passes the sibling and clock gates (written at once), and shows the ratios
+                                       run passes the gates (siblings, other threads, mains, profile; written at
+                                       once), and shows the ratios
                                        (tools/bench/reference.py; commit it); --timeout MIN (default 60) alone ends
                                        the attempts after gates (another failure ends its combination at once) and
                                        names the rest; --force: every one; --simulator S,..., --benchmark B,...: only
                                        these; --check: a second run each; --against FILE|REF: sim's times beside
                                        another file's, running nothing; --sim-runner FILE --out FILE: sim alone with
                                        another tree's runner on the cpu-only benchmarks, into that file; pinned to the
-                                       two highest-ranked cores; natively
+                                       highest-ranked cores, as many as the simulator keeps busy; natively
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed
