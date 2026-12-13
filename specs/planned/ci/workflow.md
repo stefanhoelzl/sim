@@ -11,7 +11,7 @@ request.
  pull_request ─┐
  push to main ─┼──► job gate (ubuntu-24.04): checkout ─► caches ─► toolchain ─► uv ─► ./x gate --full ─► df -h
  dispatch ─────┘                                                                        │
-                                  step summary ◄── target/gate-summary.txt ◄────────────┤ (unless cancelled)
+                                  step summary ◄── target/gate-{summary.txt,speed.md} ◄─┤ (unless cancelled)
                                   artifact gate-logs (14 days) ◄── target/gate-logs/ ◄───┘
 ```
 
@@ -41,10 +41,11 @@ request.
   7. `df -h /` and `du -sh target ~/.cache/sim-dev ~/.cargo ~/.rustup` into the log, with `if: ${{ !cancelled() }}`.
   8. With `if: ${{ !cancelled() }}`: `target/gate-summary.txt` into `$GITHUB_STEP_SUMMARY` in a code block when it
      exists, otherwise the line "the gate wrote no summary; see the step's log" (`gate.py` exits before its checks on
-     a tool or change error).
+     a tool or change error). Then `target/gate-speed.md`, the speed check's table as Markdown, when it exists: its
+     `<details>` is open where a benchmark's window changed by more than 2 % against `main`, marked 🔺 or 🟢.
   9. With `if: ${{ !cancelled() }}`: `actions/upload-artifact@v7.0.1` (the tag `ssh-runner-ubuntu.yml:169` pins),
-     name `gate-logs`, the paths `target/gate-summary.txt` and `target/gate-logs/`, `retention-days: 14`,
-     `if-no-files-found: warn`.
+     name `gate-logs`, the paths `target/gate-summary.txt`, `target/gate-speed.md`, and `target/gate-logs/`,
+     `retention-days: 14`, `if-no-files-found: warn`.
 - No target directory is cached (milestone decision). Actions are referenced by tag (the human).
 
 `./x gate --full` on the runner needs nothing installed beyond the steps: `x`'s `requires-python = ">=3.13"` makes uv

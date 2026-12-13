@@ -49,12 +49,16 @@ jobs:
           else
             echo "the gate wrote no summary; see the step's log" >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f target/gate-speed.md ]; then  # the speed check's table, once it measured
+            { echo; cat target/gate-speed.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v7.0.1
         if: ${{ !cancelled() }}
         with:
           name: gate-logs
           path: |
             target/gate-summary.txt
+            target/gate-speed.md
             target/gate-logs/
           retention-days: 14
           if-no-files-found: warn

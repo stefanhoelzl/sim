@@ -34,6 +34,7 @@ TOOLS = ("rustc", "libc", "valgrind")
 # The host CPU flags (/proc/cpuinfo) that choose valgrind's synthetic CPU or reach the measured program (tools)
 HOST_FLAGS = ("ssse3", "cx16", "avx", "avx2", "f16c", "rdrand", "rdseed", "abm", "bmi1", "rdtscp")
 NUMBERS = ("generated", "rust")  # of a benchmark; their sum is its window
+SHOWN = (*NUMBERS, "window")  # the columns of the tables
 MAY_BE_ZERO = ("rust",)
 WINDOW = "profile::window"  # the runners' function between the triggers, in their module `profile`
 RUN_TIMEOUT = 600  # seconds, of each external command of a run
@@ -277,24 +278,54 @@ def realtime_source(factors):
             "window's instructions: it assumes time proportional to instructions")
 
 
-def table(measured, base, factors):
-    """The table of the numbers MEASURED and their window, with their change against BASE's (None: no change), and of
-    FACTORS (realtime), with their lines: a benchmark BASE lacks is new, and the sum is over the benchmarks both hold,
-    `all` where that is every one, else `common`."""
-    shown = (*NUMBERS, "window")
-    width = max(15, *(len(b) + 1 for b in measured["benchmarks"]))
-    head = f"{'benchmark':<{width}}" + "".join(f"{k:>13}{'change':>10}" for k in shown) + f"{'realtime':>10}"
+def rows(measured, base, factors):
+    """The rows of the numbers MEASURED and their window, with their change against BASE's (None: no change), and of
+    FACTORS (realtime): [(benchmark, numbers, changes, realtime, the window's change in percent or None)]. A benchmark
+    BASE lacks is new; the last row is the sum over the benchmarks both hold, `all` where that is every one, else
+    `common`."""
     summed = [b for b in measured["benchmarks"] if not base or b in base["benchmarks"]]
     name = "all" if len(summed) == len(measured["benchmarks"]) else "common"
     old = with_sum(base["benchmarks"], name, summed) if base else None
-    lines = [head, "-" * len(head)]
+    found = []
     for b, n in with_sum(measured["benchmarks"], name, summed).items():
         new = [*(n[k] for k in NUMBERS), window(n)]
         was = [*(old[b][k] for k in NUMBERS), window(old[b])] if old and b in old else None
         change = [percent(k, w) for k, w in zip(new, was)] if was else ["new" if old else "-"] * len(new)
         approx = f"~{factors[b][0]:.2f}" if b in factors else "" if b == name else "-"
+        moved = 100 * (new[-1] - was[-1]) / was[-1] if was and was[-1] else None
+        found.append((b, new, change, approx, moved))
+    return found
+
+
+def table(measured, base, factors):
+    """rows(MEASURED, BASE, FACTORS) as text, with the realtime lines."""
+    width = max(15, *(len(b) + 1 for b in measured["benchmarks"]))
+    head = f"{'benchmark':<{width}}" + "".join(f"{k:>13}{'change':>10}" for k in SHOWN) + f"{'realtime':>10}"
+    lines = [head, "-" * len(head)]
+    for b, new, change, approx, _ in rows(measured, base, factors):
         lines.append(f"{b:<{width}}" + "".join(f"{k:>13}{c:>10}" for k, c in zip(new, change)) + f"{approx:>10}".rstrip())
     return "\n".join([*lines, realtime_summary(factors), realtime_source(factors)])
+
+
+def markdown(measured, base, factors, limit, notes=()):
+    """rows(MEASURED, BASE, FACTORS) as a Markdown section of a job summary, in a <details> that is open where a
+    benchmark's window changed by more than LIMIT percent: such a change marked, 🔺 a rise and 🟢 a fall. Without BASE
+    the table has no change columns. NOTES (lines) go above the table, the realtime lines below it."""
+    found = rows(measured, base, factors)
+    moved = [m for *_, m in found[:-1] if m is not None]
+    up, down = sum(m > limit for m in moved), sum(m < -limit for m in moved)
+    title = (f"speed: of {len(found) - 1} benchmarks, {up} 🔺 and {down} 🟢 change their window by more than {limit} %"
+             if base else f"speed: {len(found) - 1} benchmarks, no change against main")
+    head = ["benchmark", *(c for k in SHOWN for c in ((k, "change") if base else (k,))), "realtime"]
+    lines = [f"<details{' open' if up or down else ''}><summary>{title}</summary>", "",
+             *(f"{n}  " for n in notes), *([""] if notes else []),
+             "| " + " | ".join(head) + " |", "|" + "|".join([":--", *["--:"] * (len(head) - 1)]) + "|"]
+    for b, new, change, approx, m in found:
+        if m is not None and abs(m) > limit:
+            change = [*change[:-1], f"{'🔺' if m > 0 else '🟢'} **{change[-1]}**"]
+        cells = [b, *(c for k, d in zip(new, change) for c in ((str(k), d) if base else (str(k),))), approx]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join([*lines, "", f"{realtime_summary(factors)}  ", realtime_source(factors), "", "</details>", ""])
 
 
 def measure(ws, env=None, log=None):

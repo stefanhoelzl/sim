@@ -118,6 +118,64 @@ class RealtimeTest(unittest.TestCase):
                     self.assertIn(f"0 of {len(BENCHMARKS)} rise" if passes else speed.ANEW, detail)
 
 
+class SummaryTest(unittest.TestCase):
+    """The table as Markdown in the job summary: each test guards a change it hides or a stale file it leaves out."""
+
+    def check(self, tree, base):
+        log = WORK / self.id().rsplit(".", 1)[-1]
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("")
+        summary = log.with_suffix(".md")
+        summary.unlink(missing_ok=True)
+        with mock.patch.object(bench, "measure", lambda *_: numbers(embench_crc32={"generated": 1_030_000},
+                                                                     embench_ud={"generated": 950_000},
+                                                                     embench_st={"generated": 1_015_000})), \
+                mock.patch.object(bench, "realtime", lambda _: {}), \
+                mock.patch.object(bench, "tree_text", lambda _: bench.text(tree)), \
+                mock.patch.object(speed, "main_text", lambda _: bench.text(base)):
+            ok, _ = speed.check(None, summary=summary)(log)
+        return ok, summary.read_text()
+
+    def row(self, md, b):
+        return next(line for line in md.splitlines() if line.startswith(f"| {b} |"))
+
+    def test_a_rise_and_a_fall_over_2_percent_are_marked_and_the_rest_not(self):
+        measured = numbers(embench_crc32={"generated": 1_030_000}, embench_ud={"generated": 950_000},
+                           embench_st={"generated": 1_015_000})
+        ok, md = self.check(measured, numbers())
+        self.assertTrue(ok)
+        self.assertTrue(md.startswith("<details open>"))
+        self.assertIn("1 🔺 and 1 🟢", md)
+        self.assertIn("over the limit: embench-crc32", md)
+        self.assertIn("| 1040000 | 🔺 **+2.97 %** |", self.row(md, "embench-crc32"))
+        self.assertIn("| 960000 | 🟢 **-4.95 %** |", self.row(md, "embench-ud"))
+        for b in ("embench-st", "coremark", "all"):
+            with self.subTest(b):
+                self.assertNotIn("**", self.row(md, b))
+        self.assertEqual(len(self.row(md, "coremark").split("|")), 2 + 8)  # benchmark, 3 × number and change, realtime
+
+    def test_nothing_over_2_percent_is_closed(self):
+        measured = numbers(embench_crc32={"generated": 1_030_000}, embench_ud={"generated": 950_000},
+                           embench_st={"generated": 1_015_000})
+        _, md = self.check(measured, measured)
+        self.assertTrue(md.startswith("<details>"))
+        self.assertIn("0 🔺 and 0 🟢", md)
+
+    def test_a_stale_file_still_shows_the_table(self):
+        ok, md = self.check(numbers(), numbers())
+        self.assertFalse(ok)
+        self.assertIn("| embench-crc32 | 1030000 |", md)
+
+    def test_nothing_comparable_shows_no_change_and_says_why(self):
+        measured = numbers(embench_crc32={"generated": 1_030_000}, embench_ud={"generated": 950_000},
+                           embench_st={"generated": 1_015_000})
+        _, md = self.check(measured, numbers() | {"tools": numbers()["tools"] | {"rustc": "rustc 0.9"}})
+        self.assertIn("not comparable with main: rustc", md)
+        self.assertNotIn("change", md.split("</summary>")[1])
+        self.assertNotIn("🔺", md)
+        self.assertEqual(len(self.row(md, "embench-crc32").split("|")), 2 + 5)  # benchmark, 3 numbers, realtime
+
+
 class MainTest(unittest.TestCase):
     """main's file, in a repository whose commits hold a file of their own name each."""
 
