@@ -5,7 +5,8 @@ It fails where bench/numbers.toml isn't current: of these tools and ELFs, every 
 number within CURRENT_PERMILLE of the measured. Its line reports, and never fails on, the benchmarks whose window's
 instructions rise more than LIMIT_PERCENT over main's file (on main's own commit, over the parent's); the comparison is
 over the benchmarks both hold, and it counts the others as new. It ends with the approximate realtime factors
-(bench.realtime), which no verdict uses. It runs on every host with the CPU flags bench.tools requires: under
+(bench.realtime), which no verdict uses. The gate gives it a file for the table as Markdown, which the workflow adds
+to the job summary. It runs on every host with the CPU flags bench.tools requires: under
 valgrind, each of them measures the same synthetic CPU."""
 import pathlib, sys
 
@@ -91,8 +92,9 @@ def numbers(source):
         return str(e)
 
 
-def check(ws, env=None):
-    """The gate's check of the workspace WS: check(log) -> (ok, detail); the rises and the table go to the log."""
+def check(ws, env=None, summary=None):
+    """The gate's check of the workspace WS: check(log) -> (ok, detail); the rises and the table go to the log, and,
+    once measured, whatever the verdict, as Markdown (bench.markdown) to the file SUMMARY where there is one."""
     def speed_check(log):
         try:
             base = numbers(lambda: main_text(ROOT))
@@ -103,10 +105,13 @@ def check(ws, env=None):
         factors = bench.realtime(measured)
         detail = f"{detail}; {bench.realtime_summary(factors)}"
         reason = base if isinstance(base, str) else bench.differs(base, measured)
+        notes = ([f"not comparable with main: {reason}"] if reason else
+                 [f"over the limit: {text}" for _, text in rises(measured, base).values()])
         with open(log, "a") as f:
             f.write(f"{detail}\n")
-            if not reason:
-                f.writelines(f"over the limit: {text}\n" for _, text in rises(measured, base).values())
+            f.writelines(f"{n}\n" for n in notes if not reason)
             f.write(f"{bench.table(measured, None if reason else base, factors)}\n")
+        if summary:
+            summary.write_text(bench.markdown(measured, None if reason else base, factors, LIMIT_PERCENT, notes))
         return ok, detail
     return speed_check

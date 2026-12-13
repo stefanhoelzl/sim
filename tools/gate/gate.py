@@ -14,7 +14,8 @@ binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the cra
 100 % regions but the `coverage-exempt-files`;
 `cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
 Markdown (docs.py): the link check and Vale. A line per check with its time goes to target/gate-summary.txt, its
-output to target/gate-logs/<check>.log; exit 1 when one failed.
+output to target/gate-logs/<check>.log, the speed check's table as Markdown to target/gate-speed.md; exit 1 when one
+failed.
 
 The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests of the host crates by plain
 `cargo test`, a binary's tests in one process, which shows state they share, with their marks; its logs in
@@ -35,6 +36,7 @@ from tool import deny, llvm_cov, machete, mold, nextest  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 TARGET = ROOT / "target"
+SPEED_SUMMARY = TARGET / "gate-speed.md"  # the speed check's table, as Markdown, for the job summary
 COMMAND_TIMEOUT = 3600  # seconds, of each command
 DENY_WARNINGS = ["--", "-D", "warnings"]
 ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|sim-test-support watchdog:|test \S+ \.\.\. FAILED|\s*(FAIL|SIGABRT) "
@@ -255,7 +257,7 @@ def workspace_checks(ws, kind):
     if gate and ws.bench:
         checks.append(("bench", bench_check(test_class(workspace.BENCH_CLASS, "--release"), bounded, cwd)))
     if gate and ws.speed:
-        checks.append(("speed", speed.check(ws, env)))
+        checks.append(("speed", speed.check(ws, env, SPEED_SUMMARY)))
     if gate:
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
                    ("coverage", coverage(ws, cargo, env, cwd, marks)),
@@ -339,6 +341,7 @@ def main(argv):
     logs.mkdir(parents=True)
     if kind == "gate":
         summary.unlink(missing_ok=True)
+        SPEED_SUMMARY.unlink(missing_ok=True)
     state = tree_state()
     wss, scoped = load()
     try:  # before the checks, which take the PATH into their environment
