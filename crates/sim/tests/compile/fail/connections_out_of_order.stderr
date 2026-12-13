@@ -1,0 +1,51 @@
+error[E0080]: evaluation panicked: a chip's connections are in the order of their producers' bases, the producers with no target first
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Producers>::WIRING` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 last <= rank,
+  | |                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::WIRING;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Producers>::new`
+  --> tests/compile/fail/connections_out_of_order.rs:52:13
+   |
+52 |     let _ = Bus::<Producers>::new(state.clone());
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
+
+error[E0080]: evaluation panicked: a chip's connections are in the order of their producers' bases, the producers with no target first
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<HostLast>::WIRING` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 last <= rank,
+  | |                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<HostLast>::new`
+  --> tests/compile/fail/connections_out_of_order.rs:53:13
+   |
+53 |     let _ = Bus::<HostLast>::new(state);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^

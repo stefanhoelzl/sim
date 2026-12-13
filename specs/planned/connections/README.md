@@ -5,17 +5,18 @@ the human to internal connections (2026-12-13). Builds on [exceptions](../except
 [concept.md](concept.md). Hardware facts: [signals.md](../../hardware/stm32u585/ref/signals.md).
 
 ## Goal
-Models of one chip connect by signals as well as by the bus: a signal is a value of type `Level` or `Clock` that
-changes at instants; a producer sets its output's value during one of its operations, and the framework delivers the
-change at its instant to each consumer's reaction, or wakes the consumer through the chip's agenda at an edge of a
-clock it consumes. The framework's part is the mechanism, generic over the chip; no STM32U585 or Cortex-M model is
-built on it here. The benchmarks come from how open firmware uses clocks, interrupt lines, and links between
-peripherals, as `membench` came from its memory patterns.
+Models of one chip connect by signals as well as by the bus: a signal is a value of type `Level`, `Pulses`, or `Clock`
+that changes at instants; a producer sets its output's value during one of its operations, and the framework delivers
+the change at its instant to each consumer's reaction, or wakes the consumer through the chip's agenda at an edge of a
+clock it consumes. The framework's part is the mechanism, generic over the chip; no STM32U585 or Cortex-M model is built
+on it here. The benchmarks come from how open firmware uses clocks, interrupt lines, and links between peripherals, as
+`membench` came from its memory patterns.
 
 Done when:
-- `sim` has signals of the value types `Level` and `Clock`: a producer's output set during one of its operations, the
-  change (its instant, the value before, the value after) delivered at its instant to each consumer's reaction with
-  its target's `View`, and the sample before an instant; a delivery allocates nothing ([concept](concept.md#signals));
+- `sim` has signals of the value types `Level`, `Pulses`, and `Clock`: a producer's output set during one of its
+  operations, the change (its instant, the value before, the value after) delivered at its instant to each consumer's
+  reaction with its target's `View`, and the sample before an instant; a delivery allocates nothing
+  ([concept](concept.md#signals));
 - `sim::time` has exact clocks of a rational period with an anchor, and every conversion between instants, edges, and
   periods that a model needs; a core clock of 48 MHz or 120 MHz runs ([concept](concept.md#clocks));
 - the chip's connections and its agenda's shape are const data of the `Chip` type, type-checked, so that a connection
@@ -45,8 +46,8 @@ other features.
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
 | 2b | `sigbench` cut to the internal kernels: K3 `serial` removed; K5 keeps its timer chain without the pin matrix; the mix's shares recomputed from the study's votes over the remaining patterns ([The kernels](#the-kernels)); the C model loses its UARTs, the matrix, and the edge list; K5's and the mix's expected lines regenerated; nothing of sim | 2 | done ([report](sigbench-competitors-report.md#feature-2b)) |
 | 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
-| 4 | ([note](signals.md), to be rewritten for the narrowed scope) `Signal` and the wiring: the value types `Level` and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's on-change reaction with its target's `View`, the sample before an instant with `sim::time`'s count of the edges before an instant (`edges_before`), the connections as const data of the `Chip`, type-checked, with no allocation, the core as a model; tested on toy models | 3 | open |
-| 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
+| 4 | ([note](signals.md)) Signals and the wiring: the value types `Level`, `Pulses`, and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's input and reaction with its target's `View`, the changes of one instant in breadth-first waves, each committed before its reactions, the sample before an instant, the connections as const data of the `Chip`, type-checked, with no allocation, host code's changes at the current instant, the core as a model whose clock is an input in the chip's state; tested on toy models; `edges_before` goes to feature 5 | 3 | done ([report](signals-report.md)) |
+| 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (with `sim::time`'s `edges_before` where one needs it, moved from feature 4) (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 7 | The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
 
@@ -62,6 +63,12 @@ Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6;
 on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
 fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
 touch), then passed on the tip (310 s).
+
+Feature 4 (2026-12-13): signals and the wiring; the 59 windows at most +0.06 % (generated code unchanged); a change
+costs about 52 host instructions per consumer unchanged and 130 changed on a toy chip ([report](signals-report.md)).
+Design read thirteen findings with four of the human's answers, then breadth-first waves; diff read eight findings,
+fixed; earlier tests changed as the human agreed, `u585p.rs` among them. `./x gate` passes on the clean tip (207 s),
+`./x memcheck` 896 tests.
 
 Feature 3 (2026-12-10 to 12-11): a core runs at 48 MHz and 120 MHz; the instant without a division, exact on 237 M
 quotients; every one of the 59 windows +65 to +254 host instructions, `membench-registers` at 48 MHz +69 and its wall
@@ -119,10 +126,10 @@ for `A-external-connections`.
 
 ## Public API
 What users of the framework use changes, each item agreed word for word in its feature's note
-([process](../../process/README.md#public-api)): `Signal` with the value types `Level` and `Clock`, and a consumer's
-reaction to a change (feature 4); `sim::time`'s clocks (feature 3); how a model declares its outputs, its inputs, its
-reactions, and its subscriptions to a clock's edges, and how a chip declares its connections (features 4 and 5),
-temporary crate interfaces until the public API for building machines, as `Target` is.
+([process](../../process/README.md#public-api)): `sim::signal` with the value types `Level`, `Pulses`, and `Clock`, and
+a consumer's reaction to a change (feature 4); `sim::time`'s clocks (feature 3); how a model declares its outputs, its
+inputs, its reactions, and its subscriptions to a clock's edges, and how a chip declares its connections (features 4 and
+5), temporary crate interfaces until the public API for building machines, as `Target` is.
 
 ## Backlog items it takes
 `A-model-connections` for connections inside a chip, `A-access-reports-change`, and `A-clock-definitions` (soc-boot);
@@ -148,7 +155,8 @@ use is built).
 - [clocks.md](clocks.md): feature 3's design note, exact clocks; [clocks-extremes.md](clocks-extremes.md): its worked
   values at the extremes; [clocks-report.md](clocks-report.md): its author's report, the speed measured
 - [signals.md](signals.md): feature 4's design note, signals and the wiring; [signals-api.md](signals-api.md): its
-  public API and crate interface drafts; both superseded by the narrowing of 2026-12-13 and rewritten for it
+  API drafts of `sim::signal`; [signals-wiring-api.md](signals-wiring-api.md): its API drafts of the wiring, the
+  bus, and the core
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
   spike, the instant of a bus access on Renode
 

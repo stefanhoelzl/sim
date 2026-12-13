@@ -9,6 +9,7 @@
 use sim_test_support as _;
 
 mod alignment;
+mod allocations;
 mod answers;
 mod bus;
 mod clock;
@@ -20,6 +21,7 @@ mod enc;
 mod models;
 mod region;
 mod route;
+mod signals;
 mod time;
 mod transfers;
 mod tree;

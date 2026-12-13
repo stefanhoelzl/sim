@@ -13,6 +13,7 @@ use sim_test_support as _;
 
 mod allocations;
 mod chip;
+mod clock_input;
 mod costs;
 mod debug;
 mod end_to_end;
@@ -22,10 +23,11 @@ mod reset;
 mod run;
 
 use sim::memory::{Bus, Shape, Target};
-use sim::time::{Freq, Instant};
+use sim::signal::Input;
+use sim::time::{Clock, Freq, Instant};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
-use sim_model_cortex_m::{CortexM, CortexMConfig};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 
 /// The read-only region of the vector table and the code, 4 KiB.
 const FLASH: u32 = 0x0800_0000;
@@ -69,13 +71,18 @@ fn at(n: u64) -> Instant {
     Instant::from_ps(n * PS_PER_CYCLE)
 }
 
-/// 160 MHz, the vector table at `vtor`.
+/// The vector table at `vtor`.
 fn config(vtor: u32, halting_debug: bool) -> CortexMConfig {
     CortexMConfig {
-        clock: Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
         vtor,
         halting_debug,
     }
+}
+
+/// The core's clock input at 160 MHz.
+fn clock() -> Input<Clock> {
+    let freq = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
+    Input::new(Clock::new(freq, Instant::from_ps(0)))
 }
 
 /// The flash's bytes: zero, with `words` and `code` at their addresses.
@@ -118,6 +125,7 @@ impl Flash {
         let chip = Chip {
             flash: sim_model_bench::memory::Flash,
             ram: Ram,
+            clock: clock(),
         };
         let mut bus = Bus::new(chip);
         bus.view_mut(FLASH)
@@ -127,11 +135,12 @@ impl Flash {
     }
 }
 
-/// The test chip's state: its flash and its RAM.
+/// The test chip's state: its flash, its RAM, and the core's clock input.
 #[derive(Clone, Debug, PartialEq)]
 struct Chip {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
+    clock: Input<Clock>,
 }
 
 /// The test chip: the flash at [`FLASH`] and the RAM at [`RAM`], both executable.
@@ -179,6 +188,10 @@ fn each_target_s_shape_is_its_model_s() {
 impl sim::memory::Chip for Chip {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = CHIP;
+}
+
+impl CortexMChip for Chip {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").

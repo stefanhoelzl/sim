@@ -4,7 +4,8 @@
 
 use sim::Transfers;
 use sim::memory::{Bus, Width};
-use sim::time::{Freq, Instant};
+use sim::signal::Input;
+use sim::time::{Clock, Freq, Instant};
 use sim_engine::Translator;
 use sim_model_bench::cpu_only::machine_on;
 use sim_model_bench::cpu_only::{
@@ -13,10 +14,11 @@ use sim_model_bench::cpu_only::{
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::{CortexM, CortexMConfig};
 
-fn cpu_only() -> CpuOnly {
+fn cpu_only(clock: Freq) -> CpuOnly {
     CpuOnly {
         flash: Flash,
         sram: Ram,
+        clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
     }
 }
 
@@ -30,7 +32,9 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     for (base, size) in windows {
         assert_eq!((base % 4, size % 4), (0, 0));
     }
-    let soc = Bus::<CpuOnly>::new(cpu_only());
+    let soc = Bus::<CpuOnly>::new(cpu_only(
+        Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+    ));
     let lengths = [FLASH, SRAM].map(|base| soc.view(base).expect("each memory has a view").len());
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
@@ -46,11 +50,11 @@ fn a_core_at_48_mhz_and_120_mhz_runs_to_the_edge_of_its_cycles() {
     const TICKS: u128 = 1_000_000_000_000;
     for hz in [48_000_000, 120_000_000] {
         let config = CortexMConfig {
-            clock: Freq::from_hz(hz).expect("the frequency is not 0"),
             vtor: FLASH,
             halting_debug: true,
         };
-        let mut soc = Bus::<CpuOnly>::new(cpu_only());
+        let mut soc =
+            Bus::<CpuOnly>::new(cpu_only(Freq::from_hz(hz).expect("the frequency is not 0")));
         // The vector table: the stack in the SRAM, the reset handler at 8, Thumb; `B .` there.
         let flash = soc.view_mut(FLASH).expect("the flash has a view");
         flash[..4].copy_from_slice(&(SRAM + 0x1000).to_le_bytes());
@@ -78,7 +82,9 @@ fn a_core_at_48_mhz_and_120_mhz_runs_to_the_edge_of_its_cycles() {
 /// SRAM reads what was written, at their first and last words.
 #[test]
 fn the_cpu_only_flash_and_sram_answer_the_path() {
-    let mut soc = Bus::<CpuOnly>::new(cpu_only());
+    let mut soc = Bus::<CpuOnly>::new(cpu_only(
+        Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+    ));
     soc.view_mut(FLASH).expect("the flash has a view")[..4]
         .copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
     let at = Instant::from_ps(0);

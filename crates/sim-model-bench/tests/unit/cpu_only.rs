@@ -56,7 +56,7 @@ fn elf(segments: &[(u32, &[u8])]) -> Vec<u8> {
 /// placement error.
 fn loaded(file: &[u8]) -> Result<Bus<CpuOnly>, MachineError> {
     let firmware = parse(file, EM_ARM).expect("the ELF parses");
-    let mut memories = Bus::new(CpuOnly::reset());
+    let mut memories = Bus::new(CpuOnly::reset(crate::CLOCK));
     load(&mut memories, &firmware).map(|()| memories)
 }
 
@@ -107,7 +107,7 @@ fn an_error_leaves_the_memories_as_they_were() {
         (0x1000_0000, &[9]),
     ]);
     let firmware = parse(&file, EM_ARM).expect("the ELF parses");
-    let mut memories = Bus::<CpuOnly>::new(CpuOnly::reset());
+    let mut memories = Bus::<CpuOnly>::new(CpuOnly::reset(crate::CLOCK));
     assert!(matches!(
         load(&mut memories, &firmware),
         Err(MachineError::OutsideMemories {
@@ -115,7 +115,7 @@ fn an_error_leaves_the_memories_as_they_were() {
             addr: 0x1000_0000
         })
     ));
-    assert_eq!(memories, Bus::new(CpuOnly::reset()));
+    assert_eq!(memories, Bus::new(CpuOnly::reset(crate::CLOCK)));
 }
 
 /// The machine's errors: the file's, the placement's, each with what is wrong.

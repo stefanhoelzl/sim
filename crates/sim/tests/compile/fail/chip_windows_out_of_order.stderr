@@ -24,11 +24,35 @@ note: erroneous constant encountered
   |             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
   |                             ^^^^^^^^^^^^^^^^
 
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = Self::LAYOUT;
+  |                 ^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::WIRING;
+  |                 ^^^^^^^^^^^^^^^^
+
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<OutOfOrder>::new`
   --> tests/compile/fail/chip_windows_out_of_order.rs:24:19
    |
 24 |     let mut bus = Bus::<OutOfOrder>::new(Ram);
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
+  |                                                     ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let wiring = All::<C>::WIRING;
+  |                  ^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/memory/tree.rs

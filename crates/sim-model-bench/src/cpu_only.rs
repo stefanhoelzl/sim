@@ -10,10 +10,11 @@ use std::io;
 
 use sim::elf::{ElfError, Firmware, Image, parse};
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::Freq;
+use sim::signal::Input;
+use sim::time::{Clock, Freq, Instant};
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
-use sim_model_cortex_m::{CortexM, CortexMConfig};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 
 use crate::memory::{Flash, Ram};
 
@@ -36,22 +37,24 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// A test machine: a chip whose state is the machine, with its state at reset.
+/// A test machine: a chip whose state is the machine, with its state at reset, the core's clock input among it.
 ///
 /// The flash at [`FLASH`] and the SRAM at [`SRAM`] are among its targets, whose bytes the constructor fills and a
 /// harness reads through its bus.
-pub trait TestMachine: Chip<State = Self> {
-    /// The state at reset.
-    fn reset() -> Self;
+pub trait TestMachine: CortexMChip<State = Self> {
+    /// The state at reset, its core's clock input holding `clock` with its edge 0 at instant 0.
+    fn reset(clock: Freq) -> Self;
 }
 
-/// The CPU-only machine's state: its flash and its SRAM, whose bytes the bus holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The CPU-only machine's state: its flash and its SRAM, whose bytes the bus holds, and the core's clock input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CpuOnly {
     /// The flash, [`FLASH_SIZE`] bytes.
     pub flash: Flash<FLASH_SIZE>,
     /// The SRAM, [`SRAM_SIZE`] bytes.
     pub sram: Ram<SRAM_SIZE>,
+    /// The core's clock input.
+    pub clock: Input<Clock>,
 }
 
 /// Copies each segment of `firmware` into the bytes of `bus`'s memory that holds all of them, the flash or the SRAM,
@@ -110,9 +113,17 @@ impl Chip for CpuOnly {
     const TARGETS: &'static [Target<Self>] = CPU_ONLY;
 }
 
+impl CortexMChip for CpuOnly {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
+}
+
 impl TestMachine for CpuOnly {
-    fn reset() -> Self {
-        Self::default()
+    fn reset(clock: Freq) -> Self {
+        Self {
+            flash: Flash,
+            sram: Ram,
+            clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+        }
     }
 }
 
@@ -169,10 +180,9 @@ pub fn machine_with_clock<M: TestMachine>(
 ) -> Result<(CortexM<M>, Image), MachineError> {
     let translator = translator?;
     let firmware = parse(elf, EM_ARM)?;
-    let mut bus = Bus::new(M::reset());
+    let mut bus = Bus::new(M::reset(clock));
     load(&mut bus, &firmware)?;
     let config = CortexMConfig {
-        clock,
         vtor: FLASH,
         halting_debug: true,
     };
@@ -184,12 +194,12 @@ pub fn machine_with_clock<M: TestMachine>(
 mod tests {
     use sim::memory::Bus;
 
-    use super::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
+    use super::{CLOCK, CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 
     /// The CPU-only machine's memories are its bus's bytes, zero at reset, of their sizes.
     #[test]
     fn the_cpu_only_machine_s_memories_are_its_bus_s_bytes() {
-        let mut bus = Bus::<CpuOnly>::new(CpuOnly::reset());
+        let mut bus = Bus::<CpuOnly>::new(CpuOnly::reset(CLOCK));
         assert_eq!(bus.view(FLASH).map(<[u8]>::len), Some(FLASH_SIZE as usize));
         assert!(
             bus.view(SRAM)
@@ -207,7 +217,7 @@ mod tests {
     /// (specs/hardware/stm32u585/ref/memory-map.md, "Memories"), the values themselves, not the constants.
     #[test]
     fn the_memories_are_the_u585_s_2_mb_of_flash_and_768_kb_of_sram() {
-        let bus = Bus::<CpuOnly>::new(CpuOnly::reset());
+        let bus = Bus::<CpuOnly>::new(CpuOnly::reset(CLOCK));
         assert_eq!(bus.view(0x0800_0000).map(<[u8]>::len), Some(0x20_0000));
         assert_eq!(bus.view(0x2000_0000).map(<[u8]>::len), Some(0xC_0000));
         assert_eq!(

@@ -8,13 +8,14 @@
 use std::io;
 
 use sim::memory::{Access, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View};
-use sim::time::Instant;
+use sim::signal::Input;
+use sim::time::{Clock, Freq, Instant};
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
 use sim_model_bench::cpu_only::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine, machine_on};
 use sim_model_bench::memory::{Flash, Ram};
-use sim_model_cortex_m::CortexM;
+use sim_model_cortex_m::{CortexM, CortexMChip};
 
 use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
 
@@ -35,15 +36,19 @@ const ELFS: [&str; 4] = [
     "plainregs-callback-writes",
 ];
 
-/// The chip's state: each peripheral's count of its callbacks' accesses and values.
+/// The chip's state: each peripheral's count of its callbacks' accesses and values, and the core's clock input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct U585p {
     counts: [u32; N],
+    clock: Input<Clock>,
 }
 
 impl TestMachine for U585p {
-    fn reset() -> Self {
-        Self { counts: [0; N] }
+    fn reset(clock: Freq) -> Self {
+        Self {
+            counts: [0; N],
+            clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+        }
     }
 }
 
@@ -134,6 +139,10 @@ macro_rules! description {
 impl Chip for U585p {
     type State = Self;
     const TARGETS: &'static [Target<Self>] = &TARGETS;
+}
+
+impl CortexMChip for U585p {
+    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
 }
 
 /// Runs the ELF `name` on the u585p chip through its triggers to its end on `translator`; its output and the core.

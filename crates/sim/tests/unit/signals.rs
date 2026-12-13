@@ -1,0 +1,1303 @@
+//! Signals and the wiring (specs/planned/connections/signals.md, "Tests that decide done"): toy models as targets of
+//! toy chips. A write to a producer's register sets its output; the bus delivers the change at the access's instant to
+//! each consumer's input and to its reaction, in waves, and a reaction's stores are bytes that a plain read, a fetch,
+//! and a view see, and that the access's answer records. The list's order changes no result, loops included; host code
+//! sets values at the bus's now.
+
+use sim::memory::{
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
+    TargetId, Transfer, View, Width,
+};
+use sim::signal::{Change, Input, Level, Output, Pulses};
+use sim::time::{Clock, Freq, Instant};
+use sim_model_bench::memory::Ram;
+
+/// The instant of `ps` picoseconds.
+pub(crate) const fn ps(ps: u64) -> Instant {
+    Instant::from_ps(ps)
+}
+
+/// The word transfer at `addr`.
+pub(crate) fn word(addr: u32) -> Transfer {
+    Transfer::new(addr, Width::W32).expect("an aligned word transfer")
+}
+
+/// The clock of `mhz` MHz whose edge 0 falls at instant 0.
+pub(crate) fn mhz(mhz: u64) -> Clock {
+    Clock::new(Freq::from_hz(mhz * 1_000_000).expect("a frequency"), ps(0))
+}
+
+/// The change at `at` from `before` to `after`.
+const fn change<T>(at: u64, before: T, after: T) -> Change<T> {
+    Change {
+        at: ps(at),
+        before,
+        after,
+    }
+}
+
+/// The level of a register's value: high for a value other than 0.
+fn level(value: u32) -> Level {
+    Level::from(value != 0)
+}
+
+/// Stores `value` into the word at 0 of `view`.
+fn store(view: &mut View<'_>, value: u32) {
+    view.store(0, Width::W32, value)
+        .expect("the word lies in the view");
+}
+
+// The producer.
+
+/// The source's register whose write sets its line and whose read turns the line over.
+pub(crate) const LINE: u32 = 0x00;
+/// The source's register whose write adds as many pulses as its value.
+pub(crate) const PULSE: u32 = 0x04;
+/// The source's register whose write sets its clock to its value in MHz.
+pub(crate) const CLOCK: u32 = 0x08;
+/// The source's register whose write sets its line and stores its value into the source's own bytes at [`OWN_WORD`].
+pub(crate) const OWN: u32 = 0x0C;
+/// The source's register whose write sets its line and whose read turns it over, each then refusing.
+pub(crate) const REFUSE: u32 = 0x10;
+/// The source's own plain word, which a write of [`OWN`] stores into.
+const OWN_WORD: u32 = 0x18;
+
+/// A producer of a level, pulses, and a clock, set by its registers; past them, a plain word.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Source {
+    pub(crate) line: Output<Level>,
+    pub(crate) trigger: Output<Pulses>,
+    pub(crate) clock: Output<Clock>,
+}
+
+impl Source {
+    /// The source at reset: its line `line`, no pulse, at 160 MHz.
+    pub(crate) fn new(line: Level) -> Self {
+        Self {
+            line: Output::new(line),
+            trigger: Output::new(Pulses::ZERO),
+            clock: Output::new(mhz(160)),
+        }
+    }
+}
+
+impl MemoryView for Source {
+    const SIZE: u32 = 0x20;
+    const BACKED: u32 = 0x20;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: OWN_WORD,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        match access.offset() {
+            LINE => {
+                self.line.set(!self.line.value());
+                Ok(0)
+            }
+            REFUSE => {
+                self.line.set(!self.line.value());
+                Err(BusFault::new())
+            }
+            _ => Ok(0),
+        }
+    }
+
+    fn write(
+        &mut self,
+        view: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        match access.offset() {
+            LINE => self.line.set(level(value)),
+            PULSE => (0..value).for_each(|_| self.trigger.pulse()),
+            CLOCK => self.clock.set(mhz(u64::from(value))),
+            OWN => {
+                self.line.set(level(value));
+                view.store(OWN_WORD, Width::W32, value)?;
+            }
+            REFUSE => {
+                self.line.set(level(value));
+                return Err(BusFault::new());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+// The consumers.
+
+/// A consumer of a level: its word, plain bytes, holds the count of its reactions above the level in bit 0.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Sink {
+    pub(crate) line: Input<Level>,
+    pub(crate) reactions: u32,
+}
+
+impl Sink {
+    /// The sink at reset, its line `line`.
+    pub(crate) const fn new(line: Level) -> Self {
+        Self {
+            line: Input::new(line),
+            reactions: 0,
+        }
+    }
+
+    /// The reaction to a change of its line: its word updated.
+    fn on_line(&mut self, view: &mut View<'_>, change: Change<Level>) {
+        self.reactions += 1;
+        store(
+            view,
+            self.reactions << 1 | u32::from(change.after == Level::High),
+        );
+    }
+}
+
+/// A model of one plain word and no callback: the bus reads and writes its bytes.
+macro_rules! plain_word {
+    ($($model:ty),*) => {$(
+        impl MemoryView for $model {
+            const SIZE: u32 = 4;
+            const BACKED: u32 = 4;
+            const RANGES: &'static [CallbackRange] = &[];
+
+            fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+                Err(BusFault::new())
+            }
+
+            fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+                Err(BusFault::new())
+            }
+        }
+    )*};
+}
+
+plain_word!(
+    Sink, Counter, Timer, Relay, Reader, Joint, Echo, Clocked, ClockBlock
+);
+
+/// A consumer of pulses: its word holds the pulses it took.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Counter {
+    pub(crate) trigger: Input<Pulses>,
+    pub(crate) pulses: u32,
+    pub(crate) reactions: u32,
+}
+
+impl Counter {
+    /// The reaction to a change of its trigger: the pulses counted, its word updated.
+    fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Pulses>) {
+        self.pulses += change.pulses();
+        self.reactions += 1;
+        store(view, self.pulses);
+    }
+}
+
+/// A consumer of a clock: its word holds the count of its reactions.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Timer {
+    pub(crate) clock: Input<Clock>,
+    pub(crate) reactions: u32,
+}
+
+impl Timer {
+    /// The reaction to a change of its clock: its word updated.
+    fn on_clock(&mut self, view: &mut View<'_>, _: Change<Clock>) {
+        self.reactions += 1;
+        store(view, self.reactions);
+    }
+}
+
+// The board: one producer, three consumers of its level, one of its pulses, one of its clock; a RAM of no connection;
+// and a producer with no target, host code's, into a sink.
+
+/// The board's RAM, its source, its first sink (one each 0x100 after it), its counter, its timer, and host code's sink.
+pub(crate) const RAM: u32 = 0x0;
+pub(crate) const SOURCE: u32 = 0x100;
+pub(crate) const SINK: u32 = 0x200;
+pub(crate) const COUNTER: u32 = 0x500;
+pub(crate) const TIMER: u32 = 0x600;
+pub(crate) const HOSTED: u32 = 0x700;
+
+/// The board's state.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Board {
+    pub(crate) ram: Ram<0x10>,
+    pub(crate) host: Output<Level>,
+    pub(crate) source: Source,
+    pub(crate) sinks: [Sink; 3],
+    pub(crate) counter: Counter,
+    pub(crate) timer: Timer,
+    pub(crate) hosted: Sink,
+}
+
+impl Board {
+    /// The board at reset: every level low, no pulse, 160 MHz.
+    pub(crate) fn reset() -> Self {
+        Self::with(Level::Low, [Level::Low; 3])
+    }
+
+    /// The board whose source's line is `line` and whose sinks' lines are `sinks`, at reset.
+    fn with(line: Level, sinks: [Level; 3]) -> Self {
+        Self {
+            ram: Ram,
+            host: Output::new(Level::Low),
+            source: Source::new(line),
+            sinks: sinks.map(Sink::new),
+            counter: Counter {
+                trigger: Input::new(Pulses::ZERO),
+                pulses: 0,
+                reactions: 0,
+            },
+            timer: Timer {
+                clock: Input::new(mhz(160)),
+                reactions: 0,
+            },
+            hosted: Sink::new(Level::Low),
+        }
+    }
+}
+
+/// Host code's level into its sink.
+struct Hosted;
+
+impl Connect<Board> for Hosted {
+    type Value = Level;
+    const FROM: Option<u32> = None;
+    const TO: Option<u32> = Some(HOSTED);
+    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.host;
+    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.hosted.line;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) =
+        |b, view, change| b.hosted.on_line(view, change);
+}
+
+/// The source's line into the sink `K`.
+struct ToSink<const K: usize>;
+
+impl<const K: usize> Connect<Board> for ToSink<K> {
+    type Value = Level;
+    const FROM: Option<u32> = Some(SOURCE);
+    #[expect(clippy::cast_possible_truncation, reason = "K is below 3")]
+    const TO: Option<u32> = Some(SINK + 0x100 * K as u32);
+    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.source.line;
+    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.sinks[K].line;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) =
+        |b, view, change| b.sinks[K].on_line(view, change);
+}
+
+/// The source's pulses into the counter.
+struct ToCounter;
+
+impl Connect<Board> for ToCounter {
+    type Value = Pulses;
+    const FROM: Option<u32> = Some(SOURCE);
+    const TO: Option<u32> = Some(COUNTER);
+    const OUTPUT: fn(&Board) -> &Output<Pulses> = |b| &b.source.trigger;
+    const INPUT: fn(&mut Board) -> &mut Input<Pulses> = |b| &mut b.counter.trigger;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Pulses>) =
+        |b, view, change| b.counter.on_trigger(view, change);
+}
+
+/// The source's clock into the timer.
+struct ToTimer;
+
+impl Connect<Board> for ToTimer {
+    type Value = Clock;
+    const FROM: Option<u32> = Some(SOURCE);
+    const TO: Option<u32> = Some(TIMER);
+    const OUTPUT: fn(&Board) -> &Output<Clock> = |b| &b.source.clock;
+    const INPUT: fn(&mut Board) -> &mut Input<Clock> = |b| &mut b.timer.clock;
+    const REACTION: fn(&mut Board, &mut View<'_>, Change<Clock>) =
+        |b, view, change| b.timer.on_clock(view, change);
+}
+
+/// A target of the board's state at `base`, whose model `field` reaches.
+macro_rules! target {
+    ($state:ty, $base:expr, $model:ty, |$s:ident| $field:expr) => {
+        Target {
+            base: $base,
+            shape: Shape::of::<$model>(),
+            read: |$s: &mut $state, view, access| sim::memory::read(&mut $field, view, access),
+            write: |$s: &mut $state, view, access, value| {
+                sim::memory::write(&mut $field, view, access, value)
+            },
+        }
+    };
+}
+
+impl Chip for Board {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        target!(Board, RAM, Ram<0x10>, |b| b.ram),
+        target!(Board, SOURCE, Source, |b| b.source),
+        target!(Board, SINK, Sink, |b| b.sinks[0]),
+        target!(Board, SINK + 0x100, Sink, |b| b.sinks[1]),
+        target!(Board, SINK + 0x200, Sink, |b| b.sinks[2]),
+        target!(Board, COUNTER, Counter, |b| b.counter),
+        target!(Board, TIMER, Timer, |b| b.timer),
+        target!(Board, HOSTED, Sink, |b| b.hosted),
+    ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<Hosted>(),
+        Connection::of::<ToSink<0>>(),
+        Connection::of::<ToSink<1>>(),
+        Connection::of::<ToSink<2>>(),
+        Connection::of::<ToCounter>(),
+        Connection::of::<ToTimer>(),
+    ];
+}
+
+/// The board's bus at reset.
+pub(crate) fn board() -> Bus<Board> {
+    Bus::new(Board::reset())
+}
+
+/// The word at `addr` of `bus`'s bytes, as a fetch reads it.
+fn bytes<C: Chip>(bus: &Bus<C>, addr: u32) -> u32 {
+    bus.fetch(addr, Width::W32)
+        .expect("plain bytes hold the word")
+}
+
+/// The sinks' lines and reactions.
+fn sinks(bus: &Bus<Board>) -> [(Input<Level>, u32); 3] {
+    bus.state().sinks.clone().map(|s| (s.line, s.reactions))
+}
+
+// A change at its instant.
+
+/// A write at 1 000 ps reaches the sink's reaction once, with the change at that instant; its input's last change is
+/// that change, and a sample sees the value before it at 1 000 ps and the value after it from 1 001 ps.
+#[test]
+fn a_write_reaches_its_consumer_at_its_instant() {
+    let mut bus = board();
+    bus.write(word(SOURCE + LINE), 1, || ps(1_000))
+        .expect("the source takes the write");
+    let sink = &bus.state().sinks[0];
+    let high = change(1_000, Level::Low, Level::High);
+    assert_eq!(
+        (sink.reactions, sink.line.last(), sink.line.value()),
+        (1, high, Level::High)
+    );
+    assert_eq!(
+        (sink.line.sample(ps(1_000)), sink.line.sample(ps(1_001))),
+        (Level::Low, Level::High)
+    );
+    assert_eq!(sink.line.sample(ps(999)), Level::Low);
+}
+
+/// `Level`'s `!` gives the other level, and `From<bool>` gives high for `true`; each value type is its output's value.
+#[test]
+fn a_level_turns_over_and_comes_from_a_bool_and_each_type_from_its_output() {
+    assert_eq!((!Level::Low, !Level::High), (Level::High, Level::Low));
+    assert_eq!(
+        (Level::from(true), Level::from(false)),
+        (Level::High, Level::Low)
+    );
+    let mut pulses = Output::new(Pulses::ZERO);
+    pulses.pulse();
+    assert_eq!(Pulses::from(pulses), Pulses::ZERO.after(1));
+    assert_eq!(Clock::from(Output::new(mhz(48))), mhz(48));
+    assert_eq!(Level::from(Output::new(Level::High)), Level::High);
+}
+
+/// An input that no connection reaches keeps the value it was made with, its last change at instant 0.
+#[test]
+fn an_input_no_connection_reaches_keeps_its_value() {
+    let input = Input::new(mhz(48));
+    assert_eq!(input.last(), change(0, mhz(48), mhz(48)));
+    assert_eq!((input.value(), input.sample(ps(5))), (mhz(48), mhz(48)));
+}
+
+// Pulses.
+
+/// One write that pulses twice is one change that carries both; two writes, each of one pulse, are two changes, none
+/// lost.
+#[test]
+fn two_pulses_of_one_write_are_one_change_and_none_is_lost() {
+    let mut bus = board();
+    bus.write(word(SOURCE + PULSE), 2, || ps(100))
+        .expect("the source takes the write");
+    let counter = &bus.state().counter;
+    assert_eq!((counter.reactions, counter.pulses), (1, 2));
+    assert_eq!(counter.trigger.last().pulses(), 2);
+    for at in [200, 300] {
+        bus.write(word(SOURCE + PULSE), 1, || ps(at))
+            .expect("the source takes the write");
+    }
+    let counter = &bus.state().counter;
+    assert_eq!((counter.reactions, counter.pulses), (3, 4));
+    assert_eq!(bytes(&bus, COUNTER), 4);
+    assert_eq!(
+        counter.trigger.last(),
+        change(300, Pulses::ZERO.after(3), Pulses::ZERO.after(4))
+    );
+}
+
+/// A count across the wrap gives the pulses between.
+#[test]
+fn a_count_across_the_wrap_gives_the_pulses_between() {
+    let before = Pulses::ZERO.after(u32::MAX - 1);
+    let after = before.after(3);
+    assert_eq!((after.since(before), after), (3, Pulses::ZERO.after(1)));
+    assert_eq!(change(0, before, after).pulses(), 3);
+}
+
+/// A level set and set back within one operation is no change; a value set twice is the last one's.
+#[test]
+fn a_value_set_and_set_back_in_one_operation_is_its_last() {
+    let mut line = Output::new(Level::Low);
+    line.set(Level::High);
+    line.set(Level::Low);
+    assert_eq!(line.value(), Level::Low);
+    let mut bus = board();
+    bus.write(word(SOURCE + LINE), 0, || ps(10))
+        .expect("the source takes the write");
+    assert_eq!(sinks(&bus).map(|(_, reactions)| reactions), [0; 3]);
+}
+
+// The view.
+
+/// The id of the board's target at `base`.
+fn id(base: u32) -> TargetId {
+    TargetId::holding::<Board>(base).expect("a target holds the base")
+}
+
+/// A reaction's stores are what a plain read, a fetch, and a view see; the access's answer is a recorded change of the
+/// source, whose record holds them, though the callback stored nothing.
+#[test]
+fn a_reaction_s_stores_are_the_bytes_and_the_answer_records_them() {
+    let mut bus = board();
+    let answer = bus
+        .write(word(SOURCE + LINE), 1, || ps(10))
+        .expect("the source takes the write")
+        .expect("the reactions stored");
+    assert_eq!(
+        (answer.target(), answer.recorded(), bus.changed()),
+        (
+            id(SOURCE),
+            true,
+            &(u64::from(SINK)..u64::from(SINK) + 0x204)
+        )
+    );
+    for k in 0..3 {
+        let addr = SINK + 0x100 * k;
+        assert_eq!(bus.read(word(addr), || ps(20)), Ok((0b11, None)));
+        assert_eq!(bus.fetch(addr, Width::W32), Ok(0b11));
+        assert_eq!(bus.view(addr), Some(&[0b11, 0, 0, 0][..]));
+    }
+}
+
+/// A callback that stores bytes of its own target and sets the line: the record is the hull of its own stores and the
+/// reactions'.
+#[test]
+fn the_record_holds_the_callback_s_own_stores_and_the_reactions() {
+    let mut bus = board();
+    let answer = bus
+        .write(word(SOURCE + OWN), 1, || ps(10))
+        .expect("the source takes the write")
+        .expect("the callback and the reactions stored");
+    let own = u64::from(SOURCE + OWN_WORD);
+    assert_eq!(
+        (answer.target(), answer.recorded(), bus.changed()),
+        (id(SOURCE), true, &(own..u64::from(SINK) + 0x204))
+    );
+    assert_eq!(bytes(&bus, SOURCE + OWN_WORD), 1);
+}
+
+/// A read callback that changes the value delivers, and its answer records the reactions' stores.
+#[test]
+fn a_read_callback_that_changes_the_value_delivers() {
+    let mut bus = board();
+    let (value, answer) = bus
+        .read(word(SOURCE + LINE), || ps(10))
+        .expect("the source takes the read");
+    assert_eq!(value, 0);
+    assert_eq!(
+        answer.map(|a| (a.target(), a.recorded())),
+        Some((id(SOURCE), true))
+    );
+    assert_eq!(
+        sinks(&bus).map(|(line, _)| line.last()),
+        [change(10, Level::Low, Level::High); 3]
+    );
+    const { assert!(Bus::<Board>::READS_CHANGE) };
+}
+
+/// A callback that changes the value and then refuses delivers, answers the fault, and its record holds the
+/// reactions' stores; by a write and by a read.
+#[test]
+fn a_callback_that_changes_the_value_and_faults_delivers() {
+    let mut bus = board();
+    assert_eq!(
+        bus.write(word(SOURCE + REFUSE), 1, || ps(10)),
+        Err(BusFault::new())
+    );
+    assert_eq!(bus.changed(), &(u64::from(SINK)..u64::from(SINK) + 0x204));
+    assert_eq!(
+        sinks(&bus).map(|(line, reactions)| (line.last(), reactions)),
+        [(change(10, Level::Low, Level::High), 1); 3]
+    );
+    assert_eq!(
+        bus.read(word(SOURCE + REFUSE), || ps(20)),
+        Err(BusFault::new())
+    );
+    assert_eq!(
+        sinks(&bus).map(|(line, reactions)| (line.last(), reactions)),
+        [(change(20, Level::High, Level::Low), 2); 3]
+    );
+    assert_eq!(bytes(&bus, SINK), 0b100);
+}
+
+// One producer, many consumers.
+
+/// A write reaches the three sinks at the access's instant, each with the same change; the same value again calls no
+/// reaction.
+#[test]
+fn a_write_reaches_every_consumer_with_the_same_change() {
+    let mut bus = board();
+    bus.write(word(SOURCE + LINE), 1, || ps(10))
+        .expect("the source takes the write");
+    let high = change(10, Level::Low, Level::High);
+    assert_eq!(
+        sinks(&bus).map(|(line, r)| (line.last(), r)),
+        [(high, 1); 3]
+    );
+    let answer = bus
+        .write(word(SOURCE + LINE), 7, || ps(20))
+        .expect("the source takes the write");
+    assert_eq!(answer, None);
+    assert_eq!(
+        sinks(&bus).map(|(line, r)| (line.last(), r)),
+        [(high, 1); 3]
+    );
+    assert_eq!(
+        (bus.state().counter.reactions, bus.state().timer.reactions),
+        (0, 0)
+    );
+}
+
+/// A clock set to another reaches the timer; the same clock again is no change.
+#[test]
+fn a_clock_set_to_another_reaches_its_consumer() {
+    let mut bus = board();
+    bus.write(word(SOURCE + CLOCK), 48, || ps(10))
+        .expect("the source takes the write");
+    bus.write(word(SOURCE + CLOCK), 48, || ps(20))
+        .expect("the source takes the write");
+    let timer = &bus.state().timer;
+    assert_eq!(
+        (timer.reactions, timer.clock.last()),
+        (1, change(10, mhz(160), mhz(48)))
+    );
+    assert_eq!(bytes(&bus, TIMER), 1);
+}
+
+/// A target with no connection answers as today: a store of its bytes is a change by the transfer's bytes, a load
+/// answers no change, and a fault is a fault.
+#[test]
+fn a_target_with_no_connection_answers_as_today() {
+    let mut bus = board();
+    let answer = bus
+        .write(word(RAM + 4), 7, || ps(10))
+        .expect("the RAM takes the write")
+        .expect("a store of bytes changes its target");
+    assert_eq!((answer.target(), answer.recorded()), (id(RAM), false));
+    assert_eq!(bus.read(word(RAM + 4), || ps(20)), Ok((7, None)));
+    assert_eq!(bus.read(word(0x80), || ps(30)), Err(BusFault::new()));
+    assert_eq!(sinks(&bus).map(|(_, r)| r), [0; 3]);
+}
+
+// Host code.
+
+/// `Bus::new` delivers at instant 0, with a reaction only where an input's value differs from its producer's: the first
+/// and the last sink, not the second, whose line is high already.
+#[test]
+fn a_new_bus_delivers_at_instant_0_where_a_value_differs() {
+    let bus = Bus::<Board>::new(Board::with(
+        Level::High,
+        [Level::Low, Level::High, Level::Low],
+    ));
+    let high = change(0, Level::Low, Level::High);
+    let still = change(0, Level::High, Level::High);
+    assert_eq!(
+        sinks(&bus).map(|(line, r)| (line.last(), r)),
+        [(high, 1), (still, 0), (high, 1)]
+    );
+    assert_eq!(
+        [SINK, SINK + 0x100, SINK + 0x200].map(|addr| bytes(&bus, addr)),
+        [0b11, 0, 0b11]
+    );
+    assert_eq!(bus.now(), ps(0));
+}
+
+/// `Bus::drive` delivers from a producer with no target at the bus's now: at the instant of the last delivery, at a
+/// later instant it was advanced to, and not at an earlier one; a value set through `Bus::state_mut` reaches no
+/// consumer until a drive.
+#[test]
+fn a_drive_delivers_at_the_bus_s_now() {
+    let mut bus = board();
+    bus.write(word(SOURCE + LINE), 1, || ps(1_000))
+        .expect("the source takes the write");
+    assert_eq!(bus.now(), ps(1_000));
+    bus.drive(|b| b.host.set(Level::High));
+    assert_eq!(
+        bus.state().hosted.line.last(),
+        change(1_000, Level::Low, Level::High)
+    );
+    bus.advance(ps(5_000));
+    bus.advance(ps(4_000));
+    assert_eq!(bus.now(), ps(5_000));
+    bus.drive(|b| b.host.set(Level::Low));
+    assert_eq!(
+        bus.state().hosted.line.last(),
+        change(5_000, Level::High, Level::Low)
+    );
+    bus.state_mut().host.set(Level::High);
+    assert_eq!(
+        (
+            bus.state().hosted.reactions,
+            bus.state().hosted.line.value()
+        ),
+        (2, Level::Low)
+    );
+    bus.advance(ps(6_000));
+    bus.drive(|_| {});
+    assert_eq!(
+        (bus.state().hosted.reactions, bus.state().hosted.line.last()),
+        (3, change(6_000, Level::Low, Level::High))
+    );
+    assert_eq!(bytes(&bus, HOSTED), 0b111);
+    assert_eq!(sinks(&bus).map(|(_, r)| r), [1; 3]);
+}
+
+/// A drive that sets the source's output delivers it along the source's connections too: every connection, at the
+/// bus's now.
+#[test]
+fn a_drive_delivers_along_every_connection() {
+    let mut bus = board();
+    bus.advance(ps(7));
+    bus.drive(|b| b.source.trigger.pulse());
+    assert_eq!(
+        bus.state().counter.trigger.last(),
+        change(7, Pulses::ZERO, Pulses::ZERO.after(1))
+    );
+}
+
+// Waves, loops, and order: an echo.
+
+/// The echo chip's pinger, its echo, and its watcher.
+const PINGER: u32 = 0x100;
+const ECHO: u32 = 0x200;
+const WATCHER: u32 = 0x300;
+/// The pinger's register whose write sets its line, and the one whose write sets whether it bounces.
+const PING: u32 = 0x0;
+const BOUNCE: u32 = 0x4;
+
+/// A producer whose line its echo sends back: where it bounces, it turns its line low when the echo comes back high.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pinger {
+    line: Output<Level>,
+    back: Input<Level>,
+    bounce: bool,
+}
+
+impl MemoryView for Pinger {
+    const SIZE: u32 = 8;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 8,
+        read: false,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Err(BusFault::new())
+    }
+
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        match access.offset() {
+            PING => self.line.set(level(value)),
+            _ => self.bounce = value != 0,
+        }
+        Ok(())
+    }
+}
+
+/// A consumer that sets its own output to each level it takes, and keeps the last four changes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Echo {
+    line: Input<Level>,
+    reply: Output<Level>,
+    seen: [Option<Change<Level>>; 4],
+    reactions: u32,
+}
+
+impl Echo {
+    /// The reaction to a change of its line: the change kept, the level echoed, its word updated.
+    fn on_line(&mut self, view: &mut View<'_>, change: Change<Level>) {
+        self.seen[self.reactions as usize % 4] = Some(change);
+        self.reactions += 1;
+        self.reply.set(change.after);
+        store(view, self.reactions);
+    }
+}
+
+/// The echo chip's state.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Echoes {
+    pinger: Pinger,
+    echo: Echo,
+    watcher: Sink,
+}
+
+impl Echoes {
+    /// Every level low, no bounce.
+    pub(crate) const fn reset() -> Self {
+        Self {
+            pinger: Pinger {
+                line: Output::new(Level::Low),
+                back: Input::new(Level::Low),
+                bounce: false,
+            },
+            echo: Echo {
+                line: Input::new(Level::Low),
+                reply: Output::new(Level::Low),
+                seen: [None; 4],
+                reactions: 0,
+            },
+            watcher: Sink::new(Level::Low),
+        }
+    }
+}
+
+/// The pinger's line into the echo.
+struct PingToEcho;
+
+impl Connect<EchoChip> for PingToEcho {
+    type Value = Level;
+    const FROM: Option<u32> = Some(PINGER);
+    const TO: Option<u32> = Some(ECHO);
+    const OUTPUT: fn(&Echoes) -> &Output<Level> = |e| &e.pinger.line;
+    const INPUT: fn(&mut Echoes) -> &mut Input<Level> = |e| &mut e.echo.line;
+    const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Level>) =
+        |e, view, change| e.echo.on_line(view, change);
+}
+
+/// The pinger's line into the watcher.
+struct PingToWatcher;
+
+impl Connect<EchoChip> for PingToWatcher {
+    type Value = Level;
+    const FROM: Option<u32> = Some(PINGER);
+    const TO: Option<u32> = Some(WATCHER);
+    const OUTPUT: fn(&Echoes) -> &Output<Level> = |e| &e.pinger.line;
+    const INPUT: fn(&mut Echoes) -> &mut Input<Level> = |e| &mut e.watcher.line;
+    const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Level>) =
+        |e, view, change| e.watcher.on_line(view, change);
+}
+
+/// The echo back into the pinger, which turns its line low on a high echo where it bounces.
+struct EchoToPinger;
+
+impl Connect<EchoChip> for EchoToPinger {
+    type Value = Level;
+    const FROM: Option<u32> = Some(ECHO);
+    const TO: Option<u32> = Some(PINGER);
+    const OUTPUT: fn(&Echoes) -> &Output<Level> = |e| &e.echo.reply;
+    const INPUT: fn(&mut Echoes) -> &mut Input<Level> = |e| &mut e.pinger.back;
+    const REACTION: fn(&mut Echoes, &mut View<'_>, Change<Level>) = |e, _, change| {
+        if e.pinger.bounce && change.after == Level::High {
+            e.pinger.line.set(Level::Low);
+        }
+    };
+}
+
+/// The echo chip: a pinger and its echo, whose outputs feed each other, and a watcher of the pinger's line.
+pub(crate) struct EchoChip;
+
+impl Chip for EchoChip {
+    type State = Echoes;
+    const TARGETS: &'static [Target<Echoes>] = &[
+        target!(Echoes, PINGER, Pinger, |e| e.pinger),
+        target!(Echoes, ECHO, Echo, |e| e.echo),
+        target!(Echoes, WATCHER, Sink, |e| e.watcher),
+    ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<PingToEcho>(),
+        Connection::of::<PingToWatcher>(),
+        Connection::of::<EchoToPinger>(),
+    ];
+}
+
+/// Two models whose outputs feed each other end where nothing changes: the echo takes the pinger's level, the pinger
+/// its echo, and the next wave changes no input.
+#[test]
+fn two_models_that_feed_each_other_end_where_nothing_changes() {
+    let mut bus = Bus::<EchoChip>::new(Echoes::reset());
+    bus.write(word(PINGER + PING), 1, || ps(10))
+        .expect("the pinger takes the write");
+    let high = change(10, Level::Low, Level::High);
+    let state = bus.state();
+    assert_eq!((state.echo.reactions, state.echo.seen[0]), (1, Some(high)));
+    assert_eq!(
+        (state.pinger.back.last(), state.watcher.line.last()),
+        (high, high)
+    );
+}
+
+/// A loop back into the producer that changes its output: the echo takes two changes at one instant, up and back
+/// down in a later wave, and a sample at that instant sees the value before both; every consumer is left with the
+/// output's last value.
+#[test]
+fn a_loop_back_into_the_producer_leaves_every_consumer_with_its_last_value() {
+    let mut bus = Bus::<EchoChip>::new(Echoes::reset());
+    bus.write(word(PINGER + BOUNCE), 1, || ps(5))
+        .expect("the pinger takes the write");
+    bus.write(word(PINGER + PING), 1, || ps(10))
+        .expect("the pinger takes the write");
+    let state = bus.state();
+    let (up, down) = (
+        change(10, Level::Low, Level::High),
+        change(10, Level::High, Level::Low),
+    );
+    assert_eq!(
+        (state.echo.reactions, state.echo.seen[..2].to_vec()),
+        (2, vec![Some(up), Some(down)])
+    );
+    assert_eq!(
+        (
+            state.echo.line.sample(ps(10)),
+            state.echo.line.sample(ps(11))
+        ),
+        (Level::Low, Level::Low)
+    );
+    assert_eq!(state.pinger.line.value(), Level::Low);
+    assert_eq!(
+        (
+            state.watcher.line.value(),
+            state.echo.line.value(),
+            state.pinger.back.value()
+        ),
+        (Level::Low, Level::Low, Level::Low)
+    );
+    assert_eq!(bytes(&bus, ECHO), 2);
+}
+
+// Waves and the list's order: a fan-out, in two orders.
+
+/// The fan's source, its relay, its reader, its sink, and its joint.
+const RELAY: u32 = 0x200;
+const READER: u32 = 0x300;
+const THIRD: u32 = 0x400;
+const JOINT: u32 = 0x500;
+
+/// A consumer that sets its own output to each level it takes, and logs the changes.
+#[derive(Clone, Debug, PartialEq)]
+struct Relay {
+    line: Input<Level>,
+    out: Output<Level>,
+    log: Vec<Change<Level>>,
+}
+
+/// A consumer that, in its reaction, reads another consumer's input: its value and its sample at the change's instant.
+#[derive(Clone, Debug, PartialEq)]
+struct Reader {
+    line: Input<Level>,
+    log: Vec<(Change<Level>, Level, Level)>,
+}
+
+/// A consumer that the source reaches directly and through the relay: it logs which input changed, and how.
+#[derive(Clone, Debug, PartialEq)]
+struct Joint {
+    direct: Input<Level>,
+    relayed: Input<Level>,
+    log: Vec<(&'static str, Change<Level>)>,
+}
+
+/// The fan's state.
+#[derive(Clone, Debug, PartialEq)]
+struct Fan {
+    source: Source,
+    relay: Relay,
+    reader: Reader,
+    third: Sink,
+    joint: Joint,
+}
+
+impl Fan {
+    fn reset() -> Self {
+        Self {
+            source: Source::new(Level::Low),
+            relay: Relay {
+                line: Input::new(Level::Low),
+                out: Output::new(Level::Low),
+                log: Vec::new(),
+            },
+            reader: Reader {
+                line: Input::new(Level::Low),
+                log: Vec::new(),
+            },
+            third: Sink::new(Level::Low),
+            joint: Joint {
+                direct: Input::new(Level::Low),
+                relayed: Input::new(Level::Low),
+                log: Vec::new(),
+            },
+        }
+    }
+}
+
+/// A connection of the fan in either order of the list.
+macro_rules! fan_connection {
+    ($name:ident, $from:expr, $to:expr, |$f:ident| $output:expr, $input:expr, |$g:ident, $view:ident, $change:ident| $reaction:expr) => {
+        struct $name;
+
+        impl<C: Chip<State = Fan>> Connect<C> for $name {
+            type Value = Level;
+            const FROM: Option<u32> = Some($from);
+            const TO: Option<u32> = Some($to);
+            const OUTPUT: fn(&Fan) -> &Output<Level> = |$f| &$output;
+            const INPUT: fn(&mut Fan) -> &mut Input<Level> = |$f| &mut $input;
+            const REACTION: fn(&mut Fan, &mut View<'_>, Change<Level>) =
+                |$g, $view, $change| $reaction;
+        }
+    };
+}
+
+fan_connection!(
+    ToRelay,
+    SOURCE,
+    RELAY,
+    |f| f.source.line,
+    f.relay.line,
+    |f, view, change| {
+        f.relay.out.set(change.after);
+        f.relay.log.push(change);
+        store(view, f.relay.log.len().try_into().expect("a short log"));
+    }
+);
+fan_connection!(
+    ToReader,
+    SOURCE,
+    READER,
+    |f| f.source.line,
+    f.reader.line,
+    |f, view, change| {
+        let seen = (f.third.line.value(), f.third.line.sample(change.at));
+        f.reader.log.push((change, seen.0, seen.1));
+        store(view, u32::from(seen.0 == Level::High));
+    }
+);
+fan_connection!(
+    ToThird,
+    SOURCE,
+    THIRD,
+    |f| f.source.line,
+    f.third.line,
+    |f, view, change| f.third.on_line(view, change)
+);
+fan_connection!(
+    ToJoint,
+    SOURCE,
+    JOINT,
+    |f| f.source.line,
+    f.joint.direct,
+    |f, view, change| {
+        f.joint.log.push(("direct", change));
+        store(view, f.joint.log.len().try_into().expect("a short log"));
+    }
+);
+fan_connection!(
+    RelayToJoint,
+    RELAY,
+    JOINT,
+    |f| f.relay.out,
+    f.joint.relayed,
+    |f, view, change| {
+        f.joint.log.push(("relayed", change));
+        store(view, f.joint.log.len().try_into().expect("a short log"));
+    }
+);
+
+/// The fan's targets, for either order.
+macro_rules! fan_targets {
+    () => {
+        &[
+            target!(Fan, SOURCE, Source, |f| f.source),
+            target!(Fan, RELAY, Relay, |f| f.relay),
+            target!(Fan, READER, Reader, |f| f.reader),
+            target!(Fan, THIRD, Sink, |f| f.third),
+            target!(Fan, JOINT, Joint, |f| f.joint),
+        ]
+    };
+}
+
+/// The fan with the source's connections in one order.
+struct FanForward;
+
+impl Chip for FanForward {
+    type State = Fan;
+    const TARGETS: &'static [Target<Fan>] = fan_targets!();
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<ToRelay>(),
+        Connection::of::<ToReader>(),
+        Connection::of::<ToThird>(),
+        Connection::of::<ToJoint>(),
+        Connection::of::<RelayToJoint>(),
+    ];
+}
+
+/// The fan with the source's connections in the other order.
+struct FanBackward;
+
+impl Chip for FanBackward {
+    type State = Fan;
+    const TARGETS: &'static [Target<Fan>] = fan_targets!();
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<ToJoint>(),
+        Connection::of::<ToThird>(),
+        Connection::of::<ToReader>(),
+        Connection::of::<ToRelay>(),
+        Connection::of::<RelayToJoint>(),
+    ];
+}
+
+/// The state and the bytes of the fan `C` after a write of a high level to its source at 10 ps.
+fn fan<C: Chip<State = Fan>>() -> (Fan, Vec<u32>) {
+    let mut bus = Bus::<C>::new(Fan::reset());
+    bus.write(word(SOURCE + LINE), 1, || ps(10))
+        .expect("the source takes the write");
+    let words = [RELAY, READER, THIRD, JOINT].map(|addr| bytes(&bus, addr));
+    (bus.state().clone(), words.to_vec())
+}
+
+/// A consumer that sets its own output in its reaction delivers it in the next wave at the same instant; a consumer
+/// that the source reaches directly and through the relay takes the direct change in the first wave and the other in
+/// the second; a reaction that reads another consumer's input sees that input's change of the wave, and its sample the
+/// value before it.
+#[test]
+fn a_change_goes_in_waves_at_its_instant() {
+    let (state, words) = fan::<FanForward>();
+    let high = change(10, Level::Low, Level::High);
+    assert_eq!(state.relay.log, [high]);
+    assert_eq!(state.joint.log, [("direct", high), ("relayed", high)]);
+    assert_eq!(state.reader.log, [(high, Level::High, Level::Low)]);
+    assert_eq!((state.third.line.last(), state.third.reactions), (high, 1));
+    assert_eq!(words, [1, 1, 0b11, 2]);
+}
+
+/// With the source's connections in the list swapped, the fan gives the same changes at each input, the same inputs,
+/// and the same bytes.
+#[test]
+fn the_list_s_order_changes_no_result_of_a_fan_out() {
+    assert_eq!(fan::<FanForward>(), fan::<FanBackward>());
+}
+
+// K6's shape: a timer's pulses into a clock block whose clock feeds back into that timer and into a second one.
+
+/// The first timer, the clock block, and the second timer.
+const TIM0: u32 = 0x100;
+const BLOCK: u32 = 0x200;
+const TIM1: u32 = 0x300;
+
+/// A timer on a clock: its register's write adds an update pulse; it logs its clock's changes, and its word holds
+/// their count.
+#[derive(Clone, Debug, PartialEq)]
+struct Clocked {
+    update: Output<Pulses>,
+    clock: Input<Clock>,
+    log: Vec<Change<Clock>>,
+}
+
+impl Clocked {
+    fn new() -> Self {
+        Self {
+            update: Output::new(Pulses::ZERO),
+            clock: Input::new(mhz(160)),
+            log: Vec::new(),
+        }
+    }
+
+    /// The reaction to a change of its clock.
+    fn on_clock(&mut self, view: &mut View<'_>, change: Change<Clock>) {
+        self.log.push(change);
+        store(view, self.log.len().try_into().expect("a short log"));
+    }
+}
+
+/// A clock block: each update pulse switches its clock between 160 MHz and 48 MHz.
+#[derive(Clone, Debug, PartialEq)]
+struct ClockBlock {
+    update: Input<Pulses>,
+    clock: Output<Clock>,
+}
+
+/// K6's state.
+#[derive(Clone, Debug, PartialEq)]
+struct K6 {
+    tim0: Clocked,
+    block: ClockBlock,
+    tim1: Clocked,
+}
+
+/// The first timer's register: a write pulses its update.
+struct Tim0Regs<'a>(&'a mut Clocked);
+
+impl MemoryView for Tim0Regs<'_> {
+    const SIZE: u32 = 4;
+    const BACKED: u32 = 4;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 4,
+        read: false,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Err(BusFault::new())
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        self.0.update.pulse();
+        Ok(())
+    }
+}
+
+/// The first timer's update into the clock block, which switches its clock.
+struct UpdateToBlock;
+
+impl<C: Chip<State = K6>> Connect<C> for UpdateToBlock {
+    type Value = Pulses;
+    const FROM: Option<u32> = Some(TIM0);
+    const TO: Option<u32> = Some(BLOCK);
+    const OUTPUT: fn(&K6) -> &Output<Pulses> = |k| &k.tim0.update;
+    const INPUT: fn(&mut K6) -> &mut Input<Pulses> = |k| &mut k.block.update;
+    const REACTION: fn(&mut K6, &mut View<'_>, Change<Pulses>) = |k, view, change| {
+        for _ in 0..change.pulses() {
+            let next = if k.block.clock.value() == mhz(160) {
+                48
+            } else {
+                160
+            };
+            k.block.clock.set(mhz(next));
+        }
+        store(view, k.block.update.value().since(Pulses::ZERO));
+    };
+}
+
+/// The clock block's clock into the first timer.
+struct BlockToTim0;
+
+impl<C: Chip<State = K6>> Connect<C> for BlockToTim0 {
+    type Value = Clock;
+    const FROM: Option<u32> = Some(BLOCK);
+    const TO: Option<u32> = Some(TIM0);
+    const OUTPUT: fn(&K6) -> &Output<Clock> = |k| &k.block.clock;
+    const INPUT: fn(&mut K6) -> &mut Input<Clock> = |k| &mut k.tim0.clock;
+    const REACTION: fn(&mut K6, &mut View<'_>, Change<Clock>) =
+        |k, view, change| k.tim0.on_clock(view, change);
+}
+
+/// The clock block's clock into the second timer.
+struct BlockToTim1;
+
+impl<C: Chip<State = K6>> Connect<C> for BlockToTim1 {
+    type Value = Clock;
+    const FROM: Option<u32> = Some(BLOCK);
+    const TO: Option<u32> = Some(TIM1);
+    const OUTPUT: fn(&K6) -> &Output<Clock> = |k| &k.block.clock;
+    const INPUT: fn(&mut K6) -> &mut Input<Clock> = |k| &mut k.tim1.clock;
+    const REACTION: fn(&mut K6, &mut View<'_>, Change<Clock>) =
+        |k, view, change| k.tim1.on_clock(view, change);
+}
+
+/// K6's targets, for either order.
+macro_rules! k6_targets {
+    () => {
+        &[
+            target!(K6, TIM0, Tim0Regs<'static>, |k| Tim0Regs(&mut k.tim0)),
+            target!(K6, BLOCK, ClockBlock, |k| k.block),
+            target!(K6, TIM1, Clocked, |k| k.tim1),
+        ]
+    };
+}
+
+/// K6 with the clock block's connections in one order.
+struct K6Forward;
+
+impl Chip for K6Forward {
+    type State = K6;
+    const TARGETS: &'static [Target<K6>] = k6_targets!();
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<UpdateToBlock>(),
+        Connection::of::<BlockToTim0>(),
+        Connection::of::<BlockToTim1>(),
+    ];
+}
+
+/// K6 with the clock block's connections in the other order.
+struct K6Backward;
+
+impl Chip for K6Backward {
+    type State = K6;
+    const TARGETS: &'static [Target<K6>] = k6_targets!();
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<UpdateToBlock>(),
+        Connection::of::<BlockToTim1>(),
+        Connection::of::<BlockToTim0>(),
+    ];
+}
+
+/// The state and the bytes of K6 `C` after two writes of the first timer's register, at 10 ps and 20 ps.
+fn k6<C: Chip<State = K6>>() -> (K6, Vec<u32>) {
+    let mut bus = Bus::<C>::new(K6 {
+        tim0: Clocked::new(),
+        block: ClockBlock {
+            update: Input::new(Pulses::ZERO),
+            clock: Output::new(mhz(160)),
+        },
+        tim1: Clocked::new(),
+    });
+    for at in [10, 20] {
+        bus.write(word(TIM0), 1, || ps(at))
+            .expect("the timer takes the write");
+    }
+    let words = [TIM0, BLOCK, TIM1].map(|addr| bytes(&bus, addr));
+    (bus.state().clone(), words.to_vec())
+}
+
+/// Each update of the first timer switches the clock block's clock, which reaches both timers at the update's instant;
+/// with the clock block's connections in the list swapped, K6 gives the same changes at each input, the same inputs,
+/// and the same bytes.
+#[test]
+fn the_list_s_order_changes_no_result_of_k6_s_loop() {
+    let (state, words) = k6::<K6Forward>();
+    let log = [change(10, mhz(160), mhz(48)), change(20, mhz(48), mhz(160))];
+    assert_eq!(
+        (state.tim0.log.as_slice(), state.tim1.log.as_slice()),
+        (&log[..], &log[..])
+    );
+    assert_eq!(words, [2, 2, 2]);
+    assert_eq!((state, words), k6::<K6Backward>());
+}
+
+/// The board's connections erased: their debug output names their ends.
+#[test]
+fn a_connection_s_debug_names_its_ends() {
+    let text = format!("{:?}", Board::CONNECTIONS[1]);
+    assert!(text.contains("256") && text.contains("512"), "{text}");
+    let copy = Board::CONNECTIONS[0];
+    assert!(format!("{copy:?}").contains("None"));
+}

@@ -16,36 +16,43 @@ pub mod unpredictable;
 /// What only the profile runner of `sim-model-bench` uses: hidden, outside the public API (the human's decision).
 #[doc(hidden)]
 pub mod __private {
-    use sim::memory::Chip;
     use sim_engine::Translator;
     use sim_isa_armv8m::Armv8m;
 
-    use crate::CortexM;
+    use crate::{CortexM, CortexMChip};
 
     /// The translator that runs `core`: the profile's seam to its block map.
     #[must_use]
-    pub const fn translator<C: Chip>(core: &CortexM<C>) -> &Translator<Armv8m, C> {
+    pub const fn translator<C: CortexMChip>(core: &CortexM<C>) -> &Translator<Armv8m, C> {
         &core.translator
     }
 }
 
 use sim::memory::{Bus, Chip};
-use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::signal::Input;
+use sim::time::{Clock, CycleAt, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
 use sim_engine::{Core, Translator};
 #[cfg(feature = "testing")]
 use sim_isa_armv8m::Armv8mState;
 use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
-/// The options of a Cortex-M33.
+/// The options of a Cortex-M33; its clock is an input in the chip's state ([`CortexMChip::CLOCK`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CortexMConfig {
-    /// The core clock.
-    pub clock: Freq,
     /// The vector table's address at reset, VTOR; only its bits 31:7, TBLOFF, count.
     pub vtor: u32,
     /// Whether a debugger has enabled halting debug, `DHCSR.C_DEBUGEN`: BKPT halts only then.
     pub halting_debug: bool,
+}
+
+/// A chip a Cortex-M33 runs on: its state holds the core's inputs, which the chip's connections reach as any model's
+/// ([`Connect`](sim::memory::Connect)).
+///
+/// A temporary crate interface, until the public API for building machines.
+pub trait CortexMChip: Chip {
+    /// The core's clock input in the chip's state: the core runs on the clock it holds.
+    const CLOCK: fn(&Self::State) -> &Input<Clock>;
 }
 
 /// A resume of a core that isn't halted: its stop, `None` for a running core.
@@ -70,16 +77,18 @@ pub struct Stop {
 ///
 /// ```
 /// use sim::memory::{Bus, Chip, Shape, Target};
-/// use sim_model_bench::memory::{Flash, Ram};
-/// use sim::time::{Freq, Instant};
+/// use sim::signal::Input;
+/// use sim::time::{Clock, Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_isa_armv8m::Stop;
-/// use sim_model_cortex_m::{CortexM, CortexMConfig};
+/// use sim_model_bench::memory::{Flash, Ram};
+/// use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 ///
 /// #[derive(Clone, Debug, PartialEq)]
 /// struct MyChip {
 ///     flash: Flash<12>,
 ///     ram: Ram<0x400>,
+///     clock: Input<Clock>,
 /// }
 ///
 /// impl Chip for MyChip {
@@ -100,50 +109,63 @@ pub struct Stop {
 ///     ];
 /// }
 ///
+/// impl CortexMChip for MyChip {
+///     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+/// }
+///
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
-/// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram });
+/// // The core's clock, 160 MHz from instant 0, an input that no connection reaches.
+/// let clock = Input::new(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0)));
+/// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram, clock });
 /// bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
-/// let config = CortexMConfig { clock: Freq::from_hz(160_000_000)?, vtor: 0, halting_debug: true };
+/// let config = CortexMConfig { vtor: 0, halting_debug: true };
 /// let mut core = CortexM::new(config, bus, Translator::new()?);
 /// core.run_until(Instant::from_ps(1_000_000));
 /// let stop = core.stop().ok_or("stopped")?;
 /// assert_eq!((stop.reason, stop.pc, stop.at), (Stop::Halted, 10, Instant::from_ps(12_500)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub struct CortexM<C: Chip> {
+pub struct CortexM<C: CortexMChip> {
     core: Core<Armv8m, Bus<C>>,
     translator: Translator<Armv8m, C>,
-    /// The core clock, its edge 0 at instant 0, the machine's start.
+    /// The clock the core runs on: its clock input's value at the start of the segment, the runs since the last change.
     clock: Clock,
-    /// The cycles the core used since the machine's start: now is the clock's edge of them.
+    /// The same clock, numbered from the segment's first edge, the segment's first cycle.
+    segment: Clock,
+    /// The cycles the core used before the segment.
+    start: CycleAt,
+    /// The cycles the core used since the machine's start: now is the segment's edge of those since its start.
     cycles: CycleAt,
     stop: Option<Stop>,
 }
 
-/// The core, its translator, its clock and cycles, and its stop.
-impl<C: Chip> core::fmt::Debug for CortexM<C> {
+/// The core, its translator, its clock, the segment's clock and first cycle, its cycles, and its stop.
+impl<C: CortexMChip> core::fmt::Debug for CortexM<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CortexM")
             .field("core", &self.core)
             .field("translator", &self.translator)
             .field("clock", &self.clock)
+            .field("segment", &self.segment)
+            .field("start", &self.start)
             .field("cycles", &self.cycles)
             .field("stop", &self.stop)
             .finish()
     }
 }
 
-impl<C: Chip> CortexM<C> {
+impl<C: CortexMChip> CortexM<C> {
     /// The core of `config` on `bus`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) with halting
     /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
-    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases.
+    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases. The core
+    /// starts on the clock its clock input holds, from that clock's first edge at or after instant 0, its cycle count 0.
     ///
     /// # Panics
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
     pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
-        let clock = Clock::new(config.clock, Instant::from_ps(0));
+        let clock = (C::CLOCK)(bus.state()).value();
         let isa_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
@@ -163,6 +185,8 @@ impl<C: Chip> CortexM<C> {
             core: Core::new(isa, bus),
             translator,
             clock,
+            segment: clock.renumbered(clock.first_at_or_after(Instant::from_ps(0))),
+            start: CycleAt::ZERO,
             cycles: CycleAt::ZERO,
             stop,
         }
@@ -170,14 +194,21 @@ impl<C: Chip> CortexM<C> {
 
     /// Runs the core until `t`: returns the instant it reached, the edge of its cycle count at or after `t` (the
     /// overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A sleeping core
-    /// spends the time and stays asleep.
+    /// spends the time and stays asleep. The core runs on the clock its clock input holds when the run starts; on
+    /// another clock than its last run's, its first cycle starts at that clock's first edge at or after the run's
+    /// start. A change made during a run reaches the core at its next run.
     pub fn run_until(&mut self, t: Instant) -> Instant {
         if self.stop.is_some() {
             return t;
         }
+        let clock = (C::CLOCK)(self.core.bus().state()).value();
+        if clock != self.clock {
+            self.switch(clock);
+        }
+        let done = CycleAt::new((self.cycles - self.start).get());
         let budget = Budget {
-            clock: self.clock.renumbered(self.cycles),
-            cycles: self.clock.first_at_or_after(t) - self.cycles,
+            clock: self.segment.renumbered(done),
+            cycles: self.segment.first_at_or_after(t) - done,
         };
         let progress = self.translator.run(&mut self.core, budget);
         self.cycles = self.cycles + progress.cycles;
@@ -189,6 +220,17 @@ impl<C: Chip> CortexM<C> {
                 t
             }
         }
+    }
+
+    /// Host code's operation on the chip at the core's now, between runs ([`Bus::drive`]): the core advances its bus's
+    /// now to its own ([`Bus::advance`]), `drive` sets outputs in the chip's state, and the bus delivers their changes.
+    /// The core forgets what it translated, as after any change of its bus outside a run, and runs on a clock input
+    /// changed here from its next run.
+    pub fn drive(&mut self, drive: impl FnOnce(&mut C::State)) {
+        let now = self.now();
+        let bus = self.core.bus_mut();
+        bus.advance(now);
+        bus.drive(drive);
     }
 
     /// Leaves Debug state, as a debugger that has set the return address and cleared `DHCSR.C_HALT` does
@@ -217,7 +259,7 @@ impl<C: Chip> CortexM<C> {
         self.stop
     }
 
-    /// The core's cycle count: the cycle of its last instruction boundary.
+    /// The core's cycle count: the cycles of every clock it ran on, through its last instruction boundary.
     #[must_use]
     pub const fn cycles(&self) -> CycleAt {
         self.cycles
@@ -237,9 +279,20 @@ impl<C: Chip> CortexM<C> {
         self.core.bus()
     }
 
-    /// The instant of the core's cycle count, its clock's edge of it; past the instants' range, the last instant.
+    /// The instant of the core's cycle count, the segment's edge of the cycles since its start; past the instants'
+    /// range, the last instant.
     fn now(&self) -> Instant {
-        self.clock.edge(self.cycles).unwrap_or(Instant::MAX)
+        let done = CycleAt::new((self.cycles - self.start).get());
+        self.segment.edge(done).unwrap_or(Instant::MAX)
+    }
+
+    /// Starts a segment on `clock` at the core's now: its first cycle the clock's first edge at or after now, the wait
+    /// for it no cycle.
+    #[cold]
+    #[inline(never)]
+    fn switch(&mut self, clock: Clock) {
+        let first = clock.first_at_or_after(self.now());
+        (self.clock, self.segment, self.start) = (clock, clock.renumbered(first), self.cycles);
     }
 }
 

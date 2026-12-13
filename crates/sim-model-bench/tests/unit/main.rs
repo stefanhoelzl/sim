@@ -17,10 +17,17 @@ mod path;
 
 use sim::Transfers;
 use sim::memory::{Bus, BusFault, Change, Chip, Width};
-use sim::time::Instant;
+use sim::time::{Freq, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
+
+/// The test machines' core clock, 160 MHz.
+// compile-time: 160 MHz is in 1 Hz to 10^12 Hz.
+const CLOCK: Freq = match Freq::from_hz(160_000_000) {
+    Ok(freq) => freq,
+    Err(_) => panic!("160 MHz is a frequency"),
+};
 
 /// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;
@@ -48,7 +55,7 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     for &(base, size) in &windows {
         assert_eq!((base % 4, size % 4), (0, 0));
     }
-    let bus = Bus::<BenchMachine>::new(BenchMachine::reset());
+    let bus = Bus::<BenchMachine>::new(BenchMachine::reset(CLOCK));
     let executable: Vec<bool> = description
         .iter()
         .map(|t| bus.fetch(t.base, Width::W16).is_ok())
@@ -74,7 +81,7 @@ sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachi
 
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
 fn chip() -> Bus<BenchMachine> {
-    let mut bus = Bus::new(BenchMachine::reset());
+    let mut bus = Bus::new(BenchMachine::reset(CLOCK));
     bus.view_mut(FLASH).expect("the flash has a view")[..4]
         .copy_from_slice(&[0x11, 0x22, 0x33, 0x44]);
     bus

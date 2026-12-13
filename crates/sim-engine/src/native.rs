@@ -33,6 +33,7 @@ compile_error!(
 use core::arch::asm;
 use core::arch::x86_64::__cpuid;
 use core::ffi::CStr;
+use core::marker::PhantomData;
 use core::mem::offset_of;
 use std::fs::File;
 use std::io;
@@ -696,7 +697,10 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     match space.bus.read(transfer, || instant(context, budget, word)) {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
-        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+        Err(BusFault { .. }) => {
+            (Faults::<C>::REACTED)(context, space);
+            faulted::<FORM>(context, FaultKind::Bus, address)
+        }
     }
 }
 
@@ -717,6 +721,35 @@ fn read_changed<C: Chip>(
         patch_exit(context);
     }
     u64::from(value)
+}
+
+/// What an access whose transfer faulted does before its fault, by the chip `C`: nothing on a chip without
+/// connections, whose access that faults stores nothing; the test of the reactions' stores ([`reacted`]) on a chip with
+/// connections. Picked by the compiler.
+struct Faults<C>(PhantomData<C>);
+
+impl<C: Chip> Faults<C> {
+    const REACTED: fn(&mut Context, Space<'_, C>) = if C::CONNECTIONS.is_empty() {
+        unchanged::<C>
+    } else {
+        reacted::<C>
+    };
+}
+
+/// Nothing: the access that faulted stored nothing.
+#[inline]
+const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
+
+/// The end of [`read`] or [`write`] whose transfer faulted on a chip with connections: where the reactions of the
+/// access stored into translated code, by the bus's record, a change of the code and its instruction's exit patched
+/// ([`patch_exit`]). Out of the access's path: only a chip with connections reaches it.
+#[cold]
+#[inline(never)]
+fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
+    if code.faulted(bus) {
+        code.changed();
+        patch_exit(context);
+    }
 }
 
 /// The load of [`read`] that the core's alignment doesn't answer with one transfer, split or refused, from the start:
@@ -780,7 +813,10 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
             unsafe { wiped::<I, C>(entry, address, word, value, budget) }
         }
         Ok(_) => 0,
-        Err(BusFault { .. }) => faulted::<FORM>(context, FaultKind::Bus, address),
+        Err(BusFault { .. }) => {
+            (Faults::<C>::REACTED)(context, space);
+            faulted::<FORM>(context, FaultKind::Bus, address)
+        }
     }
 }
 

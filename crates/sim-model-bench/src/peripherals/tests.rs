@@ -6,7 +6,7 @@
 //! blocks is no target's, so its access goes through the bench machine's bus.
 
 use sim::memory::{Access, Bus, BusFault, Chip, Shape, Transfer, View, Width};
-use sim::time::Instant;
+use sim::time::{Freq, Instant};
 
 use super::{
     AccessCount, BENCH_PERIPHERALS, BLOCK, BenchPeripherals, Block, BlockView, COUNTER, FIFO, FLAG,
@@ -65,6 +65,13 @@ enum Op {
 }
 
 use Op::{Fault, R, W};
+
+/// The test machines' core clock, 160 MHz.
+// compile-time: 160 MHz is in 1 Hz to 10^12 Hz.
+const CLOCK: Freq = match Freq::from_hz(160_000_000) {
+    Ok(freq) => freq,
+    Err(_) => panic!("160 MHz is a frequency"),
+};
 
 /// The block that holds `offset` from the base and the offset in it; `None` in a gap between the blocks.
 fn block(offset: u32) -> Option<(Block, u32)> {
@@ -140,7 +147,7 @@ fn fault(p: &mut BenchPeripherals, offset: u32, width: Width) {
 /// A read and a write of `width` at `offset` from the base, in a gap between the blocks, through the bench machine's
 /// bus: both fault and change nothing.
 fn gap(offset: u32, width: Width, what: &str) {
-    let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset());
+    let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset(CLOCK));
     let transfer = Transfer::new(BENCH_PERIPHERALS + offset, width)
         .expect("the gap's offset is aligned to its width");
     let at = || Instant::from_ps(0);
@@ -149,7 +156,7 @@ fn gap(offset: u32, width: Width, what: &str) {
     assert_eq!(written, Err(BusFault::new()), "{what}");
     assert_eq!(
         bus,
-        Bus::new(BenchMachine::reset()),
+        Bus::new(BenchMachine::reset(CLOCK)),
         "{what} changed the state"
     );
     // The count is still 0: `UP` reads it, the bus's instant then taken.
