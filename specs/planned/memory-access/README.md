@@ -2,9 +2,9 @@
 
 Status: done. Features 1 to 18 merged into `main` (the human, 2026-12-08); features 19 and 20, `./x memcheck`,
 `./x bench-reference` under gates, and the exceptions milestone rebased onto main 1a83a802c with `./x gate --full`
-passing; the reference numbers measured on it (2026-12-13); the merge into `main` waits for the human. Builds on
-[handler-tier](../handler-tier/README.md) and [vectors-and-speed](../vectors-and-speed/README.md). Concept:
-[concept.md](concept.md).
+passing; the reference numbers measured on it (2026-12-13); merged into `main` (983c36404, 2026-12-13). Builds on
+handler-tier and vectors-and-speed (`specs/planned/handler-tier/README.md` and
+`specs/planned/vectors-and-speed/README.md` at `983c36404`). Concept: [concept.md](concept.md).
 
 ## Goal
 Every load, store, and fetch of the core takes one path: a master, a route, a target. RAM, flash, and peripherals are

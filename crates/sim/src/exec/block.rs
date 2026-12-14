@@ -1,7 +1,7 @@
 //! The translator's side of an ISA: [`Translate`] writes a block's x86-64 code into a [`BlockOut`], which holds the
 //! assembler, writes the block's exits and its accesses, and knows the context's layout
-//! (specs/planned/handler-tier/translator.md). One `BlockOut` writes every block of a layout: its buffers are reserved
-//! once and kept, so writing a block allocates nothing (specs/planned/vectors-and-speed/compile-buffers.md).
+//! (specs/architecture/translator.md, "How it works"). One `BlockOut` writes every block of a layout: its buffers are
+//! reserved once and kept, so writing a block allocates nothing (translator.md, "Compiling allocates nothing").
 //!
 //! ```text
 //!  engine ──► BlockOut::new(layout) ──► clear ──► Translate::translate(code, key, out) ──► BlockOut::finish
@@ -15,13 +15,13 @@
 //! core's state and [`BlockOut::BUDGET`] the budget; rax, rcx, and rdx are scratch; the ISA keeps guest state in the
 //! host registers of [`Translate::save_map`] across blocks. Every exit leaves at depth 0, the stack pointer the
 //! context's base, and the state exact but for the registers of the map, which the engine's exit stub stores
-//! (specs/planned/lean-code/budget-register.md).
+//! (translator.md, "The code's registers").
 //!
-//! The budget (specs/planned/vectors-and-speed/early-exits.md): a block takes its max, the cycles of its most expensive
-//! exit, off the budget at its start and goes on if what is left isn't negative; each exit gives back what it costs
-//! less. Where the max doesn't fit, the block gives it back and leaves with [`ExitReason::Partial`], and the engine
-//! goes on in the block's stepping version (specs/planned/exceptions/stepping-version.md), which checks the deadline at
-//! each [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
+//! The budget (translator.md, "The budget"): a block takes its max, the cycles of its most expensive exit, off the
+//! budget at its start and goes on if what is left isn't negative; each exit gives back what it costs less. Where the
+//! max doesn't fit, the block gives it back and leaves with [`ExitReason::Partial`], and the engine goes on in the
+//! block's stepping version (specs/planned/exceptions/stepping-version.md), which checks the deadline at each
+//! [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
 //! partial exit's NOP, where the block's check leads, to the version, so that a stop there writes no code again.
 
 use dynasmrt::x64::X64Relocation;

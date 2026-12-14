@@ -102,7 +102,7 @@ a Warm reset unless a Warm-reset value is given; AIRCR.SYSRESETREQ requests a Wa
   UNKNOWN [DDI0553 rB.z §D1.2.39 p.1532] [DDI0553 rB.z §D1.2.39 p.1534] [DDI0553 rB.z §D1.2.39 p.1536]. Model
   choice: control bits [5:0] = 0 after Cold reset (TRM), S_RESET_ST = 1 after any reset (ARM). The board, after a
   Warm reset with a debugger attached, reads S_RESET_ST = 1 and keeps C_DEBUGEN and C_MASKINTS, clearing C_HALT
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]; the values are in
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]; the values are in
   [u585-core-config.md](u585-core-config.md#8-debug-configuration-on-the-stm32u585). The Cold reset value after a
   power-on without a debugger isn't read yet.
 

@@ -1,4 +1,4 @@
-//! The carry kept across a flag-clobbering scope (specs/planned/lean-code/flags-in-registers.md): a scope that keeps C,
+//! The carry kept across a flag-clobbering scope (sim-isa-armv8m's `translate::flags`): a scope that keeps C,
 //! with a free scratch register or none, saves it in a register's low byte or stores it. Programs of groups, each a flag
 //! setter, what lies between it and a reader of C, and the reader, stop at each boundary, go on from each, and fault as
 //! the run at block cap 1 does, where every instruction is a block and no scope keeps a flag in EFLAGS.

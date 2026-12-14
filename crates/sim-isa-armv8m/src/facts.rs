@@ -1,10 +1,29 @@
-//! What a word does that its fields don't say: Armv8-M's `Isa::Facts` (specs/planned/hw-oracle/facts.md).
+//! What a word does that its fields don't say: Armv8-M's [`Isa::Facts`](sim::desc::Isa::Facts).
 //!
-//! A word's facts are its memory access and the access's shape, a pc-relative operand, a load of the pc, a write of SP,
-//! what it does to the exclusive monitor, the implicit state it reads, and whether its privilege matters. An
-//! instruction states them from its decoded arguments, with the constants its `emit` reads too; the translator reads
-//! none, a test of the vector generator reads them, and another test runs the translator to check the state each word
-//! reads.
+//! A word's [`Facts`] are its memory access and the access's shape ([`Access`]: a load, a store, or a preload, its
+//! size, exclusivity, alignment, base, offset, writeback, and indexing), a pc-relative operand ([`PcRelative`]), a
+//! load of the pc and the alignment it needs, a write of SP and its source ([`SpSource`]), what it does to the
+//! exclusive monitor ([`Monitor`]), the implicit state it reads ([`State`]), and whether its privilege matters. They
+//! are a decoded word's, not an instruction's: MSR's reads follow its `SYSm`.
+//!
+//! ```text
+//!  word ──► decode ──► emit                                   the translator: reads no fact
+//!  word ──► Encoding::facts: decode again ──► facts() ──► Facts   the vector generator and its tests
+//! ```
+//!
+//! An instruction states its facts from its decoded arguments in its translation's `facts`; one that states none has
+//! the empty facts, [`Facts::default`]. Where `emit` takes a width, an extension, an alignment, exclusivity, or a
+//! "decrement before" as an argument, the instruction names it once, as a constant beside its `#[instruction]` impl
+//! that `emit` and `facts` both read, so the facts can't drift from the code they describe. An access's base and index
+//! are those of the word's [`Base`](crate::fields::Base), [`WbBase`](crate::fields::WbBase), and
+//! [`Index`](crate::fields::Index) fields; an SP-implicit base (PUSH, POP, `[SP, #imm]`) has no field.
+//!
+//! The translator reads no fact, so its path pays nothing for them. The vector generator builds its plan's columns of
+//! memory, the monitor, the privilege, the state read, and the stack limit from them
+//! (specs/architecture/isa-vectors.md, "What the ISA gives the generator"). A test of the generator runs each
+//! encoding's words on the translator and finds that a register or a kind of state changes the result exactly where
+//! the word's source fields and its [`Facts::reads`] say it reads it. What only test design decides (the operand
+//! values, the monitor's addresses, the offset a case chooses for a "decrement before") is the generator's, not a fact.
 
 use sim::Align;
 use sim::memory::Width;

@@ -10,8 +10,9 @@ Each encoding has rows that show every pair of levels of every two of its column
 choose, the values of the registers it reads, its memory, the address's offset, page, index, and target, the flags,
 the monitor, and the state it reads), where a word that stands shows the pair; every register number in each register
 field where a word stands with it; the triples of an operation with two values' edges; and rows in IT blocks. After
-them, rows whose words don't stand (specs/planned/hw-oracle/item4.md): per field a row of each value class that makes a
-word UNPREDICTABLE, a condition that joins fields the later field's (`unpredictable-<field>-<class>`), and of the
+them, rows whose words don't stand
+([the UNPREDICTABLE rows](../../specs/architecture/isa-vectors.md#the-rows-of-unpredictable-words)): per field a row
+of each value class that makes a word UNPREDICTABLE, a condition that joins fields the later field's (`unpredictable-<field>-<class>`), and of the
 reserved class, the values the decoder rejects, a row per value (`unpredictable-<field>-<value>`); each also last in an
 IT block whose condition fails (`-it`), and where the privilege changes what it does, unprivileged too
 (`-unprivileged`); the cases only an IT block makes UNPREDICTABLE, run and skipped
@@ -126,7 +127,8 @@ the main stack, CONTROL 0); format 2 adds a state's FP registers and fixed conte
 
 `crates/sim-vectors` (the plan, the steps `inputs` and `expect`, the commands), `crates/sim-vectors-format` (the files,
 the windows, the patterns), and in `hardware/fw` the board's side: `vectors-protocol`, `vectors-runner` (in the
-STM32U575's SRAM2), and `vectors-oracle` (the debugger's side):
+STM32U575's SRAM2), and `vectors-oracle` (the debugger's side); their design is
+[ISA vectors](../../specs/architecture/isa-vectors.md):
 
 ```text
 ./x vectors inputs --class <slug|a,b|all> [--root DIR] [--jobs N]
@@ -239,22 +241,6 @@ register; a test compares it with the translator's run of each row.
 ## The board
 
 The NUCLEO-U575ZI-Q's STM32U575 (DBGMCU_IDCODE 0x2001_6482), through its STLINK-V3E and probe-rs, under `./x hw` and
-its lock `fw-probe` (specs/planned/hw-oracle/oracle.md):
-- The oracle refuses a board with TZEN = 1 or an RDP level other than 0, halts the core at reset before the flash
-  image runs, writes the runner into SRAM2 at 0x2003_0000, and releases the core at the end. It writes no flash,
-  option byte, or FLASH register but FLASH_ACR.LATENCY, which the runner's 160 MHz needs.
-- The runner fills the data and stack windows from the pattern, the code region, and the instruction; sets the
-  monitor with its own LDREX, the special registers, and the registers; closes its own area and the batch with the
-  MPU; and compares the data and stack windows with their baseline after the run.
-- A run with PRIMASK and FAULTMASK 0 the runner steps itself with the DebugMonitor step; a BKPT runs on its own route,
-  halting debug and DebugMonitor off, and escalates to a HardFault with HFSR.DEBUGEVT; a WFI its IT block doesn't
-  skip runs the same way and puts the core to sleep, seen in DHCSR.S_SLEEP and ended with a halt; a masked run, and
-  an unmasked one the DebugMonitor step can't take (an open monitor, an access within 0x24 bytes under SP, a case
-  that sets PRIMASK or FAULTMASK, an MSR to an SP or a stack limit, a case with a limit other than 0, since the
-  DebugMonitor step's frame would be stacked against it), stops at a BKPT, and the debugger steps it with halting
-  debug: it writes the case's MSPLIM and PSPLIM before the step where they aren't 0 (they are 0 at the BKPT), reads
-  them after it into the outcome, and sets them to 0 where they aren't before it pends the runner's NMI, so that the
-  NMI stacks. A fault's kind is the runner's: UFSR.STKOF is
-  `stack_overflow`.
-- The self-test, which `record` runs first (`vectors-oracle selftest` alone), steps a case of each kind with an
-  expected line, and a BKPT inside the HardFault handler, which must lock the core up.
+its lock `fw-probe`. How the oracle and its runner run a case, the stepping mechanisms and the route among them, and
+the self-test are in [a run on the board](../../specs/architecture/isa-vectors.md#a-run-on-the-board). A fault's
+kind is the runner's record: UFSR.STKOF is `stack_overflow`.

@@ -1,6 +1,6 @@
-//! Class B, synchronization and unprivileged accesses (rest-instructions.md, "Tests that decide done"): STREX after
-//! an open, a cleared, a matching, and a mismatched monitor; an unaligned STREX; LDRT and STRT on a fault; the
-//! memory hints as NOPs. The RAM's byte at offset i is `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
+//! Class B, synchronization and unprivileged accesses: STREX after an open, a cleared, a matching, and a mismatched
+//! monitor; an unaligned STREX; LDRT and STRT on a fault; the memory hints as NOPs. The RAM's byte at offset i is
+//! `i + 0x80`, so its word at 0x10 is `0x9392_9190`.
 
 use sim::CoreState;
 use sim::memory::Width;

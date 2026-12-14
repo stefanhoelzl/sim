@@ -1,4 +1,4 @@
-# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:
+# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md at 983c36404), written by `./x bench --write`:
 # per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust,
 # the failed store forwardings and the state's loads and stores of the generated code, and the estimated
 # cycles. The gate's speed check compares them with the tree's.

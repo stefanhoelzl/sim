@@ -1,8 +1,9 @@
 //! The Armv8-M instructions described once each, following DDI0553 rB.z.
 //!
 //! The module holds the decoded field types, the shared helpers, the instructions with their encodings and
-//! emitters, and the decode tables computed at compile time (specs/planned/handler-tier/descriptions.md,
-//! translator.md); the types of the encodings' fields are [`crate::fields`]'s.
+//! emitters, and the decode tables computed at compile time (specs/architecture/translator.md, "Descriptions and
+//! decoding"); the types of the encodings' fields are [`crate::fields`]'s. Each description follows DDI0553's
+//! pseudocode and cites its section and page.
 
 mod alu;
 mod arith;

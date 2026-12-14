@@ -1,5 +1,5 @@
-//! The runner of `./x bench` and of the translator's profile (specs/planned/vectors-and-speed/bench-tools.md,
-//! overhead-profile.md), generic over the test machine: `<runner> <ELF> <MAP>` runs one benchmark on its machine as the
+//! The runner of `./x bench` and of the translator's profile (specs/architecture/benchmarks.md, "`./x bench`"),
+//! generic over the test machine: `<runner> <ELF> <MAP>` runs one benchmark on its machine as the
 //! reference runner does, resuming past `BKPT #1` and `#2`, without the stop protocol; the output buffer and `r0` go to
 //! `out.bin` and `r0.bin` of the working directory, and its last line of output is `stops <one character each>`, `120`
 //! for a good run. The run from `BKPT #1` to `#2` is the function `window`, never inlined, which callgrind's

@@ -24,7 +24,7 @@ SWITCH = "SIM_WATCHDOG_MEMCHECK"
 ENGINE = "sim-engine"
 RUNNER = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"
 # memcheck with --smc-check=all, as the design notes ask: the engine's code lies in a file-backed map, whose changed
-# code valgrind's default check (all-non-file) ignores (two-maps.md). 99 marks an error, apart from a test's own
+# code valgrind's default check (all-non-file) ignores (sim-engine's native.rs). 99 marks an error, apart from a test's own
 # failure (101). Leaks aren't checked: they are no memory-safety error. -q: valgrind's own output is its errors only.
 VALGRIND_OPTS = ["-q", "--tool=memcheck", "--smc-check=all", "--error-exitcode=99", "--leak-check=no"]
 METADATA_TIMEOUT = 120  # seconds

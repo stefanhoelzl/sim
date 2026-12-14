@@ -4,7 +4,7 @@ Status: design read done (2026-12-09), its eleven findings and the human's answe
 defaults, which also carries the limits. Milestone: [exceptions](README.md); added by the human (2026-12-09), since the
 emulator oracles are gone and `thumb/stkof.json` holds only their outcomes. Feature 5 checks the simulator against
 these vectors. Designed against 50cc5c411. The pipeline is [tests/vectors/README.md](../../../tests/vectors/README.md)
-and the hw-oracle milestone's ([README](../hw-oracle/README.md)); the rules are
+and the hw-oracle milestone's (README (`specs/planned/hw-oracle/README.md` at `983c36404`)); the rules are
 [registers-and-modes.md](../../hardware/cortex-m33/ref/registers-and-modes.md) section 7.
 
 Oracle tests: 50cc5c411 `tests/vectors/` `crates/sim-isa-armv8m/tests/isa/main.rs`

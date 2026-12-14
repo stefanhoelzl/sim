@@ -162,7 +162,7 @@ STM32U585 SVD v2.1 (source id `stm32u585-svd-dfp-3.2.0`).
   reset is 0 [100230 r1p0-08 §3.1 p.33].
 - **NSACR** (TZ-later): without the Security Extension it reads 0x00000CFF [DDI0553 rB.z §D1.2.181 p.1764].
   The TRM lists reset 0 for its config [100230 r1p0-08 §3.1 p.33]. The board reads 0, RAZ/WI, with TZEN = 0
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/tzen0.md]; the details are in
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/tzen0.md at `983c36404`]; the details are in
   [tzen0.md](tzen0.md). Which value v1 models is open: the ARM value until the human decides.
 
 ## 4. SysTick

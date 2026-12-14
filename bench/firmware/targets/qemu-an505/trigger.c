@@ -1,7 +1,7 @@
-/* QEMU's trigger handler (specs/planned/cortex-m-core/competitor-benchmark.md "The triggers"). QEMU has no halting
+/* QEMU's trigger handler (specs/architecture/benchmarks.md, "The stop protocol"). QEMU has no halting
  * debug: a BKPT escalates to HardFault (DebugMonitor disabled), whose vector common/startup.c points at
  * Trigger_Handler. No debugger is attached (a GDB breakpoint makes QEMU run every instruction of its page one at a
- * time); the handler signals the harness (tools/bench/bench.py) through semihosting files in QEMU's working directory:
+ * time); the handler signals the harness (tools/bench/core.py) through semihosting files in QEMU's working directory:
  *   - at each stop it writes one byte to the FIFO `stop` ('0', '1', or '2' for BKPT #0 to #2, 'f' for any other
  *     fault) and waits for one byte on the FIFO `go`;
  *   - at '1' and '2' it moves the stacked pc past the BKPT and returns;

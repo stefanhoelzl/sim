@@ -1,6 +1,6 @@
 //! The rows past an encoding's plan: per field a row of each value class DDI0553 rB.z makes UNPREDICTABLE, a condition
 //! that joins fields the later field's; the cases only an IT block makes UNPREDICTABLE; the should-be fields at their
-//! other values; and the misaligned store-exclusives with the monitor set (specs/planned/hw-oracle/item4.md). The
+//! other values; and the misaligned store-exclusives with the monitor set. The
 //! expected classes are the manual's, not the decoder's that picks the rows.
 
 use std::collections::BTreeSet;

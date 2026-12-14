@@ -116,8 +116,8 @@ pub(crate) fn stands_by(insn: Insn, verdict: Verdict) -> bool {
 }
 
 /// Whether `insn`, whose verdict at its place is `verdict` ([`verdict_at`]), is UNPREDICTABLE there, as a plan of
-/// UNPREDICTABLE words asks (specs/planned/hw-oracle/item4.md): no instruction of another extension the board implements
-/// ([`foreign`]), and UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an IT
+/// UNPREDICTABLE words asks (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"): no instruction of
+/// another extension the board implements ([`foreign`]), and UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an IT
 /// block of EQ.
 pub(crate) fn unpredictable_by(insn: Insn, verdict: Verdict) -> bool {
     !foreign(insn) && matches!(verdict, Verdict::Unpredictable(_))

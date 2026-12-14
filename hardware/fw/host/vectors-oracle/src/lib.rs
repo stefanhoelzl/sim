@@ -1,5 +1,5 @@
-//! The ISA vectors' hardware oracle (specs/planned/hw-oracle/oracle.md): the inputs stepped on the `STM32U575` of the
-//! `NUCLEO-U575ZI-Q` through fw-host's debugger port ([`Target`]), with the runner (`vectors-runner`) in its SRAM.
+//! The ISA vectors' hardware oracle (specs/architecture/isa-vectors.md, "A run on the board"): the inputs stepped on
+//! the `STM32U575` of the `NUCLEO-U575ZI-Q` through fw-host's debugger port ([`Target`]), with the runner (`vectors-runner`) in its SRAM.
 //!
 //! ```text
 //!  inputs/<class>.txt, results/<class>.txt ──► Board::record ──► results/<class>.txt

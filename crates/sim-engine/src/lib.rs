@@ -1,6 +1,6 @@
-//! The translator (specs/planned/handler-tier/translator.md): an ISA's blocks compiled into x86-64 at their first
-//! execution, kept in a fixed arena of executable memory, chained, and run against a core's state and memory
-//! in place. It knows no instruction: the ISA writes each block's code through [`sim::Translate`].
+//! The translator (specs/architecture/translator.md): an ISA's blocks compiled into x86-64 at their first execution,
+//! kept in a fixed arena of executable memory, chained, and run against a core's state and memory in place. It knows no
+//! instruction: the ISA writes each block's code through [`sim::Translate`].
 //!
 //! ```text
 //!  run ──► key of the state ──► block cache ──miss──► Translate::translate ──► arena
@@ -178,8 +178,7 @@ impl<I: Translate + Clone, C: Chip> Clone for Core<I, Bus<C>> {
     }
 }
 
-/// What only the engine's tests and the translator's profile use (translator.md, "Public API";
-/// specs/planned/vectors-and-speed/overhead-profile.md).
+/// What only the engine's tests and the translator's profile use: the profile reads the block map, `blocks`.
 #[doc(hidden)]
 pub mod __private {
     use core::ops::Range;
@@ -1046,8 +1045,7 @@ impl<I: Translate> Engine<I> {
     }
 }
 
-/// The `written` flag through a run's steps (specs/planned/vectors-and-speed/two-maps.md, "Tests that decide done"), and
-/// the indirect table after a start and a flush.
+/// The `written` flag through a run's steps (`native::CodeMemory`), and the indirect table after a start and a flush.
 #[cfg(test)]
 mod tests {
     use sim::memory::{Shape, Target};

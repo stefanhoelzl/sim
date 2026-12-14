@@ -39,11 +39,11 @@ pub mod items;
 mod parallel;
 mod plan;
 pub mod rng;
-// The routes of the committed inputs the board routes by their encoding (specs/planned/hw-oracle/item4.md), with their
-// test; its `committed` reads the committed inputs for `expect`'s tests too.
+// The routes of the committed inputs the board routes by their encoding (specs/architecture/isa-vectors.md, "A run on
+// the board"), with their test; its `committed` reads the committed inputs for `expect`'s tests too.
 #[cfg(test)]
 mod routes;
-// The test of the declared reads against the translator's runs (specs/planned/hw-oracle/facts.md).
+// The test of the declared reads against the translator's runs (`sim_isa_armv8m::facts`).
 #[cfg(test)]
 #[path = "rules/reads.rs"]
 mod reads;

@@ -196,8 +196,8 @@ fn the_triples_no_row_can_show_are_named() {
     );
 }
 
-/// The rows past an encoding's plan (specs/planned/hw-oracle/item4.md) are rows of the plan's: each has its expected
-/// line, in the inputs' order, and they count no pair.
+/// The rows past an encoding's plan (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words") are rows
+/// of the plan's: each has its expected line, in the inputs' order, and they count no pair.
 #[test]
 fn the_rows_past_the_plan_have_their_expected_lines() {
     let c = class("cps");

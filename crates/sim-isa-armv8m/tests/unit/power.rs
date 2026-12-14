@@ -1,5 +1,5 @@
 //! Halting, waiting, and exceptions: WFI, WFE, SEV, BKPT, SVC, UDF, EPSR.T 0, and the coprocessors, each with the
-//! sync, the pc, and the ITSTATE of the note's table (armv8m-isa.md, "Halting, waiting, exceptions").
+//! sync, the pc, and the ITSTATE that DDI0553 gives, cited at each test.
 
 use sim::CoreState;
 use sim_isa_armv8m::{CostClass, Exception, ExecutionState};
@@ -125,7 +125,7 @@ fn svc_raises_svc_at_the_next_instruction_and_advances_itstate() {
     assert!(raised(&core, Exception::Svc));
 }
 
-/// UDF raises UNDEFINSTR at its own address and leaves ITSTATE (the note's table).
+/// UDF raises UNDEFINSTR at its own address and leaves ITSTATE.
 #[test]
 fn udf_raises_undef_instr_at_its_own_address_and_keeps_itstate() {
     let mut core = core(&[0xBF04, 0xDE00, 0xBF00]); // itt eq; udfeq #0; nopeq

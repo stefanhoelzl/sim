@@ -45,7 +45,7 @@ The human's, each with the reason the human gave, where there is one.
 - Wait states and cache timing are part of the time model.
 - The hosts are x86-64 and arm64 on Linux, macOS, and Windows; the speed checks measure on x86-64 Linux only.
   Consequences: no host faults or signals for MMIO, W^X-safe code generation, an engine page size independent of the
-  host. aarch64 waits behind the x86-64 translator ([handler-tier](../planned/handler-tier/README.md)).
+  host. aarch64 waits behind the x86-64 translator (handler-tier (`specs/planned/handler-tier/README.md` at `983c36404`)).
 - Speed counts only the execution thread: its instructions, every time it waits, and compiling on it. Why: whatever can
   run on another core runs there, so compile speed matters only through how long the thread runs slower code or waits.
 - Optimizations work on single instructions and accesses; one across instructions comes only for a pattern proven common

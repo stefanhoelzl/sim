@@ -1,10 +1,10 @@
 //! What `#[instruction]` gives a translator: each encoding's lowering, a decode function whose [`Instance`] holds the
-//! instruction word, its effects and cost, and the function that writes its code (specs/planned/handler-tier/
-//! translator.md, specs/planned/vectors-and-speed/compile-buffers.md). The ISA names the three types in its
-//! instructions' `fn emit(&self, x: &mut X)`, `fn effects(&self) -> E`, and `fn cost(&self) -> C`; an instance
-//! writes its code through `fn(u32, &mut X)`, which decodes the word again into a value on the stack. An instruction
-//! may state its facts, `fn facts(&self) -> I::Facts`, which no lowering reads: each encoding gives them for a word
-//! (`Encoding::facts`), off the translator's path (specs/planned/hw-oracle/facts.md).
+//! instruction word, its effects and cost, and the function that writes its code (specs/architecture/translator.md,
+//! "Compiling allocates nothing"). The ISA names the three types in its instructions' `fn emit(&self, x: &mut X)`,
+//! `fn effects(&self) -> E`, and `fn cost(&self) -> C`; an instance writes its code through `fn(u32, &mut X)`, which
+//! decodes the word again into a value on the stack. An instruction may state its facts, `fn facts(&self) -> I::Facts`,
+//! which no lowering reads: each encoding gives them for a word (`Encoding::facts`), off the translator's path
+//! (`sim_isa_armv8m::facts`).
 
 use super::decode::Decoded;
 use super::isa::{Instruction, Isa};

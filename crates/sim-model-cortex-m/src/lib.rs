@@ -1,5 +1,5 @@
 //! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, and a core that runs
-//! until an instant and stops as the architecture says (specs/planned/cortex-m-core/cortex-m-model.md). The test
+//! until an instant and stops as the architecture says. The test
 //! machines built on it, the CPU-only machine among them, are `sim-model-bench`'s.
 
 #![forbid(unsafe_code)]
@@ -13,7 +13,7 @@ mod breakpoints;
 pub mod costs;
 pub mod unpredictable;
 
-/// What only the profile uses (specs/planned/vectors-and-speed/overhead-profile.md, "Public API").
+/// What only the profile runner of `sim-model-bench` uses: hidden, outside the public API (the human's decision).
 #[doc(hidden)]
 pub mod __private {
     use sim::memory::Chip;

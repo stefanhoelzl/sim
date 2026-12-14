@@ -1,7 +1,7 @@
 # Milestone: CI, the full gate on GitHub and a scoped gate locally
 
-Status: planning. The human agreed the design (2026-12-09); the milestone read found 15 findings, each fixed here or
-decided by the human the same day. Feature 1's design note comes next.
+Status: done, features 1 to 5; merged into `main` (1a83a802c). The human agreed the design (2026-12-09); the
+milestone read found 15 findings, each fixed here or decided by the human the same day.
 
 A milestone reaches `main` through a pull request whose full gate runs on GitHub Actions. Locally, `./x gate` and
 `./x check` run only what a change can affect. To get there, `x` becomes a thin dispatcher over stage modules, and

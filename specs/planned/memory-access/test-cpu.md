@@ -6,7 +6,7 @@ findings are in [Changes after the design read](#changes-after-the-design-read).
 dear. The code it cites is 60d576d39's; the rebase onto main d17d639ff changes none of it.
 
 ## Goal
-Every test is within the limit of the [fast-tests](../fast-tests/README.md) milestone, checked before the merge into
+Every test is within the limit of the fast-tests (`specs/planned/fast-tests/README.md` at `983c36404`) milestone, checked before the merge into
 `main`: 300 ms of CPU for its process under coverage, with 100 ms on a quiet host as the target ([Decision
 7](#decisions)). Done when the [tests](#tests-that-decide-done) hold and
 `./x gate` passes. As built, 129 of the 398 tests measured on both trees execute over 10 % more user instructions than
@@ -154,7 +154,7 @@ Deleted: the test of (5), the assertion `flushes > 0` of (4), `Key::Parts`. Rewr
 - one_code.rs's docs of the filler and its 1 MiB, for 256 KiB (:20, :53);
 - `FAILED_APPROACHES.md`:209-214, amended: `calloc` keeps pages untouched only where glibc maps the allocation or
   takes heap never used; a process's third translator wrote its 32 MiB;
-- specs/planned/fast-tests/README.md:70-71, whose decision on the cache [Decision 1](#decisions) replaces, and
+- specs/planned/fast-tests/README.md:70-71 at `983c36404`, whose decision on the cache [Decision 1](#decisions) replaces, and
   counting-allocator.md:9-10, which states it; fast-tests' lead asks that this commit corrects both;
 - `Translator::new`'s `# Errors` ([Decision 4](#decisions)) and coding-guidelines.md, "Runtime hygiene"
   ([Decision 5](#decisions)).

@@ -1,9 +1,9 @@
 /* The Cortex-M33 start-up of the benchmarks: the vector table up to SysTick, the .data copy, the .bss clear, then
  * main(), whose result ends the run (bench_exit). Every exception vector but SVCall points at one handler that ends the
- * run as a failure, so that a fault on another simulator stops cleanly; on the CPU-only machine an exception stops the
- * core before its vector is read (specs/planned/cortex-m-core/cortex-m-model.md). HardFault and DebugMonitor, where a
+ * run as a failure, so that a fault stops cleanly on every simulator (specs/architecture/benchmarks.md, "The benchmark
+ * firmware"). HardFault and DebugMonitor, where a
  * BKPT goes without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its
- * own (QEMU's and Renode's, specs/planned/cortex-m-core/competitor-benchmark.md "The triggers"). SVCall points at
+ * own (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall points at
  * SVC_Handler: that handler too, a failure, unless the firmware defines its own (irqbench's kernels,
  * specs/planned/exceptions/irqbench.md). */
 #include <stdint.h>

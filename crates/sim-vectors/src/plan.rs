@@ -1,5 +1,5 @@
 //! An encoding's plan: its columns, the combinations of its fields' classes, the rows that show their pairs, and the
-//! case of a row, each part of it by a rule (specs/planned/hw-oracle/plan-from-decoder.md).
+//! case of a row, each part of it by a rule.
 //!
 //! The columns are the encoding's fields of more than one class ([`Plan::choices`]: each field chooses the values to
 //! test from its type's test values and the UNPREDICTABLE edges between them, each naming its class), a value for each
@@ -166,8 +166,8 @@ pub(crate) struct Forbidden(Plan);
 impl Forbidden {
     /// The plan of the UNPREDICTABLE words of the encoding of `plan`, its words those
     /// [`crate::cases::unpredictable_by`] calls UNPREDICTABLE at their place, its types of values of their own with
-    /// every value the decoder rejects as UNPREDICTABLE too (specs/planned/hw-oracle/item4.md). It asks the tables and
-    /// the translator only of the words `plan` hasn't asked of ([`words`]).
+    /// every value the decoder rejects as UNPREDICTABLE too (specs/architecture/isa-vectors.md, "The rows of
+    /// UNPREDICTABLE words"). It asks the tables and the translator only of the words `plan` hasn't asked of ([`words`]).
     pub(crate) fn of(plan: &Plan) -> Self {
         let words = (Standing::Unpredictable, std::rc::Rc::clone(&plan.words));
         Self(Plan::with_words(plan.at, words, Pairs::Dropped))
@@ -774,7 +774,6 @@ fn holds(cond: u32, nzcv: usize) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests;
-// The tests of the register kinds' values, the roles' columns, the kept flags, and the facts known (the mutation run of
-// hw-oracle feature 4).
+// The tests of the register kinds' values, the roles' columns, the kept flags, and the facts known.
 #[cfg(test)]
 mod roles;

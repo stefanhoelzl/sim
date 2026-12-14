@@ -136,7 +136,7 @@ Each item: the tests, their profile, the change, the planted bug the changed tes
    `Plan::added` ignores the U bit, so a subtracting offset adds; a case leaves the stack window.
 4. `expect::tests::the_triples_no_row_can_show_are_named` (0.21 s). Profile: the plan 31 %, the format 16 %, the
    simulator 22 %; `inputs` and `expect` each build every plan of MSR (register). Change: the class CMP (register),
-   whose T3 has triples shown and left (`fast-tests/fast-vector-tests.md:120`), its inputs read from the committed
+   whose T3 has triples shown and left (`specs/planned/fast-tests/fast-vector-tests.md:120` at `983c36404`), its inputs read from the committed
    `tests/vectors/inputs/cmp-register.txt`, which `committed::cmp_register` guards. Planted bug: a triple no row can
    show counted as shown; `e.triples.left` is 0 and the test fails. Estimate: one plan build of `cmp-register`, about
    0.05 s.

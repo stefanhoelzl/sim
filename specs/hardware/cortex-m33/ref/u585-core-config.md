@@ -77,10 +77,10 @@ Model assumption (tzen0.md): TZEN = 0 means no Security Extension, so every rule
 - SYST_CSR reset value 0x00000000 [PM0264 r8 §4.4 Table 83 p.205], i.e. **CLKSOURCE resets to 0** (external =
   HCLK/8 at reset). The architecture leaves this IMPLEMENTATION DEFINED [DDI0553 rB.z §D1.2.241 p.1855].
 - SYST_CALIB: **0x0010_03E8**, read on the board after a halt at reset: NOREF = 0, SKEW = 0, TENMS = 0x10_03E8
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
   - The value is stable over 64 reads, 4 resets, stepped loads, and changes of SYSTICKSEL, HPRE, and CLKSOURCE;
     SYST_CALIB_NS (0xE002_E01C) reads 0
-    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
   - TENMS resets to an IMPLEMENTATION DEFINED value [DDI0553 rB.z §D1.2.240 p.1853]. RM0456 gives "STCALIB" 0x3E8
     (1000), a 1 ms reference at a 1 MHz SysTick clock [RM0456 r7 §22.2 p.912]: the low bits of the board's value.
     Bit 20 is set, which no document gives.
@@ -88,7 +88,7 @@ Model assumption (tzen0.md): TZEN = 0 means no Security Extension, so every rule
     [PM0264 r8 §4.4 Table 83 p.205] is the generic Cortex-M33 text. NOREF = 1 would force CLKSOURCE = 1 (RAO/WI)
     [DDI0553 rB.z §D1.2.240 p.1852] [DDI0553 rB.z §D1.2.241 p.1855]; on the board SYST_CSR reads back CLKSOURCE
     written 0 and 1, and reads 0 after the reset
-    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
   - Impact: low. No corpus firmware reads CALIB (grep of Zephyr arch/drivers, Cube HAL, CMSIS CoreValidation:
     no `SysTick->CALIB` use).
 - Firmware is insensitive to the CLKSOURCE reset value:
@@ -109,7 +109,7 @@ Model assumption (tzen0.md): TZEN = 0 means no Security Extension, so every rule
   - RM0456 references the r0p2 TRM [RM0456 r7 §75.13 p.3629]. SVD says r0p1 [SVD STM32U585 v2.1: cpu.revision].
   - Arm: CPUID per revision r0p1 0x410FD211 ... r0p4 0x410FD214, r1p0 0x411FD210 [100230 r1p0-08 §1.9 p.20].
 - Best reading: **r0p4, CPUID = 0x410FD214** (the device errata sheet plus PM0264's reset table agree).
-  Read on the board: 0x410F_D214 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+  Read on the board: 0x410F_D214 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
 - Our TRM is the M33 TRM **r1p0 issue 08** (`trm100230-r1p0-08`). Note: `trm100166-r0p1-04` in the manifest is the
   **Cortex-M4** TRM (cycle-table substitute), not an M33 document.
 - r0p4 -> r1p0 differences listed by Arm: new CPUID value and CDE (Custom Datapath Extension) support with the new
@@ -131,7 +131,7 @@ Model assumption (tzen0.md): TZEN = 0 means no Security Extension, so every rule
   [DDI0553 rB.z §D1.2.100 p.1638].
 - M33: 0xC0000004 in the Secure view, **0xC0000000 in the Non-secure view** [100230 r1p0-08 §6.3.1 p.52].
 - ST: FPCCR reset **0xC0000000** [PM0264 r8 §4.6 Table 106 p.220]. Read on the board after a halt at reset:
-  0xC000_0000, FPDSCR 0 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+  0xC000_0000, FPDSCR 0 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
 - Answer for the no-Security-Extension model: software reads **0xC0000000** (ASPEN = 1, LSPEN = 1, S = 0). The core
   is always Non-secure, so S reads as 0 (RAZ from Non-secure).
 - The internal S bit does not matter afterwards: an FP instruction sets FPCCR_S.S from `IsSecure()` (FALSE)
@@ -148,7 +148,7 @@ Model assumption (tzen0.md): TZEN = 0 means no Security Extension, so every rule
 - **MPU_TYPE = 0x00000800**: DREGION = 8, SEPARATE = 0 (Armv8-M has unified regions) [PM0264 r8 §4.5.10 Table 98
   p.214] [DDI0553 rB.z §D1.2.176 p.1756]. MPU_CTRL reset 0, RNR/RBAR/RLAR reset UNKNOWN [PM0264 r8 §4.5.9 Table 97
   p.213]. With TZEN = 0 only one (Non-secure) bank exists (tzen0.md). Read on the board: MPU_TYPE 0x0000_0800,
-  MPU_CTRL 0 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+  MPU_CTRL 0 [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
 - Erratum: MemManage permission fault beats UNALIGNED UsageFault for device-memory accesses [ES0499 r12 §2.1.1 p.7].
 - Firmware use (corpus, not a citation):
   - Zephyr hello_world (b_u585i_iot02a): `CONFIG_CPU_HAS_ARM_MPU=y` but `# CONFIG_ARM_MPU is not set`, and none of
@@ -191,13 +191,13 @@ configuration dependent; the configuration used is FPU SP + DSP + full debug [PM
 
 - Read on the board after a halt at reset, every value of this table as given, ID_AFR0 0, ID_ISAR0 0x0110_1110
   (no coprocessor interface), and ID_PFR1 0x0000_0200
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]. That settles the UNCLEAR
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. That settles the UNCLEAR
   points of ID_AFR0 and ID_ISAR0, and ID_PFR1's open point in tzen0.md.
 - NSACR reads 0, RAZ/WI, not DDI0553's 0x00000CFF; the M33 TRM gives reset 0 [100230 r1p0-08 Table 3-1 p.33]
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]. The details are in tzen0.md.
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. The details are in tzen0.md.
 
 - Related values (useful for the SCS model): CLIDR 0 and CTR 0x8000_C000, read on the board
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]. The TRM gives 0x8000C000
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. The TRM gives 0x8000C000
   without caches [100230 r1p0-08 §3.2 p.35]; its 0x00000000 for "no cache" on p.33 isn't the U585's. The M33 on
   the U585 has no core cache: ICACHE and DCACHE are AHB peripherals [DS13086 r10 §3.2 p.22]. ACTLR resets to 0
   [PM0264 r8 §4.3 Table 59 p.183], and the board reads 0, which settles the ACTLR open point in
@@ -209,7 +209,7 @@ configuration dependent; the configuration used is FPU SP + DSP + full debug [PM
 
 Read on the NUCLEO-U575ZI-Q with a debugger attached, after a halt at reset, are items 1, 2, 3, 5, 6, and 7 (the
 values in sections 2 to 6) and item 8's reads after a Warm reset (section 8) [NUCLEO-U575ZI-Q, DBGMCU_IDCODE
-0x20016482, specs/planned/hw-oracle/spikes/board.md]. Items 4 and 9 and the reads
+0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. Items 4 and 9 and the reads
 after a power-on without a debugger wait for a capture outside the hw-oracle milestone (backlog item
 `A-hw-capture-design`, specs/backlog/hardware-captures.md).
 
@@ -243,7 +243,7 @@ Architecture rules for these registers are in debug.md. ST and Arm values for th
   0x47701A03 [RM0456 r7 §75.8.1 p.3557].
   - FP_COMPn BPADDR reset: 0x00000000 per RM0456 [RM0456 r7 §75.8.1 p.3557], UNKNOWN per the TRM (BE = 0 in
     both) [100230 r1p0-08 §13.3 p.83]. The board reads 0 in FP_COMP0-7 after a halt at reset
-    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]. Model 0.
+    [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. Model 0.
 - DWT: 4 comparators; DWT_CTRL reset 0x40000000 (NUMCOMP = 4, NOTRCPKT = NOEXTTRIG = NOCYCCNT = NOPRFCNT = 0)
   [RM0456 r7 §75.6 p.3531] [RM0456 r7 §75.6.1 p.3532]. This settles the TRM's 7-digit reset values
   (system-registers.md §7): 0x4000000 in the TRM is "full DWT with ITM trace" missing a digit
@@ -266,10 +266,10 @@ Architecture rules for these registers are in debug.md. ST and Arm values for th
   debugger attached, after AIRCR.SYSRESETREQ (a Warm reset): S_RESET_ST = 1 at the first read, C_DEBUGEN and
   C_MASKINTS kept, C_HALT cleared (0x0300_0009 from a halted core with C_MASKINTS set; 0x0200_0001 with
   DEMCR.VC_CORERESET, then 0x0003_0003 at the vector catch's halt on the reset vector)
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md]. The Cold reset value
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`]. The Cold reset value
   after a power-on without a debugger stays open.
 - Read on the board after a halt at reset: FP_CTRL 0x1000_0080, DWT_CTRL 0x4000_0000 with DEMCR.TRCENA 0 and 1
-  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md].
+  [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x20016482, specs/planned/hw-oracle/spikes/board.md at `983c36404`].
 - DWT_CYCCNT while halted: not stated in DDI0553, the TRM or RM0456 (debug.md §3.9; HW capture item 9).
 - DSCSR: RES0 with no Security Extension [DDI0553 rB.z §D1.2.51 p.1551]; the TRM lists it (reset 0) because the
   silicon has the SE [100230 r1p0-08 §9.1.5 Table 9-4 p.69]. TZ-later.

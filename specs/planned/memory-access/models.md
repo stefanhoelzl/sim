@@ -294,7 +294,7 @@ The human's, 2026-12-02, on the draft's questions and on the design read.
   framework.
 - The author drafts the edits of other authors' tests, the oracle tests' memory lines included, uncommitted; the lead
   commits them, and the diff read checks that no assertion changed, as
-  [typed-state.md](../handler-tier/typed-state.md#tests) did. Why: no test keeps an `AddressSpace`.
+  `specs/planned/handler-tier/typed-state.md#tests` at `983c36404` did. Why: no test keeps an `AddressSpace`.
 - `Ram` and `Flash` are crate interfaces in `sim::memory`. Why: an SoC's author uses them, and the API for building
   machines comes later.
 - The new public types derive `Clone`, `Copy`, `Debug`, `PartialEq`, and `Eq`, with `const` constructors and

@@ -1,7 +1,7 @@
-//! Less code for the same work (specs/planned/lean-code/less-code.md): the flags stored only where they are read, the
+//! Less code for the same work (`translate::flags`): the flags stored only where they are read, the
 //! native shifts and multiplications, and the short encodings, each instruction's code read between the starts of the
 //! instructions of its block. The expected code is written from the instructions each one is to be. The forms of the
-//! encoder (minimal-encodings.md: `mov`, `lea`, the shifts and the operations by an immediate) take a REX prefix only where a
+//! encoder (`sim::__private::enc`: `mov`, `lea`, the shifts and the operations by an immediate) take a REX prefix only where a
 //! register needs one and a SIB byte only for an index or an rsp or r12 base; the others, which dynasm writes, a REX
 //! prefix on every dynamic register (40 where none needs it).
 
@@ -111,7 +111,7 @@ fn a_borrow_chain_whose_flags_die_stores_none() {
 }
 
 /// ADDS r0, #1; ADC.W r1, r1, r0 (T2, §C2.4.2), which writes no flag; ADCS r2, r0 reads the same C: it is saved in al
-/// around the `adc` that takes it from CF (flags-in-registers.md), and no flag is stored.
+/// around the `adc` that takes it from CF (`translate::flags`), and no flag is stored.
 #[test]
 fn a_carry_read_again_is_saved_around_an_adc_that_changes_it() {
     let part = instruction(&[ADDS, 0xEB41, 0x0100, 0x4142, B_SELF], 1);
@@ -139,7 +139,7 @@ fn an_adc_in_an_it_block_stores_every_flag() {
 }
 
 /// ADDS r0, #1; CLZ r3, r0 (T1, §C2.4.37), whose `lzcnt` changes the host flags; and what reads a flag behind it: ADCS r1,
-/// r0 its carry alone, which the scope saves in cl (flags-in-registers.md); IT EQ before MOVEQ r2, #1, BEQ, and LDR r1,
+/// r0 its carry alone, which the scope saves in cl (`translate::flags`); IT EQ before MOVEQ r2, #1, BEQ, and LDR r1,
 /// [r2] every flag, as each may leave the block; LSLS r1, r1, #1 (T2) none, but V lives on at the block's end.
 #[test]
 fn a_clobber_stores_the_flags_read_behind_it() {

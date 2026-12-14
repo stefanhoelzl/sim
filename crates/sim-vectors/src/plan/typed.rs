@@ -1,4 +1,4 @@
-//! The test values of the Armv8-M field types (specs/planned/hw-oracle/typed-fields.md), the levels of the plan's
+//! The test values of the Armv8-M field types ([`sim_isa_armv8m::fields`]), the levels of the plan's
 //! field columns: each type defines its values in its own implementation, so the ISA crate holds no test knowledge. A
 //! type whose values are its own (`FirstCond`, `SysM`, `MsrMask`, `BarrierOption`, `Hint`, `Op<N>`, `Rotate`,
 //! `RegShiftType`) lists every value of its field: the plan keeps those the decoder accepts given the fields before it

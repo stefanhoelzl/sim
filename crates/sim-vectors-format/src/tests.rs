@@ -23,7 +23,7 @@ fn the_regions_of_a_pc_lie_in_the_windows() {
     assert_eq!(regions(0x10)[0], (layout::CODE, layout::CODE));
 }
 
-/// The windows of layout.md: all three in SRAM1 (192 KiB from `0x2000_0000`), the stack after the data, the end at
+/// The windows of the memory map (`layout`): all three in SRAM1 (192 KiB from `0x2000_0000`), the stack after the data, the end at
 /// `0x2001_D000`, and 32 KiB unmapped after the code window.
 #[test]
 fn the_layout_keeps_the_windows_in_sram1() {

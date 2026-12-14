@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.13"
 # ///
-"""`./x bench`: the deterministic numbers of our simulator (specs/planned/vectors-and-speed/bench-tools.md), and the file
+"""`./x bench`: the deterministic numbers of our simulator (specs/architecture/benchmarks.md), and the file
 bench/numbers.toml that holds them, which the gate's speed check (tools/gate/speed.py) reads.
 
   tools/bench/bench.py [REF] [--write]
@@ -189,7 +189,7 @@ def parse(text):
 
 def text(numbers):
     """The file of NUMBERS."""
-    lines = ["# The numbers of `./x bench` (specs/planned/vectors-and-speed/bench-tools.md), written by `./x bench --write`:",
+    lines = ["# The numbers of `./x bench` (specs/architecture/benchmarks.md), written by `./x bench --write`:",
              "# per benchmark of the gate build, in the window, the host instructions of the generated code and of Rust.",
              "# The gate's speed check compares them with the tree's.",
              f"format = {FORMAT}", "", "[tools]",

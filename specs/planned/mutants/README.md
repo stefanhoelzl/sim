@@ -1,6 +1,6 @@
 # Milestone: the mutation run on cargo-gamma
 
-Status: feature 1 done, the milestone awaits the merge into main. On main at 4c792dcdf. The human decides each design note's public API and architecture choices.
+Status: done, feature 1; merged into `main` (4c792dcdf). The human decides each design note's public API and architecture choices.
 
 ## Goal
 The mutation run covers the code a milestone changes in every crate where a missing test can hide, the ISA and the
@@ -16,7 +16,7 @@ Done when:
 ## Features
 | # | Feature | Status |
 |---|---|---|
-| 1 | [The mutation run on cargo-gamma](gamma.md): one build, the ISA, the engine, and the model in scope, the survivors sorted and fixed by the author | design |
+| 1 | [The mutation run on cargo-gamma](gamma.md): one build, the ISA, the engine, and the model in scope, the survivors sorted and fixed by the author | done |
 
 ## Decisions
 The human's, 2026-12-10, from the [spike](spikes/gamma.md).

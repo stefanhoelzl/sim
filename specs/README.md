@@ -26,18 +26,11 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
 - [planned/](planned/README.md): every design not built, in planning until a feature builds it
-  - [planned/handler-tier/](planned/handler-tier/README.md): the milestone in progress, the direct x86-64
-    translator, with its decisions and spikes
-  - [planned/memory-access/](planned/memory-access/README.md): the milestone of one access path for load, store,
-    and fetch: its concept, the pipeline, time, dependencies, the model API, the bench board, and the MMIO spikes
-  - [planned/exceptions/](planned/exceptions/README.md): the milestone of core exceptions, in planning
+  - [planned/ci/](planned/ci/README.md), [planned/mutants/](planned/mutants/README.md),
+    [planned/memory-access/](planned/memory-access/README.md), [planned/exceptions/](planned/exceptions/README.md):
+    the milestones kept here; the earlier ones are at commit `983c36404` ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
-  - [planned/process-tooling/](planned/process-tooling/): the feature plans and measurements of the process and
-    tooling milestone
-  - [planned/lean/](planned/lean/proposal.md): the lean process and tooling that replaced it
-  - [planned/cortex-m-core/](planned/cortex-m-core/README.md): the milestone of a Cortex-M core running the compute
-    benchmarks at 160 MHz
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions

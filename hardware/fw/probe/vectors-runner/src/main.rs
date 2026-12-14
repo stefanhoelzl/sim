@@ -1,4 +1,4 @@
-//! The ISA vectors' runner (specs/planned/hw-oracle/oracle.md "A run on the board"), in the `STM32U575`'s `SRAM2`.
+//! The ISA vectors' runner (specs/architecture/isa-vectors.md, "A run on the board"), in the `STM32U575`'s `SRAM2`.
 //!
 //! The debugger writes this image at `0x2003_0000` and starts it at `reset_entry`; it is never flashed. It sets the core
 //! clock to 160 MHz, and per record of a batch ([`vectors_protocol::Record`]) makes the windows the baseline, sets the

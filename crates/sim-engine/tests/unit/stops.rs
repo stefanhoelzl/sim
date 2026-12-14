@@ -1,5 +1,5 @@
 //! A run stops at the first instruction boundary at or after its deadline
-//! (specs/planned/vectors-and-speed/early-exits.md). The oracle is the run at block cap 1 to the same deadline, where
+//! (specs/architecture/translator.md, "The budget"). The oracle is the run at block cap 1 to the same deadline, where
 //! every instruction is a block: the ISA vectors check its state at every instruction. Each program runs to every
 //! deadline up to its last one, on one translator, so that each stop leaves the code of the next ones as it was; the
 //! end, the state, the memory, and the cycles are compared. Where a test states a value, it is worked out by hand from

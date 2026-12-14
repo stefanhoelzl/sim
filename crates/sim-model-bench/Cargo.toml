@@ -30,7 +30,7 @@ object = { workspace = true, features = ["write_std"] }
 name = "bench"
 
 # The runner of `./x bench`, of the gate's speed check (tools/gate/speed.py), and of the translator's profile
-# (specs/planned/vectors-and-speed/overhead-profile.md) on the CPU-only machine.
+# (its block map, `examples/shared/profile.rs`) on the CPU-only machine.
 [[example]]
 name = "profile"
 

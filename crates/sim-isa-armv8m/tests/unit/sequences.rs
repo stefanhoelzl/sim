@@ -1,5 +1,5 @@
 //! Hand-written sequences, each run in one run and split at every cycle, both against the final state worked out
-//! by hand from DDI0553 (armv8m-isa.md, "Tests that decide done"). Each ends with BKPT, which halts at its own
+//! by hand from DDI0553. Each ends with BKPT, which halts at its own
 //! address. The cycles are the sums of the test's class costs: a conditional instruction that fails its condition
 //! costs its class, a taken branch adds a refill.
 
@@ -115,7 +115,7 @@ fn an_it_block_ending_in_a_branch() {
 }
 
 /// A run that ends between IT and the first instruction of its block resumes there under the ITSTATE it left
-/// (armv8m-isa.md, "Units").
+/// (the block's key holds ITSTATE).
 #[test]
 fn a_split_between_it_and_its_first_instruction() {
     let mut core = IT_BLOCK.start();

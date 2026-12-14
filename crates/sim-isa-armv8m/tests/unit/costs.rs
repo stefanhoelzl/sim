@@ -1,5 +1,5 @@
-//! The static cost of each class, and the refill a taken branch and every write of the pc charge on top
-//! (armv8m-isa.md, "Crate interfaces"). Each case runs one instruction from the same state.
+//! The static cost of each class, and the refill a taken branch and every write of the pc charge on top. Each case runs
+//! one instruction from the same state.
 
 use sim_isa_armv8m::CostClass as C;
 

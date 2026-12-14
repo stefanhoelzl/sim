@@ -38,11 +38,11 @@ Every unit test, in any crate, at 150 ms or more of wall time in run 1's coverag
 4. A profile of each test over the target (where the time goes: the plan, the inputs' generation, the expectation,
    the file comparison), and per test a proposed change that keeps its verdict, with the bug it guards (its planted
    bug). Known shapes: the triples test can take a smaller class with shown and left triples (CMP (register) T3 has
-   them, `fast-tests/fast-vector-tests.md:120`), its expected counts from that class's committed expected file, never
+   them, `specs/planned/fast-tests/fast-vector-tests.md:120` at `983c36404`), its expected counts from that class's committed expected file, never
    from a run; a per-class `committed` test can split into one test per encoding, each comparing that encoding's lines
    (class `b`: T1 240 lines, T2 132, T3 255, T4 68); a one-encoding `stack` test can only get a cheaper plan or case
    path. Work shared per binary is no option: under nextest each test is a process of its own
-   (`fast-tests/plan-once.md:9`), and one process per binary under coverage is a dead end
+   (`specs/planned/fast-tests/plan-once.md:9` at `983c36404`), and one process per binary under coverage is a dead end
    (FAILED_APPROACHES.md:226-229).
 
 The measurement and the proposals go into `cheaper-tests-report.md` beside this note; part 2 of this note then names

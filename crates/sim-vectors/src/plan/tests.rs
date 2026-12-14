@@ -2074,7 +2074,7 @@ fn access_bytes(instruction: &str, f: Fields) -> u32 {
 
 /// The cases of the SP-based loads and stores whose instruction `of` takes, each checked to stay inside the stack
 /// window: SP plus what the first word of its access adds to the base ([`Plan::added`]) and the access's bytes
-/// (layout.md "Tests that decide done"). How many.
+/// (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"). How many.
 fn sp_based_cases_inside_the_stack_window(of: fn(&str) -> bool) -> usize {
     let encodings = sp_based_encodings(of).into_iter();
     encodings.map(sp_based_cases_of).sum()

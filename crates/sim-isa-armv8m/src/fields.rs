@@ -1,8 +1,24 @@
-//! The types of the encodings' fields (specs/planned/hw-oracle/typed-fields.md).
+//! The types of the encodings' fields.
 //!
 //! Each names what its field holds, a register by its role and width, and is built from the field's bits
 //! ([`Field`]); the decode functions take them, and the helpers of one field's value are its methods. The decode
-//! functions keep their checks: a type only says what a field is.
+//! functions keep their checks: a type only says what a field is. Its kind ([`FieldKind`]) is what
+//! [`Encoding::fields`](sim::desc::__private::Encoding::fields) gives the vector generator for each field.
+//!
+//! - Registers by role: [`Src`], [`Dst`], [`SrcDst`], [`Base`], [`WbBase`], and [`Index`] of 3 or 4 bits, and
+//!   [`DstPc`], [`SrcDstPc`], and [`Target`], which may be the pc.
+//! - Conditions: [`Cond`], and IT's [`FirstCond`] and [`ItMask`].
+//! - Immediates and shifts: [`Imm`], [`ModImm`], [`BranchOffset`], [`ShiftType`], [`ShiftAmount`], [`RegShiftType`],
+//!   and [`Rotate`]; a register list, [`RegList`].
+//! - One bit: [`Flag`], and [`SBit`], the only one that sets the flags.
+//! - Values named by the architecture: [`SysM`], [`MsrMask`], [`BarrierOption`], [`Hint`], and [`Op`]; bits that mean
+//!   nothing to this ISA, [`Opaque`].
+//! - Should-be bits, [`ShouldBe`], DDI0553's `(0)` and `(1)`.
+//!
+//! A value whose parts lie out of pattern order (a branch offset's `S`, `J1`, `J2`, `imm10`, and `imm11`, MOVT's
+//! immediate, PUSH's and POP's `P` and `M`, MOV T2's `op:imm5`, UDF T2's `imm4:imm12`) has a field per part, and its
+//! decode function builds the value. The test values of each type are the generator's, not this crate's
+//! (specs/architecture/isa-vectors.md, "What the ISA gives the generator").
 
 use sim::desc::{Decode, Decoded, Field, Reg, RegNotPc};
 
@@ -363,7 +379,7 @@ impl<const V: u32> ShouldBe<V> {
     /// decodes as `V`. The board raises UNDEFINSTR for the `(0)` at bit 15 of a shifted register's second halfword, at
     /// bit 13 of a hint's or a barrier's (MRS and MSR too, not WFI), and at bit 10 of the first halfword and bit 5 of
     /// the second of a bitfield's or a saturate's [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, the rows
-    /// `should-be-*` of tests/vectors/results/, hw-oracle feature 4].
+    /// `should-be-*` of tests/vectors/results/].
     pub(crate) const fn fixed(self, mask: u32) -> Decoded<()> {
         if (self.0 ^ V) & mask == 0 {
             Ok(())

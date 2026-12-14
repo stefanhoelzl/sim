@@ -1,8 +1,7 @@
 # Milestone: exceptions
 
-Status: done, its six features landed and `./x gate` passing on the tip (2026-12-10); the merge into `main` goes with
-memory-access's next merge, which takes these commits in (the human, 2026-12-10). Builds on main after memory-access's
-merge (087124688).
+Status: done, its six features landed and `./x gate` passing on the tip (2026-12-10); merged into `main` with
+memory-access (983c36404, 2026-12-13). Builds on main after memory-access's merge (087124688).
 
 ## Goal
 The framework supports core exceptions for any architecture: a core takes an exception, runs its handler, and returns,

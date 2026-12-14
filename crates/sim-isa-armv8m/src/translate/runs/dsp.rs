@@ -1,6 +1,5 @@
-//! Class A, DSP and SIMD (rest-instructions.md, "Tests that decide done"): saturation at both bounds with Q, the GE
-//! flags of each parallel form, SEL by GE, and SMMULR's rounding. Each program is the instruction and `B .`: its
-//! class, B 20 and its refill 100.
+//! Class A, DSP and SIMD: saturation at both bounds with Q, the GE flags of each parallel form, SEL by GE, and SMMULR's
+//! rounding. Each program is the instruction and `B .`: its class, B 20 and its refill 100.
 
 use sim::CoreState;
 

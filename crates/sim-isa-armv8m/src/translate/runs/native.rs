@@ -1,4 +1,4 @@
-//! The native shifts and multiplications (specs/planned/lean-code/less-code.md): LSLS, LSRS, and ASRS by 1 and 31 with each
+//! The native shifts and multiplications (`translate::flags`): LSLS, LSRS, and ASRS by 1 and 31 with each
 //! flag read behind them [DDI0553 rB.z §E2.1.282 p.2037, §E2.1.284 p.2038, §E2.1.26 p.1935, §C2.4.120 p.744], and MUL,
 //! MLA, and MLS [DDI0553 rB.z §C2.4.127 p.765, §C2.4.117 p.738, §C2.4.118 p.740] with the host flags free and live.
 

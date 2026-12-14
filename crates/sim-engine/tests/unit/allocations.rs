@@ -1,6 +1,6 @@
-//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md): once
-//! the translator is warm, neither compiling a block nor the rest of a run allocates: the calls of the access and the
-//! chip's route behind them, a run that ends in a fault, and one that raises. Each is measured with
+//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/architecture/translator.md, "Compiling allocates
+//! nothing"): once the translator is warm, neither compiling a block nor the rest of a run allocates: the calls of the
+//! access and the chip's route behind them, a run that ends in a fault, and one that raises. Each is measured with
 //! `sim_test_support::allocations` as `the_steady_state_allocates_nothing` measures the chained run.
 
 use crate::Timed;
