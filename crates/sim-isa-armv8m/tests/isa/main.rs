@@ -1,10 +1,11 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every case of
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
 //! instruction and gives that outcome; a line `-<reason>` has none and is skipped. One test per class and
-//! encoding on the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file), each instruction a block of
-//! its own; each test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON
-//! files this feature doesn't run are listed with their reasons, and tests check that every file is run or skipped and
-//! that every encoding of a class has its test. Unit tests, counted for coverage.
+//! encoding on the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file; the undefined words of 32
+//! bits: per pc), each instruction a block of its own; each test has vectors, and each vector decodes to its class's
+//! instruction and the test's encoding. The JSON files this feature doesn't run are listed with their reasons, and
+//! tests check that every file is run or skipped, that every encoding of a class has its test, and that the tests of an
+//! encoding split by pc hold each of its vectors. Unit tests, counted for coverage.
 //!
 //! A test's vectors share one memory and one translator, flushed before a vector whose pc it holds a block at, so that
 //! no block of an earlier vector runs in its place. Before a vector runs, only the regions that differ from the last
@@ -81,10 +82,17 @@ const FPU: &str = "the FPU comes with its own feature; without it, these instruc
 
 /// The classes and files this feature runs, [`RUN`]: a class per described instruction and the undefined words, each
 /// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the NOCP vectors of an
-/// FPU-less core (format 2), each file with a test of its own.
+/// FPU-less core (format 2), each file with a test of its own. An encoding listed with its pcs
+/// (`t32 { pc_20002000 = 0x2000_2000, ... }`) has a test per pc instead, which runs its vectors at that pc
+/// (`undefined::t32::pc_20002000`): each test keeps the unit tests' limits where the encoding's vectors together
+/// would pass them, and [`SHARDS`] lists the pcs, which together hold each of the encoding's vectors.
 macro_rules! run_files {
     (
-        text { $($test:ident => $file:literal [$($encoding:ident),+],)* }
+        text {
+            $($test:ident => $file:literal [
+                $($encoding:ident $({ $($shard:ident = $pc:literal),+ $(,)? })?),+
+            ],)*
+        }
         json { $($json:ident => $json_file:literal,)* }
     ) => {
         /// The classes this feature runs, each with its encodings, in lower case, then the JSON files.
@@ -93,35 +101,23 @@ macro_rules! run_files {
             $(($json_file, &[]),)*
         ];
 
+        /// The encodings with a test per pc: the class, the encoding, and the pcs.
+        const SHARDS: &[(&str, &str, &[u32])] = &[
+            $($($(($file, stringify!($encoding), &[$($pc),+]),)?)+)*
+        ];
+
         $(
             mod $test {
-                $(
-                    #[test]
-                    fn $encoding() {
-                        super::run($file, Some(stringify!($encoding)));
-                    }
-                )+
+                $(run_files!(@test $file, crate::Variant::Map, $encoding $({ $($shard = $pc),+ })?);)+
 
                 /// With the data in the map's second memory.
                 mod second {
-                    $(
-                        #[test]
-                        fn $encoding() {
-                            let variant = crate::Variant::Second;
-                            crate::run_on($file, Some(stringify!($encoding)), variant);
-                        }
-                    )+
+                    $(run_files!(@test $file, crate::Variant::Second, $encoding $({ $($shard = $pc),+ })?);)+
                 }
 
                 /// With the fast path off.
                 mod off {
-                    $(
-                        #[test]
-                        fn $encoding() {
-                            let variant = crate::Variant::Off;
-                            crate::run_on($file, Some(stringify!($encoding)), variant);
-                        }
-                    )+
+                    $(run_files!(@test $file, crate::Variant::Off, $encoding $({ $($shard = $pc),+ })?);)+
                 }
             }
         )*
@@ -132,6 +128,22 @@ macro_rules! run_files {
                 run($json_file, None);
             }
         )*
+    };
+    (@test $file:literal, $variant:expr, $encoding:ident) => {
+        #[test]
+        fn $encoding() {
+            crate::run_on($file, Some(stringify!($encoding)), $variant, None);
+        }
+    };
+    (@test $file:literal, $variant:expr, $encoding:ident { $($shard:ident = $pc:literal),+ }) => {
+        mod $encoding {
+            $(
+                #[test]
+                fn $shard() {
+                    crate::run_on($file, Some(stringify!($encoding)), $variant, Some($pc));
+                }
+            )+
+        }
     };
 }
 
@@ -333,7 +345,17 @@ run_files! {
         umaal => "umaal" [t1],
         umlal => "umlal" [t1],
         umull => "umull" [t1],
-        undefined => "undefined" [t16, t32],
+        // 1,621 words of 32 bits, each raising its exception: a test per pc of the code window.
+        undefined => "undefined" [t16, t32 {
+            pc_20002000 = 0x2000_2000,
+            pc_20002002 = 0x2000_2002,
+            pc_20006ffc = 0x2000_6FFC,
+            pc_20006ffe = 0x2000_6FFE,
+            pc_2000a5ac = 0x2000_A5AC,
+            pc_2000a5ae = 0x2000_A5AE,
+            pc_2000dffc = 0x2000_DFFC,
+            pc_2000dffe = 0x2000_DFFE,
+        }],
         uqadd16 => "uqadd16" [t1],
         uqadd8 => "uqadd8" [t1],
         uqasx => "uqasx" [t1],
@@ -1519,7 +1541,7 @@ fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
 /// no vector, with a vector of a class that doesn't decode to the class's instruction and the encoding, and with
 /// the first few divergences.
 fn run(file: &str, encoding: Option<&str>) {
-    run_on(file, encoding, Variant::Map);
+    run_on(file, encoding, Variant::Map, None);
 }
 
 /// The chip and the translator a test of the oracles' windows' vectors runs them on (specs/planned/memory-access/fast-path.md,
@@ -1532,10 +1554,14 @@ enum Variant {
     Off,
 }
 
-/// [`run`] on `variant`.
-fn run_on(file: &str, encoding: Option<&str>, variant: Variant) {
-    let vectors = load(file, encoding);
-    assert!(!vectors.is_empty(), "{file} {encoding:?}: no vector");
+/// [`run`] on `variant`, of the vectors at `pc` alone where given.
+fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>) {
+    let mut vectors = load(file, encoding);
+    vectors.retain(|v| pc.is_none_or(|pc| v.initial.regs[15] == pc));
+    assert!(
+        !vectors.is_empty(),
+        "{file} {encoding:?} {pc:x?}: no vector"
+    );
     if let Some(encoding) = encoding {
         let class = class(file);
         let expected = (class != "undefined").then(|| (class.as_str(), encoding.to_owned()));
@@ -1550,7 +1576,7 @@ fn run_on(file: &str, encoding: Option<&str>, variant: Variant) {
     }
     assert!(
         failures.is_empty(),
-        "{} of {} vectors of {file} {encoding:?} diverge; the first ones:\n{report}",
+        "{} of {} vectors of {file} {encoding:?} {pc:x?} diverge; the first ones:\n{report}",
         failures.len(),
         vectors.len()
     );
@@ -1720,6 +1746,22 @@ fn each_encoding_of_a_class_has_its_test() {
             .collect();
         let listed: BTreeSet<String> = listed.iter().map(|e| (*e).to_owned()).collect();
         assert_eq!(found, listed, "{slug}");
+    }
+}
+
+/// An encoding with a test per pc has each of its vectors in one test: its pcs are apart, each holds vectors, and
+/// every vector stands at one of them.
+#[test]
+fn each_vector_of_an_encoding_with_a_test_per_pc_is_in_one() {
+    assert_ne!(SHARDS, []);
+    for &(slug, encoding, pcs) in SHARDS {
+        let listed: BTreeSet<u32> = pcs.iter().copied().collect();
+        assert_eq!(listed.len(), pcs.len(), "{slug} {encoding}: a pc twice");
+        let found: BTreeSet<u32> = load(slug, Some(encoding))
+            .iter()
+            .map(|v| v.initial.regs[15])
+            .collect();
+        assert_eq!(found, listed, "{slug} {encoding}");
     }
 }
 
