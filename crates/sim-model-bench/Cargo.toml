@@ -1,6 +1,6 @@
 [package]
 name = "sim-model-bench"
-description = "The benchmarks' machines: the CPU-only machine with its flash and SRAM models, and the bench machine of membench-registers, the bench peripherals at 0x4040_0000 among the dummy windows of the STM32U585's peripherals; their runners."
+description = "The bench machine of every benchmark: the CPU-only machine's flash and SRAM models, and the bench peripherals at 0x4040_0000 among the dummy windows of the STM32U585's peripherals; its runners. The CPU-only machine, a chip of the memories alone, for the unit tests."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -25,22 +25,14 @@ sim-test-support.workspace = true
 # The path test writes its ELF file (no binary fixtures).
 object = { workspace = true, features = ["write_std"] }
 
-# The runner of `./x bench-reference` (tools/bench/) on the CPU-only machine.
+# The runner of `./x bench-reference` (tools/bench/) on the bench machine.
 [[example]]
 name = "bench"
 
 # The runner of `./x bench`, of the gate's speed check (tools/gate/speed.py), and of the translator's profile
-# (its block map, `examples/shared/profile.rs`) on the CPU-only machine.
+# (its block map, `examples/shared/profile.rs`) on the bench machine.
 [[example]]
 name = "profile"
-
-# The runner of `./x bench-reference` (tools/bench/) on the bench machine.
-[[example]]
-name = "bench-machine"
-
-# The runner of `./x bench` and of the gate's speed check (tools/gate/speed.py) on the bench machine.
-[[example]]
-name = "bench-machine-profile"
 
 # The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
 [[test]]

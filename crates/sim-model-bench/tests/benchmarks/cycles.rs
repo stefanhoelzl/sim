@@ -1,10 +1,62 @@
-//! The stored guest cycles of each membench-registers benchmark on the bench machine: the cycle count at its start
-//! trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`), with the costs of `costs::m4`. The
-//! values come from feature 6b's first run on 2026-12-03: a baseline, not an oracle; the oracle of these benchmarks is
-//! their lines of `expected.txt`.
+//! The stored guest cycles of each benchmark of the list (`list.rs`), one table for all
+//! (specs/planned/connections/one-bench.md, "The list"): the cycle count at its start trigger (`BKPT #1`), its stop
+//! trigger (`BKPT #2`), and its end (`BKPT #0`), on the bench machine with the costs of `costs::m4`, whose flash and
+//! SRAM are those of the CPU-only machine on which most were first measured.
+//!
+//! CoreMark's and Embench's values come from the run of the class `bench` in `./x gate` on the switch's first commit
+//! (specs/architecture/benchmarks.md, "The benchmark tests"), where the interpreter and the translator
+//! gave the same cycles; they are the cost oracle once the interpreter is gone. The membench benchmarks' values
+//! (specs/planned/memory-access/membench-data.md) come from the translator on 2026-12-02: a baseline, not an oracle,
+//! since nothing else has run them; those of membench-code (specs/planned/memory-access/code-in-ram.md) from feature
+//! 5b's on 2026-12-03, whose windows are membench-system's to the cycle; those of membench-registers from feature 6b's
+//! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
+//! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
+//! 2026-12-14, a baseline as membench's were.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-const STORED: [(&str, [u64; 3]); 8] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 59] = [
+    ("coremark", [28_201, 4_381_017, 4_395_924]),
+    ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
+    ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
+    ("embench-cubic", [484_572, 5_265_710, 5_266_951]),
+    ("embench-edn", [63_306, 4_819_119, 4_839_065]),
+    ("embench-huffbench", [405_977, 4_659_819, 4_668_524]),
+    ("embench-matmult-int", [152_175, 5_901_103, 5_940_226]),
+    ("embench-minver", [14_732, 4_602_965, 4_606_199]),
+    ("embench-nbody", [3_158_263, 6_311_312, 6_316_263]),
+    ("embench-nettle-aes", [60_791, 4_114_655, 4_120_210]),
+    ("embench-nettle-sha256", [14_221, 3_708_807, 3_709_584]),
+    ("embench-nsichneu", [10_079, 4_632_525, 4_633_310]),
+    ("embench-picojpeg", [813_643, 5_636_452, 5_640_284]),
+    ("embench-qrduino", [831_423, 4_895_565, 4_896_665]),
+    ("embench-sglib-combined", [156_496, 4_135_752, 4_147_997]),
+    ("embench-slre", [39_469, 3_682_268, 3_682_945]),
+    ("embench-st", [323_688, 4_416_773, 4_417_823]),
+    ("embench-statemate", [8_226, 3_176_190, 3_177_761]),
+    ("embench-ud", [11_968, 4_577_555, 4_580_289]),
+    ("embench-wikisort", [2_640_359, 5_269_557, 5_347_080]),
+    ("irqbench", [7_028, 10_241_520, 10_244_008]),
+    ("irqbench-svc-call", [6_197, 10_471_399, 10_472_362]),
+    ("irqbench-svc-number", [6_204, 11_168_906, 11_169_679]),
+    ("irqbench-svc-unprivileged", [6_978, 10_707_980, 10_708_759]),
+    ("membench-arrays", [2_532_070, 76_718_381, 82_941_582]),
+    ("membench-arrays-bignum", [12_800, 4_078_102, 9_102_341]),
+    ("membench-arrays-biquad", [291_079, 4_282_176, 4_282_945]),
+    ("membench-arrays-cipher", [34_171, 4_066_029, 4_216_046]),
+    ("membench-arrays-dot", [742_026, 4_994_068, 4_994_837]),
+    ("membench-arrays-fft", [331_935, 4_415_681, 4_439_207]),
+    ("membench-arrays-hash", [690_014, 4_640_560, 4_647_498]),
+    ("membench-arrays-pixels", [422_995, 4_269_657, 4_270_388]),
+    ("membench-arrays-strided", [50_309, 4_213_895, 5_230_204]),
+    ("membench-code", [199_129, 14_843_554, 15_692_867]),
+    ("membench-code-alloc", [31_410, 4_060_762, 4_135_763]),
+    ("membench-code-calls", [21_621, 4_041_203, 4_086_917]),
+    ("membench-code-copies", [38_586, 4_022_163, 4_175_903]),
+    ("membench-code-interpreter", [51_994, 4_093_196, 4_310_615]),
+    ("membench-code-lists", [22_991, 4_024_725, 4_086_726]),
+    ("membench-code-packets", [50_961, 4_027_433, 4_126_337]),
+    ("membench-code-queue", [35_815, 4_009_857, 4_084_441]),
+    ("membench-code-stream", [21_840, 4_008_139, 4_130_186]),
     ("membench-registers", [9_776, 10_099_966, 10_111_334]),
     ("membench-registers-config", [6_315, 13_065_017, 13_068_242]),
     ("membench-registers-items", [8_079, 26_544_081, 26_546_399]),
@@ -22,6 +74,18 @@ const STORED: [(&str, [u64; 3]); 8] = [
         [6_263, 16_722_265, 16_723_521],
     ),
     ("membench-registers-writes", [7_543, 6_094_145, 6_094_923]),
+    ("membench-system", [149_969, 14_794_394, 15_643_707]),
+    ("membench-system-alloc", [23_210, 4_052_562, 4_127_563]),
+    ("membench-system-calls", [13_421, 4_033_003, 4_078_717]),
+    ("membench-system-copies", [30_386, 4_013_963, 4_167_703]),
+    (
+        "membench-system-interpreter",
+        [35_602, 4_076_804, 4_294_223],
+    ),
+    ("membench-system-lists", [14_791, 4_016_525, 4_078_526]),
+    ("membench-system-packets", [34_569, 4_011_041, 4_109_945]),
+    ("membench-system-queue", [27_615, 4_001_657, 4_076_241]),
+    ("membench-system-stream", [13_640, 3_999_939, 4_121_986]),
 ];
 
 /// The stored cycles of the benchmark `name` at its start trigger, its stop trigger, and its end.

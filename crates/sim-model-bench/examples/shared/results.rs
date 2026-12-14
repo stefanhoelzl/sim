@@ -1,15 +1,13 @@
 //! What the benchmark runners `bench` and `profile` leave for the self-check of `tools/bench/common.py`.
 
 use sim::elf::Image;
-use sim_model_bench::cpu_only::{SRAM, TestMachine};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::SRAM;
 use sim_model_cortex_m::CortexM;
 
 /// Writes the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes, little-endian) in the working
-/// directory; the buffer read from the SRAM's bytes of the machine `M`, with no access and no time.
-pub(crate) fn write_results<M: TestMachine>(
-    core: &CortexM<M>,
-    image: &Image,
-) -> Result<(), String> {
+/// directory; the buffer read from the SRAM's bytes of the bench machine, with no access and no time.
+pub(crate) fn write_results(core: &CortexM<BenchMachine>, image: &Image) -> Result<(), String> {
     let (Some(base), Some(len_at)) = (image.symbol("bench_out"), image.symbol("bench_out_len"))
     else {
         return Err("no symbol bench_out or bench_out_len".to_owned());

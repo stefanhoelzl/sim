@@ -29,11 +29,5 @@ object = { workspace = true, features = ["write_std"] }
 # The unit tests' watchdog; the test that a run allocates nothing counts the allocations.
 sim-test-support.workspace = true
 
-# The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
-[[test]]
-name = "benchmarks"
-path = "tests/benchmarks/main.rs"
-test = false
-
 [lints]
 workspace = true

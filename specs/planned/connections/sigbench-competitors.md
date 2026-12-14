@@ -257,8 +257,11 @@ measure, and the core does fewer instructions per event at 48 MHz than at 160 MH
   `sp_write`, and `sp_events` after the wrap and chain cases.
 - In `test_membench.py`, as `irqbench`'s: `SIGBENCH` is derived by name and kept out of `BENCHMARKS`; every kernel has
   its ELF; `membench_lines` reads `SIGBENCH_EXPECTED` for a `sigbench` ELF; a run with one wrong line fails its verdict.
-- QEMU's `bench-peripherals` device answers a sigbench access without `-icount` with a bus error: one call of K1 built
-  for the an505 faults on plain QEMU (stops `1f`) and passes its verdict on QEMU `-icount`.
+- QEMU's `bench-peripherals` device answers a sigbench access without `-icount` with a bus error,
+  which `./x bench-reference` checks once per command, before any run, once the QEMU it measures is built
+  (`reference.sig_guard`): one call of K1 built for the an505 must fault on plain QEMU at its first access to
+  sigbench's window (stops `1f`, no output), else the command fails. The tool test, `SigGuardTest`, checks that rule
+  on fake runs, without QEMU ([Decisions](#decisions)).
 - The sig model keys QEMU's tree and the library, the device QEMU's tree only.
 
 ## Tests that decide "done"
@@ -357,3 +360,9 @@ The human's, 2026-12-13 (feature 2b):
 - The human's, 2026-12-13, on feature 2b: the removal of feature 2's tests of the UARTs and the matrix, and the
   unaligned write to a timer that took over the one rule they covered that still holds; the register map keeps its
   gaps. Why: the tests went with their blocks; the gaps keep K1, K2, K4, and K6 byte-identical.
+
+The human's, 2026-12-14:
+- The check that plain QEMU faults at sigbench's window leaves the tool tests for `./x bench-reference`, which runs it
+  once per command before any run; a tool test checks its rule on fake runs. Why: no tool test runs QEMU, since CI
+  builds none (`IcountTest` keeps a fixed path for that reason), and membench's and sigbench's halves of the device are
+  tested natively through their C models' tests.

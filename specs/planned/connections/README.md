@@ -49,7 +49,8 @@ other features.
 | 4 | ([note](signals.md)) Signals and the wiring: the value types `Level`, `Pulses`, and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's input and reaction with its target's `View`, the changes of one instant in breadth-first waves, each committed before its reactions, the sample before an instant, the connections as const data of the `Chip`, type-checked, with no allocation, host code's changes at the current instant, the core as a model whose clock is an input in the chip's state; tested on toy models; `edges_before` stays design, with no user in this milestone (the human, 2026-12-13) | 3 | done ([report](signals-report.md)) |
 | 5 | ([note](agenda.md)) The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | done ([report](agenda-report.md)) |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
-| 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
+| 6c | ([note](one-bench.md)) One bench machine and one test pattern for every benchmark (the human, 2026-12-14): every benchmark runs on the same bench machine in sim and on the competitors, and every benchmark's test follows one data-driven pattern (its ELF, one machine, its expected lines, its stored cycles, slicing), so adding a benchmark is an entry in one list and no change shows on one machine only | 5 | done ([report](profile-report.md)) |
+| 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -63,6 +64,13 @@ Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6;
 on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
 fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
 touch), then passed on the tip (310 s).
+
+Feature 6c (2026-12-14): every benchmark on the one bench machine and one data-driven test pattern over
+`bench/numbers.toml`'s list; generated code equal to main's on all 59; membench-code +4.75 % to +10.62 % against
+main (the slow helper's route over 53 targets), accepted for now and open; the profile's candidates 1 and 6 taken
+([report](profile-report.md)). Design read thirteen findings with three of the human's answers; diff read four
+findings, fixed; earlier tests changed as the human agreed. `./x gate --full` passes on the clean tip (295 s),
+`./x memcheck` 906 tests. With it, sigbench's plain-QEMU guard moved into `./x bench-reference`.
 
 Feature 5 (2026-12-13 to 12-14): the agenda and timed events; the spike missed 2 % on a chip with a slot (eager
 copies, the callback path), so the human chose lazy copies and a budget of 20 host instructions per callback: CoreMark
@@ -143,9 +151,10 @@ inputs, its reactions, and its subscriptions to a clock's edges, and how a chip 
 `A-nvic-scb-systick` then depends on this milestone. The external connections are `A-external-connections`.
 
 ## Open
-- A reaction per change against a change that only updates the consumer's state and slot: the human's question
-  whether `FAILED_APPROACHES.md`'s +32.7 % applies; it was legacy's mechanism, so feature 5 measures both
-  ([concept](concept.md#signals)).
+- The slow helper's route on the one bench machine: membench-code's nine windows rise 4.75 % to 10.62 % against
+  `main`, its stores into translated SRAM walking a tree over 53 targets in place of 2 (feature 6c,
+  [profile-report.md](profile-report.md)). Accepted for now (the human, 2026-12-14); a solution (a weighted split,
+  the memories first, or another) is discussed with the human before the milestone ends.
 
 ## The milestone read
 On the milestone's first draft, folded into 3b95b5d71 (2026-12-09): eleven findings, folded in with the human's
@@ -168,6 +177,9 @@ use is built).
   API drafts of the timed filters, the run loop, the models' slots, and the bus; [agenda-report.md](agenda-report.md):
   its measured costs, a reaction against a slot update among them, with its study
   [spikes/agenda-costs.rs](spikes/agenda-costs.rs)
+- [one-bench.md](one-bench.md): feature 6c's design note, one bench machine and one test pattern for every benchmark
+- [profile-report.md](profile-report.md): the milestone's profile, per mechanism, and its candidates ranked; feature
+  6c takes candidates 1 and 6
 - [bench-models.md](bench-models.md): feature 7's design note, the bench models of `sigbench` in sim
 - [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md) and [spikes/agenda-end-bit/](spikes/agenda-end-bit/): feature
   5's spike, the end bit of an access and its exit
@@ -202,3 +214,8 @@ The human's, 2026-12-13:
   K5's pin matrix exercise external connections, which the milestone no longer builds.
 - Feature 4 is rewritten to the change event; feature 5 adds the timed filters; feature 7 builds the bench models of
   the remaining kernels on 2b and 5. Why: the features follow the narrowed concept.
+
+The human's, 2026-12-14:
+- Feature 6c before feature 7: one bench machine for every benchmark, in sim and on the competitors, and one test
+  pattern for every benchmark. Why: a benchmark on a machine of its own hides what a change costs the others, and three
+  test shapes grew one milestone at a time; adding a benchmark becomes an entry in one list.

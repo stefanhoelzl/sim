@@ -41,7 +41,7 @@ class Workspace:
     coverage_exempt: list
     coverage_exempt_files: list = dataclasses.field(default_factory=list)  # paths relative to the root
     bench: bool = False  # the test class `bench` runs, on the benchmark ELFs of tools/bench/build.py
-    speed: dict | None = None  # the speed check: {machine: {"package", "example", "features": [...]}}
+    speed: dict | None = None  # the speed check: {"package", "example", "features": [...]}
 
     @property
     def test_classes(self):
@@ -136,22 +136,16 @@ def member_deps(name, table, members):
 
 
 def speed_data(gate, where):
-    """The `speed` tables of the gate data GATE, one per machine of sim (tools/bench/build.py's `machine`), checked:
-    {machine: {"package", "example", "features"}}, None when there is none."""
+    """The `speed` table of the gate data GATE, the runner of the bench machine, checked: {"package", "example",
+    "features"}, None when there is none."""
     if "speed" not in gate:
         return None
-    if not isinstance(gate["speed"], dict) or not gate["speed"]:
-        raise WorkspaceError(f"{where}: must be a table of a table per machine")
-    speed = {}
-    for machine, table in gate["speed"].items():
-        at = f"{where}.{machine}"
-        if not isinstance(table, dict) or set(table) != SPEED_KEYS:
-            raise WorkspaceError(f"{at}: must be a table of exactly {', '.join(sorted(SPEED_KEYS))}")
-        if not all(isinstance(table[k], str) and table[k] for k in ("package", "example")):
-            raise WorkspaceError(f"{at}: package and example must be names")
-        speed[machine] = {k: table[k] for k in ("package", "example")}
-        speed[machine].update(features=strings(table, "features", at))
-    return speed
+    table = gate["speed"]
+    if not isinstance(table, dict) or set(table) != SPEED_KEYS:
+        raise WorkspaceError(f"{where}: must be a table of exactly {', '.join(sorted(SPEED_KEYS))}")
+    if not all(isinstance(table[k], str) and table[k] for k in ("package", "example")):
+        raise WorkspaceError(f"{where}: package and example must be names")
+    return {"package": table["package"], "example": table["example"], "features": strings(table, "features", where)}
 
 
 def load(root, ws_dir):
@@ -177,7 +171,7 @@ def load(root, ws_dir):
                    coverage_exempt=strings(gate, "coverage-exempt", where),
                    coverage_exempt_files=strings(gate, "coverage-exempt-files", where), bench=gate.get("bench", False),
                    speed=speed_data(gate, f"{where}.speed"))
-    named = [*ws.target_only, *ws.coverage_exempt, *(s["package"] for s in (ws.speed or {}).values())]
+    named = [*ws.target_only, *ws.coverage_exempt, *([ws.speed["package"]] if ws.speed else [])]
     if missing := [c for c in named if c not in dirs]:
         raise WorkspaceError(f"{where}: names {missing[0]}, no member")
     if ws.target_only and not isinstance(ws.target, str):

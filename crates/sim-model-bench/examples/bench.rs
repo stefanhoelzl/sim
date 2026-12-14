@@ -1,9 +1,7 @@
-//! The runner of our simulator, sim, in `./x bench-reference` on the CPU-only machine: `bench <ELF>`
+//! The runner of our simulator, sim, in `./x bench-reference` on the bench machine: `bench <ELF>`
 //! (`shared/bench.rs`).
 
 use std::process::ExitCode;
-
-use sim_model_bench::cpu_only::CpuOnly;
 
 #[path = "shared/bench.rs"]
 mod bench;
@@ -13,5 +11,5 @@ mod halt;
 mod results;
 
 fn main() -> ExitCode {
-    bench::main::<CpuOnly>("bench")
+    bench::main("bench")
 }

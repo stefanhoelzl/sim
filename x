@@ -27,8 +27,9 @@
                                        names the rest; --force: every one; --simulator S,..., --benchmark B,...: only
                                        these; --check: a second run each; --against FILE|REF: sim's times beside
                                        another file's, running nothing; --sim-runner FILE --out FILE: sim alone with
-                                       another tree's runner on the cpu-only benchmarks, into that file; pinned to the
-                                       highest-ranked cores, as many as the simulator keeps busy; natively
+                                       another tree's runner of the bench machine (a tree at connections feature 6c
+                                       or later) on every benchmark, into that file; pinned to the highest-ranked
+                                       cores, as many as the simulator keeps busy; natively
   ./x test-tools [PATH...]             the tool tests: every tools/ directory with tests, or the given files and dirs
   ./x mutants --base REF [--survivors] cargo-gamma per Cargo workspace on the Rust changed since REF; exit 1 on a
                                        surviving mutant; target/mutants/; --survivors: reruns the full run's listed

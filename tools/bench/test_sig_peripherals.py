@@ -1,15 +1,15 @@
 """sigbench's bench models on the competitors (specs/planned/connections/sigbench-competitors.md, "Tool tests"): the C
-model's test, peripherals/test_sig_peripherals.c, compiled with the host's cc and run; QEMU's bench-peripherals device,
-whose sigbench window is a bus error without -icount; and the trees and the library keyed by the sig model too."""
-import os, pathlib, shutil, subprocess, sys
+model's test, peripherals/test_sig_peripherals.c, compiled with the host's cc and run; on fake runs, the guard of
+`./x bench-reference` that a sigbench call faults on plain QEMU, whose bench-peripherals device answers sigbench's
+window with a bus error; and the trees and the library keyed by the sig model too."""
+import pathlib, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
-import build  # noqa: E402  (first: it puts tools/ on the path, for the package tool)
+import build  # noqa: E402,F401  (first: it puts tools/ on the path, for the package tool)
 import common  # noqa: E402
-import core  # noqa: E402
-from sims import qemu, qemu_icount  # noqa: E402
+import reference  # noqa: E402
 from tool import qemu as qemu_tree  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
@@ -29,29 +29,29 @@ class SigModelTest(Work):
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
-class SigDeviceTest(Work):
-    def test_a_sigbench_access_on_plain_qemu_is_a_bus_error(self):
-        """Guards: a plain QEMU run, whose time is the host's, taking sigbench's instants. One call of K1 for the
-        an505, built here: plain QEMU faults at its first access to sigbench's window, QEMU -icount passes its verdict.
-        QEMU is the one of this checkout's tree (sims/qemu.py), which its tool module builds on first use
-        (tools/tool/qemu.py)."""
-        fw, target = build.FW, qemu.TARGET
-        elf = self.dir / "sigbench-periodic.elf"
-        build.link(elf, target, [fw / "common/startup.c", fw / "common/bench.c", fw / "targets" / target / "trigger.c",
-                                 fw / "membench/main_kernel.c", fw / "sigbench/periodic.c",
-                                 fw / "membench/membench_common.c"],
-                   [], [fw / "sigbench", fw / "membench", fw / "common"],
-                   ["-DMEMBENCH_SCALE=1", "-DMEMBENCH_ELF=sigbench_periodic", "-DMEMBENCH_CALLS=1"])
-        cpus = [os.sched_getaffinity(0).pop()]
+class SigGuardTest(Work):
+    def run_of(self, stops, output=""):
+        """A fake run of the guard's ELF in self.dir: STOPS, OUTPUT in out.bin, and common.verdict's answer."""
+        def run():
+            if output:
+                (self.dir / "out.bin").write_text(output)
+            common.verdict(reference.SIG_GUARD, list(stops), self.dir, 1)
+        return run
 
-        def run(adapter):
-            argv, gdb, env = adapter.command(elf, self.dir / adapter.NAME, 1)
-            return core.measure(argv, self.dir / adapter.NAME, benchmark="sigbench-periodic", cpus=cpus,
-                                iterations=build.BENCH_COREMARK_ITERATIONS, gdb=gdb, env=env)
-        run(qemu_icount)
-        with self.assertRaises(common.RunFailed) as e:
-            run(qemu)
-        self.assertIn("stops 1f, not 120", str(e.exception))
+    def test_only_a_fault_at_the_first_access_to_sigbench_s_window_passes_the_guard(self):
+        """Guards: a plain QEMU whose bench-peripherals device answers sigbench's window, giving sigbench the host's
+        time, measured by `./x bench-reference` (sig_guard). The guard's run itself needs QEMU, so here it is fake:
+        its stops and output as common.verdict sees them."""
+        reference.faults_on_plain_qemu(self.run_of("1f"), self.dir)
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for name, run in [("a run to its end", self.run_of("120", "periodic: host time\n")),
+                          ("output before the fault", self.run_of("1f", "periodic: host time\n")),
+                          ("a fault before the start", self.run_of("f")), ("no stop", lambda: None)]:
+            with self.subTest(name):
+                (self.dir / "out.bin").unlink(missing_ok=True)
+                with self.assertRaises(common.BenchError) as e:
+                    reference.faults_on_plain_qemu(run, self.dir)
+                self.assertIn("did not fault at its first access to sigbench's window", str(e.exception))
 
 
 class SigTreeTest(Work):

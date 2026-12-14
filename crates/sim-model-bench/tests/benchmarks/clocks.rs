@@ -1,4 +1,4 @@
-//! `CoreMark` on CPU-only machines whose core clocks are 48 MHz and 120 MHz (specs/planned/connections/clocks.md,
+//! `CoreMark` on bench machines whose core clocks are 48 MHz and 120 MHz (specs/planned/connections/clocks.md,
 //! "Tests that decide done"), built by `machine_with_clock`: the cycles at its triggers and at its end are the stored
 //! ones of 160 MHz (`cycles.rs`), since a cycle's cost doesn't depend on the clock; its output holds the lines of
 //! `bench/firmware/coremark-port/expected.txt` in order and no other line with "ERROR"; `r0` is 1; and each halt's
@@ -6,7 +6,8 @@
 
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;
-use sim_model_bench::cpu_only::{CpuOnly, machine_with_clock};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine_with_clock;
 
 use crate::harness::{elf_dir, halt_at, output};
 use crate::{COREMARK_EXPECTED, cycles};
@@ -25,7 +26,7 @@ fn edge_of(hz: u64, cycle: u64) -> Instant {
 fn coremark_at(hz: u64) {
     let elf = std::fs::read(elf_dir().join("coremark.elf")).expect("the benchmark ELF exists");
     let clock = Freq::from_hz(hz).expect("hz is a frequency");
-    let (mut core, image) = machine_with_clock::<CpuOnly>(&elf, Translator::new(), clock)
+    let (mut core, image) = machine_with_clock::<BenchMachine>(&elf, Translator::new(), clock)
         .expect("the benchmark ELF builds a machine");
     let stored = cycles::stored("coremark");
     let end = edge_of(hz, 2 * stored[2]);
@@ -52,7 +53,7 @@ fn coremark_at(hz: u64) {
             .symbol(name)
             .expect("the image has the output's symbols")
     };
-    let out = output::<CpuOnly>(&core, symbol("bench_out"), symbol("bench_out_len"));
+    let out = output::<BenchMachine>(&core, symbol("bench_out"), symbol("bench_out_len"));
     assert_eq!(
         core.state().r[0],
         1,
