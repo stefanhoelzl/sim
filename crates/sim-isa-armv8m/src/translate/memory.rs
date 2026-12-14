@@ -24,7 +24,7 @@ use sim::__private::enc::{self, Index, Mem, Size};
 use sim::Align;
 use sim::desc::RegNotPc;
 use sim::memory::{MapAccess, Width};
-use sim::{AccessForm, BlockOut, ColdLabel, Direction, FaultExit, HostReg, MapRange, Stage};
+use sim::{AccessForm, BlockOut, ColdLabel, Direction, EndTo, FaultExit, HostReg, MapRange, Stage};
 
 use super::Site;
 use super::emitter::{Emitter, Rd, asm, mov};
@@ -82,18 +82,24 @@ pub(crate) enum Passes {
     Exit,
 }
 
-/// The cold path of an instruction, written after the block's code, and the exit of a change of code of its
-/// instruction, which an access that passes one passes ([`Passes`]).
+/// The cold path of an instruction, written after the block's code, the exit of a change of code of its instruction,
+/// which an access that passes one passes ([`Passes`]), and whether it belongs to the cold copy of an instruction, whose
+/// exits end the run ([`Emitter::copy`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cold {
     path: Path,
     exit: Option<DynamicLabel>,
+    copy: bool,
 }
 
 impl Cold {
     /// The cold path of `path`, its instruction's exit not known yet.
     const fn of(path: Path) -> Self {
-        Self { path, exit: None }
+        Self {
+            path,
+            exit: None,
+            copy: false,
+        }
     }
 
     /// Its instruction's exit of a change of code, `exit`.
@@ -115,6 +121,8 @@ enum Path {
         extend: Extend,
         fault: FaultExit,
         passes: Passes,
+        /// Where its end of the run leads ([`sim::Layout::ends_runs`]); in a copy, the label of its entry after its call.
+        end: Option<EndTo>,
     },
     /// A load of the pc from an address that isn't a multiple of 4, unless the core executes it: a NOP (`nop`) or
     /// UNDEFINSTR at `site`, `next_it` the ITSTATE after it.
@@ -122,6 +130,7 @@ enum Path {
         label: ColdLabel,
         nop: bool,
         site: Site,
+        it: u8,
         next_it: u8,
     },
 }
@@ -246,6 +255,7 @@ impl Emitter<'_> {
         } else {
             Passes::Nothing
         };
+        let end = self.access_end();
         self.push_cold(Cold::of(Path::Access {
             cold,
             slow,
@@ -254,6 +264,7 @@ impl Emitter<'_> {
             extend,
             fault,
             passes,
+            end,
         }));
     }
 
@@ -366,16 +377,19 @@ impl Emitter<'_> {
         asm!(self ; test Rd(addr.id()), low ; jnz =>label.label());
         // Outside an IT block, ITSTATE 0 advances to 0.
         let next_it = self.itstate.advance().bits();
+        let it = self.itstate.bits();
         self.push_cold(Cold::of(Path::UnalignedPcLoad {
             label,
             nop: resolution == Resolution::Nop,
             site: self.site,
+            it,
             next_it,
         }));
     }
 
-    /// Keeps the cold path `cold`, written after the block's code.
-    fn push_cold(&mut self, cold: Cold) {
+    /// Keeps the cold path `cold`, written after the block's code, of the cold copy that is being written, if any.
+    pub(super) fn push_cold(&mut self, mut cold: Cold) {
+        cold.copy = self.ending;
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: cold-paths-bounded (an instruction writes at most \
@@ -386,9 +400,11 @@ impl Emitter<'_> {
             .expect("a block's cold paths fit their bound");
     }
 
-    /// Writes the cold path `cold` at the depth of the code that jumps to it.
+    /// Writes the cold path `cold` at the depth of the code that jumps to it; one of a cold copy ends the run at its
+    /// exits ([`Emitter::copy`]).
     pub(super) fn write_cold(&mut self, cold: Cold) {
         let exit = cold.exit;
+        self.ending = cold.copy;
         match cold.path {
             Path::Access {
                 cold,
@@ -398,6 +414,7 @@ impl Emitter<'_> {
                 extend,
                 fault,
                 passes,
+                end,
             } => {
                 self.out.bind_cold(cold);
                 self.other_memories(form, (back, extend));
@@ -406,15 +423,31 @@ impl Emitter<'_> {
                     .then(|| self.out.asm().new_dynamic_label());
                 self.routine(form, served.unwrap_or(back));
                 self.out.bind_cold(slow);
-                self.call(form, (back, extend), (fault, passes, exit), served);
+                self.call(form, (fault, passes, exit), end);
+                // An access of a copy goes on here, also where the same access of its instruction ended the run.
+                if let Some(EndTo::Label(entry)) = end {
+                    asm!(self; =>entry);
+                    self.out.entry(entry);
+                }
+                if let Some(served) = served {
+                    asm!(self; =>served);
+                }
+                match (form.write, form.width, extend) {
+                    (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
+                    (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),
+                    _ => {}
+                }
+                asm!(self; jmp =>back);
             }
             Path::UnalignedPcLoad {
                 label,
                 nop,
                 site,
+                it,
                 next_it,
-            } => self.unaligned_pc_load(label, nop, (site, next_it)),
+            } => self.unaligned_pc_load(label, nop, (site, it, next_it)),
         }
+        self.ending = false;
     }
 
     /// The memories after the first that `form` may take, each tested in turn, a hit's access done and a jump `back`; a
@@ -439,14 +472,13 @@ impl Emitter<'_> {
         }
     }
 
-    /// The engine's access of `form`, a load's value filled as `extend` says, from `served` on where the routine served
-    /// it, then a jump `back`; its fault leaves at `fault`; it passes the exit `passes` names.
+    /// The engine's access of `form`: its fault leaves at `fault`; it passes the exit `passes` names; where it ended the
+    /// run, it leads to `end`, after the same access in the cold copy of its instruction.
     fn call(
         &mut self,
         form: Form,
-        (back, extend): (DynamicLabel, Extend),
         (fault, passes, exit): (FaultExit, Passes, Option<DynamicLabel>),
-        served: Option<DynamicLabel>,
+        end: Option<EndTo>,
     ) {
         let direction = if form.write {
             Direction::Write
@@ -454,6 +486,7 @@ impl Emitter<'_> {
             Direction::Read
         };
         let access = AccessForm::new(form.width, direction, form.align);
+        self.out.end_at(end);
         match passes {
             Passes::Exit if form.write && exit.is_none() => {
                 self.out.write(form.width, form.align, fault);
@@ -461,28 +494,26 @@ impl Emitter<'_> {
             Passes::Exit => self.out.access_then(access, fault, exit),
             Passes::Nothing => self.out.read(form.width, form.align, fault),
         }
-        if let Some(served) = served {
-            asm!(self; =>served);
-        }
-        match (form.write, form.width, extend) {
-            (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, al),
-            (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, ax),
-            _ => {}
-        }
-        asm!(self; jmp =>back);
     }
 
     /// The cold path of a load of the pc from an unaligned address at `label`: a NOP if `nop`, ITSTATE `next_it` after
-    /// it, else UNDEFINSTR at `site`.
-    fn unaligned_pc_load(&mut self, label: ColdLabel, nop: bool, (site, next_it): (Site, u8)) {
+    /// it, else UNDEFINSTR at `site`, whose ITSTATE is `it`.
+    fn unaligned_pc_load(
+        &mut self,
+        label: ColdLabel,
+        nop: bool,
+        (site, it, next_it): (Site, u8, u8),
+    ) {
         // The access left every flag and ITSTATE in the state words, the state as before the instruction.
         self.out.bind_cold(label);
         if nop {
             let at = field!(itstate);
             asm!(self; mov DWORD [r14 + at], i32::from(next_it));
+            self.it_word = Some(next_it);
             let cycles = site.cycles.saturating_add(site.cost);
-            self.out.exit_direct(site.next, cycles);
+            self.exit_direct(site.next, cycles);
         } else {
+            self.it_word = Some(it);
             let cycles = site.cycles.saturating_add(site.exception);
             self.raise_at(Exception::UndefInstr, site.pc, cycles);
         }

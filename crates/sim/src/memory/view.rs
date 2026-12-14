@@ -3,7 +3,9 @@
 
 use core::ops::Range;
 
-use super::{Access, BusFault, Width};
+use super::agenda::Slots;
+use super::{Access, BusFault, NO_MODEL, Width};
+use crate::time::Instant;
 
 /// A model as the bus sees it: ranges of its window whose accesses run the model, and around them bytes that the bus
 /// reads and writes alone.
@@ -195,6 +197,19 @@ pub struct View<'a> {
     lo: u32,
     /// The offset past the highest `store` wrote; 0 before the first.
     hi: u32,
+    /// The slot of the view's model.
+    slot: Slot<'a>,
+}
+
+/// The slot a view holds: none, a model's test's, or a model's in the chip's agenda.
+#[derive(Debug)]
+enum Slot<'a> {
+    /// No slot: a view of [`View::of`], or of a target with no model.
+    None,
+    /// A model's test's ([`View::with_wake`]).
+    Test(&'a mut Option<Instant>),
+    /// The slot of model `model` in the agenda's `slots`.
+    Agenda(Slots<'a>, usize),
 }
 
 impl<'a> View<'a> {
@@ -202,6 +217,44 @@ impl<'a> View<'a> {
     pub fn of(bytes: &'a mut [u8]) -> Self {
         let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
         Self::in_region(bytes, 0, len)
+    }
+
+    /// The view of `bytes` whose slot is `wake`, for a model's tests: what the bus hands a callback of a model with a
+    /// slot, so that the test sees the instants the model sets.
+    pub fn with_wake(bytes: &'a mut [u8], wake: &'a mut Option<Instant>) -> Self {
+        let mut view = Self::of(bytes);
+        view.slot = Slot::Test(wake);
+        view
+    }
+
+    /// The instant of the next wake-up of the view's model, its slot in the chip's agenda; `None` where it has none,
+    /// or where the view holds no slot.
+    #[must_use]
+    pub fn wake(&self) -> Option<Instant> {
+        match &self.slot {
+            Slot::None => None,
+            Slot::Test(slot) => **slot,
+            Slot::Agenda(slots, model) => slots.get(*model),
+        }
+    }
+
+    /// Sets the slot of the view's model to `at`, an instant at or after the operation's, or empties it: the model
+    /// wakes at `at`, before the core's accesses at it; a wake-up sets a later instant than its own. A slot moved
+    /// before the end of the core's run ends that run at the boundary after the access's instruction. A view that
+    /// holds no slot keeps nothing, and a debug build panics: the model is missing from [`Chip::MODELS`].
+    ///
+    /// [`Chip::MODELS`]: super::Chip::MODELS
+    pub fn wake_at(&mut self, at: Option<Instant>) {
+        match &mut self.slot {
+            // invariant-not-enforced: wake-has-a-slot (agenda.md): only a view that holds a slot is told to wake; a
+            // debug build panics here, a release build drops the wake-up.
+            Slot::None => debug_assert!(
+                false,
+                "a view that holds no slot is told to wake: the model is missing from Chip::MODELS"
+            ),
+            Slot::Test(slot) => **slot = at,
+            Slot::Agenda(slots, model) => slots.set(*model, at),
+        }
     }
 
     /// The bytes.
@@ -273,7 +326,17 @@ impl<'a> View<'a> {
             len,
             lo: u32::MAX,
             hi: 0,
+            slot: Slot::None,
         }
+    }
+
+    /// The same view, holding the slot of model `model` in `slots`; no slot for [`NO_MODEL`].
+    #[inline]
+    pub(super) fn holding(mut self, slots: Slots<'a>, model: u16) -> Self {
+        if model != NO_MODEL {
+            self.slot = Slot::Agenda(slots, usize::from(model));
+        }
+        self
     }
 
     /// The offsets from the lowest to past the highest that `store` wrote, whether or not their values changed; none

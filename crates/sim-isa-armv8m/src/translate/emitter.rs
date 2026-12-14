@@ -9,11 +9,11 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::{self, Alu, Index, Mem, Scale, Size};
 use sim::__private::{Assemble, AssembleFlags, Assembler};
 use sim::desc::{Reg, RegNotPc};
-use sim::{BlockCycles, BlockKey, BlockOut, HostReg, Raise};
+use sim::{BlockCycles, BlockKey, BlockOut, EndAt, EndTo, HostReg, Raise};
 
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
-use super::{Colds, Emit, MAP, Site};
+use super::{Colds, Emit, MAP, Site, T_BIT};
 use crate::exceptions::{DUE, EXC_RETURN_PREFIX};
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, ExecutionState, Resolution, Resolutions};
@@ -127,6 +127,11 @@ pub(crate) struct Emitter<'o> {
     dsp: bool,
     /// The implemented bits of BASEPRI, which MSR keeps.
     basepri_mask: u32,
+    /// The number of the next access of the instruction being written, from 0; none outside an instruction, in an
+    /// exception's block.
+    pub(super) accesses: Option<u8>,
+    /// Whether the code being written is a cold copy's, whose exits end the run.
+    pub(super) ending: bool,
 }
 
 /// The ISA's options an emitter writes with: what the core does in each UNPREDICTABLE case, and those MRS and MSR
@@ -165,6 +170,8 @@ impl<'o> Emitter<'o> {
             resolutions: options.resolutions,
             dsp: options.dsp,
             basepri_mask: options.basepri_mask,
+            accesses: None,
+            ending: false,
         }
     }
 
@@ -193,19 +200,59 @@ impl<'o> Emitter<'o> {
     /// translated code, which its accesses pass to the engine's access.
     pub(crate) fn instruction(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
+        self.accesses = Some(0);
         let from = self.cold.len();
-        if effects.unconditional() || !self.itstate.in_block() {
-            emit(word, self);
-        } else {
-            self.conditional(|x| emit(word, x));
-        }
+        self.body(word, emit, effects.unconditional());
         self.advance();
+        self.accesses = None;
         if !self.ended && (effects.writes_memory || effects.memory && self.out.reads_change()) {
             let changed = self.code_changed();
             for cold in &mut self.cold[from..] {
                 cold.pass(changed);
             }
         }
+    }
+
+    /// The instruction `word`, under the condition of the IT block where it is in one and not `unconditional`.
+    fn body(&mut self, word: u32, emit: Emit, unconditional: bool) {
+        if unconditional || !self.itstate.in_block() {
+            emit(word, self);
+        } else {
+            self.conditional(|x| emit(word, x));
+        }
+    }
+
+    /// The cold copy of the instruction `word` at `site` ([`sim::Translate::translate_copy`]): the instruction again, an
+    /// entry after each of its accesses, where the engine enters it after the same access of its block ended the run,
+    /// its exits ending the run, and, where it goes on past its end, the end of the run at the next instruction, ITSTATE
+    /// in its word, from which [`stopped`] completes the state. Every flag is in its word at an entry: the access stored
+    /// them all.
+    pub(crate) fn copy(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
+        self.begin(site);
+        (self.accesses, self.ending) = (Some(0), true);
+        self.body(word, emit, effects.unconditional());
+        self.advance();
+        if !self.ended {
+            let itstate = self.itstate.bits();
+            self.leave(itstate);
+            let (next, cycles) = (self.site.next, self.cycles(false));
+            self.out
+                .exit_ended(EndAt::Pc(next), cycles, u32::from(itstate));
+        }
+        (self.accesses, self.ending) = (None, false);
+    }
+
+    /// Where the next access of the instruction being written leads where it ends the run ([`EndTo`]): in a copy, a
+    /// label of its own after it; in a block where an access may end the run, the copy of the instruction, entered after
+    /// the same access; none in an exception's block, or where no access ends the run.
+    pub(super) fn access_end(&mut self) -> Option<EndTo> {
+        let access = self.accesses?;
+        self.accesses = Some(access.saturating_add(1));
+        if self.ending {
+            return Some(EndTo::Label(self.out.asm().new_dynamic_label()));
+        }
+        let word = T_BIT | u32::from(self.itstate.bits());
+        self.out.ends_runs().then_some(EndTo::Copy { word, access })
     }
 
     /// The exit to the next instruction where an access changed translated code, which the engine patches a jump to over
@@ -251,7 +298,7 @@ impl<'o> Emitter<'o> {
         }
         let itstate = self.itstate.bits();
         self.leave(itstate);
-        self.out.exit_direct(next, cycles);
+        self.exit_direct(next, cycles);
     }
 
     /// The block, written: the emitter's cold paths after its code.
@@ -261,6 +308,51 @@ impl<'o> Emitter<'o> {
             self.write_cold(path);
         }
         self.out
+    }
+
+    /// The exit to the pc `target` after `cycles` of the block ([`BlockOut::exit_direct`]); in a copy, the end of the
+    /// run there.
+    pub(super) fn exit_direct(&mut self, target: u32, cycles: u32) {
+        if self.ending {
+            self.out
+                .exit_ended(EndAt::Pc(target), cycles, self.exit_word());
+        } else {
+            self.out.exit_direct(target, cycles);
+        }
+    }
+
+    /// The exit to the address in `target` after `cycles` of the block ([`BlockOut::exit_indirect`]); in a copy, the end
+    /// of the run there.
+    pub(super) fn exit_indirect(&mut self, target: HostReg, cycles: u32) {
+        if self.ending {
+            self.out
+                .exit_ended(EndAt::Reg(target), cycles, self.exit_word());
+        } else {
+            self.out.exit_indirect(target, cycles);
+        }
+    }
+
+    /// The exit of a raise after `cycles` of the block ([`BlockOut::exit_raise`]); in a copy, of an exception or to a
+    /// target, the end of the run at its address, where the engine asks
+    /// [`Translate::execution`](sim::Translate::execution) where the core goes on. A copy raises no change of state
+    /// ([`Raise::State`]): only `BKPT` and the instructions that change whether the core runs raise one, and none of
+    /// them accesses memory.
+    pub(super) fn exit_raise(&mut self, kind: Raise, cycles: u32) {
+        match kind {
+            Raise::Exception(at) if self.ending => {
+                self.out.exit_ended(EndAt::Pc(at), cycles, self.exit_word());
+            }
+            Raise::Target(target) if self.ending => {
+                self.out
+                    .exit_ended(EndAt::Reg(target), cycles, self.exit_word());
+            }
+            _ => self.out.exit_raise(kind, cycles),
+        }
+    }
+
+    /// The word of an exit of a copy: ITSTATE as the state word holds it, which every exit stores first ([`stopped`]).
+    fn exit_word(&self) -> u32 {
+        self.it_word.map_or(0, u32::from)
     }
 
     /// What the instance written last did, as the emitter saw it: the ITSTATE it set is the next instruction's, and
@@ -549,7 +641,7 @@ impl<'o> Emitter<'o> {
         self.observed.writes_pc = true;
         self.leave(0);
         let cycles = self.cycles(true);
-        self.out.exit_direct(target, cycles);
+        self.exit_direct(target, cycles);
         self.ended = true;
     }
 
@@ -578,7 +670,7 @@ impl<'o> Emitter<'o> {
                     ; mov DWORD [r14 + t], 0
                     ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>table
                 );
-                self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
+                self.exit_raise(Raise::Target(HostReg::Rax), cycles);
                 asm!(self; =>thumb ; and eax, -2);
             }
             Interworking::Call => {
@@ -594,7 +686,7 @@ impl<'o> Emitter<'o> {
                     ; mov DWORD [r14 + t], 0
                     ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
                 );
-                self.out.exit_raise(Raise::Target(HostReg::Rax), cycles);
+                self.exit_raise(Raise::Target(HostReg::Rax), cycles);
                 asm!(self
                     ; =>thumb ; and eax, -2
                     ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jb =>ok
@@ -615,7 +707,7 @@ impl<'o> Emitter<'o> {
             Interworking::Table => asm!(self; and eax, -2),
         }
         asm!(self; =>table);
-        self.out.exit_indirect(HostReg::Rax, cycles);
+        self.exit_indirect(HostReg::Rax, cycles);
         self.ended = true;
     }
 
@@ -628,7 +720,7 @@ impl<'o> Emitter<'o> {
             ; mov DWORD [r14 + exception], violation
             ; mov DWORD [r14 + ret], eax
         );
-        self.out.exit_raise(Raise::Exception(self.site.pc), cycles);
+        self.exit_raise(Raise::Exception(self.site.pc), cycles);
     }
 
     /// BKPT [DDI0553 rB.z §B13.4.1 p.322]: with halting debug enabled the core halts at it, the state as before it,
@@ -645,7 +737,7 @@ impl<'o> Emitter<'o> {
             ; cmp DWORD [r14 + halting], 0 ; je =>raise
             ; mov DWORD [r14 + execution], u32::from(ExecutionState::Halted).cast_signed()
         );
-        self.out.exit_raise(Raise::State(pc), cycles);
+        self.exit_raise(Raise::State(pc), cycles);
         asm!(self; =>raise);
         self.raise_at(Exception::DebugEvent, pc, cycles);
         self.ended = true;
@@ -670,7 +762,7 @@ impl<'o> Emitter<'o> {
         );
         self.out.rare(DUE);
         asm!(self; =>none);
-        self.out.exit_raise(Raise::State(next), cycles);
+        self.exit_raise(Raise::State(next), cycles);
         self.ended = true;
     }
 
@@ -703,7 +795,7 @@ impl<'o> Emitter<'o> {
             ; mov DWORD [r14 + at], u32::from(exception).cast_signed()
             ; mov DWORD [r14 + back], ret.cast_signed()
         );
-        self.out.exit_raise(Raise::Exception(ret), cycles);
+        self.exit_raise(Raise::Exception(ret), cycles);
     }
 
     // ---- conditions ----

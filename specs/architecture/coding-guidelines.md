@@ -177,6 +177,10 @@ Tests and coverage: see [testing](testing.md).
     `Bus::drive`, their two sets fixed arrays on the stack; the test is `deliveries_allocate_nothing` in
     `crates/sim/tests/unit/allocations.rs`, and the core's runs across changes of its clock input
     `runs_across_changes_of_the_core_s_clock_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/clock_input.rs`.
+  - the agenda (`sim`, `sim-engine`, `sim-model-cortex-m`): wake-ups, slot sets, `Edges::change`, and runs an access
+    ended early, their cold copies compiled; the tests are `wake_ups_slot_moves_and_edges_changes_allocate_nothing` in
+    `crates/sim/tests/unit/agenda.rs` and `wake_ups_and_runs_ended_early_allocate_nothing` in
+    `crates/sim-model-cortex-m/tests/unit/agenda.rs`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 

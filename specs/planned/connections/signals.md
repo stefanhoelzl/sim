@@ -390,7 +390,7 @@ The human's, 2026-12-13, the note's former choices as recommended, each with its
   core's edges, not a value it samples. On a new clock its first cycle is the clock's first edge at or after the
   boundary: each `Budget` keeps one anchored clock.
 - `TestMachine::reset(clock: Freq)`, `TestMachine: CortexMChip`, and the input in `CpuOnly`: no second accessor on
-  every test machine. `edges_before` goes to feature 5: it has no user here.
+  every test machine. `edges_before` stays design: it has no user in this milestone.
 
 The human's, 2026-12-13, the narrowed scope ([concept](concept.md#decisions)) and the earlier answers that still hold:
 - A signal is a value that changes at instants, the one event a change; no waveforms, edge lists, revisions, `take`,

@@ -43,7 +43,7 @@ use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, Transfer};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
-use sim::{AccessForm, AccessTable, Direction, SLOW_FAULT, Translate};
+use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
 use crate::Core;
 use crate::arena;
@@ -125,14 +125,20 @@ pub(crate) struct Context {
     pub(crate) fault: Fault,
     /// The word of the boundary an exit after a store that wrote into translated code leaves.
     pub(crate) word: u32,
+    /// Whether an access that faulted ended the core's run ([`Bus::take_end`]): the engine then ends the run at the
+    /// fault's exit. `execute` clears it at each entry.
+    pub(crate) ended: bool,
     /// The address of the exit of a change of code of the instruction of the access being made, 0 where it has none,
     /// which an access that may change translated code writes before its call (`patched-exit`).
     pub(crate) exit: usize,
     /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
     pub(crate) code_write: *mut u8,
     pub(crate) code_run: usize,
-    /// The indirect table, after every other word, so that those of the access site lie at 8-bit displacements.
+    /// The indirect table, after every word of the access site, so that those lie at 8-bit displacements.
     pub(crate) table: [Entry; TABLE],
+    /// What a run leaves where an access ended it inside a block ([`sim::Resume`]): after the table, which keeps its
+    /// offset, since only a cold path reaches it.
+    pub(crate) resume: sim::Resume,
 }
 
 impl Context {
@@ -222,6 +228,8 @@ impl CodeStack {
                 access: AccessKind::Read,
             });
             (&raw mut (*context).word).write(0);
+            (&raw mut (*context).ended).write(false);
+            (&raw mut (*context).resume).write(sim::Resume::default());
             // A `let`, so that the block ends in a statement both semicolon lints accept.
             (&raw mut (*context).exit).write(0);
             (&raw mut (*context).code_write).write(core::ptr::null_mut());
@@ -274,6 +282,7 @@ pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
 pub(crate) const RSP: i32 = offset(offset_of!(Context, rsp));
 pub(crate) const STATE: i32 = offset(offset_of!(Context, state));
 pub(crate) const WORD: i32 = offset(offset_of!(Context, word));
+pub(crate) const RESUME: i32 = offset(offset_of!(Context, resume));
 pub(crate) const EXIT: i32 = offset(offset_of!(Context, exit));
 pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
 
@@ -558,10 +567,7 @@ fn split_read<C: Chip>(
     let Space { code, bus } = space;
     let mut changed = 0;
     let done = transfers.read(|t| code::read((&mut *code, &mut *bus), t, || at, &mut changed));
-    if changed != 0 {
-        patch_exit(context);
-    }
-    ended(context, done, (Direction::Read, then, address))
+    ended(context, done, (Direction::Read, then, address), changed)
 }
 
 /// The store at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
@@ -583,20 +589,27 @@ fn split_write<C: Chip>(
     let mut changed = 0;
     let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, &mut changed);
     let done = transfers.write(value, write).map(|()| 0);
-    if changed != 0 {
-        patch_exit(context);
-    }
-    ended(context, done, (Direction::Write, then, address))
+    ended(context, done, (Direction::Write, then, address), changed)
 }
 
-/// The result of a split access in `direction` at `address` that ended as `done`, then the core's fault `then`: the
-/// value read, 0, or the fault bit.
+/// The result of a split access in `direction` at `address` that ended as `done`, then the core's fault `then`, its
+/// transfers' flags `flags` ([`code::CHANGED`], [`code::ENDED`]): the value read or 0, with [`SLOW_ENDED`] where a
+/// transfer ended the core's run, or the fault bit, the context's `ended` set where one did. Where a transfer changed
+/// translated code, its instruction's exit is patched, unless one ended the run: the instruction then leaves by the
+/// end, and the next run's key check flushes the code.
 fn ended(
     context: &mut Context,
     done: Result<u32, Fault>,
     (direction, then, address): (Direction, Option<FaultKind>, u32),
+    flags: u8,
 ) -> u64 {
+    let end = flags & code::ENDED != 0;
+    if flags == code::CHANGED {
+        patch_exit(context);
+    }
+    context.ended |= end;
     match (done, then) {
+        (Ok(value), None) if end => u64::from(value) | SLOW_ENDED,
         (Ok(value), None) => u64::from(value),
         (Ok(_), Some(kind)) => failed(context, fault(direction, kind, address)),
         (Err(fault), _) => failed(context, fault),
@@ -694,7 +707,11 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     };
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    match space.bus.read(transfer, || instant(context, budget, word)) {
+    let shared = &*context;
+    match space
+        .bus
+        .read(transfer, move || instant(shared, budget, word))
+    {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
         Err(BusFault { .. }) => {
@@ -716,33 +733,43 @@ fn read_changed<C: Chip>(
     (change, transfer): (Change, Transfer),
     value: u32,
 ) -> u64 {
+    let ends = Bus::<C>::ENDS_RUNS && change.ends_run();
     if code.touched(change, transfer.addr(), bus) {
         code.changed();
-        patch_exit(context);
+        // An access that also ended the run leaves by the end: the next run's key check flushes the code.
+        if !ends {
+            patch_exit(context);
+        }
     }
-    u64::from(value)
+    if ends {
+        u64::from(value) | SLOW_ENDED
+    } else {
+        u64::from(value)
+    }
 }
 
-/// What an access whose transfer faulted does before its fault, by the chip `C`: nothing on a chip without
-/// connections, whose access that faults stores nothing; the test of the reactions' stores ([`reacted`]) on a chip with
-/// connections. Picked by the compiler.
+/// What an access whose transfer faulted does before its fault, by the chip `C`: nothing on a chip without connections
+/// and models, whose access that faults stores nothing and ends no run; else the test of the stores of its reactions
+/// and wake-ups and the end ([`reacted`]). Picked by the compiler.
 struct Faults<C>(PhantomData<C>);
 
 impl<C: Chip> Faults<C> {
-    const REACTED: fn(&mut Context, Space<'_, C>) = if C::CONNECTIONS.is_empty() {
-        unchanged::<C>
-    } else {
-        reacted::<C>
-    };
+    const REACTED: fn(&mut Context, Space<'_, C>) =
+        if C::CONNECTIONS.is_empty() && C::MODELS.is_empty() {
+            unchanged::<C>
+        } else {
+            reacted::<C>
+        };
 }
 
 /// Nothing: the access that faulted stored nothing.
 #[inline]
 const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
 
-/// The end of [`read`] or [`write`] whose transfer faulted on a chip with connections: where the reactions of the
-/// access stored into translated code, by the bus's record, a change of the code and its instruction's exit patched
-/// ([`patch_exit`]). Out of the access's path: only a chip with connections reaches it.
+/// The end of [`read`] or [`write()`] whose transfer faulted on a chip with connections or models: where the reactions or
+/// the wake-ups of the access stored into translated code, by the bus's record, a change of the code and its
+/// instruction's exit patched ([`patch_exit`]); the context's `ended` set from the bus's end flag ([`Bus::take_end`]).
+/// Out of the access's path: only a chip with connections or models reaches it.
 #[cold]
 #[inline(never)]
 fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
@@ -750,6 +777,7 @@ fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
         code.changed();
         patch_exit(context);
     }
+    context.ended |= bus.take_end();
 }
 
 /// The load of [`read`] that the core's alignment doesn't answer with one transfer, split or refused, from the start:
@@ -804,14 +832,20 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     };
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    let at = || edge((context.end, &context.clock), budget, word);
+    let shared = &*context;
+    let at = move || edge((shared.end, &shared.clock), budget, word);
     match space.bus.write(transfer, value, at) {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
             // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
             // takes them anew from `entry`.
+            if Bus::<C>::ENDS_RUNS && change.ends_run() {
+                // SAFETY: the caller's contract, which is `wiped_ended`'s.
+                return unsafe { wiped_ended::<I, C>(entry, address, word, value, budget) };
+            }
             // SAFETY: the caller's contract, which is `wiped`'s.
             unsafe { wiped::<I, C>(entry, address, word, value, budget) }
         }
+        Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,
         Ok(_) => 0,
         Err(BusFault { .. }) => {
             (Faults::<C>::REACTED)(context, space);
@@ -841,6 +875,27 @@ unsafe extern "C" fn wiped<I: Translate, C: Chip>(
     patch_exit(context);
     // Opaque, so that the compiler doesn't fold the constant into `write`, which keeps the call a tail call there.
     core::hint::black_box(0)
+}
+
+/// The end of [`write()`] where a target accepted the store inside its translated range and the store ended the core's
+/// run: a change of the code, and no patch, since the instruction leaves by the end ([`SLOW_ENDED`]), after which the
+/// next run's key check flushes the code. As [`wiped`], with the helper's arguments.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn wiped_ended<I: Translate, C: Chip>(
+    entry: *mut Context,
+    _: u32,
+    _: u64,
+    _: u32,
+    _: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (_, space) = unsafe { entered::<I, C>(entry) };
+    space.code.changed();
+    core::hint::black_box(SLOW_ENDED)
 }
 
 /// The store of [`write()`] off its path, split or refused, from the start, through the core's write: out of the aligned
@@ -936,6 +991,7 @@ fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64
 pub(crate) struct Chipset {
     pub(crate) access: AccessTable,
     pub(crate) reads_change: bool,
+    pub(crate) ends_runs: bool,
     pub(crate) map: Map,
     pub(crate) routines: Option<Routines>,
     refresh: unsafe fn(*mut Context, &mut Map),
@@ -981,6 +1037,7 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
         .map(|routines| Chipset {
             access: helpers::<I, C>(),
             reads_change: Bus::<C>::READS_CHANGE,
+            ends_runs: Bus::<C>::ENDS_RUNS,
             map,
             routines,
             refresh: refresh::<I, C>,
@@ -1175,7 +1232,7 @@ mod tests {
     fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
         assert_eq!((table, table % 16), (256, 0));
-        assert_eq!(size_of::<Context>(), 65_792);
+        assert_eq!(size_of::<Context>(), 65_872);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

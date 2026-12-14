@@ -190,7 +190,13 @@ pub trait Fetch {
 /// translated code (`patched-exit`); the engine enters no boundary of that version after the patch, since the change
 /// takes a fresh key of the code, whose flush forgets the version first. [`Translate::state_mut`] returns the same state
 /// at every call, with no side effect, and only the engine calls it: for the run's state pointer, which it takes as
-/// [`BlockOut::STATE`] at each entry.
+/// [`BlockOut::STATE`] at each entry. [`Translate::translate_copy`] keeps the same rules: the copy's exits are
+/// [`BlockOut::exit_ended`], its accesses' ends lead to its own entries ([`EndTo::Label`]), and it writes an entry
+/// ([`BlockOut::entry`]) after each access, in the order of the block's accesses of the instruction. The engine enters a
+/// copy, at [`ExitReason::Resume`], at the entry after the access that ended the run, with the stage open at that
+/// access's depth and its words as the block's end path saved them ([`Resume`]), the access's value in eax, every flag
+/// and ITSTATE in the state, and the budget as the block left it; the entry puts the stage and eax back, and the code
+/// after it is the instruction's code after that access.
 #[expect(
     unsafe_code,
     reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
@@ -263,6 +269,22 @@ pub unsafe trait Translate {
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
+    /// Writes into `out` the cold copy of the instruction at `at`, whose key's word is that of a block that starts
+    /// there, inside a block, `within` its cycles before it and its max: the instruction again, its exits ending
+    /// the run ([`BlockOut::exit_ended`]), and an entry after each of its accesses ([`BlockOut::entry`]), where the
+    /// engine enters it after an access that ended the run ([`ExitReason::Resume`]). Where one of its later accesses
+    /// ends the run too, it goes on in the copy.
+    ///
+    /// # Errors
+    /// As [`Translate::translate`].
+    fn translate_copy(
+        &self,
+        code: &mut dyn Fetch,
+        at: BlockKey,
+        within: (u32, BlockCycles),
+        out: &mut BlockOut,
+    ) -> Result<(), Fault>;
+
     /// Completes the state where a run left after a store that changed translated code, from the `word` the ISA gave
     /// [`BlockOut::changed_exit`]. The engine sets the pc, and the registers of the map are in the state already.
     fn stopped(&mut self, word: u32);
@@ -304,6 +326,13 @@ pub enum ExitReason {
     /// An instruction changed the core's state without an exception, at the next pc: the engine asks
     /// [`Translate::execution`] where the core goes on.
     State,
+    /// An access ended the run: the run left at the next instruction, the boundary's word in the context, from which
+    /// [`Translate::stopped`] completes the state; the engine ends the run.
+    Ended,
+    /// An access ended the run inside a block: the run left after it, the access's value, the stage, and where the
+    /// instruction goes on in the context ([`Resume`]); the engine enters the instruction's cold copy there, which it
+    /// compiles at its first use ([`Translate::translate_copy`]), and the copy ends the run.
+    Resume,
 }
 
 /// A word that names no [`ExitReason`].
@@ -324,6 +353,8 @@ impl TryFrom<u32> for ExitReason {
             Self::Partial,
             Self::CodeChanged,
             Self::State,
+            Self::Ended,
+            Self::Resume,
         ]
         .into_iter()
         .find(|&reason| reason as u32 == word)
@@ -343,6 +374,96 @@ pub enum Raise {
     /// The instruction before the address changed the core's state without an exception, which the ISA wrote into the
     /// state: the engine asks [`Translate::execution`] where the core goes on.
     State(u32),
+}
+
+/// Where an access leads its end of the run ([`BlockOut::end_at`], [`Layout::ends_runs`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndTo {
+    /// Out of the block, to the engine, which enters the cold copy of the access's instruction after the same access:
+    /// the instruction's key `word` there, the access its `access`-th ([`ExitReason::Resume`]).
+    Copy {
+        /// The key's word of a block that starts at the instruction.
+        word: u32,
+        /// The access's number among the instruction's, from 0.
+        access: u8,
+    },
+    /// To the label: the place after the same access in the cold copy being written.
+    Label(DynamicLabel),
+}
+
+/// What a run leaves in the context where an access ended it inside a block ([`ExitReason::Resume`]).
+///
+/// The pc is the instruction's: the engine finds the instruction's cold copy by it and the site, and the copy's entry
+/// puts the value and the stage back ([`BlockOut::entry`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resume {
+    /// The access's value, a load's.
+    pub value: u32,
+    /// The site of the access ([`Resume::site_of`]): one word, which the block's path writes by one store.
+    pub site: u64,
+    /// The stage open at the access, [`BlockOut::STAGE`] bytes.
+    pub stage: [u64; 8],
+}
+
+impl Resume {
+    /// The site of the `access`-th access of the instruction whose key's word is `word`, inside a block of `max` with
+    /// `cycles` before it: the word's 9 bits, the access's 8, and the 23 bits of each count.
+    #[must_use]
+    pub const fn site_of(word: u32, access: u8, cycles: BlockCycles, max: BlockCycles) -> u64 {
+        (word & 0x1FF) as u64
+            | (access as u64) << 9
+            | (cycles.get() as u64) << 17
+            | (max.get() as u64) << 40
+    }
+
+    /// The key's word of a block that starts at the instruction.
+    #[must_use]
+    pub const fn word(&self) -> u32 {
+        (self.site & 0x1FF) as u32
+    }
+
+    /// The access's number among the instruction's, from 0.
+    #[must_use]
+    pub const fn access(&self) -> usize {
+        (self.site >> 9 & 0xFF) as usize
+    }
+
+    /// The block's cycles before the instruction.
+    #[must_use]
+    pub const fn cycles(&self) -> u32 {
+        (self.site >> 17 & 0x7F_FFFF) as u32
+    }
+
+    /// The block's max, to which the budget the copy goes on with is relative.
+    #[must_use]
+    pub const fn max(&self) -> u32 {
+        (self.site >> 40 & 0x7F_FFFF) as u32
+    }
+}
+
+/// The offsets of [`Resume`]'s fields.
+const RESUME_VALUE: usize = core::mem::offset_of!(Resume, value);
+const RESUME_SITE: usize = core::mem::offset_of!(Resume, site);
+const RESUME_STAGE: usize = core::mem::offset_of!(Resume, stage);
+
+/// The offset of a field of [`Resume`], which is a hundred bytes.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "a field of Resume lies at fewer than a hundred bytes"
+)]
+const fn offset(field: usize) -> i32 {
+    field as i32
+}
+
+/// Where the cold copy of an instruction whose access ended the run leaves ([`BlockOut::exit_ended`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EndAt {
+    /// The address: the next instruction's, or a branch's target known at translation.
+    Pc(u32),
+    /// The address in the register: a branch's target known at run time, such as a loaded pc.
+    Reg(HostReg),
 }
 
 /// Where a faulting access stops the run: the instruction's address and the block's cycles before it.
@@ -434,8 +555,13 @@ pub struct Layout {
     /// Whether a load may change translated code too: a target of the chip that backs bytes has a range with a read callback
     /// ([`Bus::READS_CHANGE`](crate::memory::Bus::READS_CHANGE)). A load then passes its exit as a store does.
     pub reads_change: bool,
+    /// Whether an access may end the core's run ([`Bus::ENDS_RUNS`](crate::memory::Bus::ENDS_RUNS)): then the
+    /// helpers' result has the bits [`SLOW_ENDED`] where it did, which lead into the cold copy of its instruction.
+    pub ends_runs: bool,
     /// The offset of the `u32` boundary's word an exit after such a store leaves.
     pub word: i32,
+    /// The offset of the [`Resume`] an access that ended the run inside a block leaves ([`ExitReason::Resume`]).
+    pub resume: i32,
     /// The host registers of the map that a call doesn't keep, which an access saves.
     pub saved: Vec<MapReg>,
     /// The chip's memories, the plain ranges of 64 KiB or more that the code tests itself, in the order it tests them:
@@ -523,6 +649,12 @@ impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 
 /// The bit of an access's result that says the access faulted; the value is in the low 32 bits.
 pub const SLOW_FAULT: u64 = 1 << 32;
+
+/// The bits of an access's result that say the access ended the core's run; the value is in the low 32 bits.
+///
+/// They are the fault's bit and the one above it, so that the slow path's one test of the fault's bit takes both, and
+/// its cold path tells them apart ([`Layout::ends_runs`]).
+pub const SLOW_ENDED: u64 = SLOW_FAULT | 1 << 33;
 
 /// Whether an access reads or writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -650,8 +782,14 @@ enum Cold {
     Unchained(ColdLabel, u32, DynamicLabel),
     /// A miss of the indirect table, the pc in eax.
     Miss(ColdLabel),
-    /// A fault of an access, which drops its label's depth before its exit.
-    Fault(ColdLabel, FaultExit),
+    /// A fault of an access, which drops its label's depth before its exit; where an access may end the run, first the
+    /// test of the end's bit, whose path leads to the third label with the value in eax, or back to the second, after
+    /// the access, where its instruction has no copy.
+    Fault(ColdLabel, FaultExit, Option<Ending>),
+    /// The block's one tail of the exits after an access that ended the run, at depth 0, the pc in the context.
+    ResumeTail(DynamicLabel),
+    /// The entry of the cold copy after an access at the depth, the label's: where the engine enters it.
+    Entry(Depth, DynamicLabel),
     /// A change of translated code: the exit to the pc after the cycles, the boundary's word in the context, after it
     /// drops its label's depth; written after a jump to the boundary at the third label, which never runs.
     Changed(ColdLabel, Changed, DynamicLabel),
@@ -719,6 +857,21 @@ pub struct BlockOut {
     depth: Depth,
     /// Per memory of the map, the write limits per width of the code written next ([`BlockOut::write_limit`]).
     write_limits: Vec<[u32; 3]>,
+    /// Where the next access leads where it ended the run ([`BlockOut::end_at`]).
+    ended: Option<EndTo>,
+    /// The offsets of the entries of a cold copy, in the order of its accesses ([`BlockOut::entries`]).
+    entries: Vec<u32>,
+    /// The block's tail of the exits after an access that ended the run, once one needs it.
+    tail: Option<DynamicLabel>,
+}
+
+/// Where the path of an access that ended the run leads ([`Layout::ends_runs`]).
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    /// Back after the access, where its instruction has no copy: an exception's frame.
+    Back(DynamicLabel),
+    /// As the access's [`EndTo`] says.
+    To(EndTo),
 }
 
 /// `dynasm!` for x86-64 into `$asm`.
@@ -756,6 +909,9 @@ impl BlockOut {
             max: BlockCycles::MAX,
             boundaries: Vec::with_capacity(LABELS),
             depth: Depth(0),
+            ended: None,
+            entries: Vec::with_capacity(LOCALS),
+            tail: None,
         }
     }
 
@@ -766,6 +922,9 @@ impl BlockOut {
         self.boundaries.clear();
         self.max = BlockCycles::MAX;
         self.depth = Depth(0);
+        self.ended = None;
+        self.entries.clear();
+        self.tail = None;
         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
         // ones, in that order; the fourth drain succeeds at the latest.
         while self.asm.drain().is_err() {}
@@ -775,6 +934,13 @@ impl BlockOut {
     #[must_use]
     pub const fn reads_change(&self) -> bool {
         self.layout.reads_change
+    }
+
+    /// Whether an access may end the core's run, as the layout says ([`Layout::ends_runs`]): every instruction with an
+    /// access then has a cold copy, which the access's end leads into.
+    #[must_use]
+    pub const fn ends_runs(&self) -> bool {
+        self.layout.ends_runs
     }
 
     /// The chip's memories, in the order the code tests them ([`Layout::map`]).
@@ -1057,6 +1223,26 @@ impl BlockOut {
         });
     }
 
+    /// The exit of the cold copy of an instruction whose access ended the run ([`Layout::ends_runs`]), after `cycles`
+    /// of the block, to the pc `at` names, `word` the boundary's, from which [`Translate::stopped`] completes the state:
+    /// the run ends there ([`ExitReason::Ended`]). Clobbers rax, rcx, and the host flags.
+    pub fn exit_ended(&mut self, at: EndAt, cycles: u32, word: u32) {
+        self.at_base(|out| {
+            let at_word = out.layout.word;
+            x64!(out.asm ; mov DWORD [rsp + at_word], word.cast_signed());
+            out.give_back(cycles);
+            match at {
+                EndAt::Pc(pc) => out.leave_at(pc, ExitReason::Ended),
+                EndAt::Reg(target) => {
+                    out.move_to_eax(target);
+                    let pc = out.layout.pc;
+                    x64!(out.asm ; mov DWORD [rsp + pc], eax);
+                    out.leave(ExitReason::Ended);
+                }
+            }
+        });
+    }
+
     /// The call of the ISA's rare path ([`Translate::rare`]) with the state in rdi and `kind` in esi: the map's registers
     /// a call doesn't keep saved around it, the stack aligned to 16. The helper reaches only the state: the code stores
     /// there what it reads of the map's registers first and loads what it writes of them after. Clobbers rax, rcx, rdx,
@@ -1138,12 +1324,35 @@ impl BlockOut {
         self.call(form, fault);
     }
 
+    /// Where the next access ([`BlockOut::read`], [`BlockOut::write`], [`BlockOut::access_then`]) leads where it ended
+    /// the run ([`Layout::ends_runs`]): to `ended`, the place after the same access in the cold copy of its instruction,
+    /// with the value in eax; none, where its instruction has no copy, back after the access. Only that access takes it.
+    pub const fn end_at(&mut self, ended: Option<EndTo>) {
+        self.ended = ended;
+    }
+
+    /// The entry of the cold copy being written after its access at the code written next, which goes on at `resume`:
+    /// written after the copy's code, at depth 0, where the engine enters it, it opens the depth of the access, puts the
+    /// stage and the value back that the block's end path saved ([`Resume`]), and jumps to `resume`. Its offset is the
+    /// next of [`BlockOut::entries`].
+    pub fn entry(&mut self, resume: DynamicLabel) {
+        self.cold.push(Cold::Entry(self.depth, resume));
+    }
+
+    /// The offsets of the entries of the cold copy written last, in the order of its accesses.
+    #[must_use]
+    pub fn entries(&self) -> &[u32] {
+        &self.entries
+    }
+
     /// The call of the engine's access of `form` with the address in eax, a store's value in ecx, the budget in r8, the
     /// context's base in rdi, the stack pointer plus the depth and the call's pushes, and the access word in rdx as 64
     /// bits: the block's max less its cycles before `fault`'s instruction, so that the cycle at which the instruction
     /// starts is the cycle at which the budget is 0, less the budget, less the word. The map's registers a call doesn't
-    /// keep are saved around it, the stack aligned to 16.
+    /// keep are saved around it, the stack aligned to 16. Where an access may end the run, the result's end leads to
+    /// `ended`, else back after the access.
     fn call(&mut self, form: AccessForm, fault: FaultExit) {
+        let ended = self.ended.take();
         let word = self.less_than_max(fault.cycles);
         let saved = self.layout.saved.len();
         let pad = self.push_saved();
@@ -1169,7 +1378,17 @@ impl BlockOut {
         self.pop_saved(pad);
         let label = self.cold_label();
         x64!(self.asm ; bt rax, 32 ; jc =>label.label);
-        self.cold.push(Cold::Fault(label, fault));
+        let end = self.layout.ends_runs.then(|| {
+            ended.map_or_else(
+                || {
+                    let back = self.asm.new_dynamic_label();
+                    x64!(self.asm ; =>back);
+                    Ending::Back(back)
+                },
+                Ending::To,
+            )
+        });
+        self.cold.push(Cold::Fault(label, fault, end));
     }
 
     /// `saved` registers as a count of pushes.
@@ -1205,6 +1424,86 @@ impl BlockOut {
         self.cold
             .push(Cold::Changed(label, Changed { pc, cycles, word }, boundary));
         label.label
+    }
+
+    /// The path of an access at `exit`'s instruction that ended the run, the value in eax: where `ended` names the copy
+    /// being written, a jump there; where it names the copy of the block's instruction, the value, the stage, and where
+    /// the copy goes on saved ([`Resume`]), then the exit to the engine, which enters the copy
+    /// ([`ExitReason::Resume`]); where none, back after the access.
+    fn end_path(&mut self, exit: FaultExit, ending: Ending) {
+        match ending {
+            Ending::Back(back) => x64!(self.asm ; mov eax, eax ; jmp =>back),
+            Ending::To(EndTo::Label(to)) => x64!(self.asm ; mov eax, eax ; jmp =>to),
+            Ending::To(EndTo::Copy { word, access }) => {
+                let base = self.context_at(self.layout.resume);
+                let at = |field: usize| base + offset(field);
+                let site = Resume::site_of(word, access, BlockCycles::new(exit.cycles), self.max);
+                let (value, held) = (at(RESUME_VALUE), at(RESUME_SITE));
+                x64!(self.asm
+                    ; mov DWORD [rsp + value], eax
+                    ; mov rcx, QWORD site.cast_signed()
+                    ; mov [rsp + held], rcx
+                );
+                for k in 0..self.stage_words() {
+                    let (word, saved) = (8 * k, at(RESUME_STAGE) + 8 * k);
+                    x64!(self.asm ; mov rcx, [rsp + word] ; mov [rsp + saved], rcx);
+                }
+                let tail = self.resume_tail();
+                self.at_base(|out| {
+                    let pc = out.layout.pc;
+                    x64!(out.asm ; mov DWORD [rsp + pc], exit.pc.cast_signed() ; jmp =>tail);
+                });
+            }
+        }
+    }
+
+    /// The block's tail of the exits after an access that ended the run, written once after its cold paths.
+    fn resume_tail(&mut self) -> DynamicLabel {
+        if let Some(tail) = self.tail {
+            return tail;
+        }
+        let tail = self.asm.new_dynamic_label();
+        self.tail = Some(tail);
+        self.cold.push(Cold::ResumeTail(tail));
+        tail
+    }
+
+    /// The words of the stage open at the code written next: none at depth 0.
+    fn stage_words(&self) -> i32 {
+        (self.depth.0 / 8).min(Self::STAGE / 8)
+    }
+
+    /// Writes the entry of a copy after an access at `depth`, which goes on at `resume`: its offset in the copy's code
+    /// kept ([`BlockOut::entries`]); written at depth 0, the stage and the value put back.
+    fn write_entry(&mut self, depth: Depth, resume: DynamicLabel) {
+        self.entries.push(self.offset());
+        self.depth = Depth(0);
+        if depth.0 != 0 {
+            self.move_stack(-depth.0);
+        }
+        let at = |out: &Self, field: usize| out.context_at(out.layout.resume) + offset(field);
+        for k in 0..self.stage_words() {
+            let (word, saved) = (8 * k, at(self, RESUME_STAGE) + 8 * k);
+            x64!(self.asm ; mov rcx, [rsp + saved] ; mov [rsp + word], rcx);
+        }
+        let value = at(self, RESUME_VALUE);
+        x64!(self.asm ; mov eax, DWORD [rsp + value] ; jmp =>resume);
+    }
+
+    /// Writes the fault's path of an access at `label`: where it may end the run, first the test of the end's bit and
+    /// its path ([`BlockOut::end_path`]); then the exit at `exit`, its depth dropped.
+    fn write_fault(&mut self, label: ColdLabel, exit: FaultExit, end: Option<Ending>) {
+        self.bind_cold(label);
+        if let Some(ending) = end {
+            let fault = self.asm.new_dynamic_label();
+            x64!(self.asm ; bt rax, 33 ; jnc =>fault);
+            self.end_path(exit, ending);
+            x64!(self.asm ; =>fault);
+        }
+        self.at_base(|out| {
+            out.give_back(exit.cycles);
+            out.leave_at(exit.pc, ExitReason::Fault);
+        });
     }
 
     /// Writes the cold path `cold` at its label's depth: an exit's at depth 0, a fault's after it drops its depth.
@@ -1244,12 +1543,11 @@ impl BlockOut {
                 x64!(self.asm ; mov DWORD [rsp + pc], eax);
                 self.leave(ExitReason::Miss);
             }
-            Cold::Fault(label, exit) => {
-                self.bind_cold(label);
-                self.at_base(|out| {
-                    out.give_back(exit.cycles);
-                    out.leave_at(exit.pc, ExitReason::Fault);
-                });
+            Cold::Fault(label, exit, end) => self.write_fault(label, exit, end),
+            Cold::Entry(depth, resume) => self.write_entry(depth, resume),
+            Cold::ResumeTail(tail) => {
+                x64!(self.asm ; =>tail);
+                self.leave(ExitReason::Resume);
             }
             Cold::Changed(label, exit, boundary) => {
                 // Never runs: the displacement of this jump to the boundary, just before the exit, names the boundary to
@@ -1272,10 +1570,14 @@ impl BlockOut {
     /// # Errors
     /// The assembler's error of a label that doesn't resolve; [`BlockOut::clear`] then makes the block ready.
     pub fn finish(&mut self) -> Result<impl ExactSizeIterator<Item = u8> + '_, DynasmError> {
-        for k in 0..self.cold.len() {
-            self.write_cold(self.cold[k]);
+        // A path may add the block's tail, written after it.
+        let mut k = 0;
+        while let Some(&cold) = self.cold.get(k) {
+            self.write_cold(cold);
+            k += 1;
         }
         self.cold.clear();
+        self.tail = None;
         self.depth = Depth(0);
         self.asm.drain().map(Bytes)
     }
@@ -1337,7 +1639,9 @@ mod tests {
             rare: 0xA000,
             changed_exit: 24,
             reads_change: false,
+            ends_runs: false,
             word: 28,
+            resume: 32,
             saved: vec![map(HostReg::Rsi)],
             map: Vec::new(),
             routines: None,
@@ -1616,10 +1920,12 @@ mod tests {
             ExitReason::Partial,
             ExitReason::CodeChanged,
             ExitReason::State,
+            ExitReason::Ended,
+            ExitReason::Resume,
         ] {
             assert_eq!(ExitReason::try_from(reason as u32), Ok(reason));
         }
-        assert_eq!(ExitReason::try_from(8), Err(InvalidExitReason(8)));
+        assert_eq!(ExitReason::try_from(10), Err(InvalidExitReason(10)));
     }
 
     /// The map holds no scratch register, neither rsp nor the context's and the state's registers.

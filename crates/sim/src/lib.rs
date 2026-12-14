@@ -24,7 +24,7 @@ pub use budget::{Budget, CoreState, Progress};
 pub use exec::__private;
 pub use exec::{
     AccessForm, AccessKind, AccessTable, Align, Alignment, Assembler, BlockCycles, BlockKey,
-    BlockOut, Boundary, ColdLabel, Direction, Execution, ExitReason, Fault, FaultExit, FaultKind,
-    Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Raise, RoutineSlots, SLOW_FAULT,
-    Stage, Transfers, Translate,
+    BlockOut, Boundary, ColdLabel, Direction, EndAt, EndTo, Execution, ExitReason, Fault,
+    FaultExit, FaultKind, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Raise,
+    Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Transfers, Translate,
 };

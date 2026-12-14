@@ -99,7 +99,8 @@ interface, which the backlog's `A-debug-interface` builds. Until then:
   run as `Running`, `Stopped` ends it at once. So a core asleep after `WFI` stays asleep across runs until an exception
   wakes it [DDI0553 rB.z §B2.1 p.63], which the milestone's later features give.
 - **The run.** `run` enters with the budget's cycles and counts its own from 0: `Progress.cycles` is the cycles the
-  code spent. A run that ends `Running` spent the budget and the rest of its last instruction; one that ends `Stopped`
+  code spent. A run that ends `Running` spent the budget and the rest of its last instruction, or, where an access ended it
+  early, the cycles through that access's instruction (connections feature 5, 2026-12-13); one that ends `Stopped`
   spent what it ran. The context keeps the run's start instant and the clock, and an access's instant is
   `clock.after(start, cycles before its instruction)`, the multiplication of today's `edge` (native.rs:444-449) from
   the run's start. An entry inside a block (`resumed`, `partial`) or at a stop's boundary counts from the same start,
