@@ -49,7 +49,7 @@ other features.
 | 4 | ([note](signals.md)) Signals and the wiring: the value types `Level`, `Pulses`, and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's input and reaction with its target's `View`, the changes of one instant in breadth-first waves, each committed before its reactions, the sample before an instant, the connections as const data of the `Chip`, type-checked, with no allocation, host code's changes at the current instant, the core as a model whose clock is an input in the chip's state; tested on toy models; `edges_before` stays design, with no user in this milestone (the human, 2026-12-13) | 3 | done ([report](signals-report.md)) |
 | 5 | ([note](agenda.md)) The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | done ([report](agenda-report.md)) |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
-| 7 | The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
+| 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -168,6 +168,7 @@ use is built).
   API drafts of the timed filters, the run loop, the models' slots, and the bus; [agenda-report.md](agenda-report.md):
   its measured costs, a reaction against a slot update among them, with its study
   [spikes/agenda-costs.rs](spikes/agenda-costs.rs)
+- [bench-models.md](bench-models.md): feature 7's design note, the bench models of `sigbench` in sim
 - [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md) and [spikes/agenda-end-bit/](spikes/agenda-end-bit/): feature
   5's spike, the end bit of an access and its exit
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
