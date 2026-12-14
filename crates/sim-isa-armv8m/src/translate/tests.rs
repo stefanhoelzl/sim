@@ -248,7 +248,9 @@ fn layout() -> Layout {
         rare: BASE + 0xA000,
         changed_exit: 32,
         reads_change: false,
+        ends_runs: false,
         word: 36,
+        resume: 40,
         saved: vec![
             MapReg::RSI,
             MapReg::RDI,

@@ -192,32 +192,123 @@ impl<C: CortexMChip> CortexM<C> {
         }
     }
 
-    /// Runs the core until `t`: returns the instant it reached, the edge of its cycle count at or after `t` (the
-    /// overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A sleeping core
-    /// spends the time and stays asleep. The core runs on the clock its clock input holds when the run starts; on
-    /// another clock than its last run's, its first cycle starts at that clock's first edge at or after the run's
-    /// start. A change made during a run reaches the core at its next run.
+    /// Runs the core and the chip's models until `t`: returns the instant it reached, the edge of its cycle count at or
+    /// after `t` (the overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A
+    /// sleeping core spends the time and stays asleep.
+    ///
+    /// Every model of the chip due at or before the core's now wakes, at its instant, before the core's instructions at
+    /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first instruction
+    /// that starts at or after the head not included, and again. So a model's event at an instant is visible to the
+    /// core's accesses at it: an access whose callback finds a model due at or before its instant wakes it first. An
+    /// access whose callback moves a wake-up before the run's end, or changes an input of the core, ends the run at the
+    /// boundary after its instruction, the loaded pc for one that loads the pc, and the core runs on from there. A run is
+    /// on the clock the core's clock input holds when it starts; on another clock than the last run's, its first cycle is
+    /// that clock's first edge at or after the run's start, so a clock changed during a run switches the core at the
+    /// boundary after the access that changed it. When it returns, every model due at or before the core's now has
+    /// woken.
+    ///
+    /// ```
+    /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};
+    /// use sim::signal::Input;
+    /// use sim::time::{Clock, Freq, Instant, SimDuration};
+    /// use sim_engine::Translator;
+    /// use sim_model_bench::memory::Flash;
+    /// use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
+    ///
+    /// /// A one-shot timer: a write of its first word arms it that many picoseconds later; its second word counts firings.
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// struct OneShot;
+    ///
+    /// impl MemoryView for OneShot {
+    ///     const SIZE: u32 = 8;
+    ///     const BACKED: u32 = 8;
+    ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: false, write: true }];
+    ///
+    ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+    ///         Err(BusFault::new())
+    ///     }
+    ///
+    ///     fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
+    ///         view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// struct Board {
+    ///     flash: Flash<20>,
+    ///     timer: OneShot,
+    ///     clock: Input<Clock>,
+    /// }
+    ///
+    /// impl Chip for Board {
+    ///     type State = Self;
+    ///     const TARGETS: &'static [Target<Self>] = &[
+    ///         Target {
+    ///             base: 0,
+    ///             shape: Shape::of::<Flash<20>>(),
+    ///             read: |b, view, access| sim::memory::read(&mut b.flash, view, access),
+    ///             write: |b, view, access, value| sim::memory::write(&mut b.flash, view, access, value),
+    ///         },
+    ///         Target {
+    ///             base: 0x4000_0000,
+    ///             shape: Shape::of::<OneShot>(),
+    ///             read: |b, view, access| sim::memory::read(&mut b.timer, view, access),
+    ///             write: |b, view, access, value| sim::memory::write(&mut b.timer, view, access, value),
+    ///         },
+    ///     ];
+    ///     // The wake-up: one more firing in the second word.
+    ///     const MODELS: &'static [Model<Self>] = &[Model {
+    ///         target: Some(0x4000_0000),
+    ///         wake: |_, view, _| {
+    ///             let fired = view.load(4, Width::W32).unwrap_or(0);
+    ///             let _ = view.store(4, Width::W32, fired + 1);
+    ///         },
+    ///     }];
+    /// }
+    ///
+    /// impl CortexMChip for Board {
+    ///     const CLOCK: fn(&Self) -> &Input<Clock> = |b| &b.clock;
+    /// }
+    ///
+    /// // The vector table, then at 8: movs r0, #100; ldr r1, [pc, #4]; str r0, [r1]; b .; the timer's address.
+    /// let mut flash: Vec<u8> = [0x400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
+    /// flash.extend([0x2064_u16, 0x4901, 0x6008, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()));
+    /// flash.extend(0x4000_0000_u32.to_le_bytes());
+    /// let clock = Input::new(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0)));
+    /// let mut bus = Bus::<Board>::new(Board { flash: Flash, timer: OneShot, clock });
+    /// bus.view_mut(0).ok_or("the flash has a view")?.copy_from_slice(&flash);
+    /// let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: true }, bus, Translator::new()?);
+    /// // The store arms the timer 100 ps after it; the core loops on, and the timer fires once, at its instant.
+    /// core.run_until(Instant::from_ps(1_000_000));
+    /// assert_eq!((core.bus().fetch(0x4000_0004, Width::W32), core.bus().head()), (Ok(1), None));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn run_until(&mut self, t: Instant) -> Instant {
         if self.stop.is_some() {
             return t;
         }
-        let clock = (C::CLOCK)(self.core.bus().state()).value();
-        if clock != self.clock {
-            self.switch(clock);
-        }
-        let done = CycleAt::new((self.cycles - self.start).get());
-        let budget = Budget {
-            clock: self.segment.renumbered(done),
-            cycles: self.segment.first_at_or_after(t) - done,
-        };
-        let progress = self.translator.run(&mut self.core, budget);
-        self.cycles = self.cycles + progress.cycles;
-        match progress.core {
-            CoreState::Running => self.now(),
-            CoreState::Stopped { stop: reason, pc } => {
+        loop {
+            let now = self.now();
+            let end = self.core.wake(now, t);
+            if now >= t {
+                return now;
+            }
+            let clock = (C::CLOCK)(self.core.bus().state()).value();
+            if clock != self.clock {
+                self.switch(clock);
+            }
+            let done = CycleAt::new((self.cycles - self.start).get());
+            let budget = Budget {
+                clock: self.segment.renumbered(done),
+                cycles: self.segment.first_at_or_after(end) - done,
+            };
+            let progress = self.translator.run(&mut self.core, budget);
+            self.cycles = self.cycles + progress.cycles;
+            if let CoreState::Stopped { stop: reason, pc } = progress.core {
                 let at = self.now();
                 self.stop = Some(Stop { reason, pc, at });
-                t
+                return t;
             }
         }
     }

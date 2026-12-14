@@ -1,0 +1,28 @@
+error[E0080]: evaluation panicked: a model's target is the base of a target
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::MODELS` failed here
+  |
+ ::: src/memory.rs
+  |
+  |                 assert!(index.is_some(), "a model's target is the base of a target");
+  |                 -------------------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Lone>::new`
+  --> tests/compile/fail/model_of_no_target.rs:19:13
+   |
+19 |     let _ = Bus::<Lone>::new(Ram);
+   |             ^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let models = All::<C>::MODELS;
+  |                  ^^^^^^^^^^^^^^^^

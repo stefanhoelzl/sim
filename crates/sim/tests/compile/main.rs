@@ -16,7 +16,9 @@
 /// fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable. A connection
 /// (`connection*`, `too_many_connections`) of an output and an input of two value types doesn't compile, nor, once a bus
 /// reads the chip, does a list whose `FROM` or `TO` is no target's base, whose producers are out of order or one with no
-/// target comes after one with a target, or of more than `MAX_CONNECTIONS` connections.
+/// target comes after one with a target, or of more than `MAX_CONNECTIONS` connections. Nor does a chip's list of
+/// models (`model*`, `too_many_models`) whose target is no target's base, with two models of one target, or of more
+/// than `MAX_TARGETS` models (specs/planned/connections/agenda.md, Decisions 3).
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();

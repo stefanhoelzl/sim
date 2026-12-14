@@ -149,10 +149,18 @@ impl Code {
             .any(|&id| self.ranges[usize::from(id)].overlaps(addresses))
     }
 
-    /// Whether the reactions of an access to `bus` that faulted stored into translated code, by the record `bus` holds.
-    /// Only for a chip with connections; on every other, an access that faults stores nothing.
+    /// Whether the reactions or the wake-ups of an access to `bus` that faulted stored into translated code, by the
+    /// record `bus` holds. Only for a chip with connections or models; on every other, an access that faults stores
+    /// nothing. On a chip with models and no connections, whose accesses don't empty the record ([`Bus::changed`]), the
+    /// record may be an earlier operation's: at worst a change of the code that wasn't needed, at a fault.
     pub(crate) fn faulted<C: Chip>(&self, bus: &Bus<C>) -> bool {
-        !C::CONNECTIONS.is_empty() && self.stored(bus.changed())
+        !(C::CONNECTIONS.is_empty() && C::MODELS.is_empty()) && self.stored(bus.changed())
+    }
+
+    /// Whether the wake-ups of `bus`'s models stored into translated code, by the record [`Bus::wake`] left. Only for a
+    /// chip with models; on every other, nothing wakes.
+    pub(crate) fn woke<C: Chip>(&self, bus: &Bus<C>) -> bool {
+        !C::MODELS.is_empty() && self.stored(bus.changed())
     }
 
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.
@@ -212,9 +220,40 @@ impl Code {
     }
 }
 
+/// The flag of [`write`] and [`read`] that says the access changed translated code.
+pub(crate) const CHANGED: u8 = 1;
+
+/// The flag of [`write`] and [`read`] that says the access ended the core's run: by its answer's end
+/// ([`Change::ends_run`](sim::memory::Change::ends_run)), or, where it faulted, by the bus's end flag
+/// ([`Bus::take_end`]).
+pub(crate) const ENDED: u8 = 2;
+
+/// The flags of an access's `answer` to `bus` at `addr`: [`CHANGED`] where it touched translated code, [`ENDED`] where it
+/// ended the core's run.
+#[inline]
+fn flags<C: Chip>(
+    (code, bus): (&mut Code, &mut Bus<C>),
+    answer: Result<Option<Change>, ()>,
+    addr: u32,
+) -> u8 {
+    let (touched, ended) = match answer {
+        Ok(Some(change)) => (
+            code.touched(change, addr, bus),
+            Bus::<C>::ENDS_RUNS && change.ends_run(),
+        ),
+        Ok(None) => (false, false),
+        Err(()) => (code.faulted(bus), Bus::<C>::ENDS_RUNS && bus.take_end()),
+    };
+    if touched {
+        code.changed();
+    }
+    (u8::from(touched) * CHANGED) | (u8::from(ended) * ENDED)
+}
+
 /// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the translated
-/// ranges; where it changed translated bytes, a change of the code, which sets `changed`, from which the access patches
-/// its instruction's exit. Where it faulted, the reactions' stores are tested ([`Code::faulted`]).
+/// ranges; where it changed translated bytes, a change of the code, which sets [`CHANGED`] in `changed`, from which the
+/// access patches its instruction's exit. Where it faulted, the reactions' stores are tested ([`Code::faulted`]).
+/// Where it ended the core's run, it sets [`ENDED`].
 ///
 /// Generic over the chip alone, so that each branch is one chip's, whatever form of an access calls it
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -229,15 +268,8 @@ pub(crate) fn write<C: Chip>(
     changed: &mut u8,
 ) -> Result<(), BusFault> {
     let answer = bus.write(transfer, value, at);
-    let touched = match answer {
-        Ok(Some(change)) => code.touched(change, transfer.addr(), bus),
-        Ok(None) => false,
-        Err(_) => code.faulted(bus),
-    };
-    if touched {
-        code.changed();
-        *changed = 1;
-    }
+    let of = answer.map_err(|BusFault { .. }| ());
+    *changed |= flags((code, bus), of, transfer.addr());
     answer.map(|_| ())
 }
 
@@ -254,15 +286,10 @@ pub(crate) fn read<C: Chip>(
     changed: &mut u8,
 ) -> Result<u32, BusFault> {
     let answer = bus.read(transfer, at);
-    let touched = match answer {
-        Ok((_, Some(change))) => code.touched(change, transfer.addr(), bus),
-        Ok((_, None)) => false,
-        Err(_) => code.faulted(bus),
-    };
-    if touched {
-        code.changed();
-        *changed = 1;
-    }
+    let of = answer
+        .map(|(_, change)| change)
+        .map_err(|BusFault { .. }| ());
+    *changed |= flags((code, bus), of, transfer.addr());
     answer.map(|(value, _)| value)
 }
 

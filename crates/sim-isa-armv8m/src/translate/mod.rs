@@ -177,6 +177,22 @@ thread_local! {
     };
 }
 
+/// Notes the start of the next instruction of the block `x` writes, or, with none, the start of a block ([`STARTS`]):
+/// the tests' seam, a function of its own so that `Armv8m::write_block` is the same function in every build, whose
+/// coverage the test binaries count together; nothing outside the tests.
+#[cfg(test)]
+fn started(x: Option<&Emitter<'_>>) {
+    STARTS.with_borrow_mut(|starts| match x {
+        Some(x) => starts.push(x.out.offset() as usize),
+        None => starts.clear(),
+    });
+}
+
+/// Nothing outside the tests (`started` in them).
+#[cfg(not(test))]
+#[inline]
+const fn started(_: Option<&Emitter<'_>>) {}
+
 /// EPSR.T in a key word: bit 8, above ITSTATE.
 pub(crate) const T_BIT: u32 = 1 << 8;
 
@@ -285,6 +301,16 @@ enum Plan {
     Emit(u32, Emit),
     /// A resolution of its UNPREDICTABLE case other than to execute it, or the raise of an UNDEFINED encoding.
     Resolved(Resolution),
+}
+
+impl Plan {
+    /// The word and the function of the code it writes, or its resolution.
+    const fn emitted(self) -> Result<(u32, Emit), Resolution> {
+        match self {
+            Self::Emit(word, emit) => Ok((word, emit)),
+            Self::Resolved(resolution) => Err(resolution),
+        }
+    }
 }
 
 /// One instruction of a block, as formation finds it, with the flags it writes that a later one reads (the
@@ -438,20 +464,27 @@ impl Armv8m {
         }
         let mut items = Items::new();
         let next = self.form(code, entry, &mut items)?;
+        if let Form::Copy(cycles, max) = form {
+            x.begin_stepping(max.get());
+            write_copy(&mut x, items.first(), |item| Site {
+                live: Flags::ALL,
+                ..item.site(cycles, &site)
+            });
+            x.into_out();
+            return Ok(());
+        }
         match form {
             Form::Block => liveness(&mut items),
-            Form::Stepping => items.iter_mut().for_each(|item| item.live = Flags::ALL),
+            _ => items.iter_mut().for_each(|item| item.live = Flags::ALL),
         }
         form.begin(&mut x, entry.pc, max(&items, &site));
         let mut cycles = 0_u32;
-        #[cfg(test)]
-        STARTS.with_borrow_mut(ArrayVec::clear);
+        started(None);
         for item in &items {
             if form == Form::Stepping {
                 x.step(item.pc, cycles, T_BIT | u32::from(item.itstate.bits()));
             }
-            #[cfg(test)]
-            STARTS.with_borrow_mut(|starts| starts.push(x.out.offset() as usize));
+            started(Some(&x));
             write(&mut x, item, &item.site(cycles, &site));
             cycles = cycles.saturating_add(item.cost);
         }
@@ -590,6 +623,9 @@ enum Form {
     Block,
     /// Its stepping version: the whole state and the check of the deadline at each boundary, no check at its start.
     Stepping,
+    /// The cold copy of its first instruction, inside a block of the max with the cycles before it
+    /// ([`Translate::translate_copy`]).
+    Copy(u32, BlockCycles),
 }
 
 impl Form {
@@ -597,7 +633,7 @@ impl Form {
     fn begin(self, x: &mut Emitter<'_>, pc: u32, max: u32) {
         match self {
             Self::Block => x.begin_block(pc, max),
-            Self::Stepping => x.begin_stepping(max),
+            Self::Stepping | Self::Copy(..) => x.begin_stepping(max),
         }
     }
 }
@@ -660,12 +696,31 @@ fn write_exception(
     }
 }
 
+/// Writes the cold copy of the block's first instruction `first` at its site `site`, every flag live after it.
+///
+/// # Panics
+/// Where the block has no instruction, or its first one has no code of its own, which the plan resolves: a bug of sim,
+/// since the formation of a block that translates has an instruction, and only an instruction with an access has a
+/// copy (`copy-of-an-access`).
+fn write_copy(x: &mut Emitter<'_>, first: Option<&Item>, site: impl FnOnce(&Item) -> Site) {
+    #[expect(
+        clippy::expect_used,
+        reason = "invariant-not-enforced: copy-of-an-access (agenda.md): the engine compiles a copy only after an \
+                  access of the instruction, which the plan writes; a block that translates has an instruction"
+    )]
+    let (item, (word, emit)) = first
+        .map(|item| (item, item.plan.emitted()))
+        .and_then(|(item, plan)| plan.ok().map(|plan| (item, plan)))
+        .expect("the copy's instruction has an access");
+    x.copy(word, emit, &item.effects, &site(item));
+}
+
 /// Writes `item` at `site`.
 fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
     x.keep = item.keep();
-    match item.plan {
-        Plan::Emit(word, emit) => x.instruction(word, emit, &item.effects, site),
-        Plan::Resolved(resolution) => x.resolved(resolution, site),
+    match item.plan.emitted() {
+        Ok((word, emit)) => x.instruction(word, emit, &item.effects, site),
+        Err(resolution) => x.resolved(resolution, site),
     }
 }
 
@@ -688,7 +743,12 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // a jump lands there or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the
 // block's exit, 5 bytes or longer, follows the last one (the invariant `no-jump-into-a-patch`). At a stepping version's
 // boundary, `Emitter::step` leaves every flag and ITSTATE in the state, no scratch register holds a value, and no stage
-// is open, since a stage opens and closes inside one instruction.
+// is open, since a stage opens and closes inside one instruction. A cold copy (`translate_copy`, `Emitter::copy`) is
+// the instruction's code again, from the same emitter: its accesses' ends lead to its own entries, each written by
+// `BlockOut::entry` at the depth of the access before it, so the stage the engine enters with is the one that access
+// had open; the access stored every flag and ITSTATE in the state before it, which the copy reads there (`Flags::ALL`
+// live); the entry's eax is the access's value, as the access's own return leaves it; and every exit of the copy is
+// `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`).
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -802,6 +862,17 @@ unsafe impl Translate for Armv8m {
         out: &mut BlockOut,
     ) -> Result<(), Fault> {
         self.write_block(code, entry, Form::Stepping, out)
+    }
+
+    /// The instruction at `at` again, every flag kept, its accesses' entries after them, its exits ending the run.
+    fn translate_copy(
+        &self,
+        code: &mut dyn Fetch,
+        at: BlockKey,
+        (cycles, max): (u32, BlockCycles),
+        out: &mut BlockOut,
+    ) -> Result<(), Fault> {
+        self.write_block(code, at, Form::Copy(cycles, max), out)
     }
 
     fn stopped(&mut self, word: u32) {

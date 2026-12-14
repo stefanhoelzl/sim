@@ -9,7 +9,9 @@
 //!   └── exit reason ◄── entry stub ──► block ──► chained blocks ──► exit stub
 //! ```
 //!
-//! A run enters the generated code from Rust and returns at a stop, a fault, or an exit only Rust can take:
+//! A run enters the generated code from Rust and returns at a stop, a fault, an access that ended the run early (the
+//! cold copy of its instruction leaves at the boundary after it, [`sim::ExitReason::Ended`]), or an exit only Rust can
+//! take:
 //! a direct exit or a raise at its first use, which Rust patches to its target, an indirect exit the table misses, which
 //! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust runs on in the block's stepping
 //! version, compiled there and chained to by a patch of the partial exit's NOP: the version leaves at the instruction
@@ -80,6 +82,7 @@ mod arena;
 mod boundaries;
 mod cache;
 mod code;
+mod copies;
 mod map;
 mod native;
 mod routine;
@@ -92,8 +95,8 @@ use sim::Fault;
 use sim::memory::{Bus, Chip, Code as BusCode};
 use sim::time::CycleCount;
 use sim::{
-    BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Progress, RoutineSlots,
-    Translate,
+    BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Progress,
+    RoutineSlots, Translate,
 };
 
 use __private::Stats;
@@ -101,6 +104,7 @@ use arena::Arena;
 use boundaries::Boundaries;
 use cache::TranslationCache;
 use code::{Code, CodeKey, Fetching};
+use copies::{Copies, CopyKey};
 use map::Map;
 use native::{Chipset, CodeStack, Entry};
 use stubs::Stubs;
@@ -138,6 +142,24 @@ impl<I: Translate, C: Chip> Core<I, Bus<C>> {
     /// Leaves the stop the core is in, as a debugger does ([`Translate::resume`]): it runs on from `return_address`.
     pub fn resume(&mut self, return_address: u32) {
         self.isa.resume(return_address);
+    }
+
+    /// Wakes the models of the core's chip due at or before `through` ([`Bus::wake`]) and sets the end of its next run
+    /// to the earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a wake-up
+    /// stored into code the core translated, the core takes a fresh key, as a store of its own does; it keeps what it
+    /// translated otherwise.
+    pub fn wake(
+        &mut self,
+        through: sim::time::Instant,
+        t: sim::time::Instant,
+    ) -> sim::time::Instant {
+        self.bus.wake(through);
+        if self.code.woke(&self.bus) {
+            self.code.changed();
+        }
+        let end = self.bus.head().map_or(t, |head| head.min(t));
+        self.bus.end_run_at(end);
+        end
     }
 }
 
@@ -389,7 +411,9 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     }
 
     /// Runs `core` from its pc with `budget`: until its cycles are spent, at the first instruction boundary at or after
-    /// them, the core then running, also where it sleeps, which spends them; or until the core stops, as its ISA answers
+    /// them, the core then running, also where it sleeps, which spends them; until an access ends the run early, at the
+    /// boundary after its instruction, the exception's entry where the instruction faulted, the core running
+    /// ([`Bus::ENDS_RUNS`](sim::memory::Bus::ENDS_RUNS)); or until the core stops, as its ISA answers
     /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle, the
     /// budget's clock's edge of the cycles the run spent before it. A core that holds another key of its code than the
     /// cache flushes the cache first.
@@ -423,6 +447,9 @@ struct Engine<I: Translate> {
     cache: TranslationCache,
     /// The boundaries of the stepping versions, where a run that starts inside a block enters.
     boundaries: Boundaries,
+    /// The cold copies compiled so far, by their instruction's key, its block's cycles before it, and its max: the
+    /// offsets of their entries, one after each access.
+    copies: Copies,
     stats: Stats,
     /// The access of each form the code calls, the helpers of the translator's chip type, and its map.
     chipset: Chipset,
@@ -445,7 +472,7 @@ impl<I: Translate> Engine<I> {
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
             .and_then(|made| tables(bytes).map(|tables| (made, tables)))
-            .map(|((arena, stack), (cache, boundaries))| Self {
+            .map(|((arena, stack), (cache, boundaries, copies))| Self {
                 limits: Limits::new(chipset.map.len()),
                 stack,
                 code: None,
@@ -454,6 +481,7 @@ impl<I: Translate> Engine<I> {
                 out: None,
                 cache,
                 boundaries,
+                copies,
                 stats: Stats::default(),
                 chipset,
                 refreshed: None,
@@ -499,7 +527,9 @@ impl<I: Translate> Engine<I> {
             rare: native::rare::<I>(),
             changed_exit: native::EXIT,
             reads_change: self.chipset.reads_change,
+            ends_runs: self.chipset.ends_runs,
             word: native::WORD,
+            resume: native::RESUME,
             saved: isa
                 .save_map()
                 .iter()
@@ -520,6 +550,7 @@ impl<I: Translate> Engine<I> {
         self.arena.reset();
         self.cache.clear();
         self.boundaries.clear();
+        self.copies.clear();
         let miss = miss(&self.arena);
         self.stack.context_mut().empty_table(miss);
         self.stats.flushes += 1;
@@ -671,19 +702,23 @@ impl<I: Translate> Engine<I> {
         match form {
             Form::Block => isa.translate(&mut fetch, key, out),
             Form::Stepping => isa.translate_stepping(&mut fetch, key, out),
+            Form::Copy(cycles, max) => isa.translate_copy(&mut fetch, key, (cycles, max), out),
         }
     }
 
     /// Places the code written into `out`, after a flush if it or its boundaries don't fit; its offset in the arena.
     fn place(&mut self, out: &mut BlockOut) -> usize {
-        let boundaries = out.boundaries().len();
+        let (boundaries, entries) = (out.boundaries().len(), out.entries().len());
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
                       it, by the ISA's emitter or by the block's exits)"
         )]
         let bytes = out.finish().expect("the block's labels resolve");
-        if !self.arena.fits(bytes.len()) || !self.boundaries.fits(boundaries) {
+        if !self.arena.fits(bytes.len())
+            || !self.boundaries.fits(boundaries)
+            || !self.copies.fits(entries)
+        {
             self.flush();
         }
         #[expect(
@@ -761,13 +796,21 @@ impl<I: Translate> Engine<I> {
     /// Runs the code `at` from Rust until it returns; why it returned. An exit after a store that changed translated code
     /// leaves the state as at the boundary of the word in the context.
     fn execute(&mut self, core: &mut Core<I, dyn BusCode>, at: At) -> ExitReason {
-        let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
         let key = core.code.key();
+        let start = if at.resumed {
+            // A copy goes on with the budget its block left with, inside the same run: its end stays.
+            self.stack.context().budget
+        } else {
+            let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
+            let context = self.stack.context_mut();
+            context.budget = start - i64::from(at.charged);
+            // The run's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
+            // (specs/planned/memory-access/instant.md, "Why the cycle is right"), counted from the run's start.
+            context.end = CycleCount::new(self.spend.spent() + start.unsigned_abs());
+            start
+        };
         let context = self.stack.context_mut();
-        context.budget = start - i64::from(at.charged);
-        // The run's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
-        // (specs/planned/memory-access/instant.md, "Why the cycle is right"), counted from the run's start.
-        context.end = CycleCount::new(self.spend.spent() + start.unsigned_abs());
+        context.ended = false;
         // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
         // the ISA and the chip type of the engine's access, without its type; the state's from the same pointer, first.
         (context.state, context.space) = native::pointers(core);
@@ -785,11 +828,11 @@ impl<I: Translate> Engine<I> {
         )]
         let reason = ExitReason::try_from(self.stack.context().reason)
             .expect("the exit wrote an exit reason");
-        if reason == ExitReason::CodeChanged {
+        if matches!(reason, ExitReason::CodeChanged | ExitReason::Ended) {
             core.isa.stopped(self.stack.context().word);
         }
-        self.spend
-            .charge(start.abs_diff(self.stack.context().budget));
+        // A copy's exit gives back the cycles its block's exit had charged past its instruction: less than none.
+        self.spend.charge(start - self.stack.context().budget);
         core.isa.set_pc(self.stack.context().pc);
         reason
     }
@@ -810,6 +853,7 @@ impl<I: Translate> Engine<I> {
             }
             ExitReason::Unchained => self.chain(core, out),
             ExitReason::Partial => self.stepped(core, out),
+            ExitReason::Resume => self.resume(core, out),
             ExitReason::Miss => self.fill(core, out, self.stack.context().pc),
             reason => self.ended(&mut core.isa, reason),
         }
@@ -817,17 +861,26 @@ impl<I: Translate> Engine<I> {
 
     /// How the run goes on after an exit for `reason` that needs no block: a fault and a changed
     /// state as the ISA says, after it writes the fault; the end of the run, its budget spent, at a
-    /// stepping version's boundary; `None` for a lookup and for a change of translated code, after which the run goes
-    /// on, to the key check, while there is time.
+    /// stepping version's boundary; the end of the run where an access ended it, at the boundary after its instruction,
+    /// or at the exception's entry where an access that faulted ended it, the core running unless the ISA says it
+    /// stopped; `None` for a lookup and for a change of translated code, after which the run goes on, to the key
+    /// check, while there is time.
     fn ended(&mut self, isa: &mut I, reason: ExitReason) -> Option<End<I>> {
         match reason {
-            ExitReason::Fault => isa.fault(self.stack.context().fault),
+            ExitReason::Fault => {
+                isa.fault(self.stack.context().fault);
+                if self.stack.context().ended {
+                    return self.settled(isa).or(Some(CoreState::Running));
+                }
+            }
+            ExitReason::Ended => return self.settled(isa).or(Some(CoreState::Running)),
             ExitReason::State => {}
             ExitReason::Step => return Some(CoreState::Running),
             ExitReason::Lookup
             | ExitReason::Unchained
             | ExitReason::Miss
             | ExitReason::Partial
+            | ExitReason::Resume
             | ExitReason::CodeChanged => return None,
         }
         self.settled(isa)
@@ -863,6 +916,56 @@ impl<I: Translate> Engine<I> {
         })
     }
 
+    /// After an access that ended the run inside a block ([`ExitReason::Resume`]): enters the cold copy of its
+    /// instruction after the same access, compiled at its first use, with the budget the block left with; the copy ends
+    /// the run. Where the copy's fetch faults, the ISA writes the fault, as a block's.
+    #[cold]
+    #[inline(never)]
+    fn resume(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
+        let context = self.stack.context();
+        let (pc, resume) = (context.pc, context.resume);
+        let key = (pc, resume.word(), resume.cycles(), resume.max());
+        let entry = match self.copies.get(key) {
+            Some(entries) => entries.get(resume.access()).copied(),
+            None => match self.copy(core, out, key) {
+                Ok(entries) => entries.get(resume.access()).copied(),
+                Err(fault) => return self.faulted(&mut core.isa, fault),
+            },
+        };
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: copy-has-the-access (a copy has an entry after each access of its \
+                      instruction, which the block's numbers alike)"
+        )]
+        let after = entry.expect("the copy has an entry after the access");
+        let stub = self
+            .stubs
+            .map_or(core::ptr::null(), |stubs| self.arena.at(stubs.entry));
+        let at = self.arena.base() + after as usize;
+        let reason = self.execute(core, At::resumed(stub, at));
+        self.exited(core, out, reason)
+    }
+
+    /// Compiles the cold copy of the instruction `key` names, the pc and the key word of its instruction, its block's
+    /// cycles before it and its max: the offsets in the arena of its entries, kept. No allocation: the table's room is
+    /// reserved ([`Copies`]).
+    fn copy(
+        &mut self,
+        core: &mut Core<I, dyn BusCode>,
+        out: &mut BlockOut,
+        key: CopyKey,
+    ) -> Result<&[u32], Fault> {
+        let (pc, word, cycles, max) = key;
+        let form = Form::Copy(cycles, BlockCycles::new(max));
+        let start = self.compile(core, out, BlockKey { pc, word }, form)? - self.arena.base();
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "an arena's offsets are below 2 GiB (`Arena::new`)"
+        )]
+        let entries = out.entries().iter().map(|&k| (start + k as usize) as u32);
+        Ok(self.copies.insert(key, entries))
+    }
+
     /// Fills the table's entry of `pc` with the block of the state.
     fn fill(
         &mut self,
@@ -883,10 +986,14 @@ impl<I: Translate> Engine<I> {
     }
 }
 
-/// The translation cache of an arena of `bytes`, and the table of the boundaries of its stepping versions.
-fn tables(bytes: usize) -> io::Result<(TranslationCache, Boundaries)> {
+/// The translation cache of an arena of `bytes`, the table of the boundaries of its stepping versions, and that of its
+/// cold copies.
+fn tables(bytes: usize) -> io::Result<(TranslationCache, Boundaries, Copies)> {
     TranslationCache::with_capacity(bytes / arena::ALIGN)
         .and_then(|cache| Boundaries::with_capacity(bytes).map(|boundaries| (cache, boundaries)))
+        .and_then(|(cache, boundaries)| {
+            Copies::with_capacity(bytes).map(|copies| (cache, boundaries, copies))
+        })
 }
 
 /// What the engine writes of a block: the block, or its stepping version.
@@ -896,6 +1003,9 @@ enum Form {
     Block,
     /// Its stepping version, through [`Translate::translate_stepping`].
     Stepping,
+    /// The cold copy of the instruction at the key, inside a block, its cycles before it and its max, through
+    /// [`Translate::translate_copy`].
+    Copy(u32, BlockCycles),
 }
 
 /// The host address of the miss stub of the stubs at the start of `arena`, where an empty entry of the indirect table
@@ -913,6 +1023,9 @@ struct At {
     code: usize,
     /// The cycles of the code already taken off its budget.
     charged: u32,
+    /// Whether it is a cold copy entered where its block left after an access that ended the run, the budget as the
+    /// block left it.
+    resumed: bool,
 }
 
 impl At {
@@ -922,6 +1035,18 @@ impl At {
             stub,
             code,
             charged,
+            resumed: false,
+        }
+    }
+
+    /// The cold copy's entry at the host address `code`, entered through the stub `stub` with the budget its block left
+    /// with.
+    const fn resumed(stub: *const u8, code: usize) -> Self {
+        Self {
+            stub,
+            code,
+            charged: 0,
+            resumed: true,
         }
     }
 }
@@ -1015,9 +1140,9 @@ impl Spend {
         self.budget - self.spent
     }
 
-    /// Adds `cycles` to those spent.
-    const fn charge(&mut self, cycles: u64) {
-        self.spent = self.spent.saturating_add(cycles);
+    /// Adds `cycles` to those spent, fewer than none where a copy gives back what its block charged.
+    const fn charge(&mut self, cycles: i64) {
+        self.spent = self.spent.saturating_add_signed(cycles);
     }
 
     /// Spends the rest of the budget: a sleeping core's.

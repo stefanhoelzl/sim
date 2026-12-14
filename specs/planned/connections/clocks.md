@@ -66,8 +66,8 @@ signal, model, or bench block.
 - **The edges before `t`**, strictly, those whose instants lie before `t`, are what a sample at `t` sees:
   `edges_before(t)`. The concept's sample is a waveform's, so feature 4 adds `edges_before` with the clock form, its
   user, under this rule and into this note's arithmetic test, its text agreed in feature 4's note; this feature has no
-  user of it. It moved to feature 5 (the human, 2026-12-13), as feature 4 has none either
-  ([signals.md](signals.md#the-line-to-feature-5)).
+  user of it. It stays design (the human, 2026-12-13): no feature of this milestone has a user of it
+  ([agenda.md](agenda.md#decisions), 9).
 - **A divided clock** keeps its source's grid: its edge `m` is its source's edge `phase + m × k`, the same exact
   fraction, so a divider started at any edge stays on the source's phase (`FAILED_APPROACHES.md`, "A clock mux over
   unanchored helper forms").

@@ -1,7 +1,8 @@
 //! The core's clock is an input in the chip's state (specs/planned/connections/signals.md, "The core's clock"): the
 //! core runs on the clock its input holds when a run starts; a clock changed between runs, by host code through
-//! `CortexM::drive`, or during a run, by a write callback through a connection, reaches the core at its next run,
-//! whose first cycle is the new clock's first edge at or after the run's start. A recording callback target sees each
+//! `CortexM::drive`, reaches the core at its next run, whose first cycle is the new clock's first edge at or after the
+//! run's start; one changed during a run, by a write callback through a connection, ends the run at the boundary after
+//! the write's instruction, and the core goes on there on the new clock (specs/planned/connections/agenda.md). A recording callback target sees each
 //! access at the edge of its instruction's first cycle on the clock it ran on, its exact value rounded up to a
 //! picosecond, from a `u128` reference of the test's own; so are the instants the runs reach and the core's cycles.
 
@@ -324,21 +325,28 @@ fn host_code_switches_the_core_s_clock_between_runs() {
     check_accesses(&core, &segments);
 }
 
-/// A write callback that sets a clock output into the core's input during a run, the first `STR` at cycle 4: the run
-/// ends on the old clock, at cycle 20, at 125 000 ps, and the next runs on the new, from its edge 6 at 125 000 ps.
+/// A write callback that sets a clock output into the core's input during a run, the first `STR` at cycle 4, 25 000 ps:
+/// the run ends at the boundary after it, cycle 6 at 37 500 ps, and the core goes on on the new clock from its first
+/// edge at or after it, its edge 2 at 41 667 ps, within the same `run_until`. The run to 125 000 ps reaches the first
+/// boundary at or after it on the slow segment: the `MOVS` at cycle 6, the `STRH` at 7, the `ADDS` at 9, and the next
+/// `LDR` at cycle 10, 48 MHz's edge 2 + 4 = 6, exactly 125 000 ps.
 #[test]
-fn a_clock_changed_during_a_run_reaches_the_core_at_its_next_run() {
+fn a_clock_changed_during_a_run_switches_the_core_at_the_boundary_after_its_store() {
     let mut core = core::<Switched>(FAST, 0);
     let fast = Segment::from(0, (FAST, 0), 0);
     let reached = core.run_until(Instant::from_ps(125_000));
-    assert_eq!((reached, core.cycles().get()), (edge_of(&[fast], 20), 20));
     assert_eq!(
         core.bus().state().clock.last().at,
         Instant::from_ps(25_000),
         "the STR at cycle 4"
     );
-    let slow = Segment::from(20, (SLOW, 0), reached.as_ps());
-    assert_eq!(slow.edge, 6);
+    let slow = Segment::from(6, (SLOW, 0), edge_of(&[fast], 6).as_ps());
+    assert_eq!(slow.edge, 2);
+    assert_eq!(
+        (reached, core.cycles().get()),
+        (Instant::from_ps(125_000), 10)
+    );
+    assert_eq!(reached, edge_of(&[fast, slow], 10));
     core.run_until(Instant::from_ps(1_000_000));
     check_accesses(&core, &[fast, slow]);
 }

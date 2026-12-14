@@ -133,12 +133,15 @@ The design of `SignalDecoder` is in [external-connections.md](external-connectio
   exit can't be reused (backlog `A-access-reports-change`). Every access of `membench-registers` runs a callback, so the
   2 % target rests on this check's cost. Feature 5 spikes the mechanism before its note, measures it on
   `membench-registers`, names the exit it reuses or adds, and the check compiles out for a chip with no slot.
-- **Order at one instant:** the core's access at instant t comes before the models due at t, which a sample before t
-  makes consistent: a model's change at t is seen from after t (`FAILED_APPROACHES.md`: a step visible at its own
-  instant made the run loop spin). A callback that reaches a model first brings the model up to the access's instant,
-  handling everything due before it: a run overshoots its end by its last instruction, and an `LDM` or `STM` makes
-  several accesses after a callback moved the head (`FAILED_APPROACHES.md`, "Catch-up from the due instant"). Feature 5
-  tests that no result changes with where runs split, at every boundary.
+- **Order at one instant:** the models due at instant t wake before the core's accesses at t, so a model event at t
+  is visible to an access at t, as `sigbench`'s rule asks. A run ends before the first instruction that starts at or
+  after the agenda's head, the due models wake, and the core runs on; before any callback at t, the bus wakes every
+  model due at or before t, which covers an `LDM`, `STM`, or split access whose earlier access moved the head (the
+  human, 2026-12-13, on feature 5's design read; until then the core's accesses at t came first, with a callback
+  bringing its own model up to the access's instant). The loop can't spin: a run starts only after every model due at
+  the core's now has woken, and a wake-up at t sets its model's next wake-up after t (`FAILED_APPROACHES.md`: a step
+  visible at its own instant made legacy's run loop spin, where the core's accesses at t came first). Feature 5 tests
+  that no result changes with where runs split, at every boundary.
 
 ## The core
 The core is a model like every other: a producer and a consumer of signals, with an agenda slot.

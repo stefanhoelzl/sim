@@ -46,8 +46,8 @@ other features.
 | 2 | ([note](sigbench-competitors.md)) The kernels as firmware on the competitors: bench models of their own on QEMU `-icount` and Renode, the checksums agreed, as memory-access's 6a did; nothing of sim | 1 | done ([report](sigbench-competitors-report.md)) |
 | 2b | `sigbench` cut to the internal kernels: K3 `serial` removed; K5 keeps its timer chain without the pin matrix; the mix's shares recomputed from the study's votes over the remaining patterns ([The kernels](#the-kernels)); the C model loses its UARTs, the matrix, and the edge list; K5's and the mix's expected lines regenerated; nothing of sim | 2 | done ([report](sigbench-competitors-report.md#feature-2b)) |
 | 3 | ([note](clocks.md)) Exact clocks in `sim::time`: a rational period, an anchor, dividers on a source's grid, each edge at its instant rounded up, every comparison between instants, and the time arithmetic every model uses; the core's clock on it, its time an edge count, and `Budget`'s clock numbered from the run's first cycle; the changes to `Budget`, `Clock`, `PeriodNotWhole`, and `CortexM::new` are public API (backlog `A-clock-definitions`) | exceptions | done ([report](clocks-report.md)) |
-| 4 | ([note](signals.md)) Signals and the wiring: the value types `Level`, `Pulses`, and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's input and reaction with its target's `View`, the changes of one instant in breadth-first waves, each committed before its reactions, the sample before an instant, the connections as const data of the `Chip`, type-checked, with no allocation, host code's changes at the current instant, the core as a model whose clock is an input in the chip's state; tested on toy models; `edges_before` goes to feature 5 | 3 | done ([report](signals-report.md)) |
-| 5 | The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (with `sim::time`'s `edges_before` where one needs it, moved from feature 4) (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | open |
+| 4 | ([note](signals.md)) Signals and the wiring: the value types `Level`, `Pulses`, and `Clock`, a producer's output set during one of its operations, the change delivered at its instant to each consumer's input and reaction with its target's `View`, the changes of one instant in breadth-first waves, each committed before its reactions, the sample before an instant, the connections as const data of the `Chip`, type-checked, with no allocation, host code's changes at the current instant, the core as a model whose clock is an input in the chip's state; tested on toy models; `edges_before` stays design, with no user in this milestone (the human, 2026-12-13) | 3 | done ([report](signals-report.md)) |
+| 5 | ([note](agenda.md)) The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | done ([report](agenda-report.md)) |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 7 | The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5 | open |
 
@@ -63,6 +63,13 @@ Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6;
 on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
 fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
 touch), then passed on the tip (310 s).
+
+Feature 5 (2026-12-13 to 12-14): the agenda and timed events; the spike missed 2 % on a chip with a slot (eager
+copies, the callback path), so the human chose lazy copies and a budget of 20 host instructions per callback: CoreMark
++1.67 %, membench at most +1.83 % on a chip with a slot, callbacks +13 to +18; the 59 benchmarks' generated code
+identical ([report](agenda-report.md)). Reactions measured cheaper than slot-only updates. Design read thirteen findings,
+four of the human's answers; diff read nine findings, fixed, and an exact assertion restored. `./x gate` passes on the
+clean tip (398 s), `./x memcheck` 896 tests.
 
 Feature 4 (2026-12-13): signals and the wiring; the 59 windows at most +0.06 % (generated code unchanged); a change
 costs about 52 host instructions per consumer unchanged and 130 changed on a toy chip ([report](signals-report.md)).
@@ -157,6 +164,12 @@ use is built).
 - [signals.md](signals.md): feature 4's design note, signals and the wiring; [signals-api.md](signals-api.md): its
   API drafts of `sim::signal`; [signals-wiring-api.md](signals-wiring-api.md): its API drafts of the wiring, the
   bus, and the core
+- [agenda.md](agenda.md): feature 5's design note, the agenda and timed events; [agenda-api.md](agenda-api.md): its
+  API drafts of the timed filters, the run loop, the models' slots, and the bus; [agenda-report.md](agenda-report.md):
+  its measured costs, a reaction against a slot update among them, with its study
+  [spikes/agenda-costs.rs](spikes/agenda-costs.rs)
+- [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md) and [spikes/agenda-end-bit/](spikes/agenda-end-bit/): feature
+  5's spike, the end bit of an access and its exit
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
   spike, the instant of a bus access on Renode
 

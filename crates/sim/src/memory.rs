@@ -101,15 +101,19 @@ use core::ops::Range;
 use crate::signal::{self, Input, Output, Value};
 use crate::time::Instant;
 
+mod agenda;
 mod index;
 mod packed;
 mod tree;
 mod view;
 #[cfg(test)]
+mod watched;
+#[cfg(test)]
 mod wired;
 
 pub use view::{CallbackRange, MemoryView, View, read, write};
 
+use agenda::{Agenda, due};
 use index::{ALL, Index};
 use packed::Packed;
 
@@ -194,6 +198,8 @@ impl TargetId {
 /// What an access changed of a target's bytes: the target, and whether the bus holds the record of
 /// the bytes, [`Bus::changed`], or the bytes are the transfer's. Only sim makes one.
 ///
+/// With it, whether the access ended the core's run ([`Change::ends_run`]).
+///
 /// ```
 /// use sim::memory::{BusFault, Change};
 ///
@@ -201,6 +207,9 @@ impl TargetId {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Change(Packed);
+
+/// The bit of a packed change that says the access ended the core's run, above the record's.
+const ENDS_RUN: usize = 2 * MAX_TARGETS;
 
 impl Change {
     /// The change of the target `id` by the transfer's bytes.
@@ -213,6 +222,11 @@ impl Change {
         Self(packed::ALL[MAX_TARGETS + id.0 as usize])
     }
 
+    /// The same change, by an access that ended the core's run.
+    const fn ending(self) -> Self {
+        Self(packed::ALL[self.0 as usize | ENDS_RUN])
+    }
+
     /// The target of the access.
     #[must_use]
     pub const fn target(self) -> TargetId {
@@ -220,15 +234,23 @@ impl Change {
     }
 
     /// Whether the bus holds the record of the bytes that changed, [`Bus::changed`]; else they are the transfer's; a
-    /// record may hold bytes of other targets, which a reaction stored.
+    /// record may hold bytes of other targets, which a reaction or a wake-up stored, and none where the access only
+    /// ended the run.
     #[must_use]
     pub const fn recorded(self) -> bool {
-        self.0 as usize >= MAX_TARGETS
+        self.0 as usize & MAX_TARGETS != 0
+    }
+
+    /// Whether the access ended the core's run ([`Bus::ENDS_RUNS`]): an operation of it moved a slot of the chip's
+    /// agenda before the run's end ([`Bus::end_run_at`]), or changed an input of the core.
+    #[must_use]
+    pub const fn ends_run(self) -> bool {
+        self.0 as usize & ENDS_RUN != 0
     }
 }
 
-// compile-time: the whole answer of a write is one u16, its None and Err in Packed's niches (1024, 1025), so that the
-// core's test of the answer folds into each leaf of the bus's tree (views.md, Decision 19).
+// compile-time: the whole answer of a write is one u16, its None and Err in Packed's niches (2048, 2049), so that the
+// core's test of the answer folds into each leaf of the bus's tree (views.md, Decision 19; agenda.md, "The spike").
 const _: () = assert!(size_of::<Result<Option<Change>, BusFault>>() == 2);
 
 /// The width of an access.
@@ -357,6 +379,95 @@ pub trait Chip: 'static {
     /// producers with no target first. A list out of that order, with a base that no target has, or of more than
     /// [`MAX_CONNECTIONS`] connections doesn't compile.
     const CONNECTIONS: &'static [Connection<Self>] = &[];
+    /// The chip's models that have a slot in its agenda, none by default. A model whose `target` no target has, two
+    /// models of one target, or more than [`MAX_TARGETS`] models don't compile.
+    const MODELS: &'static [Model<Self::State>] = &[];
+}
+
+/// A model of a chip with a slot in the chip's agenda: the instant of its next wake-up, which its operations set
+/// through the view they get ([`View::wake_at`]), and its wake-up at that instant.
+///
+/// The model merges its own timers into its one slot, and handles everything due when it wakes. Its callbacks, its
+/// reactions, and its wake-up get views that hold its slot: a callback of `target`, a reaction of a connection whose
+/// `TO` is `target`, and its wake-up, which gets the view of `target`'s bytes. The slot is empty when the wake-up
+/// starts and at [`Bus::new`]. A temporary crate interface, until the public API for building machines.
+///
+/// ```
+/// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
+/// use sim::time::{Instant, SimDuration};
+///
+/// /// A one-shot timer: a write of its first word arms it that many picoseconds later; its second word counts firings.
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct OneShot;
+///
+/// impl MemoryView for OneShot {
+///     const SIZE: u32 = 8;
+///     const BACKED: u32 = 8;
+///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: false, write: true }];
+///
+///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+///         Err(BusFault::new())
+///     }
+///
+///     fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
+///         view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
+///         Ok(())
+///     }
+/// }
+///
+/// /// The wake-up: one more firing in the second word.
+/// fn fire(_: &mut OneShot, view: &mut View<'_>, _: Instant) {
+///     let fired = view.load(4, Width::W32).unwrap_or(0);
+///     let _ = view.store(4, Width::W32, fired + 1);
+/// }
+///
+/// struct Board;
+///
+/// impl Chip for Board {
+///     type State = OneShot;
+///     const TARGETS: &'static [Target<OneShot>] = &[Target {
+///         base: 0x100,
+///         shape: Shape::of::<OneShot>(),
+///         read: sim::memory::read,
+///         write: sim::memory::write,
+///     }];
+///     const MODELS: &'static [Model<OneShot>] = &[Model { target: Some(0x100), wake: fire }];
+/// }
+///
+/// let mut bus = Bus::<Board>::new(OneShot);
+/// let (word, ps) = (Transfer::new(0x100, Width::W32).ok_or("aligned")?, Instant::from_ps);
+/// bus.write(word, 500, || ps(1_000))?;
+/// assert_eq!(bus.head(), Some(ps(1_500)));
+/// // A wake-up due at 1 500 ps runs once the instant is reached: before the accesses at 1 500 ps.
+/// bus.wake(ps(1_499));
+/// assert_eq!(bus.fetch(0x104, Width::W32), Ok(0));
+/// bus.wake(ps(1_500));
+/// assert_eq!((bus.fetch(0x104, Width::W32), bus.head(), bus.now()), (Ok(1), None, ps(1_500)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub struct Model<S> {
+    /// The base of the model's target in [`Chip::TARGETS`], whose views hold its slot; `None` for a model with no
+    /// target, whose wake-up alone sets its slot, with a view of no bytes.
+    pub target: Option<u32>,
+    /// The wake-up at the slot's instant, with the view of the target's bytes.
+    pub wake: fn(&mut S, &mut View<'_>, Instant),
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `S`, as `Connection`'s: the debug output names the target.
+impl<S> Clone for Model<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Model<S> {}
+
+impl<S> Debug for Model<S> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Model")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A target of a chip as its author describes it: its window's base, the shape of its model, and the functions of the
@@ -953,6 +1064,8 @@ struct Wiring {
     /// The connections from each target, by the target's index in the description: the first, and past the last; the
     /// list is sorted by producer, so that they are one range.
     from: [(u16, u16); MAX_TARGETS],
+    /// Whether each target, by its index, is the consumer of a connection: its reactions' views are its bytes.
+    consumed: [bool; MAX_TARGETS],
 }
 
 /// The index of the target of `targets` at `base`; none where no target has it.
@@ -1007,6 +1120,7 @@ impl<C: Chip> All<C> {
         );
         let mut wiring = Wiring {
             from: [(0, 0); MAX_TARGETS],
+            consumed: [false; MAX_TARGETS],
         };
         // The rank of the last connection's producer: 0 for none, else its index plus 1.
         let mut last = 0;
@@ -1037,6 +1151,11 @@ impl<C: Chip> All<C> {
                 last <= rank,
                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
             );
+            if let Some(base) = to
+                && let Some(index) = index_of(targets, base)
+            {
+                wiring.consumed[index] = true;
+            }
             if rank > 0 {
                 wiring.from[rank - 1] = extended(wiring.from[rank - 1], at);
             }
@@ -1048,6 +1167,68 @@ impl<C: Chip> All<C> {
 
     /// The words of a wave's set that the list fills: a delivery reads no other.
     const WORDS: usize = C::CONNECTIONS.len().div_ceil(64);
+
+    /// The models of `C` as its agenda holds them: at most [`MAX_TARGETS`] models, each `target` a target's base, no
+    /// two of one target. A reference to a constant, so that a wake-up reads its entries in place.
+    const MODELS: &'static Models = &{
+        let (targets, models) = (C::TARGETS, C::MODELS);
+        // compile-time: a model's slot is a leaf of the agenda's tree, its index 16 bits (agenda.md, Decisions 3).
+        assert!(models.len() <= MAX_TARGETS, "a chip has at most 512 models");
+        let mut table = Models {
+            of_target: [NO_MODEL; MAX_TARGETS],
+            target: [NO_MODEL; MAX_TARGETS],
+        };
+        let mut k = 0;
+        while k < models.len() {
+            if let Some(base) = models[k].target {
+                let index = index_of(targets, base);
+                // compile-time: a model's target is a target's base, so that its callbacks' views hold its slot
+                // (agenda.md, Decisions 3).
+                assert!(index.is_some(), "a model's target is the base of a target");
+                let index = match index {
+                    Some(index) => index,
+                    None => 0,
+                };
+                // compile-time: a target has one model, so that its views hold one slot (agenda.md, Decisions 3).
+                assert!(
+                    table.of_target[index] == NO_MODEL,
+                    "a target has at most one model"
+                );
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
+                )]
+                let (model, target) = (k as u16, index as u16);
+                table.of_target[index] = model;
+                table.target[k] = target;
+            }
+            k += 1;
+        }
+        table
+    };
+
+    /// Whether the bus delivers to a consumer with no target, the core: a connection whose `TO` is none.
+    const TO_CORE: bool = {
+        let list = C::CONNECTIONS;
+        let mut to_core = false;
+        let mut k = 0;
+        while k < list.len() {
+            to_core |= list[k].to.is_none();
+            k += 1;
+        }
+        to_core
+    };
+}
+
+/// The index of no model.
+const NO_MODEL: u16 = u16::MAX;
+
+/// The chip's models as its agenda holds them, computed by the compiler from its list, which it checks.
+struct Models {
+    /// Per target, by its index in the description: the index of its model in the list, [`NO_MODEL`] for none.
+    of_target: [u16; MAX_TARGETS],
+    /// Per model, by its index in the list: the index of its target in the description, [`NO_MODEL`] for none.
+    target: [u16; MAX_TARGETS],
 }
 
 /// The words of a wave's set: one bit per connection.
@@ -1067,10 +1248,21 @@ fn mark(wave: &mut Wave, (first, past): (u16, u16)) {
     }
 }
 
-/// What a delivery did: whether an input changed, and the hull of the addresses its reactions stored.
+/// What a delivery did: whether an input changed, the hull of the addresses its reactions stored, and whether it
+/// changed an input of a consumer with no target, the core.
 struct Delivered {
     changed: bool,
     stored: Hull,
+    core: bool,
+}
+
+impl Delivered {
+    /// No change.
+    const NONE: Self = Self {
+        changed: false,
+        stored: Hull::EMPTY,
+        core: false,
+    };
 }
 
 /// The hull of addresses: the lowest, and past the highest; empty where the lowest is past the highest.
@@ -1119,67 +1311,110 @@ impl Hull {
 }
 
 /// Delivers at `at` along the connections `first` of `C`, the first wave, and the waves after it, over the chip's
-/// `state` and `region`, the layout's bytes: what it did. Out of every leaf's line, so that a leaf's frame holds no
-/// wave. The two sets take turns as this wave's and the next's.
+/// `state`, `region`, the layout's bytes, and `agenda`, whose slots the reactions' views hold: what it did. Out of every
+/// leaf's line, so that a leaf's frame holds no wave.
 #[inline(never)]
 fn deliver<C: Chip>(
     state: &mut C::State,
     region: &mut [u8],
+    agenda: &mut Agenda,
     first: (u16, u16),
     at: Instant,
 ) -> Delivered {
     let mut sets = [[0; WORDS]; 2];
     mark(&mut sets[0], first);
-    let mut delivered = Delivered {
-        changed: false,
-        stored: Hull::EMPTY,
-    };
+    waves::<C>((state, region, agenda), &mut sets, at)
+}
+
+/// A delivery after a target's callbacks at an instant, along a range of the list: [`delivered`], or [`undelivered`].
+type Delivery<C> =
+    for<'a> fn(Reach<'a, <C as Chip>::State>, (u16, u16), Instant, &'a mut Instant) -> Delivered;
+
+/// The delivery at `at` along the connections `first` ([`deliver`]); the bus's `now` the instant where an input changed.
+fn delivered<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    first: (u16, u16),
+    at: Instant,
+    now: &mut Instant,
+) -> Delivered {
+    let delivered = deliver::<C>(state, region, agenda, first, at);
+    if delivered.changed {
+        *now = (*now).max(at);
+    }
+    delivered
+}
+
+/// No delivery: a target with no connection.
+const fn undelivered<C: Chip>(
+    _: Reach<'_, C::State>,
+    _: (u16, u16),
+    _: Instant,
+    _: &mut Instant,
+) -> Delivered {
+    Delivered::NONE
+}
+
+/// What a delivery reaches of the bus: the chip's state, the region, the layout's bytes, and the agenda.
+type Reach<'a, S> = (&'a mut S, &'a mut [u8], &'a mut Agenda);
+
+/// The waves at `at` from the first in `sets[0]`: the two sets take turns as this wave's and the next's.
+fn waves<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    sets: &mut [Wave; 2],
+    at: Instant,
+) -> Delivered {
+    let mut delivered = Delivered::NONE;
     // Which set is this wave's: a toggle, so that a loop that never settles never ends, with no count to overflow.
     let mut odd = false;
     loop {
-        let [first, second] = &mut sets;
+        let [first, second] = sets;
         let (wave, next) = if odd {
             (second, first)
         } else {
             (first, second)
         };
-        if !commit_wave::<C>(state, wave, at) {
+        let (left, core) = commit_wave::<C>(state, wave, at);
+        delivered.core |= core;
+        if !left {
             return delivered;
         }
         delivered.changed = true;
-        let stored = react_wave::<C>(state, region, wave, next);
+        let stored = react_wave::<C>((&mut *state, &mut *region, &mut *agenda), (wave, next), at);
         delivered.stored = delivered.stored.join(stored);
         odd = !odd;
     }
 }
 
 /// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
-/// leave the wave; whether any is left.
-fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> bool {
-    let mut left = 0;
+/// leave the wave; whether any is left, and whether an input of a consumer with no target, the core, changed.
+fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> (bool, bool) {
+    let (mut left, mut core) = (0, false);
     for (word, set) in wave.iter_mut().take(All::<C>::WORDS).enumerate() {
         let (mut bits, mut kept) = (*set, 0);
         while bits != 0 {
             let bit = bits.trailing_zeros();
             bits &= bits - 1;
-            let changed = (C::CONNECTIONS[64 * word + bit as usize].commit)(state, at);
+            let connection = &C::CONNECTIONS[64 * word + bit as usize];
+            let changed = (connection.commit)(state, at);
             kept |= u64::from(changed) << bit;
+            core |= changed && connection.to.is_none();
         }
         *set = kept;
         left |= kept;
     }
-    left != 0
+    (left != 0, core)
 }
 
-/// The reactions of the connections of `wave`, in the list's order, each with the view of its consumer's bytes in
-/// `region`: the connections from the targets whose reactions ran into `next`, emptied first; the hull of their stores.
+/// The reactions at `at` of the connections of `wave`, in the list's order, each with the view of its consumer's bytes
+/// in the region, which holds the slot of the consumer's model: the connections from the targets whose reactions ran
+/// into `next`, emptied first; the hull of their stores.
 fn react_wave<C: Chip>(
-    state: &mut C::State,
-    region: &mut [u8],
-    wave: &Wave,
-    next: &mut Wave,
+    (state, region, agenda): Reach<'_, C::State>,
+    (wave, next): (&Wave, &mut Wave),
+    at: Instant,
 ) -> Hull {
     let wiring = All::<C>::WIRING;
+    let models = All::<C>::MODELS;
     let mut stored = Hull::EMPTY;
     next.iter_mut()
         .take(All::<C>::WORDS)
@@ -1190,16 +1425,104 @@ fn react_wave<C: Chip>(
             let k = 64 * word + bits.trailing_zeros() as usize;
             bits &= bits - 1;
             let connection = &C::CONNECTIONS[k];
-            let (target, (at, len)) = connection.consumer;
-            let mut view = View::in_region(region, at, len);
+            let (target, (offset, len)) = connection.consumer;
+            // A consumer with no target, u16::MAX, has no model and starts no wave.
+            let model = models.of_target.get(usize::from(target)).copied();
+            let model = model.unwrap_or(NO_MODEL);
+            let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
             (connection.react)(state, &mut view);
             stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
-            // A consumer with no target, u16::MAX, starts no wave.
+            // invariant-not-enforced: wake-not-before-now (agenda.md): a reaction at `at` sets its model's slot at or
+            // after `at`.
+            debug_assert!(
+                agenda
+                    .slots()
+                    .get(usize::from(model))
+                    .is_none_or(|slot| slot >= at),
+                "a reaction sets its model's slot at or after its instant"
+            );
             let from = wiring.from.get(usize::from(target)).copied();
             mark(next, from.unwrap_or((0, 0)));
         }
     }
     stored
+}
+
+/// What the wake-ups of one instant or more did: the hull of the addresses they and their deliveries stored, and
+/// whether a delivery changed an input of the core.
+#[derive(Clone, Copy)]
+struct Woke {
+    stored: Hull,
+    core: bool,
+}
+
+impl Woke {
+    /// No wake-up.
+    const NONE: Self = Self {
+        stored: Hull::EMPTY,
+        core: false,
+    };
+}
+
+/// Wakes every model of `C` due at or before `through`, in the order of their instants, over the bus's `state`,
+/// `region`, the layout's bytes, and `agenda`; the bus's `now` each instant it woke models at: what they did. Out of
+/// every leaf's line: an access reaches it only where a slot moved before it during a run.
+#[cold]
+#[inline(never)]
+fn wake_through<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    now: &mut Instant,
+    through: Instant,
+) -> Woke {
+    let mut woke = Woke::NONE;
+    while let Some(at) = agenda.head().filter(|&head| head <= through) {
+        let instant = wake_instant::<C>((&mut *state, &mut *region, &mut *agenda), at);
+        woke.stored = woke.stored.join(instant.stored);
+        woke.core |= instant.core;
+        *now = (*now).max(at);
+    }
+    woke
+}
+
+/// The wake-ups at `at`, one operation: every model whose slot is `at` wakes in the list's order, its slot emptied
+/// first, with the view of its target's bytes, which holds its slot; then the bus delivers along the connections from
+/// their targets, in waves, at `at`.
+fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) -> Woke {
+    let (wiring, models, layout) = (All::<C>::WIRING, All::<C>::MODELS, &All::<C>::LAYOUT);
+    let mut sets = [[0; WORDS]; 2];
+    let mut stored = Hull::EMPTY;
+    while let Some(model) = agenda.first_at(at) {
+        agenda.slots().set(model, None);
+        let target = usize::from(models.target[model]);
+        let base = C::TARGETS.get(target).map_or(0, |target| target.base);
+        let (offset, len) = (
+            layout.at.get(target).copied().unwrap_or(0),
+            layout.len.get(target).copied().unwrap_or(0),
+        );
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "below MAX_TARGETS, which MODELS asserts, so it fits 16 bits"
+        )]
+        let slot = model as u16;
+        let mut view = View::in_region(region, offset, len).holding(agenda.slots(), slot);
+        (C::MODELS[model].wake)(state, &mut view, at);
+        stored = stored.join(Hull::of(base, view.changed()));
+        // invariant-not-enforced: wake-moves-on (agenda.md): a wake-up at `at` sets its own slot after `at`, or empties
+        // it; otherwise it would wake again at `at`, a hang.
+        debug_assert!(
+            !due(agenda.slots().get(model), at),
+            "a wake-up sets its own slot after its instant, or empties it"
+        );
+        mark(
+            &mut sets[0],
+            wiring.from.get(target).copied().unwrap_or((0, 0)),
+        );
+    }
+    let delivered = waves::<C>((state, region, agenda), &mut sets, at);
+    Woke {
+        stored: stored.join(delivered.stored),
+        core: delivered.core,
+    }
 }
 
 /// The target of the leaf `N` of the tree of the chip `C`, a constant: an index past the description doesn't compile.
@@ -1218,6 +1541,19 @@ impl<C: Chip, N: tree::Span> Leaf<C, N> {
     const FROM: (u16, u16) = All::<C>::WIRING.from[Self::INDEX];
     /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
+    /// The delivery after the target's callbacks, picked by the compiler: none where it has no connection.
+    const DELIVER: Delivery<C> = if Self::WIRED {
+        delivered::<C>
+    } else {
+        undelivered::<C>
+    };
+    /// The index of the target's model in the list, [`NO_MODEL`] for none: the slot its callbacks' views hold.
+    const MODEL: u16 = All::<C>::MODELS.of_target[Self::INDEX];
+    /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
+    /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model, with
+    /// connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
+    const WATCHED: bool = Bus::<C>::ENDS_RUNS
+        && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[Self::INDEX]);
     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
     const NEEDS: usize = if Self::LEN == 0 {
         0
@@ -1278,13 +1614,14 @@ impl<C: Chip> tree::Visit for BytesLeaf<C> {
     }
 }
 
-/// What a leaf reaches of the bus: the chip's state, the region, the record of the last change, and the bus's now. The
-/// region is its box, whose length each leaf reads itself ([`Leaf::view`]).
+/// What a leaf reaches of the bus: the chip's state, the region, the record of the last change, the bus's now, and the
+/// agenda. The region is its box, whose length each leaf reads itself ([`Leaf::view`]).
 struct Parts<'a, S> {
     state: &'a mut S,
     region: &'a mut Box<[u8]>,
     changed: &'a mut Range<u64>,
     now: &'a mut Instant,
+    agenda: &'a mut Agenda,
 }
 
 /// What a delivery reaches of the bus: as [`Parts`], the region the layout's bytes.
@@ -1293,6 +1630,7 @@ struct Wired<'a, S> {
     region: &'a mut [u8],
     changed: &'a mut Range<u64>,
     now: &'a mut Instant,
+    agenda: &'a mut Agenda,
 }
 
 impl<'a, S> Parts<'a, S> {
@@ -1304,6 +1642,7 @@ impl<'a, S> Parts<'a, S> {
             region,
             changed,
             now,
+            agenda,
         } = self;
         region
             .get_mut(..All::<C>::LAYOUT.size)
@@ -1312,6 +1651,7 @@ impl<'a, S> Parts<'a, S> {
                 region,
                 changed,
                 now,
+                agenda,
             })
             .ok_or(BusFault(()))
     }
@@ -1320,12 +1660,18 @@ impl<'a, S> Parts<'a, S> {
 /// The answer of a read: the value and the change, or a bus fault.
 type Read = Result<(u32, Option<Change>), BusFault>;
 
-/// The leaf of the node `N` for the visitor `V`: a leaf with a delivery where `N`'s target has connections, else one
-/// without, picked by the compiler, so that a target with no connection compiles to the leaf without.
+/// The leaf of the node `N` for the visitor `V`, picked by the compiler: where an access to `N`'s target may end the
+/// core's run ([`Leaf::WATCHED`]), the general watched leaf, out of the tree's line, where the target has connections,
+/// else a watched leaf; else a leaf with a delivery where the target has connections, else one without, so that a
+/// target with no connection compiles to the leaf without.
 struct Pick<V, N>(PhantomData<(V, N)>);
 
 impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<ReadLeaf<'a, C, A>, N> {
-    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, N>::WIRED {
+    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, N>::WATCHED && Leaf::<C, N>::WIRED {
+        read_general::<C, N, A>
+    } else if Leaf::<C, N>::WATCHED {
+        read_watched::<C, N, A>
+    } else if Leaf::<C, N>::WIRED {
         read_wired::<C, N, A>
     } else {
         read_plain::<C, N, A>
@@ -1334,7 +1680,11 @@ impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<ReadLeaf<'a, C, A>, N>
 
 impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<WriteLeaf<'a, C, A>, N> {
     const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
-        if Leaf::<C, N>::WIRED {
+        if Leaf::<C, N>::WATCHED && Leaf::<C, N>::WIRED {
+            write_general::<C, N, A>
+        } else if Leaf::<C, N>::WATCHED {
+            write_watched::<C, N, A>
+        } else if Leaf::<C, N>::WIRED {
             write_wired::<C, N, A>
         } else {
             write_plain::<C, N, A>
@@ -1380,7 +1730,9 @@ fn read_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     Ok((value, change))
 }
 
-/// The read of a leaf `N` whose target has connections: after the callback, before its answer, the delivery.
+/// The read of a leaf `N` whose target has connections: [`watched_general`]'s, after the callback, before its answer,
+/// the delivery. On a chip whose accesses end no run, the leaf itself, whose wake-ups and end fold away
+/// ([`Bus::ENDS_RUNS`]); on another, out of the tree's line ([`read_general`]).
 #[inline]
 fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
@@ -1388,12 +1740,10 @@ fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     let target = &Leaf::<C, N>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at)?;
     let parts = leaf.parts.wired::<C>()?;
-    let mut view = View::in_region(parts.region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN);
-    let value = (target.read)(parts.state, &mut view, access);
-    let own = view.changed();
-    let at = (access, target.base, Leaf::<C, N>::ID, Leaf::<C, N>::FROM);
-    let change = wired::<C>(parts, value.map(|_| ()), own, at)?;
-    value.map(|value| (value & mask(leaf.transfer.width), change))
+    let (value, change) = watched_general::<C, N, _>(parts, access, |state, view| {
+        (target.read)(state, view, access)
+    })?;
+    Ok((value & mask(leaf.transfer.width), change))
 }
 
 /// A write of the masked `bits` of `transfer` at the instant `at` to the bus's `parts`, as [`ReadLeaf`]'s.
@@ -1440,7 +1790,7 @@ fn write_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     ))
 }
 
-/// The write of a leaf `N` whose target has connections: after the callback, before its answer, the delivery.
+/// The write of a leaf `N` whose target has connections, as [`read_wired`]'s.
 #[inline]
 fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
@@ -1448,11 +1798,181 @@ fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     let target = &Leaf::<C, N>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at)?;
     let parts = leaf.parts.wired::<C>()?;
-    let mut view = View::in_region(parts.region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN);
-    let done = (target.write)(parts.state, &mut view, access, leaf.bits);
+    let bits = leaf.bits;
+    watched_general::<C, N, _>(parts, access, |state, view| {
+        (target.write)(state, view, access, bits)
+    })
+    .map(|((), change)| change)
+}
+
+/// The read of a leaf `N` whose access may end the core's run ([`Leaf::WATCHED`]) and whose target has no connection, which
+/// [`Pick`] gives [`read_general`] alone: where a slot lies before the run's end, [`watched_general`]'s; else the callback with the view of the target's bytes, which
+/// holds the slot of its model, and then the test of the end ([`ending`]). No slot lies before the end, so none is due
+/// at the access's instant, which lies before it.
+#[inline]
+fn read_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: ReadLeaf<'_, C, A>,
+) -> Result<(u32, Option<Change>), BusFault> {
+    if leaf.parts.agenda.moved {
+        return read_general::<C, N, A>(leaf);
+    }
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let Parts {
+        state,
+        region,
+        changed,
+        agenda,
+        ..
+    } = leaf.parts;
+    let mut view = Leaf::<C, N>::view(region)?.holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let done = (target.read)(state, &mut view, access);
     let own = view.changed();
-    let at = (access, target.base, Leaf::<C, N>::ID, Leaf::<C, N>::FROM);
-    wired::<C>(parts, done, own, at)
+    let value = ending::<C, N, _>((agenda, changed), done, own, access)?;
+    Ok((value.0 & mask(leaf.transfer.width), value.1))
+}
+
+/// The write of a leaf `N` whose access may end the core's run, as [`read_watched`]'s.
+#[inline]
+fn write_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: WriteLeaf<'_, C, A>,
+) -> Result<Option<Change>, BusFault> {
+    if leaf.parts.agenda.moved {
+        return write_general::<C, N, A>(leaf);
+    }
+    let target = &Leaf::<C, N>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let Parts {
+        state,
+        region,
+        changed,
+        agenda,
+        ..
+    } = leaf.parts;
+    let mut view = Leaf::<C, N>::view(region)?.holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let done = (target.write)(state, &mut view, access, leaf.bits);
+    let own = view.changed();
+    ending::<C, N, _>((agenda, changed), done, own, access).map(|((), change)| change)
+}
+
+/// The end of a watched access at `access` whose callback answered `done` and stored `own`: its model's slot lies after
+/// the access's instant; where the agenda's head now lies before the run's end, the end flag is set, also where the
+/// callback refused, and the answer carries the end.
+#[inline]
+fn ending<C: Chip, N: tree::Span, T>(
+    (agenda, changed): (&mut Agenda, &mut Range<u64>),
+    done: Result<T, BusFault>,
+    own: Option<Range<u32>>,
+    access: Access,
+) -> Result<(T, Option<Change>), BusFault> {
+    after_callback::<C, N>(agenda, access);
+    let ends = agenda.moved;
+    agenda.ended |= ends;
+    let value = done?;
+    let id = Leaf::<C, N>::ID;
+    let change = answer_of(own, access, (Leaf::<C, N>::TARGET.base, id), changed);
+    Ok((value, ended(change, ends, id, changed)))
+}
+
+/// The read of [`read_watched`] where the target has connections or a slot lies before the run's end, out of the
+/// leaf's line: [`watched_general`]'s, through [`read_wired`].
+#[cold]
+#[inline(never)]
+fn read_general<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: ReadLeaf<'_, C, A>,
+) -> Result<(u32, Option<Change>), BusFault> {
+    read_wired::<C, N, A>(leaf)
+}
+
+/// The write of [`write_watched`] where the target has connections or a slot lies before the run's end, as
+/// [`read_general`]'s.
+#[cold]
+#[inline(never)]
+fn write_general<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+    leaf: WriteLeaf<'_, C, A>,
+) -> Result<Option<Change>, BusFault> {
+    write_wired::<C, N, A>(leaf)
+}
+
+/// After a callback of the leaf `N` at `access`: its model's slot lies after the access's instant (agenda.md,
+/// "Decisions": a model never sets a wake-up at or before the instant of the callback it runs).
+#[inline]
+fn after_callback<C: Chip, N: tree::Span>(agenda: &mut Agenda, access: Access) {
+    // invariant-not-enforced: wake-not-before-now (agenda.md): a callback sets its model's slot after its instant; a
+    // debug build panics, and a release build computes no instant here.
+    debug_assert!(
+        !due(
+            agenda.slots().get(usize::from(Leaf::<C, N>::MODEL)),
+            access.instant()
+        ),
+        "a callback sets its model's slot after its instant"
+    );
+}
+
+/// The answer `change` of an access of the target `id`, by an access that ended the run where `ends`: the same, with
+/// the end; where it changed nothing, a recorded change of an empty record.
+#[inline]
+fn ended(
+    change: Option<Change>,
+    ends: bool,
+    id: TargetId,
+    changed: &mut Range<u64>,
+) -> Option<Change> {
+    match (change, ends) {
+        (change, false) => change,
+        (Some(change), true) => Some(change.ending()),
+        (None, true) => {
+            *changed = 0..0;
+            Some(Change::recorded_of(id).ending())
+        }
+    }
+}
+
+/// An access of a target with connections, or a watched one ([`read_watched`]) where a slot lies before the run's end:
+/// the models due at or before the access's instant wake first, then the callback, then the delivery ([`delivered`]).
+/// The record is the hull of every store of the wake-ups, the callback, and the reactions, also where the callback
+/// refused; where the wake-ups or the reactions stored, the answer is a recorded change. On a chip whose accesses end
+/// no run ([`Bus::ENDS_RUNS`]), the wake-ups and the end fold away: nothing wakes, and nothing ends a run.
+#[inline]
+fn watched_general<C: Chip, N: tree::Span, T>(
+    parts: Wired<'_, C::State>,
+    access: Access,
+    call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
+) -> Result<(T, Option<Change>), BusFault> {
+    let Wired {
+        state,
+        region,
+        changed,
+        now,
+        agenda,
+    } = parts;
+    let (at, base, id) = (
+        access.instant(),
+        Leaf::<C, N>::TARGET.base,
+        Leaf::<C, N>::ID,
+    );
+    let woke = if Bus::<C>::ENDS_RUNS && due(agenda.head(), at) {
+        wake_through::<C>((&mut *state, &mut *region, &mut *agenda), now, at)
+    } else {
+        Woke::NONE
+    };
+    let mut view = View::in_region(region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN)
+        .holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let done = call(state, &mut view);
+    let own = view.changed();
+    after_callback::<C, N>(agenda, access);
+    let delivered = (Leaf::<C, N>::DELIVER)((state, region, agenda), Leaf::<C, N>::FROM, at, now);
+    let stored = woke.stored.join(delivered.stored);
+    *changed = Hull::of(base, own.clone()).join(stored).range();
+    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | woke.core | delivered.core);
+    agenda.ended |= ends;
+    let value = done?;
+    let change = if stored.is_empty() {
+        answer_of(own, access, (base, id), changed)
+    } else {
+        Some(Change::recorded_of(id))
+    };
+    Ok((value, ended(change, ends, id, changed)))
 }
 
 /// The value of `width` at `addr` in the region `region` that a fetch reads, at a leaf of the tree: its target's bytes.
@@ -1520,35 +2040,6 @@ fn answer_of(
     Some(Change::recorded_of(id))
 }
 
-/// The answer of an access of a target with connections, its callback's answer `done` and the record of its own
-/// stores `own`, at `access` of the target `id` at `base`: after the callback, before its answer, the delivery along
-/// the connections `from` at the access's instant. The record is the hull of the callback's stores and the reactions',
-/// also where the callback refused; where a reaction stored, the answer is a recorded change. A bus fault where the
-/// callback refused.
-fn wired<C: Chip>(
-    Wired {
-        state,
-        region,
-        changed,
-        now,
-    }: Wired<'_, C::State>,
-    done: Result<(), BusFault>,
-    own: Option<Range<u32>>,
-    (access, base, id, from): (Access, u32, TargetId, (u16, u16)),
-) -> Result<Option<Change>, BusFault> {
-    let at = access.instant();
-    let delivered = deliver::<C>(state, region, from, at);
-    if delivered.changed {
-        *now = (*now).max(at);
-    }
-    *changed = Hull::of(base, own.clone()).join(delivered.stored).range();
-    done?;
-    if delivered.stored.is_empty() {
-        return Ok(answer_of(own, access, (base, id), changed));
-    }
-    Ok(Some(Change::recorded_of(id)))
-}
-
 /// The value of `width` at `addr` in the `bytes` of a target with the window and the ranges `window` and `ranges`, as a
 /// fetch reads it: a bus fault where the window doesn't hold it, any of its bytes lies in a range with a read callback,
 /// or the bytes end before it does. Not generic, so that one chip's tests take every arm.
@@ -1609,26 +2100,38 @@ pub struct Bus<C: Chip> {
     /// [`Change`] stored; on a chip with connections, emptied at the start of each access ([`Bus::FRESH`]), and the
     /// stores of the reactions of an access that faulted.
     changed: Range<u64>,
-    /// The latest instant the bus delivered a change at or was advanced to.
+    /// The latest instant the bus delivered a change at, woke a model at, or was advanced to.
     now: Instant,
+    /// The agenda: the slots of the chip's models, the end of the core's run, and whether an operation ended it.
+    agenda: Agenda,
 }
 
 impl<C: Chip> Bus<C> {
+    /// Whether an access may end the core's run early: the chip has a model ([`Chip::MODELS`]) or a connection to a
+    /// consumer with no target, the core. Where not, no leaf, helper, or block tests for it.
+    pub const ENDS_RUNS: bool = !C::MODELS.is_empty() || All::<C>::TO_CORE;
+
     /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
     /// or a connection's producer has a target with a read callback and a connection's consumer a target that backs
-    /// bytes. A fetch reads only a target's bytes, and a callback of a target that backs none stores none.
+    /// bytes, or a read of a target with a read callback may wake models ([`Bus::ENDS_RUNS`]) whose targets, or whose
+    /// connections' consumers, back bytes. A fetch reads only a target's bytes, and a callback of a target that backs
+    /// none stores none.
     pub const READS_CHANGE: bool = {
-        let (targets, wiring) = (C::TARGETS, All::<C>::WIRING);
+        let (targets, wiring, models) = (C::TARGETS, All::<C>::WIRING, All::<C>::MODELS);
         let (mut reads, mut produces, mut consumes) = (false, false, false);
+        let (mut wakes, mut woken) = (false, false);
         let mut index = 0;
         while index < targets.len() {
             let target = &targets[index];
             let (from, to) = (wiring.from[index], index);
+            let model = models.of_target[index] != NO_MODEL;
+            let watched = model || from.0 < from.1 || wiring.consumed[index];
             let mut k = 0;
             while k < target.shape.ranges.len() {
                 let read = target.shape.ranges[k].read;
                 reads |= target.shape.backed > 0 && read;
                 produces |= from.0 < from.1 && read;
+                wakes |= Self::ENDS_RUNS && watched && read;
                 k += 1;
             }
             let mut c = 0;
@@ -1636,16 +2139,19 @@ impl<C: Chip> Bus<C> {
                 consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
                 c += 1;
             }
+            woken |= model && target.shape.backed > 0;
             index += 1;
         }
-        reads || produces && consumes
+        reads || produces && consumes || wakes && (woken || consumes)
     };
 
-    /// The bus of `state`, with every target's bytes zero, in one region the bus allocates, and delivers along every
-    /// connection at instant 0, its now, in waves, so that each input starts with its producer's value.
+    /// The bus of `state`, with every target's bytes zero, in one region the bus allocates, every slot of its agenda
+    /// empty and the end of the core's run the last instant, and delivers along every connection at instant 0, its now,
+    /// in waves, so that each input starts with its producer's value.
     #[must_use]
     pub fn new(state: C::State) -> Self {
         let _ = All::<C>::WIRING;
+        let _ = All::<C>::MODELS;
         let mut bus = Self {
             state,
             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
@@ -1653,6 +2159,7 @@ impl<C: Chip> Bus<C> {
             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
             changed: 0..0,
             now: Instant::from_ps(0),
+            agenda: Agenda::new(C::MODELS.len()),
         };
         bus.deliver_all();
         bus
@@ -1698,8 +2205,42 @@ impl<C: Chip> Bus<C> {
         let every = (0, C::CONNECTIONS.len() as u16);
         // A delivery at the bus's now leaves the now as it was.
         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
-            deliver::<C>(&mut self.state, region, every, self.now);
+            deliver::<C>(&mut self.state, region, &mut self.agenda, every, self.now);
         }
+    }
+
+    /// The head of the agenda: the earliest slot of the chip's models; `None` where every slot is empty.
+    #[must_use]
+    pub fn head(&self) -> Option<Instant> {
+        self.agenda.head()
+    }
+
+    /// Wakes every model due at or before `through`, in the order of their instants: the models due at one instant
+    /// wake in the list's order, each with its slot emptied first, and then the bus delivers along the connections
+    /// from all of them, in waves, at that instant, its now. The record ([`Bus::changed`]) holds every byte they
+    /// stored. A wake-up at `w` sets its own slot after `w` or empties it; a debug build panics otherwise.
+    pub fn wake(&mut self, through: Instant) {
+        self.changed = 0..0;
+        // Nothing where the region ends before the layout (`region-is-the-layout`).
+        if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
+            let reach = (&mut self.state, region, &mut self.agenda);
+            self.changed = wake_through::<C>(reach, &mut self.now, through)
+                .stored
+                .range();
+        }
+    }
+
+    /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
+    /// before `end`, or changes an input of the core, ends the run ([`Change::ends_run`]). At [`Bus::new`] the end is
+    /// [`Instant::MAX`].
+    pub fn end_run_at(&mut self, end: Instant) {
+        self.agenda.end_at(end);
+    }
+
+    /// Whether an operation ended the core's run since the last [`Bus::end_run_at`] or call of this, which clears
+    /// it: what a faulted access's helper reads, whose answer carries no [`Change`].
+    pub const fn take_end(&mut self) -> bool {
+        core::mem::replace(&mut self.agenda.ended, false)
     }
 
     /// The bytes of the target whose window holds `addr`; none where no target does or it backs none.
@@ -1764,8 +2305,8 @@ impl<C: Chip> Bus<C> {
     }
 
     /// How an access starts the record: emptied on a chip with connections, so that an access that faults before a
-    /// delivery records nothing; kept on every other, which records only an access's own change. Picked by the
-    /// compiler.
+    /// delivery records nothing; kept on every other, which records only an access's own change, and the wake-ups'
+    /// stores of an access of a watched target, which records them itself. Picked by the compiler.
     const FRESH: fn(&mut Range<u64>) = if C::CONNECTIONS.is_empty() {
         kept
     } else {
@@ -1780,6 +2321,7 @@ impl<C: Chip> Bus<C> {
             region: &mut self.region,
             changed: &mut self.changed,
             now: &mut self.now,
+            agenda: &mut self.agenda,
         }
     }
 
@@ -1871,18 +2413,24 @@ impl<C: Chip> Clone for Bus<C> {
             region: self.region.clone(),
             changed: self.changed.clone(),
             now: self.now,
+            agenda: self.agenda.clone(),
         }
     }
 }
 
-/// Equal states, equal bytes, and equal nows, which decide the instant of the next drive; the windows are the type's.
+/// Equal states, equal bytes, equal nows, which decide the instant of the next drive, and equal slots of the agenda; the
+/// windows are the type's. The end of the core's run and its flag are not compared: they are run state, not chip
+/// state, which the next run sets ([`Bus::end_run_at`]), so that runs split anywhere leave equal buses.
 impl<C: Chip> PartialEq for Bus<C> {
     fn eq(&self, other: &Self) -> bool {
-        self.state == other.state && self.region == other.region && self.now == other.now
+        self.state == other.state
+            && self.region == other.region
+            && self.now == other.now
+            && self.agenda.slots_eq(&other.agenda)
     }
 }
 
-/// The state, the region's length, the last record, and the now.
+/// The state, the region's length, the last record, the now, and the agenda.
 impl<C: Chip> Debug for Bus<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bus")
@@ -1890,6 +2438,7 @@ impl<C: Chip> Debug for Bus<C> {
             .field("region", &self.region.len())
             .field("changed", &self.changed)
             .field("now", &self.now)
+            .field("agenda", &self.agenda)
             .finish()
     }
 }

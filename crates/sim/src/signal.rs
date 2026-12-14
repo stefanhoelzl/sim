@@ -3,12 +3,15 @@
 //! A signal is a value that changes at instants, of one of three value types ([`Value`]): a [`Level`], such as an
 //! interrupt line, an enable, or a reset; [`Pulses`], the running count of a trigger's pulses; or a
 //! [`Clock`](crate::time::Clock). Its producer holds it in an [`Output`] and sets its value during one of its
-//! operations: a bus callback, or its reaction to a change of one of its inputs. The value the output holds when the
-//! operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each consumer
-//! and to its reaction, as a [`Change`]: the instant, the value before, and the value after
+//! operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
+//! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value the output holds when
+//! the operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each
+//! consumer and to its reaction, as a [`Change`]: the instant, the value before, and the value after
 //! ([`Connect`](crate::memory::Connect)). A value equal to the input's is no change, and no reaction runs. A clock's
 //! edges are no changes; only another clock is. A reaction is an operation too: the values it sets are delivered at
 //! the same instant, once every reaction to the changes before them has run.
+//!
+//! A consumer of a clock counts its edges with [`Edges`], and wakes at them through its slot in the chip's agenda.
 //!
 //! A sample at an instant sees the value from just before it, as a flop samples the value from before its edge: a
 //! change at `t` is seen from `t + 1 ps` on, so that the order in which models run at one instant changes no result.
@@ -38,7 +41,9 @@
 use core::fmt::Debug;
 use core::ops::Not;
 
-use crate::time::{Clock, Instant};
+use core::num::NonZeroU64;
+
+use crate::time::{Clock, CycleAt, Instant};
 
 /// A value type of a signal: [`Level`], [`Pulses`], or [`Clock`](crate::time::Clock), the three this trait is
 /// implemented for.
@@ -256,4 +261,114 @@ impl From<bool> for Level {
     fn from(high: bool) -> Self {
         if high { Self::High } else { Self::Low }
     }
+}
+
+/// The edges of a clock input counted from a start, across the clock's changes: how a consumer of a clock wakes at
+/// edge `n` of the count ([`Edges::at`]) or every `k` edges ([`Edges::every`]), through its slot in the chip's agenda.
+///
+/// The count is of the edges whose instants lie after the start. A change of the clock at `c` ([`Edges::change`])
+/// keeps the edges counted at or before `c` on the clock before it, and counts the edges after `c` on the clock after
+/// it, on that clock's own grid: a timer on a switched clock counts the old clock's edges up to the switch and the new
+/// one's after it. An instant is its edge's instant, the exact value rounded up ([`Clock`](crate::time::Clock)). A
+/// change divides once; the instant of an edge of the count multiplies.
+///
+/// ```
+/// use core::num::NonZeroU64;
+/// use sim::signal::{Change, Edges};
+/// use sim::time::{Clock, Freq, Instant};
+///
+/// let ps = Instant::from_ps;
+/// let mhz48 = Clock::new(Freq::from_hz(48_000_000)?, ps(0));
+/// // A timer started at 1 000 ps on 48 MHz, an edge every 20 833 1/3 ps from 0: its first edge at 20 834 ps.
+/// let mut edges = Edges::new(mhz48, ps(1_000));
+/// assert_eq!((edges.at(1), edges.at(3)), (Some(ps(20_834)), Some(ps(62_500))));
+/// assert_eq!((edges.count(ps(62_499)), edges.count(ps(62_500))), (2, 3));
+/// // Every 2 edges: the first after 41 667 ps whose number is even, edge 4.
+/// let two = NonZeroU64::new(2).ok_or("2 is not 0")?;
+/// assert_eq!(edges.every(two, ps(41_667)), Some(ps(83_334)));
+/// // At 50 000 ps the clock switches to 120 MHz, an edge every 8 333 1/3 ps from 0: two edges counted on 48 MHz, then
+/// // 120 MHz's after 50 000 ps, its edge 6 at 50 000 ps not among them.
+/// let mhz120 = Clock::new(Freq::from_hz(120_000_000)?, ps(0));
+/// edges.change(Change { at: ps(50_000), before: mhz48, after: mhz120 });
+/// assert_eq!((edges.count(ps(50_000)), edges.at(2), edges.at(3)), (2, None, Some(ps(58_334))));
+/// assert_eq!(edges.every(two, ps(50_000)), Some(ps(66_667)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md)"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Edges {
+    /// The clock since the last change, or since the start.
+    clock: Clock,
+    /// The number on `clock` of its first edge after the last change, or after the start.
+    first: CycleAt,
+    /// The edges counted at or before the last change.
+    counted: u64,
+    /// The instant of the last change, or of the start.
+    since: Instant,
+}
+
+impl Edges {
+    /// The edges of `clock` after `start`, none counted.
+    #[must_use]
+    pub fn new(clock: Clock, start: Instant) -> Self {
+        Self {
+            clock,
+            first: first_after(clock, start),
+            counted: 0,
+            since: start,
+        }
+    }
+
+    /// The edges counted whose instants lie at or before `t`, a `t` at or after the last change: the count keeps no
+    /// edge from before it. A debug build panics for a `t` before it.
+    #[must_use]
+    pub fn count(&self, t: Instant) -> u64 {
+        // invariant-not-enforced: count-after-change (agenda.md, Decisions 17): the count keeps no edge from before the
+        // last change.
+        debug_assert!(
+            t >= self.since,
+            "Edges::count takes an instant at or after the last change"
+        );
+        self.counted + (first_after(self.clock, t) - self.first).get()
+    }
+
+    /// The instant of edge `n` of the count, the `n`-th edge after the start: at edge `n`. `None` for an edge counted
+    /// at or before the last change, edge 0 among them, or past the last instant.
+    #[must_use]
+    pub fn at(&self, n: u64) -> Option<Instant> {
+        let after = n.checked_sub(self.counted)?.checked_sub(1)?;
+        let edge = self.first.get().checked_add(after)?;
+        self.clock.edge(CycleAt::new(edge))
+    }
+
+    /// The instant of the first edge after `t` whose number in the count is a multiple of `k`: every `k` edges. `None`
+    /// past the last instant.
+    #[must_use]
+    pub fn every(&self, k: NonZeroU64, t: Instant) -> Option<Instant> {
+        let k = k.get();
+        self.at((self.count(t) / k).saturating_add(1).saturating_mul(k))
+    }
+
+    /// The clock changed as `change` says: the edges at or before its instant stay counted on the clock before it,
+    /// and the count goes on with the edges of the clock after it whose instants lie after it.
+    pub fn change(&mut self, change: Change<Clock>) {
+        *self = Self {
+            clock: change.after,
+            first: first_after(change.after, change.at),
+            counted: self.count(change.at),
+            since: change.at,
+        };
+    }
+}
+
+/// The number on `clock` of its first edge whose instant lies after `t`: at the last instant, the edges at or before it
+/// counted past edge 0.
+fn first_after(clock: Clock, t: Instant) -> CycleAt {
+    t.as_ps().checked_add(1).map_or_else(
+        || CycleAt::new(clock.edges_through(t).get().saturating_add(1)),
+        |after| clock.first_at_or_after(Instant::from_ps(after)),
+    )
 }

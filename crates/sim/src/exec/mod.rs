@@ -10,8 +10,8 @@ pub use access::{AccessKind, Align, Alignment, Fault, FaultKind, Transfers};
 pub use block::__private;
 pub use block::{
     AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
-    Direction, ExitReason, FaultExit, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg,
-    Raise, RoutineSlots, SLOW_FAULT, Stage, Translate,
+    Direction, EndAt, EndTo, ExitReason, FaultExit, Fetch, HostReg, InvalidExitReason, Layout,
+    MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
 };
 
 /// What the core does, as its ISA answers from its state ([`Translate::execution`]).
