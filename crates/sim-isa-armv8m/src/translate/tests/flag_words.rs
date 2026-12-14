@@ -1,5 +1,6 @@
-//! The flag words (N, Z, C, V, Q, GE) read and written as bytes alone (specs/planned/vectors-and-speed/byte-flags.md):
-//! the code of each form, the runs of every encoding's samples, and the one module that names their offsets. The expected code is written with the offsets of the state's fields, taken here from the state itself.
+//! The flag words (N, Z, C, V, Q, GE) read and written as bytes alone (`translate::flag_word`): the code of each form,
+//! the runs of every encoding's samples, and the one module that names their offsets. The expected code is written with
+//! the offsets of the state's fields, taken here from the state itself.
 
 use core::mem::offset_of;
 use core::num::NonZeroUsize;

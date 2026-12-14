@@ -1,5 +1,5 @@
-//! The macros of instruction descriptions (specs/planned/handler-tier/descriptions.md, translator.md): they turn what
-//! an ISA author writes against `sim::desc` into its decode tables' entries and the translator's lowerings. The
+//! The macros of instruction descriptions (specs/architecture/translator.md, "Descriptions and decoding"): they turn
+//! what an ISA author writes against `sim::desc` into its decode tables' entries and the translator's lowerings. The
 //! generated code names `::sim::desc` and its hidden `::sim::desc::__private`.
 //!
 //! - `#[instruction(isa = I)]` on the `impl` of an instruction's struct: its `#[encoding]` functions become the
@@ -7,8 +7,8 @@
 //! - `#[encoding(parts...)]` on a decode function: the pattern of fixed bits and typed fields, `name: Type[width]`,
 //!   a later `name[width]` joining more bits to the field; `name: Type[width] != 0b...` a SEE, the field's value whose
 //!   words are another encoding's, which the decode tables give the next pattern that matches them.
-//! - `x86!(x; ...)`: x86-64 assembly into a block (specs/planned/handler-tier/translator.md), a thin wrapper over
-//!   `dynasm!`; an instruction that writes the host flags only inside a scope of the ISA that may write them.
+//! - `x86!(x; ...)`: x86-64 assembly into a block, a thin wrapper over `dynasm!`; an instruction that writes the host
+//!   flags only inside a scope of the ISA that may write them (translator.md, "The host flags").
 
 #![forbid(unsafe_code)]
 

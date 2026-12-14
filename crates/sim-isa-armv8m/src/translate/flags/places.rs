@@ -1,5 +1,17 @@
-//! The places of N, Z, C, and V, a byte each, so that one `u32` operation handles the four
-//! (specs/planned/lean-compiler/flag-places.md). No other code sees a byte.
+//! The places of N, Z, C, and V, a byte each, so that one `u32` operation handles the four, with no match per flag. No
+//! other code sees a byte.
+//!
+//! | Place | Byte |
+//! |---|---|
+//! | in its state word | 0 |
+//! | in EFLAGS only | 1 |
+//! | the constant 0, 1 | 2, 3 |
+//! | in both | 4 |
+//! | dropped | 8 |
+//!
+//! Bits 1:0 are the place, bit 2 says the flag is in both, bit 3 that it is dropped. [`Places::forget_host`] turns 1
+//! into 8 and 4 into 0 over the four at once, and [`Places::all_stored`] is one mask. A lookup table per place, the
+//! other shape tried, cost more compile instructions than the matches it replaced (`FAILED_APPROACHES.md`).
 
 use super::Place;
 

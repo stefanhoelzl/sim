@@ -1,4 +1,4 @@
-//! The benchmarks on the CPU-only machine (specs/planned/cortex-m-core/benchmarks.md): `CoreMark`, the 19 kernels of
+//! The benchmarks on the CPU-only machine (specs/architecture/benchmarks.md, "The benchmark tests"): `CoreMark`, the 19 kernels of
 //! Embench-IoT 1.0, membench's data parts, 16 kernels and 2 mixes (specs/planned/memory-access/membench-data.md), and
 //! membench-code, the system part linked to RAM (specs/planned/memory-access/code-in-ram.md); and the test firmware of
 //! code in RAM (`code_in_ram.rs`); all built by `tools/bench/build.py` into the directory `SIM_BENCH` names, which
@@ -8,7 +8,7 @@
 //! Each test runs its ELF to the benchmark's start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end
 //! (`BKPT #0`), resuming past each trigger as a debugger does, within twice the benchmark's measured cycles, and
 //! prints the cycles between the triggers; the cycles at each trigger and at the end are the stored ones (`cycles.rs`,
-//! specs/planned/handler-tier/switch.md). The verdict is the benchmark's own: `r0` = 1, which the port sets from
+//! the cost oracle). The verdict is the benchmark's own: `r0` = 1, which the port sets from
 //! Embench's `verify_benchmark` and membench's kernels' own checks, for `CoreMark` the lines of
 //! `bench/firmware/coremark-port/expected.txt` in its output, and for a membench benchmark its output, exactly the
 //! lines of `bench/firmware/membench/expected.txt`.

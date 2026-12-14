@@ -7,24 +7,19 @@ this directory. Decisions live in the doc they govern ([process](../process/READ
 
 The files of finished milestones, the spike reports, the [fact base](../facts/README.md), and
 [FAILED_APPROACHES.md](../../FAILED_APPROACHES.md) cite decisions as R1 to R84. R74 to R82 are in
-[handler-tier/decisions.md](handler-tier/decisions.md); the others are in `specs/decisions.md` at commit `e827e9bc2`
+`specs/planned/handler-tier/decisions.md` at commit `983c36404`; the others are in `specs/decisions.md` at commit `e827e9bc2`
 (`git show e827e9bc2:specs/decisions.md`).
 
 ## Files
 - [targets.md](targets.md): what "correct" means, and the targets
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
-- [ci/](ci/README.md): the full gate in GitHub Actions, a scoped gate locally, and tool modules, in planning
+- [ci/](ci/README.md): the full gate in GitHub Actions, a scoped gate locally, and tool modules, done
 - [mutants/](mutants/README.md): the mutation run on cargo-gamma, done
-- [memory-access/](memory-access/README.md): one access path for load, store, and fetch, in planning
-- [handler-tier/](handler-tier/README.md): the direct x86-64 translator, done
-- [fast-tests/](fast-tests/README.md): unit tests under 100 ms and deterministic tests in the gate, done
-- [vector-pipeline/](vector-pipeline/README.md): the ISA vectors' inputs and results apart, one oracle call per class, done
-- [hw-oracle/](hw-oracle/README.md): the ISA vectors' expected outcomes from an STM32U575, done
-- [vectors-and-speed/](vectors-and-speed/README.md): our own ISA vectors and the translator's overhead, done
-- [cortex-m-core/](cortex-m-core/README.md): a Cortex-M core running the compute benchmarks at 160 MHz, done
-- [process-tooling/](process-tooling/): the feature plans and measurements of the process and tooling milestone
+- [memory-access/](memory-access/README.md): one access path for load, store, and fetch, done
 - [exceptions/](exceptions/README.md): core exceptions for any architecture, done
-- [lean-code/](lean-code/README.md): leaner generated code, from the profile against QEMU, done
-- [lean/](lean/proposal.md): the lean process and tooling that replaced it
-- [lean-compiler/](lean-compiler/README.md): fewer host instructions to compile a block, done
-- [bench-prediction/](bench-prediction/README.md): sim's wall time predicted from the estimate, done; the human replaced it
+
+The finished milestones merged into `main` before these are at commit `983c36404`
+(`git show 983c36404:specs/planned/<milestone>/README.md`): handler-tier, the direct x86-64 translator; fast-tests;
+vector-pipeline; hw-oracle; vectors-and-speed, with `bench-tools.md`, the design of `./x bench` and
+`./x bench-reference`; cortex-m-core; process-tooling; lean, the lean process (`proposal.md`); lean-code;
+lean-compiler; and bench-prediction.

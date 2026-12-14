@@ -213,8 +213,8 @@ impl<'o> Emitter<'o> {
     /// EFLAGS; its word is ITSTATE ([`stopped`]).
     fn code_changed(&mut self) -> DynamicLabel {
         self.clobber();
-        // invariant-not-enforced: flags-stored-at-a-changed-exit (handler-tier/translator.md): the exit's word holds no
-        // flag, since the access stored them all and the paths of a conditional one join with them stored.
+        // invariant-not-enforced: flags-stored-at-a-changed-exit (the block code's invariants, `translate`): the exit's
+        // word holds no flag, since the access stored them all and the paths of a conditional one join with them stored.
         assert!(
             self.flags.all_stored(),
             "every flag is in its word where a store that changed code leaves"

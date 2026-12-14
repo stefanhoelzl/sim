@@ -1,7 +1,7 @@
 //! The cost table, `costs::m4`: each row against the Cortex-M4 TRM [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to
 //! 3-34] [§3.3.2 Table 3-2 p.3-35 to 3-37], and each stated choice where the table gives a range or no row
-//! (cortex-m-model.md, "Crate interfaces"). A taken branch and a write of the pc charge `Refill`, P, on top of their
-//! class (armv8m-isa.md), so a row `x+P` is the class `x`.
+//! (`sim_model_cortex_m::costs`). A taken branch and a write of the pc charge `Refill`, P, on top of their
+//! class, so a row `x+P` is the class `x`.
 
 use sim::time::CycleAt;
 use sim_isa_armv8m::CostClass as C;

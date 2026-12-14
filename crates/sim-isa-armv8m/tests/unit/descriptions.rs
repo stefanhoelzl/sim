@@ -60,8 +60,7 @@ fn linear(
     (best.map(|(_, found)| found), tie)
 }
 
-/// Feature 1's sixteen instructions, among the 218 described (the 105 the benchmarks need, benchmark-instructions.md,
-/// "Scope", and the rest, rest-instructions.md), and their 309 encodings.
+/// Feature 1's sixteen instructions, among the 218 described (the 105 the benchmarks need and the rest), and their 309 encodings.
 #[test]
 fn the_described_instructions_have_their_encodings() {
     let names: Vec<_> = Armv8m::INSTRUCTIONS.iter().map(|i| i.name()).collect();

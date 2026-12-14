@@ -327,10 +327,9 @@ fn mrs_of_the_xpsr_views_in_handler_mode_returns_the_ipsr() {
     );
 }
 
-/// A write that can unmask an interrupt ends in a sync at the next instruction (armv8m-isa.md, "System
-/// instructions"): `MSR` of PRIMASK, BASEPRI, FAULTMASK, and `CPSIE`; and `MSR BASEPRI_MAX`, which compares the
-/// written byte but keeps only the implemented bits, so that a byte below them unmasks
-/// [DDI0553 rB.z §C2.4.126 p.763 lines 92-97] [DDI0553 rB.z §B3.13 p.94].
+/// A write that can unmask an interrupt ends in a sync at the next instruction: `MSR` of PRIMASK, BASEPRI, FAULTMASK,
+/// and `CPSIE`; and `MSR BASEPRI_MAX`, which compares the written byte but keeps only the implemented bits, so that a
+/// byte below them unmasks [DDI0553 rB.z §C2.4.126 p.763 lines 92-97] [DDI0553 rB.z §B3.13 p.94].
 #[test]
 fn a_write_that_can_unmask_an_interrupt_ends_in_a_sync() {
     let writes: [&[u16]; 6] = [
@@ -456,8 +455,7 @@ fn unprivileged_cps_is_ignored() {
 }
 
 /// CPS anywhere in an IT block raises UNDEFINSTR on the M33, whatever the condition [100230 r1p0-08 §C.7 p.124];
-/// an undefined instruction raises at its own address and leaves ITSTATE (armv8m-isa.md, the table of "Halting,
-/// waiting, exceptions").
+/// an undefined instruction raises at its own address and leaves ITSTATE.
 #[test]
 fn cps_in_an_it_block_is_undefined_whatever_the_condition() {
     let mut core = core(&[0xBF08, 0xB672]); // it eq; cpsid i

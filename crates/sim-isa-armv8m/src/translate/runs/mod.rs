@@ -1,9 +1,8 @@
-//! Short programs of the instructions the benchmarks need, run on the translator
-//! (specs/planned/handler-tier/benchmark-instructions.md, "Tests that decide done"): the shifter, the flag-clobbering
+//! Short programs of the instructions the benchmarks need, run on the translator: the shifter, the flag-clobbering
 //! scope, the divide guards, the DSP option, the byte and halfword fast paths at the edges of the regions, LDRD and
-//! STRD faulting on their second word, TBB and TBH, and the new UNPREDICTABLE cases. Every expected value is worked
-//! out by hand from the DDI0553 rB.z pseudocode of the instruction, cited at its test, and the test's cost of each
-//! class; the encodings were checked with the pinned `arm-none-eabi-as` (`./x env`).
+//! STRD faulting on their second word, TBB and TBH, and their UNPREDICTABLE cases. Every expected value is worked out
+//! by hand from the DDI0553 rB.z pseudocode of the instruction, cited at its test, and the test's cost of each class;
+//! the encodings were checked with the pinned `arm-none-eabi-as` (`./x env`).
 
 /// The [`Field`] of the state's field `$field`, as `access!(r[0])` or `access!(sp)`.
 macro_rules! access {
@@ -300,7 +299,7 @@ fn with_flags([n, z, c, v]: [u32; 4]) -> [(Field, u32); 4] {
     ]
 }
 
-/// The instructions of the benchmarks' `.text` sections (benchmark-instructions.md, "Scope") beside feature 1's
+/// The instructions of the benchmarks' `.text` sections beside feature 1's
 /// sixteen, by their DDI0553 rB.z section titles. ASR, LSL, LSR, ROR, and RRX are aliases of MOV (register) and of
 /// MOV, MOVS (register-shifted register); ADDW and SUBW are encodings of ADD and SUB (immediate), MOVW one of MOV
 /// (immediate); POP and PUSH are aliases of LDM, LDR, STMDB, and STR.

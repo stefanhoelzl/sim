@@ -1,6 +1,6 @@
 [package]
 name = "vectors-runner"
-description = "The ISA vectors' runner (specs/planned/hw-oracle/oracle.md): linked into the STM32U575's SRAM2 at 0x2003_0000, written into RAM and started by the debugger, never flashed. It fills the windows, runs each case, collects and compares it, and appends its outcome. Target-only; outside coverage."
+description = "The ISA vectors' runner (specs/architecture/isa-vectors.md): linked into the STM32U575's SRAM2 at 0x2003_0000, written into RAM and started by the debugger, never flashed. It fills the windows, runs each case, collects and compares it, and appends its outcome. Target-only; outside coverage."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

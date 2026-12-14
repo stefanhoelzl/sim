@@ -1,5 +1,5 @@
-//! The arena's two maps (specs/planned/vectors-and-speed/two-maps.md): the protection of each map of the arena's
-//! memfd, a block of other code at an address that has run, and the code stack's guard and mapping.
+//! The arena's two maps (the engine's `native::CodeMemory`): the protection of each map of the arena's memfd, a block
+//! of other code at an address that has run, and the code stack's guard and mapping.
 
 use sim::CoreState;
 use sim_engine::__private::{blocks, code_range, code_stack, stats, with_arena};

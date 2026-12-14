@@ -1,7 +1,7 @@
 # Memory access: one path, measured, then a fast path
 
 Status: planning, the concept of the [memory-access milestone](README.md), not measured. Built on the direct x86-64
-translator ([handler-tier](../handler-tier/README.md)). What earlier designs planned beyond it is in
+translator (handler-tier (`specs/planned/handler-tier/README.md` at `983c36404`)). What earlier designs planned beyond it is in
 [later.md](later.md).
 
 ## The concept
@@ -33,7 +33,7 @@ path without it stays as its oracle.
 The world clock, in ticks of 1 ps, is the one source of time; every other clock is derived from it, the core's cycles
 included.
 - The translated code counts the core's cycles in its budget. A block takes the cycles of its most expensive exit off
-  the budget at its entry ([early-exits.md](../vectors-and-speed/early-exits.md)), so the cycle at which an access's
+  the budget at its entry (`specs/planned/vectors-and-speed/early-exits.md` at `983c36404`), so the cycle at which an access's
   instruction starts is the cycle at which the budget is 0, `end`, less the budget, less a constant of the instruction
   ([instant.md](instant.md#why-the-cycle-is-right)).
 - The engine keeps `end` in the context: the cycle of the run's entry plus the budget at entry. The deadline isn't
@@ -222,7 +222,7 @@ Prior art: SAFIREFUZZ (USENIX Security 2023) rehosts Cortex-M firmware near nati
 peripheral accesses cheap; feature 7's report reads it.
 
 An access always needs a check, since most addresses are known only at run time. Today's is `lea`, `cmp`, `ja`, 15.8 %
-of the generated code ([overhead](../vectors-and-speed/overhead/README.md)), so about 5 accesses per 100 generated
+of the generated code (overhead (`specs/planned/vectors-and-speed/overhead/README.md` at `983c36404`)), so about 5 accesses per 100 generated
 instructions: each further instruction per access costs about 5 %, an estimate.
 
 ## Risks

@@ -4,7 +4,7 @@ Status: evidence, not a design of the [memory-access milestone](README.md), whos
 A part of this file enters a design when a measurement shows that a feature needs it
 ([principles](../../architecture/principles.md#measured-not-assumed)). Where this file says "this milestone", it means
 the milestone's earlier scope. It was written for the direct x86-64 translator (R76,
-[handler-tier](../handler-tier/README.md)); the numbers come from the spikes in [spikes/](spikes/), which ran on
+handler-tier (`specs/planned/handler-tier/README.md` at `983c36404`)); the numbers come from the spikes in [spikes/](spikes/), which ran on
 earlier engines: [mmio.md](spikes/mmio.md), [irq.md](spikes/irq.md), and [e2-slowpath.md](spikes/e2-slowpath.md).
 [pipeline.md](pipeline.md), [now.md](now.md), [advance.md](advance.md), [dependencies.md](dependencies.md), and
 [model-api.md](model-api.md) are evidence in the same way; they predate the direct translator and assume an IR and an
@@ -171,7 +171,7 @@ everything.
   gives the rest back (`add`).
 - **Exact stops:** a block's entry tests whether the deadline falls inside the block; only then the engine patches a jump
   to its stop routine in at the boundary where it falls, and the run stops at the exact instruction
-  ([early-exits.md](../vectors-and-speed/early-exits.md); ideas `B-jit-segment-charge`).
+  (`specs/planned/vectors-and-speed/early-exits.md` at `983c36404`; ideas `B-jit-segment-charge`).
 - **No spill:** the budget is in memory (R76 point 7), so a helper reads and lowers it in place; the spill and reload
   around every call and the invariant `budget-spilled-around-calls` of [now.md](now.md) don't apply.
   Lowering the deadline rebases the budget, so now stays the same (now.md, "The deadline is a view of the agenda").
@@ -273,7 +273,7 @@ Backlog items of soc-boot, topic memory-access; each uses the routes and stages 
   once a workload runs code from RAM.
 - The flag-free check against today's, measured on the benchmarks; and whether the flags then stay in EFLAGS across
   blocks (R76 point 5 measured that with slow paths that needed the flags in memory).
-  The baseline is the translator's profile ([vectors-and-speed/overhead](../vectors-and-speed/overhead/README.md)):
+  The baseline is the translator's profile (vectors-and-speed/overhead (`specs/planned/vectors-and-speed/overhead/README.md` at `983c36404`)):
   over all 20 benchmarks' bench window, the region checks are 21.1 % of the generated code (15.8 % `lea`/`cmp`/`ja`,
   4.7 % the region's host address reloaded before each access), the flag stores before an access 2.8 %, and 1 766 863
   flash loads fail the RAM check before the flash's cold path. Two ideas to measure with it: one check per block for

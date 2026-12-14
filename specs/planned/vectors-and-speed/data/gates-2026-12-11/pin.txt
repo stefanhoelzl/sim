@@ -1,8 +1,0 @@
-renode/coremark        6,10  n 8: median 1.6137 s (1.544..1.767),  +0.0 %, clk mean 4617, T end 90; busy % cpu6 93 cpu7 2 cpu10 96 cpu11 1; threads bench.cpu[0] 88, MasterTimeSourc 72, .NET Tiered Com 18
-renode/coremark        6,7   n 8: median 2.2689 s (2.129..2.319), +40.6 %, clk mean 4594, T end 95; busy % cpu6 99 cpu7 99 cpu10 6 cpu11 3; threads bench.cpu[0] 93, MasterTimeSourc 81, .NET Tiered Com 17
-qemu/embench-crc32     6,10  n 6: median 1.6068 s (1.588..1.617),  +0.0 %, clk mean 4577, T end 86; busy % cpu6 85 cpu7 1 cpu10 24 cpu11 2; threads CPU 0/TCG 99
-qemu/embench-crc32     6     n 6: median 1.6081 s (1.593..1.633),  +0.1 %, clk mean 4505, T end 87; busy % cpu6 99 cpu7 0 cpu10 6 cpu11 2; threads CPU 0/TCG 99
-renode/embench-crc32   6,10  n 8: median 4.6650 s (4.581..4.727),  +0.0 %, clk mean 4516, T end 99; busy % cpu6 98 cpu7 1 cpu10 97 cpu11 1; threads bench.cpu[0] 96, MasterTimeSourc 85, .NET Tiered Com 7
-renode/embench-crc32   6,7   n 8: median 7.3498 s (7.259..7.539), +57.6 %, clk mean 4532, T end 100; busy % cpu6 100 cpu7 100 cpu10 7 cpu11 3; threads bench.cpu[0] 98, MasterTimeSourc 93, .NET Tiered Com 6
-sim/coremark           6,10  n 6: median 0.2429 s (0.240..0.245),  +0.0 %, clk mean 4753, T end 69; busy % cpu6 4 cpu7 1 cpu10 96 cpu11 1; threads bench 95
-sim/coremark           6     n 6: median 0.2440 s (0.241..0.254),  +0.5 %, clk mean 4720, T end 68; busy % cpu6 96 cpu7 1 cpu10 4 cpu11 1; threads bench 95

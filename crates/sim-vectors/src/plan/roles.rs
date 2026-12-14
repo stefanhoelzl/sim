@@ -1,4 +1,4 @@
-//! Rules the inputs of today don't show (the mutation run of hw-oracle feature 4, section D): every register kind's
+//! Rules the inputs of today don't show (found by a mutation run): every register kind's
 //! values, a probed field is no field of values of its own, a target of the pc holds no target level, a condition's
 //! kept flags pass it, the facts known are the decoder's, and a base of SP beside a shifted index reaches the data
 //! window's middle.

@@ -1,5 +1,5 @@
 //! What the engine's stops rely on in the code a block and its stepping version get
-//! (specs/planned/exceptions/stepping-version.md, translator.md "Invariants not enforced by types"), over samples of
+//! (specs/planned/exceptions/stepping-version.md; specs/architecture/translator.md, "Invariants not enforced by types"), over samples of
 //! every encoding: `exit-within-max` and `no-jump-into-a-patch`; and the word of a version's boundary.
 
 pub(super) mod allocations;

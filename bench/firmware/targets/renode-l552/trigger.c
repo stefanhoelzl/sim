@@ -1,4 +1,4 @@
-/* Renode's trigger handler (specs/planned/cortex-m-core/competitor-benchmark.md "The triggers"). Renode 1.17.0 takes a
+/* Renode's trigger handler (specs/architecture/benchmarks.md, "The stop protocol"). Renode 1.17.0 takes a
  * BKPT as DebugMonitor; common/startup.c points it and HardFault at Trigger_Handler. The handler sits alone on its page
  * (memory.ld), and the harness's GDB breaks only at its first instruction, where it reads the stacked frame; the
  * handler moves the stacked pc past the BKPT and returns. The frame is on the main stack (no thread runs on the process

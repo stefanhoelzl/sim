@@ -1,11 +1,11 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every case of
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
-//! instruction and gives that outcome; a line `-<reason>` has none and is skipped. One test per class and
-//! encoding on the translator (a JSON file of format 2 in `tests/vectors/thumb/`: per file; the undefined words of 32
-//! bits: per pc), each instruction a block of its own; each test has vectors, and each vector decodes to its class's
-//! instruction and the test's encoding. The JSON files this feature doesn't run are listed with their reasons, and
-//! tests check that every file is run or skipped, that every encoding of a class has its test, and that the tests of an
-//! encoding split by pc hold each of its vectors. Unit tests, counted for coverage.
+//! instruction and gives that outcome. One test per class and encoding on the translator (a JSON file of format 2 in
+//! `tests/vectors/thumb/`: per file; the undefined words of 32 bits: per pc), each instruction a block of its own; each
+//! test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON files the
+//! tests don't run are listed with their reasons, and tests check that every file is run or skipped, that every
+//! encoding of a class has its test, and that the tests of an encoding split by pc hold each of its vectors. Unit
+//! tests, counted for coverage.
 //!
 //! A test's vectors share one memory and one translator, flushed before a vector whose pc it holds a block at, so that
 //! no block of an earlier vector runs in its place. Before a vector runs, only the regions that differ from the last
@@ -22,7 +22,8 @@
 //! pointers, and their limits, and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
 //! them 0. The board runs with TZEN 0, so the PE is Non-secure; an `_NS` register of MRS and MSR, which the decoder
 //! rejects, is among the rows of UNPREDICTABLE words, as every forbidden value of a field
-//! (specs/planned/hw-oracle/item4.md). A WFI that sleeps on the board is `!sleep`, which a sleeping PE matches.
+//! (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"). A WFI that sleeps on the board is `!sleep`,
+//! which a sleeping PE matches.
 
 #![expect(
     clippy::expect_used,

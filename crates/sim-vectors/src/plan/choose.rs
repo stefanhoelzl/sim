@@ -1,5 +1,5 @@
 //! The values a field chooses to test, each naming its class, given the exact values of the fields before it and the
-//! later ones at their first test values (specs/planned/hw-oracle/plan-from-decoder.md). A register field chooses one
+//! later ones at their first test values. A register field chooses one
 //! register of each group (which one, by a rotation the rows advance) and the same register as each earlier register
 //! field; a type of values of its own the values the decoder accepts there, a reserved hint's number one of them by the
 //! rotation; another field its type's test values ([`Field::levels`]), and where their words' standing differs, the
@@ -566,6 +566,6 @@ fn nth_bit(set: u16, n: usize) -> u32 {
 
 #[cfg(test)]
 mod tests;
-// The edges of a value that stands between two UNPREDICTABLE ones (the mutation run of hw-oracle feature 4).
+// The edges of a value that stands between two UNPREDICTABLE ones.
 #[cfg(test)]
 mod edges;

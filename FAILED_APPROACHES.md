@@ -9,7 +9,7 @@ Each entry is a bullet that starts with its tags; find the entries of an area wi
 
 Entries cite decisions as R1 to R84 and sources as `decisions.md:LINE`: that log is `specs/decisions.md` at commit
 `e827e9bc2` (`git show e827e9bc2:specs/decisions.md`); R74 to R82 are in
-[handler-tier/decisions.md](specs/planned/handler-tier/decisions.md).
+`specs/planned/handler-tier/decisions.md` at commit `983c36404` (`git show 983c36404:specs/planned/handler-tier/decisions.md`).
 
 Tags: `[jit]` `[jit-hot-path]` `[core]` `[isa]` `[machine]` `[periph]` `[time]` `[tests]` `[coverage]` `[gate]`
 `[bench]` `[env]` `[tooling]` `[process]` `[spec]` `[docs]` `[hw]`, and `[legacy]` for an entry whose lesson belongs
@@ -445,7 +445,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   long run, nettle-sha256 +8.2 %, one-window runs +5.9 %, compiling +49 %, a stop every cycle up to +68 %. Without the
   copy rule the generated code gains 6.0 % but compiles 155 % more. Measured on a base with the flags' failed store
   forwardings (its cycles are about 1.7 times those of byte reads): look again after the memory-access milestone, not before. Source:
-  specs/planned/vectors-and-speed/spikes/longer-blocks.md, longer-blocks-bound.md; the human ended it, 2026-12-01.
+  specs/planned/vectors-and-speed/spikes/longer-blocks.md at `983c36404`, longer-blocks-bound.md; the human ended it, 2026-12-01.
 - [jit] [bench] **A chain that retargets a jump the host has run** keeps the host's predicted target stale: 10 to 30 M
   decoder redirects (`bp_de_redirect`) and the window up to +23 % on the benchmarks that translate inside it. Ruled out
   as its cause, each keeping the state: the SMC clears, the dual mapping (one `rwx` mapping), the code's layout and
@@ -495,11 +495,11 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   setter leaves C and V in their words, so the packed store must merge; a single-flag store (`Carry::Stored`) grows
   from 1 instruction to 3; `lahf` and `seto` clobber rax, live at 2.5 M of 8.2 M all-four stores, and `lahf` needs a
   mask for AF, PF, and its fixed bit. Even every all-four store one instruction shorter would gain at most 0.34 %
-  (2.34 % with NOT C). Source: specs/planned/vectors-and-speed/spikes/state-fields-bound.md (study branch
+  (2.34 % with NOT C). Source: specs/planned/vectors-and-speed/spikes/state-fields-bound.md at `983c36404` (study branch
   `study/state-fields-bound`, 93e3bc465); the human dropped it, 2026-11-30.
 - [jit] **A lookup table per place for the translator's flag tracker.** Looking each flag's place up in a table, in place
   of matching its enum, raised the compile instructions of the 20 benchmarks 1.2 % on the prototype. Handle the four places as the bytes of one `u32`
-  (crates/sim-isa-armv8m/src/translate/flags/places.rs). Source: specs/planned/lean-compiler/flag-places.md.
+  (crates/sim-isa-armv8m/src/translate/flags/places.rs). Source: specs/planned/lean-compiler/flag-places.md at `983c36404`.
 
 ## Hot data layout
 - [jit-hot-path] **A third variant next to a `NonZeroU32` payload loses the niche.** In a hot key enum
@@ -853,7 +853,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   `bench` faster, coverage untouched): sccache refuses incremental builds, and the coverage build must be incremental
   (see "Coverage"), so the wrapper would need a second rule, and its 687 cache entries (482 MB) sat beside the 1 GB of
   tools and crates. Source: ci milestone, runs 48585219833 and 48586749171; the earlier native spike,
-  specs/planned/process-tooling/spike-native-cache.md. (ci)
+  specs/planned/process-tooling/spike-native-cache.md at `983c36404`. (ci)
 - [tooling] **`Swatinem/rust-cache` in CI** restored its 437 MiB of compiled dependencies (`compile` rebuilt 17 crates of
   82) but showed no gain over the runners' spread: the gate took 487 s on an Intel Xeon Platinum 8370C against 434 s
   without it on a Xeon 6975P-C, and 405 s still empty on an AMD EPYC 9V45; five runner CPUs moved the gate by about
@@ -911,14 +911,14 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   `src/<file>/<inline>/`, not next to the file. (reactive-state phase 3)
 - [env] **`SCCACHE_BASEDIRS` for Rust (sccache 0.18)** does nothing: the Rust hash key includes the cwd, `CARGO_*`
   variables, and `OUT_DIR` as they are; base dirs apply to C and C++ only. Source:
-  specs/planned/process-tooling/spike-native-cache.md:47-53; decisions.md:483.
+  specs/planned/process-tooling/spike-native-cache.md:47-53 at `983c36404`; decisions.md:483.
 - [env] [bench] **A shared compiler cache across worktrees.** One shared sccache: 69 % hits, about 3 % saved; a fixed
   path per build: 100 % hits, 10 % (dev) and 15 % (gate) saved, because 216 test, bin, bench, and proc-macro units
   link and are never cached; Unicorn's cmake runs without a launcher. Plain native cargo without sccache (R50).
-  Source: specs/planned/process-tooling/spike-native-cache.md:21-46, :62-65, :100-106; decisions.md:481-488.
+  Source: specs/planned/process-tooling/spike-native-cache.md:21-46 at `983c36404`, :62-65, :100-106; decisions.md:481-488.
 - [env] [tooling] **An sccache server started by plain cargo** starts in the agent's own cgroup (no cap, no nice) and
   lives until its idle timeout; a socket under `target/` fails on a fresh tree. Source:
-  specs/planned/process-tooling/spike-native-cache.md:74-82; decisions.md:475-477.
+  specs/planned/process-tooling/spike-native-cache.md:74-82 at `983c36404`; decisions.md:475-477.
 
 ## Driver-module firmware and hardware tests
 - [hw] [tests] [gate] **nextest filters for a binary that doesn't exist yet** (`binary(props)`) fail with "no binary

@@ -4,7 +4,7 @@
 # dependencies = ["jeepney==0.9.0"]  # pinned: the D-Bus client of the platform profile's hold (pure Python)
 # ///
 """`./x bench-reference`: our simulator, sim, against QEMU, QEMU with -icount, Renode, and Unicorn in wall time,
-on a quiet machine (specs/planned/vectors-and-speed/bench-tools.md). The measurement and its gates are core.py's.
+on a quiet machine (specs/architecture/benchmarks.md, "./x bench-reference"). The measurement and its gates are core.py's.
 
   tools/bench/reference.py [--force] [--simulator S,...] [--benchmark B,...] [--check] [--timeout MIN]
   tools/bench/reference.py --against FILE|REF [--benchmark B,...]
@@ -64,7 +64,7 @@ PRECISION = ("Precision: one run against one, under the gates: an accepted run i
              "its own; recent heavy load adds 1 to 4 %, which no gate sees. Which simulator is faster, and by how "
              "much, not 3 %.")
 # Its evidence: the experiment of 2026-12-11 under the gates of that day (core.py; the tables in
-#   specs/planned/vectors-and-speed/data/gates-2026-12-11/): the accepted runs' slowdown over the median of the quiet
+#   specs/planned/vectors-and-speed/data/gates-2026-12-11/ at 983c36404): the accepted runs' slowdown over the median of the quiet
 #   runs, p90 +6.0 to +7.9 % and at most +8.2 to +11.2 % per workload; QEMU embench-nsichneu's quiet runs alone spread
 #   from -2.1 to +11.0 % (loose_chosen.txt, loose.txt). Recent heavy load: the experiment's quiet control runs,
 #   interleaved with its loaded ones and passing every gate from a cool start, were +1.2 to +2.4 % slower in the median
@@ -353,8 +353,9 @@ class BusError(Exception):
 
 
 class ProfileHold:
-    """core.PROFILE for each attempt (open, attempt, close). BUS() opens the system bus (SystemBus), PROFILE() reads the
-    profile (core.platform_profile), CHECK() is core.require_performance."""
+    """core.PROFILE from after the builds to the close, taken again where the daemon dropped it (open, attempt, close).
+    BUS() opens the system bus (SystemBus), PROFILE() reads the profile (core.platform_profile), CHECK() is
+    core.require_performance."""
 
     def __init__(self, bus=SystemBus, profile=core.platform_profile, check=core.require_performance, sleep=time.sleep):
         self.open_bus, self.profile, self.check, self.sleep = bus, profile, check, sleep

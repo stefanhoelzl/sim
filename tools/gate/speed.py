@@ -1,4 +1,4 @@
-"""The gate's speed check (specs/planned/vectors-and-speed/bench-tools.md, testing.md "System tests"): the numbers of
+"""The gate's speed check (specs/architecture/benchmarks.md, "The gate's speed check"; testing.md "System tests"): the numbers of
 `./x bench` (tools/bench/bench.py) of the tree.
 
 It fails where bench/numbers.toml isn't current: of these tools and ELFs, every benchmark measured and no other, each

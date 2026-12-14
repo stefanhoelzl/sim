@@ -1,8 +1,7 @@
 //! The Armv8-M instruction set: the T32 instructions of Armv8-M Mainline with the DSP extension, integer only,
-//! without the Security Extension (DDI0553 rB.z), with the architecture's registers as the fields of [`Armv8mState`]
-//! (specs/planned/cortex-m-core/armv8m-isa.md). Its instructions are described once each (`sim::desc`) and
-//! translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
-//! (specs/planned/handler-tier/translator.md).
+//! without the Security Extension (DDI0553 rB.z), with the architecture's registers as the fields of [`Armv8mState`].
+//! Its instructions are described once each (`sim::desc`) and translate straight into x86-64: [`Armv8m`] implements
+//! `sim::Translate` for the translator of `sim-engine` (specs/architecture/translator.md).
 //!
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};

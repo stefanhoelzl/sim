@@ -1,8 +1,22 @@
-//! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice
-//! (specs/planned/vectors-and-speed/two-maps.md), the code's stack and the context above it, the entry into the
-//! generated code, and the `extern "C"` access it calls, a read and a write per form for the ISA and the chip type of
-//! the translator, and valgrind's client request that discards the translations of the code written. Valgrind's
-//! memcheck with `--smc-check=all` runs the engine's tests (translator.md, "Tests that decide done").
+//! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice, the
+//! code's stack and the context above it, the entry into the generated code, and the `extern "C"` access it calls, a
+//! read and a write per form for the ISA and the chip type of the translator, and valgrind's client request that
+//! discards the translations of the code written. `./x memcheck` runs the engine's tests under valgrind's memcheck with
+//! `--smc-check=all` (testing.md, "Memcheck").
+//!
+//! The memory of the code ([`CodeMemory`]) is one memory file mapped shared twice, once to write and once to run, so
+//! that no address is writable and executable at once and writing code makes no system call. A port to another host
+//! adds one implementation of it: a write at an offset, the address the code runs at, and the changes made visible. Its
+//! limits:
+//! - `CPUID` traps in a virtual machine, at a microsecond or more for each entry after a write.
+//! - A thread moved to another core during a run, on a host that returns by `ERETU` (FRED), meets no serializing
+//!   instruction: `ERETU` orders instructions as `SYSRET` does (Intel SDM 325462-093, vol. 3A §8.4.2.4, §8.5.2). Stale
+//!   code then needs the other core to have fetched the address before the write; the risk is accepted.
+//! - `vm.memfd_noexec=2` refuses the memory file, and `SELinux` or a seccomp filter may refuse the map that runs; each
+//!   error names the mapping. An `RLIMIT_FSIZE` below the arena's size ends the process with SIGXFSZ when the file is
+//!   sized (setrlimit(2)).
+//! - Each page of the memory faults once per map; exhausted memory is a SIGBUS at a write; a forked child shares the
+//!   code; a stray write into the map that writes changes code.
 
 #![expect(
     unsafe_code,
@@ -149,7 +163,7 @@ const GUARD: usize = 64 << 10;
 /// The code's stack and, above its top, the context: one anonymous mapping of the engine, whose lowest [`GUARD`] bytes
 /// have no access, so that an overflow hits them and kills the process with SIGSEGV. The generated code and the Rust its
 /// slow paths call, a peripheral model's too, run on it; the entry stub moves the stack pointer to the context's base,
-/// the stack's top (budget-register.md).
+/// the stack's top (specs/architecture/translator.md, "The code's registers").
 #[derive(Debug)]
 pub(crate) struct CodeStack {
     map: MmapRaw,
@@ -303,7 +317,8 @@ pub(crate) fn named(mapping: &'static str) -> impl FnOnce(io::Error) -> io::Erro
     move |error| io::Error::new(error.kind(), format!("{mapping}: {error}"))
 }
 
-/// An empty memory file `name`; the flag is `MFD_CLOEXEC` alone, as `memfd_create(2)` gives it (two-maps.md, "How").
+/// An empty memory file `name`; the flag is `MFD_CLOEXEC` alone, as `memfd_create(2)` gives it: that page doesn't name
+/// `MFD_EXEC`, which a kernel before Linux 6.3 refuses as an unknown bit.
 fn memfd(name: &CStr) -> io::Result<File> {
     // SAFETY: `name` is a C string that outlives the call, which writes no memory of ours.
     let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
@@ -468,7 +483,7 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // leaves as any exit does, and the flush that follows drops the block. What was written before it runs after the
     // serializing `CPUID` of the
     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
-    // serializes, or by `ERETU` on a host with FRED, the accepted exception (two-maps.md, "Risks"); one moved
+    // serializes, or by `ERETU` on a host with FRED, the accepted exception (the module's limits); one moved
     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
     // chip, which the run borrows mutably. The stub makes the context's base, a pointer with the provenance of
     // the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the Rust of its slow

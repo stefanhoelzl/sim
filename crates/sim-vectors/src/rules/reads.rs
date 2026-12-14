@@ -1,6 +1,6 @@
-//! The reads each word declares against the translator's runs (specs/planned/hw-oracle/facts.md), one test per encoding:
-//! the registers of its value fields of 3a's types (`Src`, `SrcDst`, `SrcDstPc`) and the state of its facts (the flags,
-//! Q, GE, BASEPRI, the masks, SPSEL, and whether its privilege matters). A register or a kind of state is read where a
+//! The reads each word declares against the translator's runs ([`sim_isa_armv8m::facts`]), one test per encoding:
+//! the registers of its value fields of the field types (`Src`, `SrcDst`, `SrcDstPc`) and the state of its facts (the
+//! flags, Q, GE, BASEPRI, the masks, SPSEL, and whether its privilege matters). A register or a kind of state is read where a
 //! change of its value alone changes the run's end, its state, or its memory, unless both runs leave it as each started
 //! (untouched) or both write the same. Reads only, on words that name neither SP nor the pc: the words are drawn from the
 //! decoder's fields, a register R0 to R12 or LR, and the other fields from their types' test values. An address's
@@ -353,7 +353,7 @@ fn isa() -> Armv8m {
         .expect("the block cap applies")
 }
 
-/// The register kinds of 3a's types whose values a word reads or writes, and whether it reads them.
+/// The register kinds of the field types whose values a word reads or writes, and whether it reads them.
 fn value_role(kind: FieldKind) -> Option<bool> {
     match kind {
         FieldKind::Src | FieldKind::SrcDst | FieldKind::SrcDstPc => Some(true),

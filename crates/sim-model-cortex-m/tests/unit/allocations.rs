@@ -1,4 +1,5 @@
-//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/vectors-and-speed/compile-buffers.md):
+//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/architecture/translator.md, "Compiling allocates
+//! nothing"):
 //! once its blocks are compiled, a core's runs until an instant, its stops there, its halts at a breakpoint, and its
 //! resumes allocate nothing, measured with `sim_test_support::allocations`.
 

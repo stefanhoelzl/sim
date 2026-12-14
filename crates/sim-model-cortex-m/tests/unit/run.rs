@@ -1,7 +1,7 @@
 //! `run_until`: the stop at the first instruction boundary at or after `t` at 160 MHz and the overshoot it returns;
 //! each stop reason with its instant; a stopped core's instant unchanged by later runs. The cycles of each
 //! instruction are its class's in `costs::m4` [100166 r0p1-04 §3.3.1 Table 3-1 p.3-30 to 3-34], cited by row; a
-//! faulting instruction is charged nothing (framework-core.md, "The traits and the core").
+//! faulting instruction is charged nothing.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
@@ -64,9 +64,9 @@ fn reaches<C: sim::memory::Chip>(core: &mut CortexM<C>, t: Instant, (edge, pc): 
 const OVERSHOOT: [u16; 6] = [0x3001, 0xE7FF, 0xB407, 0xE7FF, 0x3001, BKPT];
 
 /// A run ends at the first boundary at or after the deadline cycle, the first cycle whose edge is at or after `t`
-/// (framework-core.md "The budget"), and returns that boundary's edge: 6 251 ps is past cycle 1's edge (6 250 ps),
-/// so the deadline is cycle 2, inside the first `b`, which ends at cycle 4; cycle 5 is inside the `push`, which ends at
-/// 8.
+/// (specs/architecture/translator.md, "The budget"), and returns that boundary's edge: 6 251 ps is past cycle 1's
+/// edge (6 250 ps), so the deadline is cycle 2, inside the first `b`, which ends at cycle 4; cycle 5 is inside the
+/// `push`, which ends at 8.
 #[test]
 fn a_run_ends_at_the_first_boundary_at_or_after_t_and_returns_its_edge() {
     let mut core = core(&OVERSHOOT);
@@ -154,7 +154,7 @@ fn udf_stops_with_undefinstr() {
     assert_eq!(syndromes(&core), (1 << 16, FORCED, ENTRY + 2));
 }
 
-/// A coprocessor instruction of an absent coprocessor raises NOCP at its own address (armv8m-isa.md), CFSR bit 19
+/// A coprocessor instruction of an absent coprocessor raises NOCP at its own address, CFSR bit 19
 /// [DDI0553 rB.z §D1.2.270 p.1898]; the stated 1.
 #[test]
 fn a_coprocessor_instruction_stops_with_nocp() {

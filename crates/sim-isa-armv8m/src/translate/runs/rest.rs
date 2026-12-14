@@ -1,5 +1,5 @@
-//! The rest of the instructions (specs/planned/handler-tier/rest-instructions.md, "Classes"), by their DDI0553 rB.z
-//! section titles: each is described.
+//! The rest of the instructions, in the classes A (DSP and SIMD), B (synchronization and unprivileged accesses), and C
+//! (system instructions and hints), by their DDI0553 rB.z section titles: each is described.
 
 /// Class A, DSP and SIMD: the multiplies, the saturating and absolute-difference instructions, the parallel adds
 /// and subtracts, and the selection, packing, and dual extends; SSAT and USAT of the Main Extension.

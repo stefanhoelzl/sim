@@ -1,8 +1,9 @@
-//! The plan's hints: per encoding, by instruction and encoding name, what only test design decides (specs/planned/
-//! hw-oracle/plan-columns.md): the irregular values of the registers it reads and the chosen values of a value column,
-//! the corners of its operands, a fix of the registers for bits the board keeps and the cases don't hold, the register
-//! read as a shift's amount, the state columns besides the facts', the state each value MSR writes takes effect by, and the encoding whose rows hold every condition
-//! and ITSTATE. An encoding without a hint has the general values and nothing else.
+//! The plan's hints: per encoding, by instruction and encoding name, what only test design decides: the irregular
+//! values of the registers it reads and the chosen values of a value column, the corners of its operands, a fix of the
+//! registers for bits the board keeps and the cases don't hold, the register read as a shift's amount, the state
+//! columns besides the facts', the state each value MSR writes takes effect by, and the encoding whose rows hold every
+//! condition and ITSTATE. An encoding without a hint has the general values and nothing else. Some hints still state
+//! the architecture (specs/architecture/isa-vectors.md, "Limits").
 
 use super::Column;
 use super::values::{

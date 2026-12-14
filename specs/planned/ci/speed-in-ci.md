@@ -33,7 +33,7 @@ one gate job, no parallel job; this changes the milestone's scope, which had "th
   no credentials); `sudo apt-get update && sudo apt-get install -y valgrind` before the gate. A `workflow_dispatch`
   run from another branch has no local `main`: its speed line says "not comparable (no local main)", and the check
   passes on the file.
-- Docs, each with the fact it states: `specs/planned/vectors-and-speed/bench-tools.md` (the risk "Counts on another
+- Docs, each with the fact it states: `specs/planned/vectors-and-speed/bench-tools.md` at `983c36404` (the risk "Counts on another
   machine are never equal", corrected with the measurement; "CPU" among the file's keys and in "not comparable",
   `:28`, `:30`, `:36`, `:39`); `specs/architecture/testing.md:144-145`; the process README's gate section (`:111`,
   `:126-129`), the end of a milestone (the pull request's workflow green and the human's approval, the speed line

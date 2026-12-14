@@ -1,7 +1,7 @@
-//! The carry kept across a flag-clobbering scope (specs/planned/lean-code/flags-in-registers.md): where C is the only flag
+//! The carry kept across a flag-clobbering scope (`translate::flags`): where C is the only flag
 //! to keep that is only in CF and a scratch register is free, the scope saves it in that register's low byte before its
 //! body and puts it back into CF after it; else it stores the flags as before. Each instruction's code is read between the
-//! starts of the instructions of its block; the encoder's `mov` (minimal-encodings.md) takes a REX prefix only where a
+//! starts of the instructions of its block; the encoder's `mov` (`sim::__private::enc`) takes a REX prefix only where a
 //! register needs one, and dynasm's dynamic registers give every other instruction one.
 
 use core::mem::offset_of;

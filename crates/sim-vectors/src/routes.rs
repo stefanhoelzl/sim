@@ -1,5 +1,5 @@
-//! The routes of the committed inputs (specs/planned/hw-oracle/item4.md): each row of the classes the board routes by
-//! their encoding, on the route its instruction takes, which the class and its fields decide, not `route`'s masks.
+//! The routes of the committed inputs (specs/architecture/isa-vectors.md, "A run on the board"): each row of the
+//! classes the board routes by their encoding, on the route its instruction takes, which the class and its fields decide, not `route`'s masks.
 //! BKPT its own [DDI0553 rB.z §C2.4.25 p.579]; a WFI the BKPT's where its IT condition passes [DDI0553 rB.z §C2.4.491
 //! p.1436]; a CPSID (im 1) the debugger's [DDI0553 rB.z §C2.4.43 p.606]; an MSR to MSP, PSP, their limits, PRIMASK, or
 //! FAULTMASK, or their `_NS` forms, the debugger's whatever its mask [DDI0553 rB.z §C2.4.126 p.760]; a set monitor the

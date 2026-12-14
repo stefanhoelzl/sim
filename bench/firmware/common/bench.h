@@ -1,5 +1,5 @@
 /* The benchmark firmware's interface between the ports (coremark-port/, embench-port/) and common/
- * (specs/planned/cortex-m-core/benchmarks.md "The firmware"). No semihosting: the output goes into bench_out in SRAM,
+ * (specs/architecture/benchmarks.md, "The benchmark firmware"). No semihosting: the output goes into bench_out in SRAM,
  * the run ends in BKPT #0 with r0 the verdict, and each benchmark's start and stop triggers are BKPT #1 and BKPT #2,
  * so that every simulator stops at the same points. */
 #ifndef BENCH_H

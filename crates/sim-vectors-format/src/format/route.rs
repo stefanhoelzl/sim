@@ -1,5 +1,5 @@
-//! The route of an input's unmasked run on the board (specs/planned/hw-oracle/spikes/runner.md): a BKPT its own, and a
-//! WFI its IT block doesn't skip the BKPT's, where it sleeps; to the debugger an open monitor, which the exception return
+//! The route of an input's unmasked run on the board (specs/architecture/isa-vectors.md, "A run on the board"): a
+//! BKPT its own, and a WFI its IT block doesn't skip the BKPT's, where it sleeps; to the debugger an open monitor, which the exception return
 //! into the case clears, an access within 0x24 bytes under SP, where the step's frame lies, a case that sets `PRIMASK` or
 //! `FAULTMASK` (MSR, CPSID), an MSR to MSP, PSP, `MSPLIM`, or `PSPLIM`, and a case with a limit other than 0, since the
 //! `DebugMonitor` step's frame would be stacked against it; the `DebugMonitor` step the rest. The

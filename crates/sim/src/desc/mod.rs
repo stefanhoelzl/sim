@@ -1,5 +1,5 @@
-//! Instruction descriptions: what an ISA author writes against (specs/planned/handler-tier/descriptions.md,
-//! translator.md).
+//! Instruction descriptions: what an ISA author writes against (specs/architecture/translator.md, "Descriptions and
+//! decoding").
 //!
 //! An ISA describes each instruction once: a struct of its decoded arguments with an `#[instruction(isa = I)]` impl
 //! of its `#[encoding(pattern)]` decode functions in plain Rust and its translation, `emit`, `effects`, and `cost`, with

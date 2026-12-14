@@ -4,6 +4,11 @@
 //! or a stepping version's boundary; the exit stores the budget's register, restores the stack pointer, stores the map's
 //! registers, and returns. The miss stub is where an empty entry of the indirect table leads. Every stub runs at depth 0,
 //! the stack pointer the context's base.
+//!
+//! # Invariants not enforced by types
+//! - **`stub-labels-resolve`** ([`assemble`]): the stubs' code finishes; its one label is defined by the stubs
+//!   themselves. No type carries it: dynasm-rs reports an undefined label only when it finalizes. Exit: none needed;
+//!   the stubs are fixed code. Tests: every engine test writes the stubs at its first run.
 
 use dynasmrt::{DynasmApi, DynasmLabelApi, dynasm};
 use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};

@@ -1,5 +1,5 @@
 //! Encodings no vector reaches: the unallocated and UNPREDICTABLE ones, which decode as undefined
-//! (armv8m-isa.md, "UNPREDICTABLE encodings"), and a few allocated ones the generator didn't draw.
+//! (specs/architecture/translator.md, "A block, written"), and a few allocated ones the generator didn't draw.
 
 use sim::CoreState;
 

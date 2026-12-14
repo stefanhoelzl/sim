@@ -43,8 +43,8 @@ impl Rows {
     }
 
     /// The rows past `plan`'s, each with its case, in the order of their inputs after its others
-    /// (specs/planned/hw-oracle/item4.md): those of the plan of its encoding's UNPREDICTABLE words ([`Forbidden::of`],
-    /// [`Plan::forbidden_rows`]), its should-be fields at their other values ([`Plan::should_be_rows`]), whose case no
+    /// (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"): those of the plan of its encoding's
+    /// UNPREDICTABLE words ([`Forbidden::of`], [`Plan::forbidden_rows`]), its should-be fields at their other values ([`Plan::should_be_rows`]), whose case no
     /// verdict decides, and its store-exclusives at an address their size doesn't divide with the monitor set there
     /// ([`Plan::exclusive_rows`]).
     pub(crate) fn unpredictable(plan: &Plan) -> Vec<(Row, Prepared)> {

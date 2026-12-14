@@ -4,9 +4,18 @@
 //! first. Every exit stores them all.
 //!
 //! What changes EFLAGS stores the flags that are only there and that the instruction keeps ([`Keep`]): the others no later
-//! instruction reads, and the code drops them (specs/planned/lean-code/less-code.md). A flag-clobbering scope that keeps
-//! C alone saves it in a free scratch register's low byte and puts it back into CF after its body
-//! (specs/planned/lean-code/flags-in-registers.md).
+//! instruction reads, and the code drops them. An instruction keeps every flag where it may leave the block or not run
+//! (an access, a pc write, a raise, any instruction in an IT block), else the flags a later instruction reads and those
+//! it reads itself; one predicate, the item's `may_leave`, decides it for the liveness pass and for [`Keep`]. A dropped
+//! flag is nowhere ([`places`]); every reader of a flag fails on it as on any broken invariant
+//! (`dropped-flag-unread`). Where no flag to keep is only in EFLAGS ([`Emitter::host_flags_free`]), an instruction
+//! that sets no flag uses x86's own shifts and `imul`, which change EFLAGS, in place of BMI2's flag-free forms.
+//!
+//! A flag-clobbering scope that keeps C alone saves it in a free scratch register's low byte and puts it back into CF
+//! after its body, so that C stays out of memory across the scope: `setc` into the byte (`setnc` where CF holds NOT C)
+//! before the body and `bt` of its bit 0 after it, C then in EFLAGS, not inverted. Where no scratch register is free, or N, Z, or V are
+//! kept too, the scope stores the flags. Only C: the case is an `adc` after a logic or a move instruction, and `lahf`
+//! and `sahf` would need rax, which holds an operand there, and CPUID's LAHF-SAHF.
 
 mod places;
 

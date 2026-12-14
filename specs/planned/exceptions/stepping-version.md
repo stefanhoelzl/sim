@@ -60,7 +60,7 @@ against today's 2 328 to 2 664, on the spike's four benchmarks (coremark, aha-mo
   (native.rs:415-419) say so for an entry at a version's boundary.
 - **The smallest arena** is 512 KiB (`arena.rs` `MIN`), in place of 256 KiB (the human, 2026-12-09): the longest block
   and its version take 247 KiB, and the U585's routines about 62 KB more ([fast-path.md](../memory-access/fast-path.md)).
-  The invariant `block-fits-arena` (handler-tier/translator.md:171, lib.rs:693-701) covers a block and its version,
+  The invariant `block-fits-arena` (specs/planned/handler-tier/translator.md:171 at `983c36404`, lib.rs:693-701) covers a block and its version,
   with a test of the longest version.
 - **The block map** (`__private::blocks`, lib.rs:323-355), which the profile reads (sim-model-bench
   examples/shared/profile.rs), lists each version as a block of its own.
@@ -90,7 +90,7 @@ Adds the stepping version, its exit `ExitReason::Step`, and the table of its bou
 What stays only for a store that changes code (`ExitReason::CodeChanged`): `Translate::stopped` with the boundary's word,
 and `CPUID` after a patch and at a run's start. The invariant `no_jump_into_a_patch` and its check stay, extended to
 versions. Docs that follow: fast-path.md:221-222 ("the engine's stops patch the same 5 bytes"), exec/block.rs:20-23,
-boundaries.rs:1-4, cache.rs:199-202, and handler-tier/translator.md:171.
+boundaries.rs:1-4, cache.rs:199-202, and specs/planned/handler-tier/translator.md:171 at `983c36404`.
 
 ## Public API
 None. Crate interfaces: `Translate` gains the stepping translation and loses `earlier_keys`, `resumed`, and

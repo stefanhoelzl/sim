@@ -1,10 +1,10 @@
-/* The competitor benchmark's Unicorn runner (specs/planned/cortex-m-core/competitor-benchmark.md), built by
+/* The competitor benchmark's Unicorn runner (specs/architecture/benchmarks.md, "The stop protocol"), built by
  * tools/tool/bench_unicorn.py against the Unicorn C library of tools/tool/unicorn.py:
  *
  *   run ELF BENCH_OUT BENCH_OUT_LEN
  *
  * It loads the ELF's PT_LOAD segments into the regions of bench/firmware/targets/unicorn/memory.ld, starts a Cortex-M33
- * from the vector table, and speaks the stop protocol of tools/bench/bench.py in its working directory: Unicorn reports
+ * from the vector table, and speaks the stop protocol of tools/bench/core.py in its working directory: Unicorn reports
  * every exception to the interrupt hook instead of taking it; at a BKPT #0 to #2 the hook writes '0' to '2' to the FIFO
  * `stop` ('f' for any other exception) and waits for one byte on the FIFO `go`. Past BKPT #1 and #2 the run goes on at
  * the next instruction; at the end it writes the output buffer (at the addresses BENCH_OUT and BENCH_OUT_LEN, which the

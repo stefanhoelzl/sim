@@ -1,4 +1,4 @@
-//! The protocol of the ISA vectors' runner (specs/planned/hw-oracle/oracle.md "A run on the board").
+//! The protocol of the ISA vectors' runner (specs/architecture/isa-vectors.md, "A run on the board").
 //!
 //! The runner lives in the STM32U575's SRAM2, the batch and its outcomes in SRAM3. The host writes a header and one
 //! [`Record`] per input; the runner runs each, collects it, compares the data and stack windows with their baseline

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The benchmark ELFs (specs/planned/cortex-m-core/benchmarks.md), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
+"""The benchmark ELFs (specs/architecture/benchmarks.md, "The benchmark firmware"), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), and irqbench's SVC kernels
@@ -11,7 +11,7 @@ sections.ld for the others.
   tools/bench/build.py [--bench TARGET]
 
 Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
-iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (competitor-benchmark.md) on the platform
+iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (specs/architecture/benchmarks.md) on the platform
 layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's kernels and 150
 for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's), and the empty window empty.elf
 (empty-port/). A
@@ -46,7 +46,7 @@ COREMARK_FILES = ["core_list_join.c", "core_main.c", "core_matrix.c", "core_stat
 COREMARK_ITERATIONS = 10
 # Embench's CPU_MHZ: 1, a workload, never a score (the note); WARMUP_HEAT is Embench's default.
 EMBENCH_DEFINES = {"CPU_MHZ": 1, "WARMUP_HEAT": 1}
-# The competitor benchmark's build (competitor-benchmark.md "First: a spike"): QEMU's shortest window about 0.54 s.
+# The competitor benchmark's build (specs/architecture/benchmarks.md, "Decisions"): QEMU's shortest window about 0.54 s.
 BENCH_COREMARK_ITERATIONS = 3000
 BENCH_EMBENCH_DEFINES = {"CPU_MHZ": 600, "WARMUP_HEAT": 1}
 BENCH_TARGETS = ["cpu-only", "qemu-an505", "renode-l552", "unicorn"]

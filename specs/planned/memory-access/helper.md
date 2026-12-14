@@ -188,7 +188,7 @@ None. The peripheral API of feature 3 stays word for word; what changes is crate
   as they are: machine.rs:56-63 (sim-model-cortex-m tests/unit), breakpoints.rs:154-157, isa tests/unit/main.rs:205-211,
   translate/runs/mod.rs:96, and the doctest memory.rs:43-52.
 - `unsafe`: the engine's tests under valgrind's memcheck with `--smc-check=all` (native.rs:1-4,
-  [translator.md](../handler-tier/translator.md#tests-that-decide-done)), run by the author for the new `extern "C"`
+  `specs/planned/handler-tier/translator.md#tests-that-decide-done` at `983c36404`), run by the author for the new `extern "C"`
   helper and reported; its two dereferences are those of `slow_load` (native.rs:346-351).
 - New, the author's first commit:
   - `Armv8m::align` for each width, aligned and at each misalignment, under `Natural` and `Any`; an unaligned access in

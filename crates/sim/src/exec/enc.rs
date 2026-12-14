@@ -1,10 +1,10 @@
 //! The shortest encodings of the x86-64 forms the emitters write on registers known only at translation time.
 //!
-//! dynasm writes a general form for such a register (specs/planned/lean-code/minimal-encodings.md): a REX prefix
-//! whether a register needs one or not, a SIB byte on any base, and an 8-bit displacement of 0 where there is none.
-//! These forms take a REX prefix only where W or a register r8 to r15 needs it; a SIB byte only for an index or an rsp or
-//! r12 base; and mod 00 unless the base is rbp or r13, whose mod 00 means another address (Intel SDM vol. 2A §2.1,
-//! §2.2.1, tables 2-2 and 2-5). Their operands are of 32 bits, and of 64 where a form takes a [`Size`].
+//! dynasm writes a general form for such a register: a REX prefix whether a register needs one or not, a SIB byte on
+//! any base, and an 8-bit displacement of 0 where there is none. These forms take a REX prefix only where W or a
+//! register r8 to r15 needs it; a SIB byte only for an index or an rsp or r12 base; and mod 00 unless the base is rbp
+//! or r13, whose mod 00 means another address (Intel SDM vol. 2A §2.1, §2.2.1, tables 2-2 and 2-5). Their operands are
+//! of 32 bits, and of 64 where a form takes a [`Size`].
 //!
 //! ```text
 //!  [REX] opcode ModRM [SIB] [displacement] [immediate]
@@ -12,6 +12,10 @@
 //!
 //! A form that changes the host flags takes `&mut impl AssembleFlags`, the scope of a flag setter or the flag-clobbering
 //! one; the others `&mut impl Assemble`, as `x86!` does.
+//!
+//! The emitters' helpers call these forms where they write the forms the emitters use most; `x86!` and the other
+//! assembly macros keep dynasm's forms. Why: the macros keep their interface, and the flag check keeps its reach. The
+//! forms take no 8- or 16-bit operand, so neither the byte registers spl, bpl, sil, and dil nor the `66` prefix occur.
 
 use super::block::__private::{Assemble, AssembleFlags};
 use super::block::{HostReg, MapReg};

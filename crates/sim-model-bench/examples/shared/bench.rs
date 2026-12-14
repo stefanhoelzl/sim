@@ -1,5 +1,5 @@
-//! The runner of our simulator, sim, in `./x bench-reference` (specs/planned/cortex-m-core/competitor-benchmark.md,
-//! specs/planned/vectors-and-speed/bench-tools.md), generic over the test machine: `<runner> <ELF>` runs one benchmark
+//! The runner of our simulator, sim, in `./x bench-reference` (specs/architecture/benchmarks.md, "The stop protocol"),
+//! generic over the test machine: `<runner> <ELF>` runs one benchmark
 //! on its machine. It speaks the stop protocol of `tools/bench/core.py` in its working directory. At each halt it
 //! writes one byte to the FIFO `stop` (`0`, `1`, or `2` for `BKPT #0` to `#2`, `f` for any other stop) and waits for
 //! one byte on the FIFO `go`; it resumes past `BKPT #1` and `#2` with [`CortexM::resume`].

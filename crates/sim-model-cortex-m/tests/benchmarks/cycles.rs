@@ -1,4 +1,4 @@
-//! The stored guest cycles of each benchmark (specs/planned/handler-tier/switch.md, "The oracles after the switch"):
+//! The stored guest cycles of each benchmark (specs/architecture/benchmarks.md, "The benchmark tests"):
 //! the cycle count at its start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`), on the
 //! CPU-only machine with the costs of `costs::m4`. The values come from the run of the class `bench` in `./x gate`
 //! on the switch's first commit, where the interpreter and the translator gave the same cycles; they are the cost

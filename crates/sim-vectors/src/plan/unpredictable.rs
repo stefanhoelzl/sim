@@ -1,4 +1,4 @@
-//! The rows past an encoding's plan (specs/planned/hw-oracle/item4.md): of a plan of UNPREDICTABLE words, a row per
+//! The rows past an encoding's plan: of a plan of UNPREDICTABLE words, a row per
 //! field and per class of it that makes a word UNPREDICTABLE, the same last in an IT block whose condition fails, and the
 //! cases that only an IT block shows; of the plan, each should-be field at its other value and each of its bits flipped
 //! alone, and a store-exclusive at an address its size doesn't divide with the monitor set there (capture-queue item 10).

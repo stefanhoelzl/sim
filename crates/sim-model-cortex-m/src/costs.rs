@@ -4,8 +4,8 @@
 //! section 4). No M33 table is published; the M4 TRM is 100166 r0p1-04, §3.3.1 Table 3-1 (p.3-30 to 3-34) and §3.3.2
 //! Table 3-2 (p.3-35 on).
 //!
-//! A row `x+P` is the class `x`: a taken branch and every write of the pc charge [`CostClass::Refill`] on top
-//! (armv8m-isa.md). Where the table gives a range or no row, the stated choice is legacy's
+//! A row `x+P` is the class `x`: a taken branch and every write of the pc charge [`CostClass::Refill`] on top.
+//! Where the table gives a range or no row, the stated choice is legacy's
 //! (legacy/crates/sim-isa-thumb/src/costs.rs:1-10, 106-137): P = 2 (1 to 3, p.3-30), divide 7 (2 to 12, p.3-31),
 //! barriers 1 (1+B with B = 0, p.3-34; ISB too), MRS, MSR, and CPS 2 (1 or 2, p.3-34), SVC, BKPT, and the
 //! instructions that raise UNDEFINSTR, NOCP, or INVSTATE 1 (no cycles given, p.3-34). WFI and WFE take 1+W; the core

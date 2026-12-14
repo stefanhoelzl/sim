@@ -84,7 +84,7 @@ impl Plan {
     }
 
     /// The case of `row` whatever its word, which the standing predicate doesn't decide: a should-be field at its other
-    /// value (specs/planned/hw-oracle/item4.md).
+    /// value (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words").
     pub(crate) fn prepare(&self, row: &Row) -> Prepared {
         let insn = row.word;
         let f = self.fields_of(insn.word());
@@ -276,8 +276,8 @@ impl Plan {
     }
 
     /// Keeps the access of a word the decoder rejects whose index is SP or the pc, or whose base is SP beside an index,
-    /// at the data window's middle should the board execute it (specs/planned/hw-oracle/item4.md): the other register
-    /// holds what the forbidden one leaves to it, the index shifted as the word with both registers R0 shifts it. The pc
+    /// at the data window's middle should the board execute it (specs/architecture/isa-vectors.md, "The rows of
+    /// UNPREDICTABLE words"): the other register holds what the forbidden one leaves to it, the index shifted as the word with both registers R0 shifts it. The pc
     /// reads as its address plus 4.
     fn forbidden_roles(&self, f: Fields, regs: &mut [u32; 16]) {
         let [base, index, _] = self.role_registers(f);

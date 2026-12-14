@@ -1,4 +1,4 @@
-//! Class C, system instructions and hints (rest-instructions.md, "Tests that decide done"): each MRS and MSR register
+//! Class C, system instructions and hints: each MRS and MSR register
 //! with and without privilege, in Thread and Handler mode; FAULTMASK at priority -1; the `BASEPRI_MAX` comparison;
 //! CPS; each stop at the next instruction with its pc and ITSTATE; SVC; the hints and barriers as NOPs; NOCP.
 //!
@@ -641,7 +641,7 @@ fn a_coprocessor_instruction_raises_nocp() {
 
 /// An STC or LDC with P, U, D, and W 0 (op1 00000x) is UNDEFINED before the coprocessor check, as the STM32U575 raises
 /// it: `ec00 0000` and `ec01 5555` raise UNDEFINSTR; with D 1 it is MCRR (`ec40 0000`), and with P 1 an STC
-/// (`ed00 0000`), both NOCP [DDI0553 rB.z §C2.3.1 p.489, §C2.4.215] (specs/planned/hw-oracle/spikes/runner.md).
+/// (`ed00 0000`), both NOCP [DDI0553 rB.z §C2.3.1 p.489, §C2.4.215] (specs/planned/hw-oracle/spikes/runner.md at 983c36404).
 #[test]
 fn an_stc_or_ldc_with_p_u_d_and_w_0_is_undefined() {
     for (insn, raised) in [

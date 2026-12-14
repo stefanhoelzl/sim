@@ -1,6 +1,6 @@
-//! The translator's side of Armv8-M (specs/planned/handler-tier/translator.md): the block code, which decodes a block
-//! through the descriptions' tables and writes it with the [`Emitter`], the static register map, and each
-//! instruction's effects.
+//! The translator's side of Armv8-M (specs/architecture/translator.md, "A block, written"): the block code, which
+//! decodes a block through the descriptions' tables and writes it with the [`Emitter`], the static register map, and
+//! each instruction's effects.
 //!
 //! ```text
 //!  BlockKey ──► form: fetch, decode, effects, cost, ITSTATE ──► liveness (backward) ──► emit, in order ──► exit
@@ -16,6 +16,55 @@
 //! and at each boundary, the first one's too, every flag and ITSTATE in their state words and the check of the deadline,
 //! the boundary's word the key's there. The exit of a change of code records where the flags are and ITSTATE, from which
 //! [`Translate::stopped`] completes the state.
+//!
+//! # Invariants not enforced by types
+//! The invariants of the block code alone; those it shares with `sim` and `sim-engine` are in
+//! specs/architecture/translator.md, "Invariants not enforced by types".
+//!
+//! - **`three-scratch`** (emitter.rs, `Emitter::scratch` and `Emitter::rdx`): an emitter holds at most three scratch
+//!   registers (rax, rcx, rdx) at once, and takes rdx for `mulx` only while it is free. No type carries it without a
+//!   register allocator, which the static map avoids. Exit: an emitter that needs more stages values, as a load of
+//!   several words does. Tests: each encoding's `effects` test writes its instances; the ISA vectors and the cut
+//!   properties run them.
+//! - **`address-in-rax`** (memory.rs, `Emitter::load`): a load's address is in rax, the first scratch register, where
+//!   `Emitter::address` computes it before anything else of the instruction takes a scratch. No type carries it: the
+//!   address is a plain `Rd`. Exit: a typed address only `Emitter::address` makes, if a second caller appears. Tests:
+//!   each encoding's `effects` test; `a_load_with_an_offset_computes_its_address_in_eax`; the ISA vectors.
+//! - **`cold-paths-bounded`** (memory.rs, `Emitter::push_cold`): a block's cold paths fit its fixed array of
+//!   `COLDS_PER_INSTRUCTION` per instruction of the cap. No type carries it: an emitter writes one cold path per word
+//!   it accesses, known only as it writes. Exit: a larger bound, if an emitter ever accesses more words. Tests: each
+//!   encoding's `cold_paths`; `a_load_of_the_pc_writes_the_bound_of_cold_paths`.
+//! - **`dropped-flag-unread`** (flags/places.rs, `Loc::place`): a flag the code dropped, as no later instruction reads
+//!   it, is never read, stored, or joined. No type carries it: the liveness pass finds the flags an instruction keeps
+//!   from the instructions behind it, and the emitters name the flags they read as they write. Exit: a tracker whose
+//!   readers take a flag only through a token of the instruction's `Keep`, so that a dropped flag has no reader, if a
+//!   reader ever reads one outside it. Tests: the cut properties of `sim-engine`'s tests/cuts/flags.rs, against block
+//!   cap 1; its `stops::flags` tests of each exclusive store and each conditional setter before each killer; each
+//!   encoding's `no_flag_nothing_reads`.
+//! - **`flags-stored-at-a-changed-exit`** (emitter.rs, `Emitter::code_changed`): where a store that changed translated
+//!   code leaves, every flag is in its state word, so that the exit's word is ITSTATE alone and [`Translate::stopped`]
+//!   completes ITSTATE alone. No type carries it: the flag tracking is per instruction at compile time. It holds since
+//!   every flag is kept at an access, which stores them before its call (`Emitter::before_access`), no instruction
+//!   that accesses memory writes a flag after its access, and the two paths of a conditional access join with the
+//!   flags stored where their places differ. Exit: an exit word that carries the flags' places, if an instruction ever
+//!   sets flags after an access. Tests: `sim-engine`'s `forms::code_change` tests of each store,
+//!   `a_store_into_the_next_instruction_in_an_it_block_runs_the_new_one`, and
+//!   `a_change_of_code_inside_a_version_takes_effect_at_the_next_instruction`.
+//! - **`loc-byte-valid`** (flags/places.rs, `Loc`): a `Loc` holds one of its six bytes, the five of `Loc::at` and
+//!   `Loc::DROPPED`. No type carries it: an enum is a byte for free, but a byte becomes an enum again only by a match
+//!   per flag, the cost the bytes remove, or by `unsafe`. The module upholds it: the byte is private, the constructors
+//!   make only these, and `Places::forget_host` maps each to one of them; `Loc::known` gives `None` for any other.
+//!   Exit: a safe conversion of the four bytes to enums that costs no match per flag. Tests:
+//!   `a_place_is_known_and_no_other_byte_is`, `forgetting_eflags_drops_what_is_only_there`.
+//! - **`scope-writes-taken-scratch`** (flags.rs, `Emitter::save_carry`): a flag-clobbering scope's code reads and
+//!   writes no scratch register but those its instruction took before the scope, so that the one the save of C takes,
+//!   a free one, holds nothing the scope or the code after it reads. No type carries it: a body names its registers
+//!   inside `x86!`, by number (eax, ecx, and edx of the divides and the shifts by a register) or through an `Rd` it
+//!   captured, which may outlive its `free`; the scope's register set as an argument at each scope would be a second
+//!   record beside the emitter's own. Exit: that argument, if a body ever needs a register its instruction doesn't
+//!   take. Tests: the cut properties of `sim-engine`'s tests/cuts/carry.rs, against block cap 1; the unit tests of
+//!   `translate::tests::carry`. The ISA vectors don't reach a save: a vector is one instruction before the block's end,
+//!   where every flag is kept.
 
 /// The displacement from the state register (r14) of the field `$name` of [`Armv8mState`]: how the translator's code
 /// names a field other than a flag word.
@@ -112,7 +161,7 @@ const COLDS_PER_INSTRUCTION: usize = 14;
 pub(crate) const COLDS: usize = BLOCK_CAP * COLDS_PER_INSTRUCTION;
 
 /// The cold paths of a block, on the block code's stack: no allocation, and the emitter borrows them, so nothing
-/// copies them (specs/planned/vectors-and-speed/compile-buffers.md).
+/// copies them (specs/architecture/translator.md, "Compiling allocates nothing").
 pub(crate) type Colds = ArrayVec<Cold, COLDS>;
 
 /// The instructions of a block, at most the cap.

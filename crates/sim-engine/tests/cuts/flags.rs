@@ -1,4 +1,4 @@
-//! Flags that no later instruction reads (specs/planned/lean-code/less-code.md): the code drops them, so a program of
+//! Flags that no later instruction reads (sim-isa-armv8m's `translate::flags`): the code drops them, so a program of
 //! instructions that write some flags or all of them, that read them, and whose code changes the host flags stops at each
 //! of its boundaries, goes on from each, and faults as the run at block cap 1 does, where every instruction is a block and
 //! every flag lives.

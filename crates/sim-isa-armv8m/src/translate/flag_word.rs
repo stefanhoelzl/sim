@@ -1,6 +1,8 @@
 //! The flag words of the state, N, Z, C, V, Q, and GE, which the code accesses as bytes alone: a flag store writes one
 //! byte (`setcc`), and a wider read of the word soon after it waits until the store has left the store buffer. The words'
-//! other bytes are 0.
+//! other bytes are 0: Rust and MSR write 0 or 1 (GE four bits). Only this module knows the words' offsets, and the
+//! state's `field!` refuses them, so no code reads or writes a flag word at another width. A read of the carry for `adc`
+//! is `cmp BYTE [c], 1`, then `cmc` where CF is to hold C.
 
 use core::mem::offset_of;
 

@@ -1,6 +1,6 @@
-//! The translation cache of the translator: the host address of each block by its key, in a table of its own
-//! (specs/planned/vectors-and-speed/compile-buffers.md); and of the same type, the table of the boundaries of the
-//! stepping versions, by their keys (`crate::boundaries`).
+//! The translation cache of the translator: the host address of each block by its key, in a table of its own, reserved
+//! up front, so that compiling allocates nothing (specs/architecture/translator.md, "Compiling allocates nothing"); and
+//! of the same type, the table of the boundaries of the stepping versions, by their keys (`crate::boundaries`).
 //!
 //! The table is open addressing with linear probing over a power of two of slots, sized for twice the most keys it
 //! holds. A slot of 16 bytes holds the key, its pc and its word, and the translation, a `u64`; a translation of 0 marks

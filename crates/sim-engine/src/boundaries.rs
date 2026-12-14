@@ -13,7 +13,7 @@ use crate::cache::TranslationCache;
 
 /// The bytes of the arena the table has room for one boundary for: the gate's 20 benchmarks take 130 on the whole and
 /// 65.0 at the least (nettle-sha256), with each block at a 64-byte line, which this leaves a quarter of margin below
-/// (specs/planned/lean-code/spikes/block-alignment/). A table that fills first flushes the arena with it.
+/// (specs/planned/lean-code/spikes/block-alignment/ at 983c36404). A table that fills first flushes the arena with it.
 const BYTES: usize = 48;
 
 /// Where a run enters a stepping version at a boundary: the offset in the arena of the boundary's check, and the cycles

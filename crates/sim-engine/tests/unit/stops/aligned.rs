@@ -1,5 +1,5 @@
 //! Every block starts at a 64-byte line, whatever the lengths of the blocks placed before it
-//! (specs/planned/lean-code/block-alignment.md): the first block after the stubs, the stepping versions stops compile,
+//! (the engine's `arena::ALIGN`): the first block after the stubs, the stepping versions stops compile,
 //! and the blocks placed after a version.
 
 use sim_engine::__private::{blocks, code_range, stats, with_arena};

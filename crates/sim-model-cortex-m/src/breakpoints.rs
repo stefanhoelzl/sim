@@ -1,4 +1,4 @@
-//! BKPT on the translator (specs/planned/handler-tier/benchmark-instructions.md, "Public API"): the run ends with
+//! BKPT on the translator: the run ends with
 //! a stop at its address, which the ISA resolves: a halt with
 //! halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], else `DebugMonitor`, which escalates to `HardFault` with
 //! HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. BKPT is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles

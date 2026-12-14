@@ -81,6 +81,8 @@ and NRST, and GPIO 25 drives the module's LED.
   crate-level text is [the host library](host/README.md).
 - `fw-host-cli` (`host/`, binary): the `nusb` adapter of `Transport`, the probe-rs `Session` adapter, and the
   command-line `main`, with the command `fw-host-cli test`.
+- `vectors-protocol` (`protocol/`), `vectors-runner` (`probe/`), and `vectors-oracle` (`host/`): the ISA vectors'
+  hardware oracle, whose design is [ISA vectors](../../specs/architecture/isa-vectors.md#a-run-on-the-board).
 
 `fw` builds on `fw-core`, and `fw-host-cli` on `fw-host`; the [bridge protocol](protocol/fw-protocol/README.md#decisions)
 states how both sides depend on `fw-protocol`. The gate checks the workspace as
