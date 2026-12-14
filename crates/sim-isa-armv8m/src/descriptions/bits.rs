@@ -394,7 +394,7 @@ impl Insert {
         (self.msb < self.lsb).then_some(Unpredictable::ReversedBitfield)
     }
 
-    /// `R[d]<msb:lsb> = R[n]<width-1:0>`, or 0 without `n`: R[n]'s bits deposited by `pdep`, R[d]'s outside the
+    /// `R[d]<msb:lsb> = R[n]<width-1:0>`, or 0 without `n`: `R[n]`'s bits deposited by `pdep`, `R[d]`'s outside the
     /// field kept by `pext` and `pdep` of the complement, the two added; a reversed field, which the core's table
     /// resolves, an empty one.
     fn emit(self, x: &mut Emitter) {

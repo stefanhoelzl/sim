@@ -205,7 +205,7 @@ impl Plan {
         self.added_of((f, self.facts(f).as_ref()), index)
     }
 
-    /// [`Plan::added`] of the word `(f, facts)`.
+    /// `added` of the word `(f, facts)`.
     fn added_of(&self, (_, facts): (Fields, Option<&Facts>), index: Option<u32>) -> u32 {
         if self.below(facts) {
             return DECREMENT_BEFORE;
