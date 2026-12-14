@@ -137,7 +137,7 @@ The report, its notes, and its scripts in this directory; the `uses` lines in `c
 reads, and pins only for a project it adds; papers in `sources/manifest.toml`; nothing in product code or `x`.
 
 ## Changes after the design read
-On the note's first draft, folded into 3c2216670 (2026-12-09), nine findings, each folded in: the weights split into
+On the note's first draft, folded into 2759e3e26 (2026-12-09), nine findings, each folded in: the weights split into
 a rate, a work per event, and votes (1); runs on study programs for mps2, what they can count, and `-icount` (2, 8); no
 exception and no `WFI` in this milestone's kernels (3); the competitors' time base and checksums (4); the map of the
 milestone's uses of the kernels (5); the S3 benchmarks named as legacy's, and the citations (6, 9); the `uses` lines

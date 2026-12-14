@@ -3,9 +3,9 @@
 Status: design note, the design read and the human's answers folded in (2026-12-13). Milestone:
 [connections](README.md). Concept: [timed events and the core](concept.md#timed-events-and-the-core),
 [the core](concept.md#the-core), [signals](concept.md#signals). It builds on feature 4 ([signals.md](signals.md)), at
-fa7ccf090, and takes the backlog item `A-access-reports-change`. API drafts: [agenda-api.md](agenda-api.md).
+c394fc63d, and takes the backlog item `A-access-reports-change`. API drafts: [agenda-api.md](agenda-api.md).
 
-Oracle tests: fa7ccf090 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: c394fc63d `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt`
 `bench/firmware/irqbench/expected.txt` `crates/sim-engine/tests/unit/instants.rs`
@@ -68,7 +68,7 @@ word moved it, and in an `LDR pc` and a `POP {pc}` whose load did, which leave a
 **Pass:** CoreMark's and membench's plain windows (`system`, `arrays`, `code`) on the chip with a slot within 2 % of
 `bench/numbers.toml`'s; a callback of a target with a slot at most 20 host instructions more than today, one of a
 target with none unchanged, on `membench-registers`' windows ([Decisions](#decisions), 19); the 59 benchmarks'
-generated code identical to fa7ccf090's where `Bus::ENDS_RUNS` is false; the toy test's boundaries exact. The report,
+generated code identical to c394fc63d's where `Bus::ENDS_RUNS` is false; the toy test's boundaries exact. The report,
 [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md), names the encoding, and its numbers go into [Speed](#speed).
 
 ## How it works

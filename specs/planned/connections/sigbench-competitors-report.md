@@ -34,7 +34,7 @@ uv run --no-project python -I tools/bench/build.py --bench renode-l552
   event; each kernel's ELF of 10 calls built from `membench/main_kernel.c` with that write after its window (the mix's
   with `-DSIGBENCH_EVENTS`), for `qemu-an505`, run through `sims.qemu_icount` with that binary.
 - **The ELF hashes:** `common.elf_hash` of every ELF of `build.elf_dir()` and `build.elf_dir(<target>)` for the four
-  targets, built from `git archive` of feature 1's commit 3c2216670 with the kernels (before) and from the finished
+  targets, built from `git archive` of feature 1's commit 2759e3e26 with the kernels (before) and from the finished
   tree (after), compared name by name.
 
 ## The verdicts
@@ -90,7 +90,7 @@ Renode takes 14 s to 26 s per second of guest time, under the note's estimate of
 6 s.
 
 ## The existing ELFs
-Before (from `git archive` of feature 1's commit 3c2216670 with the kernels) and after (the finished tree),
+Before (from `git archive` of feature 1's commit 2759e3e26 with the kernels) and after (the finished tree),
 `common.elf_hash` of each of the 329 ELFs the five builds had before is the same; the builds after add the seven
 `sigbench` ELFs each.
 `bench/firmware/membench/expected.txt` is unchanged.
@@ -164,7 +164,7 @@ bold. The guest time is the competitor build's: K5 now runs 4 calls per unit (`b
 Every run is far under the 600 s of `core.RUN_TIMEOUT`.
 
 ### The existing ELFs
-`common.elf_hash` of every ELF of the five builds before (2a4caf5f9) and after (the finished tree): every ELF but
+`common.elf_hash` of every ELF of the five builds before (c7c55a7af) and after (the finished tree): every ELF but
 `sigbench-chain` and `sigbench` keeps its hash, the kernels K1, K2, K4, and K6 included; `sigbench-serial` is gone.
 `bench/firmware/membench/expected.txt` and `bench/firmware/irqbench/expected.txt` are unchanged.
 

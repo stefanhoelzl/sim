@@ -36,7 +36,7 @@ All commands run from the repository root. `ELFS` is the directory that
 ```
 
 The rises compare the windows, `generated` plus `rust`, of `bench/numbers.toml` in this feature's commit with those
-of feature 2's, b10f0ca6a.
+of feature 2's, e7b0e1064.
 
 ### membench-registers at 48 MHz
 The bench machine's runner, built twice in the release profile: once as committed, once with `CLOCK` of

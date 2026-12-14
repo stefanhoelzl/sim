@@ -157,7 +157,7 @@ inputs, its reactions, and its subscriptions to a clock's edges, and how a chip 
   the memories first, or another) is discussed with the human before the milestone ends.
 
 ## The milestone read
-On the milestone's first draft, folded into 3b95b5d71 (2026-12-09): eleven findings, folded in with the human's
+On the milestone's first draft, folded into b03eb41d7 (2026-12-09): eleven findings, folded in with the human's
 answers (the core is a model like every other; `Budget`'s start an edge of the anchored clock; only what the kernels
 use is built).
 

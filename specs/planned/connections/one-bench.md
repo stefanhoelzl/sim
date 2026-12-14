@@ -1,12 +1,12 @@
 # Feature 6c: one bench machine and one test pattern
 
 Status: design note, drafted by the lead (2026-12-14); the design read and the human's answers to it folded the same
-day ([Decisions](#decisions)). Milestone: [connections](README.md), before feature 7. At 729cc5915. Its models are
+day ([Decisions](#decisions)). Milestone: [connections](README.md), before feature 7. At 583449b5f. Its models are
 memory-access's feature 6b ([bench-peripherals.md](../memory-access/bench-peripherals.md)), which gave
 `membench-registers` a machine of its own, and [route.md](../memory-access/route.md), which made that machine 53
 targets.
 
-Oracle tests: 729cc5915 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
+Oracle tests: 583449b5f `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt`
 `bench/firmware/irqbench/expected.txt` `bench/firmware/code-in-ram/expected.txt`.
 
@@ -21,7 +21,7 @@ grew one milestone at a time. Done when:
   cycles at its three stops, with the fast path on and off, and split into slices, ending as one run;
 - QEMU, QEMU `-icount`, and Renode present the bench window of `0x4040_0000` to `0x4041_8FFF` to every benchmark,
   and Unicorn membench's half, as it does today ([Decisions](#decisions), 3);
-- `bench/numbers.toml` is written anew, every `generated` number equal to 729cc5915's, every window within 2 % of
+- `bench/numbers.toml` is written anew, every `generated` number equal to 583449b5f's, every window within 2 % of
   `main`'s file, each window's rise and Rust rise reported ([Speed](#speed));
 - `./x gate` passes.
 
@@ -133,7 +133,7 @@ binary bounded to 180 s (`gate.py:46`, :245); the speed check compares `./x benc
 - **`expected.txt` files**: unchanged but for their stale comments ([Tests that change](#tests-that-change)), and
   Embench's new one ([The verdict](#the-verdict)).
 - **`bench/numbers.toml`**: every window moves, written anew with `./x bench --write`. The check of the rewrite: every
-  benchmark's `generated` equal to 729cc5915's (the translator's code depends on the chip only through `Bus<M>`'s
+  benchmark's `generated` equal to 583449b5f's (the translator's code depends on the chip only through `Bus<M>`'s
   constants, which are false on both machines, and the fast path's plain ranges, flash and SRAM on both); the Rust
   column of the 51 rising by what the bench machine's route costs; `membench-registers`' eight unchanged, their
   machine the same. [Speed](#speed) states the target.
@@ -217,7 +217,7 @@ None. The machines, runners, and tests are test hardware and tools; `sim_model_b
 - **The tools:** `./x test-tools tools/bench tools/gate` pass; a tool test checks that `common.verdict` and
   `membench_lines` find lines for every benchmark but CoreMark, and one that each build list's names carry its word
   alone ([The verdict](#the-verdict)).
-- **Speed:** `bench/numbers.toml` written, `generated` equal to 729cc5915's for all 59, every window within 2 % of
+- **Speed:** `bench/numbers.toml` written, `generated` equal to 583449b5f's for all 59, every window within 2 % of
   `main`'s file ([Speed](#speed)).
 - `./x gate` passes.
 
@@ -255,13 +255,13 @@ registers before the route, where `CpuOnly` pushes none
 rise about 0 % on Embench, 0.3 % to 0.6 % on CoreMark, and up to 1.1 % on `membench-code`. Not measured.
 
 **Target.** The milestone's: each window within 2 % of `main`'s file (983c36404), where the speed check's line shows
-it, and `generated` equal to 729cc5915's for all 59 ([Decisions](#decisions), 8). The report lists every benchmark's
-window rise and Rust rise against both. The room: at 729cc5915 the largest window rise against `main` is
+it, and `generated` equal to 583449b5f's for all 59 ([Decisions](#decisions), 8). The report lists every benchmark's
+window rise and Rust rise against both. The room: at 583449b5f the largest window rise against `main` is
 `membench-code-packets`' +0.26 %, with CoreMark at +0.22 %, `membench-system-calls` at +0.07 %, and
 `embench-wikisort` at +0.01 %; the estimate's 1.1 % on `membench-code` leaves it under 2 %. A benchmark over 2 % is
 the human's to decide, never a reason for a second machine.
 
-**The plan.** `./x bench 729cc5915` and `./x bench main` before and after the move, with nothing else changed, and
+**The plan.** `./x bench 583449b5f` and `./x bench main` before and after the move, with nothing else changed, and
 route.md's [listing check](../memory-access/route.md#the-listing-check) on `profile` built for `BenchMachine`; then
 the tests.
 
@@ -322,7 +322,7 @@ and 8, which the answers to the design read replaced the same day:
    has exact lines. Alternative: Embench stays `r0` alone, and the list carries each benchmark's kind of verdict.
 7. **One test per check, the list on a pool.** With no new dependency; `cargo test` can't filter by benchmark.
    Alternative: `libtest-mimic`, a test per entry from the list at run time, a new dev-dependency.
-8. **The 2 % target against `main`'s file**, the milestone's, `generated` equal to 729cc5915's, each window's rise
+8. **The 2 % target against `main`'s file**, the milestone's, `generated` equal to 583449b5f's, each window's rise
    reported. Why: against today's `main` (983c36404) the largest window rise is `membench-code-packets`' +0.26 %
    (`membench-system-calls` +0.07 %, `embench-wikisort` +0.01 %, CoreMark +0.22 %); the earlier +2.87 % and
    +2.54 % were against the old `main` 087124688, before exceptions. Replaces (on the design read) the target against
@@ -338,8 +338,8 @@ and 8, which the answers to the design read replaced the same day:
     parameter; no assertion changes.
 
 ## Changes after the design read
-1. Re-anchored to 729cc5915 (the status line, `Oracle tests:`, Speed, and the `generated` test): 9724eeac1 left the
-   branch with the rebase onto `main`; its oracle files are unchanged.
+1. Re-anchored to 583449b5f (the status line, `Oracle tests:`, Speed, and the `generated` test): the note's first
+   anchor, the tree before the rebase onto `main`, left the branch with that rebase; its oracle files are unchanged.
 2. Every moved reference re-cited, and every site of the `cpu-only` rename listed, the spike scripts' `elf_dir` calls
    included ([One bench machine](#one-bench-machine)).
 3. The gate changes: the gate data's `speed` is one table, read by `workspace.speed_data` and `bench.measure`;

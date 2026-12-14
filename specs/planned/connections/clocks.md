@@ -4,10 +4,10 @@ Status: design note, drafted by the lead (2026-12-10); its four decisions (the r
 public texts' changes the human's ([Decisions](#decisions)); the design read's ten findings folded
 ([Changes after the design read](#changes-after-the-design-read)). Milestone: [connections](README.md). Concept:
 [concept.md](concept.md#clocks). It builds on the exceptions milestone's run interface
-([run-interface.md](../exceptions/run-interface.md)), at 13d528abd (memory-access, with exceptions done). The
+([run-interface.md](../exceptions/run-interface.md)), at 3a320a56f (memory-access, with exceptions done). The
 backlog item it takes: `A-clock-definitions`.
 
-Oracle tests: 13d528abd `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: 3a320a56f `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt`
 `bench/firmware/irqbench/expected.txt` `crates/sim-engine/tests/unit/instants.rs`
