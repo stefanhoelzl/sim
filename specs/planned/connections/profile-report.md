@@ -1,7 +1,9 @@
 # The connections milestone's profile: where the host instructions go, and what saves some
 
-Status: measured 2026-12-14 on the branch `connections-profile-2`, from db2558c68 (feature 6c), against `main`
-(983c36404), in host instructions under callgrind. The prototypes are commits on the branch; nothing here is merged.
+Status: measured 2026-12-14 on the branch `connections-profile-2`, from feature 6c's tree before the profile's
+candidates (6c's first tree below; feature 6c's commit c1b1c9a04 holds it with candidates 1 and 6), against `main`
+(983c36404), in host instructions under callgrind. The prototypes were commits on that branch, since deleted;
+candidates 1 and 6 are folded into c1b1c9a04, the rest is not merged.
 Milestone: [connections](README.md).
 
 ## Short answer
@@ -9,10 +11,10 @@ Milestone: [connections](README.md).
   host instructions more (99 %) are four compares more in the write helper, eight host instructions on each of its
   543 k stores into SRAM's translated range. CoreMark's +0.42 % is half the same route at translation (+34.9 k) and
   half feature 5's run loop and block writer (+37.9 k).
-- **The instant, `Bus::FRESH`, the end bit, and the watched leaves cost nothing at db2558c68:** the bench machine has
-  no model and no connection, so each compiles away. Feature 7 gives it both; measured on scratch chips of that shape,
-  they cost up to +10.5 % (`membench-registers-writes`), almost all of it a frame that a call on the helpers' fault
-  path forces onto every access.
+- **The instant, `Bus::FRESH`, the end bit, and the watched leaves cost nothing at 6c's first tree:** the bench machine
+  has no model and no connection, so each compiles away. Feature 7 gives it both; measured on scratch chips of that
+  shape, they cost up to +10.5 % (`membench-registers-writes`), almost all of it a frame that a call on the helpers'
+  fault path forces onto every access.
 - **Two prototypes stay within the designs:** the fault path by a tail call removes that frame (feature 7's shape:
   `membench-code-calls` +8.55 % to +0.22 %, `membench-registers-writes` +10.50 % to +0.01 %; equal today), and
   `execute` and `exited` inline (CoreMark -0.06 %).
@@ -21,11 +23,11 @@ Milestone: [connections](README.md).
   route on the seven maps.
 
 ## How it was measured
-- **Windows:** `./x bench main` and `./x bench` (against db2558c68's file) at each step; the per-feature split from the
-  committed `bench/numbers.toml` of 9048b9488 (feature 3), c394fc63d (4), 5d9180466 (5), and 74c47cc54 (6c).
+- **Windows:** `./x bench main` and `./x bench` (against 6c's first tree's file) at each step; the per-feature split
+  from the committed `bench/numbers.toml` of 9048b9488 (feature 3), c394fc63d (4), 5d9180466 (5), and 6c's first tree.
 - **Per function and per instruction:** the runner `profile` built with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`
-  (the same counts as the bench's build, debug info changes no code) at `main`, at 5d9180466, and at db2558c68, run
-  under `valgrind --tool=callgrind --smc-check=all --dump-instr=yes --toggle-collect='*profile::window*'` on the
+  (the same counts as the bench's build, debug info changes no code) at `main`, at 5d9180466, and at 6c's first tree,
+  run under `valgrind --tool=callgrind --smc-check=all --dump-instr=yes --toggle-collect='*profile::window*'` on the
   representative set; `callgrind_annotate --inclusive=no` per function, and the helpers' listings with each
   instruction's count. `main`'s runner is `CpuOnly`'s, the others `BenchMachine`'s; the ELFs are the same.
 - **Feature 7's shape**, scratch changes to `BenchMachine`, not committed: S1 adds one model of no target
@@ -33,7 +35,7 @@ Milestone: [connections](README.md).
   into the core (`ENDS_RUNS` true and `FRESH` emptying).
 
 ## Per mechanism
-Host instructions of the window against `main`, at db2558c68.
+Host instructions of the window against `main`, at 6c's first tree.
 
 | Mechanism | Feature | `code-calls` | `code-queue` | `system-calls` | CoreMark | `nbody` | `crc32` | `svc-call` | `regs-writes` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -65,7 +67,7 @@ Host instructions of the window against `main`, at db2558c68.
   away where `ENDS_RUNS` is false, and **the watched leaves** exist only for targets with a model or a connection.
 
 ### Feature 7's shape
-The window against db2558c68's file, the two prototypes below not applied unless named.
+The window against 6c's first tree's file, the two prototypes below not applied unless named.
 
 | Scratch chip | `code-calls` | `code-queue` | `system-calls` | CoreMark | `svc-call` | `regs-writes` | `poll-short` | all 59 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -86,20 +88,20 @@ Ranked by the saving on the windows they reach. "Design" says whether it stays w
 
 | Rank | Candidate | Saving | Design | Commit |
 |---|---|---|---|---|
-| 1 | **The refused transfer by a tail call**: the helpers' fault branch jumps to a cold `refused` with the helper's five arguments, which runs `Faults::REACTED` and `faulted`, as `wiped` does | measured: 7 per helper access on a chip that ends runs; feature 7's shape `code-calls` -3.84 M (-8.3 %), `regs-writes` -8.0 M (-10.5 %), `membench-registers` -7.2 %, all 59 -3.5 %; 0 today | within route.md's frameless helper (Decision 5); the engine's tests under memcheck before a merge, since `native.rs` changes | f61c3d077 |
-| 2 | **The tree's split weighted by window size**: the split point where the sizes below and above differ least, ties to the middle by count; flash and SRAM at depth 1 and 2 | measured: `code-calls` -3.32 M (-7.18 %), `membench-code` -5.59 %, CoreMark -0.19 %, all 59 -0.61 %; `membench-registers` +0.91 % (`writes` +2.62 %, `poll-short` +1.15 %, `timebase` -1.00 %, `items` -0.53 %) | the human: Route C still, but route.md's split point, and Decision 2 judges a route on the seven maps (`maps.rs` at ea8db5ee0) | 4ded7986c, reverted f49673314 |
+| 1 | **The refused transfer by a tail call**: the helpers' fault branch jumps to a cold `refused` with the helper's five arguments, which runs `Faults::REACTED` and `faulted`, as `wiped` does | measured: 7 per helper access on a chip that ends runs; feature 7's shape `code-calls` -3.84 M (-8.3 %), `regs-writes` -8.0 M (-10.5 %), `membench-registers` -7.2 %, all 59 -3.5 %; 0 today | within route.md's frameless helper (Decision 5); the engine's tests under memcheck before a merge, since `native.rs` changes | folded into c1b1c9a04 |
+| 2 | **The tree's split weighted by window size**: the split point where the sizes below and above differ least, ties to the middle by count; flash and SRAM at depth 1 and 2 | measured: `code-calls` -3.32 M (-7.18 %), `membench-code` -5.59 %, CoreMark -0.19 %, all 59 -0.61 %; `membench-registers` +0.91 % (`writes` +2.62 %, `poll-short` +1.15 %, `timebase` -1.00 %, `items` -0.53 %) | the human: Route C still, but route.md's split point, and Decision 2 judges a route on the seven maps (the route maps' `maps.rs`, [route.md](../memory-access/route.md)) | a prototype on the deleted branch, reverted there |
 | 3 | **`FRESH` only where a target delivers**, a faulted plain access then seeing an earlier record | estimated from S2 less S1: 2 per helper access on a chip with connections; `code-calls` -1.10 M (-2.4 %), `regs-writes` -2.00 M (-2.6 %) | the human's choice, kept open by [bench-models.md](bench-models.md#what-membenchs-callbacks-pay) | none |
 | 4 | **A split limited to the balanced depth**: weighted, but no window deeper than ceil(log2 n), so SRAM at depth 4 of 6 and no peripheral deeper | estimated: 2 per SRAM store, `code-calls` -1.1 M (-2.4 %), `membench-registers` unchanged | the human, as 2 | none |
 | 5 | **The cold path per access, cheaper on a chip that ends runs**, for example one tail per block for the end | estimated: up to half of +189 k, CoreMark -0.5 %, `system-calls` -0.25 % | the lead: agenda.md's cold path | none |
-| 6 | **`execute` and `exited` inline** in the run loop, `#[inline(always)]` with the measured reason | measured: CoreMark -9.8 k (-0.06 %), `system-calls` -3.8 k, all 59 -229 k (-0.01 %) | within feature 5's design | 425443141 |
+| 6 | **`execute` and `exited` inline** in the run loop, `#[inline(always)]` with the measured reason | measured: CoreMark -9.8 k (-0.06 %), `system-calls` -3.8 k, all 59 -229 k (-0.01 %) | within feature 5's design | folded into c1b1c9a04 |
 | 7 | **One walk per fetch**: `Code::fetch_held`, the word and its target from one leaf, in place of `Bus::fetch` and `TargetId::holding` | measured: the fetch -17.1 k on CoreMark, but LLVM then left dynasm's `write_value` out of `drain` (+39.6 k): net +25.7 k (+0.15 %) | the lead: a crate interface of `sim`; `Code::new`'s chip parameter goes, an edit of other authors' tests | none |
 | 8 | **The memories compared first** (route.md's C-x) | estimated: as 2 on SRAM, peripherals +2 window checks, about 6 per register access | the human: rejected in route.md (Alternatives, Decision 3) | none |
 
 ### One walk per fetch
 The prototype's numbers show a trap of the Rust column: dynasm's `X64Relocation::write_value`, 69.7 k on CoreMark, is
-inlined into `drain` at 5d9180466 and db2558c68 and not at `main`, nor with candidate 7. A change near the block writer
-moves CoreMark's Rust by ±40 k for that reason alone; a comparison of such a change reads `drain` and `write_value`
-together.
+inlined into `drain` at 5d9180466 and 6c's first tree and not at `main`, nor with candidate 7. A change near the block
+writer moves CoreMark's Rust by ±40 k for that reason alone; a comparison of such a change reads `drain` and
+`write_value` together.
 
 ## Commands
 From the tree's root; `ELFS` is the directory `uv run --no-project python -I tools/bench/build.py` prints.
@@ -112,7 +114,7 @@ cd target/prof/cg-head/membench-code-calls && valgrind -q --tool=callgrind --smc
     ../../dbg-head/release/examples/profile "$ELFS/membench-code-calls.elf" map
 callgrind_annotate --inclusive=no --auto=no cg.out
 ./x bench main     # the windows against main
-./x bench          # against db2558c68's file, the prototypes and S1 and S2
+./x bench          # against 6c's first tree's file, the prototypes and S1 and S2
 ```
 
 The worktrees of `main` and 5d9180466 were built the same way, each with its own `--target-dir`.

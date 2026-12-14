@@ -1,7 +1,7 @@
 # Spike: the end bit of an access, and its exit
 
 Status: the spike of [feature 5's note](../agenda.md#the-spike), measured 2026-12-14 on the branch
-`connections-feature-5`, from feature 4's commit fa7ccf090 and the note. Its first form, eager cold copies,
+`connections-feature-5`, from feature 4's commit c394fc63d and the note. Its first form, eager cold copies,
 missed its target; the human chose lazy copies and a budget for the callback path
 ([Decisions](../agenda.md#decisions), 18 and 19), which pass. The chip with a slot is the patch
 [agenda-end-bit/variant.diff](agenda-end-bit/variant.diff) on that tree.

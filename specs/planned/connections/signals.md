@@ -6,9 +6,9 @@ read](#changes-after-the-design-read)); the former "For the human" list and the 
 ([Decisions](#decisions)).
 Milestone: [connections](README.md). Concept:
 [signals](concept.md#signals), [wiring](concept.md#wiring), [the core](concept.md#the-core). It builds on feature 3
-([clocks.md](clocks.md)), at 58d6d1de1, and takes the backlog item `A-model-connections` in part.
+([clocks.md](clocks.md)), at 52f1676ee, and takes the backlog item `A-model-connections` in part.
 
-Oracle tests: 58d6d1de1 `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
+Oracle tests: 52f1676ee `tests/vectors/thumb/` `crates/sim-isa-armv8m/tests/isa/main.rs`
 `crates/sim-model-cortex-m/tests/benchmarks/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt`
 `bench/firmware/irqbench/expected.txt` `crates/sim-engine/tests/unit/instants.rs`
