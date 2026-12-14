@@ -4,7 +4,7 @@ Status: design note, drafted by the lead (2026-12-14), the human's answers folde
 ([Decisions](#decisions)), the design read and the human's answers to it folded the same day
 ([Changes after the design read](#changes-after-the-design-read)); rewritten by the lead after feature 6c for the one
 bench machine and the one test list ([Changes after feature 6c](#changes-after-feature-6c)), ready for a second look by
-the lead; one choice is open ([For the human](#for-the-human)). Milestone: [connections](README.md), its last
+the lead; its last choices the human's ([Decisions](#decisions)). Milestone: [connections](README.md), its last
 feature. Concept: [signals](concept.md#signals), [timed events and the core](concept.md#timed-events-and-the-core). It
 builds on feature 2b's firmware and C model ([sigbench-competitors.md](sigbench-competitors.md)), on features 3 to 5
 ([clocks.md](clocks.md), [signals.md](signals.md), [agenda.md](agenda.md)), and on feature 6c's one bench machine and
@@ -196,7 +196,7 @@ helper accesses, `membench-registers-writes` and `membench-code`'s among them, o
 first, on all 59 on the machine with the six targets, the models, and the connections, every slot empty, before the
 models' behavior is built ([Speed](#speed)). A miss is never a reason to split the machine
 ([Decisions](#decisions), 1); it is the human's choice, kept open until the measurement
-([For the human](#for-the-human)): limit the emptying to the accesses of targets that deliver or are watched, as a
+([Decisions](#decisions)): limit the emptying to the accesses of targets that deliver or are watched, as a
 chip with no connection keeps the record (`memory.rs:2307-2319`), the profile's candidate 3, a change of `sim` whose
 cost is that a faulted access of a plain target may see an earlier access's record and change the code needlessly, as
 the spike's chip accepted; or accept the rise in `bench/numbers.toml`.
@@ -303,7 +303,7 @@ sigbench joining `./x bench` on the bench machine; every existing assertion and 
   count equal to c1b1c9a04's; the report lists each window's rise against `main`'s file and against c1b1c9a04's.
   `membench-code`'s nine windows are already 4.75 % to 10.62 % over `main`'s, a rise of 6c the human accepted for now
   with the route's solution open ([Open](README.md#open)); feature 7 reports what it adds to them and doesn't take that
-  question. A miss goes to the human's choice ([Decisions](#decisions), 1; [For the human](#for-the-human)). **The
+  question. A miss goes to the human's choice ([Decisions](#decisions), 1; [Decisions](#decisions)). **The
   plan, first:** the machine with the six targets, the models, and the connections, every slot empty, before the
   models' behavior: `./x bench main` and `./x bench c1b1c9a04` on all 59, and the end bit's and the emptying's host
   instructions per helper access in the helpers' listings, beside the profile's 0 and 2.0.
@@ -372,14 +372,6 @@ Nothing of code. The lines that keep `sigbench` out of `./x bench` change: `buil
 [Tests that change](#tests-that-change). [K6 on the competitors](sigbench-competitors.md#k6-on-the-competitors)'s last
 sentence, that in sim the core's clock changes with the clock block, changes to sim's: the core runs at 160 MHz in
 every kernel ([Decisions](#decisions), 3 and 6).
-
-## For the human
-The former question 1, how the gate runs sigbench's test files, is replaced by 6c's pattern ([Decisions](#decisions)).
-1. **`FRESH` on every access, or only where a target delivers** (the profile's candidate 3, left to this feature by
-   [one-bench.md](one-bench.md#decisions), 10), decided on the first measurement ([Speed](#speed)). Limiting the
-   emptying saves the profile's 2.0 host instructions per helper access, about 2.6 % on `membench-code-calls` and
-   `membench-registers-writes`; its cost is that a faulted access of a plain target may see an earlier access's record
-   and change the code needlessly, as the spike's chip accepted. Alternative: accept the rise in `bench/numbers.toml`.
 
 ## Decisions
 The human's, 2026-12-14, on the drafted note:
@@ -463,3 +455,11 @@ which runs every benchmark in `sim-model-bench`'s one target `benchmarks`, so no
 4. Speed: the 59 measured on the machine with the sig models against `main`'s file and c1b1c9a04's, the profile's
    numbers as the expectation, `membench-code`'s open route question named; the `FRESH` choice is For the human 1.
 5. Re-anchored to c1b1c9a04, the oracle tests in `sim-model-bench` alone, Embench's expected file among them.
+
+The human's, 2026-12-14, after the rewrite for feature 6c:
+- `Bus::FRESH` empties the changed-code record only where a target delivers changes (the profile's candidate 3),
+  built in this feature. Why: without it `membench-registers-writes` goes over 2 % once sigbench's connections exist;
+  an access to a target that delivers nothing then pays nothing, and a faulted access to a plain target may discard
+  code it didn't need to, rare, as feature 5's spike chip accepted.
+- The target: every window within 2 % against `main`, membench-code excepted (its route question stays open in the
+  milestone's [Open](README.md#open)), reported against main's file and against feature 6c's.
