@@ -714,10 +714,12 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
-        Err(BusFault { .. }) => {
-            (Faults::<C>::REACTED)(context, space);
-            faulted::<FORM>(context, FaultKind::Bus, address)
-        }
+        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
+        // takes them anew from `entry`.
+        // SAFETY: the caller's contract, which is `refused`'s.
+        Err(BusFault { .. }) => unsafe {
+            refused::<I, C, FORM>(entry, address, word, other, budget)
+        },
     }
 }
 
@@ -847,11 +849,34 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
         }
         Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,
         Ok(_) => 0,
-        Err(BusFault { .. }) => {
-            (Faults::<C>::REACTED)(context, space);
-            faulted::<FORM>(context, FaultKind::Bus, address)
-        }
+        // invariant-not-enforced: space-is-the-core (bus.md): as above.
+        // SAFETY: the caller's contract, which is `refused`'s.
+        Err(BusFault { .. }) => unsafe {
+            refused::<I, C, FORM>(entry, address, word, value, budget)
+        },
     }
+}
+
+/// The end of [`read`] or [`write()`] whose one transfer the bus refused: the chip's test of the stores of its reactions
+/// and wake-ups ([`Faults::REACTED`]), then the bus fault at `address`. Out of the access's path, with the helper's
+/// arguments, so that the helper reaches it by a tail call and keeps no frame for the call of a chip with connections
+/// or models; the bus's access is made, so it redoes nothing.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    _: u64,
+    _: u32,
+    _: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    (Faults::<C>::REACTED)(context, space);
+    faulted::<FORM>(context, FaultKind::Bus, address)
 }
 
 /// The end of [`write()`] where a target accepted the store inside its translated range: a change of the code, and the

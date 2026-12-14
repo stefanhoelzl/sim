@@ -1,5 +1,5 @@
 //! The test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md, "The test firmware") on the
-//! CPU-only machine (specs/planned/memory-access/code-in-ram.md): each ELF's output is exactly its lines of
+//! bench machine (specs/planned/memory-access/code-in-ram.md): each ELF's output is exactly its lines of
 //! `bench/firmware/code-in-ram/expected.txt`, which QEMU, QEMU `-icount`, Renode, and Unicorn print alike, and `r0` is 1,
 //! in one run and in a run split at every cycle of its window, between its triggers; the two end with the same cycles,
 //! core state, and memory.
@@ -10,7 +10,8 @@ use std::io;
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
 use sim_isa_armv8m::Armv8m;
-use sim_model_bench::cpu_only::{CpuOnly, machine_on};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine_on;
 use sim_model_cortex_m::CortexM;
 
 use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
@@ -34,7 +35,7 @@ fn lines(name: &str) -> Vec<&'static str> {
 
 /// Runs the ELF `name` through its triggers to its end, its window in one run or, if `split`, in a run to each cycle's
 /// edge; the core at its end.
-fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
+fn run(name: &str, split: bool) -> CortexM<BenchMachine> {
     run_on(name, split, Translator::new())
 }
 
@@ -43,12 +44,12 @@ fn run(name: &str, split: bool) -> CortexM<CpuOnly> {
 fn run_on(
     name: &str,
     split: bool,
-    translator: io::Result<Translator<Armv8m, CpuOnly>>,
-) -> CortexM<CpuOnly> {
+    translator: io::Result<Translator<Armv8m, BenchMachine>>,
+) -> CortexM<BenchMachine> {
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
     let (mut core, image) =
-        machine_on::<CpuOnly>(&elf, translator).expect("the benchmark ELF builds a machine");
+        machine_on::<BenchMachine>(&elf, translator).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(LIMIT * PS_PER_CYCLE);
     let start = halt_at(&mut core, end, 1, name);
     core.resume(core.state().pc + 2)
@@ -65,7 +66,7 @@ fn run_on(
     core.resume(core.state().pc + 2)
         .expect("the core resumes past BKPT #2");
     halt_at(&mut core, end, 0, name);
-    let out = output::<CpuOnly>(
+    let out = output::<BenchMachine>(
         &core,
         image
             .symbol("bench_out")

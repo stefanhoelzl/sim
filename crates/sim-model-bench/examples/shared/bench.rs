@@ -1,19 +1,19 @@
-//! The runner of our simulator, sim, in `./x bench-reference` (specs/architecture/benchmarks.md, "The stop protocol"),
-//! generic over the test machine: `<runner> <ELF>` runs one benchmark
-//! on its machine. It speaks the stop protocol of `tools/bench/core.py` in its working directory. At each halt it
-//! writes one byte to the FIFO `stop` (`0`, `1`, or `2` for `BKPT #0` to `#2`, `f` for any other stop) and waits for
-//! one byte on the FIFO `go`; it resumes past `BKPT #1` and `#2` with [`CortexM::resume`].
-//! At the end (`0` or `f`) it has written the output buffer `bench_out` to `out.bin` and `r0` to `r0.bin` (4 bytes,
-//! little-endian), and it prints `cycles N`: the guest cycles between the two triggers, the benchmark's guest time at
-//! 160 MHz. Exit 0 after `BKPT #0`, else 1. Each machine's runner includes this file as its module `bench` and calls
-//! its `main`: `bench` with the CPU-only machine, `sim-model-bench`'s `bench-machine` with the bench machine.
+//! The runner of our simulator, sim, in `./x bench-reference` (specs/architecture/benchmarks.md, "The stop protocol"):
+//! `bench <ELF>` runs one benchmark on the bench machine. It speaks the stop protocol of `tools/bench/core.py` in its
+//! working directory. At each halt it writes one byte to the FIFO `stop` (`0`, `1`, or `2` for `BKPT #0` to `#2`, `f`
+//! for any other stop) and waits for one byte on the FIFO `go`; it resumes past `BKPT #1` and `#2` with
+//! [`CortexM::resume`]. At the end (`0` or `f`) it has written the output buffer `bench_out` to `out.bin` and `r0` to
+//! `r0.bin` (4 bytes, little-endian), and it prints `cycles N`: the guest cycles between the two triggers, the
+//! benchmark's guest time at 160 MHz. Exit 0 after `BKPT #0`, else 1. The runner `bench` includes this file as its
+//! module `bench` and calls its `main`.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use sim::time::Instant;
-use sim_model_bench::cpu_only::{TestMachine, machine};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine;
 use sim_model_cortex_m::CortexM;
 
 use crate::halt::{halted_at, resume_past};
@@ -40,17 +40,17 @@ impl Harness {
 }
 
 /// The stop byte of the core's stop: `0`, `1`, `2` at a halt on `BKPT #0` to `#2`, else `f`.
-fn stop_byte<M: TestMachine>(core: &CortexM<M>) -> u8 {
+fn stop_byte(core: &CortexM<BenchMachine>) -> u8 {
     match halted_at(core) {
         Some(imm) if imm <= 2 => b"012"[imm as usize],
         _ => b'f',
     }
 }
 
-/// The run of the ELF file `path` on the machine `M`: Ok(true) after `BKPT #0`, Ok(false) after another stop.
-fn bench<M: TestMachine>(path: &str) -> Result<bool, String> {
+/// The run of the ELF file `path` on the bench machine: Ok(true) after `BKPT #0`, Ok(false) after another stop.
+fn bench(path: &str) -> Result<bool, String> {
     let elf = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let (mut core, image) = machine::<M>(&elf).map_err(|e| format!("{path}: {e}"))?;
+    let (mut core, image) = machine::<BenchMachine>(&elf).map_err(|e| format!("{path}: {e}"))?;
     let mut harness = Harness {
         stop: File::options()
             .write(true)
@@ -66,7 +66,7 @@ fn bench<M: TestMachine>(path: &str) -> Result<bool, String> {
             b'1' => start = core.cycles().get(),
             b'2' => end = core.cycles().get(),
             _ => {
-                write_results::<M>(&core, &image)?;
+                write_results(&core, &image)?;
                 harness.stopped(byte)?;
                 println!("cycles {}", end.saturating_sub(start));
                 return Ok(byte == b'0');
@@ -77,8 +77,8 @@ fn bench<M: TestMachine>(path: &str) -> Result<bool, String> {
     }
 }
 
-/// The runner `name` on the machine `M`: its command line, its run, and its exit code.
-pub(crate) fn main<M: TestMachine>(name: &str) -> ExitCode {
+/// The runner `name`: its command line, its run, and its exit code.
+pub(crate) fn main(name: &str) -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let result = match args
         .iter()
@@ -86,7 +86,7 @@ pub(crate) fn main<M: TestMachine>(name: &str) -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [_, path] => bench::<M>(path),
+        [_, path] => bench(path),
         _ => Err(format!("usage: {name} <ELF>")),
     };
     match result {

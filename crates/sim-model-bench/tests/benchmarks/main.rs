@@ -1,12 +1,17 @@
-//! The benchmarks on the bench machine (specs/planned/memory-access/bench-peripherals.md): membench-registers, its six
-//! kernels of the mix, `poll-long`, and the mix, built by `tools/bench/build.py` into the directory `SIM_BENCH` names,
-//! which `./x gate` sets. The test class `bench`, in the release profile, outside coverage and outside `./x check`.
+//! The benchmark tests on the bench machine (specs/planned/connections/one-bench.md): every benchmark of the list,
+//! `bench/numbers.toml`'s `[elfs]` (`list.rs`), `CoreMark`, the 19 kernels of Embench-IoT 1.0, membench's data parts,
+//! membench-code, membench-registers, and irqbench, checked by one pattern (`pattern.rs`); and the tests of a mechanism
+//! on test firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core's clocks (`clocks.rs`), and the
+//! fast path's map on a chip of its own (`u585p.rs`). All built by `tools/bench/build.py` into the directory
+//! `SIM_BENCH` names, which `./x gate` sets. The test class `bench`, in the release profile, outside coverage and
+//! outside `./x check`.
 //!
-//! Each benchmark runs through the harness of `sim-model-cortex-m`'s benchmark tests: to its start trigger, its stop
-//! trigger, and its end, within twice its stored cycles at the end (`cycles.rs`), `r0` = 1 its kernels' own checks,
-//! and its output exactly its lines of `bench/firmware/membench/expected.txt`, the polls lines included: the lines
-//! QEMU, QEMU `-icount`, Renode, and Unicorn agree on with the competitors' C model (feature 6a). And each runs whole,
-//! split at every 10 000 cycles, and split at deadlines from a fixed seed, with the same end.
+//! Each benchmark runs to its start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`),
+//! resuming past each trigger as a debugger does, within twice its stored cycles at the end; the cycles at each
+//! trigger and at the end are the stored ones (`cycles.rs`, the cost oracle). The verdict is the
+//! benchmark's own: `r0` = 1, which the port sets from Embench's `verify_benchmark` and membench's and irqbench's
+//! kernels' own checks, for `CoreMark` the lines of `bench/firmware/coremark-port/expected.txt` in its output, and for
+//! every other benchmark its output, exactly its lines of its build list's expected file.
 
 #![expect(
     clippy::expect_used,
@@ -14,12 +19,13 @@
     reason = "test helpers: a missing file, symbol, or stop fails its test"
 )]
 
-#[path = "../../../sim-model-cortex-m/tests/benchmarks/harness.rs"]
-mod harness;
-
+mod clocks;
+mod code_in_ram;
 mod cycles;
 mod flushes;
-mod off;
+mod harness;
+mod list;
+mod pattern;
 mod u585p;
 mod wipes;
 
@@ -30,51 +36,8 @@ use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::machine_on;
 use sim_model_cortex_m::CortexM;
 
-use harness::{PS_PER_CYCLE, elf_dir, halt_at, membench_lines, output, run};
-
-/// One test per membench-registers ELF (`MEMBENCH_SCALE` 1): its kernels' own checks decide `r0`, and its output is
-/// exactly its lines of `expected.txt`. The bound is twice its stored cycles at the end.
-macro_rules! membench {
-    ($($test:ident: $name:literal;)*) => {$(
-        #[test]
-        fn $test() {
-            let stored = cycles::stored($name);
-            let run = run::<BenchMachine>($name, stored[2], stored);
-            let expected = membench_lines($name);
-            assert!(!expected.is_empty(), "{}: no lines in expected.txt", $name);
-            assert_eq!(
-                run.out.lines().collect::<Vec<_>>(),
-                expected,
-                "{}: its checksum and polls lines",
-                $name
-            );
-            assert!(run.between_triggers > 0);
-        }
-    )*};
-}
-
-membench! {
-    membench_registers_poll_short: "membench-registers-poll-short";
-    membench_registers_timebase: "membench-registers-timebase";
-    membench_registers_status: "membench-registers-status";
-    membench_registers_items: "membench-registers-items";
-    membench_registers_writes: "membench-registers-writes";
-    membench_registers_config: "membench-registers-config";
-    membench_registers_poll_long: "membench-registers-poll-long";
-    membench_registers: "membench-registers";
-}
-
-/// The ELFs of the slicing test: every membench-registers ELF.
-const REGISTERS: [&str; 8] = [
-    "membench-registers-poll-short",
-    "membench-registers-timebase",
-    "membench-registers-status",
-    "membench-registers-items",
-    "membench-registers-writes",
-    "membench-registers-config",
-    "membench-registers-poll-long",
-    "membench-registers",
-];
+use harness::{PS_PER_CYCLE, elf_dir, halt_at, output};
+use list::COREMARK_EXPECTED;
 
 /// The end of a run: its output, and the core.
 struct End {
@@ -146,30 +109,5 @@ fn seeded(seed: u64) -> impl FnMut() -> u64 {
         state ^= state << 17;
         at += 1 + state % (20_000 * PS_PER_CYCLE);
         at
-    }
-}
-
-/// Each membench-registers ELF split at every 10 000 cycles and at seeded deadlines ends as one run: its output, the
-/// core's state, the chip (the memories, the bench peripherals, and their count), and the cycles.
-#[test]
-fn a_run_split_into_slices_ends_as_one_run() {
-    for name in REGISTERS {
-        let whole = sliced(name, || u64::MAX);
-        assert_eq!(whole.core.state().r[0], 1, "{name}: r0");
-        for (how, split) in [
-            (
-                "every 10 000 cycles",
-                sliced(name, every(10_000 * PS_PER_CYCLE)),
-            ),
-            ("seeded", sliced(name, seeded(0x9E37_79B9_7F4A_7C15))),
-        ] {
-            assert_eq!(split.out, whole.out, "{name}, {how}: the output");
-            assert_eq!(split.core.state(), whole.core.state(), "{name}, {how}");
-            assert!(
-                split.core.bus() == whole.core.bus(),
-                "{name}, {how}: the chip"
-            );
-            assert_eq!(split.core.cycles(), whole.core.cycles(), "{name}, {how}");
-        }
     }
 }

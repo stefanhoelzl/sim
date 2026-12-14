@@ -16,7 +16,8 @@
 
 use sim::time::Instant;
 use sim_engine::__private::stats;
-use sim_model_bench::cpu_only::{CpuOnly, machine};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine;
 use sim_model_cortex_m::__private::translator;
 
 use crate::harness::{elf_dir, halt_at};
@@ -30,7 +31,7 @@ fn membench_code_flushes_four_times_none_inside_its_window() {
     let name = "membench-code";
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
-    let (mut core, _) = machine::<CpuOnly>(&elf).expect("the benchmark ELF builds a machine");
+    let (mut core, _) = machine::<BenchMachine>(&elf).expect("the benchmark ELF builds a machine");
     let mut flushes = [0; 3];
     for (k, imm) in [1, 2, 0].into_iter().enumerate() {
         halt_at(&mut core, BOUND, imm, name);

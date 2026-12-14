@@ -1,9 +1,7 @@
-//! The runner of `./x bench` and of the translator's profile on the CPU-only machine: `profile <ELF> <MAP>`
+//! The runner of `./x bench` and of the translator's profile on the bench machine: `profile <ELF> <MAP>`
 //! (`shared/profile.rs`).
 
 use std::process::ExitCode;
-
-use sim_model_bench::cpu_only::CpuOnly;
 
 #[path = "shared/halt.rs"]
 mod halt;
@@ -13,5 +11,5 @@ mod profile;
 mod results;
 
 fn main() -> ExitCode {
-    profile::main::<CpuOnly>("profile")
+    profile::main("profile")
 }

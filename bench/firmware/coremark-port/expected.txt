@@ -1,7 +1,7 @@
 # The lines CoreMark's run prints that decide it, in the order it prints them: the 2K validation run
 # (TOTAL_DATA_SIZE 2000, seeds 0x3415, 0x3415, 0x66), 10 iterations, no time base. A line starting with `#` is a
 # comment; every other line is one whole output line. The run passes when its output holds these lines in this order
-# and no other line that contains "ERROR". Read by crates/sim-model-cortex-m/tests/benchmarks/ and by the harness of
+# and no other line that contains "ERROR". Read by crates/sim-model-bench/tests/benchmarks/ and by the harness of
 # tools/bench/ (specs/architecture/benchmarks.md, "The benchmark firmware").
 #
 # From CoreMark 1f483d5b8316753a742cbf5590caf5bd0a4e4777 (sources/manifest.toml coremark-git), core_main.c:

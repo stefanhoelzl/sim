@@ -349,11 +349,11 @@ class AttemptTest(Work):
 
 
     def runner_context(self, seen):
-        """A context of another runner's build: sim alone on the cpu-only benchmarks, no instruction count."""
+        """A context of another runner's build: sim alone on every benchmark, no instruction count."""
         def context(runner=None):
             seen.append(runner)
             fake = Fake()
-            fake.keys = {("sim", b): {"machine": MACHINE, "elf": f"elf-{b}"} for b in reference.CPU_ONLY}
+            fake.keys = {("sim", b): {"machine": MACHINE, "elf": f"elf-{b}"} for b in common.BENCHMARKS}
             fake.numbers = lambda: None
             return fake
         return context
@@ -363,7 +363,7 @@ class AttemptTest(Work):
         measured on other ELFs than our entries'."""
         ref, out = self.dir / "reference.json", self.dir / "main-sim.json"
         held = [{"simulator": "sim", "benchmark": b, "date": "2026-12-07T03", "key": {"elf": f"elf-{b}"},
-                 "runs": [{"window_s": 1.0}]} for b in reference.CPU_ONLY]
+                 "runs": [{"window_s": 1.0}]} for b in common.BENCHMARKS]
         ref.write_text(json.dumps(held))
         before, seen = ref.read_text(), []
         argv = ["--sim-runner", "main/bench", "--out", str(out), "--benchmark", "coremark,embench-crc32"]

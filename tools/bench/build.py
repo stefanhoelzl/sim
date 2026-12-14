@@ -10,12 +10,12 @@ sections.ld for the others.
 
   tools/bench/build.py [--bench TARGET]
 
-Without arguments: the gate's build on the CPU-only machine's platform layer, Embench's CPU_MHZ 1, CoreMark at 10
-iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (specs/architecture/benchmarks.md) on the platform
-layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's kernels and 150
-for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's and sigbench's), and the empty
-window empty.elf (empty-port/). A
-platform layer's trigger.c, where it has one, links into every ELF of its target.
+Without arguments: the gate's build on sim's platform layer, its bench machine's memories, Embench's CPU_MHZ 1, CoreMark
+at 10 iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (specs/architecture/benchmarks.md)
+on the platform layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's
+kernels and 150 for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's and sigbench's),
+and the empty window empty.elf (empty-port/). A platform layer's trigger.c, where it has one, links into every ELF of
+its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
 source cache cache/src-aside/<name>-<commit> of the tool cache (the container's /cache/src-aside); only the compiler
@@ -38,7 +38,7 @@ CACHE = cache.root()  # the tool cache
 SOURCES = CACHE / "cache" / "src-aside"
 OUT = CACHE / "bench"
 LOG = ROOT / "target" / "bench-build.log"
-TARGET = "cpu-only"  # the gate's platform layer, bench/firmware/targets/<TARGET>/
+TARGET = "sim"  # the gate's platform layer, bench/firmware/targets/<TARGET>/
 CFLAGS = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-O2", "-g", "-std=gnu11", "-Wall", "-Wextra",
           "-Werror", "-ffreestanding", "-fno-common"]
 LDFLAGS = ["-nostartfiles", "--specs=nano.specs", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments"]
@@ -49,7 +49,7 @@ EMBENCH_DEFINES = {"CPU_MHZ": 1, "WARMUP_HEAT": 1}
 # The competitor benchmark's build (specs/architecture/benchmarks.md, "Decisions"): QEMU's shortest window about 0.54 s.
 BENCH_COREMARK_ITERATIONS = 3000
 BENCH_EMBENCH_DEFINES = {"CPU_MHZ": 600, "WARMUP_HEAT": 1}
-BENCH_TARGETS = ["cpu-only", "qemu-an505", "renode-l552", "unicorn"]
+BENCH_TARGETS = ["sim", "qemu-an505", "renode-l552", "unicorn"]
 # Embench's kernels: {the benchmark's name, embench-<kernel>: the kernel's directory in Embench's src/}.
 EMBENCH_KERNELS = {f"embench-{k}": k for k in [
     "aha-mont64", "crc32", "cubic", "edn", "huffbench", "matmult-int", "minver", "nbody", "nettle-aes", "nettle-sha256",
@@ -79,19 +79,6 @@ MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
 # since sim has the bench peripherals (bench-peripherals.md), and common.verdict checks their lines.
 MEMBENCH_REGISTERS = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b.startswith("membench-registers")]
 MEMBENCH = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b not in MEMBENCH_REGISTERS]
-# The parts whose ELFs, kernels and mix, those outside the mix included, run on sim's bench machine
-# (crates/sim-model-bench), the CPU-only machine and the bench peripherals; every other benchmark runs on the CPU-only
-# machine (bench-peripherals.md, "The runners").
-BENCH_MACHINE_PARTS = ["registers"]
-
-
-def machine(benchmark):
-    """The machine of sim that runs BENCHMARK: "bench" for the ELFs of BENCH_MACHINE_PARTS, else "cpu-only"."""
-    part = MEMBENCH_KERNELS[benchmark][2] if benchmark in MEMBENCH_KERNELS else \
-        benchmark.removeprefix("membench-") if benchmark in MEMBENCH_MIXES else None
-    return "bench" if part in BENCH_MACHINE_PARTS else "cpu-only"
-
-
 # membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
 # code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
 # of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (code-in-ram.md).

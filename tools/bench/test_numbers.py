@@ -98,7 +98,7 @@ class HostTest(unittest.TestCase):
         with mock.patch.object(bench, "tools", side_effect=bench.BenchError("no avx2")), \
                 mock.patch.object(bench.common, "run", side_effect=AssertionError("built")), \
                 self.assertRaises(bench.BenchError):
-            bench.measure(mock.Mock(speed={"cpu-only": {"package": "p", "example": "e", "features": []}}))
+            bench.measure(mock.Mock(speed={"package": "p", "example": "e", "features": []}))
 
 
 class RealtimeTest(unittest.TestCase):

@@ -795,6 +795,12 @@ impl<I: Translate> Engine<I> {
 
     /// Runs the code `at` from Rust until it returns; why it returned. An exit after a store that changed translated code
     /// leaves the state as at the boundary of the word in the context.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
+                  (profile-report.md)"
+    )]
     fn execute(&mut self, core: &mut Core<I, dyn BusCode>, at: At) -> ExitReason {
         let key = core.code.key();
         let start = if at.resumed {
@@ -839,6 +845,12 @@ impl<I: Translate> Engine<I> {
 
     /// What the run does after an exit for `reason`: one only Rust can take goes on to its target while there is time; a
     /// partial exit, in the block's stepping version.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
+                  (profile-report.md)"
+    )]
     fn exited(
         &mut self,
         core: &mut Core<I, dyn BusCode>,

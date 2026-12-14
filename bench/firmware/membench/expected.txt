@@ -2,7 +2,7 @@
 # line `<benchmark> <line>` per line of its output, in output order; a line starting with `#` is a comment. A kernel's
 # ELF prints one line, `checksum: 0x%08x` of its last call; a mix prints its kernels' lines in its sequence's order.
 # A run passes when its output is exactly its lines and r0 is 1. Read by common.verdict (tools/bench/common.py) and by
-# crates/sim-model-cortex-m/tests/benchmarks/.
+# crates/sim-model-bench/tests/benchmarks/.
 #
 # The values QEMU, Renode, and Unicorn agree on in the competitor build (MEMBENCH_SCALE 600 for a
 # kernel, 150 for a mix), confirmed by a run of the gate's build (MEMBENCH_SCALE 1) on Unicorn (specs/planned/memory-access/membench-data-report.md).

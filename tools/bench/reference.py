@@ -23,8 +23,11 @@ attempt, accepted or not, is a line of target/bench-reference/attempts.jsonl. Th
 not accepted with its last reason and its attempts, and exits 1. --check runs each accepted
 combination once more and flags a time that differs by more than CHECK_LIMIT. --against compares sim's entries with
 those of FILE or of REF's committed file, running nothing. --sim-runner measures sim alone with another tree's runner
-on the cpu-only benchmarks whose ELFs equal those of the reference file's sim entries, into the --out file, without
-instruction counts. A failure is one line on stderr and exit 1.
+on every benchmark whose ELF equals that of the reference file's sim entry, into the --out file, without instruction
+counts; the runner must run the bench machine, as a tree at connections feature 6c or later builds it (an earlier
+tree's runs the CPU-only machine, where membench-registers fails its run). Before any run, one call of sigbench's K1
+on plain QEMU must stop at its first access to sigbench's window (sig_guard). A failure is one line on stderr and exit
+1.
 """
 import argparse, contextlib, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
 
@@ -40,7 +43,6 @@ from tool import mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 SIMULATORS = {a.NAME: a for a in (sim, qemu, qemu_icount, renode, unicorn)}
-CPU_ONLY = [b for b in BENCHMARKS if build.machine(b) == "cpu-only"]  # the benchmarks of --sim-runner
 RUNS = 1  # an entry's: the first run that passes the gates
 # The limits below are the human's (2026-12-07); their evidence: the runs of bench/reference/reference.json (core.py).
 TIMEOUT_MIN = 60  # the whole command, the only end of the attempts. Every combination's best quiet window adds up to
@@ -448,9 +450,59 @@ def same_elfs(reference, keys, benchmarks, where):
                              f"{b}: no sim entry in {where} to compare its ELF with")
 
 
+# The guard of sigbench on plain QEMU (sigbench-competitors.md, "Decisions", the human's of 2026-12-14): plain QEMU's
+#   time is the host's, so its bench-peripherals device answers every access to sigbench's window with a bus error, and
+#   a sigbench ELF stops at its first access, after its start trigger, with no output. One call of K1 for the an505
+#   shows it, once per command, before any run; a device that answers would let sigbench print host-time lines.
+SIG_GUARD = "sigbench-periodic"
+SIG_GUARD_FAULT = f"{SIG_GUARD}: stops 1f, not 120"  # common.verdict's message for that stop
+
+
+def sig_guard_elf(elf):
+    """ELF: one call of sigbench's K1, built for plain QEMU's platform layer. Raises BuildError or OSError."""
+    fw, target = build.FW, qemu.TARGET
+    build.link(elf, target, [fw / "common/startup.c", fw / "common/bench.c", fw / "targets" / target / "trigger.c",
+                             fw / "membench/main_kernel.c", fw / "sigbench/periodic.c",
+                             fw / "membench/membench_common.c"],
+               [], [fw / "sigbench", fw / "membench", fw / "common"],
+               ["-DMEMBENCH_SCALE=1", f"-DMEMBENCH_ELF={build.SIGBENCH[SIG_GUARD][0]}", "-DMEMBENCH_CALLS=1"])
+
+
+def faults_on_plain_qemu(run, run_dir):
+    """BenchError unless RUN(), the guard's run on plain QEMU in RUN_DIR, stops at its first access to sigbench's
+    window: RunFailed with SIG_GUARD_FAULT, and nothing in RUN_DIR's out.bin."""
+    try:
+        run()
+    except RunFailed as e:
+        output = (run_dir / "out.bin").read_text(errors="replace") if (run_dir / "out.bin").exists() else ""
+        if str(e) == SIG_GUARD_FAULT and not output:
+            return
+        found = f"{e}" + (f", its output {output[:200]!r}" if output else "")
+    else:
+        found = "it passed its verdict"
+    raise BenchError(f"plain QEMU: one call of {SIG_GUARD} did not fault at its first access to sigbench's window "
+                     f"({found}); its bench-peripherals device would give sigbench the host's time")
+
+
+def sig_guard(out, cpus):
+    """The guard of sigbench on plain QEMU (faults_on_plain_qemu), its ELF built and run in OUT, pinned to CPUS."""
+    out.mkdir(parents=True, exist_ok=True)
+    elf, run_dir = out / f"{SIG_GUARD}.elf", out / qemu.NAME
+    try:
+        sig_guard_elf(elf)
+    except (build.BuildError, OSError) as e:
+        raise BenchError(f"bench build: {e}") from None
+
+    def run():
+        argv, gdb, env = qemu.command(elf, run_dir, 0)
+        core.measure(argv, run_dir, benchmark=SIG_GUARD, cpus=cpus, iterations=build.BENCH_COREMARK_ITERATIONS,
+                     gdb=gdb, env=env)
+    faults_on_plain_qemu(run, run_dir)
+
+
 def runner_adapter(runner):
-    """sim's adapter with RUNNER, the runner of another tree's build, for the cpu-only benchmarks: its key's simulator
-    part is the hash of that runner and of its libraries."""
+    """sim's adapter with RUNNER, the runner of another tree's build, on the bench machine: its key's simulator part is
+    the hash of that runner and of its libraries."""
     runner = pathlib.Path(runner).resolve()
     if not runner.is_file():
         raise BenchError(f"{runner}: no runner")
@@ -458,14 +510,15 @@ def runner_adapter(runner):
     def key_parts():
         return {"files": {n: common.sha256(p) for n, p in sorted({runner.name: runner,
                                                                     **core.libraries(runner)}.items())}}
-    return types.SimpleNamespace(NAME=sim.NAME, TARGET="cpu-only", CORES=sim.CORES, __file__=sim.__file__,
+    return types.SimpleNamespace(NAME=sim.NAME, TARGET=sim.TARGET, CORES=sim.CORES, __file__=sim.__file__,
                                  key_parts=key_parts, command=lambda elf, run_dir, index: ([runner, elf], None, None))
 
 
 class Context:
     """The CPUs by an adapter's cores, the ELFs, sim's runner (RUNNER: another tree's, sim alone, no instruction count),
     every entry's key (its machine part of the CPUs its simulator runs on), the gates' monitor, and the overall
-    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`."""
+    timeout's STOP_AT (monotonic, set by main); run_one, an attempt, and numbers, the tree's of `./x bench`. With
+    QEMU among its adapters, the guard of sigbench on plain QEMU (sig_guard) passes first."""
     stop_at = None
 
     def __init__(self, runner=None, hold=ProfileHold):
@@ -488,9 +541,11 @@ class Context:
             sim.build_runner()
         with self.hold.attempt():  # the key records the EPP of the runs, which the held profile sets
             machines = {n: core.machine_key(cpus) for n, cpus in self.cpus.items()}
-        parts = {s: a.key_parts() for s, a in self.adapters.items()}
+        parts = {s: a.key_parts() for s, a in self.adapters.items()}  # builds QEMU, which the guard runs
+        if qemu.NAME in self.adapters:
+            sig_guard(OUT / "sig-guard", self.cpus[qemu.CORES])
         self.keys = {(s, b): entry_key(machines[a.CORES], a, parts[s], self.elfs[a.TARGET] / f"{b}.elf", RUNS)
-                     for b in (CPU_ONLY if runner else BENCHMARKS) for s, a in self.adapters.items()
+                     for b in BENCHMARKS for s, a in self.adapters.items()
                      if s in simulators_of(b)}
         self.index = iter(range(1, 1 << 30))
         self.monitor = core.Monitor(sorted(set().union(*self.cpus.values())), profile_quiet=not self.hold.daemon)
@@ -533,12 +588,13 @@ def main(argv, context=Context, path=PATH, clock=time.monotonic):
     ap.add_argument("--against", metavar="FILE|REF",
                     help="compare sim's entries with FILE's or with the file committed at REF; runs nothing")
     ap.add_argument("--sim-runner", metavar="FILE",
-                    help="sim alone with this runner of another tree's build, on the cpu-only benchmarks whose ELF is "
-                         "that of the reference file's sim entry; no instruction count; needs --out")
+                    help="sim alone with this runner of another tree's build, on the benchmarks whose ELF is that "
+                         "of the reference file's sim entry; a runner of the bench machine, of a tree at connections "
+                         "feature 6c or later; no instruction count; needs --out")
     ap.add_argument("--out", metavar="FILE", help="the entries' file instead of the reference file")
     a = ap.parse_args(argv)
     simulators = named(a.simulator, SIMULATORS, "simulator")
-    benchmarks = named(a.benchmark, CPU_ONLY if a.sim_runner else BENCHMARKS, "benchmark")
+    benchmarks = named(a.benchmark, BENCHMARKS, "benchmark")
     if a.against:
         print(compare(load(path), against(a.against), benchmarks))
         return

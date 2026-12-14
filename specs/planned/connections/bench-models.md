@@ -386,7 +386,12 @@ The human's, 2026-12-14, on the design read:
    correctness, and K6's lines are in the bench clock's units and don't depend on the core's clock.
 7. **Sigbench's benchmark tests in new files**, so that the oracle files `tests/benchmarks/cycles.rs` and `main.rs`
    don't change; `tools/bench/test_machine.py:13-18` and `tests/unit/main.rs:41-50` change, drafted, with the human's
-   approval later. Why: an oracle file changes only where nothing else can carry the test.
+   approval later. Why: an oracle file changes only where nothing else can carry the test. Replaced (2026-12-14) by
+   feature 6c's one test pattern ([one-bench.md](one-bench.md#one-test-pattern)): sigbench's six are entries of the
+   list, with their stored cycles and their lines, in no file of their own.
+
+For the human 1, how the gate runs the new benchmark files: replaced (2026-12-14) by feature 6c's one test pattern,
+which runs every benchmark in `sim-model-bench`'s one target `benchmarks`, so no second target or `mod` line is asked.
 
 ## Changes after the design read
 1. The two reaction rules that hear the order within a wave are order-free

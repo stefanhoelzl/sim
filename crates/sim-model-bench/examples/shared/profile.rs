@@ -1,5 +1,5 @@
-//! The runner of `./x bench` and of the translator's profile (specs/architecture/benchmarks.md, "`./x bench`"),
-//! generic over the test machine: `<runner> <ELF> <MAP>` runs one benchmark on its machine as the
+//! The runner of `./x bench` and of the translator's profile (specs/architecture/benchmarks.md, "`./x bench`"):
+//! `profile <ELF> <MAP>` runs one benchmark on the bench machine as the
 //! reference runner does, resuming past `BKPT #1` and `#2`, without the stop protocol; the output buffer and `r0` go to
 //! `out.bin` and `r0.bin` of the working directory, and its last line of output is `stops <one character each>`, `120`
 //! for a good run. The run from `BKPT #1` to `#2` is the function `window`, never inlined, which callgrind's
@@ -15,8 +15,8 @@
 //!
 //! addresses in hex. Exit 0 after `BKPT #0` with no flush of the cache between `BKPT #1` and `#2` (a flush reuses arena
 //! addresses, merging two blocks' counts), else 1; a flush outside the window, a lowered write limit's, leaves the
-//! window's map whole (specs/planned/memory-access/site-layout.md, Decision 7). Each machine's runner includes this file as its module `profile` and calls its `main`:
-//! `profile` with the CPU-only machine, `sim-model-bench`'s `bench-machine-profile` with the bench machine.
+//! window's map whole (specs/planned/memory-access/site-layout.md, Decision 7). The runner `profile` includes this file
+//! as its module `profile` and calls its `main`.
 
 use core::ops::Range;
 use std::fmt::Write as _;
@@ -26,7 +26,8 @@ use std::process::ExitCode;
 use sim::time::Instant;
 use sim_engine::__private::{BlockInfo, blocks, code_range, stats};
 use sim_isa_armv8m::Armv8mState;
-use sim_model_bench::cpu_only::{TestMachine, machine};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::CortexM;
 
@@ -69,7 +70,7 @@ const FIELDS: [(&str, usize); 26] = [
 
 /// The bench window: from `BKPT #1` to the next stop.
 #[inline(never)]
-fn window<M: TestMachine>(core: &mut CortexM<M>) {
+fn window(core: &mut CortexM<BenchMachine>) {
     core.run_until(BOUND);
 }
 
@@ -85,7 +86,7 @@ struct Ran {
 }
 
 /// The arena's range and the blocks of `core`'s translator: the block map.
-fn block_map<M: TestMachine>(core: &CortexM<M>) -> (Range<usize>, Vec<BlockInfo>) {
+fn block_map(core: &CortexM<BenchMachine>) -> (Range<usize>, Vec<BlockInfo>) {
     let translator = translator(core);
     (code_range(translator), blocks(translator))
 }
@@ -94,7 +95,7 @@ fn block_map<M: TestMachine>(core: &CortexM<M>) -> (Range<usize>, Vec<BlockInfo>
 /// window's, its stops, one character each: `0`, `1`, `2` for `BKPT #0` to `#2`, else `f`; the window's flushes, and
 /// the block map at `BKPT #2`, or at the end without one.
 #[inline(never)]
-fn run<M: TestMachine>(core: &mut CortexM<M>) -> Result<Ran, String> {
+fn run(core: &mut CortexM<BenchMachine>) -> Result<Ran, String> {
     let (mut start, mut end) = (0, 0);
     let (mut before, mut flushes) = (0, 0);
     let mut map = None;
@@ -165,10 +166,10 @@ fn write_map(ran: &Ran, path: &str) -> Result<(), String> {
     std::fs::write(path, map).map_err(|e| format!("{path}: {e}"))
 }
 
-/// The run of the ELF file `elf` on the machine `M` with its block map written to `map`: Ok(true) after `BKPT #0`.
-fn profile<M: TestMachine>(elf: &str, map: &str) -> Result<bool, String> {
+/// The run of the ELF file `elf` on the bench machine with its block map written to `map`: Ok(true) after `BKPT #0`.
+fn profile(elf: &str, map: &str) -> Result<bool, String> {
     let bytes = std::fs::read(elf).map_err(|e| format!("{elf}: {e}"))?;
-    let (mut core, image) = machine::<M>(&bytes).map_err(|e| format!("{elf}: {e}"))?;
+    let (mut core, image) = machine::<BenchMachine>(&bytes).map_err(|e| format!("{elf}: {e}"))?;
     let ran = run(&mut core)?;
     if ran.flushes != 0 {
         return Err(format!(
@@ -177,7 +178,7 @@ fn profile<M: TestMachine>(elf: &str, map: &str) -> Result<bool, String> {
         ));
     }
     write_map(&ran, map)?;
-    write_results::<M>(&core, &image)?;
+    write_results(&core, &image)?;
     println!(
         "cycles {} window {}\nstops {}",
         ran.cycles, ran.window, ran.stops
@@ -185,8 +186,8 @@ fn profile<M: TestMachine>(elf: &str, map: &str) -> Result<bool, String> {
     Ok(ran.stops.ends_with('0'))
 }
 
-/// The runner `name` on the machine `M`: its command line, its run, and its exit code.
-pub(crate) fn main<M: TestMachine>(name: &str) -> ExitCode {
+/// The runner `name`: its command line, its run, and its exit code.
+pub(crate) fn main(name: &str) -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let result = match args
         .iter()
@@ -194,7 +195,7 @@ pub(crate) fn main<M: TestMachine>(name: &str) -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [_, elf, map] => profile::<M>(elf, map),
+        [_, elf, map] => profile(elf, map),
         _ => Err(format!("usage: {name} <ELF> <MAP>")),
     };
     match result {

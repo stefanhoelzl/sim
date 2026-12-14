@@ -1,0 +1,26 @@
+# The output of each Embench-IoT 1.0 kernel's ELF (specs/planned/connections/one-bench.md, "The verdict"), in membench's
+# format (bench/firmware/membench/expected.txt): one line `<benchmark> <line>` per line of its output, in output order;
+# a line starting with `#` is a comment. The port prints one line, `verify_benchmark: %d` of the kernel's own check
+# (embench-port/port.c). Each kernel's verify_benchmark at embench-iot 0466a18e (sources/manifest.toml
+# embench-iot-git) returns a comparison or 0 and 1, so a correct run prints `verify_benchmark: 1`, in the gate's build
+# (CPU_MHZ 1) and the competitors' (CPU_MHZ 600) alike. A run passes when its output is exactly its lines and r0 is 1.
+# Read by common.verdict (tools/bench/common.py) and by crates/sim-model-bench/tests/benchmarks/.
+embench-aha-mont64 verify_benchmark: 1
+embench-crc32 verify_benchmark: 1
+embench-cubic verify_benchmark: 1
+embench-edn verify_benchmark: 1
+embench-huffbench verify_benchmark: 1
+embench-matmult-int verify_benchmark: 1
+embench-minver verify_benchmark: 1
+embench-nbody verify_benchmark: 1
+embench-nettle-aes verify_benchmark: 1
+embench-nettle-sha256 verify_benchmark: 1
+embench-nsichneu verify_benchmark: 1
+embench-picojpeg verify_benchmark: 1
+embench-qrduino verify_benchmark: 1
+embench-sglib-combined verify_benchmark: 1
+embench-slre verify_benchmark: 1
+embench-st verify_benchmark: 1
+embench-statemate verify_benchmark: 1
+embench-ud verify_benchmark: 1
+embench-wikisort verify_benchmark: 1

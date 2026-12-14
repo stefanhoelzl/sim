@@ -1,4 +1,4 @@
-//! The flushes of the test firmware of code in RAM on the CPU-only machine (specs/planned/memory-access/code-tracking.md,
+//! The flushes of the test firmware of code in RAM on the bench machine (specs/planned/memory-access/code-tracking.md,
 //! "Tests that decide done"): one per store that SRAM accepts into its translated range, the hull from the lowest word
 //! fetched since the last flush to the byte past the highest, whether or not the store changes the bytes. And one per
 //! lowering of SRAM's write limit (specs/planned/memory-access/site-layout.md, "Lowering"): a translation below every
@@ -26,16 +26,17 @@
 
 use sim::time::Instant;
 use sim_engine::__private::stats;
-use sim_model_bench::cpu_only::{CpuOnly, machine};
+use sim_model_bench::BenchMachine;
+use sim_model_bench::cpu_only::machine;
 use sim_model_cortex_m::__private::translator;
 
 use crate::harness::{PS_PER_CYCLE, elf_dir, halt_at};
 
-/// The flushes of the translator of the CPU-only machine that runs the ELF `name` once, through its triggers to its end.
+/// The flushes of the translator of the bench machine that runs the ELF `name` once, through its triggers to its end.
 fn flushes(name: &str) -> u64 {
     let elf =
         std::fs::read(elf_dir().join(format!("{name}.elf"))).expect("the benchmark ELF exists");
-    let (mut core, _) = machine::<CpuOnly>(&elf).expect("the benchmark ELF builds a machine");
+    let (mut core, _) = machine::<BenchMachine>(&elf).expect("the benchmark ELF builds a machine");
     let end = Instant::from_ps(1_000_000 * PS_PER_CYCLE);
     for imm in [1, 2, 0] {
         halt_at(&mut core, end, imm, name);

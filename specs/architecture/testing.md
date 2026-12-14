@@ -55,9 +55,12 @@ A check marked "later" in the table joins the gate with the first code it checks
 - **Compile test**: a compile-time rule (macro misuse, const asserts) checked by compiling: trybuild UI tests and
   fixture builds in the crate's `tests/compile/` binary, the test target `compile`, which is `test = false`, so that
   `cargo test` runs it only by name (`--test compile`). Not counted for coverage.
-- **Benchmark test**: a compute benchmark (CoreMark, an Embench kernel) run to its end on a model, checked by its own
-  verdict, in the crate's `tests/benchmarks/` binary: the class `bench`, the test target `benchmarks`, `test = false`
-  like the compile tests. A class only of the workspaces whose gate data sets `bench`; the gate runs it in the
+- **Benchmark test**: every benchmark of `./x bench` (CoreMark, the Embench kernels, `membench`, `irqbench`) run to its
+  end on the bench machine, an entry of one list, `bench/numbers.toml`'s `[elfs]`, checked by one pattern: its own
+  verdict, its stored cycles at its triggers and its end, with the fast path on and off, and split into slices, ending
+  as one run ([one-bench.md](../planned/connections/one-bench.md)). It lives in `sim-model-bench`'s `tests/benchmarks/`
+  binary beside the tests of a mechanism on test firmware: the class `bench`, the test target `benchmarks`,
+  `test = false` like the compile tests. A class only of the workspaces whose gate data sets `bench`; the gate runs it in the
   `release` profile on the ELF files of `tools/bench/build.py`. Not counted for coverage and not in `./x check`.
 - **Mutant**: a small change to the code, such as a flipped condition or a replaced return value, that the tests
   should catch. A mutant that no test catches survives.
