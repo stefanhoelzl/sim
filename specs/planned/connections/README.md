@@ -51,6 +51,7 @@ other features.
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 6c | ([note](one-bench.md)) One bench machine and one test pattern for every benchmark (the human, 2026-12-14): every benchmark runs on the same bench machine in sim and on the competitors, and every benchmark's test follows one data-driven pattern (its ELF, one machine, its expected lines, its stored cycles, slicing), so adding a benchmark is an entry in one list and no change shows on one machine only | 5 | done ([report](profile-report.md)) |
 | 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | open |
+| 8 | The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -154,7 +155,8 @@ inputs, its reactions, and its subscriptions to a clock's edges, and how a chip 
 - The slow helper's route on the one bench machine: membench-code's nine windows rise 4.75 % to 10.62 % against
   `main`, its stores into translated SRAM walking a tree over 53 targets in place of 2 (feature 6c,
   [profile-report.md](profile-report.md)). Accepted for now (the human, 2026-12-14); a solution (a weighted split,
-  the memories first, or another) is discussed with the human before the milestone ends.
+  the memories first, or another) is discussed with the human before the milestone ends. Feature 8 takes it, with
+  feature 7's membench-registers rise from its six windows; the human discusses the options first (2026-12-14).
 
 ## The milestone read
 On the milestone's first draft, folded into b03eb41d7 (2026-12-09): eleven findings, folded in with the human's
@@ -219,3 +221,6 @@ The human's, 2026-12-14:
 - Feature 6c before feature 7: one bench machine for every benchmark, in sim and on the competitors, and one test
   pattern for every benchmark. Why: a benchmark on a machine of its own hides what a change costs the others, and three
   test shapes grew one milestone at a time; adding a benchmark becomes an entry in one list.
+- Feature 8, the route over many targets, after feature 7; feature 7 is built without a route change, the route's
+  cost on membench-code and membench-registers excepted from its target (2026-12-14). Why: the route's options need a
+  discussion first, and two features pay for it.
