@@ -7,7 +7,7 @@
 //!  selftest/{inputs,expected}.txt ──► selftest ──► the cases that differ
 //! ```
 //!
-//! The debugger drives the core by raw `DHCSR`, `DCRSR`, `DCRDR`, and `DFSR` accesses ([`debug`]); never probe-rs's core state
+//! The debugger drives the core by raw `DHCSR`, `DCRSR`, `DCRDR`, and `DFSR` accesses (the `debug` module); never probe-rs's core state
 //! machine. It never writes flash, option bytes, or a FLASH register (the runner writes `FLASH_ACR.LATENCY`, the read wait
 //! states of its clock), refuses a board with TZEN 1 or an RDP level other than 0, halts the core at reset before the
 //! flash image runs, and releases it at the end.

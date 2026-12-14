@@ -12,7 +12,7 @@
 //! ```
 //!
 //! This crate holds the plan, the steps `inputs` and `expect`, and their commands; the files are
-//! `sim-vectors-format`'s, here as [`format`].
+//! `sim-vectors-format`'s, here as [`mod@format`].
 //!
 //! ```
 //! use sim_vectors::format::Insn;

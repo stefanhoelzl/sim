@@ -787,8 +787,8 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The end of [`write`] where a target accepted the store inside its translated range: a change of the code, and the
-/// exit patched ([`patch_exit`]). Out of the store's path, with the helper's arguments, so that [`write`] reaches it
+/// The end of [`write()`] where a target accepted the store inside its translated range: a change of the code, and the
+/// exit patched ([`patch_exit`]). Out of the store's path, with the helper's arguments, so that [`write()`] reaches it
 /// by a tail call and keeps no frame; the bus's write is made, so it redoes nothing.
 ///
 /// # Safety
@@ -810,8 +810,8 @@ unsafe extern "C" fn wiped<I: Translate, C: Chip>(
     core::hint::black_box(0)
 }
 
-/// The store of [`write`] off its path, split or refused, from the start, through the core's write: out of the aligned
-/// path, with the helper's arguments, so that [`write`] reaches it by a tail call.
+/// The store of [`write()`] off its path, split or refused, from the start, through the core's write: out of the aligned
+/// path, with the helper's arguments, so that [`write()`] reaches it by a tail call.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -965,7 +965,7 @@ unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map) {
     map.refresh(context, region);
 }
 
-/// The host addresses of [`read`] and [`write`] for the ISA `I` and the chip type `C`, one per form, in the order of
+/// The host addresses of [`read`] and [`write()`] for the ISA `I` and the chip type `C`, one per form, in the order of
 /// [`AccessForm::ALL`].
 fn helpers<I: Translate, C: Chip>() -> AccessTable {
     AccessTable::new([

@@ -739,7 +739,7 @@ unsafe impl Translate for Armv8m {
         (state.exception, state.ret) = (exception.into(), state.pc);
     }
 
-    /// The exception model's rare decisions ([`exceptions`](crate::exceptions)).
+    /// The exception model's rare decisions (the crate's `exceptions` module).
     fn rare(state: &mut Armv8mState, kind: u32) {
         crate::exceptions::rare(state, kind);
     }

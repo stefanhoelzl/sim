@@ -6,7 +6,7 @@
 //! instruction and the encoding; in every entry the most specific pattern wins, the one with the most fixed bits, but
 //! where its SEE names the word, which goes to the next pattern that matches it.
 //! Each pattern enumerates the entries it matches, so the work is the patterns' coverage. Which table decodes an
-//! instruction is the ISA's [`Isa::length`](super::Isa::length).
+//! instruction is the ISA's [`Isa::length`].
 
 use super::decode::{Decode, Decoded, Encoding, InstructionEntry, Pattern, Record};
 use super::isa::Isa;

@@ -1,5 +1,5 @@
 //! The module's `Hardware` for `fw-core`'s bridge: I2C1 through embassy-rp's driver, the PIO, DMA, GPIO, and pad
-//! registers through the PAC, and the arena and every DMA register write through [`dma`](super::dma).
+//! registers through the PAC, and the arena and every DMA register write through [`dma`].
 //!
 //! The I2C1 driver is built for each op on reborrowed peripherals and dropped at the op's end or its cancellation,
 //! because embassy-rp's `set_config` doesn't recover I2C1 after a dropped transfer: building the driver resets I2C1

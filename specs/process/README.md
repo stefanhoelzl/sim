@@ -101,9 +101,17 @@ as a whole: the milestone read, one round, against the code, the [principles](..
 `FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
 design note. Why: a feature's design read sees only its own slice of the decisions that span the milestone.
 
-It ends when its last feature lands and its pull request's workflow passes. `/ship` merges it into `main` once the
-human approves that merge; when asking for it, the lead names the benchmarks whose rises the speed line of the
-workflow's summary reports.
+Its docs follow the code before it ends: in a last commit, the lead moves its built design out of `specs/planned/`
+([planning](#concepts)). What spans crates goes to `specs/architecture/`, what concerns one crate to that crate's
+rustdoc: each design note's mechanisms, invariants, and decisions with their reasons, checked against the code, without
+the history, the steps, or the reads. The code's citations point to the new place; evidence, a spike or measured data,
+stays cited at the commit before the move. The milestone's directory leaves `specs/planned/`, and the human agrees the
+new `specs/architecture/` text. Why: a design note stops being true as later milestones change the code, and the code
+cites what holds today.
+
+It ends when its last feature and that commit land and its pull request's workflow passes. `/ship` merges it into
+`main` once the human approves that merge; when asking for it, the lead names the benchmarks whose rises the speed line
+of the workflow's summary reports.
 
 ## Measuring
 After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
@@ -115,8 +123,8 @@ A feature that measures its own cycles runs `./x bench-reference --simulator sim
 
 ## The gate
 `./x gate --full` runs every check. For each Cargo workspace (the root one and `hardware/fw/`, by its
-`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, the unit tests
-once under `llvm-cov` with nextest (each test binary under the
+`[workspace.metadata.gate]`) it runs `cargo fmt --check`, clippy, the compile tests, the doctests, `cargo doc` with
+the private items and warnings denied, the unit tests once under `llvm-cov` with nextest (each test binary under the
 [watchdog](../architecture/testing.md#unit-tests)) at 100 % regions outside `coverage-exempt`, `cargo deny`, and
 `cargo machete`; where the workspace sets them, the benchmark tests
 (`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must

@@ -225,7 +225,7 @@ pub(crate) fn write<C: Chip>(
 }
 
 /// The core's read of `transfer` at the instant `at`: the bus's read, then the test of the target's range, as
-/// [`write`]'s: the value read.
+/// [`write()`]'s: the value read.
 ///
 /// # Errors
 /// The [`BusFault`] of the bus's read.

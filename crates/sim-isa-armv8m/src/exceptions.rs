@@ -13,7 +13,7 @@
 //! ```
 //!
 //! What it decides to take it writes into the state's `exception`, the exception's number with
-//! [`TAKING`](crate::state::TAKING) or [`TAKING_NO_FRAME`](crate::state::TAKING_NO_FRAME), which the exception block
+//! [`TAKING`] or [`TAKING_NO_FRAME`], which the exception block
 //! takes: the target explicitly, the pending bits the record of what waits.
 
 use crate::Armv8mState;

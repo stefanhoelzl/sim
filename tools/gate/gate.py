@@ -8,11 +8,11 @@ The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with 
 `cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; `cargo test` on the host
 crates of the test class `compile`, each of its binaries under WALL_BOUND; where the gate data sets `bench`, the class
 `bench` in the release profile on the benchmark ELFs (tools/bench/build.py, SIM_BENCH), under the same bound; where it
-has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test --doc`; the unit tests of the host
-crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tests share coverage counters), each test
-binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside `coverage-exempt` at
-100 % regions but the `coverage-exempt-files`;
-`cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
+has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test --doc`; `cargo doc` with the private
+items and RUSTDOCFLAGS `-D warnings`, on the host crates and on the target-only crates for the target; the unit
+tests of the host crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tests share coverage
+counters), each test binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside
+`coverage-exempt` at 100 % regions but the `coverage-exempt-files`; `cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
 Markdown (docs.py): the link check and Vale. A line per check with its time goes to target/gate-summary.txt, its
 output to target/gate-logs/<check>.log, the speed check's table as Markdown to target/gate-speed.md; exit 1 when one
 failed.
@@ -39,6 +39,7 @@ TARGET = ROOT / "target"
 SPEED_SUMMARY = TARGET / "gate-speed.md"  # the speed check's table, as Markdown, for the job summary
 COMMAND_TIMEOUT = 3600  # seconds, of each command
 DENY_WARNINGS = ["--", "-D", "warnings"]
+DOC_ARGS = ["--no-deps", "--document-private-items"]  # every item's doc, its links included
 ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|sim-test-support watchdog:|test \S+ \.\.\. FAILED|\s*(FAIL|SIGABRT) "
                         r"|Diff in )")
 # The wall bound of each binary of a test class, whose tests the watchdog doesn't limit: cargo runs each test binary
@@ -259,7 +260,11 @@ def workspace_checks(ws, kind):
     if gate and ws.speed:
         checks.append(("speed", speed.check(ws, env, SPEED_SUMMARY)))
     if gate:
+        rustdoc = [cargo("doc", *packages(host), *DOC_ARGS)] if host else []
+        if ws.target_only:
+            rustdoc.append(cargo("doc", "--target", ws.target, *packages(ws.target_only), *DOC_ARGS))
         checks += [("doctests", commands(cargo("test", *packages(ws.tested_crates), "--doc"), env=env, cwd=cwd)),
+                   ("rustdoc", commands(*rustdoc, env={**env, "RUSTDOCFLAGS": "-D warnings"}, cwd=cwd)),
                    ("coverage", coverage(ws, cargo, env, cwd, marks)),
                    ("deny", commands(cargo("deny", "check", "licenses", "bans"), env=env, cwd=cwd)),
                    ("machete", commands(["cargo", "machete", "--skip-target-dir",
