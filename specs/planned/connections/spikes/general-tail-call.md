@@ -1,9 +1,9 @@
 # Spike: the general path by a tail call
 
 Status: the spike the human asked for (2026-12-14) on [feature 7's first measurement](../bench-models-report.md),
-measured the same day on the branch `connections-feature-7` from f1398e942, with the scratch machine of
-[bench-models-shape.patch](bench-models-shape.patch) applied. The spike's code is its own commit on that branch; the
-machine stays a scratch. Milestone: [connections](../README.md).
+measured the same day on the branch `connections-feature-7` from feature 7's first measurement, with the scratch
+machine of [bench-models-shape.patch](bench-models-shape.patch) applied. The spike's code is its own commit on that
+branch; the machine stays a scratch. Milestone: [connections](../README.md).
 
 ## Question
 Can the engine's access helpers reach the general path of a watched or wired leaf by a tail call, so that no helper
@@ -41,8 +41,8 @@ keeps a frame on a plain access, and does that bring the 59 benchmarks on featur
   `write_cold` and `refused` do (rare-from-scratch: the quick form changed nothing). `write`'s answer handling moved
   into an inline `wrote`, shared by both.
 - **The load's instant:** `read` stores `budget + word` in a new field of the context, `before`, and `read_general`
-  takes the instant from it. The spike stored it only on a chip with models or connections; since a220ce290 every load
-  stores it, and since the diff read's fixes before its alignment check, so that its unaligned path goes through
+  takes the instant from it. The spike stored it only on a chip with models or connections; in d5d46e234 every load
+  stores it, and before its alignment check (the diff read's fixes), so that its unaligned path goes through
   `read_general` too. The store's helper needs no such field: its value is live through its route anyway, and its
   frame was gone without it.
 

@@ -83,7 +83,8 @@ callgrind run takes the bench command to 8 min 19 s on this host (`./x bench`, a
 ## The poll before and after
 Delivery only where an operation set an output: an `Output` counts its sets, an `Input` the count at its last commit,
 and the delivery after a callback runs only where a connection of its target has a set since. Under callgrind on each
-kernel's window, the load helper's inclusive host instructions per call, before (d8210cbc7's parent) and after:
+kernel's window, the load helper's inclusive host instructions per call, before (feature 7's tree before
+delivery-only-on-set) and after:
 
 | Kernel | loads | before | after | deliveries before | after | window |
 |---|---:|---:|---:|---:|---:|---:|
@@ -98,9 +99,10 @@ outside, by the calls of a test chip's input accessor), a set output that holds 
 output replaced in place, not set, panics in a debug build (`output-changes-by-set`, signals.md).
 
 ## The deferred costs
-Under callgrind on each kernel's window, the runner built with line tables, at b435e62ff, before the commit that picks
-the quick leaves by constants and before the delivery only where an output was set ([The poll](#the-poll-before-and-after)
-has the loads after both); calls and inclusive host instructions per call from the call graph.
+Under callgrind on each kernel's window, the runner built with line tables, on feature 7's tree before the commit that
+picks the quick leaves by constants and before the delivery only where an output was set
+([The poll](#the-poll-before-and-after) has the loads after both); calls and inclusive host instructions per call from
+the call graph.
 
 | | K1 | K2 | K4 | K5 | K6 | earlier |
 |---|---:|---:|---:|---:|---:|---|
@@ -125,7 +127,8 @@ has the loads after both); calls and inclusive host instructions per call from t
 - **`Edges::count`** at 48 MHz costs 66, of which 15 the `u128` division of `edges_through`
   ([Risks](bench-models.md#risks)): K1's 38 k counts, 2.5 M of its 101 M; not worth the reciprocal path in `sim::time`.
 - **The three costs not separated by a call** (the diff read's finding 6), counted in the listing of the runner built
-  with line tables at 2fa1c88b9, as [the agenda's spike](spikes/agenda-end-bit.md) counted its helper's:
+  with line tables on feature 7's tree after the stage's removal, before the room check's removal, as
+  [the agenda's spike](spikes/agenda-end-bit.md) counted its helper's:
   - **The check per callback** whether an operation set an output (`pending`): 2 host instructions a connection of the
     target, a compare of its input's count with the output's and a branch, and 1 more where the output isn't the
     previous connection's, its count's load. Where nothing was set: 9, 12, and 17 on the timers' leaves, of 3, 4, and 6
@@ -142,7 +145,7 @@ has the loads after both); calls and inclusive host instructions per call from t
 - **Not separated:** `Edges::at` and `Edges::change` (inlined into the models' functions) and the stepping version's
   first stops (no call of their own to count). Their sum is in the rows above.
 - **The record's emptying and the end bit** per helper access on all 59: the plain windows are the table of
-  [The 59](#the-59); a load pays the stored sum, `budget + word`, 2 host instructions, on every chip since a220ce290
+  [The 59](#the-59); a load pays the stored sum, `budget + word`, 2 host instructions, on every chip in d5d46e234
   ([the spike](spikes/general-tail-call.md)).
 
 ## A core clock switch
@@ -181,24 +184,25 @@ The estimate: 0.12 s to 0.26 s per second of guest time (the scaled realtime fac
 to 26 s of feature 2b: about twenty times.
 
 ## The gate, memcheck
-- `./x gate --full` on 0368e8f53, after the human's answers on the survivors, with the draft of `stops.rs` applied:
-  every check passes, 0 skipped (486 s); the speed line: against `main`, 15 of 59 over 2 %, `membench-code`'s nine and
-  six of `membench-registers`', the worst `membench-code-calls` +10.83 %. Its first run failed only on the speed
-  check, whose numbers the removed room check had lowered (CoreMark's Rust -0.13 %), written anew.
+- `./x gate --full` on d5d46e234's code, after the human's answers on the survivors, with `stops.rs`'s last change as
+  a draft: every check passes, 0 skipped (486 s); the speed line: against `main`, 15 of 59 over 2 %,
+  `membench-code`'s nine and six of `membench-registers`', the worst `membench-code-calls` +10.83 %. Its first run
+  failed only on the speed check, whose numbers the removed room check had lowered (CoreMark's Rust -0.13 %),
+  written anew.
 - `./x memcheck -p sim-engine` after the removal: 924 of 924 pass.
 - `./x memcheck -p sim-engine -p sim`: 1 289 of 1 289 pass (6 min 56 s), after the last change of either, the stage's
   removal among them.
 - QEMU `-icount`, rebuilt with the fixed C model: the six sigbench ELFs of its build pass their verdicts.
 
 ## The mutation run
-Two full runs of `./x mutants --base b03eb41d7`, since the first (343 survived) came before d8210cbc7 and the later
-commits (the diff read's finding 3):
-- **At 9195d888a,** after the diff read's first fixes: 2 338 killed, 202 survived, 2 out of memory, 11 unviable, 8
-  suppressed. `--survivors` after the tests for its list: 22 more killed. A `--survivors` rerun after the skips can't
-  select the full run's IDs, which the comments' lines move, so the second full run is the tip's.
-- **At f27366a64** (the skips and every test in): **2 334 killed, 44 survived, 2 out of
-  memory, 11 unviable, 170 suppressed** by `// #[gamma::skip]` beside each equivalent mutant, each with its reason
-  (testing.md, "Mutation testing"). The list: `target/mutants/root/survived.txt` in the author's worktree.
+Two full runs of `./x mutants --base b03eb41d7`, since the first (343 survived) came before delivery-only-on-set and the
+later commits (the diff read's finding 3):
+- **After the diff read's first fixes:** 2 338 killed, 202 survived, 2 out of memory, 11 unviable, 8 suppressed.
+  `--survivors` after the tests for its list: 22 more killed. A `--survivors` rerun after the skips can't select the
+  full run's IDs, which the comments' lines move, so the second full run is the tip's.
+- **At the tip before the room check's removal** (the skips and every test in): **2 334 killed, 44 survived, 2
+  out of memory, 11 unviable, 170 suppressed** by `// #[gamma::skip]` beside each equivalent mutant, each with its
+  reason (testing.md, "Mutation testing"). The list: `target/mutants/root/survived.txt` in the author's worktree.
 
 A `--survivors` rerun keeps the full run's map of which tests reach a mutant, so a test written after the run kills
 in it only what an earlier test reached too; each test below was checked with a scratch mutation of its own.
