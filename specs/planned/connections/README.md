@@ -225,3 +225,5 @@ The human's, 2026-12-14:
 - Feature 8, the route over many targets, after feature 7; feature 7 is built without a route change, the route's
   cost on membench-code and membench-registers excepted from its target (2026-12-14). Why: the route's options need a
   discussion first, and two features pay for it.
+- `./x bench-reference` on a quiet machine runs after feature 8, not before feature 7's merge (the human,
+  2026-12-15). Why: feature 8 changes the numbers again; one run measures the milestone's last code.
