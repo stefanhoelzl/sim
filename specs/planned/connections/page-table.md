@@ -261,6 +261,7 @@ copies or remaps 8 MB and `TargetId::holding` would need a bus, changing `map.rs
    Recommendation: 1 KB.
 3. **A dependency of `sim` on memmap2**, today only `sim-engine`'s, for the anonymous mapping the guidelines require.
    Recommendation: yes; the alternative, `vec![0; n]`, is the `calloc` the guidelines rule out.
+   Agreed by the human, 2026-12-15 ([Decisions](#decisions)).
 4. **The tests that change** ([Tests that change](#tests-that-change)): the author's patch, drafted uncommitted.
 
 ## Decisions
@@ -283,3 +284,8 @@ The human's, 2026-12-15, on the route's options:
 The note's own, within those, each with its reason above: the least page 1 KB and one `FINE` per chip
 ([The page](#how-it-works)); `u16` entries; one table per chip type in a registry, kept to the process's end; the
 read and write leaves without the window check (`page-in-window`); `Code::holding` on the bus.
+
+The human's, 2026-12-15, on the drafted note: its direction agreed, with `sim` depending on memmap2 for the table's
+anonymous mapping and one table per chip type, shared by every chip of that type and kept to the process's end. Why:
+the guidelines rule out a zeroed allocation for a large table, and a shared table makes a bus's clone free and keeps
+`TargetId::holding` without a bus. Questions 1, 2, and 4 stay open to the design read.
