@@ -19,10 +19,11 @@ license = "AGPL-3.0-or-later"
 # compares with bench/numbers.toml (specs/architecture/benchmarks.md, specs/planned/connections/one-bench.md).
 #
 # `coverage-exempt-files`: the unit tests' watchdog's abort path, which ends its process before the process writes its
-# coverage profile (specs/architecture/testing.md "Limits"); the re-run test checks it.
+# coverage profile (specs/architecture/testing.md "Limits"); the re-run test checks it. The page table's abort where its
+# mapping fails (specs/planned/connections/page-table.md), which ends its process the same way and no test can reach.
 [workspace.metadata.gate]
 bench = true
-coverage-exempt-files = ["crates/sim-test-support/src/watchdog/abort.rs"]
+coverage-exempt-files = ["crates/sim-test-support/src/watchdog/abort.rs", "crates/sim/src/memory/table/unmapped.rs"]
 
 [workspace.metadata.gate.speed]
 package = "sim-model-bench"

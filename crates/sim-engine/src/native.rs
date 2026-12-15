@@ -41,7 +41,7 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, Transfer};
+use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
@@ -511,7 +511,7 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
 /// The instant of an access whose access word is `word`, at the code's budget `budget`: the run's clock's edge of the
 /// run's cycle at which its instruction starts, the context's `end` less the budget, less the word; the last instant
 /// past the instants' range. Inline, as [`edge`], so that the crate that instantiates an access helper sees the clock's
-/// arithmetic, and drops an instant no target reads before the bus's tree takes its shape (membench-registers' window
+/// arithmetic, and drops an instant no target reads before the target's leaf takes its shape (membench-registers' window
 /// 2.5 % larger with an opaque call, which blocked the folding of its leaves).
 #[inline]
 fn instant(context: &Context, budget: i64, word: u64) -> Instant {
@@ -693,16 +693,40 @@ unsafe fn entered<'a, I: Translate, C: Chip>(
     (context, space)
 }
 
-/// The load of the form `FORM` that the generated code calls for every load of it: `address` taken through the core's
-/// alignment, `I::align`, and the bus of the chip type `C`, at the access's instant, which the access word `word` and
-/// the budget `budget` of the code's register give; the value read, or the fault bit.
-///
-/// Its path is an aligned load's: any other leaves it by a tail call of [`read_unaligned`] with its own arguments, so
-/// that no call returns into it there and it keeps no frame (route.md, "How it works").
+/// The load of the form `FORM` that the generated code calls for every load of it: the context's `before` stored, then
+/// the function of `address`'s route in the bus's page table ([`Reads::TO`]), reached by a tail call with the helper's
+/// own arguments, so that it keeps no frame (page-table.md, "How it works").
 ///
 /// # Safety
 /// As [`entered`]'s.
 unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    other: u32,
+    budget: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
+    // paths (spikes/general-tail-call.md).
+    context.before = budget.cast_unsigned().wrapping_add(word);
+    let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
+    // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which takes
+    // them anew from `entry`.
+    // SAFETY: the caller's contract, which is each route's function's.
+    unsafe { to(entry, address, word, other, budget) }
+}
+
+/// The load of [`read`] by the route `R`: `address` taken through the core's alignment, `I::align`, and the bus of the
+/// chip type `C` at the route's target, at the access's instant; the value read, or the fault bit.
+///
+/// Its path is an aligned load's: any other leaves it by a tail call of [`read_general`] with its own arguments, so
+/// that no call returns into it there and it keeps no frame (route.md, "How it works").
+///
+/// # Safety
+/// As [`entered`]'s.
+unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
     entry: *mut Context,
     address: u32,
     word: u64,
@@ -713,11 +737,7 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
-    // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
-    // paths: one value live through the route, so that their tail call keeps the helper frameless
-    // (spikes/general-tail-call.md).
     let before = budget.cast_unsigned().wrapping_add(word);
-    context.before = before;
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
         // invariant-not-enforced: rare-from-scratch (route.md): up to here the load made no transfer and changed
         // nothing, so `read_general` redoes it from the same address and `before`, and makes it once.
@@ -727,9 +747,32 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
         return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
     };
     let shared = &*context;
-    let quick = space
-        .bus
-        .read_quick(transfer, move || instant(shared, 0, before));
+    let quick = R::read(&mut *space.bus, transfer, move || {
+        instant(shared, 0, before)
+    });
+    // SAFETY: the caller's contract, which is `read_answered`'s.
+    unsafe {
+        read_answered::<I, C, FORM>(
+            (entry, address, word, other, budget),
+            (context, space),
+            transfer,
+            quick,
+        )
+    }
+}
+
+/// The end of [`read_at`]: the quick read's answer `quick` of `transfer` at `address`, the access's arguments `entry`
+/// to `budget`. Generic over the form alone, not the route, so that one instance holds every answer's arm.
+///
+/// # Safety
+/// As [`entered`]'s; `context` and `space` are `entry`'s.
+#[inline]
+unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
+    (entry, address, word, other, budget): (*mut Context, u32, u64, u32, i64),
+    (context, space): (&mut Context, Space<'_, C>),
+    transfer: Transfer,
+    quick: Result<Result<(u32, Option<Change>), BusFault>, General>,
+) -> u64 {
     match quick {
         Ok(Ok((value, None))) => u64::from(value),
         Ok(Ok((value, Some(change)))) => read_changed(context, space, (change, transfer), value),
@@ -741,9 +784,9 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
             // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
-        // invariant-not-enforced: rare-from-scratch (route.md): `read_quick` made no transfer and changed nothing at a
-        // watched or wired target, so `read_general` redoes the load from the same address and `before`, and makes it
-        // once.
+        // invariant-not-enforced: rare-from-scratch (route.md): the quick read made no transfer and changed nothing at
+        // a watched or wired target, so `read_general` redoes the load from the same address and `before`, and makes
+        // it once.
         // SAFETY: the caller's contract, which is `read_general`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
         // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
@@ -751,6 +794,154 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
         // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
         Err(General { .. }) => unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) },
     }
+}
+
+/// A helper's signature: the context, the address, the access word, the other operand, and the budget.
+type Helper = unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64;
+
+/// How a route's function reaches the bus: a target's quick access, none, or the bus's own route on a shared page.
+trait Route<C: Chip> {
+    /// The quick read.
+    fn read(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General>;
+    /// The quick write.
+    fn write(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        value: u32,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General>;
+}
+
+/// The route of the target `T`, whose window holds the page: its leaf.
+struct To<const T: usize>;
+
+impl<C: Chip, const T: usize> Route<C> for To<T> {
+    #[inline]
+    fn read(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        bus.read_quick_at::<T>(transfer, at)
+    }
+
+    #[inline]
+    fn write(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        value: u32,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General> {
+        bus.write_quick_at::<T>(transfer, value, at)
+    }
+}
+
+/// The route 0: no window, a bus fault.
+struct Gap;
+
+impl<C: Chip> Route<C> for Gap {
+    #[inline]
+    fn read(
+        bus: &mut Bus<C>,
+        _: Transfer,
+        _: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        Ok(Err(bus.unrouted()))
+    }
+
+    #[inline]
+    fn write(
+        bus: &mut Bus<C>,
+        _: Transfer,
+        _: u32,
+        _: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General> {
+        Ok(Err(bus.unrouted()))
+    }
+}
+
+/// The route of a shared page: the bus's quick access, by its own route, the tree.
+struct Shared;
+
+impl<C: Chip> Route<C> for Shared {
+    #[inline]
+    fn read(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        bus.read_quick(transfer, at)
+    }
+
+    #[inline]
+    fn write(
+        bus: &mut Bus<C>,
+        transfer: Transfer,
+        value: u32,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General> {
+        bus.write_quick(transfer, value, at)
+    }
+}
+
+/// The load of the target `T` of the form `FORM`, picked by the compiler: [`read_at`] of its route below the
+/// description's length, of the route 0 past it, so that no function of a target past the description is built.
+struct ReadTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+
+impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM, T> {
+    const AT: Helper = if T < C::TARGETS.len() {
+        read_at::<I, C, FORM, To<T>>
+    } else {
+        read_at::<I, C, FORM, Gap>
+    };
+}
+
+/// The store of the target `T`, as [`ReadTo`]'s.
+struct WriteTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+
+impl<I: Translate, C: Chip, const FORM: usize, const T: usize> WriteTo<I, C, FORM, T> {
+    const AT: Helper = if T < C::TARGETS.len() {
+        write_at::<I, C, FORM, To<T>>
+    } else {
+        write_at::<I, C, FORM, Gap>
+    };
+}
+
+/// The functions of the targets `0` to `511` of one direction as an array, by the literals of `sim::targets!`.
+macro_rules! helpers {
+    ($to:ident; $($n:literal)*) => {
+        [$($to::<I, C, FORM, $n>::AT),*]
+    };
+}
+
+/// The loads of the form `FORM` by route.
+struct Reads<I, C, const FORM: usize>(PhantomData<(I, C)>);
+
+impl<I: Translate, C: Chip, const FORM: usize> Reads<I, C, FORM> {
+    /// The function of each route.
+    const TO: [Helper; ROUTES] = sim::by_route!(
+        Helper;
+        sim::targets!(helpers!(ReadTo)),
+        read_at::<I, C, FORM, Gap>,
+        read_at::<I, C, FORM, Shared>
+    );
+}
+
+/// The stores of the form `FORM` by route.
+struct Writes<I, C, const FORM: usize>(PhantomData<(I, C)>);
+
+impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
+    /// The function of each route.
+    const TO: [Helper; ROUTES] = sim::by_route!(
+        Helper;
+        sim::targets!(helpers!(WriteTo)),
+        write_at::<I, C, FORM, Gap>,
+        write_at::<I, C, FORM, Shared>
+    );
 }
 
 /// The load of [`read`] off its quick path, from the start: one transfer to a target with a model or a connection, or
@@ -886,17 +1077,37 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The store of the form `FORM` that the generated code calls for every store of it, as [`read`]'s, through the core's
-/// write: `value` written, 0 or the fault bit. Where the store changed bytes of a target inside its
-/// translated range, it patches its instruction's exit ([`patch_exit`]).
-///
-/// Its path is an aligned store's: any other leaves it by a tail call of [`write_cold`] with its own arguments, as
-/// [`read`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
-/// answer is one value, so the test of the range folds into each leaf of its tree (code-tracking.md, "How it works").
+/// The store of the form `FORM` that the generated code calls for every store of it: the function of `address`'s route
+/// in the bus's page table ([`Writes::TO`]), reached by a tail call with the helper's own arguments, as [`read`]'s.
 ///
 /// # Safety
 /// As [`entered`]'s.
 unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    value: u32,
+    budget: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (_, space) = unsafe { entered::<I, C>(entry) };
+    let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
+    // invariant-not-enforced: space-is-the-core (bus.md): `space` isn't used past the jump, which takes it anew from
+    // `entry`.
+    // SAFETY: the caller's contract, which is each route's function's.
+    unsafe { to(entry, address, word, value, budget) }
+}
+
+/// The store of [`write`] by the route `R`, through the core's write: `value` written, 0 or the fault bit. Where the
+/// store changed bytes of a target inside its translated range, it patches its instruction's exit ([`patch_exit`]).
+///
+/// Its path is an aligned store's: any other leaves it by a tail call of [`write_general`] with its own arguments, as
+/// [`read_at`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
+/// answer is one value, so the test of the range folds into the target's leaf (code-tracking.md, "How it works").
+///
+/// # Safety
+/// As [`entered`]'s.
+unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
     entry: *mut Context,
     address: u32,
     word: u64,
@@ -915,7 +1126,31 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let shared = &*context;
     let at = move || edge((shared.end, &shared.clock), budget, word);
-    let answer = match space.bus.write_quick(transfer, value, at) {
+    let answer = R::write(&mut *space.bus, transfer, value, at);
+    // SAFETY: the caller's contract, which is `write_answered`'s.
+    unsafe {
+        write_answered::<I, C, FORM>(
+            (entry, address, word, value, budget),
+            &space,
+            transfer,
+            answer,
+        )
+    }
+}
+
+/// The end of [`write_at`]: the quick write's answer `answer` of `transfer`, the access's arguments `entry` to `budget`.
+/// Generic over the form alone, not the route, so that one instance holds every answer's arm.
+///
+/// # Safety
+/// As [`entered`]'s; `space` is `entry`'s.
+#[inline]
+unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
+    (entry, address, word, value, budget): (*mut Context, u32, u64, u32, i64),
+    space: &Space<'_, C>,
+    transfer: Transfer,
+    answer: Result<Result<Option<Change>, BusFault>, General>,
+) -> u64 {
+    let answer = match answer {
         Ok(answer) => answer,
         // invariant-not-enforced: rare-from-scratch (route.md): `write_quick` made no transfer and changed nothing at a
         // watched or wired target, so `write_general` redoes the store from the same arguments and makes it once.
@@ -930,7 +1165,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     unsafe {
         wrote::<I, C, FORM>(
             (entry, address, word, value, budget),
-            &space,
+            space,
             transfer,
             answer,
         )

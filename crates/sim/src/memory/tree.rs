@@ -1,5 +1,6 @@
-//! The bus's route: the window of an address among the sorted windows of a chip's description, found by compares
-//! against constants that the compiler builds in (specs/planned/memory-access/route.md, "How it works").
+//! The route of a page that a window edge splits (specs/planned/connections/page-table.md, "How it works"): the window
+//! of an address among the sorted windows of a chip's description, found by compares against constants that the
+//! compiler builds in (specs/planned/memory-access/route.md, "How it works").
 //!
 //! A list of windows is a [`List`]: its [`Keys`], the windows' bases ascending and each window's index in the
 //! description. The tree is a type per node, [`Whole`], then [`Below`] and [`Above`] of a node; each node's function
@@ -12,7 +13,6 @@
 //!                        │ no
 //!                        ▼
 //!                      Above ──► ... ──► leaf: Visit::leaf::<N>
-//!  (no window: Visit::none)
 //! ```
 
 use core::marker::PhantomData;
@@ -75,19 +75,16 @@ pub(super) trait Visit {
     type Out;
     /// The leaf of the node `N`, its one window the window `N::LO` of its list.
     fn leaf<N: Span>(self) -> Self::Out;
-    /// A list without a window.
-    fn none(self) -> Self::Out;
 }
 
 /// The function of the node `N` for the visitor `V`, and its pivot.
 struct Node<N, V>(PhantomData<(N, V)>);
 
 impl<N: Span, V: Visit> Node<N, V> {
-    /// A split's where the node has two windows or more, a leaf's where one, and none's where none: picked by the
-    /// compiler, so that no node below a leaf is built.
+    /// A split's where the node has two windows or more, else a leaf's: picked by the compiler, so that no node below a
+    /// leaf is built. A list has a window: the page table routes a page to the tree only where a window edge splits it.
     const FIND: fn(u32, V) -> V::Out = match N::HI - N::LO {
-        0 => none::<V>,
-        1 => leaf::<N, V>,
+        0 | 1 => leaf::<N, V>,
         _ => split::<N, V>,
     };
     /// The base a split compares with: the first of its upper half.
@@ -98,12 +95,6 @@ impl<N: Span, V: Visit> Node<N, V> {
 #[inline]
 fn leaf<N: Span, V: Visit>(_: u32, visit: V) -> V::Out {
     visit.leaf::<N>()
-}
-
-/// No window.
-#[inline]
-fn none<V: Visit>(_: u32, visit: V) -> V::Out {
-    visit.none()
 }
 
 /// A split: the half whose windows can hold `addr`.
@@ -117,7 +108,7 @@ fn split<N: Span, V: Visit>(addr: u32, visit: V) -> V::Out {
 }
 
 /// The leaf of the last window of the list `L` whose base is at or below `addr`, or of the first window, visited by
-/// `visit`; [`Visit::none`] for a list without a window.
+/// `visit`; `L` has a window.
 #[inline]
 pub(super) fn find<L: List, V: Visit>(addr: u32, visit: V) -> V::Out {
     (Node::<Whole<L>, V>::FIND)(addr, visit)

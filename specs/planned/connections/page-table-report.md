@@ -1,0 +1,122 @@
+# Feature 8: the route by a page table, the author's report
+
+Status: built on the branch `connections-feature-8` from f0a56310c, 2026-12-15; `./x gate --full` and
+`./x memcheck -p sim -p sim-engine` pass on the finished tree with the drafted other-tests patch applied. Step 2 stopped
+on `membench-code` against `main`; the human accepted its rise as the cost of the bench machine's real route and
+judged the table against the tree ([Decisions](page-table.md#decisions)). Milestone: [connections](README.md).
+
+## Step 1: the spikes
+[spikes/page-table.md](spikes/page-table.md). The first, the note's `match`, stopped at (b): LLVM's cold call-site
+rule kept six leaves of each write form out of line. The second, the table of functions the human chose, passes:
+(a) no function of a target past the description is built; (b) every access helper is the route and a `jmp`, 0
+pushes before it on every form; (c) the debug test build -7.2 % against the tree's, the medians of three.
+
+## Step 2: the measurement
+### Against `main` and d5d46e234
+`./x bench d5d46e234` on the 65, and the same numbers against `main`'s `bench/numbers.toml`; `generated` equal on all.
+
+| Benchmark | against d5d46e234 (the tree) | against `main` |
+|---|---:|---:|
+| `membench-code-queue` | +1.10 % | +10.57 % |
+| `membench-code-stream` | +2.32 % | +11.89 % |
+| `membench-code-lists` | +0.79 % | +9.27 % |
+| `membench-code-alloc` | +0.95 % | +9.00 % |
+| `membench-code-packets` | +2.27 % | +12.21 % |
+| `membench-code-calls` | +1.15 % | +12.11 % |
+| `membench-code-copies` | +2.14 % | +12.19 % |
+| `membench-code-interpreter` | +0.29 % | +5.55 % |
+| `membench-code` | +1.34 % | +11.17 % |
+| `membench-registers-poll-short` | -8.29 % | -3.35 % |
+| `membench-registers-timebase` | -6.29 % | -3.74 % |
+| `membench-registers-status` | -6.36 % | -2.37 % |
+| `membench-registers-items` | -4.65 % | -2.79 % |
+| `membench-registers-writes` | -11.80 % | -11.78 % |
+| `membench-registers-config` | -7.01 % | -4.83 % |
+| `membench-registers-poll-long` | -8.40 % | -3.31 % |
+| `membench-registers` | -7.54 % | -3.20 % |
+| sigbench, its six | -6.14 % to -8.24 % | |
+| CoreMark | -0.17 % | +1.08 % |
+| the other 41 | -0.19 % to 0.00 % | +0.01 % to +1.29 % |
+
+The rises are Rust's: `generated` is equal. Per store of `membench-code-calls`, +0.95 host instructions against the
+tree, +9.1 against `main`'s `CpuOnly`, whose route was one compare.
+
+### The seven maps
+The route maps' maps rebuilt from their table ([maps.py](spikes/page-table/maps.py), the scratch machine
+[maps.patch](spikes/page-table/maps.patch), [maps.sh](spikes/page-table/maps.sh), the rule
+[regret.awk](spikes/page-table/regret.awk)): map 1 exact from `inventory.toml` with the memories' aliases, SRAM4, and
+the external windows, the PPB left out; 1b the same with SRAM1 to SRAM3 three targets; 2 to 4 as approximate as they
+were; 5 the bench machine; 6 xorshift32 from 0x5EED2026. Each keeps the flash, the SRAM, membench's five blocks, and
+sigbench's six. Regret, the mean over the rule's twelve benchmarks of window / the better scheme's - 1:
+
+| Map | Targets | the tree | the table |
+|---|---:|---:|---:|
+| 1 full U585 | 222 | 28.69 % | 0.00 % |
+| 1b U585, SRAM1/2/3 split | 224 | 28.80 % | 0.00 % |
+| 2 nRF53-like | 97 | 7.82 % | 0.00 % |
+| 3 RP2040-like | 54 | 5.31 % | 0.00 % |
+| 4 G0-like | 34 | 4.44 % | 0.30 % |
+| 5 bench | 59 | 5.50 % | 0.11 % |
+| 6 synthetic | 113 | 8.43 % | 0.00 % |
+| **worst** | | **28.80 %** (1b) | **0.30 %** (4) |
+
+The table passes: its worst regret is below the tree's. Its windows are equal on maps 1 to 6, every benchmark to the
+instruction (`membench-code` 123 865 671, CoreMark 17 449 453, `poll-short` 84 802 364); 1b's SRAM split moves
+`membench-code` to 122 545 236. The tree's `poll-short` grows from 90.3 M (map 4) to 134.6 M (map 1). On map 4, 34
+targets, the tree's `membench-code` is 3.4 % below the table's, its only benchmark above it.
+
+### A shared page
+The bench machine has none. On a scratch chip of 64 windows ([shared_page.rs](spikes/page-table/shared_page.rs)),
+`Bus::read_quick` costs 74 host instructions per access at a plain page, through the bus's own table of functions, and
+72 at a page two windows share, through the cold `shared` and the tree. In the engine a shared page's function adds
+`Bus::read_quick`'s second lookup and that call to the helper's path.
+
+### The listing check
+[routes.awk](spikes/page-table/routes.awk) on `profile`: the ten access helpers push nothing and reserve no stack;
+`read` is 10 instructions, `write` 7, each ending in `jmp *(%r9,%rax,8)`. Of the 91 route functions, the success path
+of each pushes nothing; the functions whose every path is a fault push one register for their call of `refused`, and
+the shared pages' functions, off the bench machine's path, push 4 to 7.
+
+### Wall time
+Not measured here: the machine's load average stayed between 8 and 14 (other sessions'), above 2. By the human's
+decision it runs on a quiet machine together with `./x bench-reference`, before the milestone's merge
+([Decisions](page-table.md#decisions)): the `profile` runners of d5d46e234 (A) and this branch (B), ten runs each
+alternating on `membench-code-calls`, `membench-registers-poll-short`, `-items`, `sigbench-chain`, and CoreMark, with
+`./x perf stat -e instructions:u,cycles:u,branch-misses:u,bp_de_redirect:u`; B passes where its median is at most A's
+median plus the larger of the two spreads.
+
+## Steps 3 and 4: the code
+- **Tests first**: sim `tests/unit/pages.rs`, the survey's four chips and the 4-byte one at every access
+  of the route check, the sweep of every page in parts of 256 MB, `routes_allocate_nothing`, and two threads at a chip
+  type's first bus; sim-model-bench `tests/unit/holding.rs`. They passed on the tree.
+- **The code**: the page table, its registry and thread-local last table, the helpers' tables
+  of functions, the bus's visitors' tables, `Code::fetch_held`, the tree for split pages only; `table.rs`'s tests of
+  one table per chip type, by address. The coverage run found what the spike didn't: the answers' arms moved into one
+  function per form (`read_answered`, `write_answered`), since a route's function takes one target's arms only; the
+  tables built by a macro, which only the compiler runs; the tree instantiated only on a chip with a split page, its
+  path for a list of no window gone; `unrouted` of one instance; the mapping's abort in `memory/table/unmapped.rs`,
+  added to `coverage-exempt-files` beside the watchdog's abort, since it ends its process before the profile is
+  written; a test of a fetch across a window's end on a page boundary, which only the tree's leaf of a gap reached
+  before.
+- **The listing check** on the finished tree: unchanged from the spike's, every access helper 0 pushes and a `jmp`.
+- **The numbers**: `bench/numbers.toml` written; the finished tree's numbers equal it.
+- **The docs:** the stale text of [What it deletes](page-table.md#what-it-deletes), route.md's Decision 3,
+  `routes_allocate_nothing` in the coding guidelines' runtime hygiene, the milestone's Open item.
+
+## Checks
+- `./x check`: pass.
+- `./x memcheck -p sim -p sim-engine` (before the diff read's fixes, the drafted patch applied): pass, 1 380 of 1 380;
+  after them, 1 381 of 1 381.
+- `./x gate --full` (before the diff read's fixes, the drafted patch applied): pass, 330 s; after them, on the
+  clean tree of the code in feature 8's commit, pass, 323 s; the speed check's summary against `main`: 9 of
+  59 rise more than 2 %, `membench-code`'s nine, the worst `membench-code-packets` +12.21 %.
+
+## Other authors' tests
+Drafted by the author, approved by the human, and committed by the lead; no assertion changes:
+- sim-engine `map.rs:361`, :398, and `code.rs:385`: `Code::new::<C>()` becomes `Code::new()`, since `Code` no longer
+  holds the chip's `holding`.
+- the 15 compile tests' `.stderr` in `crates/sim/tests/compile/fail/`: the "erroneous constant" notes beyond each error
+  name `table.rs`'s `Table::of` and the leaves' constants in place of `tree.rs`'s nodes; each error message unchanged.
+
+## Left over
+- The wall-time A/B, with `./x bench-reference` before the milestone's merge (exit 1, the human's decision).

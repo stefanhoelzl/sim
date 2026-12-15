@@ -43,6 +43,12 @@ note: the above error was encountered while instantiating `fn sim::memory::Bus::
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
+ --> src/memory/table.rs
+  |
+  |         let _ = <All<C> as tree::List>::KEYS;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
  --> src/memory.rs
   |
   |         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
@@ -55,19 +61,31 @@ note: erroneous constant encountered
   |                  ^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> src/memory/tree.rs
+ --> src/memory.rs
   |
-  |     const HI: usize = L::KEYS.len;
-  |                       ^^^^^^^
+  |     const FROM: (u16, u16) = All::<C>::WIRING.from[I];
+  |                              ^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> src/memory/tree.rs
+ --> src/memory.rs
   |
-  |     const FIND: fn(u32, V) -> V::Out = match N::HI - N::LO {
-  |                                              ^^^^^
+  |     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
+  |                         ^^^^^^^^^^
 
 note: erroneous constant encountered
- --> src/memory/tree.rs
+ --> src/memory.rs
   |
-  |     (Node::<Whole<L>, V>::FIND)(addr, visit)
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
+  |                                        ^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
+  |                                                     ^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         (Pick::<Self, I>::READ)(self)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^

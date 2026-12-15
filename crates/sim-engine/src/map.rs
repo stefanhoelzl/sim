@@ -358,7 +358,7 @@ mod tests {
     fn a_write_limit_stops_below_the_translated_code_of_its_part() {
         let mut map = Map::of::<Every>();
         let mut stack = CodeStack::new(0).expect("a code stack maps");
-        let mut code = Code::new::<Every>();
+        let mut code = Code::new();
         let id = |addr| TargetId::holding::<Every>(addr).expect("a window holds the address");
         code.widen(id(0x2000_8100), 0x2000_8100, Width::W16);
         assert!(code.fold(), "the first translation grows a hull");
@@ -395,7 +395,7 @@ mod tests {
     /// lies below it; an access of no bytes has no limit.
     #[test]
     fn a_part_above_its_translated_code_is_writable_one_holding_it_none() {
-        let mut code = Code::new::<Every>();
+        let mut code = Code::new();
         let id = TargetId::holding::<Every>(0x2000_0000).expect("a window holds the address");
         code.widen(id, 0x2000_0000, Width::W16);
         code.fold();
