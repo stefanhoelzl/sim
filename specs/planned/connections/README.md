@@ -51,7 +51,7 @@ other features.
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 6c | ([note](one-bench.md)) One bench machine and one test pattern for every benchmark (the human, 2026-12-14): every benchmark runs on the same bench machine in sim and on the competitors, and every benchmark's test follows one data-driven pattern (its ELF, one machine, its expected lines, its stored cycles, slicing), so adding a benchmark is an entry in one list and no change shows on one machine only | 5 | done ([report](profile-report.md)) |
 | 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | open |
-| 8 | The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | open |
+| 8 | ([note](page-table.md)) The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | open |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -183,6 +183,7 @@ use is built).
 - [profile-report.md](profile-report.md): the milestone's profile, per mechanism, and its candidates ranked; feature
   6c takes candidates 1 and 6
 - [bench-models.md](bench-models.md): feature 7's design note, the bench models of `sigbench` in sim
+- [page-table.md](page-table.md): feature 8's design note, the route by a page table
 - [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md) and [spikes/agenda-end-bit/](spikes/agenda-end-bit/): feature
   5's spike, the end bit of an access and its exit
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
