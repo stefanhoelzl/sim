@@ -50,7 +50,7 @@ other features.
 | 5 | ([note](agenda.md)) The agenda and timed events: first a spike of leaving a block in the middle, measured on `membench-registers`, and of a reaction per change against a slot update, measured on the kernels; then one slot per model, the structure of its minimum, the timed filters (at edge n, every k edges of a clock), the run's end at its head, the check on the callback path, the order at one instant, the loop that replaces `CortexM::run_until` (backlog `A-access-reports-change`) | 4 | done ([report](agenda-report.md)) |
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 6c | ([note](one-bench.md)) One bench machine and one test pattern for every benchmark (the human, 2026-12-14): every benchmark runs on the same bench machine in sim and on the competitors, and every benchmark's test follows one data-driven pattern (its ELF, one machine, its expected lines, its stored cycles, slicing), so adding a benchmark is an entry in one list and no change shows on one machine only | 5 | done ([report](profile-report.md)) |
-| 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | open |
+| 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | done ([report](bench-models-report.md)) |
 | 8 | ([note](page-table.md)) The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | open |
 
 ## Measured
@@ -65,6 +65,14 @@ Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6;
 on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
 fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
 touch), then passed on the tip (310 s).
+
+Feature 7 (2026-12-14 to 12-15): sigbench's six models and 21 connections on the bench machine; sim prints every
+line of sigbench's expected file, its events per call equal 2b's table; the general path by a tail call (an SRAM
+store 59 → 26 host instructions), delivery only where an output was set (the timer poll −25 to −36 %). Against
+`main` all 59 +2.70 %, membench-code and membench-registers excepted for feature 8; sigbench about 22 host
+instructions per guest cycle. The milestone's mutation run: 2 334 killed, 170 equivalent with their reasons, the
+rest killed or skipped as the human agreed. Diff read eleven findings, fixed. `./x gate --full` passes,
+`./x memcheck` 924 engine tests. `./x bench-reference` waits for feature 8.
 
 Feature 6c (2026-12-14): every benchmark on the one bench machine and one data-driven test pattern over
 `bench/numbers.toml`'s list; generated code equal to main's on all 59; membench-code +4.75 % to +10.62 % against
