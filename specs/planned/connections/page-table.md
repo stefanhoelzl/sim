@@ -419,3 +419,8 @@ The human's, 2026-12-15, after the [window survey](spikes/window-survey.md):
   chip with a real decoded block below 1 KB, and larger only on chips of 4 KB to 16 KB slots, where it saves address
   space, not memory; a rule that lets a few small windows keep a larger page needs a threshold the 45 chips don't
   give; the worst chip has 27 sub-tables, and the system control space reaches no chip's table.
+
+The human's, 2026-12-15, on the revised note: the note's own choices agreed (the `u16` entry encoding, sub-table
+slots of 256 entries, the spike's 10 % bound on debug build time, the wall-time A/B's pass rule), and the tests that
+change as [listed](#tests-that-change), drafted by the author for the human's approval. Why: they carry out the
+design the human chose, and no assertion changes.
