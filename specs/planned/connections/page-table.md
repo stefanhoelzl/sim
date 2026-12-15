@@ -424,3 +424,16 @@ The human's, 2026-12-15, on the revised note: the note's own choices agreed (the
 slots of 256 entries, the spike's 10 % bound on debug build time, the wall-time A/B's pass rule), and the tests that
 change as [listed](#tests-that-change), drafted by the author for the human's approval. Why: they carry out the
 design the human chose, and no assertion changes.
+
+The human's, 2026-12-15, after the spike's stop ([spike](spikes/page-table.md) on `connections-feature-8`):
+- **Each target reached through a table of functions**, one per target, by a tail call from the helper, in place of
+  the `match` on the entry. Why: the 60-row jump table met LLVM's cold call-site rule (a row taken under 2 % of the
+  time gets a small inlining budget), so writes kept a frame; `#[inline(always)]` only moved the call to the closures
+  and the models' callbacks; a function per target needs no inlining, and the helper keeps no frame. A spike first.
+- **A page that several windows share** reaches today's tree by a cold tail call, in place of sub-tables. Why: no
+  sub-tables' storage, grain, or shift; the tree exists and is tested; few chips have such pages.
+- **The global flag `-cold-callsite-rel-freq=0`** only if the table of functions falls short. Why: it changes inlining
+  in every crate and is an internal LLVM option.
+- **The listing check passes at 0 pushes before the route on every form**, as d5d46e234's helpers do.
+- **An address in a gap empties the record on a chip with connections**, as the spike does. Why: it changes no result,
+  and two tests of other authors pass unedited.
