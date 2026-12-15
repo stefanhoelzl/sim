@@ -170,18 +170,21 @@ numbers into `bench/numbers.toml`: they are `membench-registers`' baseline from 
   computed from `C::TARGETS` for the route and the peek alike, so no table can disagree with the description.
 
 ### Invariants not enforced by types
-- **`rare-from-scratch`**, new: up to its tail call to a cold function, `read_unaligned` or `write_cold`, a helper does
-  nothing with an effect; a tail call after the access, such as feature 14's `wiped`, is outside it. Its path to the
-  jump is
-  `I::align`, `entered` (pointer arithmetic), and `Code::covers` (loads); the cold function, total over every
-  alignment, redoes them from the same five arguments and makes the access once. No type carries it: Rust has no
-  effect in a signature. Exit: a transfer made twice, a peripheral's register read twice, observable. The entry's
-  assumption: `Translate::align` is a function of its arguments; its signature takes no state (sim
-  exec/block.rs:194-198). Sites: a comment `// invariant-not-enforced: rare-from-scratch …` at each `return` of a
+- **`rare-from-scratch`**, new: up to its tail call to a cold function, `read_unaligned`, `write_cold`, or the general
+  paths `read_general` and `write_general` (connections feature 7, spikes/general-tail-call.md), a helper does nothing
+  with an effect but the load's store of `before`, the budget and the access word's sum, into the context, which the
+  cold function reads in their place; a tail call after the access, such as feature 14's `wiped`, is outside it. Its
+  path to the jump is `I::align`, `entered` (pointer arithmetic), `Code::covers` (loads), and the quick route
+  (`Bus::read_quick`, `Bus::write_quick`), whose `General` answer makes no transfer; the cold function, total over every
+  alignment (the general paths tail-call `read_unaligned` or `write_cold` for an access that isn't one transfer),
+  redoes them from the same five arguments, a load's word and budget from `before`, and makes the access once. No type
+  carries it: Rust has no effect in a signature. Exit: a transfer made twice, a peripheral's register read twice,
+  observable. The entry's assumption: `Translate::align` is a function of its arguments; its signature takes no state
+  (sim exec/block.rs:194-198). Sites: a comment `// invariant-not-enforced: rare-from-scratch …` at each `return` of a
   cold function in `read` and `write`. Tests from outside: forms.rs's targets record each transfer and its instant for
-  every form, aligned, split,
-  and refused, in Normal and Device memory (forms.rs:435-450); sim-engine's wide.rs's `seen` shows a store over a mark
-  made once.
+  every form, aligned, split, and refused, in Normal and Device memory (forms.rs:435-450); sim-engine's wide.rs's
+  `seen` shows a store over a mark made once; general.rs's devices record each access of the general paths and its
+  instant.
 - **`route-index`** goes: the leaf's target is the constant `Leaf::<C, N>::TARGET`, so no run-time index into the
   description remains, and an index past it fails to compile.
 - **`description-sorted`** goes: `All::KEYS` asserts at compile time that each window's base lies at or past the

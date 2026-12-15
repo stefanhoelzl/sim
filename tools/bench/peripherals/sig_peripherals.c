@@ -318,12 +318,14 @@ static void tim_write(struct sp *sp, int n, uint32_t reg, uint32_t value, uint64
     struct tim *m = &sp->tim[n];
     int en = m->ctrl & TIM_EN;
     switch (reg) {
-    case 0x00: { /* EN rising starts, or arms with TRGEN; EN falling stops. Open: a change of CKSEL or TRGEN while
-                  * EN is set restarts. */
+    case 0x00: { /* EN rising starts, or arms with TRGEN; EN falling stops, holding the count of the source the timer
+                  * ran on, also where the write changes CKSEL. Open: a change of CKSEL or TRGEN while EN is set
+                  * restarts. */
         uint32_t old = m->ctrl;
+        uint32_t held = m->running ? tim_cnt(sp, n, t) : 0;
         m->ctrl = value & 0x3Fu;
         if (!(value & TIM_EN)) {
-            if (m->running) tim_stop(sp, n, t, tim_cnt(sp, n, t));
+            if (m->running) tim_stop(sp, n, t, held);
         } else if (!(old & TIM_EN) || ((old ^ value) & 0xEu)) {
             if (m->running) tim_stop(sp, n, t, 0);
             if (value & TIM_TRGEN)

@@ -188,6 +188,10 @@ int main(void) {
     done(run("a bus timer's update under SWF", (const struct access[]){
         W(0, TIM0 + ARR, 29), W(0, TIM0 + CTRL, 7), W(0, TIM3 + ARR, 49), W(0, TIM3 + CTRL, 1), W(0, CLK + DIV, 0),
         RE(100, CLK + CSR, 0x101), END}));
+    /* a stop that also changes CKSEL holds the count of the source the timer ran on: 30 ticks of 48 MHz to 100 */
+    done(run("a stop on another source", (const struct access[]){
+        W(0, TIM0 + CTRL, 5), W(100, TIM0 + CTRL, 0), RE(200, TIM0 + CNT, 30), W(300, TIM0 + CTRL, 3),
+        W(14649, TIM0 + CTRL, 0), RE(20000, TIM0 + CNT, 3), END}));
     done(run("no trigger at a forced update", (const struct access[]){
         W(0, TIM1 + CTRL, 9), W(0, TIM0 + CTRL, 1), W(50, TIM0 + EGR, 1), RE(60, TIM1 + CNT, 0), END}));
     /* the window's end, an unaligned offset, and offsets naming no register, none refused but outside the blocks */

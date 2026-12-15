@@ -463,3 +463,50 @@ The human's, 2026-12-14, after the rewrite for feature 6c:
   code it didn't need to, rare, as feature 5's spike chip accepted.
 - The target: every window within 2 % against `main`, membench-code excepted (its route question stays open in the
   milestone's [Open](README.md#open)), reported against main's file and against feature 6c's.
+
+The human's, 2026-12-14, on the first measurement ([bench-models-report.md](bench-models-report.md)) and its spike
+([general-tail-call.md](spikes/general-tail-call.md)):
+- **The general path by a tail call:** the helpers reach a watched or wired leaf's general path by a tail call from
+  `Bus::read_quick` and `Bus::write_quick`'s `General`, a load's instant from the context's new field `before`, and
+  the context's size assertion (`crates/sim-engine/src/native.rs:1366`) from 65 872 to 65 888, as the spike built
+  them. Why: without it every helper kept a frame for the sig targets' leaves, all 59 +14.68 % against c1b1c9a04; with
+  it +1.50 %.
+- **No route change in this feature:** the route's cost, `membench-code`'s rise from 6c and `membench-registers`' from
+  the six windows and the stored sum, moves to feature 8 ([README](README.md)), which the human discusses first. The
+  target: every window within 2 % against `main`, `membench-code` and `membench-registers` excepted, both reported
+  against `main`'s file and c1b1c9a04's. Replaces the target above for `membench-registers`.
+
+The human's, 2026-12-15, on the author's report ([bench-models-report.md](bench-models-report.md)):
+- **A stop that also changes `CKSEL`** holds the count of the source the timer ran on, sim's rule; the C model
+  follows it (`sig_peripherals.c`), with a case of its own in its tool test, and the traces take the case back. Why:
+  the C model's held count mixed the new source's count with the old one's base.
+- **Delivery only where an operation set an output**, in this feature: a producing target's callback that sets no
+  output delivers nothing; only changes are delivered either way, so no behavior changes. Why: the delivery was about
+  40 % of every timer poll.
+- **The drafted changes of other authors' tests** (`test_membench.py`, `list.rs`, `cycles.rs`, `tests/unit/main.rs`,
+  `peripherals/tests.rs`), the three beyond [Tests that change](#tests-that-change) among them: approved.
+
+The human's, 2026-12-15, on the diff read:
+- **`Output` and `Input` equal and hashed by their values,** `sets` and `seen` apart, and `set` and `pulse` `const`:
+  approved. The rule that an output changes only by `set` or `pulse` is the named invariant `output-changes-by-set`
+  (signals.md), with a debug check on the general path: a debug build panics where a connection's output changed while
+  its sets equal its input's seen.
+- **The events per call** are checked by the one test pattern for each sigbench kernel against feature 2b's table,
+  through a public read-only accessor on `BenchMachine` of its sig models' event counters.
+- **The stage's save and restore of the resume** (`block.rs`) and `Resume::stage`: removed. The context's size
+  assertion changes with them. Nothing runs on the code stack between an ended run's exit and the copy's entry, the
+  named invariant `stage-stays` (route.md).
+- **The four compile-time checks of the fixed clocks** (`sig.rs`): approved.
+- **`./x bench-reference`** runs after feature 8, not before feature 7's merge.
+
+The human's, 2026-12-15, on the author's report after the diff read's fixes:
+- **The clock block's check per callback,** 21 host instructions, one over feature 5's budget of 20
+  ([agenda.md](agenda.md#decisions), 19): accepted. Why: its 8 connections, and the block is written only at a clock
+  switch, 4 times a K6 call.
+- **The cold copies' end exits** (31 survivors in `emitter.rs`, `translate/memory.rs`, `translate/mod.rs`, and
+  `block.rs`): skips, each with the reason. Why: deleting the end exit makes the copy leave by its raise exit, and
+  the next run goes on from the same state; no test can observe the difference.
+- **The boundaries table's room check** in the engine's `place`, which no test reached: decided from the code in this
+  feature. A boundary takes more arena than the table's 48 bytes of room for it (a `NOP`'s, the fewest, 55), so the
+  arena always fills first: the check, `Boundaries::fits`, and `TranslationCache::fits` are removed as dead code, and
+  the other author's test that named it takes a name and a comment that say what it shows.

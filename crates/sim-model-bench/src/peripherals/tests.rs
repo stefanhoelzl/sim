@@ -552,7 +552,8 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
         Shape::of::<Ram<SRAM_SIZE>>(),
     ];
     assert_eq!(shapes[..2], memories);
-    let (dummies, blocks) = shapes[2..].split_at(46);
+    let (dummies, rest) = shapes[2..].split_at(46);
+    let (blocks, sig) = rest.split_at(5);
     let absent = [
         Shape::of::<Absent<0x400>>(),
         Shape::of::<Absent<0xC00>>(),
@@ -561,6 +562,12 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
     let counts = absent.map(|shape| dummies.iter().filter(|&&d| d == shape).count());
     assert_eq!(counts, [42, 1, 3]);
     assert_eq!(blocks, [Shape::of::<BlockView<'static>>(); 5]);
+    let timer = Shape::of::<crate::sig::Timer>();
+    let (converter, clock) = (
+        Shape::of::<crate::sig::Converter>(),
+        Shape::of::<crate::sig::ClockBlock>(),
+    );
+    assert_eq!(sig, [timer, timer, timer, timer, converter, clock]);
 }
 
 /// Each of `CFG0` to `CFG5` of both ports holds its own value: six values written, each read back from its register.

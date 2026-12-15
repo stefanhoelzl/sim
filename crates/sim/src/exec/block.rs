@@ -194,8 +194,8 @@ pub trait Fetch {
 /// [`BlockOut::exit_ended`], its accesses' ends lead to its own entries ([`EndTo::Label`]), and it writes an entry
 /// ([`BlockOut::entry`]) after each access, in the order of the block's accesses of the instruction. The engine enters a
 /// copy, at [`ExitReason::Resume`], at the entry after the access that ended the run, with the stage open at that
-/// access's depth and its words as the block's end path saved them ([`Resume`]), the access's value in eax, every flag
-/// and ITSTATE in the state, and the budget as the block left it; the entry puts the stage and eax back, and the code
+/// access's depth and its words in the code stack as the block left them (`stage-stays`), the access's value in eax,
+/// every flag and ITSTATE in the state, and the budget as the block left it; the entry puts eax back, and the code
 /// after it is the instruction's code after that access.
 #[expect(
     unsafe_code,
@@ -344,6 +344,7 @@ impl TryFrom<u32> for ExitReason {
     type Error = InvalidExitReason;
 
     fn try_from(word: u32) -> Result<Self, InvalidExitReason> {
+        // #[gamma::skip(collection.reverse_array, reason = "the table is searched by value")]
         [
             Self::Step,
             Self::Unchained,
@@ -394,7 +395,7 @@ pub enum EndTo {
 /// What a run leaves in the context where an access ended it inside a block ([`ExitReason::Resume`]).
 ///
 /// The pc is the instruction's: the engine finds the instruction's cold copy by it and the site, and the copy's entry
-/// puts the value and the stage back ([`BlockOut::entry`]).
+/// puts the value back ([`BlockOut::entry`]); the stage stays in the code stack (`stage-stays`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resume {
@@ -402,8 +403,6 @@ pub struct Resume {
     pub value: u32,
     /// The site of the access ([`Resume::site_of`]): one word, which the block's path writes by one store.
     pub site: u64,
-    /// The stage open at the access, [`BlockOut::STAGE`] bytes.
-    pub stage: [u64; 8],
 }
 
 impl Resume {
@@ -445,7 +444,6 @@ impl Resume {
 /// The offsets of [`Resume`]'s fields.
 const RESUME_VALUE: usize = core::mem::offset_of!(Resume, value);
 const RESUME_SITE: usize = core::mem::offset_of!(Resume, site);
-const RESUME_STAGE: usize = core::mem::offset_of!(Resume, stage);
 
 /// The offset of a field of [`Resume`], which is a hundred bytes.
 #[expect(
@@ -922,8 +920,10 @@ impl BlockOut {
         self.boundaries.clear();
         self.max = BlockCycles::MAX;
         self.depth = Depth(0);
+        // #[gamma::skip(stmt.delete_assign, reason = "finish() resets it again")]
         self.ended = None;
         self.entries.clear();
+        // #[gamma::skip(stmt.delete_assign, reason = "finish() resets it again")]
         self.tail = None;
         // Each failed drain drops what failed it: the error the assembler held, the static relocations, or the dynamic
         // ones, in that order; the fourth drain succeeds at the latest.
@@ -1234,6 +1234,7 @@ impl BlockOut {
             match at {
                 EndAt::Pc(pc) => out.leave_at(pc, ExitReason::Ended),
                 EndAt::Reg(target) => {
+                    // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                     out.move_to_eax(target);
                     let pc = out.layout.pc;
                     x64!(out.asm ; mov DWORD [rsp + pc], eax);
@@ -1427,8 +1428,8 @@ impl BlockOut {
     }
 
     /// The path of an access at `exit`'s instruction that ended the run, the value in eax: where `ended` names the copy
-    /// being written, a jump there; where it names the copy of the block's instruction, the value, the stage, and where
-    /// the copy goes on saved ([`Resume`]), then the exit to the engine, which enters the copy
+    /// being written, a jump there; where it names the copy of the block's instruction, the value and where the copy goes
+    /// on saved ([`Resume`]), then the exit to the engine, which enters the copy
     /// ([`ExitReason::Resume`]); where none, back after the access.
     fn end_path(&mut self, exit: FaultExit, ending: Ending) {
         match ending {
@@ -1444,10 +1445,8 @@ impl BlockOut {
                     ; mov rcx, QWORD site.cast_signed()
                     ; mov [rsp + held], rcx
                 );
-                for k in 0..self.stage_words() {
-                    let (word, saved) = (8 * k, at(RESUME_STAGE) + 8 * k);
-                    x64!(self.asm ; mov rcx, [rsp + word] ; mov [rsp + saved], rcx);
-                }
+                // invariant-not-enforced: stage-stays (agenda.md): the stage open at the access stays in the code stack
+                // until the copy's entry, which nothing between writes, so no word of it is saved.
                 let tail = self.resume_tail();
                 self.at_base(|out| {
                     let pc = out.layout.pc;
@@ -1463,30 +1462,29 @@ impl BlockOut {
             return tail;
         }
         let tail = self.asm.new_dynamic_label();
+        // #[gamma::skip(stmt.delete_assign, reason = "a second tail label: only the code's size differs")]
+        // #[gamma::skip(option.some_to_none, reason = "a second tail label: only the code's size differs")]
         self.tail = Some(tail);
         self.cold.push(Cold::ResumeTail(tail));
         tail
     }
 
-    /// The words of the stage open at the code written next: none at depth 0.
-    fn stage_words(&self) -> i32 {
-        (self.depth.0 / 8).min(Self::STAGE / 8)
-    }
-
     /// Writes the entry of a copy after an access at `depth`, which goes on at `resume`: its offset in the copy's code
-    /// kept ([`BlockOut::entries`]); written at depth 0, the stage and the value put back.
+    /// kept ([`BlockOut::entries`]); written at depth 0, the stack at the access's depth again and the value put back.
     fn write_entry(&mut self, depth: Depth, resume: DynamicLabel) {
         self.entries.push(self.offset());
         self.depth = Depth(0);
+        // #[gamma::skip(cond.always_true, reason = "a depth is a multiple of 8 bytes, and a move by 0 at depth 0 is no move")]
+        // #[gamma::skip(literal.int_increment, reason = "a depth is a multiple of 8 bytes, and a move by 0 at depth 0 is no move")]
         if depth.0 != 0 {
             self.move_stack(-depth.0);
         }
-        let at = |out: &Self, field: usize| out.context_at(out.layout.resume) + offset(field);
-        for k in 0..self.stage_words() {
-            let (word, saved) = (8 * k, at(self, RESUME_STAGE) + 8 * k);
-            x64!(self.asm ; mov rcx, [rsp + saved] ; mov [rsp + word], rcx);
-        }
-        let value = at(self, RESUME_VALUE);
+        // invariant-not-enforced: stage-stays (agenda.md): the stage is the code stack's words below the context's base,
+        // as the block's access left them.
+        // #[gamma::skip(arith.add_to_sub, reason = "RESUME_VALUE is 0")]
+        // #[gamma::skip(call.replace_with_default, reason = "RESUME_VALUE is 0")]
+        // #[gamma::skip(call_result.default, reason = "RESUME_VALUE is 0")]
+        let value = self.context_at(self.layout.resume) + offset(RESUME_VALUE);
         x64!(self.asm ; mov eax, DWORD [rsp + value] ; jmp =>resume);
     }
 
@@ -1577,6 +1575,7 @@ impl BlockOut {
             k += 1;
         }
         self.cold.clear();
+        // #[gamma::skip(stmt.delete_assign, reason = "clear() resets it again")]
         self.tail = None;
         self.depth = Depth(0);
         self.asm.drain().map(Bytes)

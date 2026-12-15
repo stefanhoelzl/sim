@@ -110,5 +110,6 @@ pub(crate) fn run_on(
         stored,
         "{name}: the cycles at the triggers and the end, and the stored ones"
     );
+    crate::events::check(name, core.bus().state().sig_events());
     out
 }

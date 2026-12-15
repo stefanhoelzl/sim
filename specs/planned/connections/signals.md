@@ -22,7 +22,8 @@ in the chip's state. Done when:
 - `sim::signal` holds `Value`, `Level`, `Pulses`, `Change`, `Output`, and `Input`, their texts word for word as the
   human agrees them ([Public API](#public-api));
 - `Connect`, `Connection`, and `Chip::CONNECTIONS` are in `sim::memory`; the bus delivers in waves after each callback
-  of a producing target, `Bus::new` at instant 0, and `Bus::drive` at the bus's now
+  of a producing target that set an output (feature 7, [bench-models.md](bench-models.md#decisions)), `Bus::new` at
+  instant 0, and `Bus::drive` at the bus's now
   ([Crate interfaces](#crate-interfaces));
 - `CortexM` runs on the clock its chip's input holds, `CortexMConfig` has no clock, and `CortexM::drive` reaches the
   bus between runs at the core's now;
@@ -254,6 +255,13 @@ test files.
   of about 20 among them, over the estimate; the human recorded them for feature 7 ([Decisions](#decisions)).
 
 ## Invariants not enforced by types
+- **`output-changes-by-set`** (feature 7, [bench-models.md](bench-models.md#decisions)): an output's value changes only
+  by `Output::set` or `Output::pulse`, each of which counts a set, so that a callback whose output no set reached since
+  the last delivery changes no input and the bus delivers nothing after it. No type carries it: an output in a model's
+  state can be replaced in place, by `Output::new` or an assignment of another output, whose count may equal the input's.
+  Exit: a change no consumer takes until the producer's next set. Site: `pending` in `memory.rs`, where a debug build
+  panics for an output that no set reached and whose value differs from its input's. Test: `memory.rs`'s
+  `an_output_changed_without_a_set_panics`.
 - **`from-is-the-producer`**: a connection's `FROM` is the base of the target whose model holds `OUTPUT`, and a model
   sets an output only in a callback of that target or in a reaction of a connection whose `TO` is it. No type carries
   it: `FROM` and `OUTPUT` are two constants of the chip's author, as a target's base and functions are

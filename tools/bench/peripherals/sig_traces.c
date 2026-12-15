@@ -1,0 +1,276 @@
+/* The sig C model's seeded traces (specs/planned/connections/bench-models.md, "Tests that decide done"): accesses at
+ * bench instants over the kernels' configurations, each read's value from the C model, and the event counts at the
+ * end, printed as text; sim's Rust models replay them (crates/sim-model-bench/src/sig/tests.rs), and
+ * tools/bench/test_sig_traces.py checks that the committed file is this program's output.
+ *
+ * It includes sig_peripherals.c, so that it steps the model's events itself, one at a time up to each access's
+ * instant, and leaves out the rules the note keeps open:
+ * - a CTRL write that changes CKSEL or TRGEN while EN is set: the scripts never make one;
+ * - a trigger that restarts a timer at the instant of that timer's own event: a trace that reaches one is dropped, and
+ *   the next seed is tried.
+ *
+ * Output: per trace, `trace <scenario> <seed>`, then `W <cycle> <offset> <value>` and `R <cycle> <offset> <value>` in
+ * order (offsets and values in hex, from SP_BASE), then `E` and the 14 counts of sp_events. */
+#include <stdio.h>
+#include <string.h>
+
+#include "sig_peripherals.c"
+
+enum {
+    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x6000, CLK = 0x8000,
+    CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
+    BURST = 0x24, TABLE = 0x40,
+    START = 0x04, DR = 0x08, COUNT = 0x0C, LVL = 0x14,
+    SRC = 0x00, DIV = 0x04, CSR = 0x08, ENR = 0x0C,
+};
+
+enum { SCENARIOS = 7, TRACES = 8, ACCESSES = 160, LINES = 512, LINE = 64 };
+static const char *const NAMES[SCENARIOS] = {"periodic", "deadline", "sampling", "chain", "chain-trgen", "clocks",
+                                             "registers"};
+
+/* A trace in the making: its lines, and whether it reached an open rule. */
+static char lines[LINES][LINE];
+static int nlines, dropped;
+static uint64_t now;
+static struct sp *sp;
+static uint64_t rng;
+
+static uint64_t next_random(void) {
+    rng ^= rng >> 12;
+    rng ^= rng << 25;
+    rng ^= rng >> 27;
+    return rng * 2685821657736338717ull;
+}
+
+static uint32_t below(uint32_t n) { return (uint32_t)(next_random() % n); }
+
+/* Steps the model's events up to T one at a time; marks the trace dropped where a timer's update triggers the next
+ * timer at the instant of that timer's own event. */
+static void step_to(uint64_t t) {
+    while (sp->next <= t) {
+        int which, update;
+        uint64_t at = earliest(sp, &which);
+        if (which > 0 && which < TIMERS) {
+            int n = which - 1;
+            struct tim *next = &sp->tim[n + 1];
+            if (tim_next(sp, n, &update) == at && update && (next->ctrl & (TIM_EN | TIM_TRGEN)) == (TIM_EN | TIM_TRGEN) &&
+                next->running && tim_next(sp, n + 1, &update) == at)
+                dropped = 1;
+        }
+        if (which == 0)
+            adc_fire(sp);
+        else
+            tim_fire(sp, which - 1);
+        sp->next = earliest(sp, &which);
+    }
+}
+
+static void w(uint32_t off, uint32_t value) {
+    step_to(now);
+    if (sp_write(sp, off, now, value) != 0) dropped = 1;
+    if (nlines < LINES) snprintf(lines[nlines++], LINE, "W %llu %x %x", (unsigned long long)now, off, value);
+}
+
+static void r(uint32_t off) {
+    uint32_t value = 0;
+    step_to(now);
+    if (sp_read(sp, off, now, &value) != 0) dropped = 1;
+    if (nlines < LINES) snprintf(lines[nlines++], LINE, "R %llu %x %x", (unsigned long long)now, off, value);
+}
+
+/* The time to the next access: often 0 or a few cycles, so that accesses meet events at their instants, sometimes
+ * long. */
+static void later(void) {
+    switch (below(8)) {
+    case 0: break;
+    case 1: case 2: now += below(4); break;
+    case 3: case 4: now += below(64); break;
+    case 5: case 6: now += below(1000); break;
+    default: now += below(20000); break;
+    }
+}
+
+/* A timer's register, any of them; the CTRL of the scripts' own value or 0, never a change of CKSEL or TRGEN while
+ * EN is set. */
+static void any_timer_read(uint32_t base) {
+    static const uint32_t REGS[] = {CTRL, PSC, ARR, CNT, SR, CCR, CAPT, CAPN, BURST, TABLE, EGR, 0x28};
+    r(base + REGS[below(sizeof REGS / sizeof REGS[0])]);
+}
+
+static void periodic(void) {
+    w(TIM1 + CTRL, 7);
+    w(TIM0 + ARR, 20 + below(400));
+    w(TIM0 + CCR, 0xFFFFFFFFu);
+    w(TIM0 + CTRL, 7);
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        switch (below(8)) {
+        case 0: w(TIM0 + ARR, 10 + below(600)); break;
+        case 1: w(TIM0 + EGR, 1); break;
+        case 2: r(TIM1 + CNT); break;
+        case 3: r(TIM0 + SR); break;
+        case 4: r(CLK + CSR); break;
+        default: r(TIM0 + CNT); break;
+        }
+    }
+}
+
+static void deadline(void) {
+    w(TIM0 + PSC, 7);
+    w(TIM0 + ARR, 50000 + below(10000));
+    w(TIM0 + CTRL, 0x11);
+    w(TIM3 + CTRL, 0x13);
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        uint32_t base = below(2) ? TIM0 : TIM3;
+        switch (below(8)) {
+        case 0: case 1: {
+            uint32_t cnt = 0;
+            step_to(now);
+            sp_read(sp, base + CNT, now, &cnt); /* the script's own peek, not a line: a read only of the C model */
+            w(base + CCR, below(4) ? cnt + 1 + below(base == TIM0 ? 400 : 4) : cnt - below(3));
+            break;
+        }
+        case 2: r(base + CAPN); break;
+        case 3: r(base + CAPT); break;
+        case 4: any_timer_read(base); break;
+        default: r(base + SR); break;
+        }
+    }
+}
+
+static void sampling(void) {
+    uint32_t modes[] = {1, 3, 5, 9, 0xB, 0xD};
+    w(ADC + LVL, below(3400000));
+    w(TIM0 + ARR, 3000 + below(9000));
+    w(TIM0 + CCR, 0xFFFFFFFFu);
+    w(TIM0 + CTRL, 1);
+    w(ADC + CTRL, modes[below(6)]);
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        switch (below(10)) {
+        case 0: w(ADC + CTRL, below(3) ? modes[below(6)] : 0); break;
+        case 1: w(ADC + START, 1); break;
+        case 2: w(ADC + LVL, below(3400000)); break;
+        case 3: r(ADC + SR); break;
+        case 4: r(ADC + COUNT); break;
+        case 5: r(ADC + CTRL + 4 * below(6)); break;
+        case 6: w(TIM0 + CTRL, 0); w(TIM0 + CTRL, 1); break;
+        default: r(ADC + DR); break;
+        }
+    }
+}
+
+static void chain(int trgen) {
+    uint32_t burst = 1 + below(4);
+    w(TIM2 + CTRL, trgen ? 0x2D : 0x25);
+    w(TIM1 + ARR, 40 + below(80));
+    for (uint32_t k = 0; k < 16; k++) w(TIM1 + TABLE + 4 * k, 5 + below(30));
+    w(TIM1 + BURST, burst);
+    w(TIM1 + CTRL, 0xD);
+    w(TIM0 + ARR, 600 + below(1400));
+    w(TIM0 + CCR, 0xFFFFFFFFu);
+    w(TIM0 + CTRL, 1);
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        switch (below(10)) {
+        case 0: r(TIM2 + SR); break;
+        case 1: case 2: r(TIM2 + CAPN); break;
+        case 3: r(TIM1 + SR); break;
+        case 4: any_timer_read(TIM1); break;
+        case 5: any_timer_read(TIM2); break;
+        case 6: r(TIM0 + SR); break;
+        default: r(TIM2 + CAPT); break;
+        }
+    }
+}
+
+static void clocks(void) {
+    w(TIM0 + ARR, 20 + below(200));
+    w(TIM0 + CCR, 0xFFFFFFFFu);
+    w(TIM0 + CTRL, 7);
+    w(TIM3 + ARR, 200 + below(2000));
+    w(TIM3 + CCR, 0xFFFFFFFFu);
+    w(TIM3 + CTRL, below(2) ? 7 : 1);
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        switch (below(12)) {
+        case 0: w(CLK + SRC, below(2)); break;
+        case 1: w(CLK + DIV, below(4)); break;
+        case 2: case 3: r(CLK + CSR); break;
+        case 4: r(TIM0 + SR); break;
+        case 5: w(TIM0 + ARR, 20 + below(200)); break;
+        case 6: w(CLK + ENR, below(16)); break;
+        case 7: r(CLK + 4 * below(4)); break;
+        case 8: w(TIM0 + CCR, 1 + below(100)); break;
+        case 9: r(TIM3 + SR); break;
+        default: r(TIM0 + CNT); break;
+        }
+    }
+}
+
+/* A timer's CTRL that the open rule allows: any while EN is clear; while it is set, EN with the same CKSEL and TRGEN
+ * and any CAPSEL, or EN clear with any CKSEL. */
+static uint32_t timer_ctrl(int n) {
+    uint32_t ctrl = sp->tim[n].ctrl;
+    if (!(ctrl & TIM_EN)) return below(0x40);
+    return below(4) ? below(0x40) & ~TIM_EN : (ctrl & 0xFu) | below(4) << 4;
+}
+
+/* Every register of every block, read and written at random, with small values: the rules no kernel's script tries. */
+static void registers(void) {
+    static const uint32_t TIMERS_[] = {TIM0, TIM1, TIM2, TIM3};
+    for (int k = 0; k < ACCESSES; k++) {
+        later();
+        int n = (int)below(4);
+        uint32_t base = TIMERS_[n];
+        switch (below(16)) {
+        case 0: case 1: w(base + CTRL, timer_ctrl(n)); break;
+        case 2: w(base + PSC, below(4)); break;
+        case 3: w(base + ARR, 3 + below(300)); break;
+        case 4: w(base + CCR, below(320)); break;
+        case 5: w(base + EGR, below(2)); break;
+        case 6: w(base + BURST, below(4)); break;
+        case 7: w(base + TABLE + 4 * below(16), 1 + below(200)); break;
+        case 8: w(ADC + 4 * below(6), below(4) ? below(16) : below(3400000)); break;
+        case 9: w(CLK + 4 * below(4), below(4)); break;
+        case 10: w(CLK + ENR, below(4) ? 0xF : below(16)); break;
+        case 11: r(ADC + 4 * below(6)); break;
+        case 12: r(CLK + 4 * below(4)); break;
+        default: any_timer_read(base); break;
+        }
+    }
+}
+
+int main(void) {
+    sp = sp_create();
+    if (!sp) return 1;
+    for (int s = 0; s < SCENARIOS; s++) {
+        int made = 0;
+        for (uint64_t seed = 1; made < TRACES; seed++) {
+            sp_reset(sp);
+            rng = seed * 0x9E3779B97F4A7C15ull + (uint64_t)s;
+            nlines = 0;
+            dropped = 0;
+            now = 0;
+            switch (s) {
+            case 0: periodic(); break;
+            case 1: deadline(); break;
+            case 2: sampling(); break;
+            case 3: chain(0); break;
+            case 4: chain(1); break;
+            case 5: clocks(); break;
+            default: registers(); break;
+            }
+            if (dropped || nlines >= LINES) continue;
+            printf("trace %s %llu\n", NAMES[s], (unsigned long long)seed);
+            for (int k = 0; k < nlines; k++) printf("%s\n", lines[k]);
+            printf("E");
+            for (int k = 0; k < SP_KINDS; k++) printf(" %llu", (unsigned long long)sp_events(sp, k));
+            printf("\n");
+            made++;
+        }
+    }
+    free(sp);
+    return 0;
+}

@@ -58,11 +58,9 @@ pub(crate) struct TranslationCache {
     mask: usize,
     /// The bits of the mask.
     bits: u32,
-    /// The slots that hold a translation, in the order they were filled: at most `room` between two clears, since the
-    /// arena holds no more blocks, and a version whose boundaries don't fit flushes the arena first.
+    /// The slots that hold a translation, in the order they were filled: at most the translations it was made for
+    /// between two clears, since the arena holds no more blocks, and no more boundaries (boundaries.rs, `BYTES`).
     filled: Vec<usize>,
-    /// The translations it holds with half of its slots free.
-    room: usize,
 }
 
 /// The number of translations: the table's order is no part of a run.
@@ -101,7 +99,6 @@ impl TranslationCache {
                 mask: slots - 1,
                 bits: slots.trailing_zeros(),
                 filled: Vec::with_capacity(translations),
-                room: translations,
             })
     }
 
@@ -166,12 +163,6 @@ impl TranslationCache {
         self.probe(key)
             .map(|(_, translation)| translation)
             .filter(|&translation| translation != 0)
-    }
-
-    /// Whether `count` translations more fit the room it was made for, with half of its slots free, so that a probe
-    /// stays short.
-    pub(crate) const fn fits(&self, count: usize) -> bool {
-        self.filled.len() + count <= self.room
     }
 
     /// Forgets every translation: writes zero bytes in the slots it filled.

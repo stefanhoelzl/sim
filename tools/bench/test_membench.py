@@ -105,7 +105,7 @@ class ExpectedTest(unittest.TestCase):
 
     def test_the_benchmarks_hold_membench(self):
         self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
-                                             *build.MEMBENCH_REGISTERS, *build.IRQBENCH])
+                                             *build.MEMBENCH_REGISTERS, *build.IRQBENCH, *build.SIGBENCH])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -244,15 +244,15 @@ class IrqbenchTest(Work):
 
 class SigbenchTest(Work):
     """sigbench (specs/planned/connections/sigbench-competitors.md): its five kernels and their mix, checked by
-    common.verdict against their lines of bench/firmware/sigbench/expected.txt, and no benchmark until sim has its bench
+    common.verdict against their lines of bench/firmware/sigbench/expected.txt, and benchmarks, last, with sim's bench
     models (connections feature 7)."""
 
     KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
 
-    def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
+    def test_the_list_is_derived_by_name_and_its_benchmarks_follow_irqbench(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
-        another kernel's entry points or file, or a sigbench ELF among the benchmarks of `./x bench`, where sim has no
-        bench blocks yet."""
+        another kernel's entry points or file, or a sigbench ELF missing from the benchmarks of `./x bench`, or among
+        them before irqbench's."""
         self.assertEqual(list(build.SIGBENCH), [*(f"sigbench-{k}" for k in self.KERNELS), "sigbench"])
         self.assertIsNone(build.SIGBENCH["sigbench"])
         for k in self.KERNELS:
@@ -261,7 +261,9 @@ class SigbenchTest(Work):
                 self.assertEqual(prefix, f"sigbench_{k}")
                 self.assertGreater(calls, 0)
                 self.assertTrue((common.ROOT / f"bench/firmware/sigbench/{k}.c").exists())
-        self.assertFalse(set(build.SIGBENCH) & set(common.BENCHMARKS))
+        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH):], list(build.SIGBENCH))
+        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH) - len(build.IRQBENCH):-len(build.SIGBENCH)],
+                         list(build.IRQBENCH))
 
     def test_membench_lines_reads_the_sigbench_file(self):
         """Guards: a sigbench ELF's lines read from another list's file, so that a name in the wrong file decides a

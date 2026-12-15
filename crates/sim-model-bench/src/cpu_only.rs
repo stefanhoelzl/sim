@@ -32,7 +32,7 @@ const EM_ARM: u16 = 40;
 
 /// The core clock of the test machines of [`machine`] and [`machine_on`], 160 MHz.
 // compile-time: 160 MHz is in 1 Hz to 10^12 Hz.
-const CLOCK: Freq = match Freq::from_hz(160_000_000) {
+pub(crate) const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Ok(freq) => freq,
     Err(_) => panic!("160 MHz is a frequency"),
 };

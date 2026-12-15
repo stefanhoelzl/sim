@@ -22,6 +22,7 @@
 mod clocks;
 mod code_in_ram;
 mod cycles;
+mod events;
 mod flushes;
 mod harness;
 mod list;

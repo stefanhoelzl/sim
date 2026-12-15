@@ -96,10 +96,10 @@ IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
 # sigbench (specs/planned/connections/sigbench-competitors.md, bench/firmware/sigbench/): its five kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
-# each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. Out of
-# common.BENCHMARKS until sim has its bench models (connections feature 7); common.verdict checks their lines, of
-# bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only QEMU -icount and
-# Renode run them.
+# each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
+# common.BENCHMARKS, last, with sim's bench models (connections feature 7); common.verdict checks their lines, of
+# bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only sim, QEMU -icount,
+# and Renode run them.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
