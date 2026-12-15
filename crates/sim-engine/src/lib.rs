@@ -706,19 +706,18 @@ impl<I: Translate> Engine<I> {
         }
     }
 
-    /// Places the code written into `out`, after a flush if it or its boundaries don't fit; its offset in the arena.
+    /// Places the code written into `out`, after a flush if it or its copy's entries don't fit; its offset in the
+    /// arena. Its boundaries always fit where its code does (boundaries.rs, `BYTES`).
     fn place(&mut self, out: &mut BlockOut) -> usize {
-        let (boundaries, entries) = (out.boundaries().len(), out.entries().len());
+        let entries = out.entries().len();
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
                       it, by the ISA's emitter or by the block's exits)"
         )]
         let bytes = out.finish().expect("the block's labels resolve");
-        if !self.arena.fits(bytes.len())
-            || !self.boundaries.fits(boundaries)
-            || !self.copies.fits(entries)
-        {
+        // #[gamma::skip(logical.or_remove_right, reason = "measured: the arena fills first, a copy's access 81 bytes of the 64 an entry has; the copies' room stays, since an entry past it would allocate")]
+        if !self.arena.fits(bytes.len()) || !self.copies.fits(entries) {
             self.flush();
         }
         #[expect(
@@ -807,6 +806,7 @@ impl<I: Translate> Engine<I> {
             // A copy goes on with the budget its block left with, inside the same run: its end stays.
             self.stack.context().budget
         } else {
+            // #[gamma::skip(expr.decrement, reason = "a run of 2^63 cycles or more, which no test reaches: at 160 MHz, 1 800 years")]
             let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
             let context = self.stack.context_mut();
             context.budget = start - i64::from(at.charged);

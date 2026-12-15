@@ -325,6 +325,16 @@ fn host_code_switches_the_core_s_clock_between_runs() {
     check_accesses(&core, &segments);
 }
 
+/// Host code's drive is an operation at the core's now: the core's clock input takes its change at the instant the run
+/// reached, 56 250 ps, not at the bus's earlier now.
+#[test]
+fn a_drive_changes_an_input_at_the_core_s_now() {
+    let mut core = core::<Hosted>(FAST, 0);
+    let reached = core.run_until(Instant::from_ps(56_250));
+    core.drive(|c| c.source.set(clock(SLOW, 0)));
+    assert_eq!(core.bus().state().clock.last().at, reached);
+}
+
 /// A write callback that sets a clock output into the core's input during a run, the first `STR` at cycle 4, 25 000 ps:
 /// the run ends at the boundary after it, cycle 6 at 37 500 ps, and the core goes on on the new clock from its first
 /// edge at or after it, its edge 2 at 41 667 ps, within the same `run_until`. The run to 125 000 ps reaches the first

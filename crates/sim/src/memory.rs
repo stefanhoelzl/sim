@@ -501,7 +501,8 @@ impl<S> Copy for Target<S> {}
 /// [`OUTPUT`](Connect::OUTPUT) and [`INPUT`](Connect::INPUT) reach the two ends in the chip's state, both of the
 /// value type [`Value`](Connect::Value), so that a connection of two value types doesn't compile. `FROM` names the
 /// producer by the base of its target in [`Chip::TARGETS`]: the bus delivers along the connection after each callback
-/// of that target, which is the target whose callbacks set the output. `TO` names the consumer's target, whose
+/// of that target that set an output of it, which is the target whose callbacks set the output; a callback that set
+/// none delivers nothing, since only a set output can change an input. `TO` names the consumer's target, whose
 /// [`View`] the reaction gets, and whose outputs the reaction may set. A base that no target has doesn't compile. The
 /// chip lists the connection in [`Chip::CONNECTIONS`] as [`Connection::of`] of its type.
 ///
@@ -662,6 +663,8 @@ pub struct Connection<C: Chip + ?Sized> {
     consumer: (u16, (u32, u32)),
     /// The commit: the input takes the output's value at the instant where they differ; whether it did.
     commit: fn(&mut C::State, Instant) -> bool,
+    /// Whether an operation set the output since the last commit.
+    pending: fn(&mut C::State) -> bool,
     /// The reaction to the input's last change, with the view of the consumer's bytes.
     react: fn(&mut C::State, &mut View<'_>),
 }
@@ -693,6 +696,7 @@ impl<C: Chip> Connection<C> {
             to: W::TO,
             consumer: consumer_of::<C>(W::TO),
             commit: commit::<C, W>,
+            pending: pending::<C, W>,
             react: react::<C, W>,
         }
     }
@@ -718,8 +722,26 @@ const fn consumer_of<C: Chip>(to: Option<u32>) -> (u16, (u32, u32)) {
 
 /// The commit of the connection `W` at `at`: its input takes its output's value where they differ; whether it did.
 fn commit<C: Chip, W: Connect<C>>(state: &mut C::State, at: Instant) -> bool {
-    let value = (W::OUTPUT)(state).value();
-    (W::INPUT)(state).take(value, at)
+    let output = (W::OUTPUT)(state);
+    let (value, sets) = (output.value(), output.sets());
+    let input = (W::INPUT)(state);
+    input.saw(sets);
+    input.take(value, at)
+}
+
+/// Whether an operation set the output of the connection `W` since its last commit.
+fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
+    let output = (W::OUTPUT)(state);
+    let (sets, value) = (output.sets(), output.value());
+    let input = (W::INPUT)(state);
+    let pending = input.seen() != sets;
+    // invariant-not-enforced: output-changes-by-set (signals.md): an output that no operation set since the last commit
+    // holds the value its input took; a debug build panics where it doesn't, an output replaced in place.
+    debug_assert!(
+        pending || input.value() == value,
+        "an output changes only by set or pulse"
+    );
+    pending
 }
 
 /// The reaction of the connection `W` to its input's last change, with `view`.
@@ -1321,6 +1343,7 @@ fn deliver<C: Chip>(
     first: (u16, u16),
     at: Instant,
 ) -> Delivered {
+    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
     let mut sets = [[0; WORDS]; 2];
     mark(&mut sets[0], first);
     waves::<C>((state, region, agenda), &mut sets, at)
@@ -1330,13 +1353,23 @@ fn deliver<C: Chip>(
 type Delivery<C> =
     for<'a> fn(Reach<'a, <C as Chip>::State>, (u16, u16), Instant, &'a mut Instant) -> Delivered;
 
-/// The delivery at `at` along the connections `first` ([`deliver`]); the bus's `now` the instant where an input changed.
+/// The delivery at `at` along the connections `first` ([`deliver`]), where the callback set an output of one of them;
+/// none where it set none, since only a set output can change an input; the bus's `now` the instant where an input
+/// changed.
 fn delivered<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     first: (u16, u16),
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
+    let range = usize::from(first.0)..usize::from(first.1);
+    let connections = C::CONNECTIONS.get(range).unwrap_or_default();
+    if !connections
+        .iter()
+        .any(|connection| (connection.pending)(state))
+    {
+        return Delivered::NONE;
+    }
     let delivered = deliver::<C>(state, region, agenda, first, at);
     if delivered.changed {
         *now = (*now).max(at);
@@ -1412,12 +1445,16 @@ fn react_wave<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     (wave, next): (&Wave, &mut Wave),
     at: Instant,
+    // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
 ) -> Hull {
     let wiring = All::<C>::WIRING;
     let models = All::<C>::MODELS;
     let mut stored = Hull::EMPTY;
+    // #[gamma::skip(iter.take_to_skip, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+    // #[gamma::skip(stmt.delete_call, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
     next.iter_mut()
         .take(All::<C>::WORDS)
+        // #[gamma::skip(assign_value.default, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
         .for_each(|set| *set = 0);
     for (word, &set) in wave.iter().take(All::<C>::WORDS).enumerate() {
         let mut bits = set;
@@ -1428,9 +1465,12 @@ fn react_wave<C: Chip>(
             let (target, (offset, len)) = connection.consumer;
             // A consumer with no target, u16::MAX, has no model and starts no wave.
             let model = models.of_target.get(usize::from(target)).copied();
+            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+            // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             let model = model.unwrap_or(NO_MODEL);
             let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
             (connection.react)(state, &mut view);
+            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
             // invariant-not-enforced: wake-not-before-now (agenda.md): a reaction at `at` sets its model's slot at or
             // after `at`.
@@ -1442,6 +1482,9 @@ fn react_wave<C: Chip>(
                 "a reaction sets its model's slot at or after its instant"
             );
             let from = wiring.from.get(usize::from(target)).copied();
+            // #[gamma::skip(call_result.default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
+            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
+            // #[gamma::skip(literal.int_increment, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
             mark(next, from.unwrap_or((0, 0)));
         }
     }
@@ -1478,6 +1521,8 @@ fn wake_through<C: Chip>(
     while let Some(at) = agenda.head().filter(|&head| head <= through) {
         let instant = wake_instant::<C>((&mut *state, &mut *region, &mut *agenda), at);
         woke.stored = woke.stored.join(instant.stored);
+        // #[gamma::skip(assign.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+        // #[gamma::skip(stmt.delete_assign, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
         woke.core |= instant.core;
         *now = (*now).max(at);
     }
@@ -1489,14 +1534,18 @@ fn wake_through<C: Chip>(
 /// their targets, in waves, at `at`.
 fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) -> Woke {
     let (wiring, models, layout) = (All::<C>::WIRING, All::<C>::MODELS, &All::<C>::LAYOUT);
+    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
     let mut sets = [[0; WORDS]; 2];
     let mut stored = Hull::EMPTY;
     while let Some(model) = agenda.first_at(at) {
         agenda.slots().set(model, None);
         let target = usize::from(models.target[model]);
+        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
         let base = C::TARGETS.get(target).map_or(0, |target| target.base);
         let (offset, len) = (
+            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             layout.at.get(target).copied().unwrap_or(0),
+            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             layout.len.get(target).copied().unwrap_or(0),
         );
         #[expect(
@@ -1513,14 +1562,18 @@ fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Insta
             !due(agenda.slots().get(model), at),
             "a wake-up sets its own slot after its instant, or empties it"
         );
+        // #[gamma::skip(call_result.default, reason = "mark returns ()")]
         mark(
             &mut sets[0],
+            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             wiring.from.get(target).copied().unwrap_or((0, 0)),
         );
     }
     let delivered = waves::<C>((state, region, agenda), &mut sets, at);
     Woke {
         stored: stored.join(delivered.stored),
+        // #[gamma::skip(bool_expr.negate, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
         core: delivered.core,
     }
 }
@@ -1657,6 +1710,9 @@ impl<'a, S> Parts<'a, S> {
     }
 }
 
+/// The answer of a write: the change, or a bus fault.
+type Written = Result<Option<Change>, BusFault>;
+
 /// The answer of a read: the value and the change, or a bus fault.
 type Read = Result<(u32, Option<Change>), BusFault>;
 
@@ -1733,10 +1789,15 @@ fn read_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
 /// The read of a leaf `N` whose target has connections: [`watched_general`]'s, after the callback, before its answer,
 /// the delivery. On a chip whose accesses end no run, the leaf itself, whose wake-ups and end fold away
 /// ([`Bus::ENDS_RUNS`]); on another, out of the tree's line ([`read_general`]).
+///
+/// An access to a target that delivers empties the record first ([`fresh`]), so that one that faults before its
+/// delivery records nothing; an access to any other target keeps it, so that a faulted access there may see an earlier
+/// operation's record, at worst a change of the code that wasn't needed (bench-models.md, "Decisions").
 #[inline]
 fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
+    fresh::<C, N>(&mut *leaf.parts.changed);
     let target = &Leaf::<C, N>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at)?;
     let parts = leaf.parts.wired::<C>()?;
@@ -1744,6 +1805,100 @@ fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
         (target.read)(state, view, access)
     })?;
     Ok((value & mask(leaf.transfer.width), change))
+}
+
+/// The record at the start of an access of the leaf `N`: emptied where its target delivers, kept where it doesn't,
+/// which [`read_general`] reaches too. Picked by the compiler.
+#[inline]
+fn fresh<C: Chip, N: tree::Span>(record: &mut Range<u64>) {
+    (Pick::<Fresh<C>, N>::FRESH)(record);
+}
+
+/// The start of the record of [`fresh`] on the chip `C`, picked per leaf.
+struct Fresh<C>(PhantomData<C>);
+
+impl<C: Chip, N: tree::Span> Pick<Fresh<C>, N> {
+    /// Emptied where the leaf's target delivers, kept where it doesn't.
+    const FRESH: fn(&mut Range<u64>) = if Leaf::<C, N>::WIRED { emptied } else { kept };
+}
+
+/// A record as it was.
+#[inline]
+const fn kept(_: &mut Range<u64>) {}
+
+/// A record emptied.
+#[inline]
+fn emptied(record: &mut Range<u64>) {
+    *record = 0..0;
+}
+
+/// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] at a target with a model or a connection, or that
+/// consumes one: nothing was done, and the access goes by [`Bus::read`] or [`Bus::write`].
+///
+/// ```
+/// assert_eq!(sim::memory::General::default().to_string(), "the access takes the general path");
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, thiserror::Error)]
+#[error("the access takes the general path")]
+pub struct General(());
+
+/// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf; at a watched or wired one, nothing.
+struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
+
+impl<C: Chip, A: Fn() -> Instant> tree::Visit for QuickRead<'_, C, A> {
+    type Out = Result<Read, General>;
+
+    #[inline]
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        (Pick::<Self, N>::QUICK)(self)
+    }
+
+    fn none(self) -> Self::Out {
+        Ok(Err(BusFault(())))
+    }
+}
+
+/// The write of [`Bus::write_quick`]: [`WriteLeaf`]'s at a plain leaf; [`General`] at a watched or wired one, with
+/// nothing done.
+struct QuickWrite<'a, C: Chip, A>(WriteLeaf<'a, C, A>);
+
+impl<C: Chip, A: Fn() -> Instant> tree::Visit for QuickWrite<'_, C, A> {
+    type Out = Result<Written, General>;
+
+    #[inline]
+    fn leaf<N: tree::Span>(self) -> Self::Out {
+        (Pick::<Self, N>::QUICK)(self)
+    }
+
+    fn none(self) -> Self::Out {
+        Ok(Err(BusFault(())))
+    }
+}
+
+impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<QuickRead<'a, C, A>, N> {
+    /// [`General`] where the leaf is watched or wired, else the plain leaf's read.
+    const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
+        if Leaf::<C, N>::WATCHED || Leaf::<C, N>::WIRED {
+            general
+        } else {
+            |quick| Ok(read_plain::<C, N, A>(quick.0))
+        };
+}
+
+impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<QuickWrite<'a, C, A>, N> {
+    /// [`General`] where the leaf is watched or wired, else the plain leaf's write.
+    const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
+        if Leaf::<C, N>::WATCHED || Leaf::<C, N>::WIRED {
+            general
+        } else {
+            |quick| Ok(write_plain::<C, N, A>(quick.0))
+        };
+}
+
+/// The quick answer of a watched or wired leaf: nothing done.
+#[inline]
+fn general<V, T>(_: V) -> Result<T, General> {
+    Err(General(()))
 }
 
 /// A write of the masked `bits` of `transfer` at the instant `at` to the bus's `parts`, as [`ReadLeaf`]'s.
@@ -1795,6 +1950,7 @@ fn write_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
 fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
+    fresh::<C, N>(&mut *leaf.parts.changed);
     let target = &Leaf::<C, N>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at)?;
     let parts = leaf.parts.wired::<C>()?;
@@ -1813,6 +1969,7 @@ fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
 fn read_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
+    // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
     if leaf.parts.agenda.moved {
         return read_general::<C, N, A>(leaf);
     }
@@ -1837,6 +1994,7 @@ fn read_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
 fn write_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
+    // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
     if leaf.parts.agenda.moved {
         return write_general::<C, N, A>(leaf);
     }
@@ -1922,6 +2080,9 @@ fn ended(
         (change, false) => change,
         (Some(change), true) => Some(change.ending()),
         (None, true) => {
+            // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
+            // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
+            // #[gamma::skip(range.exclusive_to_inclusive, reason = "the record is written again before any read")]
             *changed = 0..0;
             Some(Change::recorded_of(id).ending())
         }
@@ -1951,6 +2112,10 @@ fn watched_general<C: Chip, N: tree::Span, T>(
         Leaf::<C, N>::TARGET.base,
         Leaf::<C, N>::ID,
     );
+    // #[gamma::skip(cond.always_true, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
+    // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
+    // #[gamma::skip(logical.and_remove_right, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
+    // #[gamma::skip(logical.and_to_or, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
     let woke = if Bus::<C>::ENDS_RUNS && due(agenda.head(), at) {
         wake_through::<C>((&mut *state, &mut *region, &mut *agenda), now, at)
     } else {
@@ -1964,6 +2129,7 @@ fn watched_general<C: Chip, N: tree::Span, T>(
     let delivered = (Leaf::<C, N>::DELIVER)((state, region, agenda), Leaf::<C, N>::FROM, at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
+    // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
     let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | woke.core | delivered.core);
     agenda.ended |= ends;
     let value = done?;
@@ -2074,16 +2240,6 @@ fn access_at<S>(
     Ok(Access::new(offset, transfer.width, at()))
 }
 
-/// A record as it was.
-#[inline]
-const fn kept(_: &mut Range<u64>) {}
-
-/// A record emptied.
-#[inline]
-fn emptied(record: &mut Range<u64>) {
-    *record = 0..0;
-}
-
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description.
 ///
 /// It holds the chip's state struct, which holds the models of its targets, and one region of every target's bytes.
@@ -2097,7 +2253,7 @@ pub struct Bus<C: Chip> {
     state: C::State,
     region: Box<[u8]>,
     /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
-    /// [`Change`] stored; on a chip with connections, emptied at the start of each access ([`Bus::FRESH`]), and the
+    /// [`Change`] stored; emptied at the start of each access to a target that delivers ([`read_wired`]), and the
     /// stores of the reactions of an access that faulted.
     changed: Range<u64>,
     /// The latest instant the bus delivered a change at, woke a model at, or was advanced to.
@@ -2220,6 +2376,9 @@ impl<C: Chip> Bus<C> {
     /// from all of them, in waves, at that instant, its now. The record ([`Bus::changed`]) holds every byte they
     /// stored. A wake-up at `w` sets its own slot after `w` or empties it; a debug build panics otherwise.
     pub fn wake(&mut self, through: Instant) {
+        // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
+        // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
+        // #[gamma::skip(range.exclusive_to_inclusive, reason = "the record is written again before any read")]
         self.changed = 0..0;
         // Nothing where the region ends before the layout (`region-is-the-layout`).
         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
@@ -2304,18 +2463,10 @@ impl<C: Chip> Bus<C> {
         &self.changed
     }
 
-    /// How an access starts the record: emptied on a chip with connections, so that an access that faults before a
-    /// delivery records nothing; kept on every other, which records only an access's own change, and the wake-ups'
-    /// stores of an access of a watched target, which records them itself. Picked by the compiler.
-    const FRESH: fn(&mut Range<u64>) = if C::CONNECTIONS.is_empty() {
-        kept
-    } else {
-        emptied
-    };
-
-    /// The parts a leaf reaches, the record started ([`Bus::FRESH`]).
+    /// The parts a leaf reaches. The record is as the last operation left it: an access to a target that delivers
+    /// empties it first ([`read_wired`]), and every other records only its own change, and the wake-ups' stores of an
+    /// access of a watched target, which records them itself.
     fn parts(&mut self) -> Parts<'_, C::State> {
-        (Self::FRESH)(&mut self.changed);
         Parts {
             state: &mut self.state,
             region: &mut self.region,
@@ -2376,6 +2527,143 @@ impl<C: Chip> Bus<C> {
             at,
         };
         tree::find::<All<C>, _>(transfer.addr, leaf)
+    }
+
+    /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one: a plain leaf,
+    /// with no call out of the caller's line. Where it has, [`General`], with nothing done: the caller makes the access
+    /// by [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
+    /// (spikes/general-tail-call.md).
+    ///
+    /// # Errors
+    /// [`General`] for an access to a watched or wired target; inside `Ok`, [`Bus::read`]'s.
+    ///
+    /// ```
+    /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
+    /// use sim::time::{Instant, SimDuration};
+    ///
+    /// /// A word whose write of a value other than 0 wakes its model `value` picoseconds later.
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// struct Alarm;
+    ///
+    /// impl MemoryView for Alarm {
+    ///     const SIZE: u32 = 4;
+    ///     const BACKED: u32 = 0;
+    ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
+    ///
+    ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+    ///         Ok(7)
+    ///     }
+    ///
+    ///     fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
+    ///         if value != 0 {
+    ///             view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
+    ///         }
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// The alarm at 0x100, with a model, and a plain one at 0x200, with none.
+    /// struct Board;
+    ///
+    /// impl Chip for Board {
+    ///     type State = Alarm;
+    ///     const TARGETS: &'static [Target<Alarm>] = &[
+    ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
+    ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
+    ///     ];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: Some(0x100), wake: |_, _, _| {} }];
+    /// }
+    ///
+    /// let mut bus = Bus::<Board>::new(Alarm);
+    /// let (word, ps) = (|addr| Transfer::new(addr, Width::W32).ok_or("aligned"), Instant::from_ps);
+    /// // The plain target answers in the caller's line; the one with a model takes the general path, where it answers.
+    /// assert_eq!(bus.read_quick(word(0x200)?, || ps(10)), Ok(Ok((7, None))));
+    /// assert!(bus.read_quick(word(0x100)?, || ps(10)).is_err());
+    /// assert_eq!(bus.read(word(0x100)?, || ps(10)), Ok((7, None)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[inline]
+    pub fn read_quick(
+        &mut self,
+        transfer: Transfer,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        let leaf = ReadLeaf::<C, _> {
+            parts: self.parts(),
+            transfer,
+            at,
+        };
+        tree::find::<All<C>, _>(transfer.addr, QuickRead(leaf))
+    }
+
+    /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, at a watched or wired
+    /// one.
+    ///
+    /// # Errors
+    /// As [`Bus::read_quick`]'s.
+    ///
+    /// ```
+    /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
+    /// use sim::time::{Instant, SimDuration};
+    ///
+    /// /// A word whose write of a value other than 0 wakes its model `value` picoseconds later.
+    /// #[derive(Clone, Debug, PartialEq)]
+    /// struct Alarm;
+    ///
+    /// impl MemoryView for Alarm {
+    ///     const SIZE: u32 = 4;
+    ///     const BACKED: u32 = 0;
+    ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
+    ///
+    ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+    ///         Ok(7)
+    ///     }
+    ///
+    ///     fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
+    ///         if value != 0 {
+    ///             view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
+    ///         }
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// /// The alarm at 0x100, with a model, and a plain one at 0x200, with none.
+    /// struct Board;
+    ///
+    /// impl Chip for Board {
+    ///     type State = Alarm;
+    ///     const TARGETS: &'static [Target<Alarm>] = &[
+    ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
+    ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
+    ///     ];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: Some(0x100), wake: |_, _, _| {} }];
+    /// }
+    ///
+    /// let mut bus = Bus::<Board>::new(Alarm);
+    /// let (word, ps) = (|addr| Transfer::new(addr, Width::W32).ok_or("aligned"), Instant::from_ps);
+    /// // The plain target answers in the caller's line; the one with a model takes the general path, where it answers.
+    /// assert_eq!(bus.write_quick(word(0x200)?, 0, || ps(10)), Ok(Ok(None)));
+    /// assert!(bus.write_quick(word(0x100)?, 5, || ps(10)).is_err());
+    /// assert_eq!(bus.head(), None);
+    /// // Its slot set before the run's end, the answer ends the run.
+    /// assert!(bus.write(word(0x100)?, 5, || ps(10))?.is_some_and(|change| change.ends_run()));
+    /// assert_eq!(bus.head(), Some(ps(15)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[inline]
+    pub fn write_quick(
+        &mut self,
+        transfer: Transfer,
+        value: u32,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General> {
+        let leaf = WriteLeaf::<C, _> {
+            parts: self.parts(),
+            transfer,
+            bits: value & mask(transfer.width),
+            at,
+        };
+        tree::find::<All<C>, _>(transfer.addr, QuickWrite(leaf))
     }
 
     /// The value of `width` at `addr` as a fetch reads it, zero-extended, in the bus's byte lanes: the bytes of the
@@ -2504,6 +2792,559 @@ mod tests {
     /// The word transfer at `addr`.
     fn word(addr: u32) -> Transfer {
         Transfer::new(addr, Width::W32).expect("an aligned word transfer")
+    }
+
+    /// A producer of no bytes whose write sets its line; a consumer of bytes whose reaction stores its word.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Pair {
+        line: crate::signal::Output<crate::signal::Level>,
+        input: crate::signal::Input<crate::signal::Level>,
+        /// The calls of the line's input accessor: the bus's check of a set and its commit, one each.
+        calls: u32,
+    }
+
+    /// The pair's line, from 0x100 to 0x200.
+    struct PairLine;
+
+    impl super::Connect<PairChip> for PairLine {
+        type Value = crate::signal::Level;
+        const FROM: Option<u32> = Some(0x100);
+        const TO: Option<u32> = Some(0x200);
+        const OUTPUT: fn(&Pair) -> &crate::signal::Output<crate::signal::Level> = |p| &p.line;
+        const INPUT: fn(&mut Pair) -> &mut crate::signal::Input<crate::signal::Level> = |p| {
+            p.calls += 1;
+            &mut p.input
+        };
+        const REACTION: fn(&mut Pair, &mut View<'_>, crate::signal::Change<crate::signal::Level>) =
+            |_, view, _| {
+                let _ = view.store(0, Width::W32, 1);
+            };
+    }
+
+    /// A chip of the producer at 0x100, four bytes of no backing, and the consumer at 0x200, a [`Word`].
+    struct PairChip;
+
+    impl Chip for PairChip {
+        type State = Pair;
+        const TARGETS: &'static [Target<Pair>] = &[
+            Target {
+                base: 0x100,
+                shape: Shape::of::<Quiet>(),
+                read: |_, view, access| super::read(&mut Quiet, view, access),
+                write: |p: &mut Pair, _, _, value| {
+                    p.line.set(crate::signal::Level::from(value != 0));
+                    Ok(())
+                },
+            },
+            Target {
+                base: 0x200,
+                shape: Shape::of::<Word>(),
+                read: |_, view, access| super::read(&mut Word, view, access),
+                write: |_, view, access, value| super::write(&mut Word, view, access, value),
+            },
+        ];
+        const CONNECTIONS: &'static [super::Connection<Self>] =
+            &[super::Connection::of::<PairLine>()];
+    }
+
+    /// An access to a target that delivers empties the record first, also where it faults before the delivery: a write
+    /// that delivers and stores records the consumer's word; a later write and read past the producer's window, which
+    /// reach its leaf and fault there, leave the record empty; an access to the plain consumer keeps it.
+    #[test]
+    fn an_access_to_a_delivering_target_empties_the_record_first() {
+        let new = || Pair {
+            line: crate::signal::Output::new(crate::signal::Level::Low),
+            input: crate::signal::Input::new(crate::signal::Level::Low),
+            calls: 0,
+        };
+        let mut bus = Bus::<PairChip>::new(new());
+        let recorded = |bus: &mut Bus<PairChip>| {
+            assert!(bus.write(word(0x100), 1, at).is_ok_and(|c| c.is_some()));
+            assert_eq!(*bus.changed(), 0x200..0x204);
+            let _ = bus.write(word(0x100), 0, at);
+        };
+        recorded(&mut bus);
+        let _ = bus.write(word(0x100), 1, at);
+        assert_eq!(*bus.changed(), 0x200..0x204);
+        assert_eq!(bus.read(word(0x200), at), Ok((1, None)));
+        assert_eq!(*bus.changed(), 0x200..0x204);
+        assert_eq!(bus.write(word(0x104), 1, at), Err(BusFault::new()));
+        assert_eq!(*bus.changed(), 0..0);
+        let _ = bus.write(word(0x100), 0, at);
+        let _ = bus.write(word(0x100), 1, at);
+        assert_eq!(bus.read(word(0x104), at), Err(BusFault::new()));
+        assert_eq!(*bus.changed(), 0..0);
+        assert_eq!(bus.read(word(0x100), at), Err(BusFault::new()));
+        assert!(bus.write(word(0x200), 2, at).is_ok());
+    }
+
+    /// The pair chip at reset, the line low.
+    fn pair() -> Bus<PairChip> {
+        Bus::<PairChip>::new(Pair {
+            line: crate::signal::Output::new(crate::signal::Level::Low),
+            input: crate::signal::Input::new(crate::signal::Level::Low),
+            calls: 0,
+        })
+    }
+
+    /// A producer's callback that sets no output delivers nothing, counted from outside by the calls of the line's
+    /// input accessor: the bus's check of a set alone, one call, on a read of the producer, whose callback refuses and
+    /// sets nothing; on a write that sets the line, the check, the commit, and the reaction's read of the change.
+    #[test]
+    fn a_callback_that_sets_no_output_delivers_nothing() {
+        let mut bus = pair();
+        let calls = |bus: &Bus<PairChip>| bus.state().calls;
+        let start = calls(&bus);
+        assert_eq!(bus.read(word(0x100), at), Err(BusFault::new()));
+        assert_eq!(calls(&bus), start + 1);
+        assert!(bus.write(word(0x100), 1, at).is_ok_and(|c| c.is_some()));
+        assert_eq!(calls(&bus), start + 4);
+        assert_eq!(bus.read(word(0x100), at), Err(BusFault::new()));
+        assert_eq!(calls(&bus), start + 5);
+    }
+
+    /// A callback that sets the value the line holds delivers, but its commit changes no input: no reaction runs, and
+    /// the answer records nothing.
+    #[test]
+    fn a_set_output_that_holds_its_value_reaches_no_reaction() {
+        let mut bus = pair();
+        assert!(bus.write(word(0x100), 1, at).is_ok_and(|c| c.is_some()));
+        let start = bus.state().calls;
+        let _ = bus.view_mut(0x200).map(|bytes| bytes[0] = 0);
+        assert_eq!(bus.write(word(0x100), 1, at), Ok(None));
+        assert_eq!(bus.state().calls, start + 2);
+        assert_eq!(bus.fetch(0x200, Width::W32), Ok(0));
+    }
+
+    /// An output replaced in place, not set: its value changed while its sets are its input's seen, which a debug
+    /// build catches at the next callback's check (`output-changes-by-set`).
+    #[test]
+    #[should_panic(expected = "an output changes only by set or pulse")]
+    fn an_output_changed_without_a_set_panics() {
+        let mut bus = pair();
+        bus.state_mut().line = crate::signal::Output::new(crate::signal::Level::High);
+        let _ = bus.read(word(0x100), at);
+    }
+
+    /// A chip of 135 connections, more than two words of a wave: the producer A's 65 into the consumer C, B's 65 into
+    /// C, and C's 5 into D; C's reaction to its first input of each wave turns its line over, a second wave; D has a
+    /// line no connection takes.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Many {
+        lines: [crate::signal::Output<crate::signal::Level>; 4],
+        inputs: [crate::signal::Input<crate::signal::Level>; 135],
+        reactions: [u32; 135],
+    }
+
+    /// The connection `K` of [`ManyChip`].
+    struct Fan<const K: usize>;
+
+    impl<const K: usize> super::Connect<ManyChip> for Fan<K> {
+        type Value = crate::signal::Level;
+        const FROM: Option<u32> = Some(Self::BASES[Self::PRODUCER]);
+        const TO: Option<u32> = Some(if K < 130 { 0x300 } else { 0x400 });
+        const OUTPUT: fn(&Many) -> &crate::signal::Output<crate::signal::Level> =
+            |m| &m.lines[Self::PRODUCER];
+        const INPUT: fn(&mut Many) -> &mut crate::signal::Input<crate::signal::Level> =
+            |m| &mut m.inputs[K];
+        const REACTION: fn(&mut Many, &mut View<'_>, crate::signal::Change<crate::signal::Level>) =
+            |m, _, _| {
+                m.reactions[K] += 1;
+                let high = m.lines[2].value() == crate::signal::Level::High;
+                m.lines[2].set(crate::signal::Level::from(high != (K == 0 || K == 65)));
+            };
+    }
+
+    impl<const K: usize> Fan<K> {
+        /// The producers' bases: A, B, and C.
+        const BASES: [u32; 3] = [0x100, 0x200, 0x300];
+        /// The producer: A for the first 65, B for the next 65, C for the last 5.
+        const PRODUCER: usize = if K < 65 {
+            0
+        } else if K < 130 {
+            1
+        } else {
+            2
+        };
+    }
+
+    /// The target of A, B, C, or D (`N` 0 to 3) of [`ManyChip`], whose write sets its line. A constant, which only
+    /// the compiler evaluates.
+    struct ManyTarget<const N: usize>;
+
+    impl<const N: usize> ManyTarget<N> {
+        const TARGET: Target<Many> = Target {
+            base: [0x100, 0x200, 0x300, 0x400][N],
+            shape: Shape::of::<Quiet>(),
+            read: |_, view, access| super::read(&mut Quiet, view, access),
+            write: |m: &mut Many, _, _, value| {
+                m.lines[N].set(crate::signal::Level::from(value != 0));
+                Ok(())
+            },
+        };
+    }
+
+    /// The chip of [`Many`].
+    struct ManyChip;
+
+    impl Chip for ManyChip {
+        type State = Many;
+        const TARGETS: &'static [Target<Many>] = &[
+            ManyTarget::<0>::TARGET,
+            ManyTarget::<1>::TARGET,
+            ManyTarget::<2>::TARGET,
+            ManyTarget::<3>::TARGET,
+        ];
+        const CONNECTIONS: &'static [super::Connection<Self>] = &[
+            super::Connection::of::<Fan<0>>(),
+            super::Connection::of::<Fan<1>>(),
+            super::Connection::of::<Fan<2>>(),
+            super::Connection::of::<Fan<3>>(),
+            super::Connection::of::<Fan<4>>(),
+            super::Connection::of::<Fan<5>>(),
+            super::Connection::of::<Fan<6>>(),
+            super::Connection::of::<Fan<7>>(),
+            super::Connection::of::<Fan<8>>(),
+            super::Connection::of::<Fan<9>>(),
+            super::Connection::of::<Fan<10>>(),
+            super::Connection::of::<Fan<11>>(),
+            super::Connection::of::<Fan<12>>(),
+            super::Connection::of::<Fan<13>>(),
+            super::Connection::of::<Fan<14>>(),
+            super::Connection::of::<Fan<15>>(),
+            super::Connection::of::<Fan<16>>(),
+            super::Connection::of::<Fan<17>>(),
+            super::Connection::of::<Fan<18>>(),
+            super::Connection::of::<Fan<19>>(),
+            super::Connection::of::<Fan<20>>(),
+            super::Connection::of::<Fan<21>>(),
+            super::Connection::of::<Fan<22>>(),
+            super::Connection::of::<Fan<23>>(),
+            super::Connection::of::<Fan<24>>(),
+            super::Connection::of::<Fan<25>>(),
+            super::Connection::of::<Fan<26>>(),
+            super::Connection::of::<Fan<27>>(),
+            super::Connection::of::<Fan<28>>(),
+            super::Connection::of::<Fan<29>>(),
+            super::Connection::of::<Fan<30>>(),
+            super::Connection::of::<Fan<31>>(),
+            super::Connection::of::<Fan<32>>(),
+            super::Connection::of::<Fan<33>>(),
+            super::Connection::of::<Fan<34>>(),
+            super::Connection::of::<Fan<35>>(),
+            super::Connection::of::<Fan<36>>(),
+            super::Connection::of::<Fan<37>>(),
+            super::Connection::of::<Fan<38>>(),
+            super::Connection::of::<Fan<39>>(),
+            super::Connection::of::<Fan<40>>(),
+            super::Connection::of::<Fan<41>>(),
+            super::Connection::of::<Fan<42>>(),
+            super::Connection::of::<Fan<43>>(),
+            super::Connection::of::<Fan<44>>(),
+            super::Connection::of::<Fan<45>>(),
+            super::Connection::of::<Fan<46>>(),
+            super::Connection::of::<Fan<47>>(),
+            super::Connection::of::<Fan<48>>(),
+            super::Connection::of::<Fan<49>>(),
+            super::Connection::of::<Fan<50>>(),
+            super::Connection::of::<Fan<51>>(),
+            super::Connection::of::<Fan<52>>(),
+            super::Connection::of::<Fan<53>>(),
+            super::Connection::of::<Fan<54>>(),
+            super::Connection::of::<Fan<55>>(),
+            super::Connection::of::<Fan<56>>(),
+            super::Connection::of::<Fan<57>>(),
+            super::Connection::of::<Fan<58>>(),
+            super::Connection::of::<Fan<59>>(),
+            super::Connection::of::<Fan<60>>(),
+            super::Connection::of::<Fan<61>>(),
+            super::Connection::of::<Fan<62>>(),
+            super::Connection::of::<Fan<63>>(),
+            super::Connection::of::<Fan<64>>(),
+            super::Connection::of::<Fan<65>>(),
+            super::Connection::of::<Fan<66>>(),
+            super::Connection::of::<Fan<67>>(),
+            super::Connection::of::<Fan<68>>(),
+            super::Connection::of::<Fan<69>>(),
+            super::Connection::of::<Fan<70>>(),
+            super::Connection::of::<Fan<71>>(),
+            super::Connection::of::<Fan<72>>(),
+            super::Connection::of::<Fan<73>>(),
+            super::Connection::of::<Fan<74>>(),
+            super::Connection::of::<Fan<75>>(),
+            super::Connection::of::<Fan<76>>(),
+            super::Connection::of::<Fan<77>>(),
+            super::Connection::of::<Fan<78>>(),
+            super::Connection::of::<Fan<79>>(),
+            super::Connection::of::<Fan<80>>(),
+            super::Connection::of::<Fan<81>>(),
+            super::Connection::of::<Fan<82>>(),
+            super::Connection::of::<Fan<83>>(),
+            super::Connection::of::<Fan<84>>(),
+            super::Connection::of::<Fan<85>>(),
+            super::Connection::of::<Fan<86>>(),
+            super::Connection::of::<Fan<87>>(),
+            super::Connection::of::<Fan<88>>(),
+            super::Connection::of::<Fan<89>>(),
+            super::Connection::of::<Fan<90>>(),
+            super::Connection::of::<Fan<91>>(),
+            super::Connection::of::<Fan<92>>(),
+            super::Connection::of::<Fan<93>>(),
+            super::Connection::of::<Fan<94>>(),
+            super::Connection::of::<Fan<95>>(),
+            super::Connection::of::<Fan<96>>(),
+            super::Connection::of::<Fan<97>>(),
+            super::Connection::of::<Fan<98>>(),
+            super::Connection::of::<Fan<99>>(),
+            super::Connection::of::<Fan<100>>(),
+            super::Connection::of::<Fan<101>>(),
+            super::Connection::of::<Fan<102>>(),
+            super::Connection::of::<Fan<103>>(),
+            super::Connection::of::<Fan<104>>(),
+            super::Connection::of::<Fan<105>>(),
+            super::Connection::of::<Fan<106>>(),
+            super::Connection::of::<Fan<107>>(),
+            super::Connection::of::<Fan<108>>(),
+            super::Connection::of::<Fan<109>>(),
+            super::Connection::of::<Fan<110>>(),
+            super::Connection::of::<Fan<111>>(),
+            super::Connection::of::<Fan<112>>(),
+            super::Connection::of::<Fan<113>>(),
+            super::Connection::of::<Fan<114>>(),
+            super::Connection::of::<Fan<115>>(),
+            super::Connection::of::<Fan<116>>(),
+            super::Connection::of::<Fan<117>>(),
+            super::Connection::of::<Fan<118>>(),
+            super::Connection::of::<Fan<119>>(),
+            super::Connection::of::<Fan<120>>(),
+            super::Connection::of::<Fan<121>>(),
+            super::Connection::of::<Fan<122>>(),
+            super::Connection::of::<Fan<123>>(),
+            super::Connection::of::<Fan<124>>(),
+            super::Connection::of::<Fan<125>>(),
+            super::Connection::of::<Fan<126>>(),
+            super::Connection::of::<Fan<127>>(),
+            super::Connection::of::<Fan<128>>(),
+            super::Connection::of::<Fan<129>>(),
+            super::Connection::of::<Fan<130>>(),
+            super::Connection::of::<Fan<131>>(),
+            super::Connection::of::<Fan<132>>(),
+            super::Connection::of::<Fan<133>>(),
+            super::Connection::of::<Fan<134>>(),
+        ];
+    }
+
+    /// Each wave reaches every connection of its range, across the words of 64 connections: a write of A reaches
+    /// connections 0 to 64, a write of B 65 to 129, and the reactions' turn of C's line, a second wave, 130 to 134.
+    #[test]
+    fn a_wave_reaches_its_connections_across_its_words() {
+        let low = crate::signal::Level::Low;
+        let mut bus = Bus::<ManyChip>::new(Many {
+            lines: [crate::signal::Output::new(low); 4],
+            inputs: [crate::signal::Input::new(low); 135],
+            reactions: [0; 135],
+        });
+        let _ = bus.write(word(0x100), 1, at);
+        let after_a: Vec<u32> = (0..135)
+            .map(|k| u32::from(!(65..130).contains(&k)))
+            .collect();
+        assert_eq!(bus.state().reactions[..], after_a[..]);
+        let _ = bus.write(word(0x200), 1, at);
+        let after_b: Vec<u32> = (0..135).map(|k| if k < 130 { 1 } else { 2 }).collect();
+        assert_eq!(bus.state().reactions[..], after_b[..]);
+        // Each target refuses a read; D's line, which no connection takes, delivers nothing.
+        for base in [0x100, 0x200, 0x300, 0x400] {
+            assert_eq!(bus.read(word(base), at), Err(BusFault::new()));
+        }
+        assert_eq!(bus.write(word(0x400), 1, at), Ok(None));
+        assert_eq!(bus.state().reactions[..], after_b[..]);
+    }
+
+    /// Two buses are equal where their states, regions, nows, and slots are: one advanced, or one whose model's slot is
+    /// set, differs.
+    #[test]
+    fn two_buses_differ_in_their_now_and_their_slots() {
+        let bus = Bus::<Waker>::new(());
+        let mut later = bus.clone();
+        later.advance(Instant::from_ps(5));
+        assert_ne!(bus, later);
+        let mut woken = bus.clone();
+        assert!(woken.write(word(0x200), 1, at).is_ok());
+        assert_eq!(woken.head(), Some(Instant::from_ps(1)));
+        assert_ne!(bus, woken);
+        assert_eq!(bus, bus.clone());
+        assert_eq!(woken.read(word(0x200), at), Err(BusFault::new()));
+        assert_eq!(woken.read(word(0x100), at), Err(BusFault::new()));
+        woken.wake(Instant::from_ps(1));
+        assert_eq!(woken.head(), None);
+    }
+
+    /// A watched target's callback, its target delivering nothing, that sets its model's slot at its own instant: a
+    /// debug build panics after the callback (`wake-not-before-now`).
+    #[test]
+    #[should_panic(expected = "a callback sets its model's slot after its instant")]
+    fn a_watched_target_s_callback_that_wakes_at_its_instant_panics() {
+        let mut bus = Bus::<Waker>::new(());
+        let _ = bus.write(word(0x200), 0, || Instant::from_ps(10));
+    }
+
+    /// A view of a target with no model, on a chip with one, holds no slot: told to wake, a debug build panics.
+    #[test]
+    #[should_panic(expected = "a view that holds no slot is told to wake")]
+    fn a_view_of_a_target_with_no_model_holds_no_slot() {
+        let mut bus = Bus::<Waker>::new(());
+        let _ = bus.write(word(0x100), 1, at);
+    }
+
+    /// A target whose write sets its model's slot 1 ps on, or at the write's instant for a value of 0.
+    struct Setter;
+
+    impl MemoryView for Setter {
+        const SIZE: u32 = 4;
+        const BACKED: u32 = 0;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 0,
+            end: 4,
+            read: true,
+            write: true,
+        }];
+
+        fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+            Err(BusFault::new())
+        }
+
+        fn write(
+            &mut self,
+            view: &mut View<'_>,
+            _: usize,
+            access: Access,
+            value: u32,
+        ) -> Result<(), BusFault> {
+            let delay = crate::time::SimDuration::from_ps(u64::from(value != 0));
+            view.wake_at(Some(access.instant() + delay));
+            Ok(())
+        }
+    }
+
+    /// A chip of a [`Setter`] at 0x100 with no model, and one at 0x200 with a model, whose wake-up does nothing.
+    struct Waker;
+
+    impl Chip for Waker {
+        type State = ();
+        const TARGETS: &'static [Target<()>] = &[
+            Target {
+                base: 0x100,
+                shape: Shape::of::<Setter>(),
+                read: |(), view, access| super::read(&mut Setter, view, access),
+                write: |(), view, access, value| super::write(&mut Setter, view, access, value),
+            },
+            Target {
+                base: 0x200,
+                shape: Shape::of::<Setter>(),
+                read: |(), view, access| super::read(&mut Setter, view, access),
+                write: |(), view, access, value| super::write(&mut Setter, view, access, value),
+            },
+        ];
+        const MODELS: &'static [super::Model<()>] = &[super::Model {
+            target: Some(0x200),
+            wake: |(), _, _: Instant| {},
+        }];
+    }
+
+    /// Two producers of a line each into the other: A at 0x100 with a model, whose write sets its slot the value's
+    /// picoseconds after the write, and B at 0x200 with none, whose write tells its view to wake.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Ring {
+        lines: [crate::signal::Output<crate::signal::Level>; 2],
+        inputs: [crate::signal::Input<crate::signal::Level>; 2],
+    }
+
+    /// The line of `N` into the other.
+    struct RingLine<const N: usize>;
+
+    impl<const N: usize> super::Connect<RingChip> for RingLine<N> {
+        type Value = crate::signal::Level;
+        const FROM: Option<u32> = Some([0x100, 0x200][N]);
+        const TO: Option<u32> = Some([0x200, 0x100][N]);
+        const OUTPUT: fn(&Ring) -> &crate::signal::Output<crate::signal::Level> = |r| &r.lines[N];
+        const INPUT: fn(&mut Ring) -> &mut crate::signal::Input<crate::signal::Level> =
+            |r| &mut r.inputs[1 - N];
+    }
+
+    /// The chip of [`Ring`].
+    struct RingChip;
+
+    impl Chip for RingChip {
+        type State = Ring;
+        const TARGETS: &'static [Target<Ring>] = &[
+            Target {
+                base: 0x100,
+                shape: Shape::of::<Quiet>(),
+                read: |_, view, access| super::read(&mut Quiet, view, access),
+                write: |_, view, access, value| {
+                    view.wake_at(Some(
+                        access.instant() + crate::time::SimDuration::from_ps(value.into()),
+                    ));
+                    Ok(())
+                },
+            },
+            Target {
+                base: 0x200,
+                shape: Shape::of::<Quiet>(),
+                read: |_, view, access| super::read(&mut Quiet, view, access),
+                write: |_, view, access, _| {
+                    view.wake_at(Some(access.instant()));
+                    Ok(())
+                },
+            },
+        ];
+        const CONNECTIONS: &'static [super::Connection<Self>] = &[
+            super::Connection::of::<RingLine<0>>(),
+            super::Connection::of::<RingLine<1>>(),
+        ];
+        const MODELS: &'static [super::Model<Ring>] = &[super::Model {
+            target: Some(0x100),
+            wake: |_, _, _: Instant| {},
+        }];
+    }
+
+    /// The ring at reset.
+    fn ring() -> Bus<RingChip> {
+        let low = crate::signal::Level::Low;
+        Bus::<RingChip>::new(Ring {
+            lines: [crate::signal::Output::new(low); 2],
+            inputs: [crate::signal::Input::new(low); 2],
+        })
+    }
+
+    /// A callback of a delivering target with a model that sets its slot after its instant wakes there; one that sets it
+    /// at its own instant: a debug build panics after the callback (`wake-not-before-now`).
+    #[test]
+    #[should_panic(expected = "a callback sets its model's slot after its instant")]
+    fn a_delivering_target_s_callback_that_wakes_at_its_instant_panics() {
+        let mut bus = ring();
+        assert_eq!(bus.read(word(0x100), at), Err(BusFault::new()));
+        assert!(bus.write(word(0x100), 5, at).is_ok());
+        bus.wake(Instant::from_ps(5));
+        assert_eq!(bus.head(), None);
+        let _ = bus.write(word(0x100), 0, || Instant::from_ps(10));
+    }
+
+    /// The view of a delivering target with no model holds no slot: told to wake, a debug build panics.
+    #[test]
+    #[should_panic(expected = "a view that holds no slot is told to wake")]
+    fn a_delivering_target_with_no_model_holds_no_slot() {
+        let mut bus = ring();
+        assert_eq!(bus.read(word(0x200), at), Err(BusFault::new()));
+        let _ = bus.write(word(0x200), 1, at);
+    }
+
+    /// On a chip of no target, the quick read and write answer a bus fault, as the plain ones do.
+    #[test]
+    fn a_quick_access_to_a_chip_of_no_target_faults() {
+        let mut bus = Bus::<Nothing>::new(());
+        assert_eq!(bus.read_quick(word(0), at), Ok(Err(BusFault::new())));
+        assert_eq!(bus.write_quick(word(0), 1, at), Ok(Err(BusFault::new())));
     }
 
     /// Each way a leaf answers, on one target: its bytes, its callback's refusal, and an access past its window.
@@ -2788,6 +3629,27 @@ mod tests {
                 (1, false),
                 "{addr:#x} {width:?}"
             );
+        }
+    }
+
+    /// A wave's mark of a range of connections sets exactly its bits, one by one, for every range of the first 192
+    /// connections, three words, and the ranges that end at the last: each word's mask, the step from word to word,
+    /// and a range starting at a word's last bits (126, 127).
+    #[test]
+    fn a_mark_sets_exactly_its_range() {
+        const LAST: u16 = 1024;
+        const _: () = assert!(LAST as usize == super::MAX_CONNECTIONS);
+        let ranges = (0..=192_u16)
+            .flat_map(|first| (first..=192).map(move |past| (first, past)))
+            .chain((0..=LAST).map(|first| (first, LAST)));
+        for (first, past) in ranges {
+            let mut wave = [0; super::WORDS];
+            super::mark(&mut wave, (first, past));
+            let mut each = [0_u64; super::WORDS];
+            for k in usize::from(first)..usize::from(past) {
+                each[k / 64] |= 1 << (k % 64);
+            }
+            assert_eq!(wave, each, "{first}..{past}");
         }
     }
 }

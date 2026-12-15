@@ -1,8 +1,8 @@
 //! The boundaries of the stepping versions of the arena's blocks (specs/planned/exceptions/stepping-version.md), where a
 //! run that starts inside a block enters its version: a table keyed by the boundary's whole key, the pc and the ISA's
 //! word, whose slot holds the place of the boundary's check in the arena and the cycles of the block's charge still
-//! left there. Its room is reserved up front, one boundary per [`BYTES`] of arena; a version whose boundaries don't fit
-//! flushes the arena before it is placed, so the table never grows.
+//! left there. Its room is reserved up front, one boundary per [`BYTES`] of arena, more than the arena can hold: every
+//! boundary costs more arena than that, so the arena fills first and its flush empties the table, which never grows.
 
 use std::io;
 
@@ -13,7 +13,10 @@ use crate::cache::TranslationCache;
 
 /// The bytes of the arena the table has room for one boundary for: the gate's 20 benchmarks take 130 on the whole and
 /// 65.0 at the least (nettle-sha256), with each block at a 64-byte line, which this leaves a quarter of margin below
-/// (specs/planned/lean-code/spikes/block-alignment/ at 983c36404). A table that fills first flushes the arena with it.
+/// (specs/planned/lean-code/spikes/block-alignment/ at 983c36404). The fewest bytes a boundary takes are a `NOP`'s,
+/// whose version has no code but the boundary's check, 55 a boundary, measured on 48 of them in 2 639 bytes besides
+/// their block's 133 (connections feature 7's diff read): so the arena fills before the table, which needs no test of
+/// its own room.
 const BYTES: usize = 48;
 
 /// Where a run enters a stepping version at a boundary: the offset in the arena of the boundary's check, and the cycles
@@ -42,11 +45,6 @@ impl Boundaries {
             table,
             versions: Vec::with_capacity(bytes / ALIGN),
         })
-    }
-
-    /// Whether `count` boundaries fit after those it holds.
-    pub(crate) const fn fits(&self, count: usize) -> bool {
-        self.table.fits(count)
     }
 
     /// Keeps the boundaries of the stepping version `out` last wrote, placed at the offset `start` of the arena, but those

@@ -39,6 +39,7 @@
 //! ```
 
 use core::fmt::Debug;
+use core::hash::{Hash, Hasher};
 use core::ops::Not;
 
 use core::num::NonZeroU64;
@@ -111,22 +112,45 @@ pub struct Change<T> {
 ///
 /// A model holds one per signal it produces, in its state. The value it holds when an operation ends is the one the
 /// chip's connections deliver, at the operation's instant: a value set and set back within one operation is no
-/// change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// change. Two outputs are equal where their values are.
+#[derive(Clone, Copy, Debug)]
 pub struct Output<T> {
     value: T,
+    /// The sets since reset, wrapping: a callback that made none delivers nothing (bench-models.md, "Decisions").
+    sets: u32,
+}
+
+impl<T: PartialEq> PartialEq for Output<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T: Eq> Eq for Output<T> {}
+
+impl<T: Hash> Hash for Output<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.value.hash(state);
+    }
 }
 
 impl<T: Value> Output<T> {
     /// The output of `value`, the model's at reset.
     #[must_use]
     pub const fn new(value: T) -> Self {
-        Self { value }
+        Self { value, sets: 0 }
     }
 
     /// Sets the value, during one of the model's operations.
-    pub fn set(&mut self, value: T) {
+    pub const fn set(&mut self, value: T) {
         self.value = value;
+        self.sets = self.sets.wrapping_add(1);
+    }
+
+    /// The sets since reset, wrapping: the bus's, which delivers after a callback only where one came since the last
+    /// delivery.
+    pub(crate) const fn sets(&self) -> u32 {
+        self.sets
     }
 
     /// The value.
@@ -138,8 +162,8 @@ impl<T: Value> Output<T> {
 
 impl Output<Pulses> {
     /// Adds one pulse to the count, during one of the model's operations.
-    pub fn pulse(&mut self) {
-        self.value = self.value.after(1);
+    pub const fn pulse(&mut self) {
+        self.set(self.value.after(1));
     }
 }
 
@@ -154,13 +178,32 @@ impl Change<Pulses> {
 /// A consumer's input: its producer's value as the chip's connection delivered it, and the last change it took.
 ///
 /// A model holds one per signal it consumes, in its state; only the chip's connections change it, and an input that no
-/// connection reaches keeps the value it was made with. It knows its past back to its last change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// connection reaches keeps the value it was made with. It knows its past back to its last change. Two inputs are
+/// equal where their last changes and their values before it are.
+#[derive(Clone, Copy, Debug)]
 pub struct Input<T> {
     /// The last change.
     last: Change<T>,
     /// The value before every change at the last change's instant.
     earlier: T,
+    /// The producer's output's sets at the last delivery along the connection: where they are its sets now, no
+    /// operation set it since, and the bus delivers nothing after a callback.
+    seen: u32,
+}
+
+impl<T: PartialEq> PartialEq for Input<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.last == other.last && self.earlier == other.earlier
+    }
+}
+
+impl<T: Eq> Eq for Input<T> {}
+
+impl<T: Hash> Hash for Input<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.last.hash(state);
+        self.earlier.hash(state);
+    }
 }
 
 impl<T: Value> Input<T> {
@@ -174,6 +217,7 @@ impl<T: Value> Input<T> {
                 after: value,
             },
             earlier: value,
+            seen: 0,
         }
     }
 
@@ -198,6 +242,16 @@ impl<T: Value> Input<T> {
         } else {
             self.earlier
         }
+    }
+
+    /// The producer's output's sets at the last delivery.
+    pub(crate) const fn seen(&self) -> u32 {
+        self.seen
+    }
+
+    /// The delivery of the producer's output after its `sets`: the bus's, at each commit.
+    pub(crate) const fn saw(&mut self, sets: u32) {
+        self.seen = sets;
     }
 
     /// Takes `value` at `at` where it differs from the input's: whether it did. The bus's, through a connection
@@ -371,4 +425,101 @@ fn first_after(clock: Clock, t: Instant) -> CycleAt {
         || CycleAt::new(clock.edges_through(t).get().saturating_add(1)),
         |after| clock.first_at_or_after(Instant::from_ps(after)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Input, Level};
+    use crate::time::Instant;
+
+    /// Two outputs, and two inputs, are equal where their values are, and hash alike: the count of sets, and of the
+    /// sets an input saw, take no part.
+    #[test]
+    fn equal_values_are_equal_and_hash_alike_whatever_their_sets() {
+        use core::hash::{Hash, Hasher};
+        fn hash_of(value: &impl Hash) -> u64 {
+            let mut hasher = std::hash::DefaultHasher::new();
+            value.hash(&mut hasher);
+            hasher.finish()
+        }
+        let mut set = super::Output::new(Level::Low);
+        set.set(Level::Low);
+        let fresh = super::Output::new(Level::Low);
+        assert_eq!((set, hash_of(&set)), (fresh, hash_of(&fresh)));
+        let mut seen = Input::new(Level::Low);
+        seen.saw(3);
+        let new = Input::new(Level::Low);
+        assert_eq!((seen, hash_of(&seen)), (new, hash_of(&new)));
+    }
+
+    /// The hash of `value` by the standard hasher.
+    fn hash_of(value: &impl core::hash::Hash) -> u64 {
+        use core::hash::Hasher;
+        let mut hasher = std::hash::DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Outputs of other values are unequal and hash apart.
+    #[test]
+    fn outputs_of_other_values_are_unequal_and_hash_apart() {
+        let (low, high) = (
+            super::Output::new(Level::Low),
+            super::Output::new(Level::High),
+        );
+        assert_ne!(low, high);
+        assert_ne!(hash_of(&low), hash_of(&high));
+    }
+
+    /// Inputs whose last change or earlier value differs are unequal and hash apart: equality and hash are by the last
+    /// change and the earlier value of an input.
+    #[test]
+    fn inputs_of_other_changes_are_unequal_and_hash_apart() {
+        let ps = Instant::from_ps;
+        let new = Input::new(Level::Low);
+        let mut changed = Input::new(Level::Low);
+        assert!(changed.take(Level::High, ps(10)));
+        let mut back = changed;
+        assert!(back.take(Level::Low, ps(20)));
+        // The same last change, High at 20, after Low and after High: their earlier values differ.
+        let mut from_low = Input::new(Level::Low);
+        assert!(from_low.take(Level::High, ps(20)));
+        let mut from_high = Input::new(Level::High);
+        assert!(from_high.take(Level::Low, ps(20)));
+        assert!(from_high.take(Level::High, ps(20)));
+        let pairs = [
+            (new, changed),
+            (new, back),
+            (changed, back),
+            (from_low, from_high),
+        ];
+        assert!(
+            pairs
+                .iter()
+                .all(|(one, other)| one != other && hash_of(one) != hash_of(other))
+        );
+    }
+
+    /// A sample at an instant sees the value from before every change at it: after a change at 10, a change at 20
+    /// leaves the value before 20 the one of 10, and a second change at 20 keeps it.
+    #[test]
+    fn a_sample_at_an_instant_of_changes_sees_the_value_before_them() {
+        let ps = Instant::from_ps;
+        let mut input = Input::new(Level::Low);
+        assert!(input.take(Level::High, ps(10)));
+        assert_eq!(
+            (input.sample(ps(10)), input.sample(ps(11))),
+            (Level::Low, Level::High)
+        );
+        assert!(input.take(Level::Low, ps(20)));
+        assert_eq!(
+            (input.sample(ps(20)), input.sample(ps(21))),
+            (Level::High, Level::Low)
+        );
+        assert!(input.take(Level::High, ps(20)));
+        assert_eq!(
+            (input.sample(ps(20)), input.sample(ps(21))),
+            (Level::High, Level::High)
+        );
+    }
 }

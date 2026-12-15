@@ -144,6 +144,7 @@ impl Code {
 
     /// Whether `addresses` touch the translated range of any target translated from.
     fn stored(&self, addresses: &Addresses<u64>) -> bool {
+        // #[gamma::skip(range.exclusive_to_inclusive, reason = "the id one past the count is 0, whose range is empty or already listed, and a count of MAX_TARGETS, 512 translated targets, is past every chip")]
         self.translated[..self.count]
             .iter()
             .any(|&id| self.ranges[usize::from(id)].overlaps(addresses))
@@ -154,12 +155,16 @@ impl Code {
     /// nothing. On a chip with models and no connections, whose accesses don't empty the record ([`Bus::changed`]), the
     /// record may be an earlier operation's: at worst a change of the code that wasn't needed, at a fault.
     pub(crate) fn faulted<C: Chip>(&self, bus: &Bus<C>) -> bool {
+        // #[gamma::skip(logical.and_remove_left, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
+        // #[gamma::skip(logical.and_remove_right, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
+        // #[gamma::skip(logical.and_to_or, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
         !(C::CONNECTIONS.is_empty() && C::MODELS.is_empty()) && self.stored(bus.changed())
     }
 
     /// Whether the wake-ups of `bus`'s models stored into translated code, by the record [`Bus::wake`] left. Only for a
     /// chip with models; on every other, nothing wakes.
     pub(crate) fn woke<C: Chip>(&self, bus: &Bus<C>) -> bool {
+        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is; on a chip with no model, the record is empty")]
         !C::MODELS.is_empty() && self.stored(bus.changed())
     }
 
@@ -239,14 +244,21 @@ fn flags<C: Chip>(
     let (touched, ended) = match answer {
         Ok(Some(change)) => (
             code.touched(change, addr, bus),
+            // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+            // #[gamma::skip(logical.and_remove_right, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+            // #[gamma::skip(logical.and_to_or, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
             Bus::<C>::ENDS_RUNS && change.ends_run(),
         ),
         Ok(None) => (false, false),
+        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+        // #[gamma::skip(logical.and_remove_right, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+        // #[gamma::skip(logical.and_to_or, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
         Err(()) => (code.faulted(bus), Bus::<C>::ENDS_RUNS && bus.take_end()),
     };
     if touched {
         code.changed();
     }
+    // #[gamma::skip(arith.mul_to_div, reason = "CHANGED is 1: a flag times 1 is the flag divided by 1")]
     (u8::from(touched) * CHANGED) | (u8::from(ended) * ENDED)
 }
 

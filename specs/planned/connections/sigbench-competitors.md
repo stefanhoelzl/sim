@@ -82,7 +82,7 @@ offsets.
 - **The kernels** are written by a fresh agent from the report's patterns and kernels, as membench's were; this
   feature's author integrates them. A kernel makes only word accesses to a register, prints its checksum lines by
   [the printing rule](#what-a-kernel-prints), never a count of polls, and checks itself.
-- **The lists:** `build.SIGBENCH` stays out of `common.BENCHMARKS` until feature 7, which builds sim's models; its ELFs
+- **The lists:** `build.SIGBENCH` joins `common.BENCHMARKS` in feature 7, which builds sim's models; its ELFs
   build for every target, Unicorn's included, as `irqbench`'s, and never run there.
 
 ## The time base
@@ -135,6 +135,8 @@ them. Each block holds only what the five kernels use.
 - `CTRL`: bit 0 `EN`; bits 2:1 `CKSEL`, the source (0 the bench clock, 1 32.768 kHz, 2 48 MHz, 3 the clock block's bus
   clock); bit 3 `TRGEN`, start at the previous timer's update instead of at `EN`; bits 5:4 `CAPSEL` (0 none, 1 each
   match, 2 each edge of the previous timer's output).
+- `EN` falling stops the timer, `CNT` holding the count of the source it ran on, also where the same write changes
+  `CKSEL` (the human's rule, 2026-12-15, [bench-models.md](bench-models.md#decisions)).
 - The count rises by one every `PSC`+1 source ticks from the start; at `ARR`+1 an update: `CNT` back to 0, `UIF` set.
   An `ARR` write while `EN` is set takes effect at the next update; while clear, at once. `EGR` bit 0 forces an update
   now without `UIF`, and triggers nothing. `CNT` is read-only.
@@ -220,6 +222,7 @@ the setup of the row above where they say so. `CTRL` values: 1 `EN` on the bench
 | the falling half | `@0 W ADC.CTRL 1`, `@5122420 W ADC.START 1`, `@5126141 R ADC.DR` | 1984 (τ 32 × 160 000 + 2 420: 1 600 000 + floor(−50 000 × 2 420 / 160 000) = 1 599 243 µV) |
 | `SWF` again | `@0 W TIM3.ARR 99`, `@0 W TIM3.CTRL 1`, `@0 W CLK.SRC 1`, `@150 W CLK.SRC 0`, `@200 R CLK.SR` | `0x101` (switches at 100 and 200) |
 | a bus timer's update under `SWF` | `@0 W TIM0.ARR 29`, `@0 W TIM0.CTRL 7`, `@0 W TIM3.ARR 49`, `@0 W TIM3.CTRL 1`, `@0 W CLK.DIV 0`, `@100 R CLK.SR` | `0x101` (the switch at 50, `TIM0`'s update at 100) |
+| a stop on another source | `@0 W TIM0.CTRL 5`, `@100 W TIM0.CTRL 0`, `@200 R TIM0.CNT`, `@300 W TIM0.CTRL 3`, `@14649 W TIM0.CTRL 0`, `@20000 R TIM0.CNT` | 30, 3 (the counts of 48 MHz to 100 and of 32.768 kHz to 14 649) |
 | no trigger at a forced update | `@0 W TIM1.CTRL 9`, `@0 W TIM0.CTRL 1`, `@50 W TIM0.EGR 1`, `@60 R TIM1.CNT` | 0 (no trigger) |
 | the removed blocks | `@0 R` and `@0 W` offsets in +0x4000, +0x5000, and +0x7000 | each a bus error (`SP_UNMAPPED`) |
 
@@ -246,10 +249,9 @@ at an instant the firmware picks is checked, never printed.
 identical to `shift=0`'s for every ELF.
 
 ## K6 on the competitors
-Sim changes the core's clock with the clock block; a competitor can't. On a competitor the clock block changes only its
-timers' rates. K6's lines are counts at the clock block's and the timers' events, which don't depend on the core's
-clock, so every platform prints the same lines; in sim, the core's clock change adds the cost the kernel exists to
-measure, and the core does fewer instructions per event at 48 MHz than at 160 MHz.
+On every platform the clock block changes only its timers' rates: in sim too, the core runs at 160 MHz in every kernel
+(bench-models.md, Decisions 3 and 6). K6's lines are counts at the clock block's and the timers' events, which don't
+depend on the core's clock, so every platform prints the same lines.
 
 ## Tool tests
 - `test_sig_peripherals.c`, as `test_bench_peripherals.c`, compiled with the host's `cc` and run by

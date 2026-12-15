@@ -838,10 +838,11 @@ fn a_stop_past_stale_flags_is_exact_past_the_flush_of_a_full_arena() {
 }
 
 #[test]
-fn boundaries_that_fill_their_room_flush_the_arena() {
+fn versions_of_nops_fill_the_arena_before_their_boundaries_room() {
     // The code region full of NOPs, which take no code, 50 cycles each: 682 blocks of 48 and 1 of 32 with B .. A stop
-    // after the first NOP of each block compiles its version, of a boundary per instruction: 32 768 boundaries, where
-    // an arena of 1 MiB has room for 21 845.
+    // after the first NOP of each block compiles its version, of a boundary per instruction: 32 768 boundaries, the
+    // fewest bytes a boundary can take, about 58 with its block's share, so the arena of 1 MiB fills, one flush, before
+    // its table's room of 21 845 would (boundaries.rs, `BYTES`).
     let mut program = [NOP].repeat(0x7FFF);
     program.push(B_SELF);
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");

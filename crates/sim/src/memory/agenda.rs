@@ -56,6 +56,8 @@ impl Slots<'_> {
         let nodes = &mut agenda.nodes;
         let mut node = nodes.len() / 2 + model;
         put(nodes, node, at);
+        // #[gamma::skip(relational.gt_to_ge, reason = "node 0, which no walk reads")]
+        // #[gamma::skip(literal.int_decrement, reason = "node 0, which no walk reads")]
         while node > 1 {
             let left = node & !1;
             let pair = nodes
@@ -117,6 +119,7 @@ impl Agenda {
     /// The first model in the list whose slot is `at`, by a walk from the root: the left child where it holds `at`.
     pub(super) fn first_at(&self, at: Instant) -> Option<usize> {
         let width = self.nodes.len() / 2;
+        // #[gamma::skip(literal.int_decrement, reason = "node 0, which no walk reads: the descent from it goes to node 1")]
         let mut node = 1;
         while node < width {
             let left = 2 * node;
@@ -146,6 +149,19 @@ mod tests {
     )]
     const fn ps(ps: u64) -> Option<Instant> {
         Some(Instant::from_ps(ps))
+    }
+
+    /// Setting the end of the run clears the end an operation reported; two agendas are equal where their slots are.
+    #[test]
+    fn the_end_clears_the_reported_end_and_slots_compare() {
+        let mut agenda = Agenda::new(2);
+        agenda.ended = true;
+        agenda.end_at(Instant::from_ps(100));
+        assert!(!agenda.ended);
+        let other = agenda.clone();
+        assert!(agenda.slots_eq(&other));
+        agenda.slots().set(1, ps(50));
+        assert!(!agenda.slots_eq(&other));
     }
 
     /// The head is the earliest slot through every set, earlier and later, of each of 5 models, and the first model at

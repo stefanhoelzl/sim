@@ -1,4 +1,4 @@
-//! The bench machine (specs/planned/memory-access/bench-peripherals.md): its description of 53 windows, each target
+//! The bench machine (specs/planned/memory-access/bench-peripherals.md): its description of 59 windows, each target
 //! through the chip's path, and the bench peripherals reached by translated code through feature 4's helper, which
 //! doesn't end the block.
 
@@ -36,8 +36,8 @@ const UP: u32 = BENCH + 0x2010;
 const DATA: u32 = BENCH + 0x1010;
 
 /// Sorted and apart, checked at compile time, of the bench machine: the CPU-only machine's two windows
-/// first, the U585's dummy windows, and the five blocks last, sorted by base, apart, each base and size even; only the
-/// memories executable.
+/// first, the U585's dummy windows, membench's five blocks, and sigbench's six last, sorted by base, apart, each base
+/// and size even; only the memories executable.
 #[test]
 fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     let description = BenchMachine::TARGETS;
@@ -46,8 +46,12 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
         .map(|t| (t.base, t.shape.size()))
         .collect();
     assert_eq!(windows[..2], [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
-    let blocks = BLOCKS.map(|base| (base, 0x1000));
-    assert_eq!(windows[windows.len() - 5..], blocks);
+    let blocks: Vec<(u32, u32)> = BLOCKS
+        .iter()
+        .chain(&SIG_BLOCKS)
+        .map(|&base| (base, 0x1000))
+        .collect();
+    assert_eq!(windows[windows.len() - 11..], blocks);
     for pair in windows.windows(2) {
         let ((base, size), (next, _)) = (pair[0], pair[1]);
         assert!(u64::from(base) + u64::from(size) <= u64::from(next));
@@ -164,6 +168,17 @@ fn the_bench_peripherals_answer_the_path() {
     assert_ne!(soc, chip());
 }
 
+/// sigbench's six blocks' bases (sigbench-competitors.md, "Behavior the models share"): four timers, the converter,
+/// and the clock block.
+const SIG_BLOCKS: [u32; 6] = [
+    0x4041_0000,
+    0x4041_1000,
+    0x4041_2000,
+    0x4041_3000,
+    0x4041_6000,
+    0x4041_8000,
+];
+
 /// The five bench blocks' bases (bench-board.md).
 const BLOCKS: [u32; 5] = [
     BENCH + 0x1000,
@@ -181,7 +196,11 @@ fn each_dummy_window_refuses_and_the_blocks_answer_with_one_count() {
     let mut soc = chip();
     let dummies: Vec<(u32, u32)> = BenchMachine::TARGETS
         .iter()
-        .filter(|t| soc.fetch(t.base, Width::W16).is_err() && !BLOCKS.contains(&t.base))
+        .filter(|t| {
+            soc.fetch(t.base, Width::W16).is_err()
+                && !BLOCKS.contains(&t.base)
+                && !SIG_BLOCKS.contains(&t.base)
+        })
         .map(|t| (t.base, t.shape.size()))
         .collect();
     assert_eq!(dummies.len(), 46);

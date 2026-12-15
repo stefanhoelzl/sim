@@ -19,5 +19,7 @@ pub mod cpu_only;
 mod machine;
 pub mod memory;
 mod peripherals;
+mod sig;
 
 pub use machine::BenchMachine;
+pub use sig::SigEvents;

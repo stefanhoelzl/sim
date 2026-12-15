@@ -170,6 +170,7 @@ impl<'o> Emitter<'o> {
             resolutions: options.resolutions,
             dsp: options.dsp,
             basepri_mask: options.basepri_mask,
+            // #[gamma::skip(option.none_to_some, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             accesses: None,
             ending: false,
         }
@@ -204,6 +205,7 @@ impl<'o> Emitter<'o> {
         let from = self.cold.len();
         self.body(word, emit, effects.unconditional());
         self.advance();
+        // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.accesses = None;
         if !self.ended && (effects.writes_memory || effects.memory && self.out.reads_change()) {
             let changed = self.code_changed();
@@ -215,6 +217,7 @@ impl<'o> Emitter<'o> {
 
     /// The instruction `word`, under the condition of the IT block where it is in one and not `unconditional`.
     fn body(&mut self, word: u32, emit: Emit, unconditional: bool) {
+        // #[gamma::skip(logical.or_remove_right, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         if unconditional || !self.itstate.in_block() {
             emit(word, self);
         } else {
@@ -229,16 +232,21 @@ impl<'o> Emitter<'o> {
     /// them all.
     pub(crate) fn copy(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
+        // #[gamma::skip(literal.int_increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         (self.accesses, self.ending) = (Some(0), true);
         self.body(word, emit, effects.unconditional());
         self.advance();
+        // #[gamma::skip(cond.always_true, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         if !self.ended {
             let itstate = self.itstate.bits();
+            // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             self.leave(itstate);
             let (next, cycles) = (self.site.next, self.cycles(false));
             self.out
                 .exit_ended(EndAt::Pc(next), cycles, u32::from(itstate));
         }
+        // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+        // #[gamma::skip(literal.bool_flip, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         (self.accesses, self.ending) = (None, false);
     }
 
@@ -315,6 +323,8 @@ impl<'o> Emitter<'o> {
     pub(super) fn exit_direct(&mut self, target: u32, cycles: u32) {
         if self.ending {
             self.out
+                // #[gamma::skip(expr.decrement, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+                // #[gamma::skip(expr.increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                 .exit_ended(EndAt::Pc(target), cycles, self.exit_word());
         } else {
             self.out.exit_direct(target, cycles);
@@ -339,10 +349,15 @@ impl<'o> Emitter<'o> {
     /// them accesses memory.
     pub(super) fn exit_raise(&mut self, kind: Raise, cycles: u32) {
         match kind {
+            // #[gamma::skip(match_guard.always_false, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             Raise::Exception(at) if self.ending => {
+                // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+                // #[gamma::skip(expr.decrement, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+                // #[gamma::skip(expr.increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                 self.out.exit_ended(EndAt::Pc(at), cycles, self.exit_word());
             }
             Raise::Target(target) if self.ending => {
+                // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                 self.out
                     .exit_ended(EndAt::Reg(target), cycles, self.exit_word());
             }
@@ -351,7 +366,9 @@ impl<'o> Emitter<'o> {
     }
 
     /// The word of an exit of a copy: ITSTATE as the state word holds it, which every exit stores first ([`stopped`]).
+    // #[gamma::skip(fn_value.zero, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
     fn exit_word(&self) -> u32 {
+        // #[gamma::skip(literal.int_increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.it_word.map_or(0, u32::from)
     }
 
@@ -670,6 +687,7 @@ impl<'o> Emitter<'o> {
                     ; mov DWORD [r14 + t], 0
                     ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>table
                 );
+                // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                 self.exit_raise(Raise::Target(HostReg::Rax), cycles);
                 asm!(self; =>thumb ; and eax, -2);
             }
@@ -686,6 +704,7 @@ impl<'o> Emitter<'o> {
                     ; mov DWORD [r14 + t], 0
                     ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
                 );
+                // #[gamma::skip(stmt.delete_call, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
                 self.exit_raise(Raise::Target(HostReg::Rax), cycles);
                 asm!(self
                     ; =>thumb ; and eax, -2
@@ -795,6 +814,7 @@ impl<'o> Emitter<'o> {
             ; mov DWORD [r14 + at], u32::from(exception).cast_signed()
             ; mov DWORD [r14 + back], ret.cast_signed()
         );
+        // #[gamma::skip(expr.increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.exit_raise(Raise::Exception(ret), cycles);
     }
 

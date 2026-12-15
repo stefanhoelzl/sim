@@ -53,7 +53,11 @@ CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, wi
 
 
 def simulators_of(benchmark):
-    """The simulators that run BENCHMARK: all but Unicorn for irqbench's, since it has no exception model (irqbench.md)."""
+    """The simulators that run BENCHMARK: all but Unicorn for irqbench's, since it has no exception model (irqbench.md);
+    sim, QEMU -icount, and Renode for sigbench's, since plain QEMU and Unicorn have no instant for its bench blocks
+    (sigbench-competitors.md, "The time base")."""
+    if benchmark in build.SIGBENCH:
+        return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
     return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in build.IRQBENCH)]
 
 

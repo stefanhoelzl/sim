@@ -136,4 +136,18 @@ mod tests {
         assert_eq!(copies.get(key), None);
         assert!(!copies.fits((1 << 20) / super::ALIGN + 1));
     }
+
+    /// A clear forgets both the table and the entries: the whole room fits again, and a copy placed after the clear
+    /// is not reached by a key from before it, whose stale slot would name the new copy's entries.
+    #[test]
+    fn a_clear_forgets_the_table_and_the_entries() {
+        let mut copies = Copies::with_capacity(1 << 20).expect("the table maps");
+        let (old, new) = ((0x0800_0100, 0x100, 12, 40), (0x0800_0200, 0x100, 12, 40));
+        let _ = copies.insert(old, [64, 96].into_iter());
+        copies.clear();
+        assert!(copies.fits((1 << 20) / super::ALIGN));
+        assert_eq!(copies.insert(new, [128, 160].into_iter()), [128, 160]);
+        assert_eq!(copies.get(old), None);
+        assert_eq!(copies.get(new), Some(&[128, 160][..]));
+    }
 }

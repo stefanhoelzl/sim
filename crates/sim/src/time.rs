@@ -319,6 +319,8 @@ impl Clock {
     pub fn edge(self, n: CycleAt) -> Option<Instant> {
         // anchor + n × whole + ceil((offset + n × rem) / den); at denominator 1, offset and rem are 0.
         let whole = n.0.checked_mul(self.whole)?;
+        // #[gamma::skip(cond.always_false, reason = "the fast path at denominator 1, whose general path gives the same")]
+        // #[gamma::skip(literal.int_decrement, reason = "the fast path at denominator 1, whose general path gives the same")]
         let ps = if self.den == 1 {
             whole
         } else {
@@ -345,8 +347,11 @@ impl Clock {
         // An instant rounded up is at or before a whole `t` exactly where the edge's exact value is: the edges `n` from
         // 1 with `offset + n × num` at or below `(t - anchor) × den`, one division by the numerator.
         let Some(after) = t.0.checked_sub(self.anchor.0) else {
+            // #[gamma::skip(return_value.default, reason = "CycleCount::ZERO is the default")]
             return CycleCount::ZERO;
         };
+        // #[gamma::skip(cond.always_false, reason = "the fast path at denominator 1, whose general path gives the same")]
+        // #[gamma::skip(literal.int_decrement, reason = "the fast path at denominator 1, whose general path gives the same")]
         if self.den == 1 {
             return CycleCount(after / self.whole);
         }
@@ -430,6 +435,7 @@ impl Clock {
     /// value, at an offset of 0, and a period saturated at `2^64 - 1/2` ps; [`Clock::PAST`] where edge 0 has no instant.
     fn saturated(anchor: Instant, offset: u64) -> Self {
         match anchor.0.checked_add(u64::from(offset != 0)) {
+            // #[gamma::skip(literal.int_increment, reason = "the saturated period's constants, which no edge reads")]
             Some(edge) => Self::of(Instant(edge), 0, (u64::MAX, 1), 2),
             None => Self::PAST,
         }
@@ -487,6 +493,7 @@ const fn gcd(mut a: u64, mut b: u64) -> u64 {
 fn wide_quotient(y: u128, den: u64) -> u64 {
     y.checked_div(u128::from(den))
         .and_then(|q| u64::try_from(q).ok())
+        // #[gamma::skip(expr.decrement, reason = "the saturated period's constants, which no edge reads")]
         .unwrap_or(u64::MAX)
 }
 
@@ -506,4 +513,55 @@ fn mul_high(a: u64, b: u64) -> u64 {
 fn wide_div_rem(y: u128, den: u64) -> (u128, u64) {
     let den = u128::from(den);
     (y / den, (y % den) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroU64;
+
+    use super::{Clock, CycleAt, Freq, Instant};
+
+    /// The instant of edge `n` of a clock of `hz` anchored at 0, exactly: `ceil(n × 10^12 / hz)` ps.
+    fn exact(hz: u64, n: u64) -> Option<Instant> {
+        let ps = (u128::from(n) * 1_000_000_000_000).div_ceil(u128::from(hz));
+        u64::try_from(ps).ok().map(Instant::from_ps)
+    }
+
+    /// A clock of 700 GHz, a period of 10/7 ps: at an edge number whose product with the period's 3/7 passes 2^64, the
+    /// edge and the renumbering take the 128-bit paths and are exact.
+    #[test]
+    fn an_edge_and_a_renumbering_past_2_to_the_64_are_exact() {
+        let hz = 700_000_000_000;
+        let clock = Clock::new(Freq::from_hz(hz).expect("700 GHz"), Instant::from_ps(0));
+        for n in [
+            6_000_000_000_000_000_000,
+            7_000_000_000_000_000_001,
+            9_999_999_999_999_999_999,
+        ] {
+            assert_eq!(clock.edge(CycleAt::new(n)), exact(hz, n), "{n}");
+            let renumbered = clock.renumbered(CycleAt::new(n));
+            for m in 1..8 {
+                assert_eq!(
+                    renumbered.edge(CycleAt::new(m)),
+                    exact(hz, n + m),
+                    "{n} {m}"
+                );
+            }
+        }
+    }
+
+    /// A clock of 320 GHz, a period of 25/8 ps, renumbered from edge 6 (6/8 ps past a whole picosecond) and divided by
+    /// 8: its offset and period reduce by 2, and its edges are every 8th from edge 6, exactly.
+    #[test]
+    fn a_divided_clock_with_a_reduced_offset_keeps_its_edges() {
+        let hz = 320_000_000_000;
+        let clock = Clock::new(Freq::from_hz(hz).expect("320 GHz"), Instant::from_ps(0));
+        let eight = NonZeroU64::new(8).expect("8 is not 0");
+        let divided = clock
+            .renumbered(CycleAt::new(6))
+            .divided(eight, CycleAt::ZERO);
+        for m in [0, 1, 2, 3, 1_000] {
+            assert_eq!(divided.edge(CycleAt::new(m)), exact(hz, 6 + 8 * m), "{m}");
+        }
+    }
 }

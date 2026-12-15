@@ -11,10 +11,11 @@
 //! 5b's on 2026-12-03, whose windows are membench-system's to the cycle; those of membench-registers from feature 6b's
 //! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
 //! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
-//! 2026-12-14, a baseline as membench's were.
+//! 2026-12-14, a baseline as membench's were; sigbench's (specs/planned/connections/bench-models.md) from connections
+//! feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 59] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 65] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -86,6 +87,12 @@ pub(crate) const STORED: [(&str, [u64; 3]); 59] = [
     ("membench-system-packets", [34_569, 4_011_041, 4_109_945]),
     ("membench-system-queue", [27_615, 4_001_657, 4_076_241]),
     ("membench-system-stream", [13_640, 3_999_939, 4_121_986]),
+    ("sigbench-periodic", [6_284, 2_886_654, 2_887_436]),
+    ("sigbench-deadline", [6_410, 4_033_504, 4_034_280]),
+    ("sigbench-sampling", [49_129, 3_143_268, 3_144_051]),
+    ("sigbench-chain", [7_133, 4_025_951, 4_026_730]),
+    ("sigbench-clocks", [6_212, 3_366_499, 3_367_268]),
+    ("sigbench", [50_447, 627_221_774, 627_225_608]),
 ];
 
 /// The stored cycles of the benchmark `name` at its start trigger, its stop trigger, and its end.

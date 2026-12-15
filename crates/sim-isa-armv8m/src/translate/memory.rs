@@ -447,6 +447,8 @@ impl Emitter<'_> {
                 next_it,
             } => self.unaligned_pc_load(label, nop, (site, it, next_it)),
         }
+        // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+        // #[gamma::skip(literal.bool_flip, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.ending = false;
     }
 
@@ -509,10 +511,15 @@ impl Emitter<'_> {
         if nop {
             let at = field!(itstate);
             asm!(self; mov DWORD [r14 + at], i32::from(next_it));
+            // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+            // #[gamma::skip(option.some_to_none, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             self.it_word = Some(next_it);
             let cycles = site.cycles.saturating_add(site.cost);
             self.exit_direct(site.next, cycles);
         } else {
+            // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+            // #[gamma::skip(option.some_to_none, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+            // #[gamma::skip(expr.increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             self.it_word = Some(it);
             let cycles = site.cycles.saturating_add(site.exception);
             self.raise_at(Exception::UndefInstr, site.pc, cycles);

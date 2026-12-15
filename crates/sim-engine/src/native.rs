@@ -41,7 +41,7 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, Transfer};
+use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, Transfer};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
@@ -139,6 +139,9 @@ pub(crate) struct Context {
     /// What a run leaves where an access ended it inside a block ([`sim::Resume`]): after the table, which keeps its
     /// offset, since only a cold path reaches it.
     pub(crate) resume: sim::Resume,
+    /// The sum of the budget and the access word of the load in [`read`], which [`read_general`] reads in their place,
+    /// so that the helper keeps neither live through the route. After the table, since only Rust reaches it.
+    pub(crate) before: u64,
 }
 
 impl Context {
@@ -228,11 +231,18 @@ impl CodeStack {
                 access: AccessKind::Read,
             });
             (&raw mut (*context).word).write(0);
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
+            // #[gamma::skip(literal.bool_flip, reason = "the context's field is written before any read of it")]
             (&raw mut (*context).ended).write(false);
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
+            // #[gamma::skip(literal.int_increment, reason = "the context's field is written before any read of it")]
+            (&raw mut (*context).before).write(0);
+            // #[gamma::skip(stmt.delete_call, reason = "the context's field is written before any read of it")]
             (&raw mut (*context).resume).write(sim::Resume::default());
             // A `let`, so that the block ends in a statement both semicolon lints accept.
             (&raw mut (*context).exit).write(0);
             (&raw mut (*context).code_write).write(core::ptr::null_mut());
+            // #[gamma::skip(literal.int_increment, reason = "the context's field is written before any read of it")]
             let () = (&raw mut (*context).code_run).write(0);
         }
         stack.context_mut().empty_table(miss);
@@ -589,6 +599,7 @@ fn split_write<C: Chip>(
     let mut changed = 0;
     let write = |t, bits| code::write((&mut *code, &mut *bus), (t, bits), || at, &mut changed);
     let done = transfers.write(value, write).map(|()| 0);
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     ended(context, done, (Direction::Write, then, address), changed)
 }
 
@@ -697,16 +708,78 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     word: u64,
     other: u32,
     budget: i64,
+    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_general and read_unaligned, which ignore it")]
 ) -> u64 {
     let form = Form::<FORM>::FORM;
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
+    // paths: one value live through the route, so that their tail call keeps the helper frameless
+    // (spikes/general-tail-call.md).
+    let before = budget.cast_unsigned().wrapping_add(word);
+    context.before = before;
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
         // invariant-not-enforced: rare-from-scratch (route.md): up to here the load made no transfer and changed
-        // nothing, so `read_unaligned` redoes it from the same arguments and makes it once.
+        // nothing, so `read_general` redoes it from the same address and `before`, and makes it once.
+        // SAFETY: the caller's contract, which is `read_general`'s.
+        // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
+        // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
+        return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
+    };
+    let shared = &*context;
+    let quick = space
+        .bus
+        .read_quick(transfer, move || instant(shared, 0, before));
+    match quick {
+        Ok(Ok((value, None))) => u64::from(value),
+        Ok(Ok((value, Some(change)))) => read_changed(context, space, (change, transfer), value),
+        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
+        // takes them anew from `entry`.
+        // SAFETY: the caller's contract, which is `refused`'s.
+        Ok(Err(BusFault { .. })) => unsafe {
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+            refused::<I, C, FORM>(entry, address, word, other, budget)
+        },
+        // invariant-not-enforced: rare-from-scratch (route.md): `read_quick` made no transfer and changed nothing at a
+        // watched or wired target, so `read_general` redoes the load from the same address and `before`, and makes it
+        // once.
+        // SAFETY: the caller's contract, which is `read_general`'s.
+        // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
+        // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
+        // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+        // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
+        Err(General { .. }) => unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) },
+    }
+}
+
+/// The load of [`read`] off its quick path, from the start: one transfer to a target with a model or a connection, or
+/// that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the load's path,
+/// with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the instant from
+/// the context's `before`, which `read` stored, since the word and the budget live in no register past `read`'s route
+/// (spikes/general-tail-call.md).
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    _: u64,
+    other: u32,
+    _: i64,
+    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_unaligned and refused, which ignore it")]
+) -> u64 {
+    let form = Form::<FORM>::FORM;
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (word, budget) = (context.before, 0);
+    let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
+        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump.
         // SAFETY: the caller's contract, which is `read_unaligned`'s.
         return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
     };
-    // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
     let shared = &*context;
     match space
         .bus
@@ -714,10 +787,12 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
-        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
+        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the call, which
         // takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
     }
@@ -735,10 +810,12 @@ fn read_changed<C: Chip>(
     (change, transfer): (Change, Transfer),
     value: u32,
 ) -> u64 {
+    // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
     let ends = Bus::<C>::ENDS_RUNS && change.ends_run();
     if code.touched(change, transfer.addr(), bus) {
         code.changed();
         // An access that also ended the run leaves by the end: the next run's key check flushes the code.
+        // #[gamma::skip(cond.always_true, reason = "an access that also ends the run leaves by the end, so its exit's patch is never taken")]
         if !ends {
             patch_exit(context);
         }
@@ -775,6 +852,7 @@ const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
 #[cold]
 #[inline(never)]
 fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
+    // #[gamma::skip(cond.always_true, reason = "a code change that wasn't needed: only the flush count differs")]
     if code.faulted(bus) {
         code.changed();
         patch_exit(context);
@@ -828,7 +906,53 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     let form = Form::<FORM>::FORM;
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
         // invariant-not-enforced: rare-from-scratch (route.md): up to here the store made no transfer and changed
-        // nothing, so `write_cold` redoes it from the same arguments and makes it once.
+        // nothing, so `write_general` redoes it from the same arguments and makes it once.
+        // SAFETY: the caller's contract, which is `write_general`'s.
+        // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+        return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
+    };
+    // SAFETY: the caller's contract, which is `entered`'s.
+    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let shared = &*context;
+    let at = move || edge((shared.end, &shared.clock), budget, word);
+    let answer = match space.bus.write_quick(transfer, value, at) {
+        Ok(answer) => answer,
+        // invariant-not-enforced: rare-from-scratch (route.md): `write_quick` made no transfer and changed nothing at a
+        // watched or wired target, so `write_general` redoes the store from the same arguments and makes it once.
+        Err(General { .. }) => {
+            // SAFETY: the caller's contract, which is `write_general`'s.
+            // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+            return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
+        }
+    };
+    // SAFETY: the caller's contract, which is `wrote`'s.
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+    unsafe {
+        wrote::<I, C, FORM>(
+            (entry, address, word, value, budget),
+            &space,
+            transfer,
+            answer,
+        )
+    }
+}
+
+/// The store of [`write`] off its quick path, from the start: one transfer to a target with a model or a connection, or
+/// that consumes one, by the bus's general path; any other alignment by [`write_cold`]; as [`read_general`]'s.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    value: u32,
+    budget: i64,
+) -> u64 {
+    let form = Form::<FORM>::FORM;
+    let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
         // SAFETY: the caller's contract, which is `write_cold`'s.
         return unsafe { write_cold::<I, C, FORM>(entry, address, word, value, budget) };
     };
@@ -836,10 +960,39 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let shared = &*context;
     let at = move || edge((shared.end, &shared.clock), budget, word);
-    match space.bus.write(transfer, value, at) {
+    let answer = space.bus.write(transfer, value, at);
+    // SAFETY: the caller's contract, which is `wrote`'s.
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+    unsafe {
+        wrote::<I, C, FORM>(
+            // #[gamma::skip(expr.increment, reason = "wiped_ended ignores every argument but entry, and bit 0 of its answer is not read")]
+            // #[gamma::skip(expr.decrement, reason = "wiped_ended ignores every argument but entry, and bit 0 of its answer is not read")]
+            (entry, address, word, value, budget),
+            &space,
+            transfer,
+            answer,
+        )
+    }
+}
+
+/// The end of [`write`] and [`write_general`] whose bus, in `space`, answered `answer` to `transfer`, with the helper's
+/// arguments.
+///
+/// # Safety
+/// As [`entered`]'s.
+#[inline]
+unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
+    (entry, address, word, value, budget): (*mut Context, u32, u64, u32, i64),
+    space: &Space<'_, C>,
+    transfer: Transfer,
+    answer: Result<Option<Change>, BusFault>,
+) -> u64 {
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+    match answer {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
             // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
             // takes them anew from `entry`.
+            // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
             if Bus::<C>::ENDS_RUNS && change.ends_run() {
                 // SAFETY: the caller's contract, which is `wiped_ended`'s.
                 return unsafe { wiped_ended::<I, C>(entry, address, word, value, budget) };
@@ -847,11 +1000,14 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
             // SAFETY: the caller's contract, which is `wiped`'s.
             unsafe { wiped::<I, C>(entry, address, word, value, budget) }
         }
+        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
         Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,
         Ok(_) => 0,
         // invariant-not-enforced: space-is-the-core (bus.md): as above.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
             refused::<I, C, FORM>(entry, address, word, value, budget)
         },
     }
@@ -876,6 +1032,7 @@ unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     (Faults::<C>::REACTED)(context, space);
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     faulted::<FORM>(context, FaultKind::Bus, address)
 }
 
@@ -920,6 +1077,7 @@ unsafe extern "C" fn wiped_ended<I: Translate, C: Chip>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (_, space) = unsafe { entered::<I, C>(entry) };
     space.code.changed();
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     core::hint::black_box(SLOW_ENDED)
 }
 
@@ -1257,7 +1415,7 @@ mod tests {
     fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
         assert_eq!((table, table % 16), (256, 0));
-        assert_eq!(size_of::<Context>(), 65_872);
+        assert_eq!(size_of::<Context>(), 65_824);
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

@@ -295,6 +295,7 @@ impl<C: CortexMChip> CortexM<C> {
                 return now;
             }
             let clock = (C::CLOCK)(self.core.bus().state()).value();
+            // #[gamma::skip(cond.always_true, reason = "the switch to the same clock changes nothing")]
             if clock != self.clock {
                 self.switch(clock);
             }

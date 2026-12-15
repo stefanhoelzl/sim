@@ -202,6 +202,15 @@ from it, built in feature 7:
   checks it on the access's path in a release build ([views.md](../memory-access/views.md): a panic there costs every
   access a frame); a debug build checks a callback's and a reaction's in the leaf and the delivery, after the
   operation. Tests: the toy chips keep it; a callback that sets its slot at its own instant panics in a debug build.
+- **`stage-stays`** (feature 7, the human's decision of 2026-12-15): nothing runs on the code stack between a run's
+  exit at an access that ended it inside a block and the cold copy's entry after that access, so the stage open at the
+  access stays in the code stack's words below the context's base, and the copy reads it there. Why it holds: the exit
+  stub switches rsp to the host stack before any push; `Engine::resume` and the copy's compile run on the host stack;
+  the entry stub pushes on the host stack before `mov rsp, rdi`; and the stage lies in the red zone below the base,
+  which no signal handler of the process writes. No type carries it. Exit: a stage word changed between the exit and
+  the entry, a wrong register of an `LDM` after a resume. Sites: a comment `// invariant-not-enforced: stage-stays`
+  at the block's end path and at the copy's entry (`sim` exec/block.rs). Tests: sim-engine's general.rs, an `LDM`
+  whose first load ends the run, equal to the same `LDM` on a plain device.
 - **`wake-moves-on`:** a wake-up at `w` sets its own slot after `w`, or empties it. No type carries it. Exit: a debug
   assertion in `Bus::wake`, cold, after each wake-up; in a release build, `Core::wake` wakes the model at `w` again, a
   hang at one instant, the same on every run, which the test's watchdog finds. Tests: the toy chips, in debug builds.

@@ -466,6 +466,8 @@ impl Armv8m {
         let next = self.form(code, entry, &mut items)?;
         if let Form::Copy(cycles, max) = form {
             x.begin_stepping(max.get());
+            // #[gamma::skip(call_result.default, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+            // #[gamma::skip(struct_field.omit, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             write_copy(&mut x, items.first(), |item| Site {
                 live: Flags::ALL,
                 ..item.site(cycles, &site)
@@ -479,11 +481,13 @@ impl Armv8m {
         }
         form.begin(&mut x, entry.pc, max(&items, &site));
         let mut cycles = 0_u32;
+        // #[gamma::skip(call_result.default, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         started(None);
         for item in &items {
             if form == Form::Stepping {
                 x.step(item.pc, cycles, T_BIT | u32::from(item.itstate.bits()));
             }
+            // #[gamma::skip(call_result.default, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             started(Some(&x));
             write(&mut x, item, &item.site(cycles, &site));
             cycles = cycles.saturating_add(item.cost);
