@@ -430,3 +430,16 @@ fn a_fetch_across_a_window_s_end_on_a_page_boundary_is_a_bus_fault() {
         Ok(content(0, 0xFFFC, Width::W32))
     );
 }
+
+/// `Bus::unrouted`, the engine's answer at a page whose route is 0: on a chip with connections it empties the record
+/// that a delivery left, as a read or a write that no window holds does, so that the core finds no stores there.
+#[test]
+fn unrouted_empties_the_record_on_a_chip_with_connections() {
+    use crate::signals::{LINE, SOURCE, board, ps, word};
+    let mut bus = board();
+    bus.write(word(SOURCE + LINE), 1, || ps(10))
+        .expect("the source takes the write");
+    assert_ne!(bus.changed(), &(0..0), "the delivery's stores are recorded");
+    assert_eq!(bus.unrouted(), BusFault::new());
+    assert_eq!(bus.changed(), &(0..0));
+}
