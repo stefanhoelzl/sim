@@ -111,6 +111,38 @@ median plus the larger of the two spreads.
   clean tree of the code in feature 8's commit, pass, 323 s; the speed check's summary against `main`: 9 of
   59 rise more than 2 %, `membench-code`'s nine, the worst `membench-code-packets` +12.21 %.
 
+## The mutation run
+The milestone's run of feature 7 came before this feature's code, so `./x mutants --base f0a56310c`, feature 8's
+parent, on the branch `connections-finish` (2026-12-15): 320 mutants, in `native.rs` 93, `memory.rs` 141, `table.rs`
+77, `code.rs` 9; `tree.rs`, `unmapped.rs`, `lib.rs`, and `map.rs` none.
+- **The first run**, on 50229067e: 318 killed, 1 survived, 1 suppressed.
+- **The last full run**, with the skips in: 310 killed, 3 survived, 7 suppressed, nothing timed out, out of memory,
+  uncovered, or unviable. `--survivors` after the test below: 1 killed, the 2 equivalent below survived.
+
+Two runs' baselines failed on the watchdog (`tree::most` past 300 ms of CPU) at a load of 11 to 25, other sessions';
+the runs that finished ran at a load of 4 to 13. Their verdicts moved: the first run killed the two `other` mutants
+below and `write_answered`'s `+ 1`, all three equivalent, and three of the four full runs killed `memory.rs:2788`'s,
+which the fourth and its `--survivors` kept. A kill of this run under load is weak evidence.
+
+**Killed by a new test:**
+- `memory.rs:2788` `unary.remove_not`, `Bus::unrouted`'s `!C::CONNECTIONS.is_empty()`: only the engine's route 0 calls
+  it, and no test asked it on a chip with connections. `pages.rs`
+  `unrouted_empties_the_record_on_a_chip_with_connections`, on `signals.rs`' board: a delivery's record, then
+  `unrouted`, the record empty. Checked by a scratch mutation of its own.
+
+**Equivalent, marked beside the code:**
+- `native.rs` `write`'s tail call into its route's function, and `write_at`'s call of `write_answered`, `expr.increment`:
+  "bit 0 of the answer, which the generated code doesn't read"; a store's answer is 0, `SLOW_FAULT` (bit 32), or
+  `SLOW_ENDED` (bits 32 and 33), as at `write_at`'s other two calls, which feature 7 marked. The skip binds the whole
+  call, so it also suppresses `write`'s arguments' four `+ 1`, `address`, `word`, `value`, and `budget`, whose `- 1`
+  the tests kill; feature 7's skip of `write_general`'s call in `write_at` does the same. Moving the call into a
+  block of its own lines didn't narrow it.
+
+**Equivalent, the skip not binding, so listed** (as feature 7 listed `read_general`'s):
+- `native.rs:694` and `:722`, `parameter.default_shadow` of `other` in `read` and `read_at`: `read` passes it only to
+  `read_at`, which passes it only to `read_general` and `refused`, which ignore it. The cargo-gamma site is the
+  function's body; a skip in the parameter list, `read_at`'s and the new one of `read`, doesn't reach it.
+
 ## Other authors' tests
 Drafted by the author, approved by the human, and committed by the lead; no assertion changes:
 - sim-engine `map.rs:361`, :398, and `code.rs:385`: `Code::new::<C>()` becomes `Code::new()`, since `Code` no longer
