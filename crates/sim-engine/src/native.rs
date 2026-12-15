@@ -1092,11 +1092,13 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (_, space) = unsafe { entered::<I, C>(entry) };
     let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-core (bus.md): `space` isn't used past the jump, which takes it anew from
-    // `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
-    unsafe { to(entry, address, word, value, budget) }
+    unsafe {
+        // invariant-not-enforced: space-is-the-core (bus.md): `space` isn't used past the jump, which takes it anew
+        // from `entry`. The call on a line of its own, so that the skip above leaves its arguments' mutants.
+        to(entry, address, word, value, budget)
+    }
 }
 
 /// The store of [`write`] by the route `R`, through the core's write: `value` written, 0 or the fault bit. Where the
@@ -1129,6 +1131,7 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
     let at = move || edge((shared.end, &shared.clock), budget, word);
     let answer = R::write(&mut *space.bus, transfer, value, at);
     // SAFETY: the caller's contract, which is `write_answered`'s.
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     unsafe {
         write_answered::<I, C, FORM>(
             (entry, address, word, value, budget),
