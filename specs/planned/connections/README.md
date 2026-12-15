@@ -191,7 +191,9 @@ use is built).
 - [profile-report.md](profile-report.md): the milestone's profile, per mechanism, and its candidates ranked; feature
   6c takes candidates 1 and 6
 - [bench-models.md](bench-models.md): feature 7's design note, the bench models of `sigbench` in sim
-- [page-table.md](page-table.md): feature 8's design note, the route by a page table
+- [page-table.md](page-table.md): feature 8's design note, the route by a page table;
+  [spikes/window-survey.md](spikes/window-survey.md) and [spikes/window-survey/](spikes/window-survey/): its survey of
+  45 chips' address windows, which settled the page size, with its scripts
 - [spikes/agenda-end-bit.md](spikes/agenda-end-bit.md) and [spikes/agenda-end-bit/](spikes/agenda-end-bit/): feature
   5's spike, the end bit of an access and its exit
 - [spikes/renode-instant.md](spikes/renode-instant.md) and [spikes/renode-instant/](spikes/renode-instant/): feature 2's
