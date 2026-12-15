@@ -288,3 +288,13 @@ The human's, 2026-12-15, on the drafted note: its direction agreed, with `sim` d
 anonymous mapping and one table per chip type, shared by every chip of that type and kept to the process's end. Why:
 the guidelines rule out a zeroed allocation for a large table, and a shared table makes a bus's clone free and keeps
 `TargetId::holding` without a bus. Questions 1, 2, and 4 stay open to the design read.
+
+The human's, 2026-12-15, on the design read's questions:
+- route.md's Decision 2 stays: the table is judged against the tree by its worst regret over the route maps' seven
+  maps, besides the bench machine. Why: the design must hold for every Cortex-M class chip, and the maps exist.
+- A failed anonymous mapping aborts as a failed allocation does (`std::alloc::handle_alloc_error`); `Bus::new` and
+  `TargetId::holding` stay infallible. Why: the mapping reserves 16 MB of address space and backs only touched
+  pages, so it fails only on a host with less than that, which no supported host is.
+- membench-code against `main` stays open until step 2 measures it.
+- The page-size rule waits for a survey of the windows' sizes and edges across Cortex-M families, and of whether the
+  core model holds the system control space as one window.
