@@ -4,11 +4,10 @@ Status: design note, drafted for the lead (2026-12-15) from the design the human
 ([Decisions](#decisions)); before its design read, with the questions of [For the human](#for-the-human) open.
 Milestone: [connections](README.md), its [Open](README.md#open) item. It replaces the route of memory-access's feature
 13 ([route.md](../memory-access/route.md)) and builds on feature 7's general path by a tail call
-([bench-models.md](bench-models.md), [spikes/general-tail-call.md](spikes/general-tail-call.md)). The code it cites
-is feature 7's tip, ad6197df9 on `connections-feature-7`; the lead re-anchors the citations to feature 7's commit once
-the squash holds it.
+([bench-models.md](bench-models.md), [spikes/general-tail-call.md](spikes/general-tail-call.md)). It builds on
+`connections` at d5d46e234, feature 7's commit, and the code it cites is that commit's.
 
-Oracle tests: ad6197df9 `tests/vectors/thumb/` `crates/sim-model-bench/tests/benchmarks/`
+Oracle tests: d5d46e234 `tests/vectors/thumb/` `crates/sim-model-bench/tests/benchmarks/`
 `bench/firmware/coremark-port/expected.txt` `bench/firmware/membench/expected.txt`
 `bench/firmware/embench-port/expected.txt` `bench/firmware/irqbench/expected.txt`
 `bench/firmware/sigbench/expected.txt` `bench/firmware/code-in-ram/`.
@@ -32,7 +31,7 @@ translated range 26 host instructions against `CpuOnly`'s 18 on `main`, [profile
   passes.
 
 Out: the inline fast path of generated code and its plain ranges (`sim-engine` `routine.rs`), unchanged; feature 7's
-general path, its `General` answer and the stored `before` (`native.rs:130`, :714-715), carried over unchanged; the time
+general path, its `General` answer and the stored `before` (`native.rs:130`, :704-705), carried over unchanged; the time
 model and everything firmware observes, unchanged.
 
 ## How it works
@@ -46,13 +45,13 @@ model and everything firmware observes, unchanged.
 ```
 - **The page.** A chip's page size `PAGE` is the largest power of two that divides the base and the end of every
   non-empty window, at least 1 KB and at most 2 GB, a constant the compiler computes from `C::TARGETS` as `All::KEYS`
-  does today (`memory.rs:955-1033`); an end of 2^32 counts as divisible. Where every edge is a multiple of `PAGE`,
+  does today (`memory.rs:965-1043`); an end of 2^32 counts as divisible. Where every edge is a multiple of `PAGE`,
   each page lies wholly in one window or in a gap. The bench machine's 59 targets give 1 KB: the dummies are 1 KB,
-  3 KB, and 4 KB (`sim-model-bench` `machine.rs:46-230`), the bench and sig blocks 4 KB.
+  3 KB, and 4 KB (`sim-model-bench` `machine.rs:48-232`), the bench and sig blocks 4 KB.
 - **The sub-tables.** A window edge that is no multiple of `PAGE` lies inside a page, a fine page, which holds parts
   of two windows or of a window and a gap. Its entry points to a sub-table of that page, of `PAGE / FINE` entries, where
   `FINE` is the largest power of two that divides every edge of the chip, at least 4 since every base and size is a
-  multiple of 4 (`memory.rs:978-982`). One `FINE` per chip keeps one shift constant for every sub-table. Example, the
+  multiple of 4 (`memory.rs:988-992`). One `FINE` per chip keeps one shift constant for every sub-table. Example, the
   Cortex-M system control space: SysTick at `0xE000_E010`, the NVIC at `0xE000_E100`, the SCB at `0xE000_ED00`, the
   MPU at `0xE000_ED90` (DDI0553 rB.z §D1.1 p.1443,
   [system-registers.md](../../hardware/cortex-m33/ref/system-registers.md)): `FINE` 16 bytes, two fine pages,
@@ -85,19 +84,19 @@ model and everything firmware observes, unchanged.
   constant the compiler picks as the tree's `Node::FIND` (`tree.rs:88-92`): the target's leaf for `i` below
   `C::TARGETS.len()`, else `none`. A `macro_rules!` writes the 512 arms; a compare of the entry with the description's
   length before the `match` lets LLVM drop the arms past it, so the jump table holds one row per target. Each arm is
-  the target's leaf inlined, as the tree's leaves are (`memory.rs:1694-1719`): `read_plain`, the `General` answer of
-  a watched or wired target, and the rest; no call is added. Feature 7's tail call to `read_general` and
-  `write_general` (`native.rs:696-736`, :869-905) stays as it is.
-- **The leaves by index.** `Leaf<C, N: tree::Span>` (`memory.rs:1553-1605`) becomes `Leaf<C, const I: usize>`, its
+  the target's leaf inlined, as the tree's leaves are (`memory.rs:1723-1748`, :1878-1896): `read_plain`, the
+  `General` answer of a watched or wired target, and the rest; no call is added. Feature 7's tail call to
+  `read_general` and `write_general` (`native.rs:690-739`, :884-923) stays as it is.
+- **The leaves by index.** `Leaf<C, N: tree::Span>` (`memory.rs:1582-1634`) becomes `Leaf<C, const I: usize>`, its
   `INDEX` the `I` itself; `Visit::leaf::<N>` becomes `Visit::leaf::<const I: usize>`, and `Pick`, `ReadLeaf`,
   `WriteLeaf`, `QuickRead`, `QuickWrite`, and `FetchLeaf` follow. `HoldingLeaf` and `BytesLeaf` go: the entry is the
   id, and the region's place is `Leaf`'s `AT` and `LEN`.
 - **No window check in the read and write leaves.** A page or a sub-page whose entry names a window lies wholly in it,
-  and a `Transfer` is naturally aligned and at most 4 bytes (`memory.rs:897-912`), so it never crosses a sub-page;
-  `access_at` (`memory.rs:2188-2199`) keeps the offset, `addr - base`, and drops `Window::offset`'s compare
-  (`page-in-window`). The fetch keeps `fetch_at` with its check (`memory.rs:2168-2186`): its address and width aren't a
+  and a `Transfer` is naturally aligned and at most 4 bytes (`memory.rs:907-922`), so it never crosses a sub-page;
+  `access_at` (`memory.rs:2232-2241`) keeps the offset, `addr - base`, and drops `Window::offset`'s compare
+  (`page-in-window`). The fetch keeps `fetch_at` with its check (`memory.rs:2212-2227`): its address and width aren't a
   `Transfer`.
-- **The code tracking's target.** `Code::fetch`'s caller asks `holding` after each fetch (`code.rs:312-316`), today a
+- **The code tracking's target.** `Code::fetch`'s caller asks `holding` after each fetch (`code.rs:324-328`), today a
   second walk of the tree ([profile-report.md](profile-report.md)). The sealed trait `Code` (`memory.rs:283-289`)
   gains `holding(&self, addr)`, the bus's table; `Code`'s field `holding: fn(u32) -> Option<TargetId>`
   (`code.rs:111-124`) goes, so the translator's fetch takes no lock.
@@ -107,7 +106,7 @@ model and everything firmware observes, unchanged.
 ## Crate interfaces
 No public API changes. In `sim::memory`: `Code::holding(&self, addr: u32) -> Option<TargetId>`, new, on the sealed
 trait; `Bus`'s doc says "The route is a page table of `C`'s windows, one per chip type" in place of the comparison
-tree (`memory.rs:2203-2207`), and `Bus::read`'s "the tree of `C`'s windows" becomes the table (`:2437-2438`, :2461).
+tree (`memory.rs:2247-2251`), and `Bus::read`'s "the tree of `C`'s windows" becomes the table (`:2484-2485`, :2508).
 Private: `memory/table.rs` with `Table`, `Table::of`, `find`, `Visit`, and `Arm`; the constants `PAGE`, `FINE`, and
 the count of fine pages per chip.
 
@@ -120,7 +119,7 @@ the count of fine pages per chip.
   [Tests](#tests-that-decide-done).
 - **`table-is-the-space`**, new: the mapping holds every entry an index can name. Its `get` on the sub-tables answers
   0, a bus fault, on a miss, never a panic: a panic on an access's path gives every helper a frame, since the helpers
-  are `extern "C"` (`memory.rs:1594-1597`, views.md). Site: that `get`.
+  are `extern "C"` (`memory.rs:1623-1626`, views.md). Site: that `get`.
 - **`route-index`** stays gone: the arm's target is the constant `Leaf::<C, I>::TARGET`; an index past the description
   compiles to `none`.
 
@@ -152,7 +151,7 @@ Other authors' tests, each drafted by the author uncommitted for the human's app
 - the 15 compile tests' `.stderr` of `crates/sim/tests/compile/fail/` whose path names
   `sim::memory::tree::List>::KEYS` (`chip_backed_past_size`, `chip_backed_not_a_word`, `chip_range_end_past_size`,
   `chip_byte_past_backed_between_ranges`, and eleven more): the constant's path; each message unchanged;
-- comments naming the tree: sim `tests/unit/route.rs:1`, :149, :405; `tests/unit/tree.rs:1-4`; `code.rs:314`;
+- comments naming the tree: sim `tests/unit/route.rs:1`, :149, :405; `tests/unit/tree.rs:1-4`; `code.rs:326`;
 - `code.rs`'s unit tests that build a `Code` with its `holding` field, if any reads it (the author lists them).
 
 ## Speed
@@ -168,7 +167,7 @@ pays about 5 more: on `membench-code-calls`' 542 971 helper stores about +2.7 M,
 measured; step 2 measures it.
 
 **The measurement:**
-1. `./x bench main` and `./x bench ad6197df9` (feature 7's tip, the tree) on the 65, `membench-code`'s nine and
+1. `./x bench main` and `./x bench d5d46e234` (feature 7's commit, the tree) on the 65, `membench-code`'s nine and
    `membench-registers`' eight named, each window's rise and its Rust rise; `generated` equal to feature 7's.
 2. **Constant in the window count:** a scratch bench machine, as the route maps built theirs: flash, SRAM, the eleven
    bench and sig blocks, and the STM32U585's windows of
@@ -191,7 +190,7 @@ Commits in the author's worktree, which the lead squashes; each passes `./x chec
 1. The new tests that compile against the tree: the chips of the system control space, of 64 KB pages, and of 4 bytes;
    the bench machine's `holding`; the allocations.
 2. The table beside the tree: `Table`, its build and registry, the differential test; the helpers on the table;
-   `./x bench` against `main` and ad6197df9, the listing check, the scratch machine. A miss stops here and goes to the
+   `./x bench` against `main` and d5d46e234, the listing check, the scratch machine. A miss stops here and goes to the
    lead.
 3. The tree, the differential, `HoldingLeaf`, `BytesLeaf`, and `Code`'s field deleted; the compile tests' `.stderr`.
 4. The wall-time A/B, llvm-cov over the gate's unit filter, memcheck, `./x bench --write`, the docs.
