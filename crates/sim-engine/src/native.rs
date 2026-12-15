@@ -1095,6 +1095,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     // invariant-not-enforced: space-is-the-core (bus.md): `space` isn't used past the jump, which takes it anew from
     // `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
+    // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     unsafe { to(entry, address, word, value, budget) }
 }
 
