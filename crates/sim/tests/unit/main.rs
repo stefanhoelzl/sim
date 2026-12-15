@@ -21,6 +21,7 @@ mod elf;
 mod enc;
 mod filters;
 mod models;
+mod pages;
 mod region;
 mod route;
 mod signals;

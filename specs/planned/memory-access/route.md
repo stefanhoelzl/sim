@@ -408,7 +408,8 @@ The human's, 2026-12-05, recorded as taken:
    it; the slot table, `Slot`, `Several`, the bisection, the arms, and `Bus::read_rare` and `Bus::write_rare` go; no 16
    MB
    structure remains anywhere at the milestone's end. Why: worst regret 5.6 % against A's 17.2 %, C-x's 9.4 %, and
-   C+M's 11.6 %; no layout assumption.
+   C+M's 11.6 %; no layout assumption. Since connections feature 8, the route of the pages a window edge splits only
+   ([page-table.md](../connections/page-table.md#decisions)).
 4. **At most 512 targets**, a compile error beyond (with feature 14's `TargetId`). Why: the tree's keys and the core's
    ranges are fixed arrays.
 5. **The frameless helper**: tail calls to the cold rare paths, `unaligned` inline, no engine-only `Bus` method.

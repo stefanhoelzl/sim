@@ -13,6 +13,8 @@ thiserror.workspace = true
 object.workspace = true
 # A block's assembler (`BlockOut`).
 dynasmrt.workspace = true
+# The route's page table: one anonymous mapping per chip type (page-table.md).
+memmap2.workspace = true
 
 [dev-dependencies]
 # The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).

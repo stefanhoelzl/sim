@@ -51,7 +51,7 @@ other features.
 | 6 | Dropped (the human, 2026-12-11): `SignalDecoder<F, T>` stays design; since 2026-12-13 it is out with the external connections, and K3 with it ([concept](concept.md#conversions)) | | dropped |
 | 6c | ([note](one-bench.md)) One bench machine and one test pattern for every benchmark (the human, 2026-12-14): every benchmark runs on the same bench machine in sim and on the competitors, and every benchmark's test follows one data-driven pattern (its ELF, one machine, its expected lines, its stored cycles, slicing), so adding a benchmark is an entry in one list and no change shows on one machine only | 5 | done ([report](profile-report.md)) |
 | 7 | ([note](bench-models.md)) The bench models in sim for K1, K2, K4, K5's chain, and K6, and those kernels in `./x bench`, measured against the competitors | 2b, 5, 6c | done ([report](bench-models-report.md)) |
-| 8 | ([note](page-table.md)) The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | open |
+| 8 | ([note](page-table.md)) The route over many targets (the human, 2026-12-14): the slow helper's route cost on the one bench machine, membench-code's rise from feature 6c and membench-registers' from feature 7's six windows; its options (a weighted split, the memories first, a two-level route, or another) discussed with the human first, then measured side by side | 7 | done ([report](page-table-report.md)) |
 
 ## Measured
 Features 1 and 2 (2026-12-09): the study agreed with the human's eight answers; `sigbench`'s seven ELFs agree on QEMU
@@ -65,6 +65,13 @@ Feature 2b (2026-12-13): `sigbench` cut to K1, K2, K4, K5's timer chain, and K6;
 on QEMU `-icount` and Renode, every share within 0.16 points; K1, K2, K4, K6 byte-identical. Diff read five findings,
 fixed. The gate failed twice in coverage under a load of 15 to 18 (CPU-watchdog aborts of Rust tests it doesn't
 touch), then passed on the tip (310 s).
+
+Feature 8 (2026-12-15): the route by a flat page table of 1 KB pages and a table of functions per target, reached by
+a tail call, no frame in any access helper; a page that windows share reaches the tree. Against the tree:
+membench-registers −4.65 to −11.80 %, sigbench −6.14 to −8.24 %, membench-code +0.29 to +2.32 %; on the seven
+route maps the worst regret 0.30 % against the tree's 28.80 %. Against `main` membench-code +5.55 to +12.21 %,
+accepted as the real route's cost; the rest within 2 %. Two spikes, a survey of 45 chips' windows, design read
+seventeen findings, diff read seven, fixed. `./x gate --full` passes (323 s), `./x memcheck` 1 381 tests.
 
 Feature 7 (2026-12-14 to 12-15): sigbench's six models and 21 connections on the bench machine; sim prints every
 line of sigbench's expected file, its events per call equal 2b's table; the general path by a tail call (an SRAM
@@ -160,11 +167,10 @@ inputs, its reactions, and its subscriptions to a clock's edges, and how a chip 
 `A-nvic-scb-systick` then depends on this milestone. The external connections are `A-external-connections`.
 
 ## Open
-- The slow helper's route on the one bench machine: membench-code's nine windows rise 4.75 % to 10.62 % against
-  `main`, its stores into translated SRAM walking a tree over 53 targets in place of 2 (feature 6c,
-  [profile-report.md](profile-report.md)). Accepted for now (the human, 2026-12-14); a solution (a weighted split,
-  the memories first, or another) is discussed with the human before the milestone ends. Feature 8 takes it, with
-  feature 7's membench-registers rise from its six windows; the human discusses the options first (2026-12-14).
+- The wall-time A/B of feature 8's route against the tree, on a quiet machine with `./x bench-reference`, before the
+  milestone's merge ([page-table.md](page-table.md#decisions)). The route itself is settled by feature 8: a page table
+  per chip type and a table of functions per target; membench-code's rise against `main` is accepted as the cost of
+  the bench machine's real route (the human, 2026-12-15).
 
 ## The milestone read
 On the milestone's first draft, folded into b03eb41d7 (2026-12-09): eleven findings, folded in with the human's

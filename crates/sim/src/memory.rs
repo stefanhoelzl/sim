@@ -5,7 +5,8 @@
 //! reads and writes the bytes of an access outside every callback range itself and runs no code of the model for it. The
 //! [`Bus`] of a [`Chip`] type holds the chip's state and one region of every view's bytes, laid out in guest-address
 //! order, and leads each naturally aligned [`Transfer`] by its address to a target of the chip's description, by a
-//! comparison tree over its windows that the compiler builds. A route miss, an access past a view's bytes with no
+//! page table of its windows, one per chip type, whose page a window edge splits takes a comparison tree the compiler
+//! builds. A route miss, an access past a view's bytes with no
 //! callback, or a callback's refusal is a bus fault.
 //!
 //! ```
@@ -104,6 +105,7 @@ use crate::time::Instant;
 mod agenda;
 mod index;
 mod packed;
+mod table;
 mod tree;
 mod view;
 #[cfg(test)]
@@ -116,8 +118,11 @@ pub use view::{CallbackRange, MemoryView, View, read, write};
 use agenda::{Agenda, due};
 use index::{ALL, Index};
 use packed::Packed;
+use table::Table;
+#[doc(hidden)]
+pub use table::{ROUTES, SHARED};
 
-/// The most targets a chip's description has: the length of the bus's tree, of the ids, and of the core's ranges.
+/// The most targets a chip's description has: the routes of the bus's page table, the ids, and the core's ranges.
 pub const MAX_TARGETS: usize = 512;
 
 /// The most connections a chip lists: the bus marks the connections of a wave ([`Connection`]) one bit each, in an
@@ -188,10 +193,10 @@ impl From<TargetId> for u16 {
 }
 
 impl TargetId {
-    /// The target of `C` whose window holds `addr`, by the bus's tree; none outside every window.
+    /// The target of `C` whose window holds `addr`, by the bus's page table; none outside every window.
     #[must_use]
     pub fn holding<C: Chip>(addr: u32) -> Option<Self> {
-        tree::find::<All<C>, _>(addr, HoldingLeaf::<C>(addr, PhantomData))
+        table::find::<C, _>(Table::of::<C>(), addr, HoldingLeaf::<C>(addr, PhantomData))
     }
 }
 
@@ -250,7 +255,7 @@ impl Change {
 }
 
 // compile-time: the whole answer of a write is one u16, its None and Err in Packed's niches (2048, 2049), so that the
-// core's test of the answer folds into each leaf of the bus's tree (views.md, Decision 19; agenda.md, "The spike").
+// core's test of the answer folds into each leaf of the bus's routes (views.md, Decision 19; agenda.md, "The spike").
 const _: () = assert!(size_of::<Result<Option<Change>, BusFault>>() == 2);
 
 /// The width of an access.
@@ -286,6 +291,12 @@ pub trait Code: sealed::Sealed {
     /// # Errors
     /// As [`Bus::fetch`].
     fn fetch(&self, addr: u32, width: Width) -> Result<u32, BusFault>;
+
+    /// As [`Bus::fetch`], and the target whose window holds the value, from one lookup of the route.
+    ///
+    /// # Errors
+    /// As [`Bus::fetch`].
+    fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault>;
 }
 
 /// The seal of [`Code`]: a trait no other crate can name.
@@ -955,7 +966,7 @@ pub(crate) const fn mask(width: Width) -> u32 {
     u32::MAX >> (32 - 8 * width.bytes())
 }
 
-/// Every non-empty window of the chip `C`, sorted by base: the list of its bus's tree.
+/// Every non-empty window of the chip `C`, sorted by base: the list of the tree that routes its shared pages.
 struct All<C>(PhantomData<C>);
 
 impl<C: Chip> tree::List for All<C> {
@@ -1578,20 +1589,20 @@ fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Insta
     }
 }
 
-/// The target of the leaf `N` of the tree of the chip `C`, a constant: an index past the description doesn't compile.
-struct Leaf<C, N>(PhantomData<(C, N)>);
+/// The target `I` of the chip `C`'s description, a constant of its arm in the page table: an index past the description
+/// doesn't compile.
+struct Leaf<C, const I: usize>(PhantomData<C>);
 
-impl<C: Chip, N: tree::Span> Leaf<C, N> {
-    /// The target's index in the description.
-    const INDEX: usize = <N::Of as tree::List>::KEYS.indices[N::LO] as usize;
-    const TARGET: Target<C::State> = C::TARGETS[Self::INDEX];
+impl<C: Chip, const I: usize> Leaf<C, I> {
+    /// The target.
+    const TARGET: Target<C::State> = C::TARGETS[I];
     /// The target's id.
-    const ID: TargetId = TargetId(ALL[Self::INDEX]);
+    const ID: TargetId = TargetId(ALL[I]);
     /// The offset of the target's bytes in the region, and their length.
-    const AT: u32 = All::<C>::LAYOUT.at[Self::INDEX];
-    const LEN: u32 = All::<C>::LAYOUT.len[Self::INDEX];
+    const AT: u32 = All::<C>::LAYOUT.at[I];
+    const LEN: u32 = All::<C>::LAYOUT.len[I];
     /// The connections from the target, the first and past the last: a constant range of the list.
-    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::INDEX];
+    const FROM: (u16, u16) = All::<C>::WIRING.from[I];
     /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
     /// The delivery after the target's callbacks, picked by the compiler: none where it has no connection.
@@ -1601,12 +1612,12 @@ impl<C: Chip, N: tree::Span> Leaf<C, N> {
         undelivered::<C>
     };
     /// The index of the target's model in the list, [`NO_MODEL`] for none: the slot its callbacks' views hold.
-    const MODEL: u16 = All::<C>::MODELS.of_target[Self::INDEX];
+    const MODEL: u16 = All::<C>::MODELS.of_target[I];
     /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
     /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model, with
     /// connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
     const WATCHED: bool = Bus::<C>::ENDS_RUNS
-        && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[Self::INDEX]);
+        && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
     const NEEDS: usize = if Self::LEN == 0 {
         0
@@ -1618,8 +1629,8 @@ impl<C: Chip, N: tree::Span> Leaf<C, N> {
     /// offset, so that the access's own bounds are its window's and the offset folds into the load's address. The
     /// region's length is compared in place with the layout's size, a constant, after the window's check, by a target
     /// that backs bytes; a target of none compares nothing. Measured: the compiler then reads the length from memory
-    /// in each leaf, where a length taken before the tree is one load more and a compare in every leaf, and a check
-    /// before the tree costs the targets of no bytes (views.md, "Changes by the author").
+    /// in each leaf, where a length taken before the route is one load more and a compare in every leaf, and a check
+    /// before the route costs the targets of no bytes (views.md, "Changes by the author").
     ///
     /// Where the region ends before the layout does, a bug of sim (`region-is-the-layout`), it answers a bus fault: a
     /// panic reachable from an access gives every access a stack frame, since the core's helpers are `extern "C"` and
@@ -1633,15 +1644,18 @@ impl<C: Chip, N: tree::Span> Leaf<C, N> {
     }
 }
 
-/// The target of `C` whose window holds the address, at a leaf of the tree: its id.
+/// The target of `C` whose window holds the address, at its route's function: its id.
 struct HoldingLeaf<C>(u32, PhantomData<C>);
 
-impl<C: Chip> tree::Visit for HoldingLeaf<C> {
+impl<C: Chip> table::Visit<C> for HoldingLeaf<C> {
     type Out = Option<TargetId>;
 
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        let window = Window::of(&Leaf::<C, N>::TARGET);
-        window.offset(self.0, Width::W8).map(|_| Leaf::<C, N>::ID)
+    fn access(&self) -> (u32, Width) {
+        (self.0, Width::W8)
+    }
+
+    fn leaf<const I: usize>(self) -> Self::Out {
+        Some(Leaf::<C, I>::ID)
     }
 
     fn none(self) -> Self::Out {
@@ -1649,17 +1663,19 @@ impl<C: Chip> tree::Visit for HoldingLeaf<C> {
     }
 }
 
-/// The bytes of the target of `C` whose window holds the address, at a leaf of the tree: their place in the region.
+/// The bytes of the target of `C` whose window holds the address, at its route's function: their place in the region.
 struct BytesLeaf<C>(u32, PhantomData<C>);
 
-impl<C: Chip> tree::Visit for BytesLeaf<C> {
+impl<C: Chip> table::Visit<C> for BytesLeaf<C> {
     type Out = Option<Range<usize>>;
 
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        let window = Window::of(&Leaf::<C, N>::TARGET);
-        let at = Leaf::<C, N>::AT as usize;
-        let bytes = at..at + Leaf::<C, N>::LEN as usize;
-        window.offset(self.0, Width::W8).map(|_| bytes)
+    fn access(&self) -> (u32, Width) {
+        (self.0, Width::W8)
+    }
+
+    fn leaf<const I: usize>(self) -> Self::Out {
+        let at = Leaf::<C, I>::AT as usize;
+        Some(at..at + Leaf::<C, I>::LEN as usize)
     }
 
     fn none(self) -> Self::Out {
@@ -1716,60 +1732,65 @@ type Written = Result<Option<Change>, BusFault>;
 /// The answer of a read: the value and the change, or a bus fault.
 type Read = Result<(u32, Option<Change>), BusFault>;
 
-/// The leaf of the node `N` for the visitor `V`, picked by the compiler: where an access to `N`'s target may end the
-/// core's run ([`Leaf::WATCHED`]), the general watched leaf, out of the tree's line, where the target has connections,
+/// The leaf of the target `I` for the visitor `V`, picked by the compiler: where an access to `I` may end the
+/// core's run ([`Leaf::WATCHED`]), the general watched leaf, out of the route's line, where the target has connections,
 /// else a watched leaf; else a leaf with a delivery where the target has connections, else one without, so that a
 /// target with no connection compiles to the leaf without.
-struct Pick<V, N>(PhantomData<(V, N)>);
+struct Pick<V, const I: usize>(PhantomData<V>);
 
-impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<ReadLeaf<'a, C, A>, N> {
-    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, N>::WATCHED && Leaf::<C, N>::WIRED {
-        read_general::<C, N, A>
-    } else if Leaf::<C, N>::WATCHED {
-        read_watched::<C, N, A>
-    } else if Leaf::<C, N>::WIRED {
-        read_wired::<C, N, A>
+impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<ReadLeaf<'a, C, A>, I> {
+    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
+        read_general::<C, I, A>
+    } else if Leaf::<C, I>::WATCHED {
+        read_watched::<C, I, A>
+    } else if Leaf::<C, I>::WIRED {
+        read_wired::<C, I, A>
     } else {
-        read_plain::<C, N, A>
+        read_plain::<C, I, A>
     };
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<WriteLeaf<'a, C, A>, N> {
+impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<WriteLeaf<'a, C, A>, I> {
     const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
-        if Leaf::<C, N>::WATCHED && Leaf::<C, N>::WIRED {
-            write_general::<C, N, A>
-        } else if Leaf::<C, N>::WATCHED {
-            write_watched::<C, N, A>
-        } else if Leaf::<C, N>::WIRED {
-            write_wired::<C, N, A>
+        if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
+            write_general::<C, I, A>
+        } else if Leaf::<C, I>::WATCHED {
+            write_watched::<C, I, A>
+        } else if Leaf::<C, I>::WIRED {
+            write_wired::<C, I, A>
         } else {
-            write_plain::<C, N, A>
+            write_plain::<C, I, A>
         };
 }
 
-/// A read of `transfer` at the instant `at` of the bus's `parts`, at a leaf of the tree: its target's.
+/// A read of `transfer` at the instant `at` of the bus's `parts`, at its target's leaf.
 struct ReadLeaf<'a, C: Chip, A> {
     parts: Parts<'a, C::State>,
     transfer: Transfer,
     at: A,
 }
 
-impl<C: Chip, A: Fn() -> Instant> tree::Visit for ReadLeaf<'_, C, A> {
+impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for ReadLeaf<'_, C, A> {
     type Out = Result<(u32, Option<Change>), BusFault>;
 
+    fn access(&self) -> (u32, Width) {
+        (self.transfer.addr, self.transfer.width)
+    }
+
     #[inline]
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        (Pick::<Self, N>::READ)(self)
+    fn leaf<const I: usize>(self) -> Self::Out {
+        (Pick::<Self, I>::READ)(self)
     }
 
     fn none(self) -> Self::Out {
+        unrouted(self.parts.changed, !C::CONNECTIONS.is_empty());
         Err(BusFault(()))
     }
 }
 
-/// The read of a leaf `N` whose target has no connection.
+/// The read of a leaf `I` whose target has no connection.
 #[inline]
-fn read_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn read_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     let Parts {
@@ -1778,48 +1799,48 @@ fn read_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
         changed,
         ..
     } = leaf.parts;
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
-    let mut view = Leaf::<C, N>::view(region)?;
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
+    let mut view = Leaf::<C, I>::view(region)?;
     let value = (target.read)(state, &mut view, access)? & mask(leaf.transfer.width);
-    let change = answer(&view, access, (target.base, Leaf::<C, N>::ID), changed);
+    let change = answer(&view, access, (target.base, Leaf::<C, I>::ID), changed);
     Ok((value, change))
 }
 
-/// The read of a leaf `N` whose target has connections: [`watched_general`]'s, after the callback, before its answer,
+/// The read of a leaf `I` whose target has connections: [`watched_general`]'s, after the callback, before its answer,
 /// the delivery. On a chip whose accesses end no run, the leaf itself, whose wake-ups and end fold away
-/// ([`Bus::ENDS_RUNS`]); on another, out of the tree's line ([`read_general`]).
+/// ([`Bus::ENDS_RUNS`]); on another, out of the route's line ([`read_general`]).
 ///
 /// An access to a target that delivers empties the record first ([`fresh`]), so that one that faults before its
 /// delivery records nothing; an access to any other target keeps it, so that a faulted access there may see an earlier
 /// operation's record, at worst a change of the code that wasn't needed (bench-models.md, "Decisions").
 #[inline]
-fn read_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
-    fresh::<C, N>(&mut *leaf.parts.changed);
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    fresh::<C, I>(&mut *leaf.parts.changed);
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
-    let (value, change) = watched_general::<C, N, _>(parts, access, |state, view| {
+    let (value, change) = watched_general::<C, I, _>(parts, access, |state, view| {
         (target.read)(state, view, access)
     })?;
     Ok((value & mask(leaf.transfer.width), change))
 }
 
-/// The record at the start of an access of the leaf `N`: emptied where its target delivers, kept where it doesn't,
+/// The record at the start of an access of the leaf `I`: emptied where its target delivers, kept where it doesn't,
 /// which [`read_general`] reaches too. Picked by the compiler.
 #[inline]
-fn fresh<C: Chip, N: tree::Span>(record: &mut Range<u64>) {
-    (Pick::<Fresh<C>, N>::FRESH)(record);
+fn fresh<C: Chip, const I: usize>(record: &mut Range<u64>) {
+    (Pick::<Fresh<C>, I>::FRESH)(record);
 }
 
 /// The start of the record of [`fresh`] on the chip `C`, picked per leaf.
 struct Fresh<C>(PhantomData<C>);
 
-impl<C: Chip, N: tree::Span> Pick<Fresh<C>, N> {
+impl<C: Chip, const I: usize> Pick<Fresh<C>, I> {
     /// Emptied where the leaf's target delivers, kept where it doesn't.
-    const FRESH: fn(&mut Range<u64>) = if Leaf::<C, N>::WIRED { emptied } else { kept };
+    const FRESH: fn(&mut Range<u64>) = if Leaf::<C, I>::WIRED { emptied } else { kept };
 }
 
 /// A record as it was.
@@ -1830,6 +1851,17 @@ const fn kept(_: &mut Range<u64>) {}
 #[inline]
 fn emptied(record: &mut Range<u64>) {
     *record = 0..0;
+}
+
+/// The record at an access that no window holds, a bus fault: emptied on a chip with connections, `wired`, where the core
+/// tests a faulted access's record for its reactions' stores ([`Bus::changed`]), so that it finds none; kept on any
+/// other, as an access to a target that doesn't deliver keeps it ([`fresh`]). Not generic, so that one instance takes
+/// both.
+#[inline]
+fn unrouted(record: &mut Range<u64>, wired: bool) {
+    if wired {
+        *record = 0..0;
+    }
 }
 
 /// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] at a target with a model or a connection, or that
@@ -1845,15 +1877,20 @@ pub struct General(());
 /// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf; at a watched or wired one, nothing.
 struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
 
-impl<C: Chip, A: Fn() -> Instant> tree::Visit for QuickRead<'_, C, A> {
+impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickRead<'_, C, A> {
     type Out = Result<Read, General>;
 
+    fn access(&self) -> (u32, Width) {
+        (self.0.transfer.addr, self.0.transfer.width)
+    }
+
     #[inline]
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        (Pick::<Self, N>::QUICK)(self)
+    fn leaf<const I: usize>(self) -> Self::Out {
+        (Pick::<Self, I>::QUICK)(self)
     }
 
     fn none(self) -> Self::Out {
+        unrouted(self.0.parts.changed, !C::CONNECTIONS.is_empty());
         Ok(Err(BusFault(())))
     }
 }
@@ -1862,36 +1899,41 @@ impl<C: Chip, A: Fn() -> Instant> tree::Visit for QuickRead<'_, C, A> {
 /// nothing done.
 struct QuickWrite<'a, C: Chip, A>(WriteLeaf<'a, C, A>);
 
-impl<C: Chip, A: Fn() -> Instant> tree::Visit for QuickWrite<'_, C, A> {
+impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickWrite<'_, C, A> {
     type Out = Result<Written, General>;
 
+    fn access(&self) -> (u32, Width) {
+        (self.0.transfer.addr, self.0.transfer.width)
+    }
+
     #[inline]
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        (Pick::<Self, N>::QUICK)(self)
+    fn leaf<const I: usize>(self) -> Self::Out {
+        (Pick::<Self, I>::QUICK)(self)
     }
 
     fn none(self) -> Self::Out {
+        unrouted(self.0.parts.changed, !C::CONNECTIONS.is_empty());
         Ok(Err(BusFault(())))
     }
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<QuickRead<'a, C, A>, N> {
+impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<QuickRead<'a, C, A>, I> {
     /// [`General`] where the leaf is watched or wired, else the plain leaf's read.
     const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
-        if Leaf::<C, N>::WATCHED || Leaf::<C, N>::WIRED {
+        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
-            |quick| Ok(read_plain::<C, N, A>(quick.0))
+            |quick| Ok(read_plain::<C, I, A>(quick.0))
         };
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, N: tree::Span> Pick<QuickWrite<'a, C, A>, N> {
+impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
     /// [`General`] where the leaf is watched or wired, else the plain leaf's write.
     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
-        if Leaf::<C, N>::WATCHED || Leaf::<C, N>::WIRED {
+        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
-            |quick| Ok(write_plain::<C, N, A>(quick.0))
+            |quick| Ok(write_plain::<C, I, A>(quick.0))
         };
 }
 
@@ -1909,22 +1951,27 @@ struct WriteLeaf<'a, C: Chip, A> {
     at: A,
 }
 
-impl<C: Chip, A: Fn() -> Instant> tree::Visit for WriteLeaf<'_, C, A> {
+impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for WriteLeaf<'_, C, A> {
     type Out = Result<Option<Change>, BusFault>;
 
+    fn access(&self) -> (u32, Width) {
+        (self.transfer.addr, self.transfer.width)
+    }
+
     #[inline]
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        (Pick::<Self, N>::WRITE)(self)
+    fn leaf<const I: usize>(self) -> Self::Out {
+        (Pick::<Self, I>::WRITE)(self)
     }
 
     fn none(self) -> Self::Out {
+        unrouted(self.parts.changed, !C::CONNECTIONS.is_empty());
         Err(BusFault(()))
     }
 }
 
-/// The write of a leaf `N` whose target has no connection.
+/// The write of a leaf `I` whose target has no connection.
 #[inline]
-fn write_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn write_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     let Parts {
@@ -1933,48 +1980,48 @@ fn write_plain<C: Chip, N: tree::Span, A: Fn() -> Instant>(
         changed,
         ..
     } = leaf.parts;
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
-    let mut view = Leaf::<C, N>::view(region)?;
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
+    let mut view = Leaf::<C, I>::view(region)?;
     (target.write)(state, &mut view, access, leaf.bits)?;
     Ok(answer(
         &view,
         access,
-        (target.base, Leaf::<C, N>::ID),
+        (target.base, Leaf::<C, I>::ID),
         changed,
     ))
 }
 
-/// The write of a leaf `N` whose target has connections, as [`read_wired`]'s.
+/// The write of a leaf `I` whose target has connections, as [`read_wired`]'s.
 #[inline]
-fn write_wired<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn write_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
-    fresh::<C, N>(&mut *leaf.parts.changed);
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    fresh::<C, I>(&mut *leaf.parts.changed);
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let bits = leaf.bits;
-    watched_general::<C, N, _>(parts, access, |state, view| {
+    watched_general::<C, I, _>(parts, access, |state, view| {
         (target.write)(state, view, access, bits)
     })
     .map(|((), change)| change)
 }
 
-/// The read of a leaf `N` whose access may end the core's run ([`Leaf::WATCHED`]) and whose target has no connection, which
+/// The read of a leaf `I` whose access may end the core's run ([`Leaf::WATCHED`]) and whose target has no connection, which
 /// [`Pick`] gives [`read_general`] alone: where a slot lies before the run's end, [`watched_general`]'s; else the callback with the view of the target's bytes, which
 /// holds the slot of its model, and then the test of the end ([`ending`]). No slot lies before the end, so none is due
 /// at the access's instant, which lies before it.
 #[inline]
-fn read_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn read_watched<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
     if leaf.parts.agenda.moved {
-        return read_general::<C, N, A>(leaf);
+        return read_general::<C, I, A>(leaf);
     }
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
     let Parts {
         state,
         region,
@@ -1982,24 +2029,24 @@ fn read_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
         agenda,
         ..
     } = leaf.parts;
-    let mut view = Leaf::<C, N>::view(region)?.holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
     let done = (target.read)(state, &mut view, access);
     let own = view.changed();
-    let value = ending::<C, N, _>((agenda, changed), done, own, access)?;
+    let value = ending::<C, I, _>((agenda, changed), done, own, access)?;
     Ok((value.0 & mask(leaf.transfer.width), value.1))
 }
 
-/// The write of a leaf `N` whose access may end the core's run, as [`read_watched`]'s.
+/// The write of a leaf `I` whose access may end the core's run, as [`read_watched`]'s.
 #[inline]
-fn write_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn write_watched<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
     if leaf.parts.agenda.moved {
-        return write_general::<C, N, A>(leaf);
+        return write_general::<C, I, A>(leaf);
     }
-    let target = &Leaf::<C, N>::TARGET;
-    let access = access_at(target, leaf.transfer, &leaf.at)?;
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
     let Parts {
         state,
         region,
@@ -2007,28 +2054,28 @@ fn write_watched<C: Chip, N: tree::Span, A: Fn() -> Instant>(
         agenda,
         ..
     } = leaf.parts;
-    let mut view = Leaf::<C, N>::view(region)?.holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
     let done = (target.write)(state, &mut view, access, leaf.bits);
     let own = view.changed();
-    ending::<C, N, _>((agenda, changed), done, own, access).map(|((), change)| change)
+    ending::<C, I, _>((agenda, changed), done, own, access).map(|((), change)| change)
 }
 
 /// The end of a watched access at `access` whose callback answered `done` and stored `own`: its model's slot lies after
 /// the access's instant; where the agenda's head now lies before the run's end, the end flag is set, also where the
 /// callback refused, and the answer carries the end.
 #[inline]
-fn ending<C: Chip, N: tree::Span, T>(
+fn ending<C: Chip, const I: usize, T>(
     (agenda, changed): (&mut Agenda, &mut Range<u64>),
     done: Result<T, BusFault>,
     own: Option<Range<u32>>,
     access: Access,
 ) -> Result<(T, Option<Change>), BusFault> {
-    after_callback::<C, N>(agenda, access);
+    after_callback::<C, I>(agenda, access);
     let ends = agenda.moved;
     agenda.ended |= ends;
     let value = done?;
-    let id = Leaf::<C, N>::ID;
-    let change = answer_of(own, access, (Leaf::<C, N>::TARGET.base, id), changed);
+    let id = Leaf::<C, I>::ID;
+    let change = answer_of(own, access, (Leaf::<C, I>::TARGET.base, id), changed);
     Ok((value, ended(change, ends, id, changed)))
 }
 
@@ -2036,31 +2083,31 @@ fn ending<C: Chip, N: tree::Span, T>(
 /// leaf's line: [`watched_general`]'s, through [`read_wired`].
 #[cold]
 #[inline(never)]
-fn read_general<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn read_general<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
-    read_wired::<C, N, A>(leaf)
+    read_wired::<C, I, A>(leaf)
 }
 
 /// The write of [`write_watched`] where the target has connections or a slot lies before the run's end, as
 /// [`read_general`]'s.
 #[cold]
 #[inline(never)]
-fn write_general<C: Chip, N: tree::Span, A: Fn() -> Instant>(
+fn write_general<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
-    write_wired::<C, N, A>(leaf)
+    write_wired::<C, I, A>(leaf)
 }
 
-/// After a callback of the leaf `N` at `access`: its model's slot lies after the access's instant (agenda.md,
+/// After a callback of the leaf `I` at `access`: its model's slot lies after the access's instant (agenda.md,
 /// "Decisions": a model never sets a wake-up at or before the instant of the callback it runs).
 #[inline]
-fn after_callback<C: Chip, N: tree::Span>(agenda: &mut Agenda, access: Access) {
+fn after_callback<C: Chip, const I: usize>(agenda: &mut Agenda, access: Access) {
     // invariant-not-enforced: wake-not-before-now (agenda.md): a callback sets its model's slot after its instant; a
     // debug build panics, and a release build computes no instant here.
     debug_assert!(
         !due(
-            agenda.slots().get(usize::from(Leaf::<C, N>::MODEL)),
+            agenda.slots().get(usize::from(Leaf::<C, I>::MODEL)),
             access.instant()
         ),
         "a callback sets its model's slot after its instant"
@@ -2095,7 +2142,7 @@ fn ended(
 /// refused; where the wake-ups or the reactions stored, the answer is a recorded change. On a chip whose accesses end
 /// no run ([`Bus::ENDS_RUNS`]), the wake-ups and the end fold away: nothing wakes, and nothing ends a run.
 #[inline]
-fn watched_general<C: Chip, N: tree::Span, T>(
+fn watched_general<C: Chip, const I: usize, T>(
     parts: Wired<'_, C::State>,
     access: Access,
     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
@@ -2109,8 +2156,8 @@ fn watched_general<C: Chip, N: tree::Span, T>(
     } = parts;
     let (at, base, id) = (
         access.instant(),
-        Leaf::<C, N>::TARGET.base,
-        Leaf::<C, N>::ID,
+        Leaf::<C, I>::TARGET.base,
+        Leaf::<C, I>::ID,
     );
     // #[gamma::skip(cond.always_true, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
     // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
@@ -2121,12 +2168,12 @@ fn watched_general<C: Chip, N: tree::Span, T>(
     } else {
         Woke::NONE
     };
-    let mut view = View::in_region(region, Leaf::<C, N>::AT, Leaf::<C, N>::LEN)
-        .holding(agenda.slots(), Leaf::<C, N>::MODEL);
+    let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN)
+        .holding(agenda.slots(), Leaf::<C, I>::MODEL);
     let done = call(state, &mut view);
     let own = view.changed();
-    after_callback::<C, N>(agenda, access);
-    let delivered = (Leaf::<C, N>::DELIVER)((state, region, agenda), Leaf::<C, N>::FROM, at, now);
+    after_callback::<C, I>(agenda, access);
+    let delivered = (Leaf::<C, I>::DELIVER)((state, region, agenda), Leaf::<C, I>::FROM, at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
@@ -2141,7 +2188,8 @@ fn watched_general<C: Chip, N: tree::Span, T>(
     Ok((value, ended(change, ends, id, changed)))
 }
 
-/// The value of `width` at `addr` in the region `region` that a fetch reads, at a leaf of the tree: its target's bytes.
+/// The value of `width` at `addr` in the region `region` that a fetch reads, at the arm of its target: its target's bytes,
+/// and its target's id.
 struct FetchLeaf<'a, C: Chip> {
     region: &'a [u8],
     addr: u32,
@@ -2149,12 +2197,16 @@ struct FetchLeaf<'a, C: Chip> {
     chip: PhantomData<C>,
 }
 
-impl<C: Chip> tree::Visit for FetchLeaf<'_, C> {
-    type Out = Result<u32, BusFault>;
+impl<C: Chip> table::Visit<C> for FetchLeaf<'_, C> {
+    type Out = Result<(u32, TargetId), BusFault>;
 
-    fn leaf<N: tree::Span>(self) -> Self::Out {
-        let target = &Leaf::<C, N>::TARGET;
-        let at = Leaf::<C, N>::AT as usize;
+    fn access(&self) -> (u32, Width) {
+        (self.addr, self.width)
+    }
+
+    fn leaf<const I: usize>(self) -> Self::Out {
+        let target = &Leaf::<C, I>::TARGET;
+        let at = Leaf::<C, I>::AT as usize;
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: region-is-the-layout (views.md): the target's bytes lie in the region, \
@@ -2162,13 +2214,14 @@ impl<C: Chip> tree::Visit for FetchLeaf<'_, C> {
         )]
         let bytes = self
             .region
-            .get(at..at + Leaf::<C, N>::LEN as usize)
+            .get(at..at + Leaf::<C, I>::LEN as usize)
             .expect("the bus's region is the layout's size");
         fetch_at(
             (Window::of(target), target.shape.ranges),
             bytes,
             (self.addr, self.width),
         )
+        .map(|word| (word, Leaf::<C, I>::ID))
     }
 
     fn none(self) -> Self::Out {
@@ -2226,25 +2279,22 @@ fn fetch_at(
     view::load(bytes, offset as usize, width)
 }
 
-/// The access of `transfer` at `at` in the window of `target`: a bus fault where the window doesn't hold it. Every way
-/// to a target goes through it.
+/// The access of `transfer` at `at` in the window of `target`, which holds it: the page whose route led the transfer here
+/// lies wholly in the window, and a transfer, naturally aligned and at most 4 bytes, never crosses a page; on a page a
+/// window edge splits, the tree's leaf checked the window first. Every way to a target goes through it.
 #[inline]
-fn access_at<S>(
-    target: &Target<S>,
-    transfer: Transfer,
-    at: &impl Fn() -> Instant,
-) -> Result<Access, BusFault> {
-    let offset = Window::of(target)
-        .offset(transfer.addr, transfer.width)
-        .ok_or(BusFault(()))?;
-    Ok(Access::new(offset, transfer.width, at()))
+fn access_at<S>(target: &Target<S>, transfer: Transfer, at: &impl Fn() -> Instant) -> Access {
+    // invariant-not-enforced: page-in-window (page-table.md): a route names a window only for a page wholly inside it,
+    // so the offset lies in the window.
+    let offset = transfer.addr.wrapping_sub(target.base);
+    Access::new(offset, transfer.width, at())
 }
 
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description.
 ///
 /// It holds the chip's state struct, which holds the models of its targets, and one region of every target's bytes.
 ///
-/// The route is a comparison tree over the windows of `C`'s description, built by the compiler; it holds no table. A
+/// The route is a page table of `C`'s windows, one per chip type, which every bus of `C` shares. A
 /// transfer no window holds, or its target's refusal, is a bus fault. The region lays the targets' bytes out in
 /// guest-address order, at offsets the compiler computes from the description; it never moves while the bus lives. It
 /// holds nothing of the core that issues the transfers. A temporary crate interface, until the public API for building
@@ -2252,6 +2302,8 @@ fn access_at<S>(
 pub struct Bus<C: Chip> {
     state: C::State,
     region: Box<[u8]>,
+    /// The page table of `C`'s windows, the route.
+    table: Table,
     /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
     /// [`Change`] stored; emptied at the start of each access to a target that delivers ([`read_wired`]), and the
     /// stores of the reactions of an access that faulted.
@@ -2310,6 +2362,7 @@ impl<C: Chip> Bus<C> {
         let _ = All::<C>::MODELS;
         let mut bus = Self {
             state,
+            table: Table::of::<C>(),
             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
             // size is built on the stack.
             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
@@ -2409,7 +2462,7 @@ impl<C: Chip> Bus<C> {
     /// (`region-is-the-layout`).
     #[must_use]
     pub fn view(&self, addr: u32) -> Option<&[u8]> {
-        let bytes = tree::find::<All<C>, _>(addr, BytesLeaf::<C>(addr, PhantomData))?;
+        let bytes = self.bytes(addr)?;
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: region-is-the-layout (views.md): a target's bytes lie in the region, \
@@ -2427,7 +2480,7 @@ impl<C: Chip> Bus<C> {
     /// # Panics
     /// As [`Bus::view`].
     pub fn view_mut(&mut self, addr: u32) -> Option<&mut [u8]> {
-        let bytes = tree::find::<All<C>, _>(addr, BytesLeaf::<C>(addr, PhantomData))?;
+        let bytes = self.bytes(addr)?;
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: region-is-the-layout (views.md): as in Bus::view"
@@ -2437,6 +2490,12 @@ impl<C: Chip> Bus<C> {
             .get_mut(bytes)
             .expect("the bus's region is the layout's size");
         Some(bytes).filter(|bytes| !bytes.is_empty())
+    }
+
+    /// The place in the region of the bytes of the target whose window holds `addr`, its layout's; none where no window
+    /// holds it.
+    fn bytes(&self, addr: u32) -> Option<Range<usize>> {
+        table::find::<C, _>(self.table, addr, BytesLeaf::<C>(addr, PhantomData))
     }
 
     /// The region of every target's bytes: the translator's code reads and writes a plain range's bytes at their
@@ -2481,7 +2540,7 @@ impl<C: Chip> Bus<C> {
     /// it, `Some` where a read callback changed its target's bytes, the [`Change`] saying which; host code
     /// ignores it.
     ///
-    /// The tree of `C`'s windows leads the transfer to its target, whose window and functions are constants the
+    /// The page table of `C`'s windows leads the transfer to its target, whose window and functions are constants the
     /// compiler builds in. After a callback, before its answer, the bus delivers along each connection from its target
     /// at the access's instant, in waves ([`Connection`]); where a reaction stored bytes, the answer is a recorded
     /// [`Change`] whose record holds them.
@@ -2494,18 +2553,19 @@ impl<C: Chip> Bus<C> {
         transfer: Transfer,
         at: impl Fn() -> Instant,
     ) -> Result<(u32, Option<Change>), BusFault> {
+        let table = self.table;
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             at,
         };
-        tree::find::<All<C>, _>(transfer.addr, leaf)
+        table::find::<C, _>(table, transfer.addr, leaf)
     }
 
     /// Writes the low bytes of `value`, of `transfer`'s width, at the instant `at`, in the bus's byte lanes: the byte at
     /// offset `k` of the transfer is the value's bits 8k to 8k + 7; its target sees nothing above them.
     ///
-    /// The tree leads the transfer as for [`Bus::read`]. The answer is `Some` where the write changed bytes, its
+    /// The page table leads the transfer as for [`Bus::read`]. The answer is `Some` where the write changed bytes, its
     /// [`Change`] saying which: the transfer's, or a record the bus holds, [`Bus::changed`]; `None` where it stored
     /// nothing: what the core tests against the code it translated from that target. After a callback, before its
     /// answer, the bus delivers along each connection from its target at the access's instant, in waves
@@ -2520,13 +2580,14 @@ impl<C: Chip> Bus<C> {
         value: u32,
         at: impl Fn() -> Instant,
     ) -> Result<Option<Change>, BusFault> {
+        let table = self.table;
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
             at,
         };
-        tree::find::<All<C>, _>(transfer.addr, leaf)
+        table::find::<C, _>(table, transfer.addr, leaf)
     }
 
     /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one: a plain leaf,
@@ -2588,12 +2649,13 @@ impl<C: Chip> Bus<C> {
         transfer: Transfer,
         at: impl Fn() -> Instant,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        let table = self.table;
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             at,
         };
-        tree::find::<All<C>, _>(transfer.addr, QuickRead(leaf))
+        table::find::<C, _>(table, transfer.addr, QuickRead(leaf))
     }
 
     /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, at a watched or wired
@@ -2657,13 +2719,74 @@ impl<C: Chip> Bus<C> {
         value: u32,
         at: impl Fn() -> Instant,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
+        let table = self.table;
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
             at,
         };
-        tree::find::<All<C>, _>(transfer.addr, QuickWrite(leaf))
+        table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
+    }
+
+    /// The route of `addr` in the bus's page table: 0 for no window, `1 + i` for the target `i` of `C`'s description,
+    /// whose window holds the address's whole page, [`SHARED`] for a page that a window edge splits. The engine's
+    /// helpers reach their target by it, through a table of functions. A crate interface.
+    #[doc(hidden)]
+    #[inline]
+    #[must_use]
+    pub fn route(&self, addr: u32) -> usize {
+        self.table.route(addr)
+    }
+
+    /// [`Bus::read_quick`] at the target `I` of `C`'s description, whose window holds the transfer's page: its leaf, with
+    /// no route. A crate interface.
+    ///
+    /// # Errors
+    /// As [`Bus::read_quick`]'s.
+    #[doc(hidden)]
+    #[inline]
+    pub fn read_quick_at<const I: usize>(
+        &mut self,
+        transfer: Transfer,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+        let leaf = ReadLeaf::<C, _> {
+            parts: self.parts(),
+            transfer,
+            at,
+        };
+        table::Visit::<C>::leaf::<I>(QuickRead(leaf))
+    }
+
+    /// [`Bus::write_quick`] at the target `I`, as [`Bus::read_quick_at`]. A crate interface.
+    ///
+    /// # Errors
+    /// As [`Bus::read_quick`]'s.
+    #[doc(hidden)]
+    #[inline]
+    pub fn write_quick_at<const I: usize>(
+        &mut self,
+        transfer: Transfer,
+        value: u32,
+        at: impl Fn() -> Instant,
+    ) -> Result<Result<Option<Change>, BusFault>, General> {
+        let leaf = WriteLeaf::<C, _> {
+            parts: self.parts(),
+            transfer,
+            bits: value & mask(transfer.width),
+            at,
+        };
+        table::Visit::<C>::leaf::<I>(QuickWrite(leaf))
+    }
+
+    /// The answer of an access whose route is 0, which no window holds: a bus fault, the record emptied on a chip with
+    /// connections, as [`Bus::read`]'s. A crate interface.
+    #[doc(hidden)]
+    #[inline]
+    pub fn unrouted(&mut self) -> BusFault {
+        unrouted(&mut self.changed, !C::CONNECTIONS.is_empty());
+        BusFault(())
     }
 
     /// The value of `width` at `addr` as a fetch reads it, zero-extended, in the bus's byte lanes: the bytes of the
@@ -2674,13 +2797,18 @@ impl<C: Chip> Bus<C> {
     /// A [`BusFault`] where no window holds the value, it lies in a range with a read callback, or the target's bytes
     /// end before it does.
     pub fn fetch(&self, addr: u32, width: Width) -> Result<u32, BusFault> {
+        self.fetch_held(addr, width).map(|(word, _)| word)
+    }
+
+    /// [`Bus::fetch`]'s value, and the target whose window holds it, from one lookup.
+    fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault> {
         let leaf = FetchLeaf::<C> {
             region: &self.region,
             addr,
             width,
             chip: PhantomData,
         };
-        tree::find::<All<C>, _>(addr, leaf)
+        table::find::<C, _>(self.table, addr, leaf)
     }
 }
 
@@ -2691,6 +2819,10 @@ impl<C: Chip> Code for Bus<C> {
     fn fetch(&self, addr: u32, width: Width) -> Result<u32, BusFault> {
         Self::fetch(self, addr, width)
     }
+
+    fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault> {
+        Self::fetch_held(self, addr, width)
+    }
 }
 
 /// A clone with a state and a region of its own.
@@ -2698,6 +2830,7 @@ impl<C: Chip> Clone for Bus<C> {
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
+            table: self.table,
             region: self.region.clone(),
             changed: self.changed.clone(),
             now: self.now,
@@ -2718,7 +2851,7 @@ impl<C: Chip> PartialEq for Bus<C> {
     }
 }
 
-/// The state, the region's length, the last record, the now, and the agenda.
+/// The state, the region's length, the last record, the now, and the agenda; the page table, the type's, left out.
 impl<C: Chip> Debug for Bus<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Bus")
@@ -2727,7 +2860,7 @@ impl<C: Chip> Debug for Bus<C> {
             .field("changed", &self.changed)
             .field("now", &self.now)
             .field("agenda", &self.agenda)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

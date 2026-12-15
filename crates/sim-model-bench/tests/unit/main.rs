@@ -12,6 +12,7 @@ use sim_test_support as _;
 
 mod answers;
 mod cpu_only;
+mod holding;
 mod models;
 mod path;
 

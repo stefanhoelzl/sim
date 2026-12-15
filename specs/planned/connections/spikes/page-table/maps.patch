@@ -1,0 +1,102 @@
+diff --git a/crates/sim-model-bench/src/machine.rs b/crates/sim-model-bench/src/machine.rs
+index 7103b625c..f38f13906 100644
+--- a/crates/sim-model-bench/src/machine.rs
++++ b/crates/sim-model-bench/src/machine.rs
+@@ -349,34 +349,12 @@ const SIG: [Target<BenchMachine>; 6] = [
+     },
+ ];
+ 
+-/// The description, sorted by base: the flash, the SRAM, the dummies, membench's five blocks, and sigbench's six.
+-const DESCRIPTION: [Target<BenchMachine>; 2 + U585.len() + 5 + SIG.len()] = {
+-    let mut targets = [Dummy::<0x400>::TARGET; 2 + U585.len() + 5 + SIG.len()];
+-    targets[0] = Target {
+-        base: FLASH,
+-        shape: Shape::of::<Flash<FLASH_SIZE>>(),
+-        read: |m: &mut BenchMachine, view, access| {
+-            sim::memory::read(&mut m.memories.flash, view, access)
+-        },
+-        write: |m: &mut BenchMachine, view, access, value| {
+-            sim::memory::write(&mut m.memories.flash, view, access, value)
+-        },
+-    };
+-    targets[1] = Target {
+-        base: SRAM,
+-        shape: Shape::of::<Ram<SRAM_SIZE>>(),
+-        read: |m: &mut BenchMachine, view, access| {
+-            sim::memory::read(&mut m.memories.sram, view, access)
+-        },
+-        write: |m: &mut BenchMachine, view, access, value| {
+-            sim::memory::write(&mut m.memories.sram, view, access, value)
+-        },
+-    };
+-    let mut k = 0;
+-    while k < U585.len() {
+-        targets[2 + k] = U585[k];
+-        k += 1;
+-    }
++// The scratch map of the route maps' rebuild (spikes/page-table.md): MEMORY and DUMMIES.
++include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/map.rs"));
++
++/// The description, sorted by base: the map's memories and dummies, membench's five blocks, and sigbench's six.
++const DESCRIPTION: [Target<BenchMachine>; MEMORY.len() + DUMMIES.len() + 5 + SIG.len()] = {
++    let mut targets = [Dummy::<0x400>::TARGET; MEMORY.len() + DUMMIES.len() + 5 + SIG.len()];
+     let blocks = [
+         BlockTarget::<0>::TARGET,
+         BlockTarget::<1>::TARGET,
+@@ -384,16 +362,43 @@ const DESCRIPTION: [Target<BenchMachine>; 2 + U585.len() + 5 + SIG.len()] = {
+         BlockTarget::<3>::TARGET,
+         BlockTarget::<4>::TARGET,
+     ];
++    let mut n = 0;
++    let mut k = 0;
++    while k < MEMORY.len() {
++        targets[n] = MEMORY[k];
++        n += 1;
++        k += 1;
++    }
++    let mut k = 0;
++    while k < DUMMIES.len() {
++        targets[n] = DUMMIES[k];
++        n += 1;
++        k += 1;
++    }
+     let mut k = 0;
+     while k < blocks.len() {
+-        targets[2 + U585.len() + k] = blocks[k];
++        targets[n] = blocks[k];
++        n += 1;
+         k += 1;
+     }
+     let mut k = 0;
+     while k < SIG.len() {
+-        targets[2 + U585.len() + blocks.len() + k] = SIG[k];
++        targets[n] = SIG[k];
++        n += 1;
+         k += 1;
+     }
++    // Sorted by base, by insertion.
++    let mut i = 1;
++    while i < targets.len() {
++        let mut j = i;
++        while j > 0 && targets[j - 1].base > targets[j].base {
++            let t = targets[j];
++            targets[j] = targets[j - 1];
++            targets[j - 1] = t;
++            j -= 1;
++        }
++        i += 1;
++    }
+     targets
+ };
+ 
+diff --git a/crates/sim-model-bench/src/map.rs b/crates/sim-model-bench/src/map.rs
+new file mode 100644
+index 000000000..5026bc315
+--- /dev/null
++++ b/crates/sim-model-bench/src/map.rs
+@@ -0,0 +1,5 @@
++const MEMORY: [Target<BenchMachine>; 2] = [
++    Target { base: FLASH, shape: Shape::of::<Flash<FLASH_SIZE>>(), read: |m: &mut BenchMachine, view, access| sim::memory::read(&mut m.memories.flash, view, access), write: |m: &mut BenchMachine, view, access, value| sim::memory::write(&mut m.memories.flash, view, access, value) },
++    Target { base: SRAM, shape: Shape::of::<Ram<SRAM_SIZE>>(), read: |m: &mut BenchMachine, view, access| sim::memory::read(&mut m.memories.sram, view, access), write: |m: &mut BenchMachine, view, access, value| sim::memory::write(&mut m.memories.sram, view, access, value) },
++];
++const DUMMIES: [Target<BenchMachine>; 46] = U585;

@@ -134,7 +134,7 @@ impl<I: Translate, C: Chip> Core<I, Bus<C>> {
     pub fn new(isa: I, bus: Bus<C>) -> Self {
         Self {
             isa,
-            code: Code::new::<C>(),
+            code: Code::new(),
             bus,
         }
     }

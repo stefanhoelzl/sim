@@ -263,6 +263,7 @@ name = "sim"
 version = "0.0.0"
 dependencies = [
  "dynasmrt",
+ "memmap2",
  "object",
  "sim-isa-armv8m",
  "sim-macros",

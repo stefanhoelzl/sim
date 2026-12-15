@@ -6,7 +6,7 @@
 //! ```text
 //!  write ──► Bus::write(t) ──► Some(change)? ──► ranges[change's target] touched? ──yes──► wiped: fresh key,
 //!                                                 the transfer's bytes, or the record           every range empty
-//!  fetch ──► Bus::fetch ──► ranges[TargetId::holding(addr)] widened
+//!  fetch ──► Bus::fetch_held ──► ranges[its target] widened
 //!  after a translation ──► fold: hulls[id] widened over ranges[id], kept by a change ──► the write limits
 //! ```
 //!
@@ -108,20 +108,17 @@ pub(crate) struct Code {
     translated: [u16; MAX_TARGETS],
     /// The targets in [`Code::translated`].
     count: usize,
-    /// The target of the chip whose window holds an address: `TargetId::holding` of the core's chip.
-    holding: fn(u32) -> Option<TargetId>,
 }
 
 impl Code {
-    /// No translated range, no hull, and a fresh key, for the chip `C`.
-    pub(crate) fn new<C: Chip>() -> Self {
+    /// No translated range, no hull, and a fresh key.
+    pub(crate) fn new() -> Self {
         Self {
             key: CodeKey::fresh(),
             ranges: [Range::default(); MAX_TARGETS],
             hulls: Box::new([Range::default(); MAX_TARGETS]),
             translated: [0; MAX_TARGETS],
             count: 0,
-            holding: TargetId::holding::<C>,
         }
     }
 
@@ -319,13 +316,11 @@ impl Fetch for Fetching<'_> {
             addr,
             access: AccessKind::Fetch,
         };
-        let word = self
+        let (word, id) = self
             .bus
-            .fetch(addr, width)
+            .fetch_held(addr, width)
             .map_err(|BusFault { .. }| fault)?;
-        // A fetch that answered lies in a window, so the tree finds its target; no branch of its own here.
-        let holding = self.code.holding;
-        holding(addr).inspect(|&id| self.code.widen(id, addr, width));
+        self.code.widen(id, addr, width);
         Ok(word)
     }
 }
@@ -382,7 +377,7 @@ mod tests {
     /// below `base`; none from its last byte; the bytes up to its first byte from below it.
     #[test]
     fn the_bytes_below_a_hull_end_at_its_first_byte_and_none_lie_below_from_its_last() {
-        let mut code = Code::new::<FlashChip>();
+        let mut code = Code::new();
         let id =
             TargetId::holding::<FlashChip>(0x1100).expect("the flash's window holds the address");
         code.widen(id, 0x1100, Width::W32);
