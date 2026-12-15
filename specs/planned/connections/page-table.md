@@ -198,7 +198,8 @@ Other authors' tests, each drafted by the author uncommitted for the human's app
 ## Speed
 Here a window is a benchmark's measured region, as `./x bench` counts it, and a target's range is its address window.
 
-**The estimate (the human's):** about 4 to 5 host instructions for the lookup against 12 to 18 for the tree on the
+**The estimate (the lead's, before the design read):** about 4 to 5 host instructions for the lookup against
+12 to 18 for the tree on the
 bench machine. On x86-64 in a position-independent binary, the lookup reads: the table's address from the bus, a shift,
 the 16-bit load, the compare with the description's length and its jump, and a relative jump table's `lea`, `movslq`,
 `add`, and `jmp`: about 10, less the window check's 3 that goes. The tree on the bench machine compares five to six
