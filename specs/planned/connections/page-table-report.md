@@ -85,6 +85,10 @@ alternating on `membench-code-calls`, `membench-registers-poll-short`, `-items`,
 `./x perf stat -e instructions:u,cycles:u,branch-misses:u,bp_de_redirect:u`; B passes where its median is at most A's
 median plus the larger of the two spreads.
 
+Not measured on 2026-12-16 either: the wait for a 1-minute load under 1.5, from 00:36 to 03:36, saw 4 to 10. Both
+runners were built (`--release`, A from a worktree of d5d46e234); a trial run of `membench-code-calls` takes about
+8 ms of wall time, so a run's start weighs on its median, and `cycles:u` beside it tells more.
+
 ## Steps 3 and 4: the code
 - **Tests first**: sim `tests/unit/pages.rs`, the survey's four chips and the 4-byte one at every access
   of the route check, the sweep of every page in parts of 256 MB, `routes_allocate_nothing`, and two threads at a chip
