@@ -1100,7 +1100,7 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     unsafe { to(entry, address, word, value, budget) }
 }
 
-/// The store of [`write`] by the route `R`, through the core's write: `value` written, 0 or the fault bit. Where the
+/// The store of [`write()`] by the route `R`, through the core's write: `value` written, 0 or the fault bit. Where the
 /// store changed bytes of a target inside its translated range, it patches its instruction's exit ([`patch_exit`]).
 ///
 /// Its path is an aligned store's: any other leaves it by a tail call of [`write_general`] with its own arguments, as
@@ -1175,7 +1175,7 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The store of [`write`] off its quick path, from the start: one transfer to a target with a model or a connection, or
+/// The store of [`write()`] off its quick path, from the start: one transfer to a target with a model or a connection, or
 /// that consumes one, by the bus's general path; any other alignment by [`write_cold`]; as [`read_general`]'s.
 ///
 /// # Safety
@@ -1213,7 +1213,7 @@ unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The end of [`write`] and [`write_general`] whose bus, in `space`, answered `answer` to `transfer`, with the helper's
+/// The end of [`write()`] and [`write_general`] whose bus, in `space`, answered `answer` to `transfer`, with the helper's
 /// arguments.
 ///
 /// # Safety

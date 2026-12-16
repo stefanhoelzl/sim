@@ -222,10 +222,10 @@ impl Code {
     }
 }
 
-/// The flag of [`write`] and [`read`] that says the access changed translated code.
+/// The flag of [`write()`] and [`read`] that says the access changed translated code.
 pub(crate) const CHANGED: u8 = 1;
 
-/// The flag of [`write`] and [`read`] that says the access ended the core's run: by its answer's end
+/// The flag of [`write()`] and [`read`] that says the access ended the core's run: by its answer's end
 /// ([`Change::ends_run`](sim::memory::Change::ends_run)), or, where it faulted, by the bus's end flag
 /// ([`Bus::take_end`]).
 pub(crate) const ENDED: u8 = 2;
