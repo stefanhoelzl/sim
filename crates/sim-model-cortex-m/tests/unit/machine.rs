@@ -1,6 +1,6 @@
 //! The CPU-only machine's description and the core's clock (specs/planned/memory-access/models.md): the description
 //! sorted, its ends even, and a core at 48 MHz and 120 MHz run to the edge of its cycles
-//! (specs/planned/connections/clocks.md).
+//! (specs/architecture/signals.md, "The core's clock").
 
 use sim::Transfers;
 use sim::memory::{Bus, Width};

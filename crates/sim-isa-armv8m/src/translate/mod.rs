@@ -709,8 +709,9 @@ fn write_exception(
 fn write_copy(x: &mut Emitter<'_>, first: Option<&Item>, site: impl FnOnce(&Item) -> Site) {
     #[expect(
         clippy::expect_used,
-        reason = "invariant-not-enforced: copy-of-an-access (agenda.md): the engine compiles a copy only after an \
-                  access of the instruction, which the plan writes; a block that translates has an instruction"
+        reason = "invariant-not-enforced: copy-of-an-access (specs/architecture/agenda.md): the engine compiles a copy \
+                  only after an access of the instruction, which the plan writes; a block that translates has an \
+                  instruction"
     )]
     let (item, (word, emit)) = first
         .map(|item| (item, item.plan.emitted()))

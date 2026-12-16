@@ -246,8 +246,8 @@ impl<'a> View<'a> {
     /// [`Chip::MODELS`]: super::Chip::MODELS
     pub fn wake_at(&mut self, at: Option<Instant>) {
         match &mut self.slot {
-            // invariant-not-enforced: wake-has-a-slot (agenda.md): only a view that holds a slot is told to wake; a
-            // debug build panics here, a release build drops the wake-up.
+            // invariant-not-enforced: wake-has-a-slot (specs/architecture/agenda.md): only a view that holds a slot is
+            // told to wake; a debug build panics here, a release build drops the wake-up.
             Slot::None => debug_assert!(
                 false,
                 "a view that holds no slot is told to wake: the model is missing from Chip::MODELS"

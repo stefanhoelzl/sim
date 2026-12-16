@@ -1,5 +1,6 @@
-/* K6 `clocks` (sigbench): `clock-switch` (signal-report.md, "Benchmarks and kernels"). Firmware's polled form: the
- * switch's status polls of every `clock-switch` site (H2, R8); firmware recomputes only the tick, as the HALs do.
+/* K6 `clocks` (sigbench): `clock-switch` (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and
+ * kernels"). Firmware's polled form: the switch's status polls of every `clock-switch` site (H2, R8); firmware
+ * recomputes only the tick, as the HALs do.
  *
  * The table's items and their code:
  * - a clock model with two sources and a divider feeds the core and the bus: the clock block, 48 MHz and 120 MHz, DIV;

@@ -1,5 +1,5 @@
 // A connection joins an output to an input of one value type: an output of a level into an input of a clock doesn't
-// compile (specs/planned/connections/signals.md, "How it works").
+// compile (specs/architecture/signals.md, "Concepts").
 use sim::memory::{Chip, Connect, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::Clock;

@@ -13,6 +13,67 @@
 //! assert_eq!(clock.edge(CycleAt::new(1)), Some(Instant::from_ps(250_000_000_000)));
 //! assert_eq!(clock.first_at_or_after(Instant::from_ps(1)), CycleAt::new(1));
 //! ```
+//!
+//! # How a clock is exact
+//! - **The period** of a frequency `f` is `10^12 / f` ps, a fraction reduced by `gcd(10^12, f)`: 160 MHz is
+//!   6 250 / 1, 48 MHz 62 500 / 3, 120 MHz 25 000 / 3, 32.768 kHz 244 140 625 / 8.
+//! - **Edge `n`**, from 0, falls exactly at edge 0 plus `n` periods, a rational number of picoseconds; edge 0 of
+//!   [`Clock::new`] falls at its anchor.
+//! - **An edge is at its instant**: its exact value rounded up to a whole picosecond, once, never a rounded edge plus a
+//!   rounded period. Every comparison of an instant with an edge compares instants, on one integer time line:
+//!   [`Clock::first_at_or_after`] is the first edge whose instant is at or after `t` (a run's end),
+//!   [`Clock::edges_through`] the edges after edge 0 whose instants are at or before `t` (a count up to `t`). So the
+//!   functions agree with each other: an edge's instant leads back to the edge, and nothing scheduled on an edge
+//!   happens before it has fallen. A comparison is off by less than a picosecond from the exact edge, which no firmware
+//!   observes: counted at or before a whole `t`, rounding up is exact; at or after `t`, an edge between two picoseconds
+//!   counts at its instant, up to a picosecond after it falls. 48 MHz from 0, in ps:
+//!
+//! ```text
+//!  edge n                   0      1              2              3
+//!  falls at                 0      20 833 + 1/3   41 666 + 2/3   62 500
+//!  edge(n)                  0      20 834         41 667         62 500
+//!
+//!  t                        20 833   20 834   41 666   41 667   62 499   62 500
+//!  first_at_or_after(t)     1        1        2        2        3        3
+//!  edges_through(t)         0        1        1        2        2        3
+//! ```
+//!
+//! - **A divided clock** ([`Clock::divided`]) keeps its source's grid: its edge `m` is its source's edge
+//!   `phase + m × k`, the same exact fraction, so a divider started at any edge stays on its source's phase.
+//! - **Renumbering** ([`Clock::renumbered`]) a clock from its edge `j` gives the same edges with `j` as 0, exactly:
+//!   with edge `j` at `q + r / den` (`q` whole picoseconds, `r < den`), the renumbered clock's anchor is `q` and its
+//!   offset `r / den`, so its numbers stay small however far `j` lies. A run's clock so starts at the run's first
+//!   cycle ([`Budget`](crate::Budget)). From an edge past the last instant, the renumbered clock has no edge with an
+//!   instant.
+//! - **The fields.** The anchor is an [`Instant`]; the offset lies below the denominator; the period is its whole
+//!   picoseconds and a remainder below the denominator; the denominator is at most 10^12, below 2^40.
+//!   [`Clock::divided`] reduces the period and the offset by their gcd with the denominator, and [`Clock::renumbered`]
+//!   keeps them reduced (a divisor of the period's numerator and the denominator divides the new offset where it
+//!   divided the old), so equal edges with equal numbering are equal fields, which the derived `PartialEq` and `Hash`
+//!   compare. A period past `2^64` ps, from a divided clock's product past the range, keeps only edge 0's instant:
+//!   such clocks are equal where their edge 0's instants are.
+//! - **No division per edge.** At denominator 1, as at 160 MHz, an edge's instant is a multiplication and an addition,
+//!   after one comparison of the denominator. At another, the clock holds the reciprocal of its denominator, computed
+//!   where the denominator is made and kept by [`Clock::renumbered`]: the part of a picosecond is a multiplication, a
+//!   multiply-high by the reciprocal, one correction, and the rounding up, exact. A 128-bit division remains only
+//!   where `n × rem` passes 2^64, the remainder's product. [`Clock::first_at_or_after`] and [`Clock::edges_through`]
+//!   divide by the period's numerator once per call, a run's end or a model's wake-up, never per access.
+//! - **Saturation:** an edge past the last instant is `None`, and the operators of [`Instant`] and [`CycleAt`]
+//!   saturate.
+//!
+//! # Decisions
+//! - Clocks have a rational period and an anchor. Why: exact derived clocks that keep their source's phase; a clock mux
+//!   over unanchored clocks restarted their grids (`FAILED_APPROACHES.md`, "A clock mux over unanchored helper forms").
+//! - An edge is at its instant, its exact value rounded up, and every comparison is between instants, not between exact
+//!   values. Why: one integer time line, whose functions agree with each other; exact comparisons broke the round trip
+//!   (`first_at_or_after(edge(n))` was `n + 1` for an edge between two picoseconds); the error is under a picosecond.
+//! - The constants of a conversion are computed once per clock, the reciprocal with the denominator, not per
+//!   conversion. Why: a `u128` division per conversion (`FAILED_APPROACHES.md`, "A u128 division per clock
+//!   conversion").
+//! - `renumbered` and `divided(k, phase)`, which can't fail. Why: Rust's naming, `from_` names a constructor; a divider
+//!   with a nonzero `k` has a clock for every phase.
+//! - Every conversion between an instant and an edge is a function of this module, integer, the same on every host.
+//!   Why: the previous implementation's clock bugs were time arithmetic spread over its models.
 
 use core::num::NonZeroU64;
 use core::ops::{Add, Sub};

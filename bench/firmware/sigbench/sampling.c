@@ -1,6 +1,6 @@
-/* K4 `sampling` (sigbench): `sampling-ring` and `sampling-poll` (signal-report.md, "Benchmarks and kernels").
- * Firmware's polled forms: `HAL_ADC_PollForConversion` (H9), `HAL_DMA_PollForTransfer` (H10), Embassy's
- * `blocking_read` (R14), the ring's count (R15).
+/* K4 `sampling` (sigbench): `sampling-ring` and `sampling-poll` (specs/planned/connections/signal-report.md at
+ * 7363a2d4d, "Benchmarks and kernels"). Firmware's polled forms: `HAL_ADC_PollForConversion` (H9),
+ * `HAL_DMA_PollForTransfer` (H10), Embassy's `blocking_read` (R14), the ring's count (R15).
  *
  * The table's items and their code:
  * - a timer's update triggers a converter at 1 000 /s and 20 000 /s: TIM0 on the bench clock with a period of 160 000
@@ -28,8 +28,8 @@
 #define HALF 16u
 #define SETTLE (ADC_CONVERSION_CYCLES + 300u) /* a conversion started before a phase's end lands within it */
 
-/* The input (sigbench-competitors.md, "The converter"): T[j] = 50 000 x j uV for j < 32 and 50 000 x (64 - j) after,
- * one entry per 160 000 cycles, linear between, rounded down. */
+/* The input (specs/architecture/sigbench.md, "The converter"): T[j] = 50 000 x j uV for j < 32 and 50 000 x (64 - j)
+ * after, one entry per 160 000 cycles, linear between, rounded down. */
 #define ENTRY_CYCLES 160000u
 static int64_t entry(uint32_t j) { return j < 32u ? 50000 * (int64_t)j : 50000 * (int64_t)(64u - j); }
 

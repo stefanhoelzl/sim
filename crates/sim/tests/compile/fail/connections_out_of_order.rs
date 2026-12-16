@@ -1,6 +1,6 @@
 // The connections are in the order of their producers' bases, the producers with no target first: two producers'
 // targets out of order don't compile once a bus reads the chip, nor does a producer with no target after one with a
-// target (specs/planned/connections/signals.md, Decisions).
+// target (specs/architecture/signals.md, "Decisions").
 use sim::memory::{Bus, Chip, Connect, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim_model_bench::memory::Ram;

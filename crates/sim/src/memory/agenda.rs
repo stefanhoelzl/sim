@@ -1,4 +1,4 @@
-//! The agenda of a chip (specs/planned/connections/agenda.md, "How it works"): one slot per model of
+//! The agenda of a chip (specs/architecture/agenda.md, "Concepts"): one slot per model of
 //! [`Chip::MODELS`](super::Chip::MODELS), the instant of its next wake-up, in a tournament tree allocated once, whose
 //! root is the head, the earliest slot; the end of the core's run, whether a slot lies before it, and whether an
 //! operation ended the run.

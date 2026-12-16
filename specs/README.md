@@ -29,10 +29,9 @@ class, and everything firmware observes is exact against that time model and det
   - [planned/ci/](planned/ci/README.md), [planned/mutants/](planned/mutants/README.md),
     [planned/memory-access/](planned/memory-access/README.md), [planned/exceptions/](planned/exceptions/README.md):
     the milestones kept here; the earlier ones are at commit `983c36404` ([planned/](planned/README.md#files))
-  - [planned/connections/](planned/connections/README.md): the milestone of signals between models and their
-    timed events, in planning
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
+  - [planned/external-connections.md](planned/external-connections.md): the external connections, not built
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)
 - [architecture/](architecture/README.md): the guidelines every crate follows
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions

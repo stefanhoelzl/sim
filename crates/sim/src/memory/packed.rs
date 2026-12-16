@@ -1,12 +1,12 @@
-// Generated once, by feature 16 (views.md, "Code tracking"), and anew by connections feature 5 (agenda.md, "The end's
-// encoding"): the variants by `for k in $(seq 0 2047); do echo "    P$k,"; done`, the table the same names packed to
-// lines of at most 120 columns. For another `MAX_TARGETS`, generate both anew: the `const` assertion below fails the
+// Generated once, by feature 16 (views.md, "Code tracking"), and anew for the end bit (specs/architecture/agenda.md,
+// "The early end"): the variants by `for k in $(seq 0 2047); do echo "    P$k,"; done`, the table the same names packed
+// to lines of at most 120 columns. For another `MAX_TARGETS`, generate both anew: the `const` assertion below fails the
 // build until this file and the limit agree.
 
 //! A `Change` packed as a `#[repr(u16)]` enum of the values 0 to `4 * MAX_TARGETS - 1`: the target's index below
 //! `MAX_TARGETS`, the flag "the record is in the bus" the bit above it, and the flag "the access ended the core's run"
 //! the bit above that, so that the values past them are niches: `Result<Option<Change>, BusFault>` is one `u16`
-//! (specs/planned/memory-access/views.md, "Code tracking"; specs/planned/connections/agenda.md, "The spike").
+//! (specs/planned/memory-access/views.md, "Code tracking"; specs/architecture/agenda.md, "The early end").
 
 use super::MAX_TARGETS;
 

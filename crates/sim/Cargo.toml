@@ -13,7 +13,7 @@ thiserror.workspace = true
 object.workspace = true
 # A block's assembler (`BlockOut`).
 dynasmrt.workspace = true
-# The route's page table: one anonymous mapping per chip type (page-table.md).
+# The route's page table: one anonymous mapping per chip type (specs/architecture/route.md).
 memmap2.workspace = true
 
 [dev-dependencies]

@@ -1,4 +1,4 @@
-# The output of each Embench-IoT 1.0 kernel's ELF (specs/planned/connections/one-bench.md, "The verdict"), in membench's
+# The output of each Embench-IoT 1.0 kernel's ELF (specs/architecture/benchmarks.md, "The list"), in membench's
 # format (bench/firmware/membench/expected.txt): one line `<benchmark> <line>` per line of its output, in output order;
 # a line starting with `#` is a comment. The port prints one line, `verify_benchmark: %d` of the kernel's own check
 # (embench-port/port.c). Each kernel's verify_benchmark at embench-iot 0466a18e (sources/manifest.toml

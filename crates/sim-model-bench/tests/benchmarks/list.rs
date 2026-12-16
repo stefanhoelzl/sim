@@ -1,8 +1,8 @@
-//! The list of the benchmarks and each one's verdict (specs/planned/connections/one-bench.md, "The list", "The
-//! verdict"). The list is `bench/numbers.toml`'s `[elfs]`, which the speed check holds current: `common.BENCHMARKS` in
-//! its order, read by a reader of the line format `./x bench` writes (`bench.text`), the line `[elfs]`, then one line
-//! `"<name>" = "<sha256>"` per benchmark up to the next blank line. Each entry has its stored cycles (`cycles.rs`),
-//! and its expected lines in the file of the build list it belongs to, by the word its name starts with, as
+//! The list of the benchmarks and each one's verdict (specs/architecture/benchmarks.md, "The list"). The list is
+//! `bench/numbers.toml`'s `[elfs]`, which the speed check holds current: `common.BENCHMARKS` in its order, read by a
+//! reader of the line format `./x bench` writes (`bench.text`), the line `[elfs]`, then one line `"<name>" =
+//! "<sha256>"` per benchmark up to the next blank line. Each entry has its stored cycles (`cycles.rs`), and its
+//! expected lines in the file of the build list it belongs to, by the word its name starts with, as
 //! `common.membench_lines` chooses by list membership (`tools/bench/test_expected.py` checks that the two agree).
 
 use crate::cycles::STORED;

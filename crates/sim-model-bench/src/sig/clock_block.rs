@@ -1,4 +1,4 @@
-//! The clock block, `CLK` (sigbench-competitors.md, "The clock block"; `sig_peripherals.c`'s `clk_*`).
+//! The clock block, `CLK` (specs/architecture/sigbench.md, "The clock block"; `sig_peripherals.c`'s `clk_*`).
 
 use core::num::NonZeroU64;
 
@@ -133,8 +133,8 @@ impl ClockBlock {
     }
 
     /// The reaction to a bus timer's update at `t`: `OVR` where `SWF` was set before `t`. A switch at `t` doesn't count,
-    /// so the result is the same in either order of the two changes of one wave (bench-models.md, "Two changes in one
-    /// wave").
+    /// so the result is the same in either order of the two changes of one wave (specs/architecture/sigbench.md, "Two
+    /// changes in one wave").
     pub(crate) fn on_bus_update(&mut self, change: Change<Pulses>) {
         let t = BenchCycle::of(change.at);
         if self.sr & SWF != 0 && self.switched.is_some_and(|at| at < t) {

@@ -5,7 +5,7 @@
 //! the SVD's windows), so that an access to a block finds its route through a crowded 16 MB, as on a real chip
 //! (specs/planned/memory-access/route.md, "The bench machine"). A dummy answers every access with a bus fault.
 //! sigbench's six blocks follow membench's five, at `0x4041_0000`, with their models and the 21 connections between
-//! them (specs/planned/connections/bench-models.md).
+//! them (specs/architecture/sigbench.md).
 
 use sim::memory::{Access, BusFault, Chip, Connect, Connection, Model, Shape, Target, View};
 use sim::signal::{Change, Input, Level, Output, Pulses};
@@ -497,7 +497,7 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Gate<N> {
     const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.sig.tim[N].gate;
 }
 
-/// The 21 connections, in the order of their producers' bases (bench-models.md, "The connections").
+/// The 21 connections, in the order of their producers' bases (specs/architecture/sigbench.md, "The connections").
 const CONNECTIONS: [Connection<BenchMachine>; 21] = [
     Connection::of::<Trigger<0>>(),
     Connection::of::<AdcTrigger>(),
@@ -535,8 +535,8 @@ const MODELS: [Model<BenchMachine>; 5] = [
 ];
 
 /// A test chip of the bench machine's state, targets, and models, its connections each producer's in the reverse
-/// order: the two order-free rules' tests run their cases on it and on the bench machine (bench-models.md, "Two
-/// changes in one wave").
+/// order: the two order-free rules' tests run their cases on it and on the bench machine
+/// (specs/architecture/sigbench.md, "Two changes in one wave").
 #[cfg(test)]
 pub(crate) struct Swapped;
 

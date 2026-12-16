@@ -1,4 +1,4 @@
-//! The timed filters (specs/planned/connections/agenda.md, "The timed filters"): `Edges` counts a clock's edges after a
+//! The timed filters (specs/architecture/agenda.md, "The timed filters"): `Edges` counts a clock's edges after a
 //! start across the clock's changes, the old clock's at or before a change and the new one's after it, against a `u128`
 //! reference of the test's own: edge `n` of a clock whose exact edges fall at `anchor + (o + n × p) / d` ps lies at that
 //! value rounded up, so the edges at or before `x` ps are the `n` with `o + n × p <= (x - anchor) × d`.
@@ -240,7 +240,7 @@ fn edges_across_each_kind_of_change_are_the_reference_s() {
 
 /// `sigbench`'s "a switch": a timer on the bus clock from 0 counts 48 MHz's 30 edges to 625 000 ps, `TIM3`'s update
 /// at cycle 100, then 120 MHz's 75 to 1 250 000 ps: 105. And "a divider": 48 MHz's 30 edges to 625 000 ps, then every
-/// second of 48 MHz's from there, 15 of 30, to 1 250 000 ps: 45 (specs/planned/connections/sigbench-competitors.md,
+/// second of 48 MHz's from there, 15 of 30, to 1 250 000 ps: 45 (specs/architecture/sigbench.md,
 /// "Hand-worked cases").
 #[test]
 fn sigbench_s_switch_and_divider_count_their_table_s_values() {
@@ -261,8 +261,8 @@ fn sigbench_s_switch_and_divider_count_their_table_s_values() {
     divider.check(&[625_000, 1_250_000], 40);
 }
 
-/// A count before the last change panics in a debug build: the count keeps no edge from before it (agenda.md,
-/// Decisions 17).
+/// A count before the last change panics in a debug build: the count keeps no edge from before it
+/// (specs/architecture/agenda.md, "Invariants not enforced by types").
 #[test]
 #[should_panic(expected = "Edges::count takes an instant at or after the last change")]
 fn a_count_before_the_last_change_panics() {

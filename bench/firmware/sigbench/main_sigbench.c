@@ -1,10 +1,11 @@
-/* sigbench, version 2 (specs/planned/connections/signal-report.md, "Benchmarks and kernels"): K1, K2, K4, K5, and K6
- * in a fixed sequence, each with its repeat count; K3 left with the external connections (sigbench-competitors.md,
- * "Decisions", 2026-12-13). The proportions count events (sigbench-competitors.md, "Events"): a model event the
- * firmware consumes, of the kinds each kernel consumes. count = the proportion x the sequence's events / the kernel's
- * events per call, rounded, from each kernel's events per call, which QEMU -icount's debug build measured on the
- * kernel's own ELF (sigbench-competitors-report.md, "Feature 2b"). The sequence is 6 077 events, its shares within 0.16
- * points of the report's, and about 3.9 s of guest time; K1's 10 ms periods take most of it.
+/* sigbench, version 2 (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and kernels"): K1, K2, K4,
+ * K5, and K6 in a fixed sequence, each with its repeat count; K3 left with the external connections
+ * (specs/architecture/sigbench.md, "Decisions", 2026-12-13). The proportions count events
+ * (specs/architecture/sigbench.md, "Events"): a model event the firmware consumes, of the kinds each kernel consumes.
+ * count = the proportion x the sequence's events / the kernel's events per call, rounded, from each kernel's events per
+ * call, which QEMU -icount's debug build measured on the kernel's own ELF
+ * (specs/planned/connections/sigbench-competitors-report.md at 7363a2d4d, "Feature 2b"). The sequence is 6 077 events,
+ * its shares within 0.16 points of the report's, and about 3.9 s of guest time; K1's 10 ms periods take most of it.
  *
  * As membench's mixes (membench/membench_mix.h): every kernel's init before the window, then MEMBENCH_SCALE repeats of
  * the sequence between the triggers, then every kernel's verify (r0 is all of them) and each kernel's line

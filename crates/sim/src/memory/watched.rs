@@ -1,7 +1,8 @@
-//! The agenda's own tests, which reach the bus's region and run one instance of each leaf (specs/planned/connections/
-//! agenda.md): every answer of a watched target, a model's and a producer's, with no slot before the run's end and
-//! with one, a wake-up before the callback, an access past the window, and an access over a region shorter than the
-//! layout (`region-is-the-layout`); the models' `Clone` and `Debug`.
+//! The agenda's own tests, which reach the bus's region and run one instance of each leaf
+//! (specs/architecture/agenda.md, "The check on the callback path"): every answer of a watched target, a model's and a
+//! producer's, with no slot before the run's end and with one, a wake-up before the callback, an access past the
+//! window, and an access over a region shorter than the layout (`region-is-the-layout`); the models' `Clone` and
+//! `Debug`.
 
 use core::cell::Cell;
 

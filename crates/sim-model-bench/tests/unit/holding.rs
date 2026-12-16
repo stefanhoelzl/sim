@@ -1,6 +1,6 @@
-//! The bench machine's `TargetId::holding` (specs/planned/connections/page-table.md, "Tests that decide done"): at every
-//! access of `sim_test_support::routes::accesses` over its windows, the target whose window holds the access's first
-//! byte, as a linear scan of the windows finds it.
+//! The bench machine's `TargetId::holding` (specs/architecture/route.md, "Invariants not enforced by types"): at
+//! every access of `sim_test_support::routes::accesses` over its windows, the target whose window holds the access's
+//! first byte, as a linear scan of the windows finds it.
 
 use sim::memory::{Chip, TargetId};
 use sim_model_bench::BenchMachine;

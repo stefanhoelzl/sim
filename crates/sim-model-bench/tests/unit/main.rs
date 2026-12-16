@@ -169,8 +169,8 @@ fn the_bench_peripherals_answer_the_path() {
     assert_ne!(soc, chip());
 }
 
-/// sigbench's six blocks' bases (sigbench-competitors.md, "Behavior the models share"): four timers, the converter,
-/// and the clock block.
+/// sigbench's six blocks' bases (specs/architecture/sigbench.md, "Behavior the models share"): four timers, the
+/// converter, and the clock block.
 const SIG_BLOCKS: [u32; 6] = [
     0x4041_0000,
     0x4041_1000,

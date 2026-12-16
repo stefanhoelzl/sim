@@ -18,7 +18,7 @@
 /// reads the chip, does a list whose `FROM` or `TO` is no target's base, whose producers are out of order or one with no
 /// target comes after one with a target, or of more than `MAX_CONNECTIONS` connections. Nor does a chip's list of
 /// models (`model*`, `too_many_models`) whose target is no target's base, with two models of one target, or of more
-/// than `MAX_TARGETS` models (specs/planned/connections/agenda.md, Decisions 3).
+/// than `MAX_TARGETS` models (specs/architecture/agenda.md, "Decisions").
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();

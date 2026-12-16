@@ -116,7 +116,8 @@ pub struct Change<T> {
 #[derive(Clone, Copy, Debug)]
 pub struct Output<T> {
     value: T,
-    /// The sets since reset, wrapping: a callback that made none delivers nothing (bench-models.md, "Decisions").
+    /// The sets since reset, wrapping: a callback that made none delivers nothing (specs/architecture/signals.md,
+    /// "Decisions").
     sets: u32,
 }
 
@@ -350,7 +351,7 @@ impl From<bool> for Level {
 /// ```
 #[expect(
     clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md)"
+    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md at 7363a2d4d)"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Edges {
@@ -380,8 +381,8 @@ impl Edges {
     /// edge from before it. A debug build panics for a `t` before it.
     #[must_use]
     pub fn count(&self, t: Instant) -> u64 {
-        // invariant-not-enforced: count-after-change (agenda.md, Decisions 17): the count keeps no edge from before the
-        // last change.
+        // invariant-not-enforced: count-after-change (specs/architecture/agenda.md): the count keeps no edge from
+        // before the last change.
         debug_assert!(
             t >= self.since,
             "Edges::count takes an instant at or after the last change"

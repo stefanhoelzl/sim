@@ -1,6 +1,7 @@
-//! The bus's route on the worst window shapes of Cortex-M class chips (specs/planned/connections/page-table.md, "Tests
-//! that decide done"; spikes/window-survey.md, "The worst shapes, page by page"): windows below a page that share it,
-//! and windows whose edges split a page, each chip beside a flash, an SRAM, and a window whose end is 2^32.
+//! The bus's route on the worst window shapes of Cortex-M class chips (specs/architecture/route.md, "Invariants not
+//! enforced by types"; specs/planned/connections/spikes/window-survey.md at 7363a2d4d, "The worst shapes, page by
+//! page"): windows below a page that share it, and windows whose edges split a page, each chip beside a flash, an SRAM,
+//! and a window whose end is 2^32.
 //!
 //! - Every access of `sim_test_support::routes::accesses` read, written, fetched, and asked `TargetId::holding`, as a
 //!   linear scan of the windows finds its window (`sim_test_support::routes::expected`).

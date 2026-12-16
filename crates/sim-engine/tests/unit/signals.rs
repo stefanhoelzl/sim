@@ -1,4 +1,4 @@
-//! The core's code tracking of a reaction's stores (specs/planned/connections/signals.md, "Tests that decide done"):
+//! The core's code tracking of a reaction's stores (specs/architecture/signals.md, "A reaction's stores"):
 //! firmware's access to a producer whose consumer's reaction rewrites code the core ran from, in another target than
 //! the access's, discards that code at the next instruction: for a write, for a read callback on a chip whose reads may
 //! change code by a connection alone (`Bus::READS_CHANGE`), and for a callback that sets the value and then faults,

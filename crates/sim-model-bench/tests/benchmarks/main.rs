@@ -1,4 +1,4 @@
-//! The benchmark tests on the bench machine (specs/planned/connections/one-bench.md): every benchmark of the list,
+//! The benchmark tests on the bench machine (specs/architecture/benchmarks.md): every benchmark of the list,
 //! `bench/numbers.toml`'s `[elfs]` (`list.rs`), `CoreMark`, the 19 kernels of Embench-IoT 1.0, membench's data parts,
 //! membench-code, membench-registers, and irqbench, checked by one pattern (`pattern.rs`); and the tests of a mechanism
 //! on test firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core's clocks (`clocks.rs`), and the

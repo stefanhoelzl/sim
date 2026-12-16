@@ -1445,8 +1445,9 @@ impl BlockOut {
                     ; mov rcx, QWORD site.cast_signed()
                     ; mov [rsp + held], rcx
                 );
-                // invariant-not-enforced: stage-stays (agenda.md): the stage open at the access stays in the code stack
-                // until the copy's entry, which nothing between writes, so no word of it is saved.
+                // invariant-not-enforced: stage-stays (specs/architecture/agenda.md): the stage open at the access
+                // stays in the code stack until the copy's entry, which nothing between writes, so no word of it is
+                // saved.
                 let tail = self.resume_tail();
                 self.at_base(|out| {
                     let pc = out.layout.pc;
@@ -1479,8 +1480,8 @@ impl BlockOut {
         if depth.0 != 0 {
             self.move_stack(-depth.0);
         }
-        // invariant-not-enforced: stage-stays (agenda.md): the stage is the code stack's words below the context's base,
-        // as the block's access left them.
+        // invariant-not-enforced: stage-stays (specs/architecture/agenda.md): the stage is the code stack's words below
+        // the context's base, as the block's access left them.
         // #[gamma::skip(arith.add_to_sub, reason = "RESUME_VALUE is 0")]
         // #[gamma::skip(call.replace_with_default, reason = "RESUME_VALUE is 0")]
         // #[gamma::skip(call_result.default, reason = "RESUME_VALUE is 0")]

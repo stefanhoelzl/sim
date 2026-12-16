@@ -1,15 +1,16 @@
 # Later: external connections
 
-Status: design, not built in the [connections milestone](README.md): the human narrowed the milestone to internal
-connections (2026-12-13, [Decisions](concept.md#decisions)); backlog `A-external-connections`. Hardware facts:
-[signals.md](../../hardware/stm32u585/ref/signals.md).
+Status: design, not built: the connections milestone built internal connections only, as the human narrowed it
+(2026-12-13; `specs/planned/connections/concept.md` at `7363a2d4d`, "Decisions"); backlog `A-external-connections`.
+Internal connections: [signals](../architecture/signals.md). Hardware facts:
+[signals.md](../hardware/stm32u585/ref/signals.md).
 
 A connection that leaves one chip's models, or whose future its producer knows ahead, needs more than the change events
-of [concept.md](concept.md): a pin between two chips, a UART's TX and RX lines, a replayed capture, an analog input.
-This file keeps their design as the milestone's concept had it from 2026-12-09 to 2026-12-11: signals as waveforms
-known ahead with revisions, edge lists published ahead, decoders, analog values, and gating. The milestone that takes
-`A-external-connections` reconciles it with the internal design, which a level's and a clock's change events already
-serve.
+of [the internal design](../architecture/signals.md): a pin between two chips, a UART's TX and RX lines, a replayed
+capture, an analog input. This file keeps their design as the milestone's concept had it from 2026-12-09 to
+2026-12-11: signals as waveforms known ahead with revisions, edge lists published ahead, decoders, analog values, and
+gating. The milestone that takes `A-external-connections` reconciles it with the internal design, which a level's and
+a clock's change events already serve.
 
 ```text
  producer ──Signal<T>──► consumer
@@ -62,8 +63,8 @@ or a decoder from the output's to the input's exists; the wiring is const data, 
 
 ## Boards and wired nets
 Pins between chips, a board's wired nets (open drain, I2C) and their resolution, and the pad's analog model belong to
-a board. Inside a chip, several sources reach one line only through logic ([Wiring](concept.md#wiring)).
+a board. Inside a chip, several sources reach one line only through logic ([signals](../architecture/signals.md)).
 
 ## Decisions
-The decisions behind this design are in [concept.md](concept.md#decisions), each marked where the narrowing of
-2026-12-13 moved it here.
+The decisions behind this design are in `specs/planned/connections/concept.md` at `7363a2d4d`, "Decisions", each marked
+where the narrowing of 2026-12-13 moved it here.

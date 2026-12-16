@@ -1,4 +1,4 @@
-"""One rule of each benchmark's expected file (specs/planned/connections/one-bench.md, "The verdict"): Python chooses by
+"""One rule of each benchmark's expected file (specs/architecture/benchmarks.md, "The list"): Python chooses by
 the build list a benchmark is in (common.expected_file), the benchmark tests of crates/sim-model-bench by the word its
 name starts with (`list.rs`, its table EXPECTED). Each test guards the two readings parting, silently: a list whose
 names carry another list's word, a word whose file isn't its list's, or a benchmark without lines that passes."""

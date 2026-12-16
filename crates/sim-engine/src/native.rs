@@ -695,7 +695,7 @@ unsafe fn entered<'a, I: Translate, C: Chip>(
 
 /// The load of the form `FORM` that the generated code calls for every load of it: the context's `before` stored, then
 /// the function of `address`'s route in the bus's page table ([`Reads::TO`]), reached by a tail call with the helper's
-/// own arguments, so that it keeps no frame (page-table.md, "How it works").
+/// own arguments, so that it keeps no frame (specs/architecture/route.md, "The helpers").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1648,7 +1648,7 @@ mod tests {
 
     /// The indirect table lies at offset 256, a multiple of 16, the size of its entries, so that each entry lies in one
     /// 16-byte line; the context holds 65 792 bytes (specs/planned/memory-access/instant.md, "What changes";
-    /// site-layout.md, "What changes"; specs/planned/connections/clocks.md, "Tests that change").
+    /// site-layout.md, "What changes"; specs/planned/connections/clocks.md at 7363a2d4d, "Tests that change").
     #[test]
     fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);

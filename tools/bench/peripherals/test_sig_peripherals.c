@@ -1,6 +1,6 @@
-/* The sig C model's test (specs/planned/connections/sigbench-competitors.md, "Tool tests"): the note's hand-worked
- * cases, each from reset, against sp_create, sp_read, and sp_write, and sp_events after the wrap and the chain. A
- * wrong rule in the C model would pass both competitors alike, since QEMU and Renode both call it.
+/* The sig C model's test (specs/architecture/sigbench.md, "Tests"): the hand-worked cases, each from reset, against
+ * sp_create, sp_read, and sp_write, and sp_events after the wrap and the chain. A wrong rule in the C model would pass
+ * both competitors alike, since QEMU and Renode both call it.
  *
  * The register offsets are the note's, written here and not taken from bench/firmware/sigbench/sig_regs.h. Each access
  * is {kind, instant, offset, value, checked, expected}: `R` reads and, where checked, expects the value; `W` writes;

@@ -1,4 +1,4 @@
-//! The cold copies of the arena's instructions (specs/planned/connections/agenda.md, Decision 18): a table keyed by the
+//! The cold copies of the arena's instructions (specs/architecture/agenda.md, "The early end"): a table keyed by the
 //! instruction's pc, its key word, and its block's cycles before it, whose slot names the copy's entries in a list of
 //! them, one after each access of the instruction, and the max of its block. Its room is reserved up front, one entry
 //! per [`ALIGN`] of arena; a copy whose entries don't fit flushes the arena before it is placed, so neither grows.

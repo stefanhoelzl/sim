@@ -1,8 +1,8 @@
-//! The instant of an access at a core clock whose period isn't whole picoseconds (specs/planned/connections/clocks.md,
-//! "Tests that decide done"): at 48 MHz and 120 MHz, a recording target beside the flash and the RAM gets each access
-//! of a program like `instants.rs`'s `BRANCHED` at the edge of its instruction's first cycle, its exact value rounded up
-//! to a picosecond, from an exact reference of its own; from the starts of `instants.rs` around each clock's last edge,
-//! in runs of 1, 3, and 200 cycles and in one to the line's end, each run's clock the test's renumbered from its first
+//! The instant of an access at a core clock whose period isn't whole picoseconds (`sim::time`'s module doc, "How a
+//! clock is exact"): at 48 MHz and 120 MHz, a recording target beside the flash and the RAM gets each access of a
+//! program like `instants.rs`'s `BRANCHED` at the edge of its instruction's first cycle, its exact value rounded up to
+//! a picosecond, from an exact reference of its own; from the starts of `instants.rs` around each clock's last edge, in
+//! runs of 1, 3, and 200 cycles and in one to the line's end, each run's clock the test's renumbered from its first
 //! cycle; past the instants' range, the last instant.
 
 use sim::CoreState;
@@ -220,9 +220,9 @@ sim_test_support::test_each!(check; [
     to_the_end = u64::MAX,
 ]);
 
-/// The reference's worked values (clocks-extremes.md): at 48 MHz cycle 1 at 20 834 ps and the last cycle with an
-/// instant, 885 443 715 538 058, at 18 446 744 073 709 541 667 ps; at 120 MHz cycle 1 at 8 334 ps and the last,
-/// 2 213 609 288 845 146, at 18 446 744 073 709 550 000 ps.
+/// The reference's worked values (specs/planned/connections/clocks-extremes.md at 7363a2d4d): at 48 MHz cycle 1 at
+/// 20 834 ps and the last cycle with an instant, 885 443 715 538 058, at 18 446 744 073 709 541 667 ps; at 120 MHz
+/// cycle 1 at 8 334 ps and the last, 2 213 609 288 845 146, at 18 446 744 073 709 550 000 ps.
 #[test]
 fn the_reference_gives_the_worked_values() {
     assert_eq!(edge_of(48_000_000, 1), 20_834);

@@ -1,4 +1,4 @@
-/* The bench blocks that sigbench's kernels touch (specs/planned/connections/sigbench-competitors.md, "Behavior the
+/* The bench blocks that sigbench's kernels touch (specs/architecture/sigbench.md, "Behavior the
  * models share"): four timers, a converter, and a clock block, in a window of nine 4 KB blocks, of which +0x4000,
  * +0x5000, and +0x7000 hold none since the UARTs and the key matrix left with the external connections.
  *
