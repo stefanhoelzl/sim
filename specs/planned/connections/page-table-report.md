@@ -133,30 +133,42 @@ whole process's instructions, the table's build included, rise +2.58 % and +1.82
 
 ## The mutation run
 The milestone's run of feature 7 came before this feature's code, so `./x mutants --base f0a56310c`, feature 8's
-parent, on the branch `connections-finish` (2026-12-15): 320 mutants, in `native.rs` 93, `memory.rs` 141, `table.rs`
-77, `code.rs` 9; `tree.rs`, `unmapped.rs`, `lib.rs`, and `map.rs` none.
+parent, on the branch `connections-finish` (2026-12-15 and 16): 320 mutants, in `native.rs` 93, `memory.rs` 141,
+`table.rs` 77, `code.rs` 9; `tree.rs`, `unmapped.rs`, `lib.rs`, and `map.rs` none.
 - **The first run**, on 50229067e: 318 killed, 1 survived, 1 suppressed.
-- **The last full run**, with the skips in: 310 killed, 3 survived, 7 suppressed, nothing timed out, out of memory,
-  uncovered, or unviable. `--survivors` after the test below: 1 killed, the 2 equivalent below survived.
+- **The last full run**, on c0399f8b8 with the skips and the tests in, started at a load of 1.14 (other sessions' load
+  rose to 9.6 during it): **308 killed, 2 survived, 10 suppressed**, nothing timed out, out of memory, uncovered, or
+  unviable. The 2 survivors are the equivalent ones listed below.
 
-Two runs' baselines failed on the watchdog (`tree::most` past 300 ms of CPU) at a load of 11 to 25, other sessions';
-the runs that finished ran at a load of 4 to 13. Their verdicts moved: the first run killed the two `other` mutants
-below and `write_answered`'s `+ 1`, all three equivalent, and three of the four full runs killed `memory.rs:2788`'s,
-which the fourth and its `--survivors` kept. A kill of this run under load is weak evidence.
+**Load moves the verdicts.** Two runs' baselines failed on the watchdog (`tree::most` past 300 ms of CPU) at a load of
+11 to 25. The runs that finished under load killed mutants that a quiet run kept: the first run the two `other`
+mutants and `write_answered`'s `+ 1`, all equivalent; five runs `fresh`'s two and `QuickRead`'s and `QuickWrite`'s
+`none` four, which only the run that started quiet (2026-12-16 10:11, load 0.77) kept, and which pass sim's, the
+engine's, the bench machine's, and the Cortex-M model's tests by scratch mutation; three of four runs
+`memory.rs:2788`'s. A kill under load is weak evidence; each mutant any run kept is sorted below.
 
-**Killed by a new test:**
+**Killed by a new test**, each checked by a scratch mutation of its own:
 - `memory.rs:2788` `unary.remove_not`, `Bus::unrouted`'s `!C::CONNECTIONS.is_empty()`: only the engine's route 0 calls
   it, and no test asked it on a chip with connections. `pages.rs`
   `unrouted_empties_the_record_on_a_chip_with_connections`, on `signals.rs`' board: a delivery's record, then
-  `unrouted`, the record empty. Checked by a scratch mutation of its own.
+  `unrouted`, the record empty.
+- `memory.rs:1893` and `:1915`, `stmt.delete_call` and `unary.remove_not` each, `QuickRead`'s and `QuickWrite`'s
+  `none`, the engine's shared page at a gap: `pages.rs` `a_quick_access_at_a_gap_of_a_shared_page_empties_the_record`,
+  `read_quick` and `write_quick` at 0x80 of the board, whose windows all lie in its first page, after a delivery.
 
 **Equivalent, marked beside the code:**
-- `native.rs` `write`'s tail call into its route's function, and `write_at`'s call of `write_answered`, `expr.increment`:
-  "bit 0 of the answer, which the generated code doesn't read"; a store's answer is 0, `SLOW_FAULT` (bit 32), or
-  `SLOW_ENDED` (bits 32 and 33), as at `write_at`'s other two calls, which feature 7 marked. The skip binds the whole
-  call, so it also suppresses `write`'s arguments' four `+ 1`, `address`, `word`, `value`, and `budget`, whose `- 1`
-  the tests kill; feature 7's skip of `write_general`'s call in `write_at` does the same. Moving the call into a
-  block of its own lines didn't narrow it.
+- `native.rs`, `expr.increment` of `write`'s tail call into its route's function and of `write_at`'s call of
+  `write_answered`: "bit 0 of the answer, which the generated code doesn't read"; a store's answer is 0,
+  `SLOW_FAULT` (bit 32), or `SLOW_ENDED` (bits 32 and 33), as at `write_at`'s other two calls, which feature 7
+  marked. The skip binds the whole call, so it also suppresses `write`'s arguments' four `+ 1`, `address`, `word`,
+  `value`, and `budget`, whose `- 1` the tests kill; feature 7's skip of `write_general`'s call in `write_at` does the
+  same. Moving the call into a block of its own lines didn't narrow it.
+- `table.rs:114` `literal.int_increment`, the build's `target.shape.size > 0` → `> 1`: a size is a multiple of 4, a
+  check of the description, so 0 or at least 4.
+- `memory.rs` `fresh`, `fn_value.unit` and `stmt.delete_call`: `watched_general` writes the record (`*changed = …`)
+  before it returns, the callback's fault included, and the only exit between `fresh` and it, `Parts::wired`'s,
+  needs a region shorter than the layout, which `region-is-the-layout` rules out. So `fresh` empties a record that is
+  always written again: dead code, a question for the human, as feature 7's room check was.
 
 **Equivalent, the skip not binding, so listed** (as feature 7 listed `read_general`'s):
 - `native.rs:694` and `:722`, `parameter.default_shadow` of `other` in `read` and `read_at`: `read` passes it only to
@@ -171,4 +183,5 @@ Drafted by the author, approved by the human, and committed by the lead; no asse
   name `table.rs`'s `Table::of` and the leaves' constants in place of `tree.rs`'s nodes; each error message unchanged.
 
 ## Left over
-- `./x bench-reference` before the milestone's merge (the human's decision); the wall-time A/B is measured above.
+- The question of `fresh`, dead code by the mutation run (above); `./x bench-reference` and the wall-time A/B are
+  measured (above; [bench-models-report.md](bench-models-report.md#against-the-competitors)).
