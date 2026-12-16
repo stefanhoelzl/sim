@@ -1,4 +1,4 @@
-//! The one pattern of the benchmark tests (specs/planned/connections/one-bench.md, "The checks"): four checks, each a
+//! The one pattern of the benchmark tests (specs/architecture/benchmarks.md, "The checks"): four checks, each a
 //! test that runs every entry of the list (`list.rs`) on the bench machine, within twice its stored end, and fails
 //! with every failing entry's first divergence, a line each.
 //! 1. Whole, the fast path on: `r0` 1, the verdict, and the cycles at `BKPT #1`, `#2`, and `#0` the stored ones.

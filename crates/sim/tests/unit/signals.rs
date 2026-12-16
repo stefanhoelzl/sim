@@ -1,4 +1,4 @@
-//! Signals and the wiring (specs/planned/connections/signals.md, "Tests that decide done"): toy models as targets of
+//! Signals and the wiring (specs/architecture/signals.md, "Guarantees"): toy models as targets of
 //! toy chips. A write to a producer's register sets its output; the bus delivers the change at the access's instant to
 //! each consumer's input and to its reaction, in waves, and a reaction's stores are bytes that a plain read, a fetch,
 //! and a view see, and that the access's answer records. The list's order changes no result, loops included; host code

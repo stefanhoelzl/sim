@@ -1,5 +1,5 @@
-//! The sig models against the C model (specs/planned/connections/bench-models.md, "Tests that decide done"): the
-//! hand-worked cases of sigbench-competitors.md, each read against the C model's value
+//! The sig models against the C model (specs/architecture/sigbench.md, "Tests"): the
+//! hand-worked cases of specs/architecture/sigbench.md, each read against the C model's value
 //! (`tools/bench/peripherals/test_sig_peripherals.c`); the two order-free rules on the bench machine and on a chip with
 //! each producer's connections in the reverse order; the narrow accesses; the seeded traces of the C model,
 //! `tests/data/sig-traces.txt`, replayed; and no allocation in a warmed run of the kernels' work.
@@ -946,8 +946,8 @@ fn a_narrow_access_is_a_bus_fault() {
     assert_eq!(bus.state(), &before);
 }
 
-// The order-free rules (bench-models.md, "Two changes in one wave"): each case on the bench machine and on the chip
-// with each producer's connections reversed, every read the C model's.
+// The order-free rules (specs/architecture/sigbench.md, "Two changes in one wave"): each case on the bench machine and
+// on the chip with each producer's connections reversed, every read the C model's.
 
 /// `TIM3` on the bus clock: its update at 167 pulses its bus update and the switch in one wave; the bus update at the
 /// switch's instant sees no `SWF`, so `SR` holds `SWF` alone, in either order. With a source switch too, `TIM0`'s next

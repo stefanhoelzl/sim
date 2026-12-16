@@ -1,5 +1,5 @@
 //! The agenda on a chip of models alone whose callbacks and wake-ups store into the code the core runs
-//! (specs/planned/connections/agenda.md, "Tests that decide done"): a wake-up between runs that stores into translated
+//! (specs/architecture/agenda.md, "The early end"): a wake-up between runs that stores into translated
 //! code makes the core translate it anew; each answer of a store and of a load of one form, which stores into code, ends
 //! the run, both, or neither, split or not, or refuses; a cold copy whose access ends the run before a load of the pc
 //! from an unaligned address, which the core skips; and a copy whose own instruction its access changed, whose fetch
@@ -333,8 +333,8 @@ fn a_copy_that_skips_a_load_of_the_pc_ends_the_run_at_the_next_instruction() {
 
 /// A store at the scratch window's last halfword that patches itself into the first halfword of a 32-bit encoding and
 /// ends the run: its copy, compiled from the new bytes at its first use, fetches past the window, which faults, as a
-/// block's fetch would (agenda.md, "Risks"). `r2` the registers, `r5` the patch, `r6` the store's address, Thumb; `BX
-/// r6` (T1, §C2.4.27).
+/// block's fetch would (specs/architecture/agenda.md, "Limits"). `r2` the registers, `r5` the patch, `r6` the store's
+/// address, Thumb; `BX r6` (T1, §C2.4.27).
 #[test]
 fn a_copy_whose_own_bytes_its_access_changed_fetches_them_anew() {
     let last = SCRATCH + 0xFFE;

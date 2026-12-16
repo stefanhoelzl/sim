@@ -1,8 +1,8 @@
 # On-chip signals of the STM32U585
 
 How the chip carries signals between its blocks: clocks and resets from the RCC, interrupt lines into the NVIC, GPIO and
-EXTI inputs, DMA requests, and timer triggers. Facts only, each cited; the
-[connections milestone](../../../planned/connections/README.md) designs from them.
+EXTI inputs, DMA requests, and timer triggers. Facts only, each cited; the design of
+[signals](../../../architecture/signals.md) builds on them.
 
 Sources (ids from `sources/manifest.toml`): RM = rm0456-r7, PM = pm0264-r8, DDI = ddi0553-bz, TRM = trm100230-r1p0-08,
 ES = es0499-r12, DS = ds13086-r10, read in page-tagged text conversions (RM Rev 7, PM Rev 8, ES Rev 12 checked).

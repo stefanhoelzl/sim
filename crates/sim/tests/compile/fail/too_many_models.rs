@@ -1,5 +1,5 @@
 // A chip has at most MAX_TARGETS models, the leaves of its agenda's tree: 513 don't compile once a bus reads the chip
-// (specs/planned/connections/agenda.md, Decisions 3).
+// (specs/architecture/agenda.md, "Decisions").
 use sim::memory::{Bus, Chip, Model, Target, MAX_TARGETS};
 
 const NONE: Model<()> = Model { target: None, wake: |_, _, _| {} };

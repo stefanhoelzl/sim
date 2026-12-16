@@ -3,12 +3,10 @@
 The firmware of `sigbench`, the connections milestone's benchmark: five kernels, K1 `periodic`, K2 `deadline`,
 K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware whose signals are
 internal to a chip, and their mix. K3 `serial` and K5's key matrix left with the external connections (the human's
-cut, 2026-12-13, [Feature 2b](#feature-2b)). The kernels come from the report's patterns and
-kernels ([signal-report.md](../../../specs/planned/connections/signal-report.md#benchmarks-and-kernels)); their bench
-blocks, register map, and printing rule from
-[sigbench-competitors.md](../../../specs/planned/connections/sigbench-competitors.md#behavior-the-models-share). No
-model has run them: they compile for every target of `tools/bench/build.py`, and the feature's author integrates them
-with the build, the tools, and the competitors.
+cut, 2026-12-13, [Feature 2b](#feature-2b)). The kernels come from the study's patterns and
+kernels (`specs/planned/connections/signal-report.md` at `7363a2d4d`, "Benchmarks and kernels"); their bench blocks,
+register map, and printing rule from [sigbench.md](../../../specs/architecture/sigbench.md#behavior-the-models-share).
+They run on QEMU `-icount`, Renode, and sim's bench machine.
 
 ## Files
 - `sig_regs.h`: the window's base `SIG_PERIPHERALS`, `0x4041_0000`, and each block's registers and bits.
@@ -29,7 +27,7 @@ include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds `-DS
 The events the mix's counts rest on, from each kernel's script, as QEMU `-icount`'s debug build measured them on each
 kernel's own ELF (feature 2b); a call is the same on every platform, from any instant, after any other kernel.
 
-| Kernel | Its events per call ([Events](../../../specs/planned/connections/sigbench-competitors.md#events)) | Other events its models make | Guest time |
+| Kernel | Its events per call ([Events](../../../specs/architecture/sigbench.md#events)) | Other events its models make | Guest time |
 |---|---|---|---:|
 | K1 `periodic` | 9 wraps of TIM0 | none | 18 ms |
 | K2 `deadline` | 21 matches: 15 of TIM0, 6 of TIM3 | 1 wrap of TIM0 | 5.0 ms |
@@ -150,16 +148,16 @@ Nothing else changed: the six kernels and the mix passed their self-checks on QE
 The mix's counts stayed as `main_sigbench.c` had them: measured per call on each kernel's own ELF, the events were the
 kernel writer's estimates but K4's, 117 codes per call, one more than 116, the code of the back-to-back conversion in
 flight when the phase ends; the shares were within 0.33 points of the report's
-([the report](../../../specs/planned/connections/sigbench-competitors-report.md#the-mixs-shares)). Feature 2b replaced
+(`specs/planned/connections/sigbench-competitors-report.md` at `7363a2d4d`, "The mix's shares"). Feature 2b replaced
 the estimates of [One call of each kernel](#one-call-of-each-kernel) with these measured counts.
 
 ## Feature 2b
 The human's cut (2026-12-13): the milestone keeps internal connections only, so `sigbench` keeps only kernels whose
-signals are internal ([the note's Decisions](../../../specs/planned/connections/sigbench-competitors.md#decisions)).
+signals are internal ([sigbench.md's Decisions](../../../specs/architecture/sigbench.md#decisions)).
 1. K3 `serial` and its choices 19 to 24 are gone, with `serial.c`, its ELF, and its lines.
 2. K5 keeps its timer chain and loses the key matrix, its choices 30 and 31, and `sig_edges.h`; a call is 3 frames,
    6.3 ms, so the gate's build runs 4 calls per unit. Its `verify` checks the first bits of its frames' widths where it
    checked the keys' replay.
 3. The mix's counts follow the new proportions (choice 7). The kernels K1, K2, K4, and K6 are unchanged, byte for
    byte (`common.elf_hash`), and print their lines of before
-   ([the report](../../../specs/planned/connections/sigbench-competitors-report.md#feature-2b)).
+   (`specs/planned/connections/sigbench-competitors-report.md` at `7363a2d4d`, "Feature 2b").

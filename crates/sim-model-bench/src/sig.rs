@@ -1,6 +1,6 @@
-//! sigbench's bench blocks (specs/planned/connections/bench-models.md): four timers, a converter, and a clock block,
-//! each a model with a 4 KB target at its offset from [`SIG_PERIPHERALS`], tied by the chip's connections. Their rules
-//! are sigbench-competitors.md's "Behavior the models share", the C model's (`tools/bench/peripherals/
+//! sigbench's bench blocks (specs/architecture/sigbench.md): four timers, a converter, and a clock block, each a model
+//! with a 4 KB target at its offset from [`SIG_PERIPHERALS`], tied by the chip's connections. Their rules are
+//! specs/architecture/sigbench.md's "Behavior the models share", the C model's (`tools/bench/peripherals/
 //! sig_peripherals.c`); each lives at the function that keeps it.
 //!
 //! Every instant a model keeps is a [`BenchCycle`], a cycle of the 160 MHz bench clock: an access of the 160 MHz core
@@ -22,7 +22,7 @@ pub(crate) use clock_block::ClockBlock;
 pub(crate) use converter::Converter;
 pub(crate) use timer::Timer;
 
-/// The window's base, feature 2's fixed base, which `bench/firmware/sigbench/sig_regs.h` names too.
+/// The window's fixed base, which `bench/firmware/sigbench/sig_regs.h` names too.
 pub(crate) const SIG_PERIPHERALS: u32 = 0x4041_0000;
 /// The timers' offsets from the base, `TIM0` to `TIM3`.
 pub(crate) const TIM: [u32; 4] = [0x0000, 0x1000, 0x2000, 0x3000];
@@ -102,7 +102,7 @@ pub(crate) struct SigPeripherals {
     pub(crate) clk: ClockBlock,
 }
 
-/// The events sigbench's bench models counted since reset (sigbench-competitors.md, "Events").
+/// The events sigbench's bench models counted since reset (specs/architecture/sigbench.md, "Events").
 ///
 /// Each kind as the C model's `sp_events` counts it: each timer's updates (not a forced one), its matches, and its
 /// captures, the converter's codes into its ring, and the clock block's switches.

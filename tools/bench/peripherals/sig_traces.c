@@ -1,7 +1,7 @@
-/* The sig C model's seeded traces (specs/planned/connections/bench-models.md, "Tests that decide done"): accesses at
- * bench instants over the kernels' configurations, each read's value from the C model, and the event counts at the
- * end, printed as text; sim's Rust models replay them (crates/sim-model-bench/src/sig/tests.rs), and
- * tools/bench/test_sig_traces.py checks that the committed file is this program's output.
+/* The sig C model's seeded traces (specs/architecture/sigbench.md, "Tests"): accesses at bench instants over the
+ * kernels' configurations, each read's value from the C model, and the event counts at the end, printed as text; sim's
+ * Rust models replay them (crates/sim-model-bench/src/sig/tests.rs), and tools/bench/test_sig_traces.py checks that the
+ * committed file is this program's output.
  *
  * It includes sig_peripherals.c, so that it steps the model's events itself, one at a time up to each access's
  * instant, and leaves out the rules the note keeps open:

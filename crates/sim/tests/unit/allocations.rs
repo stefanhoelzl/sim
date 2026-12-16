@@ -1,7 +1,7 @@
-//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/planned/connections/signals.md, "Tests that decide
-//! done"): the delivery of signals allocates nothing, measured with `sim_test_support::allocations`. A producer with
-//! consumers of a level, pulses, and a clock, warmed by one write, then writes that deliver, writes that change nothing,
-//! a loop of three waves, and drives.
+//! Runtime hygiene (coding-guidelines.md, "Runtime hygiene"; specs/architecture/signals.md, "Guarantees"): the delivery
+//! of signals allocates nothing, measured with `sim_test_support::allocations`. A producer with consumers of a level,
+//! pulses, and a clock, warmed by one write, then writes that deliver, writes that change nothing, a loop of three
+//! waves, and drives.
 
 use sim::memory::Bus;
 use sim::signal::Level;

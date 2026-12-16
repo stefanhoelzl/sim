@@ -798,7 +798,7 @@ impl<I: Translate> Engine<I> {
     #[expect(
         clippy::inline_always,
         reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
-                  (profile-report.md)"
+                  (specs/planned/connections/profile-report.md at 7363a2d4d)"
     )]
     fn execute(&mut self, core: &mut Core<I, dyn BusCode>, at: At) -> ExitReason {
         let key = core.code.key();
@@ -849,7 +849,7 @@ impl<I: Translate> Engine<I> {
     #[expect(
         clippy::inline_always,
         reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
-                  (profile-report.md)"
+                  (specs/planned/connections/profile-report.md at 7363a2d4d)"
     )]
     fn exited(
         &mut self,

@@ -1,5 +1,5 @@
 // A chip lists at most MAX_CONNECTIONS connections, 1 024: 1 025 don't compile once a bus reads the chip
-// (specs/planned/connections/signals.md, Decisions 1).
+// (specs/architecture/signals.md, "Decisions").
 use sim::memory::{Bus, Chip, Connect, Connection, MAX_CONNECTIONS, Target};
 use sim::signal::{Input, Level, Output};
 

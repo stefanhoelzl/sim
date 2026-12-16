@@ -1,5 +1,5 @@
 //! The instant of each access of a core at a clock whose period isn't whole picoseconds
-//! (specs/planned/connections/clocks.md, "Crate interfaces"): `CortexM` runs each slice on its clock renumbered from the
+//! (specs/architecture/signals.md, "The core's clock"): `CortexM` runs each slice on its clock renumbered from the
 //! slice's first cycle, so a recording callback target sees each access at the edge of its instruction's first cycle
 //! counted from the machine's start, its exact value rounded up to a picosecond, from a `u128` reference of the test's
 //! own; at 48 MHz and 120 MHz, and at 160 MHz, whose period is whole.

@@ -1,4 +1,4 @@
-//! The agenda and the core's runs (specs/planned/connections/agenda.md, "Tests that decide done"): a model wakes at its
+//! The agenda and the core's runs (specs/architecture/agenda.md, "Guarantees"): a model wakes at its
 //! exact instant, before the core's accesses at it; an access whose callback moves a wake-up before the run's end ends
 //! the run at the boundary after its instruction, the loaded pc for one that loads the pc, also where it faults; runs
 //! split anywhere give the same observations. Each expected value is worked out by hand from the cycles of

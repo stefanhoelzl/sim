@@ -255,7 +255,8 @@ impl Change {
 }
 
 // compile-time: the whole answer of a write is one u16, its None and Err in Packed's niches (2048, 2049), so that the
-// core's test of the answer folds into each leaf of the bus's routes (views.md, Decision 19; agenda.md, "The spike").
+// core's test of the answer folds into each leaf of the bus's routes (views.md, Decision 19;
+// specs/architecture/agenda.md, "The early end").
 const _: () = assert!(size_of::<Result<Option<Change>, BusFault>>() == 2);
 
 /// The width of an access.
@@ -746,8 +747,9 @@ fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
     let (sets, value) = (output.sets(), output.value());
     let input = (W::INPUT)(state);
     let pending = input.seen() != sets;
-    // invariant-not-enforced: output-changes-by-set (signals.md): an output that no operation set since the last commit
-    // holds the value its input took; a debug build panics where it doesn't, an output replaced in place.
+    // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): an output that no operation set
+    // since the last commit holds the value its input took; a debug build panics where it doesn't, an output replaced
+    // in place.
     debug_assert!(
         pending || input.value() == value,
         "an output changes only by set or pulse"
@@ -1146,7 +1148,8 @@ impl<C: Chip> All<C> {
         // The description's checks first, so that a description's error comes with its own message.
         let _ = Self::LAYOUT;
         let (targets, list) = (C::TARGETS, C::CONNECTIONS);
-        // compile-time: the list fits the waves' sets of MAX_CONNECTIONS bits (signals.md, Decisions 1).
+        // compile-time: the list fits the waves' sets of MAX_CONNECTIONS bits (specs/architecture/signals.md,
+        // "Decisions").
         assert!(
             list.len() <= MAX_CONNECTIONS,
             "a chip lists at most 1024 connections"
@@ -1167,19 +1170,19 @@ impl<C: Chip> All<C> {
             let at = k as u16;
             let rank = rank_of(targets, from);
             // compile-time: a connection's FROM is a target's base, so that the bus delivers along it after that
-            // target's callbacks (signals.md, Decisions 4).
+            // target's callbacks (specs/architecture/signals.md, "Decisions").
             assert!(
                 rank != usize::MAX,
                 "a connection's FROM is the base of a target"
             );
             // compile-time: a connection's TO is a target's base, so that its reaction's view is that target's bytes
-            // (signals.md, Decisions 4).
+            // (specs/architecture/signals.md, "Decisions").
             assert!(
                 placed(targets, to),
                 "a connection's TO is the base of a target"
             );
             // compile-time: the list is sorted by producer, those with no target first, so that a target's connections
-            // are one constant range (signals.md, Decisions).
+            // are one constant range (specs/architecture/signals.md, "Decisions").
             assert!(
                 last <= rank,
                 "a chip's connections are in the order of their producers' bases, the producers with no target first"
@@ -1205,7 +1208,8 @@ impl<C: Chip> All<C> {
     /// two of one target. A reference to a constant, so that a wake-up reads its entries in place.
     const MODELS: &'static Models = &{
         let (targets, models) = (C::TARGETS, C::MODELS);
-        // compile-time: a model's slot is a leaf of the agenda's tree, its index 16 bits (agenda.md, Decisions 3).
+        // compile-time: a model's slot is a leaf of the agenda's tree, its index 16 bits (specs/architecture/agenda.md,
+        // "Decisions").
         assert!(models.len() <= MAX_TARGETS, "a chip has at most 512 models");
         let mut table = Models {
             of_target: [NO_MODEL; MAX_TARGETS],
@@ -1216,13 +1220,14 @@ impl<C: Chip> All<C> {
             if let Some(base) = models[k].target {
                 let index = index_of(targets, base);
                 // compile-time: a model's target is a target's base, so that its callbacks' views hold its slot
-                // (agenda.md, Decisions 3).
+                // (specs/architecture/agenda.md, "Decisions").
                 assert!(index.is_some(), "a model's target is the base of a target");
                 let index = match index {
                     Some(index) => index,
                     None => 0,
                 };
-                // compile-time: a target has one model, so that its views hold one slot (agenda.md, Decisions 3).
+                // compile-time: a target has one model, so that its views hold one slot (specs/architecture/agenda.md,
+                // "Decisions").
                 assert!(
                     table.of_target[index] == NO_MODEL,
                     "a target has at most one model"
@@ -1483,8 +1488,8 @@ fn react_wave<C: Chip>(
             (connection.react)(state, &mut view);
             // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
-            // invariant-not-enforced: wake-not-before-now (agenda.md): a reaction at `at` sets its model's slot at or
-            // after `at`.
+            // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its
+            // model's slot at or after `at`.
             debug_assert!(
                 agenda
                     .slots()
@@ -1567,8 +1572,8 @@ fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Insta
         let mut view = View::in_region(region, offset, len).holding(agenda.slots(), slot);
         (C::MODELS[model].wake)(state, &mut view, at);
         stored = stored.join(Hull::of(base, view.changed()));
-        // invariant-not-enforced: wake-moves-on (agenda.md): a wake-up at `at` sets its own slot after `at`, or empties
-        // it; otherwise it would wake again at `at`, a hang.
+        // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a wake-up at `at` sets its own slot
+        // after `at`, or empties it; otherwise it would wake again at `at`, a hang.
         debug_assert!(
             !due(agenda.slots().get(model), at),
             "a wake-up sets its own slot after its instant, or empties it"
@@ -1815,7 +1820,7 @@ fn read_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// included, so that a faulted one records only its reactions' stores; only a region shorter than the layout faults
 /// before it, a bug of sim (`region-is-the-layout`). An access to any other target keeps the record, so that a faulted
 /// access there may see an earlier operation's record, at worst a change of the code that wasn't needed
-/// (bench-models.md, "Decisions").
+/// (specs/architecture/signals.md, "Decisions").
 #[inline]
 fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
@@ -2074,12 +2079,13 @@ fn write_general<C: Chip, const I: usize, A: Fn() -> Instant>(
     write_wired::<C, I, A>(leaf)
 }
 
-/// After a callback of the leaf `I` at `access`: its model's slot lies after the access's instant (agenda.md,
-/// "Decisions": a model never sets a wake-up at or before the instant of the callback it runs).
+/// After a callback of the leaf `I` at `access`: its model's slot lies after the access's instant
+/// (specs/architecture/agenda.md, "Decisions": a model never sets a wake-up at or before the instant of the callback it
+/// runs).
 #[inline]
 fn after_callback<C: Chip, const I: usize>(agenda: &mut Agenda, access: Access) {
-    // invariant-not-enforced: wake-not-before-now (agenda.md): a callback sets its model's slot after its instant; a
-    // debug build panics, and a release build computes no instant here.
+    // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a callback sets its model's slot
+    // after its instant; a debug build panics, and a release build computes no instant here.
     debug_assert!(
         !due(
             agenda.slots().get(usize::from(Leaf::<C, I>::MODEL)),
@@ -2259,8 +2265,8 @@ fn fetch_at(
 /// window edge splits, the tree's leaf checked the window first. Every way to a target goes through it.
 #[inline]
 fn access_at<S>(target: &Target<S>, transfer: Transfer, at: &impl Fn() -> Instant) -> Access {
-    // invariant-not-enforced: page-in-window (page-table.md): a route names a window only for a page wholly inside it,
-    // so the offset lies in the window.
+    // invariant-not-enforced: page-in-window (specs/architecture/route.md): a route names a window only for a page
+    // wholly inside it, so the offset lies in the window.
     let offset = transfer.addr.wrapping_sub(target.base);
     Access::new(offset, transfer.width, at())
 }
@@ -2955,11 +2961,11 @@ mod tests {
             &[super::Connection::of::<PairLine>()];
     }
 
-    /// An access to a target that delivers empties the record first, also where it faults before the delivery: a write
-    /// that delivers and stores records the consumer's word; a later write and read past the producer's window, which
-    /// reach its leaf and fault there, leave the record empty; an access to the plain consumer keeps it.
+    /// A fault at a gap empties the record on a chip with connections ([`Bus::unrouted`]), and an access to the plain
+    /// consumer keeps it: a write that delivers and stores records the consumer's word; a later write and read past
+    /// the producer's window, in a gap, fault and leave the record empty.
     #[test]
-    fn an_access_to_a_delivering_target_empties_the_record_first() {
+    fn a_fault_at_a_gap_empties_the_record_and_a_plain_access_keeps_it() {
         let new = || Pair {
             line: crate::signal::Output::new(crate::signal::Level::Low),
             input: crate::signal::Input::new(crate::signal::Level::Low),

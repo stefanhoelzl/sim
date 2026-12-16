@@ -1,8 +1,8 @@
-/* The kernels of sigbench (specs/planned/connections/signal-report.md, "Benchmarks and kernels"; their bench blocks:
- * specs/planned/connections/sigbench-competitors.md, "Behavior the models share"): K1 `periodic`, K2 `deadline`,
- * K4 `sampling`, K5 `chain`, and K6 `clocks`, the polled forms of the signal patterns of open firmware whose signals
- * are internal to a chip (K3 `serial` left with the external connections). Each kernel has membench's three entry
- * points (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
+/* The kernels of sigbench (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and kernels"; their
+ * bench blocks: specs/architecture/sigbench.md, "Behavior the models share"): K1 `periodic`, K2 `deadline`, K4
+ * `sampling`, K5 `chain`, and K6 `clocks`, the polled forms of the signal patterns of open firmware whose signals are
+ * internal to a chip (K3 `serial` left with the external connections). Each kernel has membench's three entry points
+ * (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs one repetition on the same script and returns that call's checksum; a call's result does
  *                     not depend on how many calls ran before it, nor on which kernel ran before it in the mix;

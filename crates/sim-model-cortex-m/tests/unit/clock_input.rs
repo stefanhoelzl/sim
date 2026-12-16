@@ -1,10 +1,11 @@
-//! The core's clock is an input in the chip's state (specs/planned/connections/signals.md, "The core's clock"): the
+//! The core's clock is an input in the chip's state (specs/architecture/signals.md, "The core's clock"): the
 //! core runs on the clock its input holds when a run starts; a clock changed between runs, by host code through
 //! `CortexM::drive`, reaches the core at its next run, whose first cycle is the new clock's first edge at or after the
 //! run's start; one changed during a run, by a write callback through a connection, ends the run at the boundary after
-//! the write's instruction, and the core goes on there on the new clock (specs/planned/connections/agenda.md). A recording callback target sees each
-//! access at the edge of its instruction's first cycle on the clock it ran on, its exact value rounded up to a
-//! picosecond, from a `u128` reference of the test's own; so are the instants the runs reach and the core's cycles.
+//! the write's instruction, and the core goes on there on the new clock (specs/architecture/agenda.md, "The early
+//! end"). A recording callback target sees each access at the edge of its instruction's first cycle on the clock it ran
+//! on, its exact value rounded up to a picosecond, from a `u128` reference of the test's own; so are the instants the
+//! runs reach and the core's cycles.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,

@@ -1,5 +1,5 @@
 //! The stored guest cycles of each benchmark of the list (`list.rs`), one table for all
-//! (specs/planned/connections/one-bench.md, "The list"): the cycle count at its start trigger (`BKPT #1`), its stop
+//! (specs/architecture/benchmarks.md, "The list"): the cycle count at its start trigger (`BKPT #1`), its stop
 //! trigger (`BKPT #2`), and its end (`BKPT #0`), on the bench machine with the costs of `costs::m4`, whose flash and
 //! SRAM are those of the CPU-only machine on which most were first measured.
 //!
@@ -11,7 +11,7 @@
 //! 5b's on 2026-12-03, whose windows are membench-system's to the cycle; those of membench-registers from feature 6b's
 //! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
 //! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
-//! 2026-12-14, a baseline as membench's were; sigbench's (specs/planned/connections/bench-models.md) from connections
+//! 2026-12-14, a baseline as membench's were; sigbench's (specs/architecture/sigbench.md) from connections
 //! feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.

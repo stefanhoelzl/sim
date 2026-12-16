@@ -2,7 +2,7 @@
 
 Crates: `sim-model-bench`, `sim-model-cortex-m`
 Read first: [testing](testing.md#system-tests-the-engine-configurations-and-the-system), the benchmark list
-[benchmarks.md](../planned/benchmarks.md)
+[benchmarks.md](../planned/benchmarks.md), [`sigbench`'s bench blocks](sigbench.md)
 
 The benchmarks measure the simulator's speed, with two tools that each answer one question. `./x bench` answers
 what changed in sim between two commits: it counts host instructions under callgrind, the same numbers under any
@@ -37,9 +37,15 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   `bench/firmware/coremark-port/expected.txt` in order, and no other line that holds `ERROR`. The `crcfinal` of each
   iteration count comes from runs outside sim: a host build for the gate build's count, QEMU, Renode, and Unicorn
   agreeing for the competitor build's (`tools/bench/coremark-crcfinal.toml`).
-- **Embench-IoT 1.0:** its 19 kernels; `verify_benchmark` sets `r0`. `CPU_MHZ` is a workload, never a score.
-- **`membench` and `irqbench`** print their output in one format; the verdict is exactly the lines of their
-  `expected.txt`. [benchmarks.md](../planned/benchmarks.md) lists their kernels.
+- **Embench-IoT 1.0:** its 19 kernels; `verify_benchmark` sets `r0`, and the port prints `verify_benchmark: %d`, so a
+  correct run prints `verify_benchmark: 1`, the line `bench/firmware/embench-port/expected.txt` holds per kernel.
+  `CPU_MHZ` is a workload, never a score.
+- **`membench`, `irqbench`, and `sigbench`** print their output in one format; the verdict is exactly the lines of
+  their `expected.txt`. [benchmarks.md](../planned/benchmarks.md) lists `membench`'s and `irqbench`'s kernels,
+  [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) `sigbench`'s, and
+  [sigbench.md](sigbench.md) its bench blocks.
+- **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
+  (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
   trigger handler (`trigger.c`). `common/startup.c` points every exception vector but `SVCall` at one handler that
   ends the run as a failure, and HardFault and DebugMonitor, where a `BKPT` goes without halting debug, at
@@ -47,20 +53,60 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
   commits, the compiler's version, and the build's target and sizes.
-  - The gate build, on the CPU-only machine's layer, with CoreMark at 10 iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
-  - The competitor build (`--bench TARGET`), per platform layer, with CoreMark at 3000 iterations, `CPU_MHZ` 600, and
-    the larger scales of `membench`, plus `empty.elf`, whose two triggers are back to back, the cost of a window alone.
-- **sim's machines:** `build.machine()` names the machine of each benchmark: the bench machine of
-  `sim-model-bench` for `membench-registers`, which touches the bench peripherals, else the CPU-only machine.
+  - The gate build, on sim's layer `targets/sim/`, the bench machine's flash and SRAM, with CoreMark at 10
+    iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
+  - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000
+    iterations, `CPU_MHZ` 600, and the larger scales of `membench` and `sigbench`, plus `empty.elf`, whose two
+    triggers are back to back, the cost of a window alone.
+- **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
+  `./x bench`, and in `./x bench-reference`: the memories of the CPU-only machine, the dummy windows of the
+  STM32U585's peripherals, `membench`'s bench blocks from `0x4040_0000`, and `sigbench`'s from `0x4041_0000`. QEMU,
+  QEMU with `-icount`, and Renode present one bench window over both, `0x4040_0000` to `0x4041_8FFF`, to every
+  benchmark; Unicorn presents `membench`'s half alone, since no ELF it runs reaches `sigbench`'s. Flash and SRAM stay
+  each board's: the platform layers place them, and no benchmark's output depends on them.
 
 ## The benchmark tests
-The test class `bench` runs the gate build on sim: `crates/sim-model-cortex-m/tests/benchmarks/` on the CPU-only
-machine, `crates/sim-model-bench/tests/benchmarks/` on the bench machine, with one shared harness. It runs in the
-release profile, outside coverage and `./x check`; `./x gate` builds the ELF files and passes their directory in
-`SIM_BENCH`. Each test runs its ELF to `BKPT #1`, `BKPT #2`, and `BKPT #0`, resuming past each trigger as a debugger
-does, within twice the benchmark's cycles, and checks the verdict as the preceding section says. The cycles at the
-three stops must equal the stored ones (`cycles.rs`), which are the cost table's oracle for the benchmarks: they were
-the same on the translator and on the interpreter it replaced.
+The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
+target `benchmarks`. It runs in the release profile, outside coverage and `./x check`; `./x gate` builds the ELF
+files and passes their directory in `SIM_BENCH`. Every benchmark is an entry of one list, checked by one pattern
+(`pattern.rs`), so adding a benchmark is its entry in `build.py`'s list, its lines, its stored cycles, and
+`./x bench --write`, with no test code. Beside the pattern, the same binary holds the tests of a mechanism on test
+firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core at 48 MHz and 120 MHz (`clocks.rs`),
+and the fast path's map on a chip of its own (`u585p.rs`).
+
+```text
+ build.py's lists ──► ./x bench ──► bench/numbers.toml [elfs]: the list
+        │                                        │
+        ▼                                        ▼
+ the gate's ELFs ──► benchmarks (sim-model-bench) ──► per entry, on BenchMachine:
+                       cycles.rs, expected.txt files     whole on, whole off, sliced on and off
+```
+
+### The list
+The list is `bench/numbers.toml`'s `[elfs]`, which the speed check holds current: `common.BENCHMARKS` in its order.
+`list.rs` includes the file and reads it with a reader of the line format `./x bench` writes: the line `[elfs]`, then
+one line `"<name>" = "<sha256>"` per benchmark, up to the next blank line; a file without `[elfs]`, an empty list,
+or a line in another format fails the test, the line named. Each entry has its stored cycles in `cycles.rs` and its
+expected lines in the file of its build list, chosen by the word its name starts with (`embench-`, `membench-`,
+`irqbench-`, `sigbench-`; `coremark` is CoreMark's file), the rule `common.expected_file` follows by list membership;
+`tools/bench/test_expected.py` checks that each list's names carry their word alone. A name of the list without
+stored cycles fails, and so does a stored name not in the list.
+
+### The checks
+Per entry, on the bench machine, each run within twice its stored end:
+1. **Whole, the fast path on:** `r0` 1, the verdict, and the cycles at `BKPT #1`, `#2`, and `#0` equal to the stored
+   ones.
+2. **Whole, the fast path off** (`without_fast_path`): the same.
+3. **Sliced, on:** split at every 10 000 cycles and at seeded deadlines, each equal to check 1's run in its output,
+   the core's state, the chip, and its cycles.
+4. **Sliced, off:** the same two splits, each equal to check 1's run.
+
+Each check is one test that runs the whole list and fails with every failing entry's first divergence, a line each.
+The four share one pool of `available_parallelism` threads, so the test harness running them at once runs one pool's
+worth of benchmarks, not four. Each run resumes past `BKPT #1` and `#2` as a debugger does. The stored cycles are the
+cost table's oracle for the benchmarks; CoreMark's and Embench's were the same on the translator and on the
+interpreter it replaced; the other benchmarks' are a baseline whose oracle is their expected lines. `sigbench`'s whole
+runs also compare each kernel's events with its events per call (`events.rs`).
 
 ## The stop protocol
 Every simulator's run speaks one protocol with `tools/bench/core.py`, through two FIFOs in its working directory.
@@ -81,8 +127,8 @@ The guest time of a window is sim's cycles between the triggers at 160 MHz, for 
 each one on the same work.
 
 ## `./x bench`
-`./x bench [REF] [--write]` builds the runner of each machine in the release profile (the examples `profile` and
-`bench-machine-profile` of `sim-model-bench`, named by `[workspace.metadata.gate.speed]` in `Cargo.toml`), and runs
+`./x bench [REF] [--write]` builds the runner of the bench machine in the release profile (the example `profile` of
+`sim-model-bench`, named by the one table `[workspace.metadata.gate.speed]` in `Cargo.toml`), and runs
 every benchmark of the gate build under callgrind with `--smc-check=all`, in parallel, with an empty environment.
 The runner's function `window`, never inlined, runs from `BKPT #1` to `BKPT #2`, and callgrind's `--toggle-collect`
 counts it alone. The runner writes the block map of the window's blocks.
@@ -127,8 +173,12 @@ holds the window's instructions of the gate build at that measurement. A benchma
 
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
-entry per simulator and benchmark in `bench/reference/reference.json`. Unicorn has no exception model and runs no
-`irqbench` benchmark. `./x` lists the options.
+entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
+`sim-model-bench`, on the bench machine. Unicorn has no exception model and runs no `irqbench` benchmark; `sigbench`
+runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and Unicorn have no instant for its bench blocks
+(`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)). Before any run, the command checks once that
+one call of `sigbench`'s K1 on plain QEMU stops at its first access to `sigbench`'s window (`reference.sig_guard`).
+`./x` lists the options.
 
 ### Entries and keys
 An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the
@@ -193,8 +243,10 @@ simulator is faster and by how much, not a difference of 3 %.
 - `--check` runs each accepted combination once more under the same gates and flags a time more than 8 % off; it
   records nothing.
 - `--against FILE|REF` prints sim's time per benchmark beside another reference file's, and runs nothing.
-- `--sim-runner FILE --out FILE` measures sim alone with another tree's runner on the CPU-only benchmarks, into
-  that file, without instruction counts; each ELF must equal that of sim's entry in the reference file.
+- `--sim-runner FILE --out FILE` measures sim alone with another tree's runner on every benchmark whose ELF
+  equals that of sim's entry in the reference file, into that file, without instruction counts. The runner must run
+  the bench machine: a runner of a tree that runs the CPU-only machine fails `membench-registers`' run at its first
+  access to a bench block.
 
 ## Limits
 - The approximate real-time factor assumes time proportional to instructions per benchmark. Across a large change of
@@ -247,3 +299,26 @@ The human decided each of these but the ones marked as the lead's.
 - An ELF's hash covers its loaded segments only. Why: the debug strings name the worktree.
 - The stored benchmark cycles are the cost oracle (the lead). Why: the simulator has no interpreter left
   to agree with them.
+- One bench machine for every benchmark, in sim and on the competitors. Why: a benchmark on a machine of its own
+  hides what a change costs the others, which the speed check shows on a shared one; the bench machine's real route
+  over many windows is a cost the CPU-only machine hid.
+- The CPU-only machine stays, for unit tests only: the chip of the core's and the loader's unit tests and the bench
+  machine's memories; no benchmark, runner, speed table, or benchmark test names it. Why: on the bench machine, whose
+  models end runs and deliver signals, a unit test of exception entry or of the loader would depend on the bench
+  models' state.
+- The list is `bench/numbers.toml`'s `[elfs]`, read by a reader of its own. Why: it's `common.BENCHMARKS` in order,
+  held current by the speed check in the same gate run; a list file of the build would change a tool, and a Rust list
+  would be a second list to check against the first. The workspace has no crate for the file's format, and the
+  format is the project's own.
+- One rule picks a benchmark's expected file, its build list, in Python by membership and in Rust by the list's word,
+  with a tool test that keeps the two one rule; Embench has expected lines of its own. Why: every benchmark but
+  CoreMark has exact lines, so a benchmark with no lines fails in both.
+- One test per check, each over the whole list, on one pool. Why: no new dependency; a test per entry needs
+  `libtest-mimic`, and `cargo test` can't filter by benchmark either way.
+- The gate's platform layer is `targets/sim/`. Why: it holds the bench machine's memories, and no benchmark runs on
+  the CPU-only machine.
+- Unicorn's bench window is `membench`'s half alone. Why: no ELF Unicorn runs reaches `0x4041_0000`, and a test of the
+  mapping would run a competitor in the tool tests.
+- `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
+  `-icount`, and Renode. Why: its bench blocks take their instants from the guest's time
+  ([sigbench.md](sigbench.md#decisions)).

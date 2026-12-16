@@ -188,7 +188,7 @@ Temporary, as the concept says: the public API for building machines comes later
   target as a constant, so no run-time index remains ([route.md](route.md#invariants-not-enforced-by-types)).
 - **`cpu-only-clock`**: `cpu_only`'s 160 MHz has a whole period, 6 250 ps, so its `Clock::new` can't fail; the
   machine's tests build it. Gone with connections feature 3: `Clock::new` takes any frequency and returns the clock
-  ([clocks.md](../connections/clocks.md#public-api)).
+  ([`sim::time`](../../../crates/sim/src/time.rs)).
 
 ## Tests that decide "done"
 - Oracle tests: the line under the status names them. Their data and assertions stay; the lines that build and read

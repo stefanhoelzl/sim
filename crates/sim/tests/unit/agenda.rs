@@ -1,8 +1,8 @@
-//! The agenda (specs/planned/connections/agenda.md, "Tests that decide done"): toy models of toy chips, driven through
+//! The agenda (specs/architecture/agenda.md, "Guarantees"): toy models of toy chips, driven through
 //! the bus at instants. A model wakes at its slot's instant, before the accesses at it; the models due at one instant
 //! are one operation, whose deliveries follow every wake-up; a reaction that sets a slot at its own instant wakes its
 //! model there. `sigbench`'s hand-worked "a switch", "a bus timer's update under `SWF`", and "a full capture FIFO"
-//! (specs/planned/connections/sigbench-competitors.md, "Hand-worked cases") give their table's values, a bench cycle
+//! (specs/architecture/sigbench.md, "Hand-worked cases") give their table's values, a bench cycle
 //! 6 250 ps.
 
 use core::num::NonZeroU64;

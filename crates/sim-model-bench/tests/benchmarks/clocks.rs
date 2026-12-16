@@ -1,8 +1,8 @@
-//! `CoreMark` on bench machines whose core clocks are 48 MHz and 120 MHz (specs/planned/connections/clocks.md,
-//! "Tests that decide done"), built by `machine_with_clock`: the cycles at its triggers and at its end are the stored
-//! ones of 160 MHz (`cycles.rs`), since a cycle's cost doesn't depend on the clock; its output holds the lines of
-//! `bench/firmware/coremark-port/expected.txt` in order and no other line with "ERROR"; `r0` is 1; and each halt's
-//! `Stop::at` is the edge of its cycles, from an exact reference of the test's own.
+//! `CoreMark` on bench machines whose core clocks are 48 MHz and 120 MHz (`sim::time`'s module doc;
+//! specs/architecture/signals.md, "The core's clock"), built by `machine_with_clock`: the cycles at its triggers and at
+//! its end are the stored ones of 160 MHz (`cycles.rs`), since a cycle's cost doesn't depend on the clock; its output
+//! holds the lines of `bench/firmware/coremark-port/expected.txt` in order and no other line with "ERROR"; `r0` is 1;
+//! and each halt's `Stop::at` is the edge of its cycles, from an exact reference of the test's own.
 
 use sim::time::{Freq, Instant};
 use sim_engine::Translator;

@@ -1,7 +1,7 @@
-/* K5 `chain` (sigbench): `event-chain` (signal-report.md, "Benchmarks and kernels"), a chain of timers inside the chip;
- * the key matrix of `pin-scan` and the pin input of `pin-edge` left with the external connections (the human's cut,
- * 2026-12-13, sigbench-competitors.md, "Decisions"). Firmware's polled form: input capture flags
- * (`TIM_InputCapture_Init`, H11).
+/* K5 `chain` (sigbench): `event-chain` (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and
+ * kernels"), a chain of timers inside the chip; the key matrix of `pin-scan` and the pin input of `pin-edge` left with
+ * the external connections (the human's cut, 2026-12-13, specs/architecture/sigbench.md, "Decisions"). Firmware's
+ * polled form: input capture flags (`TIM_InputCapture_Init`, H11).
  *
  * The table's items and their code:
  * - per frame, 400 or 800 frames /s, firmware loads a table of 16 pulse widths, a bit every 1.67 us: DShot600, a bit of

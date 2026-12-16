@@ -1,4 +1,4 @@
-//! The converter, `ADC` (sigbench-competitors.md, "The converter"; `sig_peripherals.c`'s `adc_*`).
+//! The converter, `ADC` (specs/architecture/sigbench.md, "The converter"; `sig_peripherals.c`'s `adc_*`).
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
 use sim::signal::{Change, Input, Pulses};

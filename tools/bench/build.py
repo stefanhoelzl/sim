@@ -3,7 +3,7 @@
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md), and sigbench's kernels (specs/planned/connections/sigbench-competitors.md), built
+(specs/planned/exceptions/irqbench.md), and sigbench's kernels (specs/architecture/sigbench.md), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
 sections.ld for the others.
@@ -93,7 +93,7 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
-# sigbench (specs/planned/connections/sigbench-competitors.md, bench/firmware/sigbench/): its five kernels, each built
+# sigbench (specs/architecture/sigbench.md, bench/firmware/sigbench/): its five kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
@@ -115,7 +115,7 @@ PLAINREGS = {"plainregs-reads": [], "plainregs-writes": ["-DWRITES"], "plainregs
 # peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed"); irqbench's 1 in both builds,
 # since at 1 its slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md); sigbench's competitor
 # build sizes each kernel to about 1 s of guest time, and the mix, one sequence of about 3.9 s, is 1 in both
-# (sigbench-competitors.md, "Speed").
+# (specs/planned/connections/sigbench-competitors.md at 7363a2d4d, "Speed").
 MEMBENCH_SCALE = {"kernels": 1, "mixes": 1, "irqbench": {"kernels": 1, "mixes": 1},
                   "sigbench": {"kernels": 1, "mixes": 1}}
 BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150, "registers": {"kernels": 10, "mixes": 10},

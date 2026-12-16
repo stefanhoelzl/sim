@@ -1,6 +1,7 @@
-/* K1 `periodic` (sigbench): `time-read` and the polled form of `periodic-tick` (signal-report.md, "Benchmarks and
- * kernels"). Firmware's polled forms: Cube LL's `LL_mDelay`, which polls SysTick's COUNTFLAG; `LL_TIM_IsActiveFlag_UPDATE`;
- * Zephyr's and Embassy's busy waits on a free-running counter (R18).
+/* K1 `periodic` (sigbench): `time-read` and the polled form of `periodic-tick`
+ * (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and kernels"). Firmware's polled forms: Cube
+ * LL's `LL_mDelay`, which polls SysTick's COUNTFLAG; `LL_TIM_IsActiveFlag_UPDATE`; Zephyr's and Embassy's busy waits on
+ * a free-running counter (R18).
  *
  * The table's items and their code:
  * - a timer on the bus clock reloads at its period: TIM0 on the clock block's bus clock, 48 MHz, with a period of 1 ms

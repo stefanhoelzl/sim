@@ -1,6 +1,6 @@
-"""The sig C model's seeded traces (specs/planned/connections/bench-models.md, "Tests that decide done"): the driver,
-peripherals/sig_traces.c, compiled with the host's cc and run, prints exactly the committed file
-crates/sim-model-bench/tests/data/sig-traces.txt, which sim's Rust models replay in their unit test."""
+"""The sig C model's seeded traces (specs/architecture/sigbench.md, "Tests"): the driver, peripherals/sig_traces.c,
+compiled with the host's cc and run, prints exactly the committed file crates/sim-model-bench/tests/data/sig-traces.txt,
+which sim's Rust models replay in their unit test."""
 import pathlib, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent

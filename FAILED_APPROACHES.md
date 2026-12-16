@@ -602,7 +602,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   s3_timdma. Drain the noted reactions in the due entry's fire, and skip the wake when an entry of the model comes
   no later. (reactive-state phase 3) The rebuild measured it again on toy chips of the kernels' shapes: a slot-only
   update costs more per change than the reaction, +390, +473, and +665 host instructions on K4, K5, and K6; reactions
-  stay ([agenda-report.md](specs/planned/connections/agenda-report.md), connections feature 5).
+  stay (`specs/planned/connections/agenda-report.md` at `7363a2d4d`, connections feature 5).
 - [machine] [bench] [legacy] **A `dyn` host family for part build**: +1.67 % on p2, and after one narrowing still
   +0.5 to +0.7 % on p3 and the s3 rows; parts build through a typed registration. (reactive-state phase 3)
 - [periph] [tests] [legacy] **End work through a `#[model]` stream wired to its own input** adds a sampling 1 ps

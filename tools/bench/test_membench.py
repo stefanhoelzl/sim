@@ -243,9 +243,8 @@ class IrqbenchTest(Work):
 
 
 class SigbenchTest(Work):
-    """sigbench (specs/planned/connections/sigbench-competitors.md): its five kernels and their mix, checked by
-    common.verdict against their lines of bench/firmware/sigbench/expected.txt, and benchmarks, last, with sim's bench
-    models (connections feature 7)."""
+    """sigbench (specs/architecture/sigbench.md): its five kernels and their mix, checked by common.verdict against
+    their lines of bench/firmware/sigbench/expected.txt, and benchmarks, last, with sim's bench models."""
 
     KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
 

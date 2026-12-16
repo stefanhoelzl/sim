@@ -1,5 +1,5 @@
 // A target has one model, whose slot its views hold: two models of one target don't compile once a bus reads the
-// chip (specs/planned/connections/agenda.md, Decisions 3).
+// chip (specs/architecture/agenda.md, "Decisions").
 use sim::memory::{Bus, Chip, Model, Shape, Target};
 use sim_model_bench::memory::Ram;
 

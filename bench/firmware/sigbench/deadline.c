@@ -1,6 +1,7 @@
-/* K2 `deadline` (sigbench): `deadline-compare` and `deferred-write` (signal-report.md, "Benchmarks and kernels").
- * Firmware's polled forms: the head of a timeout list against a counter in lwIP's NO_SYS loop, OpenThread's main loop,
- * pico's busy_wait_until (P1, P12, H6); Cube's LPTIM driver polls ARROK and CMPxOK; Embassy polls CMPOK (R3).
+/* K2 `deadline` (sigbench): `deadline-compare` and `deferred-write` (specs/planned/connections/signal-report.md at
+ * 7363a2d4d, "Benchmarks and kernels"). Firmware's polled forms: the head of a timeout list against a counter in lwIP's
+ * NO_SYS loop, OpenThread's main loop, pico's busy_wait_until (P1, P12, H6); Cube's LPTIM driver polls ARROK and
+ * CMPxOK; Embassy polls CMPOK (R3).
  *
  * The table's items and their code:
  * - a sorted list of 8-32 deadlines in timer ticks: `nodes`, 24 deadlines, held in two sorted lists of node indices;

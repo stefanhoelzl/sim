@@ -1,5 +1,5 @@
 //! The bus's route: the target of an address by a page table of a chip's windows, one per chip type
-//! (specs/planned/connections/page-table.md, "How it works").
+//! (specs/architecture/route.md, "The page table").
 //!
 //! The table has an entry per 1 KB page of the 32-bit space, its route: 0 for no window, `1 + i` for the target `i` of
 //! the description, whose window holds the whole page, and [`SHARED`] for a page that a window edge splits, which the
@@ -97,7 +97,7 @@ fn leaked(map: MmapMut) -> &'static mut [u8] {
     #[expect(
         clippy::disallowed_methods,
         reason = "one table per chip type, kept to the process's end: every bus of the type and TargetId::holding \
-                  read it, so it has no owner to drop it (page-table.md, \"Once per chip type\")"
+                  read it, so it has no owner to drop it (specs/architecture/route.md, \"The page table\")"
     )]
     let map: &'static mut MmapMut = Box::leak(Box::new(map));
     map

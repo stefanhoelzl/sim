@@ -1,7 +1,8 @@
-//! The exact clock (specs/planned/connections/clocks.md, "Tests that decide done"): `edge`, `first_at_or_after`,
-//! `edges_through`, `divided`, and `renumbered` against an exact reference in `u128` rationals, whose values the worked
-//! values check (clocks-extremes.md), for 1 Hz, 32.768 kHz, 48 MHz, 120 MHz, 160 MHz, 999 999 999 999 Hz, and 10^12 Hz
-//! at anchors 0 and 1; the ranges' cases; the laws that bind the functions; and the bench rule.
+//! The exact clock (`sim::time`'s module doc): `edge`, `first_at_or_after`, `edges_through`, `divided`, and
+//! `renumbered` against an exact reference in `u128` rationals, whose values the worked values check
+//! (specs/planned/connections/clocks-extremes.md at 7363a2d4d), for 1 Hz, 32.768 kHz, 48 MHz, 120 MHz, 160 MHz,
+//! 999 999 999 999 Hz, and 10^12 Hz at anchors 0 and 1; the ranges' cases; the laws that bind the functions; and the
+//! bench rule.
 //!
 //! The reference holds edge 0 and the period in `den`ths of a picosecond, `den` the frequency over its gcd with 10^12:
 //! edge `n` falls exactly at `(zero + n × num) / den` ps, and its instant is that rounded up, `None` past `u64::MAX` or
@@ -303,8 +304,8 @@ struct Worked {
     edge: Option<u64>,
 }
 
-/// The worked values of clocks-extremes.md, a row each; a row's last edge with an instant is marked by the reference's
-/// `last`.
+/// The worked values of specs/planned/connections/clocks-extremes.md at 7363a2d4d, a row each; a row's last edge with
+/// an instant is marked by the reference's `last`.
 const WORKED: [Worked; 21] = [
     w(
         (48_000_000, 0),
@@ -485,8 +486,8 @@ fn the_reference_and_the_clock_give_the_worked_values() {
     }
 }
 
-/// 48 MHz from 0 (clocks.md, "How a clock is exact"): edges 1 to 3 fall at 20 833 + 1/3, 41 666 + 2/3, and 62 500 ps,
-/// and are at 20 834, 41 667, and 62 500 ps; each instant leads back to its edge.
+/// 48 MHz from 0 (`sim::time`'s module doc): edges 1 to 3 fall at 20 833 + 1/3, 41 666 + 2/3, and 62 500 ps, and
+/// are at 20 834, 41 667, and 62 500 ps; each instant leads back to its edge.
 #[test]
 fn an_edge_of_48_mhz_is_at_its_instant_and_leads_back_to_itself() {
     let clock = Clock::new(freq(48_000_000), Instant::from_ps(0));
@@ -651,9 +652,9 @@ fn clocks_of_other_edges_or_numbering_differ() {
     }
 }
 
-/// The bench rule (sigbench-competitors.md, "Time and clocks"): a clock of `p / q` ticks per bench cycle of 6 250 ps,
-/// anchored at 0, has counted `floor(t_b × p / q)` ticks at the bench cycle `t_b`. `edges_through` gives that count at
-/// every bench cycle of a whole common period, `q` cycles, both ends.
+/// The bench rule (specs/architecture/sigbench.md, "Time and clocks"): a clock of `p / q` ticks per bench cycle of
+/// 6 250 ps, anchored at 0, has counted `floor(t_b × p / q)` ticks at the bench cycle `t_b`. `edges_through` gives that
+/// count at every bench cycle of a whole common period, `q` cycles, both ends.
 fn bench_rule((hz, p, q): (u64, u64, u64)) {
     let clock = Clock::new(freq(hz), Instant::from_ps(0));
     for t_b in 0..=q {

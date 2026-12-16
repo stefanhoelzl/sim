@@ -1,6 +1,6 @@
 //! The events of each sigbench kernel's ELF, checked by the pattern's whole runs (pattern.rs, check 1): one call gives
 //! feature 2b's events per call (bench/firmware/sigbench/README.md, "One call of each kernel";
-//! specs/planned/connections/bench-models.md, "Tests that decide done"), and the gate's build makes `MEMBENCH_CALLS`
+//! specs/architecture/sigbench.md, "Tests"), and the gate's build makes `MEMBENCH_CALLS`
 //! calls (tools/bench/build.py's `SIGBENCH`, `MEMBENCH_SCALE` 1). Every other benchmark's models count nothing: no
 //! other ELF reaches sigbench's window. The mix, a sequence of the kernels, is the kernels' lines' business.
 

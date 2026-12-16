@@ -46,8 +46,9 @@ uses = ["Projects/B-U585I-IOT02A"]
 # (specs/planned/memory-access/firmware-profile.md, "The projects"). Fetched at the pinned commit, shallow, with the
 # `submodules` listed; nothing is built. Zephyr, Embassy and STM32CubeU5 are read from their suites above.
 # `uses`: the subsystems the note's row names, then on a line of their own those that feature 1 of the connections
-# milestone read beyond them (specs/planned/connections/signal-profile.md, "The projects"). The subsystems it read in
-# Zephyr, Embassy, and STM32CubeU5 are in each suite's comment above, since their `uses` names what the corpus builds.
+# milestone read beyond them (specs/planned/connections/signal-profile.md at 7363a2d4d, "The projects"). The subsystems
+# it read in Zephyr, Embassy, and STM32CubeU5 are in each suite's comment above, since their `uses` names what the
+# corpus builds.
 
 [[suite]]
 name = "freertos-kernel"

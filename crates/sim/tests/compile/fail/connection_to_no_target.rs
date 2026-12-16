@@ -1,5 +1,5 @@
 // A connection's TO names a target's base: a base that no target has doesn't compile once a bus reads the chip
-// (specs/planned/connections/signals.md, Decisions 4).
+// (specs/architecture/signals.md, "Decisions").
 use sim::memory::{Bus, Chip, Connect, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim_model_bench::memory::Ram;

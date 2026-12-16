@@ -1,4 +1,4 @@
-//! The bench machine and its runners: every benchmark runs on it (specs/planned/connections/one-bench.md). The CPU-only
+//! The bench machine and its runners: every benchmark runs on it (specs/architecture/benchmarks.md). The CPU-only
 //! machine ([`cpu_only`]): the U585's flash and SRAM as the models of [`memory`], `Flash` and `Ram`, and a Cortex-M33
 //! run by the translator; the bench machine's memories, and the chip of the unit tests of the core and of the loader.
 //! The bench machine (specs/planned/memory-access/bench-peripherals.md): the CPU-only machine's flash and SRAM and the

@@ -1,5 +1,5 @@
-"""sigbench's bench models on the competitors (specs/planned/connections/sigbench-competitors.md, "Tool tests"): the C
-model's test, peripherals/test_sig_peripherals.c, compiled with the host's cc and run; on fake runs, the guard of
+"""sigbench's bench models on the competitors (specs/architecture/sigbench.md, "Tests"): the C model's test,
+peripherals/test_sig_peripherals.c, compiled with the host's cc and run; on fake runs, the guard of
 `./x bench-reference` that a sigbench call faults on plain QEMU, whose bench-peripherals device answers sigbench's
 window with a bus error; and the trees and the library keyed by the sig model too."""
 import pathlib, shutil, subprocess, sys
