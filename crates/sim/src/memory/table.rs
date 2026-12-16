@@ -110,6 +110,7 @@ fn built<C: Chip>() -> Table {
     let shared = u16::try_from(SHARED).unwrap_or(u16::MAX).to_le_bytes();
     let windows = (1_u16..)
         .zip(C::TARGETS)
+        // #[gamma::skip(literal.int_increment, reason = "a size is a multiple of 4, which the description's checks enforce, so 0 or at least 4")]
         .filter(|(_, target)| target.shape.size > 0);
     for (route, target) in windows {
         let (start, end) = edges(target);
