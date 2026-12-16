@@ -202,7 +202,7 @@ impl<C: Chip> Split<C> {
 /// The functions of a visitor `V` by route.
 pub(super) struct Arms<C, V>(PhantomData<(C, V)>);
 
-/// The arms of the targets `0` to `511` as an array, by the literals of [`targets!`].
+/// The arms of the targets `0` to `511` as an array, by the literals of [`targets!`](crate::targets!).
 macro_rules! leaves {
     ($chip:ty, $visitor:ty; $($n:literal)*) => {
         [$(Arm::<$chip, $visitor, $n>::LEAF),*]

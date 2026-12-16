@@ -2,7 +2,7 @@
 //!
 //! A signal is a value that changes at instants, of one of three value types ([`Value`]): a [`Level`], such as an
 //! interrupt line, an enable, or a reset; [`Pulses`], the running count of a trigger's pulses; or a
-//! [`Clock`](crate::time::Clock). Its producer holds it in an [`Output`] and sets its value during one of its
+//! [`Clock`]. Its producer holds it in an [`Output`] and sets its value during one of its
 //! operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
 //! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value the output holds when
 //! the operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each
@@ -46,7 +46,7 @@ use core::num::NonZeroU64;
 
 use crate::time::{Clock, CycleAt, Instant};
 
-/// A value type of a signal: [`Level`], [`Pulses`], or [`Clock`](crate::time::Clock), the three this trait is
+/// A value type of a signal: [`Level`], [`Pulses`], or [`Clock`], the three this trait is
 /// implemented for.
 pub trait Value: Copy + Debug + PartialEq + 'static + sealed::Sealed {}
 
@@ -323,7 +323,7 @@ impl From<bool> for Level {
 /// The count is of the edges whose instants lie after the start. A change of the clock at `c` ([`Edges::change`])
 /// keeps the edges counted at or before `c` on the clock before it, and counts the edges after `c` on the clock after
 /// it, on that clock's own grid: a timer on a switched clock counts the old clock's edges up to the switch and the new
-/// one's after it. An instant is its edge's instant, the exact value rounded up ([`Clock`](crate::time::Clock)). A
+/// one's after it. An instant is its edge's instant, the exact value rounded up ([`Clock`]). A
 /// change divides once; the instant of an edge of the count multiplies.
 ///
 /// ```
