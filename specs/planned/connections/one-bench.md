@@ -121,7 +121,8 @@ binary bounded to 180 s (`gate.py:46`, :245); the speed check compares `./x benc
   `targets/unicorn/memory.ld:1` ("the CPU-only machine's layout"), and the seven spike scripts that call
   `build.elf_dir('cpu-only')`: `lean-code/spikes/block-alignment/abv.py:55`, `budget/abv.py:50`,
   `lean-code/ab.py:26`, `nsichneu/abv2.py:52`, and `vectors-and-speed/spikes/byte-reads/cycles.py:47`,
-  `longer-blocks/cycles.py:58`, `register-options/cycles.py:33`. The speed table `speed.cpu-only`
+  `longer-blocks/cycles.py:58`, `register-options/cycles.py:33`, which have since left the tree with their milestones'
+  directories and stay at `983c36404`, unchanged. The speed table `speed.cpu-only`
   (`Cargo.toml:28`) goes with the per-machine tables. `bench/numbers.toml` and `bench/reference/reference.json` hold
   no target name.
 
