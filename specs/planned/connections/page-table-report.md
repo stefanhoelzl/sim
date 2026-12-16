@@ -85,9 +85,25 @@ alternating on `membench-code-calls`, `membench-registers-poll-short`, `-items`,
 `./x perf stat -e instructions:u,cycles:u,branch-misses:u,bp_de_redirect:u`; B passes where its median is at most A's
 median plus the larger of the two spreads.
 
-Not measured on 2026-12-16 either: the wait for a 1-minute load under 1.5, from 00:36 to 03:36, saw 4 to 10. Both
-runners were built (`--release`, A from a worktree of d5d46e234); a trial run of `membench-code-calls` takes about
-8 ms of wall time, so a run's start weighs on its median, and `cycles:u` beside it tells more.
+Measured on 2026-12-16 from 09:15, the load 0.38 at the start and 4.39 at the end, of which the 300 containers of
+`./x perf` are a part: the `--release` runners, A from a worktree of d5d46e234, 30 runs per side (a run takes 7 to
+17 ms, so ten were too few), alternating, A first in odd rounds; every run `stops 120`. The medians, the spread the
+slowest run less the fastest; the whole process, the table's build and the translation included:
+
+| Benchmark | wall A (spread) | wall B (spread) | `cycles:u` A (spread) | `cycles:u` B (spread) | `instructions:u` B/A | `branch-misses:u` B/A |
+|---|---:|---:|---:|---:|---:|---:|
+| `membench-code-calls` | 8.51 ms (4.36) | 9.42 ms (4.81), +10.7 % | 17.21 M (3.05) | 17.60 M (2.68), +2.30 % | +2.58 % | +1.6 % |
+| `membench-registers-poll-short` | 8.74 ms (4.63) | 9.40 ms (5.29), +7.5 % | 22.65 M (3.07) | 21.70 M (1.91), -4.16 % | -6.57 % | +0.7 % |
+| `membench-registers-items` | 11.74 ms (4.23) | 12.00 ms (4.20), +2.2 % | 33.28 M (1.41) | 32.39 M (7.42), -2.69 % | -3.62 % | -1.6 % |
+| `sigbench-chain` | 12.66 ms (6.57) | 12.84 ms (7.29), +1.4 % | 34.87 M (4.25) | 34.31 M (12.38), -1.61 % | -6.00 % | -4.8 % |
+| CoreMark | 9.31 ms (3.73) | 8.97 ms (4.70), -3.7 % | 19.03 M (1.86) | 19.21 M (1.51), +0.92 % | +1.82 % | -2.5 % |
+
+**B passes on all five**, by wall time and by `cycles:u`: each median of B is below A's plus the larger spread. The
+wall time decides little: its spread is 35 % to 55 % of its median, and on `poll-short` it rises 7.5 % where the
+cycles fall 4.2 %. The cycles follow the instructions, and the branch misses and `bp_de_redirect:u` (-11.8 % to +4.4 %,
+both directions) show no penalty of the indirect jump; `membench-code-calls` costs +2.3 % cycles, CoreMark +0.9 %,
+the process's own instructions, which include the table's build, beside the window's +1.15 % and -0.17 %. The
+scripts: `target/ab/ab.sh`, `sum.sh` in the author's worktree, not committed.
 
 ## Steps 3 and 4: the code
 - **Tests first**: sim `tests/unit/pages.rs`, the survey's four chips and the 4-byte one at every access
@@ -155,4 +171,4 @@ Drafted by the author, approved by the human, and committed by the lead; no asse
   name `table.rs`'s `Table::of` and the leaves' constants in place of `tree.rs`'s nodes; each error message unchanged.
 
 ## Left over
-- The wall-time A/B, with `./x bench-reference` before the milestone's merge (exit 1, the human's decision).
+- `./x bench-reference` before the milestone's merge (the human's decision); the wall-time A/B is measured above.
