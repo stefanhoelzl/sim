@@ -168,7 +168,8 @@ engine's, the bench machine's, and the Cortex-M model's tests by scratch mutatio
 - `memory.rs` `fresh`, `fn_value.unit` and `stmt.delete_call`: `watched_general` writes the record (`*changed = …`)
   before it returns, the callback's fault included, and the only exit between `fresh` and it, `Parts::wired`'s,
   needs a region shorter than the layout, which `region-is-the-layout` rules out. So `fresh` empties a record that is
-  always written again: dead code, a question for the human, as feature 7's room check was.
+  always written again: dead code. Removed by the human's decision of 2026-12-16, with its picks and the two skips
+  ([bench-models.md](bench-models.md#changes-after-feature-6c)); memcheck not run again, by the same decision.
 
 **Equivalent, the skip not binding, so listed** (as feature 7 listed `read_general`'s):
 - `native.rs:694` and `:722`, `parameter.default_shadow` of `other` in `read` and `read_at`: `read` passes it only to
@@ -183,5 +184,5 @@ Drafted by the author, approved by the human, and committed by the lead; no asse
   name `table.rs`'s `Table::of` and the leaves' constants in place of `tree.rs`'s nodes; each error message unchanged.
 
 ## Left over
-- The question of `fresh`, dead code by the mutation run (above); `./x bench-reference` and the wall-time A/B are
+- Nothing: `fresh` removed (above); `./x bench-reference` and the wall-time A/B are
   measured (above; [bench-models-report.md](bench-models-report.md#against-the-competitors)).

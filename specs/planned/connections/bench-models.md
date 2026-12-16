@@ -458,9 +458,9 @@ which runs every benchmark in `sim-model-bench`'s one target `benchmarks`, so no
 
 The human's, 2026-12-14, after the rewrite for feature 6c:
 - `Bus::FRESH` empties the changed-code record only where a target delivers changes (the profile's candidate 3),
-  built in this feature. Why: without it `membench-registers-writes` goes over 2 % once sigbench's connections exist;
-  an access to a target that delivers nothing then pays nothing, and a faulted access to a plain target may discard
-  code it didn't need to, rare, as feature 5's spike chip accepted.
+  built in this feature, its emptying removed on 2026-12-16 (below). Why: without it `membench-registers-writes` goes
+  over 2 % once sigbench's connections exist; an access to a target that delivers nothing then pays nothing, and a
+  faulted access to a plain target may discard code it didn't need to, rare, as feature 5's spike chip accepted.
 - The target: every window within 2 % against `main`, membench-code excepted (its route question stays open in the
   milestone's [Open](README.md#open)), reported against main's file and against feature 6c's.
 
@@ -510,3 +510,11 @@ The human's, 2026-12-15, on the author's report after the diff read's fixes:
   feature. A boundary takes more arena than the table's 48 bytes of room for it (a `NOP`'s, the fewest, 55), so the
   arena always fills first: the check, `Boundaries::fits`, and `TranslationCache::fits` are removed as dead code, and
   the other author's test that named it takes a name and a comment that say what it shows.
+
+The human's, 2026-12-16, on feature 8's mutation run ([page-table-report.md](page-table-report.md#the-mutation-run)):
+- **The record's emptying removed.** `fresh` and its picks (`Pick<Fresh>`'s `FRESH`, `kept`, `emptied`) are gone
+  from `memory.rs`, as dead code. Why: `watched_general` always writes the record before it returns, its callback's
+  fault included, so emptying it first changes nothing; the only fault before it, `Parts::wired`'s, needs a region
+  shorter than the layout, which `region-is-the-layout` rules out. The mutation run kept its mutants on a quiet
+  machine, and every test of the four crates passed without it. A target that delivers nothing still keeps the
+  record, as decided on 2026-12-14; an address no window holds still empties it on a chip with connections.
