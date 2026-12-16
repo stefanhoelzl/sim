@@ -313,24 +313,24 @@ rust = 662325
 
 [benchmarks."sigbench-periodic"]
 generated = 13725249
-rust = 47155159
+rust = 46823679
 
 [benchmarks."sigbench-deadline"]
 generated = 15976340
-rust = 45193329
+rust = 44859985
 
 [benchmarks."sigbench-sampling"]
 generated = 17437811
-rust = 49582183
+rust = 49361373
 
 [benchmarks."sigbench-chain"]
 generated = 19674887
-rust = 108325747
+rust = 107480499
 
 [benchmarks."sigbench-clocks"]
 generated = 15243032
-rust = 64570744
+rust = 64082130
 
 [benchmarks."sigbench"]
 generated = 2900919607
-rust = 9771887726
+rust = 9701676596
