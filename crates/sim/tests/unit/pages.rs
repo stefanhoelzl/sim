@@ -443,3 +443,29 @@ fn unrouted_empties_the_record_on_a_chip_with_connections() {
     assert_eq!(bus.unrouted(), BusFault::new());
     assert_eq!(bus.changed(), &(0..0));
 }
+
+/// The quick read and write at a gap of a page that windows share, which the tree routes to no window: on a chip with
+/// connections each empties the record that a delivery left, as `Bus::unrouted` does at a page no window holds. On
+/// `signals.rs`' board every window lies in the first page, so 0x80, between its RAM and its source, is such a gap.
+#[test]
+fn a_quick_access_at_a_gap_of_a_shared_page_empties_the_record() {
+    use crate::signals::{LINE, SOURCE, board, ps, word};
+    let mut bus = board();
+    let delivered = |bus: &mut Bus<crate::signals::Board>, level| {
+        bus.write(word(SOURCE + LINE), level, || ps(10))
+            .expect("the source takes the write");
+        assert_ne!(bus.changed(), &(0..0), "the delivery's stores are recorded");
+    };
+    delivered(&mut bus, 1);
+    assert_eq!(
+        bus.read_quick(word(0x80), || ps(20)),
+        Ok(Err(BusFault::new()))
+    );
+    assert_eq!(bus.changed(), &(0..0));
+    delivered(&mut bus, 0);
+    assert_eq!(
+        bus.write_quick(word(0x80), 1, || ps(30)),
+        Ok(Err(BusFault::new()))
+    );
+    assert_eq!(bus.changed(), &(0..0));
+}
