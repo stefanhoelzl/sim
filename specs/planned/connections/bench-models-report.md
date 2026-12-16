@@ -19,8 +19,8 @@ human took, with no route change in this feature ([Decisions](bench-models.md#de
   2026-12-15), 459 to 526 before, when every callback compared each of the timer's connections
   ([The poll](#the-poll-before-and-after)). Scaled from CoreMark's measured realtime factor, the kernels run at about
   3.9 to 8.2 times real time, against QEMU `-icount`'s 4.7 s to 7.8 s per second of guest time on this host: an
-  estimate; `./x bench-reference` runs after feature 8, by the human's decision
-  ([Against the competitors](#against-the-competitors)).
+  estimate; `./x bench-reference` ran after feature 8, by the human's decision, and measured 3.6 to 8.6 times real
+  time, QEMU `-icount` 0.35 to 0.71 ([Against the competitors](#against-the-competitors)).
 - **A core clock switch** costs each later access about 50 host instructions more, the instant at denominator 3, and
   each switch about 1.4 k in its wake-up; K6 prints its line with the core on the bus clock too
   ([A core clock switch](#a-core-clock-switch)).
@@ -182,6 +182,28 @@ stale, with `./x bench-reference --simulator sim`. The target: sim faster than e
 The estimate: 0.12 s to 0.26 s per second of guest time (the scaled realtime factors above) against QEMU `-icount`'s
 4.7 s to 7.8 s per kernel and 17.6 s for the mix, measured here unmonitored with the fixed C model, and Renode's 13 s
 to 26 s of feature 2b: about twenty times.
+
+**Measured** after feature 8, on `connections-finish` at 455dbeb1d (2026-12-16, from 09:36, the load 0.76 at the
+start): `./x bench-reference --timeout 240`, every simulator on every entry missing or stale, 254 of 309, the six among
+them; Unicorn's entries were current. Each entry one run under the gates, in `bench/reference/reference.json`. The
+target is met: sim is 10.3 to 16.2 times as fast as QEMU `-icount` and 35 to 54 times as fast as Renode on each of
+the six, and its realtime factor, 3.6 to 8.6, matches the estimate of 3.9 to 8.2.
+
+| Benchmark | sim | QEMU `-icount` | Renode | realtime: sim, QEMU `-icount`, Renode |
+|---|---:|---:|---:|---|
+| `sigbench-periodic` | 0.119 s | 1.356 s (11.4×) | 4.811 s (40.4×) | 6.05, 0.53, 0.15 |
+| `sigbench-deadline` | 0.117 s | 1.413 s (12.0×) | 4.896 s (41.7×) | 8.58, 0.71, 0.21 |
+| `sigbench-sampling` | 0.132 s | 2.141 s (16.2×) | 7.150 s (54.3×) | 5.87, 0.36, 0.11 |
+| `sigbench-chain` | 0.280 s | 2.886 s (10.3×) | 9.792 s (35.0×) | 3.59, 0.35, 0.10 |
+| `sigbench-clocks` | 0.167 s | 2.165 s (13.0×) | 7.129 s (42.7×) | 5.04, 0.39, 0.12 |
+| `sigbench`, the mix | 0.646 s | 7.609 s (11.8×) | 23.495 s (36.4×) | 6.07, 0.52, 0.17 |
+
+The 59's sim entries against `main`'s file (`./x bench-reference --against main`): median +1.8 %, `membench-code`
++8.2 % to +16.4 % (feature 8's accepted rise, in `./x bench` +5.55 % to +12.21 %); `embench-slre` +15.4 % in one
+run, one of the 41 whose instructions rose at most 1.29 % against `main` ([page-table-report.md](page-table-report.md));
+`irqbench-svc-call` +72.1 %, 0.005 s against 0.003 s, a window of milliseconds.
+`membench-registers-writes` first measured 0.083 s under the gates, 0.028 s and 0.030 s when measured again: the
+second is the file's.
 
 ## The gate, memcheck
 - `./x gate --full` on d5d46e234's code, after the human's answers on the survivors, with `stops.rs`'s last change as
