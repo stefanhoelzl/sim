@@ -1811,14 +1811,15 @@ fn read_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// the delivery. On a chip whose accesses end no run, the leaf itself, whose wake-ups and end fold away
 /// ([`Bus::ENDS_RUNS`]); on another, out of the route's line ([`read_general`]).
 ///
-/// An access to a target that delivers empties the record first ([`fresh`]), so that one that faults before its
-/// delivery records nothing; an access to any other target keeps it, so that a faulted access there may see an earlier
-/// operation's record, at worst a change of the code that wasn't needed (bench-models.md, "Decisions").
+/// An access to a target that delivers writes the record in [`watched_general`] before it returns, its callback's fault
+/// included, so that a faulted one records only its reactions' stores; only a region shorter than the layout faults
+/// before it, a bug of sim (`region-is-the-layout`). An access to any other target keeps the record, so that a faulted
+/// access there may see an earlier operation's record, at worst a change of the code that wasn't needed
+/// (bench-models.md, "Decisions").
 #[inline]
 fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
-    fresh::<C, I>(&mut *leaf.parts.changed);
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
@@ -1828,37 +1829,10 @@ fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     Ok((value & mask(leaf.transfer.width), change))
 }
 
-/// The record at the start of an access of the leaf `I`: emptied where its target delivers, kept where it doesn't,
-/// which [`read_general`] reaches too. Picked by the compiler.
-#[inline]
-// #[gamma::skip(fn_value.unit, reason = "watched_general writes the record before any read; only a region shorter than the layout faults before it, which region-is-the-layout rules out")]
-fn fresh<C: Chip, const I: usize>(record: &mut Range<u64>) {
-    // #[gamma::skip(stmt.delete_call, reason = "watched_general writes the record before any read; only a region shorter than the layout faults before it, which region-is-the-layout rules out")]
-    (Pick::<Fresh<C>, I>::FRESH)(record);
-}
-
-/// The start of the record of [`fresh`] on the chip `C`, picked per leaf.
-struct Fresh<C>(PhantomData<C>);
-
-impl<C: Chip, const I: usize> Pick<Fresh<C>, I> {
-    /// Emptied where the leaf's target delivers, kept where it doesn't.
-    const FRESH: fn(&mut Range<u64>) = if Leaf::<C, I>::WIRED { emptied } else { kept };
-}
-
-/// A record as it was.
-#[inline]
-const fn kept(_: &mut Range<u64>) {}
-
-/// A record emptied.
-#[inline]
-fn emptied(record: &mut Range<u64>) {
-    *record = 0..0;
-}
-
 /// The record at an access that no window holds, a bus fault: emptied on a chip with connections, `wired`, where the core
 /// tests a faulted access's record for its reactions' stores ([`Bus::changed`]), so that it finds none; kept on any
-/// other, as an access to a target that doesn't deliver keeps it ([`fresh`]). Not generic, so that one instance takes
-/// both.
+/// other, as an access to a target that doesn't deliver keeps it ([`read_wired`]). Not generic, so that one instance
+/// takes both.
 #[inline]
 fn unrouted(record: &mut Range<u64>, wired: bool) {
     if wired {
@@ -1999,7 +1973,6 @@ fn write_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
 fn write_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
-    fresh::<C, I>(&mut *leaf.parts.changed);
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
@@ -2307,8 +2280,8 @@ pub struct Bus<C: Chip> {
     /// The page table of `C`'s windows, the route.
     table: Table,
     /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
-    /// [`Change`] stored; emptied at the start of each access to a target that delivers ([`read_wired`]), and the
-    /// stores of the reactions of an access that faulted.
+    /// [`Change`] stored, or the stores of the reactions of an access that faulted; written by each access to a target
+    /// that delivers ([`read_wired`]).
     changed: Range<u64>,
     /// The latest instant the bus delivered a change at, woke a model at, or was advanced to.
     now: Instant,
