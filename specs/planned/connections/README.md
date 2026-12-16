@@ -73,6 +73,15 @@ route maps the worst regret 0.30 % against the tree's 28.80 %. Against `main` me
 accepted as the real route's cost; the rest within 2 %. Two spikes, a survey of 45 chips' windows, design read
 seventeen findings, diff read seven, fixed. `./x gate --full` passes (323 s), `./x memcheck` 1 381 tests.
 
+On a quiet machine after feature 8 (2026-12-16): the wall-time A/B of the table against the tree passes on its five
+benchmarks, by wall time and by `cycles:u`, the cycles −4.16 to +2.30 % ([report](page-table-report.md#wall-time)).
+`./x bench-reference`: sigbench's six 3.6 to 8.6 times real time, 10.3 to 16.2 times as fast as QEMU `-icount` and 35
+to 54 times as fast as Renode, the target met ([report](bench-models-report.md#against-the-competitors)); the
+median realtime factor per family, sim against QEMU `-icount` and Renode: CoreMark 33.0 (8.2, 4.9), embench 35.0
+(7.9, 4.5), membench-system 32.1 (9.0, 5.6), membench-arrays 32.8 (9.5, 5.3), membench-code 18.1 (8.8, 5.6),
+membench-registers 15.2 (0.54, 0.19), irqbench 25.7 (0.16, 0.11). Sim's times against `main`'s file: median +1.8 %,
+membench-code +8.2 to +16.4 %.
+
 Feature 7 (2026-12-14 to 12-15): sigbench's six models and 21 connections on the bench machine; sim prints every
 line of sigbench's expected file, its events per call equal 2b's table; the general path by a tail call (an SRAM
 store 59 → 26 host instructions), delivery only where an output was set (the timer poll −25 to −36 %). Against
