@@ -100,10 +100,10 @@ slowest run less the fastest; the whole process, the table's build and the trans
 
 **B passes on all five**, by wall time and by `cycles:u`: each median of B is below A's plus the larger spread. The
 wall time decides little: its spread is 35 % to 55 % of its median, and on `poll-short` it rises 7.5 % where the
-cycles fall 4.2 %. The cycles follow the instructions, and the branch misses and `bp_de_redirect:u` (-11.8 % to +4.4 %,
-both directions) show no penalty of the indirect jump; `membench-code-calls` costs +2.3 % cycles, CoreMark +0.9 %,
-the process's own instructions, which include the table's build, beside the window's +1.15 % and -0.17 %. The
-scripts: `target/ab/ab.sh`, `sum.sh` in the author's worktree, not committed.
+cycles fall 4.2 %. The cycles follow the instructions, and the branch misses and `bp_de_redirect:u` (-11.8 % to
++4.4 %) show no penalty of the indirect jump. `membench-code-calls` costs +2.3 % cycles and CoreMark +0.9 %: the
+whole process's instructions, the table's build included, rise +2.58 % and +1.82 %, beside the window's +1.15 % and
+-0.17 % of `./x bench`. The scripts: `target/ab/ab.sh` and `sum.sh` in the author's worktree, not committed.
 
 ## Steps 3 and 4: the code
 - **Tests first**: sim `tests/unit/pages.rs`, the survey's four chips and the 4-byte one at every access
