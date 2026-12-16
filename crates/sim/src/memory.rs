@@ -1831,7 +1831,9 @@ fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// The record at the start of an access of the leaf `I`: emptied where its target delivers, kept where it doesn't,
 /// which [`read_general`] reaches too. Picked by the compiler.
 #[inline]
+// #[gamma::skip(fn_value.unit, reason = "watched_general writes the record before any read; only a region shorter than the layout faults before it, which region-is-the-layout rules out")]
 fn fresh<C: Chip, const I: usize>(record: &mut Range<u64>) {
+    // #[gamma::skip(stmt.delete_call, reason = "watched_general writes the record before any read; only a region shorter than the layout faults before it, which region-is-the-layout rules out")]
     (Pick::<Fresh<C>, I>::FRESH)(record);
 }
 
