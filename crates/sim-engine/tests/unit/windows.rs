@@ -1,4 +1,4 @@
-//! The translated range of each target (specs/planned/memory-access/code-tracking.md, "How it works"): two windows
+//! The translated range of each target (specs/architecture/memory.md, "Code tracking"): two windows
 //! in one 16 MB, each widened by a translated block and each changed by a write, and a window across a 16 MB
 //! line, widened and changed on each side of it; and a host's write through `bus_mut` into translated code. The ranges
 //! are read through the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a change of
@@ -62,7 +62,8 @@ impl Chip for Three {
     const TARGETS: &'static [Target<Rams>] = DESCRIPTION;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
 /// Sorted and apart, checked at compile time, of the test chip: each base and size a multiple of 4.
@@ -236,7 +237,8 @@ impl Chip for DataOnly {
     }];
 }
 
-// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the window's ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_data = DataOnly::TARGETS);
 
 /// A core that fetched nothing from its chip has no range: its writes reach the bus, and no byte lies in a

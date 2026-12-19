@@ -405,7 +405,7 @@ impl<C: CortexMChip> CortexM<C> {
     }
 
     /// The core's registers and state: the tests' seam, until the debug interface deletes it
-    /// (specs/planned/exceptions/run-interface.md, "Public API").
+    /// (specs/architecture/exceptions.md, "Concepts").
     #[cfg(feature = "testing")]
     #[must_use]
     pub const fn state(&self) -> &Armv8mState {
@@ -413,7 +413,7 @@ impl<C: CortexMChip> CortexM<C> {
     }
 
     /// The core's registers and state, to set them between runs: the tests' seam, as [`CortexM::state`], until the debug
-    /// interface deletes it (specs/planned/exceptions/run-interface.md, "Public API").
+    /// interface deletes it (specs/architecture/exceptions.md, "Concepts").
     #[cfg(feature = "testing")]
     pub const fn state_mut(&mut self) -> &mut Armv8mState {
         self.core.arch_mut().state_mut()

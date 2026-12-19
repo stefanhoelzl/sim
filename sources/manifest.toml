@@ -558,7 +558,7 @@ terms = "SPDX-License-Identifier: GPL-2.0"
 notes = "Cited by sim-engine's native.rs: the sysctl vm.memfd_noexec, whose value 2 rejects memfd_create() without MFD_NOEXEC_SEAL."
 
 # ---------------------------------------------------------------------------------------------
-# Prior work of the memory-access study (specs/planned/memory-access/study/report.md, "Prior work")
+# Prior work of the memory-access study (specs/planned/memory-access/study/report.md at 53b89502d, "Prior work")
 # ---------------------------------------------------------------------------------------------
 
 [[source]]
@@ -695,7 +695,7 @@ sha256 = "0483f5640cfa8d7ec59c2ed0d06a454e103274ef47ce74aec6c3b4f3851c5dde"
 size_bytes = 1248584
 cache_path = "~/.cache/sim-dev/sources/arxiv-2608.29737-v1/2608.29737v1.pdf"
 terms = "CC BY 4.0"
-notes = "Fetched with curl. Cited by the study report's 'Prior work' and firmware-profile.md's 'How': section 2.1 (control, status, and data registers)."
+notes = "Fetched with curl. Cited by the study report's 'Prior work' and firmware-profile.md's 'How' (specs/planned/memory-access/ at 53b89502d): section 2.1 (control, status, and data registers)."
 
 [[source]]
 id = "arxiv-2403.06281-v4"
@@ -744,7 +744,7 @@ sha256 = "6d1f14b89c9734757b3e8b15fb404c9d4bd1b079c1d27b3ca5f965277f8a24cc"
 size_bytes = 56301
 cache_path = "~/.cache/sim-dev/sources/eclipse-iot-embedded-survey-2024-press/announcement.html"
 terms = "Eclipse Foundation Terms of Use; copyright Eclipse Foundation AISBL"
-notes = "HTML page fetched with curl; the page may change, so its hash pins this copy. 'Key Findings': nearly 750 respondents; Linux 46 %, FreeRTOS 29 %, Zephyr 21 %, ThreadX 13 %. Cited by firmware-profile.md's 'The projects' and the study report's 'Prior work'."
+notes = "HTML page fetched with curl; the page may change, so its hash pins this copy. 'Key Findings': nearly 750 respondents; Linux 46 %, FreeRTOS 29 %, Zephyr 21 %, ThreadX 13 %. Cited by firmware-profile.md's 'The projects' and the study report's 'Prior work' (specs/planned/memory-access/ at 53b89502d)."
 
 [[source]]
 id = "cmsis-rtx-5.9.1"
@@ -761,7 +761,7 @@ sha256 = "0d97b4e0c92ab8b4fbadf0bee7f59fb0e071419b9be8b28f9d6dc49dc75612ce"
 size_bytes = 1885492
 cache_path = "~/.cache/sim-dev/sources/cmsis-rtx-5.9.1/CMSIS-RTX-5.9.1.tar.gz"
 terms = "LICENSE: Apache-2.0"
-notes = "Commit from `git ls-remote --tags`. Extracted into a separate directory, ~/.cache/sim-dev/sources/cmsis-rtx-5.9.1-extract/CMSIS-RTX-5.9.1/; read only. Cited by specs/planned/exceptions/irqbench-report.md for irqbench-svc-call's pattern: Source/GCC/irq_armv8mml.S's SVC_Handler and Source/rtx_core_cm.h's SVC0_* macros."
+notes = "Commit from `git ls-remote --tags`. Extracted into a separate directory, ~/.cache/sim-dev/sources/cmsis-rtx-5.9.1-extract/CMSIS-RTX-5.9.1/; read only. Cited by specs/planned/exceptions/irqbench-report.md at 53b89502d for irqbench-svc-call's pattern: Source/GCC/irq_armv8mml.S's SVC_Handler and Source/rtx_core_cm.h's SVC0_* macros."
 # ---------------------------------------------------------------------------------------------
 # Capture board (hardware/boards/stm32u585) sources
 

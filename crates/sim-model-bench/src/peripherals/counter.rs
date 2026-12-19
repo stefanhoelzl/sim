@@ -1,5 +1,5 @@
-//! `BenchCounter` (bench-board.md, `0x2000`): a down-counter that reloads, with a wrap flag, and a free-running up
-//! counter.
+//! `BenchCounter` (specs/architecture/bench-board.md, "`BenchCounter` (+0x2000)"): a down-counter that reloads, with
+//! a wrap flag, and a free-running up counter.
 
 use super::AccessCount;
 
@@ -11,7 +11,7 @@ const UP: u32 = 0x10;
 
 /// `CTRL`'s bit 0, `EN`.
 const EN: u32 = 1;
-/// `CTRL`'s bit 1, `IE`, stored without an effect: no interrupt line in this milestone.
+/// `CTRL`'s bit 1, `IE`, stored without an effect: the counter has no interrupt line.
 const IE: u32 = 1 << 1;
 
 /// The counting: held while `EN` is clear, running from a restart while it is set.

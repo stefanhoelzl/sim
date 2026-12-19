@@ -1,5 +1,5 @@
-//! Code in RAM (specs/planned/memory-access/code-in-ram.md): a store that changes translated code takes effect at the
-//! next instruction, also in an IT block and as a block's last instruction, after an `STM` has written all its
+//! Code in RAM (specs/architecture/memory.md, "Code tracking"): a store that changes translated code takes effect at
+//! the next instruction, also in an IT block and as a block's last instruction, after an `STM` has written all its
 //! registers, and at the next pass of the running block's own earlier code; each program in one run and in a run split
 //! at every cycle, at the full block cap and at cap 1. The key of the code: the first run takes it without a flush, a
 //! core of other code or a clone flushes the cache once, a change flushes once, a write of the same bytes not at all,
@@ -60,7 +60,8 @@ fn chip(code: &[u16], at: u32) -> Bus<RamChip> {
     bus
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A core at `RAM + at`, which holds `code`, in Thumb state, with the registers `regs`, on blocks of at most `cap`.
@@ -329,9 +330,9 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     assert_eq!(counted, 0);
 }
 
-/// The core's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md, "Tests that decide
-/// done"): the translated range of each target over the halfwords a block fetched, through the read-only seam
-/// `__private::marked`; the
+/// The core's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md at 53b89502d,
+/// "Tests that decide done"): the translated range of each target over the halfwords a block fetched, through the
+/// read-only seam `__private::marked`; the
 /// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
 /// the next run, and those that keep it; a clone and `bus_mut`.
 mod tracking {
@@ -420,7 +421,8 @@ mod tracking {
         const TARGETS: &'static [Target<Memories>] = DESCRIPTION;
     }
 
-    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    // The route of each access around the windows' ends and the 16 MB boundaries
+    // (specs/architecture/route.md, "Guarantees").
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = DESCRIPTION);
 
     /// Sorted and apart, checked at compile time, of the test chips: each base and size a multiple of 4.
@@ -771,7 +773,8 @@ mod tracking {
         const TARGETS: &'static [Target<Refusing>] = ROM;
     }
 
-    // The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    // The route of each access around the window's ends and the 16 MB boundaries
+    // (specs/architecture/route.md, "Guarantees").
     sim_test_support::test_routes!(each_access_takes_its_route_to_the_rom = ROM);
 
     /// The refusing model's read callback reads its bytes, as the bus's read outside a callback range does.
@@ -840,7 +843,8 @@ mod tracking {
         const TARGETS: &'static [Target<()>] = BELOW;
     }
 
-    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    // The route of each access around the windows' ends and the 16 MB boundaries
+    // (specs/architecture/route.md, "Guarantees").
     sim_test_support::test_routes!(
         each_access_takes_its_route_to_the_ram_on_words = ON_WORDS,
         each_access_takes_its_route_to_the_ram_above_another = BELOW,

@@ -1,6 +1,6 @@
-//! The engine's access on `WideCode` (specs/planned/memory-access/chip-type.md, "Coverage"), `Wide`'s windows and bytes
-//! as plain RAMs, so that code runs there: guest code reaches each of the ten targets with a load and a store of any
-//! alignment, `LDR` and `STR`, of one transfer and split; a bus fault, a store that changes translated code, of one
+//! The engine's access on `WideCode` (specs/architecture/memory.md, "Coverage of generic code"), `Wide`'s windows and
+//! bytes as plain RAMs, so that code runs there: guest code reaches each of the ten targets with a load and a store of
+//! any alignment, `LDR` and `STR`, of one transfer and split; a bus fault, a store that changes translated code, of one
 //! transfer and split, and a split that faults; the core's write over a mark in each target (one its target refuses
 //! is code.rs's, on the ROM); and two chips of different layouts run in turns on translators of their own. What a target sees is
 //! `Wide`'s, which runs no code; these tests read the values loaded and the bytes stored.

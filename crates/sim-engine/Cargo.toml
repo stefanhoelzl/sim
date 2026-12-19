@@ -15,7 +15,7 @@ memmap2.workspace = true
 
 [features]
 # The tests' seam: the architecture's value of a core, `Core::arch` and `Core::arch_mut`, until the debug interface
-# deletes it (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
+# deletes it (specs/architecture/exceptions.md, "Concepts"). Only `[dev-dependencies]` enable it.
 testing = []
 
 [dev-dependencies]

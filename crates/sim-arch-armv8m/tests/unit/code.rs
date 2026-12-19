@@ -1,4 +1,4 @@
-//! A fetch from an address no target holds (specs/planned/memory-access/views.md, "No `Peek`"): past the test chip's
+//! A fetch from an address no target holds (specs/architecture/memory.md, "The fetch"): past the test chip's
 //! RAM, in executable memory, no window holds the address, so the fetch is a bus fault of the fetch, which raises
 //! IBUSERR [DDI0553 rB.z §D1.2.7 p.1469].
 

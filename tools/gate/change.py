@@ -1,6 +1,6 @@
-"""The change the scoped gate decides on (specs/planned/ci/scoped-gate.md): the paths that differ between the
-merge-base with main and the working tree, uncommitted edits, deletions, and untracked files included. Without a ref
-main, or with --full, there is no change and every check runs. Standard library only."""
+"""The change the scoped gate decides on (specs/architecture/testing.md, "The scoped gate and CI"): the paths that
+differ between the merge-base with main and the working tree, uncommitted edits, deletions, and untracked files
+included. Without a ref main, or with --full, there is no change and every check runs. Standard library only."""
 import subprocess
 
 MAIN = "main"

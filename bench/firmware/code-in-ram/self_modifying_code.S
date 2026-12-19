@@ -1,7 +1,7 @@
 /* The pieces of code that code-self-modifying (self_modifying.c) copies to RAM, writes into, and runs
- * (specs/planned/memory-access/code-in-ram-firmware.md). As in ram_loaded_code.S, each piece is position independent,
- * starts and ends on a word, and has the bounds <piece>_start and <piece>_end; the offsets the writes target are
- * fixed by the instructions below, each named where it is written. */
+ * (specs/architecture/benchmarks.md, "The test firmware of code in RAM"). As in ram_loaded_code.S, each piece is
+ * position independent, starts and ends on a word, and has the bounds <piece>_start and <piece>_end; the offsets the
+ * writes target are fixed by the instructions below, each named where it is written. */
     .syntax unified
     .thumb
     .text

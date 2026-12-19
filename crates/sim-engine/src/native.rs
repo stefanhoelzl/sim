@@ -17,6 +17,25 @@
 //!   sized (setrlimit(2)).
 //! - Each page of the memory faults once per map; exhausted memory is a SIGBUS at a write; a forked child shares the
 //!   code; a stray write into the map that writes changes code.
+//!
+//! # Valgrind's discard
+//! Under valgrind, `--smc-check=all` finds changed code by a checksum, which a new block at a flushed block's address
+//! can match, so that valgrind runs its translation of the old bytes. The engine tells valgrind of every write instead:
+//! [`put`], the one writer of the code, copies the bytes into the map that writes and then issues
+//! `VALGRIND_DISCARD_TRANSLATIONS` for exactly those bytes at the address they run at ([`discard`]). Every writer goes
+//! through it: [`CodeMemory::write`], which places blocks, the stubs, and the routines, patches exits and the routines'
+//! write limits, and writes the routines' table, and [`patch_exit`], which discards inside the access's call, before the
+//! code returns into the changed block, where valgrind translates it again. Natively the request is a sequence of
+//! instructions that changes nothing ([`client_request`]); `--smc-check=all` stays as the backstop.
+//!
+//! # Invariants not enforced by types
+//! - **`code-discarded`** ([`put`]): every write to the code is followed by a discard of exactly its range, at the
+//!   address it runs at, before the code runs again. No type carries it: the structure does, since the map that writes
+//!   is reached only through `put`. Exit: valgrind runs a stale translation and the run under memcheck fails, the native
+//!   run unchanged. Tests: `./x memcheck` on the ISA vectors of `SXTAB`, `SXTAH`, `UXTAB`, and `UXTAH`, whose blocks
+//!   lie at a flushed block's address with an equal checksum;
+//!   `the_client_request_changes_nothing_natively_and_reaches_valgrind_under_it`;
+//!   `the_client_request_is_valgrind_s_byte_sequence`.
 
 #![expect(
     unsafe_code,
@@ -114,7 +133,7 @@ pub(crate) struct Context {
     /// The state of the core being run.
     pub(crate) state: *mut u8,
     /// The core being run, a `Core<I, Bus<C>>` of the architecture and the chip type of the helpers the code calls: its
-    /// address, without its type (invariant `space-is-the-core`, bus.md).
+    /// address, without its type (invariant `space-is-the-core`, specs/architecture/memory.md).
     pub(crate) space: *mut (),
     /// The clock of the run, its budget's, numbered from the run's first cycle: its edge `n` is the run's cycle `n`.
     pub(crate) clock: Clock,
@@ -433,7 +452,7 @@ impl CodeMemory {
 
 /// Writes `code` into `target`, bytes of the write map that run at host address `run`, then discards valgrind's
 /// translations of them: the one writer of the generated code, so that every write is followed by a discard of exactly
-/// its range before the code runs again (valgrind-discard.md, `code-discarded`).
+/// its range before the code runs again (`code-discarded`, the module's "Invariants not enforced by types").
 fn put(target: &mut [u8], run: usize, code: impl Iterator<Item = u8>) {
     for (byte, value) in target.iter_mut().zip(code) {
         *byte = value;
@@ -556,8 +575,8 @@ fn edge((end, clock): (CycleCount, &Clock), budget: i64, word: u64) -> Instant {
 /// budget and the access's word.
 #[inline]
 const fn cycle(end: CycleCount, before: u64) -> CycleCount {
-    // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
-    // operations modulo 2^64 are exact.
+    // invariant-not-enforced: access-in-run (specs/architecture/access-site.md): the cycle lies from the run's entry to
+    // `end`, so the operations modulo 2^64 are exact.
     CycleCount::new(end.get().wrapping_sub(before))
 }
 
@@ -675,7 +694,8 @@ pub(crate) fn pointers<I: Translate>(core: &mut Core<I, dyn BusCode>) -> (*mut u
 
 /// The context's `space` of `core`: the address of its bus, with the provenance of the whole core, so that a helper
 /// reaches the bus at no offset and the core's code tracking from it. The bus at the space keeps the common load's path
-/// one instruction shorter than the core at it (bus.md, "Changes by the author").
+/// one instruction shorter than the core at it (specs/planned/memory-access/bus.md at 53b89502d, "Changes by the
+/// author").
 ///
 /// It takes the core as a raw pointer, which [`pointers`] makes from its reference with no reborrow, so that the
 /// context's `state`, derived from the same pointer before it, stays valid.
@@ -706,10 +726,11 @@ unsafe fn entered<'a, I: Translate, C: Chip>(
 ) -> (&'a mut Context, Space<'a, C>) {
     // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
-    // invariant-not-enforced: space-is-the-core (bus.md): `execute` writes the address of the core's bus, with the
-    // provenance of the whole core, at each entry; the code holds only the helpers of the table its engine was made
-    // with; only `Translator<I, C>` makes and runs an engine, with the table of `I` and `C` and a core that is a
-    // `Core<I, Bus<C>>`, and no coercion turns it into another chip's translator. The bus lies at its offset in it.
+    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `execute` writes the address of the
+    // core's bus, with the provenance of the whole core, at each entry; the code holds only the helpers of the table
+    // its engine was made with; only `Translator<I, C>` makes and runs an engine, with the table of `I` and `C` and a
+    // core that is a `Core<I, Bus<C>>`, and no coercion turns it into another chip's translator. The bus lies at its
+    // offset in it.
     let core = (context.space)
         .wrapping_byte_sub(offset_of!(Core<I, Bus<C>>, bus))
         .cast::<Core<I, Bus<C>>>();
@@ -743,11 +764,11 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
-    // paths (spikes/general-tail-call.md).
+    // paths (specs/architecture/route.md, "The frameless helper").
     context.before = budget.cast_unsigned().wrapping_add(word);
     let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which takes
-    // them anew from `entry`.
+    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used past
+    // the jump, which takes them anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
     unsafe { to(entry, address, word, other, budget) }
 }
@@ -756,7 +777,7 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
 /// chip type `C` at the route's target, at the access's instant; the value read, or the fault bit.
 ///
 /// Its path is an aligned load's: any other leaves it by a tail call of [`read_general`] with its own arguments, so
-/// that no call returns into it there and it keeps no frame (route.md, "How it works").
+/// that no call returns into it there and it keeps no frame (specs/architecture/route.md, "The frameless helper").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -773,8 +794,8 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let before = budget.cast_unsigned().wrapping_add(word);
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
-        // invariant-not-enforced: rare-from-scratch (route.md): up to here the load made no transfer and changed
-        // nothing, so `read_general` redoes it from the same address and `before`, and makes it once.
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): up to here the load made no transfer
+        // and changed nothing, so `read_general` redoes it from the same address and `before`, and makes it once.
         // SAFETY: the caller's contract, which is `read_general`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
         // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
@@ -810,17 +831,17 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
     match quick {
         Ok(Ok((value, None))) => u64::from(value),
         Ok(Ok((value, Some(change)))) => read_changed(context, space, (change, transfer), value),
-        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
-        // takes them anew from `entry`.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
+        // past the jump, which takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Ok(Err(BusFault { .. })) => unsafe {
             // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
             // #[gamma::skip(expr.increment, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
-        // invariant-not-enforced: rare-from-scratch (route.md): the quick read made no transfer and changed nothing at
-        // a watched or wired target, so `read_general` redoes the load from the same address and `before`, and makes
-        // it once.
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read made no transfer and
+        // changed nothing at a watched or wired target, so `read_general` redoes the load from the same address and
+        // `before`, and makes it once.
         // SAFETY: the caller's contract, which is `read_general`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
         // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
@@ -982,7 +1003,7 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
 /// that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the load's path,
 /// with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the instant from
 /// the context's `before`, which `read` stored, since the word and the budget live in no register past `read`'s route
-/// (spikes/general-tail-call.md).
+/// (specs/architecture/route.md, "The frameless helper").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1001,7 +1022,8 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let (word, budget) = (context.before, 0);
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
-        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
+        // past the jump.
         // SAFETY: the caller's contract, which is `read_unaligned`'s.
         return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
     };
@@ -1012,8 +1034,8 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
-        // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the call, which
-        // takes them anew from `entry`.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
+        // past the call, which takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
             // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
@@ -1026,7 +1048,7 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
 /// The end of [`read`] where a read callback changed its target's bytes, `value` read: where they lie
 /// in translated code, a change of the code and its instruction's exit patched ([`patch_exit`]): only a load where the
 /// chip's reads may change code ([`sim::Layout::reads_change`]) passes one. Out of the load's path: only a chip
-/// whose target that backs bytes has a read callback reaches it (views.md, Decision 18).
+/// whose target that backs bytes has a read callback reaches it (specs/architecture/memory.md, "Code tracking").
 #[cold]
 #[inline(never)]
 fn read_changed<C: Chip>(
@@ -1126,8 +1148,8 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (_, space) = unsafe { entered::<I, C>(entry) };
     let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-core (bus.md): `space` isn't used past the jump, which takes it anew from
-    // `entry`.
+    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `space` isn't used past the jump, which
+    // takes it anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     unsafe { to(entry, address, word, value, budget) }
@@ -1138,7 +1160,8 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
 ///
 /// Its path is an aligned store's: any other leaves it by a tail call of [`write_general`] with its own arguments, as
 /// [`read_at`]'s. After the bus's write, a store into translated code leaves it by a tail call of [`wiped`]: the bus's
-/// answer is one value, so the test of the range folds into the target's leaf (code-tracking.md, "How it works").
+/// answer is one value, so the test of the range folds into the target's leaf (specs/architecture/memory.md, "A
+/// transfer at its target").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1151,8 +1174,8 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
-        // invariant-not-enforced: rare-from-scratch (route.md): up to here the store made no transfer and changed
-        // nothing, so `write_general` redoes it from the same arguments and makes it once.
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): up to here the store made no
+        // transfer and changed nothing, so `write_general` redoes it from the same arguments and makes it once.
         // SAFETY: the caller's contract, which is `write_general`'s.
         // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
         return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
@@ -1188,8 +1211,9 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
 ) -> u64 {
     let answer = match answer {
         Ok(answer) => answer,
-        // invariant-not-enforced: rare-from-scratch (route.md): `write_quick` made no transfer and changed nothing at a
-        // watched or wired target, so `write_general` redoes the store from the same arguments and makes it once.
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): `write_quick` made no transfer and
+        // changed nothing at a watched or wired target, so `write_general` redoes the store from the same arguments and
+        // makes it once.
         Err(General { .. }) => {
             // SAFETY: the caller's contract, which is `write_general`'s.
             // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
@@ -1261,8 +1285,8 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     match answer {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
-            // invariant-not-enforced: space-is-the-core (bus.md): `context` and `space` aren't used past the jump, which
-            // takes them anew from `entry`.
+            // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't
+            // used past the jump, which takes them anew from `entry`.
             // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
             if Bus::<C>::ENDS_RUNS && change.ends_run() {
                 // SAFETY: the caller's contract, which is `wiped_ended`'s.
@@ -1274,7 +1298,7 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
         // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
         Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,
         Ok(_) => 0,
-        // invariant-not-enforced: space-is-the-core (bus.md): as above.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): as above.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
             refused::<I, C, FORM>(entry, address, word, value, budget)
@@ -1457,9 +1481,10 @@ fn patch_exit(context: &mut Context) {
             .code_write
             .wrapping_add(addr.wrapping_sub(context.code_run))
     };
-    // invariant-not-enforced: patched-exit (fast-path.md): `exit` is the address of an exit of a block of the arena,
-    // which the access's instruction wrote into the context before its call; the 5 bytes before it are its `jmp rel32`
-    // to the end of the instruction, and the 5 bytes there are free to overwrite once the access changed code.
+    // invariant-not-enforced: patched-exit (specs/architecture/access-site.md): `exit` is the address of an exit of a
+    // block of the arena, which the access's instruction wrote into the context before its call; the 5 bytes before it
+    // are its `jmp rel32` to the end of the instruction, and the 5 bytes there are free to overwrite once the access
+    // changed code.
     // SAFETY: the write map holds the arena's bytes at the offsets of the run map, initialized, and maps them while the
     // engine lives; the code runs on this thread, inside the access's call, and reaches the end of the instruction only
     // after the return; no reference to the arena's bytes is alive during the run, whose entry holds the memory by
@@ -1728,8 +1753,8 @@ mod tests {
     }
 
     /// The indirect table lies at offset 256, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 792 bytes (specs/planned/memory-access/instant.md, "What changes";
-    /// site-layout.md, "What changes"; specs/planned/connections/clocks.md at 7363a2d4d, "Tests that change").
+    /// 16-byte line; the context holds 65 792 bytes (specs/planned/memory-access/instant.md and site-layout.md at
+    /// 53b89502d, "What changes"; specs/planned/connections/clocks.md at caefe55d3, "Tests that change").
     #[test]
     fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);

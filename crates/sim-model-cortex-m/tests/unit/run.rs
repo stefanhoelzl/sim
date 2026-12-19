@@ -281,7 +281,7 @@ fn each_target_of_the_status_chip_s_shape_is_its_model_s() {
 }
 
 /// A fetch from a range with a read callback is a bus error on the instruction fetch, IBUSERR [DDI0553 rB.z §D1.2.7
-/// p.1469], though the bus holds bytes there (specs/planned/memory-access/views.md: a fetch reads only bytes, and
+/// p.1469], though the bus holds bytes there (specs/architecture/memory.md, "The fetch": a fetch reads only bytes, and
 /// faults in a range with a read callback): `ldr r0, [pc, #8]` loads `RAM`, `ldr r1, [r0]` reads the status through
 /// its callback, `str r1, [r0]` stores it into the bytes through the write callback, so that the bytes there are not
 /// zero, `adds r0, #1` sets the Thumb bit, `bx r0` branches to the status word, whose fetch faults, charged nothing.
@@ -332,9 +332,9 @@ fn a_data_access_to_unmapped_memory_stops_with_preciserr() {
     assert_eq!(core.state().bfar, 0);
 }
 
-/// The flash ignores a write (specs/planned/memory-access/models.md, `Flash`): the program runs on to its BKPT, which
-/// the STR wrote 0 over, and the flash keeps its bytes. `mov r0, pc` gives ENTRY + 4 [p.468 IQXNP]; MOV 1, STR 2,
-/// BKPT 1.
+/// The flash ignores a write (specs/architecture/memory.md, "The memory models and the loader"): the program runs on to
+/// its BKPT, which the STR wrote 0 over, and the flash keeps its bytes. `mov r0, pc` gives ENTRY + 4 [p.468 IQXNP]; MOV
+/// 1, STR 2, BKPT 1.
 #[test]
 fn a_write_to_flash_is_ignored_and_the_program_runs_on() {
     let mut core = core(&[0x4678, 0x6001, BKPT]); // mov r0, pc; str r1, [r0]; bkpt
@@ -345,8 +345,8 @@ fn a_write_to_flash_is_ignored_and_the_program_runs_on() {
 }
 
 /// The test chip's RAM has no range with a read callback, so a fetch reads its bytes as the flash's
-/// (specs/planned/memory-access/views.md, "No `Peek`"): code there runs, and the core halts at the BKPT at `STACK`
-/// (code-in-ram.md). `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3, BKPT 1.
+/// (specs/architecture/memory.md, "The fetch"): code there runs, and the core halts at the BKPT at `STACK`
+/// (specs/architecture/memory.md, "Execute-never"). `mov r0, sp` 1, `adds r0, #1` 1, `bx r0` 1+P = 3, BKPT 1.
 #[test]
 fn code_in_the_test_chip_s_ram_runs_to_its_bkpt() {
     // mov r0, sp; adds r0, #1; bx r0

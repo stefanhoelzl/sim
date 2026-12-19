@@ -17,7 +17,7 @@ arrayvec.workspace = true
 
 [features]
 # The tests' seam: the state's fields and `Armv8m::state`, until the debug interface deletes it
-# (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
+# (specs/architecture/exceptions.md, "Concepts"). Only `[dev-dependencies]` enable it.
 testing = []
 
 [dev-dependencies]

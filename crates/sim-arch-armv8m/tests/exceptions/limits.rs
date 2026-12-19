@@ -1,9 +1,10 @@
-//! The author's tests of the stack limits (specs/planned/exceptions/derived-exceptions.md, "Tests that decide done"):
-//! STKOF of each SP-writing form with SP unchanged and no access below the limit, none for MSR, none for LDR into SP, a
-//! limit raised above SP faulting at the next write, and the limit of the stack the mode and CONTROL.SPSEL select. The
-//! rules are `RSPCheck` and `_SP` [DDI0553 rB.z §E2.1.356 p.2067, §E2.1.12 p.1931-1932], `LookUpSPLim` [§E2.1.278
-//! p.2036], `ViolatesSPLim` [§E2.1.432 p.2093], and the board's answers (specs/hardware/cortex-m33/ref/registers-and-modes.md
-//! section 7). A STKOF from reset escalates to `HardFault`, FORCED [§E2.1.78 p.1949-1950].
+//! The author's tests of the stack limits (specs/planned/exceptions/derived-exceptions.md at 53b89502d, "Tests that
+//! decide done"): STKOF of each SP-writing form with SP unchanged and no access below the limit, none for MSR, none for
+//! LDR into SP, a limit raised above SP faulting at the next write, and the limit of the stack the mode and
+//! CONTROL.SPSEL select. The rules are `RSPCheck` and `_SP` [DDI0553 rB.z §E2.1.356 p.2067, §E2.1.12 p.1931-1932],
+//! `LookUpSPLim` [§E2.1.278 p.2036], `ViolatesSPLim` [§E2.1.432 p.2093], and the board's answers
+//! (specs/hardware/cortex-m33/ref/registers-and-modes.md section 7). A STKOF from reset escalates to `HardFault`,
+//! FORCED [§E2.1.78 p.1949-1950].
 
 use super::{BKPT, CODE, FORCED, HARD_FAULT, MSP, PSP, T, handler, machine};
 

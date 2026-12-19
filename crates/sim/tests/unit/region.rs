@@ -1,7 +1,7 @@
-//! The bus's region (specs/planned/memory-access/views.md, "Tests that decide done"): every target's bytes laid out in
-//! guest-address order, none for a target that backs none; `Bus::view` and `view_mut` at each target's first and last
-//! byte and past it; a clone's region apart from the original's; and a fetch, which faults in a range with a read
-//! callback and gives the bytes elsewhere.
+//! The bus's region (specs/planned/memory-access/views.md at 53b89502d, "Tests that decide done"): every target's bytes
+//! laid out in guest-address order, none for a target that backs none; `Bus::view` and `view_mut` at each target's
+//! first and last byte and past it; a clone's region apart from the original's; and a fetch, which faults in a range
+//! with a read callback and gives the bytes elsewhere.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,

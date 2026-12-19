@@ -1,6 +1,6 @@
-//! Code in RAM (specs/planned/memory-access/code-in-ram.md): RAM's fetch, the bus's fetch of the content at an address,
-//! a clone of a bus and its equality, and the windows the marks of the core rely on (each base and size a multiple of
-//! 4). The marks and the key of the code are the core's: sim-engine's tests/unit/code.rs.
+//! Code in RAM (specs/architecture/memory.md, "Code tracking"): RAM's fetch, the bus's fetch of the content at an
+//! address, a clone of a bus and its equality, and the windows the core's translated ranges rely on (each base and
+//! size a multiple of 4). The ranges and the key of the code are the core's: sim-engine's tests/unit/code.rs.
 
 use sim::memory::{Access, Bus, BusFault, Chip as ChipType, Shape, Target, View, Width};
 use sim::time::Instant;
@@ -69,7 +69,8 @@ fn chip() -> Bus<Chip> {
     bus
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(
     each_access_takes_its_window_s_route = CHIP,
     each_access_takes_its_route_to_the_rom = ROM,
@@ -217,12 +218,13 @@ fn on_words<S>(targets: &[Target<S>]) -> bool {
         .all(|t| t.base.is_multiple_of(4) && t.shape.size().is_multiple_of(4))
 }
 
-// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the window's ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_ram_on_words = AT_0_MOD_4);
 
-/// Each base and size a multiple of 4 (the human, 2026-12-04; checked at compile time, views.md Decision 12): a window
-/// based at 2 modulo 4, or of a size that is, is a description error; one based at a multiple of 4, of a size that is
-/// one, isn't.
+/// Each base and size a multiple of 4 (the human, 2026-12-04; checked at compile time, specs/architecture/memory.md, "A
+/// chip as a type"): a window based at 2 modulo 4, or of a size that is, is a description error; one based at a
+/// multiple of 4, of a size that is one, isn't.
 #[test]
 fn a_window_based_at_2_modulo_4_is_not_on_words() {
     assert!(!on_words(AT_2_MOD_4));

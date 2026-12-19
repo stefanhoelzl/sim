@@ -1,4 +1,4 @@
-/* K6 `clocks` (sigbench): `clock-switch` (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and
+/* K6 `clocks` (sigbench): `clock-switch` (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and
  * kernels"). Firmware's polled form: the switch's status polls of every `clock-switch` site (H2, R8); firmware
  * recomputes only the tick, as the HALs do.
  *

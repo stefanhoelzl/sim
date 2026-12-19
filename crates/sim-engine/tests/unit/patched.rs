@@ -1,4 +1,4 @@
-//! The write limit and the patched exit (specs/planned/memory-access/fast-path.md, "The patched exit",
+//! The write limit and the patched exit (specs/architecture/access-site.md, "The patched exit",
 //! `write-below-code`, `patched-exit`): a store just below the code translated from its target is served and changes
 //! no code; one at its first byte goes to the helper, changes the code once, and leaves at its instruction's end, the
 //! next instruction the new code; in a memory and in a small range. A load whose read callback changes code leaves the

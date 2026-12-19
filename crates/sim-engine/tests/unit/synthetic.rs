@@ -1,7 +1,7 @@
-//! The synthetic maps (specs/planned/memory-access/fast-path.md, "Tests that decide done", Decision 17): chips made
-//! for the fast path's systematic cases, each the test of one case, on which every access of interest gives the
-//! helper's answer. The oracle is a translator with the fast path off (`__private::without_fast_path`): every access
-//! through the helper.
+//! The synthetic maps (specs/planned/memory-access/fast-path.md at 53b89502d, "Tests that decide done", "Decisions"):
+//! chips made for the fast path's systematic cases, each the test of one case, on which every access of interest gives
+//! the helper's answer. The oracle is a translator with the fast path off (`__private::without_fast_path`): every
+//! access through the helper.
 //!
 //! Each chip has its code in a flash of 64 KiB at [`CODE`], a load or a store of each form there, each followed by a
 //! `BKPT`, and its targets' bytes filled with a pattern of their addresses. At each address of interest, from 4 bytes

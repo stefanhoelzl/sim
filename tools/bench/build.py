@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The benchmark ELFs (specs/architecture/benchmarks.md, "The benchmark firmware"), taken from 13e771fc7:legacy/bench/build.py: CoreMark,
-the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
-membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
-membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/architecture/benchmarks.md), sigbench's
-kernels (specs/architecture/sigbench.md), and fpbench's hard-float kernels (specs/architecture/benchmarks.md), built
+the 19 kernels of Embench-IoT 1.0, membench's data parts, membench-code, and membench-registers
+(specs/architecture/benchmarks.md, "membench"), the test firmware of code in RAM (specs/architecture/benchmarks.md,
+"The test firmware of code in RAM"), irqbench's SVC kernels and interrupt kernels
+(specs/architecture/benchmarks.md, "irqbench"), sigbench's kernels (specs/architecture/benchmarks.md, "sigbench"), and
+fpbench's hard-float kernels (specs/architecture/benchmarks.md, "fpbench"), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
 sections.ld for the others.
@@ -61,8 +61,9 @@ EMBENCH_KERNELS = {f"embench-{k}": k for k in [
     "nsichneu", "picojpeg", "qrduino", "sglib-combined", "slre", "st", "statemate", "ud", "wikisort"]}
 # membench (bench/firmware/membench/): per part, its kernels in the order of the mix's sequence, each with its calls per
 # unit of MEMBENCH_SCALE (as Embench's LOCAL_SCALE_FACTOR), which size the window of the kernel's ELF in the gate's
-# build to about 4 M guest cycles (membench-data-report.md); registers' to about 1 M accesses to the bench peripherals
-# (bench-peripherals-competitors-report.md). The mix's repeat counts are frozen in its source, main_<part>.c.
+# build to about 4 M guest cycles (specs/planned/memory-access/membench-data-report.md at 53b89502d); registers' to
+# about 1 M accesses to the bench peripherals (specs/planned/memory-access/bench-peripherals-competitors-report.md at
+# 53b89502d). The mix's repeat counts are frozen in its source, main_<part>.c.
 MEMBENCH_PARTS = {
     "system": {"queue": 60, "stream": 49, "lists": 68, "alloc": 65, "packets": 51, "calls": 90, "copies": 79,
                "interpreter": 40},
@@ -70,7 +71,8 @@ MEMBENCH_PARTS = {
     "registers": {"poll-short": 1700, "timebase": 3000, "status": 2000, "items": 2000, "writes": 2600, "config": 5700},
 }
 # Per part, kernels with an ELF of their own outside the part's mix: registers' poll-long, one wait of about a UART byte
-# per poll, which any share in the mix would fill with one spinning read (bench-peripherals-competitors.md, Decisions).
+# per poll, which any share in the mix would fill with one spinning read (specs/architecture/benchmarks.md,
+# "Decisions").
 MEMBENCH_SOLO = {"registers": {"poll-long": 29}}
 # Each kernel's ELF: its entry points' prefix in membench.h (a hyphen of its name an underscore), its calls per unit,
 # and its part.
@@ -79,22 +81,24 @@ MEMBENCH_KERNELS = {f"membench-{part}-{k}": (f"{part}_{k.replace('-', '_')}", ca
                     for part, kernels in parts.items() for k, calls in kernels.items()}
 MEMBENCH_MIXES = {f"membench-{part}": [f"membench-{part}-{k}" for k in kernels]
                   for part, kernels in MEMBENCH_PARTS.items()}
-# membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): its kernels and its mix, on the
-# bench peripherals at the fixed base 0x4040_0000. Out of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH_CODE
-# since sim has the bench peripherals (bench-peripherals.md), and common.verdict checks their lines.
+# membench-registers (specs/architecture/benchmarks.md, "membench"): its kernels and its mix, on the bench peripherals
+# at the fixed base 0x4040_0000. Out of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH_CODE since sim has the
+# bench peripherals (crates/sim-model-bench/src/machine.rs, "A target per block"), and common.verdict checks
+# their lines.
 MEMBENCH_REGISTERS = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b.startswith("membench-registers")]
 MEMBENCH = [b for b in [*MEMBENCH_KERNELS, *MEMBENCH_MIXES] if b not in MEMBENCH_REGISTERS]
-# membench-code (specs/planned/memory-access/code-in-ram-firmware.md): each ELF of the system part, under the part name
-# code, linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out
-# of MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (code-in-ram.md).
+# membench-code (specs/architecture/benchmarks.md, "membench"): each ELF of the system part, under the part name code,
+# linked with common/sections-ram.ld so that its code runs from RAM: {its name: the membench ELF it links}. Out of
+# MEMBENCH; common.BENCHMARKS holds it after MEMBENCH (specs/planned/memory-access/code-in-ram.md at 53b89502d).
 MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBENCH_PARTS["system"]},
                  "membench-code": "membench-system"}
-# irqbench (specs/planned/exceptions/irqbench.md, bench/firmware/irqbench/): the SVC kernels, each built from
+# irqbench (specs/architecture/benchmarks.md, "irqbench"; bench/firmware/irqbench/): the SVC kernels, each built from
 # membench/main_kernel.c with {its name: (its entry points' prefix in irqbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_irqbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M instructions on QEMU -icount, as membench's to about 4 M guest
-# cycles (irqbench-report.md). In common.BENCHMARKS, last, since sim takes an SVC (exceptions feature 3); common.verdict
-# checks their lines, of bench/firmware/irqbench/expected.txt.
+# cycles (specs/planned/exceptions/irqbench-report.md at 53b89502d). In common.BENCHMARKS, last, since sim takes an
+# SVC (specs/architecture/exceptions.md, "Taking an exception"); common.verdict checks their lines, of
+# bench/firmware/irqbench/expected.txt.
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
@@ -119,7 +123,7 @@ IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-
 # Per platform layer, SysTick's count in instructions, None where it is a cycle (sim, and Unicorn's layer, built as
 # sim's), and what a period has over the reload: 1 count, but none on Renode (measured, the same report).
 SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 0), "unicorn": (None, 1)}
-# sigbench (specs/architecture/sigbench.md, bench/firmware/sigbench/): its five kernels, each built
+# sigbench (specs/architecture/benchmarks.md, "sigbench"; bench/firmware/sigbench/): its five kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
@@ -143,18 +147,19 @@ FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
 SIGBENCH_RATES = ROOT / "bench/sigbench-rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
-# The test firmware of the fast path's u585p map (bench/firmware/plainregs/, fast-path.md, Decision 17): never
-# benchmarks; {its name: its defines}.
+# The test firmware of the fast path's u585p map (bench/firmware/plainregs/, specs/architecture/benchmarks.md, "The test
+# firmware of the u585p map"): never benchmarks; {its name: its defines}.
 PLAINREGS = {"plainregs-reads": [], "plainregs-writes": ["-DWRITES"], "plainregs-callback-reads": ["-DCALLBACK"],
              "plainregs-callback-writes": ["-DCALLBACK", "-DWRITES"]}
 # MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
-# 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement"). A part with
-# scales of its own has them under its name: registers' competitor build makes about 10 M accesses to the bench
-# peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed"); irqbench's SVC kernels' and
-# mix's 1 in both builds, since at 1 the slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md),
-# while its interrupt kernels have their scales in their lists; sigbench's competitor build sizes each
-# kernel to about 1 s of guest time, and the mix, one sequence of about 3.9 s, is 1 in both
-# (specs/planned/connections/sigbench-competitors.md at 7363a2d4d, "Speed").
+# 600 the arrays mix is about 4 minutes of guest time (specs/planned/memory-access/membench-data.md at 53b89502d,
+# "Changes after the agreement"). A part with scales of its own has them under its name: registers' competitor build
+# makes about 10 M accesses to the bench peripherals per ELF, about 7.5 s on Renode
+# (specs/planned/memory-access/bench-peripherals-competitors.md at 53b89502d, "Speed"); irqbench's SVC kernels' and
+# mix's 1 in both builds, since at 1 the slowest window on Renode, the mix's, is about 4 s already
+# (specs/planned/exceptions/irqbench-report.md at 53b89502d), while its interrupt kernels have their scales in their
+# lists; sigbench's competitor build sizes each kernel to about 1 s of guest time, and the mix, one sequence of about
+# 3.9 s, is 1 in both (specs/planned/connections/sigbench-competitors.md at caefe55d3, "Speed").
 MEMBENCH_SCALE = {"kernels": 1, "mixes": 1, "irqbench": {"kernels": 1, "mixes": 1},
                   "sigbench": {"kernels": 1, "mixes": 1}}
 BENCH_MEMBENCH_SCALE = {"kernels": 600, "mixes": 150, "registers": {"kernels": 10, "mixes": 10},

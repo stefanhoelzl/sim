@@ -17,7 +17,7 @@ Linux, macOS, and Windows. Chip specifics come from data and models, never from 
 ## MMIO is a first-class concept
 A peripheral access is part of the compiled code, as much as an add is: the pipeline compiles the guest's instructions
 and the machine's answer to each access together, and leaving compiled code is the exception
-([pipeline.md](../planned/memory-access/pipeline.md) shows how far that went).
+(`specs/planned/memory-access/pipeline.md` at `53b89502d` shows how far that went).
 
 ## Measured, not assumed
 A mechanism enters the design when a measurement on the workloads shows the design needs it and that it meets its

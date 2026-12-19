@@ -1,4 +1,4 @@
-//! The table of `sigbench`'s rates is current (specs/architecture/sigbench.md, "The time base"):
+//! The table of `sigbench`'s rates is current (specs/architecture/bench-board.md, "The guest's time"):
 //! `bench/sigbench-rates.toml`, from which the competitors' bench clock takes sim's cycles per instruction of each ELF,
 //! written by `tools/bench/rates.py`. A changed kernel changes its ELF's hash in `bench/numbers.toml`,
 //! which the speed check holds current, and a changed cost moves its stored cycles (`cycles.rs`), so either fails here

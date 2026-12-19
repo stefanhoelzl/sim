@@ -2,9 +2,8 @@
 //! with halting debug enabled, run by the translator.
 //!
 //! [`CpuOnly`] is the CPU-only machine; a [`TestMachine`] is any machine built around its memories, such as the bench
-//! machine (specs/planned/memory-access/bench-peripherals.md). The constructor parses the ELF file and copies each of
-//! its segments into the memory that holds it (specs/planned/memory-access/code-tracking.md, "RAM, flash, and the
-//! loader").
+//! machine, [`BenchMachine`](crate::BenchMachine). The constructor parses the ELF file and copies each of
+//! its segments into the memory that holds it (specs/architecture/memory.md, "The memory models and the loader").
 
 use std::io;
 

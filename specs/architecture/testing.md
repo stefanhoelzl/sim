@@ -217,6 +217,35 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
 - `x` clears `SIM_WATCHDOG_MEMCHECK` at the start of every command, so no other command's tests, the gate's and the
   check's included, run without the limits.
 
+### The scoped gate and CI
+The gate's checks and its summary are [the process's](../process/README.md#the-gate); here is why it skips and where
+it runs.
+- **The unit of a skip is a whole check group**, never a part of one: the checks of a workspace (the speed check with
+  those of the root workspace), the tool tests, or the builds of the capture boards. The change is the paths that differ between the merge-base with
+  `main` and the working tree, untracked files and both names of a moved file included (`tools/gate/change.py`).
+- **The skip lists** are one file, `tools/gate/scope.toml`, a table per group, each entry a glob of paths known not
+  to reach the group, with its reason; a glob matches by `PurePosixPath.full_match`, whose `*` stays inside a path
+  segment. A path no list names runs every group. `tools/gate/scope.py` reads the file from the working tree, never
+  from the base, and refuses a workspace without a table or a table without a workspace; without a `[board]` table
+  every change reaches the capture boards. The files every tool test
+  loads, the `Cargo.toml` of each workspace and its `coverage-exempt-files`, never skip the tool tests; `scope.py`
+  derives them from the manifests. The link check and Vale always run, on the whole tree.
+- **The capture boards' builds.** `gate.board_checks()` gives a check `board <name>` for each directory of
+  `hardware/boards/` with a `src/target.py`: `./x board build <name>`, every step of the board. The check is strict on
+  every host: no host condition skips it, and a build that fails or can't run fails the gate. So each input comes with
+  the checkout or from a pin. The tool module `tools/tool/kicad.py` has KiCad, with its simulator and its libraries; a
+  board's downloads come from `env/versions.toml` through `tools/tool/fetch.py`, and the Python packages from the
+  library's `uv.lock`. What no script can fetch, the target's I/O Buffer Information Specification (IBIS) file, comes
+  with the board's checkout.
+- **CI** is `.github/workflows/gate.yml` on GitHub's hosted `ubuntu-24.04`: on every pull request and on demand it
+  runs `./x gate --full`, the speed check included, after installing valgrind, and writes the summary and the speed
+  table into the job's summary and `target/gate-summary.txt`, `target/gate-speed.md`, and `target/gate-logs/` into an
+  artifact kept 14 days. A push to `main` only fills the caches that pull requests restore: the Rust toolchain and the
+  crates, keyed by `rust-toolchain.toml` and the lock files, and the tool cache, keyed by `env/versions.toml` and the
+  tool modules, both in the setup that the two jobs share (`.github/actions/setup`). The workflow reads only
+  (`contents: read`), uses no secret, runs on `pull_request`, never `pull_request_target`, cancels a superseded run
+  except on `main`, and ends a job at 15 minutes.
+
 ## Details and edge cases
 - Failure output reports the first divergence and a short context around it. Test output stays terse; the gate
   writes full logs to `target/gate-logs/`.
@@ -278,8 +307,28 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   `cargo test`, the gate nextest. Why: a binary's tests in one process show the state they share, at about half
   nextest's CPU; under coverage they would share the counters, and nextest's process per test keeps each test's CPU
   its own.
+- The local gate runs the checks a change can reach, and the gate in CI runs every check. Why: the full gate once per
+  milestone on a clean machine, and cheap gates per feature.
+- Scoping by whole check groups with skip lists, no crate graph. Why: a change to a root crate reaches most of its
+  crates through the dev-dependencies, which run nearly all the unit tests, so crate-level scoping saves little
+  (`specs/planned/ci/scoping-measurement.md` at `53b89502d`).
+- A push to `main` fills the caches and runs no gate. Why: the branch rules merge only an up-to-date pull request
+  whose gate passed, by rebase, so the merged tree is the one already checked; without the caches, every pull
+  request's first run would be cold.
+- The speed check runs in CI, inside the one gate job. Why: under valgrind, glibc and Rust's feature detection see
+  valgrind's synthetic CPU, so the counts are the same on every host with the required CPU flags
+  (`specs/planned/ci/speed-in-ci.md` at `53b89502d`).
+- CI caches no target directory. Why: the checkout's file times rebuild every path crate anyway, and a restored
+  coverage build brings stale instrumented binaries into coverage (`FAILED_APPROACHES.md`).
+- Hosted `ubuntu-24.04` only, actions referenced by their tag. Why: free for a public repository and clean on each
+  run; tags, the human's choice.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
 - cargo-gamma runs the mutation run, in one build for every mutant. Why: cargo-mutants rebuilds for each mutant, so
   the architecture and the engine in scope cost about 1.5 h a milestone (`FAILED_APPROACHES.md`).
+- The mutation run is once per milestone, on the milestone's diff, with no selection of mutants before it and no
+  split of it into parts. Why: a milestone's run covers each changed line once, a run per feature costs a run each, and with one
+  build, choosing mutants beforehand saves little (`specs/planned/mutants/spikes/gamma.md` at `53b89502d`).
+- cargo-gamma keeps its own job count, one more than the cores. Why: the run is fastest so, and the human accepts a busy
+  machine for its duration.
 - A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
   from a host build of its pinned commit).

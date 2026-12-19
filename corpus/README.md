@@ -191,8 +191,8 @@ Why these: the board's example set has no UART-printf, TIM or ADC examples (only
 A suite with `kind = "source"` in `suites.toml` is a project only read: `./x corpus <suite>` fetches it at its pinned
 commit, shallow, with the `submodules` it lists, into `src-aside/` like a built suite's source, and builds nothing; its
 `manifest.json` names the source directory. `uses` lists the subsystems read. These are the projects of feature 1 of
-the memory-access milestone (`specs/planned/memory-access/firmware-profile.md`, "The projects"); Zephyr, Embassy and
-STM32CubeU5 are read from their built suites' sources.
+the memory-access milestone (`specs/planned/memory-access/firmware-profile.md` at `53b89502d`, "The projects");
+Zephyr, Embassy and STM32CubeU5 are read from their built suites' sources.
 
 Fetched 2026-12-02 (env image `localhost/sim-env:c952ba006caf67ab`), every tree at its pinned commit; size without
 `.git`:

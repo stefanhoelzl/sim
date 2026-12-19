@@ -1,7 +1,7 @@
-//! The chip's access on `Wide` (specs/planned/memory-access/chip-type.md, "Tests that decide done"): ten targets, which
-//! reach every way the route leads an access (`sim_test_support::wide`), through `Bus::read` and `Bus::write` at each
-//! width, at both ends of each window and past them, each access with the instant its target sees; and the bus's
-//! fetch, past a RAM's bytes too.
+//! The chip's access on `Wide` (specs/planned/memory-access/chip-type.md at 53b89502d, "Tests that decide done"): ten
+//! targets, which reach every way the route leads an access (`sim_test_support::wide`), through `Bus::read` and
+//! `Bus::write` at each width, at both ends of each window and past them, each access with the instant its target sees;
+//! and the bus's fetch, past a RAM's bytes too.
 
 use sim::Transfers;
 use sim::memory::{Access, Bus, BusFault, Chip, Shape, Width};

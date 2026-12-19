@@ -1,5 +1,5 @@
 // A core is made only by `Core::new`, which gives it its code tracking: no literal outside the engine
-// (specs/planned/memory-access/bus.md, "Interfaces").
+// (specs/architecture/memory.md, "Code tracking").
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Flash;
 use sim::time::Cycles1;

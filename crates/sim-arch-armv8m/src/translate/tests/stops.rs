@@ -1,6 +1,6 @@
-//! What the engine's stops rely on in the code a block and its stepping version get
-//! (specs/planned/exceptions/stepping-version.md; specs/architecture/translator.md, "Invariants not enforced by types"), over samples of
-//! every encoding: `exit-within-max` and `no-jump-into-a-patch`; and the word of a version's boundary.
+//! What the engine's stops rely on in the code a block and its stepping version get (specs/architecture/exceptions.md,
+//! "The stepping version"; specs/architecture/translator.md, "Invariants not enforced by types"), over samples of every
+//! encoding: `exit-within-max` and `no-jump-into-a-patch`; and the word of a version's boundary.
 
 pub(super) mod allocations;
 mod native;
@@ -282,7 +282,8 @@ fn patched_wrongly(
         let patch = code + 1..code + PATCH;
         patch.end > end || targets.iter().any(|t| patch.contains(t))
     };
-    // The end of an instruction whose access patches its exit there (fast-path.md, "The patched exit"), as a boundary.
+    // The end of an instruction whose access patches its exit there (specs/architecture/access-site.md, "The patched
+    // exit"), as a boundary.
     let changed = ends
         .iter()
         .find(|&&code| wrong(code))

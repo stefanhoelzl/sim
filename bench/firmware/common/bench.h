@@ -20,7 +20,7 @@ void bench_vprintf(const char *fmt, va_list ap);
 /* The section of what runs before the start-up's copy of .data, or may be reached before it: Reset_Handler,
  * Exception_Handler, bench_exit, and QEMU's Trigger_Handler (targets/qemu-an505/trigger.c). sections.ld places it
  * with the code; sections-ram.ld keeps it in flash while the rest of the code runs from RAM
- * (specs/planned/memory-access/code-in-ram-firmware.md). QEMU's Trigger_Handler still calls trigger in RAM: a fault
+ * (specs/architecture/benchmarks.md, "membench"). QEMU's Trigger_Handler still calls trigger in RAM: a fault
  * inside the copy loop, the one fault before the copy ends, reaches RAM that isn't copied. */
 #define BENCH_BOOT __attribute__((section(".boot")))
 

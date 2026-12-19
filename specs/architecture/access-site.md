@@ -1,0 +1,285 @@
+# The access site
+
+Crates: `sim`, `sim-engine`, `sim-arch-armv8m`
+Read first: [translator](translator.md), [route](route.md)
+
+The access site is the code a block holds for one load or store of guest memory. It serves an access to plain bytes
+in generated code, with no call, and calls the engine's helper for every other access, which takes it through the
+core's alignment and the bus's route at the exact instant of its instruction. The translator knows no kind of target:
+which bytes the code serves is data, the chip's memory map, which the engine reads from the models' declarations at
+the translator's creation. The helper stays the oracle: a translator whose map is empty gives the same observations.
+An access through the helper that changes translated code patches a jump to its instruction's exit, so a change of
+code takes effect at the next instruction with no test after any access.
+
+```text
+ load, store ──► memory 0 inline ──hit──► value, or the bytes written
+ (address in eax)   │ miss
+                    ▼ cold path
+                 memories 1 to 7 ──hit──► jmp back
+                    │ miss
+                    ▼
+                 call routine[direction, width] ──CF set──► jmp back
+                    │ CF clear
+                    ▼
+                 call read::<I, C, FORM> or write::<I, C, FORM> (the helper) ──► route ──► target
+                    │ changed translated code
+                    ▼
+                 patch_exit: jmp exit over the instruction's end, CPUID ──► leaves with CodeChanged
+```
+
+- The memories are the chip's plain ranges of 64 KiB or more; the site tests the first that the access may take
+  inline, at its own code, and the others in its cold path.
+- A routine serves the small plain ranges, such as plain peripheral registers: one routine per direction and width,
+  shared by every site.
+- The helper is the engine's `extern "C"` access of one form, whose route [route.md](route.md#the-helpers) describes.
+- `patch_exit` writes the jump into the running block where the helper's access changed translated code.
+
+## Concepts
+- **Access site**: the code of one access in a block: its inline test, its cold path, and its call of the helper.
+- **Form** (`AccessForm`): an access's width, direction, and alignment (`Align::Any` or `Align::Natural`); a byte has
+  one alignment, so there are 10 forms, `AccessForm::ALL`. The engine has a helper per form, whose addresses the
+  layout carries as an `AccessTable`.
+- **Access word**: the block's max less the block's cycles before the access's instruction, a constant of the site,
+  from which the helper computes the access's instant.
+- **Plain range**: a range of a view's bytes with no callback of a direction (`Shape::plain`): `MapAccess::Read` where
+  only reads are plain, as for a flash whose writes are a callback, `MapAccess::ReadWrite` where both are.
+- **Memory**: a merged plain range of 64 KiB or more, one of the first `MEMORIES` (8); the layout lists them as
+  `MapRange`s.
+- **Small range**: every other merged plain range, which the routines serve.
+- **Write limit**: per memory or small range and width, the offset below which the code serves a store: the range's
+  bytes below the code translated from its targets. It's an immediate of the code.
+- **Hull**: per target, the hull of every range the core's translators fetched code from since the core's creation
+  (`Code::fold`), the source of the write limits.
+- **Exit of a change of code**: the exit after an instruction that may change translated code
+  (`BlockOut::changed_exit`), which leaves to the next instruction with `ExitReason::CodeChanged`.
+
+## How it works
+### The map
+At the translator's creation the engine reads every target's `Target::shape` (`map::Map::of`). Each target's plain
+ranges, sorted by guest address, merge where they're adjacent and have the same access: the bus lays the targets'
+bytes out in guest-address order with no gap ([memory](memory.md)), so ranges adjacent in guest addresses are adjacent
+in the region, and the merge is exact. A merged range of 64 KiB or more is a memory; the first 8 of them by the order
+the site tests, read-write first, then the larger before the smaller, are the memories, and the rest are small
+ranges, sorted by address. The rule reads lengths and accesses, never a kind of target. The map leaves out a range
+plain for writes alone.
+
+The layout carries the memories (`Layout::map`), each with the context offset of its host address, and the context
+offsets of the six routines (`Layout::routines`), none on a chip without a small range.
+
+### The site
+The architecture writes each access (`sim-arch-armv8m`'s `translate/memory.rs`). Before it, the flags and ITSTATE go to
+their state words, so a fault leaves the state as before the instruction. The address is in eax, a store's value in edx.
+
+```text
+       test eax, width - 1 ; jnz slow           a Natural form of a halfword or a word
+       lea ecx, [rax - base]
+       cmp ecx, len - bytes ; ja cold            a read: the range's end
+       cmp ecx, write_limit ; jae cold           a write: its write limit
+       mov rdx, [rsp + D + host]                 the memory's host address (a write: rax)
+       mov eax, [rdx + rcx]                      a write: mov [rax + rcx], edx
+ back: ...
+ cold: the next memories, each as the first, then jmp back
+       call [rsp + D + routine] ; jb back        only on a chip with small ranges
+ slow: the helper's call ; jmp back
+```
+
+- **Which memory takes an access inline**: the first of the map plain for its direction (a store needs
+  `MapAccess::ReadWrite`); for a form that allows an unaligned access, one that lies wholly in Normal memory of the
+  default memory map (`memory_map::normal`), where one host access gives what the access's transfers give. A form
+  that requires alignment tests its alignment first and goes to the helper where it fails.
+- **A read compares against its range's end**, `len - bytes`, an immediate: a read never stops below translated
+  code, since reading code changes nothing.
+- **A write compares against its write limit**, an immediate of the code, which the engine sets into the `BlockOut`
+  before a translation (`BlockOut::set_write_limits`) and the emitter reads (`BlockOut::write_limit`).
+- **The base word**: each memory has one context word, its host address, the region's address plus the memory's
+  offset in it; the context holds the site's words, the budget, the memories' host addresses, and the routines'
+  addresses, before the indirect table, so that the site reaches them at 8-bit displacements where they fit.
+- **A signed load** sign-extends at the inline access; after the routine or the helper, the cold path extends eax.
+
+### The routines
+`sim-engine`'s `routine.rs` writes six routines per translator, a load and a store per width, after the stubs and
+outside every run; a site calls one through its context word, so block code stays position-independent. Each is a
+tree over the windows of the targets that have small ranges and the gaps of 64 KiB or more between them, split by
+weight, a window weighing its count of ranges and a gap 16. A gap leaf misses at once. A window leaf of a halfword or
+a word tests the alignment once, so an unaligned access to a small range goes to the helper; then a tree over the
+target's own ranges, whose leaf compares the offset with the range's limit, an immediate, and reads the range's host
+address from a table after the routines, rip-relative. An address in a smaller gap goes on to the window below it and
+misses at a limit; an address below a leaf's base wraps past every limit, so no leaf tests a lower bound. A store's
+leaves hold the write limits, which the engine patches in place (`routine::Imm`).
+
+The routine's convention is `routine-carry`: in, the address in eax and a store's value in edx; it clobbers rax, rcx,
+rdx, and the host flags; out, CF set where it served the access, a load's value in eax, and, where it didn't, CF clear
+with eax and edx as they came. Every jump is to a dynasm label, which the assembler resolves; a jump inside a leaf, or
+over a subtree of at most `SHORT_LEAVES` leaves, is short, and a short jump out of its range is the assembler's error
+at the translator's creation, never wrong code.
+
+### The refresh
+At an entry where the core or its code key differs from the last, the engine writes the context's memory words from
+the region's address (`Map::refresh`) and writes the routines' table entries that changed into the arena
+(`Map::write_table`). The region doesn't move while a run borrows the core; another region comes only with another core
+or a fresh key, which the refresh sees.
+
+### The write limits and the lowering
+A write limit is a range's bytes below the hull of the first of its parts that holds code (`Map::write_limits`); a
+range plain for reads alone has none. The engine keeps the limits its code holds (`Limits`). After a block's fetches,
+it folds the core's translated ranges into the hulls (`Code::fold`). Where a hull grew and a limit falls below the one
+held, it lowers it: the core takes a fresh code key (`Code::lowered`), whose key check flushes the cache, counted, and
+takes the lowered limits and patches the routines' immediates (`Engine::relimit`); then the engine writes the block
+again, whose fetches grow no hull. Every translator of the core flushes at its next key check and takes the core's
+limits there, so the limits are the core's, never one translator's. A change of code empties the translated ranges and
+keeps the hulls, so a lowered limit stays until another core or a clone. A lowering inside the chain's lookup leaves
+the exit without a patch, since the chain compares the flushes around it
+([translator](translator.md#exits-and-chaining)).
+
+### The helper's call
+A served access needs no call; every other access calls the helper of its form (`BlockOut::call`):
+
+```text
+ push the map's caller-saved registers (and a pad to 16 bytes)
+ mov esi, eax ; mov edx, word ; lea rdi, [rsp + depth + pushes]
+ mov r8, r15 ; mov rax, helper ; call rax
+ pop them ; bt rax, 32 ; jc fault
+```
+
+The arguments are the context's base, the address, the access word, a store's value (ecx, which `BlockOut::access_then`
+moves from edx), and the budget. The result holds the value in its low 32 bits, `SLOW_FAULT` in bit 32 with the fault in
+the context, and, where an access may end the run (`Layout::ends_runs`), `SLOW_ENDED`, bits 32 and 33, which the fault's
+cold path tells apart ([agenda](agenda.md#the-early-end)).
+
+### The instant
+At each entry the engine writes the context's `end`, the run's cycle at which the budget is 0: the cycles the run
+spent before the entry plus the budget it enters with (`Engine::execute`). In the code, the budget is `end` less the
+cycle at the block's start, less the block's max, and the access word is the max less the cycles before the
+instruction. So `end` less the budget, less the word, is the cycle at which the instruction starts, and the access's
+instant is the run's clock's edge of that cycle (`native::instant`); past the instants' range it's `Instant::MAX`. An
+access of the core's own registers gets that cycle itself (`native::cycle`,
+[interrupts](interrupts.md#the-cores-own-registers)). The helper takes the budget from r8 and stores nothing; the
+context's budget keeps the entry's value until the exit stub stores r15. A load stores the sum of the budget and the
+word in the context's `before` for its cold paths ([route](route.md#the-frameless-helper)).
+
+### The patched exit
+A served access can't change code: its write limit lies below every byte translated from its targets. Only an access
+through the helper can. After an instruction that writes memory, or that accesses it where a load may change code
+(`Layout::reads_change`, a chip whose target that backs bytes has a read callback), the architecture writes the exit of
+a change of code: a `jmp` to the instruction's end, which never runs, then the exit, in the block's cold code. Before
+its call, each such access writes the exit's address into the context's word (`Layout::changed_exit`), or 0 where no
+code follows the instruction, as after a load of the pc.
+
+Where the helper finds that its access changed translated code, the core takes a fresh key and empties its ranges
+([memory](memory.md)), then `patch_exit`:
+- with an exit, it reads the instruction's end from the never-run `jmp`'s displacement, writes `jmp exit` over the 5
+  bytes there through the arena's write map, and runs `CPUID`, since the engine writes the code at another address
+  than it runs at. The instruction completes its other transfers, reaches the jump, and leaves
+  with `ExitReason::CodeChanged`; the key check flushes the block;
+- with 0, it empties the indirect table instead: the instruction ends in a branch, which the table, matching the pc
+  alone, could lead into a stale block; the branch misses, returns to the engine, and the key check flushes.
+
+Either way the change takes effect at the next instruction. Where the access also ended the run, it patches nothing:
+the instruction leaves by the end, and the next run's key check flushes. The architecture stores every flag before the
+exit (`flags-stored-at-a-changed-exit`, [`sim-arch-armv8m`'s block
+code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-back clobbers no guest flag.
+
+## Guarantees
+- A served access reads or writes a plain range's bytes, which the bus reads and writes the same way, and can't fault:
+  its last byte lies in a plain range of its direction. Every other access is the helper's.
+- With the map empty and no routine (`__private::without_fast_path`), every benchmark, the ISA vectors, slicing, and
+  the code-in-RAM firmware give the same observations and cycles.
+- A store into translated code takes effect at the next instruction, also inside a store of several words, whose
+  other words the instruction completes first.
+- The map, the limits, and the routines are functions of the chip, the core, and its code; a patch and its `CPUID`
+  are invisible to firmware.
+
+## Invariants not enforced by types
+- **`access-in-run`** (`sim-engine` native.rs, `cycle`): an access's cycle lies from the run's entry to `end`, so the
+  helper's subtractions modulo 2^64 are exact. No type carries it: the budget is a host register of generated code.
+  The engine stops a run at the first boundary at or after its deadline, and a side exit that leaves the budget
+  negative fails the next block's check, so no access runs there. Exit: a wrong instant, never memory; no run-time
+  check, which the coding guidelines rule out for the product's own invariants. Tests: instants.rs's extremes (clocks
+  from 1 Hz to 10^12 Hz, starts at 0, 2^63, and the cycle line's end, slices of 1 cycle to the line's end), its run
+  split at every cycle and its run entered at a boundary; native.rs's
+  `an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant`.
+- **`word-zero-extended`** (`sim` exec/block.rs, `BlockOut::call`): rdx holds the access word as 64 bits. The call
+  loads it by a 32-bit `mov`, which clears the upper half (Intel Software Developer's Manual 325462, vol. 1 §3.4.1.1),
+  and the word is at most `BlockCycles::MAX`, below 2^23. No type carries it: the call is machine code. Exit: a
+  wrong instant. Tests: block.rs's `a_read_and_a_write_pass_their_access_word` and
+  `each_form_s_call_site_loads_its_address_and_the_constant`, and the architecture's `assert_access`, which read the
+  encoding.
+- **`patched-exit`** (`sim-engine` native.rs, `patch_exit`; `enter`; `sim` exec/block.rs, `BlockOut::changed_exit`;
+  the architecture's accesses that write the exit): the 5 bytes at the end of an access's instruction in the running
+  block are free to overwrite once that access changed code, and the 5 bytes before the exit are the `jmp` that names
+  that end. No type carries it: machine code, patched on the running thread between the access's call and its return. No
+  jump lands inside the 5 bytes (`no-jump-into-a-patch`, [translator](translator.md#invariants-not-enforced-by-types)),
+  and the engine enters no boundary of a stepping version there, since the change's fresh key flushes the version first.
+  Exit: a jump into the patched bytes runs torn code. Tests: patched.rs (a store at the code of a memory and of a
+  small range, a store-multiple whose first word changes code, a load whose callback changes code, an access as its
+  block's last instruction, a store after a flag setter, a load of the pc that changes code), the
+  `no_jump_into_a_patch` of each encoding over every changed-exit boundary, the code-in-RAM firmware at every
+  slicing, and `./x memcheck`.
+- **`write-below-code`** (`sim-engine` lib.rs, `Engine::translate` and `Engine::check`; map.rs,
+  `Map::write_limits`; `Engine::rewrite_routines`; the emitter's `BlockOut::write_limit`): every write limit an
+  immediate of a translator's code, in a block or a routine, lies at or below the lowest byte of its range's targets in
+  the hulls of the core's translated code. No type carries it: numbers in machine code, from `Code`'s hulls. Exit: a
+  store served into translated code, stale code running. Tests: lowered.rs (a lowering drops the blocks before it, a
+  second translator's lowering reaches the first, a change of code keeps the lowered limit, a store just below and at
+  a lowered limit, a lowering inside the chain); patched.rs's stores below and at the code; sim-model-bench's
+  flushes.rs and wipes.rs; the code-in-RAM firmware at every slicing.
+- **`routine-carry`** (`sim-engine` routine.rs, the leaves and the gap leaves; the site's `jb`): a routine sets CF
+  exactly where it served the access and leaves eax and edx as they came where it didn't. No type carries it:
+  generated code. Exit: a missed access taken as served returns garbage, or a served one happens twice. Tests:
+  synthetic.rs's chips, each access of interest against a translator with the fast path off; served.rs, every leaf
+  kind; sim-model-bench's u585p.rs, against the helper alone.
+
+`space-is-the-core` ([memory](memory.md)) holds at the refresh and at `patch_exit`; `rare-from-scratch`
+([route](route.md#invariants-not-enforced-by-types)) holds with the exit in the context.
+
+## Performance
+- `MemoryView`'s `# Speed` section ([view.rs](../../crates/sim/src/memory/view.rs)) states what a memory, a small
+  range, and a call of the helper cost in host instructions; the measurements behind it, on the benchmarks and on a
+  U585-like map of plain registers, are `specs/planned/memory-access/fast-path.md` at `53b89502d`, "Speed."
+- The site's words at 8-bit displacements, the reads' limits as immediates, and one base word per memory bring the
+  site's wall time to that of a translator with RAM inline, at equal instruction counts
+  (`specs/planned/memory-access/site-layout.md` at `53b89502d`, "Speed").
+- A lowering flushes once each time the engine translates code below the lowest translated byte of a writable range,
+  outside every benchmark's window.
+
+## Limits
+- A callback register in a target that also has plain ranges pays the routine's search before the helper.
+- A store at or past the lowest byte of its target's translated code takes the helper: code in RAM below its data
+  makes every store past it a call.
+- The map leaves out a range plain for writes alone; no model has one.
+- The tree's weights, 64 KiB and 16, come from measurements on U585-like maps, not on a chip of many targets of
+  callbacks beside plain ones.
+- The inline shape, the routines, and the patch are x86-64's. `CPUID` traps in a virtual machine
+  ([native.rs](../../crates/sim-engine/src/native.rs)).
+- A chip with more than 8 memories serves the rest through the routines.
+
+## Decisions
+- The fast path is the chip's memory map, data from the models' shapes. Why: the translator knows no kind of target.
+- Plain ranges adjacent in guest addresses with the same access merge, then read-write first, larger first. Why: the
+  merge is exact by the region's layout, and the order serves RAM inline, as a translator with RAM inline does.
+- The memories at the site, the small ranges through one routine per direction and width, a weighted tree over
+  windows with gaps of 64 KiB or more as leaves. Why: no cap on the ranges, one copy of the code, and RAM and flash at
+  the site; a routine for every range made flash reads pay the call, and a chain of at most 8 ranges dropped the flash
+  on a U585-like map (`specs/planned/memory-access/fast-path.md` at `53b89502d`, "Alternatives rejected").
+- Every jump of the routines to a dynasm label, short by `SHORT_LEAVES`. Why: no hand count of bytes; a wrong choice
+  fails at the translator's creation.
+- Every window leaf tests the alignment of a halfword or a word. Why: one test per window, and an unaligned access to
+  a register goes to the helper, which knows its memory type.
+- Reads against the range's end and writes against a write limit, both immediates. Why: the limit's load is the
+  site's last cost (`specs/planned/memory-access/site-layout.md` at `53b89502d`).
+- A translation below a limit lowers it with a counted flush, and the hulls keep the lowered limit. Why: a lowering
+  happens about once per range, and the limits are the core's.
+- An access through the helper that changes code patches a `jmp` to its exit and serializes, not a test after every
+  store. Why: the test after every store kept several benchmarks past 2 % of a translator with RAM inline
+  (`specs/planned/memory-access/fast-path.md` at `53b89502d`, "Alternatives rejected").
+- The exit's address through the context. Why: the helpers keep five arguments, clippy's limit.
+- No exit where no code follows; the indirect table emptied instead. Why: the branch after the access could leave
+  through the table, by the pc alone, into a stale block.
+- The fast path off is a translator with an empty map and no routines, through the engine's test seam. Why: the
+  helper stays the oracle of every fast path.
+- 8 context slots for memories. Why: the chips measured have at most 2 after the merge; more are still served.
+- One helper per form. Why: the form lives in the helper, not also in the word: one source per fact.
+- The access word is the constant alone, passed as 64 bits, and the instant comes from the context's `end`. Why: the
+  same instant in fewer host instructions, with no addition to `sim::time`.
+- No run-time check of an access's cycle. Why: the argument and the instants' tests are the check, and the coding
+  guidelines rule out a check of the product's own invariant.

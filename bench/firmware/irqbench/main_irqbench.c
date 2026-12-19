@@ -1,6 +1,6 @@
-/* irqbench, version 1 (specs/planned/exceptions/irqbench.md, "The mix"): the three SVC kernels in a fixed sequence,
- * each with its repeat count. The counts are frozen: each kernel takes about a third of a sequence's instructions,
- * measured on QEMU -icount (specs/planned/exceptions/irqbench-report.md). A change of a count or of a kernel makes
+/* irqbench, version 1 (specs/architecture/benchmarks.md, "irqbench"): the three SVC kernels in a fixed sequence, each
+ * with its repeat count. The counts are frozen: each kernel takes about a third of a sequence's instructions, measured
+ * on QEMU -icount (specs/planned/exceptions/irqbench-report.md at 53b89502d). A change of a count or of a kernel makes
  * version 2.
  *
  * As membench's mixes (membench/membench_mix.h): every kernel's init before the window, then MEMBENCH_SCALE repeats of

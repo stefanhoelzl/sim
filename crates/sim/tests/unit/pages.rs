@@ -1,5 +1,5 @@
 //! The bus's route on the worst window shapes of Cortex-M class chips (specs/architecture/route.md, "Invariants not
-//! enforced by types"; specs/planned/connections/spikes/window-survey.md at 7363a2d4d, "The worst shapes, page by
+//! enforced by types"; specs/planned/connections/spikes/window-survey.md at caefe55d3, "The worst shapes, page by
 //! page"): windows below a page that share it, and windows whose edges split a page, each chip beside a flash, an SRAM,
 //! and a window whose end is 2^32.
 //!

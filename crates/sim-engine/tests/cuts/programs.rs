@@ -99,7 +99,7 @@ impl<C: Chip> Clocked<C> {
 }
 
 /// A translator and the core it runs every run on, whose chip keeps the key of its code over them: a clone of a start's
-/// chip would take a fresh key and flush the translator's blocks (specs/planned/memory-access/code-in-ram.md).
+/// chip would take a fresh key and flush the translator's blocks (specs/architecture/memory.md, "Code tracking").
 struct Side<C: Chip> {
     translator: Translator<Armv8m, C>,
     core: Clocked<C>,

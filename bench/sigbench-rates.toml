@@ -1,4 +1,4 @@
-# The rates of sigbench's time base (specs/architecture/sigbench.md), written by tools/bench/rates.py
+# The rates of sigbench's time base (specs/architecture/bench-board.md), written by tools/bench/rates.py
 # --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest cycles and guest
 # instructions between its triggers. The benchmark tests hold it to the ELFs and the stored cycles.
 

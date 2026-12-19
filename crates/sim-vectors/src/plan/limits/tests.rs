@@ -17,9 +17,9 @@ use crate::format::{Input, Insn, Pattern, SPSEL, State, layout};
 use crate::plan::typed::at;
 use crate::plan::{Plan, Prepared, Row};
 
-/// The encodings whose words write a stack pointer (specs/planned/exceptions/stack-limit-vectors.md, "Which words"):
-/// ADD and SUB to SP, MOV to SP, the lists on SP (PUSH and POP among them), the writeback forms with SP as base, the
-/// loads into SP, and MSR to MSP and PSP.
+/// The encodings whose words write a stack pointer (specs/architecture/isa-vectors.md, "The stack limits"): ADD and SUB
+/// to SP, MOV to SP, the lists on SP (PUSH and POP among them), the writeback forms with SP as base, the loads into SP,
+/// and MSR to MSP and PSP.
 const FORMS: &[&str] = &[
     "ADD (SP plus immediate) T2",
     "ADD (SP plus immediate) T3",

@@ -1,4 +1,4 @@
-//! The CPU-only machine's constructor (specs/planned/memory-access/code-tracking.md, "RAM, flash, and the loader"):
+//! The CPU-only machine's constructor (specs/architecture/memory.md, "The memory models and the loader"):
 //! each segment of the parsed ELF file copied into the memory that holds it whole, a segment no memory holds its
 //! error, checked before the first byte is written. The tests moved here from sim's loader with the placement.
 

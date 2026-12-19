@@ -1,8 +1,9 @@
 """QEMU's mps2-an505 with semihosting: its stop handler speaks the stop protocol (bench/firmware/targets/qemu-an505).
 The bench peripherals are the device that QEMU's tool module builds into QEMU
-(specs/planned/memory-access/bench-peripherals-competitors.md), in the tree of this checkout's device
+(specs/architecture/bench-board.md, "The competitors"), in the tree of this checkout's device
 (tools/tool/qemu.py, whose hash the key holds beside the binary's). For a sigbench ELF the device's two properties set
-the rate of its bench clock (specs/architecture/sigbench.md, "The time base"); without -icount it refuses the window."""
+the rate of its bench clock (specs/architecture/bench-board.md, "The guest's time"); without -icount it refuses the
+window."""
 import build
 import core
 import tool.qemu

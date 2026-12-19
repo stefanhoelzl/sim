@@ -22,9 +22,9 @@ The check (`gate.py check`): fmt, clippy on the host crates, and the unit tests 
 `cargo test`, a binary's tests in one process, which shows state they share, with their marks; its logs in
 target/check-logs/.
 
-Both are scoped (specs/planned/ci/scoped-gate.md): a check group that the change against the merge-base with main
-(change.py) can't reach (scope.py) is skipped; each skipped check is a line `<name> skip 0 s  <reason>`. With
---full, or without a ref main, every check runs."""
+Both are scoped (specs/architecture/testing.md, "The scoped gate and CI"): a check group that the change against the
+merge-base with main (change.py) can't reach (scope.py) is skipped; each skipped check is a line
+`<name> skip 0 s  <reason>`. With --full, or without a ref main, every check runs."""
 import json, os, pathlib, re, shutil, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

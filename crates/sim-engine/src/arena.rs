@@ -1,6 +1,40 @@
 //! The arena: one fixed piece of executable memory ([`CodeMemory`]), filled from its start; no address is ever
 //! writable and executable at once (W^X): the memory is mapped twice, and a write goes through the other map. The
 //! stubs stay at its start; a flush forgets the blocks after them.
+//!
+//! # The patch sites
+//! A direct exit not yet chained, and a raise of an exception's, is a patch site, the 5-byte NOP `0F 1F 44 00 00`
+//! (Intel SDM 325462-093, vol. 2B, NOP, "Recommended Multi-Byte Sequence of NOP Instruction"), then a jump to its
+//! cold code ([`sim::BlockOut::exit_direct`]). The cold code leaves the address past the NOP in the context and
+//! returns with [`sim::ExitReason::Unchained`]; the engine writes `jmp rel32` to the target's block over the NOP
+//! ([`Arena::patch`], [`jump`]), and the jump after the site never runs again. A partial exit's cold code starts with
+//! the same NOP, where the block's check leads, which the engine overwrites with a jump to the block's stepping
+//! version.
+//!
+//! ```text
+//!  unchained:  give_back ; nop5      ; after: jmp cold   cold: pc, `after` into the context; Unchained
+//!  chained:    give_back ; jmp block ; after: jmp cold   (the jump after `after` never runs)
+//! ```
+//!
+//! The site holds no branch until the chain: a branch whose target the chain rewrote kept the host's prediction of the
+//! cold code at that address, which the decoder corrected on every pass, in some runs for a whole benchmark's window
+//! (`specs/planned/memory-access/nop-exit.md` at `53b89502d`, the spike). The engine patches from Rust, after the run
+//! has left the generated code, and a run's entry holds the memory by `&mut`, so no code runs while it writes and the
+//! 5-byte write needs no atomicity; the write marks the memory written, and the next entry runs `CPUID` before the
+//! changed code ([`crate::native::enter`]).
+//!
+//! # Invariants not enforced by types
+//! - **`nop-exit`** (`sim` exec/block.rs, `BlockOut::exit_direct` and the partial exit's cold code; [`Arena::patch`];
+//!   `Engine::patch_to`): the 5 bytes before an unchained or a partial exit's `after` are the NOP until the engine
+//!   writes `E9` and the rel32 over all 5; after that only a flush, which drops the block, changes them. An access that
+//!   changed translated code at a block's last instruction may patch over part of the NOP that follows it; that block
+//!   leaves with [`sim::ExitReason::CodeChanged`] and the flush drops it, so no chain reaches the site. No type carries
+//!   it: machine code. Exit: a patch 1 byte off writes into the instruction before the site, or a rel32 after a NOP's
+//!   opcode runs torn code. Tests: `sim`'s `an_unchained_exit_is_a_nop_then_a_jump_to_its_cold_code` and
+//!   `a_partial_exit_starts_with_a_nop_which_the_check_s_jump_leads_to`;
+//!   `a_patch_writes_a_jump_over_the_site_to_its_target`; the engine's
+//!   `the_stubs_and_a_patch_set_the_written_flag_and_an_entry_clears_it` and
+//!   `a_patch_to_the_version_writes_over_the_partial_exit_s_nop_and_keeps_the_check`.
 
 use std::io;
 
@@ -100,8 +134,8 @@ impl Arena {
     /// Writes a jump to the host address `target` over the patch site at the host address `site`, an unchained or a
     /// partial exit's 5-byte NOP.
     pub(crate) fn patch(&mut self, site: usize, target: usize) {
-        // invariant-not-enforced: nop-exit (nop-exit.md): `site` is the start of an unchained or a partial exit's
-        // patch site, the 5 bytes of its NOP, which the jump overwrites whole.
+        // invariant-not-enforced: nop-exit (crates/sim-engine/src/arena.rs): `site` is the start of an unchained or a
+        // partial exit's patch site, the 5 bytes of its NOP, which the jump overwrites whole.
         self.memory
             .write(site - self.base(), jump(site, target).into_iter());
     }

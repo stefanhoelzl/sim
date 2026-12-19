@@ -1,6 +1,6 @@
 // The architecture's state is opaque outside its crate: no other crate reads or writes a field of it
 // but through the `testing` seam, which no build of the libraries holds
-// (specs/planned/exceptions/run-interface.md, "Public API").
+// (specs/architecture/exceptions.md, "Guarantees").
 use sim::Translate;
 use sim::time::Cycles1;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};

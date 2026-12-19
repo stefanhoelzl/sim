@@ -1,13 +1,14 @@
 """Renode's portable release on the STM32L552 platform of bench/firmware/targets/renode-l552: GDB stops at
 Trigger_Handler, reads the BKPT at the stacked return address, and speaks the stop protocol through the shell. Its GDB
 server listens on every address, so Renode runs in a user and network namespace with only the loopback, GDB joins it.
-The bench peripherals (specs/planned/memory-access/bench-peripherals-competitors.md) are one peripheral over their
+The bench peripherals (specs/architecture/bench-board.md, "The competitors") are one peripheral over their
 window at the fixed base, BenchPeripherals.cs, which Renode compiles at its start and which calls the C model in the
 library of its tool module (tools/tool/bench_peripherals.py, in tools/tool/qemu.py's library_dir, keyed by the hash
 of both C models, on the library path).
-sigbench's bench blocks (specs/planned/connections/sigbench-competitors.md) are the same peripheral from 0x4041_0000,
-their C model in the same library, timed by the CPU's executed instructions at Renode's default block size, each a
-sigbench ELF's rate in bench cycles, two parameters of the peripheral (specs/architecture/sigbench.md, "The time base").
+sigbench's bench blocks (specs/architecture/bench-board.md, "`sigbench`'s bench blocks") are the same peripheral from
+0x4041_0000, their C model in the same library, timed by the CPU's executed instructions at Renode's default block
+size, each a sigbench ELF's rate in bench cycles, two parameters of the peripheral (specs/architecture/bench-board.md,
+"The guest's time").
 """
 import shutil
 

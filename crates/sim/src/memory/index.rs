@@ -1,10 +1,10 @@
-// Generated once, by feature 14 (code-tracking.md, "Interfaces"): the variants by `for k in $(seq 0 511); do echo
-// "    I$k,"; done`, the table the same names packed to lines of at most 120 columns. For another `MAX_TARGETS`, generate
-// both anew: the `const` assertion below fails the build until this file and the limit agree.
+// Generated once (specs/planned/memory-access/code-tracking.md at 53b89502d, "Interfaces"): the variants by `for k in
+// $(seq 0 511); do echo "    I$k,"; done`, the table the same names packed to lines of at most 120 columns. For another
+// `MAX_TARGETS`, generate both anew: the `const` assertion below fails the build until this file and the limit agree.
 
 //! The index of a target of a chip's description as a `#[repr(u16)]` enum of the values 0 to `MAX_TARGETS - 1`, so
 //! that the values past them are niches: `Result<Option<TargetId>, BusFault>` is one `u16`
-//! (specs/planned/memory-access/code-tracking.md, Decision 9).
+//! (specs/architecture/memory.md, "A transfer at its target").
 
 use super::MAX_TARGETS;
 

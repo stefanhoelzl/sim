@@ -1,5 +1,5 @@
 // A window's base is a multiple of 4: one at 2 doesn't compile once a bus reads the chip
-// (specs/planned/memory-access/views.md, Decision 12).
+// (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
 use sim_model_bench::memory::Ram;
 use sim::time::Instant;

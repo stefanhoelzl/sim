@@ -1,5 +1,5 @@
-//! `BenchFifo` (bench-board.md, `0x3000`) without its wires and its source: while `READY`, `RX` has the next item of a
-//! counting sequence.
+//! `BenchFifo` (specs/architecture/bench-board.md, "`BenchFifo` (+0x3000)") without its wires and its source: while
+//! `READY`, `RX` has the next item of a counting sequence.
 
 const CTRL: u32 = 0x00;
 const PERIOD: u32 = 0x04;

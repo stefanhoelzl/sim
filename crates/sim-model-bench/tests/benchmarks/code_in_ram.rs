@@ -1,5 +1,5 @@
-//! The test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md, "The test firmware") on the
-//! bench machine (specs/planned/memory-access/code-in-ram.md): each ELF's output is exactly its lines of
+//! The test firmware of code in RAM (specs/architecture/benchmarks.md, "The test firmware of code in RAM") on the
+//! bench machine (specs/architecture/memory.md, "Code tracking"): each ELF's output is exactly its lines of
 //! `bench/firmware/code-in-ram/expected.txt`, which QEMU, QEMU `-icount`, Renode, and Unicorn print alike, and `r0` is 1,
 //! in one run and in a run split at every cycle of its window, between its triggers; the two end with the same cycles,
 //! core state, and memory.
@@ -39,8 +39,8 @@ fn run(name: &str, split: bool) -> CortexM<BenchMachine> {
     run_on(name, split, Translator::new())
 }
 
-/// [`run`] on `translator`: with the fast path off, the oracle of the fast path (specs/planned/memory-access/fast-path.md,
-/// "Tests that decide done").
+/// [`run`] on `translator`: with the fast path off, the oracle of the fast path (specs/architecture/access-site.md,
+/// "Guarantees").
 fn run_on(
     name: &str,
     split: bool,

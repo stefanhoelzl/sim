@@ -1,4 +1,4 @@
-//! The clock's whole period (specs/planned/memory-access/models.md, "Public API"): an edge is one multiplication.
+//! The clock's whole period (crates/sim/src/time.rs, "No division per edge"): an edge is one multiplication.
 
 use sim::time::{Clock, CycleAt, Freq, Instant};
 

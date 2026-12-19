@@ -1,5 +1,5 @@
 /* K1 `periodic` (sigbench): `time-read` and the polled form of `periodic-tick`
- * (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and kernels"). Firmware's polled forms: Cube
+ * (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"). Firmware's polled forms: Cube
  * LL's `LL_mDelay`, which polls SysTick's COUNTFLAG; `LL_TIM_IsActiveFlag_UPDATE`; Zephyr's and Embassy's busy waits on
  * a free-running counter (R18).
  *

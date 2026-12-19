@@ -1,9 +1,40 @@
-//! The bench peripherals: the five blocks at bench-board.md's offsets from the fixed base, each a target of the bench
-//! machine, and their clock, the count of the accesses to them. The rules are bench-board.md's "The behavior the models
-//! share"; each lives at the register function that keeps it.
+//! The bench peripherals of membench-registers: the five blocks at their offsets from the fixed base, each a target of
+//! the bench machine, and their clock, the count of the accesses to them (specs/architecture/bench-board.md,
+//! "`membench`'s bench peripherals"). The rules are that section's, which the competitors' C model keeps too; each
+//! lives at the register function that keeps it, and the unit tests run its hand-worked cases.
 //!
+//! # The clock
+//! [`AccessCount`] is the one clock of the five: a word access to any of them happens at the count of the accesses
+//! before it, then the count rises by one. It never reads the access's instant, so every simulator that runs the
+//! firmware makes the same polls. Only `BenchFlag`'s and `BenchCounter`'s register functions take it, since nothing of
+//! `BenchFifo` or `BenchPort` depends on time. `BenchFlag` keeps its flags as set or pending until a count
+//! (`Flags::Pending`), and `BenchCounter` its counting as held or running since a restart's count with the reloads a
+//! `STATUS` read returned (`Counting::Running`). The count is a `u64`; `UP` reads its [`low_word()`]. The access's
+//! instant plays no part.
+//!
+//! [`low_word()`]: AccessCount::low_word
+//!
+//! # The blocks as targets
 //! Each block is a view of no bytes with one callback range over its 4 KB, both ways: every register counts its
-//! access, so every access runs the block (specs/planned/memory-access/views.md).
+//! access, so every access runs the block (specs/architecture/memory.md, "A transfer at its target"). The five share
+//! one [`BenchPeripherals`] and its count; the bench machine gives each its own target, whose functions build a
+//! [`BlockView`] of their [`Block`], a constant, so no access decodes its block from the offset. That callback takes a
+//! word access only (`register()`); a narrower one is a `BusFault` before the count. Then it takes the access's count
+//! (`tick()`), raises it, and calls the block's register function with the offset in the block. No callback stores a
+//! byte. An offset between the blocks is no target's, so the route answers it with a bus fault that counts nothing.
+//!
+//! The window is Device memory in the default memory map, so the core refuses an unaligned access as UNALIGNED before
+//! the bus; a narrower aligned one reaches the block and faults there.
+//!
+//! # Tests
+//! The unit tests in `peripherals/tests.rs` run the hand-worked cases through the blocks' targets, starting the `UP`
+//! case at the count 2^32 - 1 through [`BenchPeripherals::at`]. Beyond the table, they check each register's kept
+//! bits, the two ports apart, that time is the count and not the access's instant, and `WRAP` held with `VALUE` while
+//! `EN` is clear.
+//!
+//! # Decisions
+//! - The count only where time acts. Why: an unused argument of `BenchFifo`'s and `BenchPort`'s functions would be
+//!   dead weight.
 
 mod counter;
 mod fifo;
@@ -19,7 +50,7 @@ use fifo::BenchFifo;
 use flag::BenchFlag;
 use port::BenchPort;
 
-/// The blocks' base, feature 6a's fixed base, which `bench/firmware/membench/bench_regs.h` names too.
+/// The blocks' base, the fixed base of every platform, which `bench/firmware/membench/bench_regs.h` names too.
 pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
 
 /// The blocks' offsets from the base, each 4 KB.
@@ -175,7 +206,7 @@ impl MemoryView for BlockView<'_> {
     #[inline(always)]
     #[expect(
         clippy::inline_always,
-        reason = "measured in the fast-path study (s1-f): called, the word writes keep 3 to 5 pushes on the g0 and U585-with-SRAM-apart maps, the seven maps' worst regret 6.02 % against 0.82 % (views.md, Decision 4)"
+        reason = "measured in the fast-path study (s1-f): called, the word writes keep 3 to 5 pushes on the g0 and U585-with-SRAM-apart maps, the seven maps' worst regret 6.02 % against 0.82 % (specs/planned/memory-access/views.md at 53b89502d, \"Decisions\")"
     )]
     fn write(
         &mut self,

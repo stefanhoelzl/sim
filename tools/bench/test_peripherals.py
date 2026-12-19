@@ -1,7 +1,7 @@
 """The bench peripherals' C model (tools/bench/peripherals/), which QEMU's device, Renode's peripheral, and Unicorn's
 runner all call: its test, peripherals/test_bench_peripherals.c, compiled with the host's cc and run. Guards: a wrong
 rule of the shared behavior, which every competitor would print alike and so agree on
-(specs/planned/memory-access/bench-peripherals-competitors.md, "Tool tests")."""
+(specs/architecture/bench-board.md, "Tests")."""
 import pathlib, subprocess, sys, unittest
 
 HERE = pathlib.Path(__file__).resolve().parent

@@ -1,4 +1,4 @@
-//! A target's view (specs/planned/memory-access/views.md): the model's ranges whose accesses run its callbacks, the
+//! A target's view (specs/architecture/memory.md, "Concepts"): the model's ranges whose accesses run its callbacks, the
 //! handle through which a callback reaches the target's bytes, and one access on a model exactly as the bus makes it.
 
 use core::ops::Range;
@@ -266,8 +266,8 @@ impl<'a> View<'a> {
     pub fn bytes(&self) -> &[u8] {
         #[expect(
             clippy::expect_used,
-            reason = "invariant-not-enforced: region-is-the-layout (views.md): the bus builds a view over the region, \
-                      which it allocates at the layout's size, at a target's bytes inside it"
+            reason = "invariant-not-enforced: region-is-the-layout (specs/architecture/memory.md): the bus builds a \
+                      view over the region, which it allocates at the layout's size, at a target's bytes inside it"
         )]
         self.region
             .get(self.at as usize..self.at as usize + self.len as usize)
@@ -315,7 +315,7 @@ impl<'a> View<'a> {
     }
 }
 
-// The bus's own (views.md, Decision 20).
+// The bus's own (specs/architecture/memory.md, "Decisions").
 impl<'a> View<'a> {
     /// The view of the target's bytes at `at` of the bus's region, `len` of them, nothing stored yet.
     #[inline]
@@ -383,7 +383,8 @@ fn set<const N: usize>(region: &mut [u8], start: usize, value: [u8; N]) -> Resul
 #[inline(always)]
 #[expect(
     clippy::inline_always,
-    reason = "the scan of a constant list, which must fold into the access (views.md, How it works)"
+    reason = "the scan of a constant list, which must fold into the access (specs/architecture/memory.md, \
+              \"A transfer at its target\")"
 )]
 fn range<M: MemoryView>(offset: u32) -> Option<(usize, CallbackRange)> {
     let mut k = 0;
@@ -429,7 +430,8 @@ pub fn read<M: MemoryView>(
 #[inline(always)]
 #[expect(
     clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (views.md, Public API)"
+    reason = "the public text the human agreed word for word (specs/planned/memory-access/views.md at 53b89502d, \
+              \"Public API\")"
 )]
 #[expect(
     clippy::inline_always,

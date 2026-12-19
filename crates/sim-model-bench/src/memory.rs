@@ -1,9 +1,8 @@
 //! The test machines' memories: RAM, flash, and an absent window, models of sim's `MemoryView` of `N` bytes that hold
-//! no bytes; the bus holds them (specs/planned/memory-access/views.md).
+//! no bytes; the bus holds them (specs/architecture/memory.md, "Concepts").
 //!
 //! RAM and flash are concepts every chip has, but their behavior differs per chip; these are the CPU-only machine's,
-//! which the bench machine and the tests reuse (specs/planned/memory-access/code-tracking.md, "RAM, flash, and the
-//! loader").
+//! which the bench machine and the tests reuse (specs/architecture/memory.md, "The memory models and the loader").
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
 

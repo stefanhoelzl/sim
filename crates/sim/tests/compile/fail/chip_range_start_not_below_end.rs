@@ -1,5 +1,5 @@
 // A range starts below its end: an empty one doesn't compile once a bus reads the chip
-// (specs/planned/memory-access/views.md, Decision 12).
+// (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width};
 use sim::time::Instant;
 

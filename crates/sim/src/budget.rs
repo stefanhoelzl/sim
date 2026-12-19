@@ -1,5 +1,5 @@
 //! A run of a core: the [`Budget`] it may spend and the [`Progress`] it reports
-//! (specs/planned/exceptions/run-interface.md).
+//! (specs/architecture/exceptions.md, "The run").
 
 use crate::time::{Clock, CycleCount};
 

@@ -1,5 +1,5 @@
 // A description is sorted by base, its windows apart: two windows out of order don't compile once a bus reads the chip
-// (specs/planned/memory-access/route.md, Decision 7).
+// (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
 use sim_model_bench::memory::Ram;
 use sim::time::Instant;

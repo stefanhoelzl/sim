@@ -1,4 +1,4 @@
-//! What the fast path serves (specs/planned/memory-access/fast-path.md, "The site", "The routines"): an access the code
+//! What the fast path serves (specs/architecture/access-site.md, "The site", "The routines"): an access the code
 //! serves reads or writes a plain range's bytes and calls no target, one it doesn't goes to the helper, which calls the
 //! target's functions. The test chip's targets break `shape-is-the-model-s` on purpose: each has a model's shape, but
 //! its functions answer a constant read and take no write, so the bytes tell a served access from one of the helper.

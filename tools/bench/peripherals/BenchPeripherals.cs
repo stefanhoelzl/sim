@@ -1,15 +1,14 @@
 // The bench peripherals of membench-registers and sigbench's bench blocks on Renode 1.17.0: one peripheral over both
 // windows that holds no behavior of its own and passes every word access to the C models, bench_peripherals.c below
 // SigBase and sig_peripherals.c from it, through P/Invoke into the library libbench_peripherals.so that
-// tools/tool/bench_peripherals.py builds (specs/planned/memory-access/bench-peripherals-competitors.md,
-// specs/planned/connections/sigbench-competitors.md). tools/bench/sims/renode.py includes this file in each run's
-// .resc, which Renode compiles at its start, adds the peripheral at the fixed base, and puts the library's directory on
-// the library path.
+// tools/tool/bench_peripherals.py builds (specs/architecture/bench-board.md, "The competitors").
+// tools/bench/sims/renode.py includes this file in each run's .resc, which Renode compiles at its start, adds the
+// peripheral at the fixed base, and puts the library's directory on the library path.
 //
 // sigbench's instant is the CPU's executed instructions since the reset: at Renode's default block size the count at
 // the start of the access's translation block, short of the access by the instructions before it in its block
-// (specs/planned/connections/spikes/renode-instant.md). The model's bench clock advances by the constructor's sigCycles
-// per sigInstructions, 1 and 1 by default; a 0 is refused.
+// (specs/architecture/bench-board.md, "The guest's time"). The model's bench clock advances by the constructor's
+// sigCycles per sigInstructions, 1 and 1 by default; a 0 is refused.
 //
 // An offset either model refuses, outside its blocks or at an instant before the previous access's, and the gap
 // between the two windows, is a bus error: an error in the log and a pause of the emulation, so the run never reaches

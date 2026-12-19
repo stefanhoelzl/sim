@@ -1,5 +1,5 @@
-//! A model's view (specs/planned/memory-access/views.md, "Coverage"): one test model whose accesses reach every arm of
-//! `sim::memory::read` and `::write`, through the bytes and through each kind of callback.
+//! A model's view (specs/architecture/memory.md, "Coverage of generic code"): one test model whose accesses reach every
+//! arm of `sim::memory::read` and `::write`, through the bytes and through each kind of callback.
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View, Width};
 use sim::time::Instant;

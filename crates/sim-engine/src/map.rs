@@ -1,4 +1,4 @@
-//! The chip's memory map for the translator (specs/planned/memory-access/fast-path.md, "The plain ranges"): the plain
+//! The chip's memory map for the translator (specs/architecture/access-site.md, "The map"): the plain
 //! ranges of its targets' shapes, those adjacent in guest addresses with the same access merged; the memories, the
 //! merged ranges of 64 KiB or more, which the code tests at each access site, read-write first, then the larger before
 //! the smaller, the first [`MEMORIES`] of them; and the small ranges, the rest, by address, which the routines serve
@@ -8,7 +8,7 @@
 //!  Target::shape ──► Shape::plain ──► merged by guest address and access ──┬► memories (>= 64 KiB), the first 8
 //!                                                                          └► small ranges, by address
 //!  entry, a new core or code key ──► refresh: each memory's host address, each small range's table entry
-//!  translation ──► write limits from the hulls of the core's translated code (site-layout.md, "Lowering")
+//!  translation ──► write limits from the hulls of the core's translated code (specs/architecture/access-site.md)
 //! ```
 //!
 //! The merge is exact: the bus lays the targets' bytes out in guest-address order with no gap, so ranges adjacent in

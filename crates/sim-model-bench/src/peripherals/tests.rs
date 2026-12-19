@@ -1,7 +1,7 @@
 //! The bench peripherals through their five targets: every register at reset, written and read back, the accesses that
 //! fault and don't count, the offsets that name no register, and the hand-worked cases of
-//! specs/planned/memory-access/bench-peripherals-competitors.md ("Hand-worked cases"), which the C model's test runs too.
-//! The register offsets from the base are bench-board.md's, written here as the tables give them. An access reaches its
+//! specs/architecture/bench-board.md ("The bench peripherals' hand-worked cases"), which the C model's test runs too.
+//! The register offsets from the base are that file's, written here as the tables give them. An access reaches its
 //! block's view as the bus makes it, by `sim::memory::read` and `write` over the block's bytes, none; a gap between the
 //! blocks is no target's, so its access goes through the bench machine's bus.
 

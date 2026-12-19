@@ -1,5 +1,5 @@
 // A model's BACKED is a multiple of 4: 6 bytes of a window of 8 don't compile once a bus reads the chip
-// (specs/planned/memory-access/views.md, Decision 13).
+// (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width};
 use sim::time::Instant;
 

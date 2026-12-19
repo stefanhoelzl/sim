@@ -1,7 +1,7 @@
-/* code-self-modifying (specs/planned/memory-access/code-in-ram-firmware.md): the study's code-written (H14) and the
- * stores into code that the marks must see. Inside the window main copies the pieces of self_modifying_code.S to RAM,
- * writes into them, and runs them after DSB and ISB; each case checks what the written code returns and prints one
- * line `checksum: 0x%08x` over its results. r0 is 1 when every check holds. */
+/* code-self-modifying (specs/architecture/benchmarks.md, "The test firmware of code in RAM"): the study's
+ * code-written (H14) and the stores into code that the marks must see. Inside the window main copies the pieces of
+ * self_modifying_code.S to RAM, writes into them, and runs them after DSB and ISB; each case checks what the written
+ * code returns and prints one line `checksum: 0x%08x` over its results. r0 is 1 when every check holds. */
 #include "code_in_ram.h"
 
 PIECE(movs);

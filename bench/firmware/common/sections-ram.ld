@@ -1,4 +1,4 @@
-/* The section layout of membench-code's ELFs (specs/planned/memory-access/code-in-ram-firmware.md), whose code runs
+/* The section layout of membench-code's ELFs (specs/architecture/benchmarks.md, "membench"), whose code runs
  * from RAM: in flash only the vector table and the section .boot (bench.h's BENCH_BOOT: Reset_Handler,
  * Exception_Handler, bench_exit, QEMU's Trigger_Handler), all that may run before the start-up's copy; the code, its
  * literal pools, and the constants in the output section .data, in RAM with its load address in flash, which

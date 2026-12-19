@@ -1,12 +1,13 @@
-/* The C model's test (specs/planned/memory-access/bench-peripherals-competitors.md, "Tool tests"): the note's
- * hand-worked cases, each from reset, against bp_create, bp_create_at, bp_read, and bp_write. A wrong rule in the C
- * model would pass every competitor alike, since QEMU, Renode, and Unicorn all call it.
+/* The C model's test (specs/architecture/bench-board.md, "Tests"): the hand-worked cases
+ * (specs/architecture/bench-board.md, "The bench peripherals' hand-worked cases"), each from reset, against bp_create,
+ * bp_create_at, bp_read, and bp_write. A wrong rule in the C model would pass every competitor alike, since QEMU,
+ * Renode, and Unicorn all call it.
  *
- * The register offsets are bench-board.md's, written here and not taken from the model's header. Each access is
- * {kind, offset, value, checked, expected}: `R` reads and, where checked, expects the value; `W` writes; `X` reads and
- * `Y` writes an offset outside the five blocks, which must return BP_UNMAPPED and take no count. No case reads a
- * halfword: bp_read has no width, and each adapter refuses a narrower access. Prints one line per wrong access and
- * exits 1 when any was wrong. */
+ * The register offsets are specs/architecture/bench-board.md's, written here and not taken from the model's
+ * header. Each access is {kind, offset, value, checked, expected}: `R` reads and, where checked, expects the value; `W`
+ * writes; `X` reads and `Y` writes an offset outside the five blocks, which must return BP_UNMAPPED and take no count.
+ * No case reads a halfword: bp_read has no width, and each adapter refuses a narrower access. Prints one line per wrong
+ * access and exits 1 when any was wrong. */
 #include <stdint.h>
 #include <stdio.h>
 

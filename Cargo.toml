@@ -130,7 +130,8 @@ opt-level = 1
 opt-level = 1
 
 # The block's writer and its assembler, which every exception block of an ISA vector's run writes, about 2 KiB of code
-# a vector (specs/planned/exceptions/synchronous-exceptions.md): lightly optimized too.
+# a vector (specs/planned/exceptions/synchronous-exceptions.md at 53b89502d, "Changes by the author"): lightly optimized
+# too.
 [profile.dev.package.sim]
 opt-level = 1
 

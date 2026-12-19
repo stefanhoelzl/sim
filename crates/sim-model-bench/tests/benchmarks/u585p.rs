@@ -1,9 +1,10 @@
-//! The u585p map and its firmware (specs/planned/memory-access/fast-path.md, Decision 17): a chip of the U585's flash,
-//! its SRAM, and its 101 nonsecure peripheral windows, each a model of 12 word registers of which six are plain bytes
-//! of its view (registers 1-2, 4-5, 7-8) and six callbacks (0, 3, 6, 9-11), the rest of the window a reserved callback
-//! range; 303 small plain ranges beside two memories, so that its accesses take the routines. Each ELF of
-//! `bench/firmware/plainregs/` runs on it through its triggers to its end, once on the translator and once with the
-//! fast path off; the helper alone is the oracle: the same output, its checksum, the same core state, chip, and cycles.
+//! The u585p map and its firmware (specs/architecture/benchmarks.md, "The test firmware of the u585p map"): a chip of
+//! the U585's flash, its SRAM, and its 101 nonsecure peripheral windows, each a model of 12 word registers of which six
+//! are plain bytes of its view (registers 1-2, 4-5, 7-8) and six callbacks (0, 3, 6, 9-11), the rest of the window a
+//! reserved callback range; 303 small plain ranges beside two memories, so that its accesses take the routines. Each
+//! ELF of `bench/firmware/plainregs/` runs on it through its triggers to its end, once on the translator and once with
+//! the fast path off; the helper alone is the oracle: the same output, its checksum, the same core state, chip, and
+//! cycles.
 
 use std::io;
 

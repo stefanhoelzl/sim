@@ -305,7 +305,8 @@ impl Chip for Memories {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The rows of the first instruction's form `form`: each stops, resumes, and faults as the run at block cap 1 does.

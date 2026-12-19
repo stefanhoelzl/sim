@@ -1,9 +1,10 @@
 //! The author's tests of derived exceptions and of a pending exception taken when it becomes due
-//! (specs/planned/exceptions/derived-exceptions.md, "Tests that decide done"): a fault of a frame's store, of the
-//! vector's load, and of a frame's load, each with its syndrome and target; a derived fault that beats the original and
-//! one that doesn't, the latter taken at the handler's return and at a CPSIE; the lockups of a vector that faults twice
-//! and of an unstacking fault that must escalate from FAULTMASK; a pending exception that doesn't beat a mask staying
-//! pending. Every expected value is worked out by hand from the pseudocode of DDI0553 rB.z, cited at its test.
+//! (specs/planned/exceptions/derived-exceptions.md at 53b89502d, "Tests that decide done"): a fault of a frame's store,
+//! of the vector's load, and of a frame's load, each with its syndrome and target; a derived fault that beats the
+//! original and one that doesn't, the latter taken at the handler's return and at a CPSIE; the lockups of a vector that
+//! faults twice and of an unstacking fault that must escalate from FAULTMASK; a pending exception that doesn't beat a
+//! mask staying pending. Every expected value is worked out by hand from the pseudocode of DDI0553 rB.z, cited at its
+//! test.
 
 use super::lazy::{everywhere, halts};
 use super::{

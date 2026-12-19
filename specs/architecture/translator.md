@@ -131,7 +131,7 @@ immediate.
 | partial | the max given back | compiles the stepping version and patches the check's `NOP` to it (`Partial`) |
 | step | at a stepping version's boundary | ends the run, its budget spent (`Step`) |
 | end or ask | from the cold copy of an instruction whose access ended the run or asked for the engine ([the early end](agenda.md#the-early-end)) | asks `Translate::execution`, and ends the run where the access did (`Ended`) |
-| change of code | after a store into translated code | completes the state with `Translate::stopped`; the key check flushes the cache (`CodeChanged`) |
+| change of code | after an access that changed translated code, by a jump the access patches over its instruction's end ([the patched exit](access-site.md#the-patched-exit)) | completes the state with `Translate::stopped`; the key check flushes the cache (`CodeChanged`) |
 
 The indirect table holds 4 096 entries of a PC and a host address. Its key is the PC alone: a PC write ends any IT
 block, and a branch that changes the instruction set state to `EPSR.T` 0 raises before the lookup (`Raise::Target`). The
@@ -159,10 +159,11 @@ Once the translator is warm, compiling a block allocates nothing, as the rest of
 - An instruction makes every access before its first register write. A load of several words stages them on the stack
   until its last access. A fault so leaves the registers and ITSTATE as before the instruction, the stores before it
   done, the PC at the instruction, and its cycles uncharged.
-- Before an access, the flags and ITSTATE go to their state words, and the access keeps the map's registers.
+- Before an access, the flags and ITSTATE go to their state words, and the access keeps the map's registers. The
+  access serves plain bytes in the code and calls the engine's helper for the rest ([the access site](access-site.md)).
 - Every exit leaves the state exact, but for the map's registers, which the exit stub stores.
-- A store into translated code leaves at the next instruction, every flag in its state word; the boundary's word holds
-  ITSTATE alone, from which `Translate::stopped` completes the state.
+- An access that changes translated code leaves at the next instruction, every flag in its state word; the boundary's
+  word holds ITSTATE alone, from which `Translate::stopped` completes the state.
 
 ## Guarantees
 - A run stops at the first instruction boundary at or after its deadline, with the state, the memory, and the cycles of
@@ -171,8 +172,10 @@ Once the translator is warm, compiling a block allocates nothing, as the rest of
 - Compiling and running allocate nothing once the translator is warm.
 
 ## Invariants not enforced by types
-The invariants of one crate are in its rustdoc: `stub-labels-resolve` in
-[`sim-engine`'s stubs](../../crates/sim-engine/src/stubs.rs); `three-scratch`, `address-in-rax`, `cold-paths-bounded`,
+The access site's are in [access-site](access-site.md#invariants-not-enforced-by-types). The invariants of one crate
+are in its rustdoc: `stub-labels-resolve` in [`sim-engine`'s stubs](../../crates/sim-engine/src/stubs.rs); `nop-exit` in
+[`sim-engine`'s arena](../../crates/sim-engine/src/arena.rs); `code-discarded` in
+[`sim-engine`'s unsafe module](../../crates/sim-engine/src/native.rs); `three-scratch`, `address-in-rax`, `cold-paths-bounded`,
 `dropped-flag-unread`, `flags-stored-at-a-changed-exit`, `loc-byte-valid`, and `scope-writes-taken-scratch` in
 [`sim-arch-armv8m`'s block code](../../crates/sim-arch-armv8m/src/translate/mod.rs).
 

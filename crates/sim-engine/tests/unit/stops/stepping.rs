@@ -1,7 +1,8 @@
-//! The stepping version of a block (specs/planned/exceptions/stepping-version.md): a stop inside a block runs its
-//! version, compiled at the first stop there, which checks the deadline at each boundary and leaves there; a run that
-//! starts at a boundary enters the version there. Every stop equals the run at block cap 1 to the same deadline, the
-//! memory compared with the state; what the translator compiles is read through its counters and its block map.
+//! The stepping version of a block (specs/architecture/exceptions.md, "The stepping version"): a stop inside a block
+//! runs its version, compiled at the first stop there, which checks the deadline at each boundary and leaves there; a
+//! run that starts at a boundary enters the version there. Every stop equals the run at block cap 1 to the same
+//! deadline, the memory compared with the state; what the translator compiles is read through its counters and its
+//! block map.
 
 use sim::CoreState;
 use sim::time::{CycleAt, Cycles1};

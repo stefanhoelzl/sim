@@ -1,5 +1,5 @@
 // A description has at most 512 targets, empty windows included: 513 don't compile once a bus reads the chip
-// (specs/planned/memory-access/route.md, Decision 4).
+// (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
 use sim_model_bench::memory::Ram;
 use sim::time::Instant;

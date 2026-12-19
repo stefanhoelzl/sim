@@ -15,8 +15,8 @@
 //!
 //! addresses in hex. Exit 0 after `BKPT #0` with no flush of the cache between `BKPT #1` and `#2` (a flush reuses arena
 //! addresses, merging two blocks' counts), else 1; a flush outside the window, a lowered write limit's, leaves the
-//! window's map whole (specs/planned/memory-access/site-layout.md, Decision 7). The runner `profile` includes this file
-//! as its module `profile` and calls its `main`.
+//! window's map whole (specs/planned/memory-access/site-layout.md at 53b89502d, "Decisions"). The runner `profile`
+//! includes this file as its module `profile` and calls its `main`.
 
 use core::ops::Range;
 use std::fmt::Write as _;
@@ -76,7 +76,7 @@ fn window(core: &mut CortexM<BenchMachine>) {
 
 /// A run to its end: its cycles and the window's, its stops, one character each, the flushes between `BKPT #1` and
 /// `#2`, and the block map at `BKPT #2`, the arena's range and its blocks, before the code after the window lowers a
-/// write limit (specs/planned/memory-access/site-layout.md, Decision 7).
+/// write limit (specs/planned/memory-access/site-layout.md at 53b89502d, "Decisions").
 struct Ran {
     cycles: u64,
     window: u64,

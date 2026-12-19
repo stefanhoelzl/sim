@@ -1,10 +1,10 @@
-# The output of each test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md, "The test
-# firmware"): one line `<elf> <line>` per line of its output, in output order; a line starting with `#` is a comment.
+# The output of each test firmware of code in RAM (specs/architecture/benchmarks.md, "The test firmware of code in
+# RAM"): one line `<elf> <line>` per line of its output, in output order; a line starting with `#` is a comment.
 # Each ELF prints one line `checksum: 0x%08x` per case, in the order of its main. A run passes when its stops are 1,
 # 2, 0, r0 is 1, and its output is exactly its lines. Read by feature 5b's test on sim.
 #
 # The lines QEMU, QEMU -icount, Renode, and Unicorn print alike in the competitor build
-# (specs/planned/memory-access/code-in-ram-firmware-report.md).
+# (specs/planned/memory-access/code-in-ram-firmware-report.md at 53b89502d).
 code-ram-loaded checksum: 0x7a1a7a80
 code-ram-loaded checksum: 0x692a4148
 code-ram-loaded checksum: 0xb808aba5

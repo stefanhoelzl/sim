@@ -351,7 +351,7 @@ impl From<bool> for Level {
 /// ```
 #[expect(
     clippy::too_long_first_doc_paragraph,
-    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md at 7363a2d4d)"
+    reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md at caefe55d3)"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Edges {

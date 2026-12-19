@@ -54,9 +54,10 @@ CHECK_LIMIT = 0.08  # --check: two consecutive quiet runs of sim (2026-12-07, wi
 
 def simulators_of(benchmark):
     """The simulators that run BENCHMARK: all but Unicorn for irqbench's and for fpbench's switch kernel, since it has
-    no exception model (irqbench.md); sim, QEMU -icount, and Renode for irqbench's SysTick kernels, since plain QEMU's
-    ticks are host time (specs/architecture/benchmarks.md, "Decisions"), and for sigbench's, since plain QEMU and
-    Unicorn have no instant for its bench blocks (specs/architecture/sigbench.md, "The time base")."""
+    no exception model (specs/architecture/benchmarks.md, "irqbench"); sim, QEMU -icount, and Renode for irqbench's
+    SysTick kernels, since plain QEMU's ticks are host time (specs/architecture/benchmarks.md, "Decisions"), and for
+    sigbench's, since plain QEMU and Unicorn have no instant for its bench blocks (specs/architecture/bench-board.md,
+    "The guest's time")."""
     if benchmark in [*build.IRQBENCH_SYSTICK, *build.SIGBENCH]:
         return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
     exceptions = [*build.IRQBENCH, *build.IRQBENCH_PENDSV, "fpbench-switch"]
@@ -459,7 +460,7 @@ def same_elfs(reference, keys, benchmarks, where):
                              f"{b}: no sim entry in {where} to compare its ELF with")
 
 
-# The guard of sigbench on plain QEMU (specs/architecture/sigbench.md, "Decisions"): plain QEMU's
+# The guard of sigbench on plain QEMU (specs/architecture/bench-board.md, "Decisions"): plain QEMU's
 #   time is the host's, so its bench-peripherals device answers every access to sigbench's window with a bus error, and
 #   a sigbench ELF stops at its first access, after its start trigger, with no output. One call of K1 for the an505
 #   shows it, once per command, before any run; a device that answers would let sigbench print host-time lines.

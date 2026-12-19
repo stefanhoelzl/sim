@@ -1,6 +1,6 @@
-/* The sig C model (sig_peripherals.h); its rules are sigbench-competitors.md's "Behavior the models share", each at
- * the function that keeps it. Every instant is in bench-clock cycles since reset, but the one an access passes in
- * (bench_cycle).
+/* The sig C model (sig_peripherals.h); its rules are specs/architecture/bench-board.md's "`sigbench`'s bench blocks",
+ * each at the function that keeps it. Every instant is in bench-clock cycles since reset, but the one an access passes
+ * in (bench_cycle).
  *
  * The model steps from event to event: each access first fires, in time order, every model event up to its instant
  * (a timer's update or match, a conversion's end), then acts. Events at one instant fire in a fixed order: the

@@ -1,11 +1,11 @@
-# The output of each membench benchmark (specs/planned/memory-access/membench-data.md, "Sizes and self-check"): one
+# The output of each membench benchmark (specs/architecture/benchmarks.md, "membench"): one
 # line `<benchmark> <line>` per line of its output, in output order; a line starting with `#` is a comment. A kernel's
 # ELF prints one line, `checksum: 0x%08x` of its last call; a mix prints its kernels' lines in its sequence's order.
 # A run passes when its output is exactly its lines and r0 is 1. Read by common.verdict (tools/bench/common.py) and by
 # crates/sim-model-bench/tests/benchmarks/.
 #
 # The values QEMU, Renode, and Unicorn agree on in the competitor build (MEMBENCH_SCALE 600 for a
-# kernel, 150 for a mix), confirmed by a run of the gate's build (MEMBENCH_SCALE 1) on Unicorn (specs/planned/memory-access/membench-data-report.md).
+# kernel, 150 for a mix), confirmed by a run of the gate's build (MEMBENCH_SCALE 1) on Unicorn (specs/planned/memory-access/membench-data-report.md at 53b89502d).
 membench-system-queue checksum: 0x549a9af3
 membench-system-stream checksum: 0x30d18ee8
 membench-system-lists checksum: 0x6fd7cd80
@@ -39,9 +39,9 @@ membench-arrays checksum: 0x6f7b7b21
 membench-arrays checksum: 0x994ab055
 membench-arrays checksum: 0x00ef4b35
 #
-# membench-code (specs/planned/memory-access/code-in-ram-firmware.md): membench-system's nine ELFs linked so that their
+# membench-code (specs/architecture/benchmarks.md, "membench"): membench-system's nine ELFs linked so that their
 # code runs from RAM, with membench-system's lines; QEMU, QEMU -icount, Renode, and Unicorn confirm them in the
-# competitor build, Unicorn in the gate's (specs/planned/memory-access/code-in-ram-firmware-report.md).
+# competitor build, Unicorn in the gate's (specs/planned/memory-access/code-in-ram-firmware-report.md at 53b89502d).
 membench-code-queue checksum: 0x549a9af3
 membench-code-stream checksum: 0x30d18ee8
 membench-code-lists checksum: 0x6fd7cd80
@@ -59,12 +59,12 @@ membench-code checksum: 0x9cabada8
 membench-code checksum: 0x14f49072
 membench-code checksum: 0x2394d85e
 #
-# membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): a kernel that waits on the bench
+# membench-registers (specs/architecture/benchmarks.md, "membench"): a kernel that waits on the bench
 # peripherals prints `polls: <n>`, its polls per call, before its checksum line; the mix prints its kernels' polls
 # lines, then their checksum lines, in its sequence's order; poll-long, outside the mix, is poll-short's loop with a
 # longer DELAY. QEMU, QEMU -icount, Renode, and Unicorn agree on them in
 # the competitor build (MEMBENCH_SCALE 10), Unicorn in the gate's
-# (specs/planned/memory-access/bench-peripherals-competitors-report.md).
+# (specs/planned/memory-access/bench-peripherals-competitors-report.md at 53b89502d).
 membench-registers-poll-short polls: 512
 membench-registers-poll-short checksum: 0x605c6935
 membench-registers-timebase polls: 260

@@ -1,6 +1,6 @@
-# The full gate on every pull request and on demand (specs/planned/ci/workflow.md); on a push to main only the caches
-# that pull requests restore. The ruleset merges only an up-to-date pull request whose gate passed, by rebase, so the
-# tree a merge pushes to main is the one its pull request's gate already checked.
+# The full gate on every pull request and on demand (specs/architecture/testing.md, "The scoped gate and CI"); on a push
+# to main only the caches that pull requests restore. The ruleset merges only an up-to-date pull request whose gate
+# passed, by rebase, so the tree a merge pushes to main is the one its pull request's gate already checked.
 name: gate
 
 on:

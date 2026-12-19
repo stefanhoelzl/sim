@@ -1,4 +1,5 @@
-//! `BenchPort` (bench-board.md, `0x4000`, and the second at `0xD000`): 16 output pins and six words of plain storage.
+//! `BenchPort` (specs/architecture/bench-board.md, "`BenchPort` (+0x4000, the second +0xD000)"): 16 output pins and
+//! six words of plain storage.
 
 const OUT: u32 = 0x00;
 const SETCLR: u32 = 0x04;

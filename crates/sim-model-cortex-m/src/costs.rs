@@ -10,6 +10,13 @@
 //! barriers 1 (1+B with B = 0, p.3-34; ISB too), MRS, MSR, and CPS 2 (1 or 2, p.3-34), SVC, BKPT, and the
 //! instructions that raise UNDEFINSTR, NOCP, or INVSTATE 1 (no cycles given, p.3-34). WFI and WFE take 1+W; the core
 //! stops when it sleeps, so W is outside the instruction.
+//!
+//! # Invariants not enforced by types
+//! - **`m4-refill-fits`** (`CortexM::new`): the table's refill, P = 2 cycles, fits one charge of a block's exit, at
+//!   most 2^23 - 1 cycles (`sim::BlockCycles::MAX`), so `Armv8m::new` never answers `RefillTooLarge` for [`m4`]. No
+//!   type carries it: `Armv8m::new` takes any cost function, and the bound is the block's charge, not the table's.
+//!   Exit: `CortexM::new` would panic for every core. Tests: `the_refill_is_the_stated_choice_of_2`, and every test
+//!   that builds a core.
 
 use core::num::NonZeroU64;
 

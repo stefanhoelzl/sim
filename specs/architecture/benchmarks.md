@@ -2,7 +2,7 @@
 
 Crates: `sim-model-bench`, `sim-model-cortex-m`
 Read first: [testing](testing.md#system-tests-the-engine-configurations-and-the-system), the benchmark list
-[benchmarks.md](../planned/benchmarks.md), [`sigbench`'s bench blocks](sigbench.md)
+[benchmarks.md](../planned/benchmarks.md), [the bench board](bench-board.md)
 
 The benchmarks measure the simulator's speed, with two tools that each answer one question. `./x bench` answers
 what changed in sim between two commits: it counts host instructions under callgrind, the same numbers under any
@@ -41,11 +41,12 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   correct run prints `verify_benchmark: 1`, the line `bench/firmware/embench-port/expected.txt` holds per kernel.
   `CPU_MHZ` is a workload, never a score.
 - **`membench`, `irqbench`, `sigbench`, and `fpbench`** print their output in one format; the verdict is exactly the
-  lines of their `expected.txt`. [membench.h](../../bench/firmware/membench/membench.h) lists `membench`'s kernels,
-  [irqbench.h](../../bench/firmware/irqbench/irqbench.h) `irqbench`'s,
-  [fpbench.h](../../bench/firmware/fpbench/fpbench.h) `fpbench`'s,
-  [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) `sigbench`'s, and
-  [sigbench.md](sigbench.md) its bench blocks.
+  lines of their `expected.txt`. [`membench`](#membench), [`irqbench`](#irqbench), [`sigbench`](#sigbench), and
+  [`fpbench`](#fpbench) describe their kernels, [membench.h](../../bench/firmware/membench/membench.h),
+  [irqbench.h](../../bench/firmware/irqbench/irqbench.h),
+  [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md), and
+  [fpbench.h](../../bench/firmware/fpbench/fpbench.h) list them, and
+  [the bench board](bench-board.md) holds the bench peripherals and bench blocks they reach.
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
   (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, `fpbench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
@@ -64,11 +65,126 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
     kernels, each kernel of the last two with its own, plus `empty.elf`, whose two triggers are back to back, the cost
     of a window alone.
 - **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
-  `./x bench`, and in `./x bench-reference`: the memories of the CPU-only machine, the dummy windows of the
-  STM32U585's peripherals, `membench`'s bench blocks from `0x4040_0000`, and `sigbench`'s from `0x4041_0000`. QEMU,
-  QEMU with `-icount`, and Renode present one bench window over both, `0x4040_0000` to `0x4041_8FFF`, to every
-  benchmark; Unicorn presents `membench`'s half alone, since no ELF it runs reaches `sigbench`'s. Flash and SRAM stay
-  each board's: the platform layers place them, and no benchmark's output depends on them.
+  `./x bench`, and in `./x bench-reference`; [the bench board](bench-board.md#concepts) holds its windows and those
+  the competitors present.
+
+## `membench`
+`membench` measures memory access as firmware makes it. No recognized benchmark covers memory access on a
+microcontroller, so its kernels compile the patterns that a study of 29 open firmware projects found
+(`specs/planned/memory-access/study/report.md` at `53b89502d`), written fresh from them, not from a project's code or
+from sim's access path. Per part, one ELF per kernel, `membench-<part>-<kernel>`, and one mix, `membench-<part>`
+(`build.MEMBENCH_PARTS`); each kernel's source opens with the patterns it compiles and the code of each.
+
+| Part | What it does | Kernels |
+|---|---|---|
+| `system` | Real-Time Operating System (RTOS), driver, protocol, and interpreter code over data in RAM and flash | `queue`, `stream`, `lists`, `alloc`, `packets`, `calls`, `copies`, `interpreter` (S1 to S8) |
+| `arrays` | library code over arrays | `dot`, `biquad`, `fft`, `strided`, `cipher`, `hash`, `bignum`, `pixels` (A1 to A7; A3 as `fft` and `strided`) |
+| `code` | `system`'s nine ELFs, linked so that their code runs from RAM | as `system` |
+| `registers` | the registers of the [bench peripherals](bench-board.md#membenchs-bench-peripherals) | `poll-short`, `timebase`, `status`, `items`, `writes`, `config` (R1 to R6); `poll-long` outside the mix |
+
+- **A kernel** (`membench.h`): `<kernel>_init()` sets up its data before the window; `<kernel>_call()` runs one
+  repetition on the same input and returns its checksum, which doesn't depend on the calls before it;
+  `<kernel>_verify()` is its self-check after the window.
+- **The code rules:** code in C on `bench.h`, data of the kernel's own. No result depends on an absolute address: a
+  pointer is never hashed, compared by value, or folded into a checksum, so every platform's RAM base prints the same
+  lines. The checksum (`mb_mix()`) covers every output by value and position (`FAILED_APPROACHES.md`, "A checksum
+  that isn't value-sensitive"). An unaligned access goes through a packed struct's field (`mb_ld32u()` and its kind),
+  never a cast, so GCC can't merge it into an `LDRD` or `LDM`, which fault unaligned. Copies and fills are loops of
+  the kernel's own, never a C library routine, and `membench_common.h`'s pragma keeps GCC from substituting one. Only
+  a `registers` kernel's waits depend on time, the bench peripherals' access count.
+- **A kernel's ELF** (`main_kernel.c`): `MEMBENCH_CALLS` x `MEMBENCH_SCALE` calls between the triggers, then the
+  verify, then the line `checksum: 0x%08x` of the last call. `build.MEMBENCH_PARTS` holds the calls, which size the
+  gate build's window to about 4 M guest cycles, `registers`' to about 1 M accesses to the bench peripherals.
+- **A mix** (`membench_mix.h`, `main_<part>.c`): its `SEQUENCE` calls each kernel its repeat count, and
+  `MEMBENCH_SCALE` repeats the sequence. The source freezes the counts: the kernel's proportion of the study x
+  the sequence's target total / the kernel's accesses per call, measured on QEMU, where a kernel's accesses include
+  its callees'. `registers` counts events instead of accesses, a poll loop one event whatever its reads
+  (`specs/planned/memory-access/membench-data-report.md` and `bench-peripherals-competitors-report.md` at
+  `53b89502d`). After the window each kernel verifies, `r0` all of them, and prints its polls line; then the mix
+  prints the checksum lines in its sequence's order, so its lines are its kernels' lines. A change of a count or of a
+  kernel makes version 2, with its own numbers.
+- **The scales** (`build.MEMBENCH_SCALE`, `BENCH_MEMBENCH_SCALE`): 1 in the gate build; in the competitor build 600 for
+  a kernel and 150 for a mix, and 10 for `registers`, whose accesses Renode bounds. A call's result doesn't depend on
+  the calls before it, so both builds print the same lines, and `bench/firmware/membench/expected.txt` holds the
+  values QEMU, Renode, and Unicorn agree on in the competitor build, which a run of the gate build on Unicorn confirms.
+- **The polls line:** a `registers` kernel that waits on the bench peripherals' clock (`poll-short`, `poll-long`,
+  `timebase`, `status`) folds what its wait saw into its checksum, never how many reads it took; its verify prints
+  `polls: <n>`, its waits' reads per call, and fails unless they divide by its calls. Under the access count every
+  call reads the same, so the line is exact on every simulator
+  ([the access count](bench-board.md#the-access-count)).
+- **`membench-code`** (`build.MEMBENCH_CODE`): each `system` ELF linked with `common/sections-ram.ld` in place of
+  `sections.ld`. Flash holds the vector table and the section `.boot` (`BENCH_BOOT`: `Reset_Handler`,
+  `Exception_Handler`, `bench_exit`, QEMU's `Trigger_Handler`), all that may run before the copy; the code, its literal
+  pools, and the constants go into the output section `.data`, which `Reset_Handler`'s unchanged `.data` loop copies
+  to RAM before `main`. The writable data start on a 4 KB page of their own, since Unicorn sends every store to a page
+  with translated code down its slow path. `sections.ld` matches `.boot` in one statement with the code, so the other
+  ELFs keep their bytes. The lines are `system`'s under the `code` names. On `qemu-an505` the flash's role is SSRAM1,
+  so every ELF there runs from RAM.
+
+### The test firmware of code in RAM
+`bench/firmware/code-in-ram/` (`build.CODE_IN_RAM`) holds two ELFs that are never benchmarks, linked with
+`sections.ld`. The code they copy and write is assembly, in pieces between labels, each starting and ending on a word,
+position independent; `main` copies a piece word by word into a word-aligned buffer in `.bss`, so the copy keeps every
+alignment, and runs written code only after `DSB` and `ISB`. Calls between flash and RAM go through a register.
+- `code-ram-loaded`: a loop, an IT block, a `TBB` table, a 32-bit instruction at an odd halfword, and literal loads,
+  each from its RAM copy against the flash original; calls from RAM to flash and back; one piece at two RAM addresses;
+  an overlay copied over another at the same address, then the first again.
+- `code-self-modifying`: a `MOVS` rewritten by a halfword store for 64 values; stores of each width into code (a byte,
+  a word over two instructions, an unaligned word over three halfwords, an `STM` of four words, a 32-bit
+  instruction's second halfword); a store into the instruction right after its own `ISB`; an interrupt-chain slot
+  written per entry; a literal word beside the code changed as data; a store of the bytes already there.
+
+Each prints one `checksum: 0x%08x` line per case, over every result by value, and sets `r0` from its checks. Their
+lines in `bench/firmware/code-in-ram/expected.txt` are those QEMU, QEMU with `-icount`, Renode, and Unicorn print alike,
+checked on them once; `code_in_ram.rs` runs each on the bench machine whole and split at every cycle of its window.
+
+### The test firmware of the u585p map
+`bench/firmware/plainregs/plainregs.c` (`build.PLAINREGS`) builds four ELFs that are never benchmarks:
+`plainregs-reads`, `plainregs-writes` (`WRITES`), `plainregs-callback-reads` (`CALLBACK`), and
+`plainregs-callback-writes`. Each makes word accesses to the registers of the u585p map's 101 peripherals, one
+peripheral after another in address order, a round outside the window and `ROUNDS` rounds in it, and prints one line
+`sum %u` over its loads: six loads or, with `WRITES`, six stores per peripheral, to the plain registers or, with
+`CALLBACK`, to the callback ones. The peripherals' bases are a table in SRAM, so the loop's own loads are a memory's.
+
+The u585p map (`u585p.rs`) is a chip of the U585's flash, its SRAM, and its 101 Non-secure peripheral windows, each a
+model of 12 word registers, six of them plain bytes of its view and six callbacks: 303 small plain ranges beside two
+memories, so its accesses take the [routines](access-site.md#the-routines). Each ELF runs on it from its triggers to
+its end, once on the translator and once with the fast path off; the helper alone is the oracle, with the same
+output, checksum, core state, chip, and cycles.
+
+## `irqbench`
+`irqbench`'s benchmarks take exceptions: kernels of the patterns of open firmware that call a kernel or a privileged
+service through `SVC`, each kernel an ELF of its own, and their mix, and
+[the interrupt kernels](#irqbenchs-interrupt-kernels) of PendSV and SysTick. A few words of work in each handler keep
+the exception's entry and return, not the service, the bulk of the window.
+
+| Kernel | Pattern |
+|---|---|
+| `irqbench-svc-call` | an API call through `SVC #0`, the function in r12 and its arguments in r0 to r3; the handler loads the stacked frame, calls the function, and stores its result into the stacked r0 (CMSIS-RTOS2 RTX5) |
+| `irqbench-svc-number` | a service number in the instruction: the handler reads the stacked pc, loads the `SVC` halfword before it, and dispatches by a `switch` on the number (FreeRTOS's Armv8-M port, Zephyr) |
+| `irqbench-svc-unprivileged` | a thread on the process stack, unprivileged, calls privileged services, then returns to privileged code on the main stack by a last `SVC` (Zephyr's user mode, FreeRTOS's MPU port) |
+
+- **Each kernel** has `membench`'s three entry points and its handler, `<kernel>_svc` (`irqbench.h`), and the build
+  links it with `membench/main_kernel.c`; in its own ELF its handler is `SVC_Handler`, at the SVCall vector.
+- **A call's result doesn't depend on the calls before it**, as `membench`'s rule says: the `checksum:` line of the
+  last call is the same at every scale, so the gate build prints the lines the competitor build's runs checked.
+- **The unprivileged kernel** enters the thread inside each call, privileged on the main stack: it sets the PSP and
+  the stack and privilege bits of `CONTROL`, makes the thread's service calls by `SVC`, and ends with a last `SVC`
+  whose handler clears nPRIV and returns with `EXC_RETURN.SPSEL` 0. So the triggers and the end run privileged on the
+  main stack, as in every other ELF.
+- **No value of the security state** goes into a checksum, since QEMU's AN505 runs Secure and Renode's L552 without
+  the Security Extension, so their `EXC_RETURN` values and program status words differ. A handler finds the stacked
+  frame by `EXC_RETURN`'s bit 2 alone.
+- **The mix** `irqbench` (`main_irqbench.c`) runs the three kernels in a fixed sequence with frozen repeat counts,
+  each kernel about a third of the sequence's instructions. Its one `SVC_Handler` branches to the handler of the
+  kernel that runs, the word `irqbench_handler`, which the sequence sets before each kernel's calls; a change of a
+  count or a kernel makes the mix's next version.
+- **The vectors**: `common/startup.c`'s SVCall, PendSV, and SysTick entries are `SVC_Handler`, `PendSV_Handler`, and
+  `SysTick_Handler`, weak aliases of the failing handler, so every ELF that defines none keeps its bytes.
+- **In the build**, `IRQBENCH` lists each kernel with its entry points' prefix and its calls per unit of the scale,
+  sized to `membench`'s gate window on QEMU with `-icount`, and the mix; the scale is 1 in both builds. Its ELFs are in
+  `common.BENCHMARKS`, and their expected file is `bench/firmware/irqbench/expected.txt`.
+- **Unicorn**, which has no exception model, runs no `irqbench` benchmark (`reference.py`).
 
 ### `irqbench`'s interrupt kernels
 Four kernels beside the three SVC kernels and their mix, each a benchmark of its own and a pattern of open firmware,
@@ -99,6 +215,31 @@ each file and line).
   and its period is its reload, not the reload plus 1; its tick of the preempt kernel, 11 counts, is 3.8 % short of
   sim's, where 12 would be 4.9 % long.
 - **The lists:** `build.IRQBENCH_PENDSV` and `build.IRQBENCH_SYSTICK`, in `common.BENCHMARKS` behind `irqbench`'s.
+
+## `sigbench`
+`sigbench` measures signals between the models of one chip: five kernels, K1 `periodic`, K2 `deadline`, K4
+`sampling`, K5 `chain`, and K6 `clocks`, and their mix, each the polled form of signal patterns that a study of open
+firmware found (`specs/planned/connections/signal-report.md` at `caefe55d3`). The kernels poll six bench blocks, four
+timers, a converter, and a clock block ([the bench board](bench-board.md#sigbenchs-bench-blocks));
+[bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) lists the kernels, how they build, and
+each kernel's events per call.
+
+### What a kernel prints
+A kernel prints only values fixed by the models' own instants: captures, codes, counts at model events. A kernel
+checks a value it reads at an instant the firmware picks, and never prints it.
+- **K1** prints its wraps and the sum of its periods in ticks; it reads its 64-bit time (value, flag, value) at its own
+  instant and checks it against them.
+- **K2** prints the captures of its matches, which equal its deadlines, and the order its nodes ran; a deadline is a
+  count from the timer's start, and a compare written behind the count (read before the write) fails the self-check.
+  It checks `CMPOK`'s delay, 2 to 3 slow cycles.
+- **K4** prints the codes of the triggered and back-to-back phases, whose samples lie at fixed counts from their phase's
+  start, and of the software phase, which converts a held level.
+- **K5** prints the widths of its captures, which equal the table; never an absolute capture, which depends on when
+  `TIM2` started.
+- **K6** prints its switches and `TIM0`'s wraps between `TIM3`'s updates: a switch happens at `TIM3`'s update, and the
+  kernel writes `TIM0`'s new `ARR` before reading `SWF`, so a late write is `CLK`'s `OVR`. The clock block changes
+  only its timers' rates, and the core runs at 160 MHz on every platform, so K6's lines don't depend on the core's
+  clock.
 
 ### `fpbench`
 Four hard-float kernels, each with an ELF file of its own and a pattern of open firmware, cited at its source in the
@@ -194,7 +335,7 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
 each one on the same work. A `sigbench` window ends at events of its bench blocks, not after a fixed count of
 instructions, so on the competitors its bench clock advances by sim's cycles per instruction
-([sigbench.md](sigbench.md#the-time-base)).
+([the guest's time](bench-board.md#the-guests-time)).
 
 ## `./x bench`
 `./x bench [REF] [--write]` builds the runner of the bench machine in the release profile (the example `profile` of
@@ -244,11 +385,10 @@ holds the window's instructions of the gate build at that measurement. A benchma
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
-`sim-model-bench`, on the bench machine. Unicorn has no exception model, so it runs neither an `irqbench` benchmark
-nor `fpbench-switch`. `irqbench`'s SysTick kernels run on sim, QEMU with `-icount`, and Renode alone, since plain
-QEMU's ticks are host time; `sigbench` runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and
-Unicorn have no instant for its bench blocks (`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)).
-Before any run, the command checks once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to
+`sim-model-bench`, on the bench machine. `reference.simulators_of` leaves out Unicorn for [`irqbench`](#irqbench) and
+for `fpbench-switch`, since it has no exception model; plain QEMU too for `irqbench`'s SysTick kernels, since its ticks
+are host time; and plain QEMU and Unicorn for `sigbench` ([the guest's time](bench-board.md#the-guests-time)). Before
+any run, the command checks once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to
 `sigbench`'s window (`reference.sig_guard`). `./x` lists the options.
 
 ### Entries and keys
@@ -261,7 +401,7 @@ window's instructions of `./x bench`. Its key holds:
 - what the adapter names: binaries, libraries, versions, and harness inputs;
 - the hash of the ELF's loaded segments, and the number of runs, 1;
 - for a `sigbench` ELF on QEMU with `-icount` and on Renode, the rate of its bench clock
-  ([sigbench.md](sigbench.md#the-time-base)).
+  ([the guest's time](bench-board.md#the-guests-time)).
 
 The command runs the entries that are missing or whose key differs (`--force`: every selected one), benchmark by
 benchmark, sim first, and prints first what runs and why. A stale entry it doesn't run keeps its ratio and shows
@@ -331,6 +471,8 @@ simulator is faster and by how much, not a difference of 3 %.
 - QEMU without `-icount` and Renode keep their own notion of time; the real-time factor divides sim's guest time by
   their wall time, so it compares speed on the same work.
 - Recent heavy load slows a run by 1 to 4 % that no gate sees.
+- `membench`'s proportions are mostly the study's estimates from source; a measurement that changes one makes a
+  version 2 of its mix.
 - The reference measures one machine: its numbers hold for the machine of their key.
 
 ## Decisions
@@ -372,9 +514,6 @@ The human decided each of these but the ones marked as the lead's.
 - An ELF's hash covers its loaded segments only. Why: the debug strings name the worktree.
 - The stored benchmark cycles are the cost oracle (the lead). Why: the simulator has no interpreter left
   to agree with them.
-- One bench machine for every benchmark, in sim and on the competitors. Why: a benchmark on a machine of its own
-  hides what a change costs the others, which the speed check shows on a shared one; the bench machine's real route
-  over many windows is a cost the CPU-only machine hid.
 - The CPU-only machine stays, for unit tests only: the chip of the core's and the loader's unit tests and the bench
   machine's memories; no benchmark, runner, speed table, or benchmark test names it. Why: on the bench machine, whose
   models end runs and deliver signals, a unit test of exception entry or of the loader would depend on the bench
@@ -390,8 +529,6 @@ The human decided each of these but the ones marked as the lead's.
   `libtest-mimic`, and `cargo test` can't filter by benchmark either way.
 - The gate's platform layer is `targets/sim/`. Why: it holds the bench machine's memories, and no benchmark runs on
   the CPU-only machine.
-- Unicorn's bench window is `membench`'s half alone. Why: no ELF Unicorn runs reaches `0x4041_0000`, and a test of the
-  mapping would run a competitor in the tool tests.
 - A tick of `irqbench`'s SysTick kernels holds the same work on every simulator, the instructions that sim executes
   in one. Not every simulator's tick in its own units: sim's wall time on the poll kernel would then be of about 0.6
   times the competitors' work. Why: a window is the same work on every simulator, as for every other benchmark.
@@ -401,4 +538,25 @@ The human decided each of these but the ones marked as the lead's.
   device ([planned](../planned/interrupts.md#deferred)).
 - `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
   `-icount`, and Renode. Why: its bench blocks take their instants from the guest's time
-  ([sigbench.md](sigbench.md#decisions)).
+  ([the bench board](bench-board.md#decisions)).
+- `membench`'s kernels come from the study's patterns, written fresh from a brief that names only those. Why: kernels
+  written from the access path's design would measure the design, not firmware.
+- One ELF per kernel and one mix per part. Why: a kernel gives its own cost; the mix keeps what only code run together
+  shows, one site reaching several targets and many sites live at once.
+- Two data parts, `system` and `arrays`. Why: system code makes scattered, pointer-chasing, and byte-granular
+  accesses, array code long streams of words and flash constants; one benchmark would average them.
+- `membench-code` is `system` linked to RAM, with no write into code. Why: the same kernels in flash and in RAM give
+  the cost of the code's region alone, and the study found code written at run time in one project only; the test
+  firmware of code in RAM covers it.
+- Copies and fills are loops of the kernel's own. Why: the C library otherwise decides a program's copies.
+- `registers`' mix counts events, and `poll-long` stays out of it. Why: a wait is one event whatever its length, so
+  any share of long waits would fill the mix with one spinning read.
+- A run on the competitors checks the test firmware of code in RAM once, its expected file the record. Why: like a
+  benchmark, it doesn't change, and a tool option would serve one check.
+- Only `sigbench` kernels whose signals are internal to the chip; K3 `serial` and K5's key matrix wait for the
+  [external connections](../planned/external-connections.md). Why: a line between two serial ports and a pin input are
+  external connections, a concern of their own.
+- `irqbench`'s target has no number in advance: sim faster than each competitor, then a profiling run. Why: the speed
+  comes from the measurement, not from a guess.
+- `irqbench`'s unprivileged kernel enters the thread and leaves it by `SVC` inside each call. Why: the triggers and the
+  end stay on the main stack, privileged, as in every other ELF.

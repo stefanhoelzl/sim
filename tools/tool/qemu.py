@@ -1,8 +1,8 @@
 """QEMU's `qemu-system-arm` with the bench device, for `./x bench-reference`, built from its source archive. One
 device, DEVICE, over two models: membench's bench peripherals (MODEL) and sigbench's bench blocks (SIG_MODEL,
-specs/planned/connections/sigbench-competitors.md). Its tree is keyed by the hash of the device and both models,
+specs/architecture/bench-board.md, "The competitors"). Its tree is keyed by the hash of the device and both models,
 `<cache>/native/qemu-<version>-bench-<hash>` (tree), beside the archive's plain `native/qemu-<version>`, so worktrees with another device, or none, keep their own
-QEMU in the shared cache and never rebuild each other's (specs/planned/memory-access/bench-peripherals-competitors.md).
+QEMU in the shared cache and never rebuild each other's (specs/architecture/bench-board.md, "The competitors").
 The C models' library (bench_peripherals.py) is keyed by both models' hash the same way,
 `native/bench-peripherals-<hash>` (library_dir). Without `-device bench-peripherals` every such binary is the
 archive's; this build is the only QEMU, the container has none."""

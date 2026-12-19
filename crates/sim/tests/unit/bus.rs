@@ -1,8 +1,8 @@
-//! The transfers of an access and the bus that takes them (specs/planned/memory-access/helper.md, "Crate interfaces"
-//! and "How it works"; bus.md): `Transfers::split` and `until` at each transfer, read on a chip of the whole address
-//! space, and their equality; the transfers read and written through `Bus::read` and `Bus::write` on two adjacent
-//! recording targets, each routed alone, in order, until the first fault, the transfers before it taken. And one
-//! `Transfer` (slow-path.md): which are naturally aligned, and `Bus::read` and `Bus::write` of one.
+//! The transfers of an access and the bus that takes them (specs/architecture/memory.md, "The core's side"):
+//! `Transfers::split` and `until` at each transfer, read on a chip of the whole address space, and their equality; the
+//! transfers read and written through `Bus::read` and `Bus::write` on two adjacent recording targets, each routed
+//! alone, in order, until the first fault, the transfers before it taken. And one `Transfer`
+//! (specs/architecture/memory.md, "Concepts"): which are naturally aligned, and `Bus::read` and `Bus::write` of one.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
@@ -364,7 +364,8 @@ fn each_target_s_shape_is_its_model_s() {
     assert_eq!(pair, [Shape::of::<Recorder>(); 2]);
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(
     each_access_takes_its_route_to_its_half = EVERYWHERE,
     each_access_takes_its_route_on_the_pair = PAIR,

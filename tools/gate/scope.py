@@ -1,8 +1,8 @@
-"""The check groups of the scoped gate (specs/planned/ci/scoped-gate.md) and their skip lists, tools/gate/scope.toml,
-read from the working tree and checked against the discovered workspaces: a table per workspace, `[workspace."<dir>"]`
-("." for the root), `[tool-tests]`, and `[board]` of the capture boards, without which every change reaches them. A
-group runs unless every changed path matches its list; no change (None) runs every group, and the docs group has no
-list. The files workspace.load reads, every `Cargo.toml` and each workspace's
+"""The check groups of the scoped gate (specs/architecture/testing.md, "The scoped gate and CI") and their skip lists,
+tools/gate/scope.toml, read from the working tree and checked against the discovered workspaces: a table per workspace,
+`[workspace."<dir>"]` ("." for the root), `[tool-tests]`, and `[board]` of the capture boards, without which every
+change reaches them. A group runs unless every changed path matches its list; no change (None) runs every group, and
+the docs group has no list. The files workspace.load reads, every `Cargo.toml` and each workspace's
 `coverage-exempt-files`, never skip the tool tests, which load every workspace. Standard library only."""
 import pathlib, sys, tomllib
 

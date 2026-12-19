@@ -8,6 +8,11 @@
 //! anonymous mapping, whose bytes are 0: the start writes no byte of it, whatever the heap holds, and the OS gives each
 //! page on its first touch; it never grows, and its drop unmaps it. It lists the slots it filled, so that a clear, at each
 //! change of the code, writes those alone.
+//!
+//! Not a zeroed allocation: glibc's `calloc` skips clearing only memory it maps or heap never used, so a process that
+//! makes translators one after another reused the freed heap from its third translator on and wrote every slot
+//! (coding-guidelines.md, "Runtime hygiene"; `FAILED_APPROACHES.md`). A translator so costs only the pages its blocks
+//! touch, which keeps a test that makes one cheap.
 
 use core::fmt;
 use core::ops::Range;

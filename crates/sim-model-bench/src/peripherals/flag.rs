@@ -1,5 +1,5 @@
-//! `BenchFlag` (bench-board.md, `0x1000`): a flag that sets `DELAY` cycles after a `START`, with eight more that set
-//! with it, and plain storage.
+//! `BenchFlag` (specs/architecture/bench-board.md, "`BenchFlag` (+0x1000)"): a flag that sets `DELAY` cycles after a
+//! `START`, with eight more that set with it, and plain storage.
 
 use super::AccessCount;
 

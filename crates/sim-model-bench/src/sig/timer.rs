@@ -1,4 +1,4 @@
-//! A timer, `TIM0` to `TIM3` (specs/architecture/sigbench.md, "The timers"; `sig_peripherals.c`'s `tim_*`).
+//! A timer, `TIM0` to `TIM3` (specs/architecture/bench-board.md, "The timers"; `sig_peripherals.c`'s `tim_*`).
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
 use sim::signal::{Change, Edges, Input, Level, Output, Pulses};
@@ -423,7 +423,7 @@ impl Timer {
 
     /// `value` written to `CTRL` at `t`: `EN` rising starts, or arms with `TRGEN`; `EN` falling stops. Open: a change of
     /// `CKSEL` or `TRGEN` while `EN` is set restarts in one operation, which no kernel makes
-    /// (specs/architecture/sigbench.md, "Limits").
+    /// (specs/architecture/bench-board.md, "Limits").
     fn control(&mut self, value: u32, t: BenchCycle) {
         let old = self.ctrl;
         self.ctrl = value & CTRL_BITS;
@@ -472,7 +472,7 @@ impl Timer {
 
     /// The reaction to `TIMn-1`'s update: with `EN` and `TRGEN`, a start at its instant; with `CAPSEL` 2, in the
     /// wake-up at the instant, after the wave's edges, so that an edge of the same wave captures the run before it
-    /// (specs/architecture/sigbench.md, "Two changes in one wave").
+    /// (specs/architecture/bench-board.md, "Two changes in one wave").
     pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Pulses>) {
         if self.ctrl & (EN | TRGEN) != EN | TRGEN {
             return;

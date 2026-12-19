@@ -47,7 +47,7 @@ fn the_stop_chip_s_description_is_sorted_and_its_ends_are_even() {
     ]);
 }
 
-// The route of each access of the stop tests' chip (slow-path.md, "The route tests").
+// The route of each access of the stop tests' chip (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = <Small as Chip>::TARGETS);
 
 /// A region beside the code and the RAM.
@@ -81,8 +81,8 @@ type Ran<C = Small> = Timed<C>;
 thread_local! {
     /// The core each translator of the test ran last, by the translator's address: a run from a core of the same code
     /// runs on that core, its memory and its state set to the start's, so that the translator keeps its blocks; a clone
-    /// of the start would take a fresh key of its code and flush them (specs/planned/memory-access/code-in-ram.md). A
-    /// core of another chip, of a translator dropped at the same address, counts as none.
+    /// of the start would take a fresh key of its code and flush them (specs/architecture/memory.md, "Code tracking").
+    /// A core of another chip, of a translator dropped at the same address, counts as none.
     static RAN: RefCell<Vec<(usize, Box<dyn Any>)>> = const { RefCell::new(Vec::new()) };
 }
 

@@ -1,7 +1,7 @@
-/* code-ram-loaded (specs/planned/memory-access/code-in-ram-firmware.md): the overlay and PICO_COPY_TO_RAM patterns
- * of the study (H15, H16, R19). Inside the window main copies the pieces of ram_loaded_code.S from flash to RAM and
- * calls them; each case checks that every RAM copy returns what the flash original returns, and prints one line
- * `checksum: 0x%08x` over its results. r0 is 1 when every check holds. */
+/* code-ram-loaded (specs/architecture/benchmarks.md, "The test firmware of code in RAM"): the overlay and
+ * PICO_COPY_TO_RAM patterns of the study (H15, H16, R19). Inside the window main copies the pieces of
+ * ram_loaded_code.S from flash to RAM and calls them; each case checks that every RAM copy returns what the flash
+ * original returns, and prints one line `checksum: 0x%08x` over its results. r0 is 1 when every check holds. */
 #include "code_in_ram.h"
 
 PIECE(loop);

@@ -1,4 +1,4 @@
-//! The routines of the chip's small plain ranges (specs/planned/memory-access/fast-path.md, "The routines"): per
+//! The routines of the chip's small plain ranges (specs/architecture/access-site.md, "The routines"): per
 //! direction and width, one routine of the chip, written once per translator, after the stubs, that serves an access to
 //! any small range; a site's cold path calls it through a context word.
 //!
@@ -19,9 +19,9 @@
 //! more between them; an address in a smaller gap goes on to the window below it and misses in a range's limit test,
 //! and an address below a range's base wraps past every limit, so no lower bound is tested. A range's limit is an
 //! immediate of its leaf: a load's its range's end, a store's the limit of the core's code, which the engine patches
-//! in place where it falls ([`Imm`], site-layout.md, "Lowering"). Each small range's host address lies in a table
-//! after the routines ([`crate::map::ENTRY`] bytes each), which the routines read rip-relative and the engine writes at
-//! a full refresh. Every jump is to a dynasm label, which the assembler
+//! in place where it falls ([`Imm`], specs/architecture/access-site.md, "The write limits and the lowering"). Each
+//! small range's host address lies in a table after the routines ([`crate::map::ENTRY`] bytes each), which the routines
+//! read rip-relative and the engine writes at a full refresh. Every jump is to a dynasm label, which the assembler
 //! resolves: a jump inside a leaf, or over a subtree of at most [`SHORT_LEAVES`] leaves, is short; a short jump out of
 //! range is the assembler's error when the routines are written, at the translator's creation.
 

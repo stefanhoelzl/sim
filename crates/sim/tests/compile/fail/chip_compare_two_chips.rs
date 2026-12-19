@@ -1,5 +1,5 @@
 // Chips of two types don't compare, even of one state and one window: the windows are the type's
-// (specs/planned/memory-access/chip-type.md, Decision 7).
+// (specs/architecture/memory.md, "The bus").
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Ram;
 

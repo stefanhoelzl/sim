@@ -1,6 +1,6 @@
-//! The route of an access (specs/planned/memory-access/slow-path.md, "The route tests"; route.md, the bus's tree): on
-//! descriptions made for each case, each access around a window's ends and the 16 MB boundaries reaches the one window
-//! that holds every byte of it, as a linear scan of the description finds it, or is a bus fault. Each target has
+//! The route of an access (specs/architecture/route.md, "Guarantees"; the bus's tree, crates/sim/src/memory/tree.rs):
+//! on descriptions made for each case, each access around a window's ends and the 16 MB boundaries reaches the one
+//! window that holds every byte of it, as a linear scan of the description finds it, or is a bus fault. Each target has
 //! functions of its own, which record its index, so that a wrong target shows.
 
 use sim::Transfers;
@@ -403,7 +403,7 @@ fn a_window_past_the_top_holds_the_last_address_and_not_address_0() {
 }
 
 /// A window in the first 16 MB whose end lies past 2^32, so that the tree finds it for every address: the window from
-/// the bottom of feature 11 (specs/planned/memory-access/bounds.md).
+/// the bottom of feature 11 (specs/planned/memory-access/bounds.md at 53b89502d).
 struct FromTheBottom;
 
 impl Chip for FromTheBottom {

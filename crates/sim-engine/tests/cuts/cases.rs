@@ -423,7 +423,8 @@ impl Chip for Memories {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// The memory: the code, the RAM and the extra region with a pattern of words.
@@ -587,7 +588,7 @@ fn block_end(case: &Case, at: u32) -> (u64, bool) {
         let from = core.state().pc;
         let end = step(&mut translator, &mut core);
         // An exception raised at the word itself, its return address the pc, didn't retire it; one raised at the next
-        // pc, SVC's, did (synchronous-exceptions.md).
+        // pc, SVC's, did (specs/architecture/exceptions.md, "Taking an exception").
         let raised_here = core.state().exception != 0 && core.state().pc == at;
         retired |= from == at && end == CoreState::Running && !raised_here;
         if end != CoreState::Running || !(CODE..last).contains(&core.state().pc) {

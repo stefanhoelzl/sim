@@ -1,5 +1,5 @@
 /* K2 `deadline` (sigbench): `deadline-compare` and `deferred-write` (specs/planned/connections/signal-report.md at
- * 7363a2d4d, "Benchmarks and kernels"). Firmware's polled forms: the head of a timeout list against a counter in lwIP's
+ * caefe55d3, "Benchmarks and kernels"). Firmware's polled forms: the head of a timeout list against a counter in lwIP's
  * NO_SYS loop, OpenThread's main loop, pico's busy_wait_until (P1, P12, H6); Cube's LPTIM driver polls ARROK and
  * CMPxOK; Embassy polls CMPOK (R3).
  *

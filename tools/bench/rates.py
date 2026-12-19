@@ -1,5 +1,5 @@
-"""The rates of sigbench's time base (specs/architecture/sigbench.md, "The time base"): per sigbench ELF, sim's guest
-cycles and guest instructions of the window, in bench/sigbench-rates.toml. On QEMU -icount and on Renode the bench
+"""The rates of sigbench's time base (specs/architecture/bench-board.md, "The guest's time"): per sigbench ELF, sim's
+guest cycles and guest instructions of the window, in bench/sigbench-rates.toml. On QEMU -icount and on Renode the bench
 clock advances by that ratio per instruction (build.sigbench_rate, which their adapters read), so that a window holds
 sim's instructions.
 
@@ -36,7 +36,7 @@ def table():
 
 def text(entries):
     """The file of ENTRIES."""
-    lines = ["# The rates of sigbench's time base (specs/architecture/sigbench.md), written by tools/bench/rates.py",
+    lines = ["# The rates of sigbench's time base (specs/architecture/bench-board.md), written by tools/bench/rates.py",
              "# --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest cycles and guest",
              "# instructions between its triggers. The benchmark tests hold it to the ELFs and the stored cycles."]
     for name, e in entries.items():

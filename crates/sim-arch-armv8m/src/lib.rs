@@ -49,7 +49,7 @@
 use sim_test_support as _;
 
 /// The item given, a `const fn`, an enum, or a struct written without its visibility: crate-private, but public behind
-/// the `testing` seam (specs/planned/exceptions/run-interface.md, "Public API").
+/// the `testing` seam (specs/architecture/exceptions.md, "Concepts").
 macro_rules! seam_or_crate {
     ($(#[$attr:meta])* $kind:ident $($rest:tt)*) => {
         #[cfg(feature = "testing")]
@@ -200,7 +200,7 @@ impl Armv8m {
         })
     }
 
-    /// The state: the tests' seam, until the debug interface (specs/planned/exceptions/run-interface.md, "Public API").
+    /// The state: the tests' seam, until the debug interface (specs/architecture/exceptions.md, "Concepts").
     #[cfg(feature = "testing")]
     #[must_use]
     pub const fn state(&self) -> &Armv8mState {

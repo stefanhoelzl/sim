@@ -257,7 +257,7 @@ impl Chip for Windows {
 }
 
 /// Each window's functions read and write through the bus: the flash's bytes and no write, the RAMs' bytes. The
-/// translator's fast path serves these accesses without them (specs/planned/memory-access/fast-path.md).
+/// translator's fast path serves these accesses without them (specs/architecture/access-site.md).
 #[test]
 fn each_window_reads_and_writes_through_the_bus() {
     let mut bus = Bus::<Windows>::new(Windows {
@@ -304,7 +304,8 @@ fn the_chip_s_description_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     );
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A write to the code window changes nothing: the window is a flash.
@@ -621,7 +622,7 @@ impl Runs {
         let left = *core.arch().state();
         // A fault the word raised, taken in the run, its frame stacked: what the word shows is its cause and its return
         // address, as the state before it; the frame, the entry's registers, and its escalation or lockup are the
-        // exception model's (specs/planned/exceptions/synchronous-exceptions.md), which stacks every flag.
+        // exception model's (specs/architecture/exceptions.md, "Taking an exception"), which stacks every flag.
         let entered = left.ipsr != state.ipsr || left.execution_state != state.execution_state;
         let mut after = if entered {
             Armv8mState {

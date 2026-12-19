@@ -1,8 +1,8 @@
 /* The pieces of code that code-ram-loaded (ram_loaded.c) copies from flash to RAM and calls
- * (specs/planned/memory-access/code-in-ram-firmware.md). Each piece runs where it is copied: its branches, its ADR,
- * and its literal loads are relative to the pc, and it reaches code outside itself only through a register. Each
- * starts on a word and ends on a word, so a copy to a word-aligned buffer keeps every alignment of the original; its
- * bounds are the labels <piece>_start and <piece>_end, plain addresses without the Thumb bit. */
+ * (specs/architecture/benchmarks.md, "The test firmware of code in RAM"). Each piece runs where it is copied: its
+ * branches, its ADR, and its literal loads are relative to the pc, and it reaches code outside itself only through a
+ * register. Each starts on a word and ends on a word, so a copy to a word-aligned buffer keeps every alignment of
+ * the original; its bounds are the labels <piece>_start and <piece>_end, plain addresses without the Thumb bit. */
     .syntax unified
     .thumb
     .text

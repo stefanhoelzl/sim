@@ -1,5 +1,5 @@
-//! The key of the code (specs/planned/memory-access/code-in-ram.md): a core run in slices through one translator ends
-//! as on a fresh one; a core of other code at the same addresses runs its own code through the first's translator,
+//! The key of the code (specs/architecture/memory.md, "Code tracking"): a core run in slices through one translator
+//! ends as on a fresh one; a core of other code at the same addresses runs its own code through the first's translator,
 //! whose cache its key flushes. The filler here fills an arena; the tests of a full arena use it.
 
 use crate::Timed;

@@ -119,7 +119,8 @@ fn each_target_s_shape_is_its_model_s_and_the_chip_is_sorted() {
     }
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// Four times `LDR r1, [r2]` (T1, §C2.4.78), Load 2; `STR r0, [r2, #4]` (T1, §C2.4.183), Store 2; `MOVS r0, #1`

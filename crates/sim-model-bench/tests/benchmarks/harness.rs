@@ -72,7 +72,7 @@ pub(crate) fn output<M: TestMachine>(core: &CortexM<M>, base: u32, len_at: u32) 
 /// Runs the benchmark `name` on the bench machine and `translator` to its end within twice its stored cycles at the
 /// end, through its two triggers, and returns its output; checks `r0` = 1 and the cycles at each trigger and at the end
 /// against `stored`. With the fast path off (`sim_engine::__private::without_fast_path`), the milestone's oracle runs
-/// (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+/// (specs/architecture/access-site.md, "Guarantees").
 pub(crate) fn run_on(
     name: &str,
     stored: [u64; 3],

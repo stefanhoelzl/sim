@@ -302,7 +302,8 @@ fn the_samples_chip_is_sorted_and_the_bus_holds_each_window_s_bytes() {
     assert_eq!(sizes, lengths);
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = SAMPLES_CHIP);
 
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.

@@ -1,6 +1,6 @@
-/* The kernels of irqbench: patterns of open firmware that take exceptions. The SVC kernels
- * (specs/planned/exceptions/irqbench.md) call a kernel or a privileged service through SVC; the interrupt kernels
- * (specs/architecture/benchmarks.md) take PendSV and SysTick's exception. Each kernel has membench's
+/* The kernels of irqbench (specs/architecture/benchmarks.md, "irqbench"): patterns of open firmware that take
+ * exceptions. The SVC kernels call a kernel or a privileged service through SVC; the interrupt kernels
+ * take PendSV and SysTick's exception. Each kernel has membench's
  * three entry points (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs the kernel's pattern on the same input and returns that call's checksum; a call's result

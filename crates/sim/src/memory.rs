@@ -255,8 +255,8 @@ impl Change {
 }
 
 // compile-time: the whole answer of a write is one u16, its None and Err in Packed's niches (2048, 2049), so that the
-// core's test of the answer folds into each leaf of the bus's routes (views.md, Decision 19;
-// specs/architecture/agenda.md, "The early end").
+// core's test of the answer folds into each leaf of the bus's routes (specs/architecture/memory.md, "A transfer at its
+// target"; specs/architecture/agenda.md, "The early end").
 const _: () = assert!(size_of::<Result<Option<Change>, BusFault>>() == 2);
 
 /// The width of an access.
@@ -797,7 +797,7 @@ impl Shape {
 
     /// The model's plain ranges, sorted by start: its backed bytes outside every range with a callback of a direction,
     /// each run of bytes of one access as one range; a byte plain for writes alone in none. The translator reads them at
-    /// its creation (specs/planned/memory-access/fast-path.md, "The plain ranges").
+    /// its creation (specs/architecture/access-site.md, "The map").
     ///
     /// ```
     /// use sim::memory::{CallbackRange, MapAccess, Plain, Shape};
@@ -1666,11 +1666,13 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     /// region's length is compared in place with the layout's size, a constant, after the window's check, by a target
     /// that backs bytes; a target of none compares nothing. Measured: the compiler then reads the length from memory
     /// in each leaf, where a length taken before the route is one load more and a compare in every leaf, and a check
-    /// before the route costs the targets of no bytes (views.md, "Changes by the author").
+    /// before the route costs the targets of no bytes (specs/planned/memory-access/views.md at 53b89502d, "Changes by
+    /// the author").
     ///
     /// Where the region ends before the layout does, a bug of sim (`region-is-the-layout`), it answers a bus fault: a
     /// panic reachable from an access gives every access a stack frame, since the core's helpers are `extern "C"` and
-    /// guard each call that may unwind (measured: `CoreMark` +3.8 % to +15.9 %; views.md, "Changes by the author").
+    /// guard each call that may unwind (measured: `CoreMark` +3.8 % to +15.9 %; specs/planned/memory-access/views.md at
+    /// 53b89502d, "Changes by the author").
     #[inline]
     fn view(region: &mut Box<[u8]>) -> Result<View<'_>, BusFault> {
         region
@@ -2221,8 +2223,8 @@ impl<C: Chip> table::Visit<C> for FetchLeaf<'_, C> {
         let at = Leaf::<C, I>::AT as usize;
         #[expect(
             clippy::expect_used,
-            reason = "invariant-not-enforced: region-is-the-layout (views.md): the target's bytes lie in the region, \
-                      which the bus allocates at the layout's size"
+            reason = "invariant-not-enforced: region-is-the-layout (specs/architecture/memory.md): the target's bytes \
+                      lie in the region, which the bus allocates at the layout's size"
         )]
         let bytes = self
             .region
@@ -2480,8 +2482,8 @@ impl<C: Chip> Bus<C> {
         let bytes = self.bytes(addr)?;
         #[expect(
             clippy::expect_used,
-            reason = "invariant-not-enforced: region-is-the-layout (views.md): a target's bytes lie in the region, \
-                      which the bus allocates at the layout's size"
+            reason = "invariant-not-enforced: region-is-the-layout (specs/architecture/memory.md): a target's bytes \
+                      lie in the region, which the bus allocates at the layout's size"
         )]
         let bytes = self
             .region
@@ -2498,7 +2500,7 @@ impl<C: Chip> Bus<C> {
         let bytes = self.bytes(addr)?;
         #[expect(
             clippy::expect_used,
-            reason = "invariant-not-enforced: region-is-the-layout (views.md): as in Bus::view"
+            reason = "invariant-not-enforced: region-is-the-layout (specs/architecture/memory.md): as in Bus::view"
         )]
         let bytes = self
             .region
@@ -2608,7 +2610,7 @@ impl<C: Chip> Bus<C> {
     /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one: a plain leaf,
     /// with no call out of the caller's line. Where it has, [`General`], with nothing done: the caller makes the access
     /// by [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
-    /// (spikes/general-tail-call.md).
+    /// (specs/architecture/route.md, "The frameless helper").
     ///
     /// # Errors
     /// [`General`] for an access to a watched or wired target; inside `Ok`, [`Bus::read`]'s.

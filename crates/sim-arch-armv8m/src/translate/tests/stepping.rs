@@ -1,6 +1,6 @@
-//! The stepping version's own cases in `Armv8m::write_block` (specs/planned/exceptions/stepping-version.md): the version
-//! of a block entered with EPSR.T 0, its INVSTATE, has its first boundary too; and a version whose first fetch faults
-//! gives the fault, as the block does.
+//! The stepping version's own cases in `Armv8m::write_block` (specs/architecture/exceptions.md, "The stepping
+//! version"): the version of a block entered with EPSR.T 0, its INVSTATE, has its first boundary too; and a version
+//! whose first fetch faults gives the fault, as the block does.
 
 use sim::{AccessKind, BlockKey, BlockOut, Fault, FaultKind, Translate as _};
 

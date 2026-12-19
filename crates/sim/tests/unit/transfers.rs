@@ -1,4 +1,4 @@
-//! The transfers of an access as the core and host code take them (specs/planned/memory-access/bus.md, "Interfaces"):
+//! The transfers of an access as the core and host code take them (specs/architecture/memory.md, "The core's side"):
 //! `Transfers::read` and `::write` assemble the value, mask each transfer's bits, and stop at the first bus fault, at
 //! the access's address.
 

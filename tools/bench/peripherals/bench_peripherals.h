@@ -2,8 +2,8 @@
  * (qemu-bench-peripherals.c), Renode's peripheral (BenchPeripherals.cs, through the library libbench_peripherals.so),
  * and the Unicorn runner (../unicorn/run.c) share: BenchFlag, BenchCounter, BenchFifo with READY and without wires,
  * and two BenchPorts in one window of BP_SIZE bytes at BP_BASE
- * (specs/planned/memory-access/bench-peripherals-competitors.md; the behavior: bench-board.md, "In the memory-access
- * milestone").
+ * (specs/architecture/bench-board.md, "The competitors"; the behavior: specs/architecture/bench-board.md,
+ * "membench's bench peripherals").
  *
  * One state holds the five peripherals and their clock, the count of the accesses to them: each word access happens at
  * the count of the accesses before it since reset, then the count rises by one. No function reads a simulator's

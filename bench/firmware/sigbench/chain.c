@@ -1,6 +1,6 @@
-/* K5 `chain` (sigbench): `event-chain` (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and
+/* K5 `chain` (sigbench): `event-chain` (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and
  * kernels"), a chain of timers inside the chip; the key matrix of `pin-scan` and the pin input of `pin-edge` left with
- * the external connections (the human's cut, 2026-12-13, specs/architecture/sigbench.md, "Decisions"). Firmware's
+ * the external connections (the human's cut, 2026-12-13, specs/architecture/benchmarks.md, "Decisions"). Firmware's
  * polled form: input capture flags (`TIM_InputCapture_Init`, H11).
  *
  * The table's items and their code:

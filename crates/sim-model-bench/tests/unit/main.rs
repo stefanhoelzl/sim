@@ -1,6 +1,6 @@
-//! The bench machine (specs/planned/memory-access/bench-peripherals.md): its description of 59 windows, each target
-//! through the chip's path, and the bench peripherals reached by translated code through feature 4's helper, which
-//! doesn't end the block.
+//! The bench machine (crates/sim-model-bench/src/machine.rs, "The description"): its description of 59 windows, each
+//! target through the chip's path, and the bench peripherals reached by translated code through feature 4's helper,
+//! which doesn't end the block.
 
 #![expect(
     clippy::expect_used,
@@ -32,7 +32,7 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
 
 /// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;
-/// `BenchCounter.UP` and `BenchFlag.DATA` (bench-board.md).
+/// `BenchCounter.UP` and `BenchFlag.DATA` (specs/architecture/bench-board.md, "membench's bench peripherals").
 const UP: u32 = BENCH + 0x2010;
 const DATA: u32 = BENCH + 0x1010;
 
@@ -81,7 +81,8 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     );
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = BenchMachine::TARGETS);
 
 /// The bench machine's chip, its flash's first word `0x4433_2211`.
@@ -169,7 +170,7 @@ fn the_bench_peripherals_answer_the_path() {
     assert_ne!(soc, chip());
 }
 
-/// sigbench's six blocks' bases (specs/architecture/sigbench.md, "Behavior the models share"): four timers, the
+/// sigbench's six blocks' bases (specs/architecture/bench-board.md, "sigbench's bench blocks"): four timers, the
 /// converter, and the clock block.
 const SIG_BLOCKS: [u32; 6] = [
     0x4041_0000,
@@ -180,7 +181,7 @@ const SIG_BLOCKS: [u32; 6] = [
     0x4041_8000,
 ];
 
-/// The five bench blocks' bases (bench-board.md).
+/// The five bench blocks' bases (specs/architecture/bench-board.md, "membench's bench peripherals").
 const BLOCKS: [u32; 5] = [
     BENCH + 0x1000,
     BENCH + 0x2000,
@@ -191,7 +192,7 @@ const BLOCKS: [u32; 5] = [
 
 /// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults that
 /// don't count; each of the five blocks answers a write and a read at its base, and the blocks share one count, which
-/// `BenchCounter.UP` reads (route.md, "The bench machine").
+/// `BenchCounter.UP` reads (crates/sim-model-bench/src/machine.rs, "The description").
 #[test]
 fn each_dummy_window_refuses_and_the_blocks_answer_with_one_count() {
     let mut soc = chip();

@@ -209,7 +209,8 @@ fn the_code_only_chip_is_one_window_of_even_ends() {
     }
 }
 
-// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the window's ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_route_of_the_code_only_chip = CODE_ONLY);
 
 /// Sorted and apart, checked at compile time; the test chip's ends are multiples of 4; each description's ranges are
@@ -234,7 +235,8 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(CODE_ONLY[0].shape, Shape::of::<Flash<192>>());
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A layout of a context the test never runs: offsets and addresses that only have to be distinct.
@@ -524,8 +526,8 @@ fn written(effects: Effects) -> Flags {
 
 /// The emitter of each instance of `encoding`, written outside an IT block with every flag live after it, does what its
 /// effects say: the flags it reads and writes, a memory access, a write of memory, which is one, and after which the block
-/// tests whether a store changed translated code (specs/planned/memory-access/code-in-ram.md), a write of the pc, a write
-/// of ITSTATE.
+/// tests whether a store changed translated code (specs/architecture/memory.md, "Code tracking"), a write of the pc, a
+/// write of ITSTATE.
 fn check_effects(encoding: &str) {
     for (name, instance) in instances_of(encoding) {
         let (said, did) = (instance.effects(), emitted(&instance, Flags::ALL));
