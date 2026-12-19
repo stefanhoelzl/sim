@@ -25,7 +25,8 @@ design note, or a vendor document and its page), the fix, and its size:
 to the human.
 
 ## The milestone review
-You read a milestone's file and the designs it names as a whole, before its first feature's design note.
+You read a milestone's file and the designs it names as a whole, before its first feature's design note. They are
+uncommitted in the lead's worktree, which the brief names; read them there, not at a commit.
 - The goal, the "done when", the features, and the decisions agree with each other; each feature's step leads to the
   milestone's end, and the order holds (what a feature needs is built before it).
 - Each statement about the code is true at the place it names; each mechanism can be built on the code as it is.

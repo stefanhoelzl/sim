@@ -104,6 +104,8 @@ Before the design note of its first feature, one fresh reviewer reads the milest
 as a whole: the milestone review, one round, against the code, the [principles](../architecture/principles.md), and
 `FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
 design note. Why: a feature's design review sees only its own slice of the decisions that span the milestone.
+The reviewer reads the milestone's docs uncommitted, in the lead's worktree; the lead commits them once the human has
+decided the findings. Why: the commit holds the decided design, with no draft and fix-up before it.
 
 Its docs follow the code before it ends: in a last commit, the lead moves its built design out of `specs/planned/`
 ([planning](#concepts)). What spans crates goes to `specs/architecture/`, what concerns one crate to that crate's
