@@ -1,7 +1,7 @@
-//! The code tracking per target (specs/planned/memory-access/code-tracking.md, "Tests that decide done"): a fetch
-//! widens the translated range of its own target only, even with two targets in one 16 MB. The ranges are read through
-//! the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a change of code is the flush
-//! of the next run.
+//! The code tracking per target (specs/planned/memory-access/code-tracking.md at 53b89502d, "Tests that decide done"):
+//! a fetch widens the translated range of its own target only, even with two targets in one 16 MB. The ranges are read
+//! through the read-only seam `__private::marked`, a write is the core's, `__private::write`, and a change of code is
+//! the flush of the next run.
 //!
 //! The encodings follow DDI0553 rB.z, each at its instruction.
 

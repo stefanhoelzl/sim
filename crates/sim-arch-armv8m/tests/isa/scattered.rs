@@ -1,10 +1,10 @@
 //! The vectors of the classes that access memory on a chip whose data lies in small ranges
-//! (specs/planned/memory-access/fast-path.md, "Coverage", `routine-carry`): the windows, the data and the stack window
-//! one plain range of 20 KiB, which the routines serve, among four more small RAMs, so that the routines' tree over
-//! windows has window leaves and gap leaves around the data's: gaps of 16 KiB and of about 8 MiB below the data window,
-//! of just under 64 KiB and of about 16 MiB above the stack window (the code window's end lies 32 KiB below the data
-//! window, so the gap of just under 64 KiB is above). No vector accesses the small RAMs, as none accesses the RAM
-//! [`crate::Second`] maps above the stack window; the other classes access no data.
+//! (specs/architecture/access-site.md, "Invariants not enforced by types", `routine-carry`): the windows, the data and
+//! the stack window one plain range of 20 KiB, which the routines serve, among four more small RAMs, so that the
+//! routines' tree over windows has window leaves and gap leaves around the data's: gaps of 16 KiB and of about 8 MiB
+//! below the data window, of just under 64 KiB and of about 16 MiB above the stack window (the code window's end lies
+//! 32 KiB below the data window, so the gap of just under 64 KiB is above). No vector accesses the small RAMs, as none
+//! accesses the RAM [`crate::Second`] maps above the stack window; the other classes access no data.
 
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::{Flash, Ram};

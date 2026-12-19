@@ -1,7 +1,7 @@
 //! The guest instructions of a benchmark's window on the bench machine: `instructions <ELF>` runs to `BKPT #1`, then to
 //! `BKPT #2`, and prints `cycles C instructions N`, the guest cycles and the instructions between the two triggers.
-//! `tools/bench/rates.py` writes the table of `sigbench`'s rates from it (specs/architecture/sigbench.md, "The time
-//! base").
+//! `tools/bench/rates.py` writes the table of `sigbench`'s rates from it (specs/architecture/bench-board.md, "The
+//! guest's time").
 //!
 //! The window runs one instruction at a time. A run to one picosecond after the core's now executes the instruction
 //! that starts at now and no other, since every instruction costs a cycle at least and a run leaves out the first one

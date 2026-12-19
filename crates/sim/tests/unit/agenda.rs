@@ -2,7 +2,7 @@
 //! the bus at instants. A model wakes at its slot's instant, before the accesses at it; the models due at one instant
 //! are one operation, whose deliveries follow every wake-up; a reaction that sets a slot at its own instant wakes its
 //! model there. `sigbench`'s hand-worked "a switch", "a bus timer's update under `SWF`", and "a full capture FIFO"
-//! (specs/architecture/sigbench.md, "Hand-worked cases") give their table's values, a bench cycle
+//! (specs/architecture/bench-board.md, "The bench blocks' hand-worked cases") give their table's values, a bench cycle
 //! 6 250 ps.
 
 use core::num::NonZeroU64;

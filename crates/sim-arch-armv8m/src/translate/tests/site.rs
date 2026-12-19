@@ -1,9 +1,10 @@
-//! The access site (specs/planned/memory-access/fast-path.md, "The site", "The listing check"; site-layout.md): the
-//! first memory an access may take tested inline, the next ones in its cold path, then the engine's access; a read
-//! against its range's end and a write against the block's write limit, each an immediate; the memory's host address
-//! from its context word, at an 8-bit displacement where it fits, and its bytes at `[rdx + rcx]`; a store only the
-//! read-write memories; an access that may be unaligned no memory of Device memory; and with no memory, the cold path
-//! alone. The memories are the test layout's ([`super::layout`]), a RAM and a flash, or a map of the test's own.
+//! The access site (specs/architecture/access-site.md, "The site"; specs/planned/memory-access/fast-path.md at
+//! 53b89502d, "The listing check"): the first memory an access may take tested inline, the next ones in its cold path,
+//! then the engine's access; a read against its range's end and a write against the block's write limit, each an
+//! immediate; the memory's host address from its context word, at an 8-bit displacement where it fits, and its bytes at
+//! `[rdx + rcx]`; a store only the read-write memories; an access that may be unaligned no memory of Device memory; and
+//! with no memory, the cold path alone. The memories are the test layout's ([`super::layout`]), a RAM and a flash, or a
+//! map of the test's own.
 
 use dynasmrt::{DynasmApi as _, dynasm};
 use sim::memory::MapAccess;

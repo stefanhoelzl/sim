@@ -1,7 +1,7 @@
 /* irqbench-svc-unprivileged: a thread on the process stack, unprivileged, calls privileged services, then returns to
- * privileged code on the main stack by a last SVC (specs/planned/exceptions/irqbench.md, "The unprivileged kernel's
- * call"). The patterns (specs/planned/exceptions/irqbench-report.md): Zephyr 4.4.2's user mode drops privilege by a
- * write of CONTROL.nPRIV in Thread mode (arch/arm/core/userspace.S), and its system call's SVC handler copies the
+ * privileged code on the main stack by a last SVC (specs/architecture/benchmarks.md, "irqbench"). The patterns
+ * (specs/planned/exceptions/irqbench-report.md at 53b89502d): Zephyr 4.4.2's user mode drops privilege by a write of
+ * CONTROL.nPRIV in Thread mode (arch/arm/core/userspace.S), and its system call's SVC handler copies the
  * thread's stacked frame to another stack, clears the frame's xPSR bit 9, and clears CONTROL.nPRIV
  * (arch/arm/core/cortex_m/svc.S); FreeRTOS-Kernel V11.3.3's MPU port does the same in vSystemCallEnter
  * (portable/GCC/ARM_CM33/non_secure/port.c). Here the other stack is the main stack, chosen by the return's

@@ -1,6 +1,6 @@
-//! Repeated stops inside long blocks (specs/planned/exceptions/stepping-version.md): the first stop inside a block
-//! compiles its stepping version, and a later stop there compiles nothing. Every stop equals the run at block cap 1 to
-//! the same deadline; what the translator compiles and flushes is read through its counters only.
+//! Repeated stops inside long blocks (specs/architecture/exceptions.md, "The stepping version"): the first stop inside
+//! a block compiles its stepping version, and a later stop there compiles nothing. Every stop equals the run at block
+//! cap 1 to the same deadline; what the translator compiles and flushes is read through its counters only.
 
 use crate::Timed;
 use sim_arch_armv8m::Armv8m;

@@ -1,10 +1,11 @@
-//! Memory accesses of a byte, a halfword, or a word (specs/planned/memory-access/fast-path.md, "The site"): the inline
+//! Memory accesses of a byte, a halfword, or a word (specs/architecture/access-site.md, "The site"): the inline
 //! test of the chip's first memory the access may take ([`sim::BlockOut::map`]: read-write first, the larger first),
 //! the others in the cold path, then the call of the engine's access through [`sim::BlockOut::read`] and
 //! [`sim::BlockOut::write`], which takes it through the core's alignment and the chip, and leaves the block at its
 //! fault. A read compares against its memory's end and a write against the block's write limit, below the code
-//! translated from its targets, each an immediate (site-layout.md); the memory's bytes lie at the host address of its
-//! context word, which the engine writes at an entry. An access
+//! translated from its targets, each an immediate (specs/architecture/access-site.md, "The write limits and the
+//! lowering"); the memory's bytes lie at the host address of its context word, which the engine writes at an entry. An
+//! access
 //! that may be unaligned takes a memory inline only where every byte of it is Normal memory, where one host access
 //! gives what its transfers give. Before an access, the flags and ITSTATE go to their state words, so a fault leaves
 //! the state as before the instruction; the access clobbers every scratch register. A load of several words stages them

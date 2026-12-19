@@ -1,5 +1,5 @@
-//! The core of a chip type (specs/planned/memory-access/chip-type.md): its `Debug` shows the core, its chip, the
-//! translator, and the stop, whatever the chip type.
+//! The core of a chip type (specs/architecture/memory.md, "A chip as a type"): its `Debug` shows the core, its chip,
+//! the translator, and the stop, whatever the chip type.
 
 use crate::{BKPT, core};
 

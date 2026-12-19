@@ -16,23 +16,24 @@
 //! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust runs on in the block's stepping
 //! version, compiled there and chained to by a patch of the partial exit's NOP: the version leaves at the instruction
 //! boundary where the deadline falls, and a run that starts at a boundary enters it there, by a table of the boundaries
-//! (specs/planned/exceptions/stepping-version.md). A full arena flushes the cache. The code reaches memory only
-//! through the engine's access, which the core's alignment and its bus lead (specs/planned/memory-access/helper.md).
+//! (specs/architecture/exceptions.md, "The stepping version"). A full arena flushes the cache. The code reaches memory
+//! only through the engine's access, which the core's alignment and its bus lead (specs/architecture/access-site.md,
+//! "The helper's call").
 //!
 //! A run takes a [`sim::Budget`], the core's clock numbered from the run's first cycle and the cycles it may spend,
 //! counts its own cycles from 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
-//! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
+//! (specs/architecture/exceptions.md, "The run"). At its start and after each exit that may have changed the core's
 //! state, a fault or a changed state, the engine asks the architecture ([`sim::Translate::execution`]):
 //! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run. The budget ends at
 //! the architecture's own next event at the latest ([`Translate::event`]).
 //!
-//! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
-//! its chip the range of the bytes a translator fetched through it, and the key of its code. The bus answers each write
-//! of the core with what it changed of a target's bytes; a change in the target's range takes a fresh key, whether or
-//! not the bytes' values changed (specs/planned/memory-access/views.md, "Code tracking"). The cache holds the code of one
-//! key: every return to Rust compares the core's key with it and flushes the cache where they differ, a new core, a
-//! clone, a change through [`Core::bus_mut`], or a store into translated code, which leaves the block at the next
-//! instruction (specs/planned/memory-access/code-in-ram.md).
+//! The [`Core`] is the bus's one master (specs/architecture/memory.md, "The core's side"): it keeps the code tracking,
+//! per target of its chip the range of the bytes a translator fetched through it, and the key of its code. The bus
+//! answers each write of the core with what it changed of a target's bytes; a change in the target's range takes a
+//! fresh key, whether or not the bytes' values changed (specs/architecture/memory.md, "Code tracking"). The cache holds
+//! the code of one key: every return to Rust compares the core's key with it and flushes the cache where they differ, a
+//! new core, a clone, a change through [`Core::bus_mut`], or a store into translated code, which leaves the block at
+//! the next instruction (specs/architecture/access-site.md, "The patched exit").
 //!
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};
@@ -191,7 +192,7 @@ impl<I: Translate, B: ?Sized> Core<I, B> {
     }
 
     /// The architecture's value, with its state: the tests' seam, until the debug interface deletes it
-    /// (specs/planned/exceptions/run-interface.md, "Public API").
+    /// (specs/architecture/exceptions.md, "Concepts").
     #[cfg(feature = "testing")]
     #[must_use]
     pub const fn arch(&self) -> &I {
@@ -277,7 +278,7 @@ pub mod __private {
     }
 
     /// A translator as [`Translator::new`]'s whose code calls the helper for every access: the fast path off, the
-    /// oracle of the fast path's tests (specs/planned/memory-access/fast-path.md, Decision 12).
+    /// oracle of the fast path's tests (specs/architecture/access-site.md, "Decisions").
     ///
     /// # Errors
     /// As [`Translator::new`].
@@ -429,7 +430,8 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     /// [`io::ErrorKind::Unsupported`] on a host without BMI2 or SSE4.1; the error of the mapping of the arena, of the translation
     /// cache's tables, or of the code's stack.
     pub fn new() -> io::Result<Self> {
-        // invariant-not-enforced: space-is-the-core (bus.md): the engine's code calls the access of `I` and `C` alone.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): the engine's code calls the access
+        // of `I` and `C` alone.
         Self::with_arena(ARENA)
     }
 
@@ -450,8 +452,8 @@ impl<I: Translate, C: Chip> Translator<I, C> {
                 "a window of the chip lies over the core's own registers"
             );
         }
-        // invariant-not-enforced: space-is-the-core (bus.md): the engine gets the helpers of `I` and `C`, and only this
-        // translator, whose cores are `Core<I, Bus<C>>`, runs it.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): the engine gets the helpers of `I`
+        // and `C`, and only this translator, whose cores are `Core<I, Bus<C>>`, runs it.
         native::chipset::<I, C>(map)
             .and_then(|chipset| Engine::with_arena(bytes, chipset))
             .map(|engine| Self {
@@ -469,8 +471,8 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     /// budget's clock's edge of the cycles the run spent before it. A core that holds another key of its code than the
     /// cache flushes the cache first.
     pub fn run(&mut self, core: &mut Core<I, Bus<C>>, budget: Budget) -> Progress<I::Stop> {
-        // invariant-not-enforced: space-is-the-core (bus.md): the core is a `Core<I, Bus<C>>`, the core of the
-        // helpers the engine's code calls.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): the core is a `Core<I, Bus<C>>`,
+        // the core of the helpers the engine's code calls.
         self.engine.run(core, budget)
     }
 }
@@ -623,7 +625,7 @@ impl<I: Translate> Engine<I> {
     /// The key check, at every return to Rust: the cache takes the key of `core`'s code, at the first run
     /// without a flush, else after a flush where it held another; with the key it takes the core's write limits and
     /// patches the routines' immediates ([`Engine::relimit`]), a site of `write-below-code`
-    /// (specs/planned/memory-access/site-layout.md, "Invariants").
+    /// (specs/architecture/access-site.md, "Invariants not enforced by types").
     fn check(&mut self, core: &Core<I, dyn BusCode>) {
         let key = core.code.key();
         match self.code {
@@ -661,7 +663,7 @@ impl<I: Translate> Engine<I> {
     /// Writes the block at `key` into `out` in `form`, with the write limits the code holds, then folds its fetches into
     /// the core's hulls. Where a hull grew and a limit falls, it lowers it: a fresh code key, whose check flushes the
     /// cache, counted, and takes the new limits; then it writes the block again, whose fetches grow no hull
-    /// (site-layout.md, "Lowering").
+    /// (specs/architecture/access-site.md, "The write limits and the lowering").
     fn translate(
         &mut self,
         core: &mut Core<I, dyn BusCode>,
@@ -863,7 +865,7 @@ impl<I: Translate> Engine<I> {
     #[expect(
         clippy::inline_always,
         reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
-                  (specs/planned/connections/profile-report.md at 7363a2d4d)"
+                  (specs/planned/connections/profile-report.md at caefe55d3)"
     )]
     fn execute(&mut self, core: &mut Core<I, dyn BusCode>, at: At) -> ExitReason {
         let key = core.code.key();
@@ -876,15 +878,15 @@ impl<I: Translate> Engine<I> {
             let context = self.stack.context_mut();
             context.budget = start - i64::from(at.charged);
             // The run's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
-            // (specs/planned/memory-access/instant.md, "Why the cycle is right"), counted from the run's start.
+            // (specs/architecture/access-site.md, "The instant"), counted from the run's start.
             context.end = CycleCount::new(self.spend.spent() + start.unsigned_abs());
             start
         };
         let context = self.stack.context_mut();
         context.ended = false;
-        // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
-        // the architecture and the chip type of the engine's access, without its type; the state's from the same
-        // pointer, first.
+        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): the address of the core's bus, of a
+        // `Core<I, Bus<C>>` of the architecture and the chip type of the engine's access, without its type; the state's
+        // from the same pointer, first.
         (context.state, context.space) = native::pointers(core);
         let seen = (key, context.space.addr());
         if self.refreshed != Some(seen) {
@@ -915,7 +917,7 @@ impl<I: Translate> Engine<I> {
     #[expect(
         clippy::inline_always,
         reason = "measured: out of line, since the cold copy's resume calls it too, each exit to Rust pays a call \
-                  (specs/planned/connections/profile-report.md at 7363a2d4d)"
+                  (specs/planned/connections/profile-report.md at caefe55d3)"
     )]
     fn exited(
         &mut self,
@@ -1139,10 +1141,10 @@ impl At {
     }
 }
 
-/// The write limits the translator's code holds (`write-below-code`, site-layout.md): per range of the map, the
-/// memories then the small ranges, per width; whether the block's are older; and the offset of the routines in the
-/// arena, once written. Every vector holds room for every range from the start, so that taking limits allocates
-/// nothing.
+/// The write limits the translator's code holds (`write-below-code`, specs/architecture/access-site.md): per range of
+/// the map, the memories then the small ranges, per width; whether the block's are older; and the offset of the
+/// routines in the arena, once written. Every vector holds room for every range from the start, so that taking limits
+/// allocates nothing.
 #[derive(Debug)]
 struct Limits {
     held: Vec<[u32; 3]>,
@@ -1319,7 +1321,8 @@ mod tests {
         }
     }
 
-    // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+    // The route of each access around the windows' ends and the 16 MB boundaries
+    // (specs/architecture/route.md, "Guarantees").
     sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
     /// A core at the start of `code`, each instruction a cycle.

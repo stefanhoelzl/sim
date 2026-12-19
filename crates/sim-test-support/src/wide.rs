@@ -1,10 +1,10 @@
 //! The chip `Wide` of the tests of the chip's access: ten targets, whose windows reach every way the route leads an
 //! access.
 //!
-//! Each target is a view that records what it sees (specs/planned/memory-access/chip-type.md, "Coverage"). Targets 0 to
-//! 7 are alone in their 16 MB each; target 8 crosses a boundary of 16 MB, alone in the first and beside target 9 in the
-//! second, so that two windows share that 16 MB; no window holds the addresses from `0x1000_0000` on, nor the gaps beside
-//! the windows. Each window's base and size are multiples of 4, and the windows are sorted and apart.
+//! Each target is a view that records what it sees (specs/architecture/memory.md, "Coverage of generic code"). Targets
+//! 0 to 7 are alone in their 16 MB each; target 8 crosses a boundary of 16 MB, alone in the first and beside target 9
+//! in the second, so that two windows share that 16 MB; no window holds the addresses from `0x1000_0000` on, nor the
+//! gaps beside the windows. Each window's base and size are multiples of 4, and the windows are sorted and apart.
 //!
 //! A fetch reads no bytes in a range with a read callback, so code can't run on `Wide`. The chip `WideCode`
 //! ([`wide_code_chip!`](crate::wide_code_chip)) has the same windows and bytes, each target a plain RAM that records

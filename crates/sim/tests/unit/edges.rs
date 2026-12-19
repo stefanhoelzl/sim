@@ -1,6 +1,6 @@
 //! The exact clock (`sim::time`'s module doc): `edge`, `first_at_or_after`, `edges_through`, `divided`, and
 //! `renumbered` against an exact reference in `u128` rationals, whose values the worked values check
-//! (specs/planned/connections/clocks-extremes.md at 7363a2d4d), for 1 Hz, 32.768 kHz, 48 MHz, 120 MHz, 160 MHz,
+//! (specs/planned/connections/clocks-extremes.md at caefe55d3), for 1 Hz, 32.768 kHz, 48 MHz, 120 MHz, 160 MHz,
 //! 999 999 999 999 Hz, and 10^12 Hz at anchors 0 and 1; the ranges' cases; the laws that bind the functions; and the
 //! bench rule.
 //!
@@ -304,7 +304,7 @@ struct Worked {
     edge: Option<u64>,
 }
 
-/// The worked values of specs/planned/connections/clocks-extremes.md at 7363a2d4d, a row each; a row's last edge with
+/// The worked values of specs/planned/connections/clocks-extremes.md at caefe55d3, a row each; a row's last edge with
 /// an instant is marked by the reference's `last`.
 const WORKED: [Worked; 21] = [
     w(
@@ -652,7 +652,7 @@ fn clocks_of_other_edges_or_numbering_differ() {
     }
 }
 
-/// The bench rule (specs/architecture/sigbench.md, "Time and clocks"): a clock of `p / q` ticks per bench cycle of
+/// The bench rule (specs/architecture/bench-board.md, "Time and clocks"): a clock of `p / q` ticks per bench cycle of
 /// 6 250 ps, anchored at 0, has counted `floor(t_b × p / q)` ticks at the bench cycle `t_b`. `edges_through` gives that
 /// count at every bench cycle of a whole common period, `q` cycles, both ends.
 fn bench_rule((hz, p, q): (u64, u64, u64)) {

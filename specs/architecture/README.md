@@ -11,6 +11,9 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   and mutation testing
 - [benchmarks.md](benchmarks.md): the benchmark firmware and its tests, the stop protocol of the simulators,
   `./x bench` and the gate's speed check, and `./x bench-reference` with its gates
+- [bench-board.md](bench-board.md): the bench peripherals and bench blocks of the bench machine, shared by the C model
+  of the competitors and the Rust models: the windows, the two time bases, the behavior, the hand-worked cases, and
+  the connections
 - [isa-vectors.md](isa-vectors.md): the ISA vectors across crates: what the ISA gives the generator, the files
   between the steps, a run on the board, and the rows of UNPREDICTABLE words
 - [translator.md](translator.md): the translator across crates: descriptions to blocks, the code's registers, the
@@ -28,5 +31,9 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   alone on the board, the outcome, what the plan covers, and the replay
 - [route.md](route.md): the bus's route across crates: the page table per chip type, the helpers' tables of
   functions, the bus's own routes, and the tree of the pages a window edge splits
-- [sigbench.md](sigbench.md): `sigbench`'s bench blocks, shared by the C model of the competitors and the Rust models of
-  the bench machine: the time base, the behavior, the hand-worked cases, and the connections
+- [memory.md](memory.md): memory across crates: the chip as a type, the bus and its targets' views, a transfer at its
+  target, the core's side of an access, execute-never, and the code tracking
+- [access-site.md](access-site.md): the access site in generated code: the memory map, the inline test, the routines,
+  the write limits, the helper's call, the instant, and the patched exit
+- [exceptions.md](exceptions.md): exceptions and the run across crates: the budget and the progress, the stepping
+  version, the exception and return blocks, derived exceptions, and the stack limits

@@ -1,5 +1,5 @@
 // Every byte of a window past BACKED lies in a range: a window of 8 over 4 bytes and no range doesn't compile once a
-// bus reads the chip (specs/planned/memory-access/views.md, Decision 13).
+// bus reads the chip (specs/architecture/memory.md, "A chip as a type").
 use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width};
 use sim::time::Instant;
 

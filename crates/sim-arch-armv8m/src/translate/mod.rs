@@ -12,10 +12,10 @@
 //! that a later one reads: all of them before a memory access, an exit, or inside an IT block, where an instruction
 //! may leave the block. The code keeps no other flag: one that only EFLAGS hold is dropped where they change.
 //!
-//! A block's stepping version (specs/planned/exceptions/stepping-version.md) has the same instructions, every flag kept,
-//! and at each boundary, the first one's too, every flag and ITSTATE in their state words and the check of the deadline,
-//! the boundary's word the key's there. The exit of a change of code records where the flags are and ITSTATE, from which
-//! [`Translate::stopped`] completes the state.
+//! A block's stepping version (specs/architecture/exceptions.md, "The stepping version") has the same instructions,
+//! every flag kept, and at each boundary, the first one's too, every flag and ITSTATE in their state words and the
+//! check of the deadline, the boundary's word the key's there. The exit of a change of code records where the flags are
+//! and ITSTATE, from which [`Translate::stopped`] completes the state.
 //!
 //! # Invariants not enforced by types
 //! The invariants of the block code alone; those it shares with `sim` and `sim-engine` are in

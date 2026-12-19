@@ -1,8 +1,9 @@
-//! The flushes of the test firmware of code in RAM on the bench machine (specs/planned/memory-access/code-tracking.md,
-//! "Tests that decide done"): one per store that SRAM accepts into its translated range, the hull from the lowest word
-//! fetched since the last flush to the byte past the highest, whether or not the store changes the bytes. And one per
-//! lowering of SRAM's write limit (specs/planned/memory-access/site-layout.md, "Lowering"): a translation below every
-//! byte of SRAM translated before; each firmware's first block in SRAM is its lowest, so 1.
+//! The flushes of the test firmware of code in RAM on the bench machine (specs/planned/memory-access/code-tracking.md
+//! at 53b89502d, "Tests that decide done"): one per store that SRAM accepts into its translated range, the hull from
+//! the lowest word fetched since the last flush to the byte past the highest, whether or not the store changes the
+//! bytes. And one per lowering of SRAM's write limit (specs/architecture/access-site.md, "The write limits and the
+//! lowering"): a translation below every byte of SRAM translated before; each firmware's first block in SRAM is its
+//! lowest, so 1.
 //!
 //! The derivation, from `bench/firmware/code-in-ram/` and the ELFs' symbols: each RAM copy is a static `code_t` of 32
 //! bytes in `.bss`, in declaration order, contiguous, above `code_ok` and `bench_out` and far below the stack, so only

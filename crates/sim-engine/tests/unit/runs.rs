@@ -1,8 +1,7 @@
-//! The run's interface (specs/planned/exceptions/run-interface.md, "Tests that decide done"): a run takes a budget
-//! and gives the cycles it spent and the core's state after it. An instruction that changes the core's state without an
-//! exception leaves by an exit of its own and the run goes on; a sleeping core spends its budget and stays asleep; a
-//! stop ends the run at its pc with the cycles it ran. Each cycle count is worked out by hand from the test's costs
-//! (main.rs, `cost`).
+//! The run's interface (specs/architecture/exceptions.md, "The run"): a run takes a budget and gives the cycles it
+//! spent and the core's state after it. An instruction that changes the core's state without an exception leaves by an
+//! exit of its own and the run goes on; a sleeping core spends its budget and stays asleep; a stop ends the run at its
+//! pc with the cycles it ran. Each cycle count is worked out by hand from the test's costs (main.rs, `cost`).
 
 use sim::memory::Bus;
 use sim::time::CycleCount;

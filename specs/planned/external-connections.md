@@ -1,7 +1,7 @@
 # Later: external connections
 
 Status: design, not built: the connections milestone built internal connections only, as the human narrowed it
-(2026-12-13; `specs/planned/connections/concept.md` at `7363a2d4d`, "Decisions"); backlog `A-external-connections`.
+(2026-12-13; `specs/planned/connections/concept.md` at `caefe55d3`, "Decisions"); backlog `A-external-connections`.
 Internal connections: [signals](../architecture/signals.md). Hardware facts:
 [signals.md](../hardware/stm32u585/ref/signals.md).
 
@@ -66,5 +66,5 @@ Pins between chips, a board's wired nets (open drain, I2C) and their resolution,
 a board. Inside a chip, several sources reach one line only through logic ([signals](../architecture/signals.md)).
 
 ## Decisions
-The decisions behind this design are in `specs/planned/connections/concept.md` at `7363a2d4d`, "Decisions", each marked
+The decisions behind this design are in `specs/planned/connections/concept.md` at `caefe55d3`, "Decisions", each marked
 where the narrowing of 2026-12-13 moved it here.

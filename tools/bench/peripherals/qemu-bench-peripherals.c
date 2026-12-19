@@ -1,7 +1,7 @@
 /*
  * The bench peripherals of membench-registers and sigbench's bench blocks as one QEMU 11.1.2 device over the C models
- * bench_peripherals.c and sig_peripherals.c (specs/planned/memory-access/bench-peripherals-competitors.md,
- * specs/planned/connections/sigbench-competitors.md).
+ * bench_peripherals.c and sig_peripherals.c (specs/architecture/bench-board.md, "The competitors"; the bench
+ * blocks: its "`sigbench`'s bench blocks").
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *

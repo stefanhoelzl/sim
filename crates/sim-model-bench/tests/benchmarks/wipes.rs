@@ -1,7 +1,7 @@
-//! The wipes of a firmware whose code lies in RAM, bounded (specs/planned/memory-access/site-layout.md, "Tests that
-//! decide done", Decision 7): each lowering of a write limit flushes the cache once, about once per range, never inside
-//! a benchmark's window. A lowering is the first translation of code in SRAM below every byte of SRAM translated
-//! before.
+//! The wipes of a firmware whose code lies in RAM, bounded (specs/planned/memory-access/site-layout.md at 53b89502d,
+//! "Tests that decide done", "Decisions"): each lowering of a write limit flushes the cache once, about once per range,
+//! never inside a benchmark's window. A lowering is the first translation of code in SRAM below every byte of SRAM
+//! translated before.
 //!
 //! The derivation, from `bench/firmware/common/sections-ram.ld`, `membench_mix.h`, and the ELF's symbols (`nm -n`):
 //! the code of `membench-code` lies in SRAM in link order, `bench.c`'s `put_uint`, `bench_vprintf`, and

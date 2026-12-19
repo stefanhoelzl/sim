@@ -1,13 +1,12 @@
 //! The exception model's decisions in Rust: the ones that the exception, the return, and the save block leave to it by
 //! a call (`BlockOut::call_state`), [`take_exception`], [`exception_return`], and [`take_preserve_fp_exception`]
-//! (specs/planned/exceptions/synchronous-exceptions.md, "The engine"; derived-exceptions.md;
-//! specs/architecture/floating-point.md), and what is due where the engine asks `Translate::execution`
-//! (specs/architecture/interrupts.md, "Taking an asynchronous exception"): whether an exception escalates to
-//! `HardFault` or locks the core up, what a fault of an entry or a return takes, and which pending exception is due,
-//! transcribed from the pseudocode with its function names (specs/architecture/testing.md, "Decisions"). Without the
-//! Security Extension, AIRCR, and DEMCR: no exception is Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is
-//! raised. The registers of these words that are built are the crate's `scs` module's, and the interrupts' bits its
-//! `interrupts` module's.
+//! (specs/architecture/exceptions.md, "Taking an exception"; specs/architecture/floating-point.md), and what is due
+//! where the engine asks `Translate::execution` (specs/architecture/interrupts.md, "Taking an asynchronous exception"):
+//! whether an exception escalates to `HardFault` or locks the core up, what a fault of an entry or a return takes, and
+//! which pending exception is due, transcribed from the pseudocode with its function names
+//! (specs/architecture/testing.md, "Decisions"). Without the Security Extension, AIRCR, and DEMCR: no exception is
+//! Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is raised. The registers of these words that are built are
+//! the crate's `scs` module's, and the interrupts' bits its `interrupts` module's.
 //!
 //! ```text
 //!  exception block ──► take_exception: a derived fault ──► DerivedLateArrival ────────► the target, or Lockup
@@ -20,6 +19,32 @@
 //! What it decides to take it writes into the state's `exception`, the exception's number with
 //! [`TAKING`] or [`TAKING_NO_FRAME`], which the exception block
 //! takes: the target explicitly, the pending bits the record of what waits.
+//!
+//! # Invariants not enforced by types
+//! The invariants of the exception model alone; those it shares with the other crates are in
+//! specs/architecture/exceptions.md, "Invariants not enforced by types".
+//!
+//! - **`cause-raised`** ([`take_exception`]): the exception block calls it only while the state holds a
+//!   cause, an [`Exception`] other than `None` in `exception`, or a derived cause in `derived`: `Translate::key` gives
+//!   the block's key only while `exception` isn't 0, every exit that reaches the block writes its cause first (a raise,
+//!   the fetch's fault of a branch, `Translate::fault`, a return's INVPC), and the block skips the rare path where
+//!   `exception` already holds a decided exception, with [`TAKING`] or [`TAKING_NO_FRAME`]. No type carries it: the
+//!   cause is a word of the state that the generated code writes and the code the architecture emits reads; a typed
+//!   cause would need the state's layout to hold an enum the engine can't see. Exit: the rare path would find `None`,
+//!   which asks for no exception, and panic. Tests: the entry of each cause in tests/exceptions, among them
+//!   `an_undefined_instruction_from_reset_escalates_to_hard_fault_forced`,
+//!   `a_fetch_outside_every_target_takes_ibuserr`,
+//!   and `a_return_from_an_exception_that_is_not_active_takes_invpc_without_a_frame`; and
+//!   `the_exception_block_is_compiled_again_after_a_flush`.
+//! - **`slot-words`** ([`exception_return`], [`take_preserve_fp_exception`], and `Translate::execution` in the block code): the state's words that hold a kind,
+//!   `exception` and `derived` an [`Exception`] (or, in `exception`, a decided exception's number with [`TAKING`] or
+//!   [`TAKING_NO_FRAME`], or `SAVING` of the lazy save) and `execution_state` an [`ExecutionState`], hold only the values of their kind: only the
+//!   architecture writes them, its Rust code through `From` of the kind and its generated code with the constant of a
+//!   value, at the field's offset. No type carries it: the generated code reads and writes the state in place by
+//!   offsets, and a Rust enum in a field would make any other word undefined behavior, so each field is a `u32` that
+//!   its readers convert with `TryFrom`. Exit: a reader would find no value of its kind and panic. Tests:
+//!   `the_kinds_read_back_from_their_words`, and the tests of each cause, derived fault, and lockup in
+//!   tests/exceptions.
 
 use crate::fpu::FPCA;
 use crate::interrupts::FIRST;

@@ -47,6 +47,7 @@ DWT
 Debuggability
 Downcasts
 ELF
+ELFs
 EXTI
 Embench
 FAULT
@@ -204,6 +205,7 @@ STRD
 SUB
 SUBW
 SVC
+SVCall
 SVD
 SWAP
 SWCLK
@@ -277,6 +279,7 @@ callee
 callgrind
 cgroup
 checkable
+checksums
 clippy
 codegen
 combinators
@@ -297,7 +300,11 @@ doctest
 doctests
 durations
 dynarmic
+dynasm
+eax
+ecx
 edn
+edx
 embedder
 embedders
 encodings
@@ -306,14 +313,17 @@ enums
 env
 filterset
 foldhash
+frameless
 gdbstub
 getters
 glibc
 gzipped
 halfword
+halfwords
 hasher
 huffbench
 icache
+immediates
 impl
 init
 inlinable
@@ -321,6 +331,7 @@ inlined
 inlining
 instantiation
 instantiations
+interworking
 invalidations
 invariants
 latencies
@@ -350,11 +361,13 @@ nextest
 ns
 nsichneu
 oracle-unicorn
+pc
 perf
 picojpeg
 picoseconds
 picotool
 pprof
+pragma
 precompiled
 preload
 prescaler
@@ -368,6 +381,9 @@ ps
 pseudocode
 qrduino
 quantized
+rax
+rcx
+rdx
 rebase
 reconciler
 recurse
@@ -425,6 +441,7 @@ stderr
 stdout
 struct
 structs
+subtree
 supertrait
 swappable
 synchronizer

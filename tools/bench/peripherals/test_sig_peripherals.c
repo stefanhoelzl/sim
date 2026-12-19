@@ -1,4 +1,4 @@
-/* The sig C model's test (specs/architecture/sigbench.md, "Tests"): the hand-worked cases, each from reset, against
+/* The sig C model's test (specs/architecture/bench-board.md, "Tests"): the hand-worked cases, each from reset, against
  * sp_create, sp_read, and sp_write, and sp_events after the wrap and the chain. A wrong rule in the C model would pass
  * both competitors alike, since QEMU and Renode both call it.
  *

@@ -1,6 +1,5 @@
-//! The bus's answer to a write (specs/planned/memory-access/code-tracking.md, "Tests that decide done"; views.md,
-//! "Code tracking"): the id of the target whose bytes it changed, none for a target that stored nothing; and the
-//! target that holds an address, by the bus's tree.
+//! The bus's answer to a write (specs/architecture/memory.md, "A transfer at its target"): the id of the target whose
+//! bytes it changed, none for a target that stored nothing; and the target that holds an address, by the bus's tree.
 
 use sim::memory::{BusFault, Change, Chip, MAX_TARGETS, Shape, Target, TargetId, Transfer, Width};
 use sim::time::Instant;

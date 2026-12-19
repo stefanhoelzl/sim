@@ -1,7 +1,7 @@
-/* What the two test firmwares of code in RAM share (specs/planned/memory-access/code-in-ram-firmware.md): the bounds
- * of a piece of code (the .S files), its copy to RAM, the barriers before written code runs, the calls through a
- * register, the checks, and the checksum. No result depends on an absolute address: a pointer is never hashed or
- * compared by value, so every target's RAM base prints the same lines. */
+/* What the two test firmwares of code in RAM share (specs/architecture/benchmarks.md, "The test firmware of code in
+ * RAM"): the bounds of a piece of code (the .S files), its copy to RAM, the barriers before written code runs, the
+ * calls through a register, the checks, and the checksum. No result depends on an absolute address: a pointer is
+ * never hashed or compared by value, so every target's RAM base prints the same lines. */
 #ifndef CODE_IN_RAM_H
 #define CODE_IN_RAM_H
 
@@ -29,8 +29,8 @@ static inline uint32_t call3(const void *code, uint32_t a, uint32_t b, uint32_t 
     return ((fn3_t)thumb(code))(a, b, c);
 }
 
-/* What the architecture asks between a write into code and its run (specs/planned/memory-access/concept.md, "Code
- * that changes"). */
+/* What the architecture asks between a write into code and its run (specs/architecture/memory.md, "Code
+ * tracking"). */
 static inline void barriers(void) { __asm volatile("dsb sy\n\tisb sy" ::: "memory"); }
 
 /* The stores into code, one instruction each, so that each width is the one named. */

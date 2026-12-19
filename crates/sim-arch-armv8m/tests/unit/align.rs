@@ -1,4 +1,4 @@
-//! The core's alignment with the default memory map (specs/planned/memory-access/helper.md, "How it works"): an aligned
+//! The core's alignment with the default memory map (specs/architecture/memory.md, "The core's side"): an aligned
 //! access is one piece; an unaligned one under `Natural` is refused as UNALIGNED; one under `Any` is split, its pieces
 //! kept up to the first in Device memory, where it stops as UNALIGNED [DDI0553 rB.z §E2.1.419 p.2088 lines 40-47].
 //! Device memory is address bits 31:29 0b010, 0b101, 0b110, and 0b111 [DDI0553 rB.z §E2.1.101 p.1960-1961]. And the
@@ -263,7 +263,8 @@ impl Chip for Edges {
     const TARGETS: &'static [Target<Self>] = EDGES;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(
     each_access_takes_its_half_s_route = EVERYWHERE,
     each_access_takes_its_edge_s_route = EDGES,

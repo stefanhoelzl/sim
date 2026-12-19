@@ -166,7 +166,7 @@ any model's input; the core has no target and no reaction. Every test machine (`
   functions do. Exit: a breach makes the results of that wave depend on the list's order. Tests:
   `the_list_s_order_changes_no_result_of_a_fan_out`, `the_list_s_order_changes_no_result_of_k6_s_loop`, and the
   order-free rules of `sim-model-bench`'s `sig` models, each with the list swapped.
-- **`region-is-the-layout`** ([views](../planned/memory-access/views.md)), one site more: a delivery makes the
+- **`region-is-the-layout`** ([memory](memory.md#invariants-not-enforced-by-types)), one site more: a delivery makes the
   consumer's view from the bus's region as a leaf does; where the region ends before the layout, a bug of sim, an
   access answers a bus fault, and `Bus::new`, `Bus::drive`, and `Bus::wake` deliver nothing. Tests:
   `over_a_region_shorter_than_the_layout_nothing_is_delivered`.

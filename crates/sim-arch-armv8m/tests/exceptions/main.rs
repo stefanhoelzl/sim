@@ -1,11 +1,11 @@
-//! The author's tests of synchronous exceptions (specs/planned/exceptions/synchronous-exceptions.md, "Tests that decide
-//! done"): each exception kind's entry, escalation and lockup, the return and its INVPC, the `EXC_RETURN` values taken as
-//! addresses, SPREALIGN, a vector with bit 0 clear, a raise in an IT block, DEBUGEVT, the cost classes, and the engine's
-//! side: the exception block after a flush, raises and returns with no exit to Rust, and a steady state that allocates
-//! nothing. Every expected value is worked out by hand from the pseudocode of DDI0553 rB.z, the rule cited at its test,
-//! never taken from a run of the code. Each core starts from `TakeReset` [DDI0553 rB.z §E2.1.402 p.2080-2081]: every
-//! fault enable and priority 0, so every fault escalates to `HardFault`. The instruction encodings are T32's
-//! [DDI0553 rB.z §C2.4].
+//! The author's tests of synchronous exceptions (specs/planned/exceptions/synchronous-exceptions.md at 53b89502d,
+//! "Tests that decide done"): each exception kind's entry, escalation and lockup, the return and its INVPC, the
+//! `EXC_RETURN` values taken as addresses, SPREALIGN, a vector with bit 0 clear, a raise in an IT block, DEBUGEVT, the
+//! cost classes, and the engine's side: the exception block after a flush, raises and returns with no exit to Rust, and
+//! a steady state that allocates nothing. Every expected value is worked out by hand from the pseudocode of DDI0553
+//! rB.z, the rule cited at its test, never taken from a run of the code. Each core starts from `TakeReset` [DDI0553
+//! rB.z §E2.1.402 p.2080-2081]: every fault enable and priority 0, so every fault escalates to `HardFault`. The
+//! instruction encodings are T32's [DDI0553 rB.z §C2.4].
 
 #![expect(
     clippy::expect_used,
@@ -772,8 +772,9 @@ fn an_invpc_that_must_escalate_from_faultmask_locks_up_with_the_frame_consumed()
 }
 
 /// A deadline inside the exception block or the return block: the block's check doesn't fit, and the run goes on in its
-/// stepping version, whose one boundary is its start, so the block runs whole (stepping-version.md). MOVS 1 and SVC 3
-/// leave 1 of a budget of 5 for the entry's 12; the handler's BX 3 leaves 3 of the next budget of 6 for the return's 10.
+/// stepping version, whose one boundary is its start, so the block runs whole (specs/architecture/exceptions.md, "The
+/// stepping version"). MOVS 1 and SVC 3 leave 1 of a budget of 5 for the entry's 12; the handler's BX 3 leaves 3 of the
+/// next budget of 6 for the return's 10.
 #[test]
 fn a_deadline_inside_the_entry_or_the_return_runs_the_block_whole() {
     let mut m = machine(&[0x2001, SVC, BKPT], &[(SV_CALL, &[BX_LR])]);

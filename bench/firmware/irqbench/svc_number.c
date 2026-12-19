@@ -1,10 +1,10 @@
 /* irqbench-svc-number: a service number in the instruction, the pattern of FreeRTOS's Armv8-M port
  * (FreeRTOS-Kernel V11.3.3, portable/GCC/ARM_CM33/non_secure: portasm.c's SVC_Handler and port.c's
  * vPortSVCHandler_C) and of Zephyr's Cortex-M SVC handler (Zephyr 4.4.2, arch/arm/core/cortex_m/svc.S;
- * specs/planned/exceptions/irqbench-report.md). The handler finds the stacked frame by EXC_RETURN's bit 2 and passes it
- * to a C function, which reads the stacked pc, loads the low byte of the SVC halfword before it, and dispatches by a
- * switch on that number; each service reads its arguments from the stacked r0 and r1 and writes its result into the
- * stacked r0.
+ * specs/planned/exceptions/irqbench-report.md at 53b89502d). The handler finds the stacked frame by EXC_RETURN's bit 2
+ * and passes it to a C function, which reads the stacked pc, loads the low byte of the SVC halfword before it, and
+ * dispatches by a switch on that number; each service reads its arguments from the stacked r0 and r1 and writes its
+ * result into the stacked r0.
  *
  * A call makes eight such calls (SEQUENCE), the result of one the first argument of the next. Verify makes the same
  * calls directly and compares the result with the last call's; a number without a service counts as a failure. */

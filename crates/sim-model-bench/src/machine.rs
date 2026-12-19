@@ -1,11 +1,55 @@
 //! The bench machine: the CPU-only machine plus the bench peripherals, among the peripheral windows of a real chip.
+//! Every benchmark runs on it, in the benchmark tests, in `./x bench`, and in `./x bench-reference`
+//! (specs/architecture/benchmarks.md, "The benchmark firmware").
 //!
-//! Each of the five bench blocks is a target of its own, at its address, among dummy windows laid out as the
-//! STM32U585's nonsecure peripherals in the 16 MB at `0x4000_0000` (APB1, APB2, and AHB1; RM0456 Rev 7 §2.3.2 Table 6,
-//! the SVD's windows), so that an access to a block finds its route through a crowded 16 MB, as on a real chip
-//! (specs/planned/memory-access/route.md, "The bench machine"). A dummy answers every access with a bus fault.
-//! sigbench's six blocks follow membench's five, at `0x4041_0000`, with their models and the 21 connections between
-//! them (specs/architecture/sigbench.md).
+//! # The description
+//! 59 windows, sorted by base: the CPU-only machine's flash and SRAM, whose models and bytes it reuses; 46 dummy
+//! windows laid out as the STM32U585's nonsecure peripherals in the 16 MB at `0x4000_0000` (APB1, APB2, and AHB1;
+//! RM0456 Rev 7 §2.3.2 Table 6, the SVD's windows); membench's five bench blocks from `0x4040_0000`
+//! (specs/architecture/bench-board.md, "`membench`'s bench peripherals"); and sigbench's six from `0x4041_0000`, with
+//! their models and the 21 connections between them (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
+//! A dummy is an [`Absent`] window of its size, which answers every access with a bus fault; an address in no window
+//! is the route's bus fault.
+//!
+//! The dummies make an access to a bench block find its route through a crowded 16 MB, as on a real chip, so the route
+//! costs every benchmark what it would cost firmware; the CPU-only machine's two windows hid that cost. The CPU-only
+//! machine stays the chip of the unit tests of the core and of the loader (specs/architecture/benchmarks.md,
+//! "Decisions").
+//!
+//! The state is the chip's: `BenchMachine`'s equality holds the peripherals and their count, so a run split into
+//! slices compares them with the whole run (specs/architecture/benchmarks.md, "The checks"). The core runs on the bench
+//! machine's 160 MHz clock input in every kernel; no connection reaches it.
+//!
+//! # A target per block
+//! Each of membench's five blocks is a target of its own, [`BlockTarget`], at its offset from the base. All five
+//! reach the one `BenchPeripherals` and its count; each target's functions, [`read_block`] and [`write_block`], name
+//! their block as a constant, so no access decodes its block from the offset. A target that took the window's offset
+//! and decoded the block kept that decode on every access's path, and pushes on the word writes
+//! (specs/planned/memory-access/route.md at `53b89502d`, "The bench machine").
+//!
+//! Each of sigbench's blocks is a model with a 4 KB target at its offset from `SIG_PERIPHERALS`, since a connection
+//! names its producer and consumer by target base and a slot belongs to one model. `Chip::MODELS` holds the four
+//! timers and the converter; `CLK` acts only in callbacks and reactions and has no slot. The offsets with no block hold
+//! no target, so the route answers a bus fault there, as `SP_UNMAPPED`.
+//!
+//! # Performance
+//! Each access of the targets runs a block's read and write inline (`#[inline(always)]` on [`read_block`],
+//! [`write_block`], `BlockView`'s callbacks, and `BenchCounter`'s read), each attribute's reason stating its
+//! measurement; the constant block avoids the decode on the path.
+//!
+//! # Tests
+//! - **The bench machine:** `tests/unit/main.rs` reaches the blocks through the chip's path (a word counts, a halfword
+//!   and a gap fault without counting) and checks that each of the 46 dummy windows refuses both ways while the five
+//!   blocks share one count; `test_routes!` checks every window's route.
+//! - **The path:** translated code reaches a block through the access helper, which returns to the code: an access to
+//!   a bench peripheral ends no block. `tests/unit/path.rs` shows it: a loop of `BenchCounter.UP` reads gives
+//!   consecutive counts and enters its block as often as the same loop over an SRAM word.
+//!
+//! # Decisions
+//! - A target per block, its block a constant, among the U585's dummy windows. Why: an access then takes a real chip's
+//!   route, and no access decodes its block.
+//! - The models live in `sim-model-bench` and use only `sim`'s API. Why: a model inside the core's crate could reach
+//!   the core; the crate shows the layer rule in code before the STM32U585's peripherals.
 
 use sim::memory::{Access, BusFault, Chip, Connect, Connection, Model, Shape, Target, View};
 use sim::signal::{Change, Input, Level, Output, Pulses};
@@ -498,7 +542,7 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Gate<N> {
     const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.sig.tim[N].gate;
 }
 
-/// The 21 connections, in the order of their producers' bases (specs/architecture/sigbench.md, "The connections").
+/// The 21 connections, in the order of their producers' bases (specs/architecture/bench-board.md, "The connections").
 const CONNECTIONS: [Connection<BenchMachine>; 21] = [
     Connection::of::<Trigger<0>>(),
     Connection::of::<AdcTrigger>(),
@@ -537,7 +581,7 @@ const MODELS: [Model<BenchMachine>; 5] = [
 
 /// A test chip of the bench machine's state, targets, and models, its connections each producer's in the reverse
 /// order: the two order-free rules' tests run their cases on it and on the bench machine
-/// (specs/architecture/sigbench.md, "Two changes in one wave").
+/// (specs/architecture/bench-board.md, "Two changes in one wave").
 #[cfg(test)]
 pub(crate) struct Swapped;
 

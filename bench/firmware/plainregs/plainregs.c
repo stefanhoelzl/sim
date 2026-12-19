@@ -1,9 +1,9 @@
-/* plainregs (specs/planned/memory-access/fast-path.md, Decision 17): word accesses to the registers of the u585p map's
- * 101 peripherals (sim-model-bench tests/benchmarks/u585p.rs: registers 1-2, 4-5, 7-8 of each plain bytes of its view,
- * 0, 3, 6, 9-11 callbacks), one peripheral after the other in address order, ROUNDS rounds in the window after one
- * round outside it, and one line `sum %u` over the loads. WRITES: six stores per peripheral, else six loads. CALLBACK:
- * the callback registers, else the plain ones. RAM: the same code on 101 blocks of 12 words in SRAM in place of the
- * peripherals, the loop's baseline in the measurement, not a test firmware. The bases are a table in SRAM, so the
+/* plainregs (specs/architecture/benchmarks.md, "The test firmware of the u585p map"): word accesses to the registers of
+ * the u585p map's 101 peripherals (sim-model-bench tests/benchmarks/u585p.rs: registers 1-2, 4-5, 7-8 of each plain
+ * bytes of its view, 0, 3, 6, 9-11 callbacks), one peripheral after another in address order, ROUNDS rounds in the
+ * window after one round outside it, and one line `sum %u` over the loads. WRITES: six stores per peripheral, else six
+ * loads. CALLBACK: the callback registers, else the plain ones. RAM: the same code on 101 blocks of 12 words in SRAM in
+ * place of the peripherals, the loop's measured baseline, not a test firmware. The bases are a table in SRAM, so the
  * loop's own loads are a memory's. The test firmware: plainregs-reads, -writes, -callback-reads, -callback-writes. */
 #include <stdint.h>
 

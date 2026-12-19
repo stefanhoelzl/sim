@@ -169,6 +169,24 @@ fit the outcome records.
 - **FPCA after the run** is the inverse of `EXC_RETURN.FType`, also behind an exception, so an outcome of one names
   the FP registers too.
 
+### The stack limits
+An input's state holds MSPLIM and PSPLIM, and an outcome names a change of them (`msplim=`, `psplim=`), so the
+vectors show where the board checks a write of SP against its stack's limit. Every encoding whose words write a stack
+pointer has the limit column, rows of the limit's levels with each level of the Stack Pointer Select (SPSEL) bit
+([the limit column](../../tests/vectors/README.md#the-limit-column)).
+- **Which words** follow from the facts alone (`sim_vectors::plan::limits`): a write of SP (`sp_write`) or an access
+  whose base is SP with writeback, as `Facts::with_stack` derives SPSEL, and MSR to the Main Stack Pointer (MSP) or
+  PSP by its `SYSm`. No hint names them.
+- **The value written** is the plan's: from the row's fields, its values, and its memory, without the translator.
+  `plan::limits::tests` runs each row of each form on the translator and compares its SP with the plan's, as an
+  experiment compares the reads.
+- **On the board**, a case with a limit other than 0 takes the debugger's halting step
+  ([a run on the board](#a-run-on-the-board)).
+- **In the ISA tests**, the harness sets both limits through the `testing` seam and compares them after the run. The
+  board's answers, which form checks against which value, are in
+  [registers-and-modes.md](../hardware/cortex-m33/ref/registers-and-modes.md), section 7, and the simulator's check in
+  [exceptions](exceptions.md#the-stack-limits).
+
 ### The rows of UNPREDICTABLE words
 The rows after the plan of an encoding ([the list](../../tests/vectors/README.md#isa-vectors)) test the
 simulator's UNPREDICTABLE table, `sim_model_cortex_m::unpredictable`, and its decoder against the board.
@@ -219,6 +237,12 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
   cost, has no constructor without costs. Its exit: a constructor of the verdict's value of the architecture from its
   configuration alone. The tests that check it from outside: every test that builds a plan, among them
   `a_word_stands_where_the_verdict_isnt_unpredictable`, and every `./x vectors inputs`.
+- **`standing-modimm-expands`**: the modified immediate of a word the plan takes for the limit column expands
+  (`T32ExpandImm`; `ModImm::expand` in `crates/sim-vectors/src/plan/limits.rs`), since the decoder rejects one that
+  doesn't as UNPREDICTABLE and no such word stands [DDI0553 rB.z §E2.1.399 p.2078]. No type carries it: the plan
+  reads a field's raw bits by kind (`Fields`), not the decoded instruction. Its exit: the plan would panic computing a
+  row's value written; a typed read of the decoded modified immediate would carry it. The tests that check it from
+  outside: `plan::limits::tests`, which compare each limit row's value written with the translator's.
 
 ## Decisions
 - The architecture's crate holds no test knowledge: the test values of its field types are `sim-vectors`'s. Why: the
@@ -252,3 +276,9 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
 - Each run runs once; `--verify` runs it twice on demand. Why: half the time, and `--verify` checks the routing and
   the determinism at once.
 - A result carries its input's hash. Why: `record` runs only what changed, and a changed default changes every hash.
+- An input line names only what differs from a default state, as `key=value` fields. Why: a part of the state joins,
+  as the stack limits did, without changing every line.
+- The input hash is over the filled state, not the line's text. Why: a line written another way keeps its hash, and a
+  changed default changes every hash.
+- The words of the limit column follow from the facts, and the plan computes the value each writes. Why: the inputs
+  stay a function of the decode tables, and a test against the translator checks the computation.

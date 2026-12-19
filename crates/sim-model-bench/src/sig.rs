@@ -1,13 +1,69 @@
-//! sigbench's bench blocks (specs/architecture/sigbench.md): four timers, a converter, and a clock block, each a model
-//! with a 4 KB target at its offset from [`SIG_PERIPHERALS`], tied by the chip's connections. Their rules are
-//! specs/architecture/sigbench.md's "Behavior the models share", the C model's (`tools/bench/peripherals/
-//! sig_peripherals.c`); each lives at the function that keeps it.
+//! sigbench's bench blocks (specs/architecture/bench-board.md, "`sigbench`'s bench blocks"): four timers, a converter,
+//! and a clock block, each a model with a 4 KB target at its offset from [`SIG_PERIPHERALS`], tied by the chip's
+//! connections. Their rules are that section's, the C model's (`tools/bench/peripherals/sig_peripherals.c`); each lives
+//! at the function that keeps it.
 //!
-//! Every instant a model keeps is a [`BenchCycle`], a cycle of the 160 MHz bench clock: an access of the 160 MHz core
-//! is one, and a model event at a source's edge takes effect at the bench clock's first edge at or after it, so every
-//! slot a model sets is a bench edge (`on-the-bench-grid`). Each block is a view of no bytes with one callback range
-//! over its 4 KB, both ways: the model's fields are the one source of truth, and a read computes its value at its
-//! instant.
+//! # The models
+//! - **The bench grid.** Every instant a model keeps is a [`BenchCycle`], the bench cycles since reset, whose instant
+//!   is its count × 6 250 ps; a model sets a slot only from one, so every instant a model wakes at is a bench edge
+//!   (`on-the-bench-grid`, carried by the type). An access of the 160 MHz core is a bench edge, and
+//!   [`BenchCycle::of`] takes its instant exactly. A model event at a source's edge takes effect at the bench clock's
+//!   first edge at or after it. A count of a clock at a bench edge is the C model's count: `sim::time`'s
+//!   `edges_through` equals floor(t × p / q) at every bench instant, which `sim`'s exact-clock test checks.
+//! - **The fixed clocks**, the bench clock, 32.768 kHz, 48 MHz, and 120 MHz, are `const` `Clock`s anchored at 0 in
+//!   `sig` ([`BENCH`], [`KHZ32`], [`MHZ48`], [`MHZ120`]), never signals.
+//! - **A timer** keeps one `Edges` of its source from its start, so `CNT` at `t` is the count less the period's base
+//!   over `PSC`+1. Its next event, the match at `CCR` or the update at `ARR`+1, is the bench edge of its tick, in its
+//!   slot; the wake-up fires the events due and sets the next. A switch of the bus clock reaches a timer on it as a
+//!   `Change<Clock>` (`Timer::on_bus`). `CMPOK` is the one event with no wake-up: only `SR`'s read sees it, so the
+//!   timer keeps up to four instants, each the source's third edge after a compare write, computed at the write with
+//!   the clock then (`FAILED_APPROACHES.md`, "A lazy value converted at read time with the current clock"), and
+//!   settles them at that read.
+//! - **The converter** wakes at each conversion's end, 3 721 bench edges after its start, pushes the code, and starts
+//!   the next one back to back; its input's time τ counts from `TIM0`'s start, the change of its `origin` input (mode
+//!   1), or the `EN` write.
+//! - **The clock block** holds the bus clock as an `Output<Clock>`: the 48 MHz or 120 MHz source `divided` by `DIV`+1
+//!   at phase 0, so its edges are every (`DIV`+1)-th source edge from reset. Its switch is its reaction to `TIM3`'s
+//!   update.
+//! - **The events:** the models count each kind as `sp_events` counts them ([`SigEvents`]).
+//!
+//! # The registers
+//! Every register is a callback, both ways: each `sig` target's view backs no bytes and has one callback range over
+//! its 4 KB. The model's fields are the one source of truth: a read computes its value from them at its instant, and
+//! the reset values are the fields' initial values. No wake-up or reaction stores a byte, so none answers a recorded
+//! change for the core to test, and `Bus::<BenchMachine>::READS_CHANGE` stays false. While `ENR`'s bit of a timer is
+//! clear, its `gate` input is low, and its callbacks answer 0 and act on nothing. A byte or a halfword access is a bus
+//! fault, as `membench`'s blocks answer and as QEMU's device takes only words.
+//!
+//! # Tests
+//! - **The hand-worked cases:** each a unit test in `sig/tests.rs` through a `Bus<BenchMachine>` that wakes to each
+//!   row's instant before its access, as `Core::wake` does. "time backwards" has no bus form, since sim's time never
+//!   runs back; "the removed blocks" is the route's bus fault.
+//! - **The order-free rules:** each case on `BenchMachine` and on a test chip of the same state, targets, and models
+//!   with the connections in the reverse order (`Swapped`), every read equal.
+//! - **The narrow accesses:** a byte and a halfword read and write at each block, each a bus fault.
+//! - **No allocation:** a small Thumb program on a `CortexM<BenchMachine>` that does each kernel's work in a loop, run
+//!   once to warm, then counted at 0. The benchmark binary can't count: it doesn't link the counting allocator.
+//!
+//! # Invariants not enforced by types
+//! - **`reactions-are-local`** (specs/architecture/signals.md, "Invariants not enforced by types"), at the two
+//!   consumers that take two changes in one wave (specs/architecture/bench-board.md, "Two changes in one wave").
+//!   Exit: a breach makes a wave's result depend on the list's order. Tests: each rule's case on `Swapped`.
+//! - **`wake-not-before-now`** (specs/architecture/agenda.md, "Invariants not enforced by types"): a callback's start,
+//!   compare, or conversion sets its slot after the callback's instant, since each falls a bench edge or more after
+//!   it; a trigger's reaction sets its slot at its instant. Exit: sim's debug assertion in the leaf after each
+//!   callback.
+//!
+//! The type [`BenchCycle`] carries `on-the-bench-grid`, and an access's instant comes in order by `changes-in-order`
+//! (specs/architecture/signals.md, "Invariants not enforced by types"); the models add no debug assertion of their
+//! own.
+//!
+//! # Decisions
+//! - Every register a callback, the fields the one source of truth, in place of mirror bytes. Why: mirror bytes turned
+//!   `READS_CHANGE` on for the shared machine, changing `membench`'s generated code, wrote each fact twice, and left
+//!   the reset bytes out of the view.
+//! - The fixed clocks as `const`s of `sig`, not signals. Why: they never change, and 12 connections more would carry
+//!   nothing.
 
 mod clock_block;
 mod converter;
@@ -102,7 +158,7 @@ pub(crate) struct SigPeripherals {
     pub(crate) clk: ClockBlock,
 }
 
-/// The events sigbench's bench models counted since reset (specs/architecture/sigbench.md, "Events").
+/// The events sigbench's bench models counted since reset (specs/architecture/bench-board.md, "Events").
 ///
 /// Each kind as the C model's `sp_events` counts it: each timer's updates (not a forced one), its matches, and its
 /// captures, the converter's codes into its ring, and the clock block's switches.

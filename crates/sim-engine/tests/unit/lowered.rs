@@ -1,8 +1,8 @@
-//! The lowered write limit (specs/planned/memory-access/site-layout.md, "Lowering", `write-below-code`, Decisions 5 and
-//! 6): every write limit is an immediate of the code written; a translation below a writable plain range's limit lowers
-//! it with a fresh code key, so that the key check flushes, counted; the lowered limit stays across later changes of
-//! code; a second translator of the same core takes the core's limits at its key check. A read stops only at its
-//! range's end.
+//! The lowered write limit (specs/architecture/access-site.md, "The write limits and the lowering", `write-below-code`,
+//! "Decisions"): every write limit is an immediate of the code written; a translation below a writable plain range's
+//! limit lowers it with a fresh code key, so that the key check flushes, counted; the lowered limit stays across later
+//! changes of code; a second translator of the same core takes the core's limits at its key check. A read stops only
+//! at its range's end.
 //!
 //! The chips: [`One`] of a model `M` at [`BASE`], a RAM of 64 KiB (a memory) or of 4 KiB (a small range); and
 //! [`Lying`], whose target's functions answer a constant, so that a value read tells a served read. The encodings

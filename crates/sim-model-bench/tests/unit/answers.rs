@@ -1,5 +1,5 @@
-//! The bench machine's answers to a write (specs/planned/memory-access/code-tracking.md, "Tests that decide done"): a
-//! bench block accepts every word write it takes, as a register that changes with it.
+//! The bench machine's answers to a write (specs/planned/memory-access/code-tracking.md at 53b89502d, "Tests that
+//! decide done"): a bench block accepts every word write it takes, as a register that changes with it.
 
 use sim::memory::{Access, Bus, Chip, Transfer, View, Width};
 use sim_model_bench::BenchMachine;

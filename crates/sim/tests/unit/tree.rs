@@ -1,7 +1,7 @@
-//! The bus's route on chips of 1 to 9 windows and of 512 (specs/planned/memory-access/route.md, "Tests that decide
-//! done"): each window read, written, and fetched at its base, the byte below it, its last byte, and a gap after it,
-//! as a linear scan of the description finds the window (`sim_test_support::routes`), and the fetch of a chip without
-//! a window. Each target records its index, so that a wrong target shows; the even ones are executable.
+//! The bus's route on chips of 1 to 9 windows and of 512 (specs/planned/memory-access/route.md at 53b89502d, "Tests
+//! that decide done"): each window read, written, and fetched at its base, the byte below it, its last byte, and a gap
+//! after it, as a linear scan of the description finds the window (`sim_test_support::routes`), and the fetch of a chip
+//! without a window. Each target records its index, so that a wrong target shows; the even ones are executable.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Change, Chip, MemoryView, Shape, Target, View, Width,

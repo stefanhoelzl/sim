@@ -1,7 +1,7 @@
 /* R1 `poll` (membench-registers): facts A, the flag poll, the body of its two kernel ELFs: registers_poll_short.c
  * and registers_poll_long.c each define POLL_KERNEL(entry), the kernel's entry point names, and DELAY_CYCLES, then
  * include this file. `poll-short` is R1 in the mix; `poll-long` waits about one UART byte at hardware speed and stays
- * out of it (bench-peripherals-competitors.md, Decisions).
+ * out of it (specs/architecture/benchmarks.md, "Decisions").
  *
  * The table's items and their code:
  * - start, then poll a status bit until set, then a data write: `timed_poll` writes `BenchFlag.START`, reads

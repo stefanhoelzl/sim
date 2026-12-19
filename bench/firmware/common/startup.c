@@ -5,9 +5,9 @@
  * without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its own
  * (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall, PendSV, and SysTick point at
  * SVC_Handler, PendSV_Handler, and SysTick_Handler: that handler too, a failure, unless the firmware defines its own
- * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/architecture/benchmarks.md; fpbench's switch
- * kernel). With BENCH_FPU defined, which tools/bench/build.py does for fpbench's ELFs on every target but Unicorn, the
- * start-up turns the FPU on first; no other ELF has a byte of it. */
+ * (irqbench's kernels, specs/architecture/benchmarks.md, "irqbench"; fpbench's switch kernel). With BENCH_FPU defined,
+ * which tools/bench/build.py does for fpbench's ELFs on every target but Unicorn, the start-up turns the FPU on first;
+ * no other ELF has a byte of it. */
 #include <stdint.h>
 
 #include "bench.h"

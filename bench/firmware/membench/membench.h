@@ -1,7 +1,7 @@
 /* The kernels of membench-system (S1 to S8), membench-arrays (A1 to A7), and membench-registers (R1 to R6), from the
  * report's kernel tables
- * (specs/planned/memory-access/study/report.md, "Kernels and proportions"); A3 is two kernels, `fft` and `strided`, as
- * the human decided. Each kernel has three entry points:
+ * (specs/planned/memory-access/study/report.md at 53b89502d, "Kernels and proportions"); A3 is two kernels, `fft`
+ * and `strided`, as the human decided. Each kernel has three entry points:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs one repetition on the same input and returns that call's checksum; a call's result does not
  *                     depend on how many calls ran before it;

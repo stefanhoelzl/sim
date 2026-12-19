@@ -1,5 +1,5 @@
-//! The limit column of an encoding whose words write a stack pointer (specs/planned/exceptions/stack-limit-vectors.md):
-//! its levels, each with each of SPSEL's levels, in rows of their own, and the new SP each row's word writes.
+//! The limit column of an encoding whose words write a stack pointer (specs/architecture/isa-vectors.md, "The stack
+//! limits"): its levels, each with each of SPSEL's levels, in rows of their own, and the new SP each row's word writes.
 //!
 //! The levels, of the stack the word writes (`LookUpSPLim` [DDI0553 rB.z §E2.1.278 p.2036], by SPSEL, or MSR's
 //! register), multiples of 8 [§D1.2.177 p.1757], against SP before (`old`) and the value written (`new`), compared raw as

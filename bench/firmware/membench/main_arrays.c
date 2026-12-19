@@ -1,8 +1,8 @@
-/* membench-arrays, version 1 (specs/planned/memory-access/membench-data.md, "The mixes"): A1 to A7, A3 as `fft` and
- * `strided`, in a fixed sequence, each with its repeat count (membench_mix.h). The counts are frozen: count = the
- * report's proportion x 5 M accesses / the kernel's accesses per call, measured on QEMU, rounded; one sequence is about
- * 5.0 M accesses (specs/planned/memory-access/membench-data-report.md). A change of a count or of a kernel makes
- * version 2. */
+/* membench-arrays, version 1 (specs/architecture/benchmarks.md, "membench"): A1 to A7, A3 as `fft` and `strided`, in
+ * a fixed sequence, each with its repeat count (membench_mix.h). The counts are frozen: count = the report's
+ * proportion x 5 M accesses / the kernel's accesses per call, measured on QEMU, rounded; one sequence is about 5.0 M
+ * accesses (specs/planned/memory-access/membench-data-report.md at 53b89502d). A change of a count or of a kernel
+ * makes version 2. */
 #include "membench_mix.h"
 
 #define SEQUENCE(X)                                                                                                    \

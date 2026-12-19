@@ -1,5 +1,5 @@
-//! The two blocks the architecture emits beside its instructions' (specs/planned/exceptions/synchronous-exceptions.md,
-//! "Armv8-M's blocks"; derived-exceptions.md): the exception block at a key of its own, which takes the exception the
+//! The two blocks the architecture emits beside its instructions' (specs/architecture/exceptions.md, "Taking an
+//! exception"): the exception block at a key of its own, which takes the exception the
 //! state holds, and the return block at each `EXC_RETURN` address, which returns from one. The engine compiles each as
 //! any block, at its first use after a flush; a raise reaches the exception block by its chained exit, a return the
 //! return block through the indirect table; an exception decided where the engine asks what the core does

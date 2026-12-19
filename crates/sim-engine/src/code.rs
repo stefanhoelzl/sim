@@ -1,4 +1,4 @@
-//! The core's code tracking (specs/planned/memory-access/code-tracking.md, "How it works"; views.md, "Code tracking"):
+//! The core's code tracking (specs/architecture/memory.md, "Code tracking"):
 //! per target of the chip's description, the range of the bytes the translator read code from, and the key of the code;
 //! the core's write of one transfer, which the bus answers with the [`Change`] of a target whose bytes it
 //! changed, and the fetch the translator reads code through.
@@ -11,8 +11,8 @@
 //! ```
 //!
 //! Per target, the hull of every range translated since the core's creation is the source of the write limits
-//! (specs/planned/memory-access/site-layout.md, "Lowering"): a change of code empties the ranges and keeps the hulls, so
-//! a lowered limit stays.
+//! (specs/architecture/access-site.md, "The write limits and the lowering"): a change of code empties the ranges and
+//! keeps the hulls, so a lowered limit stays.
 //!
 //! A write that changes no byte changes no code; one that stores into a range discards the code, whether or not the
 //! bytes' values changed: the core needs no content before the write. A read callback that stores is answered the same
@@ -100,8 +100,8 @@ pub(crate) struct Code {
     /// offset.
     ranges: [Range; MAX_TARGETS],
     /// Per target, by its id: the hull of every range translated from it since the core's creation, which a change of
-    /// code keeps: the source of the write limits (site-layout.md, Decision 6). Boxed, since only a translation reads
-    /// it, so that a core stays small.
+    /// code keeps: the source of the write limits (specs/architecture/access-site.md, "Decisions"). Boxed, since only a
+    /// translation reads it, so that a core stays small.
     hulls: Box<[Range; MAX_TARGETS]>,
     /// The ids of the targets whose range isn't empty, in the order of their first fetch, the first `count`: inline, so
     /// that a warm run allocates nothing, and each below [`MAX_TARGETS`], so a `u16`, so that a core stays small.
@@ -192,13 +192,14 @@ impl Code {
     }
 
     /// A lowered write limit: a fresh key, so that every translator of the core flushes once at its key check, the
-    /// ranges and the hulls kept, as at a flush of a full arena (site-layout.md, "Lowering").
+    /// ranges and the hulls kept, as at a flush of a full arena (specs/architecture/access-site.md, "The write limits
+    /// and the lowering").
     pub(crate) fn lowered(&mut self) {
         self.key = CodeKey::fresh();
     }
 
     /// The bytes from `base` on that lie below the hull of the target `id`: all where the hull is empty or ends at or
-    /// below `base`, none where it holds `base` (`write-below-code`, site-layout.md).
+    /// below `base`, none where it holds `base` (`write-below-code`, specs/architecture/access-site.md).
     pub(crate) fn below(&self, id: TargetId, base: u32) -> u32 {
         let Range { lo, len } = self.hulls[usize::from(id)];
         if len == 0 || u64::from(lo) + u64::from(len) <= u64::from(base) {
@@ -214,7 +215,7 @@ impl Code {
     }
 
     /// A change of the code: a fresh key, and every range emptied, since no translation is kept; the hulls kept, so
-    /// that a lowered write limit stays (site-layout.md, Decision 6).
+    /// that a lowered write limit stays (specs/architecture/access-site.md, "Decisions").
     pub(crate) fn changed(&mut self) {
         self.key = CodeKey::fresh();
         self.ranges = [Range::default(); MAX_TARGETS];

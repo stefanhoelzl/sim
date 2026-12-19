@@ -1,5 +1,5 @@
 // No other crate makes the architecture's state by a literal: its fields are its crate's, but behind the `testing`
-// seam, which no build of the libraries holds (specs/planned/exceptions/run-interface.md, "Public API").
+// seam, which no build of the libraries holds (specs/architecture/exceptions.md, "Guarantees").
 use sim_arch_armv8m::Armv8mState;
 
 fn main() {

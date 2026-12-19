@@ -1,4 +1,4 @@
-//! The general path by a tail call (specs/planned/connections/spikes/general-tail-call.md at 7363a2d4d): a load
+//! The general path by a tail call (specs/planned/connections/spikes/general-tail-call.md at caefe55d3): a load
 //! and a store of translated code reach a target with a model (watched), a producer of a connection (wired), and a
 //! consumer of one, each through the helpers' cold `read_general` and `write_general`, at the instant of their
 //! instruction's first edge, as a plain target's do; and a load and a store that the target refuses enter `HardFault`

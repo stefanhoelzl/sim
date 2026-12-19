@@ -250,10 +250,10 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   the best (0 to 4 against bounds of 2 to 5). `fixes` seeking an executing choice before a field's edges: 1.00, the
   plan's pass had found them. The translator's verdict once per thread in a map: 1.05 to 1.11, the lookup costs more
   than the verdicts it saves. Source: ci feature 4b's generator spike, `e51b449d1`, `16b6bd736`, `2f1e517e5`,
-  `8317a1974` (specs/planned/ci/cheaper-tests-report.md, "The generator spike"). (ci)
+  `8317a1974` (specs/planned/ci/cheaper-tests-report.md at 53b89502d, "The generator spike"). (ci)
 - [tests] **The cover's `with` term kept per masked level, with the scan unchanged** (Ir 1.00 to 1.01): keeping the counts
   cost what the sum saved; the scan's visits (2 689 a row, about 100 Ir each) were the cost. Source: ci feature 4c's
-  redesign spike (specs/planned/ci/cheaper-tests-report.md, "The redesign spike"). (ci)
+  redesign spike (specs/planned/ci/cheaper-tests-report.md at 53b89502d, "The redesign spike"). (ci)
 
 ## Coverage (llvm-cov)
 - [coverage] **A non-incremental build at opt-level 1 copies small functions into each crate that calls them**, and
@@ -451,7 +451,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   as its cause, each keeping the state: the SMC clears, the dual mapping (one `rwx` mapping), the code's layout and
   aliasing, and batching the patches. The site is a NOP until the chain. A gate check of the counter guards nothing:
   whether a kernel triggers the state depends on its layout (the firmware of 7 December did, the next didn't).
-  Source: specs/planned/memory-access/spikes/nop-exit.md, nop-exit.md.
+  Source: specs/planned/memory-access/spikes/nop-exit.md and specs/planned/memory-access/nop-exit.md at `53b89502d`.
 - [jit-hot-path] [bench] **Bytes extended into the assembler by value** (`out.asm.extend(NOP5)`, or dynasm's `.bytes`)
   in `exit_direct` made fat LTO stop inlining dynasmrt's `X64Relocation::write_value` into `VecAssembler::drain`: the
   Rust of every CPU-only benchmark's window +1.1 to +1.9 %, none of it in the changed function. Ruled out: the engine's
@@ -602,7 +602,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   s3_timdma. Drain the noted reactions in the due entry's fire, and skip the wake when an entry of the model comes
   no later. (reactive-state phase 3) The rebuild measured it again on toy chips of the kernels' shapes: a slot-only
   update costs more per change than the reaction, +390, +473, and +665 host instructions on K4, K5, and K6; reactions
-  stay (`specs/planned/connections/agenda-report.md` at `7363a2d4d`, connections feature 5).
+  stay (`specs/planned/connections/agenda-report.md` at `caefe55d3`, connections feature 5).
 - [machine] [bench] [legacy] **A `dyn` host family for part build**: +1.67 % on p2, and after one narrowing still
   +0.5 to +0.7 % on p3 and the s3 rows; parts build through a typed registration. (reactive-state phase 3)
 - [periph] [tests] [legacy] **End work through a `#[model]` stream wired to its own input** adds a sampling 1 ps
@@ -903,12 +903,12 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 - [tooling] [tests] **cargo-mutants' rebuild per mutant.** A mutant of `sim` or of the ISA rebuilds most of the graph,
   since the dev-dependencies cross: `sim`'s caught mutants took 1408 s of build against 56 s of test, and the
   exceptions milestone with the ISA, the engine, and the model in scope came to about 1.5 h, against 38 min for its
-  2280 mutants in cargo-gamma's one build. ([spike](specs/planned/mutants/spikes/gamma.md))
+  2280 mutants in cargo-gamma's one build. (`specs/planned/mutants/spikes/gamma.md` at `53b89502d`)
 - [tooling] [tests] **cargo-gamma in the dev profile or under nextest.** In the dev profile the watchdog aborts tests
   the load slows, and cargo-gamma counts every failure as a kill: 13 mutants killed there survive optimized (a
   `Debug` string killed after 66 s, a reversed table after 19 min). Under `--nextest`, a process per test costs 0.2
   to 0.7 s, and its baseline trips the watchdog (`fp_nocp` past 300 ms of CPU). The mutation run uses an optimized
-  profile with debug assertions and cargo-gamma's own runner. ([spike](specs/planned/mutants/spikes/gamma.md))
+  profile with debug assertions and cargo-gamma's own runner. (`specs/planned/mutants/spikes/gamma.md` at `53b89502d`)
 
 ## Builds and the environment
 - [env] **`./x env` doesn't inherit the caller's environment**: set variables inside (`./x env env VAR=x <cmd>`), or a

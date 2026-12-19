@@ -20,8 +20,8 @@
 //! The budget (translator.md, "The budget"): a block takes its max, the cycles of its most expensive exit, off the
 //! budget at its start and goes on if what is left isn't negative; each exit gives back what it costs less. Where the
 //! max doesn't fit, the block gives it back and leaves with [`ExitReason::Partial`], and the engine goes on in the
-//! block's stepping version (specs/planned/exceptions/stepping-version.md), which checks the deadline at each
-//! [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
+//! block's stepping version (specs/architecture/exceptions.md, "The stepping version"), which checks the deadline at
+//! each [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
 //! partial exit's NOP, where the block's check leads, to the version, so that a stop there writes no code again.
 
 use core::ops::Range;
@@ -628,7 +628,7 @@ pub struct Layout {
     /// The host registers of the map that a call doesn't keep, which an access saves.
     pub saved: Vec<MapReg>,
     /// The chip's memories, the plain ranges of 64 KiB or more that the code tests itself, in the order it tests them:
-    /// read-write first, then the larger before the smaller (specs/planned/memory-access/fast-path.md, "The site").
+    /// read-write first, then the larger before the smaller (specs/architecture/access-site.md, "The map").
     pub map: Vec<MapRange>,
     /// The context's words of the routines of the chip's small plain ranges, none where it has none.
     pub routines: Option<RoutineSlots>,
@@ -1046,7 +1046,8 @@ impl BlockOut {
 
     /// Sets the write limits of the code written next: per memory of the map, in its order, per width
     /// ([`MapRange::limit`]); a memory past `limits` keeps its own. The engine sets them where they changed, since a
-    /// limit falls while the code a core runs grows (specs/planned/memory-access/site-layout.md, "Lowering").
+    /// limit falls while the code a core runs grows (specs/architecture/access-site.md, "The write limits and the
+    /// lowering").
     pub fn set_write_limits(&mut self, limits: &[[u32; 3]]) {
         for (to, from) in self.write_limits.iter_mut().zip(limits) {
             *to = *from;
@@ -1274,7 +1275,8 @@ impl BlockOut {
     /// engine writes a jump to the block of the state over the NOP at its first use.
     fn chainable(&mut self, at: u32) {
         let (unchained, after) = (self.cold_label(), self.asm.new_dynamic_label());
-        // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the chain.
+        // invariant-not-enforced: nop-exit (crates/sim-engine/src/arena.rs): the 5 bytes before `after` are the NOP
+        // until the chain.
         // By reference: extended by value, the bytes made LLVM stop inlining dynasmrt's `write_value` into
         // `VecAssembler::drain`, the Rust of every benchmark's window +1.1 to +1.9 % (FAILED_APPROACHES.md).
         self.asm.extend(&NOP5);
@@ -1474,8 +1476,8 @@ impl BlockOut {
         let word = self.less_than_max(fault.cycles);
         let saved = self.layout.saved.len();
         let pad = self.push_saved();
-        // invariant-not-enforced: word-zero-extended (instant.md): a 32-bit `mov` clears rdx's upper half (Intel SDM
-        // 325462, vol. 1 §3.4.1.1), so the access's `u64` word is the word.
+        // invariant-not-enforced: word-zero-extended (specs/architecture/access-site.md): a 32-bit `mov` clears rdx's
+        // upper half (Intel SDM 325462, vol. 1 §3.4.1.1), so the access's `u64` word is the word.
         x64!(self.asm
             ; mov esi, eax
             ; mov edx, DWORD word.cast_signed()
@@ -1629,8 +1631,8 @@ impl BlockOut {
             Cold::Partial(label, at) => {
                 self.bind_cold(label);
                 let after = self.asm.new_dynamic_label();
-                // invariant-not-enforced: nop-exit (nop-exit.md): the 5 bytes before `after` are the NOP until the
-                // stepping version's patch.
+                // invariant-not-enforced: nop-exit (crates/sim-engine/src/arena.rs): the 5 bytes before `after` are the
+                // NOP until the stepping version's patch.
                 self.asm.extend(&NOP5);
                 x64!(self.asm
                     ; =>after

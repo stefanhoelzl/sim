@@ -1,7 +1,7 @@
 /* irqbench-svc-call: an API call through SVC #0, the pattern of CMSIS-RTOS2 RTX5 (CMSIS-RTX 5.9.1,
- * Source/rtx_core_cm.h and Source/GCC/irq_armv8mml.S; specs/planned/exceptions/irqbench-report.md). Every osXxx call
- * from Thread mode loads the service function into r12 and its arguments into r0 to r3 and executes SVC #0. The
- * handler finds the stacked frame by EXC_RETURN's bit 2, checks that the SVC's number is 0, loads r0 to r3 and r12
+ * Source/rtx_core_cm.h and Source/GCC/irq_armv8mml.S; specs/planned/exceptions/irqbench-report.md at 53b89502d). Every
+ * osXxx call from Thread mode loads the service function into r12 and its arguments into r0 to r3 and executes SVC #0.
+ * The handler finds the stacked frame by EXC_RETURN's bit 2, checks that the SVC's number is 0, loads r0 to r3 and r12
  * from the frame, calls the function, and stores its result into the stacked r0, which the return restores.
  *
  * A call makes SVCS such calls, each service a few words of work on its arguments, the result of one the first argument

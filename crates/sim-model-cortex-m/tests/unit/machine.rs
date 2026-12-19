@@ -1,5 +1,5 @@
-//! The CPU-only machine's description and the core's clock (specs/planned/memory-access/models.md): the description
-//! sorted, its ends even, and a core at 48 MHz and 120 MHz run to the edge of its cycles
+//! The CPU-only machine's description and the core's clock (specs/architecture/memory.md, "A chip as a type"): the
+//! description sorted, its ends even, and a core at 48 MHz and 120 MHz run to the edge of its cycles
 //! (specs/architecture/signals.md, "The core's clock").
 
 use sim::Transfers;
@@ -39,7 +39,8 @@ fn the_cpu_only_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CPU_ONLY);
 
 /// 48 MHz and 120 MHz have periods of 20 833 + 1/3 ps and 8 333 + 1/3 ps. A core at each, running `B .` (T2,

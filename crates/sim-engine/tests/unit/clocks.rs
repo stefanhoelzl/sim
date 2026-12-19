@@ -113,7 +113,8 @@ fn each_target_s_shape_is_its_model_s_and_the_chip_is_sorted() {
     }
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// `MOVS r0, #1` at cycle 0; `LDR r1, [r2]` (T1, §C2.4.78) at 1; `B` past the `BKPT` (T2, §C2.4.19) at 2, with its
@@ -220,7 +221,7 @@ sim_test_support::test_each!(check; [
     to_the_end = u64::MAX,
 ]);
 
-/// The reference's worked values (specs/planned/connections/clocks-extremes.md at 7363a2d4d): at 48 MHz cycle 1 at
+/// The reference's worked values (specs/planned/connections/clocks-extremes.md at caefe55d3): at 48 MHz cycle 1 at
 /// 20 834 ps and the last cycle with an instant, 885 443 715 538 058, at 18 446 744 073 709 541 667 ps; at 120 MHz
 /// cycle 1 at 8 334 ps and the last, 2 213 609 288 845 146, at 18 446 744 073 709 550 000 ps.
 #[test]

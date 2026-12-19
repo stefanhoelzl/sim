@@ -1,4 +1,4 @@
-//! The engine's access (specs/planned/memory-access/helper.md, "How it works"): every load and store of the generated
+//! The engine's access (specs/architecture/access-site.md, "The helper's call"): every load and store of the generated
 //! code, the RAM's and the flash's among them, calls it, and it reaches its target at the edge of the accessing
 //! instruction's first cycle, as the instant tests (instants.rs) work out; a warm run of accesses allocates nothing.
 //! Each count and instant is worked out by hand from the test's costs (main.rs, `cost`) at 160 MHz, 6 250 ps a cycle.
@@ -158,7 +158,8 @@ impl sim::memory::Chip for Chip {
     const TARGETS: &'static [Target<Self>] = CHIP;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 fn chip(code: &[u16]) -> Bus<Chip> {

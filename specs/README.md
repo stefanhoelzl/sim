@@ -27,9 +27,8 @@ class, and everything firmware observes is exact against that time model and det
   - [hardware/capture-queue.md](hardware/capture-queue.md): chip behavior that waits for a capture on real hardware
 - [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
 - [planned/](planned/README.md): every design not built, in planning until a feature builds it
-  - [planned/ci/](planned/ci/README.md), [planned/mutants/](planned/mutants/README.md),
-    [planned/memory-access/](planned/memory-access/README.md), [planned/exceptions/](planned/exceptions/README.md):
-    the milestones kept here; the earlier ones are at their commits ([planned/](planned/README.md#files))
+  - the finished milestones are at commits `983c36404`, `caefe55d3`, `53b89502d`, and `f1260dc14`
+    ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
   - [planned/external-connections.md](planned/external-connections.md): the external connections, not built
@@ -39,6 +38,10 @@ class, and everything firmware observes is exact against that time model and det
   - [architecture/principles.md](architecture/principles.md): the five principles of the rebuild and its product decisions
   - [architecture/coding-guidelines.md](architecture/coding-guidelines.md): the coding guidelines
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
+  - [architecture/memory.md](architecture/memory.md), [architecture/access-site.md](architecture/access-site.md),
+    [architecture/bench-board.md](architecture/bench-board.md): the bus and code tracking, the access site in
+    generated code, and the bench machine's bench peripherals and bench blocks
+  - [architecture/exceptions.md](architecture/exceptions.md): the run, the stepping version, and taking an exception
 - [process/](process/README.md): the process: how a change reaches main
 - [writing-style.md](writing-style.md): how to write every doc
 - [tooling-guidelines.md](tooling-guidelines.md): rules for the Python tools and `x`

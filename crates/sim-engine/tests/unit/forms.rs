@@ -1,7 +1,7 @@
-//! Every form of an access (specs/planned/memory-access/slow-path.md, "Tests that decide done"), its width, its
-//! direction, and its alignment, by guest code on recording targets: the transfers a target sees and their instant, the
-//! value, and the fault, aligned and at each misalignment, in Normal memory, in Device memory, and from Normal into
-//! Device memory; the faults of the route and of a target; and a store that changes translated code.
+//! Every form of an access (specs/planned/memory-access/slow-path.md at 53b89502d, "Tests that decide done"), its
+//! width, its direction, and its alignment, by guest code on recording targets: the transfers a target sees and their
+//! instant, the value, and the fault, aligned and at each misalignment, in Normal memory, in Device memory, and from
+//! Normal into Device memory; the faults of the route and of a target; and a store that changes translated code.
 //!
 //! The transfers and the faults follow DDI0553 rB.z: an aligned access is one; an unaligned one to Device memory, and
 //! one that must be aligned, is UNALIGNED [§E2.1.419 p.2088 lines 40-47]; another is made in ascending address order,
@@ -256,7 +256,8 @@ impl sim::memory::Chip for CodeInRam {
     const TARGETS: &'static [Target<Ram<WINDOW>>] = CODE_IN_RAM;
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(
     each_access_takes_its_window_s_route = CHIP,
     each_access_takes_its_route_to_the_code_s_ram = CODE_IN_RAM,
@@ -505,7 +506,7 @@ mod transfers {
 
 /// The store `form` into the chip's flash at the first instruction of its own program, translated so marked: the
 /// flash answers and keeps its bytes, so the store ends with no fault, the code is unchanged, and the translator
-/// flushes nothing (route.md, "Coverage": the covered store of the helper).
+/// flushes nothing (specs/planned/memory-access/route.md at 53b89502d, "Coverage": the covered store of the helper).
 fn check_store_over_code_in_flash(form: Form) {
     let mut translator = Translator::new().expect("the translator builds");
     let program = bytes(&program(form), CHIP_CODE);

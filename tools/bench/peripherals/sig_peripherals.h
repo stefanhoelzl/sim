@@ -1,7 +1,7 @@
 /* The bench blocks of sigbench as one C model without dependencies, which QEMU's device (qemu-bench-peripherals.c) and
  * Renode's peripheral (BenchPeripherals.cs, through the library libbench_peripherals.so) share: four timers, a
  * converter, and a clock block, in one window of SP_SIZE bytes at SP_BASE, with no block at +0x4000, +0x5000, and
- * +0x7000 (specs/planned/connections/sigbench-competitors.md; the behavior: its "Behavior the models share").
+ * +0x7000 (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
  *
  * The model's time is in cycles of the bench clock, 160 MHz, since reset. The adapter passes in each access's instant
  * as the guest instructions since reset, and the model turns it into bench cycles at its rate, cycles per instruction
@@ -24,8 +24,8 @@
 #define SP_TIME 2
 #define SP_RATE 3
 
-/* The kinds of event sp_events counts (sigbench-competitors.md, "Events"): a timer's update (not a forced one), a
- * match, a capture into a timer's FIFO, a code into the converter's ring, a switch of the clock block. */
+/* The kinds of event sp_events counts (specs/architecture/bench-board.md, "Events"): a timer's update (not a forced
+ * one), a match, a capture into a timer's FIFO, a code into the converter's ring, a switch of the clock block. */
 #define SP_WRAP(n) (n)
 #define SP_MATCH(n) (4 + (n))
 #define SP_CAPTURE(n) (8 + (n))

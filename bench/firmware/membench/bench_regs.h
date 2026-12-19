@@ -1,5 +1,5 @@
-/* The bench peripherals that membench-registers' kernels touch (specs/planned/memory-access/bench-board.md, "In the
- * memory-access milestone"; their shared behavior: bench-board.md, "The behavior the models share"):
+/* The bench peripherals that membench-registers' kernels touch (specs/architecture/bench-board.md, "Concepts";
+ * their shared behavior: specs/architecture/bench-board.md, "membench's bench peripherals"):
  * BenchFlag, BenchCounter, BenchFifo with READY and without wires, and the two BenchPort instances.
  *
  * The only address a kernel depends on is BENCH_PERIPHERALS, the base of the bench peripherals' window, the same

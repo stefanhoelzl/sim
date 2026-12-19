@@ -12,7 +12,7 @@
  * else 1, with one line on stderr.
  *
  * The bench peripherals of membench-registers are one window at BP_BASE into their C model
- * (../peripherals/bench_peripherals.c, specs/planned/memory-access/bench-peripherals-competitors.md). An access the
+ * (../peripherals/bench_peripherals.c, specs/architecture/bench-board.md, "The competitors"). An access the
  * model refuses (an offset outside the five blocks) or one narrower than a word is a bus error: the run ends there,
  * with a line that names the address. */
 #include <stdint.h>

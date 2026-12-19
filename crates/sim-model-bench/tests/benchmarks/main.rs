@@ -54,7 +54,7 @@ fn sliced(name: &str, deadlines: impl FnMut() -> u64) -> End {
 }
 
 /// [`sliced`] on `translator`: with the fast path off (`sim_engine::__private::without_fast_path`), the milestone's
-/// oracle runs (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+/// oracle runs (specs/architecture/access-site.md, "Guarantees").
 fn sliced_on(
     name: &str,
     mut deadlines: impl FnMut() -> u64,

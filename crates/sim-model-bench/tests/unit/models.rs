@@ -1,5 +1,5 @@
-//! The CPU-only machine's memories (specs/planned/memory-access/models.md), moved from sim's tests with their models
-//! (code-tracking.md): RAM and flash at each width and at their ends. A model's access goes through
+//! The CPU-only machine's memories (specs/architecture/memory.md, "The memory models and the loader"), moved from sim's
+//! tests with their models: RAM and flash at each width and at their ends. A model's access goes through
 //! `sim::memory::read` and `write` over a view of the test's bytes, as the bus makes it; a fetch through the bus of a chip
 //! of the model.
 

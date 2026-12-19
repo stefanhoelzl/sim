@@ -150,7 +150,8 @@ impl Chip for Memories {
 }
 
 /// The vector table at VTOR, in the flash past every test's code, and the handlers after it, each a BKPT, which halts:
-/// a taken exception ends a run at its handler (specs/planned/exceptions/synchronous-exceptions.md, "Oracle tests").
+/// a taken exception ends a run at its handler (specs/planned/exceptions/synchronous-exceptions.md at 53b89502d,
+/// "Oracle tests").
 const VECTORS: u32 = CODE + 0xE00;
 const HANDLERS: u32 = VECTORS + 0x80;
 
@@ -200,7 +201,8 @@ fn the_test_chip_s_description_is_sorted_and_its_ends_are_even() {
     assert_eq!(lengths.map(|n| n % 2), [0, 0]);
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = CHIP);
 
 /// A core in Thread mode, privileged, with MSP selected and EPSR.T 1, the pc at `CODE`, which holds `code`, and the

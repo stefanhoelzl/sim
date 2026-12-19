@@ -1,5 +1,6 @@
-"""The scoped gate (specs/planned/ci/scoped-gate.md): which check groups a change runs, the paths of a change, the skip
-lists' file. Each test guards a check skipped silently where a change reaches it (tooling-guidelines.md)."""
+"""The scoped gate (specs/architecture/testing.md, "The scoped gate and CI"): which check groups a change runs, the
+paths of a change, the skip lists' file. Each test guards a check skipped silently where a change reaches it
+(tooling-guidelines.md)."""
 import os, pathlib, shutil, subprocess, sys, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -16,7 +17,8 @@ GROUPS = [ROOT_WS, FW_WS, scope.TOOL_TESTS, scope.DOCS]
 
 
 class RunsTest(unittest.TestCase):
-    """The tree's skip lists against the misses of the measurement (specs/planned/ci/scoping-measurement.md)."""
+    """The tree's skip lists against the misses of the measurement (specs/planned/ci/scoping-measurement.md at
+    53b89502d)."""
 
     @classmethod
     def setUpClass(cls):

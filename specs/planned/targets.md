@@ -100,9 +100,10 @@ How the targets are derived:
 - T3: each target marked "guess" gets a spike in the concept phase, before the human agrees to the concept.
 
 ## 5. What the facts already suggest for step 4 (hypotheses, not decisions)
-History: these hypotheses went into the design, partly changed: route and configuration (pipeline.md P3), register
-kinds (model-api.md views and timelines), pushing changes (replaced: views are pulled and served, model-api.md),
-event-driven time (advance.md, now.md), DMA bulk (model-api.md "Transfers").
+History: these hypotheses went into the design, partly changed (the notes cited are in `specs/planned/memory-access/`
+at `53b89502d`): route and configuration (pipeline.md P3), register kinds (model-api.md views and timelines), pushing
+changes (replaced: views are pulled and served, model-api.md), event-driven time (advance.md, now.md), DMA bulk
+(model-api.md "Transfers").
 
 - The route of an access is resolved when the block is translated, from the address region; a change of a run-time
   configuration (clock gate, MPU, security) is rare and invalidates the affected blocks instead of being checked per

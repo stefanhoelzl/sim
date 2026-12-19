@@ -16,7 +16,7 @@ thiserror.workspace = true
 
 [features]
 # The tests' seam: `CortexM::state` and `state_mut`, the core's state with its fields, until the debug interface deletes it
-# (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
+# (specs/architecture/exceptions.md, "Concepts"). Only `[dev-dependencies]` enable it.
 testing = ["sim-engine/testing", "sim-arch-armv8m/testing"]
 
 [dev-dependencies]

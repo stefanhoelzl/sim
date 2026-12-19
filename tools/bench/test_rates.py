@@ -1,4 +1,4 @@
-"""sigbench's time base on the competitors (specs/architecture/sigbench.md, "The time base"): the rates' table
+"""sigbench's time base on the competitors (specs/architecture/bench-board.md, "The guest's time"): the rates' table
 (rates.py), the rate in an adapter's command, and the rate in a reference entry's key. Each test guards a competitor
 that runs sigbench at another rate than its table's, or an entry of such a run that passes for current: the kernels'
 lines are the same at any rate, so no run shows either."""

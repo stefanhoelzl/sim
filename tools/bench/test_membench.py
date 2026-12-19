@@ -111,7 +111,7 @@ class ExpectedTest(unittest.TestCase):
 
 
 class MembenchCodeTest(Work):
-    """membench-code (specs/planned/memory-access/code-in-ram-firmware.md): membench-system's nine ELFs linked to RAM,
+    """membench-code (specs/architecture/benchmarks.md, "membench"): membench-system's nine ELFs linked to RAM,
     checked by common.verdict against their lines and among the benchmarks since feature 5b."""
 
     def test_the_list_is_membench_system_s_elfs_under_the_code_names(self):
@@ -124,7 +124,8 @@ class MembenchCodeTest(Work):
         self.assertEqual(build.CODE_IN_RAM, ["code-ram-loaded", "code-self-modifying"])
 
     def test_the_plainregs_firmware_is_no_benchmark(self):
-        """Guards: the u585p map's test firmware (fast-path.md, Decision 17) among the benchmarks of `./x bench`."""
+        """Guards: the u585p map's test firmware (specs/architecture/benchmarks.md, "The test firmware of the u585p
+        map") among the benchmarks of `./x bench`."""
         self.assertFalse(set(build.PLAINREGS) & set(common.BENCHMARKS))
         self.assertEqual(list(build.PLAINREGS), ["plainregs-reads", "plainregs-writes", "plainregs-callback-reads",
                                                  "plainregs-callback-writes"])
@@ -150,7 +151,7 @@ class MembenchCodeTest(Work):
 
 
 class MembenchRegistersTest(Work):
-    """membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md): its kernels and its mix,
+    """membench-registers (specs/architecture/benchmarks.md, "membench"): its kernels and its mix,
     checked by common.verdict against their lines, polls lines included, and among the benchmarks since 6b."""
 
     def test_every_kernel_of_the_part_has_its_elf(self):
@@ -187,15 +188,16 @@ class MembenchRegistersTest(Work):
 
 
 class IrqbenchTest(Work):
-    """irqbench (specs/planned/exceptions/irqbench.md): the SVC kernels and their mix, checked by common.verdict
-    against their lines of bench/firmware/irqbench/expected.txt, and no benchmark until sim takes an SVC."""
+    """irqbench (specs/architecture/benchmarks.md, "irqbench"): the SVC kernels and their mix, checked by
+    common.verdict against their lines of bench/firmware/irqbench/expected.txt, and every irqbench ELF a benchmark of
+    `./x bench`."""
 
     KERNELS = ["svc-call", "svc-number", "svc-unprivileged"]
 
     def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
         another kernel's entry points, or an irqbench ELF missing from the benchmarks of `./x bench`, which sim runs
-        since it takes an SVC (exceptions feature 3)."""
+        since it takes an SVC."""
         self.assertEqual(list(build.IRQBENCH), [*(f"irqbench-{k}" for k in self.KERNELS), "irqbench"])
         for k in self.KERNELS:
             with self.subTest(k):
@@ -300,9 +302,9 @@ class IrqbenchInterruptsTest(Work):
 
 
 class SigbenchTest(Work):
-    """sigbench (specs/architecture/sigbench.md): its five kernels and their mix, checked by common.verdict against
-    their lines of bench/firmware/sigbench/expected.txt, and benchmarks, after irqbench's, with sim's bench
-    models."""
+    """sigbench (specs/architecture/benchmarks.md, "sigbench"): its five kernels and their mix, checked by
+    common.verdict against their lines of bench/firmware/sigbench/expected.txt, and benchmarks, after irqbench's, with
+    sim's bench models."""
 
     KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
 

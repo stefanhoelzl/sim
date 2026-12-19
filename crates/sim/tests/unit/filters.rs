@@ -240,8 +240,8 @@ fn edges_across_each_kind_of_change_are_the_reference_s() {
 
 /// `sigbench`'s "a switch": a timer on the bus clock from 0 counts 48 MHz's 30 edges to 625 000 ps, `TIM3`'s update
 /// at cycle 100, then 120 MHz's 75 to 1 250 000 ps: 105. And "a divider": 48 MHz's 30 edges to 625 000 ps, then every
-/// second of 48 MHz's from there, 15 of 30, to 1 250 000 ps: 45 (specs/architecture/sigbench.md,
-/// "Hand-worked cases").
+/// second of 48 MHz's from there, 15 of 30, to 1 250 000 ps: 45 (specs/architecture/bench-board.md,
+/// "The bench blocks' hand-worked cases").
 #[test]
 fn sigbench_s_switch_and_divider_count_their_table_s_values() {
     let (mhz48, mhz120) = (clock(48_000_000, 0), clock(120_000_000, 0));

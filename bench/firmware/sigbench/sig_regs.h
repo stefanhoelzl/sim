@@ -1,5 +1,5 @@
-/* The bench blocks that sigbench's kernels touch (specs/architecture/sigbench.md, "Behavior the
- * models share"): four timers, a converter, and a clock block, in a window of nine 4 KB blocks, of which +0x4000,
+/* The bench blocks that sigbench's kernels touch (specs/architecture/bench-board.md, "sigbench's bench
+ * blocks"): four timers, a converter, and a clock block, in a window of nine 4 KB blocks, of which +0x4000,
  * +0x5000, and +0x7000 hold none since the UARTs and the key matrix left with the external connections.
  *
  * The only address a kernel depends on is SIG_PERIPHERALS, the base of the window, the same constant on every

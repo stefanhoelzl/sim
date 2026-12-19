@@ -602,7 +602,7 @@ trait Format: Chip + Sized {
 
 /// The vector table, VTOR, in a flash of its own, which no vector's code, data, or access reaches: the entry of
 /// exception `n` the address of its handler, each a `BKPT`, which halts, with halting debug on, at the handler of the
-/// exception taken (specs/planned/exceptions/synchronous-exceptions.md, "Oracle tests").
+/// exception taken (specs/planned/exceptions/synchronous-exceptions.md at 53b89502d, "Oracle tests").
 const TABLE: u32 = 0x0F00_0000;
 const TABLE_SIZE: u32 = 0x100;
 
@@ -690,7 +690,7 @@ const FIRST_SIZE: u32 = 0x2_0000;
 
 /// The windows with RAM above the stack window, so that the data and the stack lie in a memory of 64 KiB, and a larger
 /// RAM apart, the map's first memory: the data in the map's second memory, which an access tests in its cold path
-/// (specs/planned/memory-access/fast-path.md, "Coverage").
+/// (specs/planned/memory-access/fast-path.md at 53b89502d, "Coverage").
 #[derive(Clone, Debug, PartialEq)]
 struct Second {
     table: Flash<TABLE_SIZE>,
@@ -1137,7 +1137,7 @@ impl<C: Chip> Runner<C> {
     }
 
     /// A runner whose translator has the fast path off, every access through the helper: the oracle of the fast path
-    /// (specs/planned/memory-access/fast-path.md, "Tests that decide done").
+    /// (specs/architecture/access-site.md, "Guarantees").
     fn off() -> Self {
         Self {
             translator: sim_engine::__private::without_fast_path()
@@ -1518,8 +1518,8 @@ fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
     assert_eq!(regions(end - 2)[0], (end - 0x1014, end));
 }
 
-/// The chip and the translator a test of the oracles' windows' vectors runs them on (specs/planned/memory-access/fast-path.md,
-/// "Tests that decide done"): the windows, the fast path on; the windows with their data in the map's second memory
+/// The chip and the translator a test of the oracles' windows' vectors runs them on (specs/architecture/access-site.md,
+/// "Guarantees"): the windows, the fast path on; the windows with their data in the map's second memory
 /// ([`Second`]); or the windows, the fast path off. A test of each, so that each keeps the unit tests' limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {

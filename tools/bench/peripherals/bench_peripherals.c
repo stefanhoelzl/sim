@@ -1,5 +1,5 @@
-/* The bench peripherals' C model (bench_peripherals.h); its rules are bench-board.md's "The behavior
- * the models share", each at the function that keeps it. The time of an access is t, the count before it. */
+/* The bench peripherals' C model (bench_peripherals.h); its rules are specs/architecture/bench-board.md's "membench's
+ * bench peripherals", each at the function that keeps it. The time of an access is t, the count before it. */
 #include "bench_peripherals.h"
 
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-//! The core's side of an access (specs/planned/memory-access/bus.md, "Interfaces"): what an instruction asks of the
+//! The core's side of an access (specs/architecture/memory.md, "The core's side"): what an instruction asks of the
 //! core's alignment, [`Align`]; its answer, [`Alignment`]; the transfers of an unaligned access, [`Transfers`], which
 //! host code takes too; and the faults.
 
@@ -183,7 +183,8 @@ impl Transfers {
         stop: fn(u32) -> bool,
     ) -> Result<(Self, Option<FaultKind>), FaultKind> {
         // By count over the array's values, not by a pointer into it: in an engine's helper that drops this split as
-        // dead code, a pointer to it would count as escaping and keep LLVM from making the tail call (route.md).
+        // dead code, a pointer to it would count as escaping and keep LLVM from making the tail call
+        // (specs/architecture/route.md, "The frameless helper").
         for (len, transfer) in (0..self.len).zip(self.list) {
             if stop(transfer.addr()) {
                 return self.stopped(len, kind);

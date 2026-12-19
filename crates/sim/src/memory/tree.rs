@@ -1,6 +1,6 @@
 //! The route of a page that a window edge splits (specs/architecture/route.md, "Shared pages"): the window of an
 //! address among the sorted windows of a chip's description, found by compares against constants that the
-//! compiler builds in (specs/planned/memory-access/route.md, "How it works").
+//! compiler builds in (specs/planned/memory-access/route.md at 53b89502d, "How it works").
 //!
 //! A list of windows is a [`List`]: its [`Keys`], the windows' bases ascending and each window's index in the
 //! description. The tree is a type per node, [`Whole`], then [`Below`] and [`Above`] of a node; each node's function

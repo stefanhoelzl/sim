@@ -1,6 +1,6 @@
 # The bus's route
 
-Crates: `sim`, `sim-engine`
+Crates: `sim`, `sim-engine`, `sim-arch-armv8m`
 Read first: [translator](translator.md), [coding guidelines](coding-guidelines.md#runtime-hygiene)
 
 The route leads each transfer by its address to the target of a chip's description whose window holds it. It's one page
@@ -73,8 +73,35 @@ bus's own accesses take the same route.
   passes the literals 0 to 511 to the macro that writes each row, and `sim::by_route!` lays the rows out by route.
 - **Off the quick path**, a row leaves by a tail call with the helper's arguments, so that no call returns into it:
   an unaligned access, and a `General` answer, to `read_general` or `write_general`, which redo the access from the
-  start by the bus's general path, the instant from the context's `before`; a bus fault to `refused`.
-- **The generated code's fast path** to plain ranges of memory (`sim-engine`'s `routine.rs`) doesn't take the route.
+  start by the bus's general path; a bus fault to `refused` ([the frameless helper](#the-frameless-helper)).
+- **The generated code's fast path** to plain ranges of memory ([the access site](access-site.md)) doesn't take the
+  route.
+
+### The frameless helper
+A helper keeps no frame on any form: it pushes nothing before the route, and its path holds only the aligned access.
+Every other case leaves it by a tail call of a cold function, `#[cold] #[inline(never)]`, with the helper's
+`extern "C"` signature and its five arguments, which LLVM emits as a `jmp`:
+
+| From | To | Why |
+|---|---|---|
+| a row, an access the core doesn't make one transfer, or a `General` answer | `read_general`, `write_general` | the access by the bus's general path, from the start |
+| `read_general`, `write_general`, an access the core doesn't make one transfer | `read_unaligned`, `write_cold` | the transfers of the core's split, or its refusal |
+| a row, a bus fault | `refused` | an address inside `Translate::OWN` to the architecture's answer ([interrupts](interrupts.md#the-cores-own-registers)); else, or where it refuses too, the stores of the access's reactions tested, then the fault |
+| a row, a store accepted into translated code | `wiped`, `wiped_ended` | a change of code ([the patched exit](access-site.md#the-patched-exit)) |
+
+- **The load's `before`.** `read` stores the sum of the budget and the access word into the context's `before` before
+  the route, so that neither stays live through it; `read_general` and `read_unaligned` take the instant from it. A
+  store passes its own word and budget, which `write_general` and `write_cold` take.
+- **One cold shape per direction.** `read_unaligned` and `write_cold` match `I::align(...).transfers()`: an aligned
+  access is one transfer there too. `split_read` and `split_write`, generic over the chip alone, take the transfers in
+  order; `faulted`, cold, builds the fault at the access's address.
+- **The architecture's split stays off the aligned path.** `sim-arch-armv8m`'s `memory_map::unaligned` is `#[inline]`:
+  out of line, its call stays in the aligned path as dead code, since its loop may not return, and keeps pushes on most
+  forms; inlined, the helper's `let Alignment::Aligned(t) = ... else` drops it. `Transfers::until` counts over its
+  array's values, not through a pointer into it, which LLVM's tail-call pass took as escaping from a split the helper
+  drops, so that a call stayed a call.
+- **After the access.** `wiped` answers through `core::hint::black_box`, so that the compiler doesn't fold its
+  constant into the row, which keeps the call a tail call there.
 
 ### The bus's own routes
 `Bus::read`, `Bus::write`, `Bus::read_quick`, `Bus::write_quick`, `Bus::fetch`, `Bus::view`, `Bus::view_mut`, and
@@ -97,7 +124,7 @@ from `Arm::<C, V, I>::LEAF`. One mechanism of leaves by index serves the helpers
 The route `SHARED` reaches `Visit::shared`, which is cold, is out of line, and walks the comparison tree of `tree.rs`:
 the windows of the description sorted by base (`tree::List`, its `KEYS`), a type per node, each split a compare of the
 address with an immediate the compiler builds in, each leaf the last window whose base is at or below the address
-([the tree's design](../planned/memory-access/route.md#how-it-works)). Its visitor `ByTree` checks that the leaf's
+([the tree's design](../../crates/sim/src/memory/tree.rs)). Its visitor `ByTree` checks that the leaf's
 window holds the access (`Window::offset`) and calls the same table of functions' row of that target, or `none`. On a
 chip where no window edge splits a page (`Split::ANY` false), no route is `SHARED`, the row is `none`, and the tree
 isn't built.
@@ -105,7 +132,9 @@ isn't built.
 ## Guarantees
 - An access's route costs the same on every page a window holds whole, whatever the number of windows: a shift, a
   load, a mask, and an indirect jump.
-- The route answers what a linear scan of the windows answers, at every access, on every chip.
+- The route answers what a linear scan of the windows answers, at every access, on every chip: `sim`'s route.rs, on
+  descriptions made for each case whose targets record their index, and `sim_test_support::test_routes!`, beside
+  every other description outside the oracle tests, compare each access around the windows' ends with the scan.
 - No access through the route allocates, once the first bus of the chip type exists.
 - The types carry `table-is-the-space`: the table has 2^22 entries, the index `addr >> 10` is below that by its type,
   and the helper masks a table of functions' index to its length; the route has no `get` and no miss path, so no panic
@@ -120,14 +149,25 @@ isn't built.
   16 MB boundary; `pages.rs`'s chips of the worst window shapes of Cortex-M class chips, every access of
   `sim_test_support::routes::accesses` and the `sweep` over each 256 MB of the space; `holding.rs`'s
   `each_access_s_first_byte_is_held_by_the_window_a_scan_finds` on the bench machine.
+- **`rare-from-scratch`** (`sim-engine` native.rs, `read_at`, `write_at`, `read_answered`, `write_answered`): up to its
+  tail call of `read_general`, `write_general`, `read_unaligned`, or `write_cold`, a helper does nothing with an
+  effect but the load's store of `before` into the context, which the cold function reads in place of the word and the
+  budget. Its path to the jump is `I::align`, `entered`, the route, and the quick access, whose `General` answer makes
+  no transfer; the cold function, total over every alignment, redoes the access from the same arguments and makes it
+  once. A tail call after the access, to `refused` or `wiped`, is outside it. No type carries it, since Rust has no
+  effect in a signature. The entry's assumption: `Translate::align` is a function of its arguments, and takes no
+  state. Exit: a transfer made twice, a peripheral's register read twice, observable. Tests: `sim-engine`'s forms.rs,
+  whose targets record each transfer and its instant for every form, aligned, split, and refused, in Normal and Device
+  memory; wide.rs's stores over the code, of one transfer and split; general.rs's targets, which record each access of
+  the general paths and its instant.
 
 ## Performance
 - The route is 10 host instructions in a read helper and 7 in a write helper, the jump included; a helper pushes
-  nothing before it on any form (`specs/planned/connections/spikes/page-table.md` at `7363a2d4d`, its listing check).
+  nothing before it on any form (`specs/planned/connections/spikes/page-table.md` at `caefe55d3`, its listing check).
 - Against the comparison tree on the bench machine's 59 windows, an access of `membench-registers` costs 7.8 host
   instructions less and a store to SRAM about one more; over seven route maps of Cortex-M class chips, the full
   STM32U585's 219 targets among them, the table's worst regret is 0.30 % against the tree's 28.80 %
-  (`specs/planned/connections/page-table-report.md` at `7363a2d4d`).
+  (`specs/planned/connections/page-table-report.md` at `caefe55d3`).
 
 ## Limits
 - The table reserves 8 MB of address space per chip type in a process, backed only where windows are. On a host whose
@@ -148,7 +188,7 @@ isn't built.
 - A fixed 1 KB page on every chip, not a page size per chip. Why: across 45 Cortex-M class chips, a page derived per
   chip is 1 KB on every chip with a real decoded block below 1 KB, and larger only where it saves address space, not
   memory; a rule that lets a few small windows keep a larger page needs a threshold the chips don't give
-  (`specs/planned/connections/spikes/window-survey.md` at `7363a2d4d`).
+  (`specs/planned/connections/spikes/window-survey.md` at `caefe55d3`).
 - A page that a window edge splits takes the comparison tree, by a cold call, not a sub-table per page. Why: no
   sub-tables' storage, grain, or shift; the tree exists, and its tests pass; few chips have such pages.
 - Each target reached through a table of functions by a tail call from the helper, not a `match` on the entry compiled
@@ -172,3 +212,6 @@ isn't built.
   predicts access frequency, and the third serves one case only.
 - The general path by a tail call with the helper's arguments, its instant from the context's `before`. Why: a call
   that returns into the helper gave every helper a frame for the targets with models; the tail call keeps none.
+- Every rare case leaves the helper by a tail call, and the architecture's `unaligned` is inline. Why: each cold arm
+  inside the helper, and the architecture's split out of line, kept pushes and a stack frame on the aligned path of
+  every form (`specs/planned/memory-access/route.md` at `53b89502d`, "Tests that decide done").

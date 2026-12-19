@@ -1,4 +1,4 @@
-// A chip's state is its type's: no other type is taken from it (specs/planned/memory-access/chip-type.md, Decision 7).
+// A chip's state is its type's: no other type is taken from it (specs/architecture/memory.md, "Concepts").
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::{Flash, Ram};
 

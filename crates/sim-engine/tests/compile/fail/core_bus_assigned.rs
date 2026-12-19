@@ -1,5 +1,5 @@
 // A core's bus changes only through `Core::bus_mut`, which takes a fresh key of its code: no assignment to its field
-// (specs/planned/memory-access/bus.md, "Interfaces").
+// (specs/architecture/memory.md, "Code tracking").
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Flash;
 use sim::time::Cycles1;

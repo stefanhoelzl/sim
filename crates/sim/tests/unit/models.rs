@@ -1,4 +1,4 @@
-//! The models and the chip (specs/planned/memory-access/models.md, helper.md): the public types of an access,
+//! The models and the chip (specs/architecture/memory.md, "Concepts"): the public types of an access,
 //! the test chip's description, the route of each transfer, the split on a
 //! recording target, the fetch, the chip's state, and its clones and equality.
 
@@ -252,7 +252,8 @@ fn each_target_s_shape_is_its_model_s() {
     );
 }
 
-// The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the windows' ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(
     each_access_takes_its_route_on_the_board = BOARD,
     each_access_takes_its_route_to_the_top = TOP,

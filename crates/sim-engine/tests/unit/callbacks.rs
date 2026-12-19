@@ -1,4 +1,4 @@
-//! The core's code tracking of a callback's changes (specs/planned/memory-access/views.md, "Code tracking"): a write
+//! The core's code tracking of a callback's changes (specs/architecture/memory.md, "Code tracking"): a write
 //! callback that changes translated bytes of another register than the access's changes the code, one that writes
 //! nothing or writes outside the translated range keeps it; a read callback that changes translated bytes, on a chip
 //! whose reads may change code (`Bus::READS_CHANGE`), discards the code at the next instruction, by a load of one
@@ -92,7 +92,8 @@ impl Chip for OneDevice {
     }];
 }
 
-// The route of each access around the window's ends and the 16 MB boundaries (slow-path.md, "The route tests").
+// The route of each access around the window's ends and the 16 MB boundaries
+// (specs/architecture/route.md, "Guarantees").
 sim_test_support::test_routes!(each_access_takes_its_route_to_the_device = OneDevice::TARGETS);
 
 /// The target's shape is that of the model its functions reach (`shape-is-the-model-s`): the device's.

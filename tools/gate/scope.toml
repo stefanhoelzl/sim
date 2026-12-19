@@ -1,8 +1,8 @@
-# The skip lists of the scoped gate (specs/planned/ci/scoped-gate.md), read by tools/gate/scope.py from the working
-# tree. A check group runs unless every changed path matches its `skip` list; a glob matches with
-# PurePosixPath.full_match, whose `*` stays within one path segment and `**` spans segments. A list names only what is
-# known not to reach its group, each entry with its reason. The docs checks (links, Vale) have no list: they always
-# run. `./x gate --full` runs every check.
+# The skip lists of the scoped gate (specs/architecture/testing.md, "The scoped gate and CI"), read by
+# tools/gate/scope.py from the working tree. A check group runs unless every changed path matches its `skip` list; a
+# glob matches with PurePosixPath.full_match, whose `*` stays within one path segment and `**` spans segments. A list
+# names only what is known not to reach its group, each entry with its reason. The docs checks (links, Vale) have no
+# list: they always run. `./x gate --full` runs every check.
 
 # The root workspace's checks, the speed check with them.
 [workspace."."]

@@ -1,4 +1,4 @@
-//! The route check of a chip's description (specs/planned/memory-access/slow-path.md, "The route tests").
+//! The route check of a chip's description (specs/architecture/route.md, "Guarantees").
 //!
 //! The accesses it makes, and the route each must take, from the windows alone, `(base, size)` each, as a linear scan
 //! finds it.

@@ -1,5 +1,5 @@
-//! The exception of a fault of the chip (specs/planned/memory-access/models.md, "What each item becomes"): a bus fault
-//! is IBUSERR on a fetch and PRECISERR on a read or a write [DDI0553 rB.z §D1.2.7 p.1469]; a fetch from an
+//! The exception of a fault of the chip (specs/planned/memory-access/models.md at 53b89502d, "What each item becomes"):
+//! a bus fault is IBUSERR on a fetch and PRECISERR on a read or a write [DDI0553 rB.z §D1.2.7 p.1469]; a fetch from an
 //! execute-never address, refused by the fetch as `ExecuteNever`, IACCVIOL [DDI0553 rB.z §E2.1.102 p.1961 lines 13-29];
 //! a fetch from an address no target holds is a bus fault (code.rs).
 

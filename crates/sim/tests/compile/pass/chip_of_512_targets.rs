@@ -1,5 +1,5 @@
-// A description of 512 targets, the most a chip has, builds, and its bus reads (specs/planned/memory-access/route.md,
-// Decision 4). Its build makes trybuild build the compile-fail cases too, where the limit's and the order's errors come
+// A description of 512 targets, the most a chip has, builds, and its bus reads (specs/architecture/memory.md, "A chip
+// as a type"). Its build makes trybuild build the compile-fail cases too, where the limit's and the order's errors come
 // at monomorphization, which `cargo check` doesn't reach.
 use sim::memory::{Bus, Change, Chip, Shape, Target, Transfer, Width};
 use sim_model_bench::memory::Ram;

@@ -5,7 +5,7 @@ use crate::interrupts::Interrupts;
 use crate::systick::SysTick;
 
 /// The state's struct, its fields this crate's: public only behind the cargo feature `testing`, the seam of the tests
-/// until the debug interface (specs/planned/exceptions/run-interface.md, "Public API"), which only `[dev-dependencies]`
+/// until the debug interface (specs/architecture/exceptions.md, "Concepts"), which only `[dev-dependencies]`
 /// enable. The seam also gives it `Debug` of every field and `Default`, the state of zeros; outside it, `Debug` shows
 /// none of its fields, and the architecture's reset builds it.
 macro_rules! opaque_outside_the_crate {

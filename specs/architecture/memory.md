@@ -1,0 +1,334 @@
+# Memory: the bus, its targets, and the code tracking
+
+Crates: `sim`, `sim-engine`, `sim-arch-armv8m`, `sim-model-cortex-m`, `sim-model-bench`
+Read first: [route](route.md), [signals](signals.md), [translator](translator.md)
+
+Every load, store, and fetch of the core takes one path: the core issues it, the bus of the chip leads it by its address
+to a target of the chip's description, and the target answers. A chip is a type, its description constant data, so the
+compiler builds each target's code into the access. RAM, flash, and a peripheral are models of one interface,
+`MemoryView`. The bus owns the bytes that a model backs, in one region. It loads and stores them itself and runs the
+model only for the ranges whose accesses need it, through a handle that records every byte the model stores. The core is
+the bus's only master: the alignment rule, the split into transfers, and the code tracking are its business, not the
+bus's. The translator knows no region, memory, or peripheral.
+
+```text
+ Core<I, Bus<C>> (sim-engine)                        Bus<C> (sim)
+ load, store ──► I::align ──► Aligned(t) ──────────► Bus::read(t), Bus::write(t, v) ──► route
+                    │ Split ──► Transfers: each t ──►┘                                    │
+                    │ Refused ──► the architecture's fault                                ▼
+                    │                                              leaf of target i: window check
+                    │                                                                     │
+                    │                         range::<M>(offset): a callback of its direction?
+                    │                           ├─ yes ──► M::read, M::write (View of i's bytes)
+                    │                           └─ no ───► the region's bytes at i's offset
+                    ▼                                                                     │
+ Code::touched(answer's Change)? ◄── value, Option<Change>, or BusFault ◄─────────────────┘
+   │ yes: Code::changed: fresh key, every range empty; the instruction leaves by its exit
+ translate ──► Fetching ──► Bus::fetch_held: the bytes, no model run ──► Code::widen(target)
+ every return to Rust: core's key == the cache's? ──► no: flush
+```
+
+- **`Core<I, Bus<C>>`**: `sim-engine`'s core, the architecture's value with its state, its code tracking (`Code`), and
+  the bus.
+- **`I::align`**: the architecture's alignment of an access, `Translate::align` ([The core's side](#the-cores-side)).
+- **`Bus<C>`**: the chip's state, the region of every target's bytes, and the route ([The bus](#the-bus)).
+- **route**: the page table of the chip's windows ([route](route.md)).
+- **leaf**: the target's code for one kind of access, its constants built in ([A transfer at its
+  target](#a-transfer-at-its-target)).
+- **`Fetching`**: what the translator reads code through ([The fetch](#the-fetch)).
+- **`Code::touched`**, **`Code::widen`**, **`Code::changed`**: the core's code tracking ([Code
+  tracking](#code-tracking)).
+
+## Concepts
+- **Chip** (`Chip`): a type naming the state struct that holds the models (`State`) and the description,
+  `Chip::TARGETS`, with its connections and models ([signals](signals.md), [agenda](agenda.md)). `State` is a type of
+  its own, so that a marker type describes a chip whose state is a `Ram` or a `Vec`, with no wrapper.
+- **Target** (`Target<S>`): a window's base, the model's `Shape`, and the two functions of the state that reach the
+  model, `read` and `write`, each with the `View` of the target's bytes. A chip writes each target as a literal.
+- **Shape** (`Shape`): a model's constants as a target holds them, `SIZE`, `BACKED`, and `RANGES`; only `Shape::of`
+  makes one, from the model's type.
+- **Model** (`MemoryView`): the window's size `SIZE`, the bytes the bus holds for it from the window's start `BACKED`,
+  its view, and the ranges whose accesses run it, `RANGES`, with its read and write callbacks.
+- **Callback range** (`CallbackRange`): offsets of the window and, per direction, whether an access runs the model's
+  callback. A byte of the view in no range with a callback of a direction is plain for that direction.
+- **View** (`View`): the handle through which a callback reaches its target's bytes. It reads and changes them, never
+  replaces them, and records the lowest and highest offset it stored.
+- **Region**: one allocation of the bus holding every target's bytes, laid out in guest-address order with no gap; the
+  layout (`All::LAYOUT`) is a constant of the chip's type.
+- **Transfer** (`Transfer`): one naturally aligned access of 1, 2, or 4 bytes; `Transfer::new` makes none for an
+  unaligned address. The bus takes nothing else.
+- **Access** (`Access`): a transfer as its target sees it: the offset in its window, the width, and the instant it
+  reaches the target, world time.
+- **Byte lanes**: the byte at offset `k` of an access is the value's bits 8k to 8k + 7; a big-endian core swaps the
+  bytes in its own load and store.
+- **Bus fault** (`BusFault`): a route miss, an access past a view's bytes with no callback of its direction, or a
+  callback's refusal.
+- **Target id** (`TargetId`): a target by its index in the description, at most `MAX_TARGETS`, 512; only `sim` makes
+  one, a constant of its leaf.
+- **Change** (`Change`): what an access changed of a target's bytes: the target, and whether the bytes are the
+  transfer's or the bus's record (`Bus::changed`), with the bit that the access ended the core's run
+  ([agenda](agenda.md#the-early-end)).
+- **Translated range**: per target, the hull of the bytes the translator fetched code from, kept by the core.
+- **Code key** (`CodeKey`): the number of the code a core holds; the translation cache keeps the key it translated for.
+
+## How it works
+### A chip as a type
+`Chip::TARGETS` is constant data, checked by the compiler in the tree's `KEYS` of `All<C>`: at most `MAX_TARGETS`
+targets; sorted by base, the windows apart; each base, `SIZE`, and `BACKED` a multiple of 4; `BACKED` at most `SIZE`;
+each model's ranges sorted, apart, each start below its end, both multiples of 4, each end at most `SIZE`; every byte of
+the window from `BACKED` on in a range. A description that breaks one doesn't compile (sim's `tests/compile`). So no
+transfer crosses a window's end, a view's end, or a range's end, since a transfer lies in one word.
+
+The chip type is a parameter of `Bus<C>`, of `Core` through its bus, of `Translator<I, C>`, of `CortexM<C>`, and of the
+engine's access helpers. The engine itself, a private `Engine<I>`, stays one instance per architecture. It runs a
+`Core<I, dyn Code>`, to which `Core<I, Bus<C>>` coerces, with its bus as the last field. `sim::memory::Code` is the
+bus's fetch without the chip's type; it's sealed, and only `Bus` implements it. `Translator<I, C>` holds the engine and a
+`PhantomData<fn(C) -> C>`, invariant in `C`, so a core of another chip type doesn't compile in its `run`.
+
+### The bus
+`Bus::new` allocates the region zeroed, at the layout's size, so untouched pages cost nothing, and it builds no value of
+the region's size on the stack. The region is a private field: only `Bus::new` and a clone make one, and it never moves
+while the bus lives. Host code reaches a target's bytes through `Bus::view` and `Bus::view_mut` (the loader and the
+tests write a chip's bytes there), and the state through `Bus::state` and `Bus::state_mut`. Two buses are equal where
+their states, bytes, agenda slots, and `Bus::now` are; the windows are the type's.
+
+### A transfer at its target
+- **The route** leads the transfer to its target's leaf, whose base, shape, functions, id, and offset in the region are
+  constants ([route](route.md#the-buss-own-routes)). The leaf makes the `Access`: the offset with no compare, since the
+  page lies in the window (`page-in-window`, [route](route.md#invariants-not-enforced-by-types)).
+- **The view.** The leaf's view is the whole layout with the target's bytes at their constant offset, so that the offset
+  folds into the load's address. A target that backs bytes compares the region's length, read in place, with the
+  layout's size (`region-is-the-layout`); a target of none compares nothing.
+- **The range scan.** `sim::memory::read` and `sim::memory::write` find the range that holds the offset by a scan of
+  `M::RANGES`, a constant the compiler unrolls into compares with constants or folds away: a model of no range pays
+  nothing, and a model of one range over its window folds the scan into the window's check. In a range with a callback
+  of its direction, the callback runs with the range's index, the access, and the view; else the bus loads or stores the
+  bytes through the view, a bus fault past them. Both functions are public, so a model's test makes one access exactly
+  as the bus makes it, over `View::of`.
+- **The callbacks.** A read callback answers the value, zero-extended; the bus doesn't store it into the bytes. A write
+  callback writes through the view what it takes in, at the access or anywhere in its bytes, or nothing; the bus writes
+  nothing for it. A callback runs once per access, before the bus reads or writes any byte of it. A register whose read
+  the model computes or whose write it must see is a callback range; a store into a plain register runs no code of its
+  model, which sees the store's bytes only when a callback reads them.
+- **The values.** The bus masks them to the transfer's width both ways: the bits of a write before the callback, the
+  value of a read after it.
+- **The answer** (`answer_of`): none where the view recorded nothing; the transfer's `Change` with the record clear
+  where the record is the transfer's bytes, a constant of the leaf; else the record, written to `Bus::changed` as
+  addresses, since a record can end at 2^32, and the `Change` with the record set. A target with connections or a model
+  takes a longer leaf ([signals](signals.md#a-reactions-stores), [agenda](agenda.md#the-check-on-the-callback-path)).
+- **One `u16`.** `TargetId` wraps `Index`, a `#[repr(u16)]` enum of the 512 indices, and `Change` wraps `Packed`, a
+  `#[repr(u16)]` enum of the index, the record bit, and the end bit, each a source file generated once with a `const`
+  assertion against `MAX_TARGETS`. So `Result<Option<Change>, BusFault>` is one `u16`, its `None` and `Err` in the
+  niches, a `const` assertion; the compiler threads the core's test of the answer into each leaf.
+
+### The window check
+A route never needs a window check on a page the window holds whole. Where the bus needs one, in the fetch and on a page
+a window edge splits, `Window::offset` makes one compare decide both bounds: the offset `addr - base`, wrapping, against
+the bytes of the window an address reaches, its size clamped to `2^32 - base`. An address below the base wraps to an
+offset of at least `2^32 - base`, past the clamp, so the check refuses it, also where the window's size reaches past
+2^32. The tree's leaf for an address is the last window based at or below it, or the first window, so the check is exact
+for every window.
+
+### The fetch
+`Bus::fetch` reads the bytes of the target whose window holds the address, with no instant and no model run: a bus fault
+outside every window, in a range with a read callback, or past the target's bytes (`fetch_at`). The translator, the
+reset (`Armv8m::reset` on a `&dyn Code`), and host code read code through it. The translator reads code ahead of what
+the core runs and maybe once, so its read has no effect and no instant; a fetch as an event, with wait states or a
+cache, isn't built.
+
+### The core's side
+`sim::exec` holds the core's half of an access, used by the engine and by host code alike:
+- **`Align`**: what an instruction asks: `Any` address, or `Natural` alignment, else `FaultKind::Unaligned`.
+- **`Alignment`**: the architecture's verdict from `Translate::align`: `Aligned` with one transfer; `Split` with the
+  transfers of an unaligned access and the architecture's fault after them, if any (an unaligned access that reaches
+  Device memory stops there); `Refused` with the architecture's fault before any transfer. Its tag is a byte of its own,
+  so the engine branches on it once.
+- **`Transfers`**: the largest naturally aligned transfers of one access, one to three, in ascending address order
+  (`Transfers::split`); `Transfers::until` stops them at the first address a rule holds for. `Transfers::read` and
+  `Transfers::write` take each transfer in order until a bus fault, which they report at the access's address; the
+  transfers written before a fault stay written. Host code splits an access the same way:
+  `Transfers::split(addr, width).write(value, |t, v| bus.write(t, v, || at))`.
+
+The engine's helpers call `Bus::read` and `Bus::write` for an aligned access in their own line and take a split by a
+cold function per direction, generic over the chip alone. A transfer the bus refuses at an address of the core's own
+registers (`Translate::OWN`), where no window of the chip may lie, goes to the architecture instead of faulting
+([interrupts](interrupts.md#the-cores-own-registers)); host code's `Bus::read` and `Bus::write` don't reach them. The
+helpers and their routes are
+[route's](route.md#the-helpers) and the translator's side of the call site is the [access
+site's](access-site.md#the-helpers-call). The instant is a closure, `impl Fn() -> Instant`, that the leaf calls where it
+makes the `Access`: a target that never reads `Access::instant` makes it dead code, which the compiler removes.
+
+### Execute-never
+Whether code may run at an address is the architecture's, by region: `sim-arch-armv8m`'s `execute_never` follows Arm's
+default memory map, which holds without an MPU, and a fetch there faults with `FaultKind::ExecuteNever`, IACCVIOL,
+before any bus access. A fetch the bus refuses is `FaultKind::Bus`, IBUSERR ([memory
+map](../hardware/cortex-m33/ref/memory-map.md)). Code runs from any target's bytes, RAM included.
+
+### Code tracking
+`sim-engine`'s private `Code`, a field of `Core`, keeps per target of the description its translated range, by the
+target's id, inline so a constant id is a constant offset; the list of targets with a range; the hulls of every range
+since the core's creation, which the write limits of the fast path read ([access
+site](access-site.md#the-write-limits-and-the-lowering)); and the key.
+- **The fetch.** The engine hands the architecture a private `Fetching { code, bus }`, the one implementation of
+  `Fetch`: it reads through `Code::fetch_held` of `sim::memory::Code`, the word and its target's id from one route, and
+  widens that target's range (`Code::widen`). The architecture reaches code no other way, so the ranges cover every byte
+  translated.
+- **The range** (`Range`) starts on a word, so a naturally aligned transfer touches it exactly where its first byte lies
+  in it: one subtraction and one compare (`Range::holds`). The range is a hull: a write between two translated pieces of
+  one target discards the code.
+- **The test.** After each transfer of the core, `Code::touched` tests the answer's `Change`: the transfer's address
+  against its target's range, or, where the change carries the record, the record against the range of every target
+  translated from, since a reaction may have stored into another target. A faulted access tests the record on a chip
+  with connections or models (`Code::faulted`), and a wake-up between runs its stores (`Code::woke`).
+- **A change of code** (`Code::changed`) takes a fresh key and empties every range; the hulls stay. The access's
+  instruction completes its other transfers and register writes and leaves by its exit, `ExitReason::CodeChanged`, so
+  the next instruction runs the stored code at every slicing ([access site](access-site.md#the-patched-exit)). A store
+  into translated code leaves the helper by a tail call of `wiped` after the bus's write.
+- **No rule of the same bytes.** A store into the range discards the code whether or not the bytes' values changed: the
+  core needs no content before the write. A callback that stores nothing changes no code, so a flash's write callback,
+  which stores nothing, keeps it.
+- **Reads.** A read callback that stores answers its record the same way. `Bus::READS_CHANGE` names the chips where a
+  read can change bytes a fetch reads; only there does the architecture's code pass a load's exit, as a store's.
+- **The key.** `Core::new`, a clone, `Core::bus_mut`, and a change of code take a fresh one from one counter of the
+  process. At every return to Rust the engine compares the core's key with the cache's and flushes the whole cache where
+  they differ, so one translator runs cores of one chip type and their clones safely. Firmware never observes the key,
+  so the counter's values break no determinism.
+- **The test covers every writer.** The core's writes go through `Bus::write` and the test; host code reaches a core's
+  bus mutably only through `Core::bus_mut`, which forgets the code, and `CortexM` gives out `&Bus<C>` (sim-engine's
+  `tests/compile`: a `Core` literal and an assignment of its bus don't compile).
+
+### The memory models and the loader
+`sim` holds the interfaces, no memory model: a chip's flash and RAM behave per chip. `sim-model-bench`'s `Ram<N>`,
+`Flash<N>`, and `Absent<N>` are models of no fields, their size in the type: `Ram` backs its window with no range,
+`Flash` backs it with one range whose write callback stores nothing, so the compiler folds every flash write to its
+fault check, and `Absent` backs nothing and refuses every access. `sim::elf::parse` parses an ELF file and hands out its
+segments (`Firmware::segments`); a machine's constructor writes them into the bus's bytes through `Bus::view_mut`, as
+`sim-model-bench`'s `cpu_only::load` does, with `MachineError::OutsideMemories` for a segment no memory holds whole.
+
+### Coverage of generic code
+llvm-cov counts a generic function's best single instance (`FAILED_APPROACHES.md`, "llvm-cov counts the best single
+instantiation"), so the chip's type reaches only the code that needs its constants, and no branch on a form's or a
+model's property sits in code generic over it. `answer_of`, `fetch_at`, and `unrouted` take no state and aren't generic;
+`Transfers`, `Code`, and the engine aren't generic over the chip; one test chip reaches every arm of the generic leaves
+and helpers in one instance.
+
+## Guarantees
+- Every load, store, and fetch of the core takes the one path; a fast path changes cost, never an observation, and the
+  path without it stays its oracle ([access site](access-site.md#the-map)).
+- A target sees only naturally aligned transfers inside its window, at offsets, never addresses, with the instant each
+  reaches it.
+- No model holds, moves, or replaces a target's bytes; the bus knows every byte written, a plain store's as the
+  transfer's bytes and a callback's through its view's record, so code tracking needs no promise from a model.
+- A store into translated code takes effect at the next instruction, at every slicing.
+- A description that breaks a rule of [A chip as a type](#a-chip-as-a-type), and a core of another chip type in a
+  translator, don't compile.
+- No access through the bus allocates. `sim` has no `unsafe` block; its only `unsafe` items are the contract of
+  `Translate` and `Translate::state_mut`.
+
+## Invariants not enforced by types
+- **`space-is-the-core`** (`sim-engine` lib.rs, `Translator::new`, `Translator::with_chipset`, `Translator::run`, and
+  the run's entry, which writes the context's `space`; native.rs, `entered` and each helper's jump): the context's
+  `space` points to the bus of the `Core<I, Bus<C>>` that the engine runs, of the helpers' `I` and `C`, with the
+  provenance of the whole core; the helper steps back by the bus's offset in the core and projects its fields `code` and
+  `bus`, both apart from the state that the context's `state` points to. The core owns the bus and is its only master.
+  No type carries it: the pointer crosses generated code, and a typed pointer would make `Context` and every method of
+  the engine generic over the chip, against [the coverage rule](#coverage-of-generic-code). Exit: undefined behavior, a
+  helper reading another chip's bus at its layout. Tests:
+  `two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own` under memcheck, each chip judged by the values
+  its loads give and its state holds; the compile test `core_of_another_chip`.
+- **`region-is-the-layout`** (`sim` memory.rs, `Leaf::view`, `Parts::wired`, the leaf of the fetch, `Bus::view`,
+  `Bus::view_mut`, `Bus::wake`; view.rs, `View::bytes`): the bus's region is at least the layout's size (`All::LAYOUT`):
+  `Bus::new` and a clone allocate it at that size, and nothing else replaces the private field. No type carries it: the
+  region is a `Box<[u8]>`, and an array of the layout's size would need the size as a const generic computed from the
+  description, which stable Rust can't. Exit: a bug of sim; the leaf of a read or a write answers a bus fault, since a
+  panic reachable from an access costs every access a frame (the helpers are `extern "C"` and guard each call that may
+  unwind); the fetch, `Bus::view`, `Bus::view_mut`, and `View::bytes` panic; a delivery and a wake-up do nothing
+  ([signals](signals.md#invariants-not-enforced-by-types)). Tests:
+  `an_access_over_a_region_shorter_than_the_layout_faults`, `a_fetch_over_a_region_shorter_than_the_layout_panics`,
+  `a_view_over_a_region_shorter_than_the_layout_panics`, `a_view_mut_over_a_region_shorter_than_the_layout_panics`,
+  `the_bytes_of_a_view_past_its_region_panic`, and every bus test, whose accesses would fail.
+- **`shape-is-the-model-s`** (`sim` memory.rs, each `Target` literal of a description): a target's `shape` is
+  `Shape::of` of the model its `read` and `write` reach. No type carries it: the literal names its shape and its
+  functions apart, and `Target<S>` names no model. The callback path doesn't depend on it, since `sim::memory::read` and
+  `sim::memory::write` take `M::RANGES`; the window check, the layout, the compile-time checks, the fetch, and the plain
+  ranges read the field. Exit: a window or a view of another size than the model's, or a callback range taken as plain
+  by the fetch or the fast path, whose accesses then run no callback. Tests: each description's test,
+  `each_bench_machine_target_s_shape_is_its_model_s`, `each_cpu_only_target_s_shape_is_its_model_s`, and the test chips'
+  `each_target_s_shape_is_its_model_s`.
+
+## Performance
+- A callback that firmware reaches often is the model's to mark `#[inline(always)]`, so the compiler builds it into the
+  access and the helper keeps no frame; called, it costs every access to its range a call and gives the chip's other
+  reads a frame (`MemoryView`'s "Speed"; `specs/planned/memory-access/inline-models.md` at `53b89502d`).
+- The chip as a type, the target's code built into each leaf, against a description behind a trait object
+  (`specs/planned/memory-access/chip-type.md` at `53b89502d`).
+- The window's one compare with its clamp, against two (`specs/planned/memory-access/bounds.md` at `53b89502d`).
+- The answer as one `u16` keeps every write form free of a frame, where an answer of two values didn't
+  (`specs/planned/memory-access/code-tracking.md` at `53b89502d`).
+- The region's length compared in each leaf, against a slice taken before the route
+  (`specs/planned/memory-access/views.md` at `53b89502d`, "Changes by the author").
+
+## Limits
+- One translated range per target: a real-time operating system that keeps hot data between functions in one RAM
+  discards the code at each such write.
+- One memory at two windows (a secure alias, a boot alias): a write through one target into code fetched through the
+  other is unseen.
+- A model's ranges are constants of its type: a register plain in one state and computed in another is a callback range
+  for good, its callback branching on the state.
+- A store into a plain register runs no code of its model.
+- The region holds every target's bytes; pages no access touches cost nothing until written.
+- A change of code flushes the whole translation cache, not the blocks it touched.
+- The speed of the access rests on inlining and dead-code removal under fat link-time optimization, which a later
+  compiler can undo without a failed test; `./x bench` and the helpers' listing are the check.
+- A debugger's read, a DMA, and any second master aren't built; the bus has one master, the core.
+
+## Decisions
+- Load, store, and fetch take one path: a master, a route, a target. Why: one interface for RAM, flash, and peripherals,
+  and a translator that knows none of them.
+- Reads and writes, not loads and stores. Why: a load is an instruction; exception stacking and a DMA read without one,
+  and buses, reference manuals, and other simulators say read and write.
+- A target sees only naturally aligned transfers; the alignment and the split are the core's, as `Translate::align`'s
+  `Alignment`. Why: the M33 splits an unaligned access on its bus into aligned transfers, and the rule is the
+  instruction's and the memory type's, which the core knows.
+- `Width` is `#[non_exhaustive]`. Why: a 64-bit bus fits later.
+- The chip is a type, `Chip` with its own `State`, not a description handed over at run time. Why: the compiler builds
+  each target's code into the access; a trait object costs an indirect call per access and builds no target in.
+- The engine stays one instance per architecture, the chip type reaching only the bus, the core, the translator, and the
+  helpers. Why: coverage counts a generic function's best instance, and compile time grows with each chip type.
+- Every target is a view of its window: one mechanism for RAM, flash, peripherals, and test chips. Why: a second
+  mechanism for peripherals costs a trait and its paths beside the views.
+- The framework owns every view's bytes in one region in guest-address order; a callback gets a handle that changes but
+  can't replace them. Why: generated code holds addresses into the bytes, and a model's own field could move them.
+- Callback ranges are constants of the model's type. Why: the bus finds a range by compares with constants, and a model
+  of no range pays nothing; ranges at run time cost every peripheral access a search.
+- A callback changes bytes only through its view, which records them, and answers `()` or a value. Why: the bus sees
+  every byte written, so code tracking trusts no answer about content and sees a callback's change of another register.
+- `sim::memory::read` and `sim::memory::write` are free functions, not provided methods. Why: a model can't override the
+  bus's own path.
+- The core keeps one translated range per target, and a store into it discards the code whatever its bytes. Why: no test
+  before the write and no content before it, and no benchmark discards code by it
+  (`specs/planned/memory-access/code-tracking.md` at `53b89502d`).
+- The bus answers a write with `Option<Change>`, one `u16`, not a hook into the core. Why: one value lets the compiler
+  fold the core's test into each leaf, and the bus calls nothing of the core.
+- The code tracking is the core's, in `sim-engine`, its bus private behind `Core::new`, `Core::bus`, and
+  `Core::bus_mut`. Why: the types cover every writer, a host write included, and `Code` and `CodeKey` stay private to
+  the crate that uses them.
+- The core owns the bus: it's the only master. Why: no master but the core exists; a second master moves the bus out of
+  the core.
+- A code key per core, compared at every return to Rust. Why: a core and its clone hold different code, and one
+  comparison per run keeps a shared translator right.
+- Whether code may run at an address is the architecture's, by region. Why: the default memory map decides it, and a
+  fetch from a target's bytes needs no executable flag.
+- `sim` holds no memory model; RAM and flash are `sim-model-bench`'s, and the loader only parses. Why: a flash ignores,
+  faults on, or programs a store per chip, and each chip's constructor fills its own models.
+- The window's one compare against its size clamped to `2^32 - base`. Why: it decides both bounds for every window, with
+  no invariant of its own.
+- A region shorter than the layout makes an access a bus fault, not a panic. Why: a panic reachable from an access costs
+  every access a frame.
+- An access's instant is a closure the leaf calls. Why: a target that never reads it pays nothing.
+- No `unsafe` block in `sim`; its only `unsafe` items are the contract of `Translate` and `Translate::state_mut`. Why:
+  the coding guidelines' rule, whatever a check would save.
+- `View`'s public methods are its constructors over a slice (`View::of`, `View::with_wake`) and what a model does
+  with its bytes and its wake-up (`bytes`, `load`, `store`, `wake`, `wake_at`); the constructor over the region and
+  the record (`changed`) are crate-private, in a second impl block. Why: the bus builds the view, hands it to the
+  callback, and passes its record to the core in a `Change`, so `sim-engine` never needs `View`'s internals.

@@ -1,4 +1,4 @@
-//! The stack limit's check (specs/planned/exceptions/derived-exceptions.md, "The limit, chosen at run time"): a value
+//! The stack limit's check (specs/architecture/exceptions.md, "The stack limits"): a value
 //! about to become SP against the larger of MSPLIM and PSPLIM first, the state's `StackLimits`, at or above which no
 //! limit is violated; only below it the limit of the active stack, `LookUpSPLim` by the mode and CONTROL.SPSEL
 //! [DDI0553 rB.z §E2.1.278 p.2036], which the block key doesn't hold, read from the state, and `ViolatesSPLim` with

@@ -1,5 +1,5 @@
-/* The kernels of sigbench (specs/planned/connections/signal-report.md at 7363a2d4d, "Benchmarks and kernels"; their
- * bench blocks: specs/architecture/sigbench.md, "Behavior the models share"): K1 `periodic`, K2 `deadline`, K4
+/* The kernels of sigbench (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"; their
+ * bench blocks: specs/architecture/bench-board.md, "sigbench's bench blocks"): K1 `periodic`, K2 `deadline`, K4
  * `sampling`, K5 `chain`, and K6 `clocks`, the polled forms of the signal patterns of open firmware whose signals are
  * internal to a chip (K3 `serial` left with the external connections). Each kernel has membench's three entry points
  * (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
