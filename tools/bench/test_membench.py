@@ -242,6 +242,65 @@ class IrqbenchTest(Work):
                     common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
 
 
+class IrqbenchInterruptsTest(Work):
+    """irqbench's interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md): PendSV's and SysTick's, two lists
+    of build.py, checked by common.verdict against their lines of bench/firmware/irqbench/expected.txt, and no
+    benchmarks until sim takes their exceptions."""
+
+    LISTS = {"IRQBENCH_PENDSV": ["pendsv-switch"], "IRQBENCH_SYSTICK": ["systick-poll", "systick-wfi", "systick-preempt"]}
+    KERNELS = [f"irqbench-{k}" for kernels in LISTS.values() for k in kernels]
+
+    def test_each_list_is_derived_by_name_and_holds_no_benchmark(self):
+        """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
+        another kernel's entry points or file or with an empty window, or a kernel among the benchmarks of `./x bench`,
+        which sim can't run."""
+        for name, kernels in self.LISTS.items():
+            found = getattr(build, name)
+            self.assertEqual(list(found), [f"irqbench-{k}" for k in kernels])
+            for k in kernels:
+                with self.subTest(k):
+                    prefix, calls, scale = found[f"irqbench-{k}"]
+                    self.assertEqual(prefix, f"irqbench_{k.replace('-', '_')}")
+                    self.assertGreater(calls, 0)
+                    self.assertGreater(scale, 0)
+                    self.assertTrue((common.ROOT / f"bench/firmware/irqbench/{k.replace('-', '_')}.c").exists())
+            self.assertFalse(set(found) & set(common.BENCHMARKS))
+
+    def test_each_derived_reload_fits_syst_rvr(self):
+        """Guards: a reload over SYST_RVR's 24 bits, which the register cuts to a shorter tick, or of 0, which stops the
+        timer. Not a wrong tick length within them: no line depends on it."""
+        for name in build.IRQBENCH_SYSTICK:
+            for target in build.BENCH_TARGETS:
+                with self.subTest(name, target=target):
+                    reload = build.irqbench_reload(name, target)
+                    self.assertGreaterEqual(reload, 1)
+                    self.assertLess(reload, 1 << 24)
+
+    def test_each_name_carries_irqbench_s_word_and_reads_its_file(self):
+        """Guards: a kernel's lines read from another list's file, by Python's rule or by Rust's, the name's word
+        (test_expected.py)."""
+        for b in self.KERNELS:
+            with self.subTest(b):
+                self.assertEqual(b.split("-")[0], "irqbench")
+                self.assertEqual(common.expected_file(b), common.IRQBENCH_EXPECTED)
+                lines = common.membench_lines(b)
+                self.assertEqual(len(lines), 1)
+                self.assertRegex(lines[0], r"^checksum: 0x[0-9a-f]{8}$")
+
+    def test_a_run_with_one_wrong_line_fails(self):
+        """Guards: a run whose line has one bit flipped, is missing, or is followed by another passing its verdict."""
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in self.KERNELS:
+            line = common.membench_lines(b)[0]
+            (self.dir / "out.bin").write_text(f"{line}\n")
+            common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            value = int(line.split("0x")[1], 16)
+            for bad in (*(f"checksum: 0x{value ^ (1 << bit):08x}\n" for bit in range(32)), "", f"{line}\n{line}\n"):
+                (self.dir / "out.bin").write_text(bad)
+                with self.subTest(b, bad=bad), self.assertRaises(common.RunFailed):
+                    common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+
 class SigbenchTest(Work):
     """sigbench (specs/architecture/sigbench.md): its five kernels and their mix, checked by common.verdict against
     their lines of bench/firmware/sigbench/expected.txt, and benchmarks, last, with sim's bench models."""

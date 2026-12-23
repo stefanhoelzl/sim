@@ -56,7 +56,7 @@ sleeping core, and both change the state and the run loop.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim ([irqbench-interrupts.md](irqbench-interrupts.md)) | | design read done, twelve findings and the human's two answers in |
+| 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim ([irqbench-interrupts.md](irqbench-interrupts.md)) | | done |
 | 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, and this milestone's files; the designs of built milestones under `specs/planned/` keep it ([architecture-crate.md](architecture-crate.md)) | connections | done |
 | 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | planned |
 | 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
@@ -89,14 +89,26 @@ A part is built whole or not at all: a register that is built answers every acce
   `crates/sim-model-bench/src/machine.rs`), on which every benchmark runs; no model of the STM32U585 exists yet.
 
 ## Measured
-Feature 1 (the architecture's crate takes its name): the crate is `sim-arch-armv8m`, by a script over 187 files and
-words by hand in 71 ([report](architecture-crate-report.md)). `./x gate --full` passes on the finished tree (346 s,
-21 checks), and no number of `./x bench` moved. Design read twelve findings, with the human's two answers; diff read
-two small findings, fixed; the diff read made the script's tree again and read the words. The other authors' tests
-changed in names, in the order of their imports, in the words of comments and messages, and in one expected output's
-underline, by the note's rule. Agents' time from 2026-12-23 10:34 UTC, as the harness reports each agent's run: the
-author 0.4 h, the reads 0.2 h; the lead's 1.4 h of wall time are shared with feature 0. `tools/session-timing.py`
-counts each agent from an entry stamped before its start, so its sums aren't used here.
+Feature 0 (`irqbench`'s interrupt kernels on the competitors): the four kernels print the same lines on QEMU, QEMU
+`-icount`, and Renode, and each SysTick kernel in ten runs of ten on plain QEMU; the 359 existing ELFs keep their
+bytes ([report](irqbench-interrupts-report.md)). A tick of the poll kernel is 91 400 instructions on both competitors,
+against 91 415 estimated for sim, and one of the preempt kernel 1 150 and 1 100, against 1 143. Renode's SysTick has a
+period of its reload, not of the reload plus 1. `./x gate` passes on the finished tree (518 s). Design read twelve
+findings, with the human's two answers; the author's question on the switch kernel's registers answered by the lead,
+ICSR and SHPR3 alone, since feature 3 runs it before SysTick's registers exist; diff read four small findings, fixed;
+the diff read built and ran the kernels again. The poll and the wfi kernel's self-check can't tell a tick lost or
+counted twice, so feature 5 takes the count of SysTick's exceptions from the board's cases. Agents' time from
+2026-12-23 10:34 UTC, as the harness reports each agent's run: the author 1.0 h, the reads 0.3 h; the lead 2.3 h of
+wall time over features 0 and 1.
+
+Feature 1 (966efab53, the architecture's crate takes its name): the crate is `sim-arch-armv8m`, by a script over
+187 files and words by hand in 71 ([report](architecture-crate-report.md)). `./x gate --full` passes on the finished
+tree (346 s, 21 checks), and no number of `./x bench` moved. Design read twelve findings, with the human's two
+answers; diff read two small findings, fixed; the diff read made the script's tree again and read the words. The
+other authors' tests changed in names, in the order of their imports, in the words of comments and messages, and in
+one expected output's underline, by the note's rule. Agents' time from 2026-12-23 10:34 UTC, as the harness reports
+each agent's run: the author 0.4 h, the reads 0.2 h. `tools/session-timing.py` counts each agent from an entry
+stamped before its start, so its sums aren't used here.
 
 ## Benchmarks
 - **`irqbench`'s interrupt kernels** (the human, 2026-12-06, [exceptions](../exceptions/README.md#benchmarks)): a PendSV
@@ -214,6 +226,8 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 ## Files
 - [concept.md](concept.md): the design the features share, and its decisions
 - [irqbench-interrupts.md](irqbench-interrupts.md): feature 0, `irqbench`'s interrupt kernels on the competitors
+- [irqbench-interrupts-report.md](irqbench-interrupts-report.md): feature 0's report, the patterns' sources, the
+  kernels' disassembly, the reloads, and the runs
 - [architecture-crate.md](architecture-crate.md): feature 1, the architecture's crate takes its name
 - [architecture-crate-report.md](architecture-crate-report.md): feature 1's report
 - [rename-arch.py](rename-arch.py): feature 1's script, which a rebase runs again

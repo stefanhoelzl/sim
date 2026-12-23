@@ -126,11 +126,14 @@ def coremark_lines(iterations):
 
 def expected_file(benchmark):
     """The expected file, in membench's format, of the build list BENCHMARK is in: EMBENCH_EXPECTED for
-    build.EMBENCH_KERNELS, IRQBENCH_EXPECTED for build.IRQBENCH, SIGBENCH_EXPECTED for build.SIGBENCH, else
-    MEMBENCH_EXPECTED. The benchmark tests of crates/sim-model-bench choose by the word of each list's names
-    (test_expected.py checks that the two agree)."""
-    return EMBENCH_EXPECTED if benchmark in build.EMBENCH_KERNELS else IRQBENCH_EXPECTED if benchmark in build.IRQBENCH \
-        else SIGBENCH_EXPECTED if benchmark in build.SIGBENCH else MEMBENCH_EXPECTED
+    build.EMBENCH_KERNELS, IRQBENCH_EXPECTED for build.IRQBENCH, IRQBENCH_PENDSV, and IRQBENCH_SYSTICK,
+    SIGBENCH_EXPECTED for build.SIGBENCH, else MEMBENCH_EXPECTED. The benchmark tests of crates/sim-model-bench choose
+    by the word of each list's names (test_expected.py checks that the two agree)."""
+    if benchmark in build.EMBENCH_KERNELS:
+        return EMBENCH_EXPECTED
+    if benchmark in [*build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK]:
+        return IRQBENCH_EXPECTED
+    return SIGBENCH_EXPECTED if benchmark in build.SIGBENCH else MEMBENCH_EXPECTED
 
 
 def membench_lines(benchmark):

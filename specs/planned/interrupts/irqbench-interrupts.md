@@ -50,12 +50,16 @@ Rules of every kernel:
   A call's result doesn't depend on the calls before it, so the gate's build prints the competitor build's lines.
 - **What verify computes:** the same values without the exception path, and that the call was whole. The switch
   kernel: each thread's value by a direct loop, and the count of switches. The SysTick kernels: the ticks, and for the
-  preempt kernel the nested entries, equal to the call's count. Then CONTROL's SPSEL and nPRIV 0, PRIMASK 0,
-  SYST_CSR.ENABLE 0, and ICSR's PENDSVSET and PENDSTSET 0. Why: the three simulators run one handler, so a handler
-  that loses a register or a tick prints one wrong line three times; the self-check is what tells it from a right one.
-- **Only the registers the milestone builds** ([The parts built](README.md#the-parts-built)): ICSR, SHPR3, SYST_CSR,
-  SYST_RVR, and SYST_CVR, beside CONTROL, the masks, and the stack pointers. A pattern that needs another register
-  goes to the lead.
+  preempt kernel the nested entries, equal to the call's count. Then CONTROL's SPSEL and nPRIV 0, PRIMASK 0, and
+  ICSR's PENDSVSET and PENDSTSET 0; a SysTick kernel also SYST_CSR.ENABLE 0. Why: the three simulators run
+  one handler, so a handler that loses a register prints one wrong line three times; the self-check is what tells it
+  from a right one. A tick lost or counted twice is beyond it in the poll and the wfi kernel, whose tick word is their
+  only count: the line stays right, and only the call's length changes. Feature 5 takes the count of SysTick's
+  exceptions from the board's cases, not from these kernels.
+- **Only the registers the milestone builds, each kernel those of the feature that runs it**
+  ([The parts built](README.md#the-parts-built)): the switch kernel, which feature 3 runs, ICSR and SHPR3 alone; the
+  SysTick kernels, feature 5's, also SYST_CSR, SYST_RVR, and SYST_CVR; beside CONTROL, the masks, and the stack
+  pointers. A pattern that needs another register goes to the lead.
 - **No mix.** Each kernel is a benchmark of its own, and the mix `irqbench` stays version 1, the three SVC kernels.
   Why: the mix runs on sim and is in `bench/numbers.toml`; a kernel that sim can't run yet would take it out of
   `./x bench` until feature 5.

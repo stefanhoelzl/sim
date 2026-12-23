@@ -3,7 +3,8 @@
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md), and sigbench's kernels (specs/architecture/sigbench.md), built
+(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md), and
+sigbench's kernels (specs/architecture/sigbench.md), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
 sections.ld for the others.
@@ -93,6 +94,26 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
+# irqbench's interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md), each built from
+# membench/main_kernel.c with {its name: (its entry points' prefix in irqbench.h, its calls in the gate's build, its
+# MEMBENCH_SCALE in the competitor build)}: PendSV's, then SysTick's, two lists since each enters the benchmarks whole,
+# with the feature that makes sim run it. The calls size a window in the gate's build to about 4 M instructions on QEMU
+# -icount, or 4 M of sim's cycles by the count of its ticks (25 at 1 kHz, 2 500 at 100 kHz); the scales size it to 0.5 s
+# or more on QEMU and to a few seconds on Renode (irqbench-interrupts-report.md). Not in common.BENCHMARKS, since sim
+# takes neither exception; common.verdict checks their lines, of bench/firmware/irqbench/expected.txt.
+IRQBENCH_PENDSV = {"irqbench-pendsv-switch": ("irqbench_pendsv_switch", 3400, 4)}
+IRQBENCH_SYSTICK = {"irqbench-systick-poll": ("irqbench_systick_poll", 5, 300),
+                    "irqbench-systick-wfi": ("irqbench_systick_wfi", 25, 60),
+                    "irqbench-systick-preempt": ("irqbench_systick_preempt", 25, 80)}
+# What a SysTick kernel's reload derives from (irqbench_reload; the note, "The time base"). Per kernel, a tick's length:
+# sim's cycles, 1 kHz or 100 kHz at 160 MHz, and a competitor's instructions. Those of the poll and the preempt kernel
+# are what sim executes in a tick, estimated from its cost table (irqbench-interrupts-report.md, "The reloads"); the wfi
+# kernel sleeps through its ticks, so its 1 600 are guest time that fixes no work.
+IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-wfi": (1600, 1600),
+                  "irqbench-systick-preempt": (1600, 1143)}
+# Per platform layer, SysTick's count in instructions, None where it is a cycle (sim, and Unicorn's layer, built as
+# sim's), and what a period has over the reload: 1 count, but none on Renode (measured, the same report).
+SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 0), "unicorn": (None, 1)}
 # sigbench (specs/architecture/sigbench.md, bench/firmware/sigbench/): its five kernels, each built
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
@@ -112,9 +133,10 @@ PLAINREGS = {"plainregs-reads": [], "plainregs-writes": ["-DWRITES"], "plainregs
 # MEMBENCH_SCALE of the kernels and of the mixes, as CPU_MHZ 1 and 600; the competitor build's mixes at 150, since at
 # 600 the arrays mix is about 4 minutes of guest time (membench-data.md, "Changes after the agreement"). A part with
 # scales of its own has them under its name: registers' competitor build makes about 10 M accesses to the bench
-# peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed"); irqbench's 1 in both builds,
-# since at 1 its slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md); sigbench's competitor
-# build sizes each kernel to about 1 s of guest time, and the mix, one sequence of about 3.9 s, is 1 in both
+# peripherals per ELF, about 7.5 s on Renode (bench-peripherals-competitors.md, "Speed"); irqbench's SVC kernels' and
+# mix's 1 in both builds, since at 1 the slowest window on Renode, the mix's, is about 4 s already (irqbench-report.md),
+# while its interrupt kernels have their scales in their lists; sigbench's competitor build sizes each
+# kernel to about 1 s of guest time, and the mix, one sequence of about 3.9 s, is 1 in both
 # (specs/planned/connections/sigbench-competitors.md at 7363a2d4d, "Speed").
 MEMBENCH_SCALE = {"kernels": 1, "mixes": 1, "irqbench": {"kernels": 1, "mixes": 1},
                   "sigbench": {"kernels": 1, "mixes": 1}}
@@ -214,11 +236,21 @@ def sizes(target=None):
     """The build: the gate's (TARGET None) or the competitor benchmark's on the platform layer TARGET."""
     if target is None:
         return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES,
-                "membench": MEMBENCH_SCALE, "empty": False}
+                "membench": MEMBENCH_SCALE, "interrupts": dict.fromkeys([*IRQBENCH_PENDSV, *IRQBENCH_SYSTICK], 1),
+                "empty": False}
     if target not in BENCH_TARGETS:
         raise BuildError(f"no platform layer {target!r}; one of {', '.join(BENCH_TARGETS)}")
     return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES,
-            "membench": BENCH_MEMBENCH_SCALE, "empty": True}
+            "membench": BENCH_MEMBENCH_SCALE,
+            "interrupts": {name: scale for name, (_, _, scale) in {**IRQBENCH_PENDSV, **IRQBENCH_SYSTICK}.items()},
+            "empty": True}
+
+
+def irqbench_reload(name, target):
+    """IRQBENCH_RELOAD, SYST_RVR's value, of the SysTick kernel NAME on the platform layer TARGET: the counts of a tick,
+    rounded to a whole count, less what a period has over the reload."""
+    (cycles, instructions), (per_count, over) = IRQBENCH_TICKS[name], SYSTICK_COUNTS[target]
+    return (cycles if per_count is None else round(instructions / per_count)) - over
 
 
 def build(stage, coremark, embench, build_sizes):
@@ -276,6 +308,14 @@ def build(stage, coremark, embench, build_sizes):
             srcs = [irq / "main_irqbench.c", *sources.values()]
             defs = [f"-DMEMBENCH_SCALE={scale['mixes']}", "-DIRQBENCH_MIX"]
         link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs)
+    for name, (prefix, calls, _) in {**IRQBENCH_PENDSV, **IRQBENCH_SYSTICK}.items():
+        source = irq / f"{name.removeprefix('irqbench-').replace('-', '_')}.c"
+        defs = [f"-DMEMBENCH_SCALE={build_sizes['interrupts'][name]}", f"-DMEMBENCH_ELF={prefix}",
+                f"-DMEMBENCH_CALLS={calls}"]
+        if name in IRQBENCH_SYSTICK:
+            defs.append(f"-DIRQBENCH_RELOAD={irqbench_reload(name, target)}")
+        srcs = [membench / "main_kernel.c", source, membench / "membench_common.c"]
+        link(stage / f"{name}.elf", target, [*common, *srcs], [], incs, defs)
     sig, incs, scale = FW / "sigbench", [FW / "sigbench", membench, FW / "common"], build_sizes["membench"]["sigbench"]
     sources = {name: sig / f"{name.removeprefix('sigbench-')}.c" for name, kernel in SIGBENCH.items() if kernel}
     for name, kernel in SIGBENCH.items():
