@@ -47,17 +47,18 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
   (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
-  trigger handler (`trigger.c`). `common/startup.c` points every exception vector but `SVCall` at one handler that
-  ends the run as a failure, and HardFault and DebugMonitor, where a `BKPT` goes without halting debug, at
-  `Trigger_Handler`.
+  trigger handler (`trigger.c`). `common/startup.c` points HardFault and DebugMonitor, where a `BKPT` goes without
+  halting debug, at `Trigger_Handler`, and every other exception vector at one handler that ends the run as a failure.
+  The entries of `SVCall`, `PendSV`, and `SysTick` are weak aliases of that handler, `SVC_Handler`, `PendSV_Handler`,
+  and `SysTick_Handler`, which a kernel of `irqbench` replaces with its own.
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
   commits, the compiler's version, and the build's target and sizes.
   - The gate build, on sim's layer `targets/sim/`, the bench machine's flash and SRAM, with CoreMark at 10
     iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
   - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000
-    iterations, `CPU_MHZ` 600, and the larger scales of `membench` and `sigbench`, plus `empty.elf`, whose two
-    triggers are back to back, the cost of a window alone.
+    iterations, `CPU_MHZ` 600, and the larger scales of `membench`, `sigbench`, and `irqbench`'s interrupt kernels,
+    each of which has its own, plus `empty.elf`, whose two triggers are back to back, the cost of a window alone.
 - **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
   `./x bench`, and in `./x bench-reference`: the memories of the CPU-only machine, the dummy windows of the
   STM32U585's peripherals, `membench`'s bench blocks from `0x4040_0000`, and `sigbench`'s from `0x4041_0000`. QEMU,

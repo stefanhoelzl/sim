@@ -1,11 +1,11 @@
 /* The Cortex-M33 start-up of the benchmarks: the vector table up to SysTick, the .data copy, the .bss clear, then
- * main(), whose result ends the run (bench_exit). Every exception vector but SVCall points at one handler that ends the
- * run as a failure, so that a fault stops cleanly on every simulator (specs/architecture/benchmarks.md, "The benchmark
- * firmware"). HardFault and DebugMonitor, where a
- * BKPT goes without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its
- * own (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall points at
- * SVC_Handler: that handler too, a failure, unless the firmware defines its own (irqbench's kernels,
- * specs/planned/exceptions/irqbench.md). */
+ * main(), whose result ends the run (bench_exit). Every exception vector but SVCall, PendSV, and SysTick points at one
+ * handler that ends the run as a failure, so that a fault stops cleanly on every simulator
+ * (specs/architecture/benchmarks.md, "The benchmark firmware"). HardFault and DebugMonitor, where a BKPT goes
+ * without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its own
+ * (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall, PendSV, and SysTick point at
+ * SVC_Handler, PendSV_Handler, and SysTick_Handler: that handler too, a failure, unless the firmware defines its own
+ * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/planned/interrupts/irqbench-interrupts.md). */
 #include <stdint.h>
 
 #include "bench.h"
@@ -29,11 +29,15 @@ void Trigger_Handler(void) __attribute__((weak, alias("Exception_Handler")));
 /* An SVC: a failure, unless the firmware handles it. */
 void SVC_Handler(void) __attribute__((weak, alias("Exception_Handler")));
 
+/* PendSV and SysTick's exception: a failure, unless the firmware handles them. */
+void PendSV_Handler(void) __attribute__((weak, alias("Exception_Handler")));
+void SysTick_Handler(void) __attribute__((weak, alias("Exception_Handler")));
+
 typedef void (*vector_t)(void);
 /* The system vectors [DDI0553 rB.z §B3.9 p.80] [DDI0553 rB.z §B3.30 p.141]: SP, Reset, NMI, HardFault, MemManage,
  * BusFault, UsageFault, SecureFault, three reserved, SVCall, DebugMonitor, one reserved, PendSV, SysTick. */
 __attribute__((section(".vectors"), used)) const vector_t vectors[16] = {
     (vector_t)&__stack_top, Reset_Handler, Exception_Handler, Trigger_Handler, Exception_Handler, Exception_Handler,
-    Exception_Handler, Exception_Handler, 0, 0, 0, SVC_Handler, Trigger_Handler, 0, Exception_Handler,
-    Exception_Handler,
+    Exception_Handler, Exception_Handler, 0, 0, 0, SVC_Handler, Trigger_Handler, 0, PendSV_Handler,
+    SysTick_Handler,
 };
