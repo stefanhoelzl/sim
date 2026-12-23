@@ -1,6 +1,6 @@
 [package]
 name = "vectors-oracle"
-description = "The ISA vectors' hardware oracle (specs/architecture/isa-vectors.md): steps the inputs on the STM32U575 through fw-host's debugger port, with the runner in SRAM, and writes the results; the binary `vectors-oracle record|selftest`, whose probe-rs adapter on the STLINK-V3E is outside coverage."
+description = "The ISA vectors' hardware oracle (specs/architecture/isa-vectors.md): steps the inputs on the STM32U575 through fw-host's debugger port, with the runner in SRAM, and writes the results; the binary `vectors-oracle record|selftest`, and `programs record|selftest` for the board's programs on the debugger alone, whose probe-rs adapter on the STLINK-V3E is outside coverage."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -44,6 +44,9 @@
                                        [--class C] [--all] [--verify] steps the inputs without a result line of their
                                        hash on the board under ./x hw, every input again with --all, each run twice
                                        with --verify; gen [--class C]: inputs, the board's self-test, record, expect
+  ./x vectors programs CMD             the same for the board's programs in tests/vectors/programs, --group for --class:
+                                       inputs checks the files; record assembles every program, then the debugger alone
+                                       runs those without a current result on the board
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        fuzz profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)

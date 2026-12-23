@@ -228,7 +228,9 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   coverage guarantee; see [driver-module firmware](../../hardware/fw/README.md#limits).
 - The ISA vectors' runner (`vectors-runner`) runs only on the board, and `vectors-oracle`'s probe-rs adapter and
   command line need the board: they count for no coverage (`coverage-exempt-files`); `vectors-oracle selftest` checks
-  them on the board before each record. See [driver-module firmware](../../hardware/fw/README.md#limits).
+  them on the board before each record. They also run
+  [the board's programs](../../tests/vectors/README.md#the-programs), before each of whose records
+  `vectors-oracle programs selftest` checks them. See [driver-module firmware](../../hardware/fw/README.md#limits).
 - Firmware tests that compare the output of test firmware with QEMU's golden outputs aren't built; the vector
   generator compares single instructions (ISA tests) only.
 - Not built: assembly tests in the style of QEMU, transcribed Renode robot tests, the firmware tests that need an RTT reader

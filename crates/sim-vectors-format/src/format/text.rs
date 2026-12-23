@@ -53,7 +53,7 @@ impl Exception {
 }
 
 /// `text`, if it has no separator and no line break.
-pub(super) fn plain(text: &str) -> Result<&str, FormatError> {
+pub(crate) fn plain(text: &str) -> Result<&str, FormatError> {
     if text.bytes().any(|b| matches!(b, b'|' | b'\n' | b'\r')) {
         Err(FormatError::Text(text.into()))
     } else {
@@ -62,13 +62,13 @@ pub(super) fn plain(text: &str) -> Result<&str, FormatError> {
 }
 
 /// The header `<kind>|<fields>` of a file, its fields checked.
-pub(super) fn header(kind: char, fields: &[&str]) -> Result<String, FormatError> {
+pub(crate) fn header(kind: char, fields: &[&str]) -> Result<String, FormatError> {
     let fields: Vec<&str> = fields.iter().map(|f| plain(f)).collect::<Result<_, _>>()?;
     Ok(format!("{kind}|{}\n", fields.join("|")))
 }
 
 /// The fields after `<kind>|` of the header `first` of a file of `name`, `n` of them.
-pub(super) fn header_fields<'t>(
+pub(crate) fn header_fields<'t>(
     name: &'static str,
     kind: char,
     first: &'t str,
@@ -88,7 +88,7 @@ pub(super) fn header_fields<'t>(
 }
 
 /// A block's text: its address and its bytes.
-pub(super) fn block(b: &Block) -> String {
+pub(crate) fn block(b: &Block) -> String {
     format!("{:x}:{}", b.addr, to_hex(&b.data))
 }
 
@@ -131,11 +131,16 @@ pub(super) fn outcome(o: &Outcome, s: &State, insn: Insn) -> Result<String, Form
         Outcome::Exception(e) => return Ok(format!("!{}", e.name().unwrap_or_default())),
         Outcome::Final(end) => end,
     };
+    Ok(changes(end, s, s.regs[15].wrapping_add(insn.size())).join(" "))
+}
+
+/// What of `end` differs from `s`, the pc from `next`: each change `name=value`, in the order of a line.
+pub(crate) fn changes(end: &Final, s: &State, next: u32) -> Vec<String> {
     let mut out = Vec::new();
     for r in (0..15).filter(|&r| end.regs[r] != s.regs[r]) {
         out.push(format!("r{r}={:x}", end.regs[r]));
     }
-    if end.regs[15] != s.regs[15].wrapping_add(insn.size()) {
+    if end.regs[15] != next {
         out.push(format!("pc={:x}", end.regs[15]));
     }
     let changed = SPECIAL.iter().zip(specials(s)).zip(final_specials(end));
@@ -143,7 +148,7 @@ pub(super) fn outcome(o: &Outcome, s: &State, insn: Insn) -> Result<String, Form
         out.push(format!("{name}={value:x}"));
     }
     out.extend(end.writes.iter().map(|b| format!("w={}", block(b))));
-    Ok(out.join(" "))
+    out
 }
 
 /// A number in lower-case hex: no sign, no upper case.
@@ -200,6 +205,12 @@ pub(super) fn parse_outcome(text: &str, s: &State, insn: Insn) -> Result<Outcome
             .map(|(_, e)| Outcome::Exception(e.clone()))
             .ok_or_else(|| format!("no exception {name:?}"));
     }
+    let end = parse_changes(text, s, s.regs[15].wrapping_add(insn.size()))?;
+    Ok(Outcome::Final(Box::new(end)))
+}
+
+/// The state that differs from `s`, its pc from `next`, by the changes of `text`.
+pub(crate) fn parse_changes(text: &str, s: &State, next: u32) -> Result<Final, String> {
     let mut end = Final {
         regs: s.regs,
         xpsr: s.xpsr,
@@ -213,7 +224,7 @@ pub(super) fn parse_outcome(text: &str, s: &State, insn: Insn) -> Result<Outcome
         psplim: s.psplim,
         writes: Vec::new(),
     };
-    end.regs[15] = s.regs[15].wrapping_add(insn.size());
+    end.regs[15] = next;
     let mut named = Vec::new();
     for change in text.split(' ').filter(|c| !c.is_empty()) {
         let name = change.split_once('=').map_or(change, |(n, _)| n);
@@ -223,7 +234,7 @@ pub(super) fn parse_outcome(text: &str, s: &State, insn: Insn) -> Result<Outcome
         named.push(name);
         apply(&mut end, change)?;
     }
-    Ok(Outcome::Final(Box::new(end)))
+    Ok(end)
 }
 
 /// Applies one change `name=value` to `end`.

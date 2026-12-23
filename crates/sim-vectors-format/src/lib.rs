@@ -5,6 +5,7 @@
 //! ```text
 //!  core:   layout (the windows), regions(pc), Memory, Pattern::byte, input_hash
 //!  alloc:  Insn, State, Outcome, InputFile (I), ResultFile (R), ExpectedFile (E)
+//!          programs: the start state, Outcome, ResultFile (R), ExpectedFile (E) of the board's programs
 //! ```
 //!
 //! ```
@@ -28,6 +29,8 @@ use sim_test_support as _;
 mod format;
 #[cfg(feature = "alloc")]
 pub use format::*;
+#[cfg(feature = "alloc")]
+pub mod programs;
 
 /// The memory map of the cases: three windows in the STM32U575's SRAM1.
 ///

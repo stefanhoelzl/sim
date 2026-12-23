@@ -83,6 +83,8 @@ and NRST, and GPIO 25 drives the module's LED.
   command-line `main`, with the command `fw-host-cli test`.
 - `vectors-protocol` (`protocol/`), `vectors-runner` (`probe/`), and `vectors-oracle` (`host/`): the ISA vectors'
   hardware oracle, whose design is [ISA vectors](../../specs/architecture/isa-vectors.md#a-run-on-the-board).
+  `vectors-oracle programs` runs [the board's programs](../../tests/vectors/README.md#the-programs) by the debugger
+  alone, without the runner and at the reset clock.
 
 `fw` builds on `fw-core`, and `fw-host-cli` on `fw-host`; the [bridge protocol](protocol/fw-protocol/README.md#decisions)
 states how both sides depend on `fw-protocol`. The gate checks the workspace as
@@ -264,7 +266,8 @@ access, the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
 - `vectors-runner` runs only on the board, written into SRAM2 by `vectors-oracle`; it has no unit tests and counts
   for no coverage, and `vectors-oracle`'s `main.rs` and `adapter.rs` (the command line and the probe-rs adapter on the
   STLINK-V3E) neither. `vectors-protocol` and the rest of `vectors-oracle` are host-tested; `vectors-oracle selftest`
-  checks the runner and the adapter on the board before each record.
+  checks the runner and the adapter on the board before each record, and `vectors-oracle programs selftest` the mode of
+  the programs before each of theirs.
 - JTAG and SWO aren't built: the capture board wires no JTAG, and no capture needs SWO.
 - The hardware test runs SWD at 1 MHz and 10 MHz only; the test runs no faster clock.
 - The capture board's pin map in its EEPROM isn't read: the host assigns the pins itself.

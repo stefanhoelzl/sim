@@ -302,6 +302,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
   the board's cases
 - [board-cases.md](board-cases.md): features 2a and 2b, the three blocks' cases on the board
 - [nvic.md](nvic.md): feature 4, the NVIC
+- [board-cases-report.md](board-cases-report.md): feature 2a's report
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 - [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report
 - [spikes/board-programs.md](spikes/board-programs.md): feature 2's spike, programs on the board that the debugger
