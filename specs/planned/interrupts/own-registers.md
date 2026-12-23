@@ -154,7 +154,10 @@ from the one state of feature 2's note, and its program sets the rest. It runs e
 alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a test holds
 that every case runs or waits; features 4 and 5 add their blocks. Feature 2a's cases exist when the replay is
 built; 2b's sweep of ICSR and the SHPRs and its family join at 2b's commit. A case that fails the replay is a
-finding for the lead, with the case: the board decides, and 3b's code follows it.
+finding for the lead, with the case: the board decides, and 3b's code follows it. One is known before the replay
+exists: where a second BusFault comes while BFARVALID is set, the M33 keeps the first fault's address in BFAR, as
+feature 2b's programs of the unprivileged accesses show, and sim overwrites it (`translate/mod.rs:807`). The manual
+leaves it IMPLEMENTATION DEFINED [DDI0553 rB.z §B3.12 p.88], so sim follows the board, and 3c changes it.
 
 - **The outcome's system registers** the replay reads from the state through its seam, the built ones by their views
   as a privileged access: `read_own` refuses at an end in unprivileged Thread mode, and SHCSR's active bits and the
@@ -290,7 +293,8 @@ The human's, 2026-12-23:
   T form still ends UNALIGNED [§E2.1.419 p.2088]; the raise stores BFAR, which `Translate::fault` writes and a
   raise of generated code doesn't (`translate/mod.rs:807`); and it charges the cycles of an access's fault. Not a
   stated limit until `A-mpu-enforce`, against "a register that is built answers every access"; not a privilege in
-  the access forms, which doubles the engine's tables of helpers.
+  the access forms, which doubles the engine's tables of helpers. The board's cases of the eight forms at ICSR
+  showed the BusFault since, from Thread mode and from a handler (2026-12-23, feature 2b's record).
 - `CODE_BYTES` grows to 256 KiB. The arena's `MIN` stays 512 KiB, and the test of the largest block takes three
   quarters of the smallest arena as its bound, in place of half ([How](#how)). Not `MIN` at 1 MiB, which the human
   had agreed first: it changes 13 places in 8 test files and two tests' expected values, where the lead had said

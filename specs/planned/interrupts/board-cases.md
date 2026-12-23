@@ -20,7 +20,7 @@ and the replays of features 3b, 4, and 5 run them in the gate without a board.
 | Part | Builds | Done when |
 |---|---|---|
 | 2a, the programs on the board | the files and their format, the shared assembly, the rules of a program with their test, the mode of the host tool with its self-test, the commands, and the designed programs | every designed program is an assembly file that the plan names, with its `needs` and its claim; `./x vectors programs record` assembles the cases and runs them on the STM32U575 by the debugger alone, after a self-test, and `--verify` runs each twice, the second time in the reverse order, with equal outcomes; a result holds the bytes that the board ran, so that nothing in the gate needs an assembler; `./x vectors programs expect` writes the expected lines and fails where a result doesn't hold its case's claim; the cases are recorded, twice with the same files, and committed; in this mode the oracle writes no flash memory, no option byte, and no FLASH register, and releases the board |
-| 2b, what the plan covers | the registers' table with its sweep, the table of the manual's statements with its checks, and the generated families of the due decision and of waking | `./x vectors programs inputs` writes the plan's generated cases, and the committed files are the plan's, byte for byte; the plan's tests hold [what it covers](#what-the-plan-covers): every field and access of the built registers has a case that shows it, every statement of the manual's sections has a disposition, and the families show every pair; its cases are recorded, twice with the same files, and committed |
+| 2b, what the plan covers | the registers' table with its sweep, the table of the manual's statements with its checks, and the generated families: the due decision, waking, every interrupt, the priority levels, and the deeper sequences | `./x vectors programs inputs` writes the plan's generated cases, and the committed files are the plan's, byte for byte; the plan's tests hold [what it covers](#what-the-plan-covers): every field and access of the built registers has a case that shows it, every statement of the manual's sections has a disposition, and the families show every pair; its cases are recorded, twice with the same files, and committed |
 
 For both: the ISA vectors' commands, files, and tests stay as they are, and `./x gate` passes. 2b builds on 2a's
 files and plan, and is built beside it, so that the board is free early (the human, 2026-12-23): its author starts
@@ -139,7 +139,8 @@ From three sides, each with its check and with what it can't show ([Decisions](#
 ([the parts built](README.md#the-parts-built)): its address, its block, whether it takes narrow accesses, and its
 fields with their bits and kinds, each row at its section of DDI0553 §D1.2. The registers: ICSR, SHPR1 to SHPR3,
 NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn for the board's 126 interrupts, SYST_CSR, SYST_RVR, and
-SYST_CVR. The sweep is generated from it, of an array its first and its last word:
+SYST_CVR. The sweep is generated from it. Of an array it takes every word: the privileged programs for each, and
+the programs of the faults for its first and its last word:
 - each field written with ones and with zeros and read back, each set bit with its clear bit, alone and together,
   and the bits of the interrupts 126 and 127;
 - each load and store of each width at each lane. A load reads a value whose lanes differ, where the register can
@@ -225,18 +226,31 @@ Waking is a second decision of the same kind: `WFI` leaves PRIMASK out of it alo
 [RHRMJ, RNNDK §B2.1 p.63-64]. A second family runs `WFI` and `WFE` with one pending exception over the masks and
 the modes, about a dozen cases; a case that ends asleep takes its whole limit.
 
+**What the families above only sample, generated in full** (the human, 2026-12-23). Three more families:
+- **Every interrupt, end to end:** a case per interrupt 0 to 125. It gives the interrupt a priority, pends it while
+  disabled, which waits, enables it, which takes it before the next mark, and its handler logs its number from
+  IPSR, ICSR, and its pending bit; behind the return it disables it and takes a pending bit back by NVIC_ICPRn
+  [RCCVJ, RXNQW, IBLWR §B12.2 p.294].
+- **All sixteen priority levels:** two pending exceptions at each pair of levels, once PendSV with SysTick's
+  exception and once two interrupts, the log the order of the handlers [RCQRV, RRKCQ §B3.13 p.93-95]; and one
+  pending exception at each level under each value of BASEPRI, taken or held [§B3.32 p.144-145], once PendSV and
+  once an interrupt. A program holds one first level with its sixteen seconds, so that the files stay small.
+- **Deeper sequences:** preemption three deep and tail chains of three, each over the six orders of three
+  priorities, with ties by number [RFKXX §B3.26 p.127]; and SysTick over more reloads and over ENABLE with TICKINT,
+  counted by exceptions and by COUNTFLAG [IVHDT, IVDJQ §B11.1 p.290-291].
+
 | Side | Its check | What it can't show |
 |---|---|---|
 | the registers | tests of the plan that every field, and every register, width, lane, mode, and direction, has a case, and that each access shows its lane | that the table has every register and field, which the reads compare with §D1.2; an address without a built register, the words of the interrupts from 128 on among them ([nvic.md](nvic.md#the-registers)), and PENDNMISET, where sim differs by decision; SYST_CVR's count; BFAR at each access |
 | the statements | tests of the plan: every line has a disposition; each case a line names exists and names the statement; every designed program names one; and a `test` line of a feature that is built has its test's name, by the plan's set of built features, as the replay has its blocks. `tools/vectors/rules.py`, run by `uv run --no-project`, compares the table's labels with a dump of the manual by `pdftotext` in `./x env`, under `target/`, prints each section's count, and names each statement without a line and each line without a statement. The diff reads run it: the manual isn't in the repository | more than one instance per statement; what has no label: the registers' descriptions, the sweep's, and the pseudocode, which the exception model's model tests follow |
-| the families | a test of the plan that the rows show every pair | every triple; more than one exception number per kind; priority grouping, which isn't built |
+| the families | tests of the plan that the two designs' rows show every pair, and that each further family holds every member: each interrupt, each pair of levels, each order of three | every triple of the designs' columns; a line for each interrupt, since TIM6's is the one that a program drives; priority grouping, which isn't built |
 
 ## Where a number is needed
 | Number | Value | Kind |
 |---|---|---|
 | a case | 168 ms with both windows read in full, 81 ms trimmed; its limit 300 ms, which a case that ends asleep takes whole | measured ([spike](spikes/board-programs.md#what-it-costs)); each of the spike's programs ended within the limit |
-| the cases | about 25 designed, 2a's; about 130 of the registers, 50 of the due decision, and 12 of waking, 2b's | an estimate; each author reports the count |
-| a record | about 45 s for all, and 90 s with `--verify` | an estimate from the rows above |
+| the cases | 29 designed, 2a's; 127 of the registers, 49 of the due decision, 12 of waking, `unframe`, and the unprivileged forms, 2b's, recorded; the words between and the three further families, some hundreds more | counted for the first; an estimate for the rest, which 2b's author reports |
+| a record | 89 s for the first 220 with `--verify`, 440 runs; a few minutes with the rest | measured; an estimate |
 | an image | 568 bytes of table, the handler of an unexpected exception, and a program of up to 7 KiB; 2.6 ms per KiB written | measured, and an estimate |
 | the assembler | about 220 files, three commands each: seconds | an estimate |
 | the committed files | about 3 KB a line with its image, 0.6 MB each for `results/` and `expected/` | an estimate; each author reports the bytes |
@@ -309,6 +323,10 @@ The human's, 2026-12-23:
 - A program is an assembly file with the shared macros, as the spike's are, and the assembler runs at `record`
   alone. Not a builder in Rust over the ISA's descriptions, the first draft's way. Why: a program is a dozen lines,
   and nothing then composes an instruction's word or checks it by hand.
+- The plan covers in full what it sampled: every interrupt end to end, every word of the registers' arrays, every
+  pair of the sixteen priority levels and each level under each BASEPRI, and sequences three deep, by further
+  generated families. Why: 220 programs took an array's first and last word, a handful of the 126 interrupts, and
+  three relations of two priorities.
 - The board is free as early as possible: 2b is built beside 2a, one session records every case, and a result
   holds the whole collect. A case that a later feature finds missing or wrong waits for one short session at the
   milestone's end, or takes an author's test.
