@@ -2,7 +2,7 @@
 
 Status: drafted (2026-12-23); its design read's fifteen findings folded in
 ([Changes after the design read](#changes-after-the-design-read)). The human agreed the shape of its public API and
-that the chip gives the count ([Decisions](#decisions)); its words wait for the human. Milestone:
+that the chip gives the count, and then its words ([Decisions](#decisions)). Milestone:
 [interrupts](README.md). It builds on features 3a (27e7cd4a6) and 3b (8e4f8a41f,
 [own-registers.md](own-registers.md)), and on feature 3c's replay with the cases of features 2a (243ffa5b0) and 2b
 ([board-cases.md](board-cases.md)). The board's facts are the spike's ([report](spikes/board-programs.md)) and the
@@ -31,8 +31,8 @@ and NVIC_IPRn. Done when:
 Waking a sleeping core by a line is feature 5's: here a line pends for a sleeping core, which stays asleep.
 
 ## Public API
-Two items, for the human's agreement word for word ([milestone](README.md#public-api)); the human agreed their
-shape (2026-12-23), and the design read built both in a scratch crate:
+Two items, agreed by the human word for word (2026-12-24; [milestone](README.md#public-api)); the design read
+built both in a scratch crate:
 
 > 1. `CortexMChip` gains two items, each with a default. `const INTERRUPTS: u16 = 0;`: the core's count of
 >    interrupts, which the chip gives, as the real chip fixes it. A core of a chip with more than 480, the
@@ -341,7 +341,12 @@ The human's, 2026-12-23:
   of the core model's crate, which the first draft had, as the priority bits are one today. Why: the crate is
   generic over chips, and the chip fixes the count on real hardware.
 - The shape of the lines' API: the chip names the lines in its state, and wires each by a connection `Line<T>` over
-  a type that gives the interrupt's number and the output that drives it. The words wait for the design read.
+  a type that gives the interrupt's number and the output that drives it.
+
+The human's, 2026-12-24, after the design read:
+- The two items as [Public API](#public-api) words them. The bound of the count is the Cortex-M33's 480, not the
+  architecture's 496, since the crate models that processor. Each number has one connection: sources that share an
+  interrupt are one output of a model.
 
 The board's, by the concept's rule that sim follows it where the manual allows two ways [RRJHJ §B8.2 p.267]: a
 frame's load at these registers is refused. Feature 2b's case `unframe` showed it (2026-12-23): a return from a

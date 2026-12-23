@@ -328,6 +328,10 @@ The human's, 2026-12-23:
   pair of the sixteen priority levels and each level under each BASEPRI, and sequences three deep, by further
   generated families. Why: 220 programs took an array's first and last word, a handful of the 126 interrupts, and
   three relations of two priorities.
+- Two tests of part 2a change with part 2b, each agreed by itself: `list_names_the_programs` counts every program
+  of the plan, where it counted the designed ones; and the test of the recorded outcomes runs once for each group,
+  with its assertions as they were, since one test over 607 programs went over the watchdog's 300 ms under load
+  (2026-12-24). The dev profile builds `sim-vectors-format` with `opt-level = 2`, as it builds `sim-vectors`.
 - The board is free as early as possible: 2b is built beside 2a, one session records every case, and a result
   holds the whole collect. A case that a later feature finds missing or wrong waits for one short session at the
   milestone's end, or takes an author's test.

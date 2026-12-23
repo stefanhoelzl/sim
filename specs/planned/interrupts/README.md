@@ -254,6 +254,9 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
 - **Features 4 and 5:** the replay of the board's cases, feature 3c's, runs the cases that wait for the blocks each
   builds; the replay's set of built blocks gains them.
+- **Feature 2b:** two of feature 2a's tests of the plan, agreed one by one: the test of `programs list` counts
+  every program of the plan, and the test of the recorded outcomes runs once for each group, its assertions as they
+  were ([board-cases.md](board-cases.md#decisions)).
 - **Features 3b and 5:** the tool tests that fix the benchmarks' list, its order, and the table of the build lists
   take the kernels each feature adds (`tools/bench/test_membench.py:106-108`, `:322-324`;
   `tools/bench/test_expected.py:16-18`), as they took `sigbench`'s; and feature 0's test that neither interrupt list
@@ -266,7 +269,8 @@ What a chip's author writes against changes, each item agreed word for word in i
 - a chip with a target over the core's own registers doesn't compile with that core (feature 3b);
 - `CortexMChip` gives the core's count of interrupts and names the core's interrupt lines in the chip's state, each
   with a default; a chip wires a model's output to a line by the connection `Line<T>`, which carries the core's
-  reaction (feature 4; the human agreed the shape, 2026-12-23);
+  reaction, one connection for each interrupt's number (feature 4; agreed word for word,
+  [nvic.md](nvic.md#public-api));
 - a run's `Progress` names the cycles to the core's own next event (feature 5).
 
 Crate interfaces: `Translate::execution` may take what is due, and a block's raise gains the exit of a changed state
