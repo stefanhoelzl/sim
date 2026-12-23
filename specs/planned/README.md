@@ -17,6 +17,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [mutants/](mutants/README.md): the mutation run on cargo-gamma, done
 - [memory-access/](memory-access/README.md): one access path for load, store, and fetch, done
 - [exceptions/](exceptions/README.md): core exceptions for any architecture, done
+- [interrupts/](interrupts/README.md): the NVIC, the SCB, and SysTick, the parts interrupts need, in planning
 - [external-connections.md](external-connections.md): the external connections, pins, lines between chips, decoders,
   and analog signals, beside the internal ones the connections milestone built
 

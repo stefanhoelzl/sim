@@ -1,0 +1,228 @@
+# Milestone: interrupts, the NVIC, the SCB, and SysTick
+
+Status: in planning; drafted with the human, its six questions decided (2026-12-23); the milestone read done and
+folded in with the human's answers ([The milestone read](#the-milestone-read)). Builds on main after the connections
+milestone (53b89502d). Concept: [concept.md](concept.md). It takes the backlog's `A-nvic-scb-systick` and `irqbench`'s
+four interrupt kernels of `A-irqbench-kernels` (the human, 2026-12-23).
+
+## Goal
+A core takes asynchronous exceptions. A peripheral's interrupt line, a write of ICSR, and SysTick's wrap each pend an
+exception, and the core takes it at the first instruction boundary where it is pending, enabled, and of enough priority,
+by the entry, the return, and the tail chain that the [exceptions milestone](../exceptions/README.md) built. The NVIC,
+the SCB, and SysTick are the real Cortex-M blocks, at their addresses and with the architecture's rules, but only the
+parts this milestone's benchmarks and tests need (the human, 2026-12-23): no simpler controller stands in for them, and
+`soc-boot` adds registers to the same blocks. The code is split as the real world is
+([Who holds what](concept.md#who-holds-what)): the blocks sit with the architecture that defines them, whose crate
+takes the name `sim-arch-armv8m`. The blocks are tested against real hardware, as the instruction set is
+([The board's cases](concept.md#the-boards-cases)). The framework gains registers that a core answers itself, whatever
+its architecture; interrupt lines reach the core as its inputs, on the signals that the connections milestone built.
+
+Done when:
+- the crate of the Armv8-M architecture is `sim-arch-armv8m`; in rustdoc and `specs/architecture/`, "architecture" names
+  what the engine is generic over, and "ISA" the instruction set alone;
+- a model's interrupt line, wired to the core, pends its interrupt by the NVIC's rule; the core takes the interrupt at
+  the first instruction boundary where it is pending, enabled, and of a higher priority than the execution priority
+  ([targets](../targets.md#1-what-firmware-can-observe), O3), a handler of lower priority is preempted, and a return
+  tail-chains into the next one;
+- firmware enables an interrupt and sets its priority through NVIC_ISERn, NVIC_ICERn, and NVIC_IPRn, pends and clears
+  one through NVIC_ISPRn and NVIC_ICPRn, pends PendSV and SysTick's exception through ICSR, and sets the system
+  handlers' priorities through SHPR1 to SHPR3, each at its address in the System Control Space; an access to a register
+  of the three blocks that isn't built is a bus fault ([The parts built](#the-parts-built));
+- SysTick counts the processor clock, reloads, sets COUNTFLAG, and pends its exception at its wrap, and a read of one of
+  its registers sees the value of the read's instant (O2, O5);
+- a core asleep after `WFI` or `WFE` wakes as the architecture says, at the instant of the event (O3);
+- the cases recorded on the STM32U575 replay with the board's outcomes: each built register's accesses, the due
+  decision, preemption, the tail chain, the return, waking, and SysTick's wraps;
+- `irqbench`'s four interrupt kernels ([Benchmarks](#benchmarks)) run in `./x bench` and on QEMU, QEMU with `-icount`,
+  and Renode with the same checksums, faster in wall time than each competitor, and a profiling run's report on them is
+  with the human;
+- the 65 benchmarks of `bench/numbers.toml` stay within 2 %; the ISA vectors, the benchmarks' self-checks, and slicing
+  pass;
+- `./x gate` passes on the tip.
+
+Out of scope: what [The parts built](#the-parts-built) leaves for `soc-boot`; the bench peripherals' interrupt patterns
+and the signal study's interrupt kernels, the rest of `A-irqbench-kernels`, which need an interrupt output of the
+competitors' bench device; exclusive accesses to the PPB (backlog `A-ppb-exclusives`); the debug interface (backlog
+`A-debug-interface`); host input to a core (backlog `A-host-input`); several cores.
+
+## Features
+Proposed; each design note may split or merge them. Feature 0 needs no code of sim and runs beside the others. Feature
+1 comes first among the others: they add the SCB, the NVIC, and SysTick to the crate it renames, and the vector
+generator depends on that crate (`crates/sim-vectors/Cargo.toml`). Feature 2's spike runs on the board beside feature
+1; its format, its plan, and its recording follow feature 1. Feature 3 replays feature 2's cases of ICSR and the SHPRs,
+so it is done only with them; its design note starts beside feature 2. Feature 5 follows feature 4: a line wakes a
+sleeping core, and both change the state and the run loop.
+
+| # | Feature | Builds on | Status |
+|---|---|---|---|
+| 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim | | planned |
+| 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, the designs under `specs/planned/`, and this milestone's two files | connections | planned |
+| 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | planned |
+| 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
+| 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3 | planned |
+| 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0 | planned |
+
+## The parts built
+A part is built whole or not at all: a register that is built answers every access as the architecture says.
+
+| Block | Built | Left for `soc-boot` |
+|---|---|---|
+| NVIC | the interrupt lines and their pend rule; NVIC_ISERn and NVIC_ICERn; NVIC_ISPRn and NVIC_ICPRn; NVIC_IPRn | NVIC_IABRn, ICTR, STIR, NVIC_ITNSn |
+| SCB | ICSR, its NMI bits apart; SHPR1 to SHPR3 | AIRCR, VTOR, CCR, SCR, SHCSR, the fault status and address registers, and the ID registers, as registers |
+| SysTick | SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock | SYST_CALIB, the reference clock, deep sleep |
+| exception model | exception numbers 16 and up; PendSV and SysTick's exception; waking from `WFI` and `WFE` | priority grouping, the NMI, late arrival, SLEEPONEXIT and SEVONPEND, the Security Extension |
+
+- **A register that isn't built is a bus fault.** An access to an address of the three blocks whose register isn't
+  built is a bus fault, as at every address without a model, and so is a write of a built register that asks for a
+  part not built, ICSR's PENDNMISET: firmware that needs the part fails at that access, and nothing answers as a stub
+  (rule 2 of `AGENTS.md`). The chip answers a privileged access to an unimplemented register as RES0
+  [DDI0553 rB.z §B8.2 p.267]; that rule comes with a block's last register. The rest of the PPB has no window, a bus
+  fault as today.
+- **NVIC_ISPRn and NVIC_ICPRn are built:** a program of the board's cases pends an external interrupt through them.
+- **State without a register keeps its reset value:** the fault enables, PRIGROUP 0, and VTOR as the core's
+  configuration gives it (`CortexMConfig`, `crates/sim-model-cortex-m/src/lib.rs:42`), as today.
+- **No reference clock:** SYST_CSR.CLKSOURCE reads as 1, as the architecture says of a core without one
+  [DDI0553 rB.z §D1.2.241 p.1855]. The STM32U585's reference clock, HCLK/8, LSI, or LSE, comes with its RCC
+  ([u585-core-config.md](../../hardware/cortex-m33/ref/u585-core-config.md#2-systick-integration-on-the-stm32u585)).
+- **The first chip** with the three blocks is the bench machine (`BenchMachine`,
+  `crates/sim-model-bench/src/machine.rs`), on which every benchmark runs; no model of the STM32U585 exists yet.
+
+## Measured
+Nothing yet.
+
+## Benchmarks
+- **`irqbench`'s interrupt kernels** (the human, 2026-12-06, [exceptions](../exceptions/README.md#benchmarks)): a PendSV
+  context switch between two threads; SysTick at 1 kHz with a `HAL_Delay` poll of a RAM tick, the pattern of the
+  backlog's `A-membench-ram-flag-poll`; SysTick at 100 kHz with `WFI` between; SysTick preempting a lower-priority
+  PendSV. Each is a benchmark of its own; whether they join the SVC kernels' mix is feature 0's note's. The PendSV
+  kernel joins `./x bench` with feature 3, the SysTick kernels with feature 5.
+- **The competitors:** QEMU, QEMU with `-icount`, and Renode run the kernels on their own NVIC, SCB, and SysTick, so
+  feature 0 changes nothing of the competitors' bench device. They agree by a self-check, handler counts and a checksum,
+  not by guest cycles: the M33's entry timing isn't published, and plain QEMU's SysTick follows host time, so a kernel
+  prints no value that depends on where a tick lands.
+- **The target** has no number in advance, as for the SVC kernels (the human, 2026-12-08,
+  [irqbench.md](../exceptions/irqbench.md#the-target)): sim faster than each competitor in wall time, then a profiling
+  run, whose report goes to the human. Measured per kernel: the host instructions per interrupt, its entry, its return,
+  and its handler's accesses. For orientation only, [targets.md](../targets.md#2-the-cost-targets) guesses at most 7 k
+  for a whole timer interrupt.
+- **Costs nothing when unused:** the 65 benchmarks stay within 2 %. `irqbench`'s SVC kernels are the ones at risk: they
+  run through the entry's and the return's code, 219 to 226.6 host instructions per SVC
+  ([exceptions](../exceptions/README.md#measured), feature 5), which features 3 and 4 change: feature 3 adds the test
+  of the pending word to the entry's common case, and feature 4 the exception numbers from 16 on. Feature 1 changes
+  names alone; its note checks that `bench/numbers.toml` stays current.
+- **A return to many pcs:** an interrupt returns to pcs inside blocks. The profiling run measures how often such a
+  return enters a block's stepping version at its pc in place of a block compiled from it, and whether the indirect
+  table should name the versions' boundaries (the human, 2026-12-08,
+  [exceptions](../exceptions/README.md#taking-an-exception)).
+- **No kernel takes an external interrupt** (the human, 2026-12-23): the NVIC's lines get their first benchmark from
+  the `dma` milestone's interrupt kernels or the bench peripherals' interrupt patterns, with the interrupt output that
+  the competitors' bench device needs for them. Until then no number says what an interrupt from a line costs: the
+  SysTick kernels measure the entry, the return, and the waking, not the line's path.
+
+## Oracle tests
+What decides "done", by the layers of the [test concept](../../architecture/testing.md):
+- **The registers, the due decision, and the sequences:** the cases recorded on the board, each a short program
+  ([The board's cases](concept.md#the-boards-cases)).
+- **The exception model:** besides them, model tests against the architecture's pseudocode, which the rare path
+  follows with its function names, as the exceptions features' tests do: `PendingExceptionDetails`,
+  `ExceptionPriority`, `ExceptionEnabled`, `ExecutionPriority`, `ActivateException`, and `DeActivate`
+  ([exception-model.md](../../hardware/cortex-m33/ref/exception-model.md#2-states-enables-priority-model)).
+- **What no case records:** the author's tests from the reference notes, each rule at its citation, which the design
+  read and the diff read check: the value of SYST_CVR at a read against the time model's cycles, and the lines' pend
+  rule where the spike finds no line that a program can raise.
+- **Firmware:** the lines of `irqbench`'s kernels as the competitors agree on them (feature 0), checked by the
+  benchmark tests' pattern: the verdict, the stored cycles, the fast path on and off, and slices
+  ([benchmarks](../../architecture/benchmarks.md#the-benchmark-tests)).
+- **Split runs:** a run cut at every cycle ends as one run, the whole state compared
+  ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "Coarse run-split tests"): an interrupt is taken at the
+  same instruction boundary wherever the runs split. Among them, a line's change and SysTick's wrap at the boundary
+  after an `SVC`, after an access that faults, after an exit of a changed state, inside an entry that a fault left,
+  and between a return and its tail chain
+  ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)).
+
+Changes of another author's tests, each drafted for the human's agreement (rule 3 of `AGENTS.md`), as the
+[exceptions milestone](../exceptions/README.md#measured) did:
+- **Feature 1:** the lines of every test that name the crate, and the comments that use "ISA" for what the engine is
+  generic over; no value and no assertion changes.
+- **Feature 3:** none expected: the tests of a pending exception at a mask's change compare outcomes, which stay
+  (`crates/sim-isa-armv8m/tests/exceptions/derived.rs:142`).
+- **Every field the state gains**, the interrupts' in feature 4, SysTick's and the kind of sleep in feature 5, adds a
+  line to the two literals of the test that names every field (`crates/sim-isa-armv8m/tests/unit/reset.rs:30`, `:82`).
+- **Feature 4:** the count of interrupts. As a field of `CortexMConfig` and of `Armv8mConfig` it changes their
+  literals, in 8 and in 29 files, tests among them; as a required item of `CortexMChip`, its 14 implementations. Its
+  note chooses a shape that changes none, or lists each. It says too whether the state's `active` and `pending` keep
+  their type; a change of it touches the exceptions features' tests.
+- **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
+  sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
+  (`crates/sim-isa-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
+- **Features 4 and 5:** the replay of the board's cases, feature 3's, runs the cases of the registers each builds; its
+  list of the cases not yet run loses them.
+
+## Public API
+What a chip's author writes against changes, each item agreed word for word in its feature's note
+([process](../../process/README.md#public-api)):
+- the name of the architecture's crate, `sim-arch-armv8m` (feature 1);
+- a chip with a target over the core's own registers doesn't compile with that core (feature 3);
+- `CortexMChip` names the core's interrupt lines beside `CLOCK`; a chip wires a model's output to a line by a
+  connection that carries the core's reaction; and the chip gives the core's count of interrupts, in a place that the
+  note chooses (feature 4);
+- a run's `Progress` names the cycles to the core's own next event (feature 5).
+
+Crate interfaces: `Translate` gains the core's own registers, and `Translate::execution` may take what is due
+(feature 3). `Core` gains the hand-over of the lines' record from the chip's state to the architecture, and
+`Translate` the item it calls (feature 4). `Translate` gains the cycles a run spent (feature 5). The cases' format,
+the protocol, and the runner's mode are the hardware oracle's (feature 2).
+
+## Beside this milestone
+- The `dma` milestone is planned on the same base, on the branch `dma`. Its feature 4 moves the bus out of `Core`, and
+  its interrupt kernels wait for this milestone's interrupts on `main` (the human, 2026-12-19). Both milestones change
+  `sim-engine`'s access helpers and `CortexM::run_until`; the one that lands second rebases, and feature 1's script
+  renames what the other added.
+- The `dma` branch's first feature moves the exceptions milestone's built design to `specs/architecture/exceptions.md`
+  and its section on the NVIC to `specs/planned/interrupts.md`. This milestone's files take that section over at the
+  rebase, and their links into `specs/planned/exceptions/` follow the move.
+
+## The milestone read
+On the draft, before its first commit (2026-12-23): nine findings, folded in.
+- **Two changed mechanisms of the concept, with the human's answers** ([concept.md](concept.md#decisions)). A decision
+  of what is due, or a raised cause, can sit in the state when a run ends, and nothing looked at an interrupt of
+  higher priority that pended at that boundary: the decision is made again at each ask, a raised cause's block tests
+  the pending word, and the engine asks after a derived exception's entry
+  ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)). Nothing recorded which lines
+  changed or rose, so the hand-over was a scan and lost a rise: a line's reaction notes a record of them
+  ([Interrupt lines](concept.md#interrupt-lines)).
+- **Seven others:** the order of features 2 and 3, and of 4 and 5; the tests of other authors that the features touch;
+  the pending test of the changed state's exit, which goes with its call; NVIC_ICPRn under a high line; the cycle of
+  SysTick's COUNTFLAG; the files of feature 1's rename.
+
+## Deferred
+- The parts left for `soc-boot` ([The parts built](#the-parts-built)), the backlog's `A-scs-rest`.
+- The bench peripherals' interrupt patterns T, C, T3, G, I, and J ([benchmarks.md](../benchmarks.md)) and the signal
+  study's interrupt kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`).
+- The rule for a pulse on a line shorter than a processor clock cycle
+  ([exception-model.md](../../hardware/cortex-m33/ref/exception-model.md#14-interrupt-lines-nvic-inputs), "Pulses, and
+  which side an edge falls on").
+- The late arrival of an asynchronous exception during an entry, until item 3 of the
+  [capture queue](../../hardware/capture-queue.md) says what the M33 does.
+- What depends on the board's cycles: the value of SYST_CVR at a read against the M33's own timing, with item 2 of the
+  [capture queue](../../hardware/capture-queue.md).
+- SysTick's reference clock, a clock of the chip's: it needs instants beside the core's cycles.
+- Exclusive accesses to the core's own registers (backlog `A-ppb-exclusives`): until then one behaves as any
+  exclusive access.
+- The cost classes of the entry and the return, the Cortex-M4's until a capture gives the M33's.
+
+## Decisions
+The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions):
+- The NVIC, the SCB, and SysTick are built as the real Cortex-M blocks, only the parts the milestone needs; no simpler
+  interrupt controller stands in for them.
+- The milestone takes `A-nvic-scb-systick` and `irqbench`'s four interrupt kernels of `A-irqbench-kernels`.
+- NVIC_ISPRn and NVIC_ICPRn are built. Why: a program of the board's cases pends an external interrupt through them.
+- An access to a register of the three blocks that isn't built is a bus fault, and so is a write of a built register
+  that asks for a part not built. Not a read of zero with writes ignored, which would answer as a stub; not a stop of
+  the simulation, which needs a stop reason that no core has.
+- No benchmark of this milestone takes an external interrupt. Not pattern T, one bench timer at 100 kHz with `WFI`
+  between, here: it needs an interrupt output and timed events in the competitors' bench device, which the `dma`
+  milestone's interrupt kernels need too.
+- The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
+  `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
+  Feature 1 renames the crate in the three lines that hold its name.

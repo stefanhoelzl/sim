@@ -27,8 +27,9 @@ class, and everything firmware observes is exact against that time model and det
 - [backlog/](process/README.md#backlog): work no feature has taken, one file per milestone
 - [planned/](planned/README.md): every design not built, in planning until a feature builds it
   - [planned/ci/](planned/ci/README.md), [planned/mutants/](planned/mutants/README.md),
-    [planned/memory-access/](planned/memory-access/README.md), [planned/exceptions/](planned/exceptions/README.md):
-    the milestones kept here; the earlier ones are at commit `983c36404` ([planned/](planned/README.md#files))
+    [planned/memory-access/](planned/memory-access/README.md), [planned/exceptions/](planned/exceptions/README.md),
+    [planned/interrupts/](planned/interrupts/README.md): the milestones kept here; the earlier ones are at commit
+    `983c36404` ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
   - [planned/external-connections.md](planned/external-connections.md): the external connections, not built
