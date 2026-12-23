@@ -23,7 +23,7 @@ and the replays of features 3b, 4, and 5 run them in the gate without a board.
 | 2b, what the plan covers | the registers' table with its sweep, the table of the manual's statements with its checks, and the generated families of the due decision and of waking | `./x vectors programs inputs` writes the plan's generated cases, and the committed files are the plan's, byte for byte; the plan's tests hold [what it covers](#what-the-plan-covers): every field and access of the built registers has a case that shows it, every statement of the manual's sections has a disposition, and the families show every pair; its cases are recorded, twice with the same files, and committed |
 
 For both: the ISA vectors' commands, files, and tests stay as they are, and `./x gate` passes. 2b builds on 2a.
-Feature 3b's replay builds on 2a's format and runs 2b's cases of `scb` as they land.
+Feature 3c's replay builds on 2a's format and runs 2b's cases of `scb` as they land.
 
 ## Public API
 None: no user of the framework reads the programs' files or runs `./x vectors programs`
@@ -124,7 +124,7 @@ follow: `tests/vectors/README.md` with the layout and the protected paths, `spec
 ### What features 3b, 4, and 5 get
 | For | What |
 |---|---|
-| the replays | the format crate's reader of `expected/`: per case its name, `needs`, the image, and the outcome, with the start state's table ([The replay](own-registers.md#the-replay)). A case of `scb` alone runs with 3b, `nvic` and `line` with 4, and `systick` and `sleep` with 5 |
+| the replays | the format crate's reader of `expected/`: per case its name, `needs`, the image, and the outcome, with the start state's table ([The replay](own-registers.md#the-replay-feature-3c)). A case of `scb` alone runs with 3c, `nvic` and `line` with 4, and `systick` and `sleep` with 5 |
 | the replay's core | 4 priority bits, 126 interrupts, VTOR at the code window's start, no FPU in any case, and a BKPT that halts ([spike](spikes/board-programs.md#the-options-and-the-accesses)). The active bits and the fault status come as SHCSR, NVIC_IABRn, CFSR, HFSR, and BFAR, which aren't built: the replay compares them with the state by its seam |
 | feature 4 | the line's stand-in: one register at 0x4000_100C that reads as written, its bit 0 the line of interrupt 49 |
 | each of the three notes | sim's side of the coverage: its author measures the regions of the block's modules that the replay alone reaches and lists each region that it doesn't with the reason, and the milestone's mutation run shows a case that runs code without checking it. Not a gate check. Each author adds its tests' names to the lines of the statements' table that wait for them |
@@ -150,7 +150,7 @@ SYST_CVR. The sweep is generated from it, of an array its first and its last wor
 - one program of a single faulting access per block, which alone shows BFAR;
 - `LDM`, `STM`, `LDRD`, and `STRD` over two built registers, one each;
 - the eight unprivileged forms, `LDRT`, `STRT`, and the others, at ICSR from privileged Thread mode and from a
-  handler, which the spike didn't run ([own-registers.md](own-registers.md#open-for-the-human), 1); their macro
+  handler, which the spike didn't run ([own-registers.md](own-registers.md#decisions)); their macro
   forms the address first, since a T form's offset ends at 255.
 
 Where the manual leaves an outcome open, a narrow access of a word-only register, SysTick's two side effects of
@@ -197,7 +197,7 @@ its BKPT, without a push and without a return. The outcome shows the stores done
 end in the handler, or the fault: STKERR in CFSR, the end at the handler of an unexpected exception with
 HardFault's number in the log, and the registers unchanged (RNSWG). It can't show the frame's loads at a return.
 The scrub sets the priorities, SHCSR, and the fault status back. The outcome goes to the lead and the human before
-a replay follows it: it decides [own-registers.md](own-registers.md#open-for-the-human), 2.
+a replay follows it: it decides [own-registers.md](own-registers.md#open-for-the-human).
 
 **The due decision's combinations, generated.** One case per rule doesn't cover the priority model. A family has a
 case per row of a covering design over four columns: the exception (PendSV, SysTick's exception, an enabled
@@ -262,7 +262,7 @@ a test module joins its crate by one `mod` line.
 | a program breaks a rule in a spelling that the text's test doesn't know | the test accepts a list and refuses the rest; the designed programs are about 25 files, which both reads read |
 | a case that depends on cycles passes the record and fails feature 5's replay | the rules of a program and the two reads; such a case then leaves by the human's decision, as any protected input |
 | the cases bind sim where the manual is open, before sim's code exists | a case that a later design contradicts leaves by the human's decision alone; `frame`, whose stores reach the System Control Space, goes to the human first |
-| the format lacks what a replay needs | it follows [The replay](own-registers.md#the-replay); a change records again in a minute, with the board attached |
+| the format lacks what a replay needs | it follows [The replay](own-registers.md#the-replay-feature-3c); a change records again in a minute, with the board attached |
 | every region counts in `sim-vectors` and in `vectors-oracle` (`Cargo.toml:27`, `hardware/fw/Cargo.toml:25`) | the plan writes text and holds no encoder; each branch of the mode needs a fake that takes it |
 
 ## Mechanisms added, each with what it replaces

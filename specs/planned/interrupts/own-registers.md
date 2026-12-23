@@ -1,29 +1,37 @@
-# Feature 3b: the core's own registers, and PendSV
+# Features 3b and 3c: the core's own registers, PendSV, and the replay of the board's cases
 
 Status: drafted (2026-12-23); its design read's eleven findings folded in
-([Changes after the design read](#changes-after-the-design-read)). Milestone: [interrupts](README.md). The second of
-feature 3's two parts ([Features](README.md#features)); the first is built
-([asynchronous-exceptions.md](asynchronous-exceptions.md), 27e7cd4a6). It builds on that part, on feature 2's cases,
-and on feature 0's kernel (2d091218d). Feature 2 is designed and not built ([board-cases.md](board-cases.md)): what
-this note takes from it stands under [The replay](#the-replay).
+([Changes after the design read](#changes-after-the-design-read)), and its choices agreed by the human
+([Decisions](#decisions)). Milestone: [interrupts](README.md). Two parts of feature 3
+([Features](README.md#features)), each built by one author; the first part of the feature is built
+([asynchronous-exceptions.md](asynchronous-exceptions.md), 27e7cd4a6). Part 3b, the registers and the kernel, builds
+on it and on feature 0's kernel (2d091218d), and needs nothing of the board. Part 3c, the replay, builds on 3b and on
+feature 2a's format ([board-cases.md](board-cases.md)), which is designed and not built: what it takes from it
+stands under [The replay](#the-replay-feature-3c).
 
-Oracle tests: the cases of ICSR and of SHPR1 to SHPR3 that feature 2 records on the STM32U575, under
-`tests/vectors/programs/expected/`, named here by their commit once they exist; the PendSV kernel's line of
-`bench/firmware/irqbench/expected.txt` (feature 0).
+Oracle tests: for 3b, the board's answers that the spike showed
+([the options and the accesses](spikes/board-programs.md#the-options-and-the-accesses)) and the PendSV kernel's line
+of `bench/firmware/irqbench/expected.txt` (feature 0); for 3c, the cases of ICSR and of SHPR1 to SHPR3 that feature
+2 records on the STM32U575, under `tests/vectors/programs/expected/`, named here by their commit once they exist.
 
 ## Goal
 A load or store of the core at an address of the System Control Space reaches the architecture, which answers it
 from its state ([The core's own registers](concept.md#the-cores-own-registers)). ICSR, its NMI bits apart, and SHPR1
-to SHPR3 are built: firmware pends PendSV and SysTick's exception and sets the system handlers' priorities. Done when:
-- the board's cases of ICSR and of SHPR1 to SHPR3 replay with the board's outcomes, and the replay counts every
-  other case by the block it waits for;
+to SHPR3 are built: firmware pends PendSV and SysTick's exception and sets the system handlers' priorities. Part 3b
+is done when:
 - a write that makes an exception due is followed by that exception's entry at the boundary after its instruction,
   in the same run, on a chip with models and on one without;
 - an access to another address of the System Control Space, an unprivileged access, and a write of 1 to PENDNMISET
   are bus faults;
 - a chip with a window over the System Control Space doesn't compile with an Armv8-M core;
+- ICSR and the SHPRs answer as the board did in the spike: a narrow access by its lanes, a set and a clear bit
+  together, RETTOBASE, VECTPENDING, and the bits that the SHPRs hold;
 - `irqbench-pendsv-switch` runs in `./x bench` and in the benchmark tests with its line, the 65 benchmarks stay
   within 2 %, and `./x gate` passes.
+
+Part 3c is done when the board's cases of `scb` replay with the board's outcomes, the replay counts every other
+case by the block it waits for, the regions of 3b's code that the replay alone reaches are measured, and `./x gate`
+passes.
 
 ## Public API
 One item, agreed by the human word for word (2026-12-23; [milestone](README.md#public-api)):
@@ -130,7 +138,7 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   vector table lies in ICSR and the SHPRs, so a load beside them faults, UNSTKERR or the vector's fault. Feature 4's
   note takes the rule for both loads, since NVIC_IPRn can hold a frame.
 
-## The replay
+## The replay, feature 3c
 Feature 2's note has the cases' format ([a case and its files](board-cases.md#a-case-and-its-files)). The replay
 reads `tests/vectors/programs/expected/` alone, per case: its name; `needs`, the blocks that the case waits for; the
 image, the bytes from the code window's start that the board ran, with the vector table, the handlers, and the
@@ -140,9 +148,9 @@ assembler. It is a test binary of `sim-arch-armv8m` beside the ISA vectors' runn
 priority bits, VTOR at the code window's start, halting debug enabled, so that the BKPT halts. Every case starts
 from the one state of feature 2's note, and its program sets the rest. It runs each case whose `needs` is `scb`
 alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a test holds
-that every case runs or waits; features 4 and 5 add their blocks. Feature 2a's cases exist when this feature is
-built; 2b's sweep of ICSR and the SHPRs and its family join at 2b's commit, and one of them that fails the replay is
-a finding for this feature.
+that every case runs or waits; features 4 and 5 add their blocks. Feature 2a's cases exist when the replay is
+built; 2b's sweep of ICSR and the SHPRs and its family join at 2b's commit. A case that fails the replay is a
+finding for the lead, with the case: the board decides, and 3b's code follows it.
 
 - **The outcome's system registers** the replay reads from the state through its seam, the built ones by their views
   as a privileged access: `read_own` refuses at an end in unprivileged Thread mode, and SHCSR's active bits and the
@@ -172,16 +180,20 @@ so each switch takes the path out of the block, the copy, and the ask.
 | host instructions per switch of `irqbench-pendsv-switch`, with the share of the path out of the block, the copy, and the ask | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, from `./x bench` and one callgrind run |
 | wall time against QEMU, QEMU `-icount`, and Renode | sim faster than each | the human, `./x bench-reference` at the milestone's end |
 | the bytes of the largest block with its end paths, alone and with the stubs and its version | under `CODE_BYTES`, and under half of `MIN`; 322 752 bytes for the three, by the design read | the author, by the block's test |
-| the regions of this feature's code of the registers that the replay alone reaches, by `cargo llvm-cov` over the replay's binary alone ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason: a case to add, or what the board can't record | the author |
+| the regions of 3b's code of the registers that the replay alone reaches, by `cargo llvm-cov` over the replay's binary alone ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason: a case to add, or what the board can't record | 3c's author |
 
 A spike by the author, before the registers: the turn in `refused` with one register that reads 0, on the bench
 machine. Its target is the first row; a number that moves is a design finding for the lead.
 
 ## Tests that decide "done"
-- The replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and every other case waits for a block that isn't built.
-- The author's, each rule at its citation: a frame's store at ICSR is STKERR; a T form at ICSR is a bus fault in
+- 3c, the replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and every other case waits for a block that isn't
+  built.
+- 3b, the board's answers of the spike, each at its place in the report: the lanes of a narrow access of ICSR, a
+  set and a clear bit together, RETTOBASE in Thread mode and in a handler, VECTPENDING under PRIMASK and in a handler
+  of higher priority, the SHPRs' bits, and an unprivileged access with its BFAR.
+- 3b, the author's, each rule at its citation: a frame's store at ICSR is STKERR; a T form at ICSR is a bus fault in
   every mode, with BFAR at its address and the cycles of an access's fault, and an unaligned one stays UNALIGNED
-  ([Open, for the human](#open-for-the-human), 1); a store of 1 to PENDNMISET is refused and leaves the register,
+  ([Decisions](#decisions)); a store of 1 to PENDNMISET is refused and leaves the register,
   also with PENDSVSET in the same store; the SHPRs keep the implemented bits of a core with 3 and with 8 priority
   bits [§D1.2.234 p.1844-1845]; an access to an address of the range without a built register faults as before the
   feature.
@@ -244,34 +256,6 @@ ignores the store's value (the gamma skips at `native.rs:784`, `:986`, `:1247`);
 `descriptions/memory.rs:6-8` says of the unprivileged forms; and that no kernel of the two interrupt lists is a
 benchmark (`tools/bench/test_membench.py:246-248`, `tools/bench/build.py:102-103`). No code.
 
-## Open, for the human
-1. **The T forms.** `LDRT`, `STRT`, and the six others are unprivileged in every mode [§E2.1.301 p.2045], and the
-   engine's access forms carry no privilege (`block.rs:684`), so sim runs them as the privileged forms (backlog
-   `A-mpu-enforce`). At these registers that is wrong for the first time: privileged code's `LDRT` of ICSR must fault.
-   Recommended: the eight T forms test their address against `OWN` in their own code and raise the bus fault, a few
-   host instructions on eight rare instructions; feature 2's sweep runs the eight forms at ICSR, from privileged
-   Thread mode and from a handler. The test stands behind the core's alignment, so an unaligned T form still ends
-   UNALIGNED [§E2.1.419 p.2088]; the raise stores BFAR, which `Translate::fault` writes and a raise of generated code
-   doesn't (`translate/mod.rs:807`); and it charges the cycles of an access's fault. The other ways: state the limit
-   until `A-mpu-enforce`, against "a register that is built answers every access"; or the access forms gain the
-   privilege, which doubles the engine's tables of helpers.
-2. **A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
-   inside an entry. The manual allows both [§B8.2 p.267], and the concept lets the board decide: feature 2's case
-   `frame` records what the M33 does ([the designed programs](board-cases.md#what-the-plan-covers)), and its outcome
-   comes to the human before the replay follows it.
-3. **The state gains a word of configuration,** the implemented priority bits. Recommended: VTOR's reset value and
-   halting debug are such words. The other way, the answer on the architecture's value, which no helper reaches.
-4. **The engine tells an ask from the bus's end by the bus's flag.** Recommended: one record of an ended run. The
-   other way, a word of the context that the architecture's write sets, misses a bus's end later in the instruction.
-5. **The turn sits in `refused`.** Recommended. The other way, a function of route 0 alone, saves a call per access
-   and needs the range to be whole pages of the bus's table.
-
-## Decisions
-The human's, 2026-12-23:
-- The public API item as [Public API](#public-api) words it, its range the whole System Control Space. Not the three
-  blocks' ranges alone, which would leave the rest of the space to a chip. Why: the space is the processor's
-  [DDI0553 rB.z §B8.2 p.266].
-
 ## Changes after the design read
 The design read's eleven findings (2026-12-23), folded in. Two large: the replay can't compare an asynchronous
 frame's return address, so the outcome holds no byte of the stack window; and with an end path at each access the
@@ -281,4 +265,30 @@ load and a vector's load, which feature 4 takes; tests for 3 and 8 priority bits
 with several transfers, and the store that asks at a block's end and in an IT block; no program reaches a register
 that isn't built; PENDNMICLR; how the replay reads the registers; the stale lines; and the sentences to replace.
 The read found that every aligned single transfer reaches the turn, that the state's words are whole there, and
-that the code supports each of the five open points.
+that the code supports each of the five open points. Of them, the human agreed the T forms; the state's word of
+configuration, the bus's flag, and the turn in `refused` are the note's mechanisms ([How](#how)), which the read
+supports; a frame's store stays open. The replay became a part of its own, 3c, since it needs feature 2a's format
+and the registers don't.
+
+## Open, for the human
+**A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
+inside an entry. The manual allows both [§B8.2 p.267], and the concept lets the board decide: feature 2a's case
+`frame` records what the M33 does ([the designed programs](board-cases.md#what-the-plan-covers)), and its outcome
+comes to the human before the replay follows it. Until then the author builds the bus fault.
+
+## Decisions
+The human's, 2026-12-23:
+- The public API item as [Public API](#public-api) words it, its range the whole System Control Space. Not the three
+  blocks' ranges alone, which would leave the rest of the space to a chip. Why: the space is the processor's
+  [DDI0553 rB.z §B8.2 p.266].
+- The eight unprivileged forms, `LDRT`, `STRT`, and the six others, test their address against `OWN` in their own
+  code and raise the bus fault. They are unprivileged in every mode [§E2.1.301 p.2045], and the engine's access
+  forms carry no privilege (`block.rs:687`), so sim runs them as the privileged forms (backlog `A-mpu-enforce`); at
+  these registers that is wrong for the first time. The test stands behind the core's alignment, so an unaligned
+  T form still ends UNALIGNED [§E2.1.419 p.2088]; the raise stores BFAR, which `Translate::fault` writes and a
+  raise of generated code doesn't (`translate/mod.rs:807`); and it charges the cycles of an access's fault. Not a
+  stated limit until `A-mpu-enforce`, against "a register that is built answers every access"; not a privilege in
+  the access forms, which doubles the engine's tables of helpers.
+- The engine's two sizes grow, `CODE_BYTES` and the arena's `MIN`, and the numbers of the test of the largest
+  block follow; its rule stays, under half of the smallest arena ([How](#how)).
+- The engine's compile tests gain a case that passes, so that the test of the public API item builds its case.
