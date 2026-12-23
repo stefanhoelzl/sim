@@ -1,20 +1,21 @@
 # Feature 3b: the core's own registers, and PendSV
 
-Status: drafted (2026-12-23), before its design read, which waits for feature 2's design. Milestone:
-[interrupts](README.md). The second of feature 3's two parts ([Features](README.md#features)); the first is
-[asynchronous-exceptions.md](asynchronous-exceptions.md). It builds on that part, on feature 2's cases, and on
-feature 0's kernel (2d091218d). Feature 2 isn't built: what this note takes from it stands under
-[The replay](#the-replay).
+Status: drafted (2026-12-23), before its design read. Milestone: [interrupts](README.md). The second of feature 3's
+two parts ([Features](README.md#features)); the first is built
+([asynchronous-exceptions.md](asynchronous-exceptions.md), 27e7cd4a6). It builds on that part, on feature 2's cases,
+and on feature 0's kernel (2d091218d). Feature 2 is designed and not built ([board-cases.md](board-cases.md)): what
+this note takes from it stands under [The replay](#the-replay).
 
-Oracle tests: the cases of ICSR and of SHPR1 to SHPR3 that feature 2 records on the STM32U575, named here by their
-commit and paths once they exist; the PendSV kernel's line of `bench/firmware/irqbench/expected.txt` (feature 0).
+Oracle tests: the cases of ICSR and of SHPR1 to SHPR3 that feature 2 records on the STM32U575, under
+`tests/vectors/programs/expected/`, named here by their commit once they exist; the PendSV kernel's line of
+`bench/firmware/irqbench/expected.txt` (feature 0).
 
 ## Goal
 A load or store of the core at an address of the System Control Space reaches the architecture, which answers it
 from its state ([The core's own registers](concept.md#the-cores-own-registers)). ICSR, its NMI bits apart, and SHPR1
 to SHPR3 are built: firmware pends PendSV and SysTick's exception and sets the system handlers' priorities. Done when:
-- the board's cases of ICSR and of SHPR1 to SHPR3 replay with the board's outcomes, and the replay lists every other
-  case with the register it waits for;
+- the board's cases of ICSR and of SHPR1 to SHPR3 replay with the board's outcomes, and the replay counts every
+  other case by the block it waits for;
 - a write that makes an exception due is followed by that exception's entry at the boundary after its instruction,
   in the same run, on a chip with models and on one without;
 - an access to another address of the System Control Space, an unprivileged access, and a write of 1 to PENDNMISET
@@ -107,13 +108,16 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   frame's access has no copy ([limits](../../architecture/agenda.md#limits)), so it can't ask.
 
 ## The replay
-Feature 2 settles the cases' format; this feature needs from it, per case: the bytes of the code window with the
-program, the handlers, and the vector table; the state with the system registers; and the outcome, the registers, the
-system registers, and the bytes written. The replay is a test binary of `sim-arch-armv8m` beside the ISA vectors'
-runner (`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the vector windows and a core with the board's
-options: 4 priority bits, the case's VTOR, halting debug enabled, so that the BKPT halts. It runs each case to its
-halt and compares the whole outcome. It holds the list of the cases it doesn't run, each with the register it waits
-for, and a test that every case is run or listed; features 4 and 5 shorten the list.
+Feature 2's note has the cases' format ([a case and its files](board-cases.md#a-case-and-its-files)). The replay
+reads per case: the image, the bytes from the code window's start with the vector table, the stubs, and the program;
+the start state, with the words of the system registers; `needs`, the blocks that the case waits for; and the
+expected outcome, the end, the registers, the system registers' words, and the bytes written. It is a test binary of
+`sim-arch-armv8m` beside the ISA vectors' runner (`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the
+vector windows and a core with the board's options: 4 priority bits, VTOR at the code window's start, halting debug
+enabled, so that the BKPT halts. A word of the start state or of the outcome whose register isn't built, SHCSR's
+enables and active bits among them, it sets and compares through the state's seam. It runs each case whose `needs`
+is `scb` alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a
+test holds that every case runs or waits; features 4 and 5 add their blocks.
 
 ## The PendSV kernel in `./x bench`
 `common.BENCHMARKS` takes `build.IRQBENCH_PENDSV` after `build.IRQBENCH` (`tools/bench/common.py:16-17`), and
@@ -130,12 +134,13 @@ so each switch takes the path out of the block, the copy, and the ask.
 | the flag's test at each `Ended` exit: the windows whose accesses end runs, `sigbench`'s among them | within 2 % | the author |
 | host instructions per switch of `irqbench-pendsv-switch`, with the share of the path out of the block, the copy, and the ask | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, from `./x bench` and one callgrind run |
 | wall time against QEMU, QEMU `-icount`, and Renode | sim faster than each | the human, `./x bench-reference` at the milestone's end |
+| the regions of this feature's code of the registers that the replay alone reaches, by `cargo llvm-cov` over the replay's binary alone ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason: a case to add, or what the board can't record | the author |
 
 A spike by the author, before the registers: the turn in `refused` with one register that reads 0, on the bench
 machine. Its target is the first row; a number that moves is a design finding for the lead.
 
 ## Tests that decide "done"
-- The replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and its list holds every other case.
+- The replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and every other case waits for a block that isn't built.
 - The author's, each rule at its citation: a frame's store at ICSR is STKERR; a T form at ICSR is a bus fault in
   every mode ([Open, for the human](#open-for-the-human), 1); an access to an address of the range without a built
   register faults as before the feature.
@@ -187,13 +192,15 @@ benchmark (`tools/bench/test_membench.py:246-248`). No code.
 ## Open, for the human
 1. **The T forms.** `LDRT`, `STRT`, and the six others are unprivileged in every mode [§E2.1.301 p.2045], and the
    engine's access forms carry no privilege (`block.rs:684`), so sim runs them as the privileged forms (backlog
-   `A-mpu-enforce`). At these registers that is wrong for the first time: privileged code's `LDRT` of ICSR must
-   fault. Recommended: the eight T forms test their address against `OWN` in their own code and raise the bus fault,
-   a few host instructions on eight rare instructions; feature 2's plan takes one case of it. The other ways: state
-   the limit until `A-mpu-enforce`, against "a register that is built answers every access"; or the access forms
-   gain the privilege, which doubles the engine's tables of helpers.
+   `A-mpu-enforce`). At these registers that is wrong for the first time: privileged code's `LDRT` of ICSR must fault.
+   Recommended: the eight T forms test their address against `OWN` in their own code and raise the bus fault, a few
+   host instructions on eight rare instructions; feature 2's sweep runs the eight forms at ICSR, from privileged
+   Thread mode and from a handler. The other ways: state the limit until `A-mpu-enforce`, against "a register that is
+   built answers every access"; or the access forms gain the privilege, which doubles the engine's tables of helpers.
 2. **A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
-   inside an entry.
+   inside an entry. The manual allows both [§B8.2 p.267], and the concept lets the board decide: feature 2's case
+   `frame` records what the M33 does ([the designed programs](board-cases.md#what-the-plan-covers)), and its outcome
+   comes to the human before the replay follows it.
 3. **The state gains a word of configuration,** the implemented priority bits. Recommended: VTOR's reset value and
    halting debug are such words. The other way, the answer on the architecture's value, which no helper reaches.
 4. **The engine tells an ask from the bus's end by the bus's flag.** Recommended: one record of an ended run. The
