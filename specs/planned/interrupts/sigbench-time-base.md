@@ -111,7 +111,8 @@ None: the new cases and tests stand beside the existing ones.
   firmware writes to the bench blocks, on sim too: not here.
 - **Every entry of the reference file goes stale but Unicorn's.** QEMU's binary holds the device, for plain QEMU
   too, and Renode's library the model; sim's entries go stale with every feature that changes sim's code.
-  `./x bench-reference` measures them again on a quiet machine; that run is the human's, after this feature.
+  `./x bench-reference` measures them again on a quiet machine, at the milestone's end and before its merge (the
+  human, 2026-12-23).
 - **QEMU is built anew,** since its device changes (`tools/tool/qemu.py`), and Renode's library too.
 - Renode reads the count at the start of an access's translation block. That error is the same in instructions and
   grows by the rate in bench cycles, up to 1.86 times; the kernels' margins of 213 cycles and more hold it.
