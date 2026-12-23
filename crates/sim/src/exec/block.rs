@@ -24,13 +24,15 @@
 //! [`Boundary`] and leaves with [`ExitReason::Step`] at the first one the deadline reaches; the engine patches the
 //! partial exit's NOP, where the block's check leads, to the version, so that a stop there writes no code again.
 
+use core::ops::Range;
+
 use dynasmrt::x64::X64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssembler, dynasm};
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
 use super::{Align, Alignment, Execution, Fault};
-use crate::memory::{MapAccess, Width};
+use crate::memory::{MapAccess, Transfer, Width};
 
 /// The patch site of an unchained or a partial exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093,
 /// vol. 2B, NOP, "Recommended Multi-Byte Sequence of NOP Instruction").
@@ -195,10 +197,12 @@ pub trait Fetch {
 /// [`BlockOut::STATE`] at each entry. [`Translate::translate_copy`] keeps the same rules: the copy's exits are
 /// [`BlockOut::exit_ended`], its accesses' ends lead to its own entries ([`EndTo::Label`]), and it writes an entry
 /// ([`BlockOut::entry`]) after each access, in the order of the block's accesses of the instruction. The engine enters a
-/// copy, at [`ExitReason::Resume`], at the entry after the access that ended the run, with the stage open at that
-/// access's depth and its words in the code stack as the block left them (`stage-stays`), the access's value in eax,
-/// every flag and ITSTATE in the state, and the budget as the block left it; the entry puts eax back, and the code
-/// after it is the instruction's code after that access.
+/// copy, at [`ExitReason::Resume`], at the entry after the access that ended the run or asked for the engine, with the
+/// stage open at that access's depth and its words in the code stack as the block left them (`stage-stays`), the
+/// access's value in eax, every flag and ITSTATE in the state, and the budget as the block left it; the entry puts eax
+/// back, and the code after it is the instruction's code after that access. [`Translate::read_own`] and
+/// [`Translate::write_own`] run inside an access of the code, where the state's pc is stale and the registers of the
+/// map lie outside the state: they read and write only the words that the code keeps in the state across an access.
 #[expect(
     unsafe_code,
     reason = "the engine runs the code an architecture writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
@@ -246,6 +250,26 @@ pub unsafe trait Translate {
     /// refusal. The engine's access calls it.
     fn align(addr: u32, width: Width, align: Align) -> Alignment;
 
+    /// The addresses of the registers the core answers itself, empty for an architecture with none.
+    ///
+    /// A load or store of the core there reaches no target: a chip with a window over one of them has no translator for
+    /// the architecture. Each access arrives aligned: [`Translate::align`] refuses an unaligned one there, or stops it
+    /// before its first transfer there.
+    const OWN: Range<u32>;
+
+    /// The value of the core's load at `transfer`, inside [`Translate::OWN`], zero-extended; `None` is a bus fault at
+    /// its address.
+    fn read_own(state: &Self::State, transfer: Transfer) -> Option<u32>;
+
+    /// The core's store of `value`, whose low bits the transfer's width takes, at `transfer`, inside
+    /// [`Translate::OWN`].
+    ///
+    /// `None` is a bus fault, and the state is as before; `Some(true)` where the store changed what the core takes
+    /// next: the engine asks [`Translate::execution`] at the boundary after the instruction. A store that no
+    /// instruction makes, of an exception's frame, never answers it, since its access has no copy
+    /// ([`Translate::translate_copy`]).
+    fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<bool>;
+
     /// Writes the code of the block that starts at `entry` into `out`, its instructions read by `code`'s [`Fetch::fetch`],
     /// the core's, which widens its target's translated range over them.
     ///
@@ -273,10 +297,10 @@ pub unsafe trait Translate {
     ) -> Result<(), Fault>;
 
     /// Writes into `out` the cold copy of the instruction at `at`, whose key's word is that of a block that starts
-    /// there, inside a block, `within` its cycles before it and its max: the instruction again, its exits ending
-    /// the run ([`BlockOut::exit_ended`]), and an entry after each of its accesses ([`BlockOut::entry`]), where the
-    /// engine enters it after an access that ended the run ([`ExitReason::Resume`]). Where one of its later accesses
-    /// ends the run too, it goes on in the copy.
+    /// there, inside a block, `within` its cycles before it and its max: the instruction again, its exits leaving for
+    /// the engine at its end ([`BlockOut::exit_ended`]), and an entry after each of its accesses ([`BlockOut::entry`]),
+    /// where the engine enters it after an access that ended the run or asked for the engine ([`ExitReason::Resume`]).
+    /// Where one of its later accesses does either too, it goes on in the copy.
     ///
     /// # Errors
     /// As [`Translate::translate`].
@@ -330,12 +354,15 @@ pub enum ExitReason {
     /// The code changed the core's state, at the pc where the core goes on: the engine asks [`Translate::execution`] what
     /// the core does there.
     State,
-    /// An access ended the run: the run left at the next instruction, the boundary's word in the context, from which
-    /// [`Translate::stopped`] completes the state; the engine ends the run.
+    /// An access ended the run, or [`Translate::write_own`] asked for the engine: the code left at the next
+    /// instruction, the boundary's word in the context, from which [`Translate::stopped`] completes the state. The
+    /// engine asks [`Translate::execution`] there, and ends the run only where the access did, by the bus's end flag
+    /// ([`Bus::take_end`](crate::memory::Bus::take_end)).
     Ended,
-    /// An access ended the run inside a block: the run left after it, the access's value, the stage, and where the
+    /// An access ended the run or asked for the engine inside a block: the code left after it, the access's value, the
+    /// stage, and where the
     /// instruction goes on in the context ([`Resume`]); the engine enters the instruction's cold copy there, which it
-    /// compiles at its first use ([`Translate::translate_copy`]), and the copy ends the run.
+    /// compiles at its first use ([`Translate::translate_copy`]), and the copy leaves by [`ExitReason::Ended`].
     Resume,
 }
 
@@ -383,7 +410,7 @@ pub enum Raise {
     StateAt(HostReg),
 }
 
-/// Where an access leads its end of the run ([`BlockOut::end_at`], [`Layout::ends_runs`]).
+/// Where an access leads that ended the run or asked for the engine ([`BlockOut::end_at`], [`Layout::ends_runs`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndTo {
     /// Out of the block, to the engine, which enters the cold copy of the access's instruction after the same access:
@@ -461,7 +488,8 @@ const fn offset(field: usize) -> i32 {
     field as i32
 }
 
-/// Where the cold copy of an instruction whose access ended the run leaves ([`BlockOut::exit_ended`]).
+/// Where the cold copy of an instruction whose access ended the run or asked for the engine leaves
+/// ([`BlockOut::exit_ended`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EndAt {
     /// The address: the next instruction's, or a branch's target known at translation.
@@ -559,8 +587,10 @@ pub struct Layout {
     /// Whether a load may change translated code too: a target of the chip that backs bytes has a range with a read callback
     /// ([`Bus::READS_CHANGE`](crate::memory::Bus::READS_CHANGE)). A load then passes its exit as a store does.
     pub reads_change: bool,
-    /// Whether an access may end the core's run ([`Bus::ENDS_RUNS`](crate::memory::Bus::ENDS_RUNS)): then the
-    /// helpers' result has the bits [`SLOW_ENDED`] where it did, which lead into the cold copy of its instruction.
+    /// Whether an access may end the core's run ([`Bus::ENDS_RUNS`](crate::memory::Bus::ENDS_RUNS)) or ask for the
+    /// engine at the boundary after its instruction, as a store of one of the core's own registers does
+    /// ([`Translate::OWN`]): then the helpers' result has the bits [`SLOW_ENDED`] where it did, which lead into the
+    /// cold copy of its instruction. The code takes both alike: an access that ended the run is either.
     pub ends_runs: bool,
     /// The offset of the `u32` boundary's word an exit after such a store leaves.
     pub word: i32,
@@ -617,9 +647,10 @@ pub struct RoutineSlots {
     pub write: [i32; 3],
 }
 
-/// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an architecture writes, the Armv8-M
-/// cap of 48 of its longest emitter (the engine's arena test bounds it at 128 KiB).
-const CODE_BYTES: usize = 128 << 10;
+/// The code bytes a [`BlockOut`] reserves: more than the largest block of a chip with one read-write memory, the
+/// Armv8-M cap of 48 of its longest emitter, whose stepping version takes 162 252 bytes there. Each further memory adds
+/// about 21 KB, so a larger block than it holds is possible: its first compile then grows the buffer, which allocates.
+const CODE_BYTES: usize = 256 << 10;
 
 /// The dynamic labels, the relocations, and the exits a [`BlockOut`] reserves: about three times what a block of the
 /// largest size writes (48 `STMDB` of 14 registers, each access three labels and four jumps: under 3 000), which the
@@ -654,7 +685,8 @@ impl<I: Iterator<Item = u8>> ExactSizeIterator for Bytes<I> {}
 /// The bit of an access's result that says the access faulted; the value is in the low 32 bits.
 pub const SLOW_FAULT: u64 = 1 << 32;
 
-/// The bits of an access's result that say the access ended the core's run; the value is in the low 32 bits.
+/// The bits of an access's result that say the access ended the core's run, or asked for the engine at the boundary
+/// after its instruction ([`Translate::write_own`]); the value is in the low 32 bits.
 ///
 /// They are the fault's bit and the one above it, so that the slow path's one test of the fault's bit takes both, and
 /// its cold path tells them apart ([`Layout::ends_runs`]).
@@ -942,8 +974,8 @@ impl BlockOut {
         self.layout.reads_change
     }
 
-    /// Whether an access may end the core's run, as the layout says ([`Layout::ends_runs`]): every instruction with an
-    /// access then has a cold copy, which the access's end leads into.
+    /// Whether an access may end the core's run or ask for the engine, as the layout says ([`Layout::ends_runs`]):
+    /// every instruction with an access then has a cold copy, which the access's end leads into.
     #[must_use]
     pub const fn ends_runs(&self) -> bool {
         self.layout.ends_runs
@@ -1233,9 +1265,10 @@ impl BlockOut {
         });
     }
 
-    /// The exit of the cold copy of an instruction whose access ended the run ([`Layout::ends_runs`]), after `cycles`
-    /// of the block, to the pc `at` names, `word` the boundary's, from which [`Translate::stopped`] completes the state:
-    /// the run ends there ([`ExitReason::Ended`]). Clobbers rax, rcx, and the host flags.
+    /// The exit of the cold copy of an instruction whose access ended the run or asked for the engine
+    /// ([`Layout::ends_runs`]), after `cycles` of the block, to the pc `at` names, `word` the boundary's, from which
+    /// [`Translate::stopped`] completes the state: the engine ends the run there or asks what the core does
+    /// ([`ExitReason::Ended`]). Clobbers rax, rcx, and the host flags.
     pub fn exit_ended(&mut self, at: EndAt, cycles: u32, word: u32) {
         self.at_base(|out| {
             let at_word = out.layout.word;

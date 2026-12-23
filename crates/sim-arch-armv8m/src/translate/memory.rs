@@ -27,8 +27,9 @@ use sim::memory::{MapAccess, Width};
 use sim::{AccessForm, BlockOut, ColdLabel, Direction, EndTo, FaultExit, HostReg, MapRange, Stage};
 
 use super::Site;
-use super::emitter::{Emitter, Rd, asm, mov};
+use super::emitter::{Emitter, Privilege, Rd, asm, mov};
 use crate::memory_map::normal;
+use crate::scs::SCS;
 use crate::{Exception, Resolution, Unpredictable};
 
 /// The alignment in bytes of the address a load of the pc needs where the core doesn't execute another
@@ -84,7 +85,7 @@ pub(crate) enum Passes {
 
 /// The cold path of an instruction, written after the block's code, the exit of a change of code of its instruction,
 /// which an access that passes one passes ([`Passes`]), and whether it belongs to the cold copy of an instruction, whose
-/// exits end the run ([`Emitter::copy`]).
+/// exits leave for the engine ([`Emitter::copy`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cold {
     path: Path,
@@ -123,6 +124,9 @@ enum Path {
         passes: Passes,
         /// Where its end of the run leads ([`sim::Layout::ends_runs`]); in a copy, the label of its entry after its call.
         end: Option<EndTo>,
+        /// Whether it is unprivileged in every mode, which the core's own registers refuse
+        /// ([`Emitter::refuse_unprivileged`]).
+        unprivileged: bool,
     },
     /// A load of the pc from an address that isn't a multiple of 4, unless the core executes it: a NOP (`nop`) or
     /// UNDEFINSTR at `site`, `next_it` the ITSTATE after it.
@@ -256,6 +260,7 @@ impl Emitter<'_> {
             Passes::Nothing
         };
         let end = self.access_end();
+        let unprivileged = self.privilege == Privilege::ForcedUnprivileged;
         self.push_cold(Cold::of(Path::Access {
             cold,
             slow,
@@ -265,6 +270,7 @@ impl Emitter<'_> {
             fault,
             passes,
             end,
+            unprivileged,
         }));
     }
 
@@ -400,8 +406,8 @@ impl Emitter<'_> {
             .expect("a block's cold paths fit their bound");
     }
 
-    /// Writes the cold path `cold` at the depth of the code that jumps to it; one of a cold copy ends the run at its
-    /// exits ([`Emitter::copy`]).
+    /// Writes the cold path `cold` at the depth of the code that jumps to it; one of a cold copy leaves for the
+    /// engine at its exits ([`Emitter::copy`]).
     pub(super) fn write_cold(&mut self, cold: Cold) {
         let exit = cold.exit;
         self.ending = cold.copy;
@@ -415,6 +421,7 @@ impl Emitter<'_> {
                 fault,
                 passes,
                 end,
+                unprivileged,
             } => {
                 self.out.bind_cold(cold);
                 self.other_memories(form, (back, extend));
@@ -423,8 +430,11 @@ impl Emitter<'_> {
                     .then(|| self.out.asm().new_dynamic_label());
                 self.routine(form, served.unwrap_or(back));
                 self.out.bind_cold(slow);
+                if unprivileged {
+                    self.refuse_unprivileged(form.width, fault);
+                }
                 self.call(form, (fault, passes, exit), end);
-                // An access of a copy goes on here, also where the same access of its instruction ended the run.
+                // An access of a copy goes on here, also where that access ended the run or asked for the engine.
                 if let Some(EndTo::Label(entry)) = end {
                     asm!(self; =>entry);
                     self.out.entry(entry);
@@ -450,6 +460,33 @@ impl Emitter<'_> {
         // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         // #[gamma::skip(literal.bool_flip, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.ending = false;
+    }
+
+    /// Makes the accesses of the instruction being written unprivileged in every mode, `Privilege_ForcedUnpriv`
+    /// [DDI0553 rB.z §E2.1.301 p.2045]: LDRT, STRT, and the others. Without an MPU privilege changes an access only at
+    /// the core's own registers.
+    pub(crate) const fn unprivileged(&mut self) {
+        self.privilege = Privilege::ForcedUnprivileged;
+    }
+
+    /// The bus fault of an unprivileged access of `width` at the address in eax where it is one of the core's own
+    /// registers [DDI0553 rB.z §B8.2 p.267], raised as the engine's access gives a fault: BFAR the address [§D1.2.6
+    /// p.1466], the instruction `fault`'s, its cycles not charged; the access stored the flags and ITSTATE. Past it
+    /// where the address is another, or one that `width` doesn't divide, which the core's alignment refuses first
+    /// [§E2.1.419 p.2088 lines 40-47]. Clobbers ecx and the host flags.
+    fn refuse_unprivileged(&mut self, width: Width, fault: FaultExit) {
+        let first = SCS.start.wrapping_neg().cast_signed();
+        let (len, low) = (SCS.end - SCS.start, width.bytes() - 1);
+        let bfar = field!(bfar);
+        let past = self.out.asm().new_dynamic_label();
+        asm!(self
+            ; lea ecx, [rax + first]
+            ; cmp ecx, len.cast_signed() ; jae =>past
+            ; test eax, low.cast_signed() ; jnz =>past
+            ; mov DWORD [r14 + bfar], eax
+        );
+        self.raise_at(Exception::PreciseBusError, fault.pc, fault.cycles);
+        asm!(self; =>past);
     }
 
     /// The memories after the first that `form` may take, each tested in turn, a hit's access done and a jump `back`; a

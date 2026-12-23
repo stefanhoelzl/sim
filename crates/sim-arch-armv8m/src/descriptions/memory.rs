@@ -3,9 +3,10 @@
 //! LDMDB, STM, STMDB, with POP and PUSH of several. `MemU[]` is an access of any alignment, `MemA[]` one of natural
 //! alignment. A writeback of SP checks the stack limit before any access (`ViolatesSPLim`, `RSPCheck`), and a
 //! violation accesses nothing, at or above the limit either, the simulator's choice [DDI0553 rB.z §B3.21 p.117]; a load
-//! into SP doesn't check, the board's choice [§B3.21 p.116]. The unprivileged forms (LDRT and the others) access as the privileged ones: with no MPU modeled,
-//! privilege changes no access, which the backlog item `A-mpu-enforce` takes; they are unprivileged in every mode
-//! [DDI0553 rB.z §E2.1.301 p.2045]. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
+//! into SP doesn't check, the board's choice [§B3.21 p.116]. The unprivileged forms (LDRT and the others) are
+//! unprivileged in every mode [DDI0553 rB.z §E2.1.301 p.2045]: they fault at the core's own registers and access as the
+//! privileged ones elsewhere, since with no MPU modeled privilege changes no other access, which the backlog item
+//! `A-mpu-enforce` takes. The memory hints (PLD, PLI, and the reserved ones) are NOPs.
 
 use sim::Align;
 use sim::desc::{Decode, Decoded, Reg, RegNotPc, encoding, instruction, x86};
@@ -2046,6 +2047,7 @@ macro_rules! unprivileged_loads {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
+                    x.unprivileged();
                     self.0.emit(x, (Width::$width, Extend::$extend));
                 }
 
@@ -2090,6 +2092,7 @@ macro_rules! unprivileged_stores {
             #[instruction(isa = Armv8m)]
             impl $ty {
                 fn emit(&self, x: &mut Emitter<'_>) {
+                    x.unprivileged();
                     self.0.emit(x, Width::$width);
                 }
 

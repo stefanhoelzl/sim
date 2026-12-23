@@ -180,7 +180,8 @@ fn an_strex_at_an_unmapped_address_tests_the_monitor_before_it_accesses() {
 }
 
 /// `LDRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.102 p.712] and `STRT r0, [r1, #4]` [DDI0553 rB.z §C2.4.236 p.936]
-/// access as their privileged forms do: with no MPU, privilege changes no access. Unprivileged Thread mode, they
+/// access as their privileged forms do: with no MPU, privilege changes no access but one of the core's own registers
+/// [§B8.2 p.267]. Unprivileged Thread mode, they
 /// load and store the word at r1 + 4 (load 6, store 8); at an unmapped address they fault, r0 and the memory as
 /// before, nothing charged.
 #[test]

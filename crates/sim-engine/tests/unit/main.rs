@@ -1022,9 +1022,9 @@ fn a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_st
     assert_eq!(run(&mut translator, &mut core, 1129), CoreState::Running);
     assert_eq!(core.state().pc, CODE + 4 * 48);
     // The stubs, the block, and its stepping version, which the stop compiles, in the smallest arena, with no flush:
-    // they fit past the stubs, with room to spare (under half of it).
+    // they take 322 752 bytes, under three quarters of it, so that a quarter, 128 KiB, stays for a chip's routines.
     let range = code_range(&translator);
-    assert!(range.end - range.start < (512 << 10) / 2, "{range:x?}");
+    assert!(range.end - range.start < (512 << 10) / 4 * 3, "{range:x?}");
     assert_eq!(
         (stats(&translator).blocks, stats(&translator).flushes),
         (2, 0)

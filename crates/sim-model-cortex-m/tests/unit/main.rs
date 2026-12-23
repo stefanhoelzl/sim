@@ -22,6 +22,7 @@ mod debug;
 mod end_to_end;
 mod instants;
 mod machine;
+mod registers;
 mod reset;
 mod run;
 

@@ -105,7 +105,8 @@ class ExpectedTest(unittest.TestCase):
 
     def test_the_benchmarks_hold_membench(self):
         self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
-                                             *build.MEMBENCH_REGISTERS, *build.IRQBENCH, *build.SIGBENCH])
+                                             *build.MEMBENCH_REGISTERS, *build.IRQBENCH, *build.IRQBENCH_PENDSV,
+                                             *build.SIGBENCH])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -244,16 +245,16 @@ class IrqbenchTest(Work):
 
 class IrqbenchInterruptsTest(Work):
     """irqbench's interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md): PendSV's and SysTick's, two lists
-    of build.py, checked by common.verdict against their lines of bench/firmware/irqbench/expected.txt, and no
-    benchmarks until sim takes their exceptions."""
+    of build.py, checked by common.verdict against their lines of bench/firmware/irqbench/expected.txt. SysTick's are
+    no benchmarks until sim has the timer."""
 
     LISTS = {"IRQBENCH_PENDSV": ["pendsv-switch"], "IRQBENCH_SYSTICK": ["systick-poll", "systick-wfi", "systick-preempt"]}
     KERNELS = [f"irqbench-{k}" for kernels in LISTS.values() for k in kernels]
 
-    def test_each_list_is_derived_by_name_and_holds_no_benchmark(self):
+    def test_each_list_is_derived_by_name_and_systick_s_holds_no_benchmark(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
-        another kernel's entry points or file or with an empty window, or a kernel among the benchmarks of `./x bench`,
-        which sim can't run."""
+        another kernel's entry points or file or with an empty window, or a SysTick kernel among the benchmarks of
+        `./x bench`, which sim can't run."""
         for name, kernels in self.LISTS.items():
             found = getattr(build, name)
             self.assertEqual(list(found), [f"irqbench-{k}" for k in kernels])
@@ -264,7 +265,7 @@ class IrqbenchInterruptsTest(Work):
                     self.assertGreater(calls, 0)
                     self.assertGreater(scale, 0)
                     self.assertTrue((common.ROOT / f"bench/firmware/irqbench/{k.replace('-', '_')}.c").exists())
-            self.assertFalse(set(found) & set(common.BENCHMARKS))
+        self.assertFalse(set(build.IRQBENCH_SYSTICK) & set(common.BENCHMARKS))
 
     def test_each_derived_reload_fits_syst_rvr(self):
         """Guards: a reload over SYST_RVR's 24 bits, which the register cuts to a shorter tick, or of 0, which stops the
@@ -320,8 +321,8 @@ class SigbenchTest(Work):
                 self.assertGreater(calls, 0)
                 self.assertTrue((common.ROOT / f"bench/firmware/sigbench/{k}.c").exists())
         self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH):], list(build.SIGBENCH))
-        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH) - len(build.IRQBENCH):-len(build.SIGBENCH)],
-                         list(build.IRQBENCH))
+        irqbench = [*build.IRQBENCH, *build.IRQBENCH_PENDSV]
+        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH) - len(irqbench):-len(build.SIGBENCH)], irqbench)
 
     def test_membench_lines_reads_the_sigbench_file(self):
         """Guards: a sigbench ELF's lines read from another list's file, so that a name in the wrong file decides a

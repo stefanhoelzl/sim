@@ -1,0 +1,30 @@
+error[E0080]: evaluation panicked: a window of the chip lies over the core's own registers
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_engine::Translator::<sim_arch_armv8m::Armv8m, Over>::with_chipset::{constant#0}` failed here
+  |
+ ::: src/lib.rs
+  |
+  | /             assert!(
+  | |                 sim::memory::apart_from::<C>(&I::OWN),
+  | |                 "a window of the chip lies over the core's own registers"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/lib.rs
+  |
+  | /         const {
+  | |             assert!(
+  | |                 sim::memory::apart_from::<C>(&I::OWN),
+  | |                 "a window of the chip lies over the core's own registers"
+  | |             );
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn Translator::<Armv8m, Over>::with_chipset`
+ --> src/lib.rs
+  |
+  |         Self::with_chipset(bytes, true)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,7 +1,8 @@
 //! The Armv8-M architecture (DDI0553 rB.z), Mainline without the Security Extension: its instruction set, the T32
 //! instructions with the DSP extension, integer only; its registers, the fields of [`Armv8mState`]; and its exception
-//! model. Its instructions are described once each (`sim::desc`) and translate straight into x86-64: [`Armv8m`]
-//! implements `sim::Translate` for the translator of `sim-engine` (specs/architecture/translator.md).
+//! model, with those of its registers that are built. Its instructions are described once each (`sim::desc`) and
+//! translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
+//! (specs/architecture/translator.md).
 //!
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};
@@ -67,6 +68,7 @@ pub mod fields;
 mod it;
 mod memory_map;
 mod reset;
+mod scs;
 mod state;
 mod translate;
 mod unpredictable;
@@ -135,7 +137,7 @@ impl From<PriorityBits> for u8 {
 /// features.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Armv8mConfig {
-    /// The implemented priority bits, which BASEPRI keeps.
+    /// The implemented priority bits, which BASEPRI and the priority fields of the SHPRs keep.
     pub priority_bits: PriorityBits,
     /// Whether the DSP extension is present: without it, its encodings are UNDEFINED, each one's decode beginning
     /// `if !HaveDSPExt() then UNDEFINED;` [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293 p.1010]. The translator reads it.

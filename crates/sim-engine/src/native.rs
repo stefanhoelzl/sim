@@ -682,8 +682,9 @@ unsafe fn entered<'a, I: Translate, C: Chip>(
         .wrapping_byte_sub(offset_of!(Core<I, Bus<C>>, bus))
         .cast::<Core<I, Bus<C>>>();
     // SAFETY: the caller's contract and the invariant above: `core` is the run's core, borrowed mutably by the run; the
-    // projections reach its fields `code` and `bus` alone, never its state, which the context's `state` points to and
-    // the generated code writes, and nothing else refers to them during the call.
+    // projections reach its fields `code` and `bus` alone, never its state, which the context's `state` points to, the
+    // generated code writes, and only [`own`] refers to during an access, and nothing else refers to them during the
+    // call.
     let space = unsafe {
         Space {
             code: &mut (*core).code,
@@ -781,8 +782,8 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
         // takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Ok(Err(BusFault { .. })) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word, the budget, and a load's operand")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores the word, the budget, and a load's operand")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
         // invariant-not-enforced: rare-from-scratch (route.md): the quick read made no transfer and changed nothing at
@@ -961,7 +962,7 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     _: u64,
     other: u32,
     _: i64,
-    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_unaligned and refused, which ignore it")]
+    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_unaligned and refused, which ignore a load's")]
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
@@ -983,8 +984,8 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
         // takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word, the budget, and a load's operand")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores the word, the budget, and a load's operand")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
     }
@@ -1244,17 +1245,19 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
         // invariant-not-enforced: space-is-the-core (bus.md): as above.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word and the budget; it reads a store's value at the core's own registers alone")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores the word and the budget; it reads a store's value at the core's own registers alone")]
             refused::<I, C, FORM>(entry, address, word, value, budget)
         },
     }
 }
 
-/// The end of [`read`] or [`write()`] whose one transfer the bus refused: the chip's test of the stores of its reactions
-/// and wake-ups ([`Faults::REACTED`]), then the bus fault at `address`. Out of the access's path, with the helper's
-/// arguments, so that the helper reaches it by a tail call and keeps no frame for the call of a chip with connections
-/// or models; the bus's access is made, so it redoes nothing.
+/// The end of [`read`] or [`write()`] whose one transfer the bus refused: at one of the core's own registers
+/// ([`Translate::OWN`]), which no target holds, the architecture's answer ([`own`]), `value` a store's; else, or where
+/// it refuses too, the chip's test of the stores of its reactions and wake-ups ([`Faults::REACTED`]), then the bus
+/// fault at `address`. Out of the access's path, with the helper's arguments, so that the helper reaches it by a tail
+/// call and keeps no frame for the call of a chip with connections or models; the bus's access is made, so it redoes
+/// nothing.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1264,14 +1267,49 @@ unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
     entry: *mut Context,
     address: u32,
     _: u64,
-    _: u32,
+    value: u32,
     _: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
+    if I::OWN.contains(&address) {
+        // SAFETY: the caller's contract: the context's `state` is the state of the core being run, an `I::State`, which
+        // neither `context` nor `space` refers to.
+        let answer = unsafe { own::<I>(context.state, (address, Form::<FORM>::FORM), value) };
+        if let Some(answer) = answer {
+            return answer;
+        }
+    }
     (Faults::<C>::REACTED)(context, space);
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     faulted::<FORM>(context, FaultKind::Bus, address)
+}
+
+/// The access of `form` at `address`, aligned, as it is wherever the bus was asked, and inside [`Translate::OWN`],
+/// which the architecture answers from the state at `state`: a load's value; or 0 for a store of `value`, with
+/// [`SLOW_ENDED`] where the architecture asks for the engine at the boundary after the instruction; `None` where it is
+/// a bus fault. Generic over the architecture alone, so that one instance runs both directions (`FAILED_APPROACHES.md`,
+/// "llvm-cov counts the best single instantiation").
+///
+/// # Safety
+/// `state` is the context's `state`: the state of the core being run, an `I::State`, which nothing else refers to
+/// during the call.
+unsafe fn own<I: Translate>(
+    state: *mut u8,
+    (address, form): (u32, AccessForm),
+    value: u32,
+) -> Option<u64> {
+    // SAFETY: the caller's contract: [`pointers`] made the pointer from the `&mut I::State` of the architecture's
+    // value, which the run holds; while the code runs nothing makes a reference to that value, and `entered` gives the
+    // helpers no reference to the state, so this is the one reference to it during the call.
+    let state = unsafe { &mut *state.cast::<I::State>() };
+    Transfer::new(address, form.width()).and_then(|transfer| match form.direction() {
+        Direction::Read => I::read_own(state, transfer).map(u64::from),
+        Direction::Write => {
+            let asks = I::write_own(state, transfer, value);
+            asks.map(|asks| if asks { SLOW_ENDED } else { 0 })
+        }
+    })
 }
 
 /// The end of [`write()`] where a target accepted the store inside its translated range: a change of the code, and the
@@ -1389,8 +1427,9 @@ fn patch_exit(context: &mut Context) {
 /// an `I::State`, which nothing else refers to during the call.
 unsafe extern "C" fn rare_path<I: Translate>(state: *mut u8, kind: u32) {
     // SAFETY: the caller's contract: [`pointers`] made the pointer from the `&mut I::State` of the architecture's
-    // value, which the run holds; while the code runs nothing makes a reference to that value, and the access helpers
-    // reach only the code tracking and the bus (`entered`), so this is the one reference to the state during the call.
+    // value, which the run holds; while the code runs nothing makes a reference to that value, and the access helpers,
+    // whose turn to the state is `own`'s, don't run inside this call, so this is the one reference to the state during
+    // it.
     let state = unsafe { &mut *state.cast::<I::State>() };
     I::rare(state, kind);
 }
@@ -1459,7 +1498,7 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
         .map(|routines| Chipset {
             access: helpers::<I, C>(),
             reads_change: Bus::<C>::READS_CHANGE,
-            ends_runs: Bus::<C>::ENDS_RUNS,
+            ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
             map,
             routines,
             refresh: refresh::<I, C>,

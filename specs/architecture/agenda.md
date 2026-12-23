@@ -9,7 +9,7 @@ at or after the agenda's head; the due models wake at their exact instants, and 
 at `t` is visible to the core's accesses at `t`. During a run, only an access that runs a model's callback can move a
 slot or change an input of the core, since plain bytes run no model code: the check whether the run's end moved
 earlier sits on that path alone, and the run then ends at the instruction boundary after the access. A chip with no
-model and no connection into the core compiles every check out.
+model and no connection into the core compiles every check of its targets' accesses out.
 
 ```text
  CortexM::run_until(t)
@@ -53,8 +53,13 @@ model and no connection into the core compiles every check out.
   `Bus::new`. An operation that sets a slot before it, or changes an input of the core, ends the run.
 - **Watched leaf**: the bus's leaf of a target that has a model, has connections, or consumes one, on a chip whose
   accesses may end a run (`Bus::ENDS_RUNS`); every other target keeps the plain leaf.
-- **Cold copy**: an instruction's code again, with an entry after each of its accesses and exits that end the run;
-  the engine enters it where an access of that instruction ended the run inside a block.
+- **Cold copy**: an instruction's code again, with an entry after each of its accesses and exits that leave for the
+  engine at the instruction's end; the engine enters it where an access of that instruction ended the run inside a
+  block, or asked for the engine.
+- **The core's own registers** (`Translate::OWN`): the registers that the architecture answers from its state, for
+  Armv8-M those of the System Control Space. No target holds one. A store there that changes what the core takes next
+  **asks for the engine**: the run goes on at the boundary after the instruction, where the engine asks
+  `Translate::execution`.
 - **Timed filter**: a consumer's subscription to a clock it consumes, at edge `n` (`Edges::at`) or every `k` edges
   (`Edges::every`), kept in its slot.
 
@@ -103,8 +108,9 @@ Setting a slot before the run's end sets the agenda's `moved` flag. A watched le
   recorded change ([signals](signals.md)).
 
 `Bus::ENDS_RUNS` holds where `Chip::MODELS` isn't empty or a connection reaches the core. Where it doesn't, every
-leaf is the plain one, the engine's helpers don't test the end bit, and the architecture writes no path to the end and
-no copy: the generated code is that of a chip without the agenda.
+leaf is the plain one, and the engine's helpers of a target don't test the end bit. The architecture writes the path to
+the end, and the engine the copies, where `Bus::ENDS_RUNS` holds or the architecture has registers of its own
+(`Layout::ends_runs`), so with Armv8-M on every chip.
 
 ### The early end
 - **The answer's end bit.** `Change` is a `Packed` of 2 048 values: the record's two halves and, past them, the bit that
@@ -123,9 +129,13 @@ no copy: the generated code is that of a chip without the agenda.
   flushes the arena first. The engine enters the copy at the entry after the same access, with the budget the block left
   with; the entry puts the access's value back. Where a later access of the instruction ends the run too, it goes on in
   the copy (`EndTo::Label`).
-- **The copy's exits** end the run by `ExitReason::Ended` at the next PC, built as the changed-code exit is
+- **The copy's exits** leave by `ExitReason::Ended` at the next PC, built as the changed-code exit is
   ([exits](translator.md#exits-and-chaining)). An instruction that loads the PC (`LDR pc`, `POP {pc}`, `LDM {..pc}`,
   `TBB`, `TBH`) ends its block; its copy ends by `Ended` at the loaded PC, so its boundary is the branch's target.
+- **The run's end, or an ask.** A store to one of the core's own registers that makes an exception due takes the same
+  way: `Translate::write_own` answers `Some(true)`, and the helper returns `SLOW_ENDED`. At an `Ended` exit the engine
+  takes the bus's end flag (`Bus::take_end`), which every operation that ends a run sets. Set, the run ends. Clear, a
+  store asked: the engine asks `Translate::execution`, and the run goes on there while its budget holds.
 - **On from the boundary.** `CortexM` runs on from the boundary the copy left at: the next run enters the block's
   stepping version there, by the boundaries' table, or compiles a block there.
 
@@ -169,7 +179,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   instruction whose access moved the head before the run's end or changed an input of the core.
 - Where runs split changes no access's instant or value, no wake-up's instant, no byte, and no cycle count.
 - Wake-ups, slot moves, `Edges::change`, and runs ended early allocate nothing once warm.
-- A chip with no model and no connection into the core runs the same generated code as without the agenda.
+- On a chip with no model and no connection into the core no access of a target ends a run or tests for an end. Its
+  generated code has the cold path to the end all the same with an architecture that has registers of its own.
 
 ## Invariants not enforced by types
 - **`wake-not-before-now`** (`sim` memory.rs, `after_callback` and the delivery's reactions): an operation at `t`

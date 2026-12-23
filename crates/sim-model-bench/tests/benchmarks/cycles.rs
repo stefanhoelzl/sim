@@ -11,11 +11,13 @@
 //! 5b's on 2026-12-03, whose windows are membench-system's to the cycle; those of membench-registers from feature 6b's
 //! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
 //! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
-//! 2026-12-14, a baseline as membench's were; sigbench's (specs/architecture/sigbench.md) from connections
-//! feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
+//! 2026-12-14, a baseline as membench's were, but its PendSV kernel's from the first run of
+//! specs/planned/interrupts/own-registers.md on 2026-12-23, a baseline whose oracle is its line; sigbench's
+//! (specs/architecture/sigbench.md) from connections feature 7's first run on 2026-12-14, a baseline whose oracle is
+//! their lines of `expected.txt`.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 65] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 66] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -37,6 +39,7 @@ pub(crate) const STORED: [(&str, [u64; 3]); 65] = [
     ("embench-ud", [11_968, 4_577_555, 4_580_289]),
     ("embench-wikisort", [2_640_359, 5_269_557, 5_347_080]),
     ("irqbench", [7_028, 10_241_520, 10_244_008]),
+    ("irqbench-pendsv-switch", [7_017, 10_305_619, 10_307_123]),
     ("irqbench-svc-call", [6_197, 10_471_399, 10_472_362]),
     ("irqbench-svc-number", [6_204, 11_168_906, 11_169_679]),
     ("irqbench-svc-unprivileged", [6_978, 10_707_980, 10_708_759]),

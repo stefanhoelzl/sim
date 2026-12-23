@@ -124,11 +124,12 @@ use memory::Cold;
 pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
 
 use core::mem::offset_of;
+use core::ops::Range;
 
 use arrayvec::ArrayVec;
 use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
-use sim::memory::Width;
+use sim::memory::{Transfer, Width};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Translate};
 
@@ -136,6 +137,7 @@ use crate::descriptions::{DESCRIBED, TABLES};
 use crate::exceptions::EXC_RETURN_PREFIX;
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
+use crate::scs;
 use crate::{
     Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable,
 };
@@ -753,7 +755,9 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // `BlockOut::entry` at the depth of the access before it, so the stage the engine enters with is the one that access
 // had open; the access stored every flag and ITSTATE in the state before it, which the copy reads there (`Flags::ALL`
 // live); the entry's eax is the access's value, as the access's own return leaves it; and every exit of the copy is
-// `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`).
+// `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`). `read_own` and `write_own` read
+// and write only IPSR, CONTROL, the masks, and the exception state, none of which the map holds, so the code keeps them
+// in the state across an access; the word `exception` is 0 there but in the exception block.
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -853,6 +857,20 @@ unsafe impl Translate for Armv8m {
         memory_map::align(addr, width, align)
     }
 
+    /// The System Control Space.
+    const OWN: Range<u32> = scs::SCS;
+
+    /// A register of the System Control Space (the crate's `scs` module). It reads IPSR, CONTROL, and the exception
+    /// state, which the code keeps in the state across an access.
+    fn read_own(state: &Armv8mState, transfer: Transfer) -> Option<u32> {
+        scs::read(state, transfer)
+    }
+
+    /// As [`Self::read_own`]; it reads the masks too, and writes the exception state alone.
+    fn write_own(state: &mut Armv8mState, transfer: Transfer, value: u32) -> Option<bool> {
+        scs::write(state, transfer, value)
+    }
+
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an
     /// IT block stays inside it. With EPSR.T 0 the block is the INVSTATE of its first instruction.
     fn translate(
@@ -874,7 +892,8 @@ unsafe impl Translate for Armv8m {
         self.write_block(code, entry, Form::Stepping, out)
     }
 
-    /// The instruction at `at` again, every flag kept, its accesses' entries after them, its exits ending the run.
+    /// The instruction at `at` again, every flag kept, its accesses' entries after them, its exits leaving for
+    /// the engine.
     fn translate_copy(
         &self,
         code: &mut dyn Fetch,

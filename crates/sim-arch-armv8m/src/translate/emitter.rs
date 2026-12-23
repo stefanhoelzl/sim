@@ -87,6 +87,16 @@ pub(crate) enum Interworking {
     Table,
 }
 
+/// The privilege of an instruction's accesses, `FindMemPriv()` or `Privilege_ForcedUnpriv` [DDI0553 rB.z §E2.1.300
+/// p.2045, §E2.1.301 p.2045].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Privilege {
+    /// The current mode's.
+    Mode,
+    /// Unprivileged, whatever the mode: LDRT, STRT, and the others.
+    ForcedUnprivileged,
+}
+
 /// The jump past a conditional body, and the tracked state of the path that takes it.
 #[derive(Clone, Copy, Debug)]
 struct Skip {
@@ -130,8 +140,10 @@ pub(crate) struct Emitter<'o> {
     /// The number of the next access of the instruction being written, from 0; none outside an instruction, in an
     /// exception's block.
     pub(super) accesses: Option<u8>,
-    /// Whether the code being written is a cold copy's, whose exits end the run.
+    /// Whether the code being written is a cold copy's, whose exits leave for the engine ([`BlockOut::exit_ended`]).
     pub(super) ending: bool,
+    /// The privilege of the accesses of the instruction being written.
+    pub(super) privilege: Privilege,
 }
 
 /// The architecture's options an emitter writes with: what the core does in each UNPREDICTABLE case, and those MRS and
@@ -173,6 +185,7 @@ impl<'o> Emitter<'o> {
             // #[gamma::skip(option.none_to_some, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             accesses: None,
             ending: false,
+            privilege: Privilege::Mode,
         }
     }
 
@@ -226,10 +239,10 @@ impl<'o> Emitter<'o> {
     }
 
     /// The cold copy of the instruction `word` at `site` ([`sim::Translate::translate_copy`]): the instruction again, an
-    /// entry after each of its accesses, where the engine enters it after the same access of its block ended the run,
-    /// its exits ending the run, and, where it goes on past its end, the end of the run at the next instruction, ITSTATE
-    /// in its word, from which [`stopped`] completes the state. Every flag is in its word at an entry: the access stored
-    /// them all.
+    /// entry after each of its accesses, where the engine enters it after the same access of its block ended the run or
+    /// asked for the engine, its exits leaving for the engine, also where it goes on past its end, at the next
+    /// instruction, ITSTATE in its word, from which [`stopped`] completes the state. Every flag is in its word at an
+    /// entry: the access stored them all.
     pub(crate) fn copy(&mut self, word: u32, emit: Emit, effects: &Effects, site: &Site) {
         self.begin(site);
         // #[gamma::skip(literal.int_increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
@@ -250,9 +263,10 @@ impl<'o> Emitter<'o> {
         (self.accesses, self.ending) = (None, false);
     }
 
-    /// Where the next access of the instruction being written leads where it ends the run ([`EndTo`]): in a copy, a
-    /// label of its own after it; in a block where an access may end the run, the copy of the instruction, entered after
-    /// the same access; none in an exception's block, or where no access ends the run.
+    /// Where the next access of the instruction being written leads where it ends the run or asks for the engine
+    /// ([`EndTo`]): in a copy, a label of its own after it; in a block where an access may do either
+    /// ([`BlockOut::ends_runs`]), the copy of the instruction, entered after the same access; none in an exception's
+    /// block, or where no access does.
     pub(super) fn access_end(&mut self) -> Option<EndTo> {
         let access = self.accesses?;
         self.accesses = Some(access.saturating_add(1));
@@ -383,6 +397,7 @@ impl<'o> Emitter<'o> {
         self.site = *site;
         self.scratch = 0;
         self.observed = Effects::default();
+        self.privilege = Privilege::Mode;
     }
 
     /// Runs `body` under the condition of the IT block, if the instruction is in one.

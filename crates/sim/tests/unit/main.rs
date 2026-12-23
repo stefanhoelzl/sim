@@ -12,6 +12,7 @@ mod agenda;
 mod alignment;
 mod allocations;
 mod answers;
+mod apart;
 mod bus;
 mod clock;
 mod code;

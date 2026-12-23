@@ -19,6 +19,7 @@ mod asynchronous;
 // Feature 5's tests: the derived exceptions, a pending exception taken when it becomes due, and the stack limits.
 mod derived;
 mod limits;
+mod registers;
 
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};

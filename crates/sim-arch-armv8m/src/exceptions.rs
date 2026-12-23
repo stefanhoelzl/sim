@@ -3,8 +3,9 @@
 //! is due where the engine asks `Translate::execution` (specs/planned/interrupts/asynchronous-exceptions.md): whether an
 //! exception escalates to `HardFault` or locks the core up, what a fault of an entry or a return takes, and which
 //! pending exception is due, transcribed from the pseudocode with its function names (specs/architecture/testing.md,
-//! "Decisions"). Without the Security Extension, the NVIC, and the SCB's registers: no exception is Secure, PRIGROUP is
-//! 0, `DEMCR.MON_EN` is 0, and no NMI is raised.
+//! "Decisions"). Without the Security Extension, the NVIC, AIRCR, and DEMCR: no exception is Secure, PRIGROUP is 0,
+//! `DEMCR.MON_EN` is 0, and no NMI is raised. The registers of these words that are built are the crate's `scs`
+//! module's.
 //!
 //! ```text
 //!  exception block ──► TAKE: a derived fault ──► DerivedLateArrival ──────────────────► the target, or Lockup
@@ -123,15 +124,20 @@ fn cause_in(word: u32) -> Exception {
     Exception::try_from(word).expect("an Exception")
 }
 
-/// `PendingExceptionDetails()` [DDI0553 rB.z §E2.1.324 p.2053-2054], which the pseudocode declares only: the pending
-/// exception of the highest priority, the lowest group priority, then subpriority, then number [§B3.13 p.95], if its
-/// group priority is above the execution priority [§B3.13 p.93] (`ComparePriorities` [§E2.1.53 p.1943]).
-fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
+/// The pending exception of the highest priority: the lowest group priority, then subpriority, then number [DDI0553
+/// rB.z §B3.13 p.95] (`ComparePriorities` [§E2.1.53 p.1943]).
+pub(crate) fn highest_pending(state: &Armv8mState) -> Option<u32> {
     (2..32)
         .filter(|&n| state.pending & 1 << n != 0)
         .map(|n| (exception_priority(state, n, false), n))
         .min()
         .map(|(_, n)| n)
+}
+
+/// `PendingExceptionDetails()` [DDI0553 rB.z §E2.1.324 p.2053-2054], which the pseudocode declares only: the pending
+/// exception of the highest priority, if its group priority is above the execution priority [§B3.13 p.93].
+pub(crate) fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
+    highest_pending(state)
         .filter(|&n| exception_priority(state, n, true) < execution_priority(state))
 }
 
