@@ -24,7 +24,7 @@ to SHPR3 are built: firmware pends PendSV and SysTick's exception and sets the s
   within 2 %, and `./x gate` passes.
 
 ## Public API
-One item, for the human's agreement word for word ([milestone](README.md#public-api)):
+One item, agreed by the human word for word (2026-12-23; [milestone](README.md#public-api)):
 
 > A chip whose description has a window over an address that the core's architecture answers itself doesn't compile
 > with that core: `Translator::<I, C>::new` fails at compile time with "a window of the chip lies over the core's
@@ -129,7 +129,7 @@ machine. Its target is the first row; a number that moves is a design finding fo
 ## Tests that decide "done"
 - The replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and its list holds every other case.
 - The author's, each rule at its citation: a frame's store at ICSR is STKERR; a T form at ICSR is a bus fault in
-  every mode ([Open, for the human](#open-for-the-human), 2); an access to an address of the range without a built
+  every mode ([Open, for the human](#open-for-the-human), 1); an access to an address of the range without a built
   register faults as before the feature.
 - On the engine, with the machine of the architecture's tests and with a toy chip with a model: one run with budget
   left takes PendSV after the store that pends it and reaches its handler; the store's run, cut at every cycle, ends
@@ -175,20 +175,24 @@ The sentences that say an access can end a run only on a chip with models or a c
 benchmark (`tools/bench/test_membench.py:246-248`). No code.
 
 ## Open, for the human
-1. **The public API item,** as [Public API](#public-api) words it. The other way for its range, the three blocks'
-   ranges alone, leaves the rest of the System Control Space to a chip; the space is the processor's [§B8.2 p.266].
-2. **The T forms.** `LDRT`, `STRT`, and the six others are unprivileged in every mode [§E2.1.301 p.2045], and the
+1. **The T forms.** `LDRT`, `STRT`, and the six others are unprivileged in every mode [§E2.1.301 p.2045], and the
    engine's access forms carry no privilege (`block.rs:684`), so sim runs them as the privileged forms (backlog
    `A-mpu-enforce`). At these registers that is wrong for the first time: privileged code's `LDRT` of ICSR must
    fault. Recommended: the eight T forms test their address against `OWN` in their own code and raise the bus fault,
    a few host instructions on eight rare instructions; feature 2's plan takes one case of it. The other ways: state
    the limit until `A-mpu-enforce`, against "a register that is built answers every access"; or the access forms
    gain the privilege, which doubles the engine's tables of helpers.
-3. **A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
+2. **A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
    inside an entry.
-4. **The state gains a word of configuration,** the implemented priority bits. Recommended: VTOR's reset value and
+3. **The state gains a word of configuration,** the implemented priority bits. Recommended: VTOR's reset value and
    halting debug are such words. The other way, the answer on the architecture's value, which no helper reaches.
-5. **The engine tells an ask from the bus's end by the bus's flag.** Recommended: one record of an ended run. The
+4. **The engine tells an ask from the bus's end by the bus's flag.** Recommended: one record of an ended run. The
    other way, a word of the context that the architecture's write sets, misses a bus's end later in the instruction.
-6. **The turn sits in `refused`.** Recommended. The other way, a function of route 0 alone, saves a call per access
+5. **The turn sits in `refused`.** Recommended. The other way, a function of route 0 alone, saves a call per access
    and needs the range to be whole pages of the bus's table.
+
+## Decisions
+The human's, 2026-12-23:
+- The public API item as [Public API](#public-api) words it, its range the whole System Control Space. Not the three
+  blocks' ranges alone, which would leave the rest of the space to a chip. Why: the space is the processor's
+  [DDI0553 rB.z §B8.2 p.266].
