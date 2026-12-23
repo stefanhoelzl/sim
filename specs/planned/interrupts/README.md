@@ -37,6 +37,8 @@ Done when:
   and Renode with the same checksums; sim is faster in wall time than each competitor it is compared with, all three
   for the PendSV kernel, QEMU with `-icount` and Renode for the three SysTick kernels; and a profiling run's report on
   them is with the human;
+- a window of `sigbench` holds the same instructions on QEMU with `-icount` and on Renode as on sim
+  ([sigbench-time-base.md](sigbench-time-base.md));
 - the 65 benchmarks of `bench/numbers.toml` stay within 2 %; the ISA vectors, the benchmarks' self-checks, and slicing
   pass;
 - `./x gate` passes on the tip.
@@ -52,7 +54,8 @@ Proposed; each design note may split or merge them. Feature 0 needs no code of s
 generator depends on that crate (`crates/sim-vectors/Cargo.toml`). Feature 2's spike runs on the board beside feature
 1; its format, its plan, and its recording follow feature 1. Feature 3 replays feature 2's cases of ICSR and the SHPRs,
 so it is done only with them; its design note starts beside feature 2. Feature 5 follows feature 4: a line wakes a
-sleeping core, and both change the state and the run loop.
+sleeping core, and both change the state and the run loop. Feature 6 changes the benchmarks' tools alone and runs
+beside the others; feature 5 corrects `irqbench`'s reloads with its count of sim's instructions.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
@@ -61,7 +64,8 @@ sleeping core, and both change the state and the run loop.
 | 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | planned |
 | 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
 | 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3 | planned |
-| 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0 | planned |
+| 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
+| 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; sim's runner counts a window's instructions; the rates in a table of the tools that a tool test holds current; nothing of sim's product crates, and no ELF | | design note drafted |
 
 ## The parts built
 A part is built whole or not at all: a register that is built answers every access as the architecture says.
@@ -227,6 +231,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [architecture-crate.md](architecture-crate.md): feature 1, the architecture's crate takes its name
 - [architecture-crate-report.md](architecture-crate-report.md): feature 1's report
 - [rename-arch.py](rename-arch.py): feature 1's script, which a rebase runs again
+- [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 
 ## Deferred
 - The parts left for `soc-boot` ([The parts built](#the-parts-built)), the backlog's `A-scs-rest`.
@@ -259,6 +264,8 @@ The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions)
 - On the three SysTick kernels, plain QEMU confirms the lines and isn't compared in wall time, and each competitor's
   tick holds the instructions that sim executes in one ([irqbench-interrupts.md](irqbench-interrupts.md#decisions)).
   Why: plain QEMU's ticks are host time, and a window is the same work on every simulator.
+- `sigbench`'s events hold the same work on every simulator, as `irqbench`'s ticks do, and this milestone fixes it,
+  feature 6. Not a backlog line. Why: a competitor executes 1.25 to 1.86 times sim's instructions in a window today.
 - The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
   `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
   Feature 1 renames the crate in the three lines that hold its name.
