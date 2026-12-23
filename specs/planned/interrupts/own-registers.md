@@ -1,7 +1,8 @@
 # Feature 3b: the core's own registers, and PendSV
 
-Status: drafted (2026-12-23), before its design read. Milestone: [interrupts](README.md). The second of feature 3's
-two parts ([Features](README.md#features)); the first is built
+Status: drafted (2026-12-23); its design read's eleven findings folded in
+([Changes after the design read](#changes-after-the-design-read)). Milestone: [interrupts](README.md). The second of
+feature 3's two parts ([Features](README.md#features)); the first is built
 ([asynchronous-exceptions.md](asynchronous-exceptions.md), 27e7cd4a6). It builds on that part, on feature 2's cases,
 and on feature 0's kernel (2d091218d). Feature 2 is designed and not built ([board-cases.md](board-cases.md)): what
 this note takes from it stands under [The replay](#the-replay).
@@ -51,14 +52,15 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   has no window, so its transfer always arrives there: route 0 answers the bus's fault (`Gap`, `:845`;
   `Bus::unrouted`, `crates/sim/src/memory.rs:2768`). No route, leaf, or page-table entry changes, and `refused` is
   cold: an access that a target answers pays nothing, and one that faults pays one compare.
-- **The answer runs on the state alone,** as the rare path does (`Translate::rare`, `block.rs:235`). The helper
+- **The answer runs on the state alone,** as the rare path does (`Translate::rare`, `block.rs:236`). The helper
   makes the one reference to the state from the context's pointer (`Context::state`, `native.rs:115`), as
   `rare_path` does (`:1390`); `entered` keeps giving the code tracking and the bus alone (`:672-694`). At an access
-  the code holds the registers of the map and the flags outside the state, so `Translate`'s safety text gains: an
-  answer reads and writes only the words that the code keeps in the state across an access. For Armv8-M these are
-  IPSR, CONTROL, the masks, and the exception state.
+  the code holds the registers of the map outside the state, and the state's pc is stale; the flags and ITSTATE are
+  stored before it. So `Translate`'s safety text gains: an answer reads and writes only the words that the code keeps
+  in the state across an access. For Armv8-M these are IPSR, CONTROL, the masks, and the exception state, whose word
+  `exception` is 0 in every instruction's access.
 - **`None` is today's bus fault.** `refused` goes on: PRECISERR with BFAR at the address (`Translate::fault`,
-  `crates/sim-arch-armv8m/src/translate/mod.rs:789`). The answer refuses a register that isn't built, and an access
+  `crates/sim-arch-armv8m/src/translate/mod.rs:793`). The answer refuses a register that isn't built, and an access
   in Thread mode with CONTROL.nPRIV 1 [DDI0553 rB.z §B8.2 p.267], by IPSR and CONTROL, as `MRS` and `MSR` test it
   (`descriptions/system.rs:44`). The board answers it so, with BFAR at the address and the register unchanged
   ([the spike](spikes/board-programs.md#the-options-and-the-accesses)). No width is refused: a byte or a halfword
@@ -66,7 +68,7 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
 - **An unaligned access never arrives:** the System Control Space is Device memory, where the core's alignment
   refuses it or stops before the transfer (`memory_map.rs:17`, `:47`). `Translate::OWN`'s text states the rule.
 - **A write that changes what is due.** `write_own` answers `Some(true)` where an exception is due after the write,
-  by `PendingExceptionDetails`. The helper then returns `SLOW_ENDED` (`block.rs:658`): the block leaves by
+  by `PendingExceptionDetails`. The helper then returns `SLOW_ENDED` (`block.rs:661`): the block leaves by
   `ExitReason::Resume`, the instruction completes in its cold copy, and the copy leaves by `ExitReason::Ended`
   ([the early end](../../architecture/agenda.md#the-early-end)). A write that pends an exception which isn't due,
   PendSV in a handler of higher priority, returns as any store, and the handler's return takes it.
@@ -78,18 +80,33 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   (`memory.rs:289`), which gains the method.
 - **A chip whose accesses end no run.** The chipset's `ends_runs` (`native.rs:1462`) becomes `Bus::<C>::ENDS_RUNS`
   or a nonempty `I::OWN`. The layout then gives each access its end path, and each instruction its copy
-  (`block.rs:561`, `:1501`; `translate/emitter.rs:263`). The bus's leaves and the helpers of a target keep their
+  (`block.rs:564`, `:1392`; `translate/emitter.rs:263`). The bus's leaves and the helpers of a target keep their
   constant test (`memory.rs:2301`). The bench machine has models, so its code stays.
-- **No target there.** Where `Translator<I, C>` builds its chipset (`crates/sim-engine/src/lib.rs:407`), a constant
-  assertion over `C`'s windows and `I::OWN`, by a `const fn` of `sim::memory`, a crate interface; a compile-fail
-  test stands beside `crates/sim-engine/tests/compile/fail/core_of_another_chip.rs`.
+- **The largest block grows past two sizes of the engine.** With the end paths, the stubs, the block of 48 `STMDB`
+  of 14 registers, and its version take 322 752 bytes, where they take 247 KiB today; the design read measured it in
+  a scratch copy. The block then outgrows what a block's output reserves (`CODE_BYTES`, `block.rs:622`, 128 KiB), so
+  compiling allocates, and the three take more than half of the smallest arena (`MIN`,
+  `crates/sim-engine/src/arena.rs:22`, 512 KiB), which the block's test asks for. Both sizes grow, with their texts:
+  `CODE_BYTES` above the largest block, and `MIN` to at least twice the three; expected 256 KiB and 1 MiB, which the
+  author measures. A translator's arena is 64 MiB, so no run changes. The shortfall exists today on every chip with
+  models, whose largest block no test builds. Not a lower cap of a block and not a shorter end path: both change the
+  code of every chip with models, which the benchmarks measure.
+- **No target there.** Where `Translator<I, C>` builds its chipset (`with_chipset`,
+  `crates/sim-engine/src/lib.rs:404`), a constant assertion over `C`'s windows and `I::OWN`, by a `const fn` of
+  `sim::memory`, a crate interface; a compile-fail test stands beside
+  `crates/sim-engine/tests/compile/fail/core_of_another_chip.rs`. The assertion is generic over `I` and `C`, so it
+  shows where the translator is built for a chip: a build shows it, `cargo check` doesn't, as with sim's own
+  (`crates/sim/tests/compile/main.rs`). So the test needs a case that passes, which makes trybuild build every case;
+  sim-engine's compile tests have none today (`tests/compile/main.rs:14-17`) and gain one.
 - **ICSR** (`0xE000_ED04`, word-only [§D1.2.126 p.1675-1679]). A read gives VECTACTIVE from IPSR, RETTOBASE from
   the active word, VECTPENDING, the pending and enabled exception of the highest priority, and PENDSVSET and
   PENDSTSET from the pending word's bits 14 and 15 (`state.rs:94-96`); ISRPENDING is 0 until feature 4 gives the
   state its interrupts; PENDNMISET reads 0, since nothing pends an NMI. A write of 1 to a SET bit sets bit 14 or 15,
-  and to a CLR bit clears it; to PENDNMISET it is refused ([The parts built](README.md#the-parts-built)).
+  and to a CLR bit clears it; a write of 1 to PENDNMISET or to PENDNMICLR is refused, and leaves the register as it
+  was, also where the same store sets another bit (RNSWG [§B8.2 p.267];
+  [The parts built](README.md#the-parts-built)).
 - **SHPR1 to SHPR3** (`0xE000_ED18` to `0xE000_ED20`, at each width [§D1.2.234 p.1844]) are the state's `shpr`
-  words (`state.rs:105`), which `ExceptionPriority` reads (`exceptions.rs:188`). A write keeps the implemented bits
+  words (`state.rs:106`), which `ExceptionPriority` reads (`exceptions.rs:206`). A write keeps the implemented bits
   of the fields that exist ([system-registers.md](../../hardware/cortex-m33/ref/system-registers.md#3-scb)). The
   state gains one word for those bits, which `Armv8m::reset` writes from the value's `basepri_mask`
   (`crates/sim-arch-armv8m/src/lib.rs:150`, `reset.rs:35`): the count of priority bits is the core's configuration,
@@ -104,8 +121,14 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   run: VECTPENDING under BASEPRI and FAULTMASK, and a T form. A case that the manual's text contradicts is a
   question for the lead, with the case.
 - **A frame's store** at one of these addresses is refused, STKERR: one of the two outcomes that the manual allows
-  [§B8.2 p.267]. The answer tells it by the word `exception`, as `Translate::fault` does (`translate/mod.rs:791`). A
-  frame's access has no copy ([limits](../../architecture/agenda.md#limits)), so it can't ask.
+  (RRJHJ [§B8.2 p.267]). The answer tells it by the word `exception`, as `Translate::fault` does
+  (`translate/mod.rs:795`). A frame's access has no copy ([limits](../../architecture/agenda.md#limits)), so it
+  can't ask.
+- **A frame's load and a vector's load** at these addresses aren't told from an instruction's here: at a return the
+  word `exception` is 0, and the helper has no pc. The answer would take the handler's privilege, where the manual
+  takes that of the mode returned to [§E2.1.394 p.2077]. In this feature it changes no outcome: no whole frame and no
+  vector table lies in ICSR and the SHPRs, so a load beside them faults, UNSTKERR or the vector's fault. Feature 4's
+  note takes the rule for both loads, since NVIC_IPRn can hold a frame.
 
 ## The replay
 Feature 2's note has the cases' format ([a case and its files](board-cases.md#a-case-and-its-files)). The replay
@@ -115,10 +138,23 @@ program; and the outcome, the end, the registers, the system registers' words, a
 assembler. It is a test binary of `sim-arch-armv8m` beside the ISA vectors' runner
 (`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the vector windows and a core with the board's options: 4
 priority bits, VTOR at the code window's start, halting debug enabled, so that the BKPT halts. Every case starts
-from the one state of feature 2's note, and its program sets the rest. A word of the outcome whose register isn't
-built, SHCSR's active bits among them, the replay compares through the state's seam. It runs each case whose `needs`
-is `scb` alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a
-test holds that every case runs or waits; features 4 and 5 add their blocks.
+from the one state of feature 2's note, and its program sets the rest. It runs each case whose `needs` is `scb`
+alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a test holds
+that every case runs or waits; features 4 and 5 add their blocks. Feature 2a's cases exist when this feature is
+built; 2b's sweep of ICSR and the SHPRs and its family join at 2b's commit, and one of them that fails the replay is
+a finding for this feature.
+
+- **The outcome's system registers** the replay reads from the state through its seam, the built ones by their views
+  as a privileged access: `read_own` refuses at an end in unprivileged Thread mode, and SHCSR's active bits and the
+  fault status have no register.
+- **No program reaches a register that isn't built:** a program and its handlers name the registers of feature 2's
+  table alone, so the shared handler of an unexpected exception reads no fault status, which would be a bus fault in
+  sim, and in HardFault a lockup.
+- **The outcome holds no byte of the stack window.** An asynchronous entry leaves its frame there with the return
+  address, of which sim stacks the address behind the store or the `CPSIE`, and the M33 most likely a later one: it
+  executes one or two instructions more before the entry, the barriers among them
+  ([the spike](spikes/board-programs.md#what-a-program-must-wait-for)). Both are legal
+  ([Deferred](README.md#deferred)). A handler logs the words of its frame that a case shows.
 
 ## The PendSV kernel in `./x bench`
 `common.BENCHMARKS` takes `build.IRQBENCH_PENDSV` after `build.IRQBENCH` (`tools/bench/common.py:16-17`), and
@@ -135,6 +171,7 @@ so each switch takes the path out of the block, the copy, and the ask.
 | the flag's test at each `Ended` exit: the windows whose accesses end runs, `sigbench`'s among them | within 2 % | the author |
 | host instructions per switch of `irqbench-pendsv-switch`, with the share of the path out of the block, the copy, and the ask | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, from `./x bench` and one callgrind run |
 | wall time against QEMU, QEMU `-icount`, and Renode | sim faster than each | the human, `./x bench-reference` at the milestone's end |
+| the bytes of the largest block with its end paths, alone and with the stubs and its version | under `CODE_BYTES`, and under half of `MIN`; 322 752 bytes for the three, by the design read | the author, by the block's test |
 | the regions of this feature's code of the registers that the replay alone reaches, by `cargo llvm-cov` over the replay's binary alone ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason: a case to add, or what the board can't record | the author |
 
 A spike by the author, before the registers: the turn in `refused` with one register that reads 0, on the bench
@@ -143,37 +180,49 @@ machine. Its target is the first row; a number that moves is a design finding fo
 ## Tests that decide "done"
 - The replay: the cases of ICSR and of SHPR1 to SHPR3 pass, and every other case waits for a block that isn't built.
 - The author's, each rule at its citation: a frame's store at ICSR is STKERR; a T form at ICSR is a bus fault in
-  every mode ([Open, for the human](#open-for-the-human), 1); an access to an address of the range without a built
-  register faults as before the feature.
+  every mode, with BFAR at its address and the cycles of an access's fault, and an unaligned one stays UNALIGNED
+  ([Open, for the human](#open-for-the-human), 1); a store of 1 to PENDNMISET is refused and leaves the register,
+  also with PENDSVSET in the same store; the SHPRs keep the implemented bits of a core with 3 and with 8 priority
+  bits [§D1.2.234 p.1844-1845]; an access to an address of the range without a built register faults as before the
+  feature.
+- The transfers of an instruction with several: `LDM`, `STM`, `LDRD`, `STRD`, the exclusives, and a table branch at
+  the built registers; an `STRD` over two SHPRs whose first word asks and whose second goes on in the copy, and one
+  whose second word faults there.
 - On the engine, with the machine of the architecture's tests and with a toy chip with a model: one run with budget
-  left takes PendSV after the store that pends it and reaches its handler; the store's run, cut at every cycle, ends
-  as one run; the toy chip's access that ends the run still ends it.
-- The compile-fail test of the public API item, with its message; and the kernel in the benchmark tests' pattern,
+  left takes PendSV after the store that pends it and reaches its handler, with the store in a block's middle, as
+  its last instruction, and inside an IT block; the store's run, cut at every cycle, ends as one run, on a chip
+  without models at a spent budget too; the toy chip's access that ends the run still ends it.
+- The compile-fail test of the public API item, with its message, beside a case that passes; and the kernel in the
+  benchmark tests' pattern,
   with the fast path on and off and in slices, and in the tool tests below.
 
 ## Changes of another author's tests
 Each drafted for the human's agreement:
 - `tools/bench/test_membench.py`: the benchmarks' list gains the PendSV list after `irqbench`'s (`:106-108`);
   feature 0's test that neither interrupt list holds a benchmark keeps that for the SysTick list alone (`:253-267`);
-  the lists before `sigbench`'s are `irqbench`'s, then the PendSV list (`:322-324`). The milestone file cites the
-  third at its lines before feature 0, `:263-265`, and doesn't name the second, which feature 0 added.
+  the lists before `sigbench`'s are `irqbench`'s, then the PendSV list (`:322-324`).
 - `tools/bench/test_expected.py:16-18`: the word `irqbench` holds both lists.
-- `crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`: one line each for the state's word. The milestone file
-  expects none for feature 3; its rule for every field the state gains covers it.
+- `crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`: one line each for the state's word.
+- `crates/sim-engine/tests/unit/main.rs:1027`, the largest block in the smallest arena: its arena's size and its
+  bound follow `MIN`, and its sentence the measured bytes; the rule stays, under half of the smallest arena.
+  `crates/sim-engine/tests/unit/allocations.rs:84` stays as it is, and passes again once `CODE_BYTES` holds the
+  block.
+- `crates/sim-engine/tests/compile/main.rs:14-17`: one line for the case that passes.
 - `crates/sim-arch-armv8m/src/translate/runs/exclusive.rs:183`: the comment "with no MPU, privilege changes no
   access" gains the exception of the core's own registers; the test's values stay.
 
 ## Risks
 - **The state during an access.** A word that the code held in a host register across an access would be read stale
-  or lost. Assumed: only the map's registers and the flags live outside the state there (`block.rs:183-185`); the
-  author checks the emitter.
+  or lost. Only the map's registers live outside the state there, and its pc is stale (`block.rs:183-185`); the
+  design read walked the words that the answer uses.
 - **A stale end flag.** A frame's access that ends a run leaves the flag set to the run's old end
   ([limits](../../architecture/agenda.md#limits)); a later write that asks then ends the run early, and the next
   run's start asks: no outcome changes.
 - **An ask and a bus's end in one instruction** end the run, the safe rule. No test shows it: no instruction of
   Armv8-M reaches ICSR or an SHPR and a target.
 - **Cold code on a chip without models,** such as the machine of the architecture's tests, grows by each access's
-  end path; the author reports the arena's bytes of the ISA tests before and after.
+  end path, by 30 % for the largest block ([How](#how)); the author reports the arena's bytes of the ISA tests
+  before and after.
 - **The cases can change the code:** the spike showed the board's answer at each open point ([How](#how)) but two,
   VECTPENDING under BASEPRI and FAULTMASK, and a T form; feature 2's cases can still differ from a program of the
   spike.
@@ -185,10 +234,15 @@ Each drafted for the human's agreement:
   of the board's cases: none replaced.
 
 ## What it deletes
-The sentences that say an access can end a run only on a chip with models or a connection to the core
-(`memory.rs:2299-2300`, `block.rs:559-560`, [the early end](../../architecture/agenda.md#the-early-end)), that
-`ExitReason::Ended` always ends the run (`block.rs:332-333`), and that no kernel of the two interrupt lists is a
-benchmark (`tools/bench/test_membench.py:246-248`). No code.
+The sentences that the feature makes false, each replaced where it stands: that an access can end a run only on a
+chip with models or a connection to the core (`memory.rs:2299-2300`, `block.rs:562-563`,
+[the early end](../../architecture/agenda.md#the-early-end), `agenda.md:105-107`, `:172`); that
+`ExitReason::Ended` and the copy's exits always end the run (`block.rs:277-279`, `:333-334`, `:338`, `:656-661`,
+`:1236-1238`; `crates/sim-engine/src/lib.rs:12`, `:878-884`; `agenda.md:126`); that the access helpers reach the
+code tracking and the bus alone (the safety texts of `native.rs:1391-1393` and of `entered`), and that the callee
+ignores the store's value (the gamma skips at `native.rs:784`, `:986`, `:1247`); what
+`descriptions/memory.rs:6-8` says of the unprivileged forms; and that no kernel of the two interrupt lists is a
+benchmark (`tools/bench/test_membench.py:246-248`, `tools/bench/build.py:102-103`). No code.
 
 ## Open, for the human
 1. **The T forms.** `LDRT`, `STRT`, and the six others are unprivileged in every mode [§E2.1.301 p.2045], and the
@@ -196,8 +250,11 @@ benchmark (`tools/bench/test_membench.py:246-248`). No code.
    `A-mpu-enforce`). At these registers that is wrong for the first time: privileged code's `LDRT` of ICSR must fault.
    Recommended: the eight T forms test their address against `OWN` in their own code and raise the bus fault, a few
    host instructions on eight rare instructions; feature 2's sweep runs the eight forms at ICSR, from privileged
-   Thread mode and from a handler. The other ways: state the limit until `A-mpu-enforce`, against "a register that is
-   built answers every access"; or the access forms gain the privilege, which doubles the engine's tables of helpers.
+   Thread mode and from a handler. The test stands behind the core's alignment, so an unaligned T form still ends
+   UNALIGNED [§E2.1.419 p.2088]; the raise stores BFAR, which `Translate::fault` writes and a raise of generated code
+   doesn't (`translate/mod.rs:807`); and it charges the cycles of an access's fault. The other ways: state the limit
+   until `A-mpu-enforce`, against "a register that is built answers every access"; or the access forms gain the
+   privilege, which doubles the engine's tables of helpers.
 2. **A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
    inside an entry. The manual allows both [§B8.2 p.267], and the concept lets the board decide: feature 2's case
    `frame` records what the M33 does ([the designed programs](board-cases.md#what-the-plan-covers)), and its outcome
@@ -214,3 +271,14 @@ The human's, 2026-12-23:
 - The public API item as [Public API](#public-api) words it, its range the whole System Control Space. Not the three
   blocks' ranges alone, which would leave the rest of the space to a chip. Why: the space is the processor's
   [DDI0553 rB.z §B8.2 p.266].
+
+## Changes after the design read
+The design read's eleven findings (2026-12-23), folded in. Two large: the replay can't compare an asynchronous
+frame's return address, so the outcome holds no byte of the stack window; and with an end path at each access the
+largest block outgrows two sizes of the engine, which grow, with one engine test's numbers. The others: the
+compile test needs a case that passes; the T forms' fault with BFAR, its cycles, and the alignment first; a frame's
+load and a vector's load, which feature 4 takes; tests for 3 and 8 priority bits, the NMI bits, the instructions
+with several transfers, and the store that asks at a block's end and in an IT block; no program reaches a register
+that isn't built; PENDNMICLR; how the replay reads the registers; the stale lines; and the sentences to replace.
+The read found that every aligned single transfer reaches the turn, that the state's words are whole there, and
+that the code supports each of the five open points.
