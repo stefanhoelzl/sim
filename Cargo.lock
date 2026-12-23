@@ -265,10 +265,29 @@ dependencies = [
  "dynasmrt",
  "memmap2",
  "object",
- "sim-isa-armv8m",
+ "sim-arch-armv8m",
  "sim-macros",
  "sim-model-bench",
  "sim-test-support",
+ "thiserror",
+ "trybuild",
+]
+
+[[package]]
+name = "sim-arch-armv8m"
+version = "0.0.0"
+dependencies = [
+ "arrayvec",
+ "dynasmrt",
+ "serde",
+ "serde_json",
+ "sim",
+ "sim-arch-armv8m",
+ "sim-engine",
+ "sim-model-bench",
+ "sim-model-cortex-m",
+ "sim-test-support",
+ "sim-vectors-format",
  "thiserror",
  "trybuild",
 ]
@@ -281,31 +300,12 @@ dependencies = [
  "libc",
  "memmap2",
  "sim",
+ "sim-arch-armv8m",
  "sim-engine",
- "sim-isa-armv8m",
  "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
  "sim-vectors",
- "trybuild",
-]
-
-[[package]]
-name = "sim-isa-armv8m"
-version = "0.0.0"
-dependencies = [
- "arrayvec",
- "dynasmrt",
- "serde",
- "serde_json",
- "sim",
- "sim-engine",
- "sim-isa-armv8m",
- "sim-model-bench",
- "sim-model-cortex-m",
- "sim-test-support",
- "sim-vectors-format",
- "thiserror",
  "trybuild",
 ]
 
@@ -325,8 +325,8 @@ version = "0.0.0"
 dependencies = [
  "object",
  "sim",
+ "sim-arch-armv8m",
  "sim-engine",
- "sim-isa-armv8m",
  "sim-model-cortex-m",
  "sim-test-support",
  "thiserror",
@@ -338,8 +338,8 @@ version = "0.0.0"
 dependencies = [
  "object",
  "sim",
+ "sim-arch-armv8m",
  "sim-engine",
- "sim-isa-armv8m",
  "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
@@ -360,8 +360,8 @@ name = "sim-vectors"
 version = "0.0.0"
 dependencies = [
  "sim",
+ "sim-arch-armv8m",
  "sim-engine",
- "sim-isa-armv8m",
  "sim-model-bench",
  "sim-test-support",
  "sim-vectors-format",

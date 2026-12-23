@@ -1,16 +1,16 @@
-//! The test values of the Armv8-M field types ([`sim_isa_armv8m::fields`]), the levels of the plan's
-//! field columns: each type defines its values in its own implementation, so the ISA crate holds no test knowledge. A
-//! type whose values are its own (`FirstCond`, `SysM`, `MsrMask`, `BarrierOption`, `Hint`, `Op<N>`, `Rotate`,
-//! `RegShiftType`) lists every value of its field: the plan keeps those the decoder accepts given the fields before it
-//! ([`Field::is_own`]).
+//! The test values of the Armv8-M field types ([`sim_arch_armv8m::fields`]), the levels of the plan's
+//! field columns: each type defines its values in its own implementation, so the architecture's crate holds no test
+//! knowledge. A type whose values are its own (`FirstCond`, `SysM`, `MsrMask`, `BarrierOption`, `Hint`, `Op<N>`,
+//! `Rotate`, `RegShiftType`) lists every value of its field: the plan keeps those the decoder accepts given the fields
+//! before it ([`Field::is_own`]).
 //!
 //! An encoding's fields ([`fields`]) are the decoder's, but its should-be fields, each with its name, its type's kind,
 //! its bits, and its test values; [`Fields`] reads them in a word by name.
 
 use sim::desc::__private::{Encoding, EncodingField};
-use sim_isa_armv8m::Armv8m;
-use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::fields::{
+use sim_arch_armv8m::Armv8m;
+use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::fields::{
     BarrierOption, Base, BranchOffset, Cond, Dst, DstPc, FieldKind, FirstCond, Flag, Hint, Imm,
     Index, ItMask, ModImm, MsrMask, Op, Opaque, RegList, RegShiftType, Rotate, SBit, ShiftAmount,
     ShiftType, Src, SrcDst, SrcDstPc, SysM, Target, WbBase,

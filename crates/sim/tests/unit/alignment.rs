@@ -1,6 +1,6 @@
-//! An ISA's alignment as the transfers the engine's cold paths take (specs/planned/memory-access/code-tracking.md,
-//! "Changes by the author"): an aligned access is one transfer, a split its transfers and the fault after them, a
-//! refusal its fault.
+//! An architecture's alignment as the transfers the engine's cold paths take
+//! (specs/planned/memory-access/code-tracking.md, "Changes by the author"): an aligned access is one transfer, a split
+//! its transfers and the fault after them, a refusal its fault.
 
 use sim::memory::{Transfer, Width};
 use sim::{Alignment, FaultKind, Transfers};

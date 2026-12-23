@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use sim_isa_armv8m::__private::Verdict;
+use sim_arch_armv8m::__private::Verdict;
 
 use crate::cases::{Left, Position, foreign, stands_by, unpredictable_by, verdict_at};
 use crate::format::{Exclusive, Insn};
@@ -332,7 +332,7 @@ fn no_standing_or_foreign_word_is_among_the_unpredictable_rows() {
 
 /// Whether the tables have an instruction of the name `name`.
 fn present(name: &str) -> bool {
-    let entries = sim_isa_armv8m::descriptions::TABLES.instructions().iter();
+    let entries = sim_arch_armv8m::descriptions::TABLES.instructions().iter();
     entries.into_iter().any(|e| e.name() == name)
 }
 
@@ -454,7 +454,7 @@ fn a_reserved_value_of_several_places_has_a_row_of_each() {
 #[test]
 fn each_case_only_an_it_block_makes_has_its_name() {
     use super::case_name;
-    use sim_isa_armv8m::Unpredictable as U;
+    use sim_arch_armv8m::Unpredictable as U;
 
     assert_eq!(case_name(U::PcWriteInItBlock), Some("pc-write"));
     assert_eq!(case_name(U::NestedIt), Some("nested-it"));
@@ -479,7 +479,7 @@ fn a_hinted_class_has_a_row_of_each_case() {
     assert_ne!(word >> 16 & 0xF, 13, "{word:08x}: Rn not SP");
     assert_eq!(
         verdict_at(row.word, Position::Outside),
-        Verdict::Unpredictable(sim_isa_armv8m::Unpredictable::Preload)
+        Verdict::Unpredictable(sim_arch_armv8m::Unpredictable::Preload)
     );
     assert!(named("unpredictable-Rm-pc").is_some());
     let last = rows.iter().rposition(|r| !r.name.ends_with("-it"));
@@ -497,7 +497,7 @@ fn a_hinted_class_has_a_row_of_each_case() {
 /// (register) T1's `Rm` 15, a word that preloads or none.
 #[test]
 fn a_case_row_has_the_case() {
-    use sim_isa_armv8m::Unpredictable;
+    use sim_arch_armv8m::Unpredictable;
     let forbidden = Forbidden::of(&Plan::new(at("PLD, PLDW (register)", "T1")));
     let p = &forbidden.0;
     let k = p

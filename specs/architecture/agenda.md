@@ -1,6 +1,6 @@
 # The agenda and timed events
 
-Crates: `sim`, `sim-engine`, `sim-isa-armv8m`, `sim-model-cortex-m`
+Crates: `sim`, `sim-engine`, `sim-arch-armv8m`, `sim-model-cortex-m`
 Read first: [signals](signals.md), [the translator](translator.md)
 
 A model of a chip wakes at an instant it computes, and the core runs between the wake-ups. Each chip has one agenda,
@@ -35,9 +35,9 @@ model and no connection into the core compiles every check out.
   bus's wake-ups, run's end, and end flag.
 - `sim::signal::Edges` counts a clock's edges across its changes, for a model that wakes at edge `n` or every `k`
   edges.
-- `sim::exec` holds the end's contract between the ISA and the engine: `SLOW_ENDED`, `EndTo`, `Resume`,
+- `sim::exec` holds the end's contract between the architecture and the engine: `SLOW_ENDED`, `EndTo`, `Resume`,
   `ExitReason::Resume`, `ExitReason::Ended`, and `Translate::translate_copy`.
-- `sim-isa-armv8m` writes each access's path to the end and the cold copies.
+- `sim-arch-armv8m` writes each access's path to the end and the cold copies.
 - `sim-engine` compiles and enters the cold copies (`copies.rs`), ends the run, and wakes the models between runs
   (`Core::wake`).
 - `sim-model-cortex-m` runs the loop: `CortexM::run_until`.
@@ -103,8 +103,8 @@ Setting a slot before the run's end sets the agenda's `moved` flag. A watched le
   recorded change ([signals](signals.md)).
 
 `Bus::ENDS_RUNS` holds where `Chip::MODELS` isn't empty or a connection reaches the core. Where it doesn't, every
-leaf is the plain one, the engine's helpers don't test the end bit, and the ISA writes no path to the end and no copy:
-the generated code is that of a chip without the agenda.
+leaf is the plain one, the engine's helpers don't test the end bit, and the architecture writes no path to the end and
+no copy: the generated code is that of a chip without the agenda.
 
 ### The early end
 - **The answer's end bit.** `Change` is a `Packed` of 2 048 values: the record's two halves and, past them, the bit that
@@ -144,9 +144,9 @@ answer (`Bus::take_end`), and the engine's context has a word `ended`, which eac
   and from the flag on `Err`, and the alignment fault after the transfers keeps it;
 - a fully refused access made no transfer and ended nothing.
 
-`Engine::ended` hands a `Fault` exit to the ISA and then ends the run where the fault path set `ended`: the run ends at
-the exception's entry. On a chip with connections or models, the fault path also tests the bus's record against the
-translated code (`Code::faulted`), where a reaction or a wake-up of the faulting access stored.
+`Engine::ended` hands a `Fault` exit to the architecture and then ends the run where the fault path set `ended`: the run
+ends at the exception's entry. On a chip with connections or models, the fault path also tests the bus's record against
+the translated code (`Code::faulted`), where a reaction or a wake-up of the faulting access stored.
 
 ### The timed filters
 A consumer of a clock holds an `Edges` per subscription beside its `Input<Clock>`, and puts the earliest instant of its
@@ -207,7 +207,7 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   emitter. No type carries it: the entries are offsets the emitter records. Exit: an `expect` in the resume. Tests:
   the toy chips' `STM`, `LDR pc`, `POP {pc}`, and `TBB` in `sim-model-cortex-m`'s `tests/unit/agenda.rs`, and
   `runs_split_anywhere_give_the_same_observations`.
-- **`copy-of-an-access`** (`sim-isa-armv8m` translate/mod.rs, `write_copy`): the engine compiles a copy only after an
+- **`copy-of-an-access`** (`sim-arch-armv8m` translate/mod.rs, `write_copy`): the engine compiles a copy only after an
   access of its instruction ended the run, so the copy's instruction is one the plan writes, not one it resolves. No
   type carries it: the engine compiles the copy from the bytes at the PC at its first use. Exit: an `expect` in
   `write_copy`; where the new bytes fetch past their region, the copy's fetch faults as a block's would. Tests:

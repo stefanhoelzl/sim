@@ -12,7 +12,7 @@ publish = false
 sim.workspace = true
 # The test machines run on the translator.
 sim-engine.workspace = true
-sim-isa-armv8m.workspace = true
+sim-arch-armv8m.workspace = true
 # The test machines' core.
 sim-model-cortex-m.workspace = true
 thiserror.workspace = true

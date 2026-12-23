@@ -1,8 +1,8 @@
 # cargo-gamma's configuration for `./x mutants` on this workspace (tools/gate/mutants.py, specs/architecture/testing.md
 # "Mutation testing"). sim-macros and sim-test-support stay out: test support, not code under test.
-packages = ["sim", "sim-isa-armv8m", "sim-engine", "sim-model-cortex-m", "sim-vectors", "sim-vectors-format",
+packages = ["sim", "sim-arch-armv8m", "sim-engine", "sim-model-cortex-m", "sim-vectors", "sim-vectors-format",
             "sim-model-bench"]
-test-packages = ["sim", "sim-isa-armv8m", "sim-engine", "sim-model-cortex-m", "sim-vectors", "sim-vectors-format",
+test-packages = ["sim", "sim-arch-armv8m", "sim-engine", "sim-model-cortex-m", "sim-vectors", "sim-vectors-format",
                  "sim-model-bench"]
 # Optimized with debug assertions (Cargo.toml's [profile.mutants]): in the dev profile the watchdog aborts tests the
 # load slows, and cargo-gamma counts every failure as a kill.

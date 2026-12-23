@@ -6,7 +6,7 @@ use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
 use sim::Budget;
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 struct Rom;
 impl Chip for Rom {

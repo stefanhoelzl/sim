@@ -1,8 +1,8 @@
 //! The engine's one unsafe module (coding-guidelines.md, "unsafe"): the memory of the generated code, mapped twice, the
 //! code's stack and the context above it, the entry into the generated code, and the `extern "C"` access it calls, a
-//! read and a write per form for the ISA and the chip type of the translator, and valgrind's client request that
-//! discards the translations of the code written. `./x memcheck` runs the engine's tests under valgrind's memcheck with
-//! `--smc-check=all` (testing.md, "Memcheck").
+//! read and a write per form for the architecture and the chip type of the translator, and valgrind's client request
+//! that discards the translations of the code written. `./x memcheck` runs the engine's tests under valgrind's memcheck
+//! with `--smc-check=all` (testing.md, "Memcheck").
 //!
 //! The memory of the code ([`CodeMemory`]) is one memory file mapped shared twice, once to write and once to run, so
 //! that no address is writable and executable at once and writing code makes no system call. A port to another host
@@ -113,8 +113,8 @@ pub(crate) struct Context {
     rsp: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
-    /// The core being run, a `Core<I, Bus<C>>` of the ISA and the chip type of the helpers the code calls: its address,
-    /// without its type (invariant `space-is-the-core`, bus.md).
+    /// The core being run, a `Core<I, Bus<C>>` of the architecture and the chip type of the helpers the code calls: its
+    /// address, without its type (invariant `space-is-the-core`, bus.md).
     pub(crate) space: *mut (),
     /// The clock of the run, its budget's, numbered from the run's first cycle: its edge `n` is the run's cycle `n`.
     pub(crate) clock: Clock,
@@ -628,16 +628,16 @@ fn ended(
 }
 
 /// The context's `state` and `space` of `core`, from the one raw pointer made here from its reference with no reborrow:
-/// the state's, which its ISA value holds, through [`Translate::state_mut`] first, then the bus's ([`bus_of`]). While
-/// the code runs, nothing makes a reference to the core or to its ISA value.
+/// the state's, which the architecture's value holds, through [`Translate::state_mut`] first, then the bus's
+/// ([`bus_of`]). While the code runs, nothing makes a reference to the core or to the architecture's value.
 pub(crate) fn pointers<I: Translate>(core: &mut Core<I, dyn BusCode>) -> (*mut u8, *mut ()) {
     let core = &raw mut *core;
     // SAFETY: `core` comes from the reference this call holds mutably, so it points to a live core that nothing else
-    // refers to; the reference to its ISA value lives only for this statement. The engine calls `Translate::state_mut`
-    // here for the run's state pointer, as its `# Safety` allows, and it returns the same state at every call with no
-    // side effect, so the pointer to it stays valid while the run holds the core and makes no other reference to the
-    // ISA value.
-    let state = unsafe { (*core).isa.state_mut() };
+    // refers to; the reference to the architecture's value lives only for this statement. The engine calls
+    // `Translate::state_mut` here for the run's state pointer, as its `# Safety` allows, and it returns the same state
+    // at every call with no side effect, so the pointer to it stays valid while the run holds the core and makes no
+    // other reference to the architecture's value.
+    let state = unsafe { (*core).arch.state_mut() };
     ((&raw mut *state).cast(), bus_of(core))
 }
 
@@ -661,8 +661,8 @@ struct Space<'a, C: Chip> {
     bus: &'a mut Bus<C>,
 }
 
-/// The context the generated code was entered with, and the code tracking and the bus of the core of the ISA `I` and
-/// the chip type `C` it runs.
+/// The context the generated code was entered with, and the code tracking and the bus of the core of the architecture
+/// `I` and the chip type `C` it runs.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the call;
@@ -1381,20 +1381,21 @@ fn patch_exit(context: &mut Context) {
     __cpuid(0);
 }
 
-/// The ISA's rare path the generated code calls ([`sim::BlockOut::rare`]): [`Translate::rare`] on the state at `state`.
+/// The architecture's rare path the generated code calls ([`sim::BlockOut::rare`]): [`Translate::rare`] on the state at
+/// `state`.
 ///
 /// # Safety
 /// `state` is the context's `state`, which the code holds in [`sim::BlockOut::STATE`]: the state of the core being run,
 /// an `I::State`, which nothing else refers to during the call.
 unsafe extern "C" fn rare_path<I: Translate>(state: *mut u8, kind: u32) {
-    // SAFETY: the caller's contract: [`pointers`] made the pointer from the ISA value's `&mut I::State`, which the run
-    // holds; while the code runs nothing makes a reference to the ISA value, and the access helpers reach only the code
-    // tracking and the bus (`entered`), so this is the one reference to the state during the call.
+    // SAFETY: the caller's contract: [`pointers`] made the pointer from the `&mut I::State` of the architecture's
+    // value, which the run holds; while the code runs nothing makes a reference to that value, and the access helpers
+    // reach only the code tracking and the bus (`entered`), so this is the one reference to the state during the call.
     let state = unsafe { &mut *state.cast::<I::State>() };
     I::rare(state, kind);
 }
 
-/// The host address of the ISA's rare path, [`rare_path`] of `I`, its provenance exposed.
+/// The host address of the architecture's rare path, [`rare_path`] of `I`, its provenance exposed.
 pub(crate) fn rare<I: Translate>() -> usize {
     let helper: unsafe extern "C" fn(*mut u8, u32) = rare_path::<I>;
     (helper as *const ()).expose_provenance()
@@ -1447,7 +1448,7 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
     )
 }
 
-/// The chipset of the ISA `I` and the chip type `C`; its map empty where `map` is false: the fast path off.
+/// The chipset of the architecture `I` and the chip type `C`; its map empty where `map` is false: the fast path off.
 ///
 /// # Errors
 /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
@@ -1476,8 +1477,8 @@ unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map) {
     map.refresh(context, region);
 }
 
-/// The host addresses of [`read`] and [`write()`] for the ISA `I` and the chip type `C`, one per form, in the order of
-/// [`AccessForm::ALL`].
+/// The host addresses of [`read`] and [`write()`] for the architecture `I` and the chip type `C`, one per form, in the
+/// order of [`AccessForm::ALL`].
 fn helpers<I: Translate, C: Chip>() -> AccessTable {
     AccessTable::new([
         address(read::<I, C, 0>),

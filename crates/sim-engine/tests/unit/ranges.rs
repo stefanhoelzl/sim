@@ -7,12 +7,12 @@
 
 use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::isa;
+use crate::arch;
 
 /// The lower target of the 16 MB of two.
 const LOW: u32 = 0x2000_0000;
@@ -74,7 +74,7 @@ fn machine() -> (Translator<Armv8m, Two>, Timed<Two>) {
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
     let core = crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()

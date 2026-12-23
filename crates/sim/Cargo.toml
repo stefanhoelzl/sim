@@ -1,6 +1,6 @@
 [package]
 name = "sim"
-description = "The simulator's framework core: time, the address space, the translator's side of an ISA, the core and its cycle budget, the ELF loader, and instruction descriptions (sim::desc)."
+description = "The simulator's framework core: time, the address space, the translator's side of an architecture, the core and its cycle budget, the ELF loader, and instruction descriptions (sim::desc)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,9 +19,9 @@ memmap2.workspace = true
 [dev-dependencies]
 # The tests' memories, `Ram` and `Flash`, and the CPU-only machine (a dev cycle, which Cargo allows).
 sim-model-bench.workspace = true
-# The compile test that no crate outside the ISA's reaches a field of its state, without the `testing` seam (a dev
-# cycle).
-sim-isa-armv8m.workspace = true
+# The compile test that no crate outside the architecture's reaches a field of its state, without the `testing` seam (a
+# dev cycle).
+sim-arch-armv8m.workspace = true
 # The unit tests' watchdog, and `test_routes!`, the check of a description's routes.
 sim-test-support.workspace = true
 trybuild.workspace = true

@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use sim::CoreState;
-use sim_isa_armv8m::__private::{Verdict, verdict};
+use sim_arch_armv8m::__private::{Verdict, verdict};
 use sim_vectors::design::{design, pairs_of};
 use sim_vectors::items::{Pair, pairs};
 use sim_vectors::rng::hash;
@@ -198,13 +198,13 @@ mod fixed {
 
 #[test]
 fn each_neighbor_is_a_straight_line_instruction_that_keeps_the_registers_and_the_memory() {
-    let isa = cases::isa_with(true);
+    let arch = cases::arch_with(true);
     let quiet = cases::QUIET.iter().map(|n| (n, true));
     for ((name, words), quiet) in quiet.chain(cases::SETTING.iter().map(|n| (n, false))) {
         let halfwords = [words[0], words.get(1).copied().unwrap_or(0)];
         // Outside an IT block, and the first of an IT EQ block of four (ITSTATE 0x01).
         for itstate in [0x00, 0x01] {
-            let found = verdict(&isa, halfwords, CODE, itstate);
+            let found = verdict(&arch, halfwords, CODE, itstate);
             assert_eq!(
                 found,
                 Verdict::Instruction,

@@ -123,8 +123,9 @@ Tests and coverage: see [testing](testing.md).
   exceptions below: entering generated code, `extern "C"` trampolines, guest memory arena / baked host pointers,
   executable memory. Every block and `unsafe impl` has a `// SAFETY:` justification (`clippy::undocumented_unsafe_blocks`, deny) and targeted tests.
 - Named exception: the translator's `unsafe trait Translate` (`sim::exec`), whose `# Safety` states the rules the
-  code an ISA writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-isa-armv8m`, whose
-  `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and expects it at the trait or the impl.
+  code an architecture writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-arch-armv8m`,
+  whose `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and
+  expects it at the trait or the impl.
 - Named exception: valgrind's client request, one `asm!` block in the engine's unsafe module (`client_request`), the
   instruction sequence of valgrind.h for amd64. Valgrind's interface for a JIT is that sequence, which only inline
   assembly emits; the engine issues it after every write of code, for the range written, and outside valgrind the
@@ -168,8 +169,8 @@ Tests and coverage: see [testing](testing.md).
   - the translated code and the translator's run loop (`sim-engine`): chained blocks and the indirect table, the
     context reused, raises and returns through the exception and return blocks among them; the tests are
     `the_steady_state_allocates_nothing` in `crates/sim-engine/tests/unit/` and
-    `a_steady_state_of_raises_and_returns_allocates_nothing` in `crates/sim-isa-armv8m/tests/exceptions/`.
-  - compiling a block once the translator is warm (`sim-engine`, `sim`, `sim-isa-armv8m`): one `BlockOut` reused, its
+    `a_steady_state_of_raises_and_returns_allocates_nothing` in `crates/sim-arch-armv8m/tests/exceptions/`.
+  - compiling a block once the translator is warm (`sim-engine`, `sim`, `sim-arch-armv8m`): one `BlockOut` reused, its
     buffers and the translation cache reserved up front, the block's lists fixed arrays bounded by the cap; the tests
     are in `crates/sim-engine/tests/unit/allocations.rs`, with the slow-path calls and the runs that fault or raise,
     and `CortexM::run_until` in `crates/sim-model-cortex-m/tests/unit/allocations.rs`.

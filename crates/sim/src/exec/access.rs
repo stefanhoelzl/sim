@@ -25,7 +25,7 @@ pub enum FaultKind {
     ExecuteNever,
 }
 
-/// What an access does: an ISA tells an instruction fault from a data fault by it.
+/// What an access does: an architecture tells an instruction fault from a data fault by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AccessKind {
     /// An instruction fetch, or a read of content.
@@ -47,7 +47,7 @@ pub struct Fault {
     pub access: AccessKind,
 }
 
-/// The core's alignment of an access ([`Translate::align`](crate::Translate::align)): the ISA's verdict.
+/// The core's alignment of an access ([`Translate::align`](crate::Translate::align)): the architecture's verdict.
 ///
 /// Its tag is a byte of its own, so that the engine's access branches on it once.
 ///
@@ -77,20 +77,21 @@ pub struct Fault {
 pub enum Alignment {
     /// One bus transfer.
     Aligned(Transfer),
-    /// An unaligned access the ISA allows: its aligned transfers, then the ISA's fault at which it stops, if any.
+    /// An unaligned access the architecture allows: its aligned transfers, then the architecture's fault at which it
+    /// stops, if any.
     Split {
         /// The transfers taken, in order.
         transfers: Transfers,
-        /// The ISA's fault after them.
+        /// The architecture's fault after them.
         then: Option<FaultKind>,
     },
-    /// The ISA's fault before any transfer.
+    /// The architecture's fault before any transfer.
     Refused(FaultKind),
 }
 
 impl Alignment {
-    /// The access as its transfers and the ISA's fault after them, or the ISA's fault before any transfer: an aligned
-    /// access is one transfer and no fault.
+    /// The access as its transfers and the architecture's fault after them, or the architecture's fault before any
+    /// transfer: an aligned access is one transfer and no fault.
     ///
     /// ```
     /// use sim::memory::{Transfer, Width};
@@ -102,7 +103,7 @@ impl Alignment {
     /// ```
     ///
     /// # Errors
-    /// The ISA's fault of a refused access.
+    /// The architecture's fault of a refused access.
     pub fn transfers(self) -> Result<(Transfers, Option<FaultKind>), FaultKind> {
         match self {
             Self::Aligned(transfer) => {
@@ -152,7 +153,7 @@ impl Transfers {
     ///
     /// A halfword transfer crosses no end of a window or of a callback range, since every one is a multiple of 4, which
     /// the chip's description checks at compile time ([`Chip`](crate::memory::Chip)). Were one odd, the target would
-    /// fault the whole halfword where the architecture accesses its first byte.
+    /// fault the whole halfword where Armv8-M accesses its first byte.
     #[must_use]
     pub const fn split(addr: u32, width: Width) -> Self {
         // What each transfer leaves; a transfer made of none is past the first `len`.

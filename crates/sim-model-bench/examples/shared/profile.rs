@@ -24,8 +24,8 @@ use std::mem::offset_of;
 use std::process::ExitCode;
 
 use sim::time::Instant;
+use sim_arch_armv8m::Armv8mState;
 use sim_engine::__private::{BlockInfo, blocks, code_range, stats};
-use sim_isa_armv8m::Armv8mState;
 use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::machine;
 use sim_model_cortex_m::__private::translator;

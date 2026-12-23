@@ -13,13 +13,13 @@ use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::Instant;
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 use sim_test_support::allocations;
 
-use crate::{B_SELF, Field, RAM, isa};
+use crate::{B_SELF, Field, RAM, arch};
 
 /// The RAM's bytes: the code and its data.
 const SIZE: u32 = 0x100;
@@ -73,7 +73,7 @@ fn core_at(code: &[u16], at: u32, regs: &[(Field, u32)], cap: usize) -> Timed<Ra
     for &(slot, value) in regs {
         *slot(&mut state) = value;
     }
-    crate::timed_of(isa(cap), state, chip(code, at))
+    crate::timed_of(arch(cap), state, chip(code, at))
 }
 
 /// [`core_at`] the RAM's start.
@@ -110,7 +110,7 @@ fn check(start: &Timed<RamChip>) -> Timed<RamChip> {
     let cycles = one.now().get();
     for cap in [48, 1] {
         let mut whole = start.clone();
-        whole.set_isa(isa(cap));
+        whole.set_arch(arch(cap));
         let mut split = whole.clone();
         let end = run_to_bkpt(
             &mut Translator::new().expect("the translator builds"),
@@ -341,14 +341,14 @@ mod tracking {
         Width,
     };
     use sim::time::Instant;
+    use sim_arch_armv8m::{Armv8m, Armv8mState};
     use sim_engine::__private::{marked, stats};
     use sim_engine::Core;
     use sim_engine::Translator;
-    use sim_isa_armv8m::{Armv8m, Armv8mState};
     use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
-    use crate::{STKERR, Timed, bkpt, isa, locked_up};
+    use crate::{STKERR, Timed, arch, bkpt, locked_up};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
@@ -479,7 +479,7 @@ mod tracking {
             t: 1,
             ..Armv8mState::default()
         };
-        crate::timed_of(isa(48), state, bus)
+        crate::timed_of(arch(48), state, bus)
     }
 
     /// A core on the test chip, its flash and its RAM all BKPTs.

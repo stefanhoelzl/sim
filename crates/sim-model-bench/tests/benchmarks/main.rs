@@ -31,8 +31,8 @@ mod u585p;
 mod wipes;
 
 use sim::time::Instant;
+use sim_arch_armv8m::Armv8m;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::machine_on;
 use sim_model_cortex_m::CortexM;

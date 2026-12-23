@@ -7,8 +7,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use sim_isa_armv8m::__private::Verdict;
-use sim_isa_armv8m::Unpredictable;
+use sim_arch_armv8m::__private::Verdict;
+use sim_arch_armv8m::Unpredictable;
 
 use super::Plan;
 use super::choose::Probe;

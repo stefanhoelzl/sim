@@ -8,8 +8,8 @@
 use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View};
 use sim::time::{Clock, Cycles1, Freq, Instant};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{CODE, RAM, Timed, run};
@@ -132,8 +132,8 @@ fn core() -> Core<Armv8m, Bus<Chip>> {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let mut isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the ISA takes the configuration");
-    let state = isa.state_mut();
+    let mut arch = Armv8m::new(config, |_| Cycles1::ONE).expect("Armv8m takes the configuration");
+    let state = arch.state_mut();
     (state.t, state.pc, state.sp) = (1, CODE, RAM + CHIP_RAM);
     state.r[2] = DEVICE;
     let mut bytes: Vec<u8> = PROGRAM.iter().flat_map(|h| h.to_le_bytes()).collect();
@@ -146,7 +146,7 @@ fn core() -> Core<Armv8m, Bus<Chip>> {
     bus.view_mut(CODE)
         .expect("the code region has a view")
         .copy_from_slice(&bytes);
-    Core::new(isa, bus)
+    Core::new(arch, bus)
 }
 
 /// The instant of cycle `cycle` at `hz` from 0, exactly: `cycle × 10^12 / hz` rounded up; past the instants' range, the

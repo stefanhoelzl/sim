@@ -9,7 +9,7 @@ use object::write::elf::{FileHeader, ProgramHeader, Sym, Writer};
 use sim::memory::Width;
 use sim::time::{CycleAt, Instant};
 
-use sim_isa_armv8m::Stop as Reason;
+use sim_arch_armv8m::Stop as Reason;
 use sim_model_bench::cpu_only::{
     CpuOnly, FLASH, FLASH_SIZE, MachineError, SRAM, SRAM_SIZE, machine,
 };

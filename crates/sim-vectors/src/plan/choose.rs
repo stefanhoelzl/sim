@@ -8,7 +8,7 @@
 
 use super::typed::{Bits, Field};
 use super::{Plan, memo};
-use sim_isa_armv8m::facts::Facts;
+use sim_arch_armv8m::facts::Facts;
 
 use crate::cases::Position;
 

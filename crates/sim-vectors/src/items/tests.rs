@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use sim_isa_armv8m::fields::FieldKind;
+use sim_arch_armv8m::fields::FieldKind;
 
-use sim_isa_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::descriptions::TABLES;
 
 use crate::format::Insn;
 use crate::plan::typed::{Level, at, column, fields, values};

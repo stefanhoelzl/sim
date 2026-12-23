@@ -4,7 +4,7 @@
 //! class, so a row `x+P` is the class `x`.
 
 use sim::time::CycleAt;
-use sim_isa_armv8m::CostClass as C;
+use sim_arch_armv8m::CostClass as C;
 use sim_model_cortex_m::costs::m4;
 
 use crate::{BKPT, at, core};

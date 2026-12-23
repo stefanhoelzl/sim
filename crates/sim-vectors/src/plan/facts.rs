@@ -1,14 +1,14 @@
-//! What the translator's facts ([`sim_isa_armv8m::facts`]) give an encoding's plan: per word, a load of the pc
+//! What the translator's facts ([`sim_arch_armv8m::facts`]) give an encoding's plan: per word, a load of the pc
 //! or of SP, a register written to SP, the access's first word and its index's shift, the monitor, and whether its
 //! privilege matters; over the words that stand, the encoding's columns: a load's memory, a store's values, an access
 //! of several words or one that must be aligned, the monitor, the carry as an operation, the privilege, and the state
 //! it reads. A word the decoder doesn't decode has no facts.
 
 use sim::desc::Decode;
-use sim_isa_armv8m::facts::{
+use sim_arch_armv8m::facts::{
     Access, Base, Facts, Monitor as Does, Offset, Size, SpSource, State, Transfer,
 };
-use sim_isa_armv8m::fields::FieldKind;
+use sim_arch_armv8m::fields::FieldKind;
 
 use super::typed::Fields;
 use super::values::{APSRS, PCS, PRIORITIES};

@@ -12,8 +12,8 @@
 /// `SIZE`, whose ranges are out of order, overlap, are empty, end past the `SIZE`, or start or end off a multiple of 4,
 /// or that has a byte past `BACKED` in no range, between two ranges or after the last. The case that passes makes
 /// trybuild build every case, not only check it, so that the errors that come at
-/// monomorphization show. No crate outside the ISA's reads, writes, or makes a field of its state (`state_*`): the
-/// fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable. A connection
+/// monomorphization show. No crate outside the architecture's reads, writes, or makes a field of its state (`state_*`):
+/// the fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable. A connection
 /// (`connection*`, `too_many_connections`) of an output and an input of two value types doesn't compile, nor, once a bus
 /// reads the chip, does a list whose `FROM` or `TO` is no target's base, whose producers are out of order or one with no
 /// target comes after one with a target, or of more than `MAX_CONNECTIONS` connections. Nor does a chip's list of

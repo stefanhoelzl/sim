@@ -897,7 +897,7 @@ fn a_table_branchs_base_that_is_its_own_index_addresses_the_data_window() {
 }
 
 /// A row takes a value's edge only where its register holds it in the case: MSR's fix of the bits of MSP, PSP,
-/// BASEPRI, and CONTROL that this ISA hasn't makes those edges held by no register, and their pairs say so.
+/// BASEPRI, and CONTROL that this architecture hasn't makes those edges held by no register, and their pairs say so.
 #[test]
 fn an_edge_the_hints_fix_changes_isnt_shown() {
     let p = plan("MSR (register)", "T1");
@@ -2162,7 +2162,7 @@ mod stack {
             let names: Vec<String> = encodings
                 .map(|at| {
                     let (i, e) = at;
-                    let entry = &sim_isa_armv8m::descriptions::TABLES.instructions()[i];
+                    let entry = &sim_arch_armv8m::descriptions::TABLES.instructions()[i];
                     format!("{} {}", entry.name(), entry.encodings()[e].name())
                 })
                 .collect();

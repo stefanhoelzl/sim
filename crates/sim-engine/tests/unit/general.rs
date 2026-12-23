@@ -13,11 +13,11 @@ use sim::memory::{
 };
 use sim::signal::{Input, Level, Output};
 use sim::time::{Instant, SimDuration};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 
-use crate::{B_SELF, HARD_FAULT, Timed, halted, isa};
+use crate::{B_SELF, HARD_FAULT, Timed, arch, halted};
 
 /// The code's window: the code, the handler, the vector table, and the stack.
 const BASE: u32 = 0x2000_0000;
@@ -318,7 +318,7 @@ fn core(code: &[u16], device: u32) -> Timed<FourChip> {
         ..Armv8mState::default()
     };
     state.r[2] = device;
-    crate::timed_of(isa(48), state, bus)
+    crate::timed_of(arch(48), state, bus)
 }
 
 /// What a device saw: each access's offset, width, and instant in ps.
@@ -918,7 +918,7 @@ fn a_faulting_access_s_wake_up_changes_code_on_a_chip_of_no_connection() {
     };
     (state.r[2], state.r[4], state.r[5]) = (EXEC + Lone::MOVE, (EXEC + 0x0A) | 1, EXEC | 1);
     // `BEQ` goes on to 0x0A by `BX r4`: the halfword at 0x08 is `BKPT`, so the first pass, r6 0, takes the branch.
-    let mut machine = crate::timed_of(isa(48), state, bus);
+    let mut machine = crate::timed_of(arch(48), state, bus);
     let mut translator = Translator::<Armv8m, LoneChip>::new().expect("the translator builds");
     let round = |translator: &mut Translator<Armv8m, LoneChip>, machine: &mut Timed<LoneChip>| {
         let mut end = sim::CoreState::Running;

@@ -1,6 +1,6 @@
 //! The hints: each names one encoding of the tables, and each part of a hint is read where the plan uses it.
 
-use sim_isa_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::descriptions::TABLES;
 
 use super::*;
 use crate::plan::Plan;

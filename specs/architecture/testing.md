@@ -17,7 +17,7 @@ same. The tests belong to the development harness, not to the product.
                       tests, doctests
  ISA tests            one instruction from a given state     the STM32U575, recorded    yes
                       (stored vectors, replayed)             by the hardware oracle
- model tests          core and machine tests                 the architecture           yes
+ model tests          core and machine tests                 the manual's               yes
                                                              pseudocode
                       register stimulus on one peripheral    the requirement spec       yes
                       model, no firmware, exact timing
@@ -111,9 +111,9 @@ workspace that the change against `main` can't reach; `./x gate --full` runs eve
   vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, 3c2, and 4). The ISA tests replay them.
 
 ### Model tests: a core and a peripheral
-A model test runs one model without firmware: a core and its machine against the architecture's pseudocode, a
+A model test runs one model without firmware: a core and its machine against the manual's pseudocode, a
 peripheral model against its requirement spec.
-- A core's exception logic follows the architecture's pseudocode one to one and keeps its function names, so a
+- A core's exception logic follows the manual's pseudocode one to one and keeps its function names, so a
   reviewer reads it line by line against the specification.
 - The core's and the machine's tests exercise exception entry, return, tail chaining, floating point, and faults.
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
@@ -150,7 +150,7 @@ A firmware test runs firmware on a machine against a verdict from outside the si
 
 ### Where each change gets its tests
 - Every code change: unit tests.
-- A change to an instruction set's translation or to the JIT: the ISA vector replay, and the system tests'
+- A change to an architecture's translation or to the JIT: the ISA vector replay, and the system tests'
   configuration equivalence.
 - A change to a core or its exception model: its model tests, and the firmware tests that exercise exceptions.
 - A change to a peripheral model: its requirement tests.
@@ -165,8 +165,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   profile, the mutation kinds (`mutators`), and the build timeout. cargo-gamma compiles every mutant into one build
   behind a runtime switch and runs, for each mutant, the tests that reach it. The command cuts the diff of the
   workspace to the `src/` of the packages it mutates; the code outside `src/` is tests and examples.
-- Scope: in the root workspace, `sim`, the ISA, the engine, the Cortex-M model, the vector crates, and the bench
-  machine; in `hardware/fw`, the library crates of the firmware and its host side. `sim-macros` and
+- Scope: in the root workspace, `sim`, the architecture, the engine, the Cortex-M model, the vector crates, and the
+  bench machine; in `hardware/fw`, the library crates of the firmware and its host side. `sim-macros` and
   `sim-test-support` stay out: the tests of the crates that use the macros cover their code, and a wrong count of the
   counting allocator fails its own unit tests and the allocation tests of the crates that use it.
 - The build is the profile `mutants`: optimized, with debug assertions and overflow checks. In the dev profile the
@@ -252,7 +252,7 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   of the terms, not legal advice; Arm declines to interpret them.
 
 ## Decisions
-- The authors transcribe exception logic from the architecture's pseudocode, with its function names. Why: it's
+- The authors transcribe exception logic from the manual's pseudocode, with its function names. Why: it's
   reviewable line by line against the specification.
 - The STM32U575 is the only oracle of the ISA vectors. Why: silicon is the ground truth the emulators only
   approximate (the hw-oracle milestone).
@@ -269,6 +269,6 @@ runs `./x memcheck [-p PACKAGE]... [FILTER...]` by hand. It's review input, not 
   its own.
 - Mutation testing is review input, not a gate. Why: whether a surviving mutant is equivalent needs judgment.
 - cargo-gamma runs the mutation run, in one build for every mutant. Why: cargo-mutants rebuilds for each mutant, so
-  the ISA and the engine in scope cost about 1.5 h a milestone (`FAILED_APPROACHES.md`).
+  the architecture and the engine in scope cost about 1.5 h a milestone (`FAILED_APPROACHES.md`).
 - A test may build and run a pinned, well-known source on the host to obtain an oracle value (CoreMark's `crcfinal`
   from a host build of its pinned commit).

@@ -12,9 +12,9 @@ use sim::memory::{
 use sim::signal::{Change, Edges, Input, Level, Output};
 use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop as Reason};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop as Reason};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
@@ -546,13 +546,13 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Probed>> {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let mut isa = Armv8m::new(config, costs::m4).expect("the Armv8m configuration is valid");
+    let mut arch = Armv8m::new(config, costs::m4).expect("the Armv8m configuration is valid");
     let mut bus = machine(code, 0).bus().clone();
     bus.view_mut(FLASH)
         .expect("the flash has a view")
         .copy_from_slice(&Flash::table().code(ENTRY, code).0);
-    isa.reset(&bus, FLASH, true);
-    Core::new(isa, bus)
+    arch.reset(&bus, FLASH, true);
+    Core::new(arch, bus)
 }
 
 /// A budget of `cycles` at 160 MHz.

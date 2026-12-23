@@ -11,11 +11,11 @@ use sim::memory::{
     Transfer, View, Width,
 };
 use sim::signal::{Change, Input, Level, Output};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 
-use crate::{HARD_FAULT, Timed, bkpt, halted, isa};
+use crate::{HARD_FAULT, Timed, arch, bkpt, halted};
 
 /// The window of the code: plain bytes, the code, the vector table, and the stack among them.
 const BASE: u32 = 0x2000_0000;
@@ -184,7 +184,7 @@ fn core(code: &[u16], register: u32) -> Timed<WiredChip> {
         ..Armv8mState::default()
     };
     (state.r[1], state.r[2]) = (1, SWITCH + register);
-    crate::timed_of(isa(48), state, bus)
+    crate::timed_of(arch(48), state, bus)
 }
 
 /// Runs `core` from `pc` on `translator` for 100 cycles.

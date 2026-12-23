@@ -1,4 +1,4 @@
-//! Flags that no later instruction reads (sim-isa-armv8m's `translate::flags`): the code drops them, so a program of
+//! Flags that no later instruction reads (sim-arch-armv8m's `translate::flags`): the code drops them, so a program of
 //! instructions that write some flags or all of them, that read them, and whose code changes the host flags stops at each
 //! of its boundaries, goes on from each, and faults as the run at block cap 1 does, where every instruction is a block and
 //! every flag lives.
@@ -10,14 +10,14 @@
 
 use crate::cases::Clocked;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim_isa_armv8m::Armv8mState;
+use sim_arch_armv8m::Armv8mState;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
 
 use crate::cases::{CODE, CODE_SIZE, EXTRA, RAM};
 use crate::programs::{
-    B_SELF, FILLER, SIZE, UNMAPPED, field, isa, low, set_flags, stops_and_resumes, value,
+    B_SELF, FILLER, SIZE, UNMAPPED, arch, field, low, set_flags, stops_and_resumes, value,
 };
 
 /// The level counts of the columns: the form of the first instruction and of the second, the program's length, an IT
@@ -227,7 +227,7 @@ fn core(case: &Case) -> Clocked<Memories> {
     state.r[..6].copy_from_slice(&case.values);
     state.r[6..8].copy_from_slice(&case.addresses);
     set_flags(&mut state, case.flags);
-    Clocked::new(isa(48), state, memory(&case.code))
+    Clocked::new(arch(48), state, memory(&case.code))
 }
 
 /// The memories: the code's flash, the RAM, and the region beside it.

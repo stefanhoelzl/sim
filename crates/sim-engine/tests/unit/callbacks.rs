@@ -14,11 +14,11 @@ use crate::{End, STKERR, Timed, bkpt, locked_up};
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 
-use crate::isa;
+use crate::arch;
 
 /// The window of the device: its bytes, code among them, and its registers.
 const BASE: u32 = 0x2000_0000;
@@ -120,7 +120,7 @@ fn core(code: &[u16]) -> Timed<OneDevice> {
         *at = halfword.to_le_bytes();
     }
     crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()

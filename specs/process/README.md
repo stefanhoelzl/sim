@@ -86,7 +86,7 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
 ## Commit messages
 Every commit on a milestone branch follows [Conventional Commits](https://www.conventionalcommits.org/):
 - the title is `type(scope): summary`, with a type of `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`,
-  or `chore`, and a scope naming the part it changes (`sim`, `isa`, `cortex-m`, `bench`, `gate`, `process`, ...);
+  or `chore`, and a scope naming the part it changes (`sim`, `arch`, `cortex-m`, `bench`, `gate`, `process`, ...);
   the summary is imperative and lower case, without a final period, at most 72 characters;
 - a blank line, then a body wrapped at 72 that says what changed and why;
 - trailers last: `Refs:` with the milestone's feature (`Refs: cortex-m-core feature 8`),

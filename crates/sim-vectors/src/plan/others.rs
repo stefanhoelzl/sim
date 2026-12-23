@@ -6,7 +6,7 @@
 //! a block, where it raises UNDEFINSTR, and skipped, where it raises nothing [DDI0553 rB.z §C1.3.3 p.463 RPCJZ, §C1.2.6 p.458 RCRWM].
 
 use sim::desc::Isa as _;
-use sim_isa_armv8m::Armv8m;
+use sim_arch_armv8m::Armv8m;
 
 use super::{Column, Monitor, Plan, Row};
 use crate::cases::{Left, Position, condition_passed};

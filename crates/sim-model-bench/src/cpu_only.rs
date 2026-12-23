@@ -12,8 +12,8 @@ use sim::elf::{ElfError, Firmware, Image, parse};
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim::signal::Input;
 use sim::time::{Clock, Freq, Instant};
+use sim_arch_armv8m::Armv8m;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 
 use crate::memory::{Flash, Ram};

@@ -258,7 +258,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 ## Coverage (llvm-cov)
 - [coverage] **A non-incremental build at opt-level 1 copies small functions into each crate that calls them**, and
   llvm-cov scores a function by the first copy it reads across the test binaries, often one with no counts: on the CI
-  runner (non-incremental) `Exception::number` and `PriorityBits::new` of sim-isa-armv8m showed 0 regions with every
+  runner (non-incremental) `Exception::number` and `PriorityBits::new` of sim-arch-armv8m showed 0 regions with every
   test passing, while the merged profile held their counts; incremental builds make no copies. The gate's coverage
   build sets `CARGO_INCREMENTAL=1` wherever it runs. Source: ci milestone, CI run 48570552897, the triage of
   worktree-agent-abd1b587b9893078a. (ci)
@@ -499,7 +499,7 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
   `study/state-fields-bound`, 93e3bc465); the human dropped it, 2026-11-30.
 - [jit] **A lookup table per place for the translator's flag tracker.** Looking each flag's place up in a table, in place
   of matching its enum, raised the compile instructions of the 20 benchmarks 1.2 % on the prototype. Handle the four places as the bytes of one `u32`
-  (crates/sim-isa-armv8m/src/translate/flags/places.rs). Source: specs/planned/lean-compiler/flag-places.md at `983c36404`.
+  (crates/sim-arch-armv8m/src/translate/flags/places.rs). Source: specs/planned/lean-compiler/flag-places.md at `983c36404`.
 
 ## Hot data layout
 - [jit-hot-path] **A third variant next to a `NonZeroU32` payload loses the niche.** In a hot key enum

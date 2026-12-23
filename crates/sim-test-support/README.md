@@ -28,8 +28,8 @@ in a test what it costs in the product; the `memory-stats` crate reads the resid
 main thread, which allocates while a test runs on the thread it spawned, leaves a measure exact. The allocator and the
 watchdog are the crate's `unsafe` code, named exceptions of coding-guidelines.md, "unsafe".
 
-The crate also holds [`test_each!`], which the sweeps of the engine's and the ISA's tests share: a test per value of a
-sweep's domain, or per combination of two domains, named by its values, so that the tests cover the domain by
+The crate also holds [`test_each!`], which the sweeps of the engine's and the architecture's tests share: a test per
+value of a sweep's domain, or per combination of two domains, named by its values, so that the tests cover the domain by
 construction and each runs one combination's share of the sweep's time.
 
 And it holds [`test_routes!`], a test of a chip's description that each access around its windows' ends and around the

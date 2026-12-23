@@ -19,13 +19,13 @@ use crate::End;
 use sim::memory::{Bus, Chip, Transfer, Width};
 use sim::time::{CycleAt, Cycles1};
 use sim::{AccessKind, Fault, FaultKind};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits};
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, PriorityBits};
 use sim_test_support::allocations;
 
 use crate::{
-    ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, TAKEN, chip_of, isa, run, timed_on,
+    ADDS_LOOP, B_SELF, CALL_LOOP, CODE, Field, Memories, RAM, TAKEN, arch, chip_of, run, timed_on,
 };
 
 /// The flash of the stop tests' chip: room for their longest program.
@@ -148,7 +148,7 @@ fn ran_with<C: Chip>(translator: &Translator<Armv8m, C>, start: &Ran<C>) -> Ran<
         ran.write(transfer, u32::from(byte))
             .expect("the byte of a window writes back");
     }
-    ran.set_isa(start.isa().clone());
+    ran.set_arch(start.arch().clone());
     (*ran.state_mut(), ran.clock, ran.now) = (*start.state(), start.clock, start.now);
     ran
 }
@@ -217,7 +217,7 @@ fn on_reference<C: Chip>(
     last: u64,
 ) -> Vec<Outcome<C>> {
     let mut start = start.clone();
-    start.set_isa(isa(1));
+    start.set_arch(arch(1));
     (start.now().get()..=last)
         .map(|deadline| run_from(reference, &start, deadline))
         .collect()
@@ -229,7 +229,7 @@ fn check_from(start: &Timed<Small>, last: u64, firsts: &[u64]) {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut reference = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let mut on_cap_1 = start.clone();
-    on_cap_1.set_isa(isa(1));
+    on_cap_1.set_arch(arch(1));
     let now = start.now().get();
     // Each translator's runs in the order of `at_cap_1`'s and `run_from`'s, each on the core it ran last, compared
     // before its next run: no clone per run.
@@ -877,7 +877,7 @@ fn check_altered(
     let (_, mut stopped) = run_from(translator, start, first);
     // The runs of `on_reference`, in their order, each on the reference's core it ran last; only the last one cloned.
     let mut on_cap_1 = start.clone();
-    on_cap_1.set_isa(isa(1));
+    on_cap_1.set_arch(arch(1));
     for deadline in on_cap_1.now().get()..first {
         let (_, core) = run_taken(reference, &on_cap_1, deadline);
         keep(reference, core);
@@ -1058,8 +1058,8 @@ fn a_resume_with_a_deadline_at_the_last_cycle_runs_the_rest_of_the_block() {
     }
 }
 
-/// A core of another block cap breaks the rule of one ISA value for a translator, which nothing checks: a span's block is
-/// cut short there, and its exit isn't chained, since the arena doesn't keep it.
+/// A core of another block cap breaks the rule of one value of the architecture for a translator, which nothing checks:
+/// a span's block is cut short there, and its exit isn't chained, since the arena doesn't keep it.
 #[test]
 fn a_span_s_block_that_ends_early_writes_over_no_code() {
     // ADDS r0, #1; ADDS r1, #1; ADDS r2, #1; CMP r0, #5; B to the next; ADDS r3, #1; B .
@@ -1071,7 +1071,7 @@ fn a_span_s_block_that_ends_early_writes_over_no_code() {
         for deadline in [100, 3, 2, 130, 3, 400] {
             for cap in [48, 1] {
                 let mut other = start.clone();
-                other.set_isa(isa(cap));
+                other.set_arch(arch(cap));
                 let ours = run_from(&mut translator, &other, deadline);
                 let theirs = &expected[usize::try_from(deadline).expect("a deadline fits a usize")];
                 assert_eq!(difference(&ours, theirs), None, "cap {cap}");
@@ -1099,7 +1099,7 @@ fn a_resume_where_the_block_s_cycles_are_saturated_compiles() {
         })
         .expect("each class costs at least a cycle")
     };
-    start.set_isa(Armv8m::new(config, cost).expect("the Armv8m configuration is valid"));
+    start.set_arch(Armv8m::new(config, cost).expect("the Armv8m configuration is valid"));
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     let most = (1 << 23) - 1;
     let (end, stopped) = run_from(&mut translator, &start, most);
@@ -1127,7 +1127,7 @@ fn a_resume_compiles_nothing() {
     // One chip for both passes: a clone takes a fresh code key, which flushes the cache.
     let mut core = start.clone();
     for pass in 0..2 {
-        core.set_isa(start.isa().clone());
+        core.set_arch(start.arch().clone());
         (*core.state_mut(), core.clock, core.now) = (*start.state(), start.clock, start.now);
         for deadline in 1..=9 {
             // The boundaries after the second ADDS on are stale: the first stop there runs the span's instructions as a
@@ -1200,7 +1200,7 @@ fn a_run_interrupted_at_each_boundary_comes_back_to_it() {
     let mut translator = with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds");
     for at in 1..=9 {
         let (mut ours, mut theirs) = (start.clone(), start.clone());
-        theirs.set_isa(isa(1));
+        theirs.set_arch(arch(1));
         let ends = interrupted(&mut ours, &mut translator, at);
         let expected = interrupted(
             &mut theirs,

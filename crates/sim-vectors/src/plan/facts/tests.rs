@@ -50,7 +50,7 @@ fn the_monitor_is_each_exclusives() {
 #[test]
 fn a_check_without_a_store_of_one_value_has_no_monitor() {
     use sim::Align;
-    use sim_isa_armv8m::facts::{Access, Base, Facts, Monitor as Does, Offset, Size, Transfer};
+    use sim_arch_armv8m::facts::{Access, Base, Facts, Monitor as Does, Offset, Size, Transfer};
     let check = |transfer: Option<Transfer>| {
         let access = transfer.map(|transfer| Access {
             transfer,

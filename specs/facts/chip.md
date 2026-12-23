@@ -1,8 +1,8 @@
 # Fact base: the chip as it works (step 1 of 5)
 
 Hardware facts only, no design. Target STM32U585 (Cortex-M33); scope tags say how far each fact reaches:
-- **G**: general to MCU-class SoCs (any core ISA). The tag is a judgment from the recurring pattern across the eight
-  specs and the bus facts, not a vendor statement.
+- **G**: general to MCU-class SoCs (any core's architecture). The tag is a judgment from the recurring pattern across
+  the eight specs and the bus facts, not a vendor statement.
 - **A**: Arm (Armv8-M / Cortex-M33 / AMBA AHB-APB). **ST**: STM32U585 or ST-specific.
 - **MD**: a model decision recorded in the repo where the documents are silent (not hardware truth).
 - **UNCLEAR**: sources disagree or are silent.

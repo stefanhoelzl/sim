@@ -26,7 +26,7 @@ pub struct Progress<S> {
     pub core: CoreState<S>,
 }
 
-/// The core's state after a run, `S` the ISA's stop reasons ([`Translate::Stop`](crate::Translate::Stop)).
+/// The core's state after a run, `S` the architecture's stop reasons ([`Translate::Stop`](crate::Translate::Stop)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CoreState<S> {
     /// It runs on: the run spent its budget, also where the core sleeps, or an access ended it early

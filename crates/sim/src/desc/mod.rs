@@ -1,9 +1,10 @@
 //! Instruction descriptions: what an ISA author writes against (specs/architecture/translator.md, "Descriptions and
 //! decoding").
 //!
-//! An ISA describes each instruction once: a struct of its decoded arguments with an `#[instruction(isa = I)]` impl
-//! of its `#[encoding(pattern)]` decode functions in plain Rust and its translation, `emit`, `effects`, and `cost`, with
-//! `facts` where it states what a word does that its fields don't say ([`Isa::Facts`]; by default the empty facts).
+//! An architecture describes each instruction of its ISA once: a struct of its decoded arguments with an
+//! `#[instruction(isa = I)]` impl of its `#[encoding(pattern)]` decode functions in plain Rust and its translation,
+//! `emit`, `effects`, and `cost`, with `facts` where it states what a word does that its fields don't say
+//! ([`Isa::Facts`]; by default the empty facts).
 //! A pattern's field `name: Type[width]` has a type the ISA defines, a [`Field`] of the ISA whose kind is one of
 //! [`Isa::FieldKind`]; a later `name[width]` joins more bits to it, in pattern order, and the decode function takes
 //! one value of `Type`. The decode tables are computed at compile time from the ISA's [`Isa::INSTRUCTIONS`]; a lookup

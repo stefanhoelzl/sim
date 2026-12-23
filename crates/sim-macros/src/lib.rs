@@ -8,7 +8,7 @@
 //!   a later `name[width]` joining more bits to the field; `name: Type[width] != 0b...` a SEE, the field's value whose
 //!   words are another encoding's, which the decode tables give the next pattern that matches them.
 //! - `x86!(x; ...)`: x86-64 assembly into a block, a thin wrapper over `dynasm!`; an instruction that writes the host
-//!   flags only inside a scope of the ISA that may write them (translator.md, "The host flags").
+//!   flags only inside a scope of the architecture that may write them (translator.md, "The host flags").
 
 #![forbid(unsafe_code)]
 
@@ -41,7 +41,7 @@ pub fn encoding(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// x86-64 assembly written into a block: `x86!(x; mov eax, Rd(r))`, `dynasm!`'s syntax; a flag-writing instruction
-/// only in a scope of the ISA that may write the host flags.
+/// only in a scope of the architecture that may write the host flags.
 #[proc_macro]
 pub fn x86(input: TokenStream) -> TokenStream {
     emit(x86::expand(&input.into()))

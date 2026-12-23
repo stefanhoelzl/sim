@@ -10,11 +10,11 @@ use crate::{End, Timed, bkpt};
 use sim::CoreState;
 use sim::FaultKind;
 use sim::memory::{Bus, Chip, Shape, Target};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::isa;
+use crate::arch;
 
 /// The flash of the code.
 const CODE: u32 = 0x0800_0000;
@@ -79,7 +79,7 @@ fn core() -> Timed<Lying> {
         code[2 * at..2 * at + 2].copy_from_slice(&halfword.to_le_bytes());
     }
     crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()

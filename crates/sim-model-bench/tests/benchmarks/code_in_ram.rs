@@ -7,9 +7,9 @@
 use sim::time::Instant;
 use std::io;
 
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::machine_on;
 use sim_model_cortex_m::CortexM;

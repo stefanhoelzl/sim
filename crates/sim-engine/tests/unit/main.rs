@@ -11,7 +11,7 @@
 /// The [`Field`] of the state's field `$field`, as `access!(r[0])` or `access!(z)`.
 macro_rules! access {
     ($($field:tt)+) => {{
-        fn field(state: &mut sim_isa_armv8m::Armv8mState) -> &mut u32 {
+        fn field(state: &mut sim_arch_armv8m::Armv8mState) -> &mut u32 {
             &mut state.$($field)+
         }
         field as $crate::Field
@@ -54,15 +54,15 @@ use sim::memory::{Bus, BusFault, Chip, Shape, Target, Transfer};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{Budget, CoreState, Progress};
+use sim_arch_armv8m::{
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
+    Resolution, Resolutions, StatusRegister, Stop, Unpredictable,
+};
 use sim_engine::__private::{
     Stats, blocks, cache_range, code_range, code_stack, flush, require_bmi2, stats, with_arena,
 };
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
-    Resolution, Resolutions, StatusRegister, Stop, Unpredictable,
-};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_test_support::allocations;
@@ -95,17 +95,17 @@ fn cost(class: CostClass) -> Cycles1 {
     Cycles1::new(cycles).expect("each class costs at least a cycle")
 }
 
-/// The ISA with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved as the
-/// Cortex-M33 does.
-fn isa(cap: usize) -> Armv8m {
-    isa_resolving(cap, m33)
+/// The architecture with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved as
+/// the Cortex-M33 does.
+fn arch(cap: usize) -> Armv8m {
+    arch_resolving(cap, m33)
 }
 
-/// The ISA with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved by
+/// The architecture with the test's costs, blocks of at most `cap` instructions, the UNPREDICTABLE cases resolved by
 /// `resolutions`.
-fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
+fn arch_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
     let priority_bits = PriorityBits::Four;
-    let isa = Armv8m::new(
+    let arch = Armv8m::new(
         Armv8mConfig {
             priority_bits,
             dsp: true,
@@ -114,8 +114,8 @@ fn isa_resolving(cap: usize, resolutions: Resolutions) -> Armv8m {
     )
     .expect("the Armv8m configuration is valid")
     .with_unpredictable(resolutions);
-    sim_isa_armv8m::__private::with_block_cap(
-        isa,
+    sim_arch_armv8m::__private::with_block_cap(
+        arch,
         NonZeroUsize::new(cap).expect("a block cap of at least 1"),
     )
     .expect("the block cap is valid")
@@ -306,15 +306,15 @@ fn core_on<C: Chip>(mut bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<
     if let Some(table) = table {
         install_vectors(&mut bus, table);
     }
-    let mut isa = isa(48);
-    let state = isa.state_mut();
+    let mut arch = arch(48);
+    let state = arch.state_mut();
     (state.t, state.sp, state.halting_debug) = (1, RAM + ram / 2, 1);
     state.vtor = table.unwrap_or(0);
     for &(slot, value) in regs {
         *slot(state) = value;
     }
     state.pc = CODE;
-    Core::new(isa, bus)
+    Core::new(arch, bus)
 }
 
 /// The vector table of a flash at [`CODE`] of `len` bytes: 0x100 bytes below its end, which leaves its last 0x80 bytes
@@ -386,12 +386,12 @@ impl<C: Chip> Timed<C> {
 
     /// The core's state, through the `testing` seam.
     const fn state(&self) -> &Armv8mState {
-        self.core.isa().state()
+        self.core.arch().state()
     }
 
     /// The core's state, to set it, through the `testing` seam.
     fn state_mut(&mut self) -> &mut Armv8mState {
-        self.core.isa_mut().state_mut()
+        self.core.arch_mut().state_mut()
     }
 
     /// Moves the core to `pc`, running, with no exception raised, as a debugger does: a run that ended at a `BKPT`
@@ -448,10 +448,10 @@ impl<C: Chip> Timed<C> {
         self.took(Armv8m::exception_for(fault), pc)
     }
 
-    /// Puts `isa` in the place of the core's ISA value, with the core's state.
-    fn set_isa(&mut self, mut isa: Armv8m) {
-        *isa.state_mut() = *self.state();
-        *self.core.isa_mut() = isa;
+    /// Puts `arch` in the place of the architecture's value in the core, with the core's state.
+    fn set_arch(&mut self, mut arch: Armv8m) {
+        *arch.state_mut() = *self.state();
+        *self.core.arch_mut() = arch;
     }
 
     /// The instant of the cycles the core ran; past the instants' range, the last instant.
@@ -512,11 +512,11 @@ fn timed(code: &[u16], regs: &[(Field, u32)]) -> Timed<Memories> {
     Timed::new(core(code, regs))
 }
 
-/// The core of `isa` with the state `state` on `bus`, halting debug enabled, with its cycles.
-fn timed_of<C: Chip>(mut isa: Armv8m, mut state: Armv8mState, bus: Bus<C>) -> Timed<C> {
+/// The core of `arch` with the state `state` on `bus`, halting debug enabled, with its cycles.
+fn timed_of<C: Chip>(mut arch: Armv8m, mut state: Armv8mState, bus: Bus<C>) -> Timed<C> {
     state.halting_debug = 1;
-    *isa.state_mut() = state;
-    Timed::new(Core::new(isa, bus))
+    *arch.state_mut() = state;
+    Timed::new(Core::new(arch, bus))
 }
 
 /// [`core_on`] with its cycles.
@@ -789,7 +789,7 @@ fn an_unpredictable_encoding_a_core_executes_raises_undefined() {
     // No instance to execute: UNDEFINSTR after the condition test, at the ADD.
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&UNPREDICTABLE_ADD, &[]);
-    core.set_isa(isa_resolving(48, execute));
+    core.set_arch(arch_resolving(48, execute));
     assert_eq!(
         run(&mut translator, &mut core, 1000),
         core.took(Exception::UndefInstr, CODE + 2)
@@ -802,7 +802,7 @@ fn an_unpredictable_encoding_a_core_skips_is_a_nop() {
     // which the deadline falls.
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&UNPREDICTABLE_ADD, &[]);
-    core.set_isa(isa_resolving(48, nop));
+    core.set_arch(arch_resolving(48, nop));
     let sp = core.state().sp;
     assert_eq!(run(&mut translator, &mut core, 43), CoreState::Running);
     assert_eq!(core.state().exception, u32::from(Exception::None));
@@ -847,14 +847,14 @@ fn an_instruction_misplaced_in_an_it_block_raises_whatever_the_condition_where_a
     let program = [0xBF04, 0x2001, 0x2102, B_SELF];
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&program, &[(access!(z), 0)]);
-    core.set_isa(isa_resolving(48, undefined_first));
+    core.set_arch(arch_resolving(48, undefined_first));
     assert_eq!(run(&mut translator, &mut core, 33), CoreState::Running);
     assert_eq!((core.state().pc, core.state().r[0]), (CODE + 6, 0));
     // IT EQ (§C2.4.66) misplaced in the IT block of ITT EQ raises at once, though its condition fails.
     let program = [0xBF04, 0xBF08, 0x2001, B_SELF];
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = self::timed(&program, &[(access!(z), 0)]);
-    core.set_isa(isa_resolving(48, undefined_first));
+    core.set_arch(arch_resolving(48, undefined_first));
     assert_eq!(
         run(&mut translator, &mut core, 1000),
         core.took(Exception::UndefInstr, CODE + 2)
@@ -870,7 +870,7 @@ fn unaligned_pc_load(resolutions: Resolutions) -> Timed<Memories> {
     let program = [0xF8D0, 0xF000, B_SELF, B_SELF, 0x2107, B_SELF];
     let mut core = timed(&program, &[(access!(r[0]), RAM + 2)]);
     *core.bus_mut() = memory(&program, RAM_SIZE, &[(RAM + 2, CODE + 9)]);
-    core.set_isa(isa_resolving(48, resolutions));
+    core.set_arch(arch_resolving(48, resolutions));
     core
 }
 
@@ -939,7 +939,7 @@ fn a_cap_cut_inside_an_it_block_carries_itstate_into_the_next_block() {
     // ITT EQ (§C2.4.66: firstcond 0000, mask 0100); MOVEQ r0, #1; MOVEQ r1, #2; B .
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = timed(&[0xBF04, 0x2001, 0x2102, B_SELF], &[(access!(z), 1)]);
-    core.set_isa(isa(2));
+    core.set_arch(arch(2));
     assert_eq!(run(&mut translator, &mut core, 31), CoreState::Running);
     // IT 30 and the first MOV 1; ITSTATE 0x04 advanced once (§E2.1.268): 0x08, the last instruction's.
     assert_eq!(core.now(), CycleAt::new(31));

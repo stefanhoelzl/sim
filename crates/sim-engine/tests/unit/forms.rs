@@ -14,12 +14,12 @@ use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::Instant;
 use sim::{AccessKind, Fault, FaultKind};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{B_SELF, CODE, RAM, isa, run};
+use crate::{B_SELF, CODE, RAM, arch, run};
 
 /// A form of an access, by an instruction that makes one: its halfwords, the second 0 for a 16-bit one, with r1 the
 /// register it loads or stores and r2 its base.
@@ -277,7 +277,7 @@ fn core<C: sim::memory::Chip>(bus: Bus<C>, pc: u32, value: u32, addr: u32) -> Ti
         ..Armv8mState::default()
     };
     (state.r[1], state.r[2]) = (value, addr);
-    crate::timed_of(isa(48), state, bus)
+    crate::timed_of(arch(48), state, bus)
 }
 
 /// The halfwords of `form`'s instruction.
