@@ -57,9 +57,11 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   answer reads and writes only the words that the code keeps in the state across an access. For Armv8-M these are
   IPSR, CONTROL, the masks, and the exception state.
 - **`None` is today's bus fault.** `refused` goes on: PRECISERR with BFAR at the address (`Translate::fault`,
-  `crates/sim-arch-armv8m/src/translate/mod.rs:789`). The answer refuses a register that isn't built, an access in
-  Thread mode with CONTROL.nPRIV 1 [DDI0553 rB.z §B8.2 p.267], by IPSR and CONTROL, as `MRS` and `MSR` test it
-  (`descriptions/system.rs:44`), and a width that a register doesn't take.
+  `crates/sim-arch-armv8m/src/translate/mod.rs:789`). The answer refuses a register that isn't built, and an access
+  in Thread mode with CONTROL.nPRIV 1 [DDI0553 rB.z §B8.2 p.267], by IPSR and CONTROL, as `MRS` and `MSR` test it
+  (`descriptions/system.rs:44`). The board answers it so, with BFAR at the address and the register unchanged
+  ([the spike](spikes/board-programs.md#the-options-and-the-accesses)). No width is refused: a byte or a halfword
+  acts on its lanes of the word.
 - **An unaligned access never arrives:** the System Control Space is Device memory, where the core's alignment
   refuses it or stops before the transfer (`memory_map.rs:17`, `:47`). `Translate::OWN`'s text states the rule.
 - **A write that changes what is due.** `write_own` answers `Some(true)` where an exception is due after the write,
@@ -91,9 +93,15 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   state gains one word for those bits, which `Armv8m::reset` writes from the value's `basepri_mask`
   (`crates/sim-arch-armv8m/src/lib.rs:150`, `reset.rs:35`): the count of priority bits is the core's configuration,
   and the answer has the state alone.
-- **What the manual leaves open, the cases decide:** a byte or halfword access of ICSR, UNPREDICTABLE; SET and CLR
-  written together, RETTOBASE in Thread mode, and ISRPREEMPT, each UNKNOWN; whether a mask hides VECTPENDING; the
-  bits of the SHPRs that exist. A case that the manual's text contradicts is a question for the lead, with the case.
+- **What the manual leaves open, the board decides**
+  ([the spike](spikes/board-programs.md#the-options-and-the-accesses)), by the concept's rule. A byte or halfword
+  access of ICSR, UNPREDICTABLE, acts on its lanes: a store of 0x14 to its top byte pends PendSV and SysTick's
+  exception. A SET and its CLR bit written together, UNKNOWN, toggle the pending state. RETTOBASE reads 0 in Thread
+  mode, and ISRPREEMPT 0 in a program's read. VECTPENDING names the exception that is pending and enabled, under
+  PRIMASK and under a handler of higher priority too. The SHPRs hold the bits 0x00F0_F0F0, 0xF000_0000, and
+  0xF0F0_00F0: four bits per field, DebugMonitor's among them. Feature 2's cases fix each, and what the spike didn't
+  run: VECTPENDING under BASEPRI and FAULTMASK, and a T form. A case that the manual's text contradicts is a
+  question for the lead, with the case.
 - **A frame's store** at one of these addresses is refused, STKERR: one of the two outcomes that the manual allows
   [§B8.2 p.267]. The answer tells it by the word `exception`, as `Translate::fault` does (`translate/mod.rs:791`). A
   frame's access has no copy ([limits](../../architecture/agenda.md#limits)), so it can't ask.
@@ -160,7 +168,9 @@ Each drafted for the human's agreement:
   Armv8-M reaches ICSR or an SHPR and a target.
 - **Cold code on a chip without models,** such as the machine of the architecture's tests, grows by each access's
   end path; the author reports the arena's bytes of the ISA tests before and after.
-- **The cases can change the code:** what the board shows for the UNPREDICTABLE and UNKNOWN points isn't known yet.
+- **The cases can change the code:** the spike showed the board's answer at each open point ([How](#how)) but two,
+  VECTPENDING under BASEPRI and FAULTMASK, and a T form; feature 2's cases can still differ from a program of the
+  spike.
 
 ## Mechanisms added, each with what it replaces
 - `Translate::OWN`, `read_own`, and `write_own`, and the turn in `refused`: replace the bus fault at these addresses.
