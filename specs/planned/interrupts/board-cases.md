@@ -89,13 +89,14 @@ and a register's other name among them.
 | the log | R10 points into the data window, and a mark is one store with its increment, so that a mark that a handler preempts stays whole; no line names R10 or R11, which no entry stacks, but a macro's |
 | the stacks | both stack pointers stay in the stack window, which no outcome holds: a program moves one by the shared macro alone |
 | the barriers | each by its macro: a DSB and an ISB behind a store to the System Control Space; a read back, a DSB, and an ISB behind a store to the line; an ISB behind `CPSIE`, an `MSR` to a mask, and an `MSR` to CONTROL [RSNGJ §B3.4 p.73]. Without them the M33 runs one to four instructions before it takes an exception ([spike](spikes/board-programs.md#what-a-program-must-wait-for)), where sim takes it at the first boundary |
-| the registers | a program and its handlers reach the registers of the register table alone, by their names, and TIM6's `DIER`: the test holds the shared file's names against the table and refuses a number from 0xE000_0000 on. No fence keeps a program from the PPB ([spike](spikes/board-programs.md#a-program-under-the-runner)), so the table is the fence; and a register that isn't built is a bus fault in sim, so no handler reads the fault status, which the collect gives |
+| the registers | a program and its handlers reach memory by a macro alone, and through it the registers of the register table, by their names, and TIM6's `DIER`: the test holds the shared file's names against the table and refuses a load or a store of the program's own and a number from 0xE000_0000 on. No fence keeps a program from the PPB ([spike](spikes/board-programs.md#a-program-under-the-runner)), so the table is the fence; and a register that isn't built is a bus fault in sim, so no handler reads the fault status, which the collect gives |
 | the handlers | a handler starts with the macro of a handler's head, which gives it the Thumb bit and one of the table's names: a vector with bit 0 clear is a fault, and a name that the table doesn't know would go to the default in silence |
 | no cycles | no program logs a count that runs: SYST_CVR only once the timer stands. A wait polls a flag or a count in memory, and leaves its registers at fixed values. No program logs the stacked return address of an asynchronous exception. A program that starts the timer ends by the macro that stops it, with CLKSOURCE kept, and clears COUNTFLAG and the pending bit; the reads check the rest |
 | the event register | a program with a `WFE` starts with `SEV` and `WFE`: no debugger's write reaches that register |
 
-A claim is what the plan says that a case shows: its end; of a program with faults, their count and CFSR's value;
-and, of a designed program and of a row of a family, the marks of its log in their order.
+A claim is what the plan says that a case shows: its end; every word of its log, in their order; and CFSR 0, or
+of a program with faults their count and CFSR's value. A program's `needs` holds `scb` wherever its text names ICSR,
+by itself or by the macro that stops the timer.
 
 ### The mode of the host tool
 A module of `vectors-oracle` beside the runner's batches, on the debugger's raw accesses
@@ -106,8 +107,8 @@ even `FLASH_ACR` is written ([spike](spikes/board-programs.md#recommendation)).
 |---|---|
 | the images | before the oracle starts, a script of `tools/vectors/` that the container runs assembles every input and the self-test's four programs, whatever `--group` says, by the pinned `arm-none-eabi-as`, `-ld`, and `-objcopy`, each under a timeout, into an empty directory under `target/`; it stops at the first failure with the file's name. The oracle takes an image for each input, and no other |
 | the session | the guard, which refuses TZEN 1 and an RDP level other than 0 before any write (`debug.rs:159`); from its success on, every end releases the board. A halt at reset, before the flash image runs (`:123`); the three windows zeroed; TIM6's clock enabled; the MPU's fences: the code window read-only, the data and stack windows, TIM6's page, no background region, HFNMIENA 1; DEMCR's VC_CORERESET 1, so that a core that a program's bug resets halts at once and the flash image never runs |
-| the scrub | TIM6 first, reset through the RCC, then `EGR.UG`: a line still high would pend its interrupt again [RGYCN]. AIRCR.VECTCLRACTIVE [§D1.2.3 p.1462]; the built registers at the start state's values; SHCSR whole, since a fault at an entry leaves its exception pended there [RNMTT §B3.24 p.124]; the fault status registers and DFSR cleared; the code window behind the new image, the bytes of the data window that the last case changed, and the stack window zeroed |
-| the load | the image; VTOR; the start state, SYST_CSR first, then the core's registers through DCRSR |
+| the scrub | TIM6 first, reset through the RCC, then `EGR.UG`: a line still high would pend its interrupt again [RGYCN]. AIRCR.VECTCLRACTIVE [§D1.2.3 p.1462]; the built registers at their reset values, SYST_CSR 0, so that nothing counts or pends before the load; SHCSR whole, since a fault at an entry leaves its exception pended there [RNMTT §B3.24 p.124]; the fault status registers and DFSR cleared; the bytes of the data window that the last case changed, and the stack window zeroed |
+| the load | the image, with zeros behind it as far as the last image reached; VTOR; the start state, SYST_CSR's start value first, then the core's registers through DCRSR |
 | the run | DHCSR with C_HALT 1 and C_MASKINTS 0, then with C_HALT 0: one write may not change both [§D1.2.39 p.1536] |
 | the end | S_HALT with DFSR's BKPT, S_LOCKUP, or at the limit S_SLEEP with no instruction retired between two polls; then a halt that keeps C_MASKINTS 0, unlike the runner's (`debug.rs:110-120`): with it set, VECTPENDING hides what pends [§D1.2.126 p.1679] |
 | the collect | the registers, the system registers, and the data window; MPU_CTRL with each region's RBAR and RLAR; and S_RESET_ST, which a read clears [§D1.2.39 p.1532], gathered over every read of DHCSR since the run began |
@@ -184,16 +185,16 @@ breaks a rule: no program reads NVIC_IABRn, the timer's `EGR` or `SR`, or the fa
 | `pend` | PendSV and SysTick's exception, pended by ICSR, are taken before the next mark; the handler logs ICSR, its `EXC_RETURN`, and its frame's words but the return address, from the main and from the process stack; a clear bit takes a pending one back | RKLWH [§B3.18 p.104] | scb |
 | `preempt` | a handler pends an interrupt of higher priority, which preempts it: RETTOBASE 0 in it and `EXC_RETURN` to Handler mode; one of equal priority waits; PendSV of lower priority follows the return as a tail chain | RRKCQ [§B3.13 p.93], RFKXX [§B3.26 p.127] | scb, nvic |
 | `order` | four exceptions pended under PRIMASK, an interrupt of the NVIC's last word among them, run by priority, then by number, on one frame | RCQRV [§B3.13 p.95] | scb, nvic |
-| `enable` | an interrupt pended while disabled waits and is taken once enabled; the clear registers take both back | RCCVJ, RXNQW, IBLWR [§B12.2 p.294] | nvic |
-| `line` | the line's rule clause by clause on TIM6, as the spike's table has it, the active state shown by the pending bit | RGYCN, IWTFS [§B12.2 p.294] | nvic, line |
-| `wfi`, `wfe`, `event` | `WFI` sleeps to SysTick's exception and stays awake for a pending one that PRIMASK masks; `SEV`'s event keeps `WFE` awake, and that masked exception doesn't wake it; an entry and a return set the event register; two cases end asleep | RHRMJ, RHDXV, RNNDK, RBPBR [§B2.1 p.63-64] | sleep, systick |
-| `wraps`, `reload0`, `cvr-write` | ten of SysTick's exceptions and ten COUNTFLAGs counted; the flag's two clears; a reload of 0, the count read once it stands; a write of SYST_CVR while the count runs pends nothing | RTLGK, RTTFT, IVHDT, IVDJQ [§B11.1 p.290-291] | systick |
+| `enable` | an interrupt pended while disabled waits and is taken once enabled; the clear registers take both back | RCCVJ, RXNQW, IBLWR [§B12.2 p.294] | scb, nvic |
+| `line` | the line's rule clause by clause on TIM6, as the spike's table has it, the active state shown by the pending bit | RGYCN, IWTFS [§B12.2 p.294] | scb, nvic, line |
+| `wfi`, `wfe`, `event` | `WFI` sleeps to SysTick's exception and stays awake for a pending one that PRIMASK masks; `SEV`'s event keeps `WFE` awake, and that masked exception doesn't wake it; an entry and a return set the event register; two cases end asleep | RHRMJ, RHDXV, RNNDK, RBPBR [§B2.1 p.63-64] | scb, sleep, systick |
+| `wraps`, `reload0`, `cvr-write` | ten of SysTick's exceptions and ten COUNTFLAGs counted; the flag's two clears; a reload of 0, the count read once it stands; a write of SYST_CVR while the count runs pends nothing | RTLGK, RTTFT, IVHDT, IVDJQ [§B11.1 p.290-291] | scb, systick |
 | `faultmask` | a return from an exception clears FAULTMASK | RSKBJ [§B3.32 p.145] | scb |
 | `frame` | an `SVC`'s frame on a process stack inside the System Control Space, below; no claim | RRJHJ [§B8.2 p.267] | nvic |
 
-`frame` records what the M33 does where the manual gives two ways, a BusFault or the access done. It is the one
-program whose stack leaves the stack window. Privileged Thread mode sets the four flags and registers with a
-nonzero high nibble in each byte, moves the process stack to the address of NVIC_IPR16, by its name, and makes an
+`frame` records what the M33 does where the manual gives two ways, a BusFault or the access done. It and
+`unframe` are the two programs whose stack leaves the stack window, as their entries of the plan say. Privileged Thread mode sets the four flags, Q too, and registers with
+a nonzero high nibble in each byte, moves the process stack to the address of NVIC_IPR16, by its name, and makes an
 `SVC`: the frame's eight words, R0 to R3, R12, LR, the return address, and the xPSR, land on NVIC_IPR8 to
 NVIC_IPR15, the priorities of the interrupts 32 to 63, of which none is enabled or pending. A store there is
 harmless and shows in its register, four bits of each byte. The handler runs on the main stack, marks, and ends at
