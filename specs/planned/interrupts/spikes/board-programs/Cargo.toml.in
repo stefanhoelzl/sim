@@ -1,0 +1,15 @@
+# Study code, run by hand (README.md). run.sh copies it as Cargo.toml to target/scratch/board-programs/host and builds it
+# there: a Cargo.toml in the tree is a workspace of the gate.
+[workspace]
+
+[package]
+name = "board-programs"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+probe-rs = { version = "=0.32.0", default-features = false, features = ["builtin-targets", "builtin-formats"] }
+sim-vectors-format = { path = "../../../../crates/sim-vectors-format", default-features = false }
+vectors-protocol = { path = "../../../../hardware/fw/protocol/vectors-protocol" }
