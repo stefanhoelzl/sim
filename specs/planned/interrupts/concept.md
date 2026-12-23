@@ -104,9 +104,9 @@ The code is split as the real world is (the human, 2026-12-23):
   run goes on from there while its budget holds, the engine asking `Translate::execution`; it ends only where the
   write moved SysTick's wrap, which bounds the budget. Why: a run of its own per exception costs more
   ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A separate progress call per exception sequence").
-  Feature 3's note says how the engine tells the two apart, and how a chip whose accesses end no run today
+  Feature 3b's note says how the engine tells the two apart, and how a chip whose accesses end no run today
   (`Bus::ENDS_RUNS`, `crates/sim/src/memory.rs:2301`) gets that path.
-- **At no cost to an access elsewhere.** Where the access path turns to the architecture is feature 3's note's,
+- **At no cost to an access elsewhere.** Where the access path turns to the architecture is feature 3b's note's,
   measured. The candidate is the path of an address that no window holds (`Gap`,
   `crates/sim-engine/src/native.rs:845`; `refused`, `:1263`), which no access to a target takes, so that the page
   table and every leaf stay as they are ([route](../../architecture/route.md#the-helpers)); there the helper holds the
@@ -196,7 +196,7 @@ The code is split as the real world is (the human, 2026-12-23):
   (`crates/sim-arch-armv8m/src/translate/mod.rs:889`). So `Translate::execution` may change the state, which it only
   reads today. The engine learns nothing of interrupts.
 - **One place asks.** The exit of a changed state tests the pending word and calls the rare path itself today, before
-  it leaves for the engine (`DUE`, `translate/emitter.rs:779-782`). Feature 3 removes both, the test with the call it
+  it leaves for the engine (`DUE`, `translate/emitter.rs:779-782`). Feature 3a removes both, the test with the call it
   guards: the engine asks `Translate::execution` after that exit, with the pc at the next instruction, and the answer
   tests the word.
 - **A decision is made again at each ask.** A run can end between a decision and its block: after an exit of a changed
@@ -215,11 +215,11 @@ The code is split as the real world is (the human, 2026-12-23):
   interrupt of higher priority: it is entered with the cause's return address, and the cause's exception stays
   pending. The block's common case, an `SVC` with no exception active and no mask
   (`translate/exception.rs:131-140`), enters SVCall without that decision, so it gains the test of the pending word:
-  one host instruction per `SVC`, an estimate that feature 3 measures.
+  one host instruction per `SVC`, an estimate that feature 3a measures.
 - **After a derived exception.** A fault of an entry's frame leaves the block, and the run may end there. The block
   then compares the derived exception with the original alone, as the architecture does (`DerivedLateArrival`,
   `exceptions.rs:254`), so an interrupt of higher priority that pended meanwhile is due after the entry. That entry
-  leaves for the engine, which asks before the handler's first instruction; feature 3's note names its exit, since
+  leaves for the engine, which asks before the handler's first instruction; feature 3a's note names its exit, since
   the exit of a changed state takes a fixed pc today (`Raise::State`, `crates/sim/src/exec/block.rs:380`). Every
   other entry and every return leaves without an ask: what they leave pending is of no higher priority than what they
   entered or returned to.
