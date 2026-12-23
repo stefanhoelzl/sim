@@ -9,9 +9,9 @@
 //!   └── exit reason ◄── entry stub ──► block ──► chained blocks ──► exit stub
 //! ```
 //!
-//! A run enters the generated code from Rust and returns at a stop, a fault, an access that ended the run early (the
-//! cold copy of its instruction leaves at the boundary after it, [`sim::ExitReason::Ended`]), or an exit only Rust can
-//! take:
+//! A run enters the generated code from Rust and returns at a stop, a fault, an access that ended the run early or a
+//! store of one of the core's own registers that asks for the engine, after which the run goes on (the cold copy of the
+//! instruction leaves at the boundary after it, [`sim::ExitReason::Ended`]), or an exit only Rust can take:
 //! a direct exit or a raise at its first use, which Rust patches to its target, an indirect exit the table misses, which
 //! Rust fills, or a block whose most expensive exit doesn't fit the budget, which Rust runs on in the block's stepping
 //! version, compiled there and chained to by a patch of the partial exit's NOP: the version leaves at the instruction
@@ -386,6 +386,11 @@ pub struct Translator<I: Translate, C: Chip> {
 impl<I: Translate, C: Chip> Translator<I, C> {
     /// A translator with an empty arena of the default size, 64 MiB.
     ///
+    /// A chip whose description has a window over an address that the core's architecture answers itself
+    /// ([`Translate::OWN`]) doesn't compile with that core: this function fails at compile time with "a window of the
+    /// chip lies over the core's own registers". For `Armv8m` these addresses are the System Control Space,
+    /// `0xE000_E000..0xE000_F000`. A build shows the error; `cargo check` doesn't.
+    ///
     /// # Errors
     /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena, of the translation
     /// cache's tables, or of the code's stack.
@@ -402,6 +407,15 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     /// A translator as [`Translator::with_arena`]'s, its map the chip's where `map` is true, else empty: the fast path
     /// off.
     fn with_chipset(bytes: usize, map: bool) -> io::Result<Self> {
+        // compile-time: no target of the chip lies over an address that the architecture answers itself, so that every
+        // access there ends at no target and turns to the architecture (`native::refused`). It sits where the two types
+        // meet: a chip's description knows no architecture.
+        const {
+            assert!(
+                sim::memory::apart_from::<C>(&I::OWN),
+                "a window of the chip lies over the core's own registers"
+            );
+        }
         // invariant-not-enforced: space-is-the-core (bus.md): the engine gets the helpers of `I` and `C`, and only this
         // translator, whose cores are `Core<I, Bus<C>>`, runs it.
         native::chipset::<I, C>(map)
@@ -872,7 +886,7 @@ impl<I: Translate> Engine<I> {
             ExitReason::Partial => self.stepped(core, out),
             ExitReason::Resume => self.resume(core, out),
             ExitReason::Miss => self.fill(core, out, self.stack.context().pc),
-            reason => self.ended(&mut core.arch, reason),
+            reason => self.ended(core, reason),
         }
     }
 
@@ -880,18 +894,19 @@ impl<I: Translate> Engine<I> {
     /// state as the architecture answers, after it writes the fault; the end of the run, its budget spent, at a
     /// stepping version's boundary; the end of the run where an access ended it, at the boundary after its instruction,
     /// or at the exception's entry where an access that faulted ended it, the core running unless the architecture
-    /// answers that it stopped; `None` for a lookup and for a change of translated code, after which the run goes on,
-    /// to the key check, while there is time.
-    fn ended(&mut self, arch: &mut I, reason: ExitReason) -> Option<End<I>> {
-        match reason {
+    /// answers that it stopped; as the architecture answers at that boundary where no access ended the run, by the
+    /// bus's end flag ([`Bus::take_end`]), since then a store of one of the core's own registers asked
+    /// ([`Translate::write_own`]); `None` for a lookup and for a change of translated code, after which the run goes
+    /// on, to the key check, while there is time.
+    fn ended(&mut self, core: &mut Core<I, dyn BusCode>, reason: ExitReason) -> Option<End<I>> {
+        let arch = &mut core.arch;
+        let ends = match reason {
             ExitReason::Fault => {
                 arch.fault(self.stack.context().fault);
-                if self.stack.context().ended {
-                    return self.settled(arch).or(Some(CoreState::Running));
-                }
+                self.stack.context().ended
             }
-            ExitReason::Ended => return self.settled(arch).or(Some(CoreState::Running)),
-            ExitReason::State => {}
+            ExitReason::Ended => core.bus.take_end(),
+            ExitReason::State => false,
             ExitReason::Step => return Some(CoreState::Running),
             ExitReason::Lookup
             | ExitReason::Unchained
@@ -899,8 +914,9 @@ impl<I: Translate> Engine<I> {
             | ExitReason::Partial
             | ExitReason::Resume
             | ExitReason::CodeChanged => return None,
-        }
+        };
         self.settled(arch)
+            .or_else(|| ends.then_some(CoreState::Running))
     }
 
     /// How the run goes on after the fetch of a block faulted while translating: the architecture writes the fault, and
@@ -934,9 +950,10 @@ impl<I: Translate> Engine<I> {
         })
     }
 
-    /// After an access that ended the run inside a block ([`ExitReason::Resume`]): enters the cold copy of its
-    /// instruction after the same access, compiled at its first use, with the budget the block left with; the copy ends
-    /// the run. Where the copy's fetch faults, the architecture writes the fault, as a block's.
+    /// After an access that ended the run or asked for the engine inside a block ([`ExitReason::Resume`]): enters the
+    /// cold copy of its instruction after the same access, compiled at its first use, with the budget the block left
+    /// with; the copy leaves at the boundary after the instruction ([`Engine::ended`]). Where the copy's fetch faults,
+    /// the architecture writes the fault, as a block's.
     #[cold]
     #[inline(never)]
     fn resume(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
@@ -1041,8 +1058,8 @@ struct At {
     code: usize,
     /// The cycles of the code already taken off its budget.
     charged: u32,
-    /// Whether it is a cold copy entered where its block left after an access that ended the run, the budget as the
-    /// block left it.
+    /// Whether it is a cold copy entered where its block left after an access that ended the run or asked for the
+    /// engine, the budget as the block left it.
     resumed: bool,
 }
 

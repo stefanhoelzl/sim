@@ -60,6 +60,7 @@ fn used() -> Armv8mState {
         hfsr: w,
         bfar: w,
         shpr: [w; 3],
+        priority_mask: w,
         shcsr: w,
         vtor: w,
     };
@@ -90,6 +91,7 @@ fn reset_takes_the_stack_and_the_entry_from_the_vector_table() {
         // VTOR the reset's TBLOFF; no exception active or pending, the fault status registers, the priorities, and
         // the enables 0: lines 31-32, and `ResetRegs` (line 12).
         vtor: CODE,
+        priority_mask: 0xF0F0_F0F0, // the 4 priority bits of the test's configuration
         ..Armv8mState::default()
     };
     assert_eq!(state, zeros);

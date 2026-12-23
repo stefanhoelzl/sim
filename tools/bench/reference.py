@@ -58,7 +58,7 @@ def simulators_of(benchmark):
     (specs/architecture/sigbench.md, "The time base")."""
     if benchmark in build.SIGBENCH:
         return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
-    return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in build.IRQBENCH)]
+    return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in [*build.IRQBENCH, *build.IRQBENCH_PENDSV])]
 
 
 PATH = common.REFERENCE

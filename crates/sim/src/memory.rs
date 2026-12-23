@@ -298,6 +298,9 @@ pub trait Code: sealed::Sealed {
     /// # Errors
     /// As [`Bus::fetch`].
     fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault>;
+
+    /// As [`Bus::take_end`].
+    fn take_end(&mut self) -> bool;
 }
 
 /// The seal of [`Code`]: a trait no other crate can name.
@@ -966,6 +969,34 @@ impl Transfer {
 /// The bits of a value of `width`.
 pub(crate) const fn mask(width: Width) -> u32 {
     u32::MAX >> (32 - 8 * width.bytes())
+}
+
+/// Whether no window of the chip `C` holds an address of `range`: the check of a translator that no target lies over
+/// the core's own registers ([`Translate::OWN`](crate::Translate::OWN)). A crate interface.
+#[doc(hidden)]
+#[must_use]
+pub const fn apart_from<C: Chip>(range: &Range<u32>) -> bool {
+    let mut index = 0;
+    while index < C::TARGETS.len() {
+        let Target { base, shape, .. } = C::TARGETS[index];
+        let (first, past) = (base as u64, base as u64 + shape.size as u64);
+        // The bytes that the window and the range share, from the higher start to the lower end.
+        let from = if first < range.start as u64 {
+            range.start as u64
+        } else {
+            first
+        };
+        let to = if past < range.end as u64 {
+            past
+        } else {
+            range.end as u64
+        };
+        if from < to {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }
 
 /// Every non-empty window of the chip `C`, sorted by base: the list of the tree that routes its shared pages.
@@ -2296,8 +2327,10 @@ pub struct Bus<C: Chip> {
 }
 
 impl<C: Chip> Bus<C> {
-    /// Whether an access may end the core's run early: the chip has a model ([`Chip::MODELS`]) or a connection to a
-    /// consumer with no target, the core. Where not, no leaf, helper, or block tests for it.
+    /// Whether an access of a target may end the core's run early: the chip has a model ([`Chip::MODELS`]) or a
+    /// connection to a consumer with no target, the core. Where not, no leaf and no helper of a target tests for it;
+    /// the blocks' code has the path all the same where the core's architecture answers registers itself
+    /// ([`Translate::OWN`](crate::Translate::OWN)).
     pub const ENDS_RUNS: bool = !C::MODELS.is_empty() || All::<C>::TO_CORE;
 
     /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
@@ -2431,7 +2464,8 @@ impl<C: Chip> Bus<C> {
     }
 
     /// Whether an operation ended the core's run since the last [`Bus::end_run_at`] or call of this, which clears
-    /// it: what a faulted access's helper reads, whose answer carries no [`Change`].
+    /// it: what a faulted access's helper reads, whose answer carries no [`Change`], and what the engine reads where an
+    /// instruction whose access ended the run left.
     pub const fn take_end(&mut self) -> bool {
         core::mem::replace(&mut self.agenda.ended, false)
     }
@@ -2803,6 +2837,10 @@ impl<C: Chip> Code for Bus<C> {
 
     fn fetch_held(&self, addr: u32, width: Width) -> Result<(u32, TargetId), BusFault> {
         Self::fetch_held(self, addr, width)
+    }
+
+    fn take_end(&mut self) -> bool {
+        Self::take_end(self)
     }
 }
 

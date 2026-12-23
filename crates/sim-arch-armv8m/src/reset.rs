@@ -24,9 +24,10 @@ impl Armv8m {
     /// [DDI0553 rB.z §D1.2.4 p.1463]: the simulator's choice is 0. LR is all ones and ITSTATE 0 (lines 13-15); the
     /// run state neither halted nor locked up (lines 23-24); the monitor open and the event register clear (lines
     /// 33-34); the stack limits 0 (lines 40-42); CONTROL, the masks, and IPSR 0, as `ResetRegs` leaves them; no
-    /// exception raised, none active or pending, the fault status registers, the priorities, and the fault enables 0; VTOR
-    /// `vtor`'s TBLOFF. `SP_main` is vector word 0 with bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc is word
-    /// 1 with bit 0 clear, and EPSR.T is its bit 0 (lines 49-64).
+    /// exception raised, none active or pending, the fault status registers, the priorities, and the fault enables 0;
+    /// the implemented bits of a priority the configuration's; VTOR `vtor`'s TBLOFF. `SP_main` is vector word 0 with
+    /// bits 1:0 clear [DDI0553 rB.z §E2.1.12 p.1931]; the pc is word 1 with bit 0 clear, and EPSR.T is its bit 0 (lines
+    /// 49-64).
     ///
     /// A vector read that faults leaves the PE locked up, its pc 0xEFFFFFFE (lines 51-53) [DDI0553 rB.z §B3.33 p.146];
     /// `HardFault` becomes active [DDI0553 rB.z §B3.33 p.148].
@@ -38,6 +39,7 @@ impl Armv8m {
             exception: Exception::None.into(),
             halting_debug: u32::from(halting_debug),
             vtor: vtor & TBLOFF,
+            priority_mask: self.basepri_mask * 0x0101_0101,
             ..Armv8mState::ZERO
         };
         let table = vtor & TBLOFF;

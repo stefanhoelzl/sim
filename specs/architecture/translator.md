@@ -130,6 +130,7 @@ immediate.
 | fault | the max less the cycles before the instruction given back | hands the fault to `Translate::fault` (`Fault`) |
 | partial | the max given back | compiles the stepping version and patches the check's `NOP` to it (`Partial`) |
 | step | at a stepping version's boundary | ends the run, its budget spent (`Step`) |
+| end or ask | from the cold copy of an instruction whose access ended the run or asked for the engine ([the early end](agenda.md#the-early-end)) | asks `Translate::execution`, and ends the run where the access did (`Ended`) |
 | change of code | after a store into translated code | completes the state with `Translate::stopped`; the key check flushes the cache (`CodeChanged`) |
 
 The indirect table holds 4 096 entries of a PC and a host address. Its key is the PC alone: a PC write ends any IT
@@ -177,8 +178,9 @@ The invariants of one crate are in its rustdoc: `stub-labels-resolve` in
 
 - **`block-fits-arena`** (`sim-engine` lib.rs, `Engine::place`): a block, or a block's stepping version, fits the arena
   emptied of every block. No type carries it: the engine learns a block's size once the architecture writes it; the
-  smallest arena, 512 KiB, holds the largest block of the cap with its stepping version past the stubs and the routines,
-  with room to spare. Exit: a cap in bytes, if an emitter ever writes far more. Tests:
+  smallest arena, 512 KiB, holds the largest block of the cap with its stepping version past the stubs and the routines
+  on a chip with one read-write memory; more memories take a larger one, such as a translator's own of 64 MiB. Exit: a
+  cap in bytes, if an emitter ever writes far more. Tests:
   `a_block_of_the_cap_of_the_longest_emitter_fits_the_smallest_arena_past_the_stubs`,
   `the_longest_block_and_its_version_fit_the_smallest_arena`, `a_full_arena_flushes_the_cache`.
 - **`exit-reason-word`** (`sim-engine` lib.rs, `Engine::execute`): the reason word the code leaves in the context is

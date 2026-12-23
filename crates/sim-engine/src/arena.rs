@@ -17,8 +17,10 @@ pub(crate) const ALIGN: usize = 64;
 pub(crate) const JUMP: usize = 5;
 
 /// The fewest bytes of an arena, 512 KiB: past the stubs and the routines it holds any block of the cap with its
-/// stepping version (the largest, 48 stores of 14 registers, takes 247 KiB with its version, which a test checks on the
-/// smallest arena; the U585's routines take about 62 KB).
+/// stepping version on a chip with one read-write memory. The largest there, 48 stores of 14 registers, takes 322 752
+/// bytes with its version and the stubs, which a test holds under three quarters of the smallest arena: a quarter,
+/// 128 KiB, stays for a chip's routines, of which the U585's take about 62 KB. A chip with more memories writes more,
+/// 429 888 bytes with 4 and 596 544 with 8, which this arena doesn't hold; a translator's own has 64 MiB.
 const MIN: usize = 512 << 10;
 
 /// The bytes every arena is below, 2 GiB: a chained jump's rel32 reaches any address of it from any other.

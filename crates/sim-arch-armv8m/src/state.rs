@@ -90,8 +90,8 @@ pub struct Armv8mState {
     /// The return address of the exception being taken, which its frame holds: the raising instruction's, or the next
     /// one's for SVC and for an asynchronous exception [DDI0553 rB.z §B3.18 p.105].
     ret: u32,
-    /// The active exceptions, bit `n` for exception number `n`: `HardFault`, `MemManage`, `BusFault`, `UsageFault`, and
-    /// `SVCall` [DDI0553 rB.z §B3.13 p.93].
+    /// The active exceptions, bit `n` for exception number `n`: `HardFault`, `MemManage`, `BusFault`, `UsageFault`,
+    /// `SVCall`, `PendSV`, and `SysTick` [DDI0553 rB.z §B3.13 p.93].
     active: u32,
     /// The pending exceptions, bit `n` for exception number `n`, as `active`.
     pending: u32,
@@ -104,6 +104,9 @@ pub struct Armv8mState {
     /// SHPR1 to SHPR3: the priority of exception `n`, 4 to 15, in byte `n - 4`, reset 0 [DDI0553 rB.z §D1.2.234
     /// p.1844].
     shpr: [u32; 3],
+    /// The implemented bits of a priority, in each byte: those that a store to SHPR1 to SHPR3 keeps [DDI0553 rB.z
+    /// §D1.2.234 p.1844]. The core's configuration, which `Armv8m::reset` writes; 0 before it.
+    priority_mask: u32,
     /// SHCSR's enables, reset 0: MEMFAULTENA (bit 16), BUSFAULTENA (17), and USGFAULTENA (18) [DDI0553 rB.z §D1.2.233
     /// p.1836].
     shcsr: u32,
@@ -147,6 +150,7 @@ impl Armv8mState {
         hfsr: 0,
         bfar: 0,
         shpr: [0; 3],
+        priority_mask: 0,
         shcsr: 0,
         vtor: 0,
     };
@@ -383,6 +387,8 @@ pub(crate) const BUS_FAULT: u32 = 5;
 pub(crate) const USAGE_FAULT: u32 = 6;
 pub(crate) const SV_CALL: u32 = 11;
 pub(crate) const DEBUG_MONITOR: u32 = 12;
+pub(crate) const PEND_SV: u32 = 14;
+pub(crate) const SYS_TICK: u32 = 15;
 
 impl Exception {
     const ALL: [Self; 16] = [
