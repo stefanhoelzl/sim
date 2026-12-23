@@ -53,7 +53,9 @@ skip = [
 
 # The tool tests (./x test-tools). The files workspace.load reads never skip them, wherever a list names them: every
 # Cargo.toml and the coverage-exempt-files of each workspace (test_mutants.py loads every workspace, which reads each
-# manifest and checks that each exempt file exists, tools/gate/workspace.py).
+# manifest and checks that each exempt file exists, tools/gate/workspace.py). Two tool tests read a file of the bench
+# machine's tests: tools/bench/test_expected.py its tests/benchmarks/list.rs, and tools/bench/test_sig_traces.py its
+# tests/data/sig-traces.txt. So crates/ is listed by its parts, and those two directories are on no list.
 [tool-tests]
 skip = [
   "specs/**",                  # Markdown; no tool test reads it
@@ -63,7 +65,14 @@ skip = [
   "styles/**",                 # Vale's styles: the docs checks
   ".vale.ini",                 # Vale's settings: the docs checks
   "*.md",                      # the top-level Markdown
-  "crates/**",                 # Rust; the tool tests read only its manifests and exempt files
+  "crates/*/src/**",           # Rust; the tool tests read only its manifests and exempt files
+  "crates/*/examples/**",      # the runners and the other examples; no tool test reads them
+  "crates/*/tests/unit/**",    # the unit tests; no tool test reads them
+  "crates/*/tests/compile/**",  # the compile tests
+  "crates/*/tests/isa/**",     # the ISA tests
+  "crates/*/tests/exceptions/**",  # the exception model's tests
+  "crates/*/tests/cuts/**",    # the cut tests
+  "crates/*/*.md",             # a crate's docs
   "hardware/fw/**",            # Rust; the tool tests read only its manifests and exempt files
   "tests/vectors/**",          # the ISA vectors; the Rust tests read them, no tool test
 ]

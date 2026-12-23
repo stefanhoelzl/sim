@@ -48,6 +48,22 @@ class RunsTest(unittest.TestCase):
                 with self.subTest(path, group=group):
                     self.assertTrue(self.scope.runs(group, [path]))
 
+    def test_the_bench_machine_s_files_that_a_tool_test_reads_run_the_tool_tests(self):
+        """Guards: a change of a file under crates/ that a tool test reads skipping the tool tests
+        (tools/bench/test_expected.py reads list.rs, tools/bench/test_sig_traces.py the traces), and the rest of
+        crates/ running them for no reason."""
+        for path in ("crates/sim-model-bench/tests/benchmarks/list.rs",
+                     "crates/sim-model-bench/tests/data/sig-traces.txt"):
+            with self.subTest(path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertIn(scope.TOOL_TESTS, self.running([path]))
+        for path in ("crates/sim/src/lib.rs", "crates/sim-engine/examples/hello.rs",
+                     "crates/sim-arch-armv8m/tests/isa/main.rs", "crates/sim-arch-armv8m/tests/exceptions/main.rs",
+                     "crates/sim-engine/tests/cuts/cases.rs", "crates/sim/tests/compile/main.rs",
+                     "crates/sim-model-bench/tests/unit/main.rs", "crates/sim-test-support/README.md"):
+            with self.subTest(path):
+                self.assertNotIn(scope.TOOL_TESTS, self.running([path]))
+
     def test_a_path_on_no_list_runs_every_group(self):
         for path in ("x", "a-new-directory/file.txt", "tools/gate/gate.py"):
             with self.subTest(path):
