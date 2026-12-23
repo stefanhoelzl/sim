@@ -223,8 +223,9 @@ pub unsafe trait Translate {
     )]
     unsafe fn state_mut(&mut self) -> &mut Self::State;
 
-    /// What the core does by its state: at a run's start and after each exit that changed the state.
-    fn execution(&self) -> Execution<Self::Stop>;
+    /// What the core does by its state, at a run's start and after each exit that changed the state. Before it answers,
+    /// the architecture may write into its state what the core takes next.
+    fn execution(&mut self) -> Execution<Self::Stop>;
 
     /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;
     /// the run goes on at the state's key, where the architecture's code takes it.
@@ -326,8 +327,8 @@ pub enum ExitReason {
     /// A store changed translated code: the run left at the next instruction, the boundary's word in the context, from
     /// which [`Translate::stopped`] completes the state; the engine flushes its cache and goes on.
     CodeChanged,
-    /// An instruction changed the core's state without an exception, at the next pc: the engine asks
-    /// [`Translate::execution`] where the core goes on.
+    /// The code changed the core's state, at the pc where the core goes on: the engine asks [`Translate::execution`] what
+    /// the core does there.
     State,
     /// An access ended the run: the run left at the next instruction, the boundary's word in the context, from which
     /// [`Translate::stopped`] completes the state; the engine ends the run.
@@ -375,9 +376,11 @@ pub enum Raise {
     /// A branch to the address in the register that the indirect table can't take: the engine goes on with the
     /// block of the state there, which raises (Armv8-M: INVSTATE).
     Target(HostReg),
-    /// The instruction before the address changed the core's state without an exception, which the architecture wrote
-    /// into the state: the engine asks [`Translate::execution`] where the core goes on.
+    /// The core's state changed, which the architecture wrote into it, and the core goes on at the address: the engine
+    /// asks [`Translate::execution`] what the core does there (Armv8-M: after a change of a mask, or a BKPT's halt).
     State(u32),
+    /// As [`Raise::State`], at the address in the register (Armv8-M: an exception's handler, whose entry a fault left).
+    StateAt(HostReg),
 }
 
 /// Where an access leads its end of the run ([`BlockOut::end_at`], [`Layout::ends_runs`]).
@@ -1155,6 +1158,14 @@ impl BlockOut {
         self.leave(reason);
     }
 
+    /// Leaves for the engine with `reason` at the pc in `target`, at depth 0. Clobbers rax.
+    fn leave_to(&mut self, target: HostReg, reason: ExitReason) {
+        self.move_to_eax(target);
+        let pc = self.layout.pc;
+        x64!(self.asm ; mov DWORD [rsp + pc], eax);
+        self.leave(reason);
+    }
+
     /// Leaves for the engine with `reason`, the pc already in the context, at depth 0: the exit stub finds the context
     /// at the stack pointer.
     fn leave(&mut self, reason: ExitReason) {
@@ -1215,13 +1226,9 @@ impl BlockOut {
             out.give_back(cycles);
             match kind {
                 Raise::Exception(at) => out.chainable(at),
-                Raise::Target(target) => {
-                    out.move_to_eax(target);
-                    let pc = out.layout.pc;
-                    x64!(out.asm ; mov DWORD [rsp + pc], eax);
-                    out.leave(ExitReason::Lookup);
-                }
+                Raise::Target(target) => out.leave_to(target, ExitReason::Lookup),
                 Raise::State(at) => out.leave_at(at, ExitReason::State),
+                Raise::StateAt(target) => out.leave_to(target, ExitReason::State),
             }
         });
     }

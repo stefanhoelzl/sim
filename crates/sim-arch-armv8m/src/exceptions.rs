@@ -1,15 +1,16 @@
-//! The exception model's rare decisions, which the exception and return blocks and the exit of a changed state leave to
-//! Rust through `Translate::rare` (specs/planned/exceptions/synchronous-exceptions.md, "The engine";
-//! derived-exceptions.md): whether an exception escalates to `HardFault` or locks the core up, what a fault of an entry
-//! or a return takes, and which pending exception is due, transcribed from the pseudocode with its function names
-//! (specs/architecture/testing.md, "Decisions"). Without the Security Extension, the NVIC, and the SCB's registers: no
-//! exception is Secure, PRIGROUP is 0, `DEMCR.MON_EN` is 0, and no NMI is raised.
+//! The exception model's decisions in Rust: the rare ones that the exception and return blocks leave to it through
+//! `Translate::rare` (specs/planned/exceptions/synchronous-exceptions.md, "The engine"; derived-exceptions.md), and what
+//! is due where the engine asks `Translate::execution` (specs/planned/interrupts/asynchronous-exceptions.md): whether an
+//! exception escalates to `HardFault` or locks the core up, what a fault of an entry or a return takes, and which
+//! pending exception is due, transcribed from the pseudocode with its function names (specs/architecture/testing.md,
+//! "Decisions"). Without the Security Extension, the NVIC, and the SCB's registers: no exception is Secure, PRIGROUP is
+//! 0, `DEMCR.MON_EN` is 0, and no NMI is raised.
 //!
 //! ```text
 //!  exception block ──► TAKE: a derived fault ──► DerivedLateArrival ──────────────────► the target, or Lockup
 //!                            a cause ─────────► CreateException, HandleException ───► due: the entry, or Lockup
-//!  a State exit ─────► DUE ─────────────────────────────────────────────────────────► due: the entry, or none
 //!  return block ─────► EXC_RETURN in kind: INVPC, UNSTKERR, or none ► pending, Lockup ► due: the tail chain, or none
+//!  the engine asks ──► due: no fault, cause, or return to go on with ───────────────► due: the entry, or none
 //! ```
 //!
 //! What it decides to take it writes into the state's `exception`, the exception's number with
@@ -25,11 +26,6 @@ use crate::state::{
 
 /// The `kind` of [`rare`] the exception block passes: take the exception being taken, or a derived one.
 pub(crate) const TAKE: u32 = 0;
-
-/// The `kind` of [`rare`] the exit of a changed state passes with an exception pending, after every instruction that
-/// takes it: CPS and MSR, which can change PRIMASK, FAULTMASK, or BASEPRI, and WFI, WFE, and SEV; take the exception if
-/// it is due, at the return address the code wrote into `ret`.
-pub(crate) const DUE: u32 = 1;
 
 /// The prefix of an `EXC_RETURN` value, bits 31:24 0xFF [DDI0553 rB.z §D1.2.96 p.1628], which `IsReturn` tests in Handler
 /// mode [DDI0553 rB.z §E2.1.263 p.2033]: an address at or above it is the return block's, and a [`rare`] `kind` with it
@@ -54,15 +50,34 @@ const MODE: u32 = 1 << 3;
 /// The size of a basic frame [DDI0553 rB.z §E2.1.62 p.1947 line 11].
 const FRAME: u32 = 0x20;
 
-/// The rare path of the exception block (`kind` [`TAKE`]), of the exit of a changed state ([`DUE`]), and of the return
-/// block (`kind` an `EXC_RETURN` value).
+/// The rare path of the exception block (`kind` [`TAKE`]) and of the return block (`kind` an `EXC_RETURN` value).
 pub(crate) fn rare(state: &mut Armv8mState, kind: u32) {
     if kind & EXC_RETURN_PREFIX == EXC_RETURN_PREFIX {
         returned(state, kind);
-    } else if kind == DUE {
-        enter(state, TAKING);
     } else {
         take(state);
+    }
+}
+
+/// What a running core takes next, where the engine asks: the pc at an instruction boundary, the state whole. The
+/// exception due there ([`pending_exception_details`]) is entered before the next instruction, its return address the pc
+/// [DDI0553 rB.z §B3.18 p.105]. A decision in the word `exception` is made again, an entry's or a tail chain's as it was,
+/// with its return address, its frame, and LR: its entry hasn't begun, since the exception block leaves between its
+/// decision and its handler only with a fault in `derived` or locked up. It stays where no exception is due.
+///
+/// Three states go on in their own block, which decides over what pends: a fault in `derived`, a cause in `exception`,
+/// and a return, the pc an `EXC_RETURN` value in Handler mode; in Thread mode such a pc is an address.
+pub(crate) fn due(state: &mut Armv8mState) {
+    let none = u32::from(Exception::None);
+    if state.pending == 0 || state.derived != none {
+        return;
+    }
+    let decided = state.exception & (TAKING | TAKING_NO_FRAME);
+    let returning = state.ipsr != 0 && state.pc >= EXC_RETURN_PREFIX;
+    if decided != 0 {
+        enter(state, decided);
+    } else if state.exception == none && !returning && enter(state, TAKING) {
+        state.ret = state.pc;
     }
 }
 
@@ -120,10 +135,13 @@ fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
         .filter(|&n| exception_priority(state, n, true) < execution_priority(state))
 }
 
-/// The exception due, if any, into the state's `exception` with `taking`, else none.
-fn enter(state: &mut Armv8mState, taking: u32) {
-    state.exception =
-        pending_exception_details(state).map_or(Exception::None.into(), |n| taking | n);
+/// The exception due, if any, into the state's `exception` with `taking`; whether one is.
+fn enter(state: &mut Armv8mState, taking: u32) -> bool {
+    let due = pending_exception_details(state);
+    if let Some(n) = due {
+        state.exception = taking | n;
+    }
+    due.is_some()
 }
 
 /// Records the syndrome bit of `cause` in CFSR or HFSR, and BFARVALID with PRECISERR; HFSR.DEBUGEVT is
@@ -320,8 +338,7 @@ fn returned(state: &mut Armv8mState, exc_return: u32) {
     if fault != Exception::None && return_fault(state, exc_return, fault) {
         return;
     }
-    enter(state, TAKING_NO_FRAME);
-    if state.exception != u32::from(Exception::None) {
+    if enter(state, TAKING_NO_FRAME) {
         state.ret = exc_return;
         state.lr = (exc_return & !0b101) | 0xFF00_0010 | (state.control & SPSEL) << 1;
     }

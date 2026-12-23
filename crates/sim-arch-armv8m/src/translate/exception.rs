@@ -2,22 +2,26 @@
 //! "Armv8-M's blocks"; derived-exceptions.md): the exception block at a key of its own, which takes the exception the
 //! state holds, and the return block at each `EXC_RETURN` address, which returns from one. The engine compiles each as
 //! any block, at its first use after a flush; a raise reaches the exception block by its chained exit, a return the
-//! return block through the indirect table.
+//! return block through the indirect table; an exception decided where the engine asks what the core does
+//! (`Translate::execution`) reaches the exception block by the state's key.
 //!
 //! ```text
 //!  raise ──► exception block: SVCall, or the rare path's decision ──► PushStack ──► ExceptionTaken ──► handler
-//!            a fault of the frame or the vector: the rare path's DerivedLateArrival ──► ExceptionTaken
+//!            a fault that left the block: the rare path's DerivedLateArrival ──► ExceptionTaken ──► the engine asks
 //!  BX LR ──► return block: Thread mode? fetch fault ──► ExceptionReturn: deactivate, a pending exception due?
 //!            ──► the tail chain, by the exception block; else PopStack ──► back, by the table
 //! ```
 //!
 //! The common case, SVC in Thread mode with no exception active and no mask set, runs with no call into Rust: it can't
 //! escalate, since every configurable priority is above the execution priority, 256, and its frame's stores are tested
-//! once against the stack limits. Every other cause, a fault of an entry or a return, and a return with an exception
-//! pending call the rare path (`exceptions.rs`), which writes the exception the entry takes into the state's
-//! `exception`. A fault of a frame's access or of the vector's load leaves the block for `Translate::fault`, which records
-//! it in `derived`; the run comes back to the block's start, which tests it off its common path. The UNKNOWN registers
-//! of an entry keep their values.
+//! once against the stack limits; with an exception pending, the rare path decides which is entered first. Every other
+//! cause, a fault of an entry or a return, and a return with an exception pending call the rare path (`exceptions.rs`),
+//! which writes the exception the entry takes into the state's `exception`. A fault of a frame's access or of the
+//! vector's load leaves the block for `Translate::fault`, which records it in `derived`; the run comes back to the
+//! block's start, which tests it off its common path. The run may have ended there, and an exception of higher priority
+//! pended, which `DerivedLateArrival` doesn't compare: that entry has an `ExceptionTaken` of its own, whose exit is the
+//! one of a changed state, so that the engine asks what is due before the handler's first instruction. The UNKNOWN
+//! registers of an entry keep their values.
 
 use dynasmrt::{DynasmApi, DynasmLabelApi};
 use sim::__private::enc::Index;
@@ -114,10 +118,9 @@ const LR_HOST: usize = 9;
 
 impl Emitter<'_> {
     /// The exception block at `site`: `CreateException` and `HandleException` [DDI0553 rB.z §E2.1.78, §E2.1.195] of a
-    /// cause, then `ExceptionEntry` [§E2.1.119 p.1971] of the exception due; a due one the rare path or the exit of a
-    /// changed state chose, with its frame, or a tail chain's [§E2.1.400 p.2079], without; a derived exception's
-    /// `DerivedLateArrival` [§E2.1.103 p.1962-1963], without; then `ExceptionTaken` [§E2.1.122 p.1973-1974] of the
-    /// exception decided.
+    /// cause, then `ExceptionEntry` [§E2.1.119 p.1971] of the exception due; one decided already, where the engine asked,
+    /// with its frame, or a tail chain's [§E2.1.400 p.2079], without; a derived exception's `DerivedLateArrival`
+    /// [§E2.1.103 p.1962-1963], without; then `ExceptionTaken` [§E2.1.122 p.1973-1974] of the exception decided.
     pub(super) fn exception_block(&mut self, site: &Site) {
         self.begin(site);
         // The raising instruction left ITSTATE in its word, which the frame keeps; `ActivateException` clears it.
@@ -126,14 +129,15 @@ impl Emitter<'_> {
         let (other, push, taken, rare) = (self.label(), self.label(), self.label(), self.label());
         let svc = u32::from(Exception::Svc).cast_signed();
         let svcall = (TAKING | SV_CALL).cast_signed();
-        // SVCall from Thread mode, no exception active, no mask set: the execution priority is 256, and SVCall pends; the
-        // entry takes it.
+        // SVCall from Thread mode, no exception active, no mask set, none pending: the execution priority is 256, and
+        // SVCall pends; the entry takes it.
         asm!(self
             ; cmp DWORD [r14 + w.exception], svc ; jne =>other
             ; mov eax, DWORD [r14 + w.active]
             ; or eax, DWORD [r14 + w.primask]
             ; or eax, DWORD [r14 + w.faultmask]
             ; or eax, DWORD [r14 + w.basepri]
+            ; or eax, DWORD [r14 + w.pending]
             ; jnz =>other
             ; or DWORD [r14 + w.pending], 1 << SV_CALL
             ; mov DWORD [r14 + w.exception], svcall
@@ -141,9 +145,13 @@ impl Emitter<'_> {
         );
         self.push_stack(rare);
         asm!(self; =>taken);
-        self.exception_taken(site.cost);
+        self.exception_taken();
+        self.branch_back(site.cost, Rd(Index::RDX));
         asm!(self; =>other);
-        self.other_causes((push, taken), rare);
+        let left = self.label();
+        self.other_causes((push, taken), (rare, left));
+        asm!(self; =>left);
+        self.entry_left(site.cost);
         self.ended = true;
     }
 
@@ -152,20 +160,21 @@ impl Emitter<'_> {
         self.out.asm().new_dynamic_label()
     }
 
-    /// Every case but an unmasked `SVCall` from Thread mode with none active: a derived fault, and a cause not decided
-    /// yet, through the rare path at `rare`, which decides or locks the core up; then the exception decided, with its
-    /// frame from `push` on, or without it from `taken`.
+    /// Every case but an unmasked `SVCall` from Thread mode with none active or pending: a fault that left the block, at
+    /// `left`; a cause not decided yet, and a frame below the limit, which the block finds without leaving, through the
+    /// rare path at `rare`, which decides or locks the core up; then the exception decided, with its frame from `push`
+    /// on, or without it from `taken`.
     fn other_causes(
         &mut self,
         (push, taken): (dynasmrt::DynamicLabel, dynasmrt::DynamicLabel),
-        rare: dynasmrt::DynamicLabel,
+        (rare, left): (dynasmrt::DynamicLabel, dynasmrt::DynamicLabel),
     ) {
         let w = WORDS;
         let decided = self.label();
         let both = (TAKING | TAKING_NO_FRAME).cast_signed();
         let no_frame = TAKING_NO_FRAME.cast_signed();
         asm!(self
-            ; cmp DWORD [r14 + w.derived], 0 ; jne =>rare
+            ; cmp DWORD [r14 + w.derived], 0 ; jne =>left
             ; test DWORD [r14 + w.exception], both ; jnz =>decided
             ; =>rare
         );
@@ -175,6 +184,21 @@ impl Emitter<'_> {
             ; test DWORD [r14 + w.exception], no_frame ; jnz =>taken
             ; jmp =>push
         );
+    }
+
+    /// The entry that a fault left, after `cost` cycles: `DerivedLateArrival`, then `ExceptionTaken` of the exception it
+    /// decided, and the exit of a changed state at the handler. The run may have ended at the fault and an exception of
+    /// higher priority pended, so the engine asks before the handler's first instruction. A vector with bit 0 clear is
+    /// the state's key there, whose block raises INVSTATE; one with the prefix takes the fetch's fault here, since in
+    /// Handler mode the key at such a pc is a return's.
+    fn entry_left(&mut self, cost: u32) {
+        self.rare_path(TAKE);
+        self.exception_taken();
+        let fault = self.label();
+        self.instruction_address(fault);
+        self.out.exit_raise(Raise::StateAt(HostReg::Rax), cost);
+        asm!(self; =>fault);
+        self.fetch_fault(cost);
     }
 
     /// The rare path with `kind`, the registers of the map in the state around it; where it locked the core up, the
@@ -329,10 +353,9 @@ impl Emitter<'_> {
     /// state's `exception`, `EXC_RETURN` in LR already: the vector, a data load at VTOR + 4n [§E2.1.426 p.2091], whose
     /// fault leaves the block with VECTTBL (`Translate::fault`); `ActivateException` [§E2.1.16 p.1932-1933]: IPSR,
     /// ITSTATE 0, CONTROL.SPSEL 0, the exception active and no longer pending; the local monitor open, the event register
-    /// set, EPSR.T the vector's bit 0, and the branch to the handler, which takes `cost` cycles: through the indirect
-    /// table, or the engine's lookup for EPSR.T 0, or the fetch's fault of an address with the prefix. The pending bits
-    /// stay what waits.
-    fn exception_taken(&mut self, cost: u32) {
+    /// set, and EPSR.T the vector's bit 0. The vector stays in eax and EPSR.T in edx, for the branch to the handler. The
+    /// pending bits stay what waits.
+    fn exception_taken(&mut self) {
         let w = WORDS;
         let sp = host(SP_HOST).id();
         // The tail chain joins here: ITSTATE is cleared before the vector's load, by its access.
@@ -360,7 +383,6 @@ impl Emitter<'_> {
             ; mov DWORD [r14 + w.exception], 0
             ; mov edx, eax ; and edx, 1 ; mov DWORD [r14 + w.t], edx
         );
-        self.branch_back(cost, Rd(Index::RDX));
     }
 
     /// The branch to the address in eax, its bit 0 cleared, after `cost` cycles: the fetch's fault where it has the
@@ -369,16 +391,21 @@ impl Emitter<'_> {
     fn branch_back(&mut self, cost: u32, simple: Rd) {
         let (fault, lookup) = (self.label(), self.label());
         let s = simple.id();
-        asm!(self
-            ; and eax, -2
-            ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
-            ; test Rd(s), Rd(s) ; jz =>lookup
-        );
+        self.instruction_address(fault);
+        asm!(self; test Rd(s), Rd(s) ; jz =>lookup);
         self.out.exit_indirect(HostReg::Rax, cost);
         asm!(self; =>lookup);
         self.out.exit_raise(Raise::Target(HostReg::Rax), cost);
         asm!(self; =>fault);
         self.fetch_fault(cost);
+    }
+
+    /// Clears bit 0 of the address in eax, and goes to `fault` where it has the prefix.
+    fn instruction_address(&mut self, fault: dynasmrt::DynamicLabel) {
+        asm!(self
+            ; and eax, -2
+            ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
+        );
     }
 
     /// The return block of the `EXC_RETURN` value `value`, its key's address, at `site`: in Thread mode the address of a

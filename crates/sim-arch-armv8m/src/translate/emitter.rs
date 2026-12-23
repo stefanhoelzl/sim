@@ -14,7 +14,7 @@ use sim::{BlockCycles, BlockKey, BlockOut, EndAt, EndTo, HostReg, Raise};
 use super::effects::{Effects, Flags, Writes};
 use super::flags::{Keep, Tracker};
 use super::{Colds, Emit, MAP, Site, T_BIT};
-use crate::exceptions::{DUE, EXC_RETURN_PREFIX};
+use crate::exceptions::EXC_RETURN_PREFIX;
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, ExecutionState, Resolution, Resolutions};
 
@@ -345,8 +345,9 @@ impl<'o> Emitter<'o> {
     /// The exit of a raise after `cycles` of the block ([`BlockOut::exit_raise`]); in a copy, of an exception or to a
     /// target, the end of the run at its address, where the engine asks
     /// [`Translate::execution`](sim::Translate::execution) where the core goes on. A copy raises no change of state
-    /// ([`Raise::State`]): only `BKPT` and the instructions that change whether the core runs raise one, and none of
-    /// them accesses memory.
+    /// ([`Raise::State`]): only `BKPT` and the instructions that change a mask or whether the core runs raise one, and
+    /// none of them accesses memory; the exception and return blocks, which raise the others, have no
+    /// copy.
     pub(super) fn exit_raise(&mut self, kind: Raise, cycles: u32) {
         match kind {
             // #[gamma::skip(match_guard.always_false, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
@@ -764,23 +765,12 @@ impl<'o> Emitter<'o> {
 
     /// Leaves for the engine at the next instruction, the state changed without an exception: the flags and the
     /// advanced ITSTATE in their words, the instruction's cycles charged, through the exit of a changed state, where the
-    /// engine asks where the core goes on: the instructions that can unmask an interrupt or change whether the core
-    /// runs. With an exception pending, the rare path first takes it where the change made it due
-    /// (`PendingExceptionDetails` [DDI0553 rB.z §E2.1.196 p.2012 lines 69-92]), its return address the next instruction:
-    /// the engine goes on at the exception block.
+    /// engine asks [`Translate::execution`](sim::Translate::execution) where the core goes on: the instructions that can
+    /// unmask an interrupt or change whether the core runs. The answer takes an exception that the change made due.
     pub(crate) fn stop(&mut self) {
         let itstate = self.itstate.advance().bits();
         self.leave(itstate);
         let (next, cycles) = (self.site.next, self.cycles(false));
-        let (pending, ret) = (field!(pending), field!(ret));
-        let none = self.out.asm().new_dynamic_label();
-        self.flags.forget_host();
-        asm!(self
-            ; cmp DWORD [r14 + pending], 0 ; je =>none
-            ; mov DWORD [r14 + ret], next.cast_signed()
-        );
-        self.out.rare(DUE);
-        asm!(self; =>none);
         self.exit_raise(Raise::State(next), cycles);
         self.ended = true;
     }

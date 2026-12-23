@@ -763,9 +763,10 @@ unsafe impl Translate for Armv8m {
         &mut self.state
     }
 
-    /// What the execution state says the PE does: running, also with an exception raised, which the exception block
-    /// takes; sleeping; or halted or locked up.
-    fn execution(&self) -> Execution<Stop> {
+    /// What the execution state says the PE does: running, also with an exception to take, which the exception block
+    /// takes; sleeping; or halted or locked up. For a running PE, the exception that is due at the state's pc goes into
+    /// the state first (the crate's `exceptions` module); a sleeping or stopped one takes none.
+    fn execution(&mut self) -> Execution<Stop> {
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: slot-words (only the architecture writes the field, with an \
@@ -774,7 +775,10 @@ unsafe impl Translate for Armv8m {
         let execution =
             ExecutionState::try_from(self.state.execution_state).expect("an ExecutionState");
         match execution {
-            ExecutionState::Running => Execution::Running,
+            ExecutionState::Running => {
+                crate::exceptions::due(&mut self.state);
+                Execution::Running
+            }
             ExecutionState::Sleeping => Execution::Sleeping,
             ExecutionState::Halted => Execution::Stopped(Stop::Halted),
             ExecutionState::Lockup => Execution::Stopped(Stop::Lockup),

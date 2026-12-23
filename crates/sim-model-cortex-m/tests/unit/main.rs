@@ -13,6 +13,7 @@ use sim_test_support as _;
 
 mod agenda;
 mod allocations;
+mod asynchronous;
 mod chip;
 mod clock_input;
 mod coded;
