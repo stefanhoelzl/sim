@@ -1,8 +1,8 @@
 # Features 3b and 3c: the core's own registers, PendSV, and the replay of the board's cases
 
-Status: drafted (2026-12-23); its design read's eleven findings folded in
-([Changes after the design read](#changes-after-the-design-read)), and its choices agreed by the human
-([Decisions](#decisions)). Milestone: [interrupts](README.md). Two parts of feature 3
+Status: part 3b built (8e4f8a41f; [report](own-registers-report.md)), part 3c not yet; the design read's eleven
+findings folded in ([Changes after the design read](#changes-after-the-design-read)), and the choices agreed by the
+human ([Decisions](#decisions)). Milestone: [interrupts](README.md). Two parts of feature 3
 ([Features](README.md#features)), each built by one author; the first part of the feature is built
 ([asynchronous-exceptions.md](asynchronous-exceptions.md), 27e7cd4a6). Part 3b, the registers and the kernel, builds
 on it and on feature 0's kernel (2d091218d), and needs nothing of the board. Part 3c, the replay, builds on 3b and on

@@ -1,12 +1,11 @@
 # Feature 4: the NVIC
 
-Status: drafted (2026-12-23), before its design read, which waits for feature 3b's code. The human agreed the shape
-of its public API and that the chip gives the count ([Decisions](#decisions)). Milestone: [interrupts](README.md).
-It builds on feature 3a
-(27e7cd4a6); on feature 3b's interfaces as its note has them ([own-registers.md](own-registers.md)), whose author is
-building it, so this note cites them by that note; and on feature 3c's replay with the cases of features 2a and 2b
-([board-cases.md](board-cases.md)), which are designed. The board's facts are the spike's
-([report](spikes/board-programs.md)). Code is cited at e4bf79fca.
+Status: drafted (2026-12-23), before its design read. The human agreed the shape of its public API and that the
+chip gives the count ([Decisions](#decisions)). Milestone: [interrupts](README.md). It builds on features 3a
+(27e7cd4a6) and 3b (8e4f8a41f, [own-registers.md](own-registers.md)), and on feature 3c's replay with the cases of
+features 2a and 2b ([board-cases.md](board-cases.md)), which aren't built yet. The board's facts are the spike's
+([report](spikes/board-programs.md)) and the first records'. Code is cited at e4bf79fca, before feature 3b's code
+came in: the design read reads the note against 8e4f8a41f.
 
 Oracle tests: the cases of `nvic` and `line` that features 2a and 2b record on the STM32U575, under
 `tests/vectors/programs/expected/`, named here by their commits once they exist; the pseudocode's functions, by
@@ -94,7 +93,7 @@ pub const fn with_interrupts(self, count: u16) -> Option<Self>;
   pend and are enabled, and picks by priority, then by number; it walks the interrupts' words only where the count
   in `pending` isn't 0. **`RawExecutionPriority`** (`:220`) does the same with the active ones. Both go by the set
   bits of a word, not by the numbers: today's walks of 30 numbers take 698 of the 1 966 host instructions of a
-  switch of the PendSV kernel, twice per switch (feature 3b's report), and 511 numbers
+  switch of the PendSV kernel, twice per switch ([feature 3b's report](own-registers-report.md)), and 511 numbers
   would take seventeen times that.
 - **The entry,** `ExceptionTaken` (`translate/exception.rs:358`): a number below 16 clears and sets its bits as
   today; one from 16 on does so in the interrupts' words and moves both counts, out of line. The test of the number
