@@ -1,9 +1,11 @@
 # Feature 3a: an asynchronous exception is taken where the engine asks
 
-Status: drafted (2026-12-23), before its design read. Milestone: [interrupts](README.md). The first of feature 3's
-two parts ([Features](README.md#features)); the second is [own-registers.md](own-registers.md). It builds on feature 1
-(966efab53) and needs nothing of feature 2 or the board. Why two parts: this part has no register and no case of the
-board, so it is built while the board records feature 2's cases, and the notes of features 4 and 5 rest on built code.
+Status: drafted (2026-12-23); its design read's nine findings folded in
+([Changes after the design read](#changes-after-the-design-read)). Milestone: [interrupts](README.md). The first of
+feature 3's two parts ([Features](README.md#features)); the second is [own-registers.md](own-registers.md). It builds
+on feature 1 (966efab53) and needs nothing of feature 2 or the board. Why two parts: this part has no register and no
+case of the board, so it is built while the board records feature 2's cases, and the notes of features 4 and 5 rest
+on built code.
 
 Oracle tests: the architecture's pseudocode, which the model tests follow function by function, and the split runs,
 whose verdict is the unsplit run's ([Tests that decide "done"](#tests-that-decide-done)). No case of the board.
@@ -36,11 +38,12 @@ None. Two crate interfaces change, both in `crates/sim/src/exec/block.rs`:
   in a register.
 
 ## How
-- **The answer decides first.** For a running core, `Armv8m`'s `execution`
-  (`crates/sim-arch-armv8m/src/translate/mod.rs:768`) first calls a function of the exception model, `due`, in
-  `exceptions.rs`, then answers as today. `due` returns at once where the pending word is 0: the one-word test that
-  the exit of a changed state makes in generated code today. A sleeping or stopped core answers as today; waking is
-  feature 5's.
+- **The answer decides first, for a running core alone.** `Armv8m`'s `execution`
+  (`crates/sim-arch-armv8m/src/translate/mod.rs:768`) matches the execution state as today, and for a running core
+  first calls a function of the exception model, `due`, in `exceptions.rs`. `due` returns at once where the pending
+  word is 0: the one-word test that the exit of a changed state makes in generated code today. A sleeping or stopped
+  core answers as today, its word untouched: a decision there would give a halted core the exception block's key
+  (`Translate::key`, `translate/mod.rs:889`). Waking is feature 5's.
 - **What `due` leaves alone:** a fault in `derived`, whose block goes on at the same key (`Translate::fault`,
   `translate/mod.rs:789`); a cause in `exception`, whose block decides (`take`, `exceptions.rs:81`); and an empty
   word with IPSR not 0 and a pc with the `EXC_RETURN` prefix (`:37`), the key of a return block in Handler mode, which
@@ -50,7 +53,9 @@ None. Two crate interfaces change, both in `crates/sim/src/exec/block.rs`:
   the pc at an instruction boundary and the state whole, since the engine sets the pc after each exit
   (`Translate::set_pc`, `translate/mod.rs:820`). With a decision in the word, `due` decides again with the word's own
   `TAKING` or `TAKING_NO_FRAME` (`state.rs:349-350`), and `ret` and LR stay: a tail chain keeps the frame and the
-  `EXC_RETURN` value that `returned` wrote (`exceptions.rs:323-327`).
+  `EXC_RETURN` value that `returned` wrote (`exceptions.rs:323-327`). It writes the word only where it finds an
+  exception due, so a decision is never emptied; it always finds one, since no instruction runs between a decision and
+  the next ask.
 - **A decision in the word means that its entry hasn't begun.** The exception block leaves between its decision and
   its handler only by a fault, which sets `derived`, or by the lockup, which clears the word (`exceptions.rs:241`);
   the entry and the return have one boundary, at their start (`translate/mod.rs:686`). So the three tests above tell
@@ -83,7 +88,7 @@ None. Two crate interfaces change, both in `crates/sim/src/exec/block.rs`:
 | Number | Today | Target | Who measures |
 |---|---|---|---|
 | host instructions per `SVC`, entry and return, on the three SVC kernels and the mix | 219, 219, 226.6, and 221.4 ([report](../exceptions/derived-exceptions-report.md)) | at most 1 more each | the author, from `./x bench`, as that report did |
-| the cost of an ask: the Rust instructions of the 65 windows, where each run's start and each exit of a changed state now tests the pending word | `bench/numbers.toml` | within 2 %; an estimate, under 0.1 % | the author, `./x bench main` |
+| the cost of an ask: the Rust instructions of the 65 windows, where each run's start and each exit of a changed state now tests the pending word | `bench/numbers.toml` | within 2 %, which the gate reports and doesn't fail: a rise over it is a design finding for the lead; an estimate, under 0.1 % | the author, `./x bench main` |
 | the exit of a changed state, where nothing pends | a compare and a branch | neither | the author, from the block's code |
 
 No spike: each mechanism is a change of code that exists. Where the SVC kernels gain more than one host instruction
@@ -93,9 +98,10 @@ per `SVC`, that is a design finding and goes to the lead.
 The author's, in files of their own. All but the sixth group run on the machine of the exceptions tests
 (`crates/sim-arch-armv8m/tests/exceptions/main.rs:128`), through the state's seam, as
 `tests/exceptions/derived.rs:142` sets `pending` and the SHPRs.
-- **The pseudocode, by its names.** `PendingExceptionDetails` [DDI0553 rB.z §E2.1.324 p.2053-2054],
-  `ExceptionPriority` [§E2.1.120 p.1971-1972], and `ExecutionPriority` [§E2.1.128 p.1978-1979] for PendSV, 14, and
-  SysTick's exception, 15, with SHPR3's bytes: the lowest priority value wins, then the lowest number; a group
+- **The pseudocode, by its names.** `ExceptionPriority` [DDI0553 rB.z §E2.1.120 p.1971-1972], `ExecutionPriority`
+  [§E2.1.128 p.1978-1979], and `ComparePriorities` [§E2.1.53 p.1943], with the rule of the pending exception that is
+  taken [§B3.13 p.93, p.95], which `PendingExceptionDetails` only declares, for PendSV, 14, and SysTick's exception,
+  15, with SHPR3's bytes: the lowest priority value wins, then the lowest number; a group
   priority equal to the execution priority isn't due; BASEPRI, PRIMASK, and FAULTMASK each hold what they must; an
   active handler of a higher, an equal, and a lower priority. Each expected value is worked out by hand from the
   pseudocode and cited at its test.
@@ -110,13 +116,24 @@ The author's, in files of their own. All but the sixth group run on the machine 
   it. With PendSV at a lower priority, SVCall is entered.
 - **A return block in Handler mode decides.** The run cut at the boundary before a return, an exception pended:
   the return tail-chains into it, and no frame is pushed at the `EXC_RETURN` value.
+- **In Thread mode a prefix address is no return.** `BX` to an address with the prefix, bit 0 set and clear, the run
+  cut after it, PendSV pended: PendSV is entered with that address as its return address, and the fetch's fault comes
+  after its return. Without the test of IPSR the fetch's fault would come first.
+- **A sleeping and a stopped core.** `WFI` with an exception due, run on: the core stays asleep, the exception stays
+  pending, and the word stays empty. A core halted at a BKPT, an exception pended through the seam, a run: the same
+  stop and pc; after the resume the exception is taken with the resume's address as its return address.
+- **The derived entry's own path, each vector.** A derived exception whose target's vector has bit 0 set, with an
+  exception of higher priority pended at the run's end inside the entry: taken before the handler's first
+  instruction. A target's vector with bit 0 clear: INVSTATE at the handler's address, as on the common path. A
+  target's vector with the prefix: the fetch's fault, and no return block runs.
 - **After an access that faults, and inside an entry that a fault left.** A run ends there only where the bus ends it
-  at the faulting access, so these two run on a toy chip whose target refuses the access and ends the run, as
-  `crates/sim-model-cortex-m/tests/unit/agenda.rs:514` has it, with BusFault enabled so that the fault doesn't
-  escalate. A load that faults, the seam pends PendSV above BusFault: PendSV is entered with the fault's return
-  address, and BusFault pends. A store of an `SVC`'s frame that faults, BusFault above SVCall, the seam pends PendSV
-  above BusFault: BusFault is entered, and PendSV is taken before its handler's first instruction, its frame's return
-  address the handler's.
+  at the faulting access, so these two run on a toy chip whose target refuses a read and a write and ends the run,
+  as `crates/sim-model-cortex-m/tests/unit/agenda.rs:514` does for a read, with BusFault enabled so that the fault
+  doesn't escalate; they drive `Core` and `Translator` themselves, since `CortexM` gives no seam to change the state.
+  A load that faults, the seam pends PendSV above BusFault: PendSV is entered with the fault's return address, and
+  BusFault pends. An `SVC` on the process stack, which lies in the refusing target, with the main stack in RAM, so
+  that the handlers' own frames stack; BusFault above SVCall, the seam pends PendSV above BusFault: BusFault is
+  entered, and PendSV is taken before its handler's first instruction, its frame's return address the handler's.
 - **Split runs.** Each scenario above, cut at every cycle besides the seam's, ends as the run cut at the seam's
   cycle alone, the whole state compared ([Oracle tests](README.md#oracle-tests)).
 - **Nothing else moves.** The tests of a pending fault at a mask's change (`tests/exceptions/derived.rs:129-171`)
@@ -127,11 +144,12 @@ No test changes. The new files join their binaries by one `mod` line in each roo
 (`crates/sim-arch-armv8m/tests/exceptions/main.rs`, `crates/sim-model-cortex-m/tests/unit/main.rs`).
 
 ## Risks
-- **A decision made again must find an exception due.** If it found none, `enter` would empty the word, and a tail
-  chain's state would run its return block a second time, with the returning exception deactivated: INVPC. It can't:
-  no instruction runs between a decision and the next ask, so the masks and the active bits stay and pending bits are
-  only added ([concept](concept.md#taking-an-asynchronous-exception)). Only the seam can break it. `due` states it as
-  an invariant with a debug assertion.
+- **A decision made again must find an exception due.** If `due` emptied the word where it found none, a tail
+  chain's state would run its return block a second time, with the returning exception deactivated: INVPC. So `due`
+  writes the word only where it finds one. It always does: no instruction runs between a decision and the next ask, so
+  the masks and the active bits stay and pending bits are only added
+  ([concept](concept.md#taking-an-asynchronous-exception)). Only the tests' seam can clear a bit there, and the word
+  then keeps its decision.
 - **A test that pends through the seam something due at a run's start** would see it taken earlier than today.
   Only `tests/exceptions/derived.rs:154` and `:167` set `pending`, both under a mask, so their outcomes stay.
 - **A sleeping core with an exception due stays asleep,** as today. Today `WFI`'s exit also writes a decision that
@@ -151,4 +169,17 @@ No test changes. The new files join their binaries by one `mod` line in each roo
 ## What it deletes
 The test, the store, and the call in `Emitter::stop` (`translate/emitter.rs:779-782`); the kind `DUE` and its arm
 (`exceptions.rs:29-32`, `:62-63`); and the sentences that name them: `exceptions.rs:1-13` and `:57-58`,
-`translate/emitter.rs:765-770`, and `translate/exception.rs:117-118`.
+`translate/emitter.rs:765-770`, and `translate/exception.rs:117-118`. The sentences that this feature makes stale
+change with it: an exit of a changed state "without an exception" at "the next pc" (`block.rs:329-330`, `:378-379`;
+`specs/architecture/translator.md:129`); the exception block as the word's one decider (`state.rs`, the field
+`exception` and `:345`); the entry's branch "through the indirect table" and the one `ExceptionTaken`
+(`translate/exception.rs`, the module's text and picture and `exception_taken`'s); and which instructions raise an
+exit of a changed state (`translate/emitter.rs:345-349`).
+
+## Changes after the design read
+The design read's nine findings (2026-12-23), none large, folded in: `due` writes the word only where it finds an
+exception due, in place of an assertion; tests of a prefix address in Thread mode, of a sleeping and a halted core, and
+of each vector on the derived entry's path; the process stack for the entry that a fault leaves; the manual's rule
+behind the pseudocode's cases; the stale sentences; who decides a rise over 2 %. The read found that the three tests
+of `due` decide every state an ask can find, that a decision made again always finds an exception due, and that no
+pending exception can make every `SVC` slow before feature 4.
