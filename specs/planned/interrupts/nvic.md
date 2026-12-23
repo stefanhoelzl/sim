@@ -1,6 +1,8 @@
 # Feature 4: the NVIC
 
-Status: drafted (2026-12-23), before its design read. Milestone: [interrupts](README.md). It builds on feature 3a
+Status: drafted (2026-12-23), before its design read, which waits for feature 3b's code. The human agreed the shape
+of its public API and that the chip gives the count ([Decisions](#decisions)). Milestone: [interrupts](README.md).
+It builds on feature 3a
 (27e7cd4a6); on feature 3b's interfaces as its note has them ([own-registers.md](own-registers.md)), whose author is
 building it, so this note cites them by that note; and on feature 3c's replay with the cases of features 2a and 2b
 ([board-cases.md](board-cases.md)), which are designed. The board's facts are the spike's
@@ -29,23 +31,25 @@ and NVIC_IPRn. Done when:
 Waking a sleeping core by a line is feature 5's: here a line pends for a sleeping core, which stays asleep.
 
 ## Public API
-Three items, for the human's agreement word for word ([milestone](README.md#public-api)):
+Two items. The human agreed their shape (2026-12-23); the words are agreed after the design read
+([milestone](README.md#public-api)):
 
-> 1. `CortexMChip` gains one item with a default, `const LINES: Option<fn(&mut Self::State) -> &mut Lines> = None;`:
->    the core's interrupt lines in the chip's state. A chip that wires no line leaves it out. `Lines` is a type of
->    `sim-model-cortex-m`; `Lines::new()` makes it, every line low.
+> 1. `CortexMChip` gains two items, each with a default. `const INTERRUPTS: u16 = 0;`: the core's count of
+>    interrupts, which the chip gives, as the real chip fixes it; more than 496, the architecture's most, doesn't
+>    compile, "the architecture has at most 496 interrupts".
+>    `const LINES: Option<fn(&mut Self::State) -> &mut Lines> = None;`: the core's interrupt lines in the chip's
+>    state. A chip without interrupts leaves both out. `Lines` is a type of `sim-model-cortex-m`; `Lines::new()`
+>    makes it, every line low.
 > 2. A chip wires a model's output to a line by the connection `Line<T>`, listed as `Connection::of::<Line<T>>()` in
 >    `Chip::CONNECTIONS`, where `T` implements `Interrupt<C>`: `const NUMBER: u16`, the interrupt's number, 0 for
 >    exception 16; `const FROM: Option<u32>`, the base of the producer's target; and
->    `const OUTPUT: fn(&C::State) -> &Output<Level>`, the producer's output. A `NUMBER` at or above `INTERRUPTS`
->    doesn't compile, "the core has no interrupt of this number", nor does a chip whose `LINES` is `None`, "the chip
->    names no interrupt lines".
-> 3. The core's count of interrupts is `sim_model_cortex_m::INTERRUPTS`, 126, the STM32U575's and the STM32U585's.
->    No chip gives it, as none gives the core's priority bits.
+>    `const OUTPUT: fn(&C::State) -> &Output<Level>`, the producer's output. A `NUMBER` at or above the chip's
+>    `INTERRUPTS` doesn't compile, "the core has no interrupt of this number", nor does a chip whose `LINES` is
+>    `None`, "the chip names no interrupt lines".
 
-Item 3 replaces "the chip gives the core's count of interrupts" of the milestone's list
-([Open, for the human](#open-for-the-human), 1). No literal of `CortexMConfig` or of `Armv8mConfig` and none of the
-14 implementations of `CortexMChip` changes.
+No literal of `CortexMConfig` or of `Armv8mConfig` and none of the 14 implementations of `CortexMChip` changes: both
+items have defaults. Not a constant of the core model's crate, the first draft's way: that crate is generic over
+chips, and 126 is one chip family's count.
 
 Crate interfaces, none of which changes another implementor or caller:
 
@@ -57,6 +61,7 @@ fn input(&mut self, n: u32, high: bool, rose: bool) {}
 /// its second argument, which the core passes to `Translate::input`. The core keeps what it translated.
 pub fn hand_over(&mut self, take: impl FnOnce(&mut C::State, &mut dyn FnMut(u32, bool, bool)));
 /// `sim_arch_armv8m::Armv8m`: with `count` interrupts, none without this call; `None` above 496, ICTR's most.
+/// The core model passes the chip's `INTERRUPTS`.
 pub const fn with_interrupts(self, count: u16) -> Option<Self>;
 ```
 
@@ -101,8 +106,9 @@ pub const fn with_interrupts(self, count: u16) -> Option<Self>;
   the tail chain. IPSR still names the returning interrupt there.
 
 ### The lines
-- **In the chip's state:** `Lines`, the core model's: an `Input<Level>` per interrupt, and the record, a bit per line
-  for "changed" and one for "rose", with one word that says whether any changed. `Line<T>` implements `Connect`
+- **In the chip's state:** `Lines`, the core model's: an `Input<Level>` per interrupt, for the architecture's 496, so
+  that its size doesn't follow the chip's count, and the record, a bit per line for "changed" and one for "rose",
+  with one word that says whether any changed. `Line<T>` implements `Connect`
   (`crates/sim/src/memory.rs:639`) with no target, so the bus ends a run at a change (`commit_wave`, `:1439`). Its
   input is the line's in `Lines`, and its reaction notes the change in the record (`REACTION`, `:654`). The chip's
   author writes neither. Not two helpers that a chip calls from an input and a reaction of its own: the number
@@ -135,8 +141,9 @@ board does ([spike](spikes/board-programs.md#the-options-and-the-accesses)).
 | NVIC_IPRn, 0xE000_E400 | the priorities | a byte per interrupt, its implemented bits kept | [§D1.2.185 p.1769] |
 
 - **The bits of an interrupt past the count** read 0 and ignore a write [RSGCR §B12.2 p.294]: 126 and 127 on the
-  board. **A word past the count's last** isn't built and is a bus fault, as NVIC_IABRn, ICTR, and STIR are
-  ([Open, for the human](#open-for-the-human), 2).
+  board. **A word past the count's last** isn't built and is a bus fault, as NVIC_IABRn, ICTR, and STIR are, by the
+  milestone's rule for a register that isn't built ([the parts built](README.md#the-parts-built)). The board reads
+  0 there, so these words have no case.
 - **A write that makes an interrupt due asks,** as feature 3b's store of ICSR does: `write_own` answers `Some(true)`
   where an exception is due after it, an enable of a pending interrupt, a pend of an enabled one, or a priority.
 - **ICSR** gains its interrupts: ISRPENDING is 1 where any interrupt pends, enabled or not, as the board showed;
@@ -152,15 +159,14 @@ refused, as that note's frame's store is: one of the two ways that the manual al
   address against the range first and takes UNSTKERR, as the unprivileged forms test theirs
   ([Decisions](own-registers.md#decisions)); its fast path reads a memory in place and can't reach the range. The
   privilege of the mode returned to [§E2.1.394 p.2077] then needs no rule. The board decides
-  ([Open, for the human](#open-for-the-human), 3).
+  ([Open, for the human](#open-for-the-human)).
 
 ### The replay
 Feature 3c's replay gains the blocks `nvic` and `line` ([The replay](own-registers.md#the-replay-feature-3c)). Its
-core has 126 interrupts. Its chip gains the line's stand-in
+chip gives 126 interrupts, and gains the line's stand-in
 ([board-cases.md](board-cases.md#what-features-3b-4-and-5-get)): a target at TIM6's page whose word at 0x4000_100C
 reads as written and whose bit 0 is an `Output<Level>`, wired to interrupt 49 by `Line<T>`; every other offset is a
-bus fault. The replay runs through `CortexM::run_until`, which hands the lines over
-([Open, for the human](#open-for-the-human), 4).
+bus fault. The replay runs through `CortexM::run_until`, which hands the lines over, as feature 3c builds it.
 
 ## Where a number is needed
 | Number | Target | Who measures |
@@ -195,8 +201,8 @@ By the layers of the [test concept](../../architecture/testing.md).
 - **Split runs:** each scenario of the lines cut at every cycle ends as one run, the core's state and the chip's
   compared; among them a change at the boundary after an `SVC`, after `CPSIE`, between a return and its tail chain,
   after an access that faults, and inside an entry that a fault left ([Oracle tests](README.md#oracle-tests)).
-- **Compile tests** of the core model, new, with a case that passes: a `NUMBER` at the count and a chip without
-  `LINES`, each with its message.
+- **Compile tests** of the core model, new, with a case that passes: a `NUMBER` at the chip's count, a chip
+  without `LINES`, and a count of 497, each with its message.
 - **The statements' table:** the author adds its tests' names to the lines of `rules.txt` that wait for feature 4.
 
 ## Changes of another author's tests
@@ -238,7 +244,8 @@ Each drafted for the human's agreement:
 - The interrupts' value with its setters, and the two counts in the high halves of `pending` and `active`: replace
   the words' unused bits 16 to 31, which stood for the numbers 16 to 31 and which nothing set.
 - The number's 9 bits in the word `exception`: replace its 8.
-- `Lines`, `Interrupt`, `Line<T>`, `CortexMChip::LINES`, `Core::hand_over`, and `Translate::input`: none replaced.
+- `Lines`, `Interrupt`, `Line<T>`, `CortexMChip::INTERRUPTS` and `LINES`, `Core::hand_over`, and
+  `Translate::input`: none replaced.
 - The five registers behind feature 3b's turn: replace the bus fault at their addresses.
 - The return block's test of a frame's addresses: none replaced.
 
@@ -250,18 +257,20 @@ stand for a number each up to 31 (`state.rs:93-97`); that the model is without t
 (`translate/exception.rs:469-471`); and feature 3b's "ISRPENDING is 0".
 
 ## Open, for the human
-1. **The public API items,** as [Public API](#public-api) words them. Item 3 drops an item of the milestone's list.
-   Recommended: the core model's options are constants today, the priority bits among them
-   (`crates/sim-model-cortex-m/src/lib.rs:405`), and with a constant count `Lines` is a plain array. The other way,
-   an item of `CortexMChip` with a default, needs a `Lines` of a size that the chip states twice.
-2. **A word past the count is a bus fault.** Recommended, by the milestone's rule for a register that isn't built;
-   the board reads 0 there, so these words stay without a case. The other way, read as zero and writes ignored
-   [§B8.2 p.267], is the rule that the milestone leaves for a block's last register.
-3. **A frame's load and a vector's load at these registers are refused.** Recommended, with feature 3b's store. The
-   board's `frame` shows the store alone; a case of the load, a return from a process stack in NVIC_IPRn, would
-   show the other half. The outcomes go to the human before sim follows them.
-4. **The replay runs through `CortexM`,** in the core model's tests. Recommended: the cases of `line` need the
-   hand-over, and feature 5's the run loop. The other way keeps it a test of the architecture, which then notes the
-   line's changes in its own chip and hands them over itself.
-5. **The counts live in the high halves of the two words.** Recommended: no host instruction more at an `SVC`, its
-   return, or the ask. The other way, a summary word of their own, costs three per `SVC`.
+**A frame's load and a vector's load at these registers are refused.** Recommended, with feature 3b's store. The
+board's `frame` shows the store, and `unframe`, a return from a process stack in NVIC_IPRn, the load
+([board-cases.md](board-cases.md#what-the-plan-covers)). The outcomes go to the human before sim follows them.
+
+## Decisions
+The human's, 2026-12-23:
+- Each chip gives the core's count of interrupts, by an item of `CortexMChip` with the default 0. Not a constant
+  of the core model's crate, which the first draft had, as the priority bits are one today. Why: the crate is
+  generic over chips, and the chip fixes the count on real hardware.
+- The shape of the lines' API: the chip names the lines in its state, and wires each by a connection `Line<T>` over
+  a type that gives the interrupt's number and the output that drives it. The words wait for the design read.
+
+The lead's, by rules that stand: a word past the count is a bus fault, the milestone's rule for a register that
+isn't built; the replay runs through `CortexM` in the core model's tests
+([own-registers.md](own-registers.md#the-replay-feature-3c)). The note's own mechanism, for the design read: the
+two counts in the high halves of `pending` and `active`, where a summary word of their own would cost three host
+instructions per `SVC`.
