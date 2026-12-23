@@ -90,15 +90,17 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
   or a nonempty `I::OWN`. The layout then gives each access its end path, and each instruction its copy
   (`block.rs:564`, `:1392`; `translate/emitter.rs:263`). The bus's leaves and the helpers of a target keep their
   constant test (`memory.rs:2301`). The bench machine has models, so its code stays.
-- **The largest block grows past two sizes of the engine.** With the end paths, the stubs, the block of 48 `STMDB`
-  of 14 registers, and its version take 322 752 bytes, where they take 247 KiB today; the design read measured it in
-  a scratch copy. The block then outgrows what a block's output reserves (`CODE_BYTES`, `block.rs:622`, 128 KiB), so
-  compiling allocates, and the three take more than half of the smallest arena (`MIN`,
-  `crates/sim-engine/src/arena.rs:22`, 512 KiB), which the block's test asks for. Both sizes grow, with their texts:
-  `CODE_BYTES` above the largest block, and `MIN` to at least twice the three; expected 256 KiB and 1 MiB, which the
-  author measures. A translator's arena is 64 MiB, so no run changes. The shortfall exists today on every chip with
-  models, whose largest block no test builds. Not a lower cap of a block and not a shorter end path: both change the
-  code of every chip with models, which the benchmarks measure.
+- **The largest block grows.** With the end paths, the block of 48 `STMDB` of 14 registers takes 159 808 bytes and
+  its stepping version 162 252; with the stubs the three take 322 752 bytes, where they take 247 KiB today (the
+  design read and the author measured it). Two things follow. The block outgrows what a block's output reserves
+  (`CODE_BYTES`, `block.rs:622`, 128 KiB), so compiling would allocate: `CODE_BYTES` becomes 256 KiB. And the three
+  take more than half of the smallest arena (`MIN`, `crates/sim-engine/src/arena.rs:22`, 512 KiB), which the test
+  of the largest block asks for: that bound becomes three quarters of the smallest arena. `MIN` stays: the engine
+  needs the three to fit beside a chip's routines, of which the U585's take about 62 KB, and a quarter of the arena
+  stays for them. Not `MIN` at 1 MiB, which would keep "under half": 13 places in 8 test files ask for an arena of
+  512 KiB, the ISA vectors' runner among them, and two tests would need new expected values. The shortfall of
+  `CODE_BYTES` exists today on every chip with models, whose largest block no test builds. Not a lower cap of a
+  block and not a shorter end path: both change the code of every chip with models, which the benchmarks measure.
 - **No target there.** Where `Translator<I, C>` builds its chipset (`with_chipset`,
   `crates/sim-engine/src/lib.rs:404`), a constant assertion over `C`'s windows and `I::OWN`, by a `const fn` of
   `sim::memory`, a crate interface; a compile-fail test stands beside
@@ -143,9 +145,11 @@ Feature 2's note has the cases' format ([a case and its files](board-cases.md#a-
 reads `tests/vectors/programs/expected/` alone, per case: its name; `needs`, the blocks that the case waits for; the
 image, the bytes from the code window's start that the board ran, with the vector table, the handlers, and the
 program; and the outcome, the end, the registers, the system registers' words, and the bytes written. It needs no
-assembler. It is a test binary of `sim-arch-armv8m` beside the ISA vectors' runner
-(`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the vector windows and a core with the board's options: 4
-priority bits, VTOR at the code window's start, halting debug enabled, so that the BKPT halts. Every case starts
+assembler. It is a test binary of `sim-model-cortex-m`, which runs each case through `CortexM::run_until`, on a chip
+of the vector windows and a core with the board's options: 4 priority bits, VTOR at the code window's start, halting
+debug enabled, so that the BKPT halts. Not a test of the architecture beside the ISA vectors' runner
+(`crates/sim-arch-armv8m/tests/isa/main.rs`): feature 4's cases of a line need the core model's hand-over of the
+lines, and feature 5's its run loop ([nvic.md](nvic.md#the-replay)), and the replay then doesn't move. Every case starts
 from the one state of feature 2's note, and its program sets the rest. It runs each case whose `needs` is `scb`
 alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a test holds
 that every case runs or waits; features 4 and 5 add their blocks. Feature 2a's cases exist when the replay is
@@ -179,7 +183,7 @@ so each switch takes the path out of the block, the copy, and the ask.
 | the flag's test at each `Ended` exit: the windows whose accesses end runs, `sigbench`'s among them | within 2 % | the author |
 | host instructions per switch of `irqbench-pendsv-switch`, with the share of the path out of the block, the copy, and the ask | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, from `./x bench` and one callgrind run |
 | wall time against QEMU, QEMU `-icount`, and Renode | sim faster than each | the human, `./x bench-reference` at the milestone's end |
-| the bytes of the largest block with its end paths, alone and with the stubs and its version | under `CODE_BYTES`, and under half of `MIN`; 322 752 bytes for the three, by the design read | the author, by the block's test |
+| the bytes of the largest block with its end paths, alone and with the stubs and its version | under `CODE_BYTES`, and under three quarters of `MIN`; 159 808 bytes alone and 322 752 for the three | the author, by the block's test |
 | the regions of 3b's code of the registers that the replay alone reaches, by `cargo llvm-cov` over the replay's binary alone ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason: a case to add, or what the board can't record | 3c's author |
 
 A spike by the author, before the registers: the turn in `refused` with one register that reads 0, on the bench
@@ -215,8 +219,8 @@ Each drafted for the human's agreement:
   the lists before `sigbench`'s are `irqbench`'s, then the PendSV list (`:322-324`).
 - `tools/bench/test_expected.py:16-18`: the word `irqbench` holds both lists.
 - `crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`: one line each for the state's word.
-- `crates/sim-engine/tests/unit/main.rs:1027`, the largest block in the smallest arena: its arena's size and its
-  bound follow `MIN`, and its sentence the measured bytes; the rule stays, under half of the smallest arena.
+- `crates/sim-engine/tests/unit/main.rs:1027`, the largest block in the smallest arena: its bound becomes three
+  quarters of that arena, and its sentence says so, with the measured bytes; nothing else of it changes.
   `crates/sim-engine/tests/unit/allocations.rs:84` stays as it is, and passes again once `CODE_BYTES` holds the
   block.
 - `crates/sim-engine/tests/compile/main.rs:14-17`: one line for the case that passes.
@@ -259,7 +263,7 @@ benchmark (`tools/bench/test_membench.py:246-248`, `tools/bench/build.py:102-103
 ## Changes after the design read
 The design read's eleven findings (2026-12-23), folded in. Two large: the replay can't compare an asynchronous
 frame's return address, so the outcome holds no byte of the stack window; and with an end path at each access the
-largest block outgrows two sizes of the engine, which grow, with one engine test's numbers. The others: the
+largest block outgrows a size of the engine, which grows, and the bound of one engine test, which moves. The others: the
 compile test needs a case that passes; the T forms' fault with BFAR, its cycles, and the alignment first; a frame's
 load and a vector's load, which feature 4 takes; tests for 3 and 8 priority bits, the NMI bits, the instructions
 with several transfers, and the store that asks at a block's end and in an IT block; no program reaches a register
@@ -289,6 +293,9 @@ The human's, 2026-12-23:
   raise of generated code doesn't (`translate/mod.rs:807`); and it charges the cycles of an access's fault. Not a
   stated limit until `A-mpu-enforce`, against "a register that is built answers every access"; not a privilege in
   the access forms, which doubles the engine's tables of helpers.
-- The engine's two sizes grow, `CODE_BYTES` and the arena's `MIN`, and the numbers of the test of the largest
-  block follow; its rule stays, under half of the smallest arena ([How](#how)).
+- `CODE_BYTES` grows to 256 KiB. The arena's `MIN` stays 512 KiB, and the test of the largest block takes three
+  quarters of the smallest arena as its bound, in place of half ([How](#how)). Not `MIN` at 1 MiB, which the human
+  had agreed first: it changes 13 places in 8 test files and two tests' expected values, where the lead had said
+  one test's numbers. Why: the engine needs the block to fit beside a chip's routines, which it does with a quarter
+  of the arena to spare; no code of the engine rests on the half.
 - The engine's compile tests gain a case that passes, so that the test of the public API item builds its case.

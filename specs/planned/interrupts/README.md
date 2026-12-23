@@ -72,7 +72,7 @@ reloads with its count of sim's instructions.
 | 3a | An asynchronous exception is taken where the engine asks ([asynchronous-exceptions.md](asynchronous-exceptions.md)): a pending exception taken where the engine asks `Translate::execution`, at a run's start and after each exit that changed the state, in place of the exit of a changed state's own call of the rare path; the decision made again at each ask; the entry's common case testing the pending word; the ask after a derived exception's entry ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); no register: tested through the state's seam, by the pseudocode, and by split runs | 1 | done |
 | 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state, answering as the board did in the spike; `irqbench`'s PendSV kernel in `./x bench` | 3a, 0 | design read done, eleven findings in |
 | 3c | The replay of the board's cases ([own-registers.md](own-registers.md#the-replay-feature-3c)): a test binary of the architecture that runs each recorded case whose blocks are built and compares its outcome, those of ICSR and the SHPRs passing; the measurement of what the replay alone reaches of 3b's code | 3b, 2a | design read done, with 3b's |
-| 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | planned |
+| 4 | The NVIC ([nvic.md](nvic.md)): exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | design note drafted |
 | 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
 | 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
@@ -214,9 +214,9 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   line each.
 - **Feature 3b:** one comment of a test of the exclusive accesses, on what privilege changes
   (`crates/sim-arch-armv8m/src/translate/runs/exclusive.rs:183`); its values stay. The test of the largest block in
-  the smallest arena takes the arena's new least size and the measured bytes; its rule stays, under half of that
-  arena (`crates/sim-engine/tests/unit/main.rs:1027`). The engine's compile tests gain one line for a case that
-  passes (`crates/sim-engine/tests/compile/main.rs:14-17`). The human agreed both
+  the smallest arena takes three quarters of that arena as its bound, in place of half
+  (`crates/sim-engine/tests/unit/main.rs:1027`). The engine's compile tests gain one line for a case that passes
+  (`crates/sim-engine/tests/compile/main.rs:14-17`). The human agreed both
   ([own-registers.md](own-registers.md#decisions)).
 - **Every field the state gains**, the implemented priority bits in feature 3b, the interrupts' in feature 4,
   SysTick's and the kind of sleep in feature 5, adds a line to the two literals of the test that names every field
@@ -287,6 +287,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [own-registers.md](own-registers.md): features 3b and 3c, the core's own registers with PendSV, and the replay of
   the board's cases
 - [board-cases.md](board-cases.md): features 2a and 2b, the three blocks' cases on the board
+- [nvic.md](nvic.md): feature 4, the NVIC
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 - [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report
 - [spikes/board-programs.md](spikes/board-programs.md): feature 2's spike, programs on the board that the debugger
