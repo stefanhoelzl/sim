@@ -270,8 +270,10 @@ The code is split as the real world is (the human, 2026-12-23):
   core with halting debug, and reads the outcome at the BKPT. No code of the runner takes part, and there is no
   protocol: the runner's collect pends an NMI through ICSR, and its vector table is its own, both of which a case
   needs for itself ([the spike](spikes/board-programs.md#a-program-under-the-runner)).
-- **The outcome** is the registers, the system registers, and the bytes written, as an ISA vector's outcome holds its
-  changed bytes ([the vector files](../../../tests/vectors/README.md#an-outcome)).
+- **The outcome** is the registers, the system registers, and the bytes written to the data window, as an ISA
+  vector's outcome holds its changed bytes ([the vector files](../../../tests/vectors/README.md#an-outcome)). The
+  stack window is left out: an asynchronous entry's frame holds a return address that the M33 and sim stack
+  differently ([Deferred](README.md#deferred)).
 - **What the cases cover** (the human, 2026-12-23; [Oracle tests](README.md#oracle-tests)): every field of each built
   register at each width, lane, and privilege, by a generated sweep, which shows the bits that exist and what the M33
   does where the manual says UNPREDICTABLE; every numbered rule of the manual's sections that the milestone builds, by
