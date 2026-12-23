@@ -54,13 +54,14 @@ Proposed; each design note may split or merge them. Feature 0 needs no code of s
 1 comes first among the others: they add the SCB, the NVIC, and SysTick to the crate it renames, and the vector
 generator depends on that crate (`crates/sim-vectors/Cargo.toml`). Feature 2's spike ran on the board beside feature
 1. Feature 2 is two parts, since it is too large for one author: part 2a builds the programs' files, the mode of the
-host tool, and the designed programs; part 2b the plan's tables and its generated cases, on 2a. Feature 3 is two
-parts. Part 3a takes what is due where the engine asks; it has no register and needs nothing of the board, so it is
-built beside feature 2. Part 3b, the core's own registers, replays feature 2's cases of ICSR and the SHPRs: it builds
-on 2a's format, and runs 2b's cases as they land. Feature 4's note takes the rule for a frame's load and a vector's
-load at the core's own registers, which no frame reaches before NVIC_IPRn is built. Feature 5 follows feature 4: a
-line wakes a sleeping core, and both change the state and the run loop. Feature 6 changes the benchmarks' tools alone
-and runs beside the others; feature 5 corrects `irqbench`'s reloads with its count of sim's instructions.
+host tool, and the designed programs; part 2b the plan's tables and its generated cases, on 2a. Feature 3 is three
+parts. Part 3a takes what is due where the engine asks; it has no register and needs nothing of the board. Part 3b,
+the core's own registers, needs nothing of the board either, so it is built beside feature 2a. Part 3c replays feature
+2's cases of ICSR and the SHPRs: it builds on 3b and on 2a's format, and runs 2b's cases as they land. Feature 4's
+note takes the rule for a frame's load and a vector's load at the core's own registers, which no frame reaches before
+NVIC_IPRn is built. Feature 5 follows feature 4: a line wakes a sleeping core, and both change the state and the run
+loop. Feature 6 changes the benchmarks' tools alone and runs beside the others; feature 5 corrects `irqbench`'s
+reloads with its count of sim's instructions.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
@@ -69,8 +70,9 @@ and runs beside the others; feature 5 corrects `irqbench`'s reloads with its cou
 | 2a | The programs on the board ([board-cases.md](board-cases.md#the-two-parts); [The board's cases](concept.md#the-boards-cases)), after a spike ([report](spikes/board-programs.md)): a case as an assembly file, the files' format, the rules of a program, the program mode of the oracle's host tool, in which the debugger alone runs a case to its BKPT, `inputs`, `record`, and `expect` for the programs, and the designed programs, recorded on the STM32U575; nothing of sim's product crates | 1 | design read done, 29 findings in |
 | 2b | What the plan covers ([board-cases.md](board-cases.md#what-the-plan-covers)): the registers' table with its sweep, the table of the manual's statements with its checks, and the generated families of the due decision and of waking, recorded on the STM32U575; nothing of sim's product crates | 2a | design read done, with 2a's |
 | 3a | An asynchronous exception is taken where the engine asks ([asynchronous-exceptions.md](asynchronous-exceptions.md)): a pending exception taken where the engine asks `Translate::execution`, at a run's start and after each exit that changed the state, in place of the exit of a changed state's own call of the rare path; the decision made again at each ask; the entry's common case testing the pending word; the ask after a derived exception's entry ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); no register: tested through the state's seam, by the pseudocode, and by split runs | 1 | done |
-| 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 3a, 2a, 0 | design read done, eleven findings in |
-| 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3b | planned |
+| 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state, answering as the board did in the spike; `irqbench`'s PendSV kernel in `./x bench` | 3a, 0 | design read done, eleven findings in |
+| 3c | The replay of the board's cases ([own-registers.md](own-registers.md#the-replay-feature-3c)): a test binary of the architecture that runs each recorded case whose blocks are built and compares its outcome, those of ICSR and the SHPRs passing; the measurement of what the replay alone reaches of 3b's code | 3b, 2a | design read done, with 3b's |
+| 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | planned |
 | 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
 | 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
@@ -181,7 +183,7 @@ What decides "done", by the layers of the [test concept](../../architecture/test
   where the board can't record it, or the reason it isn't built; and the due decision's combinations of priorities,
   masks, and modes, by a generated family, with a second one for waking
   ([board-cases.md](board-cases.md#what-the-plan-covers)).
-- **From sim's side:** features 3b, 4, and 5 each measure the code of the blocks that the replay alone reaches, and
+- **From sim's side:** features 3c, 4, and 5 each measure the code of the blocks that the replay alone reaches, and
   list each region it doesn't with its reason; the milestone's mutation run shows code that a case runs without
   checking it.
 - **The exception model:** besides them, model tests against the architecture's pseudocode, which the rare path
@@ -211,7 +213,11 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   (`crates/sim-arch-armv8m/tests/exceptions/derived.rs:142`); its new test files join their binaries by one `mod`
   line each.
 - **Feature 3b:** one comment of a test of the exclusive accesses, on what privilege changes
-  (`crates/sim-arch-armv8m/src/translate/runs/exclusive.rs:183`); its values stay.
+  (`crates/sim-arch-armv8m/src/translate/runs/exclusive.rs:183`); its values stay. The test of the largest block in
+  the smallest arena takes the arena's new least size and the measured bytes; its rule stays, under half of that
+  arena (`crates/sim-engine/tests/unit/main.rs:1027`). The engine's compile tests gain one line for a case that
+  passes (`crates/sim-engine/tests/compile/main.rs:14-17`). The human agreed both
+  ([own-registers.md](own-registers.md#decisions)).
 - **Every field the state gains**, the implemented priority bits in feature 3b, the interrupts' in feature 4,
   SysTick's and the kind of sleep in feature 5, adds a line to the two literals of the test that names every field
   (`crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`).
@@ -222,7 +228,7 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
 - **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
-- **Features 4 and 5:** the replay of the board's cases, feature 3b's, runs the cases that wait for the blocks each
+- **Features 4 and 5:** the replay of the board's cases, feature 3c's, runs the cases that wait for the blocks each
   builds; the replay's set of built blocks gains them.
 - **Features 3b and 5:** the tool tests that fix the benchmarks' list, its order, and the table of the build lists
   take the kernels each feature adds (`tools/bench/test_membench.py:106-108`, `:322-324`;
@@ -278,7 +284,8 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [asynchronous-exceptions.md](asynchronous-exceptions.md): feature 3a, an asynchronous exception is taken where the
   engine asks
 - [asynchronous-exceptions-report.md](asynchronous-exceptions-report.md): feature 3a's report
-- [own-registers.md](own-registers.md): feature 3b, the core's own registers, and PendSV
+- [own-registers.md](own-registers.md): features 3b and 3c, the core's own registers with PendSV, and the replay of
+  the board's cases
 - [board-cases.md](board-cases.md): features 2a and 2b, the three blocks' cases on the board
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 - [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report
@@ -330,7 +337,7 @@ The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions)
   that changes sim's code.
 - The board's cases cover the three blocks from two directions ([Oracle tests](#oracle-tests)): from the manual's
   side by the registers' sweep, the table of the manual's numbered rules, and the family of the due decision; from
-  sim's side by the code that the replay alone reaches, measured in features 3b, 4, and 5, and by the milestone's
+  sim's side by the code that the replay alone reaches, measured in features 3c, 4, and 5, and by the milestone's
   mutation run. No check joins the gate. Why: hand-picked programs don't show that everything is covered.
 - The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
   `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
