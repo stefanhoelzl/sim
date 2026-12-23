@@ -34,8 +34,9 @@ Done when:
 - the cases recorded on the STM32U575 replay with the board's outcomes: each built register's accesses, the due
   decision, preemption, the tail chain, the return, waking, and SysTick's wraps;
 - `irqbench`'s four interrupt kernels ([Benchmarks](#benchmarks)) run in `./x bench` and on QEMU, QEMU with `-icount`,
-  and Renode with the same checksums, faster in wall time than each competitor, and a profiling run's report on them is
-  with the human;
+  and Renode with the same checksums; sim is faster in wall time than each competitor it is compared with, all three
+  for the PendSV kernel, QEMU with `-icount` and Renode for the three SysTick kernels; and a profiling run's report on
+  them is with the human;
 - the 65 benchmarks of `bench/numbers.toml` stay within 2 %; the ISA vectors, the benchmarks' self-checks, and slicing
   pass;
 - `./x gate` passes on the tip.
@@ -55,8 +56,8 @@ sleeping core, and both change the state and the run loop.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim | | planned |
-| 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, the designs under `specs/planned/`, and this milestone's two files | connections | planned |
+| 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim ([irqbench-interrupts.md](irqbench-interrupts.md)) | | design read done, twelve findings and the human's two answers in |
+| 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, and this milestone's files; the designs of built milestones under `specs/planned/` keep it ([architecture-crate.md](architecture-crate.md)) | connections | design read done, twelve findings and the human's two answers in |
 | 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | planned |
 | 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
 | 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3 | planned |
@@ -100,11 +101,15 @@ Nothing yet.
   feature 0 changes nothing of the competitors' bench device. They agree by a self-check, handler counts and a checksum,
   not by guest cycles: the M33's entry timing isn't published, and plain QEMU's SysTick follows host time, so a kernel
   prints no value that depends on where a tick lands.
+- **The same work per tick, and plain QEMU for the lines alone** (the human, 2026-12-23,
+  [irqbench-interrupts.md](irqbench-interrupts.md#decisions)): each competitor's tick holds the instructions that sim
+  executes in one, and plain QEMU, whose ticks are host time, confirms the three SysTick kernels' lines and isn't
+  compared on them in wall time.
 - **The target** has no number in advance, as for the SVC kernels (the human, 2026-12-08,
-  [irqbench.md](../exceptions/irqbench.md#the-target)): sim faster than each competitor in wall time, then a profiling
-  run, whose report goes to the human. Measured per kernel: the host instructions per interrupt, its entry, its return,
-  and its handler's accesses. For orientation only, [targets.md](../targets.md#2-the-cost-targets) guesses at most 7 k
-  for a whole timer interrupt.
+  [irqbench.md](../exceptions/irqbench.md#the-target)): sim faster in wall time than each competitor it is compared
+  with, then a profiling run, whose report goes to the human. Measured per kernel: the host instructions per
+  interrupt, its entry, its return, and its handler's accesses. For orientation only,
+  [targets.md](../targets.md#2-the-cost-targets) guesses at most 7 k for a whole timer interrupt.
 - **Costs nothing when unused:** the 65 benchmarks stay within 2 %. `irqbench`'s SVC kernels are the ones at risk: they
   run through the entry's and the return's code, 219 to 226.6 host instructions per SVC
   ([exceptions](../exceptions/README.md#measured), feature 5), which features 3 and 4 change: feature 3 adds the test
@@ -142,8 +147,9 @@ What decides "done", by the layers of the [test concept](../../architecture/test
 
 Changes of another author's tests, each drafted for the human's agreement (rule 3 of `AGENTS.md`), as the
 [exceptions milestone](../exceptions/README.md#measured) did:
-- **Feature 1:** the lines of every test that name the crate, and the comments that use "ISA" for what the engine is
-  generic over; no value and no assertion changes.
+- **Feature 1:** the names in every test, the order of its imports, which `cargo fmt` sets anew, the words of its
+  comments and messages, and one expected output's underline; no value, no assertion, and no test's name changes
+  ([architecture-crate.md](architecture-crate.md#changes-of-another-authors-tests)).
 - **Feature 3:** none expected: the tests of a pending exception at a mask's change compare outcomes, which stay
   (`crates/sim-isa-armv8m/tests/exceptions/derived.rs:142`).
 - **Every field the state gains**, the interrupts' in feature 4, SysTick's and the kind of sleep in feature 5, adds a
@@ -157,6 +163,9 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   (`crates/sim-isa-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
 - **Features 4 and 5:** the replay of the board's cases, feature 3's, runs the cases of the registers each builds; its
   list of the cases not yet run loses them.
+- **Features 3 and 5:** the tool tests that fix the benchmarks' list, its order, and the table of the build lists
+  take the kernels each feature adds (`tools/bench/test_membench.py:107`, `:263-265`;
+  `tools/bench/test_expected.py:16-18`), as they took `sigbench`'s.
 
 ## Public API
 What a chip's author writes against changes, each item agreed word for word in its feature's note
@@ -195,6 +204,11 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
   the pending test of the changed state's exit, which goes with its call; NVIC_ICPRn under a high line; the cycle of
   SysTick's COUNTFLAG; the files of feature 1's rename.
 
+## Files
+- [concept.md](concept.md): the design the features share, and its decisions
+- [irqbench-interrupts.md](irqbench-interrupts.md): feature 0, `irqbench`'s interrupt kernels on the competitors
+- [architecture-crate.md](architecture-crate.md): feature 1, the architecture's crate takes its name
+
 ## Deferred
 - The parts left for `soc-boot` ([The parts built](#the-parts-built)), the backlog's `A-scs-rest`.
 - The bench peripherals' interrupt patterns T, C, T3, G, I, and J ([benchmarks.md](../benchmarks.md)) and the signal
@@ -223,6 +237,9 @@ The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions)
 - No benchmark of this milestone takes an external interrupt. Not pattern T, one bench timer at 100 kHz with `WFI`
   between, here: it needs an interrupt output and timed events in the competitors' bench device, which the `dma`
   milestone's interrupt kernels need too.
+- On the three SysTick kernels, plain QEMU confirms the lines and isn't compared in wall time, and each competitor's
+  tick holds the instructions that sim executes in one ([irqbench-interrupts.md](irqbench-interrupts.md#decisions)).
+  Why: plain QEMU's ticks are host time, and a window is the same work on every simulator.
 - The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
   `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
   Feature 1 renames the crate in the three lines that hold its name.
