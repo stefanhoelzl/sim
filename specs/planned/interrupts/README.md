@@ -39,6 +39,7 @@ Done when:
   them is with the human;
 - a window of `sigbench` holds the same instructions on QEMU with `-icount` and on Renode as on sim
   ([sigbench-time-base.md](sigbench-time-base.md));
+- `./x bench-reference` has measured the reference file's entries again, on a quiet machine, before the merge;
 - the 65 benchmarks of `bench/numbers.toml` stay within 2 %; the ISA vectors, the benchmarks' self-checks, and slicing
   pass;
 - `./x gate` passes on the tip.
@@ -277,6 +278,9 @@ The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions)
   Why: plain QEMU's ticks are host time, and a window is the same work on every simulator.
 - `sigbench`'s events hold the same work on every simulator, as `irqbench`'s ticks do, and this milestone fixes it,
   feature 6. Not a backlog line. Why: a competitor executes 1.25 to 1.86 times sim's instructions in a window today.
+- The reference file is measured again once, at the milestone's end and before its merge, not after each feature.
+  Its entries are stale since feature 6 changed the competitors' bench device, and sim's go stale with every feature
+  that changes sim's code.
 - The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
   `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
   Feature 1 renames the crate in the three lines that hold its name.
