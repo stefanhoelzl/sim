@@ -54,11 +54,12 @@ Proposed; each design note may split or merge them. Feature 0 needs no code of s
 1 comes first among the others: they add the SCB, the NVIC, and SysTick to the crate it renames, and the vector
 generator depends on that crate (`crates/sim-vectors/Cargo.toml`). Feature 2's spike ran on the board beside feature
 1. Feature 2 is two parts, since it is too large for one author: part 2a builds the programs' files, the mode of the
-host tool, and the designed programs; part 2b the plan's tables and its generated cases, on 2a. Feature 3 is three
-parts. Part 3a takes what is due where the engine asks; it has no register and needs nothing of the board. Part 3b,
-the core's own registers, needs nothing of the board either, so it is built beside feature 2a. Part 3c replays feature
-2's cases of ICSR and the SHPRs: it builds on 3b and on 2a's format, and runs 2b's cases as they land. Feature 4's
-note takes the rule for a frame's load and a vector's load at the core's own registers, which no frame reaches before
+host tool, and the designed programs; part 2b the plan's tables and its generated cases, on 2a's files and beside it,
+so that one session records everything and the board is free early (the human, 2026-12-23). Feature 3 is three parts.
+Part 3a takes what is due where the engine asks; it has no register and needs nothing of the board. Part 3b, the
+core's own registers, needs nothing of the board either, so it is built beside feature 2a. Part 3c replays feature 2's
+cases of ICSR and the SHPRs: it builds on 3b and on 2a's format, and runs 2b's cases as they land. Feature 4's note
+takes the rule for a frame's load and a vector's load at the core's own registers, which no frame reaches before
 NVIC_IPRn is built. Feature 5 follows feature 4: a line wakes a sleeping core, and both change the state and the run
 loop. Feature 6 changes the benchmarks' tools alone and runs beside the others; feature 5 corrects `irqbench`'s
 reloads with its count of sim's instructions.
@@ -72,7 +73,7 @@ reloads with its count of sim's instructions.
 | 3a | An asynchronous exception is taken where the engine asks ([asynchronous-exceptions.md](asynchronous-exceptions.md)): a pending exception taken where the engine asks `Translate::execution`, at a run's start and after each exit that changed the state, in place of the exit of a changed state's own call of the rare path; the decision made again at each ask; the entry's common case testing the pending word; the ask after a derived exception's entry ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); no register: tested through the state's seam, by the pseudocode, and by split runs | 1 | done |
 | 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state, answering as the board did in the spike; `irqbench`'s PendSV kernel in `./x bench` | 3a, 0 | design read done, eleven findings in |
 | 3c | The replay of the board's cases ([own-registers.md](own-registers.md#the-replay-feature-3c)): a test binary of the architecture that runs each recorded case whose blocks are built and compares its outcome, those of ICSR and the SHPRs passing; the measurement of what the replay alone reaches of 3b's code | 3b, 2a | design read done, with 3b's |
-| 4 | The NVIC ([nvic.md](nvic.md)): exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | design note drafted |
+| 4 | The NVIC ([nvic.md](nvic.md)): exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | design note drafted, its API's shape agreed |
 | 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
 | 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
@@ -221,10 +222,10 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
 - **Every field the state gains**, the implemented priority bits in feature 3b, the interrupts' in feature 4,
   SysTick's and the kind of sleep in feature 5, adds a line to the two literals of the test that names every field
   (`crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`).
-- **Feature 4:** the count of interrupts. As a field of `CortexMConfig` and of `Armv8mConfig` it changes their
-  literals, in 8 and in 29 files, tests among them; as a required item of `CortexMChip`, its 14 implementations. Its
-  note chooses a shape that changes none, or lists each. It says too whether the state's `active` and `pending` keep
-  their type; a change of it touches the exceptions features' tests.
+- **Feature 4:** the count of interrupts changes no literal and no implementation: it is an item of `CortexMChip`
+  with a default, and the state's `active` and `pending` keep their type ([nvic.md](nvic.md#public-api)). Its note
+  lists what it does change: two constants of feature 3a's tests that mirror the state's markers, the lines of the
+  test that names every field, and a new binary of compile tests in the core model's crate.
 - **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
@@ -240,9 +241,9 @@ What a chip's author writes against changes, each item agreed word for word in i
 ([process](../../process/README.md#public-api)):
 - the name of the architecture's crate, `sim-arch-armv8m` (feature 1);
 - a chip with a target over the core's own registers doesn't compile with that core (feature 3b);
-- `CortexMChip` names the core's interrupt lines beside `CLOCK`; a chip wires a model's output to a line by a
-  connection that carries the core's reaction; and the chip gives the core's count of interrupts, in a place that the
-  note chooses (feature 4);
+- `CortexMChip` gives the core's count of interrupts and names the core's interrupt lines in the chip's state, each
+  with a default; a chip wires a model's output to a line by the connection `Line<T>`, which carries the core's
+  reaction (feature 4; the human agreed the shape, 2026-12-23);
 - a run's `Progress` names the cycles to the core's own next event (feature 5).
 
 Crate interfaces: `Translate::execution` may take what is due, and a block's raise gains the exit of a changed state
