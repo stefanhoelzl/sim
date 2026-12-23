@@ -41,7 +41,8 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   correct run prints `verify_benchmark: 1`, the line `bench/firmware/embench-port/expected.txt` holds per kernel.
   `CPU_MHZ` is a workload, never a score.
 - **`membench`, `irqbench`, and `sigbench`** print their output in one format; the verdict is exactly the lines of
-  their `expected.txt`. [benchmarks.md](../planned/benchmarks.md) lists `membench`'s and `irqbench`'s kernels,
+  their `expected.txt`. [membench.h](../../bench/firmware/membench/membench.h) lists `membench`'s kernels,
+  [irqbench.h](../../bench/firmware/irqbench/irqbench.h) `irqbench`'s,
   [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) `sigbench`'s, and
   [sigbench.md](sigbench.md) its bench blocks.
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
