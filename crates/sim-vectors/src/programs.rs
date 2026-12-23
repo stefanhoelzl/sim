@@ -1,0 +1,19 @@
+//! The board's programs (tests/vectors/README.md, "The programs"): short assembly programs that the STM32U575 runs, with
+//! what each needs, claims, and shows.
+//!
+//! ```text
+//!  plan ──► inputs/<group>/<name>.s ──► record on the board ──► results/<group>.txt
+//!    │         ▲ rules, registers                                      │
+//!    └─ claims, needs ──────────────────► expect ◄─────────────────────┘
+//!                                            └──► expected/<group>.txt
+//! ```
+
+pub(crate) mod cli;
+
+mod claim;
+mod plan;
+mod registers;
+mod rules;
+
+#[cfg(test)]
+mod tests;

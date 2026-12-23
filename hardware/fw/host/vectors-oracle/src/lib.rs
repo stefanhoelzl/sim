@@ -7,6 +7,8 @@
 //!  selftest/{inputs,expected}.txt ──► selftest ──► the cases that differ
 //! ```
 //!
+//! The board's programs ([`programs`]) run beside it, on the debugger alone.
+//!
 //! The debugger drives the core by raw `DHCSR`, `DCRSR`, `DCRDR`, and `DFSR` accesses (the `debug` module); never probe-rs's core state
 //! machine. It never writes flash, option bytes, or a FLASH register (the runner writes `FLASH_ACR.LATENCY`, the read wait
 //! states of its clock), refuses a board with TZEN 1 or an RDP level other than 0, halts the core at reset before the
@@ -18,6 +20,7 @@ use sim_test_support as _;
 
 mod board;
 mod debug;
+pub mod programs;
 mod record;
 mod wall;
 

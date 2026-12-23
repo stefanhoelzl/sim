@@ -1,6 +1,6 @@
 [package]
 name = "sim-vectors-format"
-description = "The ISA vectors' files (tests/vectors/README.md) and what the board, its runner, and the ISA tests share: the windows and the pattern's bytes in core; behind the feature alloc, the inputs, results, and expected files, State, and Outcome. Dev-only: no product crate depends on it."
+description = "The ISA vectors' files (tests/vectors/README.md) and what the board, its runner, and the ISA tests share: the windows and the pattern's bytes in core; behind the feature alloc, the inputs, results, and expected files, State, and Outcome, and the files of the board's programs. Dev-only: no product crate depends on it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

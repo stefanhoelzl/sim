@@ -1,6 +1,6 @@
 [package]
 name = "sim-vectors"
-description = "The ISA vector generator (tests/vectors/README.md): cases from sim-arch-armv8m's decode tables in three steps linked by files, inputs from the plan, the board's results (vectors-oracle in hardware/fw), and the expected outcomes from them alone; the commands inputs, expect, and list. Dev-only: no product crate depends on it."
+description = "The ISA vector generator (tests/vectors/README.md): cases from sim-arch-armv8m's decode tables in three steps linked by files, inputs from the plan, the board's results (vectors-oracle in hardware/fw), and the expected outcomes from them alone; the commands inputs, expect, and list; and the same steps for the board's programs, with their rules and claims. Dev-only: no product crate depends on it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

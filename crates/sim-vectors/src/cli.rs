@@ -4,7 +4,8 @@
 //! results alone. `record` and `gen` step the inputs on the board: `./x vectors record|gen` runs `vectors-oracle`
 //! (hardware/fw) under `./x hw`.
 //!
-//! Each command overwrites its files, and the git diff is the review.
+//! Each command overwrites its files, and the git diff is the review. The word `programs` before a command names the
+//! board's programs (`programs::cli`).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -16,6 +17,7 @@ use crate::expect::{Count, Expectation, expect};
 use crate::format::{FormatError, InputFile, ResultFile};
 use crate::inputs::inputs;
 use crate::parallel::each_class;
+use crate::programs;
 
 /// The usage.
 pub const USAGE: &str = "usage: sim-vectors inputs --class <slug|a,b|all> [--root DIR] [--jobs N]
@@ -97,7 +99,11 @@ where
 }
 
 fn dispatch(args: &[String], out: &mut dyn Write) -> Result<i32, String> {
-    let (cmd, rest) = args.split_first().ok_or(USAGE)?;
+    let usage = || format!("{USAGE}\n{}", programs::cli::USAGE);
+    let (cmd, rest) = args.split_first().ok_or_else(usage)?;
+    if cmd == "programs" {
+        return programs::cli::dispatch(rest, out);
+    }
     let opts = Opts::parse(rest)?;
     match cmd.as_str() {
         "list" => {
@@ -112,12 +118,12 @@ fn dispatch(args: &[String], out: &mut dyn Write) -> Result<i32, String> {
         }
         "inputs" => inputs_cmd(&opts, out),
         "expect" => expect_cmd(&opts, out),
-        _ => Err(USAGE.into()),
+        _ => Err(usage()),
     }
 }
 
 /// Writes `line` to `out`.
-fn say(out: &mut dyn Write, line: &str) -> Result<(), String> {
+pub(crate) fn say(out: &mut dyn Write, line: &str) -> Result<(), String> {
     writeln!(out, "{line}").map_err(message)
 }
 
@@ -215,12 +221,12 @@ fn write_expected(
 }
 
 /// The text of the file `path`.
-fn read_file(path: &Path) -> Result<String, String> {
+pub(crate) fn read_file(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes `text` to `path`, its directory created; a text the format couldn't make fails with why.
-fn write_file(path: &Path, text: Result<String, FormatError>) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, text: Result<String, FormatError>) -> Result<(), String> {
     let text = text.map_err(|e| format!("{}: {e}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new(""));
     std::fs::create_dir_all(dir)

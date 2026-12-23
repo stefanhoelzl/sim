@@ -27,8 +27,10 @@ others, and the limit's levels no row holds, with their reasons.
 Protected paths: `inputs/` and `expected/` change only by the human's decision on each change (the integer vectors,
 vectors-and-speed features 3 and 17, fast-tests features 8 and 12b, vector-pipeline features 2 and 3, and hw-oracle
 features 2, 3c1, 3c2, and 4; BKPT's, in
-place, vectors-and-speed feature 4); any `record` may rewrite `results/`, the evidence of each expected outcome, where a
-change of the oracle's setup shows as the diff. Each command overwrites its files, and the git diff is the review.
+place, vectors-and-speed feature 4), and so do `programs/inputs/`, `programs/common.inc`, `programs/link.ld`, and
+`programs/expected/`; any `record` may rewrite `results/`, the evidence of each expected outcome, where a
+change of the oracle's setup shows as the diff, and `programs/results/` alike. Each command overwrites its files, and
+the git diff is the review.
 
 ## Layout
 
@@ -38,6 +40,7 @@ change of the oracle's setup shows as the diff. Each command overwrites its file
 | `results/<class>.txt` | the board's results of a class's inputs, each with its input's hash |
 | `expected/<class>.txt` | the outcome each input is tested for |
 | `thumb/fp_*.json` | format 2: the vectors of the FP classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
+| `programs/` | the board's programs, short assembly programs with their handlers ([the programs](#the-programs)) |
 
 ## The files
 
@@ -237,6 +240,59 @@ between, a limit that wraps past 2^32) is a `never` with its reason, which
 `expect` names. The plan computes `new` from the row's fields, its values, and its memory: an immediate's add or
 subtract, a register's with its shift, a list's count and a writeback's offset, a load's word from the pattern, MSR's
 register; a test compares it with the translator's run of each row.
+
+## The programs
+
+A program sets registers, lets exceptions happen, and logs what it reads: the cases of the core's own registers, the
+interrupts, SysTick, and waking. The debugger alone runs it on the board, with no runner. Three steps link by files, as
+above, in `programs/`:
+
+| Path | Content |
+|---|---|
+| `inputs/<group>/<name>.s` | a program, in the macros of `common.inc` |
+| `common.inc` | the vector table, the handler of an unexpected exception, the built registers' names, and the macros |
+| `link.ld` | the code window, and the handlers' names, each with the handler of an unexpected exception as its default |
+| `selftest/<name>.s` | the self-test's programs, whose outcomes are constants of `vectors-oracle` |
+| `results/<group>.txt` | the board's results, each with its input's hash and the image that the board ran |
+| `expected/<group>.txt` | the outcomes that a replay checks |
+
+```text
+./x vectors programs inputs [--group <name|a,b|all>]   checks the files against the plan and the rules
+./x vectors programs record [--group G] [--all] [--verify]     assembles, then runs on the board under ./x hw
+./x vectors programs expect [--group <name|a,b|all>]   the expected outcomes, each checked against its claim
+./x vectors programs gen [--group G]                   inputs, the self-test, record, expect
+./x vectors programs list                              each program, what it needs and shows
+```
+
+- **The files:** a header line, then a line per program, its fields separated by `|`. A line has one spelling: a reader
+  rejects another. `results/<group>.txt`: header `R|<group>|stm32u575|<DBGMCU_IDCODE>`; a line
+  `<name>|<hash>|<image>|<outcome>|<left out>`. `expected/<group>.txt`: header `E|<group>|stm32u575`; a line
+  `<name>|<needs>|<hash>|<image>|<outcome>`. The hash is FNV-1a of 64 bits of the program's file, `common.inc`, and
+  `link.ld`, with a 0 byte between them, so a change of a shared file records every program again. The image is the
+  bytes from the code window's start, in hex: a replay needs no assembler. The needs are the blocks a replay must have:
+  `scb` (ICSR and SHPR1 to SHPR3), `nvic`, `systick`, `line`, and `sleep` (WFI and WFE).
+- **The outcome:** three fields. The end: `bkpt <n>`, `lockup`, or `sleep`; BKPT `ee` is the handler of an unexpected
+  exception, which logs the exception's number. The registers that differ from the start state, with the changed bytes
+  of the data window, as in [an outcome](#an-outcome), the pc against the entry. The system registers that differ, by
+  the manual's names (`sim_vectors_format::programs::SYSTEM`). Left out: the stack window, SYST_CVR, ICSR's ISRPREEMPT
+  and, at an end in Thread mode, its RETTOBASE, and BFAR and MMFAR without their valid bits. A result's last field
+  keeps two of these as read, for the day an outcome needs them: SYST_CVR where it isn't 0, and a `w=<addr>:<bytes>`
+  per run of changed bytes of the stack window. No verdict reads it, an expected line leaves it out, and it may differ
+  between two records: cycles decide where SysTick interrupts a loop.
+- **The start state** is one for every program (`sim_vectors_format::programs::START`): R0 to R9 and R12 0, R10 the
+  data window's start, R11 0xE000_E000, LR all ones, the main stack pointer and the entry from the image's table, the
+  process stack pointer 0x2001_C000, T, and the rest 0; VTOR the code window's start, SYST_CSR 4, and the other system
+  registers 0. The line of interrupt 49 is low: it is bit 0 of 0x4000_100C, TIM6's `DIER`, whose update flag the
+  oracle sets.
+- **The rules** of a program's text are a list of the lines it may hold (`crates/sim-vectors/src/programs/rules.rs`):
+  the macros, which hold the barriers, and a few instructions, none of which reaches memory. A program names the built
+  registers alone, never R10, R11, or a stack pointer; it clears the event register before a WFE, and stops the timer
+  before its end. By reading alone: no program logs a value that cycles decide.
+- **The plan** (`crates/sim-vectors/src/programs/plan.rs`) names every program with its needs, its claim, the end and
+  each word of the log by the manual, and the manual's statements that it shows. `expect` fails where the board's
+  outcome doesn't hold the claim.
+
+The programs ran on another NUCLEO-U575ZI-Q than the ISA vectors, DBGMCU_IDCODE 0x3007_6482.
 
 ## The board
 

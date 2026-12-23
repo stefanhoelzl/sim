@@ -34,6 +34,8 @@ by files.
 - The ISA tests replay each input with its expected outcome.
 - All of them share `sim-vectors-format`: the files, the windows of the memory map, the patterns' bytes, the input
   hash, and the route of a run.
+- `vectors-oracle`, `sim-vectors`, and `sim-vectors-format` also run and hold
+  [the board's programs](../../tests/vectors/README.md#the-programs), short assembly programs with their handlers.
 
 ## Concepts
 - **Class**, **input**, **result**, and **expected outcome**: a described instruction (or `undefined`), one case of

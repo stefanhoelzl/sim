@@ -11,6 +11,9 @@
 //!                                                                 └──► expected/<class>.txt
 //! ```
 //!
+//! The board's programs (`programs`), short assembly programs with their handlers, take the same steps in files of their
+//! own.
+//!
 //! This crate holds the plan, the steps `inputs` and `expect`, and their commands; the files are
 //! `sim-vectors-format`'s, here as [`mod@format`].
 //!
@@ -38,6 +41,7 @@ mod inputs;
 pub mod items;
 mod parallel;
 mod plan;
+mod programs;
 pub mod rng;
 // The routes of the committed inputs the board routes by their encoding (specs/architecture/isa-vectors.md, "A run on
 // the board"), with their test; its `committed` reads the committed inputs for `expect`'s tests too.
