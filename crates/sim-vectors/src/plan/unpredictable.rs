@@ -13,9 +13,9 @@
 
 use std::fmt::Write as _;
 
-use sim_isa_armv8m::Unpredictable;
-use sim_isa_armv8m::facts::Facts;
-use sim_isa_armv8m::fields::FieldKind;
+use sim_arch_armv8m::Unpredictable;
+use sim_arch_armv8m::facts::Facts;
+use sim_arch_armv8m::fields::FieldKind;
 
 use super::choose::{Choice, Class};
 use super::others::Word;

@@ -6,9 +6,9 @@ use crate::{TAKEN, Timed};
 use sim::CoreState;
 use sim::time::CycleAt;
 use sim::{AccessKind, Fault, FaultKind};
+use sim_arch_armv8m::{Armv8m, Exception};
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Exception};
 
 use crate::{B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, chip, run, timed, word};
 

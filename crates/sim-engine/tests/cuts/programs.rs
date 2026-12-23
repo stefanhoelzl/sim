@@ -1,17 +1,17 @@
-//! What the flag and carry tests (flags.rs, carry.rs) share: the fields of a draw's bits, the start values, the ISA at a
-//! cycle a class, and the property, that a program stops at each boundary, goes on from each, and faults as the run at
-//! block cap 1 does.
+//! What the flag and carry tests (flags.rs, carry.rs) share: the fields of a draw's bits, the start values, the
+//! architecture at a cycle a class, and the property, that a program stops at each boundary, goes on from each, and
+//! faults as the run at block cap 1 does.
 
 use core::num::NonZeroUsize;
 
 use sim::CoreState;
 use sim::memory::{Bus, BusFault, Chip, Transfer, Width};
 use sim::time::{CycleAt, Cycles1, Instant};
+use sim_arch_armv8m::__private::with_block_cap;
+use sim_arch_armv8m::Stop;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_engine::__private::{stats, write};
 use sim_engine::Translator;
-use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::Stop;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_vectors::rng::Rng;
 
@@ -59,17 +59,17 @@ pub(crate) fn set_flags(state: &mut Armv8mState, flags: u32) {
     }
 }
 
-/// The ISA with blocks of at most `cap` instructions and a cost of one cycle for every class.
-pub(crate) fn isa(cap: usize) -> Armv8m {
+/// The architecture with blocks of at most `cap` instructions and a cost of one cycle for every class.
+pub(crate) fn arch(cap: usize) -> Armv8m {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE)
+    let arch = Armv8m::new(config, |_| Cycles1::ONE)
         .expect("the Armv8m configuration is valid")
         .with_unpredictable(m33);
     with_block_cap(
-        isa,
+        arch,
         NonZeroUsize::new(cap).expect("a block cap of at least 1"),
     )
     .expect("the block cap is valid")
@@ -80,10 +80,10 @@ pub(crate) type Windows<C> = fn(&Bus<C>) -> Vec<(u32, &[u8])>;
 
 /// What the programs' sides do to a core beside a run.
 impl<C: Chip> Clocked<C> {
-    /// Puts `isa` in the place of the core's ISA value, with the core's state.
-    fn set_isa(&mut self, mut isa: Armv8m) {
-        *isa.state_mut() = *self.state();
-        *self.isa_mut() = isa;
+    /// Puts `arch` in the place of the architecture's value in the core, with the core's state.
+    fn set_arch(&mut self, mut arch: Armv8m) {
+        *arch.state_mut() = *self.state();
+        *self.arch_mut() = arch;
     }
 
     /// The core's write of `value` in `transfer` from Rust, at the instant of the cycles it ran.
@@ -107,10 +107,10 @@ struct Side<C: Chip> {
 }
 
 impl<C: Chip> Side<C> {
-    /// The side whose core is `start` with the ISA `isa`.
-    fn new(start: &Clocked<C>, isa: Armv8m, windows: Windows<C>) -> Self {
+    /// The side whose core is `start` with the architecture `arch`.
+    fn new(start: &Clocked<C>, arch: Armv8m, windows: Windows<C>) -> Self {
         let mut core = start.clone();
-        core.set_isa(isa);
+        core.set_arch(arch);
         Self {
             translator: translator(),
             core,
@@ -138,7 +138,7 @@ impl<C: Chip> Side<C> {
         assert!(self.core.bus() == start, "the chip's memory is the start's");
     }
 
-    /// A run of `start` to `deadline`, at this side's ISA and on its chip.
+    /// A run of `start` to `deadline`, at this side's architecture and on its chip.
     fn run(&mut self, start: &Clocked<C>, deadline: u64) -> CoreState<Stop> {
         self.write_back(start.bus());
         *self.core.state_mut() = *start.state();
@@ -174,7 +174,7 @@ pub(crate) fn stops_and_resumes<C: Chip>(
 ) -> Result<(), String> {
     // Each instruction costs a cycle, and so does each refill.
     let last = u64::try_from(halfwords).expect("the count of halfwords fits a u64") + 2;
-    let mut sides = [start.isa().clone(), isa(1)].map(|isa| Side::new(start, isa, windows));
+    let mut sides = [start.arch().clone(), arch(1)].map(|arch| Side::new(start, arch, windows));
     for first in 0..=last {
         if compare(&mut sides, start, first)? != CoreState::Running {
             break;

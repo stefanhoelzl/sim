@@ -176,7 +176,7 @@ impl<I: Isa> InstructionEntry<I> {
         }
     }
 
-    /// The name, as the architecture names the instruction.
+    /// The name, as the vendor's manual names the instruction.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         self.name

@@ -2,7 +2,7 @@
 //! debugger set, bit 0 ignored; a later BKPT halts it again; the halt and the resume take no time.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{ExecutionState, Stop as Reason};
+use sim_arch_armv8m::{ExecutionState, Stop as Reason};
 use sim_model_cortex_m::{NotHalted, Stop};
 
 use crate::{BKPT, ENTRY, FLASH, Flash, at, config, core, core_on};

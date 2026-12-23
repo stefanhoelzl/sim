@@ -3,8 +3,8 @@ error: cannot construct `Core<_, _>` with struct literal syntax due to private f
    |
 18 |     let _core = Core {
    |                 ^^^^
-19 |         isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
-   |         --------------------------------------------------- private field
+19 |         arch: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+   |         ---------------------------------------------------- private field
 20 |         bus: Bus::<Rom>::new(Flash),
    |         --------------------------- private field
    |
@@ -12,7 +12,7 @@ error: cannot construct `Core<_, _>` with struct literal syntax due to private f
 help: you might have meant to use the `new` associated function
    |
 18 -     let _core = Core {
-19 -         isa: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+19 -         arch: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
 20 -         bus: Bus::<Rom>::new(Flash),
 21 -     };
 18 +     let _core = Core::new(_, _);

@@ -3,7 +3,7 @@
 //! once its blocks are compiled, a core's runs until an instant, its stops there, its halts at a breakpoint, and its
 //! resumes allocate nothing, measured with `sim_test_support::allocations`.
 
-use sim_isa_armv8m::Stop as Reason;
+use sim_arch_armv8m::Stop as Reason;
 use sim_test_support::allocations;
 
 use crate::{BKPT, ENTRY, at, core};

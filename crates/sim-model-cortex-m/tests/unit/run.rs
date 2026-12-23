@@ -9,9 +9,9 @@ use sim::memory::{
 use sim::signal::Input;
 use sim::time::{Clock, CycleAt, Instant};
 
+use sim_arch_armv8m::Stop as Reason;
 use sim_engine::__private::blocks;
 use sim_engine::Translator;
-use sim_isa_armv8m::Stop as Reason;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, Stop};
 

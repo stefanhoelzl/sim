@@ -1,5 +1,5 @@
-//! The translator's side of an ISA: [`Translate`] writes a block's x86-64 code into a [`BlockOut`], which holds the
-//! assembler, writes the block's exits and its accesses, and knows the context's layout
+//! The translator's side of an architecture: [`Translate`] writes a block's x86-64 code into a [`BlockOut`], which
+//! holds the assembler, writes the block's exits and its accesses, and knows the context's layout
 //! (specs/architecture/translator.md, "How it works"). One `BlockOut` writes every block of a layout: its buffers are
 //! reserved once and kept, so writing a block allocates nothing (translator.md, "Compiling allocates nothing").
 //!
@@ -12,8 +12,8 @@
 //!
 //! The ABI of the code: [`BlockOut::CONTEXT`], the stack pointer, is the engine's context less the stack's depth,
 //! which [`BlockOut`] alone knows and changes ([`BlockOut::stage`], a slow call's pushes); [`BlockOut::STATE`] holds the
-//! core's state and [`BlockOut::BUDGET`] the budget; rax, rcx, and rdx are scratch; the ISA keeps guest state in the
-//! host registers of [`Translate::save_map`] across blocks. Every exit leaves at depth 0, the stack pointer the
+//! core's state and [`BlockOut::BUDGET`] the budget; rax, rcx, and rdx are scratch; the architecture keeps guest state
+//! in the host registers of [`Translate::save_map`] across blocks. Every exit leaves at depth 0, the stack pointer the
 //! context's base, and the state exact but for the registers of the map, which the engine's exit stub stores
 //! (translator.md, "The code's registers").
 //!
@@ -39,13 +39,13 @@ const NOP5: [u8; 5] = [0x0F, 0x1F, 0x44, 0x00, 0x00];
 /// The assembler a block is written with.
 pub type Assembler = VecAssembler<X64Relocation>;
 
-/// Where a block starts: the pc and the ISA's key word, whatever else its code depends on (Armv8-M: ITSTATE and
-/// EPSR.T).
+/// Where a block starts: the pc and the architecture's key word, whatever else its code depends on (Armv8-M: ITSTATE
+/// and EPSR.T).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockKey {
     /// The address of the block's first instruction.
     pub pc: u32,
-    /// The ISA's key word.
+    /// The architecture's key word.
     pub word: u32,
 }
 
@@ -104,8 +104,10 @@ impl HostReg {
     }
 }
 
-/// A host register an ISA may keep guest state in across blocks: any but the scratch registers (rax, rcx, rdx), the
-/// stack pointer, which is [`BlockOut::CONTEXT`], [`BlockOut::STATE`], and [`BlockOut::BUDGET`].
+/// A host register an architecture may keep guest state in across blocks.
+///
+/// Any but the scratch registers (rax, rcx, rdx), the stack pointer, which is [`BlockOut::CONTEXT`],
+/// [`BlockOut::STATE`], and [`BlockOut::BUDGET`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MapReg(HostReg);
 
@@ -156,8 +158,8 @@ impl MapReg {
 ///
 /// It reads the content at an address from the core's bus and widens its target's translated range over the bytes it
 /// read, so that a write of the core that a target accepts into that range discards the core's code. The engine
-/// implements it; an ISA reaches code only through it. A call through `dyn` happens at a translated halfword, never at
-/// an access.
+/// implements it; an architecture reaches code only through it. A call through `dyn` happens at a translated halfword,
+/// never at an access.
 pub trait Fetch {
     /// The value of `width` at `addr`, zero-extended, in the bus's byte lanes, its bytes in its target's translated
     /// range.
@@ -168,7 +170,7 @@ pub trait Fetch {
     fn fetch(&mut self, addr: u32, width: Width) -> Result<u32, Fault>;
 }
 
-/// An ISA the translator runs: it writes the code of a block into a [`BlockOut`].
+/// An architecture the translator runs: it writes the code of a block into a [`BlockOut`].
 ///
 /// # Safety
 /// The engine runs the code an implementation writes as it is. The code keeps the ABI of [`BlockOut`]: it leaves
@@ -199,17 +201,17 @@ pub trait Fetch {
 /// after it is the instruction's code after that access.
 #[expect(
     unsafe_code,
-    reason = "the engine runs the code an ISA writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
+    reason = "the engine runs the code an architecture writes: the trait states what that code upholds (coding-guidelines.md, \"unsafe\")"
 )]
 pub unsafe trait Translate {
-    /// The core's state, which the ISA value holds and the code reads and writes in place.
+    /// The core's state, which the architecture's value holds and the code reads and writes in place.
     type State: Copy + core::fmt::Debug;
 
     /// Why a core stops: what [`Translate::execution`] answers for a core that runs no instruction until it is
     /// resumed.
     type Stop: Copy + core::fmt::Debug;
 
-    /// The state the ISA value holds: the engine's, for its address, whose layout the ISA gives
+    /// The state the architecture's value holds: the engine's, for its address, whose layout the architecture gives
     /// ([`Translate::load_map`]).
     ///
     /// # Safety
@@ -225,11 +227,11 @@ pub unsafe trait Translate {
     fn execution(&self) -> Execution<Self::Stop>;
 
     /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;
-    /// the run goes on at the state's key, where the ISA's code takes it.
+    /// the run goes on at the state's key, where the architecture's code takes it.
     fn fault(&mut self, fault: Fault);
 
-    /// The ISA's rare path, which its code calls through [`BlockOut::rare`] with the state and `kind`, the ISA's word of
-    /// what to decide: it reads and writes only the state.
+    /// The architecture's rare path, which its code calls through [`BlockOut::rare`] with the state and `kind`, the
+    /// architecture's word of what to decide: it reads and writes only the state.
     fn rare(state: &mut Self::State, kind: u32);
 
     /// Leaves the stop the core is in, the debugger's: the core runs on from `return_address`.
@@ -285,8 +287,9 @@ pub unsafe trait Translate {
         out: &mut BlockOut,
     ) -> Result<(), Fault>;
 
-    /// Completes the state where a run left after a store that changed translated code, from the `word` the ISA gave
-    /// [`BlockOut::changed_exit`]. The engine sets the pc, and the registers of the map are in the state already.
+    /// Completes the state where a run left after a store that changed translated code, from the `word` the
+    /// architecture gave [`BlockOut::changed_exit`]. The engine sets the pc, and the registers of the map are in the
+    /// state already.
     fn stopped(&mut self, word: u32);
 
     /// The key of the block that starts at the state: a run's start, an indirect miss.
@@ -366,14 +369,14 @@ impl TryFrom<u32> for ExitReason {
 /// How a raise exit ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Raise {
-    /// The ISA wrote an exception into the state, which its block at the state's key takes: a jump, chained at its first
-    /// use to the block of the state, which leaves the address in the context, as a direct exit does.
+    /// The architecture wrote an exception into the state, which its block at the state's key takes: a jump, chained at
+    /// its first use to the block of the state, which leaves the address in the context, as a direct exit does.
     Exception(u32),
     /// A branch to the address in the register that the indirect table can't take: the engine goes on with the
     /// block of the state there, which raises (Armv8-M: INVSTATE).
     Target(HostReg),
-    /// The instruction before the address changed the core's state without an exception, which the ISA wrote into the
-    /// state: the engine asks [`Translate::execution`] where the core goes on.
+    /// The instruction before the address changed the core's state without an exception, which the architecture wrote
+    /// into the state: the engine asks [`Translate::execution`] where the core goes on.
     State(u32),
 }
 
@@ -517,7 +520,7 @@ pub struct Boundary {
     pub cycles: BlockCycles,
     /// The address of the instruction after the boundary.
     pub pc: u32,
-    /// The ISA's key word of a block that starts there: with the pc, the key of the boundary.
+    /// The architecture's key word of a block that starts there: with the pc, the key of the boundary.
     pub word: u32,
 }
 
@@ -542,8 +545,8 @@ pub struct Layout {
     /// u32, budget: i64) -> u64`: every load and store of the code. The access word is a `u64`, which the code passes
     /// zero-extended in rdx.
     pub access: AccessTable,
-    /// The address of the ISA's rare path, `extern "C" fn(state, kind: u32)`, which calls [`Translate::rare`] with the
-    /// state at the address it takes ([`BlockOut::rare`]).
+    /// The address of the architecture's rare path, `extern "C" fn(state, kind: u32)`, which calls [`Translate::rare`]
+    /// with the state at the address it takes ([`BlockOut::rare`]).
     pub rare: usize,
     /// The offset of the `u64` address of the exit of a change of code ([`BlockOut::changed_exit`]) that an access which
     /// may change translated code writes before its call, 0 where its instruction has none: the engine patches a jump to
@@ -611,8 +614,8 @@ pub struct RoutineSlots {
     pub write: [i32; 3],
 }
 
-/// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an ISA writes, the Armv8-M cap of 48
-/// of its longest emitter (the engine's arena test bounds it at 128 KiB).
+/// The code bytes a [`BlockOut`] reserves: more than a block of the largest size an architecture writes, the Armv8-M
+/// cap of 48 of its longest emitter (the engine's arena test bounds it at 128 KiB).
 const CODE_BYTES: usize = 128 << 10;
 
 /// The dynamic labels, the relocations, and the exits a [`BlockOut`] reserves: about three times what a block of the
@@ -621,9 +624,9 @@ const CODE_BYTES: usize = 128 << 10;
 const LABELS: usize = 8 << 10;
 
 /// The local labels, and the references to them, a [`BlockOut`] reserves: 8 of each an instruction of a block of the
-/// largest size. The ISA's allocation test checks that 48 of any one instruction, from samples of every encoding, fit:
-/// 5 labels and 6 references an instruction are the least that pass it. The labels are in a map by their name and their
-/// number among those of the name, which the block's end empties.
+/// largest size. The architecture's allocation test checks that 48 of any one instruction, from samples of every
+/// encoding, fit: 5 labels and 6 references an instruction are the least that pass it. The labels are in a map by their
+/// name and their number among those of the name, which the block's end empties.
 const LOCALS: usize = 8 * 48;
 
 /// A finished block's bytes, taken out of its assembler. The wrapper is there because dynasmrt's `drain` returns
@@ -841,7 +844,7 @@ impl Assemble for Clobbers<'_> {
 
 impl AssembleFlags for Clobbers<'_> {}
 
-/// The code of one block as the ISA writes it: the assembler, the exits, the accesses, and the layout of the
+/// The code of one block as the architecture writes it: the assembler, the exits, the accesses, and the layout of the
 /// context.
 #[derive(Debug)]
 pub struct BlockOut {
@@ -894,9 +897,9 @@ impl BlockOut {
     /// The bytes of a stage, [`BlockOut::stage`]: 16 words, which keep the stack aligned to 16.
     pub const STAGE: i32 = 64;
 
-    /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an ISA
-    /// writes, every write limit 0 until [`BlockOut::set_write_limits`]. Block code uses only relative relocations: it
-    /// runs at any address.
+    /// The blocks written with the engine's `layout`, their buffers reserved for a block of the largest size an
+    /// architecture writes, every write limit 0 until [`BlockOut::set_write_limits`]. Block code uses only relative
+    /// relocations: it runs at any address.
     #[must_use]
     pub fn new(layout: Layout) -> Self {
         Self {
@@ -1244,10 +1247,10 @@ impl BlockOut {
         });
     }
 
-    /// The call of the ISA's rare path ([`Translate::rare`]) with the state in rdi and `kind` in esi: the map's registers
-    /// a call doesn't keep saved around it, the stack aligned to 16. The helper reaches only the state: the code stores
-    /// there what it reads of the map's registers first and loads what it writes of them after. Clobbers rax, rcx, rdx,
-    /// and the host flags; keeps the map.
+    /// The call of the architecture's rare path ([`Translate::rare`]) with the state in rdi and `kind` in esi: the
+    /// map's registers a call doesn't keep saved around it, the stack aligned to 16. The helper reaches only the state:
+    /// the code stores there what it reads of the map's registers first and loads what it writes of them after.
+    /// Clobbers rax, rcx, rdx, and the host flags; keeps the map.
     pub fn rare(&mut self, kind: u32) {
         let pad = self.push_saved();
         let (state, rare) = (Self::STATE.id(), self.layout.rare as u64);
@@ -1583,8 +1586,8 @@ impl BlockOut {
     }
 }
 
-/// What only the output of `x86!` and an ISA's emitters use: where they write, and the encoder of the shortest forms on
-/// registers known only at translation time ([`enc`]).
+/// What only the output of `x86!` and an architecture's emitters use: where they write, and the encoder of the shortest
+/// forms on registers known only at translation time ([`enc`]).
 #[doc(hidden)]
 pub mod __private {
     pub use super::Assembler;
@@ -1596,7 +1599,7 @@ pub mod __private {
         fn assembler(&mut self) -> &mut Assembler;
     }
 
-    /// A block's assembler itself, outside any scope of an ISA.
+    /// A block's assembler itself, outside any scope of an architecture.
     impl Assemble for Assembler {
         fn assembler(&mut self) -> &mut Assembler {
             self
@@ -1604,7 +1607,7 @@ pub mod __private {
     }
 
     /// Where `x86!` and the encoder ([`enc`]) may write an instruction that changes the host flags: only a scope of the
-    /// ISA that may write them, its flag setter's or its flag-clobbering one.
+    /// architecture that may write them, its flag setter's or its flag-clobbering one.
     #[diagnostic::on_unimplemented(
         message = "`x86!` and the encoder write an instruction that changes the host flags only inside `set_flags` or `clobbers_flags`",
         label = "not the scope of a flag setter or of the flag-clobbering scope"

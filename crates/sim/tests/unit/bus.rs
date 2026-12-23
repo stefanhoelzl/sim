@@ -102,7 +102,7 @@ fn parts(alignment: Alignment) -> Vec<Part> {
     taken.chain(then.map(Part::Fault)).collect()
 }
 
-/// The core's alignment of an answer of `until`, as the ISA makes it.
+/// The core's alignment of an answer of `until`, as the architecture makes it.
 fn alignment(until: Result<(Transfers, Option<FaultKind>), FaultKind>) -> Alignment {
     match until {
         Ok((transfers, then)) => Alignment::Split { transfers, then },

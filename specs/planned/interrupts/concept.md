@@ -53,7 +53,7 @@ The code is split as the real world is (the human, 2026-12-23):
 ## What exists
 - The exception model takes a pending exception that is due at a return and at the exit of a changed state (`CPSIE`,
   `MSR` to a mask, `WFI`, `WFE`, `SEV`), by an entry or a tail chain
-  ([exceptions](../exceptions/README.md#taking-an-exception); `crates/sim-isa-armv8m/src/exceptions.rs:114`,
+  ([exceptions](../exceptions/README.md#taking-an-exception); `crates/sim-arch-armv8m/src/exceptions.rs:114`,
   `translate/emitter.rs:771`, `translate/exception.rs:396`).
 - The state holds the pending and active bits of the exception numbers up to 31 and the system handlers' priorities
   (`state.rs:94-105`), so the model takes PendSV, 14, and SysTick's exception, 15, at those places once their bit is
@@ -66,7 +66,7 @@ The code is split as the real world is (the human, 2026-12-23):
   ([the run loop](../../architecture/agenda.md#the-run-loop)).
 - A consumer's reaction runs at each change of its input, at the change's instant, also for a consumer with no target,
   the core (`Connect::REACTION`, `crates/sim/src/memory.rs:654`; `react_wave`, `:1460`); the core's clock has none.
-- A core asleep spends its budget and stays asleep (`Engine::settled`, `crates/sim-engine/src/lib.rs:909`).
+- A core asleep spends its budget and stays asleep (`Engine::settled`, `crates/sim-engine/src/lib.rs:915`).
 - The hardware oracle records a case on an STM32U575, and the ISA tests replay it
   ([ISA vectors](../../architecture/isa-vectors.md)); a case is one instruction from a given state.
 
@@ -77,7 +77,7 @@ The code is split as the real world is (the human, 2026-12-23):
   SCB's registers are views of these fields, their code in the architecture's crate beside the exception model's. Why:
   the entry clears the pending bit and sets the active one in generated code (`translate/exception.rs:356`), the
   return clears the active one (`:445`), and the rare decisions run on the state alone (`Translate::rare`,
-  `crates/sim/src/exec/block.rs:232`); the core and its interrupt controller stay one model
+  `crates/sim/src/exec/block.rs:234`); the core and its interrupt controller stay one model
   ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "Splitting the core's exception state into peripherals").
 - **One-word tests.** The return tests one word for "an exception pends" (`translate/exception.rs:411`), and the
   entry's common case tests the active word (`:133`). The entry's common case gains the test of the pending word, and
@@ -133,12 +133,12 @@ The code is split as the real world is (the human, 2026-12-23):
   (`crates/sim/src/signal.rs:185`), and the bus keeps one bit for all the core's inputs (`commit_wave`,
   `memory.rs:1439`). The bus stays as it is.
 - **Handed to the architecture before a run.** After the wake-ups at a run's start
-  (`crates/sim-model-cortex-m/src/lib.rs:293`), `CortexM::run_until` takes the record and hands each noted line, with
+  (`crates/sim-model-cortex-m/src/lib.rs:294`), `CortexM::run_until` takes the record and hands each noted line, with
   its level and whether it rose, to the architecture, which applies the pend rule. `Core` gains the method for it: it
   reaches the chip's state and keeps what the core translated, as `Core::wake` does
-  (`crates/sim-engine/src/lib.rs:151`), and it passes a line to the architecture as it passes a resume
-  (`Core::resume`, `:143`); `Translate` gains that item. Nothing else reaches the architecture's value inside a
-  `Core`: its accessors are the tests' seam (`:184`, `:190`). The core walks the noted lines alone, by no scan of
+  (`crates/sim-engine/src/lib.rs:153`), and it passes a line to the architecture as it passes a resume
+  (`Core::resume`, `:145`); `Translate` gains that item. Nothing else reaches the architecture's value inside a
+  `Core`: its accessors are the tests' seam (`:186`, `:192`). The core walks the noted lines alone, by no scan of
   every line ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "Polled interrupt lines read by a scan"), and
   where no line changed it tests one word.
 - **The pend rule** is one for every line [DDI0553 rB.z §B12.2 p.294]
@@ -172,7 +172,7 @@ The code is split as the real world is (the human, 2026-12-23):
   work per cycle. A position coarser than the access's own cycle would change with where the runs split
   ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A retired-instruction position too coarse for split runs").
 - **Its wrap is the core's own next event.** A run's `Progress` names the cycles to it, and `CortexM::run_until`
-  bounds the next run's budget by them, beside the agenda's head (`crates/sim-model-cortex-m/src/lib.rs:293`);
+  bounds the next run's budget by them, beside the agenda's head (`crates/sim-model-cortex-m/src/lib.rs:294`);
   feature 5's note fixes the items. At the boundary after the wrap, the architecture pends exception 15 where TICKINT
   is set; ICSR's PENDSTSET and PENDSTCLR pend and clear it too. A write of SYST_CSR, SYST_RVR, or SYST_CVR that moves
   the wrap ends the run. A sleeping core's run spends its budget to the wrap.
@@ -187,13 +187,13 @@ The code is split as the real world is (the human, 2026-12-23):
   cycles: left ([Deferred](README.md#deferred)).
 
 ### Taking an asynchronous exception
-- **Where the core looks.** At the places the engine asks `Translate::execution` (`crates/sim/src/exec/block.rs:225`),
+- **Where the core looks.** At the places the engine asks `Translate::execution` (`crates/sim/src/exec/block.rs:227`),
   a run's start and each exit that changed the state (`Engine::run_with` and `Engine::ended`,
-  `crates/sim-engine/src/lib.rs:739`, `:880`), as the exceptions milestone planned
+  `crates/sim-engine/src/lib.rs:743`, `:885`), as the exceptions milestone planned
   ([Levels and time](../exceptions/README.md#levels-and-time)). The architecture's answer first decides what is due:
   `PendingExceptionDetails` picks it, the architecture writes it and its return address, the pc, into the state's
   word `exception`, and the run goes on at the exception block, whose key `Translate::key` answers then
-  (`crates/sim-isa-armv8m/src/translate/mod.rs:888`). So `Translate::execution` may change the state, which it only
+  (`crates/sim-arch-armv8m/src/translate/mod.rs:889`). So `Translate::execution` may change the state, which it only
   reads today. The engine learns nothing of interrupts.
 - **One place asks.** The exit of a changed state tests the pending word and calls the rare path itself today, before
   it leaves for the engine (`DUE`, `translate/emitter.rs:779-782`). Feature 3 removes both, the test with the call it
@@ -201,16 +201,16 @@ The code is split as the real world is (the human, 2026-12-23):
   tests the word.
 - **A decision is made again at each ask.** A run can end between a decision and its block: after an exit of a changed
   state with the budget spent, after an access that ended the run, where the engine asks at the run's end before the
-  models due then wake (`crates/sim-engine/src/lib.rs:888`), and between a return and its tail chain
+  models due then wake (`crates/sim-engine/src/lib.rs:893`), and between a return and its tail chain
   (`translate/exception.rs:428`). At that boundary a line or SysTick's wrap may pend an exception of higher priority.
   So where the word holds a decision whose entry hasn't begun, an entry's or a tail chain's, the answer decides
   again. No instruction runs between the decision and that ask, so pending bits are only added: the new decision is
   the old one or one of higher priority, and a tail chain's keeps its frame.
 - **What the answer leaves alone.** A raised cause, below. A derived exception, where a fault left an entry or a
-  return (`Translate::fault`, `translate/mod.rs:788`): its block goes on at the same key. The key of a return block
+  return (`Translate::fault`, `translate/mod.rs:789`): its block goes on at the same key. The key of a return block
   in Handler mode: the return decides over what pends then (`returned`, `exceptions.rs:310`).
 - **A raised cause stays.** The word can hold a cause at a run's start: an `SVC`'s or a fault's whose run ended before
-  the exception block, also the fault of an access that ended the run (`crates/sim-engine/src/lib.rs:882-887`). The
+  the exception block, also the fault of an access that ended the run (`crates/sim-engine/src/lib.rs:887-892`). The
   exception block pends the cause's exception and enters the one due (`take`, `exceptions.rs:81`), which may be an
   interrupt of higher priority: it is entered with the cause's return address, and the cause's exception stays
   pending. The block's common case, an `SVC` with no exception active and no mask
@@ -220,7 +220,7 @@ The code is split as the real world is (the human, 2026-12-23):
   then compares the derived exception with the original alone, as the architecture does (`DerivedLateArrival`,
   `exceptions.rs:254`), so an interrupt of higher priority that pended meanwhile is due after the entry. That entry
   leaves for the engine, which asks before the handler's first instruction; feature 3's note names its exit, since
-  the exit of a changed state takes a fixed pc today (`Raise::State`, `crates/sim/src/exec/block.rs:377`). Every
+  the exit of a changed state takes a fixed pc today (`Raise::State`, `crates/sim/src/exec/block.rs:380`). Every
   other entry and every return leaves without an ask: what they leave pending is of no higher priority than what they
   entered or returned to.
 - **Every change is seen.** A line changes between runs or ends the run, SysTick's wrap ends a run, and a write of one
@@ -247,7 +247,7 @@ The code is split as the real world is (the human, 2026-12-23):
   `WFI` sleeps until an asynchronous exception that would preempt with PRIMASK treated as 0; `WFE` until an exception
   that would preempt, masks included, since SEVONPEND and the event input aren't built. The state gains a word for
   the kind of sleep; `ExecutionState::Sleeping` stays one value for both (`state.rs:259`), which the tests of the two
-  instructions compare (`crates/sim-isa-armv8m/tests/unit/power.rs:19-40`).
+  instructions compare (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`).
 - **Where.** A sleeping core asks at a run's start, as a running one does: the architecture's answer is `Running` once
   the rule holds, and the exception is taken there where it is due. A `WFI` or `WFE` whose rule holds already doesn't
   sleep: the engine asks after its exit of a changed state.

@@ -12,10 +12,10 @@ use sim::memory::{
 };
 use sim::signal::Input;
 use sim::time::{Clock, Instant};
-use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{
+use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, PriorityBits, Resolution, Stop as Reason, Unpredictable,
 };
+use sim_engine::{Core, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
 
@@ -316,19 +316,19 @@ fn a_copy_that_skips_a_load_of_the_pc_ends_the_run_at_the_next_instruction() {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let mut isa = Armv8m::new(config, costs::m4)
+    let mut arch = Armv8m::new(config, costs::m4)
         .expect("the Armv8m configuration is valid")
         .with_unpredictable(nop);
     let bus = bus(&program, (0, 0, None));
-    isa.reset(&bus, FLASH, true);
-    let mut core = Core::new(isa, bus);
+    arch.reset(&bus, FLASH, true);
+    let mut core = Core::new(arch, bus);
     let mut translator = Translator::<Armv8m, Patched>::new().expect("the translator builds");
     let first = translator.run(&mut core, budget(1_000));
     assert_eq!(first.core, CoreState::Running);
-    let state = core.isa().state();
+    let state = core.arch().state();
     assert_eq!((state.pc, state.r[1]), (at_halfword(6), 0));
     translator.run(&mut core, budget(1_000));
-    assert_eq!(core.isa().state().r[1], 7);
+    assert_eq!(core.arch().state().r[1], 7);
 }
 
 /// A store at the scratch window's last halfword that patches itself into the first halfword of a 32-bit encoding and

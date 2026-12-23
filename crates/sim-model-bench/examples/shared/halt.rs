@@ -1,7 +1,7 @@
 //! The halt on `BKPT` that the benchmark runners `bench` and `profile` decode: the benchmark's triggers and its end.
 
 use sim::memory::Width;
-use sim_isa_armv8m::Stop;
+use sim_arch_armv8m::Stop;
 use sim_model_cortex_m::{CortexM, CortexMChip, NotHalted};
 
 /// `BKPT #imm8` [DDI0553 rB.z §C2.4.25 p.579]: 0xBE00 | imm8.

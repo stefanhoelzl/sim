@@ -8,11 +8,11 @@ use crate::Timed;
 use core::ops::Range;
 use sim::CoreState;
 
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 
-use crate::{B_SELF, Field, Memories, isa, run, timed};
+use crate::{B_SELF, Field, Memories, arch, run, timed};
 
 /// The flag setters, each one instruction: CMP, CMN, ADDS (immediate and register, both operand orders), MOVS
 /// (immediate, with and without a carry), MOVS (register) with each shift, and MULS (DDI0553 rB.z §C2.4).
@@ -75,8 +75,8 @@ fn programs(setters: &[&[u16]], cond: u16) -> Vec<Vec<u16>> {
 type Side = (Translator<Armv8m, Memories>, Timed<Memories>);
 
 /// The first difference of `start`'s program `code` with `values` and flags `flags` (N, Z, C, V) on the first of the
-/// sides from the run at block cap 1 on the other, each side's core taking `start`'s state and budget: its ISA and
-/// clock are `start`'s, and no program changes its chip.
+/// sides from the run at block cap 1 on the other, each side's core taking `start`'s state and budget: its architecture
+/// and clock are `start`'s, and no program changes its chip.
 fn difference(
     [(translator, ours), (reference, theirs)]: &mut [Side; 2],
     (start, code): (&Timed<Memories>, &[u16]),
@@ -119,9 +119,9 @@ fn check(class: Range<usize>, cond: u16) {
     let mut failures = Vec::new();
     for code in programs(&SETTERS[class], cond) {
         let start = timed(&code, &[]);
-        let mut sides = [start.isa().clone(), isa(1)].map(|isa| {
+        let mut sides = [start.arch().clone(), arch(1)].map(|arch| {
             let mut core = start.clone();
-            core.set_isa(isa);
+            core.set_arch(arch);
             (
                 with_arena(1 << 20).expect("a translator with a 1 MiB arena builds"),
                 core,

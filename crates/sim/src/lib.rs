@@ -1,9 +1,9 @@
-//! The simulator's framework core: time, memory and the chip, the translator's side of an ISA ([`Translate`],
+//! The simulator's framework core: time, memory and the chip, the translator's side of an architecture ([`Translate`],
 //! [`BlockOut`], [`Fetch`]), the core's side of an access, a run's budget and progress, and the ELF loader. It knows no
-//! ISA and no core.
+//! architecture and no core.
 //!
-//! [`desc`] is the language an ISA describes its instructions in, once each: their encodings, the decode tables
-//! computed at compile time, and the translation each instance gives the translator.
+//! [`desc`] is the language an architecture describes the instructions of its ISA in, once each: their encodings, the
+//! decode tables computed at compile time, and the translation each instance gives the translator.
 
 #![deny(unsafe_code)]
 

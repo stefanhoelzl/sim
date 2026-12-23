@@ -2,7 +2,7 @@
 //! that leaves the core in lockup, stopped at instant 0.
 
 use sim::time::{CycleAt, Instant};
-use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
+use sim_arch_armv8m::{Exception, ExecutionState, Stop as Reason};
 use sim_model_cortex_m::Stop;
 
 use crate::{

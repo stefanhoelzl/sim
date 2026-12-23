@@ -7,12 +7,12 @@ use crate::Timed;
 use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::Instant;
+use sim_arch_armv8m::Armv8mState;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8mState;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_test_support::allocations;
 
-use crate::{B_SELF, CODE, RAM, isa, run};
+use crate::{B_SELF, CODE, RAM, arch, run};
 
 /// The picoseconds of a cycle at 160 MHz.
 const PERIOD: u64 = 6_250;
@@ -181,7 +181,7 @@ fn core(code: &[u16], base: u32) -> Timed<Chip> {
         ..Armv8mState::default()
     };
     state.r[2] = base;
-    crate::timed_of(isa(48), state, chip(code))
+    crate::timed_of(arch(48), state, chip(code))
 }
 
 fn state(core: &Timed<Chip>) -> &Chip {

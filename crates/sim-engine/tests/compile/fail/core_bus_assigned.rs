@@ -4,7 +4,7 @@ use sim::memory::{Bus, Chip, Shape, Target};
 use sim_model_bench::memory::Flash;
 use sim::time::Cycles1;
 use sim_engine::Core;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 struct Rom;
 impl Chip for Rom {

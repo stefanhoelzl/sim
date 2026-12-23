@@ -14,7 +14,7 @@
 use core::num::NonZeroU64;
 
 use sim::time::Cycles1;
-use sim_isa_armv8m::CostClass;
+use sim_arch_armv8m::CostClass;
 
 /// The pipeline refill P: the stated choice in 1 to 3 (p.3-30).
 const P: u64 = 2;

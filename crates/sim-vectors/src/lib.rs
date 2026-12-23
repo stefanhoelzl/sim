@@ -1,7 +1,7 @@
-//! The ISA vector generator (the files in tests/vectors/README.md): for every encoding of sim-isa-armv8m's decode tables
-//! a plan of rows that show every pair of levels of two columns (fields, operand values, flags), the triples of an
-//! operation with two edges, and places in IT blocks, each case calculated from its row's identity. Three steps linked
-//! only by files: the inputs come from the plan alone, the board records a result for every input
+//! The ISA vector generator (the files in tests/vectors/README.md): for every encoding of sim-arch-armv8m's decode
+//! tables a plan of rows that show every pair of levels of two columns (fields, operand values, flags), the triples of
+//! an operation with two edges, and places in IT blocks, each case calculated from its row's identity. Three steps
+//! linked only by files: the inputs come from the plan alone, the board records a result for every input
 //! (`vectors-oracle` in hardware/fw), and `expect` gives the expected outcomes from those results alone.
 //!
 //! ```text
@@ -43,7 +43,7 @@ pub mod rng;
 // the board"), with their test; its `committed` reads the committed inputs for `expect`'s tests too.
 #[cfg(test)]
 mod routes;
-// The test of the declared reads against the translator's runs (`sim_isa_armv8m::facts`).
+// The test of the declared reads against the translator's runs (`sim_arch_armv8m::facts`).
 #[cfg(test)]
 #[path = "rules/reads.rs"]
 mod reads;

@@ -13,8 +13,8 @@ use sim::memory::{
 };
 use sim::signal::{Input, Output};
 use sim::time::{Clock, Freq, Instant};
+use sim_arch_armv8m::Stop as Reason;
 use sim_engine::Translator;
-use sim_isa_armv8m::Stop as Reason;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 use sim_test_support::allocations;

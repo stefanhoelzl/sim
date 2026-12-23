@@ -9,13 +9,15 @@ use sim::CoreState;
 
 use crate::End;
 use sim::{AccessKind, Fault, FaultKind};
+use sim_arch_armv8m::__private::with_block_cap;
+use sim_arch_armv8m::{Armv8m, Armv8mState, Exception};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
-use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::{Armv8m, Armv8mState, Exception};
 use sim_test_support::allocations;
 
-use crate::{B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, chip, isa, run, timed, word};
+use crate::{
+    B_SELF, CODE, CODE_SIZE, Field, Memories, RAM, RAM_SIZE, arch, chip, run, timed, word,
+};
 
 /// A small read-write region beside the RAM.
 const EXTRA: u32 = 0x3000_0000;
@@ -140,6 +142,6 @@ fn a_run_that_faults_and_one_that_raises_allocate_nothing() {
 #[test]
 fn a_block_cap_above_48_is_refused() {
     let takes =
-        |cap| with_block_cap(isa(1), NonZeroUsize::new(cap).expect("a cap above 0")).is_some();
+        |cap| with_block_cap(arch(1), NonZeroUsize::new(cap).expect("a cap above 0")).is_some();
     assert_eq!((takes(48), takes(49)), (true, false));
 }

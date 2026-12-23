@@ -8,12 +8,12 @@
 use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, CostClass, PriorityBits};
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, CostClass, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
 
-use crate::{B_SELF, CODE, RAM, Timed, isa, run};
+use crate::{B_SELF, CODE, RAM, Timed, arch, run};
 
 /// The recording target's base, beside the flash and the RAM.
 const DEVICE: u32 = 0x4000_0000;
@@ -141,16 +141,16 @@ fn chip(code: &[u16]) -> Bus<Chip> {
     bus
 }
 
-/// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the ISA `isa`.
-fn core_with(code: &[u16], mut isa: Armv8m) -> Core<Armv8m, Bus<Chip>> {
-    let state = isa.state_mut();
+/// A core at 160 MHz on the chip, at the start of `code`, r2 the recorder's base, with the architecture `arch`.
+fn core_with(code: &[u16], mut arch: Armv8m) -> Core<Armv8m, Bus<Chip>> {
+    let state = arch.state_mut();
     (state.t, state.pc, state.sp) = (1, CODE, RAM + CHIP_RAM);
     state.r[2] = DEVICE;
-    Core::new(isa, chip(code))
+    Core::new(arch, chip(code))
 }
 
 fn core(code: &[u16]) -> Core<Armv8m, Bus<Chip>> {
-    core_with(code, isa(48))
+    core_with(code, arch(48))
 }
 
 /// [`core`] with its cycles.
@@ -237,10 +237,10 @@ fn a_block_whose_cycles_saturate_gives_the_instant_of_the_saturated_count() {
         let cycles = if class == CostClass::Alu { 1 << 24 } else { 1 };
         Cycles1::new(cycles).expect("a cost above 0")
     };
-    let isa = Armv8m::new(config, cost).expect("the ISA takes the configuration");
+    let arch = Armv8m::new(config, cost).expect("Armv8m takes the configuration");
     let mut translator = Translator::new().expect("the translator builds");
     // MOVS r0, #1; LDR r1, [r2]; B .
-    let mut core = Timed::new(core_with(&[0x2001, 0x6811, B_SELF], isa));
+    let mut core = Timed::new(core_with(&[0x2001, 0x6811, B_SELF], arch));
     run(&mut translator, &mut core, 1 << 26);
     let saturated = (1 << 23) - 1;
     assert_eq!(seen(&core), [(0, Width::W32, saturated * PERIOD)]);
@@ -257,14 +257,14 @@ const BRANCHED: [u16; 8] = [
 /// The cycles of [`BRANCHED`]'s accesses after its start.
 const BRANCHED_ACCESSES: [u64; 3] = [1, 4, 6];
 
-/// The ISA whose classes cost 1 cycle each.
-fn isa_of_ones() -> Armv8m {
+/// The architecture whose classes cost 1 cycle each.
+fn arch_of_ones() -> Armv8m {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
     Armv8m::new(config, |_| Cycles1::new(1).expect("1 cycle is a cost"))
-        .expect("the ISA takes the configuration")
+        .expect("Armv8m takes the configuration")
 }
 
 /// The cycles [`check_extremes`] starts [`BRANCHED`] at, for the last cycle `last` whose edge is an instant: around 0,
@@ -297,7 +297,7 @@ fn check_extremes(hz: u64, slice: u64) {
         };
         let want: Vec<u64> = BRANCHED_ACCESSES.into_iter().map_while(edge).collect();
         let mut translator = Translator::new().expect("the translator builds");
-        let mut core = Timed::new(core_with(&BRANCHED, isa_of_ones()));
+        let mut core = Timed::new(core_with(&BRANCHED, arch_of_ones()));
         // The run starts at the instant of the cycle `start`, saturating: the core holds no cycle count.
         (core.clock, core.now) = (clock, start);
         for _ in 0..20 {

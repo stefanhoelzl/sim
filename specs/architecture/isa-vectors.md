@@ -1,6 +1,6 @@
 # ISA vectors
 
-Crates: `sim`, `sim-isa-armv8m`, `sim-vectors`, `sim-vectors-format`, `vectors-protocol`, `vectors-runner`,
+Crates: `sim`, `sim-arch-armv8m`, `sim-vectors`, `sim-vectors-format`, `vectors-protocol`, `vectors-runner`,
 `vectors-oracle`
 Read first: [testing.md](testing.md#isa-tests-an-instruction-set-and-a-core), [the vector files](../../tests/vectors/README.md)
 
@@ -11,7 +11,7 @@ what it does, the generator says which cases to test, and the board says what ea
 by files.
 
 ```text
- sim-isa-armv8m: decode tables, typed fields, facts, verdict
+ sim-arch-armv8m: decode tables, typed fields, facts, verdict
         │
         ▼
  sim-vectors: plan ──► inputs/<class>.txt ──► vectors-oracle ──► results/<class>.txt
@@ -21,10 +21,10 @@ by files.
                               │                                           ▼
                               │                          sim-vectors: expect ──► expected/<class>.txt
                               │                                                          │
-                              └──────────────► ISA tests (sim-isa-armv8m/tests/isa) ◄────┘
+                              └─────────────► ISA tests (sim-arch-armv8m/tests/isa) ◄────┘
 ```
 
-- `sim-isa-armv8m` holds the decode tables, the typed fields, the facts, and the translator's verdict.
+- `sim-arch-armv8m` holds the decode tables, the typed fields, the facts, and the translator's verdict.
 - `sim-vectors` plans the rows of each encoding and writes the inputs (`./x vectors inputs`), and takes the expected
   outcomes from the results alone (`./x vectors expect`).
 - `vectors-oracle` runs on the host under `./x hw` and drives the board through the STLINK-V3E with probe-rs
@@ -55,20 +55,20 @@ by files.
 ## How it works
 
 ### What the ISA gives the generator
-The generator takes the instruction set from `sim-isa-armv8m` alone, through three interfaces, and holds the test
+The generator takes the instruction set from `sim-arch-armv8m` alone, through three interfaces, and holds the test
 design itself.
 - **Typed fields.** Each field of an `#[encoding]` pattern has a type that implements `Field` for the ISA; its `KIND`
   is an `Isa::FieldKind`, which the ISA names, so `sim` names no kind. `Encoding::fields()` gives each field's name,
   bits, and kind. The plan has a column per field. Its levels are the type's test values, from a trait that
-  `sim-vectors` implements for each Armv8-M type (`sim_vectors::plan::typed`), so the ISA crate holds no test
-  knowledge. Armv8-M's types are [`sim_isa_armv8m::fields`](../../crates/sim-isa-armv8m/src/fields.rs).
+  `sim-vectors` implements for each Armv8-M type (`sim_vectors::plan::typed`), so the architecture's crate holds no test
+  knowledge. Armv8-M's types are [`sim_arch_armv8m::fields`](../../crates/sim-arch-armv8m/src/fields.rs).
 - **Facts.** What a word does that its fields don't say: its memory access, an operand relative to its own address, a
   load of the PC, a write of SP, the exclusive monitor, the implicit state it reads, and whether its privilege
   matters. An instruction states them with `Translation::facts`, whose type is `Isa::Facts`; `Encoding::facts`
   decodes a word again to give them. The translator reads none. The plan's columns of memory, the monitor, the
   privilege, the state read, and the stack limit come from them (`sim_vectors::plan::facts`). Armv8-M's facts are
-  [`sim_isa_armv8m::facts`](../../crates/sim-isa-armv8m/src/facts.rs).
-- **Verdict.** `sim_isa_armv8m::__private::verdict` is the decision by which the translator plans a word:
+  [`sim_arch_armv8m::facts`](../../crates/sim-arch-armv8m/src/facts.rs).
+- **Verdict.** `sim_arch_armv8m::__private::verdict` is the decision by which the translator plans a word:
   an instruction, UNDEFINED, or an UNPREDICTABLE case. The standing predicate (`stands_by`) and the UNPREDICTABLE
   edges of a field's values read it; an edge is a value that stands next to one that doesn't, found by bisecting
   between the type's test values.
@@ -170,23 +170,23 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
   board decides every outcome; the backlog's `A-vectors-fuzz` covers what the plan can't see.
 - A load of the PC from an address that isn't a multiple of 4 and LDRD (literal) at a misaligned PC have no rows
   (`A-vectors-unaligned-pc-load`).
-- Some hints still state the architecture: `msr_value`, `MSR_WRITES`, the MSR and CPS state columns, and the value
+- Some hints still state rules of Armv8-M: `msr_value`, `MSR_WRITES`, the MSR and CPS state columns, and the value
   `SSAT` takes without its shift (`A-vectors-hints-to-facts`).
 - The `DebugMonitor` step can't keep an open monitor, the bytes under SP, or a case that sets PRIMASK or FAULTMASK:
   the route gives those to the debugger.
 
 ## Invariants not enforced by types
-- **`one-cycle-costs`**: the ISA the standing predicate asks (`ISA` in `crates/sim-vectors/src/cases.rs`) has one
-  cycle per cost class, which `Armv8m::new` always accepts: its `RefillTooLarge` comes only of a refill over one
-  charge of a block, 2^23 - 1 cycles (`sim::BlockCycles::MAX`). No type carries it: `Armv8m::new` takes any cost
-  function and checks the refill at run time, and the verdict, which reads no cost, has no constructor without
-  costs. Its exit: a constructor of the verdict's ISA from its configuration alone. The tests that check it from
-  outside: every test that builds a plan, among them `a_word_stands_where_the_verdict_isnt_unpredictable`, and every
-  `./x vectors inputs`.
+- **`one-cycle-costs`**: the architecture's value the standing predicate asks (`ARCH` in
+  `crates/sim-vectors/src/cases.rs`) has one cycle per cost class, which `Armv8m::new` always accepts: its
+  `RefillTooLarge` comes only of a refill over one charge of a block, 2^23 - 1 cycles (`sim::BlockCycles::MAX`). No type
+  carries it: `Armv8m::new` takes any cost function and checks the refill at run time, and the verdict, which reads no
+  cost, has no constructor without costs. Its exit: a constructor of the verdict's value of the architecture from its
+  configuration alone. The tests that check it from outside: every test that builds a plan, among them
+  `a_word_stands_where_the_verdict_isnt_unpredictable`, and every `./x vectors inputs`.
 
 ## Decisions
-- The ISA crate holds no test knowledge: the test values of its field types are `sim-vectors`'s. Why: the tests
-  change without the ISA, and the ISA serves the core alone.
+- The architecture's crate holds no test knowledge: the test values of its field types are `sim-vectors`'s. Why: the
+  tests change without the architecture, and the architecture serves the core alone.
 - `Encoding::facts` decodes a word again, off the translator's path. Why: the warm compile path pays nothing for
   facts.
 - An instruction names an access's width, extension, alignment, and exclusivity once, as a constant its `emit` and

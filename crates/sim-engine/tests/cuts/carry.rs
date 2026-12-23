@@ -1,4 +1,4 @@
-//! The carry kept across a flag-clobbering scope (sim-isa-armv8m's `translate::flags`): a scope that keeps C,
+//! The carry kept across a flag-clobbering scope (sim-arch-armv8m's `translate::flags`): a scope that keeps C,
 //! with a free scratch register or none, saves it in a register's low byte or stores it. Programs of groups, each a flag
 //! setter, what lies between it and a reader of C, and the reader, stop at each boundary, go on from each, and fault as
 //! the run at block cap 1 does, where every instruction is a block and no scope keeps a flag in EFLAGS.
@@ -10,14 +10,14 @@
 
 use crate::cases::Clocked;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim_isa_armv8m::Armv8mState;
+use sim_arch_armv8m::Armv8mState;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_vectors::design::design;
 use sim_vectors::rng::{Rng, hash};
 
 use crate::cases::{CODE, CODE_SIZE, RAM};
 use crate::programs::{
-    B_SELF, FILLER, SIZE, UNMAPPED, field, isa, low, set_flags, stops_and_resumes, value,
+    B_SELF, FILLER, SIZE, UNMAPPED, arch, field, low, set_flags, stops_and_resumes, value,
 };
 
 /// The level counts of the columns: scope, setter, what lies first between the setter and the reader, the count of what
@@ -264,7 +264,7 @@ fn core(case: &Case) -> Clocked<Memories> {
     state.r[6..8].copy_from_slice(&case.addresses);
     state.r[8] = case.values[6];
     set_flags(&mut state, case.flags);
-    Clocked::new(isa(48), state, memory(&case.code))
+    Clocked::new(arch(48), state, memory(&case.code))
 }
 
 /// The memories: the code's flash and the RAM.

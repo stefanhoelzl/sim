@@ -14,12 +14,12 @@
 use crate::End;
 use crate::{Timed, at_bkpt};
 use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::{Absent, Flash, Ram};
 
-use crate::isa;
+use crate::arch;
 
 /// The flash that holds the forms, a memory of 64 KiB.
 const CODE: u32 = 0x0800_0000;
@@ -391,7 +391,7 @@ fn core<C: Synthetic>() -> Timed<C> {
         }
     }
     crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             pc: CODE,

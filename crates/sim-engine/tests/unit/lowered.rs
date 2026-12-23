@@ -11,12 +11,12 @@
 use crate::End;
 use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, MemoryView, Shape, Target};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{blocks, marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::isa;
+use crate::arch;
 
 /// The base of each test chip's one target.
 const BASE: u32 = 0x2000_0000;
@@ -70,7 +70,7 @@ where
         bytes[at..at + 2].copy_from_slice(&halfword.to_le_bytes());
     }
     crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
@@ -244,7 +244,7 @@ fn reads_to_the_end<M: MemoryView + 'static>(len: u32) {
     let end = len as usize;
     bytes[end - 4..end].copy_from_slice(&[0x44, 0x33, 0x22, 0x11]);
     let mut core = crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()

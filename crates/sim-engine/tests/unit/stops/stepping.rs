@@ -5,16 +5,16 @@
 
 use sim::CoreState;
 use sim::time::{CycleAt, Cycles1};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, ExecutionState, PriorityBits};
 use sim_engine::__private::{blocks, code_range, flush, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, ExecutionState, PriorityBits};
 use sim_test_support::allocations;
 
 use super::{
     NOP, Small, UNMAPPED, at_cap_1, check, check_altered, core, difference, entered,
     fillers_and_span, run_filler, run_from, translators,
 };
-use crate::{B_SELF, CODE, RAM, chip_of, isa, run, timed_on};
+use crate::{B_SELF, CODE, RAM, arch, chip_of, run, timed_on};
 
 /// The smallest arena, 512 KiB.
 const SMALLEST: usize = 512 << 10;
@@ -164,7 +164,7 @@ fn saturating() -> crate::Timed<Small> {
         .expect("each class costs at least a cycle")
     };
     let mut start = core(&program, &[]);
-    start.set_isa(Armv8m::new(config, cost).expect("the Armv8m configuration is valid"));
+    start.set_arch(Armv8m::new(config, cost).expect("the Armv8m configuration is valid"));
     start
 }
 
@@ -272,7 +272,7 @@ fn the_longest_block_and_its_version_fit_the_smallest_arena() {
     program.push(B_SELF);
     let start = core(&program, &[(access!(r[0]), RAM + 0x100)]);
     let mut reference = start.clone();
-    reference.set_isa(isa(1));
+    reference.set_arch(arch(1));
     let theirs = run_from(
         &mut with_arena(1 << 20).expect("the translator with an arena of 1 MiB builds"),
         &reference,

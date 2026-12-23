@@ -83,7 +83,7 @@ too_long_first_doc_paragraph = "deny"
 sim = { path = "crates/sim" }
 sim-macros = { path = "crates/sim-macros" }
 sim-engine = { path = "crates/sim-engine" }
-sim-isa-armv8m = { path = "crates/sim-isa-armv8m" }
+sim-arch-armv8m = { path = "crates/sim-arch-armv8m" }
 sim-model-cortex-m = { path = "crates/sim-model-cortex-m" }
 sim-model-bench = { path = "crates/sim-model-bench" }
 sim-vectors-format = { path = "crates/sim-vectors-format" }
@@ -121,7 +121,7 @@ opt-level = 2
 # The translator and the engine, lightly optimized in the test and coverage builds too: a cut test at block cap 1
 # translates a block per instruction, about 2 000 blocks, 0.29 s of a unit test's 300 ms of CPU unoptimized and
 # 0.09 s at opt-level 1 (sim-engine's `fixed::c1c00_at_block_cap_1`).
-[profile.dev.package.sim-isa-armv8m]
+[profile.dev.package.sim-arch-armv8m]
 opt-level = 1
 
 [profile.dev.package.sim-engine]

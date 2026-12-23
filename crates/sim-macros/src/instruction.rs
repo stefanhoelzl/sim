@@ -163,7 +163,7 @@ fn translated_fns(item: &ItemImpl, fns: &[ImplItemFn]) -> syn::Result<Translated
     }
 }
 
-/// The type behind the `&mut` of `emit`'s parameter: the ISA's emitter.
+/// The type behind the `&mut` of `emit`'s parameter: the architecture's emitter.
 fn emitter(f: &ImplItemFn) -> syn::Result<Type> {
     let message = "the emitter is `fn emit(&self, x: &mut Emitter)`";
     match f.sig.inputs.iter().collect::<Vec<_>>().as_slice() {

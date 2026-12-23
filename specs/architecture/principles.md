@@ -11,8 +11,8 @@ time model ([targets.md](../planned/targets.md) O1 to O9). A faster mechanism ch
 and each one has an oracle: the same firmware with it off gives the same observations.
 
 ## Generic
-A framework for any microcontroller-class SoC, any core ISA (RISC-V too), and the hosts x86-64 and arm64 on Linux,
-macOS, and Windows. Chip specifics come from data and models, never from the framework.
+A framework for any microcontroller-class SoC, any core's architecture (RISC-V too), and the hosts x86-64 and arm64 on
+Linux, macOS, and Windows. Chip specifics come from data and models, never from the framework.
 
 ## MMIO is a first-class concept
 A peripheral access is part of the compiled code, as much as an add is: the pipeline compiles the guest's instructions

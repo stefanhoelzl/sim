@@ -12,12 +12,12 @@ use sim::CoreState;
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::isa;
+use crate::arch;
 
 /// The base of each test chip's one target.
 const BASE: u32 = 0x2000_0000;
@@ -67,7 +67,7 @@ where
     for &(r, value) in regs {
         state.r[r] = value;
     }
-    crate::timed_of(isa(48), state, bus)
+    crate::timed_of(arch(48), state, bus)
 }
 
 /// Runs `core` to its BKPT: its end and the translator's flushes.
@@ -307,7 +307,7 @@ where
         (4, u32::from(STRH)),
     ];
     let mut start = core::<M>(&program, at, &regs);
-    start.set_isa(isa(2));
+    start.set_arch(arch(2));
     let (end, flushes) = run(&mut start.clone());
     assert_eq!((end, flushes), (bkpt(BASE + at + 6), 2));
     let one = split_as_one(&start);

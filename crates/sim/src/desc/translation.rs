@@ -4,7 +4,7 @@
 //! `fn effects(&self) -> E`, and `fn cost(&self) -> C`; an instance writes its code through `fn(u32, &mut X)`, which
 //! decodes the word again into a value on the stack. An instruction may state its facts, `fn facts(&self) -> I::Facts`,
 //! which no lowering reads: each encoding gives them for a word (`Encoding::facts`), off the translator's path
-//! (`sim_isa_armv8m::facts`).
+//! (`sim_arch_armv8m::facts`).
 
 use super::decode::Decoded;
 use super::isa::{Instruction, Isa};
@@ -26,7 +26,7 @@ pub trait Translation<X, E, C>: Instruction {
 /// A decoded instance as the translator sees it, without an allocation.
 ///
 /// It holds its word, its effects, its cost class, and `emit`, the encoding's function that writes the code of the
-/// word: `fn(u32, &mut X)` for the ISA's emitter `X`.
+/// word: `fn(u32, &mut X)` for the architecture's emitter `X`.
 #[derive(Clone, Copy, Debug)]
 pub struct Instance<F, E, C> {
     word: u32,
@@ -73,7 +73,7 @@ impl<F: Copy, E: Copy, C: Copy> Instance<F, E, C> {
 }
 
 /// The lowering of one encoding: the instance of an instruction word that matches the encoding's pattern, `F` the
-/// ISA's `fn(u32, &mut X)`.
+/// architecture's `fn(u32, &mut X)`.
 pub type Lowering<F, E, C> = fn(u32) -> Decoded<Instance<F, E, C>>;
 
 /// An instruction's lowerings, one per encoding of its entry, in the entry's order.

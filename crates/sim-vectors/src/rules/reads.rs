@@ -1,4 +1,4 @@
-//! The reads each word declares against the translator's runs ([`sim_isa_armv8m::facts`]), one test per encoding:
+//! The reads each word declares against the translator's runs ([`sim_arch_armv8m::facts`]), one test per encoding:
 //! the registers of its value fields of the field types (`Src`, `SrcDst`, `SrcDstPc`) and the state of its facts (the
 //! flags, Q, GE, BASEPRI, the masks, SPSEL, and whether its privilege matters). A register or a kind of state is read where a
 //! change of its value alone changes the run's end, its state, or its memory, unless both runs leave it as each started
@@ -8,7 +8,7 @@
 //!
 //! The words of an encoding run on a translator of their own at a block cap of 1, from a state of its seed: the main
 //! stack selected and the process stack apart from it, privileged, the monitor set, outside an IT block. A state is
-//! compared as the architecture holds it: the stack pointers as MSP and PSP, whichever SPSEL selects.
+//! compared as Armv8-M holds it: the stack pointers as MSP and PSP, whichever SPSEL selects.
 
 use core::num::NonZeroUsize;
 
@@ -18,12 +18,12 @@ use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, Progress};
+use sim_arch_armv8m::__private::{Verdict, verdict};
+use sim_arch_armv8m::facts::State;
+use sim_arch_armv8m::fields::FieldKind;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::__private::{Verdict, verdict};
-use sim_isa_armv8m::facts::State;
-use sim_isa_armv8m::fields::FieldKind;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::cases::found;
@@ -195,7 +195,7 @@ impl Varied {
     }
 }
 
-/// The state as the architecture holds it: `sp` MSP and `other_sp` PSP, whichever SPSEL selects.
+/// The state as Armv8-M holds it: `sp` MSP and `other_sp` PSP, whichever SPSEL selects.
 fn architectural(mut s: Armv8mState) -> Armv8mState {
     if s.ipsr == 0 && s.control & 2 != 0 {
         core::mem::swap(&mut s.sp, &mut s.other_sp);
@@ -342,14 +342,15 @@ fn memory(pc: u32, insn: Insn) -> Bus<Windows> {
     soc
 }
 
-/// The ISA the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block cap of 1.
-fn isa() -> Armv8m {
+/// The architecture the words run on: the DSP extension and four priority bits, as the vectors' board has, at a block
+/// cap of 1.
+fn arch() -> Armv8m {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the core builds");
-    sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
+    let arch = Armv8m::new(config, |_| Cycles1::ONE).expect("the core builds");
+    sim_arch_armv8m::__private::with_block_cap(arch, NonZeroUsize::MIN)
         .expect("the block cap applies")
 }
 
@@ -411,13 +412,13 @@ fn extract(field: &EncodingField<Armv8m>, word: u32) -> u32 {
     })
 }
 
-/// An encoding, the test values of its fields, and the ISA its words run on.
+/// An encoding, the test values of its fields, and the architecture its words run on.
 struct Encoded {
     at: (usize, usize),
     encoding: &'static Encoding<Armv8m>,
     /// Each field's test values (a value and a shift type's amount); none of a register or a should-be field.
     levels: Vec<Vec<(u32, u32)>>,
-    isa: Armv8m,
+    arch: Armv8m,
 }
 
 impl Encoded {
@@ -445,7 +446,7 @@ impl Encoded {
             at,
             encoding,
             levels,
-            isa: isa(),
+            arch: arch(),
         }
     }
 
@@ -480,7 +481,7 @@ impl Encoded {
             Insn::Narrow(hw) => [hw, 0],
             Insn::Wide(hw1, hw2) => [hw1, hw2],
         };
-        let executes = verdict(&self.isa, halfwords, pc, 0) == Verdict::Instruction;
+        let executes = verdict(&self.arch, halfwords, pc, 0) == Verdict::Instruction;
         (found(insn) == Some(self.at) && executes).then_some(insn)
     }
 
@@ -584,9 +585,9 @@ impl Runs {
     fn new(encoded: &Encoded, insn: Insn, base: Armv8mState) -> Self {
         let bus = memory(base.pc, insn);
         let start = WRITABLE.map(|window| bus.view(window).expect("the window is mapped").to_vec());
-        let mut isa = encoded.isa.clone();
-        *isa.state_mut() = base;
-        let core = Core::new(isa, bus);
+        let mut arch = encoded.arch.clone();
+        *arch.state_mut() = base;
+        let core = Core::new(arch, bus);
         Self {
             translator: Translator::new().expect("the translator builds"),
             core,
@@ -601,7 +602,7 @@ impl Runs {
         let v = varied.value(k);
         varied.set(&mut state, v);
         let core = &mut self.core;
-        *core.isa_mut().state_mut() = state;
+        *core.arch_mut().state_mut() = state;
         for (window, bytes) in WRITABLE.iter().zip(&self.start) {
             let view = core.bus_mut().view_mut(*window);
             view.expect("the window is mapped").copy_from_slice(bytes);
@@ -614,7 +615,7 @@ impl Runs {
             cycles: CycleCount::new(1),
         };
         let end = self.translator.run(core, budget);
-        let left = *core.isa().state();
+        let left = *core.arch().state();
         // A fault the word raised, taken in the run, its frame stacked: what the word shows is its cause and its return
         // address, as the state before it; the frame, the entry's registers, and its escalation or lockup are the
         // exception model's (specs/planned/exceptions/synchronous-exceptions.md), which stacks every flag.

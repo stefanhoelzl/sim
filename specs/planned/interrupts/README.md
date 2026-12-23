@@ -57,7 +57,7 @@ sleeping core, and both change the state and the run loop.
 | # | Feature | Builds on | Status |
 |---|---|---|---|
 | 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim ([irqbench-interrupts.md](irqbench-interrupts.md)) | | design read done, twelve findings and the human's two answers in |
-| 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, and this milestone's files; the designs of built milestones under `specs/planned/` keep it ([architecture-crate.md](architecture-crate.md)) | connections | design read done, twelve findings and the human's two answers in |
+| 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, and this milestone's files; the designs of built milestones under `specs/planned/` keep it ([architecture-crate.md](architecture-crate.md)) | connections | done |
 | 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | planned |
 | 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
 | 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3 | planned |
@@ -89,7 +89,14 @@ A part is built whole or not at all: a register that is built answers every acce
   `crates/sim-model-bench/src/machine.rs`), on which every benchmark runs; no model of the STM32U585 exists yet.
 
 ## Measured
-Nothing yet.
+Feature 1 (the architecture's crate takes its name): the crate is `sim-arch-armv8m`, by a script over 187 files and
+words by hand in 71 ([report](architecture-crate-report.md)). `./x gate --full` passes on the finished tree (346 s,
+21 checks), and no number of `./x bench` moved. Design read twelve findings, with the human's two answers; diff read
+two small findings, fixed; the diff read made the script's tree again and read the words. The other authors' tests
+changed in names, in the order of their imports, in the words of comments and messages, and in one expected output's
+underline, by the note's rule. Agents' time from 2026-12-23 10:34 UTC, as the harness reports each agent's run: the
+author 0.4 h, the reads 0.2 h; the lead's 1.4 h of wall time are shared with feature 0. `tools/session-timing.py`
+counts each agent from an entry stamped before its start, so its sums aren't used here.
 
 ## Benchmarks
 - **`irqbench`'s interrupt kernels** (the human, 2026-12-06, [exceptions](../exceptions/README.md#benchmarks)): a PendSV
@@ -151,16 +158,16 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   comments and messages, and one expected output's underline; no value, no assertion, and no test's name changes
   ([architecture-crate.md](architecture-crate.md#changes-of-another-authors-tests)).
 - **Feature 3:** none expected: the tests of a pending exception at a mask's change compare outcomes, which stay
-  (`crates/sim-isa-armv8m/tests/exceptions/derived.rs:142`).
+  (`crates/sim-arch-armv8m/tests/exceptions/derived.rs:142`).
 - **Every field the state gains**, the interrupts' in feature 4, SysTick's and the kind of sleep in feature 5, adds a
-  line to the two literals of the test that names every field (`crates/sim-isa-armv8m/tests/unit/reset.rs:30`, `:82`).
+  line to the two literals of the test that names every field (`crates/sim-arch-armv8m/tests/unit/reset.rs:30`, `:82`).
 - **Feature 4:** the count of interrupts. As a field of `CortexMConfig` and of `Armv8mConfig` it changes their
   literals, in 8 and in 29 files, tests among them; as a required item of `CortexMChip`, its 14 implementations. Its
   note chooses a shape that changes none, or lists each. It says too whether the state's `active` and `pending` keep
   their type; a change of it touches the exceptions features' tests.
 - **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
-  (`crates/sim-isa-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
+  (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
 - **Features 4 and 5:** the replay of the board's cases, feature 3's, runs the cases of the registers each builds; its
   list of the cases not yet run loses them.
 - **Features 3 and 5:** the tool tests that fix the benchmarks' list, its order, and the table of the build lists
@@ -208,6 +215,8 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [concept.md](concept.md): the design the features share, and its decisions
 - [irqbench-interrupts.md](irqbench-interrupts.md): feature 0, `irqbench`'s interrupt kernels on the competitors
 - [architecture-crate.md](architecture-crate.md): feature 1, the architecture's crate takes its name
+- [architecture-crate-report.md](architecture-crate-report.md): feature 1's report
+- [rename-arch.py](rename-arch.py): feature 1's script, which a rebase runs again
 
 ## Deferred
 - The parts left for `soc-boot` ([The parts built](#the-parts-built)), the backlog's `A-scs-rest`.

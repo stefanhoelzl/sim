@@ -5,9 +5,9 @@
 use crate::Timed;
 use sim::CoreState;
 use sim::time::CycleAt;
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::{blocks, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 
 use crate::{ADDS_LOOP, B_SELF, CODE, CODE_SIZE, Memories, RAM_SIZE, memory, run, timed};
 

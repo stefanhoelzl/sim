@@ -20,8 +20,8 @@
 //! pattern; MSR's register; each with its low two bits clear, as `_SP` writes it [DDI0553 rB.z §B3.8 p.79, §E2.1.12 p.1931].
 
 use sim::desc::Field as _;
-use sim_isa_armv8m::facts::{Access, Base, Facts, Offset, SpSource};
-use sim_isa_armv8m::fields::{FieldKind, ModImm};
+use sim_arch_armv8m::facts::{Access, Base, Facts, Offset, SpSource};
+use sim_arch_armv8m::fields::{FieldKind, ModImm};
 
 use super::case::select;
 use super::typed::Fields;

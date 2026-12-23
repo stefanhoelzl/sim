@@ -2,9 +2,9 @@
 //! (the engine's `arena::ALIGN`): the first block after the stubs, the stepping versions stops compile,
 //! and the blocks placed after a version.
 
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::{blocks, code_range, stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 
 use super::{FILLERS, Small, core, long_span, run_from};
 

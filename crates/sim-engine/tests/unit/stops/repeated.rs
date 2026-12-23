@@ -3,9 +3,9 @@
 //! the same deadline; what the translator compiles and flushes is read through its counters only.
 
 use crate::Timed;
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::{stats, with_arena};
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 
 use super::{FILLERS, Small, at_cap_1, core, difference, long_span, memory, run_from};
 
@@ -123,7 +123,7 @@ fn each_pass_of_stops_at_every_cycle_is_exact_and_the_later_ones_compile_nothing
     let mut kept = Some(start.clone());
     let mut pass = |translator: &mut Translator<Armv8m, Small>| {
         let mut core = kept.take().expect("the core of the last pass");
-        core.set_isa(start.isa().clone());
+        core.set_arch(start.arch().clone());
         (*core.state_mut(), core.clock, core.now) = (*start.state(), start.clock, start.now);
         let before = compiled(translator);
         for deadline in 1..=last {

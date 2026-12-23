@@ -7,9 +7,9 @@ use sim::Budget;
 use sim::desc::__private::Encoding;
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
 
 use super::{LEVELS, STACK_NAMES, Stack};
@@ -300,11 +300,11 @@ fn run(insn: Insn, s: &State, pattern: Pattern) -> Option<(u32, u32)> {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE).expect("the core builds");
-    let mut isa = sim_isa_armv8m::__private::with_block_cap(isa, NonZeroUsize::MIN)
+    let arch = Armv8m::new(config, |_| Cycles1::ONE).expect("the core builds");
+    let mut arch = sim_arch_armv8m::__private::with_block_cap(arch, NonZeroUsize::MIN)
         .expect("the block cap applies");
-    *isa.state_mut() = state_of(s);
-    let mut core = Core::new(isa, bus);
+    *arch.state_mut() = state_of(s);
+    let mut core = Core::new(arch, bus);
     let mut translator = Translator::new().expect("the translator builds");
     let budget = Budget {
         clock: Clock::new(
@@ -314,7 +314,7 @@ fn run(insn: Insn, s: &State, pattern: Pattern) -> Option<(u32, u32)> {
         cycles: CycleCount::new(1),
     };
     let _ = translator.run(&mut core, budget);
-    let after = *core.isa().state();
+    let after = *core.arch().state();
     if after.ipsr != 0 || after.exception != 0 || after.pc == s.regs[15] {
         return None;
     }

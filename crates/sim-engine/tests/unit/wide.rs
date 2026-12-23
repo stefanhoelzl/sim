@@ -10,13 +10,13 @@ use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::{AccessKind, Fault, FaultKind};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 use sim_test_support::wide::{WINDOWS, byte};
 
-use crate::{isa, run};
+use crate::{arch, run};
 
 sim_test_support::wide_code_chip!();
 
@@ -48,7 +48,7 @@ fn core(load: u32, store: u32) -> Timed<WideCode> {
         ..Armv8mState::default()
     };
     (state.r[0], state.r[2]) = (load, store);
-    crate::timed_of(isa(48), state, wide)
+    crate::timed_of(arch(48), state, wide)
 }
 
 /// The bytes of target `index` of `core`'s chip.
@@ -258,7 +258,7 @@ fn counting<C: Chip>(bus: Bus<C>, pc: u32, counter: u32) -> Timed<C> {
         ..Armv8mState::default()
     };
     state.r[0] = counter;
-    crate::timed_of(isa(48), state, bus)
+    crate::timed_of(arch(48), state, bus)
 }
 
 /// `WideCode` with [`COUNT`] at 0 and its counter in target 3, and the second chip with it at its base and its counter
@@ -324,7 +324,7 @@ fn marking(mut wide: Bus<WideCode>, index: usize, marks: &[u32]) -> Timed<WideCo
         t: 1,
         ..Armv8mState::default()
     };
-    crate::timed_of(isa(48), state, wide)
+    crate::timed_of(arch(48), state, wide)
 }
 
 /// Runs the BKPT at `pc`, which marks its halfword.

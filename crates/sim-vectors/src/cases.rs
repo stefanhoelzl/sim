@@ -7,9 +7,9 @@ use std::sync::LazyLock;
 use sim::desc::__private::Encoding;
 use sim::desc::Isa as _;
 use sim::time::Cycles1;
-use sim_isa_armv8m::__private::{Verdict, verdict};
-use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::__private::{Verdict, verdict};
+use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
 
 use crate::design::{design, pairs_of};
 use crate::format::{Insn, State, layout};
@@ -166,21 +166,21 @@ fn verdict_of(insn: Insn, pc: u32, position: Position) -> Verdict {
         // The condition EQ, with `left` instructions left.
         Position::Left(left) => left.mark(),
     };
-    verdict(&ISA, halfwords, pc, itstate)
+    verdict(&ARCH, halfwords, pc, itstate)
 }
 
-/// The ISA of the verdict: the board's, with the DSP extension and four priority bits.
-static ISA: LazyLock<Armv8m> = LazyLock::new(|| {
+/// The architecture of the verdict: the board's, with the DSP extension and four priority bits.
+static ARCH: LazyLock<Armv8m> = LazyLock::new(|| {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
     };
-    let isa = Armv8m::new(config, |_| Cycles1::ONE);
+    let arch = Armv8m::new(config, |_| Cycles1::ONE);
     #[expect(
         clippy::expect_used,
         reason = "invariant-not-enforced: one-cycle-costs a refill of one cycle per class fits a block's charge"
     )]
-    isa.expect("one cycle per class")
+    arch.expect("one cycle per class")
 });
 
 /// An instruction the board implements and the decode tables leave out: no case of an encoding and no undefined word

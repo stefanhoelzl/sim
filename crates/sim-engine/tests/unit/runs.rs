@@ -7,9 +7,9 @@
 use sim::memory::Bus;
 use sim::time::CycleCount;
 use sim::{Budget, CoreState, Progress};
+use sim_arch_armv8m::{Armv8m, ExecutionState, Stop};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
-use sim_isa_armv8m::{Armv8m, ExecutionState, Stop};
 
 use crate::{ADDS_LOOP, B_SELF, CODE, HARD_FAULT, Memories, SV_CALL, TAKEN, VECTORS, clock, core};
 
@@ -38,16 +38,16 @@ fn run(
     translator.run(core, budget(cycles))
 }
 
-/// The pc, r0, and the execution state of `core`'s ISA, through the `testing` seam.
+/// The pc, r0, and the execution state in the architecture's state of `core`, through the `testing` seam.
 fn seen(core: &Core<Armv8m, Bus<Memories>>) -> (u32, u32, u32) {
-    let state = core.isa().state();
+    let state = core.arch().state();
     (state.pc, state.r[0], state.execution_state)
 }
 
 /// The core of `program` with the event register set, as after `SEV`.
 fn with_event(program: &[u16]) -> Core<Armv8m, Bus<Memories>> {
     let mut core = core(program, &[]);
-    core.isa_mut().state_mut().event = 1;
+    core.arch_mut().state_mut().event = 1;
     core
 }
 
@@ -128,8 +128,8 @@ fn a_running_run_spent_at_least_its_budget() {
     );
 }
 
-/// The stop of a run that ends where `code`, with the registers `regs`, stops: its ISA's stop, its pc, and the cycles it
-/// ran.
+/// The stop of a run that ends where `code`, with the registers `regs`, stops: the architecture's stop, its pc, and the
+/// cycles it ran.
 fn stopped(code: &[u16], regs: &[(crate::Field, u32)]) -> Progress<Stop> {
     let mut translator = Translator::new().expect("the translator builds");
     run(&mut translator, &mut core(code, regs), 1000)
@@ -179,13 +179,13 @@ fn a_fetch_fault_while_translating_is_taken() {
     let unmapped = 0x1000_0000;
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = core(&[B_SELF], &[]);
-    core.isa_mut().state_mut().pc = unmapped;
+    core.arch_mut().state_mut().pc = unmapped;
     let hard_fault = handler(HARD_FAULT);
     assert_eq!(
         run(&mut translator, &mut core, 1000),
         stop(TAKEN, Stop::Halted, hard_fault)
     );
-    assert_eq!(core.isa().state().cfsr, 1 << 8);
+    assert_eq!(core.arch().state().cfsr, 1 << 8);
     let r1 = access!(r[1]);
     assert_eq!(
         stopped(&[0x4708], &[(r1, unmapped | 1)]),
@@ -207,7 +207,7 @@ fn a_breakpoint_halts_at_its_address_or_raises_debugevt() {
         run(&mut translator, &mut core, 1000),
         stop(40 + 50 + 40, Stop::Lockup, 0xEFFF_FFFE)
     );
-    assert_eq!(core.isa().state().hfsr, 1 << 31);
+    assert_eq!(core.arch().state().hfsr, 1 << 31);
     let mut translator = Translator::new().expect("the translator builds");
     let mut core = crate::core(&[0x2001, 0xBE00], &[(debug, 1)]);
     let halted = stop(41, Stop::Halted, CODE + 2);

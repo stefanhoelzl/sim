@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use sim::memory::Width;
 use sim::time::Instant;
 
+use sim_arch_armv8m::{Armv8m, Stop as Reason};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Stop as Reason};
 use sim_model_bench::BenchMachine;
 use sim_model_bench::cpu_only::{SRAM, TestMachine, machine_on};
 use sim_model_cortex_m::CortexM;

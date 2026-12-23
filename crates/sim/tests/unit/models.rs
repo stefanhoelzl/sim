@@ -508,7 +508,7 @@ fn an_unaligned_write_is_split_into_aligned_transfers() {
     }
 }
 
-/// A store with a transfer outside its target writes the transfers before it, then faults, as the architecture's byte
+/// A store with a transfer outside its target writes the transfers before it, then faults, as Armv8-M's byte
 /// by byte access does [DDI0553 rB.z §E2.1.302 p.2046 lines 39-43]: the RAM's last two bytes and the recorder's
 /// transfers below its end are written.
 #[test]

@@ -1,4 +1,4 @@
-//! The flags that no later instruction reads (sim-isa-armv8m's `translate::flags`), at the stops and the faults where
+//! The flags that no later instruction reads (sim-arch-armv8m's `translate::flags`), at the stops and the faults where
 //! the code must hold them still.
 
 use super::{UNMAPPED, check_from, each_flags};

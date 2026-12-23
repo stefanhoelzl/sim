@@ -1,5 +1,5 @@
 //! BKPT on the translator: the run ends with
-//! a stop at its address, which the ISA resolves: a halt with
+//! a stop at its address, which the architecture resolves: a halt with
 //! halting debug enabled [DDI0553 rB.z §B13.4.4 p.334], else `DebugMonitor`, which escalates to `HardFault` with
 //! HFSR.DEBUGEVT [DDI0553 rB.z §B13.4.1 p.322 RDVCR]. BKPT is unconditional [DDI0553 rB.z §C2.4.25 p.579]. Cycles
 //! from the M4 table (costs.rs): MOV, ADD, IT, and BKPT 1 each, an exception's entry 12.
@@ -8,8 +8,8 @@ use sim::Transfers;
 use sim::memory::{Bus, Shape, Target};
 use sim::signal::Input;
 use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim_arch_armv8m::{Exception, ExecutionState, Stop as Reason};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Exception, ExecutionState, Stop as Reason};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{CortexM, CortexMChip, CortexMConfig, Stop};

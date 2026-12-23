@@ -1,6 +1,6 @@
 [package]
 name = "sim-model-cortex-m"
-description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs on the translator until an instant and stops as the architecture says."
+description = "The Cortex-M33 implementation: its options, reset, the cost of each instruction class, and a core that runs on the translator until an instant and stops as Armv8-M says."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 sim.workspace = true
-sim-isa-armv8m.workspace = true
+sim-arch-armv8m.workspace = true
 # The core runs on the translator.
 sim-engine.workspace = true
 thiserror.workspace = true
@@ -17,7 +17,7 @@ thiserror.workspace = true
 [features]
 # The tests' seam: `CortexM::state`, the core's state with its fields, until the debug interface deletes it
 # (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
-testing = ["sim-engine/testing", "sim-isa-armv8m/testing"]
+testing = ["sim-engine/testing", "sim-arch-armv8m/testing"]
 
 [dev-dependencies]
 # The tests read the core's state through the seam.

@@ -3,16 +3,16 @@
 //! registers for bits the board keeps and the cases don't hold, the register read as a shift's amount, the state
 //! columns besides the facts', the state each value MSR writes takes effect by, and the encoding whose rows hold every
 //! condition and ITSTATE. An encoding without a hint has the general values and nothing else. Some hints still state
-//! the architecture (specs/architecture/isa-vectors.md, "Limits").
+//! rules of Armv8-M (specs/architecture/isa-vectors.md, "Limits").
 
 use super::Column;
 use super::values::{
     BITS, BOUNDED, DIVISION, GENERAL, HALVES, IMMEDIATE, LANES, Listed, SATURATING, STATUS,
 };
 use sim::desc::Field as _;
-use sim_isa_armv8m::Unpredictable;
-use sim_isa_armv8m::descriptions::SRType;
-use sim_isa_armv8m::fields::{FieldKind, ModImm, ShiftAmount, ShiftType};
+use sim_arch_armv8m::Unpredictable;
+use sim_arch_armv8m::descriptions::SRType;
+use sim_arch_armv8m::fields::{FieldKind, ModImm, ShiftAmount, ShiftType};
 
 use super::typed::Fields;
 

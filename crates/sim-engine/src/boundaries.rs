@@ -1,8 +1,9 @@
 //! The boundaries of the stepping versions of the arena's blocks (specs/planned/exceptions/stepping-version.md), where a
-//! run that starts inside a block enters its version: a table keyed by the boundary's whole key, the pc and the ISA's
-//! word, whose slot holds the place of the boundary's check in the arena and the cycles of the block's charge still
-//! left there. Its room is reserved up front, one boundary per [`BYTES`] of arena, more than the arena can hold: every
-//! boundary costs more arena than that, so the arena fills first and its flush empties the table, which never grows.
+//! run that starts inside a block enters its version: a table keyed by the boundary's whole key, the pc and the
+//! architecture's word, whose slot holds the place of the boundary's check in the arena and the cycles of the block's
+//! charge still left there. Its room is reserved up front, one boundary per [`BYTES`] of arena, more than the arena can
+//! hold: every boundary costs more arena than that, so the arena fills first and its flush empties the table, which
+//! never grows.
 
 use std::io;
 

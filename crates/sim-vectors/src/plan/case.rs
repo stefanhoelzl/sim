@@ -10,9 +10,9 @@ use super::others::xpsr_it;
 use super::values::{
     APSRS, EDGES, FUNCTIONS, INDEXES, Memory, PCS, PRIORITIES, TARGET_BITS, TARGETS, preserved,
 };
-use sim_isa_armv8m::fields::FieldKind;
+use sim_arch_armv8m::fields::FieldKind;
 
-use sim_isa_armv8m::facts::Facts;
+use sim_arch_armv8m::facts::Facts;
 
 use super::typed::Fields;
 use super::{Column, Monitor, Plan, Prepared, ROLES, Row, facts};

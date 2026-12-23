@@ -25,13 +25,13 @@ use sim::time::{Clock, CycleAt, Cycles1, Freq};
 
 use sim::time::Instant;
 use sim::{Budget, CoreState};
+use sim_arch_armv8m::__private::with_block_cap;
+use sim_arch_armv8m::Stop;
+use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_engine::__private::with_arena;
 use sim_engine::Core;
 use sim_engine::Translator;
-use sim_isa_armv8m::__private::with_block_cap;
-use sim_isa_armv8m::Stop;
-use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_vectors::rng::Rng;
@@ -103,9 +103,9 @@ fn cost(class: CostClass) -> Cycles1 {
     Cycles1::new(cycles).expect("each class costs at least a cycle")
 }
 
-/// The ISA with the test's costs, the DSP extension present if `dsp`, the UNPREDICTABLE cases resolved as the
+/// The architecture with the test's costs, the DSP extension present if `dsp`, the UNPREDICTABLE cases resolved as the
 /// Cortex-M33 does.
-pub(crate) fn isa_with(dsp: bool) -> Armv8m {
+pub(crate) fn arch_with(dsp: bool) -> Armv8m {
     let priority_bits = PriorityBits::Four;
     Armv8m::new(Armv8mConfig { priority_bits, dsp }, cost)
         .expect("the Armv8m configuration is valid")
@@ -461,11 +461,11 @@ pub(crate) struct Clocked<C: Chip> {
 }
 
 impl<C: Chip> Clocked<C> {
-    /// The core of `isa` with the state `state` on `bus`, at cycle 0 at 160 MHz.
-    pub(crate) fn new(mut isa: Armv8m, state: Armv8mState, bus: Bus<C>) -> Self {
-        *isa.state_mut() = state;
+    /// The core of `arch` with the state `state` on `bus`, at cycle 0 at 160 MHz.
+    pub(crate) fn new(mut arch: Armv8m, state: Armv8mState, bus: Bus<C>) -> Self {
+        *arch.state_mut() = state;
         Self {
-            core: Core::new(isa, bus),
+            core: Core::new(arch, bus),
             now: CycleAt::ZERO,
             clock: Clock::new(
                 Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
@@ -476,12 +476,12 @@ impl<C: Chip> Clocked<C> {
 
     /// The core's state, through the `testing` seam.
     pub(crate) const fn state(&self) -> &Armv8mState {
-        self.core.isa().state()
+        self.core.arch().state()
     }
 
     /// The core's state, to set it, through the `testing` seam.
     pub(crate) fn state_mut(&mut self) -> &mut Armv8mState {
-        self.core.isa_mut().state_mut()
+        self.core.arch_mut().state_mut()
     }
 
     /// Runs the core on `translator` until the cycle `deadline`, none past it, its clock renumbered at the cycles it ran:
@@ -527,7 +527,7 @@ impl<C: Chip> DerefMut for Clocked<C> {
 }
 
 /// The core of `case` at its code's start, in Thumb state, the SP in the middle of the RAM, the inactive one in its
-/// last quarter, its ISA with the case's DSP option and block cap.
+/// last quarter, its architecture with the case's DSP option and block cap.
 pub(crate) fn core(case: &Case) -> Clocked<Memories> {
     let mut state = Armv8mState::default();
     for (r, &value) in state
@@ -549,7 +549,7 @@ pub(crate) fn core(case: &Case) -> Clocked<Memories> {
     (state.primask, state.basepri, state.faultmask) = (s.primask, s.basepri, s.faultmask);
     let cap = NonZeroUsize::new(case.cap).expect("a block cap of at least 1");
     Clocked::new(
-        with_block_cap(isa_with(case.dsp), cap).expect("the block cap is valid"),
+        with_block_cap(arch_with(case.dsp), cap).expect("the block cap is valid"),
         state,
         memory(&case.code),
     )

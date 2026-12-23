@@ -209,7 +209,7 @@ fn each_register_is_among_its_groups_registers() {
 /// ([`registers`]).
 #[test]
 fn every_register_field_has_at_most_4_bits() {
-    let tables = sim_isa_armv8m::descriptions::TABLES.instructions();
+    let tables = sim_arch_armv8m::descriptions::TABLES.instructions();
     for (i, instruction) in tables.iter().enumerate() {
         for (e, encoding) in instruction.encodings().iter().enumerate() {
             for field in crate::plan::typed::fields((i, e)) {

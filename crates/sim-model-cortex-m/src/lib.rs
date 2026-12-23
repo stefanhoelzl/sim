@@ -1,5 +1,5 @@
 //! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, and a core that runs
-//! until an instant and stops as the architecture says. The test
+//! until an instant and stops as Armv8-M says. The test
 //! machines built on it, the CPU-only machine among them, are `sim-model-bench`'s.
 
 #![forbid(unsafe_code)]
@@ -16,8 +16,8 @@ pub mod unpredictable;
 /// What only the profile runner of `sim-model-bench` uses: hidden, outside the public API (the human's decision).
 #[doc(hidden)]
 pub mod __private {
+    use sim_arch_armv8m::Armv8m;
     use sim_engine::Translator;
-    use sim_isa_armv8m::Armv8m;
 
     use crate::{CortexM, CortexMChip};
 
@@ -32,10 +32,10 @@ use sim::memory::{Bus, Chip};
 use sim::signal::Input;
 use sim::time::{Clock, CycleAt, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
-use sim_engine::{Core, Translator};
 #[cfg(feature = "testing")]
-use sim_isa_armv8m::Armv8mState;
-use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::Armv8mState;
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_engine::{Core, Translator};
 
 /// The options of a Cortex-M33; its clock is an input in the chip's state ([`CortexMChip::CLOCK`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,23 +64,23 @@ pub struct NotHalted(pub Option<Stop>);
 /// cost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Stop {
-    /// Why the core stopped, its ISA's reason.
-    pub reason: sim_isa_armv8m::Stop,
+    /// Why the core stopped, its architecture's reason.
+    pub reason: sim_arch_armv8m::Stop,
     /// The pc where it stopped: for a halt, the debug return address a debugger learns there.
     pub pc: u32,
     /// When.
     pub at: Instant,
 }
 
-/// A Cortex-M33 core: the `Core` of the Armv8-M ISA, with its clock and the cycles it used, the translator that runs
-/// it, and its stop.
+/// A Cortex-M33 core: the `Core` of the Armv8-M architecture, with its clock and the cycles it used, the translator
+/// that runs it, and its stop.
 ///
 /// ```
 /// use sim::memory::{Bus, Chip, Shape, Target};
 /// use sim::signal::Input;
 /// use sim::time::{Clock, Freq, Instant};
 /// use sim_engine::Translator;
-/// use sim_isa_armv8m::Stop;
+/// use sim_arch_armv8m::Stop;
 /// use sim_model_bench::memory::{Flash, Ram};
 /// use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 ///
@@ -159,14 +159,15 @@ impl<C: CortexMChip> core::fmt::Debug for CortexM<C> {
 impl<C: CortexMChip> CortexM<C> {
     /// The core of `config` on `bus`, run by `translator`, after a reset (`Armv8m::reset`, `TakeReset`) with halting
     /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
-    /// runs the core with its ISA's costs, `costs::m4`, and the M33's resolutions of the UNPREDICTABLE cases. The core
-    /// starts on the clock its clock input holds, from that clock's first edge at or after instant 0, its cycle count 0.
+    /// runs the core with the cycles of `costs::m4` and the M33's resolutions of the UNPREDICTABLE cases.
+    /// The core starts on the clock its clock input holds, from that clock's first edge at or after instant 0, its
+    /// cycle count 0.
     ///
     /// # Panics
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
     pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
         let clock = (C::CLOCK)(bus.state()).value();
-        let isa_config = Armv8mConfig {
+        let arch_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
             // (specs/hardware/cortex-m33/ref/u585-core-config.md).
@@ -176,13 +177,13 @@ impl<C: CortexMChip> CortexM<C> {
             clippy::expect_used,
             reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the u32 charge of a block's exit)"
         )]
-        let mut isa = Armv8m::new(isa_config, costs::m4)
+        let mut arch = Armv8m::new(arch_config, costs::m4)
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
-        isa.reset(&bus, config.vtor, config.halting_debug);
-        let stop = stopped_at_reset(&isa);
+        arch.reset(&bus, config.vtor, config.halting_debug);
+        let stop = stopped_at_reset(&arch);
         Self {
-            core: Core::new(isa, bus),
+            core: Core::new(arch, bus),
             translator,
             clock,
             segment: clock.renumbered(clock.first_at_or_after(Instant::from_ps(0))),
@@ -334,7 +335,7 @@ impl<C: CortexMChip> CortexM<C> {
     pub fn resume(&mut self, return_address: u32) -> Result<(), NotHalted> {
         match self.stop {
             Some(Stop {
-                reason: sim_isa_armv8m::Stop::Halted,
+                reason: sim_arch_armv8m::Stop::Halted,
                 ..
             }) => {
                 self.core.resume(return_address);
@@ -362,7 +363,7 @@ impl<C: CortexMChip> CortexM<C> {
     #[cfg(feature = "testing")]
     #[must_use]
     pub const fn state(&self) -> &Armv8mState {
-        self.core.isa().state()
+        self.core.arch().state()
     }
 
     /// The bus the core runs on: its memory and its peripherals.
@@ -388,12 +389,12 @@ impl<C: CortexMChip> CortexM<C> {
     }
 }
 
-/// The stop of `isa` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.
-fn stopped_at_reset(isa: &Armv8m) -> Option<Stop> {
-    match isa.execution() {
+/// The stop of `arch` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.
+fn stopped_at_reset(arch: &Armv8m) -> Option<Stop> {
+    match arch.execution() {
         Execution::Stopped(reason) => Some(Stop {
             reason,
-            pc: isa.key().pc,
+            pc: arch.key().pc,
             at: Instant::from_ps(0),
         }),
         Execution::Running | Execution::Sleeping => None,
@@ -405,7 +406,7 @@ const PRIORITY_BITS: PriorityBits = PriorityBits::Four;
 
 #[cfg(test)]
 mod tests {
-    use sim_isa_armv8m::{Resolution as R, Unpredictable as U};
+    use sim_arch_armv8m::{Resolution as R, Unpredictable as U};
 
     use super::*;
 

@@ -1,7 +1,7 @@
-//! What the Cortex-M33 does where the architecture leaves a described instruction UNPREDICTABLE: the table the
+//! What the Cortex-M33 does where Armv8-M leaves a described instruction UNPREDICTABLE: the table the
 //! translator reads when it writes an instruction (`Armv8m::with_unpredictable`).
 
-use sim_isa_armv8m::{Resolution, Unpredictable};
+use sim_arch_armv8m::{Resolution, Unpredictable};
 
 /// The Cortex-M33's resolution of each UNPREDICTABLE case.
 #[must_use]

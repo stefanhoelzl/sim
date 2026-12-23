@@ -8,12 +8,12 @@
 
 use crate::{Timed, bkpt};
 use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
+use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::{marked, stats};
 use sim_engine::Translator;
-use sim_isa_armv8m::{Armv8m, Armv8mState};
 use sim_model_bench::memory::Ram;
 
-use crate::isa;
+use crate::arch;
 
 /// The lower window of the 16 MB of two.
 const LOW: u32 = 0x2000_0000;
@@ -105,7 +105,7 @@ fn core() -> Timed<Three> {
             .copy_from_slice(&BKPT.to_le_bytes().repeat(SIZE as usize / 2));
     }
     crate::timed_of(
-        isa(48),
+        arch(48),
         Armv8mState {
             t: 1,
             ..Armv8mState::default()
@@ -243,7 +243,7 @@ sim_test_support::test_routes!(each_access_takes_its_route_to_the_data = DataOnl
 /// translated range, in its window's 16 MB or any other.
 #[test]
 fn a_core_that_fetched_nothing_writes_and_widens_no_range() {
-    let mut core = crate::timed_of(isa(48), Armv8mState::default(), Bus::<DataOnly>::new(Ram));
+    let mut core = crate::timed_of(arch(48), Armv8mState::default(), Bus::<DataOnly>::new(Ram));
     for addr in [0x2000_0004, 0x3000_0004] {
         let transfer = Transfer::new(addr, Width::W32).expect("an aligned word transfer");
         let written = core.write(transfer, 0x1234_5678).is_ok();

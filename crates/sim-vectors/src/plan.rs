@@ -42,10 +42,10 @@ pub(crate) mod values;
 mod words;
 
 use sim::desc::__private::Encoding;
-use sim_isa_armv8m::Armv8m;
-use sim_isa_armv8m::descriptions::TABLES;
-use sim_isa_armv8m::facts::Facts;
-use sim_isa_armv8m::fields::FieldKind;
+use sim_arch_armv8m::Armv8m;
+use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::facts::Facts;
+use sim_arch_armv8m::fields::FieldKind;
 
 use crate::cases::{Case, Position};
 use crate::format::Insn;

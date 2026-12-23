@@ -1,6 +1,6 @@
-//! The translator (specs/architecture/translator.md): an ISA's blocks compiled into x86-64 at their first execution,
-//! kept in a fixed arena of executable memory, chained, and run against a core's state and memory in place. It knows no
-//! instruction: the ISA writes each block's code through [`sim::Translate`].
+//! The translator (specs/architecture/translator.md): an architecture's blocks compiled into x86-64 at their first
+//! execution, kept in a fixed arena of executable memory, chained, and run against a core's state and memory in place.
+//! It knows no instruction: the architecture writes each block's code through [`sim::Translate`].
 //!
 //! ```text
 //!  run ──► key of the state ──► block cache ──miss──► Translate::translate ──► arena
@@ -22,7 +22,7 @@
 //! A run takes a [`sim::Budget`], the core's clock numbered from the run's first cycle and the cycles it may spend,
 //! counts its own cycles from 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
 //! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
-//! state, a fault or a changed state, the engine asks the ISA ([`sim::Translate::execution`]):
+//! state, a fault or a changed state, the engine asks the architecture ([`sim::Translate::execution`]):
 //! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run.
 //!
 //! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
@@ -39,10 +39,10 @@
 //! use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 //! use sim::{Budget, CoreState, Progress};
 //! use sim_engine::{Core, Translator};
-//! use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
+//! use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
 //!
 //! let priority_bits = PriorityBits::Four;
-//! let mut isa = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
+//! let mut arch = Armv8m::new(Armv8mConfig { priority_bits, dsp: true }, |_| Cycles1::ONE)?;
 //! // The vector table: the stack, then the reset handler at 8, Thumb; MOVS r0, #42; ADDS r0, #1; BKPT.
 //! let mut flash: Vec<u8> = [0x100_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 //! flash.extend([0x202A_u16, 0x3001, 0xBE00, 0].iter().flat_map(|h| h.to_le_bytes()));
@@ -59,8 +59,8 @@
 //! }
 //! let mut bus = Bus::<OneFlash>::new(Flash);
 //! bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
-//! isa.reset(&bus, 0, true);
-//! let mut core = Core::new(isa, bus);
+//! arch.reset(&bus, 0, true);
+//! let mut core = Core::new(arch, bus);
 //! let mut translator = Translator::new()?;
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
 //! let budget = |clock, cycles| Budget { clock, cycles: CycleCount::new(cycles) };
@@ -112,16 +112,18 @@ use stubs::Stubs;
 /// The bytes of the default arena.
 const ARENA: usize = 64 << 20;
 
-/// A core: its ISA value, which holds its state, the bus `B` it runs on, a [`Bus`] of a chip type, and its code
-/// tracking: per target the range of the bytes its translators fetched, and the key of its code.
+/// A core: the architecture's value, which holds the core's state, the bus `B` it runs on, a [`Bus`] of a chip type,
+/// and its code tracking.
+///
+/// The code tracking is per target the range of the bytes its translators fetched, and the key of its code.
 ///
 /// It holds no clock and no budget: a run takes them ([`Budget`]). Every field is private. The bus changes only through [`Core::bus_mut`], which forgets what was translated, or
 /// through the core's own writes, whose answers it tests against the ranges. It is the last field, so that a core
 /// coerces to one of `dyn` [`Code`](sim::memory::Code), as the engine runs it.
 #[derive(Debug)]
 pub struct Core<I: Translate, B: ?Sized> {
-    /// The instruction set, the cost of its classes, and the state.
-    isa: I,
+    /// The architecture's value: its options, the cost of its classes, and the state.
+    arch: I,
     /// The translated range of each target, and the key of the code.
     code: Code,
     /// The bus it runs on: its memory and its peripherals.
@@ -129,11 +131,11 @@ pub struct Core<I: Translate, B: ?Sized> {
 }
 
 impl<I: Translate, C: Chip> Core<I, Bus<C>> {
-    /// The core of `isa`, with its state, on `bus`, every range empty, a fresh key.
+    /// The core of `arch`, with its state, on `bus`, every range empty, a fresh key.
     #[must_use]
-    pub fn new(isa: I, bus: Bus<C>) -> Self {
+    pub fn new(arch: I, bus: Bus<C>) -> Self {
         Self {
-            isa,
+            arch,
             code: Code::new(),
             bus,
         }
@@ -141,7 +143,7 @@ impl<I: Translate, C: Chip> Core<I, Bus<C>> {
 
     /// Leaves the stop the core is in, as a debugger does ([`Translate::resume`]): it runs on from `return_address`.
     pub fn resume(&mut self, return_address: u32) {
-        self.isa.resume(return_address);
+        self.arch.resume(return_address);
     }
 
     /// Wakes the models of the core's chip due at or before `through` ([`Bus::wake`]) and sets the end of its next run
@@ -177,25 +179,25 @@ impl<I: Translate, B: ?Sized> Core<I, B> {
         &mut self.bus
     }
 
-    /// The ISA value, with its state: the tests' seam, until the debug interface deletes it
+    /// The architecture's value, with its state: the tests' seam, until the debug interface deletes it
     /// (specs/planned/exceptions/run-interface.md, "Public API").
     #[cfg(feature = "testing")]
     #[must_use]
-    pub const fn isa(&self) -> &I {
-        &self.isa
+    pub const fn arch(&self) -> &I {
+        &self.arch
     }
 
-    /// The ISA value, to set its state: the tests' seam, as [`Core::isa`].
+    /// The architecture's value, to set its state: the tests' seam, as [`Core::arch`].
     #[cfg(feature = "testing")]
-    pub const fn isa_mut(&mut self) -> &mut I {
-        &mut self.isa
+    pub const fn arch_mut(&mut self) -> &mut I {
+        &mut self.arch
     }
 }
 
 /// A clone with a bus of its own, a fresh key, and every range empty: no translation is kept for it yet.
 impl<I: Translate + Clone, C: Chip> Clone for Core<I, Bus<C>> {
     fn clone(&self) -> Self {
-        Self::new(self.isa.clone(), self.bus.clone())
+        Self::new(self.arch.clone(), self.bus.clone())
     }
 }
 
@@ -368,13 +370,13 @@ pub mod __private {
     }
 }
 
-/// The translator of the ISA `I` for the chip type `C`: its engine, whose code calls the access of `C`.
+/// The translator of the architecture `I` for the chip type `C`: its engine, whose code calls the access of `C`.
 ///
-/// One translator runs the cores of one ISA value and one chip type: its blocks are compiled for the `Translate` value
-/// of the core it first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases), and it runs
-/// another core's code with them. A core of another ISA value needs a translator of its own; nothing checks it. A core
-/// of another chip type doesn't compile. It runs cores of any code: a core that holds another key of its code than its
-/// blocks' flushes them.
+/// One translator runs the cores of one value of the architecture and one chip type: its blocks are compiled for the
+/// `Translate` value of the core it first runs (its costs, its block cap, its resolutions of the UNPREDICTABLE cases),
+/// and it runs another core's code with them. A core of another value of the architecture needs a translator of its
+/// own; nothing checks it. A core of another chip type doesn't compile. It runs cores of any code: a core that holds
+/// another key of its code than its blocks' flushes them.
 pub struct Translator<I: Translate, C: Chip> {
     engine: Engine<I>,
     /// The chip type, invariant: no coercion makes a translator of one chip type one of another.
@@ -413,7 +415,7 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     /// Runs `core` from its pc with `budget`: until its cycles are spent, at the first instruction boundary at or after
     /// them, the core then running, also where it sleeps, which spends them; until an access ends the run early, at the
     /// boundary after its instruction, the exception's entry where the instruction faulted, the core running
-    /// ([`Bus::ENDS_RUNS`](sim::memory::Bus::ENDS_RUNS)); or until the core stops, as its ISA answers
+    /// ([`Bus::ENDS_RUNS`](sim::memory::Bus::ENDS_RUNS)); or until the core stops, as its architecture answers
     /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle, the
     /// budget's clock's edge of the cycles the run spent before it. A core that holds another key of its code than the
     /// cache flushes the cache first.
@@ -433,8 +435,9 @@ impl<I: Translate + core::fmt::Debug, C: Chip> core::fmt::Debug for Translator<I
     }
 }
 
-/// The translator of the ISA `I` without the chip's type: its arena, its blocks, the code's stack with its context, and
-/// the access its code calls, of one chip type. One instance per ISA: the chip's type stops at [`Translator`].
+/// The translator of the architecture `I` without the chip's type: its arena, its blocks, the code's stack with its
+/// context, and the access its code calls, of one chip type. One instance per architecture: the chip's type stops at
+/// [`Translator`].
 #[derive(Debug)]
 struct Engine<I: Translate> {
     arena: Arena,
@@ -462,7 +465,7 @@ struct Engine<I: Translate> {
     limits: Limits,
     /// The cycles of the run being made.
     spend: Spend,
-    isa: PhantomData<fn() -> I>,
+    arch: PhantomData<fn() -> I>,
 }
 
 impl<I: Translate> Engine<I> {
@@ -487,16 +490,16 @@ impl<I: Translate> Engine<I> {
                 refreshed: None,
                 table: 0,
                 spend: Spend::default(),
-                isa: PhantomData,
+                arch: PhantomData,
             })
     }
 
-    /// The stubs, written for `isa`'s map at the arena's start on the first run.
-    fn stubs(&mut self, isa: &I) -> Stubs {
+    /// The stubs, written for `arch`'s map at the arena's start on the first run.
+    fn stubs(&mut self, arch: &I) -> Stubs {
         if let Some(stubs) = self.stubs {
             return stubs;
         }
-        let (code, stubs) = stubs::assemble(self.arena.base(), isa.save_map(), isa.load_map());
+        let (code, stubs) = stubs::assemble(self.arena.base(), arch.save_map(), arch.load_map());
         self.arena.place(code.into_iter());
         let context = self.stack.context_mut();
         (context.code_run, context.code_write) =
@@ -514,8 +517,8 @@ impl<I: Translate> Engine<I> {
         stubs
     }
 
-    /// The layout of the context for `isa`: its offsets, the stubs, and the access.
-    fn layout_of(&self, isa: &I, stubs: Stubs) -> Layout {
+    /// The layout of the context for `arch`: its offsets, the stubs, and the access.
+    fn layout_of(&self, arch: &I, stubs: Stubs) -> Layout {
         Layout {
             pc: native::PC,
             reason: native::REASON,
@@ -530,7 +533,7 @@ impl<I: Translate> Engine<I> {
             ends_runs: self.chipset.ends_runs,
             word: native::WORD,
             resume: native::RESUME,
-            saved: isa
+            saved: arch
                 .save_map()
                 .iter()
                 .copied()
@@ -617,10 +620,10 @@ impl<I: Translate> Engine<I> {
     }
 
     /// The block every block is written into, made at the first run.
-    fn out(&mut self, isa: &I, stubs: Stubs) -> Box<BlockOut> {
+    fn out(&mut self, arch: &I, stubs: Stubs) -> Box<BlockOut> {
         self.out
             .take()
-            .unwrap_or_else(|| Box::new(BlockOut::new(self.layout_of(isa, stubs))))
+            .unwrap_or_else(|| Box::new(BlockOut::new(self.layout_of(arch, stubs))))
     }
 
     /// The code of the block at `key`, written into `out` at its first execution: code that runs at any address.
@@ -654,7 +657,8 @@ impl<I: Translate> Engine<I> {
     }
 
     /// Writes a jump to the code `find` gives for the state over the patch site of the exit the context names, an
-    /// unchained or a partial exit's NOP, unless finding it flushed the arena; a fault of its fetch as the ISA says.
+    /// unchained or a partial exit's NOP, unless finding it flushed the arena; a fault of its fetch as the architecture
+    /// answers.
     fn patch_to(
         &mut self,
         core: &mut Core<I, dyn BusCode>,
@@ -670,7 +674,7 @@ impl<I: Translate> Engine<I> {
                 None
             }
             Ok(_) => None,
-            Err(fault) => self.faulted(&mut core.isa, fault),
+            Err(fault) => self.faulted(&mut core.arch, fault),
         }
     }
 
@@ -681,7 +685,7 @@ impl<I: Translate> Engine<I> {
     #[inline(never)]
     fn stepped(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
         self.patch_to(core, out, |engine, core, out| {
-            let key = core.isa.key();
+            let key = core.arch.key();
             engine.compile(core, out, key, Form::Stepping)
         })
     }
@@ -698,11 +702,11 @@ impl<I: Translate> Engine<I> {
             code: &mut core.code,
             bus: &core.bus,
         };
-        let isa = &core.isa;
+        let arch = &core.arch;
         match form {
-            Form::Block => isa.translate(&mut fetch, key, out),
-            Form::Stepping => isa.translate_stepping(&mut fetch, key, out),
-            Form::Copy(cycles, max) => isa.translate_copy(&mut fetch, key, (cycles, max), out),
+            Form::Block => arch.translate(&mut fetch, key, out),
+            Form::Stepping => arch.translate_stepping(&mut fetch, key, out),
+            Form::Copy(cycles, max) => arch.translate_copy(&mut fetch, key, (cycles, max), out),
         }
     }
 
@@ -713,7 +717,7 @@ impl<I: Translate> Engine<I> {
         #[expect(
             clippy::expect_used,
             reason = "invariant-not-enforced: block-labels-resolve (every label a block's code jumps to is defined in \
-                      it, by the ISA's emitter or by the block's exits)"
+                      it, by the architecture's emitter or by the block's exits)"
         )]
         let bytes = out.finish().expect("the block's labels resolve");
         // #[gamma::skip(logical.or_remove_right, reason = "measured: the arena fills first, a copy's access 81 bytes of the 64 an entry has; the copies' room stays, since an entry past it would allocate")]
@@ -734,8 +738,8 @@ impl<I: Translate> Engine<I> {
     }
 
     /// Runs `core` with the code written into `out`, entered through the stub at `entry`: the key check first, at the
-    /// run's entry and at each return to Rust; the core's state at the end. Before its first block, the run asks the ISA
-    /// what the core does: a sleeping core spends the budget, a stopped one ends the run.
+    /// run's entry and at each return to Rust; the core's state at the end. Before its first block, the run asks the
+    /// architecture what the core does: a sleeping core spends the budget, a stopped one ends the run.
     fn run_with(
         &mut self,
         core: &mut Core<I, dyn BusCode>,
@@ -743,7 +747,7 @@ impl<I: Translate> Engine<I> {
         entry: *const u8,
     ) -> End<I> {
         self.check(core);
-        if let Some(end) = self.settled(&core.isa) {
+        if let Some(end) = self.settled(&core.arch) {
             return end;
         }
         loop {
@@ -754,7 +758,7 @@ impl<I: Translate> Engine<I> {
             let end = self
                 .code_of(core, out, entry)
                 .map(|at| self.enter(core, out, at));
-            let end = end.unwrap_or_else(|fault| self.faulted(&mut core.isa, fault));
+            let end = end.unwrap_or_else(|fault| self.faulted(&mut core.arch, fault));
             if let Some(end) = end {
                 return end;
             }
@@ -769,7 +773,7 @@ impl<I: Translate> Engine<I> {
         out: &mut BlockOut,
         entry: *const u8,
     ) -> Result<At, Fault> {
-        let key = core.isa.key();
+        let key = core.arch.key();
         if let Some(block) = self.cache.get(key) {
             return Ok(At::new(entry, block, 0));
         }
@@ -818,7 +822,8 @@ impl<I: Translate> Engine<I> {
         let context = self.stack.context_mut();
         context.ended = false;
         // invariant-not-enforced: space-is-the-core (bus.md): the address of the core's bus, of a `Core<I, Bus<C>>` of
-        // the ISA and the chip type of the engine's access, without its type; the state's from the same pointer, first.
+        // the architecture and the chip type of the engine's access, without its type; the state's from the same
+        // pointer, first.
         (context.state, context.space) = native::pointers(core);
         let seen = (key, context.space.addr());
         if self.refreshed != Some(seen) {
@@ -835,11 +840,11 @@ impl<I: Translate> Engine<I> {
         let reason = ExitReason::try_from(self.stack.context().reason)
             .expect("the exit wrote an exit reason");
         if matches!(reason, ExitReason::CodeChanged | ExitReason::Ended) {
-            core.isa.stopped(self.stack.context().word);
+            core.arch.stopped(self.stack.context().word);
         }
         // A copy's exit gives back the cycles its block's exit had charged past its instruction: less than none.
         self.spend.charge(start - self.stack.context().budget);
-        core.isa.set_pc(self.stack.context().pc);
+        core.arch.set_pc(self.stack.context().pc);
         reason
     }
 
@@ -867,25 +872,25 @@ impl<I: Translate> Engine<I> {
             ExitReason::Partial => self.stepped(core, out),
             ExitReason::Resume => self.resume(core, out),
             ExitReason::Miss => self.fill(core, out, self.stack.context().pc),
-            reason => self.ended(&mut core.isa, reason),
+            reason => self.ended(&mut core.arch, reason),
         }
     }
 
     /// How the run goes on after an exit for `reason` that needs no block: a fault and a changed
-    /// state as the ISA says, after it writes the fault; the end of the run, its budget spent, at a
+    /// state as the architecture answers, after it writes the fault; the end of the run, its budget spent, at a
     /// stepping version's boundary; the end of the run where an access ended it, at the boundary after its instruction,
-    /// or at the exception's entry where an access that faulted ended it, the core running unless the ISA says it
-    /// stopped; `None` for a lookup and for a change of translated code, after which the run goes on, to the key
-    /// check, while there is time.
-    fn ended(&mut self, isa: &mut I, reason: ExitReason) -> Option<End<I>> {
+    /// or at the exception's entry where an access that faulted ended it, the core running unless the architecture
+    /// answers that it stopped; `None` for a lookup and for a change of translated code, after which the run goes on,
+    /// to the key check, while there is time.
+    fn ended(&mut self, arch: &mut I, reason: ExitReason) -> Option<End<I>> {
         match reason {
             ExitReason::Fault => {
-                isa.fault(self.stack.context().fault);
+                arch.fault(self.stack.context().fault);
                 if self.stack.context().ended {
-                    return self.settled(isa).or(Some(CoreState::Running));
+                    return self.settled(arch).or(Some(CoreState::Running));
                 }
             }
-            ExitReason::Ended => return self.settled(isa).or(Some(CoreState::Running)),
+            ExitReason::Ended => return self.settled(arch).or(Some(CoreState::Running)),
             ExitReason::State => {}
             ExitReason::Step => return Some(CoreState::Running),
             ExitReason::Lookup
@@ -895,19 +900,20 @@ impl<I: Translate> Engine<I> {
             | ExitReason::Resume
             | ExitReason::CodeChanged => return None,
         }
-        self.settled(isa)
+        self.settled(arch)
     }
 
-    /// How the run goes on after the fetch of a block faulted while translating: the ISA writes the fault, and says.
-    fn faulted(&mut self, isa: &mut I, fault: Fault) -> Option<End<I>> {
-        isa.fault(fault);
-        self.settled(isa)
+    /// How the run goes on after the fetch of a block faulted while translating: the architecture writes the fault, and
+    /// answers.
+    fn faulted(&mut self, arch: &mut I, fault: Fault) -> Option<End<I>> {
+        arch.fault(fault);
+        self.settled(arch)
     }
 
-    /// How the run goes on by what the ISA says the core does: on, for a running core; at the budget's end, spent, for a
-    /// sleeping one; ended at its pc for a stopped one.
-    fn settled(&mut self, isa: &I) -> Option<End<I>> {
-        match isa.execution() {
+    /// How the run goes on by what the architecture answers that the core does: on, for a running core; at the budget's
+    /// end, spent, for a sleeping one; ended at its pc for a stopped one.
+    fn settled(&mut self, arch: &I) -> Option<End<I>> {
+        match arch.execution() {
             Execution::Running => None,
             Execution::Sleeping => {
                 self.spend.rest();
@@ -915,7 +921,7 @@ impl<I: Translate> Engine<I> {
             }
             Execution::Stopped(stop) => Some(CoreState::Stopped {
                 stop,
-                pc: isa.key().pc,
+                pc: arch.key().pc,
             }),
         }
     }
@@ -923,14 +929,14 @@ impl<I: Translate> Engine<I> {
     /// Patches the unchained exit the context names to the block of the state, unless finding it flushed the arena.
     fn chain(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
         self.patch_to(core, out, |engine, core, out| {
-            let key = core.isa.key();
+            let key = core.arch.key();
             engine.block(core, out, key)
         })
     }
 
     /// After an access that ended the run inside a block ([`ExitReason::Resume`]): enters the cold copy of its
     /// instruction after the same access, compiled at its first use, with the budget the block left with; the copy ends
-    /// the run. Where the copy's fetch faults, the ISA writes the fault, as a block's.
+    /// the run. Where the copy's fetch faults, the architecture writes the fault, as a block's.
     #[cold]
     #[inline(never)]
     fn resume(&mut self, core: &mut Core<I, dyn BusCode>, out: &mut BlockOut) -> Option<End<I>> {
@@ -941,7 +947,7 @@ impl<I: Translate> Engine<I> {
             Some(entries) => entries.get(resume.access()).copied(),
             None => match self.copy(core, out, key) {
                 Ok(entries) => entries.get(resume.access()).copied(),
-                Err(fault) => return self.faulted(&mut core.isa, fault),
+                Err(fault) => return self.faulted(&mut core.arch, fault),
             },
         };
         #[expect(
@@ -986,14 +992,14 @@ impl<I: Translate> Engine<I> {
         pc: u32,
     ) -> Option<End<I>> {
         self.stats.misses += 1;
-        let key = core.isa.key();
+        let key = core.arch.key();
         match self.block(core, out, key) {
             Ok(target) => {
                 let slot = (pc >> 1) as usize & (native::TABLE - 1);
                 self.stack.context_mut().table[slot] = Entry::new(pc, target);
                 None
             }
-            Err(fault) => self.faulted(&mut core.isa, fault),
+            Err(fault) => self.faulted(&mut core.arch, fault),
         }
     }
 }
@@ -1118,7 +1124,7 @@ impl Limits {
     }
 }
 
-/// The core's state at the end of a run of the ISA `I`.
+/// The core's state at the end of a run of the architecture `I`.
 type End<I> = CoreState<<I as Translate>::Stop>;
 
 /// The cycles of a run, both counted from its start: its budget, and what it spent so far.
@@ -1167,8 +1173,8 @@ impl<I: Translate> Engine<I> {
     /// Runs `core` as [`Translator::run`] does, its bus that of the engine's access.
     fn run(&mut self, core: &mut Core<I, dyn BusCode>, budget: Budget) -> Progress<I::Stop> {
         self.arena.memory().arm();
-        let stubs = self.stubs(&core.isa);
-        let mut out = self.out(&core.isa, stubs);
+        let stubs = self.stubs(&core.arch);
+        let mut out = self.out(&core.arch, stubs);
         let entry = self.arena.at(stubs.entry);
         self.spend = Spend::new(budget.cycles);
         let context = self.stack.context_mut();
@@ -1187,7 +1193,7 @@ impl<I: Translate> Engine<I> {
 mod tests {
     use sim::memory::{Shape, Target};
     use sim::time::{Clock, Cycles1, Freq, Instant};
-    use sim_isa_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+    use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
     use sim_model_bench::memory::Flash;
 
     use super::*;
@@ -1239,13 +1245,13 @@ mod tests {
             priority_bits,
             dsp: true,
         };
-        let mut isa =
+        let mut arch =
             Armv8m::new(config, |_| Cycles1::ONE).expect("the Armv8m configuration is valid");
-        isa.state_mut().t = 1;
+        arch.state_mut().t = 1;
         let bytes: Vec<u8> = code.iter().flat_map(|h| h.to_le_bytes()).collect();
         let mut bus = Bus::new(Flash);
         bus.view_mut(0).expect("the flash has a view")[..bytes.len()].copy_from_slice(&bytes);
-        Core::new(isa, bus)
+        Core::new(arch, bus)
     }
 
     /// A budget of `cycles` from the machine's start at 160 MHz.
@@ -1274,10 +1280,10 @@ mod tests {
         let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         translator.engine.spend = Spend::new(CycleCount::new(1002));
-        let stubs = translator.engine.stubs(&core.isa);
+        let stubs = translator.engine.stubs(&core.arch);
         assert!(translator.engine.arena.written());
-        let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key();
+        let mut out = translator.engine.out(&core.arch, stubs);
+        let key = core.arch.key();
         let block = translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1321,9 +1327,9 @@ mod tests {
         let mut core = core(&[0x3001, 0xE7FD]);
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         translator.engine.spend = Spend::new(CycleCount::new(1000));
-        let stubs = translator.engine.stubs(&core.isa);
-        let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key();
+        let stubs = translator.engine.stubs(&core.arch);
+        let mut out = translator.engine.out(&core.arch, stubs);
+        let key = core.arch.key();
         let block = translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1383,7 +1389,7 @@ mod tests {
         for cycles in [1000, 999, 999] {
             let progress = translator.run(&mut core, budget(cycles));
             assert_eq!(progress.core, CoreState::Running);
-            assert_eq!((progress.cycles.get(), core.isa.key().pc), (cycles, 2));
+            assert_eq!((progress.cycles.get(), core.arch.key().pc), (cycles, 2));
             assert!(!translator.engine.arena.written());
             let after = translator.engine.stats;
             stats.push((after.blocks, after.patches, after.flushes));
@@ -1396,12 +1402,12 @@ mod tests {
     fn a_miss_of_a_cached_block_leaves_the_written_flag_clear() {
         // BX lr (§C2.4.29) to itself.
         let mut core = core(&[0x4770]);
-        core.isa.state_mut().lr = 1;
+        core.arch.state_mut().lr = 1;
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         translator.engine.spend = Spend::new(CycleCount::new(1000));
-        let stubs = translator.engine.stubs(&core.isa);
-        let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key();
+        let stubs = translator.engine.stubs(&core.arch);
+        let mut out = translator.engine.out(&core.arch, stubs);
+        let key = core.arch.key();
         let block = translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1455,9 +1461,9 @@ mod tests {
         assert_eq!(run(&mut translator, &mut core, 1002), CoreState::Running);
         let stats = translator.engine.stats;
         // Every step of a run before an entry, over a warm cache, but its arming: none writes.
-        let stubs = translator.engine.stubs(&core.isa);
-        let mut out = translator.engine.out(&core.isa, stubs);
-        let key = core.isa.key();
+        let stubs = translator.engine.stubs(&core.arch);
+        let mut out = translator.engine.out(&core.arch, stubs);
+        let key = core.arch.key();
         translator
             .engine
             .block(&mut core, &mut out, key)
@@ -1481,7 +1487,7 @@ mod tests {
     /// `BX lr` (§C2.4.29) at 0 to itself: an indirect exit to pc 0, the pc of an empty entry.
     fn branch_to_0() -> Core<Armv8m, Bus<FlashChip>> {
         let mut core = core(&[0x4770]);
-        core.isa.state_mut().lr = 1;
+        core.arch.state_mut().lr = 1;
         core
     }
 
@@ -1490,7 +1496,7 @@ mod tests {
         let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
         assert!(table_is_empty(&translator));
         let mut core = branch_to_0();
-        translator.engine.stubs(&core.isa);
+        translator.engine.stubs(&core.arch);
         assert!(table_is_empty(&translator));
         assert_eq!(run(&mut translator, &mut core, 10), CoreState::Running);
         assert_eq!(translator.engine.stats.misses, 1);

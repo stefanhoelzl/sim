@@ -5,7 +5,7 @@ the commands an agent runs. It imports nothing; each agent file names the guidel
 
 ## The project
 A Rust simulation framework for microcontroller-class SoCs with a Cranelift JIT, for real-time and
-faster-than-real-time execution. The framework is generic over the core ISA and the SoC; the STM32U585
+faster-than-real-time execution. The framework is generic over the core's architecture and the SoC; the STM32U585
 (Cortex-M33) is the first implementation. Timing is instruction-accurate with a calibratable cost per instruction
 class, and everything firmware observes is exact against that time model and deterministic.
 

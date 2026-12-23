@@ -18,9 +18,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
+use sim_arch_armv8m::Armv8m;
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
-use sim_isa_armv8m::Armv8m;
 use sim_model_bench::BenchMachine;
 
 use crate::harness::{self, PS_PER_CYCLE};
