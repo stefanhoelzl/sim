@@ -250,6 +250,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [rename-arch.py](rename-arch.py): feature 1's script, which a rebase runs again
 - [asynchronous-exceptions.md](asynchronous-exceptions.md): feature 3a, an asynchronous exception is taken where the
   engine asks
+- [asynchronous-exceptions-report.md](asynchronous-exceptions-report.md): feature 3a's report
 - [own-registers.md](own-registers.md): feature 3b, the core's own registers, and PendSV
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 - [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report

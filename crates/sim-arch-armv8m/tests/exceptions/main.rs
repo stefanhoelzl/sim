@@ -15,6 +15,7 @@
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 use sim_test_support as _;
 
+mod asynchronous;
 // Feature 5's tests: the derived exceptions, a pending exception taken when it becomes due, and the stack limits.
 mod derived;
 mod limits;

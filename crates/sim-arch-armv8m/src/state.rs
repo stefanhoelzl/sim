@@ -74,7 +74,8 @@ pub struct Armv8mState {
     /// An [`ExecutionState`].
     execution_state: u32,
     /// The exception being taken, 0 for none: the [`Exception`] an instruction or a fault raised, until the exception
-    /// block decides what its entry takes; then the number of that exception, with [`TAKING`] or [`TAKING_NO_FRAME`].
+    /// block decides what its entry takes; or the number of the exception decided, with [`TAKING`] or
+    /// [`TAKING_NO_FRAME`], by that block, by a return for its tail chain, or where the engine asks what the core does.
     exception: u32,
     /// The [`Exception`] of a fault of the exception being taken or returned from, 0 for none: of a store of its frame,
     /// STKOF of its frame, or of its vector's load, which the exception block takes as a derived exception
@@ -87,7 +88,7 @@ pub struct Armv8mState {
     /// instruction's address plus 4 [DDI0553 rB.z §B3.3 p.72].
     pc: u32,
     /// The return address of the exception being taken, which its frame holds: the raising instruction's, or the next
-    /// one's for SVC [DDI0553 rB.z §B3.18 p.105].
+    /// one's for SVC and for an asynchronous exception [DDI0553 rB.z §B3.18 p.105].
     ret: u32,
     /// The active exceptions, bit `n` for exception number `n`: `HardFault`, `MemManage`, `BusFault`, `UsageFault`, and
     /// `SVCall` [DDI0553 rB.z §B3.13 p.93].
@@ -342,10 +343,10 @@ enum Exception {
 }
 }
 
-/// The state's word `exception` once the exception block has decided what it takes: [`TAKING`] or [`TAKING_NO_FRAME`],
-/// with the exception's number in bits 7:0. `TAKING_NO_FRAME` takes it without `PushStack`: a tail chain, whose frame
-/// is on the stack [DDI0553 rB.z §E2.1.400 p.2079], or a derived exception's, whose entry has stacked
-/// [DDI0553 rB.z §E2.1.103 p.1962 lines 61-64]. A cause, an [`Exception`], is below both.
+/// The state's word `exception` once the exception model has decided what the exception block takes: [`TAKING`] or
+/// [`TAKING_NO_FRAME`], with the exception's number in bits 7:0. `TAKING_NO_FRAME` takes it without `PushStack`: a tail
+/// chain, whose frame is on the stack [DDI0553 rB.z §E2.1.400 p.2079], or a derived exception's, whose entry has
+/// stacked [DDI0553 rB.z §E2.1.103 p.1962 lines 61-64]. A cause, an [`Exception`], is below both.
 pub(crate) const TAKING: u32 = 1 << 8;
 pub(crate) const TAKING_NO_FRAME: u32 = 1 << 9;
 

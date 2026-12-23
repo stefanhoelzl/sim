@@ -181,7 +181,7 @@ impl<C: CortexMChip> CortexM<C> {
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
         arch.reset(&bus, config.vtor, config.halting_debug);
-        let stop = stopped_at_reset(&arch);
+        let stop = stopped_at_reset(&mut arch);
         Self {
             core: Core::new(arch, bus),
             translator,
@@ -390,7 +390,7 @@ impl<C: CortexMChip> CortexM<C> {
 }
 
 /// The stop of `arch` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.
-fn stopped_at_reset(arch: &Armv8m) -> Option<Stop> {
+fn stopped_at_reset(arch: &mut Armv8m) -> Option<Stop> {
     match arch.execution() {
         Execution::Stopped(reason) => Some(Stop {
             reason,

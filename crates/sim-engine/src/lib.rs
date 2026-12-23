@@ -747,7 +747,7 @@ impl<I: Translate> Engine<I> {
         entry: *const u8,
     ) -> End<I> {
         self.check(core);
-        if let Some(end) = self.settled(&core.arch) {
+        if let Some(end) = self.settled(&mut core.arch) {
             return end;
         }
         loop {
@@ -912,7 +912,7 @@ impl<I: Translate> Engine<I> {
 
     /// How the run goes on by what the architecture answers that the core does: on, for a running core; at the budget's
     /// end, spent, for a sleeping one; ended at its pc for a stopped one.
-    fn settled(&mut self, arch: &I) -> Option<End<I>> {
+    fn settled(&mut self, arch: &mut I) -> Option<End<I>> {
         match arch.execution() {
             Execution::Running => None,
             Execution::Sleeping => {
