@@ -63,8 +63,8 @@ tools alone and runs beside the others; feature 5 corrects `irqbench`'s reloads 
 |---|---|---|---|
 | 0 | `irqbench`'s interrupt kernels on the competitors: the four kernels of [Benchmarks](#benchmarks) as firmware, each pattern confirmed in open firmware's source and cited at its file and line, as [irqbench.md](../exceptions/irqbench.md#the-kernels) did for the SVC kernels; their lines agreed on QEMU, QEMU `-icount`, and Renode, which have SysTick and PendSV; the vector table's PendSV and SysTick entries weak aliases, so that every existing ELF keeps its bytes; out of `common.BENCHMARKS` until the feature that makes sim run each; nothing of sim ([irqbench-interrupts.md](irqbench-interrupts.md)) | | done |
 | 1 | The architecture's crate takes its name ([Who holds what](concept.md#who-holds-what)): `sim-isa-armv8m` becomes `sim-arch-armv8m`, the package, its directory, and every import; in rustdoc and `specs/architecture/`, "architecture" names what the engine is generic over, `Translate`'s implementor with its value and its state, and "ISA" the instruction set alone (the ISA vectors, the ISA tests, `sim::desc::isa`); no code changes beyond names, and the crate isn't split; mechanical, by a script that a later rebase reuses; its note lists the files beyond the code that hold the name: `gamma.toml`, `specs/architecture/`, the backlog's three lines, `FAILED_APPROACHES.md`, and this milestone's files; the designs of built milestones under `specs/planned/` keep it ([architecture-crate.md](architecture-crate.md)) | connections | done |
-| 2 | The three blocks' cases on the board ([The board's cases](concept.md#the-boards-cases)): first a spike of the runner's own use of ICSR, DebugMonitor, and the vector table, and of a line that a program can raise; then the cases' format, the plan with its sweeps of each built register's accesses and its designed programs, the protocol, the runner's mode that runs a program to its BKPT, and `inputs`, `record`, and `expect`, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | spike done ([report](spikes/board-programs.md)), design note in draft |
-| 3a | An asynchronous exception is taken where the engine asks ([asynchronous-exceptions.md](asynchronous-exceptions.md)): a pending exception taken where the engine asks `Translate::execution`, at a run's start and after each exit that changed the state, in place of the exit of a changed state's own call of the rare path; the decision made again at each ask; the entry's common case testing the pending word; the ask after a derived exception's entry ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); no register: tested through the state's seam, by the pseudocode, and by split runs | 1 | design read done, nine findings in |
+| 2 | The three blocks' cases on the board ([board-cases.md](board-cases.md); [The board's cases](concept.md#the-boards-cases)): first a spike of programs on the board ([report](spikes/board-programs.md)); then the programs' format, the plan with the registers' sweep, the table of the manual's rules, the family of the due decision, and its designed programs, the program mode of the oracle's host tool, in which the debugger alone runs a case to its BKPT, and `inputs`, `record`, and `expect` for the programs, the cases recorded on the STM32U575; nothing of sim's product crates | 1 | spike done, design note drafted |
+| 3a | An asynchronous exception is taken where the engine asks ([asynchronous-exceptions.md](asynchronous-exceptions.md)): a pending exception taken where the engine asks `Translate::execution`, at a run's start and after each exit that changed the state, in place of the exit of a changed state's own call of the rare path; the decision made again at each ask; the entry's common case testing the pending word; the ask after a derived exception's entry ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); no register: tested through the state's seam, by the pseudocode, and by split runs | 1 | done |
 | 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 3a, 2, 0 | design note drafted |
 | 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3b | planned |
 | 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
@@ -113,6 +113,19 @@ answers; diff read two small findings, fixed; the diff read made the script's tr
 other authors' tests changed in names, in the order of their imports, in the words of comments and messages, and in
 one expected output's underline, by the note's rule.
 
+Feature 3a (27e7cd4a6, an asynchronous exception is taken where the engine asks): a pending exception that is due is
+taken at a run's start and after each exit that changed the state, and the exit of a changed state has no compare,
+branch, or call left ([report](asynchronous-exceptions-report.md)). An `SVC` costs one host instruction more: 220,
+220, and 227.6 on the three SVC kernels, and 222.4 on their mix. The largest move of a window is
+`irqbench-svc-number`'s, +0.29 %; no window outside `irqbench` moves more than 0.02 %, and no stored guest cycle
+changed. 26 tests, 16 of which failed before the code. `./x gate` passes on the finished tree (318 s). Design read
+nine findings; diff read four small ones, fixed, none in behavior. The diff read broke the code in six ways, and
+pended PendSV and SysTick's exception at each of 23 boundaries of a program of its own, whole and cut at every cycle:
+each run ended as the run without them. The code leaves the note in four places, each of which keeps the note's rules
+([report](asynchronous-exceptions-report.md#where-the-code-leaves-the-note)). One rule has no test that fails without
+it, that the exception word is written only where an exception is due: no run reaches a state that tells the two
+apart, and the milestone's mutation run sorts it.
+
 Feature 6 (`sigbench`'s time base): on QEMU `-icount` and on Renode the bench clock advances by sim's cycles per
 instruction of each ELF, 1.249 to 1.859, and a window then holds sim's instructions within 0.013 % on both, where the
 competitors ran 24.9 to 85.9 % more before ([report](sigbench-time-base-report.md)). The six ELFs print their
@@ -157,14 +170,23 @@ reference file but Unicorn's is stale until `./x bench-reference` runs on a quie
 ## Oracle tests
 What decides "done", by the layers of the [test concept](../../architecture/testing.md):
 - **The registers, the due decision, and the sequences:** the cases recorded on the board, each a short program
-  ([The board's cases](concept.md#the-boards-cases)).
+  ([The board's cases](concept.md#the-boards-cases)). Their plan covers the three blocks from the manual's side (the
+  human, 2026-12-23): every field of every built register at every width, lane, and privilege, by a sweep generated
+  from a table of the registers; every numbered rule of the manual's sections that the milestone builds, in a table
+  that names for each the case that shows it, the author's test where the board can't record it, or the reason it
+  isn't built; and the due decision's combinations of priorities, masks, and modes, by a generated family
+  ([board-cases.md](board-cases.md#what-the-plan-covers)).
+- **From sim's side:** features 3b, 4, and 5 each measure the code of the blocks that the replay alone reaches, and
+  list each region it doesn't with its reason; the milestone's mutation run shows code that a case runs without
+  checking it.
 - **The exception model:** besides them, model tests against the architecture's pseudocode, which the rare path
   follows with its function names, as the exceptions features' tests do: `PendingExceptionDetails`,
   `ExceptionPriority`, `ExceptionEnabled`, `ExecutionPriority`, `ActivateException`, and `DeActivate`
   ([exception-model.md](../../hardware/cortex-m33/ref/exception-model.md#2-states-enables-priority-model)).
 - **What no case records:** the author's tests from the reference notes, each rule at its citation, which the design
-  read and the diff read check: the value of SYST_CVR at a read against the time model's cycles, and the lines' pend
-  rule where the spike finds no line that a program can raise.
+  read and the diff read check, each named at its rule in the table of the manual's rules: among them the value of
+  SYST_CVR at a read against the time model's cycles, and a line that rises while the core sleeps
+  ([the spike](spikes/board-programs.md#what-the-board-cant-record)).
 - **Firmware:** the lines of `irqbench`'s kernels as the competitors agree on them (feature 0), checked by the
   benchmark tests' pattern: the verdict, the stored cycles, the fast path on and off, and slices
   ([benchmarks](../../architecture/benchmarks.md#the-benchmark-tests)).
@@ -195,8 +217,8 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
 - **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
-- **Features 4 and 5:** the replay of the board's cases, feature 3b's, runs the cases of the registers each builds; its
-  list of the cases not yet run loses them.
+- **Features 4 and 5:** the replay of the board's cases, feature 3b's, runs the cases that wait for the blocks each
+  builds; the replay's set of built blocks gains them.
 - **Features 3b and 5:** the tool tests that fix the benchmarks' list, its order, and the table of the build lists
   take the kernels each feature adds (`tools/bench/test_membench.py:106-108`, `:322-324`;
   `tools/bench/test_expected.py:16-18`), as they took `sigbench`'s; and feature 0's test that neither interrupt list
@@ -215,8 +237,8 @@ What a chip's author writes against changes, each item agreed word for word in i
 Crate interfaces: `Translate::execution` may take what is due, and a block's raise gains the exit of a changed state
 at an address in a register (feature 3a); `Translate` gains the core's own registers (feature 3b). `Core` gains the
 hand-over of the lines' record from the chip's state to the architecture, and `Translate` the item it calls (feature
-4). `Translate` gains the cycles a run spent (feature 5). The cases' format, the protocol, and the runner's mode are
-the hardware oracle's (feature 2).
+4). `Translate` gains the cycles a run spent (feature 5). The programs' format and the program mode of the oracle's
+host tool are the hardware oracle's (feature 2).
 
 ## Beside this milestone
 - The `dma` milestone is planned on the same base, on the branch `dma`. Its feature 4 moves the bus out of `Core`, and
@@ -252,6 +274,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
   engine asks
 - [asynchronous-exceptions-report.md](asynchronous-exceptions-report.md): feature 3a's report
 - [own-registers.md](own-registers.md): feature 3b, the core's own registers, and PendSV
+- [board-cases.md](board-cases.md): feature 2, the three blocks' cases on the board
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
 - [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report
 - [spikes/board-programs.md](spikes/board-programs.md): feature 2's spike, programs on the board that the debugger
@@ -300,6 +323,10 @@ The human's, 2026-12-23; the concept's are in [concept.md](concept.md#decisions)
 - The reference file is measured again once, at the milestone's end and before its merge, not after each feature.
   Its entries are stale since feature 6 changed the competitors' bench device, and sim's go stale with every feature
   that changes sim's code.
+- The board's cases cover the three blocks from two directions ([Oracle tests](#oracle-tests)): from the manual's
+  side by the registers' sweep, the table of the manual's numbered rules, and the family of the due decision; from
+  sim's side by the code that the replay alone reaches, measured in features 3b, 4, and 5, and by the milestone's
+  mutation run. No check joins the gate. Why: hand-picked programs don't show that everything is covered.
 - The backlog's lines say what this milestone takes and leaves: `A-nvic-scb-systick`, `A-irqbench-kernels`,
   `A-membench-ram-flag-poll`, and `A-hw-capture-design` each with its note, and `A-scs-rest` for the parts left.
   Feature 1 renames the crate in the three lines that hold its name.

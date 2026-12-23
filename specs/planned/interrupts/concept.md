@@ -257,34 +257,48 @@ The code is split as the real world is (the human, 2026-12-23):
 
 ## The board's cases
 - **Against real hardware, as the instruction set is.** The cases are recorded on the STM32U575 with the hardware
-  oracle's board, probe, host tool, windows, and fences, in its three steps, `inputs`, `record`, and `expect`: the
-  board's outcome is the expected outcome, and the architecture's tests replay each case in the gate
-  ([ISA vectors](../../architecture/isa-vectors.md)).
+  oracle's probe, host tool, windows, and fences, in its three steps, `inputs`, `record`, and `expect`: the board's
+  outcome is the expected outcome, and the architecture's tests replay each case in the gate
+  ([ISA vectors](../../architecture/isa-vectors.md)). The board is needed to record alone. Feature 2's note has the
+  format, the plan, and the mode ([board-cases.md](board-cases.md)).
 - **A case is a short program**, not one instruction: its instructions, its handlers, and its vector table in the code
   window, and a state that holds the system registers beside the registers. The program sets registers, lets
   exceptions happen, and writes what it reads into the data window; each handler adds its mark, so the window holds
   the order of the events. It ends at a BKPT, where the core halts. A single access of a register is a program of one
   access.
+- **The debugger alone runs a case** (the human, 2026-12-23): it loads the program, sets the start state, starts the
+  core with halting debug, and reads the outcome at the BKPT. No code of the runner takes part, and there is no
+  protocol: the runner's collect pends an NMI through ICSR, and its vector table is its own, both of which a case
+  needs for itself ([the spike](spikes/board-programs.md#a-program-under-the-runner)).
 - **The outcome** is the registers, the system registers, and the bytes written, as an ISA vector's outcome holds its
   changed bytes ([the vector files](../../../tests/vectors/README.md#an-outcome)).
-- **What the cases cover:** each built register's reads and writes at each width, privileged and unprivileged, which
-  show the bits that exist and what the M33 does where the manual says UNPREDICTABLE; the due decision under the masks
-  and the priorities; which handler is entered first, preemption, the tail chain, and the `EXC_RETURN` values; ICSR's
-  fields read in a handler; waking; and SysTick where a count of wraps decides.
+- **What the cases cover** (the human, 2026-12-23; [Oracle tests](README.md#oracle-tests)): every field of each built
+  register at each width, lane, and privilege, by a generated sweep, which shows the bits that exist and what the M33
+  does where the manual says UNPREDICTABLE; every numbered rule of the manual's sections that the milestone builds, by
+  a table that names each rule's case; and the due decision under the masks and the priorities, by a generated
+  family. The designed programs show which handler is entered first, preemption, the tail chain, the `EXC_RETURN`
+  values, ICSR's fields read in a handler, the line's rule, waking, and SysTick where a count of wraps decides.
+- **A program waits for what it caused:** a DSB and an ISB follow each write that can make an exception due, and an
+  ISB each `CPSIE` and each `MSR` to a mask. Without them the M33 executes one to four more instructions before the
+  entry ([the spike](spikes/board-programs.md#what-a-program-must-wait-for)), where sim takes the exception at the
+  first boundary.
 - **No observation depends on cycle timing.** The board's cycles aren't the time model's
   ([capture queue](../../hardware/capture-queue.md), item 2), so a program records no value that they decide, as a
   kernel of `sigbench` prints none ([sigbench](../../architecture/sigbench.md#what-a-kernel-prints)). The value of
   SYST_CVR at a read and an interrupt that arrives during an entry are no cases.
-- **The core of the replay** has the options of the board's M33: 4 priority bits, its count of interrupts, which the
-  cases of NVIC_ISERn show, and no Security Extension, since the oracle refuses a board with TZEN 1. Its vector table
-  is the case's: the oracle writes VTOR on the board, and the replay's core takes it by its configuration. No case
-  uses the FPU, so every frame is a basic one. SYST_CSR.CLKSOURCE stays 1 in every case: the board has the reference
-  clock that this milestone leaves out.
-- **The spike** says how the runner runs a case that writes ICSR or SHPR3 or needs a vector table of its own, since
-  its collect pends an NMI through ICSR and its step is the DebugMonitor's
-  ([a run on the board](../../architecture/isa-vectors.md#a-run-on-the-board)); what SysTick does while the debugger
-  holds the core; and whether a program can raise a line, by the EXTI's software trigger with a stand-in for it in
-  the test chip. Where it can't, the lines' pend rule takes the author's tests.
+- **The core of the replay** has the options of the board's M33: 4 priority bits, 126 interrupts
+  ([the spike](spikes/board-programs.md#the-options-and-the-accesses)), and no Security Extension, since the oracle
+  refuses a board with TZEN 1. Its vector table is the case's: the oracle writes VTOR on the board, and the replay's
+  core takes it by its configuration. No case uses the FPU, so every frame is a basic one. SYST_CSR.CLKSOURCE stays 1
+  in every case: the board has the reference clock that this milestone leaves out.
+- **A line that a program raises and lowers** is TIM6's: with its update flag set once by the host, `DIER.UIE` is
+  the line of interrupt 49, and every clause of the pend rule shows on it
+  ([the spike](spikes/board-programs.md#a-line-that-a-program-can-raise-and-lower)). The replay's test chip has a
+  stand-in for it, one register whose bit 0 is that line. Not the EXTI's software trigger, whose interrupt comes one
+  instruction late behind the barriers. A line that rises while the core sleeps is no case: the core asleep can't
+  write the register, so the author's tests take it.
+- **SysTick under the debugger** stands still while the core is halted, and a program that counts wraps gives one
+  outcome in every run ([the spike](spikes/board-programs.md#systick-under-the-debugger)).
 - **Protected paths:** the cases' inputs and expected outcomes change only by the human's decision on each change, as
   the ISA vectors' do.
 

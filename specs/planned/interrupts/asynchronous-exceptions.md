@@ -1,6 +1,6 @@
 # Feature 3a: an asynchronous exception is taken where the engine asks
 
-Status: drafted (2026-12-23); its design read's nine findings folded in
+Status: built (27e7cd4a6; [report](asynchronous-exceptions-report.md)); its design read's nine findings folded in
 ([Changes after the design read](#changes-after-the-design-read)). Milestone: [interrupts](README.md). The first of
 feature 3's two parts ([Features](README.md#features)); the second is [own-registers.md](own-registers.md). It builds
 on feature 1 (966efab53) and needs nothing of feature 2 or the board. Why two parts: this part has no register and no
