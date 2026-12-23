@@ -312,6 +312,9 @@ The human's, 2026-12-23:
 - The board is free as early as possible: 2b is built beside 2a, one session records every case, and a result
   holds the whole collect. A case that a later feature finds missing or wrong waits for one short session at the
   milestone's end, or takes an author's test.
+- The human may unplug the board at any time. An agent that finds it gone, also in the middle of a run, waits
+  until it is connected again and then continues, with the cut record run again from its start; it doesn't stop,
+  and it works around nothing. The probe is the USB device 0483:374e.
 - The cases cite the board that recorded them, a second NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` 0x3007_6482; the ISA
   vectors keep theirs, 0x2001_6482. Why: the spike recorded every ISA input again on it, with the same results
   ([spike](spikes/board-programs.md#the-chip-is-another-revision)).
