@@ -192,21 +192,21 @@ breaks a rule: no program reads NVIC_IABRn, the timer's `EGR` or `SR`, or the fa
 | `faultmask` | a return from an exception clears FAULTMASK | RSKBJ [§B3.32 p.145] | scb |
 | `frame` | an `SVC`'s frame on a process stack inside the System Control Space, below; no claim | RRJHJ [§B8.2 p.267] | nvic |
 
-`frame` records what the M33 does where the manual gives two ways, a BusFault or the access done. It and
-`unframe` are the two programs whose stack leaves the stack window, as their entries of the plan say. Privileged Thread mode sets the four flags, Q too, and registers with
-a nonzero high nibble in each byte, moves the process stack to the address of NVIC_IPR16, by its name, and makes an
-`SVC`: the frame's eight words, R0 to R3, R12, LR, the return address, and the xPSR, land on NVIC_IPR8 to
-NVIC_IPR15, the priorities of the interrupts 32 to 63, of which none is enabled or pending. A store there is
-harmless and shows in its register, four bits of each byte. The handler runs on the main stack, marks, and ends at
-its BKPT, without a push and without a return. The outcome shows the stores done, in the eight registers with the
-end in the handler, or the fault: STKERR in CFSR, the end at the handler of an unexpected exception with
-HardFault's number in the log, and the registers unchanged (RNSWG). It can't show the frame's loads at a return:
-a second program, `unframe`, 2b's, returns from an exception with the process stack in those registers, and its
-outcome tells the loads done from UNSTKERR ([nvic.md](nvic.md#a-frames-load-and-a-vectors-load-at-these-registers)).
-It has no claim either, and goes to the human with `frame`.
-The scrub sets the priorities, SHCSR, and the fault status back. The outcome goes to the lead and the human before
-a replay follows it. The record of 2026-12-23 shows the fault, STKERR with the registers unchanged, which
-feature 3b builds ([own-registers.md](own-registers.md#decisions)).
+`frame` records what the M33 does where the manual gives two ways, a BusFault or the access done. It and `unframe` are
+the two programs whose stack leaves the stack window, as their entries of the plan say. Privileged Thread mode sets
+the four flags, Q too, and registers with a nonzero high nibble in each byte, moves the process stack to the address
+of NVIC_IPR16, by its name, and makes an `SVC`: the frame's eight words, R0 to R3, R12, LR, the return address, and
+the xPSR, land on NVIC_IPR8 to NVIC_IPR15, the priorities of the interrupts 32 to 63, of which none is enabled or
+pending. A store there is harmless and shows in its register, four bits of each byte. The handler runs on the main
+stack, marks, and ends at its BKPT, without a push and without a return. The outcome shows the stores done, in the
+eight registers with the end in the handler, or the fault: STKERR in CFSR, the end at the handler of an unexpected
+exception with HardFault's number in the log, and the registers unchanged (RNSWG). It can't show the frame's loads at
+a return: a second program, `unframe`, 2b's, returns from an exception with the process stack in those registers, and
+its outcome tells the loads done from UNSTKERR
+([nvic.md](nvic.md#a-frames-load-and-a-vectors-load-at-these-registers)). It has no claim either, and goes to the
+human with `frame`. The scrub sets the priorities, SHCSR, and the fault status back. The outcome goes to the lead and
+the human before a replay follows it. The record of 2026-12-23 shows the fault, STKERR with the registers unchanged,
+which feature 3b builds ([own-registers.md](own-registers.md#decisions)).
 
 **The due decision's combinations, generated.** One case per rule doesn't cover the priority model. A family has a
 case per row of a covering design over four columns: the exception (PendSV, SysTick's exception, an enabled
