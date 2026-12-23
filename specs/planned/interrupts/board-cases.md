@@ -52,7 +52,7 @@ the ISA vectors' are; any record may rewrite `results/`.
 | the image | the bytes from the code window's start, which the assembler makes of an input at `record`: the table, its first two words the main stack's top and the entry, as a reset reads them; the handler of an unexpected exception, which logs the exception's number and ends the case at a BKPT of its own; and the program. The window's start has the table's natural alignment, 1 KiB [§B3.30 p.141] |
 | the start state | one for every case, so no input holds a state. It is one table, a constant of the format crate that the oracle and the replay both read: R0 to R9 and R12 0; R10 the log's pointer at the data window's start; R11 the System Control Space's base; LR 0xFFFF_FFFF; the main stack pointer and the entry from the image's table; the process stack pointer at the stack window's middle; the limits, CONTROL, and the masks 0; the xPSR with T alone; VTOR at the code window's start; the built registers at their reset values, but SYST_CSR's CLKSOURCE 1, which sim reads ([the parts built](README.md#the-parts-built)); TIM6's update flag set and its `DIER` 0, so that the line is low. A program sets the rest by its instructions. A case starts in Thread mode: the debugger can't write IPSR ([spike](spikes/board-programs.md#what-a-case-sees-of-the-setup)) |
 | `needs` | the blocks that the case waits for, `scb`, `nvic`, `systick`, `line`, and `sleep`: the plan derives them for a generated case and names them for a designed one, and a test holds them against the registers and instructions of the file's text. The line is TIM6's `DIER.UIE`, the line of interrupt 49 ([spike](spikes/board-programs.md#a-line-that-a-program-can-raise-and-lower)); not the EXTI's software trigger, whose interrupt comes one instruction late behind the barriers |
-| a result | the name; the hash of the input, which is its file's bytes with the shared files' (`input_hash`, `crates/sim-vectors-format/src/lib.rs:138`); the image; the outcome; and what the collect read beyond it, the changed bytes of the stack window and SYST_CVR, so that a later change of what an outcome holds needs no board. A changed input records again; the file's first line holds the board's `DBGMCU_IDCODE`, which the guard reads (`debug.rs:159`) |
+| a result | the name; the hash of the input, which is its file's bytes with those of each shared file that it includes, so that a result is tied to every file of its image (`input_hash`, `crates/sim-vectors-format/src/lib.rs:138`); the image; the outcome; and what the collect read beyond it, the changed bytes of the stack window and SYST_CVR, so that a later change of what an outcome holds needs no board. A changed input records again; the file's first line holds the board's `DBGMCU_IDCODE`, which the guard reads (`debug.rs:159`) |
 | an expected line | the name, `needs`, the hash, the image, and the outcome: all that a replay reads. `expect` takes the outcome from the result, and `needs` and the claim that it checks from the plan |
 | an outcome | the end, `bkpt <n>`, `lockup`, or `sleep`; then what differs from the start state: the registers, as an ISA outcome's words ([an outcome](../../../tests/vectors/README.md#an-outcome)); the changed bytes of the data window; and the words of ICSR, SHPR1 to SHPR3, SHCSR, NVIC_ISERn, NVIC_ISPRn, NVIC_IABRn, NVIC_IPRn, SYST_CSR, SYST_RVR, CFSR, and HFSR, with BFAR and MMFAR where their valid bit is set |
 | left out of an outcome | in an expected line, and for the replay ([spike](spikes/board-programs.md#recommendation)): the stack window, since an asynchronous entry leaves its frame there with a return address that the M33 and sim stack differently, both legally ([Deferred](README.md#deferred)); SYST_CVR; ICSR's ISRPREEMPT; its RETTOBASE at an end in Thread mode; and the debugger's registers |
@@ -89,7 +89,7 @@ and a register's other name among them.
 | the log | R10 points into the data window, and a mark is one store with its increment, so that a mark that a handler preempts stays whole; no line names R10 or R11, which no entry stacks, but a macro's |
 | the stacks | both stack pointers stay in the stack window, which no outcome holds: a program moves one by the shared macro alone |
 | the barriers | each by its macro: a DSB and an ISB behind a store to the System Control Space; a read back, a DSB, and an ISB behind a store to the line; an ISB behind `CPSIE`, an `MSR` to a mask, and an `MSR` to CONTROL [RSNGJ §B3.4 p.73]. Without them the M33 runs one to four instructions before it takes an exception ([spike](spikes/board-programs.md#what-a-program-must-wait-for)), where sim takes it at the first boundary |
-| the registers | a program and its handlers reach memory by a macro alone, and through it the registers of the register table, by their names, and TIM6's `DIER`: the test holds the shared file's names against the table and refuses a load or a store of the program's own and a number from 0xE000_0000 on. No fence keeps a program from the PPB ([spike](spikes/board-programs.md#a-program-under-the-runner)), so the table is the fence; and a register that isn't built is a bus fault in sim, so no handler reads the fault status, which the collect gives |
+| the registers | a program and its handlers reach memory by a macro alone, and through it the registers of the register table, by their names, and TIM6's `DIER`: the test holds the shared file's names against the table and refuses a load or a store of the program's own and an address from 0xE000_0000 on. A value that a macro stores may be any: it goes into a register that no line of a program loads or stores through. No fence keeps a program from the PPB ([spike](spikes/board-programs.md#a-program-under-the-runner)), so the table is the fence; and a register that isn't built is a bus fault in sim, so no handler reads the fault status, which the collect gives |
 | the handlers | a handler starts with the macro of a handler's head, which gives it the Thumb bit and one of the table's names: a vector with bit 0 clear is a fault, and a name that the table doesn't know would go to the default in silence |
 | no cycles | no program logs a count that runs: SYST_CVR only once the timer stands. A wait polls a flag or a count in memory, and leaves its registers at fixed values. No program logs the stacked return address of an asynchronous exception. A program that starts the timer ends by the macro that stops it, with CLKSOURCE kept, and clears COUNTFLAG and the pending bit; the reads check the rest |
 | the event register | a program with a `WFE` starts with `SEV` and `WFE`: no debugger's write reaches that register |
@@ -172,7 +172,7 @@ and a disabled interrupt (IBLWR). Left out, each built and tested by the excepti
 B3.19, B3.22, and B3.30, the entry, the return, and the vector table; B3.31, the escalation, on which every fault of
 the sweep rests; and B3.33, the lockup. B2.2, sleep on exit, isn't built. A line is the section, the label, and one
 of five dispositions with its detail: `cases`, with the cases that show the statement; `test`, with the feature,
-3b, 4, or 5, whose author's test shows what the board can't record
+3a, 3b, 4, or 5, whose author's test shows what the board can't record
 ([spike](spikes/board-programs.md#what-the-board-cant-record)) and with what it must show, to which that author
 adds the test's name; `not-built`, with the decision; `definition`, with nothing to observe; and `exceptions`, with
 the exceptions milestone's test. The author of 2b writes every line.
@@ -240,6 +240,14 @@ the modes, about a dozen cases; a case that ends asleep takes its whole limit.
   priorities, with ties by number [RFKXX §B3.26 p.127]; and SysTick over more reloads and over ENABLE with TICKINT,
   counted by exceptions and by COUNTFLAG [IVHDT, IVDJQ §B11.1 p.290-291].
 
+**What the diff read found uncovered,** programs too, while the board is there: an interrupt disabled while active,
+which stays active to its return [IBLWR §B12.2 p.294], and one that its handler pends again; all 24 rows of waking,
+`WFI` under PRIMASK in a handler of lower priority among them; two masks at once, PRIMASK or FAULTMASK with BASEPRI;
+a priority that changes while its exception is active; and a mask set in a handler, which its return keeps but for
+FAULTMASK [RSKBJ §B3.32 p.145]. Two of SysTick stay authors' tests of feature 5, each a `test` line at IVHDT, since
+cycles decide what a program would see: a new reload other than 0 while the count runs, and a count that stops and
+goes on.
+
 | Side | Its check | What it can't show |
 |---|---|---|
 | the registers | tests of the plan that every field, and every register, width, lane, mode, and direction, has a case, and that each access shows its lane | that the table has every register and field, which the reads compare with §D1.2; an address without a built register, the words of the interrupts from 128 on among them ([nvic.md](nvic.md#the-registers)), and PENDNMISET, where sim differs by decision; SYST_CVR's count; BFAR at each access |
@@ -250,11 +258,11 @@ the modes, about a dozen cases; a case that ends asleep takes its whole limit.
 | Number | Value | Kind |
 |---|---|---|
 | a case | 168 ms with both windows read in full, 81 ms trimmed; its limit 300 ms, which a case that ends asleep takes whole | measured ([spike](spikes/board-programs.md#what-it-costs)); each of the spike's programs ended within the limit |
-| the cases | 29 designed, 2a's; 127 of the registers, 49 of the due decision, 12 of waking, `unframe`, and the unprivileged forms, 2b's, recorded; the words between and the three further families, some hundreds more | counted for the first; an estimate for the rest, which 2b's author reports |
-| a record | 89 s for the first 220 with `--verify`, 440 runs; a few minutes with the rest | measured; an estimate |
+| the cases | 607 at the diff read: 29 designed, 2a's; of 2b's, 241 of the registers, 2 of the unprivileged forms, 49 of the due decision, 12 of waking, 126 of the interrupts, 64 of the levels with 1 024 combinations, 54 of the sequences, 29 of SysTick, and `unframe`; and what the diff read found uncovered | counted; 2b's author reports the last |
+| a record | 193 to 203 s for the 607 with `--verify`, 1 214 runs | measured |
 | an image | 568 bytes of table, the handler of an unexpected exception, and a program of up to 7 KiB; 2.6 ms per KiB written | measured, and an estimate |
-| the assembler | about 220 files, three commands each: seconds | an estimate |
-| the committed files | about 3 KB a line with its image, 0.6 MB each for `results/` and `expected/` | an estimate; each author reports the bytes |
+| the assembler | 607 files, three commands each: seconds | measured with the record |
+| the committed files | `results/` 1.55 MB and `expected/` 1.52 MB for the 607 | measured |
 | the stacked return address of PendSV behind the store's barriers and behind `CPSIE` and its ISB | not sim's, by the spike's table; the address goes into 2a's report | 2a's author measures it with a program of its own, which is no case |
 
 A record of over five minutes takes the spike's trim, the fences at the bytes that a program uses; the format stays.
