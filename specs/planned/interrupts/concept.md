@@ -261,11 +261,11 @@ The code is split as the real world is (the human, 2026-12-23):
   outcome is the expected outcome, and the architecture's tests replay each case in the gate
   ([ISA vectors](../../architecture/isa-vectors.md)). The board is needed to record alone. Feature 2's note has the
   format, the plan, and the mode ([board-cases.md](board-cases.md)).
-- **A case is a short program**, not one instruction: its instructions, its handlers, and its vector table in the code
-  window, and a state that holds the system registers beside the registers. The program sets registers, lets
-  exceptions happen, and writes what it reads into the data window; each handler adds its mark, so the window holds
-  the order of the events. It ends at a BKPT, where the core halts. A single access of a register is a program of one
-  access.
+- **A case is a short program**, not one instruction: an assembly file with its instructions and its handlers, and
+  with the vector table that the cases share, in the code window. Every case starts from one state. The program sets
+  registers, lets exceptions happen, and writes what it reads into the data window; each handler adds its mark, so
+  the window holds the order of the events. It ends at a BKPT, where the core halts. A single access of a register is
+  a program of one access.
 - **The debugger alone runs a case** (the human, 2026-12-23): it loads the program, sets the start state, starts the
   core with halting debug, and reads the outcome at the BKPT. No code of the runner takes part, and there is no
   protocol: the runner's collect pends an NMI through ICSR, and its vector table is its own, both of which a case

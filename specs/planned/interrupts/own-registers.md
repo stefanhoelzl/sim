@@ -109,13 +109,14 @@ fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<
 
 ## The replay
 Feature 2's note has the cases' format ([a case and its files](board-cases.md#a-case-and-its-files)). The replay
-reads per case: the image, the bytes from the code window's start with the vector table, the stubs, and the program;
-the start state, with the words of the system registers; `needs`, the blocks that the case waits for; and the
-expected outcome, the end, the registers, the system registers' words, and the bytes written. It is a test binary of
-`sim-arch-armv8m` beside the ISA vectors' runner (`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the
-vector windows and a core with the board's options: 4 priority bits, VTOR at the code window's start, halting debug
-enabled, so that the BKPT halts. A word of the start state or of the outcome whose register isn't built, SHCSR's
-enables and active bits among them, it sets and compares through the state's seam. It runs each case whose `needs`
+reads `tests/vectors/programs/expected/` alone, per case: its name; `needs`, the blocks that the case waits for; the
+image, the bytes from the code window's start that the board ran, with the vector table, the handlers, and the
+program; and the outcome, the end, the registers, the system registers' words, and the bytes written. It needs no
+assembler. It is a test binary of `sim-arch-armv8m` beside the ISA vectors' runner
+(`crates/sim-arch-armv8m/tests/isa/main.rs`), on a chip of the vector windows and a core with the board's options: 4
+priority bits, VTOR at the code window's start, halting debug enabled, so that the BKPT halts. Every case starts
+from the one state of feature 2's note, and its program sets the rest. A word of the outcome whose register isn't
+built, SHCSR's active bits among them, the replay compares through the state's seam. It runs each case whose `needs`
 is `scb` alone to its end and compares the whole outcome. The others it counts by the block they wait for, and a
 test holds that every case runs or waits; features 4 and 5 add their blocks.
 
