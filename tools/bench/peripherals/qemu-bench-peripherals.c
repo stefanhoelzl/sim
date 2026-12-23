@@ -11,8 +11,9 @@
  * (BenchPeripherals.cs): membench's, BP_SIZE bytes, below SIG_OFFSET, and sigbench's, SP_SIZE bytes at SP_BASE, from
  * it. The region takes aligned 4-byte accesses only.
  *
- * sigbench's instant is the virtual clock in ns since the device's reset, one bench cycle per instruction at -icount
- * shift=0; under -icount an I/O access ends its translation block, so the clock is exact at each access. Without
+ * sigbench's instant is the virtual clock in ns since the device's reset, the instructions executed at -icount shift=0;
+ * under -icount an I/O access ends its translation block, so the clock is exact at each access. The model's bench clock
+ * advances by the properties sig-cycles per sig-instructions, 1 and 1 by default; realize refuses a 0. Without
  * -icount the virtual clock is the host's, so every access to sigbench's window is a bus error, and a sigbench ELF
  * faults at its first access; membench's window is unaffected.
  *
@@ -25,6 +26,7 @@
 #include "qapi/error.h"
 #include "exec/icount.h"
 #include "hw/core/qdev.h"
+#include "hw/core/qdev-properties.h"
 #include "system/address-spaces.h"
 #include "system/memory.h"
 #include "system/reset.h"
@@ -43,6 +45,7 @@ struct BenchPeripheralsState {
     struct bp *model;
     struct sp *sig_model;
     int64_t origin; /* the virtual clock at the device's reset */
+    uint64_t sig_cycles, sig_instructions; /* the properties: sp_rate's */
 };
 
 static uint64_t sig_instant(BenchPeripheralsState *s)
@@ -87,7 +90,7 @@ static const MemoryRegionOps bench_ops = {
     .impl.max_access_size = 4,
 };
 
-/* sigbench's model back at reset, its time from now. */
+/* sigbench's model back at reset, its time from now, at its rate. */
 static void bench_peripherals_reset(void *opaque)
 {
     BenchPeripheralsState *s = opaque;
@@ -104,16 +107,26 @@ static void bench_peripherals_realize(DeviceState *dev, Error **errp)
         error_setg(errp, "bench-peripherals: no memory for the models");
         return;
     }
+    if (sp_rate(s->sig_model, s->sig_cycles, s->sig_instructions)) {
+        error_setg(errp, "bench-peripherals: sig-cycles and sig-instructions must not be 0");
+        return;
+    }
     s->origin = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     qemu_register_reset(bench_peripherals_reset, s);
     memory_region_init_io(&s->region, OBJECT(s), &bench_ops, s, "bench-peripherals", SIG_OFFSET + SP_SIZE);
     memory_region_add_subregion(get_system_memory(), BP_BASE, &s->region);
 }
 
+static const Property bench_peripherals_properties[] = {
+    DEFINE_PROP_UINT64("sig-cycles", BenchPeripheralsState, sig_cycles, 1),
+    DEFINE_PROP_UINT64("sig-instructions", BenchPeripheralsState, sig_instructions, 1),
+};
+
 static void bench_peripherals_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     dc->realize = bench_peripherals_realize;
+    device_class_set_props(dc, bench_peripherals_properties);
     dc->desc = "the bench peripherals of membench-registers and sigbench";
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
 }

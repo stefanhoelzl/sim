@@ -91,7 +91,7 @@ parameters of Renode's peripheral.
   handler's instructions, which the report names.
 - **The rate is applied, on both:** each `sigbench` ELF of the competitor build on QEMU `-icount` and on Renode, with
   its rate: its instructions between the triggers within 1 % of `instructions`' count of the same benchmark's ELF for
-  sim. It fails at a rate of 1 to 1 by 25 % or more.
+  sim. It fails at a rate of 1 to 1 by 24.9 % or more.
 - The six ELFs of the competitor build on QEMU `-icount` and on Renode, with their rates: `common.verdict` against
   the unchanged `expected.txt`.
 - The C model's test (`test_sig_peripherals.c`), new cases beside the hand-worked ones: at a rate of 7 to 4 the

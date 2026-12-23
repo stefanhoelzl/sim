@@ -82,6 +82,58 @@ static void check(const char *name, struct sp *sp, const char *what, int kind, u
 
 static void done(struct sp *sp) { free(sp); }
 
+/* One read of a rate's case: the word at OFFSET at the count of instructions AT must return RESULT, and WANT where
+ * that is 0. */
+static void reads(const char *name, struct sp *sp, uint64_t at, uint32_t offset, int result, uint32_t want) {
+    uint32_t got = 0;
+    int r = sp_read(sp, offset, at, &got);
+    if (r != result || (r == 0 && got != want)) {
+        printf("%s: +0x%04x at the count %llu returned %d and 0x%08x, not %d and 0x%08x\n", name, (unsigned)offset,
+               (unsigned long long)at, r, (unsigned)got, result, (unsigned)want);
+        failures++;
+    }
+}
+
+/* The rate (sp_rate): the access's instant is a count of instructions, which the model turns into bench cycles. TIM0
+ * on the bench clock from 0 shows the cycle in CNT. */
+static void rate_cases(void) {
+    struct sp *sp = sp_create();
+    if (!sp || sp_rate(sp, 7, 4) || sp_write(sp, TIM0 + CTRL, 0, 1)) {
+        printf("the rate: set-up failed\n");
+        failures++;
+        done(sp);
+        return;
+    }
+    /* 7 cycles per 4 instructions: floor(7 n / 4) */
+    reads("the rate 7 to 4", sp, 0, TIM0 + CNT, 0, 0);
+    reads("the rate 7 to 4", sp, 1, TIM0 + CNT, 0, 1);
+    reads("the rate 7 to 4", sp, 3, TIM0 + CNT, 0, 5);
+    reads("the rate 7 to 4", sp, 4, TIM0 + CNT, 0, 7);
+    reads("time backwards at a rate", sp, 3, TIM0 + CNT, SP_TIME, 0);
+    /* a 0 on either side is refused, and the rate stays */
+    if (!sp_rate(sp, 0, 4) || !sp_rate(sp, 7, 0) || !sp_rate(sp, 0, 0)) {
+        printf("a rate of 0: not refused\n");
+        failures++;
+    }
+    reads("after a refused rate", sp, 8, TIM0 + CNT, 0, 14);
+    /* a machine's reset keeps the rate */
+    sp_reset(sp);
+    if (sp_write(sp, TIM0 + CTRL, 0, 1)) failures++;
+    reads("the rate after sp_reset", sp, 4, TIM0 + CNT, 0, 7);
+    /* a write's instant takes the rate too: a start at the count 4 is at the cycle 7, so the count 8, the cycle 14,
+     * shows 7 */
+    sp_reset(sp);
+    if (sp_write(sp, TIM0 + CTRL, 4, 1)) failures++;
+    reads("a write at a rate", sp, 8, TIM0 + CNT, 0, 7);
+    /* floor((2^64 - 1) x 7 / 4) passes 64 bits: held at 2^64 - 1, where a count of one tick per 2^32 cycles shows
+     * 0xFFFF_FFFF, its update one cycle later. The product's low 64 bits would show another count. */
+    sp_reset(sp);
+    if (sp_write(sp, TIM0 + PSC, 0, 0xFFFFFFFFu) || sp_write(sp, TIM0 + CTRL, 0, 1)) failures++;
+    reads("a count past 64 bits", sp, UINT64_MAX, TIM0 + CNT, 0, 0xFFFFFFFFu);
+    reads("a count past 64 bits", sp, UINT64_MAX, TIM0 + SR, 0, 0);
+    done(sp);
+}
+
 int main(void) {
     struct sp *sp;
     /* reset: every register 0, but each timer's ARR 0xFFFF_FFFF and CLK.ENR 0xF */
@@ -219,6 +271,7 @@ int main(void) {
         }
     }
     done(sp);
+    rate_cases();
     if (failures) printf("%d wrong accesses\n", failures);
     return failures ? 1 : 0;
 }

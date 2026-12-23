@@ -1,5 +1,6 @@
 /* The sig C model (sig_peripherals.h); its rules are sigbench-competitors.md's "Behavior the models share", each at
- * the function that keeps it. Every instant is in bench-clock cycles since reset.
+ * the function that keeps it. Every instant is in bench-clock cycles since reset, but the one an access passes in
+ * (bench_cycle).
  *
  * The model steps from event to event: each access first fires, in time order, every model event up to its instant
  * (a timer's update or match, a conversion's end), then acts. Events at one instant fire in a fixed order: the
@@ -94,6 +95,7 @@ struct clk {
 };
 
 struct sp {
+    uint64_t rate_cycles, rate_instructions; /* sp_rate's */
     uint64_t last;      /* the previous access's instant */
     uint64_t next;      /* the earliest event's instant, NEVER when none */
     struct tim tim[TIMERS];
@@ -102,8 +104,9 @@ struct sp {
     uint64_t events[SP_KINDS];
 };
 
-static void reset_state(struct sp *sp) {
-    *sp = (struct sp){0};
+/* The state at reset, its rate CYCLES per INSTRUCTIONS. */
+static void reset_state(struct sp *sp, uint64_t cycles, uint64_t instructions) {
+    *sp = (struct sp){.rate_cycles = cycles, .rate_instructions = instructions};
     for (int n = 0; n < TIMERS; n++) sp->tim[n].arr = 0xFFFFFFFFu;
     sp->clk.enr = 0xFu;
     sp->next = NEVER;
@@ -111,11 +114,24 @@ static void reset_state(struct sp *sp) {
 
 struct sp *sp_create(void) {
     struct sp *sp = malloc(sizeof *sp);
-    if (sp) reset_state(sp);
+    if (sp) reset_state(sp, 1, 1);
     return sp;
 }
 
-void sp_reset(struct sp *sp) { reset_state(sp); }
+void sp_reset(struct sp *sp) { reset_state(sp, sp->rate_cycles, sp->rate_instructions); }
+
+int sp_rate(struct sp *sp, uint64_t cycles, uint64_t instructions) {
+    if (!cycles || !instructions) return SP_RATE;
+    sp->rate_cycles = cycles;
+    sp->rate_instructions = instructions;
+    return 0;
+}
+
+/* The bench cycle of the access after INSTRUCTIONS instructions, at the rate, at most 2^64 - 1. */
+static uint64_t bench_cycle(const struct sp *sp, uint64_t instructions) {
+    unsigned __int128 t = (unsigned __int128)instructions * sp->rate_cycles / sp->rate_instructions;
+    return t > UINT64_MAX ? UINT64_MAX : (uint64_t)t;
+}
 
 uint64_t sp_events(const struct sp *sp, int kind) { return kind >= 0 && kind < SP_KINDS ? sp->events[kind] : 0; }
 
@@ -166,10 +182,13 @@ static uint32_t tim_cnt(const struct sp *sp, int n, uint64_t t) {
     return (uint32_t)((source_count(sp, tim_clock(m), t) - m->base) / tim_divisor(m));
 }
 
+/* Whether the event at AT is due at t: an event that never comes isn't, at the largest instant either. */
+static int due(uint64_t at, uint64_t t) { return at <= t && at != NEVER; }
+
 /* Timer N's own events up to t, fired before an access of another block reads its count at t. */
 static void tim_catch_up(struct sp *sp, int n, uint64_t t) {
     int update;
-    while (tim_next(sp, n, &update) <= t) tim_fire(sp, n);
+    while (due(tim_next(sp, n, &update), t)) tim_fire(sp, n);
 }
 
 static void tim_capture(struct sp *sp, int n, uint32_t value) {
@@ -552,7 +571,7 @@ static uint64_t earliest(const struct sp *sp, int *which) {
 
 /* Fires every event up to t, in time order. */
 static void advance(struct sp *sp, uint64_t t) {
-    while (sp->next <= t) {
+    while (due(sp->next, t)) {
         int which;
         earliest(sp, &which);
         if (which == 0)
@@ -578,6 +597,7 @@ int sp_read(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t *value) {
     int block = block_of(offset);
     uint32_t reg = offset & 0xFFFu;
     if (block < 0) return SP_UNMAPPED;
+    instant = bench_cycle(sp, instant);
     if (instant < sp->last) return SP_TIME;
     sp->last = instant;
     advance(sp, instant);
@@ -596,6 +616,7 @@ int sp_write(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t value) {
     int block = block_of(offset), which;
     uint32_t reg = offset & 0xFFFu;
     if (block < 0) return SP_UNMAPPED;
+    instant = bench_cycle(sp, instant);
     if (instant < sp->last) return SP_TIME;
     sp->last = instant;
     advance(sp, instant);

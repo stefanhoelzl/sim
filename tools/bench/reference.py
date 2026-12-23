@@ -14,20 +14,20 @@ bench/reference/reference.json holds an entry per simulator and benchmark: its k
 gates saw, and sim's guest cycles and instructions: the window's host instructions of the gate build
 (bench.tree_numbers, counted once before the runs where sim runs), from which `./x bench` scales the realtime factor. A
 key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
-inputs), the hash of the ELF's loaded segments, and the number of runs. The command runs the entries that are missing or
-whose key changed (--force: every one), of the named simulators and benchmarks, benchmark by benchmark, each simulator
-alone. Each combination is tried in turn until an attempt passes: a pre-check, then one run to its end, watched
-(core.Monitor), then the gates' check of what it saw (core.check); the first that passes is written to the file at
-once. Only a gate's refusal is tried again, until --timeout; any other failure ends its combination at once. Every
-attempt, accepted or not, is a line of target/bench-reference/attempts.jsonl. The command then names each combination
-not accepted with its last reason and its attempts, and exits 1. --check runs each accepted
-combination once more and flags a time that differs by more than CHECK_LIMIT. --against compares sim's entries with
-those of FILE or of REF's committed file, running nothing. --sim-runner measures sim alone with another tree's runner
-on every benchmark whose ELF equals that of the reference file's sim entry, into the --out file, without instruction
-counts; the runner must run the bench machine, as a tree at connections feature 6c or later builds it (an earlier
-tree's runs the CPU-only machine, where membench-registers fails its run). Before any run, one call of sigbench's K1
-on plain QEMU must stop at its first access to sigbench's window (sig_guard). A failure is one line on stderr and exit
-1.
+inputs), the hash of the ELF's loaded segments, the number of runs, and a competitor's rate of a sigbench ELF. The
+command runs the entries that are missing or whose key changed (--force: every one), of the named simulators and
+benchmarks, benchmark by benchmark, each simulator alone. Each combination is tried in turn until an attempt passes: a
+pre-check, then one run to its end, watched (core.Monitor), then the gates' check of what it saw (core.check);
+the first that passes is written to the file at once. Only a gate's refusal is tried again, until --timeout; any other
+failure ends its combination at once. Every attempt, accepted or not, is a line of
+target/bench-reference/attempts.jsonl. The command then names each combination not accepted with its last reason and its
+attempts, and exits 1. --check runs each accepted combination once more and flags a time that differs by more than
+CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's committed file, running nothing.
+--sim-runner measures sim alone with another tree's runner on every benchmark whose ELF equals that of the reference
+file's sim entry, into the --out file, without instruction counts; the runner must run the bench machine, as a tree at
+connections feature 6c or later builds it (an earlier tree's runs the CPU-only machine, where membench-registers fails
+its run). Before any run, one call of sigbench's K1 on plain QEMU must stop at its first access to sigbench's window
+(sig_guard). A failure is one line on stderr and exit 1.
 """
 import argparse, contextlib, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
 
@@ -79,9 +79,12 @@ PRECISION = ("Precision: one run against one, under the gates: an accepted run i
 
 def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
     """An entry's key: MACHINE, the sha256 of the measuring MODULE, of ADAPTER (its file), its PARTS, the hash of ELF's
-    loaded segments, and the number of RUNS."""
+    loaded segments, and the number of RUNS; and the "rate" of sigbench's time base where ADAPTER applies one to ELF
+    (build.sigbench_rate), no part of a key without one."""
+    rate = adapter.rate(elf.stem) if hasattr(adapter, "rate") else None
     return {"machine": machine, "measuring": common.sha256(module), "adapter": common.sha256(adapter.__file__),
-            "simulator": parts, "elf": common.elf_hash(elf), "runs": runs}
+            "simulator": parts, "elf": common.elf_hash(elf), "runs": runs,
+            **({"rate": dict(zip(("cycles", "instructions"), rate))} if rate else {})}
 
 
 def parse(text, where):

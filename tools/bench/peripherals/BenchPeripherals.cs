@@ -6,9 +6,10 @@
 // .resc, which Renode compiles at its start, adds the peripheral at the fixed base, and puts the library's directory on
 // the library path.
 //
-// sigbench's instant is the CPU's executed instructions since the reset, one bench cycle each: at Renode's default
-// block size the count at the start of the access's translation block, short of the access by the instructions before
-// it in its block (specs/planned/connections/spikes/renode-instant.md).
+// sigbench's instant is the CPU's executed instructions since the reset: at Renode's default block size the count at
+// the start of the access's translation block, short of the access by the instructions before it in its block
+// (specs/planned/connections/spikes/renode-instant.md). The model's bench clock advances by the constructor's sigCycles
+// per sigInstructions, 1 and 1 by default; a 0 is refused.
 //
 // An offset either model refuses, outside its blocks or at an instant before the previous access's, and the gap
 // between the two windows, is a bus error: an error in the log and a pause of the emulation, so the run never reaches
@@ -25,7 +26,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 {
     public class BenchPeripherals : IDoubleWordPeripheral, IKnownSize
     {
-        public BenchPeripherals(IMachine machine)
+        public BenchPeripherals(IMachine machine, ulong sigCycles = 1, ulong sigInstructions = 1)
         {
             this.machine = machine;
             model = bp_create();
@@ -34,12 +35,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 throw new ConstructionException("bench-peripherals: no memory for the models");
             }
+            if(sp_rate(sigModel, sigCycles, sigInstructions) != 0)
+            {
+                throw new ConstructionException("bench-peripherals: sigCycles and sigInstructions must not be 0");
+            }
         }
 
         // membench's window from 0x4040_0000, 0xE000 bytes; sigbench's from 0x4041_0000, 0x9000 bytes
         public long Size => SigBase + 0x9000;
 
-        // The models back at reset, in place; sigbench's time from now.
+        // The models back at reset, in place; sigbench's time from now, at its rate.
         public void Reset()
         {
             bp_reset(model);
@@ -104,6 +109,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         [DllImport("bench_peripherals")]
         private static extern void sp_reset(IntPtr sp);
+
+        [DllImport("bench_peripherals")]
+        private static extern int sp_rate(IntPtr sp, ulong cycles, ulong instructions);
 
         [DllImport("bench_peripherals")]
         private static extern int sp_read(IntPtr sp, uint offset, ulong instant, out uint value);

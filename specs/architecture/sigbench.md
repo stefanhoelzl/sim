@@ -9,14 +9,18 @@ Read first: [benchmarks](benchmarks.md), [signals](signals.md), [the agenda](age
 firmware found (`specs/planned/connections/signal-report.md` at `7363a2d4d`). The kernels poll six bench blocks, four
 timers, a converter, and a clock block, which two models implement from one specification: a C model that QEMU with
 `-icount` and Renode run, and Rust models on sim's bench machine, built on sim's clocks, signals, and agenda. The
-competitors agree on every checksum the kernels print, and sim prints the same lines, so the wall-time comparison
-compares like work.
+competitors agree on every checksum the kernels print, and sim prints the same lines. A window holds the same
+instructions on every simulator ([the time base](#the-time-base)), so the wall-time comparison compares like work.
 
 ```text
  sigbench firmware ──► a word access in 0x4041_0000 .. 0x4041_8FFF
         │
         ├──► QEMU -icount: qemu-bench-peripherals.c, instant: virtual ns ─┐
-        ├──► Renode: BenchPeripherals.cs, instant: ExecutedInstructions ──┴──► sig_peripherals.c (the C model)
+        ├──► Renode: BenchPeripherals.cs, instant: ExecutedInstructions ──┤
+        │                                                                 ▼
+        │             sig_peripherals.c (the C model): instructions x rate = bench cycles
+        │                                                                 ▲
+        │             bench/sigbench-rates.toml: the rate of the ELF ─────┘
         │
         └──► sim: BenchMachine, a target per block ──► Timer, Converter, ClockBlock (sig.rs)
                                                         │ outputs set
@@ -31,33 +35,52 @@ compares like work.
   converter `ADC` at `+0x6000`, and the clock block `CLK` at `+0x8000`. The offsets `+0x4000`, `+0x5000`, and
   `+0x7000` hold no block.
 - **The C model:** `tools/bench/peripherals/sig_peripherals.c` and `.h`, in one library beside `membench`'s
-  `bench_peripherals.c`. `sp_read` and `sp_write` take an offset and the instant in bench cycles; each first brings
-  the model up to the instant, then accesses, and returns 0, `SP_UNMAPPED` for an offset outside the blocks, or
-  `SP_TIME` for an instant before the previous access's. `sp_events` counts the [events](#events).
+  `bench_peripherals.c`. `sp_read` and `sp_write` take an offset and the instant in instructions, which the model
+  turns into bench cycles at its [rate](#the-time-base); each first brings the model up to the instant, then accesses,
+  and returns 0, `SP_UNMAPPED` for an offset outside the blocks, or `SP_TIME` for an instant in an earlier bench cycle
+  than the previous access's. `sp_rate` sets the rate, and `sp_events` counts the [events](#events).
 - **The Rust models:** `Timer`, `Converter`, and `ClockBlock` in `sim-model-bench`'s module `sig`, each a model of
   its own with a 4 KB target on `BenchMachine`.
 
 ## The time base
-One guest instruction is one bench cycle on each competitor, and the bench clock is sim's clock of a window
-(`common.CLOCK_HZ`). So the bench clock's cycles follow the instruction count alike on every platform, and
-firmware does like work per event; K1's 1 ms period is 160 000 cycles, about 160 000 instructions of polling and
-handling, on each.
+The bench clock is sim's clock of a window (`common.CLOCK_HZ`), and its cycles fix a window's length. sim's cost
+table charges a load 2 cycles and a taken branch 3, so sim executes fewer instructions than cycles. A
+competitor counts instructions, so its bench clock advances by the ELF's rate, sim's cycles per instruction of that
+ELF's window, 1.25 to 1.86. A window then holds sim's instructions on each competitor within 1 %; K1's 1 ms period,
+160 000 cycles, is about 95 000 instructions of polling and handling on every simulator.
+- **The rates' table,** `bench/sigbench-rates.toml`, holds per ELF its hash, as `bench/numbers.toml` does, and sim's
+  cycles and instructions between the triggers, both of the gate's build: a kernel's calls are alike, so its rate
+  holds at every scale. `uv run --no-project python -I tools/bench/rates.py --write` writes it, and without `--write`
+  compares it.
+- **The count:** the example `instructions` of `sim-model-bench` runs the window in runs of one clock period, each one
+  instruction, since every cost is a cycle at least.
+- **The table stays current** by a benchmark test (`rates.rs`): the table names each `sigbench` ELF of the list and no
+  other, each with its hash in `[elfs]` and with the cycles of its stored window. A changed kernel or a changed cost
+  fails it until `rates.py --write` runs.
+- **The C model** brings an access after n instructions to the bench cycle floor(n × cycles / instructions), held at
+  the largest 64-bit value. The rate is 1 to 1 until `sp_rate` sets it, and `sp_reset` keeps it, since QEMU resets the
+  machine once after it makes the device.
+- **The adapters** pass an ELF's rate (`build.sigbench_rate`) to QEMU's device as the properties `sig-cycles` and
+  `sig-instructions`, and to Renode's peripheral as the constructor's parameters `sigCycles` and `sigInstructions`.
+  Every other ELF runs without them, at 1 to 1. A reference entry's key holds the rate it ran at.
 - **QEMU** at `-icount shift=0`: each instruction is 1 ns of virtual time. The device reads the virtual clock at each
-  access, less its value at the device's reset, as bench cycles. Under `-icount` an I/O access ends its translation
+  access, less its value at the device's reset, as instructions. Under `-icount` an I/O access ends its translation
   block, so the clock is exact at it. QEMU `-icount` is the checksum oracle.
 - **Renode** at its default block size: the peripheral reads `cpu.ExecutedInstructions` at each access, the count at
   the start of the access's translation block, short of the exact instant by the instructions before the access in
-  its block, a few tens. That error changes the work per event by well under 1 %, and a kernel prints only values
-  its models fix at their own instants ([What a kernel prints](#what-a-kernel-prints)), so its lines equal QEMU's. A
-  kernel whose lines differ on Renode prints a value the firmware's timing decides, a defect of the kernel.
+  its block, a few tens, and by up to 1.86 times as many bench cycles. That error changes the work per event by well
+  under 1 %, and a kernel prints only values its models fix at their own instants
+  ([What a kernel prints](#what-a-kernel-prints)), so its lines equal QEMU's. A kernel whose lines differ on Renode
+  prints a value the firmware's timing decides, a defect of the kernel.
 - **sim:** the bench machine's core runs at 160 MHz in every kernel; an access's instant is a bench edge.
 - **Plain QEMU** sees host time, and Unicorn has no instant without a hook per instruction, so neither runs
   `sigbench` (`reference.simulators_of`). Without `-icount`, QEMU's device answers every access to the window with a
   bus error. `./x bench-reference` checks that once per command, before any run (`reference.sig_guard`): one call of
   K1 built for the AN505 must stop at its first access to the window, with no output.
 
-A kernel's checksum is in the bench clock's units, so the same on every platform; the instructions between two events
-differ, never a printed value (`FAILED_APPROACHES.md`, "A per-timer event-count tolerance from one simulator").
+A kernel's checksum is in the bench clock's units, so the same on every platform and at every rate; the instructions
+between two events can differ, never a printed value (`FAILED_APPROACHES.md`, "A per-timer event-count tolerance from
+one simulator").
 
 ## Behavior the models share
 The C model and the Rust models implement these rules; the [hand-worked cases](#hand-worked-cases) check them. Each
@@ -140,7 +163,8 @@ build makes, after its window. Each kernel's events per call are in
 [the kernels' README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
 ## Hand-worked cases
-Each starts at reset. `@t W r v` writes v to the register r at the instant t, `@t R r` reads it. `CTRL` values: 1
+Each starts at reset, the C model at a rate of 1 to 1. `@t W r v` writes v to the register r at the instant t, `@t R r`
+reads it. `CTRL` values: 1
 `EN` on the bench clock; 3 on 32.768 kHz; 5 on 48 MHz; 7 on the bus clock. `test_sig_peripherals.c` checks each
 against the C model, and `sig/tests.rs` against the Rust models.
 
@@ -273,6 +297,11 @@ for the core to test, and `Bus::<BenchMachine>::READS_CHANGE` stays false. While
   `sp_events` after the wrap and chain cases among them; each a unit test in `sig/tests.rs` through a
   `Bus<BenchMachine>` that wakes to each row's instant before its access, as `Core::wake` does. "time backwards" has
   no bus form, since sim's time never runs back; "the removed blocks" is the route's bus fault.
+- **The rate:** `test_sig_peripherals.c`, at 7 cycles per 4 instructions: the instants 0, 1, 3, and 4 are the cycles 0,
+  1, 5, and 7; `sp_reset` keeps the rate, `sp_rate` refuses a 0, and the model holds a count past 64 bits.
+  `tools/bench/test_rates.py`
+  checks the rate in an adapter's command and in a reference entry's key, and that `rates.py` passes only the table it
+  counted; `rates.rs` of the benchmark tests holds the committed table current.
 - **The order-free rules:** each case on `BenchMachine` and on a test chip of the same state, targets, and models
   with the connections in the reverse order (`Swapped`), every read equal.
 - **The differential traces:** `tools/bench/peripherals/sig_traces.c` includes the C model and prints seeded traces of
@@ -310,9 +339,23 @@ The C model and the Rust models are two models of one behavior; the competitors 
 checks the adapters and the firmware, and the Rust models are the independent check. A difference goes to the rule
 here, not to a test's edit.
 
+The rates leave two gaps:
+- **In the mix, only the window holds sim's instructions.** It runs at one rate, its window's average of 1.680, while
+  its kernels' own rates are 1.25 to 1.86: on a competitor an event of K4 holds 0.74 of sim's instructions and one of
+  K6 1.11, on 3.4 % and 11.8 % of the mix's guest time.
+- **A changed cost that moves no cycle of a window** leaves the table's instructions stale, and no test shows it: a
+  timer's event ends the window, not the count of polls before it.
+
 ## Decisions
 - The bench blocks take each access's instant from the guest's time. Why: firmware then does like work per event on
-  every platform, so the wall-time comparison is fair; so only QEMU `-icount` and Renode run `sigbench`.
+  every platform, so the wall-time comparison is fair. So only QEMU `-icount` and Renode run `sigbench`.
+- A competitor's bench clock advances by sim's cycles per instruction of the ELF, not by a cycle per instruction. Why:
+  at one cycle each, a competitor executes 1.25 to 1.86 times sim's instructions in a window, and the wall-time
+  comparison counts that as sim's speed.
+- One rate per ELF, the mix's too. Why: a rate per kernel inside the mix needs a word that the firmware writes to the
+  bench blocks, on sim too.
+- The count of sim's instructions is an example of its own, not a mode of the runner `bench`. Why: `./x bench-reference`
+  times that runner, and its binary is in every key of sim's entries.
 - A C model file and a window of their own, beside `membench`'s. Why: nothing of `membench` changes.
 - Renode runs `sigbench` at its default block size with the block-start instruction count; QEMU `-icount` is the exact
   oracle. Why: exact instants need block size 1, which slows Renode 1.46 times, and the speed comparison needs only
@@ -328,8 +371,9 @@ here, not to a test's edit.
   external connections, a concern of their own.
 - No bench machine of its own: `BenchMachine` holds `membench`'s and `sigbench`'s blocks. Why: a separate machine would
   hide a change's cost on the other benchmarks, which the speed check shows on a shared one.
-- The core at 160 MHz in every kernel. Why: one guest instruction per bench cycle on every competitor; the
-  `clock_input.rs` tests of `sim-model-cortex-m` cover a core clock switch's correctness.
+- The core at 160 MHz in every kernel. Why: a core cycle is then a bench cycle, so one rate per ELF turns a
+  competitor's instructions into bench cycles; the `clock_input.rs` tests of `sim-model-cortex-m` cover a core clock
+  switch's correctness.
 - Every register a callback, the fields the one source of truth, in place of mirror bytes. Why: mirror bytes turned
   `READS_CHANGE` on for the shared machine, changing `membench`'s generated code, wrote each fact twice, and left the
   reset bytes out of the view.

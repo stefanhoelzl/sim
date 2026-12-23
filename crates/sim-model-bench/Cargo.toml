@@ -34,6 +34,10 @@ name = "bench"
 [[example]]
 name = "profile"
 
+# The count of a window's guest instructions, for the rates of sigbench's time base (tools/bench/rates.py).
+[[example]]
+name = "instructions"
+
 # The benchmark tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
 [[test]]
 name = "benchmarks"
