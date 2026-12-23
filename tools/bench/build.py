@@ -124,6 +124,8 @@ SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
+# Its rates on the competitors (sigbench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
+SIGBENCH_RATES = ROOT / "bench/sigbench-rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
 # The test firmware of the fast path's u585p map (bench/firmware/plainregs/, fast-path.md, Decision 17): never
@@ -251,6 +253,13 @@ def irqbench_reload(name, target):
     rounded to a whole count, less what a period has over the reload."""
     (cycles, instructions), (per_count, over) = IRQBENCH_TICKS[name], SYSTICK_COUNTS[target]
     return (cycles if per_count is None else round(instructions / per_count)) - over
+
+
+def sigbench_rate(name):
+    """(cycles, instructions) of the sigbench ELF NAME: on QEMU -icount and on Renode sigbench's bench clock advances by
+    that many cycles per that many instructions. None for every other ELF."""
+    entry = tomllib.loads(SIGBENCH_RATES.read_text()).get(name)
+    return (entry["cycles"], entry["instructions"]) if entry else None
 
 
 def build(stage, coremark, embench, build_sizes):

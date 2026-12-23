@@ -108,7 +108,9 @@ The four share one pool of `available_parallelism` threads, so the test harness 
 worth of benchmarks, not four. Each run resumes past `BKPT #1` and `#2` as a debugger does. The stored cycles are the
 cost table's oracle for the benchmarks; CoreMark's and Embench's were the same on the translator and on the
 interpreter it replaced; the other benchmarks' are a baseline whose oracle is their expected lines. `sigbench`'s whole
-runs also compare each kernel's events with its events per call (`events.rs`).
+runs also compare each kernel's events with its events per call (`events.rs`), and one more test holds
+`bench/sigbench-rates.toml`, the rates of `sigbench`'s bench clock on the competitors, to the list's hashes and the
+stored cycles (`rates.rs`).
 
 ## The stop protocol
 Every simulator's run speaks one protocol with `tools/bench/core.py`, through two FIFOs in its working directory.
@@ -126,7 +128,9 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 | Unicorn | the runner `tools/bench/unicorn/run.c` hooks every exception and speaks the protocol at a `BKPT` |
 
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
-each one on the same work.
+each one on the same work. A `sigbench` window ends at events of its bench blocks, not after a fixed count of
+instructions, so on the competitors its bench clock advances by sim's cycles per instruction
+([sigbench.md](sigbench.md#the-time-base)).
 
 ## `./x bench`
 `./x bench [REF] [--write]` builds the runner of the bench machine in the release profile (the example `profile` of
@@ -190,7 +194,9 @@ window's instructions of `./x bench`. Its key holds:
   supplies, and the pinned processors;
 - the sha256 of the measuring module, `tools/bench/core.py`, and of the simulator's adapter (`tools/bench/sims/`);
 - what the adapter names: binaries, libraries, versions, and harness inputs;
-- the hash of the ELF's loaded segments, and the number of runs, 1.
+- the hash of the ELF's loaded segments, and the number of runs, 1;
+- for a `sigbench` ELF on QEMU with `-icount` and on Renode, the rate of its bench clock
+  ([sigbench.md](sigbench.md#the-time-base)).
 
 The command runs the entries that are missing or whose key differs (`--force`: every selected one), benchmark by
 benchmark, sim first, and prints first what runs and why. A stale entry it doesn't run keeps its ratio and shows

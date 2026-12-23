@@ -65,7 +65,7 @@ beside the others; feature 5 corrects `irqbench`'s reloads with its count of sim
 | 3 | The core's own registers, and PendSV: a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state; a pending exception taken where the engine asks `Translate::execution`, in place of the exit of a changed state's own call of the rare path, the decision made again at each ask, and the entry's common case testing the pending word ([Taking an asynchronous exception](concept.md#taking-an-asynchronous-exception)); the replay of the board's cases in the architecture's tests, those of ICSR and the SHPRs passing; `irqbench`'s PendSV kernel in `./x bench` | 1, 2, 0 | planned |
 | 4 | The NVIC: exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts in the core's configuration; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3 | planned |
 | 5 | SysTick and waking: SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | planned |
-| 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | design read done, twelve findings in |
+| 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
 ## The parts built
 A part is built whole or not at all: a register that is built answers every access as the architecture says.
@@ -109,6 +109,14 @@ tree (346 s, 21 checks), and no number of `./x bench` moved. Design read twelve 
 answers; diff read two small findings, fixed; the diff read made the script's tree again and read the words. The
 other authors' tests changed in names, in the order of their imports, in the words of comments and messages, and in
 one expected output's underline, by the note's rule.
+
+Feature 6 (`sigbench`'s time base): on QEMU `-icount` and on Renode the bench clock advances by sim's cycles per
+instruction of each ELF, 1.249 to 1.859, and a window then holds sim's instructions within 0.013 % on both, where the
+competitors ran 24.9 to 85.9 % more before ([report](sigbench-time-base-report.md)). The six ELFs print their
+unchanged lines, and sim's count equals QEMU's and Renode's on CoreMark and `embench-crc32`; no ELF changed. `./x
+gate` passes on the finished tree (248 s). Design read twelve findings; diff read four, fixed, two of them tests that
+couldn't fail for a rule they cover. In the mix only the window is equal, at its one rate. Every entry of the
+reference file but Unicorn's is stale until `./x bench-reference` runs on a quiet machine.
 
 ## Benchmarks
 - **`irqbench`'s interrupt kernels** (the human, 2026-12-06, [exceptions](../exceptions/README.md#benchmarks)): a PendSV
@@ -232,6 +240,9 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [architecture-crate-report.md](architecture-crate-report.md): feature 1's report
 - [rename-arch.py](rename-arch.py): feature 1's script, which a rebase runs again
 - [sigbench-time-base.md](sigbench-time-base.md): feature 6, `sigbench`'s time base, the same work per event
+- [sigbench-time-base-report.md](sigbench-time-base-report.md): feature 6's report
+- [spikes/instructions/](spikes/instructions/README.md): the scripts that count a window's instructions on QEMU
+  with `-icount` and on Renode, which features 0, 5, and 6 measure with
 
 ## Deferred
 - The parts left for `soc-boot` ([The parts built](#the-parts-built)), the backlog's `A-scs-rest`.

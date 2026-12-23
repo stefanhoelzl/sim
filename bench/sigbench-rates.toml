@@ -1,0 +1,33 @@
+# The rates of sigbench's time base (specs/architecture/sigbench.md), written by tools/bench/rates.py
+# --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest cycles and guest
+# instructions between its triggers. The benchmark tests hold it to the ELFs and the stored cycles.
+
+[sigbench-periodic]
+elf = "f6a0b4b7798671cdc2c93e2924a656919e4f1f1e9469d8a0fbd5713c623f0baa"
+cycles = 2880370
+instructions = 1708158
+
+[sigbench-deadline]
+elf = "17a301bdadb793f32e5640956ec5279a3af9737632b3da4559ff6d192b5e9901"
+cycles = 4027094
+instructions = 2409232
+
+[sigbench-sampling]
+elf = "9c0d51075b382b414c41744167cc11b9c20a0b2121a0cd31bddb627115eeb4d6"
+cycles = 3094139
+instructions = 2476398
+
+[sigbench-chain]
+elf = "59f33438030f1560710d51fa5b04f126b66fcc7f356b2d7cdee3cbd54d0b60e6"
+cycles = 4018818
+instructions = 2751206
+
+[sigbench-clocks]
+elf = "415f7f7842a81eda7a39fa1d74fc0de0aa66837ea05e2f67a6ca16953939cb08"
+cycles = 3360287
+instructions = 1807469
+
+[sigbench]
+elf = "fcaa1b696df2313eada578d3a0f82a31a73276f5e7beccfd65a8b4ae62926ef4"
+cycles = 627171327
+instructions = 373305525

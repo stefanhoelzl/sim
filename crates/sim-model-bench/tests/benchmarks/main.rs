@@ -27,6 +27,7 @@ mod flushes;
 mod harness;
 mod list;
 mod pattern;
+mod rates;
 mod u585p;
 mod wipes;
 

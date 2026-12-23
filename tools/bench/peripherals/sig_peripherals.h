@@ -3,15 +3,16 @@
  * converter, and a clock block, in one window of SP_SIZE bytes at SP_BASE, with no block at +0x4000, +0x5000, and
  * +0x7000 (specs/planned/connections/sigbench-competitors.md; the behavior: its "Behavior the models share").
  *
- * The model's time is the instant of each access, which the adapter passes in: bench-clock cycles since reset, the
- * bench clock 160 MHz. Each access first brings the model up to its instant, then acts; the model computes every
- * counter, flag, capture, and code from the instant and its own state. No function reads a simulator's clock, and none
- * schedules an event.
+ * The model's time is in cycles of the bench clock, 160 MHz, since reset. The adapter passes in each access's instant
+ * as the guest instructions since reset, and the model turns it into bench cycles at its rate, cycles per instruction
+ * (sp_rate; one cycle each without a call). Each access first brings the model up to its instant, then acts; the model
+ * computes every counter, flag, capture, and code from the bench cycle and its own state. No function reads a
+ * simulator's clock, and none schedules an event.
  *
  * An offset is a word's offset from SP_BASE. sp_read and sp_write return 0; SP_UNMAPPED for an offset that isn't a
- * word's or lies outside the six blocks; SP_TIME for an instant before the previous access's. Either is a bus error
- * for the caller, and neither changes the state. An offset inside a block that names no register reads 0 and ignores
- * a write. */
+ * word's or lies outside the six blocks; SP_TIME for an instant in an earlier bench cycle than the previous access's.
+ * Either is a bus error for the caller, and neither changes the state. An offset inside a block that names no register
+ * reads 0 and ignores a write. */
 #ifndef SIG_PERIPHERALS_H
 #define SIG_PERIPHERALS_H
 
@@ -21,6 +22,7 @@
 #define SP_SIZE 0x9000u
 #define SP_UNMAPPED 1
 #define SP_TIME 2
+#define SP_RATE 3
 
 /* The kinds of event sp_events counts (sigbench-competitors.md, "Events"): a timer's update (not a forced one), a
  * match, a capture into a timer's FIFO, a code into the converter's ring, a switch of the clock block. */
@@ -35,9 +37,14 @@ struct sp;
 
 /* The state at reset, from the heap; NULL when there is no memory. */
 struct sp *sp_create(void);
-/* SP back at reset in place, its time at 0: a simulator's reset of the machine. */
+/* SP back at reset in place, its time at 0, its rate kept: a simulator's reset of the machine. */
 void sp_reset(struct sp *sp);
-/* The word at OFFSET at the instant INSTANT into *VALUE: 0, SP_UNMAPPED, or SP_TIME with *VALUE untouched. */
+/* The rate from the next access on: CYCLES bench cycles per INSTRUCTIONS instructions, so that the instant n is the
+ * bench cycle floor(n x CYCLES / INSTRUCTIONS), held at the largest 64-bit value. 0, or SP_RATE where either is 0, the
+ * rate then unchanged. */
+int sp_rate(struct sp *sp, uint64_t cycles, uint64_t instructions);
+/* The word at OFFSET at the instant INSTANT, in instructions, into *VALUE: 0, or SP_UNMAPPED or SP_TIME with *VALUE
+ * untouched. */
 int sp_read(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t *value);
 /* VALUE written to the word at OFFSET at the instant INSTANT: 0, SP_UNMAPPED, or SP_TIME. */
 int sp_write(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t value);

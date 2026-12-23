@@ -6,7 +6,8 @@ window at the fixed base, BenchPeripherals.cs, which Renode compiles at its star
 library of its tool module (tools/tool/bench_peripherals.py, in tools/tool/qemu.py's library_dir, keyed by the hash
 of both C models, on the library path).
 sigbench's bench blocks (specs/planned/connections/sigbench-competitors.md) are the same peripheral from 0x4041_0000,
-their C model in the same library, timed by the CPU's executed instructions at Renode's default block size.
+their C model in the same library, timed by the CPU's executed instructions at Renode's default block size, each a
+sigbench ELF's rate in bench cycles, two parameters of the peripheral (specs/architecture/sigbench.md, "The time base").
 """
 import shutil
 
@@ -29,6 +30,7 @@ MODEL = [PERIPHERALS / n for n in [*tool.qemu.MODEL, *tool.qemu.SIG_MODEL]]
 # (bench/firmware/sigbench/sig_regs.h)
 WINDOW = "benchPeripherals: Miscellaneous.BenchPeripherals @ sysbus <0x40400000, +0x19000>"
 GDB_PORT_BASE = 47300  # the GDB port: this plus the run's index modulo 1000
+rate = build.sigbench_rate  # of a benchmark: what its script sets, and its entry's key holds (reference.entry_key)
 NETNS = ["unshare", "--user", "--map-root-user", "--net", "sh", "-c", 'ip link set lo up && exec "$@"', "sh"]
 COMMANDS = """set pagination off
 set confirm off
@@ -61,9 +63,12 @@ def command(elf, run_dir, index):
     port, files = GDB_PORT_BASE + index % 1000, run_dir.with_name(run_dir.name + ".renode")
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir(parents=True)
+    window = WINDOW
+    if applied := rate(elf.stem):
+        window += " {{ sigCycles: {}; sigInstructions: {} }}".format(*applied)
     (files / "run.resc").write_text(f'include @{PERIPHERAL}\nmach create "bench"\n'
                                     f"machine LoadPlatformDescription @{REPL}\n"
-                                    f'machine LoadPlatformDescriptionFromString "{WINDOW}"\n'
+                                    f'machine LoadPlatformDescriptionFromString "{window}"\n'
                                     f"sysbus LoadELF @{elf}\nemulation SetGlobalAdvanceImmediately true\n"
                                     f"machine StartGdbServer {port}\n")
     (files / "cmds.gdb").write_text(COMMANDS.format(port=port, handler=core.symbol(elf, "Trigger_Handler") & ~1))
