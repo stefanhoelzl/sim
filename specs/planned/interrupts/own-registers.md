@@ -275,10 +275,8 @@ supports; a frame's store stays open. The replay became a part of its own, 3c, s
 and the registers don't.
 
 ## Open, for the human
-**A frame's store at these addresses is a bus fault.** Recommended; the other way, the store done, needs an ask
-inside an entry. The manual allows both [§B8.2 p.267], and the concept lets the board decide: feature 2a's case
-`frame` records what the M33 does ([the designed programs](board-cases.md#what-the-plan-covers)), and its outcome
-comes to the human before the replay follows it. Until then the author builds the bus fault.
+None of this part. A frame's load at these registers is feature 4's, which the board's case `unframe` shows
+([nvic.md](nvic.md#open-for-the-human)).
 
 ## Decisions
 The human's, 2026-12-23:
@@ -299,3 +297,8 @@ The human's, 2026-12-23:
   one test's numbers. Why: the engine needs the block to fit beside a chip's routines, which it does with a quarter
   of the arena to spare; no code of the engine rests on the half.
 - The engine's compile tests gain a case that passes, so that the test of the public API item builds its case.
+
+The board's, by the concept's rule that sim follows it where the manual allows two ways [§B8.2 p.267]: a frame's
+store at these registers is a bus fault. Feature 2a's case `frame` showed it (2026-12-23): an `SVC` whose frame
+lies on NVIC_IPR8 to NVIC_IPR15 ends in HardFault with STKERR in CFSR, the eight registers unchanged, and SVCall
+left pending. The other way, the store done, would have needed an ask inside an entry.

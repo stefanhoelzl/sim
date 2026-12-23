@@ -203,7 +203,8 @@ a second program, `unframe`, 2b's, returns from an exception with the process st
 outcome tells the loads done from UNSTKERR ([nvic.md](nvic.md#a-frames-load-and-a-vectors-load-at-these-registers)).
 It has no claim either, and goes to the human with `frame`.
 The scrub sets the priorities, SHCSR, and the fault status back. The outcome goes to the lead and the human before
-a replay follows it: it decides [own-registers.md](own-registers.md#open-for-the-human).
+a replay follows it. The record of 2026-12-23 shows the fault, STKERR with the registers unchanged, which
+feature 3b builds ([own-registers.md](own-registers.md#decisions)).
 
 **The due decision's combinations, generated.** One case per rule doesn't cover the priority model. A family has a
 case per row of a covering design over four columns: the exception (PendSV, SysTick's exception, an enabled
