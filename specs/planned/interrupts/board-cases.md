@@ -195,7 +195,10 @@ NVIC_IPR15, the priorities of the interrupts 32 to 63, of which none is enabled 
 harmless and shows in its register, four bits of each byte. The handler runs on the main stack, marks, and ends at
 its BKPT, without a push and without a return. The outcome shows the stores done, in the eight registers with the
 end in the handler, or the fault: STKERR in CFSR, the end at the handler of an unexpected exception with
-HardFault's number in the log, and the registers unchanged (RNSWG). It can't show the frame's loads at a return.
+HardFault's number in the log, and the registers unchanged (RNSWG). It can't show the frame's loads at a return:
+a second program, `unframe`, 2b's, returns from an exception with the process stack in those registers, and its
+outcome tells the loads done from UNSTKERR ([nvic.md](nvic.md#a-frames-load-and-a-vectors-load-at-these-registers)).
+It has no claim either, and goes to the human with `frame`.
 The scrub sets the priorities, SHCSR, and the fault status back. The outcome goes to the lead and the human before
 a replay follows it: it decides [own-registers.md](own-registers.md#open-for-the-human).
 
@@ -220,7 +223,7 @@ the modes, about a dozen cases; a case that ends asleep takes its whole limit.
 
 | Side | Its check | What it can't show |
 |---|---|---|
-| the registers | tests of the plan that every field, and every register, width, lane, mode, and direction, has a case, and that each access shows its lane | that the table has every register and field, which the reads compare with §D1.2; an address without a built register and PENDNMISET, where sim differs by decision; SYST_CVR's count; BFAR at each access; the words of the interrupts from 128 on, until feature 4's note says whether they are built |
+| the registers | tests of the plan that every field, and every register, width, lane, mode, and direction, has a case, and that each access shows its lane | that the table has every register and field, which the reads compare with §D1.2; an address without a built register, the words of the interrupts from 128 on among them ([nvic.md](nvic.md#the-registers)), and PENDNMISET, where sim differs by decision; SYST_CVR's count; BFAR at each access |
 | the statements | tests of the plan: every line has a disposition; each case a line names exists and names the statement; every designed program names one; and a `test` line of a feature that is built has its test's name, by the plan's set of built features, as the replay has its blocks. `tools/vectors/rules.py`, run by `uv run --no-project`, compares the table's labels with a dump of the manual by `pdftotext` in `./x env`, under `target/`, prints each section's count, and names each statement without a line and each line without a statement. The diff reads run it: the manual isn't in the repository | more than one instance per statement; what has no label: the registers' descriptions, the sweep's, and the pseudocode, which the exception model's model tests follow |
 | the families | a test of the plan that the rows show every pair | every triple; more than one exception number per kind; priority grouping, which isn't built |
 
