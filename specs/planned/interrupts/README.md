@@ -182,8 +182,8 @@ What decides "done", by the layers of the [test concept](../../architecture/test
   from a table of the registers; every labelled statement of the manual's sections that the milestone builds, its
   rules and its information statements, in a table that names for each the case that shows it, the author's test
   where the board can't record it, or the reason it isn't built; and the due decision's combinations of priorities,
-  masks, and modes, by a generated family, with a second one for waking
-  ([board-cases.md](board-cases.md#what-the-plan-covers)).
+  masks, and modes, by a generated family, with a second one for waking and further ones for every interrupt, all
+  sixteen priority levels, and sequences three deep ([board-cases.md](board-cases.md#what-the-plan-covers)).
 - **From sim's side:** features 3c, 4, and 5 each measure the code of the blocks that the replay alone reaches, and
   list each region it doesn't with its reason; the milestone's mutation run shows code that a case runs without
   checking it.

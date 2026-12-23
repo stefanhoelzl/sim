@@ -92,7 +92,10 @@ pub const fn with_interrupts(self, count: u16) -> Option<Self>;
   (`exceptions.rs:206`); **`ExceptionEnabled`** is its enable bit [§E2.1.118 p.1970].
 - **`PendingExceptionDetails`** (`exceptions.rs:129`) takes the system exceptions that pend and the interrupts that
   pend and are enabled, and picks by priority, then by number; it walks the interrupts' words only where the count
-  in `pending` isn't 0. **`RawExecutionPriority`** (`:220`) does the same with the active ones.
+  in `pending` isn't 0. **`RawExecutionPriority`** (`:220`) does the same with the active ones. Both go by the set
+  bits of a word, not by the numbers: today's walks of 30 numbers take 698 of the 1 966 host instructions of a
+  switch of the PendSV kernel, twice per switch (feature 3b's report), and 511 numbers
+  would take seventeen times that.
 - **The entry,** `ExceptionTaken` (`translate/exception.rs:358`): a number below 16 clears and sets its bits as
   today; one from 16 on does so in the interrupts' words and moves both counts, out of line. The test of the number
   is the entry's cost for an `SVC`. An interrupt that is taken is pending and enabled, so its count falls by one:
@@ -158,8 +161,8 @@ refused, as that note's frame's store is: one of the two ways that the manual al
   which loads a frame word by word through the engine (`frame_loop`, `translate/exception.rs:313`), tests each
   address against the range first and takes UNSTKERR, as the unprivileged forms test theirs
   ([Decisions](own-registers.md#decisions)); its fast path reads a memory in place and can't reach the range. The
-  privilege of the mode returned to [§E2.1.394 p.2077] then needs no rule. The board decides
-  ([Open, for the human](#open-for-the-human)).
+  privilege of the mode returned to [§E2.1.394 p.2077] then needs no rule. The board does the same
+  ([Decisions](#decisions)).
 
 ### The replay
 Feature 3c's replay gains the blocks `nvic` and `line` ([The replay](own-registers.md#the-replay-feature-3c)). Its
@@ -173,6 +176,7 @@ bus fault. The replay runs through `CortexM::run_until`, which hands the lines o
 |---|---|---|
 | host instructions per `SVC` of the three SVC kernels and their mix, 220, 220, 227.6, and 222.4 today | their windows within 2 %; an estimate: 2 more at the entry, 2 fewer at the return. Over it, the `SVC`'s common case takes an `ExceptionTaken` of its own, without the number's test | the author, as feature 3a's report did |
 | the windows of `./x bench main`, the PendSV kernel's among them | within 2 %; a rise over it is a design finding for the lead | the author |
+| host instructions per switch of the PendSV kernel, 1 966 with feature 3b, 698 of them in the two walks of the numbers | fewer, by the walks of the set bits; reported with the walks' share | the author |
 | the state's bytes | none in advance; 204 with feature 3b, 960 by this design; the author reports the ISA tests' time before and after | the author |
 | a hand-over with no change, on a chip with lines | one word's test in each turn of `run_until`'s loop; none on a chip without lines, the bench machine among them | the author, by the benchmarks and one callgrind run of a toy chip |
 | host instructions from a line's change to its handler's first instruction | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, on a toy chip |
@@ -257,9 +261,7 @@ stand for a number each up to 31 (`state.rs:93-97`); that the model is without t
 (`translate/exception.rs:469-471`); and feature 3b's "ISRPENDING is 0".
 
 ## Open, for the human
-**A frame's load and a vector's load at these registers are refused.** Recommended, with feature 3b's store. The
-board's `frame` shows the store, and `unframe`, a return from a process stack in NVIC_IPRn, the load
-([board-cases.md](board-cases.md#what-the-plan-covers)). The outcomes go to the human before sim follows them.
+Nothing.
 
 ## Decisions
 The human's, 2026-12-23:
@@ -268,6 +270,11 @@ The human's, 2026-12-23:
   generic over chips, and the chip fixes the count on real hardware.
 - The shape of the lines' API: the chip names the lines in its state, and wires each by a connection `Line<T>` over
   a type that gives the interrupt's number and the output that drives it. The words wait for the design read.
+
+The board's, by the concept's rule that sim follows it where the manual allows two ways [RRJHJ §B8.2 p.267]: a
+frame's load at these registers is refused. Feature 2b's case `unframe` showed it (2026-12-23): a return from a
+process stack in NVIC_IPRn ends with UNSTKERR in CFSR, and nothing loaded. A frame's store is refused too
+([own-registers.md](own-registers.md#decisions)).
 
 The lead's, by rules that stand: a word past the count is a bus fault, the milestone's rule for a register that
 isn't built; the replay runs through `CortexM` in the core model's tests
