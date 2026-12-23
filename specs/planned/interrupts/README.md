@@ -89,26 +89,22 @@ A part is built whole or not at all: a register that is built answers every acce
   `crates/sim-model-bench/src/machine.rs`), on which every benchmark runs; no model of the STM32U585 exists yet.
 
 ## Measured
-Feature 0 (`irqbench`'s interrupt kernels on the competitors): the four kernels print the same lines on QEMU, QEMU
-`-icount`, and Renode, and each SysTick kernel in ten runs of ten on plain QEMU; the 359 existing ELFs keep their
-bytes ([report](irqbench-interrupts-report.md)). A tick of the poll kernel is 91 400 instructions on both competitors,
-against 91 415 estimated for sim, and one of the preempt kernel 1 150 and 1 100, against 1 143. Renode's SysTick has a
-period of its reload, not of the reload plus 1. `./x gate` passes on the finished tree (518 s). Design read twelve
-findings, with the human's two answers; the author's question on the switch kernel's registers answered by the lead,
-ICSR and SHPR3 alone, since feature 3 runs it before SysTick's registers exist; diff read four small findings, fixed;
-the diff read built and ran the kernels again. The poll and the wfi kernel's self-check can't tell a tick lost or
-counted twice, so feature 5 takes the count of SysTick's exceptions from the board's cases. Agents' time from
-2026-12-23 10:34 UTC, as the harness reports each agent's run: the author 1.0 h, the reads 0.3 h; the lead 2.3 h of
-wall time over features 0 and 1.
+Feature 0 (2d091218d, `irqbench`'s interrupt kernels on the competitors): the four kernels print the same lines on
+QEMU, QEMU `-icount`, and Renode, and each SysTick kernel in ten runs of ten on plain QEMU; the 359 existing ELFs keep
+their bytes ([report](irqbench-interrupts-report.md)). A tick of the poll kernel is 91 400 instructions on both
+competitors, against 91 415 estimated for sim, and one of the preempt kernel 1 150 and 1 100, against 1 143. Renode's
+SysTick has a period of its reload, not of the reload plus 1. `./x gate` passes on the finished tree (518 s). Design
+read twelve findings, with the human's two answers; the author's question on the switch kernel's registers answered by
+the lead, ICSR and SHPR3 alone, since feature 3 runs it before SysTick's registers exist; diff read four small
+findings, fixed; the diff read built and ran the kernels again. The poll and the wfi kernel's self-check can't tell a
+tick lost or counted twice, so feature 5 takes the count of SysTick's exceptions from the board's cases.
 
 Feature 1 (966efab53, the architecture's crate takes its name): the crate is `sim-arch-armv8m`, by a script over
 187 files and words by hand in 71 ([report](architecture-crate-report.md)). `./x gate --full` passes on the finished
 tree (346 s, 21 checks), and no number of `./x bench` moved. Design read twelve findings, with the human's two
 answers; diff read two small findings, fixed; the diff read made the script's tree again and read the words. The
 other authors' tests changed in names, in the order of their imports, in the words of comments and messages, and in
-one expected output's underline, by the note's rule. Agents' time from 2026-12-23 10:34 UTC, as the harness reports
-each agent's run: the author 0.4 h, the reads 0.2 h. `tools/session-timing.py` counts each agent from an entry
-stamped before its start, so its sums aren't used here.
+one expected output's underline, by the note's rule.
 
 ## Benchmarks
 - **`irqbench`'s interrupt kernels** (the human, 2026-12-06, [exceptions](../exceptions/README.md#benchmarks)): a PendSV

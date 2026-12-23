@@ -114,9 +114,7 @@ It ends when its last feature and that commit land and its pull request's workfl
 of the workflow's summary reports.
 
 ## Measuring
-After each feature, the lead runs `uv run --no-project python -I tools/session-timing.py
-<transcript dir> <start>` and adds the line to the milestone file: wall clock, agent-hours, and the shares. Targets:
-reviews under 15 % of agent time, tools under 25 %, at most three agents per feature outside a peripheral spec.
+Target: at most three agents per feature outside a peripheral spec.
 
 A feature that measures its own cycles runs `./x bench-reference --simulator sim` on a quiet machine before it merges:
 `./x bench` sees no speedup at equal instructions, and scales its approximate real-time factor from that measurement.
