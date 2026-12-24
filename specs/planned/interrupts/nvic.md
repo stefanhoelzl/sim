@@ -1,6 +1,6 @@
 # Feature 4: the NVIC
 
-Status: drafted (2026-12-23); its design read's fifteen findings folded in
+Status: built (89bb1f8c1; [report](nvic-report.md)); its design read's fifteen findings folded in
 ([Changes after the design read](#changes-after-the-design-read)). The human agreed the shape of its public API and
 that the chip gives the count, and then its words ([Decisions](#decisions)). Milestone:
 [interrupts](README.md). It builds on features 3a (27e7cd4a6) and 3b (8e4f8a41f,
