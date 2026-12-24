@@ -1,10 +1,11 @@
 # Feature 5: SysTick and waking
 
-Status: design read done (2026-12-24), its nineteen findings folded in
+Status: built (a1cee68ca; [report](systick-report.md)); design read done (2026-12-24), its nineteen findings folded in
 ([Changes after the design read](#changes-after-the-design-read)). The human agreed its choices
-([Decisions](#decisions)). Milestone: [interrupts](README.md). It builds on features 3a (27e7cd4a6), 3b (8e4f8a41f),
-3c (4ce821fa8), and 4 (89bb1f8c1), on the board's 721 cases (243ffa5b0, b954b9f79), on feature 0's kernels
-(2d091218d), and on feature 6's count of instructions (eb54facb5). Code is cited at b572903f5.
+([Decisions](#decisions)). Milestone: [interrupts](README.md). It builds on
+features 3a (27e7cd4a6), 3b (8e4f8a41f), 3c (4ce821fa8), and 4 (89bb1f8c1), on the board's 721 cases (243ffa5b0,
+b954b9f79), on feature 0's kernels (2d091218d), and on feature 6's count of instructions (eb54facb5). Code is cited at
+b572903f5.
 
 Oracle tests: the cases of `systick` and `sleep` that features 2a and 2b recorded on the STM32U575, under
 `tests/vectors/programs/expected/`; the lines of `irqbench`'s three SysTick kernels in
