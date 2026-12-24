@@ -1,4 +1,5 @@
-// The last line of a core with the Cortex-M33's most interrupts, 480 (specs/planned/interrupts/nvic.md, "Public API").
+// The last line of a core with the Cortex-M33's most interrupts, 480 (specs/architecture/interrupts.md, "Interrupt
+// lines").
 use sim::memory::{Bus, Chip, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};

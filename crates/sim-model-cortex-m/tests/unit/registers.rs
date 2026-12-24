@@ -1,5 +1,5 @@
 //! The author's tests of the two ends that an access's `Ended` exit tells apart
-//! (specs/planned/interrupts/own-registers.md, "How the engine tells the two ends apart"): a store of one of the
+//! (specs/architecture/interrupts.md, "The core's own registers"): a store of one of the
 //! core's own registers that makes an exception due goes on in the same run, on a chip with a model, whose access that
 //! moves the model's slot still ends its run, also where the store before it asked. The tests drive the core and the
 //! translator themselves, to count the runs. Every expected value is worked out by hand from DDI0553 rB.z and from the

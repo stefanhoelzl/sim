@@ -59,7 +59,7 @@ model and no connection into the core compiles every check of its targets' acces
 - **The core's own registers** (`Translate::OWN`): the registers that the architecture answers from its state, for
   Armv8-M those of the System Control Space. No target holds one. A store there that changes what the core takes next,
   or that moves the core's own next event, **asks for the engine**: the run goes on at the boundary after the
-  instruction, where the engine asks `Translate::execution`.
+  instruction, where the engine asks `Translate::execution` ([interrupts](interrupts.md#the-cores-own-registers)).
 - **Timed filter**: a consumer's subscription to a clock it consumes, at edge `n` (`Edges::at`) or every `k` edges
   (`Edges::every`), kept in its slot.
 

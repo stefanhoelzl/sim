@@ -1,6 +1,6 @@
 // A chip whose windows end where the core's own registers begin and begin where they end builds with an Armv8-M core
-// (specs/planned/interrupts/own-registers.md, "Public API"). Its build makes trybuild build the compile-fail cases too,
-// where the error of a window over the registers comes at monomorphization, which `cargo check` doesn't reach.
+// (specs/architecture/interrupts.md, "The core's own registers"). Its build makes trybuild build the compile-fail cases
+// too, where the error of a window over the registers comes at monomorphization, which `cargo check` doesn't reach.
 use sim::memory::{Chip, Shape, Target};
 use sim_arch_armv8m::Armv8m;
 use sim_engine::Translator;

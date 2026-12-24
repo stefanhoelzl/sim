@@ -3,7 +3,7 @@
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md), and
+(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/architecture/benchmarks.md), and
 sigbench's kernels (specs/architecture/sigbench.md), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
@@ -94,21 +94,22 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
             "irqbench": None}
-# irqbench's interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md), each built from
+# irqbench's interrupt kernels (specs/architecture/benchmarks.md), each built from
 # membench/main_kernel.c with {its name: (its entry points' prefix in irqbench.h, its calls in the gate's build, its
 # MEMBENCH_SCALE in the competitor build)}: PendSV's, then SysTick's, two lists since each enters the benchmarks whole,
 # with the feature that makes sim run it. The calls size a window in the gate's build to about 4 M instructions on QEMU
 # -icount, or 4 M of sim's cycles by the count of its ticks (25 at 1 kHz, 2 500 at 100 kHz); the scales size it to 0.5 s
-# or more on QEMU and to a few seconds on Renode (irqbench-interrupts-report.md). Both are in common.BENCHMARKS, after
-# irqbench's, PendSV's first; common.verdict checks their lines, of bench/firmware/irqbench/expected.txt.
+# or more on QEMU and to a few seconds on Renode (specs/planned/interrupts/irqbench-interrupts-report.md at f1260dc14).
+# Both are in common.BENCHMARKS, after irqbench's, PendSV's first; common.verdict checks their lines, of
+# bench/firmware/irqbench/expected.txt.
 IRQBENCH_PENDSV = {"irqbench-pendsv-switch": ("irqbench_pendsv_switch", 3400, 4)}
 IRQBENCH_SYSTICK = {"irqbench-systick-poll": ("irqbench_systick_poll", 5, 300),
                     "irqbench-systick-wfi": ("irqbench_systick_wfi", 25, 60),
                     "irqbench-systick-preempt": ("irqbench_systick_preempt", 25, 80)}
-# What a SysTick kernel's reload derives from (irqbench_reload; the note, "The time base"). Per kernel, a tick's length:
-# sim's cycles, 1 kHz or 100 kHz at 160 MHz, and a competitor's instructions. Those of the poll and the preempt kernel
-# are what sim executes between two ticks, counted (specs/planned/interrupts/systick-report.md, "The reloads"); the wfi
-# kernel sleeps through its ticks, so its 1 600 are guest time that fixes no work.
+# What a SysTick kernel's reload derives from (irqbench_reload; specs/architecture/benchmarks.md, "irqbench's interrupt
+# kernels"). Per kernel, a tick's length: sim's cycles, 1 kHz or 100 kHz at 160 MHz, and a competitor's instructions.
+# Those of the poll and the preempt kernel are what sim executes between two ticks, counted (specs/planned/interrupts/
+# systick-report.md at f1260dc14, "The reloads"); the wfi kernel's 1 600 are guest time that fixes no work.
 IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-wfi": (1600, 1600),
                   "irqbench-systick-preempt": (1600, 1143)}
 # Per platform layer, SysTick's count in instructions, None where it is a cycle (sim, and Unicorn's layer, built as

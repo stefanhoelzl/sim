@@ -685,7 +685,7 @@ pub(super) fn transfers() -> Vec<Case> {
 }
 
 /// The eight unprivileged forms at `ICSR`, from privileged Thread mode and from `SVCall`'s handler. The claim is the
-/// end alone: the outcome goes to the human first (specs/planned/interrupts/own-registers.md, "Decisions").
+/// end alone: the outcome goes to the human first (specs/architecture/interrupts.md, "The core's own registers").
 pub(super) fn unprivileged() -> Vec<Case> {
     let pended = PENDSVSET | PENDSTSET;
     let store = |value| format!("WRITE str.w, ICSR, 0, {value:#X}");

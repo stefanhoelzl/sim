@@ -1,5 +1,5 @@
-// A line whose number is the chip's count of interrupts doesn't compile (specs/planned/interrupts/nvic.md, "Public
-// API").
+// A line whose number is the chip's count of interrupts doesn't compile (specs/architecture/interrupts.md, "Interrupt
+// lines").
 use sim::memory::{Bus, Chip, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};

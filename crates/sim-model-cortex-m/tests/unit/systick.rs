@@ -1,10 +1,10 @@
-//! The author's tests of `SysTick` and of waking through `CortexM::run_until` (specs/planned/interrupts/systick.md,
-//! "Tests that decide done"): `SYST_CVR` against the cycles of `costs::m4` [100166 r0p1-04 Table 3-1], the tick at each
-//! wrap's instant, a halted core, a store that moves the wrap and then faults on a chip with a model, and a line that
-//! rises while the core sleeps, which the board can't record. The toy chip's device has a model that raises its line at
-//! an instant. Each scenario runs once to `END` and once cut at every cycle, and ends alike. Every expected value is
-//! worked out by hand from the rules of DDI0553 rB.z cited at its test, at 160 MHz, a cycle 6 250 ps, never taken from
-//! a run of the code.
+//! The author's tests of `SysTick` and of waking through `CortexM::run_until` (specs/architecture/interrupts.md,
+//! "The timer on the core's cycles", "Waking"): `SYST_CVR` against the cycles of `costs::m4` [100166 r0p1-04 Table 3-1],
+//! the tick at each wrap's instant, a halted core, a store that moves the wrap and then faults on a chip with a model,
+//! and a line that rises while the core sleeps, which the board can't record. The toy chip's device has a model that
+//! raises its line at an instant. Each scenario runs once to `END` and once cut at every cycle, and ends alike. Every
+//! expected value is worked out by hand from the rules of DDI0553 rB.z cited at its test, at 160 MHz, a cycle 6 250 ps,
+//! never taken from a run of the code.
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Shape, Target, View,

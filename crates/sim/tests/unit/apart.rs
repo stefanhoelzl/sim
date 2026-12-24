@@ -1,5 +1,6 @@
 //! `sim::memory::apart_from`: whether a chip's windows lie apart from a range of addresses, the check of the core's own
-//! registers (specs/planned/interrupts/own-registers.md, "How"). Each case is worked out by hand from the chip below.
+//! registers (specs/architecture/interrupts.md, "The core's own registers"). Each case is worked out by hand from the
+//! chip below.
 
 use sim::memory::{Chip, Shape, Target, apart_from};
 use sim_model_bench::memory::Ram;

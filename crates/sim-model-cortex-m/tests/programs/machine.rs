@@ -148,7 +148,7 @@ impl Chip for Windows {
 
 impl CortexMChip for Windows {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
-    // The board's count (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses").
+    // The board's count (specs/architecture/board-programs.md, "The replay").
     const INTERRUPTS: u16 = 126;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
 }

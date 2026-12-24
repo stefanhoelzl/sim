@@ -244,7 +244,7 @@ class IrqbenchTest(Work):
 
 
 class IrqbenchInterruptsTest(Work):
-    """irqbench's interrupt kernels (specs/planned/interrupts/irqbench-interrupts.md): PendSV's and SysTick's, two lists
+    """irqbench's interrupt kernels (specs/architecture/benchmarks.md): PendSV's and SysTick's, two lists
     of build.py, checked by common.verdict against their lines of bench/firmware/irqbench/expected.txt."""
 
     LISTS = {"IRQBENCH_PENDSV": ["pendsv-switch"], "IRQBENCH_SYSTICK": ["systick-poll", "systick-wfi", "systick-preempt"]}

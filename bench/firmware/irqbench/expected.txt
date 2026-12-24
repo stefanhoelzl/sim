@@ -1,12 +1,12 @@
 # The output of each irqbench ELF (specs/planned/exceptions/irqbench.md, and for the interrupt kernels
-# specs/planned/interrupts/irqbench-interrupts.md), in membench's format (bench/firmware/membench/expected.txt): one
+# specs/architecture/benchmarks.md), in membench's format (bench/firmware/membench/expected.txt): one
 # line `<elf> <line>` per line of its output, in output order; a line starting with `#` is a comment. A
 # kernel's ELF prints one line, `checksum: 0x%08x` of its last call; the mix prints its kernels' lines in its sequence's
 # order. A run passes when its output is exactly its lines and r0 is 1. Read by common.verdict (tools/bench/common.py).
 #
 # The values QEMU, QEMU -icount, and Renode agree on in the competitor build
-# (specs/planned/exceptions/irqbench-report.md, specs/planned/interrupts/irqbench-interrupts-report.md); a call's
-# result doesn't depend on the calls before it, so the gate's build prints the same lines.
+# (specs/planned/exceptions/irqbench-report.md, specs/planned/interrupts/irqbench-interrupts-report.md at f1260dc14);
+# a call's result doesn't depend on the calls before it, so the gate's build prints the same lines.
 irqbench-svc-call checksum: 0x11c443b4
 irqbench-svc-number checksum: 0xd8ebef96
 irqbench-svc-unprivileged checksum: 0x1360204e

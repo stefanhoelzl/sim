@@ -1,7 +1,8 @@
-//! The interrupts, the exception numbers from 16 on, in the core's state (specs/planned/interrupts/nvic.md, "The
-//! state"): a bit per interrupt for pending, enable, active, and its line's level, their priorities, and the core's
-//! count of them; and the rule by which a line pends its interrupt [DDI0553 rB.z §B12.2 p.294, RGYCN]. The NVIC's
-//! registers (the crate's `scs` module) and the exception model (`exceptions`) are views of them.
+//! The interrupts, the exception numbers from 16 on, in the core's state (specs/architecture/interrupts.md, "The
+//! interrupts and their counts"): a bit per interrupt for pending, enable, active, and its line's level, their
+//! priorities, and the core's count of them; and the rule by which a line pends its interrupt [DDI0553 rB.z §B12.2
+//! p.294, RGYCN]. The NVIC's registers (the crate's `scs` module) and the exception model (`exceptions`) are views of
+//! them.
 //!
 //! ```text
 //!  Translate::input ──► the line's level ──► pend rule ──┐

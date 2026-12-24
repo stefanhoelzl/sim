@@ -1,5 +1,5 @@
 //! The author's tests of an exception that pends where a refused access ended the run
-//! (specs/planned/interrupts/asynchronous-exceptions.md, "Tests that decide done"): after a load that faults, before
+//! (specs/architecture/interrupts.md, "Taking an asynchronous exception"): after a load that faults, before
 //! its fault's entry, and inside an entry whose frame's store faults. Only an access whose target ends the run and
 //! refuses it leaves a run there, so a toy chip holds such a target; the tests drive the core and the translator
 //! themselves, for the state's seam between two runs. Each scenario runs whole and cut at every cycle, and ends alike.

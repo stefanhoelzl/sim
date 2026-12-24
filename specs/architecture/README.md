@@ -19,6 +19,11 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   delivery in waves, a reaction's stores, host code's changes, and the core's clock as an input
 - [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model, the run loop, the check on
   the callback path, the early end at an instruction boundary, and the timed filters
+- [interrupts.md](interrupts.md): interrupts across crates: the exception taken where the engine asks, the core's
+  own registers of the SCB, the NVIC, and SysTick, the interrupt lines as the core's inputs, SysTick on the core's
+  cycles, and waking
+- [board-programs.md](board-programs.md): the board's programs across crates: a program and its rules, the debugger
+  alone on the board, the outcome, what the plan covers, and the replay
 - [route.md](route.md): the bus's route across crates: the page table per chip type, the helpers' tables of
   functions, the bus's own routes, and the tree of the pages a window edge splits
 - [sigbench.md](sigbench.md): `sigbench`'s bench blocks, shared by the C model of the competitors and the Rust models of

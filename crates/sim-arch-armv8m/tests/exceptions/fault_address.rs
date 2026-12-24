@@ -1,8 +1,8 @@
 //! The author's tests of BFAR where a second precise bus fault comes before the software clears BFARVALID: whether BFAR
 //! then takes the new address or keeps the first is IMPLEMENTATION DEFINED [DDI0553 rB.z §B3.12 p.88, RTSCP], and the
 //! Cortex-M33 keeps it, as the board's programs `sweep-scb/<register>-unprivileged` and `unprivileged/<mode>` show, each
-//! of which faults at several addresses and ends with the first in BFAR (specs/planned/interrupts/replay-report.md).
-//! Every expected value is worked out by hand from that rule.
+//! of which faults at several addresses and ends with the first in BFAR (specs/architecture/interrupts.md, "The parts
+//! built"). Every expected value is worked out by hand from that rule.
 
 use super::{BFARVALID, HARD_FAULT, PRECISERR, handler, machine};
 

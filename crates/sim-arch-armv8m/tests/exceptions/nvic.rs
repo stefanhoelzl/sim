@@ -1,12 +1,12 @@
-//! The author's tests of the NVIC's registers (specs/planned/interrupts/nvic.md, "The registers"): `NVIC_ISERn`,
+//! The author's tests of the NVIC's registers (specs/architecture/interrupts.md, "The parts built"): `NVIC_ISERn`,
 //! `NVIC_ICERn`, `NVIC_ISPRn`, `NVIC_ICPRn`, and `NVIC_IPRn` as a program reads and writes them, ICSR's fields of the
 //! interrupts, the words past the core's interrupts, which are bus faults where the board reads zero, cores of other
 //! counts and priority bits than the board's, and the exception that a store makes due, taken at the boundary after it.
 //! Each scenario runs once to its halt in one run and once cut at every cycle, and ends alike, and the state's counts
 //! of interrupts are compared with a recount. Every expected value is worked out by hand from the rule of DDI0553 rB.z
 //! cited at its test, or from the board's answer at its place in the spike's report
-//! (specs/planned/interrupts/spikes/board-programs.md, here "the spike"), never taken from a run of the code. The
-//! cycles are the test's cost classes: SVC and BKPT 3, an entry 12, others 1.
+//! (specs/planned/interrupts/spikes/board-programs.md at f1260dc14, here "the spike"), never taken from a run of the
+//! code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, others 1.
 
 use super::interrupts::{Nvic, TABLE, assert_counted, board};
 use super::{
@@ -281,7 +281,7 @@ fn the_bits_past_the_count_are_reserved() {
     }
 }
 
-/// A word past the last that holds an interrupt isn't built, a bus fault (specs/planned/interrupts/README.md, "The
+/// A word past the last that holds an interrupt isn't built, a bus fault (specs/architecture/interrupts.md, "The
 /// parts built"), where the board reads zero (the spike, "The accesses"): the next word of each register, and its last
 /// one; and all of them on a core without interrupts.
 #[test]
@@ -307,7 +307,7 @@ fn a_word_past_the_count_is_a_bus_fault() {
     }
 }
 
-/// The NVIC's registers that aren't built are bus faults (specs/planned/interrupts/README.md, "The parts built"): ICTR,
+/// The NVIC's registers that aren't built are bus faults (specs/architecture/interrupts.md, "The parts built"): ICTR,
 /// `NVIC_IABR0` [§D1.2.182 p.1766], `NVIC_ITNS0` [§D1.2.188 p.1773], and STIR; so are the gaps between the built ones.
 #[test]
 fn a_register_of_the_nvic_that_is_not_built_is_a_bus_fault() {

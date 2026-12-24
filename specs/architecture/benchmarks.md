@@ -67,6 +67,36 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   benchmark; Unicorn presents `membench`'s half alone, since no ELF it runs reaches `sigbench`'s. Flash and SRAM stay
   each board's: the platform layers place them, and no benchmark's output depends on them.
 
+### `irqbench`'s interrupt kernels
+Four kernels beside the three SVC kernels and their mix, each a benchmark of its own and a pattern of open firmware,
+cited at its source in the kernel's file (`specs/planned/interrupts/irqbench-interrupts-report.md` at `f1260dc14` has
+each file and line).
+
+| Kernel | Pattern |
+|---|---|
+| `irqbench-pendsv-switch` | two threads on process stacks; a thread yields by a store of ICSR.PENDSVSET, and PendSV, at the lowest priority, saves r4 to r11 and the PSP, picks the other thread, and returns |
+| `irqbench-systick-poll` | SysTick at 1 kHz; its handler adds 1 to a tick word in RAM, which a delay polls |
+| `irqbench-systick-wfi` | SysTick at 100 kHz; the idle loop masks by PRIMASK, tests for work, sleeps by `WFI`, and unmasks, where the core takes the tick |
+| `irqbench-systick-preempt` | SysTick at 100 kHz at a higher priority than PendSV, whose handler does deferred work that each tick preempts |
+
+- **A call is whole:** it starts and ends in privileged Thread mode on the main stack, with PRIMASK 0, SysTick off,
+  and no exception pending, so the triggers run as in every other ELF.
+- **A call takes an exact count of ticks:** the handler of the call's last tick stops SysTick and clears its pending
+  state. Why: plain QEMU's SysTick follows host time, so a tick lands anywhere.
+- **What a kernel prints** are values that the counts fix: the threads' values after their switches, the ticks, the
+  nested entries. Never SYST_CVR, how many polls or sleeps a tick took, or a value that depends on the platform. Its
+  self-check computes the same values without the exception path, and that the call was whole. A tick lost or
+  counted twice is beyond the poll and the wfi kernel's self-check; [the board's programs](board-programs.md) hold
+  the count of SysTick's exceptions.
+- **A tick holds the same work on every simulator.** sim counts a tick in cycles, a competitor in instructions, and
+  sim's cost table charges a load 2 cycles and a taken branch 3. So the poll and the preempt kernel have reloads of
+  their own per platform (`build.IRQBENCH_TICKS`, `build.SYSTICK_COUNTS`): a competitor's tick holds the
+  instructions that sim executes in one, 91 415 and 1 143, counted on sim. The wfi kernel sleeps through its ticks,
+  so its period fixes no work. QEMU with `-icount` counts 50 instructions per count of SysTick. Renode counts 100,
+  and its period is its reload, not the reload plus 1; its tick of the preempt kernel, 11 counts, is 3.8 % short of
+  sim's, where 12 would be 4.9 % long.
+- **The lists:** `build.IRQBENCH_PENDSV` and `build.IRQBENCH_SYSTICK`, in `common.BENCHMARKS` behind `irqbench`'s.
+
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
 target `benchmarks`. It runs in the release profile, outside coverage and `./x check`; `./x gate` builds the ELF
@@ -328,6 +358,13 @@ The human decided each of these but the ones marked as the lead's.
   the CPU-only machine.
 - Unicorn's bench window is `membench`'s half alone. Why: no ELF Unicorn runs reaches `0x4041_0000`, and a test of the
   mapping would run a competitor in the tool tests.
+- A tick of `irqbench`'s SysTick kernels holds the same work on every simulator, the instructions that sim executes
+  in one. Not every simulator's tick in its own units: sim's wall time on the poll kernel would then be of about 0.6
+  times the competitors' work. Why: a window is the same work on every simulator, as for every other benchmark.
+- Plain QEMU runs the three SysTick kernels for their lines alone and isn't compared on them in wall time. Why: its
+  ticks are host time.
+- No benchmark takes an interrupt from a line yet. Why: it needs an interrupt output of the competitors' bench
+  device ([planned](../planned/interrupts.md#deferred)).
 - `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
   `-icount`, and Renode. Why: its bench blocks take their instants from the guest's time
   ([sigbench.md](sigbench.md#decisions)).

@@ -18,7 +18,7 @@
 //! ```
 //!
 //! A byte or a halfword acts on its lanes of the word, also where the manual makes it UNPREDICTABLE, as the board does
-//! (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses").
+//! (specs/planned/interrupts/spikes/board-programs.md at f1260dc14, "The options and the accesses").
 
 use core::ops::Range;
 

@@ -244,8 +244,8 @@ register; a test compares it with the translator's run of each row.
 ## The programs
 
 A program sets registers, lets exceptions happen, and logs what it reads: the cases of the core's own registers, the
-interrupts, SysTick, and waking. The debugger alone runs it on the board, with no runner. Three steps link by files, as
-above, in `programs/`:
+interrupts, SysTick, and waking ([the design](../../specs/architecture/board-programs.md)). The debugger alone runs it
+on the board, with no runner. Three steps link by files, as above, in `programs/`:
 
 | Path | Content |
 |---|---|

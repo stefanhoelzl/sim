@@ -12,8 +12,8 @@
 //! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
 //! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
 //! 2026-12-14, a baseline as membench's were, but its PendSV kernel's from the first run of
-//! specs/planned/interrupts/own-registers.md on 2026-12-23, a baseline whose oracle is its line, and its
-//! SysTick kernels' from the first run of specs/planned/interrupts/systick.md on 2026-12-24, whose oracle is their
+//! the core's own registers on 2026-12-23, a baseline whose oracle is its line, and its SysTick kernels' from the
+//! first run of `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is their
 //! lines and the time model: a tick is its reload plus one cycles; sigbench's (specs/architecture/sigbench.md) from
 //! connections feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
 
