@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: the core has no interrupt of this number
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, Last>::LINES` failed here
+  |
+ ::: src/lines.rs
+  |
+  | /         assert!(
+  | |             T::NUMBER < C::INTERRUPTS,
+  | |             "the core has no interrupt of this number"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/lines.rs
+  |
+  |         let _ = Checked::<C, T>::LINES;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/sim/src/memory.rs
+  |
+  |             from: W::FROM,
+  |                   ^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/compile/fail/a_number_at_the_count.rs:33:54
+   |
+33 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -462,8 +462,8 @@ pub(crate) struct Clocked<C: Chip> {
 
 impl<C: Chip> Clocked<C> {
     /// The core of `arch` with the state `state` on `bus`, at cycle 0 at 160 MHz.
-    pub(crate) fn new(mut arch: Armv8m, state: Armv8mState, bus: Bus<C>) -> Self {
-        *arch.state_mut() = state;
+    pub(crate) fn new(mut arch: Armv8m, state: &Armv8mState, bus: Bus<C>) -> Self {
+        *arch.state_mut() = *state;
         Self {
             core: Core::new(arch, bus),
             now: CycleAt::ZERO,
@@ -550,7 +550,7 @@ pub(crate) fn core(case: &Case) -> Clocked<Memories> {
     let cap = NonZeroUsize::new(case.cap).expect("a block cap of at least 1");
     Clocked::new(
         with_block_cap(arch_with(case.dsp), cap).expect("the block cap is valid"),
-        state,
+        &state,
         memory(&case.code),
     )
 }

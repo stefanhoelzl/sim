@@ -1,7 +1,9 @@
 //! The core's own registers, those of the System Control Space, as a load or a store of the core sees them: views of
 //! the exception model's words in [`Armv8mState`], which `Translate::read_own` and `Translate::write_own` answer from
-//! the state alone. Built are the SCB's ICSR, its NMI bits apart, and SHPR1 to SHPR3; an access to another address of
-//! the space, an unprivileged access, and a frame's store are bus faults.
+//! the state alone. Built are the SCB's ICSR, its NMI bits apart, and SHPR1 to SHPR3, and the NVIC's `NVIC_ISERn`,
+//! `NVIC_ICERn`, `NVIC_ISPRn`, `NVIC_ICPRn`, and `NVIC_IPRn`, the words that hold an interrupt of the core; an access
+//! to another address of the space, an unprivileged access, a frame's store, and a vector's load are bus faults. A
+//! frame's load never arrives: the return block refuses it (`translate::exception`).
 //!
 //! ```text
 //!  LDR, STR ──► the core's alignment ──► no target ──► privileged? built?
@@ -34,6 +36,7 @@ const PENDSVSET: u32 = 1 << 28;
 const PENDSVCLR: u32 = 1 << 27;
 const PENDSTSET: u32 = 1 << 26;
 const PENDSTCLR: u32 = 1 << 25;
+const ISRPENDING: u32 = 1 << 22;
 const RETTOBASE: u32 = 1 << 11;
 /// The lowest bit of ICSR.VECTPENDING, bits 20:12.
 const VECTPENDING: u32 = 12;
@@ -52,18 +55,38 @@ enum Register {
     Icsr,
     /// SHPR1 to SHPR3, by the index of its word in the state.
     Shpr(usize),
+    /// `NVIC_ISERn`, by `n` [DDI0553 rB.z §D1.2.186 p.1770].
+    Iser(u32),
+    /// `NVIC_ICERn` [§D1.2.183 p.1767].
+    Icer(u32),
+    /// `NVIC_ISPRn` [§D1.2.187 p.1771].
+    Ispr(u32),
+    /// `NVIC_ICPRn` [§D1.2.184 p.1768].
+    Icpr(u32),
+    /// `NVIC_IPRn` [§D1.2.185 p.1769].
+    Ipr(u32),
 }
 
 impl Register {
-    /// The register whose word holds `addr`, where one is built there.
-    const fn at(addr: u32) -> Option<Self> {
-        Some(match addr & !3 {
-            0xE000_ED04 => Self::Icsr,
-            0xE000_ED18 => Self::Shpr(0),
-            0xE000_ED1C => Self::Shpr(1),
-            0xE000_ED20 => Self::Shpr(2),
-            _ => return None,
-        })
+    /// The register whose word holds `addr`, where one is built there: of the NVIC's, one that holds an interrupt of a
+    /// core with `count` of them.
+    fn at(addr: u32, count: u32) -> Option<Self> {
+        let nvic = |register: fn(u32) -> Self, base: u32, each: u32| {
+            let n = (addr - base) / 4;
+            (n * each < count).then(|| register(n))
+        };
+        match addr & !3 {
+            0xE000_ED04 => Some(Self::Icsr),
+            0xE000_ED18 => Some(Self::Shpr(0)),
+            0xE000_ED1C => Some(Self::Shpr(1)),
+            0xE000_ED20 => Some(Self::Shpr(2)),
+            0xE000_E100..0xE000_E140 => nvic(Self::Iser, 0xE000_E100, 32),
+            0xE000_E180..0xE000_E1C0 => nvic(Self::Icer, 0xE000_E180, 32),
+            0xE000_E200..0xE000_E240 => nvic(Self::Ispr, 0xE000_E200, 32),
+            0xE000_E280..0xE000_E2C0 => nvic(Self::Icpr, 0xE000_E280, 32),
+            0xE000_E400..0xE000_E5F0 => nvic(Self::Ipr, 0xE000_E400, 4),
+            _ => None,
+        }
     }
 
     /// Its word, as a load reads it.
@@ -71,6 +94,9 @@ impl Register {
         match self {
             Self::Icsr => icsr(state),
             Self::Shpr(n) => state.shpr[n],
+            Self::Iser(n) | Self::Icer(n) => state.interrupts.enabled(n),
+            Self::Ispr(n) | Self::Icpr(n) => state.interrupts.pending(n),
+            Self::Ipr(n) => state.interrupts.priorities(n),
         }
     }
 
@@ -82,15 +108,21 @@ impl Register {
                 let written = (state.shpr[n] & !lanes) | (word & lanes);
                 state.shpr[n] = written & PRIORITIES[n] & state.priority_mask;
             }
+            Self::Iser(n) => state.enable_interrupts(n, word & lanes),
+            Self::Icer(n) => state.disable_interrupts(n, word & lanes),
+            Self::Ispr(n) => state.pend_interrupts(n, word & lanes),
+            Self::Icpr(n) => state.clear_pending_interrupts(n, word & lanes),
+            Self::Ipr(n) => state.set_priorities(n, word, lanes),
         }
         Some(())
     }
 }
 
 /// The value of the load at `transfer`, zero-extended: its lanes of the register's word; `None`, a bus fault, for an
-/// unprivileged one [DDI0553 rB.z §B8.2 p.267] and where no register is built.
+/// unprivileged one [DDI0553 rB.z §B8.2 p.267], where no register is built, and for the load of an exception's vector,
+/// one of the outcomes that [§B8.2 p.267, RRJHJ] allows.
 pub(crate) fn read(state: &Armv8mState, transfer: Transfer) -> Option<u32> {
-    let register = Register::at(transfer.addr()).filter(|_| privileged(state))?;
+    let register = reached(state, transfer)?;
     let (lanes, shift) = lanes(transfer);
     Some((register.read(state) & lanes) >> shift)
 }
@@ -98,14 +130,21 @@ pub(crate) fn read(state: &Armv8mState, transfer: Transfer) -> Option<u32> {
 /// The store of `value` at `transfer`: its lanes of the register's word written, and whether an exception is due after
 /// it, which the core takes at the boundary after the instruction. `None`, a bus fault that leaves the register as it
 /// was [DDI0553 rB.z §B8.2 p.267, RNSWG], for an unprivileged one, where no register is built or it takes no such
-/// write, and for the store of an exception's frame, one of the outcomes that [§B8.2 p.267, RRJHJ] allows: only while
-/// the core stacks it does the state's `exception` hold a cause or a decision.
+/// write, and for the store of an exception's frame, one of the outcomes that [§B8.2 p.267, RRJHJ] allows.
 pub(crate) fn write(state: &mut Armv8mState, transfer: Transfer, value: u32) -> Option<bool> {
-    let stacking = state.exception != u32::from(Exception::None);
-    let register = Register::at(transfer.addr()).filter(|_| privileged(state) && !stacking)?;
+    let register = reached(state, transfer)?;
     let (lanes, shift) = lanes(transfer);
     register.write(state, value << shift, lanes)?;
     Some(pending_exception_details(state).is_some())
+}
+
+/// The register that `transfer` of an instruction reaches in its mode. Only in the exception block, at a store of a
+/// frame or the load of a vector, does the state's `exception` hold a cause or a decision.
+#[inline]
+fn reached(state: &Armv8mState, transfer: Transfer) -> Option<Register> {
+    let entering = state.exception != u32::from(Exception::None);
+    Register::at(transfer.addr(), state.interrupts.count())
+        .filter(|_| privileged(state) && !entering)
 }
 
 /// `CurrentModeIsPrivileged()` [DDI0553 rB.z §E2.1.67 p.1949]: in Handler mode, or with CONTROL.nPRIV 0.
@@ -121,27 +160,25 @@ const fn lanes(transfer: Transfer) -> (u32, u32) {
 }
 
 /// ICSR as a load reads it [DDI0553 rB.z §D1.2.126 p.1675-1679]: VECTACTIVE, IPSR's number; RETTOBASE, whether one
-/// exception alone is active, in Thread mode, where it is UNKNOWN, 0 as on the board; VECTPENDING, the pending
-/// exception of the highest priority, whatever the masks and the active handlers; and PENDSVSET and PENDSTSET.
-/// PENDNMISET is 0, since nothing pends an NMI; the CLR bits read zero; ISRPENDING is 0, since no interrupt is built;
-/// and ISRPREEMPT, UNKNOWN outside Debug state, is 0 as on the board.
+/// exception alone is active, in Thread mode, where it is UNKNOWN, 0 as on the board; VECTPENDING, the pending and
+/// enabled exception of the highest priority, whatever the masks and the active handlers; ISRPENDING, whether an
+/// interrupt pends, enabled or not; and PENDSVSET and PENDSTSET. PENDNMISET is 0, since nothing pends an NMI; the CLR
+/// bits read zero; and ISRPREEMPT, UNKNOWN outside Debug state, is 0 as on the board.
 fn icsr(state: &Armv8mState) -> u32 {
-    let pending = |n: u32, set: u32| if state.pending & 1 << n == 0 { 0 } else { set };
-    let base = if state.ipsr != 0 && state.active.is_power_of_two() {
-        RETTOBASE
-    } else {
-        0
-    };
+    let bit = |set: bool, bit: u32| if set { bit } else { 0 };
+    let mut active = 0;
+    state.each_active(|_| active += 1);
     state.ipsr
-        | base
-        | highest_pending(state).unwrap_or(0) << VECTPENDING
-        | pending(PEND_SV, PENDSVSET)
-        | pending(SYS_TICK, PENDSTSET)
+        | bit(state.ipsr != 0 && active == 1, RETTOBASE)
+        | bit(state.interrupts.any_pending(), ISRPENDING)
+        | highest_pending(state).map_or(0, |(_, n)| n) << VECTPENDING
+        | bit(state.pending & 1 << PEND_SV != 0, PENDSVSET)
+        | bit(state.pending & 1 << SYS_TICK != 0, PENDSTSET)
 }
 
-/// The pending bits `pending` after a write of `word` to ICSR: a SET bit pends its exception, a CLR bit clears it, and
-/// both together, which leave it UNKNOWN [DDI0553 rB.z §D1.2.126 p.1676-1677], toggle it, as on the board; `None` for a
-/// write of 1 to PENDNMISET or PENDNMICLR, which no NMI answers.
+/// The state's word `pending` after a write of `word` to ICSR, its interrupts as they were: a SET bit pends its
+/// exception, a CLR bit clears it, and both together, which leave it UNKNOWN [DDI0553 rB.z §D1.2.126 p.1676-1677],
+/// toggle it, as on the board; `None` for a write of 1 to PENDNMISET or PENDNMICLR, which no NMI answers.
 fn pended(pending: u32, word: u32) -> Option<u32> {
     if word & (PENDNMISET | PENDNMICLR) != 0 {
         return None;

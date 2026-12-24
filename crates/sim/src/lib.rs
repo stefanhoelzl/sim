@@ -25,6 +25,6 @@ pub use exec::__private;
 pub use exec::{
     AccessForm, AccessKind, AccessTable, Align, Alignment, Assembler, BlockCycles, BlockKey,
     BlockOut, Boundary, ColdLabel, Direction, EndAt, EndTo, Execution, ExitReason, Fault,
-    FaultExit, FaultKind, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Raise,
-    Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Transfers, Translate,
+    FaultExit, FaultKind, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Moved,
+    Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Transfers, Translate,
 };

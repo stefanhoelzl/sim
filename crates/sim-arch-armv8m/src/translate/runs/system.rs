@@ -302,10 +302,10 @@ fn msr_start(mode: Mode) -> Armv8mState {
 }
 
 /// A core of `program` with the state `state`, at the start of `program`.
-fn started(program: &[u16], state: Armv8mState) -> super::TestCore<Memories> {
+fn started(program: &[u16], state: &Armv8mState) -> super::TestCore<Memories> {
     let mut core = core(program, &[]);
     let pc = core.state().pc;
-    *core.state_mut() = Armv8mState { pc, ..state };
+    *core.state_mut() = Armv8mState { pc, ..*state };
     core
 }
 
@@ -315,7 +315,7 @@ fn msr_writes_each_special_register_by_privilege_and_mode() {
         for (mode, written) in MODES.into_iter().zip(writes) {
             let start = msr_start(mode);
             let insn = msr(mask, sysm);
-            let mut core = started(&[insn[0], insn[1], B_SELF], start);
+            let mut core = started(&[insn[0], insn[1], B_SELF], &start);
             let mut expected = start;
             for &(field, value) in written {
                 *field(&mut expected) = value;
@@ -353,13 +353,13 @@ const fn ge_executed(case: Unpredictable) -> Resolution {
 fn msr_writing_ge_without_the_dsp_extension_is_its_case() {
     let start = msr_start(Mode::Privileged);
     let insn = msr(0b11, 0);
-    let mut core = started(&[insn[0], insn[1], B_SELF], start);
+    let mut core = started(&[insn[0], insn[1], B_SELF], &start);
     core.set_arch(arch_with(false, ge_executed));
     assert_eq!(first_block(&mut core), CoreState::Running);
     assert_eq!(core.state().ge, 0b1010);
     assert_eq!((core.state().z, core.state().v), (1, 1));
     assert_eq!(core.now().get(), 170);
-    let mut core = self::started(&[insn[0], insn[1], B_SELF], start);
+    let mut core = self::started(&[insn[0], insn[1], B_SELF], &start);
     core.set_arch(arch_with(false, crate::unpredictable::undefined));
     assert_eq!(first_block(&mut core), sync(&core));
     assert_eq!(core.state().exception, u32::from(Exception::UndefInstr));
@@ -382,7 +382,7 @@ fn the_table_that_executes_the_case_raises_the_others() {
 fn msr_writing_ge_with_the_dsp_extension_writes_it() {
     let start = msr_start(Mode::Privileged);
     let insn = msr(0b01, 0);
-    let mut core = started(&[insn[0], insn[1], B_SELF], start);
+    let mut core = started(&[insn[0], insn[1], B_SELF], &start);
     assert_eq!(first_block(&mut core), CoreState::Running);
     assert_eq!(core.state().ge, 0b0101);
 }

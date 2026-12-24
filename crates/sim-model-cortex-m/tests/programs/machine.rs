@@ -1,19 +1,25 @@
 //! The machine that a program runs on: a Cortex-M33 with the board's options on a chip of the programs' three windows
-//! (`sim_vectors_format::layout`), from the start state of the format crate, and the outcome it leaves.
+//! (`sim_vectors_format::layout`) and of the line's register, from the start state of the format crate, and the outcome
+//! it leaves.
 //!
 //! The memory holds the image as the board ran it. The registers of the start state are written through the core's seam,
 //! as the debugger writes them on the board, and then compared with it one by one.
 
+use core::ops::RangeInclusive;
+
 use sim::Translate as _;
-use sim::memory::{Bus, Chip, Shape, Target, Transfer, Width};
-use sim::signal::Input;
+use sim::memory::{
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Shape, Target, Transfer,
+    View, Width,
+};
+use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Armv8mState, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
-use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
+use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
-use sim_vectors_format::programs::{BFAR, CFSR, End, ICSR, Outcome, SYSTEM, start};
+use sim_vectors_format::programs::{BFAR, CFSR, End, ICSR, LINE, Outcome, SYSTEM, start};
 use sim_vectors_format::{Final, State};
 
 /// The end of a program's time: the oracle's limit for a case, 300 ms.
@@ -29,14 +35,81 @@ const SHPR3: u32 = 0xE000_ED20;
 const SHCSR: u32 = 0xE000_ED24;
 const HFSR: u32 = 0xE000_ED2C;
 
-/// The windows as a chip's state, with the core's clock: the code window a flash, since the board's fence makes it
-/// read-only, the data and the stack window RAMs.
+/// The words of the NVIC in an outcome, for the board's 126 interrupts: the enable, the pending, and the active bits,
+/// and the priorities [§D1.2.186 p.1770, §D1.2.187 p.1771, §D1.2.182 p.1766, §D1.2.185 p.1769].
+const ISER: RangeInclusive<u32> = 0xE000_E100..=0xE000_E10C;
+const ISPR: RangeInclusive<u32> = 0xE000_E200..=0xE000_E20C;
+const IABR: RangeInclusive<u32> = 0xE000_E300..=0xE000_E30C;
+const IPR: RangeInclusive<u32> = 0xE000_E400..=0xE000_E47C;
+
+/// TIM6's window [RM0456 r7 §2.3.2, the memory map], whose `DIER` is the line's register.
+const TIM6: u32 = 0x4000_1000;
+
+/// The stand-in for TIM6, whose update flag the oracle sets before every program: `DIER` reads as written, and its bit
+/// 0, `UIE`, is the line of interrupt 49 ([`LINE`]). Every other access of its window is a bus fault.
+#[derive(Clone, Debug, PartialEq)]
+struct Tim6 {
+    dier: u32,
+    line: Output<Level>,
+}
+
+impl MemoryView for Tim6 {
+    const SIZE: u32 = 0x400;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 0x400,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+        dier(access)?;
+        Ok(self.dier)
+    }
+
+    fn write(
+        &mut self,
+        _: &mut View<'_>,
+        _: usize,
+        access: Access,
+        value: u32,
+    ) -> Result<(), BusFault> {
+        dier(access)?;
+        self.dier = value;
+        self.line.set(Level::from(value & 1 == 1));
+        Ok(())
+    }
+}
+
+/// Whether `access` is a word's at `DIER`.
+fn dier(access: Access) -> Result<(), BusFault> {
+    if (access.offset(), access.width()) == (LINE - TIM6, Width::W32) {
+        Ok(())
+    } else {
+        Err(BusFault::new())
+    }
+}
+
+/// The line of interrupt 49, TIM6's.
+struct Tim6Line;
+
+impl Interrupt<Windows> for Tim6Line {
+    const NUMBER: u16 = 49;
+    const FROM: Option<u32> = Some(TIM6);
+    const OUTPUT: fn(&Windows) -> &Output<Level> = |w| &w.tim6.line;
+}
+
+/// The windows as a chip's state, with TIM6 and the core's clock and lines: the code window a flash, since the board's
+/// fence makes it read-only, the data and the stack window RAMs.
 #[derive(Clone, Debug, PartialEq)]
 struct Windows {
     code: Flash<CODE_SIZE>,
     data: Ram<DATA_SIZE>,
     stack: Ram<STACK_SIZE>,
+    tim6: Tim6,
     clock: Input<Clock>,
+    lines: Lines,
 }
 
 impl Chip for Windows {
@@ -60,11 +133,21 @@ impl Chip for Windows {
             read: |w, view, access| sim::memory::read(&mut w.stack, view, access),
             write: |w, view, access, value| sim::memory::write(&mut w.stack, view, access, value),
         },
+        Target {
+            base: TIM6,
+            shape: Shape::of::<Tim6>(),
+            read: |w, view, access| sim::memory::read(&mut w.tim6, view, access),
+            write: |w, view, access, value| sim::memory::write(&mut w.tim6, view, access, value),
+        },
     ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Tim6Line>>()];
 }
 
 impl CortexMChip for Windows {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    // The board's count (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses").
+    const INTERRUPTS: u16 = 126;
+    const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
 }
 
 /// The outcome of the program of `image`, run from the start state to its end; an error for an image that the format
@@ -92,6 +175,11 @@ fn started(image: &[u8]) -> Result<CortexM<Windows>, String> {
         code: Flash,
         data: Ram,
         stack: Ram,
+        tim6: Tim6 {
+            dier: 0,
+            line: Output::new(Level::Low),
+        },
+        lines: Lines::new(),
         clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
     });
     let window = bus.view_mut(CODE).expect("the code window has a view");
@@ -169,12 +257,9 @@ fn registers(state: &Armv8mState) -> Final {
 /// of this core writes, MMFAR, its value at the start.
 fn system(state: &Armv8mState, addr: u32) -> u32 {
     match addr {
-        ICSR | SHPR1..=SHPR3 => {
-            let mut privileged = *state;
-            privileged.control &= !1;
-            let word = Transfer::new(addr, Width::W32).expect("an aligned word");
-            Armv8m::read_own(&privileged, word).expect("a built register")
-        }
+        ICSR | SHPR1..=SHPR3 => built(state, addr),
+        _ if [ISER, ISPR, IPR].iter().any(|r| r.contains(&addr)) => built(state, addr),
+        _ if IABR.contains(&addr) => state.interrupts.active((addr - IABR.start()) / 4),
         SHCSR => shcsr(state),
         CFSR => state.cfsr,
         HFSR => state.hfsr,
@@ -185,6 +270,14 @@ fn system(state: &Armv8mState, addr: u32) -> u32 {
             bank.expect("a register of an outcome").start
         }
     }
+}
+
+/// The built register at `addr`, as a privileged load reads it.
+fn built(state: &Armv8mState, addr: u32) -> u32 {
+    let mut privileged = *state;
+    privileged.control &= !1;
+    let word = Transfer::new(addr, Width::W32).expect("an aligned word");
+    Armv8m::read_own(&privileged, word).expect("a built register")
 }
 
 /// SHCSR of the state: its enables, and each exception's active and pending bit [DDI0553 rB.z §D1.2.233 p.1836-1842],

@@ -31,7 +31,7 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmError, DynasmLabelApi, VecAssemble
 
 use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
-use super::{Align, Alignment, Execution, Fault};
+use super::{Align, Alignment, Execution, Fault, Moved};
 use crate::memory::{MapAccess, Transfer, Width};
 
 /// The patch site of an unchained or a partial exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093,
@@ -269,6 +269,11 @@ pub unsafe trait Translate {
     /// instruction makes, of an exception's frame, never answers it, since its access has no copy
     /// ([`Translate::translate_copy`]).
     fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<bool>;
+
+    /// Input `n` of the core, such as an interrupt line, moved since the core last ran, as `moved` says: called between
+    /// runs, the state whole, once per input that moved. What it makes due the core takes where the engine asks
+    /// [`Translate::execution`] next.
+    fn input(&mut self, n: u32, moved: Moved);
 
     /// Writes the code of the block that starts at `entry` into `out`, its instructions read by `code`'s [`Fetch::fetch`],
     /// the core's, which widens its target's translated range over them.

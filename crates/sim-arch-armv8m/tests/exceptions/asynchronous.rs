@@ -33,8 +33,8 @@ const MOVS_R1_9: u16 = 0x2109;
 /// The state's word `exception` with a decision in it, an entry's and a tail chain's, beside the exception's number
 /// (`state.rs`, `TAKING` and `TAKING_NO_FRAME`): the tests that make a decision again check that the run ended with
 /// one.
-const TAKING: u32 = 1 << 8;
-const TAKING_NO_FRAME: u32 = 1 << 9;
+const TAKING: u32 = 1 << 16;
+const TAKING_NO_FRAME: u32 = 1 << 17;
 
 /// The cycle at which a scenario that doesn't halt ends.
 const END: u64 = 1_000;

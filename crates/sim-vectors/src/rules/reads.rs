@@ -582,17 +582,17 @@ struct Runs {
 
 impl Runs {
     /// The runs of `insn` at the pc of `base`.
-    fn new(encoded: &Encoded, insn: Insn, base: Armv8mState) -> Self {
+    fn new(encoded: &Encoded, insn: Insn, base: &Armv8mState) -> Self {
         let bus = memory(base.pc, insn);
         let start = WRITABLE.map(|window| bus.view(window).expect("the window is mapped").to_vec());
         let mut arch = encoded.arch.clone();
-        *arch.state_mut() = base;
+        *arch.state_mut() = *base;
         let core = Core::new(arch, bus);
         Self {
             translator: Translator::new().expect("the translator builds"),
             core,
             start,
-            base,
+            base: *base,
         }
     }
 
@@ -707,7 +707,7 @@ fn check_word(encoded: &Encoded, (insn, pc): (Insn, u32), rng: &mut Rng, seen: &
         .facts(insn.word())
         .expect("the word has facts");
     let base = encoded.state(rng, insn, pc);
-    let mut runs = Runs::new(encoded, insn, base);
+    let mut runs = Runs::new(encoded, insn, &base);
     for (n, at) in registers(encoded, insn) {
         let read = runs.reads(Varied::Register(n));
         for k in at {

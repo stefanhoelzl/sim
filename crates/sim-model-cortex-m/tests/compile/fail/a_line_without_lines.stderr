@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: the chip names no interrupt lines
+ --> src/lines.rs
+  |
+  |         C::LINES.expect("the chip names no interrupt lines")
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::lines::Checked::<Wired, Last>::LINES` failed here
+
+note: erroneous constant encountered
+ --> src/lines.rs
+  |
+  |         let _ = Checked::<C, T>::LINES;
+  |                 ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/sim/src/memory.rs
+  |
+  |             from: W::FROM,
+  |                   ^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/compile/fail/a_line_without_lines.rs:32:54
+   |
+32 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

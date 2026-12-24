@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// The features whose code is built: a line of the statements that waits for one names its tests.
-const BUILT: [&str; 2] = ["3a", "3b"];
+const BUILT: [&str; 3] = ["3a", "3b", "4"];
 /// The features whose authors show what no program can record.
 const FEATURES: [&str; 4] = ["3a", "3b", "4", "5"];
 
@@ -382,7 +382,7 @@ fn the_statements_and_the_programs_name_each_other() {
 /// Each test that a line names is a test of the architecture's crate.
 #[test]
 fn the_statements_tests_exist() {
-    let files = ["main", "derived", "asynchronous", "registers"].map(|file| {
+    let files = ["main", "derived", "asynchronous", "registers", "interrupts"].map(|file| {
         let path = format!("crates/sim-arch-armv8m/tests/exceptions/{file}.rs");
         (file, text(&path))
     });

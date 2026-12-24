@@ -31,7 +31,7 @@ use sim_test_support::test_each;
 use sim_vectors_format::programs::{Expected, ExpectedFile, Need, Outcome, start};
 
 /// The blocks that are built: a case that needs these alone runs.
-const BUILT: [Need; 1] = [Need::Scb];
+const BUILT: [Need; 3] = [Need::Scb, Need::Nvic, Need::Line];
 
 /// The tests that the cases are split over, 8 times 8: with 721 cases a test has 11 or 12, and one whose 12 all run takes
 /// about 30 ms of CPU under coverage.

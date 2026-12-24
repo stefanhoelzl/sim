@@ -65,6 +65,7 @@ pub mod descriptions;
 mod exceptions;
 pub mod facts;
 pub mod fields;
+mod interrupts;
 mod it;
 mod memory_map;
 mod reset;
@@ -74,6 +75,8 @@ mod translate;
 mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
+#[cfg(feature = "testing")]
+pub use interrupts::Interrupts;
 #[cfg(not(feature = "testing"))]
 use state::Exception;
 pub use state::{Armv8mState, ExecutionState, InvalidStateValue, Stop};
@@ -156,6 +159,8 @@ pub struct Armv8m {
     resolutions: Resolutions,
     /// Whether the DSP extension is present, which the translator reads.
     dsp: bool,
+    /// How many interrupts the core has.
+    interrupts: u16,
     /// The core's state, which the translated code reads and writes in place.
     state: Armv8mState,
 }
@@ -178,6 +183,7 @@ impl Armv8m {
             cap: translate::BLOCK_CAP,
             resolutions: unpredictable::undefined,
             dsp: config.dsp,
+            interrupts: 0,
             state: Armv8mState::ZERO,
         })
     }
@@ -202,6 +208,17 @@ impl Armv8m {
     pub const fn with_unpredictable(mut self, resolutions: Resolutions) -> Self {
         self.resolutions = resolutions;
         self
+    }
+
+    /// The architecture with `count` interrupts, the exception numbers from 16 on, from the next reset
+    /// ([`Armv8m::reset`]); none without this call. `None` above 496, the architecture's most [DDI0553 rB.z §B12.1
+    /// p.293].
+    #[must_use]
+    pub fn with_interrupts(self, count: u16) -> Option<Self> {
+        (count <= 496).then_some(Self {
+            interrupts: count,
+            ..self
+        })
     }
 }
 

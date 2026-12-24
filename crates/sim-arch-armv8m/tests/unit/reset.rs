@@ -63,6 +63,7 @@ fn used() -> Armv8mState {
         priority_mask: w,
         shcsr: w,
         vtor: w,
+        interrupts: sim_arch_armv8m::Interrupts::default(),
     };
     state.limits.set_msplim(w);
     state.limits.set_psplim(w);

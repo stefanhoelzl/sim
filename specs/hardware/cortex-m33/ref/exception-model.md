@@ -278,9 +278,8 @@ below is a paraphrase of the cited function, keep the function names in code. Co
   vector 1 (load order IMPLEMENTATION DEFINED), PSP UNKNOWN [DDI0553 rB.z §E2.1.402 p.2080-2081].
 
 ## 14. Interrupt lines (NVIC inputs)
-The rule the core's line logic follows for the external interrupt lines `irq[n]`. The core reads the lines at its
-own steps (`on_event`), from a store of each line's level and its last changes: no reaction runs in the line's
-instant, and the lines have no sampling `k` (`C-nvic-k`: no `k`, polled and noted).
+The rule the core follows for the external interrupt lines `irq[n]`. A line's connection notes each change in a record
+in the chip's state, and the core takes the record before each run (`sim-model-cortex-m`, `Lines`).
 
 ### When a line pends
 - One rule holds for every line; the architecture has no per-line type. The pending state is set when the input is
@@ -301,55 +300,27 @@ instant, and the lines have no sampling `k` (`C-nvic-k`: no `k`, polled and note
 - The exception return samples the line again: a line still high pends the interrupt again
   [PM0264 r8 §4.2.10.1 p.182].
 
-### Pulses, and which side an edge falls on
-The line logic takes each high interval of a line since the core's last step: a rise at `r` and the fall at `f`
-that ends it, or the step's own instant for a line still high.
-- A high interval that encloses a processor clock edge `e` with `r < e <= f` is seen by the NVIC; in counts of the
-  anchored `processor_clock`, `value_at(f) > value_at(r)`. A rise seen this way is a LOW to HIGH transition: it pends
-  the interrupt whether or not the interrupt is active.
-- An edge at the rise instant `r` samples the old, low level, and an edge at the fall instant `f` samples the high
-  level: an edge samples the level held just before it. Model decision, because the documents are silent on a
-  change and an edge at one instant: the same side as the framework's sampled inputs, which capture a change at the
-  first edge after it, and as GPDMA-072-request-presence ("a line that rises at t is first seen at `next(t)`").
-- A pulse with no edge in `(r, f]`, shorter than one processor clock cycle, doesn't pend
-  [PM0264 r8 §4.2.10 p.182]. A pulse while the processor clock is stopped encloses no edge and doesn't pend; a level
-  still high pends at the next step. The U585 has no WIC [PM0264 r8 §2.2 p.20].
-- A line still high at the step pends by the level rule, even when no edge lies between its rise and the step (a
-  rise at the step's own instant). Model decision: the step is where the core takes the pend, the instant at which
-  the reaction in the line's instant set it; against an edge-exact NVIC this is at most one processor cycle early,
-  inside the entry latency, which no document gives ([timing notes](timing-notes.md) section 5; its section 4 step 3
-  measures it).
-- Several pulses before one step all count. The store keeps each line's level and its last four change instants; a
-  fifth change wakes the core's line logic in that instant, which takes the four buffered changes by this rule on its
-  processor clock and pends what they give, and the store then takes the fifth. No pulse is merged or lost, and
-  nothing pends that this rule wouldn't pend. The wake runs the line logic only: the exception entry stays at the
-  step.
+### Pulses
+- The simulator pends every rise that a connection delivers, also one of a pulse shorter than the clock cycle that the
+  manual asks for: the record holds no instants. Model decision
+  ([concept.md](../../../planned/interrupts/concept.md#interrupt-lines), "No rise is lost").
+- Several pulses before one run count as one: the record holds, per line, its level and whether it rose since the core
+  last took it ([concept.md](../../../planned/interrupts/concept.md#interrupt-lines), "A record of the changes"), and a
+  pended interrupt pends once, however many pulses came [DDI0553 rB.z §B12.2 p.294 (IWTFS)].
 
-### Timing as the core sees it
-- From a line change to exception entry: a change during a run ends the block, and the core takes the interrupt in
-  the `on_event` of that stop; a change outside a run gives the next step an `on_event(Pending)`
-  (`specs/architecture/core-machine.md`, "Interrupts and faults"). The core runs its line logic for the noted lines
-  first in that `on_event`, at the position where the reaction set the pend, and takes the exception before its next
-  instruction, with the entry cycles of [timing notes](timing-notes.md) section 5.
-- Between a change and the core's next step, ISPR, ICSR (`VECTPENDING`, `ISRPENDING`) and every register derived
-  from the pending state read the pending state plus each noted line this rule pends: a seen rise, active or not, or
-  a high level of an inactive interrupt. A debugger read in that window shows the line pending; the guest can't read
-  in it, because the step comes before its next instruction.
-- WFI wakes on an interrupt that would preempt with PRIMASK treated as 0, and WFE with SCR.SEVONPEND = 1 on an
-  interrupt that goes from inactive to pending (section 12) [PM0264 r8 §2.7.2 p.47] [PM0264 r8 §3.11.16 p.159]. A
-  noted line marks the core changed, so a sleeping core gets its `on_event(Pending)` in the line's instant and
-  wakes there if the line pends such an interrupt. A pulse this rule doesn't pend wakes nothing.
-
-### What changes against a reaction in the line's instant
-No interrupt timing the guest sees changes for a line that stays high for at least one processor clock cycle: the
-pend lands at the same step, and the exception at the same instruction boundary. One behavior changes: a pulse with
-no processor clock edge in `(r, f]` doesn't pend, where the reaction pended every delivered rise
-[PM0264 r8 §4.2.10 p.182]. No test in the tree drives such a pulse; the tests of the rule are new (two pulses before
-one step with only the first covering an edge; three short pulses with and without an edge, the overflow wake
-included). The tests that name the reaction's delivery frames or its touched slot change by form, not by instant:
-`interrupt_lines_and_stir_pend_interrupts`, `interrupt_lines_pend_their_interrupts`,
-`the_cores_on_event_joins_the_instant_of_its_time`, and the `delivery` frames of `boundary_tests.rs` and
-`profile_models.rs`.
+### When the core takes a change
+Model decisions, of [concept.md](../../../planned/interrupts/concept.md#interrupt-lines) where no other source stands.
+- A change of a line ends the run at the next instruction boundary
+  ([the early end](../../../architecture/agenda.md#the-early-end)), and the core takes the record before its next run,
+  so an interrupt that is due is entered at the first instruction boundary at or after the change, and in a run the
+  architecture's copy of the level is the line's. One access is apart: a change by an access of an exception's frame
+  is taken at the run's old end ([limits](../../../architecture/agenda.md#limits)).
+- The rule applies at the change, at the return from the interrupt, and at a write of NVIC_ICPRn: after each, an
+  interrupt whose line is high and that isn't active is pending [DDI0553 rB.z §B12.2 p.294 (RGYCN)]
+  [PM0264 r8 §4.2.10.1 p.182].
+- A halted core takes the changes after its resume, since a halted core has no run
+  ([nvic.md](../../../planned/interrupts/nvic.md#the-lines)). A core whose state is reset, or that is made on a bus that
+  another core ran on, takes later changes alone: it misses a line that is high already (`sim-model-cortex-m`, `Lines`).
 
 ## Open points
 - UNCLEAR: STM32U585 TZEN = 0 vs `HaveSecurityExt()` (section 7) - largest risk for EXC_RETURN.

@@ -185,6 +185,11 @@ Tests and coverage: see [testing](testing.md).
     ended early, their cold copies compiled; the tests are `wake_ups_slot_moves_and_edges_changes_allocate_nothing` in
     `crates/sim/tests/unit/agenda.rs` and `wake_ups_and_runs_ended_early_allocate_nothing` in
     `crates/sim-model-cortex-m/tests/unit/agenda.rs`.
+  - the hand-over of the core's interrupt lines (`sim-model-cortex-m`, `sim-engine`, `sim-arch-armv8m`), in every turn of
+    `CortexM::run_until`'s loop on a chip that names its lines, with the entry and the return of the interrupts they
+    pend; the tests are `runs_across_changes_of_a_line_allocate_and_compile_nothing` in
+    `crates/sim-model-cortex-m/tests/unit/lines.rs` and `a_steady_state_of_interrupts_allocates_nothing` in
+    `crates/sim-arch-armv8m/tests/exceptions/nvic.rs`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 
