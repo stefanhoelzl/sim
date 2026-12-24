@@ -2,6 +2,9 @@
 # "Mutation testing"). fw, fw-target-test, vectors-runner, and fw-host-cli stay out: binaries without tests.
 packages = ["fw-protocol", "fw-core", "fw-host", "vectors-protocol", "vectors-oracle"]
 test-packages = ["fw-protocol", "fw-core", "fw-host", "vectors-protocol", "vectors-oracle"]
+# The command line of vectors-oracle, a binary with `test = false` and exempt from coverage (coverage-exempt-files in
+# Cargo.toml): no unit test judges its mutants, and this workspace's scope is its library crates.
+exclude-files = ["host/vectors-oracle/src/main.rs"]
 # Optimized with debug assertions (Cargo.toml's [profile.mutants]); `release` is the firmware image's.
 profile = "mutants"
 # The string literals' mutants are each a `Debug` or a name string.

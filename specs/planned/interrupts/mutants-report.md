@@ -124,7 +124,9 @@ that a test catches, and the skip would silence them too. So they stay in `survi
 All 101 lie in `hardware/fw/host/vectors-oracle/src/main.rs`, the command line, and none elsewhere. cargo-gamma says "the
 build this mutant belonged to could not be converged": it found no set of them that compiles. The file has no unit test
 that could judge one: the binary is `test = false`, needs the board, and stands in `coverage-exempt-files`
-([testing](../../architecture/testing.md#limits)). They are noise, of a file that no unit test covers.
+([testing](../../architecture/testing.md#limits)). They are noise, of a file that no unit test covers. By the human's
+decision (2026-12-24) the file is out of the mutation run: `exclude-files` in `hardware/fw/gamma.toml`. The same diff
+then gives 431 mutants in place of 532, the others unchanged.
 
 ## How the rerun was made
 `--survivors` selects mutants by the IDs of the full run's report. An ID changes with its code, and a skip withdraws it, so
@@ -136,6 +138,5 @@ The rerun, of the mutants without a skip: root 58 killed, 18 survived; `hardware
 built.
 
 ## Left over
-- **The 101 mutants of `main.rs`** come back in every run that changes the file. Exit 1, a decision: leave the file out in
-  `hardware/fw/gamma.toml`, as the coverage does.
-- **`--survivors` after a skip** needs the step above by hand. Exit 1: a change of `tools/gate/mutants.py`, or none.
+- **`--survivors` after a skip** needs the step above by hand. Exit 3, the backlog's `A-mutants-survivors-rerun`
+  ([tooling.md](../../backlog/tooling.md)).
