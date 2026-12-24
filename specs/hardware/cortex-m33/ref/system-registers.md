@@ -151,7 +151,9 @@ STM32U585 SVD v2.1 (source id `stm32u585-svd-dfp-3.2.0`).
 - **MMFAR/BFAR**: hold the faulting data address. Valid only when MMFARVALID/BFARVALID is set, otherwise
   UNKNOWN. They may share storage [DDI0553 rB.z §D1.2.166 p.1739] [DDI0553 rB.z §D1.2.6 p.1466]. Updated only
   for data-access faults. It is IMPLEMENTATION DEFINED whether a second fault overwrites a still-valid address
-  [DDI0553 rB.z §B3.12 p.88].
+  [DDI0553 rB.z §B3.12 p.88]. The M33 keeps the first fault's address in BFAR while BFARVALID is set: each program that
+  faults at several addresses ends with the first [NUCLEO-U575ZI-Q, DBGMCU_IDCODE 0x3007_6482, tests/vectors/programs/expected/, `sweep-scb/*-unprivileged` and
+  `unprivileged/*`]. MMFAR isn't recorded.
 - **AFSR**: contents IMPLEMENTATION DEFINED [DDI0553 rB.z §D1.2.2 p.1457]. M33 reset is 0 [100230 r1p0-08 §3.1
   p.31].
 - **ACTLR** at 0xE000E008: IMPLEMENTATION DEFINED [DDI0553 rB.z §D1.2.1 p.1456]. M33 fields are EXTEXCLALL,

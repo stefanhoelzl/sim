@@ -343,6 +343,7 @@ dependencies = [
  "sim-model-bench",
  "sim-model-cortex-m",
  "sim-test-support",
+ "sim-vectors-format",
  "thiserror",
 ]
 

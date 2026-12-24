@@ -328,6 +328,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [asynchronous-exceptions-report.md](asynchronous-exceptions-report.md): feature 3a's report
 - [own-registers.md](own-registers.md): features 3b and 3c, the core's own registers with PendSV, and the replay of
   the board's cases
+- [replay-report.md](replay-report.md): feature 3c's report
 - [board-cases.md](board-cases.md): features 2a and 2b, the three blocks' cases on the board
 - [nvic.md](nvic.md): feature 4, the NVIC
 - [board-cases-report.md](board-cases-report.md): feature 2a's report

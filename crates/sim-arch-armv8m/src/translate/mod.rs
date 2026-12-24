@@ -134,7 +134,7 @@ use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
-use crate::exceptions::EXC_RETURN_PREFIX;
+use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX};
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
 use crate::scs;
@@ -790,8 +790,9 @@ unsafe impl Translate for Armv8m {
     }
 
     /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc, its return address; BFAR the address
-    /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466]. A data access with an exception raised is the
-    /// exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address with the
+    /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466], but where BFARVALID holds an earlier one's, which stays:
+    /// IMPLEMENTATION DEFINED [§B3.12 p.88, RTSCP], and the M33's choice (specs/hardware/cortex-m33/ref/system-registers.md,
+    /// "SCB", MMFAR/BFAR). A data access with an exception raised is the exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address with the
     /// prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z §E2.1.294
     /// p.2040-2041]. Each goes into `derived`, which the block, at the same key, takes on its rare path.
     fn fault(&mut self, fault: Fault) {
@@ -807,7 +808,7 @@ unsafe impl Translate for Armv8m {
             return;
         }
         let exception = Self::exception_for(fault);
-        if exception == Exception::PreciseBusError {
+        if exception == Exception::PreciseBusError && state.cfsr & BFARVALID == 0 {
             state.bfar = fault.addr;
         }
         (state.exception, state.ret) = (exception.into(), state.pc);
