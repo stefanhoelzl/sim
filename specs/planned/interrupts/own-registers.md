@@ -1,6 +1,7 @@
 # Features 3b and 3c: the core's own registers, PendSV, and the replay of the board's cases
 
-Status: part 3b built (8e4f8a41f; [report](own-registers-report.md)), part 3c not yet; the design read's eleven
+Status: built, part 3b (8e4f8a41f; [report](own-registers-report.md)) and part 3c (4ce821fa8;
+[report](replay-report.md)); the design read's eleven
 findings folded in ([Changes after the design read](#changes-after-the-design-read)), and the choices agreed by the
 human ([Decisions](#decisions)). Milestone: [interrupts](README.md). Two parts of feature 3
 ([Features](README.md#features)), each built by one author; the first part of the feature is built
