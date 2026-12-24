@@ -1,5 +1,5 @@
-//! The author's tests of an exception that pends between two runs (specs/planned/interrupts/asynchronous-exceptions.md,
-//! "Tests that decide done"), through the state's seam: which pending exception is due, by the pseudocode's functions;
+//! The author's tests of an exception that pends between two runs (specs/architecture/interrupts.md, "Taking an
+//! asynchronous exception"), through the state's seam: which pending exception is due, by the pseudocode's functions;
 //! one taken at a run's start; a decision whose entry hasn't begun made again; a raised cause, a return block, and an
 //! address with the prefix in Thread mode; a core asleep, which wakes, and a halted one; and the vectors of a derived
 //! exception's entry. Each scenario runs twice from its seam's cycle, whole and cut at every cycle, and ends alike.

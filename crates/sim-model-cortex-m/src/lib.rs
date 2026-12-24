@@ -179,8 +179,8 @@ impl<C: CortexMChip> CortexM<C> {
     /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits), and the
     /// architecture takes the Cortex-M33's interrupts (invariant-not-enforced: interrupts-bound).
     pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
-        // compile-time: the chip's core is one that a Cortex-M33 can be (specs/planned/interrupts/nvic.md, "Public
-        // API").
+        // compile-time: the chip's core is one that a Cortex-M33 can be (specs/architecture/interrupts.md, "The
+        // interrupts and their counts").
         const {
             assert!(
                 C::INTERRUPTS <= lines::MAX,

@@ -1,7 +1,7 @@
 //! The parts of the entry and of the return that an interrupt has of its own, the exception numbers from 16 on: its
 //! bits in the words of the state's `Interrupts`, with the counts in the state's words `active` and `pending`
-//! (specs/planned/interrupts/nvic.md, "The exception model"). They are the generated code's one writer of the bits:
-//! only this module knows their offsets (`field!` refuses `interrupts`). Both lie out of the line of a system
+//! (specs/architecture/interrupts.md, "The interrupts and their counts"). They are the generated code's one writer of
+//! the bits: only this module knows their offsets (`field!` refuses `interrupts`). Both lie out of the line of a system
 //! exception's entry and return, which test the number once. A bit test by a register's number takes the bit's whole
 //! offset, past its word, from the memory operand.
 

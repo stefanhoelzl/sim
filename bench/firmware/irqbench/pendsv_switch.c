@@ -1,7 +1,7 @@
 /* irqbench-pendsv-switch: a context switch between two threads through PendSV
- * (specs/planned/interrupts/irqbench-interrupts.md), the pattern of FreeRTOS-Kernel V11.3.3's Armv8-M port
- * (portable/GCC/ARM_CM33_NTZ/non_secure: portasm.c's PendSV_Handler and port.c's vPortYield) and of Zephyr 4.4.2's
- * z_arm_pendsv (arch/arm/core/cortex_m/swap_helper.S; specs/planned/interrupts/irqbench-interrupts-report.md). A thread
+ * (specs/architecture/benchmarks.md), the pattern of FreeRTOS-Kernel V11.3.3's Armv8-M port (portable/GCC/
+ * ARM_CM33_NTZ/non_secure: portasm.c's PendSV_Handler and port.c's vPortYield) and of Zephyr 4.4.2's z_arm_pendsv
+ * (arch/arm/core/cortex_m/swap_helper.S; specs/planned/interrupts/irqbench-interrupts-report.md at f1260dc14). A thread
  * yields by a write of ICSR.PENDSVSET, a DSB, and an ISB. PendSV, at the lowest priority, stores r4 to r11 on the
  * stack of the thread that ran and that thread's stack pointer in its control block, picks the other thread, and
  * restores its registers and its PSP.

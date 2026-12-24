@@ -252,21 +252,8 @@ blocks (feature 3), which take feature 1's `fault`; it loses `earlier_keys`, `re
 (feature 2) and `breakpoint` (feature 3). `BlockOut` gains the stepping check; `RunEnd::Breakpoint` and `Raise::Breakpoint` go (feature 3).
 
 ## Later: NVIC, SysTick, and interrupt lines
-The shared understanding of the human and the lead (2026-12-08): a peripheral that makes an interrupt due raises a line,
-a connection between models carries it, the interrupt controller latches it as pending, and the core's exception model
-asks only its controller what is due.
-```text
- peripheral ──line──► interrupt controller (NVIC) ──"due"──► exception model
- sets a flag  a connection  pending, enabled, priority     asks at a boundary
-```
-- The core looks only where something may have changed: at an instant a run stops at (a timer's wrap is a deadline),
-  after a write that reports a change (firmware writes `ISPR`, or starts a peripheral), and after an instruction that
-  raises an event (`CPSIE`, a return).
-- Connections between models and an access that reports a change are generic mechanisms of their own; the NVIC, SysTick,
-  and the SCB are Cortex-M models on them, with the `soc-boot` milestone's NVIC and SysTick. The PPB is private to the
-  processor, so the core owns those models; the exception model reaches its controller synchronously, typed, not by
-  address (`FAILED_APPROACHES.md`, "Splitting the core's exception state into peripherals").
-- The discussion's decision of 2026-12-06 on the PPB bus and its write rule moves there with them.
+Built by the interrupts milestone: [interrupts.md](../../architecture/interrupts.md). What it left is planned in
+[interrupts.md](../interrupts.md).
 
 ## The milestone read
 The first (2026-12-06) read a design the human has since changed (2026-12-08); its findings were folded in

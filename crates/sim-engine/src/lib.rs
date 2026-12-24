@@ -945,7 +945,7 @@ impl<I: Translate> Engine<I> {
     /// and after each exit that may follow a store of one of the core's own registers, which can move the event
     /// (`wrap-bounds-runs`): the code's budget follows at its next entry.
     fn settled(&mut self, arch: &mut I) -> Option<End<I>> {
-        // invariant-not-enforced: wrap-bounds-runs (specs/planned/interrupts/systick.md): no instruction of the run
+        // invariant-not-enforced: wrap-bounds-runs (specs/architecture/interrupts.md): no instruction of the run
         // starts at or after the event.
         self.spend.bound(arch.event());
         match arch.execution() {

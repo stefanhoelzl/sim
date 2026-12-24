@@ -14,7 +14,7 @@ B2.1|IMMZW|definition|||what a set Event register means to software
 B2.1|RHDXV|cases|wfe/event, event/entry-return, wake/wfe-open-thread||
 B2.1|RNNDK|cases|wfe/systick, wfe/masked, wake/wfe-basepri-equal-handler-equal, wake/wfe-pendsv-primask-basepri-lower-thread||SEVONPEND isn't built, and no other core executes a SEV
 B2.1|RCXMT|test 5||waking::a_wfe_after_a_reset_sleeps|after a reset a WFE sleeps, also where the Event register was set before the reset
-B2.1|RTRPP|not-built|||SCR isn't built: SEVONPEND and SLEEPDEEP are left for soc-boot (the milestone's "The parts built")
+B2.1|RTRPP|not-built|||SCR isn't built: SEVONPEND and SLEEPDEEP are left for soc-boot (specs/architecture/interrupts.md, "The parts built")
 B2.1|RYRDC|definition|||the low-power state itself is left open
 B2.1|ITZJZ|definition|||advice to software: WFE in a loop
 B2.1|RHRMJ|test 5|wfi/asleep, wfi/masked, wfi/systick, wake/wfi-primask-thread, wake/wfi-primask-handler-equal, wake/wfi-faultmask-thread, wake/wfi-basepri-equal-thread, wake/wfi-primask-handler-lower, wake/wfi-pendsv-primask-basepri-lower-handler-lower, wake/wfi-interrupt-primask-basepri-equal-thread|waking::a_line_that_rises_wakes_a_sleeping_core, waking::a_wait_ends_by_the_execution_priority_and_wfi_s_without_primask|a line that rises while the core sleeps wakes it: the program, asleep, can't raise the line of interrupt 49 itself
@@ -34,7 +34,7 @@ B3.9|RGGCP|cases|sweep-scb/shpr1-fields, sweep-scb/shpr2-fields, sweep-scb/shpr3
 B3.9|RCMGH|not-built|||a core without the Main Extension; the Cortex-M33 has it
 B3.10|IYPBJ|definition|||which registers hold the enable, pending, and active bits
 B3.10|IGHGW|cases|pend/pendsv||HardFault and SVCall are the exceptions milestone's, and the NMI isn't built
-B3.10|ISVFP|cases|sweep-nvic/nvic_ispr0-fields, sweep-nvic/nvic_ispr3-fields, interrupts/irq125||STIR isn't built (the milestone's "The parts built")
+B3.10|ISVFP|cases|sweep-nvic/nvic_ispr0-fields, sweep-nvic/nvic_ispr3-fields, interrupts/irq125||STIR isn't built (specs/architecture/interrupts.md, "The parts built")
 B3.10|ITRJJ|cases|pend/clear, sweep-scb/icsr-fields||the pending bits of ICSR and of the NVIC; the faults' are the exceptions milestone's
 B3.13|ICTFJ|cases|line/active, line/pulse, due/pendsv-lower-primask-handler-lower, active/again-pendsv, active/again-irq40||
 B3.13|RCJDM|cases|due/pendsv-lower-primask-handler-lower, due/systick-higher-basepri-higher-thread, due/interrupt-higher-open-handler-equal, due/interrupt-lower-basepri-lower-handler-lower, levels/system-pair-70, levels/interrupt-pair-f0||
@@ -64,7 +64,7 @@ B3.18|RHZDC|definition|||where the faults of the entry and the return are listed
 B3.24|ILBGQ|definition|||the words late-arriving, original, derived, and preempted priority
 B3.24|RNMTT|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending, derived::a_frame_across_the_end_of_its_memory_stacks_up_to_the_fault|
 B3.24|RMRTR|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending|
-B3.24|RBXTB|not-built|||late arrival of an asynchronous exception: it pends (the milestone's "The parts built")
+B3.24|RBXTB|not-built|||late arrival of an asynchronous exception: it pends (specs/architecture/interrupts.md, "The parts built")
 B3.24|IMPNB|not-built|||the Security Extension
 B3.24|RGDNT|exceptions||derived::a_derived_hard_fault_of_a_hard_fault_entry_takes_the_original, derived::a_frame_store_that_faults_in_handler_mode_returns_to_handler_mode|the DebugMonitor exception isn't built
 B3.24|INJCW|definition|||the point of the entry where an arrival is seen is left open
@@ -97,13 +97,13 @@ B3.35|RDQHW|definition|||which events are context synchronization events; each p
 B3.35|IQNDW|not-built|||the Security Extension
 B3.35|RFJBW|definition|||what an access without the barriers sees is left open, so no program lacks them
 B8.2|RMHGM|definition|||the map of the System region
-B8.2|RMXRW|not-built|||the Non-secure alias is a bus fault as the rest of the PPB (the milestone's "The parts built")
+B8.2|RMXRW|not-built|||the Non-secure alias is a bus fault as the rest of the PPB (specs/architecture/interrupts.md, "The parts built")
 B8.2|IFWLM|definition|||advice to vendors on Vendor_SYS
 B8.2|IMSFV|definition|||advice to vendors on the IMPLEMENTATION DEFINED space
 B8.2|RRTKK|cases|sweep-scb/fault-address, sweep-nvic/fault-address, sweep-systick/fault-address, sweep-scb/icsr-unprivileged||
-B8.2|RGLNG|not-built|||a register that isn't built is a bus fault, by the human's decision (the milestone's "The parts built")
+B8.2|RGLNG|not-built|||a register that isn't built is a bus fault, by the human's decision (specs/architecture/interrupts.md, "The parts built")
 B8.2|RNDML|test 3b||registers::an_unaligned_unprivileged_form_stays_unaligned|an unprivileged access to an address of the space without a register is a BusFault with BFAR at the address: the unprivileged forms at the last bytes of the space
-B8.2|RDQQS|not-built|||STIR and CCR (the milestone's "The parts built")
+B8.2|RDQQS|not-built|||STIR and CCR (specs/architecture/interrupts.md, "The parts built")
 B8.2|RNSWG|cases|frame/svc, sweep-scb/icsr-unprivileged, sweep-nvic/nvic_ipr0-unprivileged, sweep-systick/syst_cvr-unprivileged||
 B8.2|RRJHJ|cases|frame/svc, unframe/svc||
 B8.3|RCQVK|definition|||what the System Control Space is for
@@ -120,11 +120,11 @@ B11.1|RTLGK|cases|reload0/running, reload0/from-zero||
 B11.1|RTTFT|cases|cvr-write/running||
 B11.1|IVDJQ|cases|wraps/exceptions, reload0/running, wfi/systick, ticks/exceptions-1, ticks/exceptions-12345, ticks/off-tickint-1||
 B11.1|IPPGV|definition|||advice to software on the order of the three writes
-B11.1|IMMRQ|not-built|||SYST_CALIB (the milestone's "The parts built")
+B11.1|IMMRQ|not-built|||SYST_CALIB (specs/architecture/interrupts.md, "The parts built")
 B11.1|RQSKV|test 5||systick::the_count_stands_while_the_core_is_halted|the count stands while the debugger has the core halted
-B11.1|IRWFQ|not-built|||the reference clock (the milestone's "The parts built")
+B11.1|IRWFQ|not-built|||the reference clock (specs/architecture/interrupts.md, "The parts built")
 B12.1|RXJJQ|definition|||a core has an NVIC
-B12.1|RQHBN|not-built|||ICTR (the milestone's "The parts built"); the words of the board's 126 interrupts are the table's
+B12.1|RQHBN|not-built|||ICTR (specs/architecture/interrupts.md, "The parts built"); the words of the board's 126 interrupts are the table's
 B12.1|IDLTR|not-built|||an example of ICTR
 B12.2|RSNVK|definition|||which interrupts exist is an implementation's choice; the board has 126
 B12.2|RSGCR|cases|sweep-nvic/nvic_iser3-fields, sweep-nvic/nvic_ispr3-fields, sweep-nvic/nvic_ipr31-fields||

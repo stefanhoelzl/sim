@@ -1,12 +1,12 @@
-//! The author's tests of the core's own registers (specs/planned/interrupts/own-registers.md, "Tests that decide
-//! done"): ICSR and SHPR1 to SHPR3 as a program reads and writes them, the accesses that are bus faults, the
+//! The author's tests of the core's own registers (specs/architecture/interrupts.md, "The core's own
+//! registers"): ICSR and SHPR1 to SHPR3 as a program reads and writes them, the accesses that are bus faults, the
 //! unprivileged forms, a frame there, the instructions of several transfers, and the exception that a store makes due,
 //! taken at the boundary after it in the same run. Each scenario runs once to its halt in one run, on a chip without
 //! models, and once cut at every cycle, and ends alike. Every expected value is worked out by hand from the rule of
 //! DDI0553 rB.z cited at its test, or from the board's answer at its place in the spike's report
-//! (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses", here "the spike"), never taken
-//! from a run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a return 10, BX 3,
-//! others 1. The encodings were checked with the pinned `arm-none-eabi-as`.
+//! (specs/planned/interrupts/spikes/board-programs.md at f1260dc14, "The options and the accesses", here "the
+//! spike"), never taken from a run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a
+//! return 10, BX 3, others 1. The encodings were checked with the pinned `arm-none-eabi-as`.
 
 use super::{
     BFARVALID, BKPT, BX_LR, CODE, FLASH, FORCED, HARD_FAULT, MSP, Machine, PRECISERR, SV_CALL, SVC,
@@ -398,7 +398,7 @@ fn icsr_names_the_pending_exception_of_the_highest_priority() {
     }
 }
 
-/// A store with PENDNMISET or PENDNMICLR is refused, since no NMI is built (specs/planned/interrupts/README.md, "The
+/// A store with PENDNMISET or PENDNMICLR is refused, since no NMI is built (specs/architecture/interrupts.md, "The
 /// parts built"), and leaves the register as it was, also with PENDSVSET in the same store [§B8.2 p.267, RNSWG]. The
 /// NMI's pending state reads 0.
 #[test]
@@ -527,7 +527,7 @@ fn an_unprivileged_access_is_a_bus_fault() {
 }
 
 /// An address of the System Control Space, `0xE000_E000` to `0xE000_EFFF` [§B8.2 p.266], without a built register is a
-/// bus fault (specs/planned/interrupts/README.md, "The parts built"), as each address beside the space, which no target
+/// bus fault (specs/architecture/interrupts.md, "The parts built"), as each address beside the space, which no target
 /// holds: ICTR's word, `SYST_CALIB`, `NVIC_ISER0`, `NVIC_IPR0`, CPUID, VTOR, CCR, SHCSR, and the space's first and last
 /// words.
 #[test]

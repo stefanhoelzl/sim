@@ -1,7 +1,7 @@
 /* irqbench-systick-preempt: SysTick at 100 kHz preempts the deferred work of PendSV's handler
- * (specs/planned/interrupts/irqbench-interrupts.md), with the priorities of Zephyr 4.4.2: PendSV at the lowest
- * (arch/arm/include/cortex_m/exception.h), the system timer's interrupt above it (drivers/timer/cortex_m_systick.c;
- * specs/planned/interrupts/irqbench-interrupts-report.md). Each tick is an entry from Handler mode and a return to it.
+ * (specs/architecture/benchmarks.md), with the priorities of Zephyr 4.4.2: PendSV at the lowest (arch/arm/include/
+ * cortex_m/exception.h), the system timer's interrupt above it (drivers/timer/cortex_m_systick.c; specs/planned/
+ * interrupts/irqbench-interrupts-report.md at f1260dc14). Each tick is an entry from Handler mode and a return to it.
  *
  * A call pends PendSV, whose handler starts SysTick and works until the call's last tick has stopped it, so every tick
  * is nested. The tick's handler counts an entry as nested by bit 3 of its EXC_RETURN alone, Mode, 0 for a return to

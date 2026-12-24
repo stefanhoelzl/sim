@@ -536,7 +536,7 @@ impl Emitter<'_> {
     /// R12, and LR into their places, the pc into eax, RETPSR into edx. Where the first memory a load takes holds the
     /// whole frame, by one test, its words read in place; else each through the engine's access, into a stage. A frame
     /// with a word among the core's own registers is refused before a load, UNSTKERR through the rare path at `rare`:
-    /// one of the outcomes that [§B8.2 p.267, RRJHJ] allows, and the board's (specs/planned/interrupts/nvic.md,
+    /// one of the outcomes that [§B8.2 p.267, RRJHJ] allows, and the board's (specs/architecture/interrupts.md,
     /// "Decisions").
     fn load_frame(&mut self, rare: DynamicLabel) {
         let w = WORDS;

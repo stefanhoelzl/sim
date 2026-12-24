@@ -1,6 +1,6 @@
 /* irqbench-systick-wfi: an idle loop that sleeps by WFI between the ticks of SysTick at 100 kHz
- * (specs/planned/interrupts/irqbench-interrupts.md), the pattern of Zephyr 4.4.2's arch_cpu_idle and FreeRTOS-Kernel
- * V11.3.3's vPortSuppressTicksAndSleep (specs/planned/interrupts/irqbench-interrupts-report.md). The loop masks
+ * (specs/architecture/benchmarks.md), the pattern of Zephyr 4.4.2's arch_cpu_idle and FreeRTOS-Kernel V11.3.3's
+ * vPortSuppressTicksAndSleep (specs/planned/interrupts/irqbench-interrupts-report.md at f1260dc14). The loop masks
  * interrupts by PRIMASK, tests whether work is due, sleeps where none is, and unmasks, where the tick's exception is
  * taken.
  *

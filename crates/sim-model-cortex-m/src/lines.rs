@@ -1,5 +1,5 @@
-//! The core's interrupt lines in the chip's state (specs/planned/interrupts/nvic.md, "The lines"): an input per line,
-//! which a chip's connection [`Line`] drives, and a record of the lines that moved, which the core takes before a run.
+//! The core's interrupt lines in the chip's state (specs/architecture/interrupts.md, "Interrupt lines"): an input per
+//! line, which a chip's connection [`Line`] drives, and a record of the moved lines, which the core takes before a run.
 //!
 //! ```text
 //!  a model's output ──► Line<T> ──► the line's input ──► the record: moved, rose
@@ -49,7 +49,7 @@ impl Lines {
     /// Every line low, none moved.
     #[expect(
         clippy::new_without_default,
-        reason = "the agreed public API has `new` alone (specs/planned/interrupts/nvic.md, \"Public API\")"
+        reason = "the agreed public API has `new` alone (`CortexMChip::LINES`)"
     )]
     #[must_use]
     pub const fn new() -> Self {
@@ -224,7 +224,7 @@ struct Checked<C, T>(PhantomData<(C, T)>);
 impl<C: CortexMChip, T: Interrupt<C>> Checked<C, T> {
     /// The lines of `C`, which hold `T`'s.
     const LINES: LinesOf<C> = {
-        // compile-time: the interrupt is one of the core's (specs/planned/interrupts/nvic.md, "Public API").
+        // compile-time: the interrupt is one of the core's (specs/architecture/interrupts.md, "Interrupt lines").
         assert!(
             T::NUMBER < C::INTERRUPTS,
             "the core has no interrupt of this number"

@@ -1,4 +1,4 @@
-// A line of a chip that names no lines doesn't compile (specs/planned/interrupts/nvic.md, "Public API").
+// A line of a chip that names no lines doesn't compile (specs/architecture/interrupts.md, "Interrupt lines").
 use sim::memory::{Bus, Chip, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};

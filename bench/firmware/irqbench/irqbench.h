@@ -1,6 +1,6 @@
 /* The kernels of irqbench: patterns of open firmware that take exceptions. The SVC kernels
  * (specs/planned/exceptions/irqbench.md) call a kernel or a privileged service through SVC; the interrupt kernels
- * (specs/planned/interrupts/irqbench-interrupts.md) take PendSV and SysTick's exception. Each kernel has membench's
+ * (specs/architecture/benchmarks.md) take PendSV and SysTick's exception. Each kernel has membench's
  * three entry points (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
  *   <kernel>_init()   sets up the kernel's data, outside the measured window;
  *   <kernel>_call()   runs the kernel's pattern on the same input and returns that call's checksum; a call's result
@@ -50,8 +50,8 @@ IRQBENCH_KERNEL(irqbench_systick_preempt)
     })
 
 /* The registers of the System Control Space that the interrupt kernels access, no others: ICSR and SHPR3, and in the
- * SysTick kernels alone SysTick's three (specs/planned/interrupts/irqbench-interrupts.md, "The kernels"). Their fields
- * are those of [DDI0553 rB.z §D1.2]. */
+ * SysTick kernels alone SysTick's three (specs/architecture/benchmarks.md, "irqbench's interrupt kernels"). Their
+ * fields are those of [DDI0553 rB.z §D1.2]. */
 #define IRQBENCH_SYST_CSR (*(volatile uint32_t *)0xE000E010u)
 #define IRQBENCH_SYST_RVR (*(volatile uint32_t *)0xE000E014u)
 #define IRQBENCH_SYST_CVR (*(volatile uint32_t *)0xE000E018u)

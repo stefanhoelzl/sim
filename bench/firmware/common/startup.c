@@ -5,7 +5,7 @@
  * without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its own
  * (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall, PendSV, and SysTick point at
  * SVC_Handler, PendSV_Handler, and SysTick_Handler: that handler too, a failure, unless the firmware defines its own
- * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/planned/interrupts/irqbench-interrupts.md). */
+ * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/architecture/benchmarks.md). */
 #include <stdint.h>
 
 #include "bench.h"

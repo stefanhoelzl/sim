@@ -1,4 +1,4 @@
-//! What the plan covers (specs/planned/interrupts/board-cases.md, "What the plan covers"): the registers' sweep, the
+//! What the plan covers (specs/architecture/board-programs.md, "What the plan covers"): the registers' sweep, the
 //! manual's statements, and the families; how strong the claims are; and the shared file of the generated programs.
 
 use super::active;

@@ -1,6 +1,6 @@
 /* irqbench-systick-poll: a delay that polls a tick word, with SysTick at 1 kHz
- * (specs/planned/interrupts/irqbench-interrupts.md), the pattern of STM32CubeU5 1.9.0's HAL_Delay, HAL_IncTick, and
- * SysTick_Handler with CMSIS's SysTick_Config (specs/planned/interrupts/irqbench-interrupts-report.md). SysTick's
+ * (specs/architecture/benchmarks.md), the pattern of STM32CubeU5 1.9.0's HAL_Delay, HAL_IncTick, and SysTick_Handler
+ * with CMSIS's SysTick_Config (specs/planned/interrupts/irqbench-interrupts-report.md at f1260dc14). SysTick's
  * handler adds 1 to the tick word; the delay reads the word, then polls it until the wait has passed, the delay plus
  * one tick, as HAL_Delay's.
  *

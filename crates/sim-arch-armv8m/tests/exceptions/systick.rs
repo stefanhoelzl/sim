@@ -1,8 +1,8 @@
-//! The author's tests of `SysTick` (specs/planned/interrupts/systick.md, "Tests that decide done"): the count that a
-//! program reads at each cycle, COUNTFLAG, the reload, what a write does while the count runs, the wrap's exception at
-//! every boundary of a program with an `SVC`, masks, a tail chain, and a fault, and the stores that move the wrap. Each
-//! scenario runs once to its halt by runs that a wrap alone ends, and once cut at every cycle, and ends alike. Every
-//! expected value is worked out by hand from the rules of DDI0553 rB.z §B11.1 p.290-291 (IVHDT, RTTFT, RTLGK) and
+//! The author's tests of `SysTick` (specs/architecture/interrupts.md, "The timer on the core's cycles"): the count that
+//! a program reads at each cycle, COUNTFLAG, the reload, what a write does while the count runs, the wrap's exception
+//! at every boundary of a program with an `SVC`, masks, a tail chain, and a fault, and the stores that move the wrap.
+//! Each scenario runs once to its halt by runs that a wrap alone ends, and once cut at every cycle, and ends alike.
+//! Every expected value is worked out by hand from the rules of DDI0553 rB.z §B11.1 p.290-291 (IVHDT, RTTFT, RTLGK) and
 //! §D1.2.241 p.1855, never taken from a run of the code: from a count `c` above 0 the wrap is `c` cycles on, and from a
 //! count of 0, which holds the reload from the next cycle on, the reload plus one. The cycles are the test's cost
 //! classes: SVC and BKPT 3, an entry 12, a return 10, BX and a taken B 3, others 1.
@@ -188,8 +188,8 @@ fn the_longest_reload_counts_24_bits() {
 }
 
 /// A load of `SYST_CSR` that returns COUNTFLAG clears it [§D1.2.241 p.1855], a byte's and a halfword's at any lane too,
-/// as the board does (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses"); the next wrap
-/// sets it again.
+/// as the board does (specs/planned/interrupts/spikes/board-programs.md at f1260dc14, "The options and the
+/// accesses"); the next wrap sets it again.
 #[test]
 fn a_load_of_syst_csr_clears_countflag() {
     let set = CLKSOURCE | ENABLE | COUNTFLAG;
@@ -696,8 +696,8 @@ fn wrapped() -> SysTick {
     m.state().systick
 }
 
-/// A return whose frame lies over `SysTick`'s registers loads none of it: UNSTKERR (specs/planned/interrupts/nvic.md, "A
-/// frame's load and a vector's load"), and COUNTFLAG, which a load of `SYST_CSR` would clear, stays.
+/// A return whose frame lies over `SysTick`'s registers loads none of it: UNSTKERR (specs/architecture/interrupts.md,
+/// "The core's own registers"), and COUNTFLAG, which a load of `SYST_CSR` would clear, stays.
 #[test]
 fn a_frame_over_systick_s_registers_leaves_countflag() {
     const UNSTKERR: u32 = 1 << 11;

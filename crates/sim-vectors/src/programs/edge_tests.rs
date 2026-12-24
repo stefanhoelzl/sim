@@ -230,7 +230,7 @@ fn swept() -> Vec<Case> {
 }
 
 /// A set and a clear bit of `ICSR` in one store toggle the pending state, as the board does
-/// (specs/planned/interrupts/spikes/board-programs.md, "The options and the accesses").
+/// (specs/planned/interrupts/spikes/board-programs.md at f1260dc14, "The options and the accesses").
 #[test]
 fn a_set_and_a_clear_bit_together_toggle() {
     let mut targets = Target::all().into_iter();

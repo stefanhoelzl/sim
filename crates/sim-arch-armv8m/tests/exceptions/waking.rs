@@ -1,4 +1,4 @@
-//! The author's tests of waking (specs/planned/interrupts/systick.md, "Waking"): what ends the sleep of `WFI` and of
+//! The author's tests of waking (specs/architecture/interrupts.md, "Waking"): what ends the sleep of `WFI` and of
 //! `WFE`, by the clauses of DDI0553 rB.z §B2.1 p.63-64, under each mask and two at once, in Thread mode and in a
 //! handler; the event register through an entry, a return, `SEV`, and a reset; and `SysTick`'s wrap, at whose cycle a
 //! sleeping core wakes. An exception pends between two runs through the state's seam, or by the timer. Each scenario

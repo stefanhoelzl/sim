@@ -1,6 +1,6 @@
 /* The main of a membench kernel's own ELF, membench-<part>-<kernel> (specs/planned/memory-access/membench-data.md),
  * and of an irqbench kernel's, irqbench-<kernel> (specs/planned/exceptions/irqbench.md and
- * specs/planned/interrupts/irqbench-interrupts.md, bench/firmware/irqbench/):
+ * specs/architecture/benchmarks.md, bench/firmware/irqbench/):
  * tools/bench/build.py compiles it once per kernel with
  *   MEMBENCH_ELF     the kernel's prefix in membench.h or irqbench.h, as system_queue;
  *   MEMBENCH_CALLS   its calls per unit of MEMBENCH_SCALE, which size the gate's build to 3 to 6 M guest cycles;

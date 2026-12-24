@@ -1,5 +1,5 @@
-// A core with more interrupts than a Cortex-M33 can have, 480, doesn't compile (specs/planned/interrupts/nvic.md,
-// "Public API").
+// A core with more interrupts than a Cortex-M33 can have, 480, doesn't compile (specs/architecture/interrupts.md,
+// "The interrupts and their counts").
 use sim::memory::{Bus, Chip, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};

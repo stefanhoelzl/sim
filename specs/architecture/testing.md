@@ -116,6 +116,10 @@ peripheral model against its requirement spec.
 - A core's exception logic follows the manual's pseudocode one to one and keeps its function names, so a
   reviewer reads it line by line against the specification.
 - The core's and the machine's tests exercise exception entry, return, tail chaining, floating point, and faults.
+- The core's own registers, the interrupts, SysTick, and waking have the board's outcomes as their oracle: short
+  programs recorded on the STM32U575, which a test of the core model replays
+  ([the board's programs](board-programs.md)). What the board can't record takes an author's test from the manual's
+  rule, named at that rule in `tests/vectors/programs/rules.txt`.
 - The tests of a peripheral model are the requirement tests of its spec: register stimulus scripts with no firmware
   and exact timing, on a test machine. The extractors and the reconciler write them, and they're
   oracle tests. Every requirement ID links to at least one test.

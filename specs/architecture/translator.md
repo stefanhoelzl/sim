@@ -126,7 +126,7 @@ immediate.
 | indirect | a probe of the indirect table, by the PC alone | fills the table's entry on a miss (`Miss`) |
 | raise of an exception | the exception in the state, then a direct exit to the state's key | chains it as a direct exit |
 | branch the table can't take | the target in the context | goes on with the block of the state (`Lookup`) |
-| change of the core's state | the state written, the PC where the core goes on in the context | asks `Translate::execution` what the core does there (`State`) |
+| change of the core's state | the state written, the PC where the core goes on in the context | asks `Translate::execution` what the core does there, which first takes an exception that's due ([interrupts](interrupts.md#taking-an-asynchronous-exception)) (`State`) |
 | fault | the max less the cycles before the instruction given back | hands the fault to `Translate::fault` (`Fault`) |
 | partial | the max given back | compiles the stepping version and patches the check's `NOP` to it (`Partial`) |
 | step | at a stepping version's boundary | ends the run, its budget spent (`Step`) |

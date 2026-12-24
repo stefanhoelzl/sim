@@ -303,13 +303,13 @@ in the chip's state, and the core takes the record before each run (`sim-model-c
 ### Pulses
 - The simulator pends every rise that a connection delivers, also one of a pulse shorter than the clock cycle that the
   manual asks for: the record holds no instants. Model decision
-  ([concept.md](../../../planned/interrupts/concept.md#interrupt-lines), "No rise is lost").
+  ([interrupts](../../../architecture/interrupts.md#limits)).
 - Several pulses before one run count as one: the record holds, per line, its level and whether it rose since the core
-  last took it ([concept.md](../../../planned/interrupts/concept.md#interrupt-lines), "A record of the changes"), and a
-  pended interrupt pends once, however many pulses came [DDI0553 rB.z §B12.2 p.294 (IWTFS)].
+  last took it ([interrupts](../../../architecture/interrupts.md#interrupt-lines), "The reaction notes each change
+  in the record"), and a pended interrupt pends once, however many pulses came [DDI0553 rB.z §B12.2 p.294 (IWTFS)].
 
 ### When the core takes a change
-Model decisions, of [concept.md](../../../planned/interrupts/concept.md#interrupt-lines) where no other source stands.
+Model decisions, of [interrupts](../../../architecture/interrupts.md#interrupt-lines) where no other source stands.
 - A change of a line ends the run at the next instruction boundary
   ([the early end](../../../architecture/agenda.md#the-early-end)), and the core takes the record before its next run,
   so an interrupt that is due is entered at the first instruction boundary at or after the change, and in a run the
@@ -319,8 +319,8 @@ Model decisions, of [concept.md](../../../planned/interrupts/concept.md#interrup
   interrupt whose line is high and that isn't active is pending [DDI0553 rB.z §B12.2 p.294 (RGYCN)]
   [PM0264 r8 §4.2.10.1 p.182].
 - A halted core takes the changes after its resume, since a halted core has no run
-  ([nvic.md](../../../planned/interrupts/nvic.md#the-lines)). A core whose state is reset, or that is made on a bus that
-  another core ran on, takes later changes alone: it misses a line that is high already (`sim-model-cortex-m`, `Lines`).
+  ([interrupts](../../../architecture/interrupts.md#limits)). A core whose state is reset, or that is made on a bus
+  that another core ran on, takes later changes alone: it misses a line that is high already (`sim-model-cortex-m`, `Lines`).
 
 ## Open points
 - UNCLEAR: STM32U585 TZEN = 0 vs `HaveSecurityExt()` (section 7) - largest risk for EXC_RETURN.

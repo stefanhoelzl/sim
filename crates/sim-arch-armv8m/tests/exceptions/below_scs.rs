@@ -1,5 +1,5 @@
-//! The author's test of a frame beside the System Control Space (specs/planned/interrupts/nvic.md, "A frame's load and a
-//! vector's load at these registers"), on a chip with a RAM right below it: a return's frame with no word in the space
+//! The author's test of a frame beside the System Control Space (specs/architecture/interrupts.md, "The core's own
+//! registers"), on a chip with a RAM right below it: a return's frame with no word in the space
 //! is loaded, and one with a word there is refused. Each runs with the fast path on and off, whole and cut at every
 //! cycle, and ends alike. Every expected value is worked out by hand from the rule cited at its test, never taken from a
 //! run of the code. The cycles are the test's cost classes: BX 3, a return 10, an entry 12, BKPT 3.

@@ -1,5 +1,6 @@
-//! The author's tests of the interrupt lines of a chip (specs/planned/interrupts/nvic.md, "The lines"), on a toy chip
-//! whose model raises and lowers two lines, at instants and at stores of the core, and whose host code moves a third.
+//! The author's tests of the interrupt lines of a chip (specs/architecture/interrupts.md, "Interrupt lines"), on a toy
+//! chip whose model raises and lowers two lines, at instants and at stores of the core, and whose host code moves a
+//! third.
 //! A line that rises is taken at the first instruction boundary at or after its instant; one held high runs its handler
 //! again; a pulse between two runs is taken once; and a line's change at any boundary, the ones where the core decides
 //! what it takes among them, gives one end however the runs are cut: the core's state, its cycles, and the chip. Every
@@ -211,7 +212,7 @@ impl CortexMChip for Wired {
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
 }
 
-/// Each number has one connection (specs/planned/interrupts/nvic.md, "Public API").
+/// Each number has one connection (specs/architecture/interrupts.md, "Interrupt lines").
 #[test]
 fn no_two_lines_of_the_toy_chip_share_a_number() {
     let mut numbers = [LineA::NUMBER, LineB::NUMBER, HostLine::NUMBER];

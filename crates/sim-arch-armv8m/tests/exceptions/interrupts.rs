@@ -1,10 +1,11 @@
-//! The author's tests of the interrupts, the exception numbers from 16 on (specs/planned/interrupts/nvic.md, "Tests
-//! that decide done"): the pseudocode's functions with interrupts; the rule by which a line pends its interrupt, clause
-//! by clause, through `Translate::input`; the entry and the return at the edges of the interrupts' words; and a frame's
-//! load and a vector's load at the core's own registers. Each scenario runs whole and cut at every cycle and ends
-//! alike, and the two counts of interrupts in the state's words are compared with a recount of the bits. Every expected
-//! value is worked out by hand from the pseudocode and the rules of DDI0553 rB.z, cited at its test, never taken from a
-//! run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a return 10, BX 3, others 1.
+//! The author's tests of the interrupts, the exception numbers from 16 on (specs/architecture/interrupts.md, "The
+//! interrupts and their counts"): the pseudocode's functions with interrupts; the rule by which a line pends its
+//! interrupt, clause by clause, through `Translate::input`; the entry and the return at the edges of the interrupts'
+//! words; and a frame's load and a vector's load at the core's own registers. Each scenario runs whole and cut at every
+//! cycle and ends alike, and the two counts of interrupts in the state's words are compared with a recount of the bits.
+//! Every expected value is worked out by hand from the pseudocode and the rules of DDI0553 rB.z, cited at its test,
+//! never taken from a run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a return
+//! 10, BX 3, others 1.
 
 use super::{
     BKPT, BX_LR, CODE, FLASH, FORCED, HANDLER, HARD_FAULT, INVPC, LOCKUP, MSP, Machine, PSP, RAM,
@@ -89,8 +90,8 @@ impl Nvic<'_> {
     }
 }
 
-/// The board's core: 126 interrupts and 4 priority bits (specs/planned/interrupts/spikes/board-programs.md, "The
-/// options and the accesses").
+/// The board's core: 126 interrupts and 4 priority bits (specs/planned/interrupts/spikes/board-programs.md at
+/// f1260dc14, "The options and the accesses").
 pub(super) fn board(code: &[u16], handlers: &[(u32, &[u16])]) -> Machine {
     counted(126, code, handlers)
 }
@@ -591,7 +592,7 @@ fn a_return_with_hard_fault_active_leaves_the_interrupt_active_and_pends_nothing
 
 /// A write of `NVIC_ICPRn` clears the pending bit [§D1.2.184 p.1768] but where the line is HIGH and the interrupt isn't
 /// active, whose pending state stays [PM0264 r8 §4.2.10.1 p.182; the spike's table of the line,
-/// specs/planned/interrupts/spikes/board-programs.md].
+/// specs/planned/interrupts/spikes/board-programs.md at f1260dc14].
 #[test]
 fn a_clear_of_the_pending_bit_holds_but_under_a_high_line_while_inactive() {
     for (active, high, pends) in [
@@ -955,8 +956,9 @@ fn returned(
 }
 
 /// A return whose frame has a word in the System Control Space, whole in `NVIC_IPRn` or over an end of the space: its
-/// loads are refused, one of the outcomes that [§B8.2 p.267, RRJHJ] allows and the board's (specs/planned/interrupts/
-/// nvic.md, "Decisions"), UNSTKERR [§E2.1.294 p.2040 lines 45-47], although the registers hold a frame that returns.
+/// loads are refused, one of the outcomes that [§B8.2 p.267, RRJHJ] allows and the board's (specs/architecture/
+/// interrupts.md, "Decisions"), UNSTKERR [§E2.1.294 p.2040 lines 45-47], although the registers hold a frame that
+/// returns.
 /// `BusFault` is tail-chained with the frame left on its stack [§E2.1.196 p.2012 lines 61-90], nothing loaded, BFAR
 /// unwritten, and the cycles are those of a frame where no memory is.
 #[test]

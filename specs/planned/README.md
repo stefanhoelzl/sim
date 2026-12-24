@@ -17,13 +17,16 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [mutants/](mutants/README.md): the mutation run on cargo-gamma, done
 - [memory-access/](memory-access/README.md): one access path for load, store, and fetch, done
 - [exceptions/](exceptions/README.md): core exceptions for any architecture, done
-- [interrupts/](interrupts/README.md): the NVIC, the SCB, and SysTick, the parts interrupts need, in planning
 - [external-connections.md](external-connections.md): the external connections, pins, lines between chips, decoders,
   and analog signals, beside the internal ones the connections milestone built
+- [interrupts.md](interrupts.md): the parts of the NVIC, the SCB, and SysTick that the interrupts milestone left, and
+  what it deferred
 
 The finished milestones merged into `main` before these are at commit `983c36404`
 (`git show 983c36404:specs/planned/<milestone>/README.md`): handler-tier, the direct x86-64 translator; fast-tests;
 vector-pipeline; hw-oracle; vectors-and-speed, with `bench-tools.md`, the design of `./x bench` and
 `./x bench-reference`; cortex-m-core; process-tooling; lean, the lean process (`proposal.md`); lean-code;
 lean-compiler; and bench-prediction. The connections milestone, signals between models and their timed events, is at
-commit `7363a2d4d` (`git show 7363a2d4d:specs/planned/connections/README.md`).
+commit `7363a2d4d` (`git show 7363a2d4d:specs/planned/connections/README.md`). The interrupts milestone, the NVIC,
+the SCB, and SysTick, is at commit `f1260dc14` (`git show f1260dc14:specs/planned/interrupts/README.md`), with the
+script that renames the architecture's crate at a rebase (`specs/planned/interrupts/rename-arch.py`).
