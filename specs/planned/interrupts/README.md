@@ -248,7 +248,8 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
 - **Feature 4:** the count of interrupts changes no literal and no implementation: it is an item of `CortexMChip`
   with a default, and the state's `active` and `pending` keep their type ([nvic.md](nvic.md#public-api)). Its note
   lists what it does change: two constants of feature 3a's tests that mirror the state's markers, the lines of the
-  test that names every field, and a new binary of compile tests in the core model's crate.
+  test that names every field, three helpers that take the state by reference where they took it by value, and a
+  new binary of compile tests in the core model's crate.
 - **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).

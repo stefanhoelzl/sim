@@ -217,6 +217,7 @@ bus fault. The replay runs through `CortexM::run_until`, which hands the lines o
 | the windows of `./x bench main`, the PendSV kernel's among them | within 2 %; a rise over it is a design finding for the lead | the author |
 | host instructions per switch of the PendSV kernel, 1 966 with feature 3b, 698 of them in the two walks of the numbers | under 1 500, by the walks of the set bits; a miss is a design finding for the lead; reported with the walks' share | the author |
 | the state's bytes | none in advance; 204 with feature 3b, 960 by this design; the author reports the ISA tests' time before and after | the author |
+| the first-level data cache's misses of CoreMark, the SVC kernels' mix, and the PendSV kernel, under callgrind's cache simulation | no rise for a window that takes no interrupt: the new bytes stand at the state's end, no existing offset moves, and nothing touches them without an interrupt; a rise is a design finding for the lead (the human's question, 2026-12-24) | the author |
 | a hand-over with no change, on a chip with lines | one word's test in each turn of `run_until`'s loop; none on a chip without lines, the bench machine among them | the author, by the benchmarks and one callgrind run of a toy chip |
 | host instructions from a line's change to its handler's first instruction | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author, on a toy chip |
 | the regions of this feature's code that the replay alone reaches ([Oracle tests](README.md#oracle-tests)) | each region the replay doesn't reach listed in the report with its reason | the author |
@@ -261,6 +262,11 @@ Each drafted for the human's agreement:
 - `crates/sim-arch-armv8m/tests/exceptions/asynchronous.rs:36-37`, feature 3a's: the two constants that mirror the
   state's markers take bits 16 and 17.
 - `crates/sim-arch-armv8m/tests/unit/reset.rs:30`: one line for the interrupts' value, which holds the count.
+- Three helpers that take the state by value take it by reference, with their callers, since the state's 960 bytes
+  are over the 256 of clippy's lint for a type passed by value: `Clocked::new`
+  (`crates/sim-engine/tests/cuts/cases.rs:465`), `new` (`crates/sim-vectors/src/rules/reads.rs:585`), and `started`
+  (`crates/sim-arch-armv8m/src/translate/runs/system.rs:305`). No value, assertion, or case changes; the human
+  agreed (2026-12-24).
 - The replay, feature 3c's: its set of built blocks gains `nvic` and `line`, and its chip the stand-in.
 - `tests/vectors/programs/rules.txt`, feature 2b's: the tests' names.
 - None of the exceptions features' tests of `active` and `pending`: the words keep their type, and
