@@ -74,7 +74,7 @@ reloads with its count of sim's instructions.
 | 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state, answering as the board did in the spike; `irqbench`'s PendSV kernel in `./x bench` | 3a, 0 | done |
 | 3c | The replay of the board's cases ([own-registers.md](own-registers.md#the-replay-feature-3c)): a test binary of the core model that runs each recorded case whose blocks are built and compares its outcome, those of ICSR and the SHPRs passing; the measurement of what the replay alone reaches of 3b's code | 3b, 2a | done |
 | 4 | The NVIC ([nvic.md](nvic.md)): exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts an item of `CortexMChip`, which the chip gives; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | done |
-| 5 | SysTick and waking ([systick.md](systick.md)): SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | design read done, nineteen findings in |
+| 5 | SysTick and waking ([systick.md](systick.md)): SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | done |
 | 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
 ## The parts built
@@ -188,6 +188,18 @@ little (the human's question). A line's change takes about 3 090 host instructio
 hand-over with no change, 2. `./x gate` passes on the finished tree (397 s). Design read fifteen findings, with the
 human's agreement to the public API's words; diff read six, all in docs and comments, fixed; it broke the simulator
 in five ways, each of which fails recorded cases by name.
+
+Feature 5 (a1cee68ca, SysTick and waking): SysTick's count from the core's cycles, its wrap as the core's own next
+event by which the engine bounds each run, and waking from `WFI` and `WFE`; the replay runs all 721 recorded
+programs, each with the board's outcome ([report](systick-report.md)). The three SysTick kernels are benchmarks: per
+tick poll 397 581 host instructions, wfi 1 782, preempt 5 389. An `SVC` costs what it did; a PendSV switch takes
+1 513 host instructions, 1 497 before, 13 over feature 4's target, which the human accepts as the cost of the
+engine's bound and of the access's cycle. No stored guest cycle of an existing benchmark changes; no window is over
+2 % against `main`, the largest `membench-registers-writes` at +1.48 %. The state takes 992 bytes. Renode's tick of
+the preempt kernel is 3.8 % short of sim's, since its reload steps by 100 instructions (accepted). The profiling
+run ([report](profile-report.md)): no return enters a block's stepping version, so the indirect table needn't name
+the versions' boundaries; a run's end and next start take about 800 host instructions of a tick. `./x gate` passes
+on the finished tree (416 s). Design read nineteen findings, two large; diff read nine, none large, fixed.
 
 Feature 6 (`sigbench`'s time base): on QEMU `-icount` and on Renode the bench clock advances by sim's cycles per
 instruction of each ELF, 1.249 to 1.859, and a window then holds sim's instructions within 0.013 % on both, where the
