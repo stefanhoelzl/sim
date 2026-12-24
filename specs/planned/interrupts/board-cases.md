@@ -1,14 +1,14 @@
 # Features 2a and 2b: the three blocks' cases on the board
 
-Status: part 2a built (243ffa5b0; [report](board-cases-report.md)), part 2b being built; the design read's 29
-findings folded in ([Changes after the design read](#changes-after-the-design-read)). The human decided the mode,
+Status: built, part 2a (243ffa5b0; [report](board-cases-report.md)) and part 2b (b954b9f79;
+[report](board-plan-report.md)); the design read's 29 findings folded in ([Changes after the design read](#changes-after-the-design-read)). The human decided the mode,
 the coverage, the board, and that a program is an assembly file ([Decisions](#decisions)). Milestone:
 [interrupts](README.md). Two parts, each built by one author ([The two parts](#the-two-parts)). It builds on
 feature 1 (966efab53) and on its spike ([report](spikes/board-programs.md)), whose sections the statements about
 the board name. Nothing of sim's product crates changes.
 
 Oracle tests: the STM32U575's outcomes, which each part records under `tests/vectors/programs/expected/`: 2a's in
-243ffa5b0, 2b's named here once they exist; for its own code, the debug registers' fields [DDI0553 rB.z §D1.2.39
+243ffa5b0, 2b's in b954b9f79; for its own code, the debug registers' fields [DDI0553 rB.z §D1.2.39
 p.1531-1537], worked by hand.
 
 ## Goal
@@ -258,11 +258,11 @@ goes on.
 | Number | Value | Kind |
 |---|---|---|
 | a case | 168 ms with both windows read in full, 81 ms trimmed; its limit 300 ms, which a case that ends asleep takes whole | measured ([spike](spikes/board-programs.md#what-it-costs)); each of the spike's programs ended within the limit |
-| the cases | 607 at the diff read: 29 designed, 2a's; of 2b's, 241 of the registers, 2 of the unprivileged forms, 49 of the due decision, 12 of waking, 126 of the interrupts, 64 of the levels with 1 024 combinations, 54 of the sequences, 29 of SysTick, and `unframe`; and what the diff read found uncovered | counted; 2b's author reports the last |
-| a record | 193 to 203 s for the 607 with `--verify`, 1 214 runs | measured |
+| the cases | 721: 29 designed, 2a's; of 2b's, 241 of the registers, 2 of the unprivileged forms, 73 of the due decision, 72 of waking, 126 of the interrupts, 64 of the levels with 1 024 combinations, 54 of the sequences, 29 of SysTick, 30 of what changes while an exception is active, and `unframe` | counted |
+| a record | 342 to 400 s for the 721 with `--verify`, 1 442 runs | measured |
 | an image | 568 bytes of table, the handler of an unexpected exception, and a program of up to 7 KiB; 2.6 ms per KiB written | measured, and an estimate |
-| the assembler | 607 files, three commands each: seconds | measured with the record |
-| the committed files | `results/` 1.55 MB and `expected/` 1.52 MB for the 607 | measured |
+| the assembler | 721 files, three commands each: seconds | measured with the record |
+| the committed files | `results/` 1.76 MB and `expected/` 1.72 MB for the 721, the generated inputs 0.73 MB | measured |
 | the stacked return address of PendSV behind the store's barriers and behind `CPSIE` and its ISB | not sim's, by the spike's table; the address goes into 2a's report | 2a's author measures it with a program of its own, which is no case |
 
 A record of over five minutes takes the spike's trim, the fences at the bytes that a program uses; the format stays.
