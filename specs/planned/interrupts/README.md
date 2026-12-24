@@ -74,7 +74,7 @@ reloads with its count of sim's instructions.
 | 3b | The core's own registers, and PendSV ([own-registers.md](own-registers.md)): a load or store of the core at a register of the NVIC or the SCB reaches the architecture with its state ([The core's own registers](concept.md#the-cores-own-registers)); ICSR, its NMI bits apart, and SHPR1 to SHPR3 as views of the exception state, answering as the board did in the spike; `irqbench`'s PendSV kernel in `./x bench` | 3a, 0 | done |
 | 3c | The replay of the board's cases ([own-registers.md](own-registers.md#the-replay-feature-3c)): a test binary of the core model that runs each recorded case whose blocks are built and compares its outcome, those of ICSR and the SHPRs passing; the measurement of what the replay alone reaches of 3b's code | 3b, 2a | done |
 | 4 | The NVIC ([nvic.md](nvic.md)): exception numbers 16 and up in the exception state and in the entry's and the return's code, each interrupt with its pending, enable, and active bit and its priority; interrupt lines as inputs of the core in the chip's state, with the record of their changes that a line's reaction notes, handed to the pend rule before a run ([Interrupt lines](concept.md#interrupt-lines)); NVIC_ISERn, NVIC_ICERn, NVIC_ISPRn, NVIC_ICPRn, and NVIC_IPRn; the count of interrupts an item of `CortexMChip`, which the chip gives; its board's cases passing, and the lines tested on toy chips whose model drives a line, as the agenda is | 3c | done |
-| 5 | SysTick and waking ([systick.md](systick.md)): SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | design note drafted |
+| 5 | SysTick and waking ([systick.md](systick.md)): SysTick with SYST_CSR, SYST_RVR, and SYST_CVR on the processor clock, its wrap pending exception 15 ([SysTick](concept.md#systick)); a core asleep after `WFI` or `WFE` wakes, by SysTick's exception and by a line ([Waking](concept.md#waking)); its board's cases passing; `irqbench`'s three SysTick kernels in `./x bench`, the comparison with the competitors, and the profiling run with its report | 4, 0, 6 | design read done, nineteen findings in |
 | 6 | `sigbench`'s time base ([sigbench-time-base.md](sigbench-time-base.md)): on QEMU with `-icount` and on Renode the bench clock advances by sim's cycles per instruction of the ELF, measured, in place of one cycle per instruction, so that a window holds the same instructions on every simulator; an example of `sim-model-bench` counts a window's instructions; the rates in a table that the benchmark tests hold current; nothing of sim's product crates, and no ELF | | done |
 
 ## The parts built
@@ -285,7 +285,10 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   new binary of compile tests in the core model's crate.
 - **Feature 5:** no literal of `Progress` changes: it gains no field ([systick.md](systick.md#decisions)). The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
-  (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
+  (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`). What it does
+  change, agreed by the human (2026-12-24): two tests where a sleeping core stayed asleep and now wakes, the address
+  of the test of a register that isn't built, the replay without its waiting, and the mechanical ones
+  ([systick.md](systick.md#changes-of-another-authors-tests)).
 - **Features 4 and 5:** the replay of the board's cases, feature 3c's, runs the cases that wait for the blocks each
   builds; the replay's set of built blocks gains them.
 - **Feature 2b:** two of feature 2a's tests of the plan, agreed one by one: the test of `programs list` counts

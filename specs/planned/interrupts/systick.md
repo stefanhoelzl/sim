@@ -1,11 +1,10 @@
 # Feature 5: SysTick and waking
 
 Status: design read done (2026-12-24), its nineteen findings folded in
-([Changes after the design read](#changes-after-the-design-read)). The first open point, where the wrap bounds a
-run, waits for the human; the note is written with the recommended way. Milestone: [interrupts](README.md). It
-builds on features 3a (27e7cd4a6), 3b (8e4f8a41f), 3c (4ce821fa8), and 4 (89bb1f8c1), on the board's 721 cases
-(243ffa5b0, b954b9f79), on feature 0's kernels (2d091218d), and on feature 6's count of instructions (eb54facb5).
-Code is cited at b572903f5.
+([Changes after the design read](#changes-after-the-design-read)). The human agreed its choices
+([Decisions](#decisions)). Milestone: [interrupts](README.md). It builds on features 3a (27e7cd4a6), 3b (8e4f8a41f),
+3c (4ce821fa8), and 4 (89bb1f8c1), on the board's 721 cases (243ffa5b0, b954b9f79), on feature 0's kernels
+(2d091218d), and on feature 6's count of instructions (eb54facb5). Code is cited at b572903f5.
 
 Oracle tests: the cases of `systick` and `sleep` that features 2a and 2b recorded on the STM32U575, under
 `tests/vectors/programs/expected/`; the lines of `irqbench`'s three SysTick kernels in
@@ -289,21 +288,9 @@ The read's notes are the lead's; each finding with what the note now says.
 19. The bullet on `Progress`: removed.
 
 ## Open, for the human
-1. **Where the wrap bounds a run.** Recommended, way (b): the engine bounds its own spend by `Translate::event`.
-   One mechanism holds the invariant for every caller of the engine; no new answer of `write_own`, no flag, no
-   accessor. Its cost: `event` at each run's start and each `Ended` and `Fault` exit, on every chip, and the bound
-   leaves `CortexM::run_until`, where the concept has it
-   ([concept.md](concept.md#systick), "Its wrap is the core's own next event"), so that sentence changes. The other
-   way, (a): `run_until` bounds the budget, as the concept says. Its cost: `Wrote::End`; a new method of `Bus`
-   that sets its end flag from the turn; the fault path takes that flag on every chip whose architecture has
-   registers of its own; `Core` gains a method that passes `event`; and a caller of the engine other than
-   `CortexM`, feature 3a's harness among them, crosses a wrap.
-2. **`read_own` takes the state mutably,** for COUNTFLAG's clear at a load. Recommended; the other way, a second
-   item for a load with a side effect.
-3. **A run ends at each wrap.** Recommended, by the concept. The other way, a test of the wrap's cycle at each
-   block's head, keeps a run whole and costs every block.
-4. **The words of `run_until`'s rustdoc** ([Public API](#public-api)) and of `agenda.md`, and the changes of
-   another author's tests above.
+Nothing. Two mechanisms are the note's own, which the design read supports: `read_own` takes the state mutably, for
+COUNTFLAG's clear at a load, and a run ends at each wrap, where a test of the wrap's cycle at each block's head
+would cost every block.
 
 ## Decisions
 The concept's ([concept.md](concept.md#decisions)): SysTick lives inside the core, counts the core's cycles, and
@@ -312,3 +299,11 @@ its wrap is the core's own next event.
 The human's, 2026-12-24:
 - No field of `Progress`: the feature has no public API. Not the milestone's item, a field that each of the three
   literals and the two doc examples would then name. Why: the value is needed inside the simulator alone.
+- The engine bounds its own spend by the architecture's next event (`Translate::event`), at a run's start and after
+  an exit that ended or faulted. Not the bound in `CortexM::run_until` with an end flag of the bus, the concept's
+  first way: a store that moves the wrap would need an answer of its own, a flag, and the fault path of every chip,
+  and another caller of the engine would cross a wrap. Why: one mechanism holds the rule for every way a run ends.
+- The words of `CortexM::run_until`'s documentation on a sleeping core, as [Public API](#public-api) has them.
+- The changes of other authors' tests, as [Changes of another author's tests](#changes-of-another-authors-tests)
+  lists them: two tests where a sleeping core stayed asleep, the address of the test of a register that isn't
+  built, the replay without its waiting, and the mechanical ones.
