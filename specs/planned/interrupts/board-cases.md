@@ -255,6 +255,13 @@ goes on.
 | the statements | tests of the plan: every line has a disposition; each case a line names exists and names the statement; every designed program names one; and a `test` line of a feature that is built has its test's name, by the plan's set of built features, as the replay has its blocks. `tools/vectors/rules.py`, run by `uv run --no-project`, compares the table's labels with a dump of the manual by `pdftotext` in `./x env`, under `target/`, prints each section's count, and names each statement without a line and each line without a statement. The diff reads run it: the manual isn't in the repository | more than one instance per statement; what has no label: the registers' descriptions, the sweep's, and the pseudocode, which the exception model's model tests follow |
 | the families | tests of the plan that the two designs' rows show every pair, and that each further family holds every member: each interrupt, each pair of levels, each order of three | every triple of the designs' columns; a line for each interrupt, since TIM6's is the one that a program drives; priority grouping, which isn't built |
 
+## For the board's next record
+Cases that a later read asks for, collected for one session with the board, which the human has unplugged
+([Decisions](#decisions)):
+- narrow stores of ICSR and of an SHPR from a register with bits above the store's width: the sweep stores from a
+  register without them, so a simulator that wrote them too would pass the replay (feature 3c's diff read; feature
+  3b's own tests hold the rule).
+
 ## Where a number is needed
 | Number | Value | Kind |
 |---|---|---|
