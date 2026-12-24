@@ -1,7 +1,9 @@
 //! `Armv8m::reset`: `TakeReset()` [DDI0553 rB.z §E2.1.402 p.2080-2081], each value cited.
 
-use sim::memory::Bus;
-use sim_arch_armv8m::{Armv8mState, Exception, ExecutionState, StackLimits};
+use sim::Translate as _;
+use sim::memory::{Bus, Transfer, Width};
+use sim::time::CycleCount;
+use sim_arch_armv8m::{Armv8m, Armv8mState, Exception, ExecutionState, StackLimits};
 
 use crate::{CODE, RAM, RAM_SIZE, chip, raised, step, sync};
 
@@ -22,6 +24,18 @@ fn reset(state: &mut Armv8mState, code: &Bus<crate::Memories>, vtor: u32) {
     *arch.state_mut() = *state;
     arch.reset(code, vtor, state.halting_debug == 1);
     *state = *arch.state();
+}
+
+/// `SysTick` as a program leaves it: every bit of its control set, its reload, and its count not 0.
+fn used_systick() -> sim_arch_armv8m::SysTick {
+    let mut arch = crate::arch();
+    for (addr, value) in [(0xE000_E014, 0x5A), (0xE000_E010, 0b111)] {
+        let word = Transfer::new(addr, Width::W32).expect("an aligned word");
+        let stored = Armv8m::write_own(arch.state_mut(), word, value, CycleCount::ZERO);
+        stored.expect("a built register");
+    }
+    arch.spent(CycleCount::new(100));
+    arch.state().systick
 }
 
 /// A state with every field 0x5A, as a run leaves it, and halting debug enabled.
@@ -64,6 +78,8 @@ fn used() -> Armv8mState {
         shcsr: w,
         vtor: w,
         interrupts: sim_arch_armv8m::Interrupts::default(),
+        systick: used_systick(),
+        wfe: w,
     };
     state.limits.set_msplim(w);
     state.limits.set_psplim(w);

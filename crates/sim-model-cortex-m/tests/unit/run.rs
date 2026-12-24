@@ -419,9 +419,9 @@ fn asleep<C: CortexMChip>(core: &CortexM<C>) -> (CycleAt, Option<Stop>, u32, u32
 }
 
 /// A core asleep after WFI [DDI0553 rB.z §B2.1.2 p.64] spends each run's budget and stays asleep, with no stop, until an
-/// exception wakes it, which the milestone's later features give: `movs r0, #1` 1, `wfi` 1, the pc at the `movs r0,
-/// #2` after it, which no run reaches. `run_until` returns the edge at or after `t`: 1 ps past cycle `2 * LATE`'s edge,
-/// cycle `2 * LATE + 1`'s. The second and third runs run no instruction, and enter no code.
+/// exception wakes it: `movs r0, #1` 1, `wfi` 1, the pc at the `movs r0, #2` after it, which no run reaches.
+/// `run_until` returns the edge at or after `t`: 1 ps past cycle `2 * LATE`'s edge, cycle `2 * LATE + 1`'s. The second
+/// and third runs run no instruction, and enter no code.
 #[test]
 fn a_sleeping_core_spends_each_budget_and_runs_no_instruction() {
     let mut core = core(&[0x2001, 0xBF30, 0x2002]); // movs r0, #1; wfi; movs r0, #2

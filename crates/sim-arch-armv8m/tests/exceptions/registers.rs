@@ -528,7 +528,7 @@ fn an_unprivileged_access_is_a_bus_fault() {
 
 /// An address of the System Control Space, `0xE000_E000` to `0xE000_EFFF` [§B8.2 p.266], without a built register is a
 /// bus fault (specs/planned/interrupts/README.md, "The parts built"), as each address beside the space, which no target
-/// holds: ICTR's word, `SYST_CSR`, `NVIC_ISER0`, `NVIC_IPR0`, CPUID, VTOR, CCR, SHCSR, and the space's first and last
+/// holds: ICTR's word, `SYST_CALIB`, `NVIC_ISER0`, `NVIC_IPR0`, CPUID, VTOR, CCR, SHCSR, and the space's first and last
 /// words.
 #[test]
 fn an_address_without_a_built_register_is_a_bus_fault() {
@@ -536,7 +536,7 @@ fn an_address_without_a_built_register_is_a_bus_fault() {
         0xE000_DFFC,
         0xE000_E000,
         0xE000_E004,
-        0xE000_E010,
+        0xE000_E01C,
         0xE000_E100,
         0xE000_E400,
         0xE000_ED00,

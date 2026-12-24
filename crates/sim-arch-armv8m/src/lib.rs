@@ -71,6 +71,7 @@ mod memory_map;
 mod reset;
 mod scs;
 mod state;
+mod systick;
 mod translate;
 mod unpredictable;
 
@@ -82,6 +83,8 @@ use state::Exception;
 pub use state::{Armv8mState, ExecutionState, InvalidStateValue, Stop};
 #[cfg(feature = "testing")]
 pub use state::{Exception, StackLimits, StatusRegister, Syndrome};
+#[cfg(feature = "testing")]
+pub use systick::SysTick;
 pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 
 use sim::time::Cycles1;

@@ -13,13 +13,13 @@ use sim::memory::{
     View, Width,
 };
 use sim::signal::{Input, Level, Output};
-use sim::time::{Clock, Freq, Instant};
-use sim_arch_armv8m::{Armv8m, Armv8mState, Stop};
+use sim::time::{Clock, CycleCount, Freq, Instant};
+use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
-use sim_vectors_format::programs::{BFAR, CFSR, End, ICSR, LINE, Outcome, SYSTEM, start};
+use sim_vectors_format::programs::{BFAR, CFSR, End, ICSR, LINE, Outcome, SYST_CSR, SYSTEM, start};
 use sim_vectors_format::{Final, State};
 
 /// The end of a program's time: the oracle's limit for a case, 300 ms.
@@ -27,6 +27,9 @@ const LIMIT: Instant = Instant::from_ps(300_000_000_000);
 
 /// The core's clock on the board, which the oracle leaves at its reset value: 4 MHz.
 const CLOCK_HZ: u64 = 4_000_000;
+
+/// `SYST_RVR` [DDI0553 rB.z §D1.2.243 p.1859].
+const SYST_RVR: u32 = 0xE000_E014;
 
 /// SHPR1 to SHPR3, SHCSR, and HFSR [DDI0553 rB.z §D1.2.234 p.1844, §D1.2.236 p.1847, §D1.2.233 p.1836, §D1.2.123
 /// p.1671].
@@ -151,12 +154,14 @@ impl CortexMChip for Windows {
 }
 
 /// The outcome of the program of `image`, run from the start state to its end; an error for an image that the format
-/// refuses, and for a program without an end within the oracle's limit.
+/// refuses, and for a program without an end within the oracle's limit: a core that sleeps there ended asleep, as the
+/// oracle has it.
 pub(crate) fn run(image: &[u8]) -> Result<Outcome, String> {
     let mut core = started(image)?;
     core.run_until(LIMIT);
     let state = core.state();
     let end = match core.stop().map(|stop| stop.reason) {
+        None if state.execution_state == ExecutionState::Sleeping.into() => End::Sleep,
         None => return Err("no end within 300 ms".to_owned()),
         Some(Stop::Lockup) => End::Lockup,
         // The BKPT's low byte, its number [DDI0553 rB.z §C2.4.25 p.579].
@@ -257,7 +262,7 @@ fn registers(state: &Armv8mState) -> Final {
 /// of this core writes, MMFAR, its value at the start.
 fn system(state: &Armv8mState, addr: u32) -> u32 {
     match addr {
-        ICSR | SHPR1..=SHPR3 => built(state, addr),
+        SYST_CSR | SYST_RVR | ICSR | SHPR1..=SHPR3 => built(state, addr),
         _ if [ISER, ISPR, IPR].iter().any(|r| r.contains(&addr)) => built(state, addr),
         _ if IABR.contains(&addr) => state.interrupts.active((addr - IABR.start()) / 4),
         SHCSR => shcsr(state),
@@ -272,12 +277,12 @@ fn system(state: &Armv8mState, addr: u32) -> u32 {
     }
 }
 
-/// The built register at `addr`, as a privileged load reads it.
+/// The built register at `addr`, as a privileged load reads it, of a copy, since a load of `SYST_CSR` clears COUNTFLAG.
 fn built(state: &Armv8mState, addr: u32) -> u32 {
     let mut privileged = *state;
     privileged.control &= !1;
     let word = Transfer::new(addr, Width::W32).expect("an aligned word");
-    Armv8m::read_own(&privileged, word).expect("a built register")
+    Armv8m::read_own(&mut privileged, word, CycleCount::ZERO).expect("a built register")
 }
 
 /// SHCSR of the state: its enables, and each exception's active and pending bit [DDI0553 rB.z §D1.2.233 p.1836-1842],

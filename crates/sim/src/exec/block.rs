@@ -33,6 +33,7 @@ use self::__private::{Assemble, AssembleFlags};
 use super::enc::{self, Alu, Size};
 use super::{Align, Alignment, Execution, Fault, Moved};
 use crate::memory::{MapAccess, Transfer, Width};
+use crate::time::CycleCount;
 
 /// The patch site of an unchained or a partial exit: the 5-byte NOP `nop dword [rax + rax*1 + 0]` (Intel SDM 325462-093,
 /// vol. 2B, NOP, "Recommended Multi-Byte Sequence of NOP Instruction").
@@ -258,17 +259,32 @@ pub unsafe trait Translate {
     const OWN: Range<u32>;
 
     /// The value of the core's load at `transfer`, inside [`Translate::OWN`], zero-extended; `None` is a bus fault at
-    /// its address.
-    fn read_own(state: &Self::State, transfer: Transfer) -> Option<u32>;
+    /// its address, and the state is as before. `at` is the run's cycle at which the load's instruction starts, before
+    /// that of [`Translate::event`].
+    fn read_own(state: &mut Self::State, transfer: Transfer, at: CycleCount) -> Option<u32>;
 
     /// The core's store of `value`, whose low bits the transfer's width takes, at `transfer`, inside
-    /// [`Translate::OWN`].
+    /// [`Translate::OWN`]; `at` as [`Translate::read_own`]'s.
     ///
     /// `None` is a bus fault, and the state is as before; `Some(true)` where the store changed what the core takes
-    /// next: the engine asks [`Translate::execution`] at the boundary after the instruction. A store that no
+    /// next, or moved [`Translate::event`]: the engine asks both at the boundary after the instruction. A store that no
     /// instruction makes, of an exception's frame, never answers it, since its access has no copy
     /// ([`Translate::translate_copy`]).
-    fn write_own(state: &mut Self::State, transfer: Transfer, value: u32) -> Option<bool>;
+    fn write_own(
+        state: &mut Self::State,
+        transfer: Transfer,
+        value: u32,
+        at: CycleCount,
+    ) -> Option<bool>;
+
+    /// The run that just ended used `cycles` of the core's clock: at the end of every run, before the next one's cycles
+    /// count from 0.
+    fn spent(&mut self, cycles: CycleCount);
+
+    /// The run's cycle of the core's own next event, such as a timer's of the core, counted from the run's start and at
+    /// least one after it; `None` where it has none. No instruction of the run starts at or after it: the run ends at
+    /// the first boundary there, and [`Translate::spent`] sees it.
+    fn event(&self) -> Option<CycleCount>;
 
     /// Input `n` of the core, such as an interrupt line, moved since the core last ran, as `moved` says: called between
     /// runs, the state whole, once per input that moved. What it makes due the core takes where the engine asks
@@ -361,8 +377,9 @@ pub enum ExitReason {
     State,
     /// An access ended the run, or [`Translate::write_own`] asked for the engine: the code left at the next
     /// instruction, the boundary's word in the context, from which [`Translate::stopped`] completes the state. The
-    /// engine asks [`Translate::execution`] there, and ends the run only where the access did, by the bus's end flag
-    /// ([`Bus::take_end`](crate::memory::Bus::take_end)).
+    /// engine bounds the run by [`Translate::event`] and asks [`Translate::execution`] there, and ends the run only
+    /// where the access did, by the bus's end flag ([`Bus::take_end`](crate::memory::Bus::take_end)), or where its time
+    /// is up.
     Ended,
     /// An access ended the run or asked for the engine inside a block: the code left after it, the access's value, the
     /// stage, and where the

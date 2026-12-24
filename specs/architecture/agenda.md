@@ -57,9 +57,9 @@ model and no connection into the core compiles every check of its targets' acces
   engine at the instruction's end; the engine enters it where an access of that instruction ended the run inside a
   block, or asked for the engine.
 - **The core's own registers** (`Translate::OWN`): the registers that the architecture answers from its state, for
-  Armv8-M those of the System Control Space. No target holds one. A store there that changes what the core takes next
-  **asks for the engine**: the run goes on at the boundary after the instruction, where the engine asks
-  `Translate::execution`.
+  Armv8-M those of the System Control Space. No target holds one. A store there that changes what the core takes next,
+  or that moves the core's own next event, **asks for the engine**: the run goes on at the boundary after the
+  instruction, where the engine asks `Translate::execution`.
 - **Timed filter**: a consumer's subscription to a clock it consumes, at edge `n` (`Edges::at`) or every `k` edges
   (`Edges::every`), kept in its slot.
 
@@ -77,14 +77,23 @@ stands still. Otherwise it loops:
 2. At or past `t`, the loop returns the core's now.
 3. The core reads its clock input; another clock starts a segment ([signals](signals.md#the-cores-clock)).
 4. `Translator::run` gets a budget to the core clock's first edge at or after the end: instructions that start
-   before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget to the head
-   and stays asleep. A run that an access ended returns early: `Progress::cycles` counts through that access's
-   instruction, and the state is `CoreState::Running`.
+   before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget to the head,
+   and wakes at the start of a later run where the architecture answers so (`Translate::execution`). A run that an
+   access ended returns early: `Progress::cycles` counts through that access's instruction, and the state is
+   `CoreState::Running`. So does a run that reaches the core's own next event.
+
+**The core's own next event.** An architecture may have an event of its own in the core's cycles, such as the wrap of
+`SysTick`, which counts them (`Translate::event`). It isn't in the agenda, which holds instants of the chip. The engine
+bounds the run's budget by it at the run's start and wherever it asks `Translate::execution`, so no instruction of a run
+starts at or after it, and tells the architecture the cycles of each run at its end (`Translate::spent`), which then
+sees the event. The loop goes on with the next run.
 
 **Why the loop can't spin.** A run starts only after every model due at or before the core's now has woken, so the
-head lies after the now and the budget holds at least one cycle: each turn runs an instruction, or a sleeping core
-spends time to the head. A wake-up at `w` sets its own slot after `w` or empties it (`wake-moves-on`), so no model
-keeps itself due. Runs split anywhere make the same observations, since every turn wakes first, at the same instants.
+head lies after the now, and the core's own next event lies at least one cycle after the run's start, as
+`Translate::event` promises, so the budget holds at least one cycle: each turn runs an instruction, or a sleeping core
+spends time to the budget's end. A wake-up at `w` sets its own slot after `w` or empties it (`wake-moves-on`), so no
+model keeps itself due. Runs split anywhere make the same observations, since every turn wakes first, at the same
+instants.
 
 At a return, every model due at or before the core's now has woken and none after it: the chip as the core's next
 instruction sees it. `CortexM::drive` changes values there, after the models due at the core's now and before the
@@ -132,10 +141,11 @@ the end, and the engine the copies, where `Bus::ENDS_RUNS` holds or the architec
 - **The copy's exits** leave by `ExitReason::Ended` at the next PC, built as the changed-code exit is
   ([exits](translator.md#exits-and-chaining)). An instruction that loads the PC (`LDR pc`, `POP {pc}`, `LDM {..pc}`,
   `TBB`, `TBH`) ends its block; its copy ends by `Ended` at the loaded PC, so its boundary is the branch's target.
-- **The run's end, or an ask.** A store to one of the core's own registers that makes an exception due takes the same
-  way: `Translate::write_own` answers `Some(true)`, and the helper returns `SLOW_ENDED`. At an `Ended` exit the engine
-  takes the bus's end flag (`Bus::take_end`), which every operation that ends a run sets. Set, the run ends. Clear, a
-  store asked: the engine asks `Translate::execution`, and the run goes on there while its budget holds.
+- **The run's end, or an ask.** A store to one of the core's own registers that makes an exception due, or that moves
+  the core's own next event, takes the same way: `Translate::write_own` answers `Some(true)`, and the helper returns
+  `SLOW_ENDED`. At an `Ended` exit the engine takes the bus's end flag (`Bus::take_end`), which every operation that
+  ends a run sets. Set, the run ends. Clear, a store asked: the engine bounds the budget by `Translate::event` and asks
+  `Translate::execution`, and the run goes on there while its budget holds.
 - **On from the boundary.** `CortexM` runs on from the boundary the copy left at: the next run enters the block's
   stepping version there, by the boundaries' table, or compiles a block there.
 

@@ -1,10 +1,11 @@
 //! The author's tests of an exception that pends between two runs (specs/planned/interrupts/asynchronous-exceptions.md,
 //! "Tests that decide done"), through the state's seam: which pending exception is due, by the pseudocode's functions;
 //! one taken at a run's start; a decision whose entry hasn't begun made again; a raised cause, a return block, and an
-//! address with the prefix in Thread mode; a core asleep and a halted one; and the vectors of a derived exception's
-//! entry. Each scenario runs twice from its seam's cycle, whole and cut at every cycle, and ends alike. Every expected
-//! value is worked out by hand from the pseudocode and the rules of DDI0553 rB.z, cited at its test, never taken from a
-//! run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a return 10, BX 3, others 1.
+//! address with the prefix in Thread mode; a core asleep, which wakes, and a halted one; and the vectors of a derived
+//! exception's entry. Each scenario runs twice from its seam's cycle, whole and cut at every cycle, and ends alike.
+//! Every expected value is worked out by hand from the pseudocode and the rules of DDI0553 rB.z, cited at its test,
+//! never taken from a run of the code. The cycles are the test's cost classes: SVC and BKPT 3, an entry 12, a return
+//! 10, BX 3, others 1.
 
 use super::{
     BKPT, BX_LR, BX_R0, CODE, FLASH, FORCED, HANDLER, HARD_FAULT, IACCVIOL, INVSTATE, MSP, Machine,
@@ -482,18 +483,20 @@ fn an_exception_pended_at_a_prefix_address_in_thread_mode_is_taken_before_its_fe
 
 // ---- a sleeping and a halted core ----
 
-/// A core asleep after WFI with an exception due stays asleep and spends its cycles: the exception stays pending and
-/// none is being taken. The simulator's state until waking is built
-/// (specs/planned/interrupts/asynchronous-exceptions.md, "Risks"); [§B2.1.2 p.64] lets the exception wake it.
+/// A core asleep after WFI with an exception due wakes and takes it [§B2.1.2 p.64], the instruction after the WFI its
+/// return address.
 #[test]
-fn a_sleeping_core_leaves_an_exception_due_pending() {
+fn a_sleeping_core_wakes_and_takes_an_exception_due() {
     let build = || machine(&[WFI, BKPT], &[]);
-    let (m, end) = ended(build, 1, |m| pend(m.state_mut(), PEND_SV, 0x40));
-    assert_eq!((end, m.cycles), (CoreState::Running, END));
-    let s = m.state();
-    assert_eq!(s.execution_state, u32::from(ExecutionState::Sleeping));
-    assert_eq!((s.pc, s.exception), (CODE + 2, 0));
-    assert_eq!(m.taken(), (0, 0, 1 << PEND_SV, 0, 0));
+    let (m, pc) = halted(build, 1, |m| {
+        let s = m.state_mut();
+        assert_eq!(s.execution_state, u32::from(ExecutionState::Sleeping));
+        pend(s, PEND_SV, 0x40);
+    });
+    assert_eq!(pc, handler(PEND_SV));
+    assert_eq!(m.taken(), (PEND_SV, 1 << PEND_SV, 0, 0, 0));
+    assert_eq!(m.frame(MSP - 0x20)[6..], [CODE + 2, T]);
+    assert_eq!(m.cycles, 1 + 12 + 3);
 }
 
 /// A core halted in Debug state runs nothing and takes no exception [§B13.5 p.337, RRMKS]: with `PendSV` pended it

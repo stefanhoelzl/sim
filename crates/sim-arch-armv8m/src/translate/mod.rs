@@ -134,6 +134,7 @@ use arrayvec::ArrayVec;
 use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::{Transfer, Width};
+use sim::time::CycleCount;
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Moved, Translate};
 
@@ -142,6 +143,7 @@ use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX};
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
 use crate::scs;
+use crate::state::SYS_TICK;
 use crate::{
     Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable,
 };
@@ -760,8 +762,8 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // had open; the access stored every flag and ITSTATE in the state before it, which the copy reads there (`Flags::ALL`
 // live); the entry's eax is the access's value, as the access's own return leaves it; and every exit of the copy is
 // `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`). `read_own` and `write_own` read
-// and write only IPSR, CONTROL, the masks, and the exception state, none of which the map holds, so the code keeps them
-// in the state across an access; the word `exception` is 0 there but in the exception block.
+// and write only IPSR, CONTROL, the masks, the exception state, and `SysTick`, none of which the map holds, so the code
+// keeps them in the state across an access; the word `exception` is 0 there but in the exception block.
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -772,8 +774,9 @@ unsafe impl Translate for Armv8m {
     }
 
     /// What the execution state says the PE does: running, also with an exception to take, which the exception block
-    /// takes; sleeping; or halted or locked up. For a running PE, the exception that is due at the state's pc goes into
-    /// the state first (the crate's `exceptions` module); a sleeping or stopped one takes none.
+    /// takes; sleeping; or halted or locked up. A sleeping PE whose wake-up holds runs from there on. For a running PE,
+    /// the exception that is due at the state's pc goes into the state first (the crate's `exceptions` module); a
+    /// sleeping or stopped one takes none.
     fn execution(&mut self) -> Execution<Stop> {
         #[expect(
             clippy::expect_used,
@@ -783,14 +786,16 @@ unsafe impl Translate for Armv8m {
         let execution =
             ExecutionState::try_from(self.state.execution_state).expect("an ExecutionState");
         match execution {
-            ExecutionState::Running => {
-                crate::exceptions::due(&mut self.state);
-                Execution::Running
+            ExecutionState::Running => {}
+            ExecutionState::Sleeping if crate::exceptions::wakes(&self.state) => {
+                self.state.execution_state = ExecutionState::Running.into();
             }
-            ExecutionState::Sleeping => Execution::Sleeping,
-            ExecutionState::Halted => Execution::Stopped(Stop::Halted),
-            ExecutionState::Lockup => Execution::Stopped(Stop::Lockup),
+            ExecutionState::Sleeping => return Execution::Sleeping,
+            ExecutionState::Halted => return Execution::Stopped(Stop::Halted),
+            ExecutionState::Lockup => return Execution::Stopped(Stop::Lockup),
         }
+        crate::exceptions::due(&mut self.state);
+        Execution::Running
     }
 
     /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc, its return address; BFAR the address
@@ -865,15 +870,35 @@ unsafe impl Translate for Armv8m {
     /// The System Control Space.
     const OWN: Range<u32> = scs::SCS;
 
-    /// A register of the System Control Space (the crate's `scs` module). It reads IPSR, CONTROL, and the exception
-    /// state, which the code keeps in the state across an access.
-    fn read_own(state: &Armv8mState, transfer: Transfer) -> Option<u32> {
-        scs::read(state, transfer)
+    /// A register of the System Control Space (the crate's `scs` module). It reads IPSR, CONTROL, the exception state,
+    /// and `SysTick`, which the code keeps in the state across an access, and writes COUNTFLAG alone.
+    fn read_own(state: &mut Armv8mState, transfer: Transfer, at: CycleCount) -> Option<u32> {
+        scs::read(state, transfer, at)
     }
 
-    /// As [`Self::read_own`]; it reads the masks too, and writes the exception state alone.
-    fn write_own(state: &mut Armv8mState, transfer: Transfer, value: u32) -> Option<bool> {
-        scs::write(state, transfer, value)
+    /// As [`Self::read_own`]; it reads the masks too, and writes the exception state and `SysTick` alone.
+    fn write_own(
+        state: &mut Armv8mState,
+        transfer: Transfer,
+        value: u32,
+        at: CycleCount,
+    ) -> Option<bool> {
+        scs::write(state, transfer, value, at)
+    }
+
+    /// `SysTick` counts the run's cycles; a wrap among them pends exception 15 where TICKINT is set [DDI0553 rB.z
+    /// §B11.1 p.291].
+    #[inline]
+    fn spent(&mut self, cycles: CycleCount) {
+        if self.state.systick.spent(cycles.get()) {
+            self.state.pending |= 1 << SYS_TICK;
+        }
+    }
+
+    /// `SysTick`'s wrap.
+    #[inline]
+    fn event(&self) -> Option<CycleCount> {
+        self.state.systick.event().map(CycleCount::new)
     }
 
     /// The line of interrupt `n`, exception 16 + n, moved: the NVIC's rule pends it (the crate's `interrupts` module).

@@ -136,9 +136,22 @@ pub(crate) fn highest_pending(state: &Armv8mState) -> Option<(i32, u32)> {
 /// `PendingExceptionDetails()` [DDI0553 rB.z §E2.1.324 p.2053-2054], which the pseudocode declares only: the pending
 /// exception of the highest priority, if its group priority is above the execution priority [§B3.13 p.93].
 pub(crate) fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
+    preempting(state, state.primask)
+}
+
+/// As [`pending_exception_details`], PRIMASK taken as `primask`.
+fn preempting(state: &Armv8mState, primask: u32) -> Option<u32> {
     highest_pending(state)
-        .filter(|&(priority, _)| group_priority(priority) < execution_priority(state))
+        .filter(|&(priority, _)| group_priority(priority) < execution_priority(state, primask))
         .map(|(_, n)| n)
+}
+
+/// Whether a sleeping PE wakes, where the engine asks: by WFI, once a pending exception would preempt with PRIMASK 0
+/// [DDI0553 rB.z §B2.1 p.64, RHRMJ]; by WFE, once one is due under every mask as it is [§B2.1 p.63, RNNDK]. The event
+/// register isn't asked: only the entry that follows sets a sleeping PE's [§B2.1 p.63, RBPBR].
+pub(crate) fn wakes(state: &Armv8mState) -> bool {
+    let primask = if state.wfe == 0 { 0 } else { state.primask };
+    state.pending != 0 && preempting(state, primask).is_some()
 }
 
 /// The exception due, if any, into the state's `exception` with `taking`; whether one is.
@@ -203,7 +216,8 @@ fn exception_details(state: &Armv8mState, exception: u32) -> bool {
         DEBUG_MONITOR => false,
         _ => true,
     };
-    exception_priority(state, exception, true) >= execution_priority(state) || !can_pend
+    let execution = execution_priority(state, state.primask);
+    exception_priority(state, exception, true) >= execution || !can_pend
 }
 
 /// `ExceptionPriority(n, FALSE, group_pri)` [DDI0553 rB.z §E2.1.120 p.1971-1972] of an exception this core takes or holds
@@ -245,14 +259,14 @@ fn raw_execution_priority(state: &Armv8mState) -> i32 {
 }
 
 /// `ExecutionPriority()` without the Security Extension [DDI0553 rB.z §E2.1.128 p.1978-1979]: the raw priority, boosted
-/// by BASEPRI without its subpriority bit, by PRIMASK to 0, and by FAULTMASK to -1.
-fn execution_priority(state: &Armv8mState) -> i32 {
+/// by BASEPRI without its subpriority bit, by PRIMASK, `primask`, to 0, and by FAULTMASK to -1.
+fn execution_priority(state: &Armv8mState, primask: u32) -> i32 {
     let mut boosted = HIGHEST_PRI;
     let basepri = i32::from(state.basepri.to_le_bytes()[0]);
     if basepri != 0 {
         boosted = group_priority(basepri);
     }
-    if state.primask & 1 == 1 {
+    if primask & 1 == 1 {
         boosted = 0;
     }
     if state.faultmask & 1 == 1 {

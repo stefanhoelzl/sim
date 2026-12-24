@@ -23,7 +23,8 @@
 //! counts its own cycles from 0, and gives its [`sim::Progress`]: the cycles it spent and the core's state after it
 //! (specs/planned/exceptions/run-interface.md). At its start and after each exit that may have changed the core's
 //! state, a fault or a changed state, the engine asks the architecture ([`sim::Translate::execution`]):
-//! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run.
+//! a running core goes on, a sleeping one spends the rest of the budget, a stopped one ends the run. The budget ends at
+//! the architecture's own next event at the latest ([`Translate::event`]).
 //!
 //! The [`Core`] is the bus's one master (specs/planned/memory-access/bus.md): it keeps the code tracking, per target of
 //! its chip the range of the bytes a translator fetched through it, and the key of its code. The bus answers each write
@@ -436,8 +437,9 @@ impl<I: Translate, C: Chip> Translator<I, C> {
             })
     }
 
-    /// Runs `core` from its pc with `budget`: until its cycles are spent, at the first instruction boundary at or after
-    /// them, the core then running, also where it sleeps, which spends them; until an access ends the run early, at the
+    /// Runs `core` from its pc with `budget`: until its cycles are spent, or those to the architecture's own next event
+    /// ([`Translate::event`]) where they are fewer, at the first instruction boundary at or after them, the core then
+    /// running, also where it sleeps, which spends them; until an access ends the run early, at the
     /// boundary after its instruction, the exception's entry where the instruction faulted, the core running
     /// ([`Bus::ENDS_RUNS`](sim::memory::Bus::ENDS_RUNS)); or until the core stops, as its architecture answers
     /// ([`Translate::execution`]), at its start too. Each access gets the instant of its instruction's first cycle, the
@@ -937,8 +939,15 @@ impl<I: Translate> Engine<I> {
     }
 
     /// How the run goes on by what the architecture answers that the core does: on, for a running core; at the budget's
-    /// end, spent, for a sleeping one; ended at its pc for a stopped one.
+    /// end, spent, for a sleeping one, which wakes in a later run; ended at its pc for a stopped one.
+    ///
+    /// First it bounds the run's budget by the architecture's own next event ([`Translate::event`]), at the run's start
+    /// and after each exit that may follow a store of one of the core's own registers, which can move the event
+    /// (`wrap-bounds-runs`): the code's budget follows at its next entry.
     fn settled(&mut self, arch: &mut I) -> Option<End<I>> {
+        // invariant-not-enforced: wrap-bounds-runs (specs/planned/interrupts/systick.md): no instruction of the run
+        // starts at or after the event.
+        self.spend.bound(arch.event());
         match arch.execution() {
             Execution::Running => None,
             Execution::Sleeping => {
@@ -1154,9 +1163,11 @@ impl Limits {
 /// The core's state at the end of a run of the architecture `I`.
 type End<I> = CoreState<<I as Translate>::Stop>;
 
-/// The cycles of a run, both counted from its start: its budget, and what it spent so far.
+/// The cycles of a run, each counted from its start: the caller's budget, the run's, bounded by the architecture's own
+/// next event, and what it spent so far.
 #[derive(Clone, Copy, Debug, Default)]
 struct Spend {
+    given: u64,
     budget: u64,
     spent: u64,
 }
@@ -1165,9 +1176,16 @@ impl Spend {
     /// A run's spend before its first instruction: nothing of `budget` spent.
     const fn new(budget: CycleCount) -> Self {
         Self {
+            given: budget.get(),
             budget: budget.get(),
             spent: 0,
         }
+    }
+
+    /// Bounds the budget by the run's cycle `event`, in place of the last bound: the caller's budget where there is
+    /// none.
+    fn bound(&mut self, event: Option<CycleCount>) {
+        self.budget = event.map_or(self.given, |event| self.given.min(event.get()));
     }
 
     /// The cycles spent so far.
@@ -1208,10 +1226,9 @@ impl<I: Translate> Engine<I> {
         context.clock = budget.clock;
         let end = self.run_with(core, &mut out, entry);
         self.out = Some(out);
-        Progress {
-            cycles: CycleCount::new(self.spend.spent()),
-            core: end,
-        }
+        let cycles = CycleCount::new(self.spend.spent());
+        core.arch.spent(cycles);
+        Progress { cycles, core: end }
     }
 }
 

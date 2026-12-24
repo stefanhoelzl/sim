@@ -99,16 +99,15 @@ IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
 # MEMBENCH_SCALE in the competitor build)}: PendSV's, then SysTick's, two lists since each enters the benchmarks whole,
 # with the feature that makes sim run it. The calls size a window in the gate's build to about 4 M instructions on QEMU
 # -icount, or 4 M of sim's cycles by the count of its ticks (25 at 1 kHz, 2 500 at 100 kHz); the scales size it to 0.5 s
-# or more on QEMU and to a few seconds on Renode (irqbench-interrupts-report.md). PendSV's are in common.BENCHMARKS,
-# after irqbench's; SysTick's aren't, since sim has no timer; common.verdict checks their lines, of
-# bench/firmware/irqbench/expected.txt.
+# or more on QEMU and to a few seconds on Renode (irqbench-interrupts-report.md). Both are in common.BENCHMARKS, after
+# irqbench's, PendSV's first; common.verdict checks their lines, of bench/firmware/irqbench/expected.txt.
 IRQBENCH_PENDSV = {"irqbench-pendsv-switch": ("irqbench_pendsv_switch", 3400, 4)}
 IRQBENCH_SYSTICK = {"irqbench-systick-poll": ("irqbench_systick_poll", 5, 300),
                     "irqbench-systick-wfi": ("irqbench_systick_wfi", 25, 60),
                     "irqbench-systick-preempt": ("irqbench_systick_preempt", 25, 80)}
 # What a SysTick kernel's reload derives from (irqbench_reload; the note, "The time base"). Per kernel, a tick's length:
 # sim's cycles, 1 kHz or 100 kHz at 160 MHz, and a competitor's instructions. Those of the poll and the preempt kernel
-# are what sim executes in a tick, estimated from its cost table (irqbench-interrupts-report.md, "The reloads"); the wfi
+# are what sim executes between two ticks, counted (specs/planned/interrupts/systick-report.md, "The reloads"); the wfi
 # kernel sleeps through its ticks, so its 1 600 are guest time that fixes no work.
 IRQBENCH_TICKS = {"irqbench-systick-poll": (160_000, 91_415), "irqbench-systick-wfi": (1600, 1600),
                   "irqbench-systick-preempt": (1600, 1143)}
