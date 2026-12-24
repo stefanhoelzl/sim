@@ -1,16 +1,19 @@
 //! The commands of `./x vectors programs` that run natively: `inputs`, `expect`, and `list`.
 //!
-//! `inputs` checks the programs' files against the plan and the rules, and `expect` writes the expected outcomes from the
-//! board's results, each against its claim. `record` and `gen` run the programs on the board (`vectors-oracle programs`,
-//! hardware/fw).
+//! `inputs` writes the programs that the plan generates, then checks every file against the plan and the rules, and
+//! `expect` writes the expected outcomes from the board's results, each against its claim. `record` and `gen` run the
+//! programs on the board (`vectors-oracle programs`, hardware/fw).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use super::plan::{Program, groups, of};
+use super::case::{Case, of};
+use super::plan::groups;
 use super::rules::check;
 use crate::cli::{read_file, say, write_file};
-use crate::format::programs::{Expected, ExpectedFile, ResultFile, Run, hash, needs_text};
+use crate::format::programs::{
+    Expected, ExpectedFile, ResultFile, Run, hash, needs_text, with_accesses,
+};
 
 /// The usage.
 pub(crate) const USAGE: &str = "usage: sim-vectors programs inputs|expect [--group <name|a,b|all>] [--root DIR]
@@ -46,9 +49,8 @@ fn named(spec: &str) -> Result<Vec<&'static str>, String> {
 
 /// Runs the command `args` after the word `programs`; the exit code.
 ///
-/// # Errors
-/// The usage for another command, a program that isn't the plan's or breaks a rule, a result that is missing or doesn't
-/// hold its claim, and the files' errors.
+/// # Errors The usage for another command, a program that isn't the plan's or breaks a rule, a result that is missing
+/// or doesn't hold its claim, and the files' errors.
 pub(crate) fn dispatch(args: &[String], out: &mut dyn Write) -> Result<i32, String> {
     let (cmd, rest) = args.split_first().ok_or(USAGE)?;
     let (groups, root) = options(rest)?;
@@ -56,6 +58,7 @@ pub(crate) fn dispatch(args: &[String], out: &mut dyn Write) -> Result<i32, Stri
         "list" => groups.iter().try_for_each(|g| list(g, out))?,
         "inputs" => {
             for group in groups {
+                write(&root, group)?;
                 let n = inputs(&root, group)?;
                 say(out, &format!("inputs {group}: {n} programs"))?;
             }
@@ -82,8 +85,8 @@ fn file(root: &Path, dir: &str, group: &str) -> PathBuf {
 
 /// Lists the programs of `group`.
 fn list(group: &str, out: &mut dyn Write) -> Result<(), String> {
-    of(group).try_for_each(|p| {
-        let needs = needs_text(&p.needs.iter().copied().collect());
+    of(group).iter().try_for_each(|p| {
+        let needs = needs_text(&p.needs());
         let shows = p.shows.join(", ");
         say(
             out,
@@ -92,23 +95,40 @@ fn list(group: &str, out: &mut dyn Write) -> Result<(), String> {
     })
 }
 
-/// Fails unless the files of `group` under `root` are the plan's programs, each with its rules kept and the blocks that
-/// the plan says it needs; how many they are.
+/// Writes the files of `group` that the plan generates.
+fn write(root: &Path, group: &str) -> Result<(), String> {
+    of(group).iter().try_for_each(|p| match p.text() {
+        Some(text) => write_file(&input(root, group, &p.name), Ok(text.into())),
+        None => Ok(()),
+    })
+}
+
+/// The file of the program `name` of `group`.
+fn input(root: &Path, group: &str, name: &str) -> PathBuf {
+    root.join(format!("inputs/{group}/{name}.s"))
+}
+
+/// Fails unless the files of `group` under `root` are the plan's programs, each with its rules kept, the text of one
+/// that the plan generates, and the blocks that the plan says it needs; how many they are.
 pub(super) fn inputs(root: &Path, group: &str) -> Result<usize, String> {
     let dir = root.join("inputs").join(group);
+    let programs = of(group);
     let mut names = entries(&dir)?;
-    names.retain(|n| of(group).all(|p| format!("{}.s", p.name) != *n));
+    names.retain(|n| programs.iter().all(|p| format!("{}.s", p.name) != *n));
     if let Some(name) = names.first() {
         return Err(format!("{group}/{name}: no program of the plan"));
     }
-    for p in of(group) {
+    for p in &programs {
         let id = format!("{group}/{}", p.name);
-        let text = read_file(&dir.join(format!("{}.s", p.name)))?;
+        let text = read_file(&input(root, group, &p.name))?;
+        if p.text().is_some_and(|plan| plan != text) {
+            return Err(format!("{id}: not the plan's text"));
+        }
         let facts = check(&text).map_err(|e| format!("{id}: {e}"))?;
-        if facts.leaves_stack && !p.leaves_stack {
+        if facts.leaves_stack && !p.leaves_stack() {
             return Err(format!("{id}: a stack out of its window, not by the plan"));
         }
-        let needs = p.needs.iter().copied().collect();
+        let needs = p.needs();
         if facts.needs != needs {
             return Err(format!(
                 "{id}: the plan has the needs {}, its text {}",
@@ -117,7 +137,7 @@ pub(super) fn inputs(root: &Path, group: &str) -> Result<usize, String> {
             ));
         }
     }
-    Ok(of(group).count())
+    Ok(programs.len())
 }
 
 /// The names of the files and directories of `dir`, sorted.
@@ -131,8 +151,8 @@ pub(super) fn entries(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// The expected outcomes of `group` from its results under `root`: each program's result, current by its hash, with the
-/// blocks it needs, its claim checked.
+/// The expected outcomes of `group` from its results under `root`: each program's result, current by its hash, with
+/// the blocks it needs, its claim checked.
 pub(super) fn expect(root: &Path, group: &str) -> Result<ExpectedFile, String> {
     let path = file(root, "results", group);
     let results = ResultFile::parse(&read_file(&path)?);
@@ -141,28 +161,24 @@ pub(super) fn expect(root: &Path, group: &str) -> Result<ExpectedFile, String> {
         read_file(&root.join("common.inc"))?,
         read_file(&root.join("link.ld"))?,
     ];
-    let line = |p: &Program| {
-        let source = root.join(format!("inputs/{group}/{}.s", p.name));
+    let line = |p: &Case| {
         let [common, link] = &shared;
-        let hash = hash(
-            read_file(&source)?.as_bytes(),
-            common.as_bytes(),
-            link.as_bytes(),
-        );
+        let source = read_file(&input(root, group, &p.name))?.into_bytes();
+        let accesses = || read_file(&root.join("accesses.inc")).map(String::into_bytes);
+        let source = with_accesses(source, accesses)?;
+        let hash = hash(&source, common.as_bytes(), link.as_bytes());
         let current = |r: &&Run| r.name == p.name && r.hash == hash;
         let run = results.results.iter().map(|r| &r.run).find(current);
         let run = run.ok_or_else(|| format!("{group}/{}: no current result", p.name))?;
-        if let Some(claim) = p.claim {
-            let held = claim.check(&run.outcome);
-            held.map_err(|e| format!("{group}/{}: not its claim: {e}", p.name))?;
-        }
+        let held = p.claim.check(&run.outcome);
+        held.map_err(|e| format!("{group}/{}: not its claim: {e}", p.name))?;
         Ok(Expected {
-            needs: p.needs.iter().copied().collect(),
+            needs: p.needs(),
             run: run.clone(),
         })
     };
     Ok(ExpectedFile {
         group: group.into(),
-        lines: of(group).map(line).collect::<Result<_, String>>()?,
+        lines: of(group).iter().map(line).collect::<Result<_, String>>()?,
     })
 }

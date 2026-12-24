@@ -182,20 +182,55 @@ fn the_macros_hold_the_barriers() {
     assert!(common.lines().all(|l| !l.contains(", =")), "a literal");
 }
 
-/// Each expected line is what `expect` gives from the results: the program's hash is its input's, its outcome holds its
-/// claim, and it has the plan's needs; and no file of the results or the expected outcomes is another's.
+/// No file of the results or the expected outcomes is another's than a group's.
 #[test]
-fn the_expected_outcomes_are_current_and_hold_their_claims() {
+fn the_results_and_the_expected_outcomes_are_the_groups() {
     let mut files: Vec<String> = groups().iter().map(|g| format!("{g}.txt")).collect();
     files.sort();
     for dir in ["results", "expected"] {
         assert_eq!(entries(&committed().join(dir)), Ok(files.clone()), "{dir}");
     }
-    for group in groups() {
-        let expected = expect(&committed(), group).expect(group);
-        let committed = text(&format!("expected/{group}.txt"));
-        assert_eq!(ExpectedFile::parse(&committed), Ok(expected), "{group}");
-    }
+}
+
+/// Each expected line of `group` is what `expect` gives from the results: the program's hash is its input's, its outcome
+/// holds its claim, and it has the plan's needs.
+fn check_expected(group: &str) {
+    let expected = expect(&committed(), group).expect(group);
+    let committed = text(&format!("expected/{group}.txt"));
+    assert_eq!(ExpectedFile::parse(&committed), Ok(expected), "{group}");
+}
+
+/// A test per group: `the_expected_outcomes_are_current_and_hold_their_claims::due`.
+mod the_expected_outcomes_are_current_and_hold_their_claims {
+    use super::check_expected;
+
+    sim_test_support::test_each!(check_expected; [
+        pend = "pend",
+        preempt = "preempt",
+        order = "order",
+        enable = "enable",
+        line = "line",
+        wfi = "wfi",
+        wfe = "wfe",
+        event = "event",
+        wraps = "wraps",
+        reload0 = "reload0",
+        cvr_write = "cvr-write",
+        faultmask = "faultmask",
+        frame = "frame",
+        unframe = "unframe",
+        sweep_scb = "sweep-scb",
+        sweep_nvic = "sweep-nvic",
+        sweep_systick = "sweep-systick",
+        unprivileged = "unprivileged",
+        due = "due",
+        wake = "wake",
+        interrupts = "interrupts",
+        levels = "levels",
+        deep = "deep",
+        ticks = "ticks",
+        active = "active",
+    ]);
 }
 
 /// A new, empty root under target/ for the calling test, with the shared files and the group `wfi`.
@@ -367,7 +402,13 @@ fn inputs_fails_for_a_program_that_isnt_the_plans() {
 #[test]
 fn list_names_the_programs() {
     let all = run("list").expect("the list");
-    assert_eq!(all.lines().count(), PROGRAMS.len());
+    assert_eq!(
+        all.lines().count(),
+        groups()
+            .into_iter()
+            .map(|g| super::case::of(g).len())
+            .sum::<usize>()
+    );
     assert_eq!(run("list --group all"), Ok(all));
     let some = run("list --group order,enable").expect("the list");
     let first = "order/priority-number: needs scb,nvic, shows RCQRV, RFKXX";

@@ -103,14 +103,17 @@ impl Bank {
 
     /// Its registers: each name and address.
     pub fn registers(self) -> impl Iterator<Item = (String, u32)> {
-        (0..self.count).map(move |n| {
-            let number = if self.count == 1 {
-                String::new()
-            } else {
-                n.to_string()
-            };
-            (format!("{}{number}", self.name), self.addr + 4 * n)
-        })
+        (0..self.count).map(move |n| (self.register(n), self.addr + 4 * n))
+    }
+
+    /// The name of its register `n`.
+    #[must_use]
+    pub fn register(self, n: u32) -> String {
+        if self.count == 1 {
+            self.name.to_owned()
+        } else {
+            format!("{}{n}", self.name)
+        }
     }
 }
 
@@ -155,6 +158,12 @@ pub const SYSTEM: [Bank; 15] = [
 fn system_words() -> impl Iterator<Item = (String, u32, u32)> {
     let banks = SYSTEM.into_iter();
     banks.flat_map(|b| b.registers().map(move |(name, addr)| (name, addr, b.start)))
+}
+
+/// The address of each register of [`SYSTEM`], and its value at a program's start.
+fn system_starts() -> impl Iterator<Item = (u32, u32)> {
+    let banks = SYSTEM.into_iter();
+    banks.flat_map(|b| (0..b.count).map(move |n| (b.addr + 4 * n, b.start)))
 }
 
 /// The registers every program starts with, but the main stack pointer and the pc, which its image's table gives
@@ -210,6 +219,26 @@ pub fn start(image: &[u8]) -> Result<State, String> {
     state.regs[13] = state.msp;
     state.regs[15] = u32::from_le_bytes([e0, e1, e2, e3]) & !1;
     Ok(state)
+}
+
+/// The text of a program for its [`hash`], with that of `accesses.inc` behind it where it includes that file.
+///
+/// `accesses` reads the file. So a change of it records the programs again that use it, and no other.
+///
+/// # Errors
+/// Those of `accesses`.
+pub fn with_accesses<E>(
+    program: Vec<u8>,
+    accesses: impl FnOnce() -> Result<Vec<u8>, E>,
+) -> Result<Vec<u8>, E> {
+    // Its name in quotes, whatever stands between it and the directive.
+    let include = b"\"accesses.inc\"";
+    if program.windows(include.len()).any(|w| w == include) {
+        // No source file holds a 0, as for the hash.
+        accesses().map(|a| [program, a].join(&0))
+    } else {
+        Ok(program)
+    }
 }
 
 /// The hash of an input: of the program's file and of the two shared files, so that a change of any records it again.
@@ -286,8 +315,8 @@ impl Outcome {
         Self {
             end,
             state: Final { writes, ..*state },
-            system: system_words()
-                .map(|(_, a, _)| (a, system(a) & keep(a)))
+            system: system_starts()
+                .map(|(a, _)| (a, system(a) & keep(a)))
                 .collect(),
         }
     }
@@ -325,12 +354,13 @@ impl Outcome {
     #[must_use]
     pub fn to_fields(&self, start: &State) -> String {
         let regs = changes(&self.state, start, start.regs[15]).join(" ");
-        let changed = system_words()
-            .map(|(name, addr, was)| (name, was, self.system[&addr]))
-            .filter(|(_, was, now)| was != now);
-        let system: Vec<String> = changed
-            .map(|(name, _, now)| format!("{name}={now:x}"))
-            .collect();
+        let banks = SYSTEM.into_iter();
+        let changed = banks.flat_map(|b| {
+            let words = (0..b.count).map(move |n| (n, self.system[&(b.addr + 4 * n)]));
+            let changed = words.filter(move |(_, now)| *now != b.start);
+            changed.map(move |(n, now)| format!("{}={now:x}", b.register(n)))
+        });
+        let system: Vec<String> = changed.collect();
         format!("{}|{regs}|{}", self.end, system.join(" "))
     }
 
@@ -344,7 +374,7 @@ impl Outcome {
         };
         let state = parse_changes(regs, start, start.regs[15])?;
         let data = filled(&state, DATA_WINDOW).ok_or("a write outside the data window")?;
-        let mut words: BTreeMap<u32, u32> = system_words().map(|(_, a, was)| (a, was)).collect();
+        let mut words: BTreeMap<u32, u32> = system_starts().collect();
         for change in system.split(' ').filter(|c| !c.is_empty()) {
             let (name, value) = change.split_once('=').unwrap_or((change, ""));
             let (_, addr, _) = system_words()
@@ -369,7 +399,12 @@ const STACK_WINDOW: (u32, u32) = (layout::STACK, layout::STACK_SIZE);
 /// The runs of `bytes`, a window's from `addr`, that aren't 0, as every program finds them.
 fn changed(addr: u32, bytes: &[u8]) -> Vec<Block> {
     let window = |data| Block { addr, data };
-    changed_runs(&[window(vec![0; bytes.len()])], &[window(bytes.to_vec())])
+    // A window starts as zeros, and most programs write its first bytes alone.
+    let written = |chunk: &[u8]| *chunk != [0; 64][..chunk.len()];
+    let used = bytes.chunks(64).rposition(written).map_or(0, |n| n + 1);
+    let now = bytes.chunks(64).take(used).flatten().copied().collect();
+    let was = vec![0; bytes.len().min(64 * used)];
+    changed_runs(&[window(was)], &[window(now)])
 }
 
 /// The bytes of the window `addr`, `size` that the writes of `state` leave, else 0; none for a write outside it.
@@ -631,5 +666,7 @@ impl ExpectedFile {
     }
 }
 
+#[cfg(test)]
+mod accesses_tests;
 #[cfg(test)]
 mod tests;

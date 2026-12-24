@@ -118,6 +118,11 @@ arrayvec = { version = "0.7", default-features = false }
 [profile.dev.package.sim-vectors]
 opt-level = 2
 
+# The files' format too (the human, 2026-12-24): the tests of the 721 programs' expected outcomes read each of them and
+# its result, 0.05 s for the largest group, 0.71 s unoptimized.
+[profile.dev.package.sim-vectors-format]
+opt-level = 2
+
 # The translator and the engine, lightly optimized in the test and coverage builds too: a cut test at block cap 1
 # translates a block per instruction, about 2 000 blocks, 0.29 s of a unit test's 300 ms of CPU unoptimized and
 # 0.09 s at opt-level 1 (sim-engine's `fixed::c1c00_at_block_cap_1`).

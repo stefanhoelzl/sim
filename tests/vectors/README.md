@@ -251,13 +251,15 @@ above, in `programs/`:
 |---|---|
 | `inputs/<group>/<name>.s` | a program, in the macros of `common.inc` |
 | `common.inc` | the vector table, the handler of an unexpected exception, the built registers' names, and the macros |
+| `accesses.inc` | the generated programs' macros of an access by width and place, its fault, and a wrap of SysTick; it includes `common.inc` |
+| `rules.txt` | a line for each labelled statement of the manual's sections that the cases cover, with the programs or the test that shows it |
 | `link.ld` | the code window, and the handlers' names, each with the handler of an unexpected exception as its default |
 | `selftest/<name>.s` | the self-test's programs, whose outcomes are constants of `vectors-oracle` |
 | `results/<group>.txt` | the board's results, each with its input's hash and the image that the board ran |
 | `expected/<group>.txt` | the outcomes that a replay checks |
 
 ```text
-./x vectors programs inputs [--group <name|a,b|all>]   checks the files against the plan and the rules
+./x vectors programs inputs [--group <name|a,b|all>]   writes the generated programs, and checks every file
 ./x vectors programs record [--group G] [--all] [--verify]     assembles, then runs on the board under ./x hw
 ./x vectors programs expect [--group <name|a,b|all>]   the expected outcomes, each checked against its claim
 ./x vectors programs gen [--group G]                   inputs, the self-test, record, expect
@@ -268,7 +270,8 @@ above, in `programs/`:
   rejects another. `results/<group>.txt`: header `R|<group>|stm32u575|<DBGMCU_IDCODE>`; a line
   `<name>|<hash>|<image>|<outcome>|<left out>`. `expected/<group>.txt`: header `E|<group>|stm32u575`; a line
   `<name>|<needs>|<hash>|<image>|<outcome>`. The hash is FNV-1a of 64 bits of the program's file, `common.inc`, and
-  `link.ld`, with a 0 byte between them, so a change of a shared file records every program again. The image is the
+  `link.ld`, with a 0 byte between them, so a change of a shared file records every program again; the text of a
+  program that includes `accesses.inc` has that file's behind it, which records those programs alone. The image is the
   bytes from the code window's start, in hex: a replay needs no assembler. The needs are the blocks a replay must have:
   `scb` (ICSR and SHPR1 to SHPR3), `nvic`, `systick`, `line`, and `sleep` (WFI and WFE).
 - **The outcome:** three fields. The end: `bkpt <n>`, `lockup`, or `sleep`; BKPT `ee` is the handler of an unexpected
@@ -285,12 +288,26 @@ above, in `programs/`:
   registers 0. The line of interrupt 49 is low: it is bit 0 of 0x4000_100C, TIM6's `DIER`, whose update flag the
   oracle sets.
 - **The rules** of a program's text are a list of the lines it may hold (`crates/sim-vectors/src/programs/rules.rs`):
-  the macros, which hold the barriers, and a few instructions, none of which reaches memory. A program names the built
+  the macros, which hold the barriers, and a few instructions, none of which reaches memory. No number is an address of
+  the private peripheral bus, but where a macro of `accesses.inc` stores it as a value. A program names the built
   registers alone, never R10, R11, or a stack pointer; it clears the event register before a WFE, and stops the timer
   before its end. By reading alone: no program logs a value that cycles decide.
-- **The plan** (`crates/sim-vectors/src/programs/plan.rs`) names every program with its needs, its claim, the end and
-  each word of the log by the manual, and the manual's statements that it shows. `expect` fails where the board's
-  outcome doesn't hold the claim.
+- **The plan** (`crates/sim-vectors/src/programs/plan.rs`) names every program by hand with its needs, its claim, the
+  end and each word of the log by the manual, and the manual's statements that it shows. `expect` fails where the
+  board's outcome doesn't hold the claim. A claim leaves a word open where the manual does; `frame/svc` and
+  `unframe/svc` have no claim, and the two programs of `unprivileged` claim their end alone.
+- **The generated programs** come from the plan with their claims. `sweep-scb`, `sweep-nvic`, and `sweep-systick` are
+  every access of the registers' table (`registers.rs`, `sweep.rs`): each field, each width at each place, in
+  privileged Thread mode, in SVCall's handler, and unprivileged. `due` has the combinations of a pending exception
+  with a second one, one mask or two, and a mode, and `wake` those of WFI and WFE with the masks and a mode
+  (`family.rs`). `interrupts` takes each of the 126 interrupts (`interrupts.rs`); `levels` has every pair of the 16
+  priority levels, of two pending exceptions and of one with BASEPRI, 16 pairs a program, and `deep` three exceptions
+  nested and tail-chained in every order (`levels.rs`); `ticks` has SysTick at nine reloads (`ticks.rs`); and `active`
+  what changes while an exception is active: its enable, its pending bit, its priority, and the masks (`active.rs`). A
+  program with faults claims CFSR's value and each fault's place in its log.
+- **The statements** (`rules.txt`): the tests hold that each line has what its disposition needs, that its programs
+  exist and name it, and that its tests exist. `tools/vectors/rules.py` compares the labels with the manual's text,
+  which isn't in the repository; its docstring has the two commands.
 
 The programs ran on another NUCLEO-U575ZI-Q than the ISA vectors, DBGMCU_IDCODE 0x3007_6482.
 

@@ -1,0 +1,62 @@
+@ NVIC_ICPR3: a load and a store of each width at each place, in privileged Thread mode.
+@ Written by ./x vectors programs inputs.
+    .include "accesses.inc"
+    PROGRAM
+    cpsid i
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldr.w, NVIC_ICPR3, 0
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE str.w, NVIC_ICPR3, 0, 0xB796A584
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrh.w, NVIC_ICPR3, 0
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strh.w, NVIC_ICPR3, 0, 0xA584
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrh.w, NVIC_ICPR3, 2
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strh.w, NVIC_ICPR3, 2, 0xB796
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrb.w, NVIC_ICPR3, 0
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strb.w, NVIC_ICPR3, 0, 0x84
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrb.w, NVIC_ICPR3, 1
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strb.w, NVIC_ICPR3, 1, 0xA5
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrb.w, NVIC_ICPR3, 2
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strb.w, NVIC_ICPR3, 2, 0x96
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    READ ldrb.w, NVIC_ICPR3, 3
+    LOGREG NVIC_ICPR3
+    WRITE str.w, NVIC_ICPR3, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISPR3, 0, 0xF3E2D1C
+    WRITE strb.w, NVIC_ICPR3, 3, 0xB7
+    LOGREG NVIC_ICPR3
+    END 0

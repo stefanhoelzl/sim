@@ -2,11 +2,12 @@
 //!
 //! No instruction of the list reaches memory, and no operand names R10, R11, a stack pointer, or the pc: a program
 //! reaches the log, the built registers by their names, the line of interrupt 49, and its counter by the macros of
-//! `common.inc` alone, which hold the barriers. Nothing but this list keeps a program from the System Control Space.
+//! `common.inc` and `accesses.inc` alone, which hold the barriers. Nothing but this list keeps a program from the
+//! System Control Space.
 
 use std::collections::BTreeSet;
 
-use super::registers::block;
+use super::registers::{block, numbered};
 use crate::format::layout;
 use crate::format::programs::Need;
 
@@ -38,19 +39,29 @@ enum Operand {
     Handler,
     /// A numbered label, before or behind.
     Label,
+    /// A word that an access stores, any number: no line can take it as an address.
+    Stored,
     /// One of these words.
     One(&'static [&'static str]),
 }
 
-use Operand::{Built, Handler, Immediate, Label, One, Register, RegisterOrLr, StackOffset, Value};
+use Operand::{
+    Built, Handler, Immediate, Label, One, Register, RegisterOrLr, StackOffset, Stored, Value,
+};
 
 /// The flags of CPSID, CPSIE, and `UNMASK`.
 const FLAGS: Operand = One(&["i", "f"]);
 
-/// What a line may be: the first word, then its operands. The directive and the macros of `common.inc`, then the
-/// instructions.
-const LINES: [(&str, &[Operand]); 38] = [
-    (".include", &[One(&["\"common.inc\""])]),
+/// The place of an access in its register.
+const OFFSET: Operand = One(&["0", "1", "2", "3"]);
+
+/// The first of two built registers, one behind the other.
+const PAIR: Operand = One(&["SHPR1", "SHPR2"]);
+
+/// What a line may be: the first word, then its operands. The directive and the macros of `common.inc`, those
+/// of `accesses.inc`, then the instructions.
+const LINES: [(&str, &[Operand]); 50] = [
+    (".include", &[One(&["\"common.inc\"", "\"accesses.inc\""])]),
     ("PROGRAM", &[]),
     ("HANDLER", &[Handler]),
     ("END", &[Value]),
@@ -70,6 +81,34 @@ const LINES: [(&str, &[Operand]); 38] = [
     ("COUNTED", &[Register]),
     ("CLEAR_EVENT", &[]),
     ("STOP_TIMER", &[]),
+    (
+        "READ",
+        &[One(&["ldr.w", "ldrh.w", "ldrb.w"]), Built, OFFSET],
+    ),
+    (
+        "WRITE",
+        &[One(&["str.w", "strh.w", "strb.w"]), Built, OFFSET, Stored],
+    ),
+    (
+        "READ_UNPRIVILEGED",
+        &[
+            One(&["ldrt", "ldrht", "ldrbt", "ldrsht", "ldrsbt"]),
+            Built,
+            OFFSET,
+        ],
+    ),
+    (
+        "WRITE_UNPRIVILEGED",
+        &[One(&["strt", "strht", "strbt"]), Built, OFFSET, Stored],
+    ),
+    ("LDM_TWO", &[PAIR]),
+    ("LDRD_TWO", &[PAIR]),
+    ("STM_TWO", &[PAIR, Stored, Stored]),
+    ("STRD_TWO", &[PAIR, Stored, Stored]),
+    ("STEP_OVER", &[]),
+    ("WRAP", &[]),
+    ("HOLD_COUNT", &[]),
+    ("NONZERO", &[Built]),
     ("movw", &[Register, Immediate]),
     ("mvn", &[Register, Register]),
     ("adds", &[Register, Register, Immediate]),
@@ -167,11 +206,31 @@ impl<'t> Statement<'t> {
         }
     }
 
-    /// Whether it stores to `name`, and what.
+    /// Whether it stores to `name`, and the word that it stores there: where an access of a part of the word stores
+    /// nothing, ones below its bytes and zeros above them.
     fn stores(self, name: &str) -> Option<u32> {
-        let mut operands = self.operands();
-        let named = self.word == "STORE" && operands.next() == Some(name);
-        operands.next().filter(|_| named).and_then(value)
+        if !self.rest.contains(name) {
+            return None;
+        }
+        let operands: Vec<&str> = self.operands().collect();
+        let (at, offset, stored) = match (self.word, &operands[..]) {
+            ("STORE", [at, stored]) => (*at, "0", value(stored)),
+            ("WRITE" | "WRITE_UNPRIVILEGED", [_, at, offset, stored]) => {
+                (*at, *offset, digits(stored))
+            }
+            _ => return None,
+        };
+        let shifted = |(offset, stored): (u32, u32)| {
+            let below = 8 * offset;
+            stored << below | ((1 << below) - 1)
+        };
+        let access = digits(offset).zip(stored);
+        access.filter(|_| at == name).map(shifted)
+    }
+
+    /// Whether it starts the timer.
+    fn starts_timer(self) -> bool {
+        matches!(self.word, "WRAP" | "HOLD_COUNT") || self.stores("SYST_CSR").is_some()
     }
 }
 
@@ -192,6 +251,7 @@ impl Operand {
             Built => block(text).is_some(),
             Handler => is_handler(text),
             Label => matches!(text.as_bytes(), [b'1'..=b'9', b'b' | b'f']),
+            Stored => digits(text).is_some(),
             One(words) => words.contains(&text),
         }
     }
@@ -199,17 +259,23 @@ impl Operand {
 
 /// Whether `name` is a handler's of `link.ld`.
 fn is_handler(name: &str) -> bool {
-    HANDLERS.contains(&name) || (0..INTERRUPTS).any(|n| name == format!("h_irq{n}"))
+    let interrupt = name.strip_prefix("h_irq");
+    HANDLERS.contains(&name) || interrupt.is_some_and(|n| numbered(n, INTERRUPTS))
 }
 
-/// The number `text`, decimal or hex after `0x`; none from `0xE000_0000` on, where an address of the private peripheral
-/// bus would stand.
+/// The number `text`, decimal or hex after `0x`; none from `0xE000_0000` on, where an address of the private
+/// peripheral bus would stand.
 fn number(text: &str) -> Option<u32> {
+    digits(text).filter(|n| *n < 0xE000_0000)
+}
+
+/// The number `text`, decimal or hex after `0x`.
+fn digits(text: &str) -> Option<u32> {
     let n = match text.strip_prefix("0x") {
         Some(hex) => u32::from_str_radix(hex, 16),
         None => text.parse(),
     };
-    n.ok().filter(|n| *n < 0xE000_0000)
+    n.ok()
 }
 
 /// The value `text`: numbers, each shifted left by another after `<<`, joined by `|`; none where a part or the whole
@@ -244,13 +310,14 @@ pub(crate) fn check(text: &str) -> Result<Facts, String> {
             "LINE" => &[Need::Line][..],
             "sev" | "wfe" | "wfi" | "CLEAR_EVENT" => &[Need::Sleep],
             "STOP_TIMER" => &[Need::Systick, Need::Scb],
+            "WRAP" | "HOLD_COUNT" => &[Need::Systick],
             _ => &[],
         });
     }
     Ok(facts)
 }
 
-/// Fails unless a program starts with the shared file, then its entry, each once, and one with a WFE then clears the
+/// Fails unless a program starts with a shared file, then its entry, each once, and one with a WFE then clears the
 /// event register, which no debugger's write reaches.
 fn starts(all: &[Statement<'_>]) -> Result<(), String> {
     let words: Vec<&str> = all.iter().map(|s| s.word).collect();
@@ -264,9 +331,9 @@ fn starts(all: &[Statement<'_>]) -> Result<(), String> {
     Ok(())
 }
 
-/// Fails unless a program has an end, and one that writes `SYST_CSR` stops the timer right before each.
+/// Fails unless a program has an end, and one that starts the timer stops it right before each.
 fn ends(all: &[Statement<'_>]) -> Result<(), String> {
-    let timer = all.iter().any(|s| s.stores("SYST_CSR").is_some());
+    let timer = all.iter().any(|s| s.starts_timer());
     let mut ends = all.windows(2).filter(|two| two[1].word == "END").peekable();
     if ends.peek().is_none() {
         return Err("no END".into());
