@@ -272,7 +272,7 @@ Changes of another author's tests, each drafted for the human's agreement (rule 
   lists what it does change: two constants of feature 3a's tests that mirror the state's markers, the lines of the
   test that names every field, three helpers that take the state by reference where they took it by value, and a
   new binary of compile tests in the core model's crate.
-- **Feature 5:** a field of `Progress` changes the literal of `crates/sim-engine/tests/unit/runs.rs:26`. The kind of
+- **Feature 5:** no literal of `Progress` changes: it gains no field ([systick.md](systick.md#decisions)). The kind of
   sleep is a word of its own, so the tests that compare `ExecutionState::Sleeping` stay
   (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`, `crates/sim-engine/tests/unit/runs.rs:83`).
 - **Features 4 and 5:** the replay of the board's cases, feature 3c's, runs the cases that wait for the blocks each
@@ -294,7 +294,8 @@ What a chip's author writes against changes, each item agreed word for word in i
   with a default; a chip wires a model's output to a line by the connection `Line<T>`, which carries the core's
   reaction, one connection for each interrupt's number (feature 4; agreed word for word,
   [nvic.md](nvic.md#public-api));
-- a run's `Progress` names the cycles to the core's own next event (feature 5).
+- none of feature 5: the cycles to the core's own next event are a crate interface, not a field of a run's
+  `Progress`, which the milestone had planned (the human, 2026-12-24).
 
 Crate interfaces: `Translate::execution` may take what is due, and a block's raise gains the exit of a changed state
 at an address in a register (feature 3a); `Translate` gains the core's own registers (feature 3b). `Core` gains the
