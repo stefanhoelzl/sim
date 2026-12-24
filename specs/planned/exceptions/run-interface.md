@@ -78,6 +78,8 @@ interface, which the backlog's `A-debug-interface` builds. Until then:
   examples (the runners) and tests, of `sim-isa-armv8m` itself for its integration tests, of `sim-model-cortex-m`, and
   of `sim-vectors` for its tests (rules/reads.rs). No crate's `[dependencies]` enables it, so a build of the libraries
   holds no seam; `A-debug-interface` deletes it.
+  The interrupts milestone adds `CortexM::state_mut` to it, with which the replay of the board's programs sets a
+  case's start state, as the debugger does on the board (the human, 2026-12-24).
 - **The benchmark runners** take the halted pc from `Stop.pc`, the debug return address a debugger learns at a halt, and
   the verdict in r0 through the seam; the firmware keeps its bytes.
 - **The ISA vector harness**, an oracle test, sets and reads the state through the seam.
