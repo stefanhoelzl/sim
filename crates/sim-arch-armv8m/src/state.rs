@@ -99,7 +99,9 @@ pub struct Armv8mState {
     cfsr: u32,
     /// HFSR: DEBUGEVT (bit 31) and FORCED (bit 30) [DDI0553 rB.z §D1.2.123 p.1671].
     hfsr: u32,
-    /// BFAR: the address of a precise data bus fault, valid where BFSR.BFARVALID is set [DDI0553 rB.z §D1.2.6 p.1466].
+    /// BFAR: the address of a precise data bus fault, valid where BFSR.BFARVALID is set [DDI0553 rB.z §D1.2.6 p.1466];
+    /// of the first one while the bit stays set, which is IMPLEMENTATION DEFINED [§B3.12 p.88, RTSCP] and the M33's choice
+    /// (specs/hardware/cortex-m33/ref/system-registers.md, "SCB", MMFAR/BFAR).
     bfar: u32,
     /// SHPR1 to SHPR3: the priority of exception `n`, 4 to 15, in byte `n - 4`, reset 0 [DDI0553 rB.z §D1.2.234
     /// p.1844].

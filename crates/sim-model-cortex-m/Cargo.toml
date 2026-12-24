@@ -15,7 +15,7 @@ sim-engine.workspace = true
 thiserror.workspace = true
 
 [features]
-# The tests' seam: `CortexM::state`, the core's state with its fields, until the debug interface deletes it
+# The tests' seam: `CortexM::state` and `state_mut`, the core's state with its fields, until the debug interface deletes it
 # (specs/planned/exceptions/run-interface.md, "Public API"). Only `[dev-dependencies]` enable it.
 testing = ["sim-engine/testing", "sim-arch-armv8m/testing"]
 
@@ -28,6 +28,8 @@ sim-model-bench.workspace = true
 object = { workspace = true, features = ["write_std"] }
 # The unit tests' watchdog; the test that a run allocates nothing counts the allocations.
 sim-test-support.workspace = true
+# The replay of the board's programs: their expected files' reader, the start state, and the windows.
+sim-vectors-format.workspace = true
 
 [lints]
 workspace = true

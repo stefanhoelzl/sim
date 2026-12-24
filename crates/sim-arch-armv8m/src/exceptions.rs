@@ -41,7 +41,7 @@ const DEBUGEVT: u32 = 1 << 31;
 const FORCED: u32 = 1 << 30;
 
 /// CFSR.BFARVALID: BFSR bit 7 [DDI0553 rB.z §D1.2.7 p.1467].
-const BFARVALID: u32 = 1 << 15;
+pub(crate) const BFARVALID: u32 = 1 << 15;
 
 /// CONTROL.SPSEL [DDI0553 rB.z §D1.2.29 p.1517]; `EXC_RETURN.SPSEL` and `EXC_RETURN.Mode` [DDI0553 rB.z §D1.2.96 p.1629].
 const SPSEL: u32 = 1 << 1;

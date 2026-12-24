@@ -366,6 +366,13 @@ impl<C: CortexMChip> CortexM<C> {
         self.core.arch().state()
     }
 
+    /// The core's registers and state, to set them between runs: the tests' seam, as [`CortexM::state`], until the debug
+    /// interface deletes it (specs/planned/exceptions/run-interface.md, "Public API").
+    #[cfg(feature = "testing")]
+    pub const fn state_mut(&mut self) -> &mut Armv8mState {
+        self.core.arch_mut().state_mut()
+    }
+
     /// The bus the core runs on: its memory and its peripherals.
     #[must_use]
     pub const fn bus(&self) -> &Bus<C> {

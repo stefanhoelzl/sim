@@ -28,6 +28,7 @@ use sim::{AccessForm, BlockOut, ColdLabel, Direction, EndTo, FaultExit, HostReg,
 
 use super::Site;
 use super::emitter::{Emitter, Privilege, Rd, asm, mov};
+use crate::exceptions::BFARVALID;
 use crate::memory_map::normal;
 use crate::scs::SCS;
 use crate::{Exception, Resolution, Unpredictable};
@@ -471,19 +472,23 @@ impl Emitter<'_> {
 
     /// The bus fault of an unprivileged access of `width` at the address in eax where it is one of the core's own
     /// registers [DDI0553 rB.z §B8.2 p.267], raised as the engine's access gives a fault: BFAR the address [§D1.2.6
-    /// p.1466], the instruction `fault`'s, its cycles not charged; the access stored the flags and ITSTATE. Past it
+    /// p.1466], or an earlier fault's while BFARVALID is set, as [`Translate::fault`](sim::Translate::fault) keeps it, the
+    /// instruction `fault`'s, its cycles not charged; the access stored the flags and ITSTATE. Past it
     /// where the address is another, or one that `width` doesn't divide, which the core's alignment refuses first
     /// [§E2.1.419 p.2088 lines 40-47]. Clobbers ecx and the host flags.
     fn refuse_unprivileged(&mut self, width: Width, fault: FaultExit) {
         let first = SCS.start.wrapping_neg().cast_signed();
         let (len, low) = (SCS.end - SCS.start, width.bytes() - 1);
-        let bfar = field!(bfar);
+        let (cfsr, bfar) = (field!(cfsr), field!(bfar));
+        let valid = BFARVALID.cast_signed();
         let past = self.out.asm().new_dynamic_label();
         asm!(self
             ; lea ecx, [rax + first]
             ; cmp ecx, len.cast_signed() ; jae =>past
             ; test eax, low.cast_signed() ; jnz =>past
+            ; test DWORD [r14 + cfsr], valid ; jnz >kept
             ; mov DWORD [r14 + bfar], eax
+            ; kept:
         );
         self.raise_at(Exception::PreciseBusError, fault.pc, fault.cycles);
         asm!(self; =>past);

@@ -25,6 +25,7 @@ mod machine;
 mod registers;
 mod reset;
 mod run;
+mod seam;
 
 use sim::memory::{Bus, Shape, Target};
 use sim::signal::Input;
