@@ -1,10 +1,11 @@
 # Feature 5: SysTick and waking
 
-Status: drafted (2026-12-24), before its design read. Milestone: [interrupts](README.md). It builds on features 3a
-(27e7cd4a6), 3b (8e4f8a41f), and 3c (4ce821fa8), on the board's 721 cases (243ffa5b0, b954b9f79), on feature 0's
-kernels (2d091218d) and feature 6's count of instructions (eb54facb5), and on feature 4, the NVIC, which isn't on
-the branch yet: this note cites it by its note ([nvic.md](nvic.md)) and follows its code once it is. Code is cited at
-6633de41b.
+Status: design read done (2026-12-24), its nineteen findings folded in
+([Changes after the design read](#changes-after-the-design-read)). The first open point, where the wrap bounds a
+run, waits for the human; the note is written with the recommended way. Milestone: [interrupts](README.md). It
+builds on features 3a (27e7cd4a6), 3b (8e4f8a41f), 3c (4ce821fa8), and 4 (89bb1f8c1), on the board's 721 cases
+(243ffa5b0, b954b9f79), on feature 0's kernels (2d091218d), and on feature 6's count of instructions (eb54facb5).
+Code is cited at b572903f5.
 
 Oracle tests: the cases of `systick` and `sleep` that features 2a and 2b recorded on the STM32U575, under
 `tests/vectors/programs/expected/`; the lines of `irqbench`'s three SysTick kernels in
@@ -14,148 +15,186 @@ Oracle tests: the cases of `systick` and `sleep` that features 2a and 2b recorde
 ## Goal
 SysTick counts the processor clock inside the core, and a sleeping core wakes ([SysTick](concept.md#systick),
 [Waking](concept.md#waking)). Done when:
-- SYST_CSR, SYST_RVR, and SYST_CVR answer each access as the board did; a read sees the count of the read's cycle;
-  the wrap sets COUNTFLAG and, where TICKINT is set, pends exception 15, which is taken at the first instruction
-  boundary at or after the wrap's cycle, wherever the runs split;
+- SYST_CSR, SYST_RVR, and SYST_CVR answer each access as the board did; a read sees the count at the start of its
+  instruction; the wrap sets COUNTFLAG and, where TICKINT is set, pends exception 15, which is taken at the first
+  instruction boundary at or after the wrap's cycle, wherever the runs split;
 - a core asleep after `WFI` or `WFE` wakes by the architecture's rule, at the cycle of SysTick's wrap and at the
   edge of its clock after a line's change;
 - the board's cases of `systick` and `sleep` replay with the board's outcomes, so that all 721 run;
-- `irqbench`'s three SysTick kernels run in `./x bench` and in the benchmark tests with their lines, their reloads
-  set by sim's count of instructions; sim is compared with QEMU `-icount` and Renode on them; and the profiling
-  run's report is with the human;
+- `irqbench`'s three SysTick kernels run in `./x bench` and in the benchmark tests with their lines; sim is compared
+  with QEMU `-icount` and Renode on them; and the profiling run's report is with the human;
+- the milestone's mutation run is done, its survivors sorted;
 - the benchmarks stay within 2 % against `main`, no stored guest cycle of an existing benchmark changes, and
   `./x gate` passes.
 
 ## Public API
-None: the human dropped the milestone's item ([Decisions](#decisions)), "a run's `Progress` names the cycles to the
-core's own next event". The core model asks the architecture instead.
+No item changes: the human dropped the milestone's item, a field of `Progress` ([Decisions](#decisions)). The
+rustdoc of `CortexM::run_until` changes, for the human's agreement
+(`crates/sim-model-cortex-m/src/lib.rs:226-227`, `:240-242`):
+- In place of "A sleeping core spends the time and stays asleep.": "A sleeping core spends the time until it wakes:
+  at the cycle of SysTick's wrap, or at the first edge of its clock at or after the change of a line, where the
+  exception that either pends wakes it. With nothing that wakes it, it sleeps to `t`."
+- In place of "A stopped core takes them after its resume, and a sleeping one stays asleep.": "A stopped core takes
+  them after its resume, and a sleeping one wakes where the interrupt they pend wakes it."
 
-Crate interfaces:
+Crate interfaces, each without a default body, since `Armv8m` is the one implementor and a default is a region
+that no test reaches (feature 4 dropped `Translate::input`'s default for the same reason):
 
 ```rust
-/// `sim::Translate`: the core used `cycles` of its clock in the run that just ended. Nothing by default.
-fn spent(&mut self, cycles: CycleCount) {}
-/// `sim::Translate`: the cycles from now to the core's own next event, `None` where it has none. `None` by default.
-fn event(&self) -> Option<CycleCount> { None }
-/// `sim::Translate::read_own` and `write_own` gain `at`, the run's cycle of the access.
+/// `sim::Translate`: the run that just ended used `cycles` of the core's clock.
+fn spent(&mut self, cycles: CycleCount);
+/// `sim::Translate`: the run's cycle of the core's own next event, counted from the run's start; `None` where it
+/// has none. No instruction of the run starts at or after it.
+fn event(&self) -> Option<CycleCount>;
+/// `sim::Translate::read_own` and `write_own` gain `at`, the run's cycle at which the access's instruction starts.
 fn read_own(state: &mut Self::State, transfer: Transfer, at: CycleCount) -> Option<u32>;
-fn write_own(state: &mut Self::State, transfer: Transfer, value: u32, at: CycleCount) -> Option<Wrote>;
-/// `sim`: what a store to one of the core's own registers asks of the engine: nothing; an ask of
-/// `Translate::execution` at the boundary after the instruction; or the run's end there.
-pub enum Wrote { Done, Ask, End }
+fn write_own(state: &mut Self::State, transfer: Transfer, value: u32, at: CycleCount) -> Option<bool>;
 ```
 
-`read_own` takes the state mutably: a load of SYST_CSR that returns COUNTFLAG set clears it. `Wrote` replaces
-`write_own`'s `Option<bool>` of feature 3b (`crates/sim/src/exec/block.rs:262-271`).
+`read_own` takes the state mutably: a load of SYST_CSR that returns COUNTFLAG set clears it. `write_own` keeps
+feature 3b's answer (`crates/sim/src/exec/block.rs:262-271`): `Some(true)` asks for the engine at the boundary
+after the instruction.
 
 ## How
 ### The count
-- **Fields of the state, at its end, beside the interrupts' value** ([nvic.md](nvic.md#the-state)): SYST_CSR's
-  ENABLE and TICKINT, COUNTFLAG, the reload, the count as it stood at an anchor, the anchor, which is a cycle of the
-  core, and the core's cycles before the run, 64 bits each of the last two. Nothing is written per cycle or per
-  instruction.
-- **The core's cycles.** The engine calls `Translate::spent` with a run's cycles where it makes the run's `Progress`
-  (`crates/sim-engine/src/lib.rs:1201`), and the architecture adds them to its count. A core counts cycles and
-  doesn't know the time ([exceptions](../exceptions/README.md#decisions)).
-- **The read's cycle.** The turn (`refused`, `crates/sim-engine/src/native.rs:1266`) has the code's budget and the
-  access's word, which it leaves unused today; the run's cycle of the access is the context's `end` less both
-  (`native.rs:511-529`, `edge`), the same sum that gives a target its instant. It passes it as `at`. The count at a
-  read is then the anchor's count less the cycles since the anchor, wrapped by the reload plus one. This is the
-  access's own cycle, so a run that is cut anywhere reads the same
-  ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A retired-instruction position too coarse for split
-  runs").
+- **Fields of the state, at its end, behind the interrupts' value** ([nvic.md](nvic.md#the-state)), 32 bits each:
+  ENABLE, TICKINT, and COUNTFLAG; the reload; the count; and `since`, the run's cycle at which the count had that
+  value. `since` is 0 at a run's start and while ENABLE is 0. No field counts the core's cycles: `CortexM::cycles`
+  is that count (`crates/sim-model-cortex-m/src/lib.rs:152`), and a core counts cycles and doesn't know the time
+  ([exceptions](../exceptions/README.md#decisions)). Nothing is written per cycle or per instruction.
+- **`spent`.** The engine calls it with a run's cycles where it makes the run's `Progress`
+  (`crates/sim-engine/src/lib.rs:1211-1214`). While ENABLE is 0 it writes nothing, so a whole-state compare of a
+  chip that doesn't use SysTick stays (`crates/sim-arch-armv8m/src/translate/runs/system.rs:328-332`, `:611-617`).
+  Else it brings the count to the run's end, sets `since` to 0, and, where the wrap's cycle is at or before the
+  run's end, sets COUNTFLAG and pends exception 15 where TICKINT is set.
 - **The rules** [§B11.1 p.290-291, IVHDT, IVDJQ; §D1.2.241 p.1855]: the count falls by one each cycle while ENABLE
-  is set; at the cycle that takes it from 1 to 0, the wrap, COUNTFLAG is set and exception 15 pends where TICKINT is
-  set; the next cycle reloads SYST_RVR. A write of SYST_CVR clears the count and COUNTFLAG and pends nothing
-  [RTTFT]. A load of SYST_CSR clears COUNTFLAG. A reload of 0 lets the count end its period and then stand
-  [RTLGK], and from a count of 0 it never wraps. CLKSOURCE reads 1 and ignores a write
-  ([the parts built](README.md#the-parts-built)). SYST_CALIB isn't built, a bus fault.
-- **Each write moves the anchor** to its own cycle, with the count as it is there, so a new reload other than 0
-  counts from the next wrap, and a count that stops and goes on keeps its value: the two points that the board
-  couldn't record, each a `test` line of `rules.txt` at IVHDT.
+  is set; the cycle that takes it from 1 to 0 is the wrap; a count of 0 holds, from the next cycle, the reload in
+  force then. So from a count `c` above 0 the wrap is `c` cycles on, and from a count of 0 it is the reload plus one
+  cycles on: after a wrap, after a write of SYST_CVR, and at the first enable alike. A write of SYST_CVR clears the
+  count and COUNTFLAG and pends nothing [RTTFT]. A load of SYST_CSR clears COUNTFLAG. A reload of 0 lets the count
+  end its period and then stand [RTLGK]: from a count of 0 with a reload of 0, and while ENABLE is 0, there is no
+  wrap. CLKSOURCE reads 1 and ignores a write ([the parts built](README.md#the-parts-built)). SYST_CALIB isn't
+  built, a bus fault.
+- **A read** is the count less the cycles from `since` to `at`, and COUNTFLAG is the stored bit. A read computes no
+  wrap: an instruction starts only while the budget holds (`crates/sim-engine/src/lib.rs:779`), and the budget ends
+  at the wrap, so no access of a run has an `at` at or after the wrap's cycle. An instruction that starts at the
+  wrap's cycle or later is in the next run, after `spent`. Only `spent` wraps.
+- **`at` is the instruction's start,** the context's `end` less the code's budget less the access's word
+  (`crates/sim-engine/src/native.rs:511-529`), the sum that gives a target its instant, so a run that is cut
+  anywhere reads the same ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A retired-instruction position
+  too coarse for split runs"). The turn to the core's own registers (`refused`, `native.rs:1264-1284`) has the
+  budget and the word and ignores both today. A store passes them. A load passes the sum that `read` stored in
+  `Context::before` (`native.rs:142-144`), since a load keeps neither through its route; both routes to `refused`
+  give the same sum, `read_general` as `before` and 0, `read_answered` as word and budget.
+- **The spike, first:** `refused` alone reads its two arguments and passes `at`, with no SysTick behind it, on
+  `./x bench main`. Target: no window moves; `membench-registers-writes` has 0.5 % left to the 2 %. A window that
+  moves is a design finding for the lead before any other code.
+- **Each write first brings the count to its own cycle** and sets `since` to `at` while ENABLE is set after it. So
+  a new reload other than 0 counts from the next wrap, and a count that stops and goes on keeps its value: the two
+  points that the board couldn't record, each a `test` line of `rules.txt` at IVHDT.
 - **What the board showed beyond the manual,** which sim follows
   ([spike](spikes/board-programs.md#the-options-and-the-accesses)): a byte or halfword store of SYST_CVR, at any
   lane, clears the whole count; a byte or halfword load of SYST_CSR, at any lane, clears COUNTFLAG; other narrow
   accesses act on their lanes; SYST_RVR holds 24 bits.
 
 ### The wrap, the core's own next event
-- **A run never crosses a wrap.** `CortexM::run_until` asks `Translate::event` before a run and bounds the run's
-  budget by it, beside the agenda's head (`crates/sim-model-cortex-m/src/lib.rs:304-308`). The run then ends at the
-  first instruction boundary at or after the wrap's cycle, as it ends at a deadline. `spent` sees that the wrap's
-  cycle is behind it: it sets COUNTFLAG, pends exception 15 where TICKINT is set, and moves the anchor to the
-  reload. The next run's start asks `Translate::execution`, where `due` takes the exception
-  ([asynchronous-exceptions.md](asynchronous-exceptions.md#how)). A period shorter than an instruction is walked in
-  `spent` by a division, not a loop: several wraps in one run's last instruction leave one pending bit.
+- **The engine bounds its own spend by `event`** (the first open point). `Spend` (`lib.rs:1159-1196`) keeps the
+  caller's budget and bounds it by `Translate::event`: at the run's start, before `settled`, and in `ended`
+  (`lib.rs:911-931`) after an `Ended` and a `Fault` exit, before `settled`. The code's budget follows at its next
+  entry (`execute`, `lib.rs:831-846`). So no instruction starts at or after the wrap's cycle, for every caller of
+  `Translator::run`: `CortexM::run_until`, feature 3a's harness, and the engine's tests. `CortexM::run_until`
+  doesn't change: a run that ends at a wrap returns early, as one that an access ended, and the loop runs on.
+- **At the wrap** the run ends at the first instruction boundary at or after its cycle. `spent` sets COUNTFLAG and
+  pends exception 15. The next run's start asks `Translate::execution`, where `due` takes the exception
+  ([asynchronous-exceptions.md](asynchronous-exceptions.md#how)). The count at a run's end past the wrap follows
+  by a division by the period, not a loop: several wraps inside one run's last instruction leave one pending bit.
+- **A store that moves the wrap answers `Some(true)`:** a store of SYST_CSR, SYST_RVR, or SYST_CVR that changes
+  ENABLE, the count, or the reload of a count at 0. The exit is `Ended` without the bus's flag, where the engine
+  bounds again, so a wrap that is now earlier ends the run and one that is now later frees it. Where a later
+  transfer of the same instruction faults, the exit is `Fault`, which bounds too. A store of TICKINT alone pends
+  nothing [§D1.2.241 p.1855] and answers `Some(false)`. No new answer and no new flag of the bus.
 - **Not a test in generated code, and not the agenda:** a wrap's test per block would cost every benchmark, and the
   agenda holds instants of the chip, where SysTick has cycles of the core
   ([concept](concept.md#decisions), "SysTick lives inside the core").
-- **A store that moves the wrap ends the run** at the boundary after its instruction: `write_own` answers
-  `Wrote::End` for a store of SYST_CSR, SYST_RVR, or SYST_CVR that changes ENABLE, the count, or the reload of a
-  count at 0, and the engine ends the run as it does at a bus's end; `run_until` then asks `event` again. A store of
-  TICKINT alone answers `Ask` where it pends nothing and `Done` otherwise. `Ask` is feature 3b's `Some(true)`.
-- **COUNTFLAG's cycle,** which the milestone read asked for: a load of SYST_CSR whose `at` is the wrap's cycle or
-  later sees it. Inside the run that ends at the wrap, such a load can only come in the last instruction; the read
-  computes the flag from `at`, as it computes the count, so it doesn't wait for `spent`.
-- **A halted core** uses no cycle, so the count stands [RQSKV §B11.1].
+- **A halted core** runs nothing, so `spent` isn't called and the count stands [RQSKV §B11.1].
 
 ### Waking
 - **The kind of sleep** is one word of the state: `WFI` or `WFE`; `ExecutionState::Sleeping` stays one value
-  (`crates/sim-arch-armv8m/src/state.rs:266`).
-- **The rule,** where the engine asks (`Translate::execution`, `translate/mod.rs:786`): a core asleep by `WFI` is
+  (`crates/sim-arch-armv8m/src/state.rs:270-274`).
+- **The rule,** where the engine asks (`Translate::execution`, `translate/mod.rs:777`): a core asleep by `WFI` is
   `Running` once a pending exception would preempt with PRIMASK taken as 0 [RHRMJ §B2.1 p.64]; one asleep by `WFE`
-  once the event register is set, which an exception's entry and return set [RBPBR p.63], so once a pending
-  exception is due with every mask as it is [RNNDK]; `due` then takes what is due. A `WFE` with the event register
-  set clears it and goes on [RHDXV]. After a reset a `WFE` sleeps [RCXMT]. SEVONPEND and the event input aren't
-  built.
+  once `pending_exception_details` names an exception that is due with every mask as it is [RNNDK], since nothing
+  sets the event register of a sleeping core but the entry that follows [RBPBR p.63]. `execution` tests no event
+  register. `due` then takes what is due. A `WFE` with the event register set clears it and goes on [RHDXV]. After
+  a reset a `WFE` sleeps [RCXMT]. SEVONPEND and the event input aren't built.
 - **`WFI` under PRIMASK wakes and takes nothing:** the core goes on behind the `WFI`, and the exception stays
   pending until `CPSIE`, as the board's `wfi/masked` shows.
 - **Where a sleeping core's run ends.** The engine spends a sleeping core's budget (`settled`,
-  `crates/sim-engine/src/lib.rs:931-937`). The budget ends at the agenda's head or at SysTick's wrap, so the core
-  wakes at the wrap's cycle, or, by a line, at the first edge of its clock at or after the change, which feature 4
-  hands over before the run ([nvic.md](nvic.md#the-lines)). A sleeping core without an event and with an empty
-  agenda spends the budget to `run_until`'s instant.
-- **The replay's end `sleep`:** a case that the board ended asleep ends in sim where the core sleeps, nothing
-  pends that the rule lets wake it, and SysTick's `event` is `None`.
+  `crates/sim-engine/src/lib.rs:941-953`), which the wrap bounds, so the core wakes at the wrap's cycle; or, by a
+  line, at the first edge of its clock at or after the change, which feature 4 hands over before the run
+  ([nvic.md](nvic.md#the-lines)). A sleeping core without an event and with an empty agenda spends the budget to
+  `run_until`'s instant.
 
 ### The replay and the kernels
-- **The replay** gains the blocks `systick` and `sleep`
-  ([The replay](own-registers.md#the-replay-feature-3c)): 57 cases wait for `systick`, 53 for `sleep`, 24 for
-  `nvic,sleep`, and 2 for `systick,sleep`.
+- **The replay** runs the blocks `systick` and `sleep` ([The replay](own-registers.md#the-replay-feature-3c)): 57
+  cases wait for `systick`, 53 for `sleep`, 24 for `nvic,sleep`, and 2 for `systick,sleep`. Its `system`
+  (`crates/sim-model-cortex-m/tests/programs/machine.rs:258-274`) reads SYST_CSR and SYST_RVR where it gives start
+  values now.
+- **The end `sleep`** is the oracle's own definition (`crates/sim-vectors-format/src/programs.rs:258`): `run`
+  (`machine.rs:155-170`) runs to the oracle's limit, 300 ms, and the case ends asleep where the core has no stop
+  there and its state is `Sleeping`. A core awake at the limit stays an error. The test rebuilds no wake rule.
+- **No case waits, so the waiting goes:** `BUILT`, `missing`, and `Replay::waiting`
+  (`crates/sim-model-cortex-m/tests/programs/main.rs:33-34`, `:52-53`, `:62-75`, `:88-105`) have no user once all
+  five blocks of the format are built.
 - **The kernels:** `common.BENCHMARKS` takes `build.IRQBENCH_SYSTICK` (`tools/bench/common.py:17`);
   `reference.simulators_of` leaves plain QEMU and Unicorn out of them (`tools/bench/reference.py:55-61`);
   `STORED` takes three rows (`crates/sim-model-bench/tests/benchmarks/cycles.rs:20`); `./x bench --write` writes
-  their numbers. The reloads of `IRQBENCH_TICKS` (`tools/bench/build.py:113`) were estimates of sim's cycles and
-  instructions per tick; the `instructions` example counts them on sim, and the three targets' reloads follow, so
-  that a tick holds the same work on every simulator
-  ([irqbench-interrupts.md](irqbench-interrupts.md#decisions)). The ELFs of the competitors change with them, and
-  their lines stay.
+  their numbers.
+- **The reloads** of `IRQBENCH_TICKS` (`tools/bench/build.py:113`) were estimates. The `instructions` example
+  counts a run per instruction, and an entry and a return are runs without one
+  (`crates/sim-model-bench/examples/instructions.rs:9-13`). So the poll and the preempt kernel are counted with two
+  taken off per tick, the ticks being the kernel's own count, and their reloads follow, so that a tick holds the
+  same work on every simulator ([irqbench-interrupts.md](irqbench-interrupts.md#decisions)). The wfi kernel isn't
+  counted: its tick is sleeping time, which a count of instructions doesn't set, and its reload stays its period.
+  The example and `bench/sigbench-rates.toml` don't change. The competitors' ELFs change with the reloads, and their
+  lines stay.
 - **The count of SysTick's exceptions** of the poll and the wfi kernel, which their self-check can't tell
   ([Measured](README.md#measured), feature 0), is held by the board's `wraps` and `ticks` cases.
 
 ## Where a number is needed
 | Number | Target | Who measures |
 |---|---|---|
+| the spike: `refused` reads the budget and the word, on `./x bench main` | no window moves | the author, before any other code |
 | the windows of `./x bench main` | within 2 %; `membench-registers-writes` stands at +1.48 %, so a rise there is a design finding for the lead | the author |
-| `event` and `spent` at each run, on a chip that never enables SysTick | no host instruction in generated code; two calls a run, reported from one callgrind run of `sigbench`, whose runs are short | the author |
-| the state's bytes | 960 with feature 4, about 1 000 with this one; no existing offset moves | the author |
+| `event` at a run's start and at each `Ended` and `Fault` exit, and `spent` at its end, on a chip that never enables SysTick | no host instruction in generated code; the calls' cost reported from one callgrind run of `sigbench`, whose runs are short | the author |
+| host instructions per `SVC` on the three SVC kernels | reported beside 220, 220, and 227.6 | the author |
+| the state's bytes | 960 with feature 4, 992 with this one, seven words more; no existing offset moves | the author |
 | host instructions per tick of the three kernels, with the entry, the return, the handler's accesses, and the run's end and start | none in advance ([Benchmarks](README.md#benchmarks)); reported | the author |
-| instructions per tick on sim, by the `instructions` example, against QEMU `-icount` and Renode | within 1 % after the correction | the author, with [spikes/instructions/](spikes/instructions/README.md) |
+| instructions per tick of the poll and the preempt kernel on sim, two taken off per tick, against QEMU `-icount` and Renode | within 1 % | the author, with [spikes/instructions/](spikes/instructions/README.md) |
+| the profiling run on the preempt kernel, by the `profile-performance` skill: how often a return enters a block's stepping version at its pc in place of a block compiled from it, from the engine's counts, and each one's cost | none; the report says whether the indirect table should name the versions' boundaries ([Benchmarks](README.md#benchmarks), the human, 2026-12-08), in `systick-report.md`, "The profiling run" | the author; the lead brings it to the human |
 | wall time against QEMU `-icount` and Renode | sim faster than each | the human, `./x bench-reference` at the milestone's end |
 | the regions of this feature's code that the replay alone reaches | each one that it doesn't listed with its reason | the author |
+| `./x mutants --base 53b89502d`, the milestone's mutation run, which the last feature runs ([process](../../process/README.md), "A feature", step 4) | each survivor sorted before the last diff read, and the run again after the fixes | the author |
 
 ## Tests that decide "done"
 By the layers of the [test concept](../../architecture/testing.md).
-- **The replay:** the cases of `systick` and `sleep` pass, and no case waits.
+- **The replay:** every case runs, the cases of `systick` and `sleep` among them.
 - **The count, against the time model,** each expected value worked by hand from the cost table
-  (`crates/sim-model-cortex-m/src/costs.rs`): SYST_CVR at reads one instruction apart, of each cost class; at the
-  wrap's cycle, one before, and one after; COUNTFLAG at those three; a reload of 1 and of 2; a new reload while the
-  count runs; a count stopped and resumed; a write of SYST_CVR while it runs.
-- **The wrap's boundary:** the exception is entered at the first boundary at or after the wrap's cycle, with the
-  wrap inside a long instruction, at a block's end, behind an `SVC`, behind `CPSIE`, between a return and its tail
+  (`crates/sim-model-cortex-m/src/costs.rs`): SYST_CVR at reads one instruction apart, of each cost class; in the
+  instruction that starts one cycle before the wrap and in the one at it; COUNTFLAG at those two; a load in each
+  position of an `LDM` and an `LDRD`; a reload of 1 and of 2; a new reload while the count runs; a count stopped
+  and resumed; a write of SYST_CVR while it runs; a run that ends exactly at the wrap's cycle, with SYST_CVR 0
+  there and the next wrap the reload plus one cycles on.
+- **The wrap's boundary,** on feature 3a's harness, which the engine's bound makes right, and through
+  `CortexM::run_until`: the exception is entered at the first boundary at or after the wrap's cycle, with the wrap
+  inside a long instruction, at a block's end, behind an `SVC`, behind `CPSIE`, between a return and its tail
   chain, behind an access that faults, and inside an entry that a fault left; each scenario cut at every cycle ends
   as one run, the whole state compared ([Oracle tests](README.md#oracle-tests)).
-- **A store that moves the wrap:** the run ends and the next run's budget is the new wrap's, for each of the three
-  registers; a store that moves nothing doesn't end it.
+- **A store that moves the wrap:** for each of the three registers, the run's next budget is the new wrap's, an
+  earlier wrap and a later one; a store that moves nothing asks nothing. An `STMIA` over SYST_CSR, SYST_RVR,
+  SYST_CVR, and SYST_CALIB, whose last store faults: the tick is taken at the same boundary whole and cut, on a
+  chip with models and on one without.
+- **A halted core** [RQSKV]: a halt, a later `run_until`, a resume, and SYST_CVR as before the halt.
 - **Waking, by the rule's clauses:** each mask and two masks at once, in Thread mode and in a handler, for `WFI`
   and `WFE`, beside the board's 72 cases of `wake`; the event register through an entry, a return, `SEV`, and a
   reset; a line that rises while the core sleeps, on a toy chip, with the core awake at the first edge at or after
@@ -168,55 +207,108 @@ By the layers of the [test concept](../../architecture/testing.md).
 ## Changes of another author's tests
 Each drafted for the human's agreement:
 - `crates/sim-arch-armv8m/tests/unit/reset.rs:30`: lines for SysTick's fields and the kind of sleep.
-- Feature 3b's and 4's tests that call `read_own` and `write_own`, and feature 3b's implementation of them, take
-  `at` and `Wrote`; no expected value changes.
-- The replay, feature 3c's: its set of built blocks gains `systick` and `sleep`.
+- `crates/sim-model-cortex-m/tests/unit/lines.rs:565`, `a_line_pends_for_a_sleeping_core_which_sleeps_on`: the core
+  now wakes, so the test becomes that it wakes and takes the interrupt.
+- `crates/sim-arch-armv8m/tests/exceptions/asynchronous.rs:489`, `a_sleeping_core_leaves_an_exception_due_pending`:
+  the same; it becomes that a sleeping core wakes and takes the exception that is due.
+- `crates/sim-arch-armv8m/tests/exceptions/registers.rs:534`, `an_address_without_a_built_register_is_a_bus_fault`:
+  its address 0xE000_E010, SYST_CSR, becomes 0xE000_E01C, SYST_CALIB.
+- The replay, feature 3c's: `machine.rs:280`, the one caller of `read_own` in a test, passes `at`, 0, and a copy of
+  the state, which it has; `machine.rs:258-274` reads the two SysTick registers; `BUILT`, `missing`, and
+  `Replay::waiting` go, with `checks.rs:85`, `a_case_that_waits_is_counted_and_not_run`, and `built`
+  (`checks.rs:155`); `checks.rs:130`, `every_case_runs_or_waits`, becomes that every case runs.
+- `crates/sim-vectors/src/programs/coverage_tests.rs:25`, feature 2b's: `BUILT` gains `"5"`.
 - `tests/vectors/programs/rules.txt`, feature 2b's: the tests' names.
-- `tools/bench/test_membench.py:251-273`, `:324`, `tools/bench/test_expected.py:18`: the SysTick list is among the
-  benchmarks; feature 0's test that the list holds no benchmark goes.
-- None for `Progress`, where the human agrees to the first open point; else its literals at
-  `crates/sim-engine/tests/unit/runs.rs:26`, `crates/sim-vectors/src/rules/reads.rs:649`, and
-  `crates/sim-model-cortex-m/tests/unit/registers.rs:149`.
+- `tools/bench/test_membench.py:106-108`: the order of `BENCHMARKS` gains the SysTick list; `:251-273`, `:324`,
+  and `tools/bench/test_expected.py:18`: the list is among the benchmarks; feature 0's test that the list holds no
+  benchmark (`:268`) goes.
+
+Unchanged: the whole-state tests (`runs/system.rs:328-332`, `:611-617`), since `spent` writes nothing while ENABLE
+is 0; the tests that compare `ExecutionState::Sleeping` (`crates/sim-arch-armv8m/tests/unit/power.rs:19-40`,
+`crates/sim-engine/tests/unit/runs.rs:83`); and every literal of `Progress`.
 
 ## Risks
-- **The access's word may not be the access's cycle for every form.** Assumed from `edge` (`native.rs:524-529`);
-  the author checks a load in each position of an instruction with several transfers.
+- **`refused` with live arguments** may cost the slow accesses: the spike says so before any other code.
+- **A `State` exit bounds nothing.** Assumed: no instruction both stores to one of the core's own registers and
+  leaves by `State`, and an exception's frame never reaches the answer of one (feature 3b). The author checks each
+  exit that follows a store; one that does also bounds.
 - **A run that ends at each wrap** costs the `wfi` kernel one run per tick and the preempt kernel one per 1 143
   instructions; the profiling run says what a run's end and start cost.
-- **`spent` and `event` on every run** of every chip, also one without SysTick enabled: two calls of Rust per run.
-- **Feature 4 isn't on the branch.** The hand-over's place, the state's end, and `Translate`'s items may differ in
-  its code; this note follows that code.
+- **`event` and `spent` on every run** of every chip, and `event` at each `Ended` and `Fault` exit: the engine is
+  generic over the architecture, so each is inlined, a load and a test where SysTick is off.
 - **The cost table's entry and return** are the Cortex-M4's ([Deferred](README.md#deferred)), so a count read in a
   handler isn't the M33's; no case of the board reads one.
 
 ## Invariants not enforced by types
-- **`wrap-bounds-runs`:** no run of a core with SysTick enabled is longer than the cycles to its wrap. No type
-  carries it: the core model computes the budget. Its exit is a test of the wrap in generated code. Its tests are
-  the split runs.
+- **`wrap-bounds-runs`:** no instruction of a run starts at or after the cycle of `Translate::event`. No type
+  carries it: the engine bounds its spend at the run's start and after each exit that can move the event. Its exit
+  is a test of the wrap in generated code. Its tests are the split runs and the `STMIA` that faults.
 
 ## Mechanisms added, each with what it replaces
-- SysTick's fields and the lazy count from an anchor; `Translate::spent` and `event`; `at` in `read_own` and
-  `write_own`: none replaced.
-- `Wrote`: replaces `write_own`'s `Option<bool>`.
+- SysTick's fields and the count relative to the run; `Translate::spent` and `event`; the bound of `Spend`; `at`
+  in `read_own` and `write_own`: none replaced.
 - The kind of sleep and the waking rule in `Translate::execution`: replace the answer `Sleeping` for every
   sleeping core.
 
 ## What it deletes
-The sentences that a sleeping core stays asleep (`crates/sim-engine/src/lib.rs:931-937`'s text,
-`specs/architecture/agenda.md`, "The run loop"); feature 3b's list of the built registers (`scs.rs:3-4`); and that
-no kernel of the SysTick list is a benchmark (`tools/bench/test_membench.py:268`, `tools/bench/build.py:102-103`).
+- The replay's waiting: `BUILT`, `missing`, `Replay::waiting`, and their tests.
+- The sentences that a sleeping core stays asleep: `run_until`'s rustdoc
+  (`crates/sim-model-cortex-m/src/lib.rs:226-227`, `:240-242`); `settled`'s text
+  (`crates/sim-engine/src/lib.rs:939-940`); `translate/mod.rs:774-776`; `specs/architecture/agenda.md:80-81`.
+- The texts that name what a store asks and which registers are built, which gain SysTick's: `scs.rs:1-19`;
+  `agenda.md:135-138`; `crates/sim/src/exec/block.rs:203-205`, `:362-365`, `:693-694`; the safety texts of
+  `read_own` and `write_own` (`translate/mod.rs:762-764`, `:868-874`).
+- The mutation skips that say the callee ignores the word and the budget (`native.rs:785-786`, `:965`, `:987-988`,
+  `:1248-1249`), which are false once `refused` reads them.
+- That an entry, a return, and sleeping time make a window wrong without a way out (`instructions.rs:9-13` gains
+  the correction's sentence); that no kernel of the SysTick list is a benchmark (`tools/bench/test_membench.py:268`,
+  `tools/bench/common.py:128-130`, `build.py:101-104`, `reference.py:56-58`).
+
+## Changes after the design read
+The read's notes are the lead's; each finding with what the note now says.
+1. `Wrote::End` had no carrier, and a later fault in the instruction let a run cross a moved wrap: the engine
+   bounds its own spend, way (b), the first open point; `Wrote` is gone.
+2. The core's cycles and a 64-bit anchor in the state: gone; the count is relative to the run.
+3. `CortexM` couldn't reach `event`: it doesn't call it under way (b).
+4. Default bodies: none.
+5. A read computed the wrap: only `spent` wraps; "the instruction's start".
+6. The anchor after a wrap, off by one: the rule from a count of 0.
+7. A load's cycle: from `Context::before`; the spike first.
+8. The `instructions` example on these kernels: two taken off per tick; the wfi kernel isn't counted. Of the
+   finding's two fixes the second, since a run's `Progress` doesn't tell a run without an instruction.
+9. Other authors' tests: listed, each with its change.
+10. The replay's waiting: deleted.
+11. The replay's end `sleep`: asleep at the oracle's limit.
+12. The profiling run: a row with its method and its report's place.
+13. The mutation run: a row and a line of the goal.
+14. The wrap's scenarios: on both harnesses; the tests of RQSKV and of the `STMIA` named.
+15. TICKINT alone: `Some(false)`.
+16. `WFE`'s waking: `pending_exception_details` alone.
+17. The deletes: listed.
+18. Stale lines: at b572903f5.
+19. The bullet on `Progress`: removed.
 
 ## Open, for the human
-1. **`read_own` takes the state mutably,** for COUNTFLAG's clear at a load. Recommended; the other way, a second
+1. **Where the wrap bounds a run.** Recommended, way (b): the engine bounds its own spend by `Translate::event`.
+   One mechanism holds the invariant for every caller of the engine; no new answer of `write_own`, no flag, no
+   accessor. Its cost: `event` at each run's start and each `Ended` and `Fault` exit, on every chip, and the bound
+   leaves `CortexM::run_until`, where the concept has it
+   ([concept.md](concept.md#systick), "Its wrap is the core's own next event"), so that sentence changes. The other
+   way, (a): `run_until` bounds the budget, as the concept says. Its cost: `Wrote::End`; a new method of `Bus`
+   that sets its end flag from the turn; the fault path takes that flag on every chip whose architecture has
+   registers of its own; `Core` gains a method that passes `event`; and a caller of the engine other than
+   `CortexM`, feature 3a's harness among them, crosses a wrap.
+2. **`read_own` takes the state mutably,** for COUNTFLAG's clear at a load. Recommended; the other way, a second
    item for a load with a side effect.
-2. **A run ends at each wrap.** Recommended, by the concept. The other way, a test of the wrap's cycle at each
+3. **A run ends at each wrap.** Recommended, by the concept. The other way, a test of the wrap's cycle at each
    block's head, keeps a run whole and costs every block.
+4. **The words of `run_until`'s rustdoc** ([Public API](#public-api)) and of `agenda.md`, and the changes of
+   another author's tests above.
 
 ## Decisions
 The concept's ([concept.md](concept.md#decisions)): SysTick lives inside the core, counts the core's cycles, and
 its wrap is the core's own next event.
 
 The human's, 2026-12-24:
-- No field of `Progress`: the core model asks `Translate::event`, a crate interface, and the feature has no public
-  API. Not the milestone's item, a field that each of the three literals and the two doc examples would then name.
-  Why: the core model alone needs the value.
+- No field of `Progress`: the feature has no public API. Not the milestone's item, a field that each of the three
+  literals and the two doc examples would then name. Why: the value is needed inside the simulator alone.
