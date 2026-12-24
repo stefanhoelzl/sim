@@ -1,6 +1,7 @@
 //! The architectural state, a field per register, and the values of the fields that hold a kind.
 
 use crate::interrupts::Interrupts;
+use crate::systick::SysTick;
 
 /// The state's struct, its fields this crate's: public only behind the cargo feature `testing`, the seam of the tests
 /// until the debug interface (specs/planned/exceptions/run-interface.md, "Public API"), which only `[dev-dependencies]`
@@ -121,6 +122,10 @@ pub struct Armv8mState {
     vtor: u32,
     /// The interrupts' bits, their priorities, and their count.
     interrupts: Interrupts,
+    /// `SysTick`.
+    systick: SysTick,
+    /// Whether the PE that sleeps sleeps by WFE, 1, or by WFI, 0; of a PE that doesn't sleep, its last sleep's.
+    wfe: u32,
 }
 }
 
@@ -163,6 +168,8 @@ impl Armv8mState {
         shcsr: 0,
         vtor: 0,
         interrupts: Interrupts::new(0),
+        systick: SysTick::OFF,
+        wfe: 0,
     };
 }
 

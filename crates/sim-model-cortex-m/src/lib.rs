@@ -224,7 +224,9 @@ impl<C: CortexMChip> CortexM<C> {
 
     /// Runs the core and the chip's models until `t`: returns the instant it reached, the edge of its cycle count at or
     /// after `t` (the overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A
-    /// sleeping core spends the time and stays asleep.
+    /// sleeping core spends the time until it wakes: at the cycle of `SysTick`'s wrap, or at the first edge of its
+    /// clock at or after the change of a line, where the exception that either pends wakes it. With nothing that wakes
+    /// it, it sleeps to `t`.
     ///
     /// Every model of the chip due at or before the core's now wakes, at its instant, before the core's instructions at
     /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first instruction
@@ -239,7 +241,7 @@ impl<C: CortexMChip> CortexM<C> {
     ///
     /// Before each run the core takes the lines of [`CortexMChip::LINES`] that moved since the last one, so an
     /// interrupt that they pend is taken at the first instruction boundary at or after the change where it is due. A
-    /// stopped core takes them after its resume, and a sleeping one stays asleep.
+    /// stopped core takes them after its resume, and a sleeping one wakes where the interrupt they pend wakes it.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};

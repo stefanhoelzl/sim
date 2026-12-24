@@ -12,7 +12,7 @@ use sim::memory::{
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Moved};
-use sim_arch_armv8m::{Armv8m, Armv8mConfig, ExecutionState, PriorityBits, Stop};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
 use sim_model_bench::memory::Ram;
@@ -559,18 +559,17 @@ fn a_line_that_moves_while_the_core_is_halted_is_taken_after_its_resume() {
     assert_eq!(back, start + 2, "the frame's return address");
 }
 
-/// A line pends its interrupt for a sleeping core too, which stays asleep: waking is a later feature's
-/// (specs/planned/interrupts/nvic.md, "Goal").
+/// A line pends its interrupt for a sleeping core too, which wakes and takes it [§B2.1 p.64, RHRMJ]: its frame's return
+/// address is behind the `WFI`.
 #[test]
-fn a_line_pends_for_a_sleeping_core_which_sleeps_on() {
+fn a_line_wakes_a_sleeping_core_which_takes_its_interrupt() {
     let mut body = mov32(0, 40 * 6_250).to_vec();
     body.extend([str(0, 1, RISE), WFI, BKPT]);
-    let (code, _) = program(0x20, &body);
-    let mut m = core(&flash(&code));
-    m.run_until(at(200));
-    let sleeping = u32::from(ExecutionState::Sleeping);
-    assert_eq!(m.state().execution_state, sleeping);
-    assert_eq!((held(&m, A), m.stop()), ([true, false], None));
+    let (code, start) = program(0x20, &body);
+    let m = halted(&flash(&code));
+    let after = start + 2 * u32::try_from(body.len()).expect("a short program") - 2;
+    assert_eq!((marks(&m), logged(&m, 0)), ((0x1, after), after));
+    assert_eq!(held(&m, A), [false; 2]);
 }
 
 /// A core that lines interrupt again and again, warm, compiles nothing, though the hand-over reaches the chip's state,

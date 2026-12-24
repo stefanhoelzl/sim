@@ -1,13 +1,12 @@
 //! The replay of the board's programs (tests/vectors/README.md, "The programs"): each program of
-//! `tests/vectors/programs/expected/` whose blocks are all built runs on a Cortex-M33 from the start state to its end,
-//! and its whole outcome is the one that the STM32U575 gave; every other one is counted by the blocks it waits for.
-//! The expected files alone are read: they hold the image that the board ran.
+//! `tests/vectors/programs/expected/` runs on a Cortex-M33 from the start state to its end, and its whole outcome is
+//! the one that the STM32U575 gave. The expected files alone are read: they hold the image that the board ran.
 //!
 //! ```text
-//!  expected/<group>.txt ──► a shard's lines ──► the reader ──► needs built? ── no ──► counted by the missing blocks
-//!                                                                 │ yes
-//!                                                                 ▼
-//!                                   the start state, the run to its end, the outcome ──► the board's?
+//!  expected/<group>.txt ──► a shard's lines ──► the reader ──► the start state, the run to its end, the outcome
+//!                                                                                                       │
+//!                                                                                                       ▼
+//!                                                                                                  the board's?
 //! ```
 //!
 //! The cases are split over the tests by their number, not by their names, so that a new file's cases run with no
@@ -24,24 +23,21 @@ use sim_test_support as _;
 mod checks;
 mod machine;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use sim_test_support::test_each;
-use sim_vectors_format::programs::{Expected, ExpectedFile, Need, Outcome, start};
+use sim_vectors_format::programs::{Expected, ExpectedFile, Outcome, start};
 
-/// The blocks that are built: a case that needs these alone runs.
-const BUILT: [Need; 3] = [Need::Scb, Need::Nvic, Need::Line];
-
-/// The tests that the cases are split over, 8 times 8: with 721 cases a test has 11 or 12, and one whose 12 all run takes
-/// about 30 ms of CPU under coverage.
+/// The tests that the cases are split over, 8 times 8: with 721 cases a test has 11 or 12, and one takes about
+/// 30 ms of CPU under coverage.
 const SHARDS: usize = 64;
 
 test_each!(shard_agrees_with_the_board; [s0 = 0, s1 = 1, s2 = 2, s3 = 3, s4 = 4, s5 = 5, s6 = 6, s7 = 7]; [
     s0 = 0, s1 = 1, s2 = 2, s3 = 3, s4 = 4, s5 = 5, s6 = 6, s7 = 7,
 ]);
 
-/// Each case of the shard `8 * eight + one` runs with the board's outcome, or waits.
+/// Each case of the shard `8 * eight + one` runs with the board's outcome.
 fn shard_agrees_with_the_board(eight: usize, one: usize) {
     let shard = 8 * eight + one;
     let cases = cases(shard);
@@ -49,8 +45,7 @@ fn shard_agrees_with_the_board(eight: usize, one: usize) {
     let replay = replay(cases);
     let differences = replay.differences.join("\n");
     assert!(differences.is_empty(), "{differences}");
-    let waiting: usize = replay.waiting.values().map(Vec::len).sum();
-    assert_eq!(replay.ran.len() + waiting, count, "each runs or waits");
+    assert_eq!(replay.ran.len(), count, "each runs");
 }
 
 /// What a replay of some cases gives, each case as `<group>/<name>`.
@@ -58,23 +53,15 @@ fn shard_agrees_with_the_board(eight: usize, one: usize) {
 struct Replay {
     /// The cases that ran.
     ran: Vec<String>,
-    /// The cases that wait, by the names of the blocks that aren't built.
-    waiting: BTreeMap<String, Vec<String>>,
     /// The cases that ran and differ from the board, each with its words that differ.
     differences: Vec<String>,
 }
 
-/// Runs each of `cases`, a case with its group's name, whose blocks are built, and compares its outcome with the
-/// board's.
+/// Runs each of `cases`, a case with its group's name, and compares its outcome with the board's.
 fn replay(cases: impl IntoIterator<Item = (String, Expected)>) -> Replay {
     let mut replay = Replay::default();
     for (group, case) in cases {
         let name = format!("{group}/{}", case.run.name);
-        let missing = missing(&case.needs);
-        if !missing.is_empty() {
-            replay.waiting.entry(missing).or_default().push(name);
-            continue;
-        }
         let compared = machine::run(&case.run.image).and_then(|sim| compare(&case, &sim));
         if let Err(difference) = compared {
             replay.differences.push(format!("{name}: {difference}"));
@@ -82,13 +69,6 @@ fn replay(cases: impl IntoIterator<Item = (String, Expected)>) -> Replay {
         replay.ran.push(name);
     }
     replay
-}
-
-/// The names of the blocks of `needs` that aren't built, a comma between.
-fn missing(needs: &BTreeSet<Need>) -> String {
-    let built = BTreeSet::from(BUILT);
-    let names: Vec<&str> = needs.difference(&built).map(|n| n.name()).collect();
-    names.join(",")
 }
 
 /// The whole outcome `sim` against the board's of `case`; the error has the words of each that the other lacks, as the

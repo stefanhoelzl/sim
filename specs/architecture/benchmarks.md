@@ -180,11 +180,12 @@ holds the window's instructions of the gate build at that measurement. A benchma
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
-`sim-model-bench`, on the bench machine. Unicorn has no exception model and runs no `irqbench` benchmark; `sigbench`
-runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and Unicorn have no instant for its bench blocks
-(`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)). Before any run, the command checks once that
-one call of `sigbench`'s K1 on plain QEMU stops at its first access to `sigbench`'s window (`reference.sig_guard`).
-`./x` lists the options.
+`sim-model-bench`, on the bench machine. Unicorn has no exception model and runs no `irqbench` benchmark.
+`irqbench`'s SysTick kernels run on sim, QEMU with `-icount`, and Renode alone, since plain QEMU's ticks are host time;
+`sigbench` runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and Unicorn have no instant for its
+bench blocks (`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)). Before any run, the command checks
+once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to `sigbench`'s window
+(`reference.sig_guard`). `./x` lists the options.
 
 ### Entries and keys
 An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the

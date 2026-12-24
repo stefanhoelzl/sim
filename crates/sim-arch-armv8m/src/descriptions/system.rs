@@ -673,16 +673,17 @@ pub(crate) struct Wfe;
 /// WFE [DDI0553 rB.z §C2.4.490 p.1435]
 #[instruction(isa = Armv8m)]
 impl Wfe {
-    /// With the event register set, it is cleared and the PE runs on; else it sleeps [DDI0553 rB.z §B2.1 p.63-64].
+    /// With the event register set, it is cleared and the PE runs on; else it sleeps until an exception that would
+    /// preempt under every mask [DDI0553 rB.z §B2.1 p.63-64], which the engine's next ask tests.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let (event, state) = (field!(event), field!(execution_state));
+        let (event, state, wfe) = (field!(event), field!(execution_state), field!(wfe));
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
         let running = u32::from(ExecutionState::Running).cast_signed();
         x.clobbers_flags(|f| {
             x86!(f
                 ; cmp DWORD [r14 + event], 0 ; je >sleep
                 ; mov DWORD [r14 + event], 0 ; mov DWORD [r14 + state], running ; jmp >done
-                ; sleep: ; mov DWORD [r14 + state], sleeping
+                ; sleep: ; mov DWORD [r14 + state], sleeping ; mov DWORD [r14 + wfe], 1
                 ; done:
             );
         });
@@ -717,11 +718,12 @@ pub(crate) struct Wfi;
 /// WFI [DDI0553 rB.z §C2.4.491 p.1436]
 #[instruction(isa = Armv8m)]
 impl Wfi {
-    /// The PE sleeps until an interrupt [DDI0553 rB.z §B2.1 p.63].
+    /// The PE sleeps until an exception that would preempt with PRIMASK 0 [DDI0553 rB.z §B2.1 p.64], which the engine's
+    /// next ask tests.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let state = field!(execution_state);
+        let (state, wfe) = (field!(execution_state), field!(wfe));
         let sleeping = u32::from(ExecutionState::Sleeping).cast_signed();
-        x86!(x; mov DWORD [r14 + state], sleeping);
+        x86!(x; mov DWORD [r14 + state], sleeping ; mov DWORD [r14 + wfe], 0);
         x.stop();
     }
 

@@ -7,7 +7,8 @@
 //! that starts at now and no other, since every instruction costs a cycle at least and a run leaves out the first one
 //! that starts at its end or later. An instruction whose condition fails counts, as QEMU and Renode count it. An
 //! exception's entry and return, and a sleeping core's time, are runs without an instruction, so a window that holds
-//! one counts too many; `sigbench`'s hold none.
+//! one counts too many; `sigbench`'s hold none. Where each exception of a window is known and the core doesn't sleep,
+//! as in `irqbench`'s poll and preempt kernels, two less per exception is the count.
 
 use std::process::ExitCode;
 

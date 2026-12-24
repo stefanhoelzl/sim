@@ -190,6 +190,9 @@ Tests and coverage: see [testing](testing.md).
     pend; the tests are `runs_across_changes_of_a_line_allocate_and_compile_nothing` in
     `crates/sim-model-cortex-m/tests/unit/lines.rs` and `a_steady_state_of_interrupts_allocates_nothing` in
     `crates/sim-arch-armv8m/tests/exceptions/nvic.rs`.
+  - `SysTick`'s ticks (`sim-engine`, `sim-arch-armv8m`): the end of a run at the core's own next event, and the tick's
+    entry and return; the test is `a_steady_state_of_ticks_allocates_nothing` in
+    `crates/sim-arch-armv8m/tests/exceptions/systick.rs`.
 - Tracing via `tracing`, compiled out when turned off; peripheral models report warnings through the framework, not
   through logging.
 

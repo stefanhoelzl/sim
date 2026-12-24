@@ -23,6 +23,8 @@ mod interrupts;
 mod limits;
 mod nvic;
 mod registers;
+mod systick;
+mod waking;
 
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};

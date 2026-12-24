@@ -1,14 +1,14 @@
-//! The replay's own tests: a case whose outcome has one wrong part fails with its name, a case that waits is counted
-//! and not run, a case without an end fails, a file that the reader refuses fails, every case of the files runs or
-//! waits, and a program by hand shows each part of an outcome that no running case of the board does: an end in a
-//! handler, in unprivileged Thread mode, in lockup, and in an IT block.
+//! The replay's own tests: a case whose outcome has one wrong part fails with its name, a case without an end fails, a
+//! file that the reader refuses fails, every case of the files runs, and a program by hand shows each part of an
+//! outcome that no running case of the board does: an end in a handler, in unprivileged Thread mode, in lockup, and in
+//! an IT block.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use sim_vectors_format::layout::{CODE, STACK_TOP};
 use sim_vectors_format::programs::{Expected, Outcome, start};
 
-use super::{BUILT, Need, Replay, SHARDS, files, machine, parts, read, replay};
+use super::{Replay, SHARDS, files, machine, parts, read, replay};
 
 /// The program `pend/pendsv`, which the replay runs, of the committed files.
 fn pendsv() -> Expected {
@@ -47,7 +47,7 @@ fn fails(was: &str, now: &str) {
 fn a_case_with_the_board_s_outcome_passes() {
     let right = replayed(pendsv());
     assert_eq!(right.differences, Vec::<String>::new());
-    assert_eq!((right.ran.len(), right.waiting.len()), (1, 0));
+    assert_eq!(right.ran.len(), 1);
 }
 
 #[test]
@@ -80,17 +80,6 @@ fn another_system_register_fails() {
     }
 }
 
-/// A case of a block that isn't built is counted by that block and not run: its outcome, a wrong one, fails nothing.
-#[test]
-fn a_case_that_waits_is_counted_and_not_run() {
-    let mut case = with(pendsv(), |text| text.replacen("bkpt 0", "bkpt 1", 1));
-    case.needs = BTreeSet::from([Need::Scb, Need::Sleep]);
-    let waits = replayed(case);
-    assert_eq!((waits.ran.len(), waits.differences.len()), (0, 0));
-    let names = vec!["group/pendsv".to_owned()];
-    assert_eq!(waits.waiting, BTreeMap::from([("sleep".to_owned(), names)]));
-}
-
 /// A program that loops on itself, `B .` (T2) at its entry, has no end to compare.
 #[test]
 fn a_case_without_an_end_fails() {
@@ -114,47 +103,30 @@ fn a_file_that_the_reader_refuses_fails() {
     }
 }
 
-/// The name of each case of `part`, a file's text of the group `group`, with the blocks it needs, as written.
-fn needs<'p>(group: &str, part: &'p str) -> Vec<(String, &'p str)> {
-    let of = |line: &'p str| {
-        let mut fields = line.split('|');
-        let name = fields.next().expect("a name");
-        (format!("{group}/{name}"), fields.next().expect("its needs"))
+/// The name of each case of `part`, a file's text of the group `group`.
+fn names(group: &str, part: &str) -> Vec<String> {
+    let of = |line: &str| {
+        let name = line.split('|').next().expect("a name");
+        format!("{group}/{name}")
     };
     part.lines().skip(1).map(of).collect()
 }
 
-/// Every case of the files is in one shard, once, where it runs or waits: it needs built blocks alone, or others, which
-/// the replay counts it by. The test prints the counts (`--nocapture`).
+/// Every case of the files is in one shard, once, where it runs.
 #[test]
-fn every_case_runs_or_waits() {
+fn every_case_runs() {
     let files = files();
-    let all: BTreeSet<String> = files
-        .iter()
-        .flat_map(|(group, text)| needs(group, text))
-        .map(|(name, _)| name)
-        .collect();
+    let all = files.iter().flat_map(|(group, text)| names(group, text));
+    let all: BTreeSet<String> = all.collect();
     let mut met = BTreeSet::new();
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for shard in 0..SHARDS {
         for (group, part) in parts(&files, shard) {
-            for (name, needs) in needs(group, &part) {
-                let missing = needs.split(',').filter(|n| !built(n));
-                let missing = missing.collect::<Vec<_>>().join(",");
-                *counts.entry(missing).or_default() += 1;
+            for name in names(group, &part) {
                 assert!(met.insert(name.clone()), "{name} twice");
             }
         }
     }
-    println!("cases by the blocks they wait for, none for those that run: {counts:?}");
     assert_eq!(met, all);
-    assert!(counts.contains_key(""), "a case runs");
-}
-
-/// Whether the block `name` is built; a name that is no block's fails.
-fn built(name: &str) -> bool {
-    let need = Need::ALL.into_iter().find(|n| n.name() == name);
-    BUILT.contains(&need.expect("a block"))
 }
 
 // ---- the outcome's parts that no running case of the board shows: a program each, by hand ----

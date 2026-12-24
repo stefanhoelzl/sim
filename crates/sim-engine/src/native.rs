@@ -522,11 +522,17 @@ fn instant(context: &Context, budget: i64, word: u64) -> Instant {
 /// other fields free.
 #[inline]
 fn edge((end, clock): (CycleCount, &Clock), budget: i64, word: u64) -> Instant {
+    let cycles = cycle(end, budget.cast_unsigned().wrapping_add(word));
+    clock.edge(CycleAt::ZERO + cycles).unwrap_or(Instant::MAX)
+}
+
+/// The run's cycle at which an access's instruction starts: the context's `end` less `before`, the sum of the code's
+/// budget and the access's word.
+#[inline]
+const fn cycle(end: CycleCount, before: u64) -> CycleCount {
     // invariant-not-enforced: access-in-run (instant.md): the cycle lies from the run's entry to `end`, so the
     // operations modulo 2^64 are exact.
-    let before = budget.cast_unsigned().wrapping_add(word);
-    let cycles = CycleAt::new(end.get().wrapping_sub(before));
-    clock.edge(cycles).unwrap_or(Instant::MAX)
+    CycleCount::new(end.get().wrapping_sub(before))
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -782,8 +788,8 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
         // takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Ok(Err(BusFault { .. })) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word, the budget, and a load's operand")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores the word, the budget, and a load's operand")]
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
         // invariant-not-enforced: rare-from-scratch (route.md): the quick read made no transfer and changed nothing at
@@ -984,8 +990,8 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
         // takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word, the budget, and a load's operand")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores the word, the budget, and a load's operand")]
+            // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
+            // #[gamma::skip(expr.increment, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
     }
@@ -1245,19 +1251,19 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
         // invariant-not-enforced: space-is-the-core (bus.md): as above.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
-            // #[gamma::skip(expr.decrement, reason = "the callee ignores the word and the budget; it reads a store's value at the core's own registers alone")]
-            // #[gamma::skip(expr.increment, reason = "the callee ignores the word and the budget; it reads a store's value at the core's own registers alone")]
             refused::<I, C, FORM>(entry, address, word, value, budget)
         },
     }
 }
 
 /// The end of [`read`] or [`write()`] whose one transfer the bus refused: at one of the core's own registers
-/// ([`Translate::OWN`]), which no target holds, the architecture's answer ([`own`]), `value` a store's; else, or where
-/// it refuses too, the chip's test of the stores of its reactions and wake-ups ([`Faults::REACTED`]), then the bus
-/// fault at `address`. Out of the access's path, with the helper's arguments, so that the helper reaches it by a tail
-/// call and keeps no frame for the call of a chip with connections or models; the bus's access is made, so it redoes
-/// nothing.
+/// ([`Translate::OWN`]), which no target holds, the architecture's answer ([`own`]) at the run's cycle of its
+/// instruction's start, `value` a store's; else, or where it refuses too, the chip's test of the stores of its
+/// reactions and wake-ups ([`Faults::REACTED`]), then the bus fault at `address`. Out of the access's path, with the
+/// helper's arguments, so that the helper reaches it by a tail call and keeps no frame for the call of a chip with
+/// connections or models; the bus's access is made, so it redoes nothing. A store's budget and word give that cycle,
+/// and a load's their sum in the context's `before`, which both of its routes here hold: the load keeps neither through
+/// its route, so its arguments go unread.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1266,16 +1272,18 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
 unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
     entry: *mut Context,
     address: u32,
-    _: u64,
+    word: u64,
     value: u32,
-    _: i64,
+    budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     if I::OWN.contains(&address) {
+        let form = Form::<FORM>::FORM;
+        let at = started(context, form.direction(), (word, budget));
         // SAFETY: the caller's contract: the context's `state` is the state of the core being run, an `I::State`, which
         // neither `context` nor `space` refers to.
-        let answer = unsafe { own::<I>(context.state, (address, Form::<FORM>::FORM), value) };
+        let answer = unsafe { own::<I>(context.state, (address, form), value, at) };
         if let Some(answer) = answer {
             return answer;
         }
@@ -1285,8 +1293,25 @@ unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
     faulted::<FORM>(context, FaultKind::Bus, address)
 }
 
+/// The run's cycle at which the instruction of an access starts: a store's from the word and the budget of its
+/// arguments, a load's from the context's `before`, their sum. Not generic, so that one instance runs both directions,
+/// as [`own`].
+#[inline]
+const fn started(
+    context: &Context,
+    direction: Direction,
+    (word, budget): (u64, i64),
+) -> CycleCount {
+    let before = match direction {
+        Direction::Read => context.before,
+        Direction::Write => budget.cast_unsigned().wrapping_add(word),
+    };
+    cycle(context.end, before)
+}
+
 /// The access of `form` at `address`, aligned, as it is wherever the bus was asked, and inside [`Translate::OWN`],
-/// which the architecture answers from the state at `state`: a load's value; or 0 for a store of `value`, with
+/// which the architecture answers from the state at `state`, its instruction starting at the run's cycle `at`: a load's
+/// value; or 0 for a store of `value`, with
 /// [`SLOW_ENDED`] where the architecture asks for the engine at the boundary after the instruction; `None` where it is
 /// a bus fault. Generic over the architecture alone, so that one instance runs both directions (`FAILED_APPROACHES.md`,
 /// "llvm-cov counts the best single instantiation").
@@ -1298,15 +1323,16 @@ unsafe fn own<I: Translate>(
     state: *mut u8,
     (address, form): (u32, AccessForm),
     value: u32,
+    at: CycleCount,
 ) -> Option<u64> {
     // SAFETY: the caller's contract: [`pointers`] made the pointer from the `&mut I::State` of the architecture's
     // value, which the run holds; while the code runs nothing makes a reference to that value, and `entered` gives the
     // helpers no reference to the state, so this is the one reference to it during the call.
     let state = unsafe { &mut *state.cast::<I::State>() };
     Transfer::new(address, form.width()).and_then(|transfer| match form.direction() {
-        Direction::Read => I::read_own(state, transfer).map(u64::from),
+        Direction::Read => I::read_own(state, transfer, at).map(u64::from),
         Direction::Write => {
-            let asks = I::write_own(state, transfer, value);
+            let asks = I::write_own(state, transfer, value, at);
             asks.map(|asks| if asks { SLOW_ENDED } else { 0 })
         }
     })

@@ -12,12 +12,13 @@
 //! first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md), a baseline whose oracle is their lines
 //! of `expected.txt`; irqbench's (specs/planned/exceptions/irqbench.md) from connections feature 6c's first run on
 //! 2026-12-14, a baseline as membench's were, but its PendSV kernel's from the first run of
-//! specs/planned/interrupts/own-registers.md on 2026-12-23, a baseline whose oracle is its line; sigbench's
-//! (specs/architecture/sigbench.md) from connections feature 7's first run on 2026-12-14, a baseline whose oracle is
-//! their lines of `expected.txt`.
+//! specs/planned/interrupts/own-registers.md on 2026-12-23, a baseline whose oracle is its line, and its
+//! SysTick kernels' from the first run of specs/planned/interrupts/systick.md on 2026-12-24, whose oracle is their
+//! lines and the time model: a tick is its reload plus one cycles; sigbench's (specs/architecture/sigbench.md) from
+//! connections feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 66] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 69] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -90,6 +91,9 @@ pub(crate) const STORED: [(&str, [u64; 3]); 66] = [
     ("membench-system-packets", [34_569, 4_011_041, 4_109_945]),
     ("membench-system-queue", [27_615, 4_001_657, 4_076_241]),
     ("membench-system-stream", [13_640, 3_999_939, 4_121_986]),
+    ("irqbench-systick-poll", [6_220, 4_006_707, 4_007_501]),
+    ("irqbench-systick-wfi", [6_220, 4_008_772, 4_009_551]),
+    ("irqbench-systick-preempt", [6_242, 4_010_394, 4_011_193]),
     ("sigbench-periodic", [6_284, 2_886_654, 2_887_436]),
     ("sigbench-deadline", [6_410, 4_033_504, 4_034_280]),
     ("sigbench-sampling", [49_129, 3_143_268, 3_144_051]),

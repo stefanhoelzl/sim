@@ -13,11 +13,11 @@ B2.1|RBPBR|cases|event/entry-return, wake/wfe-open-thread||
 B2.1|IMMZW|definition|||what a set Event register means to software
 B2.1|RHDXV|cases|wfe/event, event/entry-return, wake/wfe-open-thread||
 B2.1|RNNDK|cases|wfe/systick, wfe/masked, wake/wfe-basepri-equal-handler-equal, wake/wfe-pendsv-primask-basepri-lower-thread||SEVONPEND isn't built, and no other core executes a SEV
-B2.1|RCXMT|test 5|||after a reset a WFE sleeps, also where the Event register was set before the reset
+B2.1|RCXMT|test 5||waking::a_wfe_after_a_reset_sleeps|after a reset a WFE sleeps, also where the Event register was set before the reset
 B2.1|RTRPP|not-built|||SCR isn't built: SEVONPEND and SLEEPDEEP are left for soc-boot (the milestone's "The parts built")
 B2.1|RYRDC|definition|||the low-power state itself is left open
 B2.1|ITZJZ|definition|||advice to software: WFE in a loop
-B2.1|RHRMJ|test 5|wfi/asleep, wfi/masked, wfi/systick, wake/wfi-primask-thread, wake/wfi-primask-handler-equal, wake/wfi-faultmask-thread, wake/wfi-basepri-equal-thread, wake/wfi-primask-handler-lower, wake/wfi-pendsv-primask-basepri-lower-handler-lower, wake/wfi-interrupt-primask-basepri-equal-thread||a line that rises while the core sleeps wakes it: the program, asleep, can't raise the line of interrupt 49 itself
+B2.1|RHRMJ|test 5|wfi/asleep, wfi/masked, wfi/systick, wake/wfi-primask-thread, wake/wfi-primask-handler-equal, wake/wfi-faultmask-thread, wake/wfi-basepri-equal-thread, wake/wfi-primask-handler-lower, wake/wfi-pendsv-primask-basepri-lower-handler-lower, wake/wfi-interrupt-primask-basepri-equal-thread|waking::a_line_that_rises_wakes_a_sleeping_core, waking::a_wait_ends_by_the_execution_priority_and_wfi_s_without_primask|a line that rises while the core sleeps wakes it: the program, asleep, can't raise the line of interrupt 49 itself
 B2.1|IWCBD|not-built|||no debug event wakes a core here: the debug interface is out of the milestone's scope (backlog `A-debug-interface`)
 B2.1|IPDKN|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
 B2.1|ICGNL|definition|||advice to software: WFI in a loop
@@ -115,13 +115,13 @@ B11.1|RPDDL|not-built|||a core without the Main Extension; the Cortex-M33 has it
 B11.1|RCNTG|definition|||one SysTick, whose registers the sweep holds
 B11.1|RXPCW|not-built|||the Security Extension
 B11.1|IDXSQ|definition|||the names of SysTick's registers; SYST_CALIB isn't built
-B11.1|IVHDT|test 5|wraps/exceptions, wraps/countflag, wraps/cvr-clears, reload0/running, sweep-systick/syst_cvr-fields, ticks/flags-1, ticks/flags-7cf, ticks/masked-3||what cycles decide: the value of SYST_CVR at a read against the time model's cycles; a new SYST_RVR other than 0 written while the count runs, which counts from the next wrap on and leaves the running count; and a count that ENABLE 0 stops, which stands at its value and goes on from it with ENABLE 1
+B11.1|IVHDT|test 5|wraps/exceptions, wraps/countflag, wraps/cvr-clears, reload0/running, sweep-systick/syst_cvr-fields, ticks/flags-1, ticks/flags-7cf, ticks/masked-3|systick::a_load_reads_the_count_of_its_cycle_and_countflag_from_the_wrap_on, systick::a_new_reload_counts_from_the_next_wrap_on, systick::a_stopped_count_stands_and_goes_on_from_its_value|what cycles decide: the value of SYST_CVR at a read against the time model's cycles; a new SYST_RVR other than 0 written while the count runs, which counts from the next wrap on and leaves the running count; and a count that ENABLE 0 stops, which stands at its value and goes on from it with ENABLE 1
 B11.1|RTLGK|cases|reload0/running, reload0/from-zero||
 B11.1|RTTFT|cases|cvr-write/running||
 B11.1|IVDJQ|cases|wraps/exceptions, reload0/running, wfi/systick, ticks/exceptions-1, ticks/exceptions-12345, ticks/off-tickint-1||
 B11.1|IPPGV|definition|||advice to software on the order of the three writes
 B11.1|IMMRQ|not-built|||SYST_CALIB (the milestone's "The parts built")
-B11.1|RQSKV|test 5|||the count stands while the debugger has the core halted
+B11.1|RQSKV|test 5||systick::the_count_stands_while_the_core_is_halted|the count stands while the debugger has the core halted
 B11.1|IRWFQ|not-built|||the reference clock (the milestone's "The parts built")
 B12.1|RXJJQ|definition|||a core has an NVIC
 B12.1|RQHBN|not-built|||ICTR (the milestone's "The parts built"); the words of the board's 126 interrupts are the table's
