@@ -216,7 +216,8 @@ Each drafted for the human's agreement:
   the state, which it has; `machine.rs:258-274` reads the two SysTick registers; `BUILT`, `missing`, and
   `Replay::waiting` go, with `checks.rs:85`, `a_case_that_waits_is_counted_and_not_run`, and `built`
   (`checks.rs:155`); `checks.rs:130`, `every_case_runs_or_waits`, becomes that every case runs.
-- `crates/sim-vectors/src/programs/coverage_tests.rs:25`, feature 2b's: `BUILT` gains `"5"`.
+- `crates/sim-vectors/src/programs/coverage_tests.rs:25`, feature 2b's: `BUILT` gains `"5"`, and at `:385` the files
+  whose tests a line of `rules.txt` may name gain `systick` and `waking` (the human, 2026-12-24).
 - `tests/vectors/programs/rules.txt`, feature 2b's: the tests' names.
 - `tools/bench/test_membench.py:106-108`: the order of `BENCHMARKS` gains the SysTick list; `:251-273`, `:324`,
   and `tools/bench/test_expected.py:18`: the list is among the benchmarks; feature 0's test that the list holds no
