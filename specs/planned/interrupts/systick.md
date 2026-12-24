@@ -308,3 +308,8 @@ The human's, 2026-12-24:
 - The changes of other authors' tests, as [Changes of another author's tests](#changes-of-another-authors-tests)
   lists them: two tests where a sleeping core stayed asleep, the address of the test of a register that isn't
   built, the replay without its waiting, and the mechanical ones.
+- After the diff read: the words of `Progress::cycles` and `CoreState::Running` in `crates/sim/src/budget.rs` and of
+  `Translator::run`, each of which names the architecture's own next event as an end of a run; one stale clause of
+  a comment in `crates/sim-model-cortex-m/tests/unit/run.rs`, another author's; a PendSV switch at 1 513 host
+  instructions, 13 over feature 4's target, the cost of the engine's bound and of the access's cycle; and Renode's
+  tick of the preempt kernel 3.8 % short of sim's, since its reload steps by 100 instructions.
