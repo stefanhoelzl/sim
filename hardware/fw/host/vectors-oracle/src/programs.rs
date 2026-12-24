@@ -356,8 +356,8 @@ impl<T: Target> Programs<'_, T> {
             late = t.passed();
         };
         self.halt()?;
-        // Asleep between the last two reads: no instruction since the first of them, which cleared S_RETIRE_ST. A program
-        // that something wakes later looks the same.
+        // Asleep between the last two reads: no instruction since the first of them, which cleared S_RETIRE_ST. A
+        // program that something wakes later looks the same.
         if last & (S_SLEEP | S_RETIRE_ST) == S_SLEEP {
             Ok(End::Sleep)
         } else {

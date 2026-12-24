@@ -1,7 +1,8 @@
-//! The designed programs, each with the blocks that it needs, its claim, and the manual's statements that it shows.
+//! The programs by hand, each with the blocks that it needs, its claim, and the manual's statements that it shows.
 //!
 //! A claim comes from the manual at the citations of its statements, never from a run on the board.
 
+use super::case::WRITTEN;
 use super::claim::{
     Claim,
     Word::{self, InHandler, InThread, Is},
@@ -23,13 +24,13 @@ pub(crate) struct Program {
     /// Whether it moves a stack out of the stack window, which `inputs` refuses of any other.
     pub(crate) leaves_stack: bool,
     /// Its claim; none where the manual leaves the outcome open.
-    pub(crate) claim: Option<Claim>,
+    pub(crate) claim: Option<Claim<'static>>,
     /// The labels of the manual's statements that it shows [DDI0553 rB.z].
     pub(crate) shows: &'static [&'static str],
 }
 
 /// The claim of a program that ends at BKPT 0 with `log`.
-const fn claim(log: &'static [Word]) -> Claim {
+const fn claim(log: &'static [Word]) -> Claim<'static> {
     Claim {
         end: End::Bkpt(0),
         log,
@@ -37,7 +38,7 @@ const fn claim(log: &'static [Word]) -> Claim {
 }
 
 /// The claim of a program that ends asleep with `log`.
-const fn asleep(log: &'static [Word]) -> Claim {
+const fn asleep(log: &'static [Word]) -> Claim<'static> {
     Claim {
         end: End::Sleep,
         log,
@@ -94,7 +95,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             InThread(0),
             Is(1),
         ])),
-        shows: &["ITRJJ", "IBNJG"],
+        shows: &["ITRJJ", "IBNJG", "RKFRF"],
     },
     Program {
         group: "pend",
@@ -116,7 +117,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(1 << 24),
             Is(2),
         ])),
-        shows: &["RKLWH", "IGHGW"],
+        shows: &["RKLWH", "IGHGW", "RWYWW"],
     },
     Program {
         group: "pend",
@@ -138,7 +139,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(1 << 24 | 1 << 9),
             Is(2),
         ])),
-        shows: &["RKLWH"],
+        shows: &["RKLWH", "RWYWW"],
     },
     Program {
         group: "pend",
@@ -195,7 +196,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             ONE_FRAME,
             Is(2),
         ])),
-        shows: &["RRKCQ", "RFKXX"],
+        shows: &["RRKCQ", "RFKXX", "RVLDB", "INCDS"],
     },
     Program {
         group: "order",
@@ -274,7 +275,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(2),
             Is(0),
         ])),
-        shows: &["RGYCN", "IWTFS"],
+        shows: &["RGYCN", "IWTFS", "ICTFJ"],
     },
     Program {
         group: "line",
@@ -350,7 +351,7 @@ pub(crate) const PROGRAMS: [Program; 29] = [
             Is(2),
             Is(0),
         ])),
-        shows: &["RGYCN", "IWTFS"],
+        shows: &["RGYCN", "IWTFS", "ICTFJ"],
     },
     Program {
         group: "wfi",
@@ -501,16 +502,23 @@ pub(crate) const PROGRAMS: [Program; 29] = [
     },
 ];
 
-/// The groups, in the programs' order.
+/// The program that a return from the System Control Space needs, whose outcome goes to the human before a replay
+/// follows it, as `frame/svc`'s.
+pub(crate) const OPEN: [Program; 1] = [Program {
+    group: "unframe",
+    name: "svc",
+    needs: &[Nvic],
+    leaves_stack: true,
+    claim: None,
+    shows: &["RRJHJ"],
+}];
+
+/// The groups, in the programs' order: those by hand, then those that the plan writes.
 pub(crate) fn groups() -> Vec<&'static str> {
-    let mut groups: Vec<&str> = PROGRAMS.iter().map(|p| p.group).collect();
+    let hand = PROGRAMS.iter().chain(&OPEN).map(|p| p.group);
+    let mut groups: Vec<&str> = hand.chain(WRITTEN).collect();
     groups.dedup();
     groups
-}
-
-/// The programs of `group`.
-pub(crate) fn of(group: &str) -> impl Iterator<Item = &'static Program> {
-    PROGRAMS.iter().filter(move |p| p.group == group)
 }
 
 #[cfg(test)]

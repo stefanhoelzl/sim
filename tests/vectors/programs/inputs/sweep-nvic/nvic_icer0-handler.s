@@ -1,0 +1,65 @@
+@ NVIC_ICER0: a load and a store of each width at each place, in SVCall's handler.
+@ Written by ./x vectors programs inputs.
+    .include "accesses.inc"
+    PROGRAM
+    svc #0
+    END 0
+    HANDLER h_svcall
+    cpsid i
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldr.w, NVIC_ICER0, 0
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE str.w, NVIC_ICER0, 0, 0xB796A584
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrh.w, NVIC_ICER0, 0
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strh.w, NVIC_ICER0, 0, 0xA584
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrh.w, NVIC_ICER0, 2
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strh.w, NVIC_ICER0, 2, 0xB796
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrb.w, NVIC_ICER0, 0
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strb.w, NVIC_ICER0, 0, 0x84
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrb.w, NVIC_ICER0, 1
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strb.w, NVIC_ICER0, 1, 0xA5
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrb.w, NVIC_ICER0, 2
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strb.w, NVIC_ICER0, 2, 0x96
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrb.w, NVIC_ICER0, 3
+    LOGREG NVIC_ICER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strb.w, NVIC_ICER0, 3, 0xB7
+    LOGREG NVIC_ICER0
+    bx lr

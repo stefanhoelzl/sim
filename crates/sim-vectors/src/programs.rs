@@ -10,10 +10,20 @@
 
 pub(crate) mod cli;
 
+mod active;
+mod case;
 mod claim;
+mod family;
+mod interrupts;
+mod levels;
+mod model;
 mod plan;
 mod registers;
 mod rules;
+mod sweep;
+mod ticks;
 
+#[cfg(test)]
+mod coverage_tests;
 #[cfg(test)]
 mod tests;

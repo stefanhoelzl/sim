@@ -1,0 +1,50 @@
+@ NVIC_ISER0: a load and a store of each width at each place that the width doesn't divide, in privileged Thread mode.
+@ Written by ./x vectors programs inputs.
+    .include "accesses.inc"
+    PROGRAM
+    cpsid i
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldr.w, NVIC_ISER0, 1
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE str.w, NVIC_ISER0, 1, 0xB796A5
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldr.w, NVIC_ISER0, 2
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE str.w, NVIC_ISER0, 2, 0xB796
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldr.w, NVIC_ISER0, 3
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE str.w, NVIC_ISER0, 3, 0xB7
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrh.w, NVIC_ISER0, 1
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strh.w, NVIC_ISER0, 1, 0x96A5
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    READ ldrh.w, NVIC_ISER0, 3
+    LOGREG NVIC_ISER0
+    WRITE str.w, NVIC_ICER0, 0, 0xFFFFFFFF
+    WRITE str.w, NVIC_ISER0, 0, 0x4F3E2D1C
+    WRITE strh.w, NVIC_ISER0, 3, 0xB7
+    LOGREG NVIC_ISER0
+    END 0
+    HANDLER h_hardfault
+    MARK 3
+    STEP_OVER
+    bx lr

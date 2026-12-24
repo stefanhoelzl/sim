@@ -1,0 +1,62 @@
+@ ICSR: word stores and loads of PENDNMISET, PENDNMICLR, PENDSVSET, PENDSVCLR, PENDSTSET, PENDSTCLR, ISRPREEMPT, ISRPENDING, VECTPENDING, RETTOBASE, VECTACTIVE.
+@ Written by ./x vectors programs inputs.
+    .include "accesses.inc"
+    PROGRAM
+    cpsid i
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0xDFF9FF
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x10000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x10000000
+    WRITE str.w, ICSR, 0, 0x0
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x10000000
+    WRITE str.w, ICSR, 0, 0x8000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x8000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x18000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x10000000
+    WRITE str.w, ICSR, 0, 0x18000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x4000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x4000000
+    WRITE str.w, ICSR, 0, 0x0
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x4000000
+    WRITE str.w, ICSR, 0, 0x2000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x2000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x6000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x4000000
+    WRITE str.w, ICSR, 0, 0x6000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x14000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x14000000
+    WRITE str.w, ICSR, 0, 0x8000000
+    LOGREG ICSR
+    WRITE str.w, ICSR, 0, 0xA000000
+    WRITE str.w, ICSR, 0, 0x14000000
+    WRITE str.w, ICSR, 0, 0xA000000
+    LOGREG ICSR
+    END 0

@@ -1,0 +1,140 @@
+# The labelled statements of the sections of DDI0553 rB.z that the interrupts milestone builds, a line each:
+#   <section>|<label>|<disposition>|<cases>|<tests>|<text>
+# The dispositions: `cases`, the board's programs show it; `test <feature>`, the author of that feature shows what no
+# program can record, and adds its tests' names; `exceptions`, the exceptions milestone's tests show it; `definition`,
+# nothing to observe; `not-built`, with the decision. The tests are functions of crates/sim-arch-armv8m/tests/exceptions,
+# <file>::<name>, until a feature names its own. tools/vectors/rules.py holds the labels against the manual, and the
+# tests of crates/sim-vectors hold the rest.
+B2.1|IHCYL|definition|||the instructions that may suspend execution; what each does stands at RDCMH and RHRMJ
+B2.1|RDCMH|cases|wake/wfe-primask-handler-lower, wake/wfe-faultmask-handler-lower||
+B2.1|IRPZM|definition|||the Event register is one bit
+B2.1|ILNFV|definition|||software can't read the Event register or write to it
+B2.1|RBPBR|cases|event/entry-return, wake/wfe-open-thread||
+B2.1|IMMZW|definition|||what a set Event register means to software
+B2.1|RHDXV|cases|wfe/event, event/entry-return, wake/wfe-open-thread||
+B2.1|RNNDK|cases|wfe/systick, wfe/masked, wake/wfe-basepri-equal-handler-equal, wake/wfe-pendsv-primask-basepri-lower-thread||SEVONPEND isn't built, and no other core executes a SEV
+B2.1|RCXMT|test 5|||after a reset a WFE sleeps, also where the Event register was set before the reset
+B2.1|RTRPP|not-built|||SCR isn't built: SEVONPEND and SLEEPDEEP are left for soc-boot (the milestone's "The parts built")
+B2.1|RYRDC|definition|||the low-power state itself is left open
+B2.1|ITZJZ|definition|||advice to software: WFE in a loop
+B2.1|RHRMJ|test 5|wfi/asleep, wfi/masked, wfi/systick, wake/wfi-primask-thread, wake/wfi-primask-handler-equal, wake/wfi-faultmask-thread, wake/wfi-basepri-equal-thread, wake/wfi-primask-handler-lower, wake/wfi-pendsv-primask-basepri-lower-handler-lower, wake/wfi-interrupt-primask-basepri-equal-thread||a line that rises while the core sleeps wakes it: the program, asleep, can't raise the line of interrupt 49 itself
+B2.1|IWCBD|not-built|||no debug event wakes a core here: the debug interface is out of the milestone's scope (backlog `A-debug-interface`)
+B2.1|IPDKN|not-built|||Armv8.1-M; the Cortex-M33 is Armv8.0-M
+B2.1|ICGNL|definition|||advice to software: WFI in a loop
+B3.9|IDCJS|definition|||an exception has a number and a priority number
+B3.9|RCMTC|cases|due/pendsv-alone-open-thread, due/systick-equal-open-handler-higher, due/interrupt-higher-open-handler-equal, interrupts/irq000, interrupts/irq125||the fixed priorities are the exceptions milestone's
+B3.9|RMGNV|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B3.9|IFPJD|test 4|||a core of 496 interrupts takes its last one, and no core has more
+B3.9|RQQTT|cases|sweep-nvic/nvic_iser3-fields, sweep-nvic/nvic_icer3-fields, sweep-nvic/nvic_ispr3-fields, sweep-nvic/nvic_icpr3-fields, sweep-nvic/nvic_ipr31-fields||
+B3.9|IQWTM|cases|sweep-scb/shpr1-fields, sweep-scb/shpr2-fields, sweep-scb/shpr3-fields||
+B3.9|ISGBC|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B3.9|IJQPH|cases|sweep-nvic/nvic_ipr0-fields, sweep-nvic/nvic_ipr31-fields, interrupts/irq017||
+B3.9|RNFSM|test 3a||asynchronous::primask_holds_every_configurable_priority_and_not_hard_fault|priority 0 is the highest of the configurable ones
+B3.9|RGGCP|cases|sweep-scb/shpr1-fields, sweep-scb/shpr2-fields, sweep-scb/shpr3-fields, sweep-nvic/nvic_ipr0-fields||4 bits, the board's count
+B3.9|RCMGH|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B3.10|IYPBJ|definition|||which registers hold the enable, pending, and active bits
+B3.10|IGHGW|cases|pend/pendsv||HardFault and SVCall are the exceptions milestone's, and the NMI isn't built
+B3.10|ISVFP|cases|sweep-nvic/nvic_ispr0-fields, sweep-nvic/nvic_ispr3-fields, interrupts/irq125||STIR isn't built (the milestone's "The parts built")
+B3.10|ITRJJ|cases|pend/clear, sweep-scb/icsr-fields||the pending bits of ICSR and of the NVIC; the faults' are the exceptions milestone's
+B3.13|ICTFJ|cases|line/active, line/pulse, due/pendsv-lower-primask-handler-lower, active/again-pendsv, active/again-irq40||
+B3.13|RCJDM|cases|due/pendsv-lower-primask-handler-lower, due/systick-higher-basepri-higher-thread, due/interrupt-higher-open-handler-equal, due/interrupt-lower-basepri-lower-handler-lower, levels/system-pair-70, levels/interrupt-pair-f0||
+B3.13|RRGCH|cases|due/pendsv-alone-open-thread, due/pendsv-alone-open-handler-lower, due/pendsv-alone-open-handler-equal, due/pendsv-alone-open-handler-higher, levels/system-basepri-70||
+B3.13|RVJPG|cases|due/pendsv-alone-basepri-lower-handler-lower, due/pendsv-alone-basepri-equal-handler-lower, due/pendsv-alone-basepri-higher-handler-equal, due/pendsv-alone-faultmask-thread, due/pendsv-alone-primask-thread, levels/system-basepri-00, levels/interrupt-basepri-f0, active/raised-pendsv-systick, active/lowered-interrupt-interrupt, due/pendsv-alone-primask-basepri-lower-thread||PRIGROUP is 0
+B3.13|RRKCQ|cases|preempt/higher, preempt/equal, due/pendsv-alone-open-handler-equal, levels/system-pair-00, deep/nested-40-80-c0, deep/nested-80-80-80, active/lowered-first-interrupt-pendsv, active/again-systick||
+B3.13|IDPSP|test 3a||asynchronous::a_subpriority_orders_the_pending_exceptions_and_preempts_nothing|the board's 4 bits are all of the group priority under PRIGROUP 0, which no program changes, as AIRCR isn't built
+B3.13|RWQWK|not-built|||AIRCR.PRIS, of the Security Extension
+B3.13|IXFVH|not-built|||an example of AIRCR.PRIS, of the Security Extension
+B3.13|RCQRV|cases|order/priority-number, preempt/equal, due/pendsv-equal-faultmask-handler-equal, due/systick-equal-basepri-lower-thread, due/interrupt-equal-primask-handler-higher, due/interrupt-equal-basepri-equal-handler-higher, levels/system-pair-80, levels/interrupt-pair-80, deep/tail-80-80-80||
+B3.13|IWPCP|not-built|||AIRCR.PRIS, of the Security Extension
+B3.13|RFNND|test 3a||asynchronous::a_subpriority_orders_the_pending_exceptions_and_preempts_nothing|one comparison without PRIGROUP; the board's priorities have no subpriority bit under PRIGROUP 0
+B3.13|IVPKQ|definition|||advice to implementations on RFNND's choice
+B3.13|INCDS|cases|preempt/higher, deep/nested-80-40-c0||
+B3.13|RDSZC|not-built|||the ninth priority bit under AIRCR.PRIS, of the Security Extension
+B3.13|IRYTJ|not-built|||the ninth priority bit under AIRCR.PRIS, of the Security Extension
+B3.18|IGCFQ|definition|||what the section describes
+B3.18|RKLWH|cases|pend/pendsv, pend/pendsv-process, pend/systick, interrupts/irq000||
+B3.18|RKFRF|cases|pend/clear||cleared before a context synchronization event could take it, the exception isn't taken; the boundary without one is the M33's own timing
+B3.18|RYFHR|exceptions||main::an_undefined_instruction_from_reset_escalates_to_hard_fault_forced, main::an_enabled_usage_fault_is_taken_as_itself|
+B3.18|RVLDB|cases|preempt/higher, due/pendsv-alone-open-handler-lower||
+B3.18|RWYWW|cases|pend/pendsv, pend/pendsv-process||ITSTATE's clearing is the exceptions milestone's
+B3.18|RNJVF|not-built|||the Security Extension
+B3.18|RQLHB|test 3a|sweep-scb/shpr3-unprivileged, sweep-nvic/nvic_iser0-misaligned-thread|asynchronous::an_exception_pended_between_two_runs_is_taken_before_the_next_instruction, asynchronous::an_exception_pended_in_a_handler_of_lower_priority_preempts_it|the return address of an asynchronous exception, which the M33 and sim stack differently behind a store's barriers; a fault's is the cases', an SVC's the exceptions milestone's
+B3.18|RXKDD|cases|sweep-scb/shpr3-unprivileged, sweep-scb/shpr3-misaligned-handler||
+B3.18|RHZDC|definition|||where the faults of the entry and the return are listed
+B3.24|ILBGQ|definition|||the words late-arriving, original, derived, and preempted priority
+B3.24|RNMTT|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending, derived::a_frame_across_the_end_of_its_memory_stacks_up_to_the_fault|
+B3.24|RMRTR|exceptions||derived::a_frame_store_that_faults_takes_hard_fault_and_leaves_svcall_pending|
+B3.24|RBXTB|not-built|||late arrival of an asynchronous exception: it pends (the milestone's "The parts built")
+B3.24|IMPNB|not-built|||the Security Extension
+B3.24|RGDNT|exceptions||derived::a_derived_hard_fault_of_a_hard_fault_entry_takes_the_original, derived::a_frame_store_that_faults_in_handler_mode_returns_to_handler_mode|the DebugMonitor exception isn't built
+B3.24|INJCW|definition|||the point of the entry where an arrival is seen is left open
+B3.24|RMQBK|definition|||where the faults of the entry are listed
+B3.25|IKXPV|definition|||the words late-arriving and derived, of a return
+B3.25|RTRFM|test 3a||asynchronous::an_exception_pended_before_a_return_is_tail_chained_by_it, asynchronous::a_tail_chain_decided_before_the_run_ended_goes_to_an_exception_of_higher_priority|an exception that arrives at a return is tail-chained; where in the return, cycles decide
+B3.25|IMBNG|definition|||the point of the return where an arrival is seen is left open
+B3.25|RHHSX|exceptions||derived::a_frame_load_that_must_escalate_from_faultmask_locks_up|the DebugMonitor exception isn't built
+B3.25|RDHFK|exceptions||derived::a_frame_load_that_faults_tail_chains_hard_fault|
+B3.25|RZWMN|definition|||where the faults of the return are listed
+B3.26|RFKXX|cases|preempt/higher, order/priority-number, deep/tail-40-80-c0, deep/nested-40-80-c0||
+B3.26|IFCGM|definition|||an example of RFKXX
+B3.26|ISJSX|definition|||tail-chaining is an implementation's choice, which the M33 makes; RFKXX has its cases
+B3.26|IRWDT|test 4|||a return whose frame can't be loaded, with an interrupt pending: the interrupt is tail-chained, and UNSTKERR comes at the return from it
+B3.26|RPXVB|not-built|||the Security Extension
+B3.26|ITKLM|not-built|||the Security Extension
+B3.26|IXHFS|not-built|||the Security Extension
+B3.26|ICGZH|not-built|||the Security Extension
+B3.26|RJMHS|test 3a||asynchronous::a_tail_chain_decided_before_the_run_ended_goes_to_an_exception_of_higher_priority|an exception that arrives during a tail chain; when, cycles decide
+B3.26|RPLBN|not-built|||the Floating-point Extension (`crates/sim-arch-armv8m`, its options)
+B3.32|IBNJG|cases|pend/clear, due/pendsv-alone-primask-thread, due/pendsv-alone-faultmask-thread, due/pendsv-alone-basepri-lower-thread, due/pendsv-alone-basepri-equal-thread, due/pendsv-alone-basepri-higher-thread, levels/system-basepri-80, levels/interrupt-basepri-10, due/interrupt-alone-faultmask-basepri-lower-handler-lower, active/mask-basepri-pendsv||
+B3.32|RFHMC|test 3a||asynchronous::a_subpriority_orders_the_pending_exceptions_and_preempts_nothing|the board's BASEPRI has no subpriority bit under PRIGROUP 0
+B3.32|RSKBJ|cases|faultmask/return, active/mask-faultmask-pendsv, active/mask-faultmask-basepri-interrupt, active/mask-primask-pendsv||
+B3.32|RHRTM|not-built|||the Security Extension
+B3.32|ILSXJ|definition|||the words raw execution priority
+B3.32|IGBVL|definition|||the words requested execution priority of a Security state
+B3.32|RQZWN|cases|due/pendsv-alone-primask-thread, due/pendsv-alone-faultmask-thread||
+B3.35|RQXWD|cases|due/pendsv-alone-open-thread, interrupts/irq000||
+B3.35|RDQHW|definition|||which events are context synchronization events; each program uses an ISB
+B3.35|IQNDW|not-built|||the Security Extension
+B3.35|RFJBW|definition|||what an access without the barriers sees is left open, so no program lacks them
+B8.2|RMHGM|definition|||the map of the System region
+B8.2|RMXRW|not-built|||the Non-secure alias is a bus fault as the rest of the PPB (the milestone's "The parts built")
+B8.2|IFWLM|definition|||advice to vendors on Vendor_SYS
+B8.2|IMSFV|definition|||advice to vendors on the IMPLEMENTATION DEFINED space
+B8.2|RRTKK|cases|sweep-scb/fault-address, sweep-nvic/fault-address, sweep-systick/fault-address, sweep-scb/icsr-unprivileged||
+B8.2|RGLNG|not-built|||a register that isn't built is a bus fault, by the human's decision (the milestone's "The parts built")
+B8.2|RNDML|test 3b||registers::an_unaligned_unprivileged_form_stays_unaligned|an unprivileged access to an address of the space without a register is a BusFault with BFAR at the address: the unprivileged forms at the last bytes of the space
+B8.2|RDQQS|not-built|||STIR and CCR (the milestone's "The parts built")
+B8.2|RNSWG|cases|frame/svc, sweep-scb/icsr-unprivileged, sweep-nvic/nvic_ipr0-unprivileged, sweep-systick/syst_cvr-unprivileged||
+B8.2|RRJHJ|cases|frame/svc, unframe/svc||
+B8.3|RCQVK|definition|||what the System Control Space is for
+B8.3|RCFPK|not-built|||the Security Extension
+B8.3|RBMLS|cases|due/pendsv-alone-open-thread, interrupts/irq000||
+B8.3|RWQQB|cases|due/pendsv-alone-open-thread, interrupts/irq000||
+B11.1|RBQRG|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B11.1|RPDDL|not-built|||a core without the Main Extension; the Cortex-M33 has it
+B11.1|RCNTG|definition|||one SysTick, whose registers the sweep holds
+B11.1|RXPCW|not-built|||the Security Extension
+B11.1|IDXSQ|definition|||the names of SysTick's registers; SYST_CALIB isn't built
+B11.1|IVHDT|test 5|wraps/exceptions, wraps/countflag, wraps/cvr-clears, reload0/running, sweep-systick/syst_cvr-fields, ticks/flags-1, ticks/flags-7cf, ticks/masked-3||what cycles decide: the value of SYST_CVR at a read against the time model's cycles; a new SYST_RVR other than 0 written while the count runs, which counts from the next wrap on and leaves the running count; and a count that ENABLE 0 stops, which stands at its value and goes on from it with ENABLE 1
+B11.1|RTLGK|cases|reload0/running, reload0/from-zero||
+B11.1|RTTFT|cases|cvr-write/running||
+B11.1|IVDJQ|cases|wraps/exceptions, reload0/running, wfi/systick, ticks/exceptions-1, ticks/exceptions-12345, ticks/off-tickint-1||
+B11.1|IPPGV|definition|||advice to software on the order of the three writes
+B11.1|IMMRQ|not-built|||SYST_CALIB (the milestone's "The parts built")
+B11.1|RQSKV|test 5|||the count stands while the debugger has the core halted
+B11.1|IRWFQ|not-built|||the reference clock (the milestone's "The parts built")
+B12.1|RXJJQ|definition|||a core has an NVIC
+B12.1|RQHBN|not-built|||ICTR (the milestone's "The parts built"); the words of the board's 126 interrupts are the table's
+B12.1|IDLTR|not-built|||an example of ICTR
+B12.2|RSNVK|definition|||which interrupts exist is an implementation's choice; the board has 126
+B12.2|RSGCR|cases|sweep-nvic/nvic_iser3-fields, sweep-nvic/nvic_ispr3-fields, sweep-nvic/nvic_ipr31-fields||
+B12.2|RCCVJ|cases|enable/waits, enable/clear, due/disabled-higher-primask-handler-higher, due/disabled-lower-open-handler-lower, interrupts/irq000, interrupts/irq125||
+B12.2|RGYCN|cases|line/disabled, line/level, line/held, line/pulse, line/active||
+B12.2|IBLWR|cases|enable/waits, enable/clear, line/disabled, interrupts/irq095, interrupts/irq096, active/disabled-000, active/disabled-040, active/disabled-125||
+B12.2|IWTFS|cases|line/level, line/held, line/pulse, line/active||
+B12.2|IHVQQ|definition|||some implementations hold a pulse longer
+B12.2|RQKFW|cases|sweep-nvic/nvic_ipr0-fields, sweep-nvic/nvic_ipr31-fields, interrupts/irq063, interrupts/irq064||
+B12.2|RXNQW|cases|enable/waits, enable/clear, sweep-nvic/nvic_iser0-fields, sweep-nvic/nvic_icer0-fields, interrupts/irq031, interrupts/irq032||
+B12.2|RWGDJ|definition|||an implementation may fix the enable bit of an interrupt that doesn't exist to 0
+B12.2|RRSDJ|definition|||an implementation may fix an enable bit to 1; the board's sweep shows none
+B12.2|RNRJV|definition|||which pending states software reaches is an implementation's choice; the board's sweep shows every one of its interrupts'
