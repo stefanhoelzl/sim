@@ -355,8 +355,8 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - The bench peripherals' interrupt patterns T, C, T3, G, I, and J ([benchmarks.md](../benchmarks.md)) and the signal
   study's interrupt kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`).
 - The rule for a pulse on a line shorter than a processor clock cycle
-  ([exception-model.md](../../hardware/cortex-m33/ref/exception-model.md#14-interrupt-lines-nvic-inputs), "Pulses, and
-  which side an edge falls on").
+  ([exception-model.md](../../hardware/cortex-m33/ref/exception-model.md#14-interrupt-lines-nvic-inputs), "Pulses";
+  the old rule's text stands at 6633de41b, "Pulses, and which side an edge falls on").
 - The late arrival of an asynchronous exception during an entry, until item 3 of the
   [capture queue](../../hardware/capture-queue.md) says what the M33 does.
 - The instructions that the M33 executes between a write that makes an exception due and its entry: one to four where
