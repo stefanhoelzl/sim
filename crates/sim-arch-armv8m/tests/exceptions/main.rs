@@ -19,7 +19,9 @@ mod asynchronous;
 // Feature 5's tests: the derived exceptions, a pending exception taken when it becomes due, and the stack limits.
 mod derived;
 mod fault_address;
+mod interrupts;
 mod limits;
+mod nvic;
 mod registers;
 
 use sim::memory::{Bus, Chip, Shape, Target, Width};

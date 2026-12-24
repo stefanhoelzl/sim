@@ -30,6 +30,14 @@ object = { workspace = true, features = ["write_std"] }
 sim-test-support.workspace = true
 # The replay of the board's programs: their expected files' reader, the start state, and the windows.
 sim-vectors-format.workspace = true
+# The compile tests of a chip's interrupts and lines, tests/compile.
+trybuild.workspace = true
+
+# The compile tests: a class of their own, which `cargo test` runs only by name (specs/architecture/testing.md).
+[[test]]
+name = "compile"
+path = "tests/compile/main.rs"
+test = false
 
 [lints]
 workspace = true

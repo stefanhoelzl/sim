@@ -21,6 +21,7 @@ mod costs;
 mod debug;
 mod end_to_end;
 mod instants;
+mod lines;
 mod machine;
 mod registers;
 mod reset;

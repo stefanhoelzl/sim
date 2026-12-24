@@ -93,6 +93,9 @@ macro_rules! field {
     (limits) => {
         compile_error!("the stack limits are written by `write_limit`, with the larger (translate::limit)")
     };
+    (interrupts) => {
+        compile_error!("the interrupts' bits are written with their counts (translate::interrupt)")
+    };
     ($name:ident) => {
         ::sim::BlockOut::field(::core::mem::offset_of!($crate::Armv8mState, $name))
     };
@@ -104,6 +107,7 @@ mod emitter;
 mod exception;
 mod flag_word;
 mod flags;
+mod interrupt;
 mod limit;
 mod memory;
 #[cfg(test)]
@@ -131,7 +135,7 @@ use sim::Fetch;
 use sim::desc::{Decode, Decoded, Isa as _};
 use sim::memory::{Transfer, Width};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
-use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Translate};
+use sim::{BlockCycles, BlockKey, BlockOut, Execution, MapReg, Moved, Translate};
 
 use crate::descriptions::{DESCRIBED, TABLES};
 use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX};
@@ -870,6 +874,12 @@ unsafe impl Translate for Armv8m {
     /// As [`Self::read_own`]; it reads the masks too, and writes the exception state alone.
     fn write_own(state: &mut Armv8mState, transfer: Transfer, value: u32) -> Option<bool> {
         scs::write(state, transfer, value)
+    }
+
+    /// The line of interrupt `n`, exception 16 + n, moved: the NVIC's rule pends it (the crate's `interrupts` module).
+    /// An interrupt that becomes due so is taken where the engine asks [`Self::execution`] next, the next run's start.
+    fn input(&mut self, n: u32, moved: Moved) {
+        self.state.line_moved(n, moved);
     }
 
     /// The instructions from the key's pc on, up to and including a branch or a write of the pc, at most the cap; an

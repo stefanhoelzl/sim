@@ -14,6 +14,19 @@ pub use block::{
     MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
 };
 
+/// How an input of the core moved since the core last ran ([`Translate::input`]).
+///
+/// An input that is high now and moved rose with its last change, so there is no fourth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Moved {
+    /// It is high now.
+    Rose,
+    /// It is low now, and never rose.
+    Fell,
+    /// It is low now, and rose in between.
+    Pulsed,
+}
+
 /// What the core does, as its architecture answers from its state ([`Translate::execution`]).
 ///
 /// At a run's start and after each exit that may have changed it, the engine goes on, moves to the budget's end, or

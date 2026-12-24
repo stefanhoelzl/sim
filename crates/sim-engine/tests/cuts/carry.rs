@@ -264,7 +264,7 @@ fn core(case: &Case) -> Clocked<Memories> {
     state.r[6..8].copy_from_slice(&case.addresses);
     state.r[8] = case.values[6];
     set_flags(&mut state, case.flags);
-    Clocked::new(arch(48), state, memory(&case.code))
+    Clocked::new(arch(48), &state, memory(&case.code))
 }
 
 /// The memories: the code's flash and the RAM.

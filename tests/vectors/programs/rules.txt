@@ -24,7 +24,7 @@ B2.1|ICGNL|definition|||advice to software: WFI in a loop
 B3.9|IDCJS|definition|||an exception has a number and a priority number
 B3.9|RCMTC|cases|due/pendsv-alone-open-thread, due/systick-equal-open-handler-higher, due/interrupt-higher-open-handler-equal, interrupts/irq000, interrupts/irq125||the fixed priorities are the exceptions milestone's
 B3.9|RMGNV|not-built|||a core without the Main Extension; the Cortex-M33 has it
-B3.9|IFPJD|test 4|||a core of 496 interrupts takes its last one, and no core has more
+B3.9|IFPJD|test 4||interrupts::an_interrupt_is_entered_at_the_words_edges, interrupts::a_core_has_at_most_496_interrupts|a core of 496 interrupts takes its last one, and no core has more
 B3.9|RQQTT|cases|sweep-nvic/nvic_iser3-fields, sweep-nvic/nvic_icer3-fields, sweep-nvic/nvic_ispr3-fields, sweep-nvic/nvic_icpr3-fields, sweep-nvic/nvic_ipr31-fields||
 B3.9|IQWTM|cases|sweep-scb/shpr1-fields, sweep-scb/shpr2-fields, sweep-scb/shpr3-fields||
 B3.9|ISGBC|not-built|||a core without the Main Extension; the Cortex-M33 has it
@@ -78,7 +78,7 @@ B3.25|RZWMN|definition|||where the faults of the return are listed
 B3.26|RFKXX|cases|preempt/higher, order/priority-number, deep/tail-40-80-c0, deep/nested-40-80-c0||
 B3.26|IFCGM|definition|||an example of RFKXX
 B3.26|ISJSX|definition|||tail-chaining is an implementation's choice, which the M33 makes; RFKXX has its cases
-B3.26|IRWDT|test 4|||a return whose frame can't be loaded, with an interrupt pending: the interrupt is tail-chained, and UNSTKERR comes at the return from it
+B3.26|IRWDT|test 4||interrupts::a_tail_chain_puts_a_frame_s_fault_off_to_the_last_return|a return whose frame can't be loaded, with an interrupt pending: the interrupt is tail-chained, and UNSTKERR comes at the return from it
 B3.26|RPXVB|not-built|||the Security Extension
 B3.26|ITKLM|not-built|||the Security Extension
 B3.26|IXHFS|not-built|||the Security Extension

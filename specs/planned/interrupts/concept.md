@@ -87,7 +87,8 @@ The code is split as the real world is (the human, 2026-12-23):
   is kept (`state.rs:155`); nothing is recomputed behind a freshness flag
   ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A lazy freshness flag that misses paths"). Feature 4's note
   says whether the pending word counts a disabled interrupt, which pends and is never due.
-- **The count of interrupts** is the core's configuration's, 1 to 480 on the M33 [100230 r1p0-08 §1.3 p.11]; the bits
+- **The count of interrupts** is the chip's, an item of `CortexMChip`, 1 to 480 on the M33 [100230 r1p0-08 §1.3 p.11],
+  and the architecture's value takes it ([nvic.md](nvic.md#public-api)); the bits
   of an interrupt past it are RES0 [DDI0553 rB.z §B3.9 p.81].
 
 ### The core's own registers

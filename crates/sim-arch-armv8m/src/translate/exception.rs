@@ -15,25 +15,29 @@
 //! The common case, SVC in Thread mode with no exception active and no mask set, runs with no call into Rust: it can't
 //! escalate, since every configurable priority is above the execution priority, 256, and its frame's stores are tested
 //! once against the stack limits; with an exception pending, the rare path decides which is entered first. Every other
-//! cause, a fault of an entry or a return, and a return with an exception pending call the rare path (`exceptions.rs`),
-//! which writes the exception the entry takes into the state's `exception`. A fault of a frame's access or of the
-//! vector's load leaves the block for `Translate::fault`, which records it in `derived`; the run comes back to the
-//! block's start, which tests it off its common path. The run may have ended there, and an exception of higher priority
-//! pended, which `DerivedLateArrival` doesn't compare: that entry has an `ExceptionTaken` of its own, whose exit is the
-//! one of a changed state, so that the engine asks what is due before the handler's first instruction. The UNKNOWN
-//! registers of an entry keep their values.
+//! cause, a fault of an entry or a return, a return with an exception pending, and one from an interrupt whose line is
+//! high call the rare path (`exceptions.rs`), which writes the exception the entry takes into the state's `exception`.
+//! An interrupt's bits are cleared and set out of the line of a system exception's entry and return
+//! (`translate::interrupt`). A fault of a frame's access or of the vector's load leaves the block for
+//! `Translate::fault`, which records it in `derived`; the run comes back to the block's start, which tests it off its
+//! common path. The run may have ended there, and an exception of higher priority pended, which `DerivedLateArrival`
+//! doesn't compare: that entry has an `ExceptionTaken` of its own, whose exit is the one of a changed state, so that
+//! the engine asks what is due before the handler's first instruction. The UNKNOWN registers of an entry keep their
+//! values.
 
-use dynasmrt::{DynasmApi, DynasmLabelApi};
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::__private::enc::Index;
 use sim::Align;
 use sim::memory::Width;
 use sim::{BlockKey, HostReg, Raise};
 
 use super::emitter::{Emitter, Rd, asm};
+use super::interrupt::IRQ0;
 use super::memory::Extend;
 use super::{FlagWord, MAP, MAP_FIELDS, Site};
-use crate::exceptions::{EXC_RETURN_PREFIX, TAKE};
+use crate::exceptions::{EXC_RETURN_PREFIX, FRAME, TAKE};
 use crate::reset::LOCKUP_PC;
+use crate::scs::SCS;
 use crate::state::{Exception, ExecutionState, SV_CALL, TAKING, TAKING_NO_FRAME};
 
 /// The key of the exception block, which [`Translate::key`](sim::Translate::key) gives while the state holds a raised
@@ -145,8 +149,9 @@ impl Emitter<'_> {
         );
         self.push_stack(rare);
         asm!(self; =>taken);
-        self.exception_taken();
+        let (interrupt, activated) = self.exception_taken();
         self.branch_back(site.cost, Rd(Index::RDX));
+        self.activate_interrupt(interrupt, activated);
         asm!(self; =>other);
         let left = self.label();
         self.other_causes((push, taken), (rare, left));
@@ -156,7 +161,7 @@ impl Emitter<'_> {
     }
 
     /// A fresh dynamic label.
-    fn label(&mut self) -> dynasmrt::DynamicLabel {
+    fn label(&mut self) -> DynamicLabel {
         self.out.asm().new_dynamic_label()
     }
 
@@ -166,8 +171,8 @@ impl Emitter<'_> {
     /// on, or without it from `taken`.
     fn other_causes(
         &mut self,
-        (push, taken): (dynasmrt::DynamicLabel, dynasmrt::DynamicLabel),
-        (rare, left): (dynasmrt::DynamicLabel, dynasmrt::DynamicLabel),
+        (push, taken): (DynamicLabel, DynamicLabel),
+        (rare, left): (DynamicLabel, DynamicLabel),
     ) {
         let w = WORDS;
         let decided = self.label();
@@ -193,12 +198,13 @@ impl Emitter<'_> {
     /// Handler mode the key at such a pc is a return's.
     fn entry_left(&mut self, cost: u32) {
         self.rare_path(TAKE);
-        self.exception_taken();
+        let (interrupt, activated) = self.exception_taken();
         let fault = self.label();
         self.instruction_address(fault);
         self.out.exit_raise(Raise::StateAt(HostReg::Rax), cost);
         asm!(self; =>fault);
         self.fetch_fault(cost);
+        self.activate_interrupt(interrupt, activated);
     }
 
     /// The rare path with `kind`, the registers of the map in the state around it; where it locked the core up, the
@@ -229,7 +235,7 @@ impl Emitter<'_> {
     /// the limit as `Stack` says [§E2.1.394 p.2077 lines 13-19], and at or above it either, the simulator's choice of
     /// "push non-violating locations", so that no store's fault merges with STKOF (lines 94-96, `MergeExcInfo`). A store
     /// that faults leaves the block, and the run comes back with STKERR (`Translate::fault`).
-    fn push_stack(&mut self, rare: dynasmrt::DynamicLabel) {
+    fn push_stack(&mut self, rare: DynamicLabel) {
         let w = WORDS;
         let (sp, lr) = (host(SP_HOST).id(), host(LR_HOST).id());
         self.retpsr();
@@ -349,19 +355,21 @@ impl Emitter<'_> {
         );
     }
 
-    /// `ExceptionTaken` [DDI0553 rB.z §E2.1.122 p.1973-1974] of the exception decided, its number in bits 7:0 of the
-    /// state's `exception`, `EXC_RETURN` in LR already: the vector, a data load at VTOR + 4n [§E2.1.426 p.2091], whose
-    /// fault leaves the block with VECTTBL (`Translate::fault`); `ActivateException` [§E2.1.16 p.1932-1933]: IPSR,
-    /// ITSTATE 0, CONTROL.SPSEL 0, the exception active and no longer pending; the local monitor open, the event register
-    /// set, and EPSR.T the vector's bit 0. The vector stays in eax and EPSR.T in edx, for the branch to the handler. The
-    /// pending bits stay what waits.
-    fn exception_taken(&mut self) {
+    /// `ExceptionTaken` [DDI0553 rB.z §E2.1.122 p.1973-1974] of the exception decided, its number in the low half
+    /// of the state's `exception`, `EXC_RETURN` in LR already: the vector, a data load at VTOR + 4n [§E2.1.426 p.2091],
+    /// whose fault leaves the block with VECTTBL (`Translate::fault`); `ActivateException` [§E2.1.16 p.1932-1933]:
+    /// IPSR, ITSTATE 0, CONTROL.SPSEL 0, the exception active and no longer pending; the local monitor open, the event
+    /// register set, and EPSR.T the vector's bit 0. The vector stays in eax and EPSR.T in edx, for the branch to the
+    /// handler. The pending bits stay what waits. An interrupt's bits are its own code's, which the caller writes after
+    /// the block's exit, by [`Self::activate_interrupt`] with the two labels.
+    fn exception_taken(&mut self) -> (DynamicLabel, DynamicLabel) {
         let w = WORDS;
         let sp = host(SP_HOST).id();
+        let (interrupt, activated) = (self.label(), self.label());
         // The tail chain joins here: ITSTATE is cleared before the vector's load, by its access.
         self.it_word = None;
         asm!(self
-            ; movzx ecx, BYTE [r14 + w.exception]
+            ; movzx ecx, WORD [r14 + w.exception]
             ; mov eax, DWORD [r14 + w.vtor]
             ; lea eax, [rax + rcx * 4]
         );
@@ -374,15 +382,18 @@ impl Emitter<'_> {
             ; mov Rd(sp), ecx
             ; main:
             ; and DWORD [r14 + w.control], -3
-            ; movzx ecx, BYTE [r14 + w.exception]
+            ; movzx ecx, WORD [r14 + w.exception]
             ; mov DWORD [r14 + w.ipsr], ecx
+            ; cmp ecx, IRQ0 ; jae =>interrupt
             ; mov edx, DWORD [r14 + w.pending] ; btr edx, ecx ; mov DWORD [r14 + w.pending], edx
             ; mov edx, DWORD [r14 + w.active] ; bts edx, ecx ; mov DWORD [r14 + w.active], edx
+            ; =>activated
             ; mov DWORD [r14 + w.exclusive], 0
             ; mov DWORD [r14 + w.event], 1
             ; mov DWORD [r14 + w.exception], 0
             ; mov edx, eax ; and edx, 1 ; mov DWORD [r14 + w.t], edx
         );
+        (interrupt, activated)
     }
 
     /// The branch to the address in eax, its bit 0 cleared, after `cost` cycles: the fetch's fault where it has the
@@ -401,7 +412,7 @@ impl Emitter<'_> {
     }
 
     /// Clears bit 0 of the address in eax, and goes to `fault` where it has the prefix.
-    fn instruction_address(&mut self, fault: dynasmrt::DynamicLabel) {
+    fn instruction_address(&mut self, fault: DynamicLabel) {
         asm!(self
             ; and eax, -2
             ; cmp eax, EXC_RETURN_PREFIX.cast_signed() ; jae =>fault
@@ -414,35 +425,43 @@ impl Emitter<'_> {
     /// p.2089-2090], CONTROL.SPSEL, `DeActivate` [§E2.1.91 p.1953-1954], with an exception pending the rare path's
     /// `PendingExceptionDetails` (lines 44-55), then `PopStack` [§E2.1.330 p.2056-2058]. A load of the frame that faults
     /// leaves the block, and the run comes back with UNSTKERR in `derived` (`Translate::fault`), tested first. INVPC,
-    /// UNSTKERR, and an exception due go to the rare path, which takes a fault while returning as
-    /// `HandleExceptionTransitions` does [§E2.1.196 p.2011-2012 lines 17-92] and decides the tail chain, which the
-    /// exception block takes; an exception pending but not due leaves the return to `PopStack`. It reads only Mode and
-    /// SPSEL of the value: S, ES, DCRS, the reserved bits 23:7 and bit 1, and `FType`, UNPREDICTABLE where they differ from
-    /// a basic frame's without the Security Extension [§E2.1.420 p.2089 lines 8-15], are ignored, the simulator's choice
-    /// (specs/hardware/cortex-m33/ref/tzen0.md, section 2).
+    /// UNSTKERR, an exception due, and an interrupt whose line is high go to the rare path, which takes a fault while
+    /// returning as `HandleExceptionTransitions` does [§E2.1.196 p.2011-2012 lines 17-92] and decides the tail chain,
+    /// which the exception block takes; an exception pending but not due leaves the return to `PopStack`. It reads only
+    /// Mode and SPSEL of the value: S, ES, DCRS, the reserved bits 23:7 and bit 1, and `FType`, UNPREDICTABLE where
+    /// they differ from a basic frame's without the Security Extension [§E2.1.420 p.2089 lines 8-15], are ignored, the
+    /// simulator's choice (specs/hardware/cortex-m33/ref/tzen0.md, section 2).
     pub(super) fn return_block(&mut self, value: u32, site: &Site) {
         self.begin(site);
         let w = WORDS;
         let (thread, inactive, invpc) = (self.label(), self.label(), self.label());
         let (rare, pop) = (self.label(), self.label());
+        let (interrupt, decide) = (self.label(), self.label());
         asm!(self
             ; cmp DWORD [r14 + w.derived], 0 ; jne =>rare
             ; mov eax, DWORD [r14 + w.ipsr] ; test eax, eax ; jz =>thread
             ; mov ecx, DWORD [r14 + w.active]
-            ; cmp eax, 31 ; ja =>inactive
+            ; cmp eax, IRQ0 ; jae =>interrupt
             ; bt ecx, eax ; jnc =>inactive
         );
         self.set_spsel(value);
-        self.deactivate();
+        self.deactivate(|x| asm!(x; btr ecx, eax));
         asm!(self
+            ; =>decide
             ; cmp DWORD [r14 + w.pending], 0 ; jne =>rare
             ; =>pop
         );
-        self.pop_stack(value, site.cost, invpc);
+        self.pop_stack((value, site.cost), (invpc, rare));
+        asm!(self; =>interrupt);
+        self.interrupt_active(inactive);
+        self.set_spsel(value);
+        self.deactivate(Self::clear_interrupt);
+        self.sample_line(rare);
+        asm!(self; jmp =>decide);
         asm!(self; =>thread ; mov eax, value.cast_signed());
         self.fetch_fault(0);
         asm!(self; =>inactive);
-        self.deactivate();
+        self.deactivate(|_| {});
         self.set_spsel(value);
         let invpc_cause = u32::from(Exception::InvPc).cast_signed();
         asm!(self
@@ -466,35 +485,39 @@ impl Emitter<'_> {
         }
     }
 
-    /// `DeActivate` of the exception in eax, the active bits in ecx [DDI0553 rB.z §E2.1.91 p.1953-1954]: with the raw
-    /// execution priority -1, `HardFault` active, `HardFault`'s bit cleared; else the exception's, and FAULTMASK. No NMI
-    /// is active: no interrupt controller raises one.
-    fn deactivate(&mut self) {
+    /// `DeActivate` [DDI0553 rB.z §E2.1.91 p.1953-1954], the state's word `active` in ecx: with the raw execution
+    /// priority -1, `HardFault` active, `HardFault`'s bit cleared; else the returning exception's, by `clear`, which
+    /// changes ecx, nothing for one that isn't active, and FAULTMASK. No NMI is active: nothing raises one.
+    fn deactivate(&mut self, clear: impl FnOnce(&mut Self)) {
         let w = WORDS;
+        let (hard, done) = (self.label(), self.label());
+        asm!(self; test ecx, 8 ; jnz =>hard);
+        clear(self);
         asm!(self
-            ; test ecx, 8 ; jnz >hard
-            ; cmp eax, 31 ; ja >mask
-            ; btr ecx, eax
-            ; mask:
             ; mov DWORD [r14 + w.faultmask], 0
-            ; jmp >done
-            ; hard:
+            ; jmp =>done
+            ; =>hard
             ; and ecx, -9
-            ; done:
+            ; =>done
             ; mov DWORD [r14 + w.active], ecx
         );
     }
 
-    /// `PopStack(value)` [DDI0553 rB.z §E2.1.330 p.2056-2058] after `cost` cycles: the frame from the stack of the mode and
-    /// CONTROL.SPSEL it returns to, R0 to R3, R12, LR, the pc, and RETPSR; INVPC to `invpc` where RETPSR's IPSR doesn't
-    /// match the mode; else the frame consumed with SPREALIGN, GE, IPSR, EPSR.T, N, Z, C, V, Q, and ITSTATE restored, the
-    /// local monitor open and the event register set [§E2.1.121 p.1973 lines 72-76], and the branch back.
-    fn pop_stack(&mut self, value: u32, cost: u32, invpc: dynasmrt::DynamicLabel) {
+    /// `PopStack(value)` [DDI0553 rB.z §E2.1.330 p.2056-2058] after `cost` cycles, a refused load of its frame to
+    /// `rare`: the frame from the stack of the mode and CONTROL.SPSEL it returns to, R0 to R3, R12, LR, the pc, and
+    /// RETPSR; INVPC to `invpc` where RETPSR's IPSR doesn't match the mode; else the frame consumed with SPREALIGN, GE,
+    /// IPSR, EPSR.T, N, Z, C, V, Q, and ITSTATE restored, the local monitor open and the event register set [§E2.1.121
+    /// p.1973 lines 72-76], and the branch back.
+    fn pop_stack(
+        &mut self,
+        (value, cost): (u32, u32),
+        (invpc, rare): (DynamicLabel, DynamicLabel),
+    ) {
         let process = value & (MODE | SPSEL) == MODE | SPSEL;
         if process {
             self.swap_stacks();
         }
-        self.load_frame();
+        self.load_frame(rare);
         let back = self.label();
         if value & MODE == 0 {
             asm!(self; test edx, 0x1FF ; jnz =>back);
@@ -510,8 +533,11 @@ impl Emitter<'_> {
 
     /// The frame's loads at SP [DDI0553 rB.z §E2.1.330 p.2057 lines 51-58], every one before a register's write: R0 to R3,
     /// R12, and LR into their places, the pc into eax, RETPSR into edx. Where the first memory a load takes holds the
-    /// whole frame, by one test, its words read in place; else each through the engine's access, into a stage.
-    fn load_frame(&mut self) {
+    /// whole frame, by one test, its words read in place; else each through the engine's access, into a stage. A frame
+    /// with a word among the core's own registers is refused before a load, UNSTKERR through the rare path at `rare`:
+    /// one of the outcomes that [§B8.2 p.267, RRJHJ] allows, and the board's (specs/planned/interrupts/nvic.md,
+    /// "Decisions").
+    fn load_frame(&mut self, rare: DynamicLabel) {
         let w = WORDS;
         let (sp, lr) = (host(SP_HOST).id(), host(LR_HOST).id());
         self.before_access();
@@ -539,7 +565,18 @@ impl Emitter<'_> {
                 ; jmp =>loaded
             );
         }
-        asm!(self; =>slow);
+        // The stack pointers whose frame has a word in the space, from its last word at the first one on.
+        let first = SCS.start - (FRAME - 4);
+        let unstacking = u32::from(Exception::UnstackingError).cast_signed();
+        let load = self.label();
+        asm!(self
+            ; =>slow
+            ; lea ecx, [Rq(sp) + first.wrapping_neg().cast_signed()]
+            ; cmp ecx, (SCS.end - first).cast_signed() ; jae =>load
+            ; mov DWORD [r14 + w.derived], unstacking
+            ; jmp =>rare
+            ; =>load
+        );
         let stage = self.out.stage();
         self.frame_loop(false);
         for (k, at) in [0_i32, 4, 8, 12].into_iter().enumerate() {

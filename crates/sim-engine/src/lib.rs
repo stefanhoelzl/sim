@@ -95,8 +95,8 @@ use sim::Fault;
 use sim::memory::{Bus, Chip, Code as BusCode};
 use sim::time::CycleCount;
 use sim::{
-    BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Progress,
-    RoutineSlots, Translate,
+    BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Moved,
+    Progress, RoutineSlots, Translate,
 };
 
 use __private::Stats;
@@ -162,6 +162,16 @@ impl<I: Translate, C: Chip> Core<I, Bus<C>> {
         let end = self.bus.head().map_or(t, |head| head.min(t));
         self.bus.end_run_at(end);
         end
+    }
+
+    /// Hands the core's inputs that moved since it last ran to the architecture: `take` drains their record from the
+    /// chip's state and names each, with how it moved, to its second argument, which passes it on
+    /// ([`Translate::input`]). Between runs. The core keeps what it translated: `take` changes no byte that a fetch
+    /// reads. The record holds changes, not levels: after a reset of the architecture's state, or on another core's
+    /// bus, an input that is high already is not named.
+    pub fn hand_over(&mut self, take: impl FnOnce(&mut C::State, &mut dyn FnMut(u32, Moved))) {
+        let arch = &mut self.arch;
+        take(self.bus.state_mut(), &mut |n, moved| arch.input(n, moved));
     }
 }
 

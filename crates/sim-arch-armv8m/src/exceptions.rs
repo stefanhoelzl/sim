@@ -3,9 +3,9 @@
 //! is due where the engine asks `Translate::execution` (specs/planned/interrupts/asynchronous-exceptions.md): whether an
 //! exception escalates to `HardFault` or locks the core up, what a fault of an entry or a return takes, and which
 //! pending exception is due, transcribed from the pseudocode with its function names (specs/architecture/testing.md,
-//! "Decisions"). Without the Security Extension, the NVIC, AIRCR, and DEMCR: no exception is Secure, PRIGROUP is 0,
+//! "Decisions"). Without the Security Extension, AIRCR, and DEMCR: no exception is Secure, PRIGROUP is 0,
 //! `DEMCR.MON_EN` is 0, and no NMI is raised. The registers of these words that are built are the crate's `scs`
-//! module's.
+//! module's, and the interrupts' bits its `interrupts` module's.
 //!
 //! ```text
 //!  exception block ──► TAKE: a derived fault ──► DerivedLateArrival ──────────────────► the target, or Lockup
@@ -19,6 +19,7 @@
 //! takes: the target explicitly, the pending bits the record of what waits.
 
 use crate::Armv8mState;
+use crate::interrupts::FIRST;
 use crate::reset::LOCKUP_PC;
 use crate::state::{
     BUS_FAULT, DEBUG_MONITOR, Exception, ExecutionState, HARD_FAULT, MEM_MANAGE, StatusRegister,
@@ -49,7 +50,7 @@ const RETURN_SPSEL: u32 = 1 << 2;
 const MODE: u32 = 1 << 3;
 
 /// The size of a basic frame [DDI0553 rB.z §E2.1.62 p.1947 line 11].
-const FRAME: u32 = 0x20;
+pub(crate) const FRAME: u32 = 0x20;
 
 /// The rare path of the exception block (`kind` [`TAKE`]) and of the return block (`kind` an `EXC_RETURN` value).
 pub(crate) fn rare(state: &mut Armv8mState, kind: u32) {
@@ -124,21 +125,20 @@ fn cause_in(word: u32) -> Exception {
     Exception::try_from(word).expect("an Exception")
 }
 
-/// The pending exception of the highest priority: the lowest group priority, then subpriority, then number [DDI0553
-/// rB.z §B3.13 p.95] (`ComparePriorities` [§E2.1.53 p.1943]).
-pub(crate) fn highest_pending(state: &Armv8mState) -> Option<u32> {
-    (2..32)
-        .filter(|&n| state.pending & 1 << n != 0)
-        .map(|n| (exception_priority(state, n, false), n))
-        .min()
-        .map(|(_, n)| n)
+/// The pending and enabled exception of the highest priority, its priority first: the lowest group priority, then
+/// subpriority, then number [DDI0553 rB.z §B3.13 p.95] (`ComparePriorities` [§E2.1.53 p.1943]).
+pub(crate) fn highest_pending(state: &Armv8mState) -> Option<(i32, u32)> {
+    let mut highest = (HIGHEST_PRI, 0);
+    state.each_takeable(|n| highest = highest.min((exception_priority(state, n, false), n)));
+    Some(highest).filter(|&(priority, _)| priority < HIGHEST_PRI)
 }
 
 /// `PendingExceptionDetails()` [DDI0553 rB.z §E2.1.324 p.2053-2054], which the pseudocode declares only: the pending
 /// exception of the highest priority, if its group priority is above the execution priority [§B3.13 p.93].
 pub(crate) fn pending_exception_details(state: &Armv8mState) -> Option<u32> {
     highest_pending(state)
-        .filter(|&n| exception_priority(state, n, true) < execution_priority(state))
+        .filter(|&(priority, _)| group_priority(priority) < execution_priority(state))
+        .map(|(_, n)| n)
 }
 
 /// The exception due, if any, into the state's `exception` with `taking`; whether one is.
@@ -207,27 +207,41 @@ fn exception_details(state: &Armv8mState, exception: u32) -> bool {
 }
 
 /// `ExceptionPriority(n, FALSE, group_pri)` [DDI0553 rB.z §E2.1.120 p.1971-1972] of an exception this core takes or holds
-/// active, `HardFault` or a system handler 4 to 15: `HardFault`'s fixed -1, a system handler's from SHPR1 to SHPR3,
-/// without its subpriority bit for PRIGROUP 0 where `group_pri`. No NMI is raised, and Reset is never active.
+/// active: `HardFault`'s fixed -1, a system handler's, 4 to 15, from SHPR1 to SHPR3, and an interrupt's, from 16 on,
+/// from `NVIC_IPRn`, without its subpriority bit for PRIGROUP 0 where `group_pri`. No NMI is raised, and Reset is never
+/// active.
 fn exception_priority(state: &Armv8mState, n: u32, group_pri: bool) -> i32 {
     if n == HARD_FAULT {
         return -1;
     }
-    let byte = n - 4;
-    let result = i32::from(state.shpr[(byte / 4) as usize].to_le_bytes()[(byte % 4) as usize]);
+    let (word, byte) = if let Some(interrupt) = n.checked_sub(FIRST) {
+        (state.interrupts.priorities(interrupt / 4), interrupt % 4)
+    } else {
+        (state.shpr[((n - 4) / 4) as usize], n % 4)
+    };
+    let result = (word >> (8 * byte) & 0xFF).cast_signed();
     if group_pri {
-        result - result % 2
+        group_priority(result)
     } else {
         result
     }
 }
 
+/// The priority without its subpriority bit for PRIGROUP 0 [DDI0553 rB.z §E2.1.120 p.1972]: a fixed one, below 0, has
+/// none.
+const fn group_priority(priority: i32) -> i32 {
+    if priority < 0 {
+        priority
+    } else {
+        priority & !1
+    }
+}
+
 /// `RawExecutionPriority()` [DDI0553 rB.z §E2.1.340 p.2063-2064]: the highest priority of the active exceptions.
 fn raw_execution_priority(state: &Armv8mState) -> i32 {
-    (2..32)
-        .filter(|&n| state.active & 1 << n != 0)
-        .map(|n| exception_priority(state, n, true))
-        .fold(HIGHEST_PRI, i32::min)
+    let mut highest = HIGHEST_PRI;
+    state.each_active(|n| highest = highest.min(exception_priority(state, n, true)));
+    highest
 }
 
 /// `ExecutionPriority()` without the Security Extension [DDI0553 rB.z §E2.1.128 p.1978-1979]: the raw priority, boosted
@@ -236,7 +250,7 @@ fn execution_priority(state: &Armv8mState) -> i32 {
     let mut boosted = HIGHEST_PRI;
     let basepri = i32::from(state.basepri.to_le_bytes()[0]);
     if basepri != 0 {
-        boosted = basepri - basepri % 2;
+        boosted = group_priority(basepri);
     }
     if state.primask & 1 == 1 {
         boosted = 0;
@@ -282,7 +296,7 @@ fn derived_late_arrival(state: &mut Armv8mState) {
     if derived != Exception::VectorTable {
         state.lr = partial_exc_return(state);
     }
-    let original = state.exception & 0xFF;
+    let original = state.exception & 0x1FF;
     #[expect(
         clippy::expect_used,
         reason = "invariant-not-enforced: slot-words (only `Translate::fault` writes `derived`, with a fault's cause)"
@@ -318,20 +332,21 @@ fn activate_exception(state: &mut Armv8mState, n: u32) {
     state.ipsr = n;
     state.itstate = 0;
     state.control &= !SPSEL;
-    state.pending &= !(1 << n);
-    state.active |= 1 << n;
+    state.activate(n);
     state.exclusive = 0;
     state.event = 1;
 }
 
 /// The end of `HandleExceptionTransitions` after the return block's `ExceptionReturn` to `exc_return` [DDI0553 rB.z
-/// §E2.1.196 p.2011-2012 lines 17-92], with the returning exception deactivated and CONTROL.SPSEL set: a fault of the
-/// return, INVPC [§E2.1.420 p.2089-2090] [§E2.1.330 p.2057 lines 64-71] in `exception` or UNSTKERR in `derived`, pends
-/// or locks up as `return_fault` says; then the exception due, if any, is tail-chained with the frame left on the stack
-/// [§E2.1.400 p.2079]: `EXC_RETURN` with PREFIX ones and `FType` 1 into LR, SPSEL CONTROL.SPSEL and ES 0 as
-/// `ExceptionTaken` writes them [§E2.1.122 p.1973 lines 29-36], its return address the value. UNSTKERR left the frame's
-/// stack active, the process stack for a return to it: the main one is active again, as in Handler mode.
+/// §E2.1.196 p.2011-2012 lines 17-92], with the returning exception deactivated and CONTROL.SPSEL set: the sample of
+/// the line of the interrupt it leaves, whose number IPSR still holds, the same in a second run of the return's block;
+/// a fault of the return, INVPC [§E2.1.420 p.2089-2090] [§E2.1.330 p.2057 lines 64-71] in `exception` or UNSTKERR in
+/// `derived`, pends or locks up as `return_fault` says; then the exception due, if any, is tail-chained with the frame
+/// left on the stack [§E2.1.400 p.2079]: `EXC_RETURN` with PREFIX ones and `FType` 1 into LR, SPSEL CONTROL.SPSEL and
+/// ES 0 as `ExceptionTaken` writes them [§E2.1.122 p.1973 lines 29-36], its return address the value. UNSTKERR left the
+/// frame's stack active, the process stack for a return to it: the main one is active again, as in Handler mode.
 fn returned(state: &mut Armv8mState, exc_return: u32) {
+    state.sample_line(state.ipsr);
     let fault = if state.derived == u32::from(Exception::None) {
         cause_in(state.exception)
     } else {

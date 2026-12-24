@@ -1,6 +1,6 @@
-//! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, and a core that runs
-//! until an instant and stops as Armv8-M says. The test
-//! machines built on it, the CPU-only machine among them, are `sim-model-bench`'s.
+//! The Cortex-M33: the options of the U585's core, reset, the cost of each instruction class, its interrupt lines, and
+//! a core that runs until an instant and stops as Armv8-M says. The test machines built on it, the CPU-only machine
+//! among them, are `sim-model-bench`'s.
 
 #![forbid(unsafe_code)]
 
@@ -11,7 +11,10 @@ use sim_test_support as _;
 #[cfg(test)]
 mod breakpoints;
 pub mod costs;
+mod lines;
 pub mod unpredictable;
+
+pub use lines::{Interrupt, Line, Lines};
 
 /// What only the profile runner of `sim-model-bench` uses: hidden, outside the public API (the human's decision).
 #[doc(hidden)]
@@ -53,6 +56,15 @@ pub struct CortexMConfig {
 pub trait CortexMChip: Chip {
     /// The core's clock input in the chip's state: the core runs on the clock it holds.
     const CLOCK: fn(&Self::State) -> &Input<Clock>;
+    /// The core's count of interrupts, which the chip gives, as the real chip fixes it: none by default.
+    ///
+    /// A core of a chip with more than 480, the Cortex-M33's most [100230 r1p0-08 §1.3 p.11], doesn't compile:
+    /// [`CortexM::new`] fails with "the Cortex-M33 has at most 480 interrupts". A build shows the error; `cargo check`
+    /// doesn't.
+    const INTERRUPTS: u16 = 0;
+    /// The core's interrupt lines in the chip's state, which the chip's connections [`Line`] drive. A chip without
+    /// lines leaves it out; firmware can still pend its interrupts.
+    const LINES: Option<fn(&mut Self::State) -> &mut Lines> = None;
 }
 
 /// A resume of a core that isn't halted: its stop, `None` for a running core.
@@ -161,11 +173,20 @@ impl<C: CortexMChip> CortexM<C> {
     /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
     /// runs the core with the cycles of `costs::m4` and the M33's resolutions of the UNPREDICTABLE cases.
     /// The core starts on the clock its clock input holds, from that clock's first edge at or after instant 0, its
-    /// cycle count 0.
+    /// cycle count 0. It has the chip's [`CortexMChip::INTERRUPTS`].
     ///
     /// # Panics
-    /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits).
+    /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits), and the
+    /// architecture takes the Cortex-M33's interrupts (invariant-not-enforced: interrupts-bound).
     pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
+        // compile-time: the chip's core is one that a Cortex-M33 can be (specs/planned/interrupts/nvic.md, "Public
+        // API").
+        const {
+            assert!(
+                C::INTERRUPTS <= lines::MAX,
+                "the Cortex-M33 has at most 480 interrupts"
+            );
+        }
         let clock = (C::CLOCK)(bus.state()).value();
         let arch_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
@@ -177,9 +198,17 @@ impl<C: CortexMChip> CortexM<C> {
             clippy::expect_used,
             reason = "invariant-not-enforced: m4-refill-fits (the table's refill, P = 2, fits the u32 charge of a block's exit)"
         )]
-        let mut arch = Armv8m::new(arch_config, costs::m4)
+        let arch = Armv8m::new(arch_config, costs::m4)
             .expect("the m4 refill fits a u32")
             .with_unpredictable(unpredictable::m33);
+        #[expect(
+            clippy::expect_used,
+            reason = "invariant-not-enforced: interrupts-bound (the constant assertion above holds the count at 480 at \
+                      most, below the architecture's 496)"
+        )]
+        let mut arch = arch
+            .with_interrupts(C::INTERRUPTS)
+            .expect("at most 496 interrupts");
         arch.reset(&bus, config.vtor, config.halting_debug);
         let stop = stopped_at_reset(&mut arch);
         Self {
@@ -207,6 +236,10 @@ impl<C: CortexMChip> CortexM<C> {
     /// that clock's first edge at or after the run's start, so a clock changed during a run switches the core at the
     /// boundary after the access that changed it. When it returns, every model due at or before the core's now has
     /// woken.
+    ///
+    /// Before each run the core takes the lines of [`CortexMChip::LINES`] that moved since the last one, so an
+    /// interrupt that they pend is taken at the first instruction boundary at or after the change where it is due. A
+    /// stopped core takes them after its resume, and a sleeping one stays asleep.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};
@@ -292,6 +325,10 @@ impl<C: CortexMChip> CortexM<C> {
         loop {
             let now = self.now();
             let end = self.core.wake(now, t);
+            // A constant: no code on a chip without lines.
+            let lines = C::LINES.into_iter();
+            self.core
+                .hand_over(|state, input| lines.for_each(|lines| lines(state).hand_over(input)));
             if now >= t {
                 return now;
             }

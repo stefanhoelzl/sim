@@ -345,6 +345,7 @@ dependencies = [
  "sim-test-support",
  "sim-vectors-format",
  "thiserror",
+ "trybuild",
 ]
 
 [[package]]

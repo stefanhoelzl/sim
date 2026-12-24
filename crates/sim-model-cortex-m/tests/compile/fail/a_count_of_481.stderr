@@ -1,0 +1,30 @@
+error[E0080]: evaluation panicked: the Cortex-M33 has at most 480 interrupts
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim_model_cortex_m::CortexM::<Wired>::new::{constant#0}` failed here
+  |
+ ::: src/lib.rs
+  |
+  | /             assert!(
+  | |                 C::INTERRUPTS <= lines::MAX,
+  | |                 "the Cortex-M33 has at most 480 interrupts"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/lib.rs
+  |
+  | /         const {
+  | |             assert!(
+  | |                 C::INTERRUPTS <= lines::MAX,
+  | |                 "the Cortex-M33 has at most 480 interrupts"
+  | |             );
+  | |         }
+  | |_________^
+
+note: the above error was encountered while instantiating `fn CortexM::<Wired>::new`
+  --> tests/compile/fail/a_count_of_481.rs:47:20
+   |
+47 |     let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: false }, bus, translator);
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
