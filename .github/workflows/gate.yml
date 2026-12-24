@@ -20,7 +20,9 @@ jobs:
   gate:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15  # the cold run took 9.5 min (ci milestone), with half of it as margin
+    # 30: the simulator's checks alone took 13.5 min at the interrupts milestone's end (coverage 6.5, compile, bench,
+    # and speed about 2 each), cut twice at 15 before the firmware's, the tools', and the docs' checks ran
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
