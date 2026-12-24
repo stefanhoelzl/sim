@@ -171,11 +171,12 @@ The code is split as the real world is (the human, 2026-12-23):
   at a read from the cycle of its access in the run (`Context::end`, `crates/sim-engine/src/native.rs:123`), with no
   work per cycle. A position coarser than the access's own cycle would change with where the runs split
   ([FAILED_APPROACHES.md](../../../FAILED_APPROACHES.md), "A retired-instruction position too coarse for split runs").
-- **Its wrap is the core's own next event.** A run's `Progress` names the cycles to it, and `CortexM::run_until`
-  bounds the next run's budget by them, beside the agenda's head (`crates/sim-model-cortex-m/src/lib.rs:294`);
-  feature 5's note fixes the items. At the boundary after the wrap, the architecture pends exception 15 where TICKINT
-  is set; ICSR's PENDSTSET and PENDSTCLR pend and clear it too. A write of SYST_CSR, SYST_RVR, or SYST_CVR that moves
-  the wrap ends the run. A sleeping core's run spends its budget to the wrap.
+- **Its wrap is the core's own next event.** The architecture names the cycles to it (`Translate::event`), and
+  `CortexM::run_until` bounds the next run's budget by them, beside the agenda's head
+  (`crates/sim-model-cortex-m/src/lib.rs:294`); feature 5's note fixes the items. At the boundary after the wrap, the
+  architecture pends exception 15 where TICKINT is set; ICSR's PENDSTSET and PENDSTCLR pend and clear it too. A write
+  of SYST_CSR, SYST_RVR, or SYST_CVR that moves the wrap ends the run. A sleeping core's run spends its budget to the
+  wrap.
 - **The rules** [DDI0553 rB.z §B11.1 p.290-291]
   ([system-registers.md](../../hardware/cortex-m33/ref/system-registers.md#4-systick)): a 24-bit down-counter; at the
   count from 1 to 0 it sets COUNTFLAG [§D1.2.241 p.1855] and, where TICKINT is set, pends exception 15, and at the

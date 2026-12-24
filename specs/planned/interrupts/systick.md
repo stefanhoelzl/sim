@@ -27,8 +27,8 @@ SysTick counts the processor clock inside the core, and a sleeping core wakes ([
   `./x gate` passes.
 
 ## Public API
-None, where the human agrees to drop the milestone's item ([Open, for the human](#open-for-the-human), 1): "a run's
-`Progress` names the cycles to the core's own next event". The core model asks the architecture instead.
+None: the human dropped the milestone's item ([Decisions](#decisions)), "a run's `Progress` names the cycles to the
+core's own next event". The core model asks the architecture instead.
 
 Crate interfaces:
 
@@ -207,14 +207,16 @@ The sentences that a sleeping core stays asleep (`crates/sim-engine/src/lib.rs:9
 no kernel of the SysTick list is a benchmark (`tools/bench/test_membench.py:268`, `tools/bench/build.py:102-103`).
 
 ## Open, for the human
-1. **No field of `Progress`.** Recommended: the core model asks `Translate::event`, a crate interface, and no
-   literal of `Progress` changes. The other way, the milestone's item, adds a field that each of the three literals
-   and the two doc examples then names.
-2. **`read_own` takes the state mutably,** for COUNTFLAG's clear at a load. Recommended; the other way, a second
+1. **`read_own` takes the state mutably,** for COUNTFLAG's clear at a load. Recommended; the other way, a second
    item for a load with a side effect.
-3. **A run ends at each wrap.** Recommended, by the concept. The other way, a test of the wrap's cycle at each
+2. **A run ends at each wrap.** Recommended, by the concept. The other way, a test of the wrap's cycle at each
    block's head, keeps a run whole and costs every block.
 
 ## Decisions
-None yet beyond the concept's ([concept.md](concept.md#decisions)): SysTick lives inside the core, counts the
-core's cycles, and its wrap is the core's own next event.
+The concept's ([concept.md](concept.md#decisions)): SysTick lives inside the core, counts the core's cycles, and
+its wrap is the core's own next event.
+
+The human's, 2026-12-24:
+- No field of `Progress`: the core model asks `Translate::event`, a crate interface, and the feature has no public
+  API. Not the milestone's item, a field that each of the three literals and the two doc examples would then name.
+  Why: the core model alone needs the value.

@@ -268,7 +268,9 @@ Each drafted for the human's agreement:
   (`crates/sim-arch-armv8m/src/translate/runs/system.rs:305`). No value, assertion, or case changes; the human
   agreed (2026-12-24).
 - The replay, feature 3c's: its set of built blocks gains `nvic` and `line`, and its chip the stand-in.
-- `tests/vectors/programs/rules.txt`, feature 2b's: the tests' names.
+- `tests/vectors/programs/rules.txt`, feature 2b's: the tests' names; and in its
+  `crates/sim-vectors/src/programs/coverage_tests.rs`, feature 4 among the built features and `interrupts` among
+  the files whose tests a line may name, which the human agreed (2026-12-24).
 - None of the exceptions features' tests of `active` and `pending`: the words keep their type, and
   `crates/sim-arch-armv8m/tests/exceptions/main.rs:775`, a return from IPSR 40, stays INVPC on a core without
   interrupts.
