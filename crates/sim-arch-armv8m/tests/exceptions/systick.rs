@@ -13,7 +13,7 @@ use super::{
 use sim::memory::{Transfer, Width};
 use sim::time::CycleCount;
 use sim::{CoreState, Translate as _};
-use sim_arch_armv8m::{Armv8m, Armv8mState, Stop};
+use sim_arch_armv8m::{Armv8m, Armv8mState, Stop, SysTick};
 use sim_engine::__private::stats;
 use sim_test_support::allocations;
 
@@ -438,13 +438,13 @@ fn without_the_count(m: &Machine) -> Armv8mState {
     s
 }
 
-/// The machine of `build` with one wrap of `SysTick`, at each cycle from 1 on until it halts before the wrap: each ends
-/// as the machine without the timer whose exception 15 pends through the state's seam at the first boundary at or after
+/// The machine of `build` with one wrap of `SysTick`, at each of `cycles` until it halts before the wrap: each ends as
+/// the machine without the timer whose exception 15 pends through the state's seam at the first boundary at or after
 /// that cycle, which the tests of an exception that pends between two runs hold. The return addresses of `SysTick`'s
 /// frames, one per wrap.
-fn wraps_everywhere(build: impl Fn() -> Machine) -> Vec<u32> {
+fn wraps_everywhere(cycles: core::ops::Range<u64>, build: impl Fn() -> Machine) -> Vec<u32> {
     let mut taken = Vec::new();
-    for wrap in 1.. {
+    for wrap in cycles {
         let mut seam = build();
         if seam.run(wrap) != CoreState::Running {
             break;
@@ -507,15 +507,31 @@ const EVERY_BOUNDARY: [u16; 12] = [
     BKPT,
 ];
 
+/// The cycle of [`EVERY_BOUNDARY`] behind `SVCall`'s return and the NOP after it: NOP 1, SVC 3, the entry 12, NOP 1, BX 3,
+/// the return 10, and NOP 1. The sweeps of the wrap split there, so that each stays within a unit test's CPU.
+const BEHIND_SVCALL: u64 = 31;
+/// A cycle behind the halt of each program.
+const HALTED: u64 = 10_000;
+
 /// A wrap at every cycle of a program, of a higher priority than every handler: behind the `SVC`, whose return address
-/// its frame has, `SVCall` pending; inside `SVCall`'s entry and its handler; between a return and its tail chain;
-/// behind CPSIE; behind the store that pends `PendSV`; and behind the load that faults, before `BusFault`'s entry.
+/// its frame has, `SVCall` pending; inside `SVCall`'s entry and its handler; and at its return.
 #[test]
 fn a_wrap_at_every_cycle_is_taken_at_the_first_boundary_after_it() {
-    let taken = wraps_everywhere(|| program(&EVERY_BOUNDARY, 0x20));
+    let taken = wraps_everywhere(1..BEHIND_SVCALL, || program(&EVERY_BOUNDARY, 0x20));
     for (back, what) in [
         (CODE + 4, "behind the SVC, before SVCall's entry"),
         (handler(SV_CALL), "inside SVCall's entry"),
+    ] {
+        assert!(taken.contains(&back), "{what}: {taken:x?}");
+    }
+}
+
+/// The rest of the program: behind CPSIE; behind the store that pends `PendSV`; and behind the load that faults, before
+/// `BusFault`'s entry.
+#[test]
+fn a_wrap_at_every_later_cycle_is_taken_at_the_first_boundary_after_it() {
+    let taken = wraps_everywhere(BEHIND_SVCALL..HALTED, || program(&EVERY_BOUNDARY, 0x20));
+    for (back, what) in [
         (CODE + 14, "behind CPSIE, also from under PRIMASK"),
         (handler(PEND_SV), "inside PendSV's entry"),
         (CODE + 20, "before the load, or behind it by its fault"),
@@ -528,16 +544,24 @@ fn a_wrap_at_every_cycle_is_taken_at_the_first_boundary_after_it() {
 /// The same with `SysTick` below every handler: an active handler holds it, and the return tail-chains into it.
 #[test]
 fn a_wrap_inside_a_handler_of_higher_priority_waits_for_its_return() {
-    let taken = wraps_everywhere(|| program(&EVERY_BOUNDARY, 0x80));
+    let taken = wraps_everywhere(1..BEHIND_SVCALL, || program(&EVERY_BOUNDARY, 0x80));
     assert!(!taken.contains(&handler(SV_CALL)), "{taken:x?}");
     assert!(taken.contains(&(CODE + 4)), "{taken:x?}");
+}
+
+/// The rest of the program with `SysTick` below every handler: `PendSV`'s holds it too.
+#[test]
+fn a_wrap_inside_a_later_handler_waits_for_its_return() {
+    let taken = wraps_everywhere(BEHIND_SVCALL..HALTED, || program(&EVERY_BOUNDARY, 0x80));
+    assert!(!taken.contains(&handler(PEND_SV)), "{taken:x?}");
+    assert!(taken.contains(&(CODE + 18)), "{taken:x?}");
 }
 
 /// An `SVC` on the process stack, which lies where no memory is: the frame's store faults, and the derived `BusFault`
 /// is entered. A wrap inside the entry that the fault left is taken before `BusFault`'s first instruction.
 #[test]
 fn a_wrap_inside_an_entry_that_a_fault_left_is_taken_before_the_derived_handler() {
-    let taken = wraps_everywhere(|| {
+    let taken = wraps_everywhere(1..HALTED, || {
         let mut m = program(&[NOP, SVC, BKPT], 0x20);
         let s = m.state_mut();
         (s.control, s.sp, s.other_sp) = (0b10, NOWHERE, MSP);
@@ -659,4 +683,32 @@ fn a_steady_state_of_ticks_allocates_nothing() {
     assert_eq!(stats(&m.translator).blocks, blocks);
     assert!(m.state().r[5] >= before + 90, "{}", m.state().r[5]);
     assert_eq!(m.word(FLASH), MSP);
+}
+
+// ---- a frame over the registers ----
+
+/// `SysTick` off, with COUNTFLAG set by a wrap.
+fn wrapped() -> SysTick {
+    let mut m = machine(&[NOP; 9], &[]);
+    start(m.state_mut(), 3, ENABLE);
+    m.run(4);
+    stored(m.state_mut(), CSR, 0, 0);
+    m.state().systick
+}
+
+/// A return whose frame lies over `SysTick`'s registers loads none of it: UNSTKERR (specs/planned/interrupts/nvic.md, "A
+/// frame's load and a vector's load"), and COUNTFLAG, which a load of `SYST_CSR` would clear, stays.
+#[test]
+fn a_frame_over_systick_s_registers_leaves_countflag() {
+    const UNSTKERR: u32 = 1 << 11;
+    for frame in [CSR - 0x1C, CSR, CVR] {
+        let m = ran(&[BX_LR, BKPT], |s| {
+            s.systick = wrapped();
+            (s.ipsr, s.active, s.lr) = (SV_CALL, 1 << SV_CALL, 0xFFFF_FFBC);
+            (s.other_sp, s.shcsr) = (frame, BUSFAULTENA);
+        });
+        assert_eq!(m.state().pc, handler(BUS_FAULT), "{frame:#x}");
+        assert_eq!(m.state().cfsr, UNSTKERR, "{frame:#x}");
+        assert_eq!(peek(&m, CSR), COUNTFLAG | CLKSOURCE, "{frame:#x}");
+    }
 }

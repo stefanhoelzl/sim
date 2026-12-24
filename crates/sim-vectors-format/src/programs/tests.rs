@@ -407,3 +407,12 @@ fn a_run_no_line_holds_is_refused() {
         assert!(f.to_text().is_err());
     }
 }
+
+/// A window's last bytes are kept where they are all ones, as any that isn't 0.
+#[test]
+fn a_last_block_of_ones_is_kept() {
+    let bytes = [vec![0; 64], vec![1; 64]].concat();
+    let field = LeftOut::new(&bytes, 0).to_field();
+    let addr = crate::layout::STACK + 64;
+    assert_eq!(field, format!("w={addr:x}:{}", "01".repeat(64)));
+}

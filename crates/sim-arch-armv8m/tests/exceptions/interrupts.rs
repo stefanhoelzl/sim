@@ -985,3 +985,43 @@ fn a_frame_s_load_at_the_core_s_own_registers_is_refused() {
         }
     }
 }
+
+/// A core whose count is one past a word's 32 has its last interrupt in the next word: pending and enabled it is taken
+/// [§B3.13 p.95], and active it holds one of its own priority [§B3.13 p.93].
+#[test]
+fn the_last_interrupt_of_a_core_with_33_is_taken_and_holds() {
+    let last = IRQ0 + 32;
+    let build = || {
+        let mut m = counted(33, &[BKPT], &[]);
+        pend(m.state_mut(), last, 0x40);
+        m
+    };
+    let (m, pc) = halted(&build, &[]);
+    assert_eq!((pc, m.state().ipsr), (handler(last), last));
+    let build = || {
+        let mut m = counted(33, &[BKPT], &[]);
+        let s = m.state_mut();
+        set_priority(s, last, 0x40);
+        activate(s, last);
+        s.ipsr = last;
+        pend(s, IRQ0, 0x40);
+        m
+    };
+    let (m, pc) = halted(&build, &[]);
+    assert_eq!(
+        (pc, pending(&m), active(&m)),
+        (CODE, vec![IRQ0], vec![last])
+    );
+}
+
+/// The debug output names the first interrupt, one behind a word's start, and the architecture's last.
+#[test]
+fn the_interrupts_debug_output_names_the_words_edges() {
+    let mut m = counted(496, &[BKPT], &[]);
+    let s = m.state_mut();
+    for (word, bit) in [(0, 1), (1, 1 << 1), (15, 1 << 15)] {
+        s.pend_interrupts(word, bit);
+    }
+    let shown = "Interrupts { count: 496, pending: [0, 33, 495] }";
+    assert_eq!(format!("{:?}", s.interrupts), shown);
+}

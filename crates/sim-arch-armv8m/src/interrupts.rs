@@ -157,6 +157,7 @@ impl Interrupts {
     #[inline(never)]
     fn each(&self, word: impl Fn(&Self, u32) -> u32, each: &mut impl FnMut(u32)) {
         for n in 0..self.count.div_ceil(32) {
+            // #[gamma::skip(call_result.default, reason = "it returns nothing")]
             each_bit(word(self, n), |bit| each(FIRST + 32 * n + bit));
         }
     }
@@ -316,7 +317,10 @@ impl Armv8mState {
     /// system exceptions' bits, and the interrupts' where their count isn't 0.
     #[inline]
     pub(crate) fn each_takeable(&self, mut each: impl FnMut(u32)) {
+        // #[gamma::skip(call_result.default, reason = "it returns nothing; and bit 0 of the word is no exception's")]
+        // #[gamma::skip(literal.int_increment, reason = "it returns nothing; and bit 0 of the word is no exception's")]
         each_bit(self.pending & (ONE - 1), &mut each);
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: with a count of 0 the words hold no bit")]
         if self.pending >= ONE {
             self.interrupts.each(Interrupts::counted_pending, &mut each);
         }
@@ -325,7 +329,10 @@ impl Armv8mState {
     /// Names to `each` the active exceptions, as [`Self::each_takeable`].
     #[inline]
     pub(crate) fn each_active(&self, mut each: impl FnMut(u32)) {
+        // #[gamma::skip(call_result.default, reason = "it returns nothing; and bit 0 of the word is no exception's")]
+        // #[gamma::skip(literal.int_increment, reason = "it returns nothing; and bit 0 of the word is no exception's")]
         each_bit(self.active & (ONE - 1), &mut each);
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: with a count of 0 the words hold no bit")]
         if self.active >= ONE {
             self.interrupts.each(|i, n| i.active[n as usize], &mut each);
         }

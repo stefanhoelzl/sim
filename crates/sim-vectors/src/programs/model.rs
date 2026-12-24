@@ -50,11 +50,19 @@ impl Mask {
     /// p.1978].
     fn boost(self) -> i32 {
         let [primask, faultmask, basepri] = self.registers();
+        // #[gamma::skip(collection.reverse_array, reason = "the least of them is taken")]
         let boosts = [
             (primask != 0).then_some(0),
-            (faultmask != 0).then_some(-1),
+            (faultmask != 0).then_some(
+                // #[gamma::skip(expr.decrement, reason = "a priority is 0 or more, so -2, -1, and 0 hold the same exceptions off")]
+                // #[gamma::skip(expr.increment, reason = "a priority is 0 or more, so -2, -1, and 0 hold the same exceptions off")]
+                // #[gamma::skip(literal.int_decrement, reason = "a priority is 0 or more, so -2, -1, and 0 hold the same exceptions off")]
+                // #[gamma::skip(literal.int_increment, reason = "a priority is 0 or more, so -2, -1, and 0 hold the same exceptions off")]
+                -1,
+            ),
             (basepri != 0).then_some(basepri.into()),
         ];
+        // #[gamma::skip(literal.int_increment, reason = "a priority is 255 at most")]
         boosts.into_iter().flatten().min().unwrap_or(256)
     }
 
@@ -199,6 +207,8 @@ fn priorities(exceptions: &[Exception]) -> Stores {
 fn pends(exceptions: &[Exception]) -> Stores {
     let mut words = Stores::new();
     for e in exceptions {
+        // #[gamma::skip(relational.lt_to_le, reason = "no program has interrupt 0, exception 16: the interrupts are those of the registers' second word")]
+        // #[gamma::skip(literal.int_increment, reason = "no program has interrupt 0, exception 16: the interrupts are those of the registers' second word")]
         let register = if e.number < 16 { "ICSR" } else { "NVIC_ISPR1" };
         add(&mut words, register.into(), pend_bit(e.number));
     }
@@ -208,6 +218,7 @@ fn pends(exceptions: &[Exception]) -> Stores {
 /// The lines of `stores`; a word that `STORE` doesn't take, a number from `0xE000_0000` on, by `WRITE`.
 fn stores(stores: Stores) -> Vec<String> {
     let line = |(name, word)| {
+        // #[gamma::skip(literal.int_decrement, reason = "no program stores 0xDFFF_FFFF")]
         if word < 0xE000_0000 {
             format!("STORE {name}, {word:#X}")
         } else {
@@ -406,6 +417,8 @@ impl Run {
         let enabled = self
             .exceptions
             .iter()
+            // #[gamma::skip(relational.ge_to_gt, reason = "no program has interrupt 0, exception 16")]
+            // #[gamma::skip(literal.int_increment, reason = "no program has interrupt 0, exception 16")]
             .filter(|e| e.enabled && e.number >= 16);
         for e in enabled {
             add(&mut words, "NVIC_ISER1".into(), pend_bit(e.number));

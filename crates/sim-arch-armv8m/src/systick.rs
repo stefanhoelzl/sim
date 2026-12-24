@@ -60,9 +60,11 @@ impl SysTick {
     #[inline]
     pub(crate) fn event(&self) -> Option<u64> {
         if self.control & ENABLE == 0 {
+            // #[gamma::skip(return_value.default, reason = "None is the default")]
             return None;
         }
         let from = match (self.count, self.reload) {
+            // #[gamma::skip(return_value.default, reason = "None is the default")]
             (0, 0) => return None,
             (0, reload) => reload + 1,
             (count, _) => count,
@@ -87,6 +89,8 @@ impl SysTick {
     /// off writes nothing. Several wraps inside the run's last instruction are one.
     #[inline]
     pub(crate) fn spent(&mut self, cycles: u64) -> bool {
+        // #[gamma::skip(bitwise.and_to_or, reason = "a shortcut: a count that is off has no wrap, and is written as it was")]
+        // #[gamma::skip(logical.and_remove_left, reason = "a shortcut: a count that is off has no wrap, and is written as it was")]
         self.control & ENABLE != 0 && self.counted(cycles)
     }
 
@@ -159,7 +163,12 @@ impl SysTick {
         let wrap = self.event();
         self.count = self.count_at(at);
         change(self);
-        self.since = if self.control & ENABLE == 0 { 0 } else { at };
+        self.since = if self.control & ENABLE == 0 {
+            // #[gamma::skip(literal.int_increment, reason = "no read takes `since` while ENABLE is 0, and the store that sets it writes it")]
+            0
+        } else {
+            at
+        };
         self.event() != wrap
     }
 }

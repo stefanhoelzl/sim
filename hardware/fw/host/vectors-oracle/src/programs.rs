@@ -189,8 +189,10 @@ pub fn session<T: Target, R, E: From<Error>>(
     let mut p = Programs {
         d,
         idcode,
+        // #[gamma::skip(literal.int_increment, reason = "every image is longer")]
         loaded: 0,
         written: Vec::new(),
+        // #[gamma::skip(literal.int_increment, reason = "bit 0, C_DEBUGEN, isn't read, and each run begins at 0")]
         seen: 0,
     };
     let done = p.setup().map_err(E::from).and_then(|()| work(&mut p));
@@ -336,6 +338,7 @@ impl<T: Target> Programs<'_, T> {
 
     /// Runs the loaded program to its end, the core halted there.
     fn run(&mut self) -> Result<End, Error> {
+        // #[gamma::skip(literal.int_increment, reason = "bit 0, C_DEBUGEN, isn't read")]
         self.seen = 0;
         // Two writes: one may not clear C_HALT and change C_MASKINTS [DDI0553 rB.z §D1.2.39 p.1536].
         self.d.w32(DHCSR, DBGKEY | C_DEBUGEN | C_HALT)?;
@@ -375,12 +378,14 @@ impl<T: Target> Programs<'_, T> {
             return Err(broken(format!("a halt without a BKPT, DFSR {why:#x}")));
         }
         let pc = self.reg(reg::PC)?;
+        // #[gamma::skip(literal.int_decrement, reason = "bit 0 of the pc is 0")]
         let [b0, _, b2, _] = self.d.r32(pc & !3)?.to_le_bytes();
         Ok(End::Bkpt(if pc & 2 == 0 { b0 } else { b2 }))
     }
 
     /// What the halted program left: its outcome, and the rest.
     fn collect(&mut self, end: End) -> Result<(Outcome, LeftOut), Error> {
+        // #[gamma::skip(literal.int_increment, reason = "each element is written below")]
         let mut regs = [0; 16];
         for (sel, r) in (0..).zip(&mut regs) {
             *r = self.reg(sel)?;
@@ -542,6 +547,7 @@ impl<T: Target> Programs<'_, T> {
             .zip(images)
             .map(|(name, image)| Program {
                 name: name.into(),
+                // #[gamma::skip(literal.int_increment, reason = "the self-test reads no hash")]
                 hash: 0,
                 image: image.clone(),
             })

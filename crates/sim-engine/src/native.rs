@@ -1278,6 +1278,7 @@ unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
+    // #[gamma::skip(cond.always_true, reason = "a shortcut: the architecture refuses an address outside its own")]
     if I::OWN.contains(&address) {
         let form = Form::<FORM>::FORM;
         let at = started(context, form.direction(), (word, budget));
@@ -1333,6 +1334,7 @@ unsafe fn own<I: Translate>(
         Direction::Read => I::read_own(state, transfer, at).map(u64::from),
         Direction::Write => {
             let asks = I::write_own(state, transfer, value, at);
+            // #[gamma::skip(literal.int_increment, reason = "bit 0 of a store's answer, which the generated code doesn't read")]
             asks.map(|asks| if asks { SLOW_ENDED } else { 0 })
         }
     })
@@ -1524,6 +1526,7 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
         .map(|routines| Chipset {
             access: helpers::<I, C>(),
             reads_change: Bus::<C>::READS_CHANGE,
+            // #[gamma::skip(logical.or_remove_left, reason = "the one architecture has registers of its own, so the other operand is true")]
             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
             map,
             routines,

@@ -61,6 +61,7 @@ fn interrupt(n: u32) -> Case {
     Case {
         name: format!("irq{n:03}"),
         claim: Claimed::log(log, None),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec![
             "RCMTC", "IJQPH", "RKLWH", "RCCVJ", "RXNQW", "IBLWR", "ISVFP", "RQKFW", "RQXWD",
             "RBMLS", "RWQQB",

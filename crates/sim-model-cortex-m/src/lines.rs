@@ -80,6 +80,7 @@ impl Lines {
     /// that one core took reaches no other core ([`Lines`]). Where none moved, one word's test.
     #[inline]
     pub(crate) fn hand_over(&mut self, input: &mut dyn FnMut(u32, Moved)) {
+        // #[gamma::skip(cond.always_true, reason = "a shortcut: the loop behind it tests the same word")]
         if self.words != 0 {
             self.hand_over_moved(input);
         }
@@ -246,4 +247,41 @@ impl<C: CortexMChip, T: Interrupt<C>> Connect<C> for Line<T> {
         |state| Checked::<C, T>::LINES(state).input(T::NUMBER);
     const REACTION: fn(&mut C::State, &mut View<'_>, Change<Level>) =
         |state, _, change| Checked::<C, T>::LINES(state).note(T::NUMBER, change.after);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Level, Lines, Moved};
+
+    /// What the record of `moves` hands over, each line with its last level.
+    fn handed(moves: &[(u16, Level)]) -> Vec<(u32, Moved)> {
+        let mut lines = Lines::new();
+        for &(n, level) in moves {
+            lines.note(n, level);
+        }
+        let mut seen = Vec::new();
+        let mut hand = |n, moved| seen.push((n, moved));
+        lines.hand_over(&mut hand);
+        // The record is empty: the second call names no line again.
+        lines.hand_over(&mut hand);
+        seen
+    }
+
+    /// Each line is handed over by its own number, at the words' edges too; the inputs stay low here, so one that
+    /// rose has fallen again.
+    #[test]
+    fn a_line_is_handed_over_by_its_number() {
+        for n in [0, 31, 32, 63, 64, 479] {
+            let seen = handed(&[(n, Level::High)]);
+            assert_eq!(seen, [(n.into(), Moved::Pulsed)]);
+        }
+    }
+
+    /// A pulse of one line isn't its neighbors'.
+    #[test]
+    fn a_pulse_is_its_own_line_s() {
+        let seen = handed(&[(4, Level::Low), (5, Level::High), (6, Level::Low)]);
+        let each = [(4, Moved::Fell), (5, Moved::Pulsed), (6, Moved::Fell)];
+        assert_eq!(seen, each);
+    }
 }
