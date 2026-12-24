@@ -1,11 +1,12 @@
 # Features 2a and 2b: the three blocks' cases on the board
 
 Status: built, part 2a (243ffa5b0; [report](board-cases-report.md)) and part 2b (b954b9f79;
-[report](board-plan-report.md)); the design read's 29 findings folded in ([Changes after the design read](#changes-after-the-design-read)). The human decided the mode,
-the coverage, the board, and that a program is an assembly file ([Decisions](#decisions)). Milestone:
-[interrupts](README.md). Two parts, each built by one author ([The two parts](#the-two-parts)). It builds on
-feature 1 (966efab53) and on its spike ([report](spikes/board-programs.md)), whose sections the statements about
-the board name. Nothing of sim's product crates changes.
+[report](board-plan-report.md)); the design read's 29 findings folded in
+([Changes after the design read](#changes-after-the-design-read)). The human decided the mode, the coverage, the
+board, and that a program is an assembly file ([Decisions](#decisions)). Milestone: [interrupts](README.md). Two
+parts, each built by one author ([The two parts](#the-two-parts)). It builds on feature 1 (966efab53) and on its
+spike ([report](spikes/board-programs.md)), whose sections the statements about the board name. Nothing of sim's
+product crates changes.
 
 Oracle tests: the STM32U575's outcomes, which each part records under `tests/vectors/programs/expected/`: 2a's in
 243ffa5b0, 2b's in b954b9f79; for its own code, the debug registers' fields [DDI0553 rB.z §D1.2.39
