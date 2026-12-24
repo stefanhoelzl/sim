@@ -209,6 +209,7 @@ impl<'t> Statement<'t> {
     /// Whether it stores to `name`, and the word that it stores there: where an access of a part of the word stores
     /// nothing, ones below its bytes and zeros above them.
     fn stores(self, name: &str) -> Option<u32> {
+        // #[gamma::skip(cond.always_false, reason = "a shortcut: the operand is compared with the name below")]
         if !self.rest.contains(name) {
             return None;
         }
@@ -354,6 +355,7 @@ fn writes(s: Statement<'_>) -> Result<(), String> {
         return Err(s.refused("CLKSOURCE 0"));
     }
     let mut control = s.operands().skip_while(|o| *o != "control");
+    // #[gamma::skip(logical.and_remove_left, reason = "no other line has an operand behind `control`")]
     if s.word == "SPECIAL" && control.nth(1).and_then(value).is_some_and(|v| v > 3) {
         return Err(s.refused("a CONTROL above 3"));
     }

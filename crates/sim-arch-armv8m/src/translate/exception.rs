@@ -454,6 +454,7 @@ impl Emitter<'_> {
         self.pop_stack((value, site.cost), (invpc, rare));
         asm!(self; =>interrupt);
         self.interrupt_active(inactive);
+        // #[gamma::skip(expr.increment, reason = "bit 0 of the value, which `set_spsel` doesn't read")]
         self.set_spsel(value);
         self.deactivate(Self::clear_interrupt);
         self.sample_line(rare);
@@ -566,6 +567,9 @@ impl Emitter<'_> {
             );
         }
         // The stack pointers whose frame has a word in the space, from its last word at the first one on.
+        // #[gamma::skip(literal.int_decrement, reason = "the same frames, whose addresses are multiples of 4, but for the one that ends with the space's first word, which has no register: loaded, it is UNSTKERR too")]
+        // #[gamma::skip(literal.int_increment, reason = "the same frames, whose addresses are multiples of 4, but for the one that ends with the space's first word, which has no register: loaded, it is UNSTKERR too")]
+        // #[gamma::skip(literal.int_to_one, reason = "the same frames, whose addresses are multiples of 4, but for the one that ends with the space's first word, which has no register: loaded, it is UNSTKERR too")]
         let first = SCS.start - (FRAME - 4);
         let unstacking = u32::from(Exception::UnstackingError).cast_signed();
         let load = self.label();

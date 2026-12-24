@@ -71,12 +71,15 @@ pub(crate) fn rare(state: &mut Armv8mState, kind: u32) {
 /// and a return, the pc an `EXC_RETURN` value in Handler mode; in Thread mode such a pc is an address.
 pub(crate) fn due(state: &mut Armv8mState) {
     let none = u32::from(Exception::None);
+    // #[gamma::skip(logical.or_remove_left, reason = "a shortcut: with nothing pending no exception is due below, and the word stays")]
+    // #[gamma::skip(literal.int_increment, reason = "a shortcut: with nothing pending no exception is due below, and the word stays")]
     if state.pending == 0 || state.derived != none {
         return;
     }
     let decided = state.exception & (TAKING | TAKING_NO_FRAME);
     let returning = state.ipsr != 0 && state.pc >= EXC_RETURN_PREFIX;
     if decided != 0 {
+        // #[gamma::skip(call_result.default, reason = "the result isn't used")]
         enter(state, decided);
     } else if state.exception == none && !returning && enter(state, TAKING) {
         state.ret = state.pc;
@@ -128,8 +131,10 @@ fn cause_in(word: u32) -> Exception {
 /// The pending and enabled exception of the highest priority, its priority first: the lowest group priority, then
 /// subpriority, then number [DDI0553 rB.z §B3.13 p.95] (`ComparePriorities` [§E2.1.53 p.1943]).
 pub(crate) fn highest_pending(state: &Armv8mState) -> Option<(i32, u32)> {
+    // #[gamma::skip(literal.int_increment, reason = "the number of no exception, which the filter below drops with its priority")]
     let mut highest = (HIGHEST_PRI, 0);
     state.each_takeable(|n| highest = highest.min((exception_priority(state, n, false), n)));
+    // #[gamma::skip(relational.lt_to_le, reason = "with nothing pending the priority is HighestPri, which preempts nothing, and the number 0, as in ICSR's VECTPENDING")]
     Some(highest).filter(|&(priority, _)| priority < HIGHEST_PRI)
 }
 
@@ -151,6 +156,8 @@ fn preempting(state: &Armv8mState, primask: u32) -> Option<u32> {
 /// register isn't asked: only the entry that follows sets a sleeping PE's [§B2.1 p.63, RBPBR].
 pub(crate) fn wakes(state: &Armv8mState) -> bool {
     let primask = if state.wfe == 0 { 0 } else { state.primask };
+    // #[gamma::skip(logical.and_remove_left, reason = "a shortcut: with nothing pending no exception preempts")]
+    // #[gamma::skip(literal.int_increment, reason = "a shortcut: with nothing pending no exception preempts")]
     state.pending != 0 && preempting(state, primask).is_some()
 }
 
@@ -217,6 +224,7 @@ fn exception_details(state: &Armv8mState, exception: u32) -> bool {
         _ => true,
     };
     let execution = execution_priority(state, state.primask);
+    // #[gamma::skip(literal.bool_flip, reason = "the execution priority has no subpriority bit, so a priority is at or above it with its own bit and without")]
     exception_priority(state, exception, true) >= execution || !can_pend
 }
 

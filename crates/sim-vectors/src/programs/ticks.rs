@@ -36,6 +36,7 @@ fn program(kind: &str, reload: u32, about: &str, lines: &[&[String]], log: Claim
     Case {
         name: format!("{kind}-{reload:x}"),
         claim: log,
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["IVHDT", "IVDJQ"],
         source: Source::Plan(text(
             &format!("SysTick with a reload of {reload}: {about}."),

@@ -983,6 +983,7 @@ impl<I: Translate> Engine<I> {
             Some(entries) => entries.get(resume.access()).copied(),
             None => match self.copy(core, out, key) {
                 Ok(entries) => entries.get(resume.access()).copied(),
+                // #[gamma::skip(return_value.default, reason = "the run goes on at the instruction's pc, where the fetch of its block faults alike")]
                 Err(fault) => return self.faulted(&mut core.arch, fault),
             },
         };

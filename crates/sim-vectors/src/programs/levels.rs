@@ -31,6 +31,7 @@ const KINDS: [(&str, [u32; 2]); 2] = [("system", [PENDSV, SYSTICK]), ("interrupt
 /// value runs first, of one priority the lower number, and the other waits for its return.
 fn pairs(kind: &str, numbers: [u32; 2], first: u8) -> Case {
     let steps = all().flat_map(|second| {
+        // #[gamma::skip(collection.reverse_vec, reason = "the order of what one store pends or sets shows nowhere")]
         let both = vec![at(numbers[0], first), at(numbers[1], second)];
         [
             Step::Priorities(both.clone()),
@@ -50,6 +51,7 @@ fn pairs(kind: &str, numbers: [u32; 2], first: u8) -> Case {
     Case {
         name: format!("{kind}-pair-{first:02x}"),
         claim: run.claim(),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["RCQRV", "RCJDM", "RRKCQ"],
         source: Source::Plan(run.text(&format!(
             "Two pending exceptions, {} at {first:#X} and {} at each level.",
@@ -80,6 +82,7 @@ fn boosts(kind: &str, number: u32, priority: u8) -> Case {
     Case {
         name: format!("{kind}-basepri-{priority:02x}"),
         claim: run.claim(),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["IBNJG", "RVJPG", "RRGCH"],
         source: Source::Plan(run.text(&format!(
             "The exception {number} at {priority:#X} under each value of BASEPRI."
@@ -108,6 +111,7 @@ fn sequence(nested: bool, pattern: [u8; 3]) -> Case {
     let [a, b, c] = pattern;
     let [first, second, third] = [at(FIRST, a), at(SYSTICK, b), at(PENDSV, c)];
     let (kind, words, steps, pends) = if nested {
+        // #[gamma::skip(collection.reverse_vec, reason = "a handler's steps are found by its exception's number")]
         let pends = vec![
             (FIRST, vec![Step::Pend(vec![second])]),
             (SYSTICK, vec![Step::Pend(vec![third])]),
@@ -129,6 +133,7 @@ fn sequence(nested: bool, pattern: [u8; 3]) -> Case {
         nested: pends,
         frames: true,
     };
+    // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
     let mut shows = vec!["RFKXX", "RRKCQ"];
     shows.extend((!nested).then_some("RCQRV"));
     // The example's: the second preempts the first, and the third waits for it.

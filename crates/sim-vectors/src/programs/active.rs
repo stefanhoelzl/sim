@@ -78,6 +78,7 @@ fn disabled(n: u32) -> Case {
     Case {
         name: format!("disabled-{n:03}"),
         claim: Claimed::log(log, None),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["IBLWR", "ICTFJ", "RRKCQ"],
         source: Source::Plan(text(
             &format!("Interrupt {n}, disabled in its handler, stays active until its return."),
@@ -146,6 +147,7 @@ fn again(name: &str, number: u32, store: &str) -> Case {
     Case {
         name: format!("again-{name}"),
         claim: Claimed::log(log, None),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["ICTFJ", "RRKCQ"],
         source: Source::Plan(text(
             &format!(
@@ -205,6 +207,7 @@ fn changed(
     Case {
         name: format!("{name}-{x_name}-{y_name}"),
         claim: run.claim(),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["RVJPG", "RRKCQ"],
         source: Source::Plan(run.text(&format!(
             "The exception {x}, active at 0x80, goes to {to:#X}, with the exception {y} at {other:#X}: {name}."
@@ -242,6 +245,7 @@ fn masked([(x_name, x), (_, y)]: [(&str, u32); 2], (name, mask): (&str, Mask)) -
     Case {
         name: format!("mask-{name}-{x_name}"),
         claim: run.claim(),
+        // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows: vec!["RSKBJ", "IBNJG"],
         source: Source::Plan(run.text(&format!(
             "The handler of the exception {x} sets the masks {name} and returns with the exception {y} pending."

@@ -400,8 +400,10 @@ const STACK_WINDOW: (u32, u32) = (layout::STACK, layout::STACK_SIZE);
 fn changed(addr: u32, bytes: &[u8]) -> Vec<Block> {
     let window = |data| Block { addr, data };
     // A window starts as zeros, and most programs write its first bytes alone.
+    // #[gamma::skip(expr.decrement, reason = "a shortcut: a block of zeros counted as written adds zeros to both sides")]
     let written = |chunk: &[u8]| *chunk != [0; 64][..chunk.len()];
     let used = bytes.chunks(64).rposition(written).map_or(0, |n| n + 1);
+    // #[gamma::skip(literal.int_increment, reason = "bytes past the last block that was written are zeros")]
     let now = bytes.chunks(64).take(used).flatten().copied().collect();
     let was = vec![0; bytes.len().min(64 * used)];
     changed_runs(&[window(was)], &[window(now)])
@@ -460,6 +462,7 @@ impl LeftOut {
             }
             None => (0, text),
         };
+        // #[gamma::skip(literal.int_increment, reason = "the pc of the parsed state, which isn't read")]
         let state = parse_changes(runs, &START, 0)?;
         let stack = filled(&state, STACK_WINDOW).ok_or("a write outside the stack window")?;
         let part = Self::new(&stack, cvr);

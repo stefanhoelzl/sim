@@ -113,6 +113,7 @@ fn due_program(
     (mask_name, mask): (&str, Mask),
     (mode, handler): (&str, Option<u8>),
 ) -> Case {
+    // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
     let mut shows = vec!["RVJPG", "RRGCH", "RCMTC", "ICTFJ"];
     shows.extend((mask != Mask::None).then_some("IBNJG"));
     shows.extend(matches!(mask, Mask::Primask | Mask::Faultmask).then_some("RQZWN"));
@@ -125,6 +126,7 @@ fn due_program(
     });
     if mask == Mask::None && handler.is_none() {
         // Each store's effect on what is taken shows before the next mark: an indirect read.
+        // #[gamma::skip(collection.reverse_array, reason = "the statements that a program shows are a set, whose order only `list` prints")]
         shows.extend(["RQXWD", "RBMLS", "RWQQB"]);
     }
     shows.extend((!exceptions[0].enabled).then_some("RCCVJ"));
@@ -203,6 +205,7 @@ fn wake_program(
         ],
     };
     let claim = run.claim();
+    // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
     let shows = match (sleep, &claim) {
         ("wfi", _) => vec!["RHRMJ"],
         (_, Claimed::Log(End::Sleep, ..)) => vec!["RDCMH", "RNNDK"],

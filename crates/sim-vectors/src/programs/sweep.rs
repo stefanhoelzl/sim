@@ -183,6 +183,7 @@ impl Target {
 
     /// The bits that a store can change.
     pub(super) fn writable(self) -> u32 {
+        // #[gamma::skip(collection.reverse_array, reason = "their bits are joined")]
         [Kind::Held, Kind::Set, Kind::Clear, Kind::Zeroed]
             .into_iter()
             .fold(0, |all, kind| all | self.of(kind))
@@ -408,6 +409,7 @@ impl Sweep {
             _ if self.faults().is_some() => access.before,
             Some(value) => self.target.stored(access.before, access.place, value),
             // A load that returns COUNTFLAG clears it [DDI0553 rB.z §D1.2.241 p.1855].
+            // #[gamma::skip(match_guard.always_true, reason = "of the states that the sweep's loads find, SYST_CSR's alone has bit 16")]
             None if self.target.is("SYST_CSR") => access.before & !(1 << 16),
             None => access.before,
         }
@@ -479,6 +481,7 @@ impl Sweep {
         let masked = self.mode != Mode::Unprivileged;
         body.extend(masked.then(|| "cpsid i".to_owned()));
         body.extend(self.accesses.iter().flat_map(|a| self.lines(a)));
+        // #[gamma::skip(collection.reverse_array, reason = "either is looked for")]
         let timer = ["SYST_CSR", "SYST_CVR"].map(|n| self.target.is(n));
         let mut end = Vec::new();
         end.extend(timer.contains(&true).then(|| "STOP_TIMER".to_owned()));
@@ -519,9 +522,11 @@ impl Sweep {
     fn shows(&self) -> Vec<&'static str> {
         let mut shows = match self.faults() {
             None => Vec::new(),
+            // #[gamma::skip(collection.reverse_vec, reason = "the statements that a program shows are a set, whose order only `list` prints")]
             Some(_) => vec!["RQLHB", "RXKDD"],
         };
         if self.mode == Mode::Unprivileged && self.accesses[0].place.aligned() {
+            // #[gamma::skip(collection.reverse_array, reason = "the statements that a program shows are a set, whose order only `list` prints")]
             shows.extend(["RRTKK", "RNSWG"]);
         }
         if self.name.ends_with("-fields") {
@@ -642,6 +647,8 @@ fn of(target: Target) -> Vec<Sweep> {
 pub(super) fn transfers() -> Vec<Case> {
     let word = |name: &str, sample: u32| sample & Target::last(name).writable();
     let program = |name: &str, first: &str, second: &str, load: bool| {
+        // #[gamma::skip(expr.decrement, reason = "the lowest bits, which no priority of the board holds")]
+        // #[gamma::skip(expr.increment, reason = "the lowest bits, which no priority of the board holds")]
         let (a, b) = (word(first, SAMPLE), word(second, OTHER));
         let store = |name: &str, value| format!("WRITE str.w, {name}, 0, {value:#X}");
         let both = name.to_uppercase();

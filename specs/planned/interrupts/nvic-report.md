@@ -76,10 +76,13 @@ author's in the release profile, 1 000 and 2 000 calls, not in the tree.
 - One unit test beside the code holds `ActivateException` for an interrupt, which the model calls in a lockup alone, whose
   original exception is never an interrupt.
 - Each scenario of the first and the second group compares the two counts with a recount of the bits.
-- **Breakages:** of 33 breakages of the code, one at a time, 32 fail a test. The one that fails none shortens the range of
-  the refused frames by the frames that begin below the System Control Space. It changes no outcome: the first built
-  register lies 0x100 above the space's start and none lies in its last 0x20 bytes, so a word of a frame over either end
-  is a bus fault in any case, UNSTKERR too.
+- **Breakages:** of 33 breakages of the code, one at a time, 32 failed a test of this feature. The other shortens the range
+  of the refused frames by the frames that begin below the System Control Space. In this feature it changed no outcome:
+  the first built register lay 0x100 above the space's start and none lies in its last 0x20 bytes, so a word of a frame
+  over either end was a bus fault in any case, UNSTKERR too. Since feature 5 SYST_CSR lies 0x10 above the start, and a
+  frame that is loaded in place of refused can clear its COUNTFLAG before a later word faults. Two tests hold the range:
+  `systick::a_frame_over_systick_s_registers_leaves_countflag`, and `below_scs::a_frame_below_the_space_is_loaded_and_one_into_it_is_refused`,
+  with a RAM right below the space.
 
 ## Changes of other authors' tests
 - As the note lists: the two markers in `tests/exceptions/asynchronous.rs`, one line in `tests/unit/reset.rs`, the

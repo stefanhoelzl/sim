@@ -370,6 +370,7 @@ On the draft, before its first commit (2026-12-23): nine findings, folded in.
 - [nvic-report.md](nvic-report.md): feature 4's report
 - [systick.md](systick.md): feature 5, SysTick and waking
 - [systick-report.md](systick-report.md): feature 5's report
+- [mutants-report.md](mutants-report.md): the milestone's mutation run, its survivors sorted
 - [profile-report.md](profile-report.md): the profiling run on the four interrupt kernels
 - [board-cases-report.md](board-cases-report.md): feature 2a's report
 - [board-plan-report.md](board-plan-report.md): feature 2b's report

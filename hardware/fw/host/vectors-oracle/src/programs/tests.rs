@@ -1,5 +1,6 @@
 //! The programs' mode against a fake core ([`fake`]), which plays a program by a closure.
 
+mod edges;
 mod fake;
 
 use super::*;

@@ -580,3 +580,33 @@ fn a_derived_exception_s_vector_with_the_prefix_takes_the_fetch_s_fault() {
     assert_eq!(m.taken(), (HARD_FAULT, both, 1 << SV_CALL, cfsr, FORCED));
     assert_eq!(m.state().other_sp, NOWHERE - 0x20);
 }
+
+/// The prefix holds from its first value on [§D1.2.96 p.1628, §E2.1.263 p.2033]: BX to `0xFF00_0001` in Handler mode is a
+/// return, whose value's bit 3, Mode, 0 returns to Handler mode, here into `PendSV`'s handler at 0x60, which `SVCall`
+/// preempted. `SysTick`'s exception at 0x20 pended before it is tail-chained by it: `SVCall` inactive, no frame pushed.
+#[test]
+fn a_return_to_the_first_value_of_the_prefix_is_a_return() {
+    let build = || {
+        let mut m = machine(&[BX_R0, BKPT], &[]);
+        let s = m.state_mut();
+        in_svcall(s, 0x40);
+        set_priority(s, PEND_SV, 0x60);
+        s.active |= 1 << PEND_SV;
+        (s.r[0], s.sp) = (0xFF00_0001, MSP - 0x20);
+        m
+    };
+    let (m, pc) = halted(build, 3, |m| pend(m.state_mut(), SYS_TICK, 0x20));
+    assert_eq!(pc, handler(SYS_TICK));
+    let both = 1 << PEND_SV | 1 << SYS_TICK;
+    assert_eq!(m.taken(), (SYS_TICK, both, 0, 0, 0));
+    assert_eq!(m.state().sp, MSP - 0x20);
+    assert_eq!(m.cycles, 3 + 10 + 12 + 3);
+}
+
+/// The fetch's fault of a derived exception's vector with the prefix charges no cycle of its own: SVC 3, the entry of
+/// `BusFault` 12, the entry of `HardFault` 12, BKPT 3.
+#[test]
+fn a_derived_exception_s_fetch_fault_charges_its_entry_once() {
+    let (m, pc) = derived_bus_fault(0xFFFF_FFB9);
+    assert_eq!((pc, m.cycles), (handler(HARD_FAULT), 3 + 12 + 12 + 3));
+}

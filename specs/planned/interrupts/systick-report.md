@@ -77,7 +77,7 @@ difference between the board and sim,** and no change of the simulator or of a c
 The value of a count at a read is reached and not checked: no outcome holds a value that cycles decide.
 
 ## The tests
-44 tests are new: 23 in `crates/sim-arch-armv8m/tests/exceptions/systick.rs`, 11 in `waking.rs` beside it, and 10 in
+47 tests are new: 26 in `crates/sim-arch-armv8m/tests/exceptions/systick.rs`, 11 in `waking.rs` beside it, and 10 in
 `crates/sim-model-cortex-m/tests/unit/systick.rs`. Nearly every scenario runs whole and cut at every cycle.
 
 | Group of the note | What it showed |

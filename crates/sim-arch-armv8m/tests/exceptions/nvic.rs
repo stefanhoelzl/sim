@@ -485,3 +485,17 @@ fn a_steady_state_of_interrupts_allocates_nothing() {
     assert_eq!(counted, 0);
     assert_counted(m.state());
 }
+
+/// A core whose count is one past a word's 32 has the second word of each array of a bit per interrupt, which holds its
+/// last interrupt [§D1.2.186 p.1770, §D1.2.183 p.1767, §D1.2.187 p.1771, §D1.2.184 p.1768].
+#[test]
+fn the_word_of_one_interrupt_past_a_word_is_built() {
+    let set = |s: &mut Armv8mState| {
+        masked(s);
+        s.enable_interrupts(1, 1);
+        s.pend_interrupts(1, 1);
+    };
+    for array in [ISER, ICER, ISPR, ICPR] {
+        assert_eq!(loaded(of(33, &[]), LDR, array + 4, &set), 1, "{array:#x}");
+    }
+}

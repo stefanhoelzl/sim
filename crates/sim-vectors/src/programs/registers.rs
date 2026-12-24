@@ -62,6 +62,7 @@ impl Register {
     pub(crate) fn implemented(&self, n: u32) -> u32 {
         let has = match self.interrupts {
             0 => 32,
+            // #[gamma::skip(literal.int_increment, reason = "the same quotient for 4 and for 32 interrupts of a word")]
             per => INTERRUPTS.saturating_sub(n * per).min(per) * (32 / per),
         };
         self.implemented & u32::MAX.checked_shr(32 - has).unwrap_or(0)
@@ -216,6 +217,7 @@ const fn priorities(bank: Bank, block: Need, fields: &'static [Field]) -> Regist
 pub(crate) fn block(name: &str) -> Option<Need> {
     let named = |r: &&Register| match name.strip_prefix(r.bank.name) {
         Some("") => r.bank.count == 1,
+        // #[gamma::skip(literal.int_increment, reason = "no array of the table has two registers")]
         Some(n) => r.bank.count > 1 && numbered(n, r.bank.count),
         None => false,
     };
