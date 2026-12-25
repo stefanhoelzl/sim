@@ -160,17 +160,26 @@ cycle, with no instant between, where it has the constants of the core's clock.
 - **Who makes them.** `Edges::count` takes `&self`, so it can't. The chip lists the counts its targets' callbacks ask
   (`Chip::COUNTS`), at most one per target, and the bus makes a listed count's constants before the callback
   (`Edges::follow_at`), after the wake-ups that the access makes. The check is on the read path of a target with
-  connections and on the general read path. A count that isn't listed, or that the callback has just started or
-  changed, goes by the instant: right, and slower.
+  connections, on the general read path, and on the general read and write of a target with neither a model nor a
+  connection. A count that isn't listed, or that the callback has just started or changed, goes by the instant: right,
+  and slower.
+- **On the quick path.** An access of a target with neither a model nor a connection answers inside the engine's helper,
+  which keeps no frame ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one not taken,
+  brings the frame back, so there the bus asks before the callback whether the listed count's constants are of the
+  access's stretch and one to one with it (`Edges::is_one_to_one_at`); then the count is an addition, and the compiler
+  drops its calls. Where they aren't, the access leaves with nothing done, as a `General` answer, and the general path
+  makes the constants and the access. So a count on another clock than the core's costs such a target each access
+  started twice; a count that isn't listed keeps the frame.
 - **Whose the constants are.** They hold for one stretch of the core on one clock, a `CoreClock`, and depend on its
   value alone: edge 0's exact instant, at or after the change that began it, and the exact period. So the value is the
   stretch's identity: two stretches of one value have the same constants, on whatever core, machine, or copy of one,
   and two that differ in an edge's instant or its number differ in the value.
-- **The comparison.** The count compares the whole value. Where the period and edge 0 are both whole
-  picoseconds, as at 160 MHz, two words are the value: edge 0's picoseconds and the period's (`CoreClock::period`). Any other clock's
-  comparison, of every field, is out of line. The bus compares one word, edge 0's picoseconds, to decide whether to
-  make the constants: where that word alone matches, they stay another stretch's, and the count goes by the instant,
-  right and slower. Two cores that start at one instant on two clocks and share a state are such a case.
+- **The comparison.** The count compares the whole value. Where the period and edge 0 are both whole picoseconds, as at
+  160 MHz, two words are the value: edge 0's picoseconds and the period's (`CoreClock::period`). Only constants that are
+  one to one keep that period to compare in line; any other's comparison (`CoreClock::is`), and that of every field for
+  any other clock, is out of line. The bus compares one word, edge 0's picoseconds, to decide whether to make the
+  constants: where that word alone matches, they stay another stretch's, and the count goes by the instant, right and
+  slower. Two cores that start at one instant on two clocks and share a state are such a case.
 - **An `Instant` as an access's** is a cycle of the clock of 1 ps. The bus makes no constants for it, so that host
   code's access before a run doesn't keep them from a core that starts at instant 0.
 - **When a clock changes.** The core's clock changes at a run's start alone, and the next stretch's edge 0 is a later

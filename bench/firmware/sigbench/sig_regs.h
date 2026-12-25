@@ -1,9 +1,9 @@
 /* The bench blocks that sigbench's kernels touch (specs/architecture/bench-board.md, "sigbench's bench
- * blocks"): four timers, a converter, and a clock block, in a window of nine 4 KB blocks, of which +0x4000,
- * +0x5000, and +0x7000 hold none since the UARTs and the key matrix left with the external connections.
+ * blocks"): four timers, a converter, and a clock block, in slots 5 to 10, 4 KB each, of the bench peripherals'
+ * window.
  *
- * The only address a kernel depends on is SIG_PERIPHERALS, the base of the window, the same constant on every
- * platform; every block sits at its offset from it. So a kernel is the same instructions on every platform.
+ * The only address a kernel depends on is SIG_PERIPHERALS, the base of slot 5, the same constant on every platform;
+ * every block sits at its offset from it. So a kernel is the same instructions on every platform.
  *
  * Their clock is the bench clock, 160 MHz: an instant is its cycles since reset. Every other clock is an exact ratio of
  * it, anchored at reset: 32.768 kHz, 48 MHz, 120 MHz, and the clock block's bus clock.
@@ -16,7 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SIG_PERIPHERALS 0x40410000u
+#define SIG_PERIPHERALS 0x40405000u
 
 /* The bench clock's rate, in cycles per second: the unit of every instant. */
 #define SIG_BENCH_HZ 160000000u
@@ -60,7 +60,7 @@ struct sig_tim_regs {
 #define TIM_CAPT_DEPTH 32u
 #define TIM_TABLE_SIZE 16u
 
-/* ADC (+0x6000): a conversion samples the input at its start and pushes its code into a 32-entry ring 3 721 cycles
+/* ADC (+0x4000): a conversion samples the input at its start and pushes its code into a 32-entry ring 3 721 cycles
  * later; DR pops (0 when empty), COUNT is the ring's count. The input is a 64-entry table in uV, 50 000 x j up to j 31
  * and 50 000 x (64 - j) after, one entry per 160 000 cycles and linear between, from TIM0's start in MODE 1 and from
  * the EN write otherwise; with LEVEL it is LVL. A code is floor(uV x 4 096 / 3 300 000), at most 4 095. SR reads and
@@ -85,7 +85,7 @@ struct sig_adc_regs {
 #define ADC_RING_DEPTH 32u
 #define ADC_CONVERSION_CYCLES 3721u
 
-/* CLK (+0x8000): the bus clock is every (DIV + 1)-th tick of the source, counted from reset. A SRC or DIV write takes
+/* CLK (+0x5000): the bus clock is every (DIV + 1)-th tick of the source, counted from reset. A SRC or DIV write takes
  * effect at TIM3's next update, the switch, which sets SWF. ENR bit n gates TIMn's register interface: clear, its
  * registers read 0 and ignore writes, and it keeps counting. A write to EVENTS, which only a debug build makes after
  * its window, prints the model's event counts in a debug build of the model. */
@@ -109,8 +109,8 @@ struct sig_clk_regs {
 #define TIM1 SIG_TIM(1u)
 #define TIM2 SIG_TIM(2u)
 #define TIM3 SIG_TIM(3u)
-#define ADC ((struct sig_adc_regs *)(SIG_PERIPHERALS + 0x6000u))
-#define CLK ((struct sig_clk_regs *)(SIG_PERIPHERALS + 0x8000u))
+#define ADC ((struct sig_adc_regs *)(SIG_PERIPHERALS + 0x4000u))
+#define CLK ((struct sig_clk_regs *)(SIG_PERIPHERALS + 0x5000u))
 
 _Static_assert(offsetof(struct sig_tim_regs, BURST) == 0x24, "TIM BURST at +0x24");
 _Static_assert(offsetof(struct sig_tim_regs, TABLE) == 0x40, "TIM TABLE at +0x40");

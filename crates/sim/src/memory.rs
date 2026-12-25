@@ -107,6 +107,8 @@ mod agenda;
 mod counted;
 mod index;
 mod packed;
+#[cfg(test)]
+mod plain_counted;
 mod table;
 mod tree;
 mod view;
@@ -413,9 +415,11 @@ pub trait Chip: 'static {
 ///
 /// The bus makes its constants of the core's clock before the callback, so that the count answers from the core's cycle.
 /// A count that no chip lists answers the same from the instant, slower. A read of a target with connections, or of one
-/// with a model where a slot lies before the run's end, makes them; other accesses answer by those that are there. A
-/// target whose callbacks ask counts of two clocks lists the one it asks often. A temporary crate interface, until the
-/// public API for building machines.
+/// with a model where a slot lies before the run's end, makes them, and an access of a target with neither, read or
+/// write; other accesses answer by those that are there. At a target with neither, a count one to one with the core's
+/// clock answers on the quick path ([`Bus::read_quick`]); any other takes each access off it, slower than a count that
+/// isn't listed. A target whose callbacks ask counts of two clocks lists the one it asks often. A temporary crate
+/// interface, until the public API for building machines.
 ///
 /// ```
 /// use sim::memory::Counted;
@@ -1871,7 +1875,7 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLea
     } else if Leaf::<C, I>::WIRED {
         read_wired::<C, I, A>
     } else {
-        read_plain::<C, I, A>
+        read_followed::<C, I, A>
     };
 }
 
@@ -1884,7 +1888,7 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<WriteLe
         } else if Leaf::<C, I>::WIRED {
             write_wired::<C, I, A>
         } else {
-            write_plain::<C, I, A>
+            write_followed::<C, I, A>
         };
 }
 
@@ -1911,6 +1915,16 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for ReadLeaf<'_,
         unrouted(self.parts.changed, !C::CONNECTIONS.is_empty());
         Err(BusFault(()))
     }
+}
+
+/// The read of a leaf `I` whose target has no connection, off the quick path: before the callback the target's listed
+/// count gets the constants of the core's clock ([`Edges::follow_at`]).
+#[inline]
+fn read_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+    leaf: ReadLeaf<'_, C, A>,
+) -> Result<(u32, Option<Change>), BusFault> {
+    follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
+    read_plain::<C, I, A>(leaf)
 }
 
 /// The read of a leaf `I` whose target has no connection.
@@ -1979,8 +1993,24 @@ fn unrouted(record: &mut Range<u64>, wired: bool) {
     }
 }
 
-/// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] at a target with a model or a connection, or that
-/// consumes one: nothing was done, and the access goes by [`Bus::read`] or [`Bus::write`].
+/// Whether an access at `at` of a plain leaf whose target's listed count is `count` answers on the quick path: where it
+/// has none, or one whose constants are of the access's clock and one to one with it ([`Edges::is_one_to_one_at`]), so
+/// that the callback's `edges.count(access.instant())` is an addition there and the compiler drops its calls. Not
+/// generic over the leaf, as [`follow`].
+#[inline]
+fn is_quick<S>(
+    state: &mut S,
+    count: Option<fn(&mut S) -> &mut Edges>,
+    at: AccessInstant<'_>,
+) -> bool {
+    count.is_none_or(|edges| edges(state).is_one_to_one_at(at))
+}
+
+/// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] off the quick path: nothing was done, and the access goes
+/// by [`Bus::read`] or [`Bus::write`].
+///
+/// So answers a target with a model or a connection, one that consumes a connection, and one whose listed count isn't
+/// one to one with the core's clock.
 ///
 /// ```
 /// assert_eq!(sim::memory::General::default().to_string(), "the access takes the general path");
@@ -1989,7 +2019,8 @@ fn unrouted(record: &mut Range<u64>, wired: bool) {
 #[error("the access takes the general path")]
 pub struct General(());
 
-/// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf; at a watched or wired one, nothing.
+/// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf, where [`is_quick`]; else [`General`], with nothing
+/// done.
 struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
 
 impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_, C, A> {
@@ -2010,7 +2041,7 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_
     }
 }
 
-/// The write of [`Bus::write_quick`]: [`WriteLeaf`]'s at a plain leaf; [`General`] at a watched or wired one, with
+/// The write of [`Bus::write_quick`]: [`WriteLeaf`]'s at a plain leaf, where [`is_quick`]; else [`General`], with
 /// nothing done.
 struct QuickWrite<'a, C: Chip, A>(WriteLeaf<'a, C, A>);
 
@@ -2033,23 +2064,47 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickWrite<'
 }
 
 impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickRead<'a, C, A>, I> {
-    /// [`General`] where the leaf is watched or wired, else the plain leaf's read.
+    /// [`General`] where the leaf is watched or wired, else the plain leaf's quick read.
     const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
         if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
-            |quick| Ok(read_plain::<C, I, A>(quick.0))
+            read_quick::<C, I, A>
         };
 }
 
 impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
-    /// [`General`] where the leaf is watched or wired, else the plain leaf's write.
+    /// [`General`] where the leaf is watched or wired, else the plain leaf's quick write.
     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
         if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
-            |quick| Ok(write_plain::<C, I, A>(quick.0))
+            write_quick::<C, I, A>
         };
+}
+
+/// The quick read of a plain leaf `I`: [`read_plain`]'s where [`is_quick`], else nothing done.
+#[inline]
+fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+    QuickRead(leaf): QuickRead<'_, C, A>,
+) -> Result<Read, General> {
+    if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+        Ok(read_plain::<C, I, A>(leaf))
+    } else {
+        Err(General(()))
+    }
+}
+
+/// The quick write of a plain leaf `I`, as [`read_quick`].
+#[inline]
+fn write_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+    QuickWrite(leaf): QuickWrite<'_, C, A>,
+) -> Result<Written, General> {
+    if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+        Ok(write_plain::<C, I, A>(leaf))
+    } else {
+        Err(General(()))
+    }
 }
 
 /// The quick answer of a watched or wired leaf: nothing done.
@@ -2082,6 +2137,15 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for WriteLeaf<'_
         unrouted(self.parts.changed, !C::CONNECTIONS.is_empty());
         Err(BusFault(()))
     }
+}
+
+/// The write of a leaf `I` whose target has no connection, off the quick path, as [`read_followed`].
+#[inline]
+fn write_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+    leaf: WriteLeaf<'_, C, A>,
+) -> Result<Option<Change>, BusFault> {
+    follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
+    write_plain::<C, I, A>(leaf)
 }
 
 /// The write of a leaf `I` whose target has no connection.
@@ -2717,13 +2781,15 @@ impl<C: Chip> Bus<C> {
         table::find::<C, _>(table, transfer.addr, leaf)
     }
 
-    /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one: a plain leaf,
-    /// with no call out of the caller's line. Where it has, [`General`], with nothing done: the caller makes the access
+    /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one, and its listed
+    /// count ([`Chip::COUNTS`]), where it has one, is one to one with the core's clock: a plain leaf, with no call out
+    /// of the caller's line. Anywhere else, [`General`], with nothing done: the caller makes the access
     /// by [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
     /// (specs/architecture/route.md, "The frameless helper").
     ///
     /// # Errors
-    /// [`General`] for an access to a watched or wired target; inside `Ok`, [`Bus::read`]'s.
+    /// [`General`] for an access to a watched or wired target, or to one whose listed count isn't one to one; inside
+    /// `Ok`, [`Bus::read`]'s.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
@@ -2785,8 +2851,7 @@ impl<C: Chip> Bus<C> {
         table::find::<C, _>(table, transfer.addr, QuickRead(leaf))
     }
 
-    /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, at a watched or wired
-    /// one.
+    /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, where it answers so.
     ///
     /// # Errors
     /// As [`Bus::read_quick`]'s.

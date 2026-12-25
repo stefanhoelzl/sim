@@ -832,7 +832,7 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read made no transfer and
-        // changed nothing at a watched or wired target, so `read_general` redoes the load from the same address and
+        // changed nothing where it answers so, so `read_general` redoes the load from the same address and
         // `before`, and makes it once.
         // SAFETY: the caller's contract, which is `read_general`'s.
         // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]

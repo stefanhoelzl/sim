@@ -4,20 +4,22 @@
 //! SRAM are those of the CPU-only machine on which most were first measured.
 //!
 //! CoreMark's and Embench's values come from the run of the class `bench` in `./x gate` on the switch's first commit
-//! (specs/architecture/benchmarks.md, "The benchmark tests"), where the interpreter and the translator
-//! gave the same cycles; they are the cost oracle once the interpreter is gone. The membench benchmarks' values
+//! (specs/architecture/benchmarks.md, "The benchmark tests"), where the interpreter and the translator gave the same
+//! cycles; they are the cost oracle once the interpreter is gone. The membench benchmarks' values
 //! (specs/planned/memory-access/membench-data.md at 53b89502d) come from the translator on 2026-12-02: a baseline, not
 //! an oracle, since nothing else has run them; those of membench-code (specs/planned/memory-access/code-in-ram.md at
 //! 53b89502d) from feature 5b's on 2026-12-03, whose windows are membench-system's to the cycle; those of
 //! membench-registers from feature 6b's first run on 2026-12-03 (specs/planned/memory-access/bench-peripherals.md at
-//! 53b89502d), a baseline whose oracle is their lines of `expected.txt`; irqbench's (specs/architecture/benchmarks.md,
-//! "irqbench") from connections feature 6c's first run on 2026-12-14, a baseline as membench's were, but its PendSV
-//! kernel's from the first run of the core's own registers on 2026-12-23, a baseline whose oracle is its line, and its
-//! SysTick kernels' from the first run of `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is
-//! their lines and the time model: a tick is its reload plus one cycles; sigbench's (specs/architecture/benchmarks.md,
-//! "sigbench") from connections feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of
-//! `expected.txt`; and fpbench's (specs/architecture/benchmarks.md, "`fpbench`") from their first run on sim on
-//! 2026-12-30, a baseline of the cost table whose oracle is their lines, on which the competitors agree.
+//! 53b89502d), a baseline whose oracle is their lines of `expected.txt`, but its mix and its four kernels that wait
+//! from their first run on the guest's time on 2026-12-25 (specs/architecture/bench-board.md, "The guest's time"),
+//! whose oracle is the same; irqbench's (specs/architecture/benchmarks.md, "irqbench") from connections feature 6c's
+//! first run on 2026-12-14, a baseline as membench's were, but its PendSV kernel's from the first run of the core's own
+//! registers on 2026-12-23, a baseline whose oracle is its line, and its SysTick kernels' from the first run of
+//! `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is their lines and the time model: a tick
+//! is its reload plus one cycles; sigbench's (specs/architecture/benchmarks.md, "sigbench") from connections feature
+//! 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`; and fpbench's
+//! (specs/architecture/benchmarks.md, "`fpbench`") from their first run on sim on 2026-12-30, a baseline of the cost
+//! table whose oracle is their lines, on which the competitors agree.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
 pub(crate) const STORED: [(&str, [u64; 3]); 73] = [
@@ -64,21 +66,21 @@ pub(crate) const STORED: [(&str, [u64; 3]); 73] = [
     ("membench-code-packets", [50_961, 4_027_433, 4_126_337]),
     ("membench-code-queue", [35_815, 4_009_857, 4_084_441]),
     ("membench-code-stream", [21_840, 4_008_139, 4_130_186]),
-    ("membench-registers", [9_776, 10_099_966, 10_111_334]),
+    ("membench-registers", [9_764, 9_977_947, 9_987_919]),
     ("membench-registers-config", [6_315, 13_065_017, 13_068_242]),
     ("membench-registers-items", [8_079, 26_544_081, 26_546_399]),
     (
         "membench-registers-poll-long",
-        [6_217, 8_077_180, 8_078_493],
+        [6_211, 8_075_608, 8_076_390],
     ),
     (
         "membench-registers-poll-short",
-        [6_217, 7_902_719, 7_903_968],
+        [6_211, 7_810_913, 7_811_695],
     ),
-    ("membench-registers-status", [6_260, 12_892_262, 12_894_874]),
+    ("membench-registers-status", [6_254, 12_590_256, 12_592_403]),
     (
         "membench-registers-timebase",
-        [6_263, 16_722_265, 16_723_521],
+        [6_263, 16_572_265, 16_573_057],
     ),
     ("membench-registers-writes", [7_543, 6_094_145, 6_094_923]),
     ("membench-system", [149_969, 14_794_394, 15_643_707]),

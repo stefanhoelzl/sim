@@ -1,8 +1,8 @@
-//! The table of `sigbench`'s rates is current (specs/architecture/bench-board.md, "The guest's time"):
-//! `bench/sigbench-rates.toml`, from which the competitors' bench clock takes sim's cycles per instruction of each ELF,
-//! written by `tools/bench/rates.py`. A changed kernel changes its ELF's hash in `bench/numbers.toml`,
-//! which the speed check holds current, and a changed cost moves its stored cycles (`cycles.rs`), so either fails here
-//! until the table is written anew.
+//! The table of `membench-registers`' and `sigbench`'s rates is current (specs/architecture/bench-board.md, "The
+//! guest's time"): `bench/sigbench-rates.toml`, from which the competitors' bench clock takes sim's cycles per
+//! instruction of each ELF, written by `tools/bench/rates.py`. A changed kernel changes its ELF's hash in
+//! `bench/numbers.toml`, which the speed check holds current, and a changed cost moves its stored cycles
+//! (`cycles.rs`), so either fails here until the table is written anew.
 
 use crate::list;
 
@@ -71,11 +71,11 @@ fn the_rates_are_of_the_current_elfs_and_their_stored_windows() {
     let rates = rates();
     let listed: Vec<(&str, [u64; 3])> = list::entries()
         .into_iter()
-        .filter(|(name, _)| name.starts_with("sigbench"))
+        .filter(|(name, _)| name.starts_with("membench-registers") || name.starts_with("sigbench"))
         .collect();
     let names: Vec<&str> = rates.iter().map(|rate| rate.name).collect();
     let want: Vec<&str> = listed.iter().map(|&(name, _)| name).collect();
-    assert_eq!(names, want, "the table's names and sigbench's of the list");
+    assert_eq!(names, want, "the table's names and those of the list");
     let stale: Vec<String> = rates
         .iter()
         .zip(listed)

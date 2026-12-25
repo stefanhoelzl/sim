@@ -1,18 +1,17 @@
-// The bench peripherals of membench-registers and sigbench's bench blocks on Renode 1.17.0: one peripheral over both
-// windows that holds no behavior of its own and passes every word access to the C models, bench_peripherals.c below
-// SigBase and sig_peripherals.c from it, through P/Invoke into the library libbench_peripherals.so that
+// The bench peripherals of membench-registers and sigbench's bench blocks on Renode 1.17.0: one peripheral over
+// the window of 32 slots of 4 KB that holds no behavior of its own and passes every word access to the C models,
+// bench_peripherals.c below SigBase and sig_peripherals.c from it, through P/Invoke into the library libbench_peripherals.so that
 // tools/tool/bench_peripherals.py builds (specs/architecture/bench-board.md, "The competitors").
 // tools/bench/sims/renode.py includes this file in each run's .resc, which Renode compiles at its start, adds the
 // peripheral at the fixed base, and puts the library's directory on the library path.
 //
-// sigbench's instant is the CPU's executed instructions since the reset: at Renode's default block size the count at
+// An access's instant is the CPU's executed instructions since the reset: at Renode's default block size the count at
 // the start of the access's translation block, short of the access by the instructions before it in its block
-// (specs/architecture/bench-board.md, "The guest's time"). The model's bench clock advances by the constructor's
-// sigCycles per sigInstructions, 1 and 1 by default; a 0 is refused.
+// (specs/architecture/bench-board.md, "The guest's time"). The bench clock of both models advances by the
+// constructor's sigCycles per sigInstructions, 1 and 1 by default; a 0 is refused.
 //
-// An offset either model refuses, outside its blocks or at an instant before the previous access's, and the gap
-// between the two windows, is a bus error: an error in the log and a pause of the emulation, so the run never reaches
-// its BKPT #0 and fails. A narrower access never reaches a double-word peripheral; Renode ignores it.
+// An access either model refuses, at an empty slot or at an instant before the previous access's to it, is a bus error:
+// an error in the log and a pause of the emulation, so the run never reaches its BKPT #0 and fails. A narrower access never reaches a double-word peripheral; Renode ignores it.
 using System;
 using System.Runtime.InteropServices;
 using Antmicro.Renode.Core;
@@ -40,10 +39,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
-        // membench's window from 0x4040_0000, 0xE000 bytes; sigbench's from 0x4041_0000, 0x9000 bytes
-        public long Size => SigBase + 0x9000;
+        // 32 slots of 4 KB from 0x4040_0000: membench's peripherals in slots 0 to 4, sigbench's in slots 5 to 10
+        public long Size => 0x20000;
 
-        // The models back at reset, in place; sigbench's time from now, at its rate.
+        // The models back at reset, in place, their time from now, at their rate.
         public void Reset()
         {
             bp_reset(model);
@@ -55,7 +54,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             uint value;
             var refused = offset >= SigBase ? sp_read(sigModel, (uint)(offset - SigBase), Instant(), out value)
-                : bp_read(model, (uint)offset, out value);
+                : bp_read(model, (uint)offset, sp_cycle(sigModel, Instant()), out value);
             if(refused != 0)
             {
                 BusError(offset);
@@ -67,7 +66,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         public void WriteDoubleWord(long offset, uint value)
         {
             var refused = offset >= SigBase ? sp_write(sigModel, (uint)(offset - SigBase), Instant(), value)
-                : bp_write(model, (uint)offset, value);
+                : bp_write(model, (uint)offset, sp_cycle(sigModel, Instant()), value);
             if(refused != 0)
             {
                 BusError(offset);
@@ -98,10 +97,10 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private static extern void bp_reset(IntPtr bp);
 
         [DllImport("bench_peripherals")]
-        private static extern int bp_read(IntPtr bp, uint offset, out uint value);
+        private static extern int bp_read(IntPtr bp, uint offset, ulong cycle, out uint value);
 
         [DllImport("bench_peripherals")]
-        private static extern int bp_write(IntPtr bp, uint offset, uint value);
+        private static extern int bp_write(IntPtr bp, uint offset, ulong cycle, uint value);
 
         [DllImport("bench_peripherals")]
         private static extern IntPtr sp_create();
@@ -113,12 +112,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private static extern int sp_rate(IntPtr sp, ulong cycles, ulong instructions);
 
         [DllImport("bench_peripherals")]
+        private static extern ulong sp_cycle(IntPtr sp, ulong instant);
+
+        [DllImport("bench_peripherals")]
         private static extern int sp_read(IntPtr sp, uint offset, ulong instant, out uint value);
 
         [DllImport("bench_peripherals")]
         private static extern int sp_write(IntPtr sp, uint offset, ulong instant, uint value);
 
-        private const long SigBase = 0x10000;
+        private const long SigBase = 0x5000;
 
         private readonly IMachine machine;
         private readonly IntPtr model;

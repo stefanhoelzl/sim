@@ -1,21 +1,20 @@
 /* R1 `poll` (membench-registers): facts A, the flag poll, the body of its two kernel ELFs: registers_poll_short.c
  * and registers_poll_long.c each define POLL_KERNEL(entry), the kernel's entry point names, and DELAY_CYCLES, then
- * include this file. `poll-short` is R1 in the mix; `poll-long` waits about one UART byte at hardware speed and stays
- * out of it (specs/architecture/benchmarks.md, "Decisions").
+ * include this file. `poll-short` is R1 in the mix; `poll-long` waits 108 us, 2170 reads of a spinning poll,
+ * and stays out of it (specs/architecture/benchmarks.md, "Decisions").
  *
  * The table's items and their code:
  * - start, then poll a status bit until set, then a data write: `timed_poll` writes `BenchFlag.START`, reads
  *   `BenchFlag.STATUS` at its constant address until `F` is set, then writes `BenchFlag.DATA`;
  * - a timeout counted in iterations: `timed_poll`'s loop counts down from `TIMEOUT` and counts a timeout instead of
  *   hanging (the facts' timeout polls);
- * - with time, the iterations: `START` sets `F` `DELAY` `PCLK` cycles later, cycles of the bench peripherals' count
- *   of accesses, so each poll reads `STATUS` `DELAY` times;
+ * - with time, the iterations: `START` sets `F` `DELAY` cycles of the bench clock later, so each poll reads `STATUS`
+ *   until the guest's time gets there, once in 8 cycles on sim;
  * - without time, one read: `ready_poll` polls `BenchFifo.STATUS.NE`, which `READY` keeps set, with no timeout (the
  *   facts' plain poll loops), then writes `BenchFlag.DATA`.
  * Each round runs both forms. The checksum folds in the status value each poll ended on, the timeouts, and the data
- * written, never the number of reads. `polls` counts the timed polls' reads over all calls, and verify prints them
- * per call as the line `polls: <n>`. Each call sets the `DELAY` and the `READY` it depends on, so it runs with its
- * own in a mix. */
+ * written, never the number of reads, which follows the firmware's timing. Each call sets the `DELAY` and the `READY`
+ * it depends on, so it runs with its own in a mix. */
 #include "bench.h"
 #include "membench.h"
 #include "membench_common.h"
@@ -30,7 +29,6 @@ static const uint32_t data_out[ROUNDS] = {
 };
 
 static uint32_t timeouts; /* the last call's */
-static uint32_t polls;    /* the timed polls' reads, all calls */
 static uint32_t calls;
 
 /* Start, poll F with a timeout, write the data; returns the status the poll ended on. */
@@ -40,7 +38,6 @@ static inline uint32_t timed_poll(uint32_t data) {
     do {
         s = BFLAG->STATUS;
     } while (!(s & FLAG_F) && --n);
-    polls += TIMEOUT - n + (n != 0u);
     if (n == 0u) timeouts++;
     BFLAG->DATA = data;
     return s;
@@ -78,6 +75,5 @@ uint32_t POLL_KERNEL(call)(void) {
 }
 
 int POLL_KERNEL(verify)(void) {
-    bench_printf("polls: %u\n", calls ? (unsigned)(polls / calls) : 0u);
-    return calls && polls % calls == 0u && timeouts == 0u && (BFLAG->STATUS & FLAG_F) && BFLAG->DATA == ~data_out[ROUNDS - 1u];
+    return calls && timeouts == 0u && (BFLAG->STATUS & FLAG_F) && BFLAG->DATA == ~data_out[ROUNDS - 1u];
 }

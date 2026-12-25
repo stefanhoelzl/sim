@@ -87,31 +87,32 @@ from sim's access path. Per part, one ELF per kernel, `membench-<part>-<kernel>`
   `<kernel>_verify()` is its self-check after the window.
 - **The code rules:** code in C on `bench.h`, data of the kernel's own. No result depends on an absolute address: a
   pointer is never hashed, compared by value, or folded into a checksum, so every platform's RAM base prints the same
-  lines. The checksum (`mb_mix()`) covers every output by value and position (`FAILED_APPROACHES.md`, "A checksum
-  that isn't value-sensitive"). An unaligned access goes through a packed struct's field (`mb_ld32u()` and its kind),
-  never a cast, so GCC can't merge it into an `LDRD` or `LDM`, which fault unaligned. Copies and fills are loops of
-  the kernel's own, never a C library routine, and `membench_common.h`'s pragma keeps GCC from substituting one. Only
-  a `registers` kernel's waits depend on time, the bench peripherals' access count.
+  lines. The checksum (`mb_mix()`) covers every output by value and position (`FAILED_APPROACHES.md`, "A checksum that
+  isn't value-sensitive"). An unaligned access goes through a packed struct's field (`mb_ld32u()` and its kind), never a
+  cast, so GCC can't merge it into an `LDRD` or `LDM`, which fault unaligned. Copies and fills are loops of the kernel's
+  own, never a C library routine, and `membench_common.h`'s pragma keeps GCC from substituting one. Only a `registers`
+  kernel's waits depend on time, [the guest's](bench-board.md#the-guests-time).
 - **A kernel's ELF** (`main_kernel.c`): `MEMBENCH_CALLS` x `MEMBENCH_SCALE` calls between the triggers, then the
   verify, then the line `checksum: 0x%08x` of the last call. `build.MEMBENCH_PARTS` holds the calls, which size the
   gate build's window to about 4 M guest cycles, `registers`' to about 1 M accesses to the bench peripherals.
-- **A mix** (`membench_mix.h`, `main_<part>.c`): its `SEQUENCE` calls each kernel its repeat count, and
-  `MEMBENCH_SCALE` repeats the sequence. The source freezes the counts: the kernel's proportion of the study x
-  the sequence's target total / the kernel's accesses per call, measured on QEMU, where a kernel's accesses include
-  its callees'. `registers` counts events instead of accesses, a poll loop one event whatever its reads
-  (`specs/planned/memory-access/membench-data-report.md` and `bench-peripherals-competitors-report.md` at
-  `53b89502d`). After the window each kernel verifies, `r0` all of them, and prints its polls line; then the mix
-  prints the checksum lines in its sequence's order, so its lines are its kernels' lines. A change of a count or of a
-  kernel makes version 2, with its own numbers.
+- **A mix** (`membench_mix.h`, `main_<part>.c`): its `SEQUENCE` calls each kernel its repeat count, and `MEMBENCH_SCALE`
+  repeats the sequence. The source freezes the counts: the kernel's proportion of the study x the sequence's target
+  total / the kernel's accesses per call, measured on QEMU, where a kernel's accesses include its callees'. `registers`
+  counts events instead of accesses, a poll loop one event whatever its reads
+  (`specs/planned/memory-access/membench-data-report.md` and `bench-peripherals-competitors-report.md` at `53b89502d`).
+  After the window each kernel verifies, `r0` all of them; then the mix prints the checksum lines in its sequence's
+  order, so its lines are its kernels' lines. A change of a count or of a kernel makes another version, with its own
+  numbers; `registers`' mix is version 2.
 - **The scales** (`build.MEMBENCH_SCALE`, `BENCH_MEMBENCH_SCALE`): 1 in the gate build; in the competitor build 600 for
   a kernel and 150 for a mix, and 10 for `registers`, whose accesses Renode bounds. A call's result doesn't depend on
-  the calls before it, so both builds print the same lines, and `bench/firmware/membench/expected.txt` holds the
-  values QEMU, Renode, and Unicorn agree on in the competitor build, which a run of the gate build on Unicorn confirms.
-- **The polls line:** a `registers` kernel that waits on the bench peripherals' clock (`poll-short`, `poll-long`,
-  `timebase`, `status`) folds what its wait saw into its checksum, never how many reads it took; its verify prints
-  `polls: <n>`, its waits' reads per call, and fails unless they divide by its calls. Under the access count every
-  call reads the same, so the line is exact on every simulator
-  ([the access count](bench-board.md#the-access-count)).
+  the calls before it, so both builds print the same lines, and `bench/firmware/membench/expected.txt` holds the values
+  QEMU, Renode, and Unicorn agree on in the competitor build, which a run of the gate build on Unicorn confirms;
+  `registers`' are those QEMU with `-icount` and Renode agree on, which sim's gate build confirms.
+- **A wait:** a `registers` kernel that waits on the bench clock (`poll-short`, `poll-long`, `timebase`, `status`) folds
+  what its wait saw into its checksum, never how many reads it took, and prints no count of them: the reads follow the
+  firmware's timing, which differs per simulator ([what a kernel prints](#what-a-kernel-prints)). Its self-check is its
+  timeouts, which stay 0, and `timebase`'s also that the time it composes from `VALUE` and `WRAP` keeps up with `UP`, so
+  a lost reload fails it.
 - **`membench-code`** (`build.MEMBENCH_CODE`): each `system` ELF linked with `common/sections-ram.ld` in place of
   `sections.ld`. Flash holds the vector table and the section `.boot` (`BENCH_BOOT`: `Reset_Handler`,
   `Exception_Handler`, `bench_exit`, QEMU's `Trigger_Handler`), all that may run before the copy; the code, its literal
@@ -333,8 +334,8 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 | Unicorn | the runner `tools/bench/unicorn/run.c` hooks every exception and speaks the protocol at a `BKPT` |
 
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
-each one on the same work. A `sigbench` window ends at events of its bench blocks, not after a fixed count of
-instructions, so on the competitors its bench clock advances by sim's cycles per instruction
+each one on the same work. A `membench-registers` or `sigbench` window ends at events of its bench peripherals, not
+after a fixed count of instructions, so on the competitors their bench clock advances by sim's cycles per instruction
 ([the guest's time](bench-board.md#the-guests-time)).
 
 ## `./x bench`
@@ -398,9 +399,10 @@ holds the window's instructions of the gate build at that measurement. A benchma
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
 `sim-model-bench`, on the bench machine. `reference.simulators_of` leaves out Unicorn for [`irqbench`](#irqbench) and
 for `fpbench-switch`, since it has no exception model; plain QEMU too for `irqbench`'s SysTick kernels, since its ticks
-are host time; and plain QEMU and Unicorn for `sigbench` ([the guest's time](bench-board.md#the-guests-time)). Before
-any run, the command checks once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to
-`sigbench`'s window (`reference.sig_guard`). `./x` lists the options.
+are host time; and plain QEMU and Unicorn for `membench-registers` and `sigbench`
+([the guest's time](bench-board.md#the-guests-time)). Before any run, the command checks once that one call of
+`sigbench`'s K1 on plain QEMU stops at its first access to the bench window (`reference.sig_guard`). `./x` lists the
+options.
 
 ### Entries and keys
 An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the
@@ -411,8 +413,8 @@ window's instructions of `./x bench`. Its key holds:
 - the sha256 of the measuring module, `tools/bench/core.py`, and of the simulator's adapter (`tools/bench/sims/`);
 - what the adapter names: binaries, libraries, versions, and harness inputs;
 - the hash of the ELF's loaded segments, and the number of runs, 1;
-- for a `sigbench` ELF on QEMU with `-icount` and on Renode, the rate of its bench clock
-  ([the guest's time](bench-board.md#the-guests-time)).
+- for a `membench-registers` or `sigbench` ELF on QEMU with `-icount` and on Renode, the rate of its bench clock ([the
+  guest's time](bench-board.md#the-guests-time)).
 
 The command runs the entries that are missing or whose key differs (`--force`: every selected one), benchmark by
 benchmark, sim first, and prints first what runs and why. A stale entry it doesn't run keeps its ratio and shows

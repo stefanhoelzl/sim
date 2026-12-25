@@ -70,7 +70,7 @@ MEMBENCH_PARTS = {
     "arrays": {"dot": 8, "biquad": 15, "fft": 21, "strided": 8, "cipher": 61, "hash": 13, "bignum": 25, "pixels": 12},
     "registers": {"poll-short": 1700, "timebase": 3000, "status": 2000, "items": 2000, "writes": 2600, "config": 5700},
 }
-# Per part, kernels with an ELF of their own outside the part's mix: registers' poll-long, one wait of about a UART byte
+# Per part, kernels with an ELF of their own outside the part's mix: registers' poll-long, one wait of 108 us, 2 170 reads,
 # per poll, which any share in the mix would fill with one spinning read (specs/architecture/benchmarks.md,
 # "Decisions").
 MEMBENCH_SOLO = {"registers": {"poll-long": 29}}
@@ -128,8 +128,7 @@ SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
 # common.BENCHMARKS, before fpbench's, with sim's bench models (connections feature 7); common.verdict checks their
-# lines, of bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only sim, QEMU
-# -icount, and Renode run them.
+# lines, of bench/firmware/sigbench/expected.txt.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
@@ -143,7 +142,10 @@ FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
            "fpbench-control": ("fpbench_control", 830, 70),
            "fpbench-matrix": ("fpbench_matrix", 278, 180),
            "fpbench-switch": ("fpbench_switch", 680, 4)}
-# Its rates on the competitors (sigbench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
+# The ELFs that use the bench peripherals (specs/architecture/bench-board.md), whose time is the guest's: only sim, QEMU
+# -icount, and Renode run them (reference.simulators_of).
+BENCH_BOARD = [*MEMBENCH_REGISTERS, *SIGBENCH]
+# Their rates on the competitors (sigbench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
 SIGBENCH_RATES = ROOT / "bench/sigbench-rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
@@ -276,7 +278,7 @@ def irqbench_reload(name, target):
 
 
 def sigbench_rate(name):
-    """(cycles, instructions) of the sigbench ELF NAME: on QEMU -icount and on Renode sigbench's bench clock advances by
+    """(cycles, instructions) of the ELF NAME of BENCH_BOARD: on QEMU -icount and on Renode the bench clock advances by
     that many cycles per that many instructions. None for every other ELF."""
     entry = tomllib.loads(SIGBENCH_RATES.read_text()).get(name)
     return (entry["cycles"], entry["instructions"]) if entry else None

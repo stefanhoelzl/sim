@@ -24,8 +24,8 @@ const TIM0: u32 = 0x0000;
 const TIM1: u32 = 0x1000;
 const TIM2: u32 = 0x2000;
 const TIM3: u32 = 0x3000;
-const ADC: u32 = 0x6000;
-const CLK: u32 = 0x8000;
+const ADC: u32 = 0x4000;
+const CLK: u32 = 0x5000;
 // A timer's registers.
 const CTRL: u32 = 0x00;
 const PSC: u32 = 0x04;
@@ -902,12 +902,12 @@ fn offsets_with_no_register() {
     );
 }
 
-/// The blocks feature 2b removed (+0x4000, +0x5000, +0x7000) and the window's end: no target, a bus fault.
+/// Empty slots of the window, 15, 16, 18, and 31, the last: no target, a bus fault.
 #[test]
 fn the_removed_blocks() {
     let mut bus = bus::<BenchMachine>();
     for offset in [
-        0x4000, 0x4008, 0x5010, 0x5000, 0x7008, 0x7000, 0x7FFC, 0x9000,
+        0xA000, 0xA008, 0xB010, 0xB000, 0xD008, 0xD000, 0x1A000, 0x1AFFC,
     ] {
         assert_eq!(
             read(&mut bus, 0, offset),

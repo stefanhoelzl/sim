@@ -9,7 +9,7 @@ register map, and printing rule from [benchmarks.md](../../../specs/architecture
 They run on QEMU `-icount`, Renode, and sim's bench machine.
 
 ## Files
-- `sig_regs.h`: the window's base `SIG_PERIPHERALS`, `0x4041_0000`, and each block's registers and bits.
+- `sig_regs.h`: the window's base `SIG_PERIPHERALS`, `0x4040_5000`, and each block's registers and bits.
 - `expected.txt`: each ELF's lines, which `common.verdict` checks.
 - `sigbench.h`: the kernels' entry points, membench's three per kernel, the rules every kernel keeps, and the timer
   helpers they share.

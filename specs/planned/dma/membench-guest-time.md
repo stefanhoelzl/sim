@@ -122,24 +122,25 @@ fill it from slot 0 in today's order of bases, so sim's targets and connections 
 ## The kernels
 A poll takes 8 cycles, `timebase`'s wait 16 per read. So today's constants would shrink the waits to 5, 272, 2, and 5
 reads **[M]**, and the constants change. All of it is measured on sim, the ELFs built from the changed sources
-(`spikes/slots/results.txt`) **[M]**:
+(`spikes/slots/results.txt`) **[M]**, but the windows of `timebase` and the mix, which are the built kernels', with
+`timebase`'s new self-check:
 
 | Kernel | Constant | Today | Then | Accesses per call | Window, cycles |
 |---|---|---|---|---|---|
 | `poll-short` | `DELAY_CYCLES` | 32 | 248 | 578, then 578 | 7 896 502, then 7 804 702 |
 | `poll-long` | `DELAY_CYCLES` | 2 170 | 17 352 | 34 786, then 34 786 | 8 070 963, then 8 069 397 |
 | `status` | `DELAY_CYCLES` | 16 | 128 | 480, then 479 | 12 886 002, then 12 584 002 |
-| `timebase` | `WAIT_CYCLES` | 64 | 1 024 | 329, then 329 | 16 716 002, then 15 951 002 |
+| `timebase` | `WAIT_CYCLES` | 64 | 1 024 | 329, then 329 | 16 716 002, then 16 566 002 |
 | | `RELOAD_VALUE` | 127 | 2 047 | | |
-| the mix | none | | | 999 968, then 999 653 a window | 10 090 190, then 9 933 743 |
+| the mix | none | | | 999 968, then 999 653 a window | 10 090 190, then 9 968 183 |
 | `items`, `writes`, `config` | none | | | unchanged | unchanged |
 
 - **How exact:** the counts hold for a `DELAY` of 246 to 252 and of 17 350 to 17 356, and a wait of 1 016 to 1 024. No
   value gives `status` its 480: 129 gives 479, 130 gives 494. 17 352 keeps `poll-long`'s 2 170 reads; it is 108 µs, no
   longer the byte at 115 200 baud that its comment names.
-- **`RELOAD_VALUE`** must exceed the time between two `counter_now` calls, about 1 150 cycles with the wait and a
-  round, else reloads are lost, and stay below a call's 5 317, so that every call reloads. **The self-check doesn't
-  show it:** it passes from 127 to 5 375 **[M]**, since each call counts one reload where it sees `WRAP`, and the
+- **`RELOAD_VALUE`** must exceed the time between two `counter_now` calls, about 1 160 cycles with the wait and a
+  round, else reloads are lost, and stay below a call's 5 522, so that every call reloads. **The self-check before this
+  feature doesn't show it:** it passes from 127 to 5 375 **[M]**, since each call counts one reload where it sees `WRAP`, and the
   composed time falls behind and never goes back. 2 047 rests on the two lengths alone.
 - **The comments** that name the access count, `PCLK` in accesses, the byte, or the polls lines are rewritten: the
   four kernels' (`registers_poll.h`, `_long.c`, `_short.c`, `_status.c`, `_timebase.c`), `bench_regs.h`,
@@ -165,6 +166,8 @@ reads **[M]**, and the constants change. All of it is measured on sim, the ELFs 
 | `membench/expected.txt` | 7 polls lines go, 12 checksums stay, `timebase`'s and the mix's line of it change with its self-check; the comment above them |
 | `test_membench.py`, `MembenchRegistersTest` | `test_the_mix_prints_its_kernels_polls_lines_then_their_checksums` checks the checksums alone, under a name without polls; the decimal branch of `test_each_line_changed_by_one_bit_fails` goes, with the polls lines in the docstrings and in the comment at `if mix not in build.MEMBENCH` |
 | `test_rates.py` | `membench-registers` leaves `UNRATED` (line 23); the test of the rates covers both lists |
+| `test_peripherals.py`, approved after the design read | its docstring: Unicorn's runner no caller of the C model |
+| `test_sig_peripherals.py`, approved after the design read | the guard's asserted message and its test's docstring: "the bench window", not `sigbench`'s |
 
 - **New:** 3a's toy chip with a listed and an unlisted count on the plain leaf, read and written, across a change of
   the core's clock.
@@ -184,6 +187,11 @@ reads **[M]**, and the constants change. All of it is measured on sim, the ELFs 
   entry missing in the list costs 62 % on the mix **[M]**.
 - **The competitors** ran none of it. On their ELF's average rate a kernel's reads per wait differ from sim's by its own
   rate against the average, most in the mix; no line depends on it. **[U]**
+- **A speedup not taken,** for the record: dropping the end check of a callback range that ends at the window's size, in
+  `sim::memory`'s `range` (`offset < range.end || range.end == M::SIZE`), measured against 14204768b `timebase` -0.3 %,
+  the mix -4.0 %, `poll-short` -4.1 %, and `sigbench` -0.6 %. The diff read named two gaps: it holds only where a
+  target's shape is its model's, on which the callback path doesn't depend by `memory.md`, and `sim::memory::read` and
+  `write` are public and take any offset.
 
 ## Mechanisms, and what goes
 | Added | Replaces |
@@ -225,6 +233,8 @@ The human's, 2026-12-25.
   numbers change here anyway, so that 3c changes none. It is this feature's first step, checked on its own.
 - The mix's rise stays under 5 %, for this feature and 3c together, against the commit before this one, on all 14
   ELFs. Why: 3c changes the same targets, and two allowances would add up.
+- `timebase`'s rise of 7.20 % is accepted: the 5 % is the mix's, which rose by 3.80 %. That leaves feature 3c about 1.2
+  points on the mix.
 - The speed comparison skips only the benchmarks whose ELF changed, by a feature of its own before this one (3t). Why:
   14 ELFs change here, and today's comparison then refuses all 69.
 - One feature, not two: the move, then guest time and the retuned kernels. Why: both change the same ELFs and stored

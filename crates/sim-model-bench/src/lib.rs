@@ -6,8 +6,8 @@
 //! `0x4040_0000` (specs/architecture/bench-board.md, "membench's bench peripherals"), among the dummy windows of the
 //! STM32U585's peripherals (crates/sim-model-bench/src/machine.rs, "The description").
 //!
-//! The peripherals' time is their own count of accesses: each word access to any of the five happens at the count of
-//! the accesses before it, then the count rises by one.
+//! The peripherals' time is the guest's: each access happens at its cycle of the bench clock, 160 MHz, since reset
+//! (specs/architecture/bench-board.md, "The guest's time").
 
 #![forbid(unsafe_code)]
 

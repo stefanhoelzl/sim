@@ -2,10 +2,9 @@
  * source defines its SEQUENCE(X) as X(kernel, repeat count) per kernel, in the order of the sequence, and expands
  * MEMBENCH_MIX_MAIN(SEQUENCE). The window between the triggers is MEMBENCH_SCALE repeats of the sequence (1 in the
  * gate's build; in the competitor build 150, membench-registers' 10); each kernel in it runs its repeat count of calls.
- * After the window every kernel verifies itself (r0 is all of them), and a kernel that polls prints its line
- * `polls: <n>` there; then the mix prints each kernel's line `checksum: 0x%08x` of its last call, in the sequence's
- * order. So a mix prints its kernels' polls lines, then their checksum lines: the lines of the kernels' own ELFs, since
- * a call's result and its polls don't depend on the calls before it. */
+ * After the window every kernel verifies itself (r0 is all of them), then the mix prints each kernel's line
+ * `checksum: 0x%08x` of its last call, in the sequence's order: the lines of the kernels' own ELFs, since a call's
+ * result doesn't depend on the calls before it. */
 #ifndef MEMBENCH_MIX_H
 #define MEMBENCH_MIX_H
 

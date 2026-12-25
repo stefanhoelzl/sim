@@ -80,20 +80,20 @@ pub(crate) use clock_block::ClockBlock;
 pub(crate) use converter::Converter;
 pub(crate) use timer::Timer;
 
-/// The window's fixed base, which `bench/firmware/sigbench/sig_regs.h` names too.
-pub(crate) const SIG_PERIPHERALS: u32 = 0x4041_0000;
+/// The blocks' fixed base, slot 5 of the bench window, which `bench/firmware/sigbench/sig_regs.h` names too.
+pub(crate) const SIG_PERIPHERALS: u32 = 0x4040_5000;
 /// The timers' offsets from the base, `TIM0` to `TIM3`.
 pub(crate) const TIM: [u32; 4] = [0x0000, 0x1000, 0x2000, 0x3000];
 /// The converter's offset.
-pub(crate) const ADC: u32 = 0x6000;
+pub(crate) const ADC: u32 = 0x4000;
 /// The clock block's offset.
-pub(crate) const CLK: u32 = 0x8000;
+pub(crate) const CLK: u32 = 0x5000;
 /// The bytes of a block.
 const BLOCK: u32 = 0x1000;
 
 /// The bench clock, the test machines' core clock of 160 MHz ([`crate::cpu_only`]), anchored at reset: an edge every
 /// 6 250 ps.
-const BENCH: Clock = Clock::new(crate::cpu_only::CLOCK, Instant::from_ps(0));
+pub(crate) const BENCH: Clock = Clock::new(crate::cpu_only::CLOCK, Instant::from_ps(0));
 /// The slow clock, 32.768 kHz, anchored at reset.
 // compile-time: 32.768 kHz is in 1 Hz to 10^12 Hz.
 const KHZ32: Clock = match Freq::from_hz(32_768) {
@@ -113,11 +113,16 @@ const MHZ120: Clock = match Freq::from_hz(120_000_000) {
     Err(_) => panic!("120 MHz is a frequency"),
 };
 
-/// A cycle of the bench clock, counted from reset: the instant of every event and access of the sig models.
+/// A cycle of the bench clock, counted from reset: the instant of every event and access of the bench models.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct BenchCycle(u64);
 
 impl BenchCycle {
+    /// The cycle `n`: a count of [`BENCH`]'s edges from reset.
+    pub(crate) const fn new(n: u64) -> Self {
+        Self(n)
+    }
+
     /// The bench clock's first edge at or after `t`: an access of the 160 MHz core, which falls on one, exactly; a
     /// source's edge, the edge its event takes effect at.
     pub(crate) fn of(t: Instant) -> Self {
@@ -135,7 +140,7 @@ impl BenchCycle {
     }
 
     /// The cycle `n` cycles later.
-    const fn after(self, n: u64) -> Self {
+    pub(crate) const fn after(self, n: u64) -> Self {
         Self(self.0.saturating_add(n))
     }
 }

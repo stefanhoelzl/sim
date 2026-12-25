@@ -14,7 +14,7 @@ bench/reference/reference.json holds an entry per simulator and benchmark: its k
 gates saw, and sim's guest cycles and instructions: the window's host instructions of the gate build
 (bench.tree_numbers, counted once before the runs where sim runs), from which `./x bench` scales the realtime factor. A
 key has the machine (core.machine_key), core.py's sha256, the adapter's and what it names (binary, libraries, harness
-inputs), the hash of the ELF's loaded segments, the number of runs, and a competitor's rate of a sigbench ELF. The
+inputs), the hash of the ELF's loaded segments, the number of runs, and a competitor's rate of an ELF of the bench peripherals. The
 command runs the entries that are missing or whose key changed (--force: every one), of the named simulators and
 benchmarks, benchmark by benchmark, each simulator alone. Each combination is tried in turn until an attempt passes: a
 pre-check, then one run to its end, watched (core.Monitor), then the gates' check of what it saw (core.check);
@@ -26,8 +26,8 @@ CHECK_LIMIT. --against compares sim's entries with those of FILE or of REF's com
 --sim-runner measures sim alone with another tree's runner on every benchmark whose ELF equals that of the reference
 file's sim entry, into the --out file, without instruction counts; the runner must run the bench machine, as a tree at
 connections feature 6c or later builds it (an earlier tree's runs the CPU-only machine, where membench-registers fails
-its run). Before any run, one call of sigbench's K1 on plain QEMU must stop at its first access to sigbench's window
-(sig_guard). A failure is one line on stderr and exit 1.
+its run). Before any run, one call of sigbench's K1 on plain QEMU must stop at its first access to the bench peripherals'
+window (sig_guard). A failure is one line on stderr and exit 1.
 """
 import argparse, contextlib, datetime, json, os, pathlib, re, signal, statistics, sys, time, types
 
@@ -56,9 +56,9 @@ def simulators_of(benchmark):
     """The simulators that run BENCHMARK: all but Unicorn for irqbench's and for fpbench's switch kernel, since it has
     no exception model (specs/architecture/benchmarks.md, "irqbench"); sim, QEMU -icount, and Renode for irqbench's
     SysTick kernels, since plain QEMU's ticks are host time (specs/architecture/benchmarks.md, "Decisions"), and for
-    sigbench's, since plain QEMU and Unicorn have no instant for its bench blocks (specs/architecture/bench-board.md,
-    "The guest's time")."""
-    if benchmark in [*build.IRQBENCH_SYSTICK, *build.SIGBENCH]:
+    membench-registers' and sigbench's, since plain QEMU and Unicorn have no instant for the bench peripherals
+    (specs/architecture/bench-board.md, "The guest's time")."""
+    if benchmark in [*build.IRQBENCH_SYSTICK, *build.BENCH_BOARD]:
         return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
     exceptions = [*build.IRQBENCH, *build.IRQBENCH_PENDSV, "fpbench-switch"]
     return [s for s in SIMULATORS if not (s == unicorn.NAME and benchmark in exceptions)]
@@ -82,7 +82,7 @@ PRECISION = ("Precision: one run against one, under the gates: an accepted run i
 
 def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
     """An entry's key: MACHINE, the sha256 of the measuring MODULE, of ADAPTER (its file), its PARTS, the hash of ELF's
-    loaded segments, and the number of RUNS; and the "rate" of sigbench's time base where ADAPTER applies one to ELF
+    loaded segments, and the number of RUNS; and the "rate" of the bench peripherals' time base where ADAPTER applies one to ELF
     (build.sigbench_rate), no part of a key without one."""
     rate = adapter.rate(elf.stem) if hasattr(adapter, "rate") else None
     return {"machine": machine, "measuring": common.sha256(module), "adapter": common.sha256(adapter.__file__),
@@ -460,10 +460,10 @@ def same_elfs(reference, keys, benchmarks, where):
                              f"{b}: no sim entry in {where} to compare its ELF with")
 
 
-# The guard of sigbench on plain QEMU (specs/architecture/bench-board.md, "Decisions"): plain QEMU's
-#   time is the host's, so its bench-peripherals device answers every access to sigbench's window with a bus error, and
-#   a sigbench ELF stops at its first access, after its start trigger, with no output. One call of K1 for the an505
-#   shows it, once per command, before any run; a device that answers would let sigbench print host-time lines.
+# The guard of the bench peripherals on plain QEMU (specs/architecture/bench-board.md, "Decisions"): plain QEMU's
+#   time is the host's, so its bench-peripherals device answers every access to their window with a bus error, and
+#   an ELF that uses them stops at its first access, after its start trigger, with no output. One call of K1 for the an505
+#   shows it, once per command, before any run; a device that answers would let them print host-time lines.
 SIG_GUARD = "sigbench-periodic"
 SIG_GUARD_FAULT = f"{SIG_GUARD}: stops 1f, not 120"  # common.verdict's message for that stop
 
@@ -479,7 +479,7 @@ def sig_guard_elf(elf):
 
 
 def faults_on_plain_qemu(run, run_dir):
-    """BenchError unless RUN(), the guard's run on plain QEMU in RUN_DIR, stops at its first access to sigbench's
+    """BenchError unless RUN(), the guard's run on plain QEMU in RUN_DIR, stops at its first access to the bench
     window: RunFailed with SIG_GUARD_FAULT, and nothing in RUN_DIR's out.bin."""
     try:
         run()
@@ -490,7 +490,7 @@ def faults_on_plain_qemu(run, run_dir):
         found = f"{e}" + (f", its output {output[:200]!r}" if output else "")
     else:
         found = "it passed its verdict"
-    raise BenchError(f"plain QEMU: one call of {SIG_GUARD} did not fault at its first access to sigbench's window "
+    raise BenchError(f"plain QEMU: one call of {SIG_GUARD} did not fault at its first access to the bench window "
                      f"({found}); its bench-peripherals device would give sigbench the host's time")
 
 

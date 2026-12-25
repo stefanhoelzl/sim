@@ -1,7 +1,7 @@
 /* The bench blocks of sigbench as one C model without dependencies, which QEMU's device (qemu-bench-peripherals.c) and
  * Renode's peripheral (BenchPeripherals.cs, through the library libbench_peripherals.so) share: four timers, a
- * converter, and a clock block, in one window of SP_SIZE bytes at SP_BASE, with no block at +0x4000, +0x5000, and
- * +0x7000 (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
+ * converter, and a clock block, SP_SIZE bytes from SP_BASE, slots 5 to 10 of the bench peripherals' window
+ * (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
  *
  * The model's time is in cycles of the bench clock, 160 MHz, since reset. The adapter passes in each access's instant
  * as the guest instructions since reset, and the model turns it into bench cycles at its rate, cycles per instruction
@@ -18,8 +18,8 @@
 
 #include <stdint.h>
 
-#define SP_BASE 0x40410000u
-#define SP_SIZE 0x9000u
+#define SP_BASE 0x40405000u
+#define SP_SIZE 0x6000u
 #define SP_UNMAPPED 1
 #define SP_TIME 2
 #define SP_RATE 3
@@ -43,6 +43,9 @@ void sp_reset(struct sp *sp);
  * bench cycle floor(n x CYCLES / INSTRUCTIONS), held at the largest 64-bit value. 0, or SP_RATE where either is 0, the
  * rate then unchanged. */
 int sp_rate(struct sp *sp, uint64_t cycles, uint64_t instructions);
+/* The bench cycle of the instant INSTANT, in instructions, at the rate: what an adapter passes to membench's model
+ * (bench_peripherals.h). */
+uint64_t sp_cycle(const struct sp *sp, uint64_t instant);
 /* The word at OFFSET at the instant INSTANT, in instructions, into *VALUE: 0, or SP_UNMAPPED or SP_TIME with *VALUE
  * untouched. */
 int sp_read(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t *value);

@@ -7,18 +7,18 @@
  *
  * tools/tool/qemu.py copies this file and both C models into the source's hw/misc/ and lists the .c files in its
  * meson.build. No board changes: a TYPE_DEVICE without a bus, as generic-loader, so `-device bench-peripherals` adds
- * it to any machine; its realize maps one region at BP_BASE over both windows, as Renode's one peripheral
- * (BenchPeripherals.cs): membench's, BP_SIZE bytes, below SIG_OFFSET, and sigbench's, SP_SIZE bytes at SP_BASE, from
- * it. The region takes aligned 4-byte accesses only.
+ * it to any machine; its realize maps one region at BP_BASE over the window of 32 slots of 4 KB, as Renode's one
+ * peripheral (BenchPeripherals.cs): membench's peripherals below SIG_OFFSET, sigbench's from it. The region takes
+ * aligned 4-byte accesses only.
  *
- * sigbench's instant is the virtual clock in ns since the device's reset, the instructions executed at -icount shift=0;
- * under -icount an I/O access ends its translation block, so the clock is exact at each access. The model's bench clock
- * advances by the properties sig-cycles per sig-instructions, 1 and 1 by default; realize refuses a 0. Without
- * -icount the virtual clock is the host's, so every access to sigbench's window is a bus error, and a sigbench ELF
- * faults at its first access; membench's window is unaffected.
+ * An access's instant is the virtual clock in ns since the device's reset, the instructions executed at -icount shift=0;
+ * under -icount an I/O access ends its translation block, so the clock is exact at each access. The bench clock of
+ * both models advances by the properties sig-cycles per sig-instructions, 1 and 1 by default; realize refuses a 0.
+ * Without -icount the virtual clock is the host's, so every access to the window is a bus error, and an ELF of
+ * membench-registers or sigbench faults at its first access.
  *
- * An offset either model refuses (outside its blocks, or for sigbench an instant before the previous access's), and the
- * gap between the windows, is a decode error: a bus error for the core, a BusFault.
+ * An access either model refuses (at an empty slot, or at an instant before the previous access's to it) is a decode
+ * error: a bus error for the core, a BusFault.
  */
 #include "qemu/osdep.h"
 #include "qemu/module.h"
@@ -35,6 +35,7 @@
 #include "sig_peripherals.h"
 
 #define SIG_OFFSET (SP_BASE - BP_BASE)
+#define WINDOW_SIZE 0x20000 /* 32 slots of 4 KB */
 
 #define TYPE_BENCH_PERIPHERALS "bench-peripherals"
 OBJECT_DECLARE_SIMPLE_TYPE(BenchPeripheralsState, BENCH_PERIPHERALS)
@@ -48,7 +49,7 @@ struct BenchPeripheralsState {
     uint64_t sig_cycles, sig_instructions; /* the properties: sp_rate's */
 };
 
-static uint64_t sig_instant(BenchPeripheralsState *s)
+static uint64_t instant(BenchPeripheralsState *s)
 {
     return (uint64_t)(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->origin);
 }
@@ -56,12 +57,11 @@ static uint64_t sig_instant(BenchPeripheralsState *s)
 static MemTxResult bench_read(void *opaque, hwaddr offset, uint64_t *data, unsigned size, MemTxAttrs attrs)
 {
     BenchPeripheralsState *s = BENCH_PERIPHERALS(opaque);
+    uint64_t at = instant(s);
     uint32_t value;
-    if (offset >= SIG_OFFSET) {
-        if (!icount_enabled() || sp_read(s->sig_model, (uint32_t)(offset - SIG_OFFSET), sig_instant(s), &value)) {
-            return MEMTX_DECODE_ERROR;
-        }
-    } else if (bp_read(s->model, (uint32_t)offset, &value)) {
+    if (!icount_enabled() ||
+        (offset >= SIG_OFFSET ? sp_read(s->sig_model, (uint32_t)(offset - SIG_OFFSET), at, &value)
+                              : bp_read(s->model, (uint32_t)offset, sp_cycle(s->sig_model, at), &value))) {
         return MEMTX_DECODE_ERROR;
     }
     *data = value;
@@ -71,13 +71,13 @@ static MemTxResult bench_read(void *opaque, hwaddr offset, uint64_t *data, unsig
 static MemTxResult bench_write(void *opaque, hwaddr offset, uint64_t data, unsigned size, MemTxAttrs attrs)
 {
     BenchPeripheralsState *s = BENCH_PERIPHERALS(opaque);
-    if (offset >= SIG_OFFSET) {
-        return !icount_enabled() ||
-                       sp_write(s->sig_model, (uint32_t)(offset - SIG_OFFSET), sig_instant(s), (uint32_t)data)
-                   ? MEMTX_DECODE_ERROR
-                   : MEMTX_OK;
+    uint64_t at = instant(s);
+    if (!icount_enabled() ||
+        (offset >= SIG_OFFSET ? sp_write(s->sig_model, (uint32_t)(offset - SIG_OFFSET), at, (uint32_t)data)
+                              : bp_write(s->model, (uint32_t)offset, sp_cycle(s->sig_model, at), (uint32_t)data))) {
+        return MEMTX_DECODE_ERROR;
     }
-    return bp_write(s->model, (uint32_t)offset, (uint32_t)data) ? MEMTX_DECODE_ERROR : MEMTX_OK;
+    return MEMTX_OK;
 }
 
 static const MemoryRegionOps bench_ops = {
@@ -90,10 +90,11 @@ static const MemoryRegionOps bench_ops = {
     .impl.max_access_size = 4,
 };
 
-/* sigbench's model back at reset, its time from now, at its rate. */
+/* Both models back at reset, their time from now, at their rate. */
 static void bench_peripherals_reset(void *opaque)
 {
     BenchPeripheralsState *s = opaque;
+    bp_reset(s->model);
     sp_reset(s->sig_model);
     s->origin = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 }
@@ -113,7 +114,7 @@ static void bench_peripherals_realize(DeviceState *dev, Error **errp)
     }
     s->origin = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     qemu_register_reset(bench_peripherals_reset, s);
-    memory_region_init_io(&s->region, OBJECT(s), &bench_ops, s, "bench-peripherals", SIG_OFFSET + SP_SIZE);
+    memory_region_init_io(&s->region, OBJECT(s), &bench_ops, s, "bench-peripherals", WINDOW_SIZE);
     memory_region_add_subregion(get_system_memory(), BP_BASE, &s->region);
 }
 

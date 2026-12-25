@@ -1,40 +1,50 @@
 //! The bench peripherals of membench-registers: the five blocks at their offsets from the fixed base, each a target of
-//! the bench machine, and their clock, the count of the accesses to them (specs/architecture/bench-board.md,
-//! "`membench`'s bench peripherals"). The rules are that section's, which the competitors' C model keeps too; each
-//! lives at the register function that keeps it, and the unit tests run its hand-worked cases.
+//! the bench machine, on the bench clock (specs/architecture/bench-board.md, "`membench`'s bench peripherals"). The
+//! rules are that section's, which the competitors' C model keeps too; each lives at the register function that keeps
+//! it, and the unit tests run its hand-worked cases.
 //!
 //! # The clock
-//! [`AccessCount`] is the one clock of the five: a word access to any of them happens at the count of the accesses
-//! before it, then the count rises by one. It never reads the access's instant, so every simulator that runs the
-//! firmware makes the same polls. Only `BenchFlag`'s and `BenchCounter`'s register functions take it, since nothing of
-//! `BenchFifo` or `BenchPort` depends on time. `BenchFlag` keeps its flags as set or pending until a count
-//! (`Flags::Pending`), and `BenchCounter` its counting as held or running since a restart's count with the reloads a
-//! `STATUS` read returned (`Counting::Running`). The count is a `u64`; `UP` reads its [`low_word()`]. The access's
-//! instant plays no part.
+//! The bench clock, 160 MHz: an access happens at the bench cycle since reset, a [`BenchCycle`], as sigbench's blocks
+//! have it. `BenchFlag` and `BenchCounter` each hold an [`Edges`] of it from reset, which their callback asks before
+//! the register function, `edges.count(access.instant())`; nothing of `BenchFifo` or `BenchPort` depends on time.
+//! `BenchFlag` keeps its flags as set or pending until a cycle (`Flags::Pending`), and `BenchCounter` its counting as
+//! held or running since a restart's cycle with the reloads a `STATUS` read returned (`Counting::Running`). Accesses at
+//! one instant act in their order. Neither schedules a wake-up: a value that depends on time is a function of the
+//! access's cycle.
 //!
-//! [`low_word()`]: AccessCount::low_word
+//! `Chip::COUNTS` lists the two counts, so an access answers from the core's cycle. The core of every kernel runs on
+//! the bench clock, one to one with the counts, so their accesses stay on the bus's quick path
+//! (specs/architecture/signals.md, "A count at an access"); on another core clock they are right and slower.
+//!
+//! [`Edges`]: sim::signal::Edges
+//! [`BenchCycle`]: crate::sig::BenchCycle
 //!
 //! # The blocks as targets
-//! Each block is a view of no bytes with one callback range over its 4 KB, both ways: every register counts its
-//! access, so every access runs the block (specs/architecture/memory.md, "A transfer at its target"). The five share
-//! one [`BenchPeripherals`] and its count; the bench machine gives each its own target, whose functions build a
-//! [`BlockView`] of their [`Block`], a constant, so no access decodes its block from the offset. That callback takes a
-//! word access only (`register()`); a narrower one is a `BusFault` before the count. Then it takes the access's count
-//! (`tick()`), raises it, and calls the block's register function with the offset in the block. No callback stores a
-//! byte. An offset between the blocks is no target's, so the route answers it with a bus fault that counts nothing.
+//! Each block is a view of no bytes with one callback range over its 4 KB, both ways, so every access runs the block
+//! (specs/architecture/memory.md, "A transfer at its target"). The five share one [`BenchPeripherals`]; the bench
+//! machine gives each its own target, whose functions build a [`BlockView`] of their [`Block`], a constant, so no
+//! access decodes its block from the offset. That callback takes a word access only (`register()`); a narrower one is a
+//! `BusFault`. Then it calls the block's register function with the offset in the block and, for `BenchFlag` and
+//! `BenchCounter`, the access's cycle. No callback stores a byte. An offset in an empty slot is no target's, so the
+//! route answers it with a bus fault.
 //!
 //! The window is Device memory in the default memory map, so the core refuses an unaligned access as UNALIGNED before
 //! the bus; a narrower aligned one reaches the block and faults there.
 //!
 //! # Tests
-//! The unit tests in `peripherals/tests.rs` run the hand-worked cases through the blocks' targets, starting the `UP`
-//! case at the count 2^32 - 1 through [`BenchPeripherals::at`]. Beyond the table, they check each register's kept
-//! bits, the two ports apart, that time is the count and not the access's instant, and `WRAP` held with `VALUE` while
-//! `EN` is clear.
+//! The unit tests in `peripherals/tests.rs` run the hand-worked cases through the blocks' targets, the `UP` case from
+//! the cycle 2^32 - 1. Beyond the table, they check each register's kept bits, the two ports apart, that time is the
+//! access's instant and not a count of accesses, and `WRAP` held with `VALUE` while `EN` is clear.
 //!
 //! # Decisions
-//! - The count only where time acts. Why: an unused argument of `BenchFifo`'s and `BenchPort`'s functions would be
+//! - The cycle only where time acts. Why: an unused argument of `BenchFifo`'s and `BenchPort`'s functions would be
 //!   dead weight.
+//! - The count asked once in the block's callback, not in its register functions. Why: the compiler then drops the call
+//!   for a count that isn't one to one with the core's clock, which the bus's quick path has excluded; asked in
+//!   `BenchFlag`'s functions, out of the callback's line, the call stays and brings a frame (`membench-registers`' mix
+//!   +32 % in place of +8 %, `./x bench`).
+//! - An `Edges` each in `BenchFlag` and `BenchCounter`. Why: a peripheral's clock is its own, and the two list their
+//!   counts apart.
 
 mod counter;
 mod fifo;
@@ -44,6 +54,7 @@ mod port;
 mod tests;
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View, Width};
+use sim::signal::Edges;
 
 use counter::BenchCounter;
 use fifo::BenchFifo;
@@ -53,57 +64,18 @@ use port::BenchPort;
 /// The blocks' base, the fixed base of every platform, which `bench/firmware/membench/bench_regs.h` names too.
 pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
 
-/// The blocks' offsets from the base, each 4 KB.
-pub(crate) const FLAG: u32 = 0x1000;
-pub(crate) const COUNTER: u32 = 0x2000;
-pub(crate) const FIFO: u32 = 0x3000;
-pub(crate) const PORT: u32 = 0x4000;
-pub(crate) const PORT2: u32 = 0xD000;
+/// The blocks' offsets from the base, each a slot of 4 KB (specs/architecture/bench-board.md, "Concepts").
+pub(crate) const FLAG: u32 = 0x0000;
+pub(crate) const COUNTER: u32 = 0x1000;
+pub(crate) const FIFO: u32 = 0x2000;
+pub(crate) const PORT: u32 = 0x3000;
+pub(crate) const PORT2: u32 = 0x4000;
 /// The bytes of a block.
 pub(crate) const BLOCK: u32 = 0x1000;
 
-/// The bench peripherals' clock: the accesses to them since reset, in `PCLK` cycles. An access happens at the count of
-/// the accesses before it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct AccessCount(u64);
-
-impl AccessCount {
-    /// The count `n`: the tests' seam, with [`BenchPeripherals::at`].
-    #[cfg(test)]
-    pub(crate) const fn new(n: u64) -> Self {
-        Self(n)
-    }
-
-    /// The accesses.
-    #[cfg(test)]
-    pub(crate) const fn get(self) -> u64 {
-        self.0
-    }
-
-    /// The count modulo 2^32.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the low 32 bits are the value: the count modulo 2^32"
-    )]
-    pub(crate) const fn low_word(self) -> u32 {
-        self.0 as u32
-    }
-
-    /// The count `n` accesses later.
-    pub(crate) const fn after(self, n: u32) -> Self {
-        Self(self.0 + n as u64)
-    }
-
-    /// The accesses from `earlier` to this count.
-    pub(crate) const fn since(self, earlier: Self) -> u64 {
-        self.0 - earlier.0
-    }
-}
-
-/// The five bench peripherals and their count.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The five bench peripherals.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BenchPeripherals {
-    count: AccessCount,
     flag: BenchFlag,
     counter: BenchCounter,
     fifo: BenchFifo,
@@ -122,18 +94,6 @@ pub(crate) enum Block {
 }
 
 impl BenchPeripherals {
-    /// The peripherals at reset with the count at `count`: the test seam of the count.
-    pub(crate) fn at(count: AccessCount) -> Self {
-        Self {
-            count,
-            flag: BenchFlag::default(),
-            counter: BenchCounter::default(),
-            fifo: BenchFifo::default(),
-            port: BenchPort::default(),
-            port2: BenchPort::default(),
-        }
-    }
-
     /// The register's offset in its block of a word access; a narrower access is a bus fault.
     fn register(access: Access) -> Result<u32, BusFault> {
         if access.width() == Width::W32 {
@@ -143,11 +103,14 @@ impl BenchPeripherals {
         }
     }
 
-    /// The count of this access, the count then one higher.
-    fn tick(&mut self) -> AccessCount {
-        let t = self.count;
-        self.count = t.after(1);
-        t
+    /// The count that `BenchFlag`'s callbacks ask at an access.
+    pub(crate) const fn flag_edges(&mut self) -> &mut Edges {
+        self.flag.edges()
+    }
+
+    /// The count that `BenchCounter`'s callbacks ask at an access.
+    pub(crate) const fn counter_edges(&mut self) -> &mut Edges {
+        self.counter.edges()
     }
 
     /// The block `block` as the bus's model of its target.
@@ -156,12 +119,6 @@ impl BenchPeripherals {
             peripherals: self,
             block,
         }
-    }
-}
-
-impl Default for BenchPeripherals {
-    fn default() -> Self {
-        Self::at(AccessCount::default())
     }
 }
 
@@ -183,7 +140,7 @@ impl MemoryView for BlockView<'_> {
         write: true,
     }];
 
-    /// The read of `access` in the block, at its offset in the block: a word, counted.
+    /// The read of `access` in the block, at its offset in the block: a word.
     #[inline(always)]
     #[expect(
         clippy::inline_always,
@@ -191,11 +148,10 @@ impl MemoryView for BlockView<'_> {
     )]
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         let register = BenchPeripherals::register(access)?;
-        let p = &mut *self.peripherals;
-        let t = p.tick();
+        let (p, at) = (&mut *self.peripherals, access.instant());
         Ok(match self.block {
-            Block::Flag => p.flag.read(register, t),
-            Block::Counter => p.counter.read(register, t),
+            Block::Flag => p.flag.read(register, p.flag.cycle(at)),
+            Block::Counter => p.counter.read(register, p.counter.cycle(at)),
             Block::Fifo => p.fifo.read(register),
             Block::Port => p.port.read(register),
             Block::Port2 => p.port2.read(register),
@@ -216,11 +172,10 @@ impl MemoryView for BlockView<'_> {
         value: u32,
     ) -> Result<(), BusFault> {
         let register = BenchPeripherals::register(access)?;
-        let p = &mut *self.peripherals;
-        let t = p.tick();
+        let (p, at) = (&mut *self.peripherals, access.instant());
         match self.block {
-            Block::Flag => p.flag.write(register, value, t),
-            Block::Counter => p.counter.write(register, value, t),
+            Block::Flag => p.flag.write(register, value, p.flag.cycle(at)),
+            Block::Counter => p.counter.write(register, value, p.counter.cycle(at)),
             Block::Fifo => p.fifo.write(register, value),
             Block::Port => p.port.write(register, value),
             Block::Port2 => p.port2.write(register, value),

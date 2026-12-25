@@ -1,6 +1,6 @@
-"""sigbench's time base on the competitors (specs/architecture/bench-board.md, "The guest's time"): the rates' table
+"""The bench peripherals' time base on the competitors (specs/architecture/bench-board.md, "The guest's time"): the rates' table
 (rates.py), the rate in an adapter's command, and the rate in a reference entry's key. Each test guards a competitor
-that runs sigbench at another rate than its table's, or an entry of such a run that passes for current: the kernels'
+that runs an ELF of them, membench-registers' or sigbench's, at another rate than its table's, or an entry of such a run that passes for current: the kernels'
 lines are the same at any rate, so no run shows either."""
 import pathlib, sys, tomllib, unittest
 from unittest import mock
@@ -20,7 +20,7 @@ import tool.renode  # noqa: E402
 from sims import qemu, qemu_icount, renode, sim, unicorn  # noqa: E402
 from test_wall_time import Work  # noqa: E402
 
-UNRATED = ["coremark", "membench-registers", "irqbench", "empty"]
+UNRATED = ["coremark", "irqbench", "empty"]
 
 
 class RateCommandTest(Work):
@@ -44,9 +44,10 @@ class RateCommandTest(Work):
             return (run_dir.with_name(run_dir.name + ".renode") / "run.resc").read_text()
         return " ".join(map(str, argv))
 
-    def test_a_sigbench_elf_runs_at_its_own_rate(self):
+    def test_an_elf_of_the_bench_peripherals_runs_at_its_own_rate(self):
         table = tomllib.loads((common.ROOT / "bench/sigbench-rates.toml").read_text())
-        for name in build.SIGBENCH:
+        self.assertEqual(list(table), [*build.MEMBENCH_REGISTERS, *build.SIGBENCH])
+        for name in table:
             cycles, instructions = table[name]["cycles"], table[name]["instructions"]
             for adapter in (qemu, qemu_icount):
                 with self.subTest(name, adapter=adapter.NAME):

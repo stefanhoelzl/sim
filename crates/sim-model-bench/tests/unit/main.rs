@@ -33,8 +33,10 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
 /// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;
 /// `BenchCounter.UP` and `BenchFlag.DATA` (specs/architecture/bench-board.md, "membench's bench peripherals").
-const UP: u32 = BENCH + 0x2010;
-const DATA: u32 = BENCH + 0x1010;
+const UP: u32 = BENCH + 0x1010;
+const DATA: u32 = BENCH + 0x0010;
+/// An empty slot of the window, the 16th, which no peripheral is planned for.
+const EMPTY: u32 = BENCH + 0xF000;
 
 /// Sorted and apart, checked at compile time, of the bench machine: the CPU-only machine's two windows
 /// first, the U585's dummy windows, membench's five blocks, and sigbench's six last, sorted by base, apart, each base
@@ -103,8 +105,13 @@ fn value(answer: Result<(u32, Option<Change>), BusFault>) -> Result<u32, BusFaul
     answer.map(|(value, _)| value)
 }
 
-/// The instant of the accesses: none of the targets reads it.
+/// The instant of the accesses, but of the last reads of `UP`, which answers it.
 const AT: Instant = Instant::from_ps(0);
+
+/// The instant of the bench cycle `n`.
+fn cycle(n: u64) -> Instant {
+    Instant::from_ps(n * 6_250)
+}
 
 /// The memories through the chip's path: the flash reads its bytes and a write writes nothing, its bytes as they were;
 /// the SRAM reads what was written at its last word; and both give their content to a fetch.
@@ -134,8 +141,8 @@ fn the_bench_machine_s_memories_answer_the_path() {
     assert_eq!(sram, 0xFE);
 }
 
-/// The bench peripherals through the chip's path: a word reads and writes and counts; a halfword and a gap are bus
-/// faults that don't count.
+/// The bench peripherals through the chip's path: a word reads and writes; a halfword and an empty slot are bus faults;
+/// `UP` reads the instant.
 #[test]
 fn the_bench_peripherals_answer_the_path() {
     let mut soc = chip();
@@ -163,38 +170,41 @@ fn the_bench_peripherals_answer_the_path() {
         Err(bus(UP, AccessKind::Write))
     );
     assert_eq!(
-        word(BENCH).read(&mut |t| value(soc.read(t, || AT))),
-        Err(bus(BENCH, AccessKind::Read))
+        word(EMPTY).read(&mut |t| value(soc.read(t, || AT))),
+        Err(bus(EMPTY, AccessKind::Read))
     );
-    assert_eq!(word(UP).read(&mut |t| value(soc.read(t, || AT))), Ok(3));
+    assert_eq!(
+        word(UP).read(&mut |t| value(soc.read(t, || cycle(3)))),
+        Ok(3)
+    );
     assert_ne!(soc, chip());
 }
 
 /// sigbench's six blocks' bases (specs/architecture/bench-board.md, "sigbench's bench blocks"): four timers, the
 /// converter, and the clock block.
 const SIG_BLOCKS: [u32; 6] = [
-    0x4041_0000,
-    0x4041_1000,
-    0x4041_2000,
-    0x4041_3000,
-    0x4041_6000,
-    0x4041_8000,
+    BENCH + 0x5000,
+    BENCH + 0x6000,
+    BENCH + 0x7000,
+    BENCH + 0x8000,
+    BENCH + 0x9000,
+    BENCH + 0xA000,
 ];
 
 /// The five bench blocks' bases (specs/architecture/bench-board.md, "membench's bench peripherals").
 const BLOCKS: [u32; 5] = [
+    BENCH,
     BENCH + 0x1000,
     BENCH + 0x2000,
     BENCH + 0x3000,
     BENCH + 0x4000,
-    BENCH + 0xD000,
 ];
 
-/// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults that
-/// don't count; each of the five blocks answers a write and a read at its base, and the blocks share one count, which
-/// `BenchCounter.UP` reads (crates/sim-model-bench/src/machine.rs, "The description").
+/// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults;
+/// each of the five blocks answers a write and a read at its base, and `BenchCounter.UP` reads the instant
+/// (crates/sim-model-bench/src/machine.rs, "The description").
 #[test]
-fn each_dummy_window_refuses_and_the_blocks_answer_with_one_count() {
+fn each_dummy_window_refuses_and_the_blocks_answer() {
     let mut soc = chip();
     let dummies: Vec<(u32, u32)> = BenchMachine::TARGETS
         .iter()
@@ -229,5 +239,8 @@ fn each_dummy_window_refuses_and_the_blocks_answer_with_one_count() {
         );
         assert_eq!(word(base).read(&mut |t| value(soc.read(t, || AT))), Ok(0));
     }
-    assert_eq!(word(UP).read(&mut |t| value(soc.read(t, || AT))), Ok(10));
+    assert_eq!(
+        word(UP).read(&mut |t| value(soc.read(t, || cycle(10)))),
+        Ok(10)
+    );
 }

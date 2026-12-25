@@ -10,18 +10,17 @@
  *   set and left, or already cleared by `handler_once`;
  * - called as a function: both handlers are calls (noipa), as an interrupt's handler is, at a constant address;
  * - no time, read after R1 saw the flag: each round first waits for `STATUS.F` (the `START` that sets it was written at
- *   the end of the round before, or at the call's start for the first round; its reads follow the bench peripherals'
- *   count of accesses), then the handlers run, then one W1C write clears every flag left, then `START` arms the next
- *   round. The checksum folds in the status each wait ended on and every value the handlers read, never the number of
- *   reads of the wait; `polls` counts those reads over all calls, and verify prints them per call as the line
- *   `polls: <n>`. Each call sets the `DELAY` it depends on, so it runs with its own in a mix. */
+ *   the end of the round before, or at the call's start for the first round), then the
+ *   handlers run, then one W1C write clears every flag left, then `START` arms the next round. The checksum folds in
+ *   the status each wait ended on and every value the handlers read, never the number of reads of the wait, which
+ *   follows the firmware's timing. Each call sets the `DELAY` it depends on, so it runs with its own in a mix. */
 #include "bench.h"
 #include "membench.h"
 #include "membench_common.h"
 #include "bench_regs.h"
 
 #define ROUNDS 16u
-#define DELAY_CYCLES 16u   /* PCLK cycles from START to F */
+#define DELAY_CYCLES 128u  /* bench cycles from START to F: 16 reads of the wait on sim, 15 in the first round */
 #define TIMEOUT 0x100000u  /* wait iterations before it gives up */
 #define AUX(i) (1u << (FLAG_AUX_SHIFT + (i)))
 
@@ -33,7 +32,6 @@ static const uint32_t enabled[ROUNDS] = {
 
 static uint32_t handled[8];  /* per AUX flag, the last call's */
 static uint32_t timeouts;    /* the last call's */
-static uint32_t polls;       /* the waits' reads, all calls */
 static uint32_t calls;
 
 /* One read; flags 0-3 handled per flag, one W1C write of what was handled. */
@@ -78,7 +76,6 @@ uint32_t registers_status_call(void) {
         do {
             s = BFLAG->STATUS;
         } while (!(s & FLAG_F) && --n);
-        polls += TIMEOUT - n + (n != 0u);
         if (n == 0u) timeouts++;
         h = mb_mix(h, s);
         h = mb_mix(h, handler_once(enabled[r]));
@@ -91,8 +88,7 @@ uint32_t registers_status_call(void) {
 }
 
 int registers_status_verify(void) {
-    bench_printf("polls: %u\n", calls ? (unsigned)(polls / calls) : 0u);
-    if (!calls || polls % calls != 0u || timeouts != 0u) return 0;
+    if (!calls || timeouts != 0u) return 0;
     for (uint32_t i = 0; i < 8u; i++) {
         uint32_t want = 0u;
         for (uint32_t r = 0; r < ROUNDS; r++) want += (enabled[r] & AUX(i)) != 0u;
