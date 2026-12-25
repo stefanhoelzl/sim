@@ -15,10 +15,10 @@ use super::{
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View,
 };
-use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant, SimDuration};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant, SimDuration};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mState, Stop};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::{Flash, Ram};
 
 /// FPCCR's record of the context to save, and ASPEN and LSPEN, its reset value [DDI0553 rB.z §D1.2.100 p.1633-1638].
@@ -88,7 +88,7 @@ fn steps(m: &mut Machine, step: u64, seen: &mut u32) -> CoreState<Stop> {
 fn same(a: &(Machine, CoreState<Stop>), b: &(Machine, CoreState<Stop>), what: &str) {
     assert_eq!((a.1, a.0.cycles), (b.1, b.0.cycles), "{what}");
     assert_eq!(a.0.state(), b.0.state(), "{what}");
-    assert!(a.0.core.bus() == b.0.core.bus(), "the memory: {what}");
+    assert!(a.0.bus.bus() == b.0.bus.bus(), "the memory: {what}");
 }
 
 /// The machine of `build` at its end: whole, cut at every cycle, and split at each.
@@ -1007,12 +1007,11 @@ impl Chip for Peripheral {
 /// What a run on the device leaves: each run's end, its cycle, pc, FPCCR, and the word `exception`; the core.
 type Ends = Vec<(u64, u32, u32, u32)>;
 
+/// The core and the bus with the device.
+type Beside = (Core<Armv8m>, TrackedBus<Peripheral>);
+
 /// CMP; VMOV; BKPT with the save's target the device, by runs of `step` cycles at most.
-fn on_device(
-    ends: Option<u32>,
-    refuses: Option<u32>,
-    step: u64,
-) -> (Core<Armv8m, Bus<Peripheral>>, Ends) {
+fn on_device(ends: Option<u32>, refuses: Option<u32>, step: u64) -> (Beside, Ends) {
     on_device_with((ends, refuses), step, |_| {})
 }
 
@@ -1021,7 +1020,7 @@ fn on_device_with(
     (ends, refuses): (Option<u32>, Option<u32>),
     step: u64,
     seam: impl Fn(&mut Armv8mState),
-) -> (Core<Armv8m, Bus<Peripheral>>, Ends) {
+) -> (Beside, Ends) {
     let code = [&[CMP_EQUAL][..], &VMOV, &[BKPT]].concat();
     let from = built(&code, &[], pending(DEVICE, HFRDY, |_| {}));
     beside_device(&from, (ends, refuses), step, seam)
@@ -1034,7 +1033,7 @@ fn beside_device(
     (ends, refuses): (Option<u32>, Option<u32>),
     step: u64,
     seam: impl Fn(&mut Armv8mState),
-) -> (Core<Armv8m, Bus<Peripheral>>, Ends) {
+) -> (Beside, Ends) {
     let mut bus = Bus::new(Peripheral {
         flash: Flash,
         ram: Ram,
@@ -1045,28 +1044,30 @@ fn beside_device(
         },
     });
     for base in [super::FLASH, RAM] {
-        let bytes = from.core.bus().view(base).expect("a view");
+        let bytes = from.bus.bus().view(base).expect("a view");
         let own = bus.view_mut(base).expect("a view");
         own.copy_from_slice(bytes);
     }
-    let mut core = Core::new(from.core.arch().clone(), bus);
+    let mut core = Core::new(from.core.arch().clone());
+    let mut bus = TrackedBus::new(bus);
     let mut translator = Translator::<Armv8m, Peripheral>::new().expect("the translator builds");
     let freq = Freq::from_hz(160_000_000).expect("a nonzero frequency");
     let clock = Clock::new(freq, Instant::from_ps(0));
     let (mut cycles, mut ended) = (0, Vec::new());
     loop {
         let clock = clock.renumbered(CycleAt::new(cycles));
-        core.wake(Instant::from_ps(cycles * 6_250), Instant::MAX);
+        bus.wake(Instant::from_ps(cycles * 6_250), Instant::MAX);
         let budget = Budget {
-            clock,
+            clock: CoreClock::new(clock),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
-        let progress = translator.run(&mut core, budget);
+        let progress = translator.run(&mut core, &mut bus, budget);
         cycles += progress.cycles.get();
         let s = core.arch().state();
         ended.push((cycles, s.pc, s.fp.fpccr(), s.exception));
         if progress.core != CoreState::Running {
-            return (core, ended);
+            return ((core, bus), ended);
         }
         assert!(cycles < 1_000, "a halt");
         if s.exception == SAVING {
@@ -1076,9 +1077,12 @@ fn beside_device(
 }
 
 /// Both cores ended in one state, and their devices saw the same stores.
-fn alike(a: &Core<Armv8m, Bus<Peripheral>>, b: &Core<Armv8m, Bus<Peripheral>>) {
+fn alike((a, a_bus): &Beside, (b, b_bus): &Beside) {
     assert_eq!(a.arch().state(), b.arch().state());
-    assert_eq!(a.bus().state().device.seen, b.bus().state().device.seen);
+    assert_eq!(
+        a_bus.bus().state().device.seen,
+        b_bus.bus().state().device.seen
+    );
 }
 
 /// The first, a middle, and the last store of the save end the run: it ends at the VMOV, the save done, and the next
@@ -1088,7 +1092,7 @@ fn a_store_of_the_save_that_ends_the_run() {
     let after = ENABLED | HFRDY;
     let (plain, ends) = on_device(None, None, 10_000);
     assert_eq!(ends.len(), 1);
-    let stores = &plain.bus().state().device.seen;
+    let stores = &plain.1.bus().state().device.seen;
     assert_eq!(stores.len(), 17);
     assert!(stores.iter().all(|s| s.2 == 1), "{stores:?}");
     for ends in [0, 0x20, 0x40] {
@@ -1123,15 +1127,18 @@ fn a_save_that_changes_code_and_ends_the_run() {
     from.set_word(at + 8, 0xBE00);
     for ends in [0, 0x38] {
         let run = |step| beside_device(&from, (Some(ends), None), step, |_| {});
-        let (core, runs) = run(10_000);
+        let ((core, bus), runs) = run(10_000);
         assert_eq!(runs[0], (17, at, ENABLED | HFRDY, 0), "{ends:x}");
         assert_eq!((runs.len(), runs[1].0), (2, 17 + 1 + 2 + 3), "{ends:x}");
         let s = core.arch().state();
         assert_eq!((s.r[4], s.r[5], s.fp.s()[1]), (9, 8, TWO), "{ends:x}");
-        assert_eq!(core.bus().state().device.seen.len(), 15, "{ends:x}");
-        let (cut, _) = run(1);
+        assert_eq!(bus.bus().state().device.seen.len(), 15, "{ends:x}");
+        let ((cut, cut_bus), _) = run(1);
         assert_eq!(cut.arch().state(), s, "{ends:x}");
-        assert!(cut.bus() == core.bus(), "the chip of the cut run: {ends:x}");
+        assert!(
+            cut_bus.bus() == bus.bus(),
+            "the chip of the cut run: {ends:x}"
+        );
     }
 }
 
@@ -1145,9 +1152,10 @@ fn a_store_of_the_save_that_ends_the_run_before_a_fault() {
         for other in [&cut, &plain] {
             alike(&core, other);
         }
+        let (core, bus) = core;
         let s = core.arch().state();
         assert_eq!((s.cfsr, s.hfsr, s.ipsr), (LSPERR, FORCED, HARD_FAULT));
-        assert_eq!(core.bus().state().device.seen.len(), 9);
+        assert_eq!(bus.bus().state().device.seen.len(), 9);
     }
 }
 
@@ -1157,7 +1165,7 @@ fn a_store_of_the_save_that_ends_the_run_before_a_fault() {
 #[test]
 fn an_exception_at_a_run_s_end_inside_the_save_waits_for_the_fault() {
     for (step, faultmask) in [(1, 0), (10_000, 0), (1, 1), (10_000, 1)] {
-        let (core, runs) = on_device_with((Some(0x20), Some(0x20)), step, |s| {
+        let ((core, _), runs) = on_device_with((Some(0x20), Some(0x20)), step, |s| {
             s.pending |= 1 << PEND_SV;
             if faultmask == 1 {
                 // The fault pends as a disabled BusFault instead.

@@ -330,10 +330,10 @@ fn a_warm_run_that_changes_code_allocates_nothing() {
     assert_eq!(counted, 0);
 }
 
-/// The core's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md at 53b89502d,
+/// The bus's code tracking, moved from sim's tests/unit/code.rs (specs/planned/memory-access/bus.md at 53b89502d,
 /// "Tests that decide done"): the translated range of each target over the halfwords a block fetched, through the
 /// read-only seam `__private::marked`; the
-/// core's writes, through `__private::write`, the function the helpers call, that change its code, read as the flush of
+/// core's writes, through `__private::write`, the function the helpers call, that change the code, read as the flush of
 /// the next run, and those that keep it; a clone and `bus_mut`.
 mod tracking {
     use sim::Transfers;
@@ -343,13 +343,12 @@ mod tracking {
     };
     use sim::time::Instant;
     use sim_arch_armv8m::{Armv8m, Armv8mState};
-    use sim_engine::__private::{marked, stats};
-    use sim_engine::Core;
+    use sim_engine::__private::stats;
     use sim_engine::Translator;
     use sim_model_bench::memory::{Flash, Ram};
 
     use super::BKPT;
-    use crate::{STKERR, Timed, arch, bkpt, locked_up};
+    use crate::{STKERR, Timed, arch, bkpt, locked_up, marked};
 
     /// The flash's window, executable: the 8 bytes of the tests and, past them, the probe's BKPT.
     const FLASH: u32 = 0x0;
@@ -524,7 +523,7 @@ mod tracking {
     }
 
     /// The addresses of the halfwords of a window of 8 bytes at `base` that lie in a translated range.
-    fn in_range<B: ?Sized>(core: &Core<Armv8m, B>, base: u32) -> Vec<u32> {
+    fn in_range<C: Chip>(core: &Timed<C>, base: u32) -> Vec<u32> {
         (base..base + 8)
             .step_by(2)
             .filter(|&addr| marked(core, addr))

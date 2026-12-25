@@ -36,7 +36,7 @@ use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Transfers};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Stop};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 
@@ -143,7 +143,8 @@ const fn handler(n: u32) -> u32 {
 
 /// A machine: the core and its translator, and the cycles it ran.
 struct Machine {
-    core: Core<Armv8m, Bus<Memories>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<Memories>,
     translator: Translator<Armv8m, Memories>,
     cycles: u64,
 }
@@ -195,7 +196,8 @@ impl Flashed<'_> {
             .with_unpredictable(m33);
         arch.reset(&bus, FLASH, self.halting_debug);
         Machine {
-            core: Core::new(arch, bus),
+            core: Core::new(arch),
+            bus: TrackedBus::new(bus),
             translator: Translator::new().expect("the translator builds"),
             cycles: 0,
         }
@@ -239,7 +241,7 @@ impl Machine {
             first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
-        let progress = self.translator.run(&mut self.core, budget);
+        let progress = self.translator.run(&mut self.core, &mut self.bus, budget);
         self.cycles += progress.cycles.get();
         progress.core
     }
@@ -261,7 +263,7 @@ impl Machine {
 
     /// The word at `addr`.
     fn word(&self, addr: u32) -> u32 {
-        let mut bus = self.core.bus().clone();
+        let mut bus = self.bus.bus().clone();
         Transfers::split(addr, Width::W32)
             .read(&mut |t| bus.read(t, || Instant::from_ps(0)).map(|(v, _)| v))
             .expect("the word reads")
@@ -270,7 +272,7 @@ impl Machine {
     /// Writes `value` at `addr` of the flash or the RAM, through the bus's views, outside a run.
     fn set_word(&mut self, addr: u32, value: u32) {
         let base = if addr >= RAM { RAM } else { FLASH };
-        let view = self.core.bus_mut().view_mut(base).expect("a view");
+        let view = self.bus.bus_mut().view_mut(base).expect("a view");
         let at = (addr - base) as usize;
         view[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }

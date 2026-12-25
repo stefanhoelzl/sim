@@ -1,15 +1,15 @@
 error[E0308]: mismatched types
-  --> tests/compile/fail/core_of_another_chip.rs:34:20
+  --> tests/compile/fail/core_of_another_chip.rs:34:31
    |
-34 |     translator.run(&mut core, budget);
-   |                --- ^^^^^^^^^ expected `&mut Core<Armv8m, Bus<Rom>>`, found `&mut Core<Armv8m, Bus<Data>>`
+34 |     translator.run(&mut core, &mut bus, budget);
+   |                ---            ^^^^^^^^ expected `&mut TrackedBus<Rom>`, found `&mut TrackedBus<Data>`
    |                |
    |                arguments to this method are incorrect
    |
-   = note: expected mutable reference `&mut Core<Armv8m, Bus<Rom>>`
-              found mutable reference `&mut Core<Armv8m, Bus<Data>>`
+   = note: expected mutable reference `&mut TrackedBus<Rom>`
+              found mutable reference `&mut TrackedBus<Data>`
 note: method defined here
   --> src/lib.rs
    |
-   |     pub fn run(&mut self, core: &mut Core<I, Bus<C>>, budget: Budget) -> Progress<I::Stop> {
+   |     pub fn run(
    |            ^^^

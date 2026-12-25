@@ -15,7 +15,7 @@ use sim::time::{Clock, Instant};
 use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Fpu, PriorityBits, Resolution, Stop as Reason, Unpredictable,
 };
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
 
@@ -322,13 +322,13 @@ fn a_copy_that_skips_a_load_of_the_pc_ends_the_run_at_the_next_instruction() {
         .with_unpredictable(nop);
     let bus = bus(&program, (0, 0, None));
     arch.reset(&bus, FLASH, true);
-    let mut core = Core::new(arch, bus);
+    let (mut core, mut bus) = (Core::new(arch), TrackedBus::new(bus));
     let mut translator = Translator::<Armv8m, Patched>::new().expect("the translator builds");
-    let first = translator.run(&mut core, budget(1_000));
+    let first = translator.run(&mut core, &mut bus, budget(1_000));
     assert_eq!(first.core, CoreState::Running);
     let state = core.arch().state();
     assert_eq!((state.pc, state.r[1]), (at_halfword(6), 0));
-    translator.run(&mut core, budget(1_000));
+    translator.run(&mut core, &mut bus, budget(1_000));
     assert_eq!(core.arch().state().r[1], 7);
 }
 

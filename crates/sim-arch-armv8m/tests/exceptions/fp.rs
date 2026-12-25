@@ -92,7 +92,7 @@ pub(super) fn halted(build: impl Fn() -> Machine) -> (Machine, u32) {
     assert_eq!(cut.run(1), end, "cut");
     assert_eq!((cut.state(), cut.cycles), (whole.state(), whole.cycles));
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     (whole, pc)
@@ -943,7 +943,7 @@ fn a_reset_makes_the_next_fp_instruction_check_again() {
     let code = [&S0_ONE[..], &[BKPT]].concat();
     let mut m = built(&code, &[], on);
     assert_eq!(m.halt(), CODE + 4);
-    let bus = m.core.bus().clone();
+    let bus = m.bus.bus().clone();
     m.core.arch_mut().reset(&bus, FLASH, true);
     assert_eq!(m.halt(), handler(HARD_FAULT));
     assert_eq!((m.state().cfsr, s0_s1(&m)), (NOCP, [0, 0]));

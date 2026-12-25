@@ -814,10 +814,10 @@ fn clronret_clears_every_byte() {
 /// without, which end alike.
 fn below_the_space(frame: u32, fpccr: u32, setup: impl Fn(&mut Armv8mState)) -> (Armv8mState, u64) {
     let run = |fast, step| {
-        let mut core = below_scs::returning(frame);
+        let (mut core, mut bus) = below_scs::returning(frame);
         let arch = core.arch().clone().with_fpu(Fpu::FPV5_SINGLE);
         *core.arch_mut() = arch;
-        let own = core.bus_mut().view_mut(BELOW).expect("the RAM has a view");
+        let own = bus.bus_mut().view_mut(BELOW).expect("the RAM has a view");
         let at = (frame - BELOW) as usize + 0x20;
         let bytes = stacked().map(u32::to_le_bytes).concat();
         for (byte, value) in own[at..].iter_mut().zip(bytes) {
@@ -828,7 +828,7 @@ fn below_the_space(frame: u32, fpccr: u32, setup: impl Fn(&mut Armv8mState)) -> 
         s.fp.set_fpccr(fpccr);
         (s.control, s.lr) = (0, FP_PSP);
         setup(s);
-        below_scs::run_to_halt(&mut core, fast, step)
+        below_scs::run_to_halt(&mut core, &mut bus, fast, step)
     };
     let whole = run(true, 1_000);
     for (fast, step) in [(true, 1), (false, 1_000), (false, 1)] {

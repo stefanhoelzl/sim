@@ -1,19 +1,7 @@
-error: cannot construct `Core<_, _>` with struct literal syntax due to private fields
-  --> tests/compile/fail/core_literal.rs:18:17
+error[E0451]: field `arch` of struct `Core` is private
+  --> tests/compile/fail/core_literal.rs:10:9
    |
-18 |     let _core = Core {
-   |                 ^^^^
-19 |         arch: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
-   |         ---------------------------------------------------- private field
-20 |         bus: Bus::<Rom>::new(Flash),
-   |         --------------------------- private field
-   |
-   = note: ...and other private field `code` that was not provided
-help: you might have meant to use the `new` associated function
-   |
-18 -     let _core = Core {
-19 -         arch: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
-20 -         bus: Bus::<Rom>::new(Flash),
-21 -     };
-18 +     let _core = Core::new(_, _);
-   |
+ 9 |     let _core = Core {
+   |                 ---- in this type
+10 |         arch: Armv8m::new(config, |_| Cycles1::ONE).unwrap(),
+   |         ^^^^ private field

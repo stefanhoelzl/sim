@@ -141,7 +141,7 @@ fn check(form: FpForm, first: u64) {
         assert_eq!(soft.halt(), end, "{index}: {code:04x?}");
         assert_eq!(ours.state(), soft.state(), "{index}: {code:04x?}");
         assert_eq!(ours.cycles, soft.cycles, "{index}: {code:04x?}");
-        assert!(ours.core.bus() == soft.core.bus(), "{index}: {code:04x?}");
+        assert!(ours.bus.bus() == soft.bus.bus(), "{index}: {code:04x?}");
     }
 }
 

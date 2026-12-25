@@ -1,4 +1,4 @@
-//! The core's code tracking of a reaction's stores (specs/architecture/signals.md, "A reaction's stores"):
+//! The bus's code tracking of a reaction's stores (specs/architecture/signals.md, "A reaction's stores"):
 //! firmware's access to a producer whose consumer's reaction rewrites code the core ran from, in another target than
 //! the access's, discards that code at the next instruction: for a write, for a read callback on a chip whose reads may
 //! change code by a connection alone (`Bus::READS_CHANGE`), and for a callback that sets the value and then faults,
@@ -12,10 +12,10 @@ use sim::memory::{
 };
 use sim::signal::{Change, Input, Level, Output};
 use sim_arch_armv8m::{Armv8m, Armv8mState};
-use sim_engine::__private::{marked, stats};
+use sim_engine::__private::stats;
 use sim_engine::Translator;
 
-use crate::{HARD_FAULT, Timed, arch, bkpt, halted};
+use crate::{HARD_FAULT, Timed, arch, bkpt, halted, marked};
 
 /// The window of the code: plain bytes, the code, the vector table, and the stack among them.
 const BASE: u32 = 0x2000_0000;

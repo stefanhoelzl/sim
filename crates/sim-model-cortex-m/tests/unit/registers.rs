@@ -11,7 +11,7 @@ use sim::memory::{
 use sim::time::{CoreClock, CycleAt, CycleCount, Instant};
 use sim::{Budget, CoreState, Progress};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::costs;
 
@@ -100,7 +100,8 @@ impl Chip for Toy {
 /// A core of the toy chip after reset with `code` at [`ENTRY`] and `PendSV`'s handler `pend_sv`, r0 PENDSVSET, r1 ICSR,
 /// and r3 the alarm; its translator; and the cycles it ran.
 struct Machine {
-    core: Core<Armv8m, Bus<Toy>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<Toy>,
     translator: Translator<Armv8m, Toy>,
     cycles: u64,
 }
@@ -126,7 +127,8 @@ impl Machine {
         let s = arch.state_mut();
         (s.r[0], s.r[1], s.r[3]) = (PENDSVSET, ICSR, ALARM);
         Self {
-            core: Core::new(arch, bus),
+            core: Core::new(arch),
+            bus: TrackedBus::new(bus),
             translator: Translator::new().expect("the translator builds"),
             cycles: 0,
         }
@@ -141,13 +143,13 @@ impl Machine {
     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
         let clock = clock().value().renumbered(CycleAt::new(self.cycles));
         let now = crate::at(self.cycles);
-        self.core.wake(now, crate::at(self.cycles + cycles));
+        self.bus.wake(now, crate::at(self.cycles + cycles));
         let budget = Budget {
             clock: CoreClock::new(clock),
             first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
-        let Progress { cycles, core } = self.translator.run(&mut self.core, budget);
+        let Progress { cycles, core } = self.translator.run(&mut self.core, &mut self.bus, budget);
         self.cycles += cycles.get();
         core
     }

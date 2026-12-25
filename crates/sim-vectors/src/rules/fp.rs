@@ -9,9 +9,9 @@
 use sim_arch_armv8m::{FpState, Fpu};
 
 use super::{
-    Armv8m, Armv8mState, Budget, Bus, Clock, Core, CycleCount, EncodingField, FieldKind, Freq,
-    Insn, Instant, NonZeroUsize, Rng, State, Translator, Verdict, WRITABLE, Windows, below,
-    deposit, drawn_register, extract, hash, layout, memory, register,
+    Armv8m, Armv8mState, Budget, Clock, Core, CoreClock, CycleAt, CycleCount, EncodingField,
+    FieldKind, Freq, Insn, Instant, NonZeroUsize, Rng, State, TrackedBus, Translator, Verdict,
+    WRITABLE, Windows, below, deposit, drawn_register, extract, hash, layout, memory, register,
 };
 use crate::plan::fp::{HALVES, NUMBERS, TO_INTEGERS};
 use crate::plan::hints;
@@ -216,7 +216,8 @@ const fn of_the_fpu(kind: FieldKind) -> bool {
 /// A word's runs on a translator of its own.
 struct Runs {
     translator: Translator<Armv8m, Windows>,
-    core: Core<Armv8m, Bus<Windows>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<Windows>,
     /// The bytes of the windows a run can write before it.
     start: [Vec<u8>; 2],
 }
@@ -232,7 +233,8 @@ impl Runs {
         let arch = sim_arch_armv8m::__private::with_block_cap(arch, NonZeroUsize::MIN);
         Self {
             translator: Translator::new().expect("the translator builds"),
-            core: Core::new(arch.expect("the block cap applies"), bus),
+            core: Core::new(arch.expect("the block cap applies")),
+            bus: TrackedBus::new(bus),
             start,
         }
     }
@@ -244,19 +246,20 @@ impl Runs {
         let core = &mut self.core;
         *core.arch_mut().state_mut() = state;
         for (window, bytes) in WRITABLE.iter().zip(&self.start) {
-            let view = core.bus_mut().view_mut(*window);
+            let view = self.bus.bus_mut().view_mut(*window);
             view.expect("a window").copy_from_slice(bytes);
         }
         let hz = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
         let budget = Budget {
-            clock: Clock::new(hz, Instant::from_ps(0)),
+            clock: CoreClock::new(Clock::new(hz, Instant::from_ps(0))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(1),
         };
-        self.translator.run(core, budget);
+        self.translator.run(core, &mut self.bus, budget);
         let mut after = *core.arch().state();
         assert_eq!((after.ipsr, after.pc), (0, base.pc + 4), "it completes");
         let last = varied.replace(&mut after, 0);
-        let bytes = WRITABLE.map(|window| core.bus().view(window).expect("a window").to_vec());
+        let bytes = WRITABLE.map(|window| self.bus.bus().view(window).expect("a window").to_vec());
         ((after, bytes), (last, v))
     }
 

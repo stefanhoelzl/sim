@@ -1,4 +1,4 @@
-//! The core's code tracking of a callback's changes (specs/architecture/memory.md, "Code tracking"): a write
+//! The bus's code tracking of a callback's changes (specs/architecture/memory.md, "Code tracking"): a write
 //! callback that changes translated bytes of another register than the access's changes the code, one that writes
 //! nothing or writes outside the translated range keeps it; a read callback that changes translated bytes, on a chip
 //! whose reads may change code (`Bus::READS_CHANGE`), discards the code at the next instruction, by a load of one
@@ -10,12 +10,12 @@
 //!
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
-use crate::{End, STKERR, Timed, bkpt, locked_up};
+use crate::{End, STKERR, Timed, bkpt, locked_up, marked};
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
 };
 use sim_arch_armv8m::{Armv8m, Armv8mState};
-use sim_engine::__private::{marked, stats};
+use sim_engine::__private::stats;
 use sim_engine::Translator;
 
 use crate::arch;

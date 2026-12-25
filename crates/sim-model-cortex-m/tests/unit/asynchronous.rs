@@ -12,7 +12,7 @@ use sim::memory::{
 use sim::time::{CoreClock, CycleAt, CycleCount, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::costs;
 
@@ -113,7 +113,8 @@ impl Chip for Toy {
 
 /// A core of the toy chip, its translator, and the cycles it ran.
 struct Machine {
-    core: Core<Armv8m, Bus<Toy>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<Toy>,
     translator: Translator<Armv8m, Toy>,
     cycles: u64,
 }
@@ -136,7 +137,8 @@ impl Machine {
         arch.reset(&bus, FLASH, true);
         setup(arch.state_mut());
         Self {
-            core: Core::new(arch, bus),
+            core: Core::new(arch),
+            bus: TrackedBus::new(bus),
             translator: Translator::new().expect("the translator builds"),
             cycles: 0,
         }
@@ -153,14 +155,14 @@ impl Machine {
             first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
-        let progress = self.translator.run(&mut self.core, budget);
+        let progress = self.translator.run(&mut self.core, &mut self.bus, budget);
         self.cycles += progress.cycles.get();
         progress.core
     }
 
     /// The return address and RETPSR of the frame at `at` in the RAM [DDI0553 rB.z §E2.1.335 p.2061 lines 32-41].
     fn returns_to(&self, at: u32) -> [u32; 2] {
-        let ram = self.core.bus().view(RAM).expect("the RAM has a view");
+        let ram = self.bus.bus().view(RAM).expect("the RAM has a view");
         let word = |addr: u32| {
             let at = (addr - RAM) as usize;
             u32::from_le_bytes([ram[at], ram[at + 1], ram[at + 2], ram[at + 3]])
@@ -206,7 +208,7 @@ fn halted(build: impl Fn() -> Machine, at: fn(&Armv8mState) -> bool) -> Machine 
     let cut = stepped(1, &build, at);
     assert_eq!((cut.state(), cut.cycles), (whole.state(), whole.cycles));
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     whole

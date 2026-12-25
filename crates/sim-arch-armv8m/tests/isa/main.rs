@@ -43,8 +43,8 @@ use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, FpState, Fpu,
     PriorityBits, Stop,
 };
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 
 mod fp;
@@ -919,12 +919,12 @@ const fn itstate(xpsr: u32) -> u32 {
 }
 
 /// The core of `vector`, an input's, its memory all zero but the vector's bytes.
-fn core(vector: &Vector) -> Core<Armv8m, Bus<Windows>> {
+fn core(vector: &Vector) -> (Core<Armv8m>, TrackedBus<Windows>) {
     core_on(vector, Memory::default().before(None, vector))
 }
 
 /// The core of `vector` on `bus`, which holds the vector's bytes.
-fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
+fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> (Core<Armv8m>, TrackedBus<C>) {
     core_costing(vector, bus, |_| Cycles1::ONE)
 }
 
@@ -947,7 +947,7 @@ fn core_costing<C: Chip>(
     vector: &Vector,
     bus: Bus<C>,
     cost: fn(CostClass) -> Cycles1,
-) -> Core<Armv8m, Bus<C>> {
+) -> (Core<Armv8m>, TrackedBus<C>) {
     let initial = &vector.initial;
     let pc = initial.regs[15];
     let (regs, xpsr) = (&initial.regs, initial.xpsr);
@@ -993,7 +993,7 @@ fn core_costing<C: Chip>(
     )
     .expect("a valid Armv8-M configuration");
     *arch.state_mut() = state;
-    Core::new(arch, bus)
+    (Core::new(arch), TrackedBus::new(bus))
 }
 
 /// The budget of a run of `cycles` at 160 MHz from the machine's start: one for a vector's instruction.
@@ -1149,14 +1149,17 @@ impl<C: Chip> Runner<C> {
 }
 
 /// The run of `core` on a translator of its own, as [`translator`].
-fn ran(core: Core<Armv8m, Bus<Windows>>) -> Run {
+fn ran(core: (Core<Armv8m>, TrackedBus<Windows>)) -> Run {
     ran_on(&mut Runner::new(), core)
 }
 
 /// The run of `core` on `runner`'s translator, flushed first where it holds a block at the core's pc: no block of
 /// another vector at the same pc runs in its place. A block is translated where it runs, one instruction at its pc, so
 /// one at another pc never runs.
-fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Run<C> {
+fn ran_on<C: Chip>(
+    runner: &mut Runner<C>,
+    (mut core, mut bus): (Core<Armv8m>, TrackedBus<C>),
+) -> Run<C> {
     let arch = core
         .arch()
         .clone()
@@ -1168,7 +1171,7 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
         sim_engine::__private::flush(&mut runner.translator);
         runner.pcs = BTreeSet::from([pc]);
     }
-    let mut end = runner.translator.run(&mut core, budget(1)).core;
+    let mut end = runner.translator.run(&mut core, &mut bus, budget(1)).core;
     // An exception the instruction raised, at its own address or, SVC's, at the next one's, its entry past the one
     // cycle, or one taken: run on for the entry's cycle, which stops in its handler, with the cause in CFSR. One raised
     // at another address, the fetch's at a branch's target, is the next instruction's: the instruction completed.
@@ -1176,7 +1179,7 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
     let raised = state.exception == u32::from(Exception::Svc)
         || (state.exception != u32::from(Exception::None) && state.ret == pc);
     if raised || state.ipsr != 0 {
-        end = runner.translator.run(&mut core, budget(1)).core;
+        end = runner.translator.run(&mut core, &mut bus, budget(1)).core;
     }
     let state = core.arch().state();
     let raised = exception(end, pc, state);
@@ -1195,7 +1198,7 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
             special: special(state),
         }
     };
-    let memory = matches!(ran, Ran::Final { .. }).then(|| core.bus().clone());
+    let memory = matches!(ran, Ran::Final { .. }).then(|| bus.bus().clone());
     Run { ran, memory, fp }
 }
 
@@ -1804,14 +1807,14 @@ fn a_run_that_ends_sleeping_has_not_completed() {
         .expect("a WFE vector outside an IT block");
     assert_eq!(verdict(&v, &v.outcome, &translator(&v)), Ok(()));
     let mut asleep = core(&v);
-    asleep.arch_mut().state_mut().event = 0;
+    asleep.0.arch_mut().state_mut().event = 0;
     assert_eq!(
         verdict(&v, &v.outcome, &ran(asleep)),
         Err("expected completion, got a sleeping PE".to_owned())
     );
     let undefined = Outcome::Exception("undef_instr".into());
     let mut asleep = core(&v);
-    asleep.arch_mut().state_mut().event = 0;
+    asleep.0.arch_mut().state_mut().event = 0;
     assert_eq!(
         verdict(&v, &undefined, &ran(asleep)),
         Err("expected the exception \"undef_instr\", got a sleeping PE".to_owned())

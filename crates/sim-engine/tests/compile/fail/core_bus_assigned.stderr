@@ -1,5 +1,5 @@
-error[E0616]: field `bus` of struct `Core` is private
-  --> tests/compile/fail/core_bus_assigned.rs:24:10
+error[E0616]: field `tracked` of struct `TrackedBus` is private
+  --> tests/compile/fail/core_bus_assigned.rs:18:9
    |
-24 |     core.bus = ones;
-   |          ^^^ private field
+18 |     bus.tracked.bus = ones;
+   |         ^^^^^^^ private field

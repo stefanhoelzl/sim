@@ -168,10 +168,10 @@ pub enum Arg {
 
 /// What a translator reads code through: the core's fetch.
 ///
-/// It reads the content at an address from the core's bus and widens its target's translated range over the bytes it
-/// read, so that a write of the core that a target accepts into that range discards the core's code. The engine
-/// implements it; an architecture reaches code only through it. A call through `dyn` happens at a translated halfword,
-/// never at an access.
+/// It reads the content at an address from the bus the core runs on and widens its target's translated range over
+/// the bytes it read, so that a write of the core that a target accepts into that range discards the code translated
+/// from that bus. The engine implements it; an architecture reaches code only through it. A call through `dyn` happens
+/// at a translated halfword, never at an access.
 pub trait Fetch {
     /// The value of `width` at `addr`, zero-extended, in the bus's byte lanes, its bytes in its target's translated
     /// range.

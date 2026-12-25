@@ -12,8 +12,8 @@ use sim::memory::{
 use sim::time::{CycleAt, Instant};
 use sim::{AccessKind, Align, Alignment, Fault, FaultKind};
 use sim_arch_armv8m::{Armv8m, Armv8mState, Exception, Stop};
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::Flash;
 
 use crate::{End, TestCore, arch};
@@ -287,7 +287,7 @@ fn core(pc: u32) -> TestCore<Edges> {
         pc,
         ..Armv8mState::default()
     };
-    TestCore::new(Core::new(arch, bus))
+    TestCore::new((Core::new(arch), TrackedBus::new(bus)))
 }
 
 /// Runs `core` to its deadline, cycle 1, on a translator of its own.

@@ -29,8 +29,8 @@ use sim::Transfers;
 use sim::memory::{Bus, Chip, Width};
 use sim::time::{Clock, CoreClock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Translate as _};
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 
 use super::tests::{Memories, Recorder};
 use crate::{
@@ -136,7 +136,7 @@ fn core_on<C: Chip>(bus: Bus<C>, regs: &[(Field, u32)]) -> TestCore<C> {
     state.pc = CODE;
     let mut arch = arch_with(true, crate::unpredictable::undefined);
     *arch.state_mut() = state;
-    TestCore::new(Core::new(arch, bus))
+    TestCore::new((Core::new(arch), TrackedBus::new(bus)))
 }
 
 /// The end of a run: the core running, or stopped with its stop and pc.
@@ -146,16 +146,18 @@ type End = CoreState<Stop>;
 /// runs end at a cycle counted from the core's start.
 #[derive(Clone, Debug)]
 struct TestCore<C: Chip> {
-    core: Core<Armv8m, Bus<C>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<C>,
     clock: Clock,
     now: CycleAt,
 }
 
 impl<C: Chip> TestCore<C> {
     /// `core` at cycle 0 at 160 MHz.
-    fn new(core: Core<Armv8m, Bus<C>>) -> Self {
+    fn new((core, bus): (Core<Armv8m>, TrackedBus<C>)) -> Self {
         Self {
             core,
+            bus,
             clock: Clock::new(
                 Freq::from_hz(160_000_000).expect("a nonzero frequency"),
                 Instant::from_ps(0),
@@ -187,7 +189,7 @@ impl<C: Chip> TestCore<C> {
 
     /// The bus.
     fn bus(&self) -> &Bus<C> {
-        self.core.bus()
+        self.bus.bus()
     }
 
     /// The cycles the core used.
@@ -202,7 +204,7 @@ impl<C: Chip> TestCore<C> {
             first: CycleAt::ZERO,
             cycles: CycleAt::new(deadline) - self.now,
         };
-        let progress = translator.run(&mut self.core, budget);
+        let progress = translator.run(&mut self.core, &mut self.bus, budget);
         self.now = self.now + progress.cycles;
         progress.core
     }

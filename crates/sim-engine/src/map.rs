@@ -7,8 +7,8 @@
 //! ```text
 //!  Target::shape ──► Shape::plain ──► merged by guest address and access ──┬► memories (>= 64 KiB), the first 8
 //!                                                                          └► small ranges, by address
-//!  entry, a new core or code key ──► refresh: each memory's host address, each small range's table entry
-//!  translation ──► write limits from the hulls of the core's translated code (specs/architecture/access-site.md)
+//!  entry, a new bus or code key ──► refresh: each memory's host address, each small range's table entry
+//!  translation ──► write limits from the hulls of the bus's translated code (specs/architecture/access-site.md)
 //! ```
 //!
 //! The merge is exact: the bus lays the targets' bytes out in guest-address order with no gap, so ranges adjacent in
@@ -178,7 +178,7 @@ impl Map {
 
     /// Writes into `context` the memories' host addresses, the region's address `region` plus their offsets, and
     /// computes the small ranges' table entries, keeping for [`Map::write_table`] those that changed: at a full refresh,
-    /// where the core, its region, or its code key changed.
+    /// where the bus, its region, or its code key changed.
     pub(crate) fn refresh(&mut self, context: &mut Context, region: u64) {
         for (host, source) in context.host.iter_mut().zip(&self.memories) {
             *host = region + u64::from(source.at);

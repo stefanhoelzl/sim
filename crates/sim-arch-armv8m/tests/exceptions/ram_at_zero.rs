@@ -7,7 +7,7 @@ use super::fp::built;
 use super::lazy::{context, frame_words};
 use super::{BKPT, FLASH, FLASH_SIZE, RAM_SIZE, SV_CALL, SVC, handler};
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim_engine::Core;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 
 /// The test chip's memories, the RAM at address 0.
@@ -47,13 +47,14 @@ fn an_entry_stores_the_context_into_its_frame() {
         flash: Flash,
         ram: Ram,
     });
-    let flash = from.core.bus().view(FLASH).expect("the flash has a view");
+    let flash = from.bus.bus().view(FLASH).expect("the flash has a view");
     let own = bus.view_mut(FLASH).expect("the flash has a view");
     own.copy_from_slice(flash);
-    let mut core = Core::new(from.core.arch().clone(), bus);
-    let (s, _) = run_to_halt(&mut core, true, 1_000);
+    let mut core = Core::new(from.core.arch().clone());
+    let mut bus = TrackedBus::new(bus);
+    let (s, _) = run_to_halt(&mut core, &mut bus, true, 1_000);
     assert_eq!((s.pc, s.cfsr, s.sp), (handler(SV_CALL), 0, 0x1000 - 0x68));
-    let ram = core.bus().view(0).expect("the RAM has a view");
+    let ram = bus.bus().view(0).expect("the RAM has a view");
     let stored = frame_words().map(u32::to_le_bytes).concat();
     assert_eq!(ram[0x1000 - 0x48..][..68], stored);
     assert_eq!(ram[..0x48], [0; 0x48]);

@@ -30,8 +30,8 @@ use sim_arch_armv8m::Stop;
 use sim_arch_armv8m::descriptions::TABLES;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits};
 use sim_engine::__private::with_arena;
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_vectors::rng::Rng;
@@ -456,7 +456,8 @@ fn memory(code: &[u16]) -> Bus<Memories> {
 /// budget, and a run counts its cycles from its own start. It is the core, by `Deref`.
 #[derive(Debug)]
 pub(crate) struct Clocked<C: Chip> {
-    core: Core<Armv8m, Bus<C>>,
+    core: Core<Armv8m>,
+    pub(crate) bus: TrackedBus<C>,
     pub(crate) now: CycleAt,
     pub(crate) clock: Clock,
 }
@@ -466,7 +467,8 @@ impl<C: Chip> Clocked<C> {
     pub(crate) fn new(mut arch: Armv8m, state: &Armv8mState, bus: Bus<C>) -> Self {
         *arch.state_mut() = *state;
         Self {
-            core: Core::new(arch, bus),
+            core: Core::new(arch),
+            bus: TrackedBus::new(bus),
             now: CycleAt::ZERO,
             clock: Clock::new(
                 Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
@@ -485,6 +487,11 @@ impl<C: Chip> Clocked<C> {
         self.core.arch_mut().state_mut()
     }
 
+    /// The bus.
+    pub(crate) const fn bus(&self) -> &Bus<C> {
+        self.bus.bus()
+    }
+
     /// Runs the core on `translator` until the cycle `deadline`, none past it, its clock renumbered at the cycles it ran:
     /// the core's state at the end, the cycles counted.
     pub(crate) fn run(
@@ -497,17 +504,18 @@ impl<C: Chip> Clocked<C> {
             first: CycleAt::ZERO,
             cycles: deadline - self.now,
         };
-        let progress = translator.run(&mut self.core, budget);
+        let progress = translator.run(&mut self.core, &mut self.bus, budget);
         self.now = self.now + progress.cycles;
         progress.core
     }
 }
 
-/// A clone with its cycles: a clone of the core, with a fresh key.
+/// A clone with its cycles: a clone of the core and one of the bus, whose code has a fresh key.
 impl<C: Chip> Clone for Clocked<C> {
     fn clone(&self) -> Self {
         Self {
             core: self.core.clone(),
+            bus: self.bus.clone(),
             now: self.now,
             clock: self.clock,
         }
@@ -515,7 +523,7 @@ impl<C: Chip> Clone for Clocked<C> {
 }
 
 impl<C: Chip> Deref for Clocked<C> {
-    type Target = Core<Armv8m, Bus<C>>;
+    type Target = Core<Armv8m>;
 
     fn deref(&self) -> &Self::Target {
         &self.core

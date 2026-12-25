@@ -15,7 +15,7 @@ model and no connection into the core compiles every check of its targets' acces
  CortexM::run_until(t)
    │
    ▼
- ┌► Core::wake(now, t): each model due at or before now wakes, at its instant ──► waves at it
+ ┌► TrackedBus::wake(now, t): each model due at or before now wakes, at its instant ──► waves at it
  │    │ the run's end: the earlier of the head after it and t
  │    ▼
  │  now before t? ──no──► return
@@ -39,7 +39,7 @@ model and no connection into the core compiles every check of its targets' acces
   `ExitReason::Resume`, `ExitReason::Ended`, and `Translate::translate_copy`.
 - `sim-arch-armv8m` writes each access's path to the end and the cold copies.
 - `sim-engine` compiles and enters the cold copies (`copies.rs`), ends the run, and wakes the models between runs
-  (`Core::wake`).
+  (`TrackedBus::wake`).
 - `sim-model-cortex-m` runs the loop: `CortexM::run_until`.
 
 ## Concepts
@@ -67,13 +67,13 @@ model and no connection into the core compiles every check of its targets' acces
 ### The run loop
 `CortexM::run_until(t)` returns at once for a stopped core: the chip's time is the core's, so a stopped core's chip
 stands still. Otherwise it loops:
-1. `Core::wake(now, t)` wakes every model due at or before the core's now (`Bus::wake`), in the order of their
+1. `TrackedBus::wake(now, t)` wakes every model due at or before the core's now (`Bus::wake`), in the order of their
    instants. The models due at one instant are one operation: each wakes in the list's order, its slot emptied first,
    with the view of its target's bytes; then the bus delivers along the connections from all of them, in waves, at
    that instant ([signals](signals.md#the-delivery-in-waves)). A reaction may set a slot at that same instant, and the
-   loop wakes its model there. `Core::wake` then sets the run's end to the earlier of the head and `t`. Where a
-   wake-up stored into code the core translated, the core takes a fresh key (`Code::woke`); it keeps its translations
-   otherwise, where `Core::bus_mut` forgets them.
+   loop wakes its model there. `TrackedBus::wake` then sets the run's end to the earlier of the head and `t`. Where a
+   wake-up stored into translated code, the bus's code takes a fresh key (`Code::woke`); the translations stay
+   otherwise, where `TrackedBus::bus_mut` forgets them.
 2. At or past `t`, the loop returns the core's now.
 3. The core reads its clock input; another clock starts a segment ([signals](signals.md#the-cores-clock)).
 4. `Translator::run` gets a budget to the core clock's first edge at or after the end: instructions that start
@@ -154,7 +154,7 @@ bit. A patch is undone by the flush its change makes, where an end flushes nothi
 end bit can't take changed code on a chip without models without changing its code. An access that does both leaves
 by `Resume`, its copy by `Ended`, and the next run's key check flushes.
 
-A slot moved later ends nothing: the run ends at the old head, and `Core::wake` finds nothing due.
+A slot moved later ends nothing: the run ends at the old head, and `TrackedBus::wake` finds nothing due.
 
 ### An access that faults
 A callback's `Err` drops the answer at the leaf's `?`, so the end travels beside it. The bus's end flag outlives the
@@ -258,8 +258,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   reaches its slot through the view it gets, so no target's functions change.
 - `Chip::MODELS`, a list of models by their target's base and wake-up, beside `TARGETS`. Why: a field of `Target`
   would leave out models with no target or with two.
-- The loop's owner is `CortexM::run_until`, the chip's part in `Bus::wake` and `Core::wake`. Why: only the core's run
-  needs the head; a machine type over a core trait waits for several cores.
+- The loop's owner is `CortexM::run_until`, the chip's part in `Bus::wake` and `TrackedBus::wake`. Why: only the
+  core's run needs the head; a machine type over a core trait waits for several cores.
 - A tournament tree keeps the minimum, in place of a scan over the slots. Why: a scan is linear in the models, and a
   chip has many.
 - A slot is an `Option<Instant>`, not an instant with a sentinel. Why: the bus reads a slot per wake-up, not per access,

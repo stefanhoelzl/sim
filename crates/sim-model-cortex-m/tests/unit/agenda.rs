@@ -14,7 +14,7 @@ use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop as Reason};
 use sim_engine::__private::stats;
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
@@ -545,7 +545,7 @@ fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entr
 }
 
 /// A core of the toy chip with `code` at `ENTRY`, for runs of the translator itself.
-fn core(code: &[u16]) -> Core<Armv8m, Bus<Probed>> {
+fn core(code: &[u16]) -> (Core<Armv8m>, TrackedBus<Probed>) {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
@@ -556,7 +556,7 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Probed>> {
         .expect("the flash has a view")
         .copy_from_slice(&Flash::table().code(ENTRY, code).0);
     arch.reset(&bus, FLASH, true);
-    Core::new(arch, bus)
+    (Core::new(arch), TrackedBus::new(bus))
 }
 
 /// A budget of `cycles` at 160 MHz.
@@ -573,11 +573,11 @@ pub(crate) fn budget(cycles: u64) -> Budget {
 #[test]
 fn a_later_run_is_not_ended_by_an_earlier_run_s_end() {
     let mut translator = Translator::<Armv8m, Probed>::new().expect("the translator builds");
-    let mut ended = core(&faulting(DEVICE + ARMED_FAULT));
-    let first = translator.run(&mut ended, budget(1_000));
+    let (mut ended, mut bus) = core(&faulting(DEVICE + ARMED_FAULT));
+    let first = translator.run(&mut ended, &mut bus, budget(1_000));
     assert_eq!((first.cycles.get(), first.core), (2, CoreState::Running));
-    let mut later = core(&faulting(DEVICE + FAULT));
-    let second = translator.run(&mut later, budget(1_000));
+    let (mut later, mut bus) = core(&faulting(DEVICE + FAULT));
+    let second = translator.run(&mut later, &mut bus, budget(1_000));
     assert!(
         matches!(
             second.core,

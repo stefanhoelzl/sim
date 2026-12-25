@@ -3,10 +3,10 @@
 //! its RAM, on an engine with the paths and on one whose code calls the soft float alone. And that a path is taken, or
 //! refused: by the calls of the soft float, which it counts ([`CALLS`]).
 
-use sim::time::{Clock, CycleCount, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_engine::__private::{fp_form, with_arena, with_fp_form};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 
 use super::*;
 use crate::fpu::FPCA;
@@ -96,15 +96,17 @@ pub(crate) fn outcomes(form: FpForm, word: [u16; 2], cases: &[Case]) -> Vec<Outc
             .with_fpu(Fpu::FPV5_SINGLE)
             .with_unpredictable(resolved);
         arch.state = state(cases.len());
-        let mut core = Core::new(arch, bus);
+        let mut core = Core::new(arch);
+        let mut bus = TrackedBus::new(bus);
         let budget = Budget {
-            clock: Clock::new(
+            clock: CoreClock::new(Clock::new(
                 Freq::from_hz(1_000_000).expect("a frequency"),
                 Instant::from_ps(0),
-            ),
+            )),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(100 * cases.len() as u64),
         };
-        let end = translator.run(&mut core, budget).core;
+        let end = translator.run(&mut core, &mut bus, budget).core;
         let halted = matches!(
             end,
             CoreState::Stopped {
@@ -116,7 +118,7 @@ pub(crate) fn outcomes(form: FpForm, word: [u16; 2], cases: &[Case]) -> Vec<Outc
             halted && core.arch().state.ipsr == 0,
             "{word:04x?}: {end:?}"
         );
-        let ram = core.bus().view(RAM).expect("the RAM has a view");
+        let ram = bus.bus().view(RAM).expect("the RAM has a view");
         let left = &ram[(OUTCOMES - RAM) as usize..];
         let words = left[..OUTCOME * cases.len()].as_chunks::<4>().0;
         let words: Vec<u32> = words.iter().map(|&word| u32::from_le_bytes(word)).collect();

@@ -1,6 +1,7 @@
 //! Code in RAM (specs/architecture/memory.md, "Code tracking"): RAM's fetch, the bus's fetch of the content at an
-//! address, a clone of a bus and its equality, and the windows the core's translated ranges rely on (each base and
-//! size a multiple of 4). The ranges and the key of the code are the core's: sim-engine's tests/unit/code.rs.
+//! address, a clone of a bus and its equality, and the windows the translated ranges rely on (each base and
+//! size a multiple of 4). The ranges and the key of the code are `TrackedBus`'s: sim-engine's
+//! tests/unit/code.rs.
 
 use sim::memory::{Access, Bus, BusFault, Chip as ChipType, Shape, Target, View, Width};
 use sim::time::Instant;

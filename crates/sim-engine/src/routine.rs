@@ -18,7 +18,7 @@
 //! The leaves are the windows of the targets that have small ranges, those that overlap one, and the gaps of 64 KiB or
 //! more between them; an address in a smaller gap goes on to the window below it and misses in a range's limit test,
 //! and an address below a range's base wraps past every limit, so no lower bound is tested. A range's limit is an
-//! immediate of its leaf: a load's its range's end, a store's the limit of the core's code, which the engine patches
+//! immediate of its leaf: a load's its range's end, a store's the limit of the bus's code, which the engine patches
 //! in place where it falls ([`Imm`], specs/architecture/access-site.md, "The write limits and the lowering"). Each
 //! small range's host address lies in a table after the routines ([`crate::map::ENTRY`] bytes each), which the routines
 //! read rip-relative and the engine writes at a full refresh. Every jump is to a dynasm label, which the assembler
@@ -206,7 +206,7 @@ impl Writer<'_> {
     }
 
     /// The leaf of range `k`: its limit test, its access, and a `ret`, served or not. A read's limit is its range's end;
-    /// a write's 0, no byte, until the engine patches it with the limit of the core's code.
+    /// a write's 0, no byte, until the engine patches it with the limit of the bus's code.
     fn range(&mut self, asm: &mut Assembler, k: usize) {
         let (own, host) = (asm.new_dynamic_label(), self.hosts[k]);
         let base = self.sources[k].base.wrapping_neg().cast_signed();

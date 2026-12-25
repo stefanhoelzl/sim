@@ -89,7 +89,7 @@ fn halted(build: impl Fn() -> Machine) -> (Machine, u32) {
     }
     assert_eq!((cut.state(), cut.cycles), (whole.state(), whole.cycles));
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     (whole, pc)
@@ -430,7 +430,7 @@ fn after_ones(bits: u8) -> [u32; 3] {
         let mut arch = Armv8m::new(config, cost)
             .expect("the test's costs fit a charge")
             .with_unpredictable(m33);
-        arch.reset(m.core.bus(), FLASH, true);
+        arch.reset(m.bus.bus(), FLASH, true);
         *m.core.arch_mut() = arch;
         let s = m.state_mut();
         (s.r[1], s.r[2], s.r[3], s.r[4]) = (SHPR1, u32::MAX, u32::MAX, u32::MAX);

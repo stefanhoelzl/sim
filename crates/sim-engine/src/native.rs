@@ -64,12 +64,12 @@ use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES,
 use sim::time::{AccessInstant, CoreClock, CycleAt, CycleCount};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
-use crate::Core;
 use crate::arena;
 use crate::code::{self, Code};
 use crate::map::{MEMORIES, Map};
 use crate::routine::{self, Routines};
 use crate::stubs;
+use crate::{Running, Tracked};
 use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
 
 /// The entries of the indirect table, a power of two.
@@ -129,8 +129,9 @@ pub(crate) struct Context {
     rsp: u64,
     /// The state of the core being run.
     pub(crate) state: *mut u8,
-    /// The core being run, a `Core<I, Bus<C>>` of the architecture and the chip type of the helpers the code calls: its
-    /// address, without its type (invariant `space-is-the-core`, specs/architecture/memory.md).
+    /// The bus the core runs on, that of a `Tracked<Bus<C>>` of the chip type of the helpers the code calls: its
+    /// address, with the provenance of the whole and without its type (invariant `space-is-the-bus`,
+    /// specs/architecture/memory.md).
     pub(crate) space: *mut (),
     /// The core's cycle at which the budget is 0, counted from edge 0 of the core's clock: the run's first cycle, the
     /// cycles the run spent before the entry, and the budget the entry starts with.
@@ -539,7 +540,8 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // written before it runs after the serializing `CPUID` of the first entry since, on this core; a thread moved to
     // another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host with FRED, the
     // accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next run's first entry.
-    // The context's pointers are the core's state and chip, which the run borrows mutably. The code calls the
+    // The context's pointers are the core's state and the bus with its tracking, two borrows the run holds mutably, which
+    // don't overlap and which it doesn't use before the return. The code calls the
     // architecture's functions of the state itself (`BlockOut::call_state`) and passes each the state's pointer as its
     // `&mut I::State`: `pointers` made it from the `&mut I::State` of the architecture's value, the function takes the
     // same state and reads and writes only it (`Translate`'s `# Safety`), no reference to the state or to that value is
@@ -670,70 +672,70 @@ fn ended(
     }
 }
 
-/// The context's `state` and `space` of `core`, from the one raw pointer made here from its reference with no reborrow:
-/// the state's, which the architecture's value holds, through [`Translate::state_mut`] first, then the bus's
-/// ([`bus_of`]). While the code runs, nothing makes a reference to the core or to the architecture's value.
-pub(crate) fn pointers<I: Translate>(core: &mut Core<I, dyn BusCode>) -> (*mut u8, *mut ()) {
-    let core = &raw mut *core;
-    // SAFETY: `core` comes from the reference this call holds mutably, so it points to a live core that nothing else
-    // refers to; the reference to the architecture's value lives only for this statement. The engine calls
-    // `Translate::state_mut` here for the run's state pointer, as its `# Safety` allows, and it returns the same state
-    // at every call with no side effect, so the pointer to it stays valid while the run holds the core and makes no
-    // other reference to the architecture's value.
-    let state = unsafe { (*core).arch.state_mut() };
-    ((&raw mut *state).cast(), bus_of(core))
+/// The context's `state` and `space` of the core `core` being run, from two borrows of values that don't overlap: the
+/// state's address from the architecture's value, which holds it, through [`Translate::state_mut`], and the bus's from
+/// the tracked bus ([`bus_of`]). They hold until the engine next uses `core`: while the code runs, nothing makes a
+/// reference to the architecture's value or to the tracked bus but through them.
+pub(crate) fn pointers<I: Translate>(core: &mut Running<'_, I>) -> (*mut u8, *mut ()) {
+    // SAFETY: the engine calls `Translate::state_mut` here for the run's state pointer, as its `# Safety` allows, and it
+    // returns the same state at every call with no side effect, so the pointer to it stays valid while the run holds
+    // the architecture's value and makes no other reference to it.
+    let state = unsafe { core.arch.state_mut() };
+    ((&raw mut *state).cast(), bus_of(core.tracked))
 }
 
-/// The context's `space` of `core`: the address of its bus, with the provenance of the whole core, so that a helper
-/// reaches the bus at no offset and the core's code tracking from it. The bus at the space keeps the common load's path
-/// one instruction shorter than the core at it (specs/planned/memory-access/bus.md at 53b89502d, "Changes by the
+/// The context's `space` of `tracked`: the address of its bus, with the provenance of the whole tracked bus, so that a
+/// helper reaches the bus at no offset and the code tracking from it. The bus at the space keeps the common load's path
+/// one instruction shorter than the tracked bus at it (specs/planned/memory-access/bus.md at 53b89502d, "Changes by the
 /// author").
 ///
-/// It takes the core as a raw pointer, which [`pointers`] makes from its reference with no reborrow, so that the
-/// context's `state`, derived from the same pointer before it, stays valid.
-const fn bus_of<I: Translate>(core: *mut Core<I, dyn BusCode>) -> *mut () {
-    // SAFETY: `pointers` makes `core` from the reference to the core it runs, so it points to a live core; the projection
+/// The raw pointer to the whole comes first, and the field's from it with no reference between: a pointer made from a
+/// reference to the bus alone couldn't step back to the code tracking.
+const fn bus_of(tracked: &mut Tracked<dyn BusCode>) -> *mut () {
+    let tracked = &raw mut *tracked;
+    // SAFETY: `tracked` comes from the reference this call holds, so it points to a live tracked bus; the projection
     // computes the field's address from the bus's vtable, which the pointer carries, and reads and writes no memory of
-    // the core.
-    unsafe { (&raw mut (*core).bus).cast() }
+    // the tracked bus.
+    unsafe { (&raw mut (*tracked).bus).cast() }
 }
 
-/// What a helper reaches of the core being run: its code tracking and its bus, the fields of the core beside its state,
-/// which the context reaches.
+/// What a helper reaches of the bus the core runs on: the code tracking and the bus, the two fields of [`Tracked`]. The
+/// core's state is apart from both; the context's `state` reaches it.
 struct Space<'a, C: Chip> {
     code: &'a mut Code,
     bus: &'a mut Bus<C>,
 }
 
-/// The context the generated code was entered with, and the code tracking and the bus of the core of the architecture
-/// `I` and the chip type `C` it runs.
+/// The context the generated code was entered with, and the code tracking and the bus of the chip type `C` that the
+/// core runs on.
 ///
 /// # Safety
 /// `context` points to the context the generated code was entered with, which nothing else refers to during the call;
-/// and its `space` to the core being run, a `Core<I, Bus<C>>`, which the run borrows mutably, and of which nothing
-/// refers to the code tracking or the bus during the call.
+/// and its `space` to the bus of the run's `Tracked<Bus<C>>`, with the provenance of the whole, which the run borrows
+/// mutably, and of which nothing else refers to the code tracking or the bus during the call. A caller that goes on in
+/// another function that takes `entry` uses the references no more, and has none of them as a parameter, by itself or in
+/// a [`Space`] by value: a parameter holds to the caller's end, used or not. A `&Space` is no such parameter: what holds
+/// is the caller's two pointers, not what they point to.
 #[inline]
-unsafe fn entered<'a, I: Translate, C: Chip>(
-    context: *mut Context,
-) -> (&'a mut Context, Space<'a, C>) {
+unsafe fn entered<'a, C: Chip>(context: *mut Context) -> (&'a mut Context, Space<'a, C>) {
     // SAFETY: the caller's contract: the context is the entered one, unreferenced during the call.
     let context = unsafe { &mut *context };
-    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `execute` writes the address of the
-    // core's bus, with the provenance of the whole core, at each entry; the code holds only the helpers of the table
-    // its engine was made with; only `Translator<I, C>` makes and runs an engine, with the table of `I` and `C` and a
-    // core that is a `Core<I, Bus<C>>`, and no coercion turns it into another chip's translator. The bus lies at its
-    // offset in it.
-    let core = (context.space)
-        .wrapping_byte_sub(offset_of!(Core<I, Bus<C>>, bus))
-        .cast::<Core<I, Bus<C>>>();
-    // SAFETY: the caller's contract and the invariant above: `core` is the run's core, borrowed mutably by the run; the
-    // projections reach its fields `code` and `bus` alone, never its state, which the context's `state` points to, the
-    // generated code writes, and only [`own`] refers to during an access, and nothing else refers to them during the
-    // call.
+    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `execute` writes the address of the bus,
+    // with the provenance of the whole tracked bus, at each entry; the code holds only the helpers of the table its
+    // engine was made with; only `Translator<I, C>` makes and runs an engine, with the table of `I` and `C` and the
+    // `Tracked<Bus<C>>` of a `TrackedBus<C>`, and no coercion turns it into another chip's translator. The bus lies at
+    // its offset in it.
+    let tracked = (context.space)
+        .wrapping_byte_sub(offset_of!(Tracked<Bus<C>>, bus))
+        .cast::<Tracked<Bus<C>>>();
+    // SAFETY: the caller's contract and the invariant above: `tracked` is the run's tracked bus, borrowed mutably by the
+    // run, which doesn't use that borrow while the code runs; the projections reach its two fields, which don't overlap,
+    // and nothing else refers to them during the call. The state, which the context's `state` points to, the generated
+    // code writes, and only [`own`] refers to during an access, lies in the core, another borrow of the run.
     let space = unsafe {
         Space {
-            code: &mut (*core).code,
-            bus: &mut (*core).bus,
+            code: &mut (*tracked).code,
+            bus: &mut (*tracked).bus,
         }
     };
     (context, space)
@@ -754,12 +756,12 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
     // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_at, whose answers ignore it")]
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
     // paths (specs/architecture/route.md, "The frameless helper").
     context.before = budget.cast_unsigned().wrapping_add(word);
     let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used past
+    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used past
     // the jump, which takes them anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
     unsafe { to(entry, address, word, other, budget) }
@@ -783,7 +785,7 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let before = budget.cast_unsigned().wrapping_add(word);
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): up to here the load made no transfer
@@ -798,33 +800,32 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
         instant(shared, 0, before)
     });
     // SAFETY: the caller's contract, which is `read_answered`'s.
-    unsafe {
-        read_answered::<I, C, FORM>(
-            (entry, address, word, other, budget),
-            (context, space),
-            transfer,
-            quick,
-        )
-    }
+    unsafe { read_answered::<I, C, FORM>((entry, address, word, other, budget), transfer, quick) }
 }
 
 /// The end of [`read_at`]: the quick read's answer `quick` of `transfer` at `address`, the access's arguments `entry`
 /// to `budget`. Generic over the form alone, not the route, so that one instance holds every answer's arm.
 ///
+/// It takes no reference to the context, the tracking, or the bus: a reference parameter holds for the whole call, in
+/// which [`refused`] and [`read_general`] make their own from `entry` and write through them.
+///
 /// # Safety
-/// As [`entered`]'s; `context` and `space` are `entry`'s.
+/// As [`entered`]'s.
 #[inline]
 unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
     (entry, address, word, other, budget): (*mut Context, u32, u64, u32, i64),
-    (context, space): (&mut Context, Space<'_, C>),
     transfer: Transfer,
     quick: Result<Result<(u32, Option<Change>), BusFault>, General>,
 ) -> u64 {
     match quick {
         Ok(Ok((value, None))) => u64::from(value),
-        Ok(Ok((value, Some(change)))) => read_changed(context, space, (change, transfer), value),
-        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
-        // past the jump, which takes them anew from `entry`.
+        Ok(Ok((value, Some(change)))) => {
+            // SAFETY: the caller's contract, which is `entered`'s.
+            let (context, space) = unsafe { entered::<C>(entry) };
+            read_changed(context, space, (change, transfer), value)
+        }
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): this function holds no reference to
+        // what `entry` reaches, and the call makes its own.
         // SAFETY: the caller's contract, which is `refused`'s.
         Ok(Err(BusFault { .. })) => unsafe {
             // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word, budget, and operand: its cycle is the context's `before`")]
@@ -1011,10 +1012,10 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
 ) -> u64 {
     let form = Form::<FORM>::FORM;
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let (word, budget) = (context.before, 0);
     let Alignment::Aligned(transfer) = I::align(address, form.width(), form.align()) else {
-        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
         // past the jump.
         // SAFETY: the caller's contract, which is `read_unaligned`'s.
         return unsafe { read_unaligned::<I, C, FORM>(entry, address, word, other, budget) };
@@ -1026,7 +1027,7 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     {
         Ok((value, None)) => u64::from(value),
         Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
-        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't used
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
         // past the call, which takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
@@ -1114,7 +1115,7 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let form = Form::<FORM>::FORM;
     match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
@@ -1141,9 +1142,9 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (_, space) = unsafe { entered::<I, C>(entry) };
+    let (_, space) = unsafe { entered::<C>(entry) };
     let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
-    // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `space` isn't used past the jump, which
+    // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `space` isn't used past the jump, which
     // takes it anew from `entry`.
     // SAFETY: the caller's contract, which is each route's function's.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
@@ -1176,7 +1177,7 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
         return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
     };
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let shared = &*context;
     let at = move || instant(shared, budget, word);
     let answer = R::write(&mut *space.bus, transfer, value, at);
@@ -1247,7 +1248,7 @@ unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
         return unsafe { write_cold::<I, C, FORM>(entry, address, word, value, budget) };
     };
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let shared = &*context;
     let at = move || instant(shared, budget, word);
     let answer = space.bus.write(transfer, value, at);
@@ -1280,20 +1281,20 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     match answer {
         Ok(Some(change)) if space.code.touched(change, transfer.addr(), space.bus) => {
-            // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): `context` and `space` aren't
+            // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't
             // used past the jump, which takes them anew from `entry`.
             // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
             if Bus::<C>::ENDS_RUNS && change.ends_run() {
                 // SAFETY: the caller's contract, which is `wiped_ended`'s.
-                return unsafe { wiped_ended::<I, C>(entry, address, word, value, budget) };
+                return unsafe { wiped_ended::<C>(entry, address, word, value, budget) };
             }
             // SAFETY: the caller's contract, which is `wiped`'s.
-            unsafe { wiped::<I, C>(entry, address, word, value, budget) }
+            unsafe { wiped::<C>(entry, address, word, value, budget) }
         }
         // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
         Ok(Some(change)) if Bus::<C>::ENDS_RUNS && change.ends_run() => SLOW_ENDED,
         Ok(_) => 0,
-        // invariant-not-enforced: space-is-the-core (specs/architecture/memory.md): as above.
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): as above.
         // SAFETY: the caller's contract, which is `refused`'s.
         Err(BusFault { .. }) => unsafe {
             refused::<I, C, FORM>(entry, address, word, value, budget)
@@ -1322,7 +1323,7 @@ unsafe extern "C" fn refused<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     // #[gamma::skip(cond.always_true, reason = "a shortcut: the architecture refuses an address outside its own")]
     if I::OWN.contains(&address) {
         let form = Form::<FORM>::FORM;
@@ -1394,15 +1395,9 @@ unsafe fn own<I: Translate>(
 /// As [`entered`]'s.
 #[cold]
 #[inline(never)]
-unsafe extern "C" fn wiped<I: Translate, C: Chip>(
-    entry: *mut Context,
-    _: u32,
-    _: u64,
-    _: u32,
-    _: i64,
-) -> u64 {
+unsafe extern "C" fn wiped<C: Chip>(entry: *mut Context, _: u32, _: u64, _: u32, _: i64) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     space.code.changed();
     patch_exit(context);
     // Opaque, so that the compiler doesn't fold the constant into `write`, which keeps the call a tail call there.
@@ -1417,7 +1412,7 @@ unsafe extern "C" fn wiped<I: Translate, C: Chip>(
 /// As [`entered`]'s.
 #[cold]
 #[inline(never)]
-unsafe extern "C" fn wiped_ended<I: Translate, C: Chip>(
+unsafe extern "C" fn wiped_ended<C: Chip>(
     entry: *mut Context,
     _: u32,
     _: u64,
@@ -1425,7 +1420,7 @@ unsafe extern "C" fn wiped_ended<I: Translate, C: Chip>(
     _: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (_, space) = unsafe { entered::<I, C>(entry) };
+    let (_, space) = unsafe { entered::<C>(entry) };
     space.code.changed();
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
     core::hint::black_box(SLOW_ENDED)
@@ -1446,7 +1441,7 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
     budget: i64,
 ) -> u64 {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let form = Form::<FORM>::FORM;
     match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
@@ -1504,7 +1499,7 @@ fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64
 }
 
 /// What the engine's code reaches of a chip type: the helpers, whether a load may change translated code, the map, the
-/// routines of its small ranges, and the refresh of the map's words for the core being run.
+/// routines of its small ranges, and the refresh of the map's words for the bus the core runs on.
 #[derive(Debug)]
 pub(crate) struct Chipset {
     pub(crate) access: AccessTable,
@@ -1516,16 +1511,16 @@ pub(crate) struct Chipset {
 }
 
 impl Chipset {
-    /// Writes the map's words for the core the context of `stack` runs, its `space` written: each memory's host
+    /// Writes the map's words for the bus of the context of `stack`, its `space` written: each memory's host
     /// address, and the table's entries that changed into `memory`, at `table`.
     pub(crate) fn refresh(
         &mut self,
         stack: &mut CodeStack,
         (memory, table): (&mut CodeMemory, usize),
     ) {
-        // SAFETY: the engine calls it in `execute` after writing the context's `space`, the core it runs, a
-        // `Core<I, Bus<C>>` of this chipset's `I` and `C` (invariant `space-is-the-core`), which it borrows mutably, and
-        // before it enters the code; nothing else refers to the context or the core's bus.
+        // SAFETY: the engine calls it in `execute` after writing the context's `space`, the bus of a `Tracked<Bus<C>>`
+        // of this chipset's `C` (invariant `space-is-the-bus`), which the run borrows mutably, and before it enters the
+        // code; nothing else refers to the context, the bus, or its tracking.
         unsafe { (self.refresh)(stack.base(), &mut self.map) };
         self.map
             .write_table(|at, bytes| memory.write(table + at, bytes.into_iter()));
@@ -1559,17 +1554,17 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
             map,
             routines,
-            refresh: refresh::<I, C>,
+            refresh: refresh::<C>,
         })
 }
 
-/// [`Map::refresh`] for the core the context `entry` runs, a `Core<I, Bus<C>>`: its region's address.
+/// [`Map::refresh`] for the bus of the context `entry`, a `Bus<C>`: its region's address.
 ///
 /// # Safety
 /// As [`entered`]'s.
-unsafe fn refresh<I: Translate, C: Chip>(entry: *mut Context, map: &mut Map) {
+unsafe fn refresh<C: Chip>(entry: *mut Context, map: &mut Map) {
     // SAFETY: the caller's contract, which is `entered`'s.
-    let (context, space) = unsafe { entered::<I, C>(entry) };
+    let (context, space) = unsafe { entered::<C>(entry) };
     let region = space.bus.region_mut().as_mut_ptr().expose_provenance() as u64;
     map.refresh(context, region);
 }
@@ -1600,7 +1595,7 @@ mod tests {
     use sim_model_bench::memory::Flash;
 
     use super::*;
-    use crate::Translator;
+    use crate::{Core, TrackedBus, Translator};
 
     /// The bytes of a memory of the tests.
     const SIZE: usize = 1 << 16;
@@ -1798,14 +1793,15 @@ mod tests {
         let mut registers = [0; 32];
         registers[..5].copy_from_slice(&[0x0080_0001, 0x0080_0000, 1, 0x3F80_0000, 0x33C0_0000]);
         state.fp.set_s(registers);
-        let mut core = Core::new(arch, bus);
+        let mut core = Core::new(arch);
+        let mut bus = TrackedBus::new(bus);
         let budget = Budget {
             clock: CoreClock::PICOSECONDS,
             first: CycleAt::ZERO,
             cycles: CycleCount::new(3),
         };
         let mut translator = Translator::new().expect("the translator builds");
-        translator.run(&mut core, budget);
+        translator.run(&mut core, &mut bus, budget);
         let left = core.arch.state().fp.s();
         [left[8], left[9], left[10]]
     }

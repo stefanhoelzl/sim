@@ -91,7 +91,7 @@ fn ended(
     assert_eq!((cut_end, cut.cycles), (end, whole.cycles), "cut");
     assert_eq!(cut.state(), whole.state(), "cut");
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     (whole, end)

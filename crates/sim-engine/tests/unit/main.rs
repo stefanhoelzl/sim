@@ -42,6 +42,7 @@ mod served;
 mod signals;
 mod stops;
 mod synthetic;
+mod turns;
 mod wide;
 mod windows;
 
@@ -62,8 +63,8 @@ use sim_engine::__private::{
     Stats, blocks, cache_range, code_range, code_stack, flush, fp_form, require_features, stats,
     with_arena,
 };
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 use sim_test_support::allocations;
@@ -291,14 +292,14 @@ fn clock() -> Clock {
 }
 
 /// A core at the start of `code`, in Thumb state, with the registers `regs` set.
-fn core(code: &[u16], regs: &[(Field, u32)]) -> Core<Armv8m, Bus<Memories>> {
+fn core(code: &[u16], regs: &[(Field, u32)]) -> (Core<Armv8m>, TrackedBus<Memories>) {
     core_on(memory(code, RAM_SIZE, &[]), regs)
 }
 
 /// A core on `bus` at the start of its code, in Thumb state, the stack pointer in the middle of its RAM, with the
 /// registers `regs` set; halting debug enabled, so that a `BKPT` halts at itself [DDI0553 rB.z §B13.4.4 p.334]; where the
 /// chip has a flash at [`CODE`], the vector table of [`install_vectors`] in it, VTOR there.
-fn core_on<C: Chip>(mut bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<C>> {
+fn core_on<C: Chip>(mut bus: Bus<C>, regs: &[(Field, u32)]) -> (Core<Armv8m>, TrackedBus<C>) {
     let ram = u32::try_from(bus.view(RAM).expect("the RAM has a view").len())
         .expect("the RAM's length fits a u32");
     let table = bus
@@ -316,7 +317,7 @@ fn core_on<C: Chip>(mut bus: Bus<C>, regs: &[(Field, u32)]) -> Core<Armv8m, Bus<
         *slot(state) = value;
     }
     state.pc = CODE;
-    Core::new(arch, bus)
+    (Core::new(arch), TrackedBus::new(bus))
 }
 
 /// The vector table of a flash at [`CODE`] of `len` bytes: 0x100 bytes below its end, which leaves its last 0x80 bytes
@@ -366,19 +367,31 @@ const TAKEN: u64 = 50 + 40;
 /// clock and no budget, and a run counts its cycles from its own start. It is the core, by `Deref`.
 #[derive(Debug)]
 struct Timed<C: Chip> {
-    core: Core<Armv8m, Bus<C>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<C>,
     now: u64,
     clock: Clock,
 }
 
 impl<C: Chip> Timed<C> {
     /// `core` at cycle 0 at the tests' clock.
-    fn new(core: Core<Armv8m, Bus<C>>) -> Self {
+    fn new((core, bus): (Core<Armv8m>, TrackedBus<C>)) -> Self {
         Self {
             core,
+            bus,
             now: 0,
             clock: clock(),
         }
+    }
+
+    /// The bus.
+    const fn bus(&self) -> &Bus<C> {
+        self.bus.bus()
+    }
+
+    /// The bus, to change it outside a run.
+    fn bus_mut(&mut self) -> &mut Bus<C> {
+        self.bus.bus_mut()
     }
 
     /// The cycles the core ran.
@@ -408,7 +421,7 @@ impl<C: Chip> Timed<C> {
     /// [DDI0553 rB.z §E2.1.335 p.2061 lines 32-41], read from the RAM's bytes.
     fn frame(&self) -> [u32; 8] {
         let sp = self.state().sp;
-        let ram = self.core.bus().view(RAM).expect("the RAM has a view");
+        let ram = self.bus.bus().view(RAM).expect("the RAM has a view");
         core::array::from_fn(|k| {
             let at = (sp - RAM) as usize + 4 * k;
             u32::from_le_bytes(ram[at..at + 4].try_into().expect("four bytes"))
@@ -466,7 +479,7 @@ impl<C: Chip> Timed<C> {
     /// The core's write of `value` in `transfer` from Rust, at the instant of the cycles it ran.
     fn write(&mut self, transfer: Transfer, value: u32) -> Result<(), BusFault> {
         let at = self.instant();
-        sim_engine::__private::write(&mut self.core, transfer, value, at)
+        sim_engine::__private::write(&mut self.bus, transfer, value, at)
     }
 
     /// The budget of a run to the cycle `deadline`: the clock renumbered at the cycles the core ran, none past it.
@@ -485,11 +498,12 @@ impl<C: Chip> Timed<C> {
     }
 }
 
-/// A clone with its cycles: a clone of the core, with a fresh key.
+/// A clone with its cycles: a clone of the core and one of the bus, whose code has a fresh key.
 impl<C: Chip> Clone for Timed<C> {
     fn clone(&self) -> Self {
         Self {
             core: self.core.clone(),
+            bus: self.bus.clone(),
             now: self.now,
             clock: self.clock,
         }
@@ -497,7 +511,7 @@ impl<C: Chip> Clone for Timed<C> {
 }
 
 impl<C: Chip> Deref for Timed<C> {
-    type Target = Core<Armv8m, Bus<C>>;
+    type Target = Core<Armv8m>;
 
     fn deref(&self) -> &Self::Target {
         &self.core
@@ -510,6 +524,11 @@ impl<C: Chip> DerefMut for Timed<C> {
     }
 }
 
+/// Whether the byte at `addr` lies in a translated range of the bus of `core`: the read-only seam `__private::marked`.
+fn marked<C: Chip>(core: &Timed<C>, addr: u32) -> bool {
+    sim_engine::__private::marked(&core.bus, addr)
+}
+
 /// [`core`] with its cycles.
 fn timed(code: &[u16], regs: &[(Field, u32)]) -> Timed<Memories> {
     Timed::new(core(code, regs))
@@ -519,7 +538,7 @@ fn timed(code: &[u16], regs: &[(Field, u32)]) -> Timed<Memories> {
 fn timed_of<C: Chip>(mut arch: Armv8m, mut state: Armv8mState, bus: Bus<C>) -> Timed<C> {
     state.halting_debug = 1;
     *arch.state_mut() = state;
-    Timed::new(Core::new(arch, bus))
+    Timed::new((Core::new(arch), TrackedBus::new(bus)))
 }
 
 /// [`core_on`] with its cycles.
@@ -572,7 +591,7 @@ const fn at_bkpt(end: End) -> bool {
 /// Runs `core` on `translator` until the cycle `deadline`.
 fn run<C: Chip>(translator: &mut Translator<Armv8m, C>, core: &mut Timed<C>, deadline: u64) -> End {
     let budget = core.budget(deadline);
-    let progress = translator.run(&mut core.core, budget);
+    let progress = translator.run(&mut core.core, &mut core.bus, budget);
     core.ran(progress)
 }
 
@@ -1130,7 +1149,8 @@ fn the_steady_state_allocates_nothing() {
     assert_eq!(run(&mut translator, &mut core, 10_000), CoreState::Running);
     let budget = core.budget(1_000_000);
     let mut end = None;
-    let counted = allocations(|| end = Some(translator.run(&mut core, budget).core));
+    let counted =
+        allocations(|| end = Some(translator.run(&mut core.core, &mut core.bus, budget).core));
     assert_eq!(end, Some(CoreState::Running));
     assert!(core.state().r[0] > 2_000, "{}", core.state().r[0]);
     assert_eq!(counted, 0);

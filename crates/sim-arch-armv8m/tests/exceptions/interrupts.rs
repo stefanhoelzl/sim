@@ -72,7 +72,7 @@ impl Nvic<'_> {
             .with_unpredictable(m33)
             .with_interrupts(self.count)
             .expect("at most 496 interrupts");
-        arch.reset(m.core.bus(), FLASH, true);
+        arch.reset(m.bus.bus(), FLASH, true);
         *m.core.arch_mut() = arch;
         for n in 2..IRQ0 + u32::from(self.count) {
             m.set_word(TABLE + 4 * n, handler(n) | 1);
@@ -214,7 +214,7 @@ fn ended(build: &dyn Fn() -> Machine, seams: &[Seam<'_>]) -> (Machine, CoreState
     assert_eq!((cut_end, cut.cycles), (end, whole.cycles), "cut");
     assert_eq!(cut.state(), whole.state(), "cut");
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     assert_counted(whole.state());
@@ -377,7 +377,7 @@ fn a_reset_clears_the_interrupts_and_keeps_their_count() {
     let s = m.state_mut();
     pend(s, 50, 0x40);
     activate(s, 60);
-    let bus = m.core.bus().clone();
+    let bus = m.bus.bus().clone();
     m.core.arch_mut().reset(&bus, FLASH, true);
     let s = m.state();
     assert_eq!((s.pending, s.active), (0, 0));
