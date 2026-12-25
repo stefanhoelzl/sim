@@ -1,0 +1,52 @@
+--- a/crates/sim-model-bench/src/peripherals/flag.rs
++++ b/crates/sim-model-bench/src/peripherals/flag.rs
+@@ -78,7 +78,7 @@
+             CTRL => self.ctrl = value & CTRL_BITS,
+             START => {
+                 self.flags = Flags::Pending {
+-                    at: t.after(self.delay),
++                    at: AccessCount(t.0 + u64::from(self.delay) * 6_250),
+                 };
+                 self.settle(t);
+             }
+--- a/crates/sim-model-bench/src/peripherals.rs
++++ b/crates/sim-model-bench/src/peripherals.rs
+@@ -143,7 +143,7 @@
+         }
+     }
+ 
+-    /// The count of this access, the count then one higher.
++    #[allow(dead_code)]
+     fn tick(&mut self) -> AccessCount {
+         let t = self.count;
+         self.count = t.after(1);
+@@ -192,10 +192,11 @@
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+         let register = BenchPeripherals::register(access)?;
+         let p = &mut *self.peripherals;
+-        let t = p.tick();
++        let t = || AccessCount(crate::sig::BenchCycle::of(access.instant()).get());
++        let ps = AccessCount(access.instant().as_ps());
+         Ok(match self.block {
+-            Block::Flag => p.flag.read(register, t),
+-            Block::Counter => p.counter.read(register, t),
++            Block::Flag => p.flag.read(register, ps),
++            Block::Counter => p.counter.read(register, t()),
+             Block::Fifo => p.fifo.read(register),
+             Block::Port => p.port.read(register),
+             Block::Port2 => p.port2.read(register),
+@@ -217,10 +218,11 @@
+     ) -> Result<(), BusFault> {
+         let register = BenchPeripherals::register(access)?;
+         let p = &mut *self.peripherals;
+-        let t = p.tick();
++        let t = || AccessCount(crate::sig::BenchCycle::of(access.instant()).get());
++        let ps = AccessCount(access.instant().as_ps());
+         match self.block {
+-            Block::Flag => p.flag.write(register, value, t),
+-            Block::Counter => p.counter.write(register, value, t),
++            Block::Flag => p.flag.write(register, value, ps),
++            Block::Counter => p.counter.write(register, value, t()),
+             Block::Fifo => p.fifo.write(register, value),
+             Block::Port => p.port.write(register, value),
+             Block::Port2 => p.port2.write(register, value),

@@ -1,0 +1,237 @@
+--- a/bench/firmware/membench/bench_regs.h
++++ b/bench/firmware/membench/bench_regs.h
+@@ -64,10 +64,10 @@
+     volatile uint32_t CFG[6];
+ };
+ 
+-#define BFLAG ((struct bench_flag_regs *)(BENCH_PERIPHERALS + 0x1000u))
+-#define BCOUNTER ((struct bench_counter_regs *)(BENCH_PERIPHERALS + 0x2000u))
+-#define BFIFO ((struct bench_fifo_regs *)(BENCH_PERIPHERALS + 0x3000u))
+-#define BPORT0 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0x4000u))
+-#define BPORT1 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0xD000u))
++#define BFLAG ((struct bench_flag_regs *)(BENCH_PERIPHERALS + 0x0000u))
++#define BCOUNTER ((struct bench_counter_regs *)(BENCH_PERIPHERALS + 0x1000u))
++#define BFIFO ((struct bench_fifo_regs *)(BENCH_PERIPHERALS + 0x2000u))
++#define BPORT0 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0x3000u))
++#define BPORT1 ((struct bench_port_regs *)(BENCH_PERIPHERALS + 0x4000u))
+ 
+ #endif
+--- a/bench/firmware/sigbench/sig_regs.h
++++ b/bench/firmware/sigbench/sig_regs.h
+@@ -16,7 +16,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+-#define SIG_PERIPHERALS 0x40410000u
++#define SIG_PERIPHERALS 0x40405000u
+ 
+ /* The bench clock's rate, in cycles per second: the unit of every instant. */
+ #define SIG_BENCH_HZ 160000000u
+@@ -109,8 +109,8 @@
+ #define TIM1 SIG_TIM(1u)
+ #define TIM2 SIG_TIM(2u)
+ #define TIM3 SIG_TIM(3u)
+-#define ADC ((struct sig_adc_regs *)(SIG_PERIPHERALS + 0x6000u))
+-#define CLK ((struct sig_clk_regs *)(SIG_PERIPHERALS + 0x8000u))
++#define ADC ((struct sig_adc_regs *)(SIG_PERIPHERALS + 0x4000u))
++#define CLK ((struct sig_clk_regs *)(SIG_PERIPHERALS + 0x5000u))
+ 
+ _Static_assert(offsetof(struct sig_tim_regs, BURST) == 0x24, "TIM BURST at +0x24");
+ _Static_assert(offsetof(struct sig_tim_regs, TABLE) == 0x40, "TIM TABLE at +0x40");
+--- a/crates/sim-model-bench/src/peripherals.rs
++++ b/crates/sim-model-bench/src/peripherals.rs
+@@ -54,11 +54,11 @@
+ pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
+ 
+ /// The blocks' offsets from the base, each 4 KB.
+-pub(crate) const FLAG: u32 = 0x1000;
+-pub(crate) const COUNTER: u32 = 0x2000;
+-pub(crate) const FIFO: u32 = 0x3000;
+-pub(crate) const PORT: u32 = 0x4000;
+-pub(crate) const PORT2: u32 = 0xD000;
++pub(crate) const FLAG: u32 = 0x0000;
++pub(crate) const COUNTER: u32 = 0x1000;
++pub(crate) const FIFO: u32 = 0x2000;
++pub(crate) const PORT: u32 = 0x3000;
++pub(crate) const PORT2: u32 = 0x4000;
+ /// The bytes of a block.
+ pub(crate) const BLOCK: u32 = 0x1000;
+ 
+--- a/crates/sim-model-bench/src/sig/tests.rs
++++ b/crates/sim-model-bench/src/sig/tests.rs
+@@ -24,8 +24,8 @@
+ const TIM1: u32 = 0x1000;
+ const TIM2: u32 = 0x2000;
+ const TIM3: u32 = 0x3000;
+-const ADC: u32 = 0x6000;
+-const CLK: u32 = 0x8000;
++const ADC: u32 = 0x4000;
++const CLK: u32 = 0x5000;
+ // A timer's registers.
+ const CTRL: u32 = 0x00;
+ const PSC: u32 = 0x04;
+@@ -907,7 +907,7 @@
+ fn the_removed_blocks() {
+     let mut bus = bus::<BenchMachine>();
+     for offset in [
+-        0x4000, 0x4008, 0x5010, 0x5000, 0x7008, 0x7000, 0x7FFC, 0x9000,
++        0xA000, 0xA008, 0xB010, 0xB000, 0xD008, 0xD000, 0x1A000, 0x1AFFC,
+     ] {
+         assert_eq!(
+             read(&mut bus, 0, offset),
+--- a/crates/sim-model-bench/src/sig.rs
++++ b/crates/sim-model-bench/src/sig.rs
+@@ -79,13 +79,13 @@
+ pub(crate) use timer::Timer;
+ 
+ /// The window's fixed base, which `bench/firmware/sigbench/sig_regs.h` names too.
+-pub(crate) const SIG_PERIPHERALS: u32 = 0x4041_0000;
++pub(crate) const SIG_PERIPHERALS: u32 = 0x4040_5000;
+ /// The timers' offsets from the base, `TIM0` to `TIM3`.
+ pub(crate) const TIM: [u32; 4] = [0x0000, 0x1000, 0x2000, 0x3000];
+ /// The converter's offset.
+-pub(crate) const ADC: u32 = 0x6000;
++pub(crate) const ADC: u32 = 0x4000;
+ /// The clock block's offset.
+-pub(crate) const CLK: u32 = 0x8000;
++pub(crate) const CLK: u32 = 0x5000;
+ /// The bytes of a block.
+ const BLOCK: u32 = 0x1000;
+ 
+--- a/tools/bench/peripherals/bench_peripherals.c
++++ b/tools/bench/peripherals/bench_peripherals.c
+@@ -4,7 +4,7 @@
+ 
+ #include <stdlib.h>
+ 
+-enum { FLAG = 0x1, COUNTER = 0x2, FIFO = 0x3, PORT = 0x4, PORT2 = 0xD }; /* the blocks, offset / 0x1000 */
++enum { FLAG = 0x0, COUNTER = 0x1, FIFO = 0x2, PORT = 0x3, PORT2 = 0x4 }; /* the blocks, offset / 0x1000 */
+ 
+ #define FLAG_BITS 0xFF01u    /* F and the eight AUX flags */
+ #define DELAY_BITS 0x01FFFFFFu
+@@ -172,16 +172,13 @@
+ 
+ /* ---------------------------------------------------------------------------------------------- the window */
+ 
+-/* The block of OFFSET, or 0 for one outside the five blocks or not a word's. */
+-static uint32_t block_of(uint32_t offset) {
+-    if (offset >= BP_SIZE || (offset & 3u)) return 0;
+-    uint32_t block = offset >> 12;
+-    return block == FLAG || block == COUNTER || block == FIFO || block == PORT || block == PORT2 ? block : 0;
+-}
++/* The block of OFFSET, or -1 for one outside the five blocks or not a word's. */
++static int block_of(uint32_t offset) { return offset >= BP_SIZE || (offset & 3u) ? -1 : (int)(offset >> 12); }
+ 
+ int bp_read(struct bp *bp, uint32_t offset, uint32_t *value) {
+-    uint32_t block = block_of(offset), reg = offset & 0xFFFu;
+-    if (!block) return BP_UNMAPPED;
++    int block = block_of(offset);
++    uint32_t reg = offset & 0xFFFu;
++    if (block < 0) return BP_UNMAPPED;
+     uint64_t t = bp->count++;
+     flag_at(bp, t);
+     switch (block) {
+@@ -194,8 +191,9 @@
+ }
+ 
+ int bp_write(struct bp *bp, uint32_t offset, uint32_t value) {
+-    uint32_t block = block_of(offset), reg = offset & 0xFFFu;
+-    if (!block) return BP_UNMAPPED;
++    int block = block_of(offset);
++    uint32_t reg = offset & 0xFFFu;
++    if (block < 0) return BP_UNMAPPED;
+     uint64_t t = bp->count++;
+     flag_at(bp, t);
+     switch (block) {
+--- a/tools/bench/peripherals/bench_peripherals.h
++++ b/tools/bench/peripherals/bench_peripherals.h
+@@ -19,7 +19,7 @@
+ #include <stdint.h>
+ 
+ #define BP_BASE 0x40400000u
+-#define BP_SIZE 0xE000u
++#define BP_SIZE 0x5000u
+ #define BP_UNMAPPED 1
+ 
+ struct bp;
+--- a/tools/bench/peripherals/sig_peripherals.c
++++ b/tools/bench/peripherals/sig_peripherals.c
+@@ -20,7 +20,7 @@
+ #define NEVER UINT64_MAX
+ 
+ enum { TIMERS = 4, TABLE_SIZE = 16, CAPTURES = 32, RING = 32 };
+-enum { B_ADC = 6, B_CLK = 8 }; /* the blocks, offset / 0x1000; TIMn at n; none at 4, 5, and 7 */
++enum { B_ADC = 4, B_CLK = 5 }; /* the blocks, offset / 0x1000; TIMn at n; none at 4, 5, and 7 */
+ 
+ /* ------------------------------------------------------------------------------------------------ the clocks */
+ 
+--- a/tools/bench/peripherals/sig_peripherals.h
++++ b/tools/bench/peripherals/sig_peripherals.h
+@@ -18,8 +18,8 @@
+ 
+ #include <stdint.h>
+ 
+-#define SP_BASE 0x40410000u
+-#define SP_SIZE 0x9000u
++#define SP_BASE 0x40405000u
++#define SP_SIZE 0x6000u
+ #define SP_UNMAPPED 1
+ #define SP_TIME 2
+ #define SP_RATE 3
+--- a/tools/bench/peripherals/sig_traces.c
++++ b/tools/bench/peripherals/sig_traces.c
+@@ -17,7 +17,7 @@
+ #include "sig_peripherals.c"
+ 
+ enum {
+-    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x6000, CLK = 0x8000,
++    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000,
+     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
+     BURST = 0x24, TABLE = 0x40,
+     START = 0x04, DR = 0x08, COUNT = 0x0C, LVL = 0x14,
+--- a/tools/bench/peripherals/test_bench_peripherals.c
++++ b/tools/bench/peripherals/test_bench_peripherals.c
+@@ -14,7 +14,7 @@
+ #include "bench_peripherals.h"
+ 
+ enum {
+-    FLAG = 0x1000, CTR = 0x2000, FIFO = 0x3000, PORT = 0x4000, PORT2 = 0xD000,
++    FLAG = 0x0000, CTR = 0x1000, FIFO = 0x2000, PORT = 0x3000, PORT2 = 0x4000,
+     CTRL = 0x00, START = 0x04, DELAY = 0x08, STATUS = 0x0C, DATA = 0x10,     /* BenchFlag */
+     RELOAD = 0x04, VALUE = 0x08, UP = 0x10,                                   /* BenchCounter, CTRL and STATUS too */
+     PERIOD = 0x04, RX = 0x08, TX = 0x10,                                      /* BenchFifo, CTRL and STATUS too */
+@@ -112,10 +112,10 @@
+         W(PORT + OUT, 0xFFFF00F0u), RE(PORT + OUT, 0xF0), W(PORT + SETCLR, 0x00010003u), RE(PORT + OUT, 0xF2),
+         RE(PORT + SETCLR, 0), W(PORT + CFG5, 0xFFFFFFFFu), RE(PORT + CFG5, 0xFFFFFFFFu), RE(PORT2 + OUT, 0), END});
+     run("faults and offsets with no register", 0, (const struct access[]){
+-        X(0x0000), X(0x5000), RE(FLAG + 0x14, 0), W(FLAG + 0xFFC, 5), RE(CTR + UP, 2), END});
++        X(0xF000), X(0x1F000), RE(FLAG + 0x14, 0), W(FLAG + 0xFFC, 5), RE(CTR + UP, 2), END});
+     /* beyond the note's table: the window's end, an unaligned offset, and a gap write, none counted */
+     run("the window's end and unaligned offsets", 0, (const struct access[]){
+-        X(0xE000), Y(0xC000, 1), Y(0x0004, 1), X(0xFFFFFFFCu), X(CTR + UP + 2), RE(CTR + UP, 0), END});
++        X(0x5000), Y(0xF000, 1), Y(0x1F004, 1), X(0xFFFFFFFCu), X(CTR + UP + 2), RE(CTR + UP, 0), END});
+     run("one count for the five", 0, (const struct access[]){
+         W(FLAG + DELAY, 2), W(FLAG + START, 0), RE(PORT + OUT, 0), RE(PORT2 + OUT, 0), RE(FLAG + STATUS, 0xFF01),
+         END});
+--- a/tools/bench/peripherals/test_sig_peripherals.c
++++ b/tools/bench/peripherals/test_sig_peripherals.c
+@@ -14,7 +14,7 @@
+ #include "sig_peripherals.h"
+ 
+ enum {
+-    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x6000, CLK = 0x8000,
++    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000,
+     /* a timer */
+     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
+     BURST = 0x24, TABLE = 0x40,
+@@ -254,8 +254,8 @@
+     /* the blocks of the two UARTs (+0x4000, +0x5000) and the matrix (+0x7000), which feature 2b removed: outside the
+      * blocks, as the window's end */
+     done(run("the removed blocks", (const struct access[]){
+-        X(0, 0x4000), Y(0, 0x4008, 0x55), X(0, 0x5010), Y(0, 0x5000, 1), X(0, 0x7008), Y(0, 0x7000, 1),
+-        X(0, 0x7FFC), END}));
++        X(0, 0xA000), Y(0, 0xA008, 0x55), X(0, 0xB010), Y(0, 0xB000, 1), X(0, 0xD008), Y(0, 0xD000, 1),
++        X(0, 0x1AFFC), END}));
+     /* sp_reset: the state back at reset in place, its time 0 again */
+     sp = sp_create();
+     uint32_t v = 0;

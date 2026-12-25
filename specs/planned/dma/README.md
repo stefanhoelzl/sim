@@ -24,18 +24,32 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 1 | The earlier milestones' design out of `specs/planned/` ([note](docs-move.md)): memory-access, exceptions, ci, and mutants, as the process's milestone end asks and connections did; the built design to `specs/architecture/` and the crates' rustdoc, checked against the code, every citation moved, the evidence cited at the commit before the move; the human agrees the new `specs/architecture/` text | | planned |
-| 2 | The DMA patterns of open firmware: a study of their source (note `dma-profile.md`), each pattern confirmed and cited at its file and line, with its counts: buffer accesses while a transfer runs (polls on the output, writes to the source ahead of the channel), transfer lengths, memory to memory against paced by a peripheral, how completion is observed (the TC interrupt, a poll, BNDT), circular and linked-list use, DMA buffers beside the stack and hot data, and DMA2D's fills, blends, and conversions in graphics libraries and STM32CubeU5's examples; its report agreed by the human; nothing of sim, so in parallel with 1, 4, and 6 | | planned |
-| 3 | `dmabench`: the `dma` image of [bench-board.md](../bench-board.md) (H mem, H periph, H ring, F, F list, L), with draft phases for a DMA2D-like 2D unit in `BenchDma` (a fill of a 240 x 320 RGB565 framebuffer, a blend of a 64 x 64 ARGB8888 sprite into it with line offsets while the CPU polls the busy bit, a CPU read of the framebuffer in the middle of a blend) and for the worst cases: a CPU poll on a transfer's output, a CPU write to its source ahead of the channel, hot data and the stack beside a DMA buffer, a DMA into code in RAM, two channels interleaved; `BenchDma` as a C model that QEMU with `-icount` and Renode run, the checksums agreeing; its phases and `BenchDma`'s registers, the drafts here and in bench-board.md confirmed or changed by the study, and bench-board.md changed only then; nothing of sim, so in parallel with 1, 4, and 6 | 2 | planned |
+| 1 | The earlier milestones' design out of `specs/planned/` ([note](docs-move.md)): memory-access, exceptions, ci, and mutants, as the process's milestone end asks and connections did; the built design to `specs/architecture/` and the crates' rustdoc, checked against the code, every citation moved, the evidence cited at the commit before the move; the human agrees the new `specs/architecture/` text | | done (2a9d47216) |
+| 2 | The DMA patterns of open firmware: a study of their source ([note](dma-profile.md)), each pattern confirmed and cited at its file and line, with its counts: buffer accesses while a transfer runs (polls on the output, writes to the source ahead of the channel), transfer lengths, memory to memory against paced by a peripheral, how completion is observed (the TC interrupt, a poll, BNDT), circular and linked-list use, DMA buffers beside the stack and hot data, and DMA2D's fills, blends, and conversions in graphics libraries and STM32CubeU5's examples; its report agreed by the human; nothing of sim, so in parallel with 1, 4, and 6 | | done |
+| 3a | Clock to clock ([spike](spikes/clock-translation.md)): a model asks for its own clock's count at an access, and the framework translates the core's cycle to it by the two clocks' ratio and offset, computed once per pair and anew when a clock changes, with no instant formed; public API: `Access::instant` answers an `AccessInstant`, not computed yet, which `Edges::count` takes as it is, so a model's `edges.count(access.instant())` stays as written; wake-ups and the agenda stay on instants; its test: no result changes | 2 | planned |
+| 3t | The speed comparison per benchmark ([note](speed-comparison.md)): `./x bench REF` and the gate's speed line skip only the benchmarks whose ELF changed, report the rest, and list the skipped, a changed one's old and new numbers side by side; a tool change with its tests | | planned |
+| 3b | Guest time for `membench`'s peripherals ([note](membench-guest-time.md)): `BenchFlag`, `BenchCounter`, `BenchFifo`, and `BenchPort` read the board's clock, the guest's time, in the C model and in sim, in place of a count of accesses; the register kernels retuned to the same accesses per event; the poll counts out of the expected output, the checksums unchanged; `membench-registers` leaves plain QEMU and Unicorn; the mix's rise under 5 % by 3a's translation; every bench peripheral, built and planned, at its slot in one window; no file moves; each changed test the human's approval | 3a, 3t | planned |
+| 3c | One bench board ([note](bench-board-one.md)): one way to write a bench peripheral, for the C model and for sim: one interface, a file per peripheral on 3b's slots, one set of hand-worked cases each; `specs/architecture/bench-board.md` by peripheral; no expected value, stored cycle count, or ELF changes; `membench-registers`' rise under 5 % with 3b's | 3b | planned |
+| 3d | The bench DMA on the competitors ([note](dmabench-device.md)): `BenchDma` with eight channels, a line per channel, its 2D unit with the ninth, bursts, lists with an owner bit, and the FIFO's idle event with the tenth, on 3c's interface, from a register specification the human agrees; QEMU's device (the AN505's free interrupt inputs, a virtual-clock timer, the core's address space) and Renode's (virtual time, scheduled events, the guard of [its spike](spikes/renode-interrupts.md)); a counter of bytes moved; a probe firmware on both, which also measures the guard with a line held high; [what each needs](dmabench-competitors.md); nothing of sim's engine | 3c | planned |
+| 3e | `dmabench`'s kernels ([note](dmabench-kernels.md)): the ten kernels of [the study](dma-report.md) (`copy`, `message-irq`, `message-poll`, `ring-in`, `ring-out`, `periph`, `list`, `2d-poll`, `2d-irq`, `head`) and their mix, its shares the bytes moved, each in the form firmware has, the same output on QEMU with `-icount` and Renode at one bench cycle per instruction; the 2D buffers shrunk to Renode's RAM; outside the benchmark list until feature 5; the worst cases no firmware has are correctness tests of features 6 and 7, not kernels | 3d | planned |
 | 4 | The bus leaves the core: the machine owns the bus, `Translator::run` takes it beside the core, a model's wake-up issues transfers on it, and a master's write reaches the core's code tracking by `Code::woke` extended ([the bus leaves the core](concept.md#the-bus-leaves-the-core)); public API: `Core::new`, `bus`, `bus_mut`, `Translator::run` | 1 | planned |
-| 5 | Eager transfers and `BenchDma` in Rust: one bus access per unit at its instant; `dmabench` in `./x bench`, every transfer eager, as the baseline | 3, 4 | planned |
-| 6 | Watches: first a spike that measures a flush per watch against a check in the context on `dmabench`'s phases, and how several watches map; then a range of plain bytes whose accesses, fetches included, first run a catch-up; every writer meets them, a model's view write included ([Watches](concept.md#watches)) | 3, 4 | planned |
-| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start, `READS_CHANGE` for chips with a lazy master; the break-even measured on `dmabench`'s worst cases and the switch to eager set from it; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6 | planned |
+| 5 | Eager transfers and `BenchDma` in Rust: one bus access per unit at its instant; the bench machine's first interrupt lines into the core; the milestone's main speed target, about 85 % of firmware's DMA ([the study](dma-report.md)): its note finds how to cut the cost per unit (the wake-up, the run's end), measured on `periph` and `message`; `dmabench` in the benchmark list and `./x bench`, the bench clock's rates measured | 3e, 4 | planned |
+| 6 | Watches: first a spike that measures a flush per watch against a check in the context on `dmabench`'s phases, weighing the cost while no watch is hit, and how several watches map; then a range of plain bytes whose accesses, fetches included, first run a catch-up; every writer meets them, a model's view write included ([Watches](concept.md#watches)) | 3e, 4 | planned |
+| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start, `READS_CHANGE` for chips with a lazy master; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6 | planned |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
 come with the chip's peripherals. The concept's examples of them shape its interfaces
 ([Transforms](concept.md#transforms)). The `Model` transform's user is `BenchDma`'s 2D unit; if the study drops the
 2D phases, the `Model` transform leaves feature 7 with them.
+
+## Measured
+Feature 1 (2a9d47216): the built design of memory-access, exceptions, ci, and mutants in `specs/architecture/` and the
+rustdoc, agreed by the human; `./x gate` passes (427 s), 0 of 65 benchmarks rising over 2 %, the firmware ELFs
+unchanged. Design read thirteen findings with the human's four answers; diff read five findings, fixed, and one
+citation the lead fixed at the squash. The QEMU and Renode entries of `bench/reference/reference.json` are stale with
+their keyed files' comments and run again before the merge. Agents' time from 2026-12-19 13:00 UTC
+(tools/session-timing.py, the milestone's design included): the lead 4.0 h, the reviews 2.5 h, the author 0.9 h,
+other subagents 11.4 h of wall time.
 
 ## Decisions
 The human's, 2026-12-19.
@@ -52,4 +66,41 @@ The human's, 2026-12-19.
 - The earlier milestones' design moves out of `specs/planned/` as this milestone's first feature. Why: the docs
   this milestone builds on must match the code; `fast-path.md` (at `53b89502d`) stated limits in the context that
   feature 18 of memory-access had removed.
+- Direction (a) after the study: the eager path is the main speed target; lazy stays for copies and 2D operations,
+  without a break-even switch; the worst cases no firmware has are correctness tests; `BenchDma` gets eight channels.
+  Why: about 85 % of firmware's DMA is eager, and no firmware touches a lazy transfer while it runs.
+- `dmabench` takes firmware's interrupt forms (the human, 2026-12-25): each phase waits by interrupt where its
+  sources do, with a kernel per form at a quarter of one program's vote; `radio-frame` is the phase `head`; NimBLE's
+  CCM is a correctness test; `BenchDma` gets a line per channel and one for its 2D unit, and `BenchFifo` one for its
+  idle event; LVGL's vote is the mean of its two builds; a spike measures Renode before feature 3's note. Nothing
+  goes to the backlog. Why: about 82 % of firmware's DMA votes wait by interrupt, and `main` has the interrupts
+  milestone.
+- The bench board is one (the human, 2026-12-25): bench peripherals are written one way and aren't divided by the
+  benchmark they serve, so that one peripheral can serve several; its clock is the guest's time, so
+  `membench-registers` runs on QEMU with `-icount` and Renode only; an event at an instant is visible to a core
+  access at that instant, as sim's agenda has it and as hardware does where an access's instant is the edge at which
+  its instruction starts (the flop rule, decided first, is reversed). Why: a peripheral that counts accesses can't
+  raise an interrupt or move memory at its own instant.
+- The unification is two features (the human, 2026-12-25): guest time for `membench`'s peripherals, a change of
+  behavior tested by unchanged checksums, then one bench board, a change of structure tested by unchanged values,
+  cycles, and ELFs; the register kernels are retuned to today's accesses per event, and their poll counts leave the
+  expected output. Why: a moved line and a changed one can't be told apart in one diff.
+- A clock conversion per access is general to the framework (the human, 2026-12-25): a model translates directly
+  from the core's clock to its own, a feature of its own before the peripherals move to guest time, with 5 % as the
+  rise of `membench-registers` allowed there, the check for a changed clock included. Why: through the instant the
+  mix rose by 27 %, a stored reciprocal left 26 %, and the direct way 4.4 %
+  ([the spike](spikes/clock-translation.md)). The peripherals move to contiguous slots in one
+  window, with the guest time, laid out for the planned peripherals too, so that the one board changes no ELF.
+- From the design reads of 3a to 3c (the human, 2026-12-25): `AccessInstant` and `Instant` are two types, the one
+  an access's instant not computed yet and valid in the callback, the other the picoseconds a model keeps;
+  `AccessInstant` is made from an `Instant` and compared for equality, with no ordering and no automatic conversion;
+  the translation stores the reciprocal of a pair's divisor, which `sigbench`'s timers use; no list of peripherals
+  per benchmark, since every benchmark runs on the one machine; the 5 % covers 3b and 3c together; the speed
+  comparison skips only benchmarks whose ELF changed (3t). Why for the last: 3b changes 14 ELFs, and the comparison
+  refused all 69 from then to the merge.
+- From the design reads of the device and the kernels (the human, 2026-12-25): the kernels run at one bench cycle
+  per instruction until feature 5 measures the rates; `./x bench-reference` runs once, at the milestone's end; the
+  mix's shares are bytes moved, counted by the C model; the 2D buffers shrink to Renode's RAM at the study's bytes
+  per second; Renode's guard stays, its cost with a line held high measured by the probe; built bench peripherals
+  are described in `specs/architecture/bench-board.md`, a section per peripheral.
 - The concept's decisions are in [concept.md](concept.md#decisions).

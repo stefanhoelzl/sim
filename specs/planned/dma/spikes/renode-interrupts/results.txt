@@ -1,0 +1,340 @@
+$ run.py OUT lost --runs 3
+lost-action-bdefault-qdefault: load 3.2, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 3}
+    systick 4, asleep pc 0x8000220, instructions since the store 7
+$ run.py OUT lost --runs 1 --block-size 1
+lost-action-b1-qdefault: load 3.2, mips 100, max block 1, quantum 100000 ns, 1 records, hashes {'0b31e4a2f4bfa366': 1}
+    systick 4, systick 5
+$ run.py OUT cases
+cases-action-bdefault-qdefault: load 2.7, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'ab468451a6da5f5b': 5}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9756; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9876; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9488; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9631; 1: 9989; 2: 9954; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20: 9970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9906; 1: 9988; 2: 9987; 5: 9984; 6: 9983; 7: 9982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 9519; 2: 9616; 5: 9711; 6: 9808; 7: 9905; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 9696; 2: 9793; 5: 9888; 6: 9473; 7: 9570; 8: 9135; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 9874; 2: 9459; 5: 9554; 6: 9651; 7: 9748; 8: 9845; 14: 8112; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 9565; 2: 9662; 5: 9717; 6: 9342; 7: 9439; 8: 9536; 14: 9628; 20: 8126; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 9441; 2: 9529; 5: 9624; 6: 9721; 7: 9818; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --block-size 1
+cases-action-b1-qdefault: load 2.4, mips 100, max block 1, quantum 100000 ns, 315 records, hashes {'7ce219c7353df4d7': 5}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 0: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9961; 1: 9943; 2: 9939; 5: 9927; 6: 9923; 7: 9983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 1: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9955; 1: 9939; 2: 9935; 5: 9923; 6: 9919; 7: 9982; 8..1000003: 4
+    running, 0 after the store, P 7: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 7: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9937; 1: 9915; 2: 9911; 5: 9899; 6: 9895; 7: 9976; 8..1000003: 4
+    running, 0 after the store, P 50: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 50: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9808; 1: 9743; 2: 9739; 5: 9727; 6: 9723; 7: 9933; 8..1000003: 4
+    running, 0 after the store, ISB before it: 0: 1; 1..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9955; 1: 9939; 2: 9935; 5: 9923; 6: 9919; 7: 9982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1..6: 0; 7: 9936; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1..6: 0; 7: 9933; 8..1000003: 0
+    wfi, 0 after the store, P 7: 1..6: 0; 7: 9915; 8..1000003: 0
+    wfi, 0 after the store, P 50: 1..6: 0; 7: 9786; 8..1000003: 0
+    wfi, 0 after the store, ISB before it: 1..6: 0; 7: 9933; 8..1000003: 0
+    callbacks after their due time: 0, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --sched guard
+cases-guard-bdefault-qdefault: load 2.3, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'8fd3b3f4f8b8d203': 5}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0..7: 14; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0..8: 14; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0..2: 24; 5..14: 14; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0..1: 64; 2: 34; 5..7: 64; 8..14: 54; 20: 44; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0..7: 14; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1..7: 10; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1..8: 10; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1..2: 20; 5..14: 10; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1..2: 60; 5: 20; 6..7: 60; 8..14: 50; 20: 40; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1..7: 10; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --sched guard --block-size 1
+cases-guard-b1-qdefault: load 2.6, mips 100, max block 1, quantum 100000 ns, 315 records, hashes {'aaa8390b79481047': 5}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 0: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0..7: 14; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 1: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 1: 0..7: 14; 8..1000003: 4
+    running, 0 after the store, P 7: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 7: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 7: 0..7: 14; 8..1000003: 4
+    running, 0 after the store, P 50: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 50: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 50: 0..7: 14; 8..1000003: 4
+    running, 0 after the store, ISB before it: 0: 1; 1..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0..7: 14; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1..6: 0; 7: 10; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1..6: 0; 7: 10; 8..1000003: 0
+    wfi, 0 after the store, P 7: 1..6: 0; 7: 10; 8..1000003: 0
+    wfi, 0 after the store, P 50: 1..6: 0; 7: 10; 8..1000003: 0
+    wfi, 0 after the store, ISB before it: 1..6: 0; 7: 10; 8..1000003: 0
+    callbacks after their due time: 0, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --sched timer --runs 2
+cases-timer-bdefault-qdefault: load 2.5, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'353cb885a2208102': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9756; 1: 9989; 2: 9988; 5: 9; 6: 10; 7: 11; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9876; 1: 9989; 2: 9988; 5: 9; 6: 10; 7: 11; 8: 12; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9488; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 12; 14: 18; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9631; 1: 9989; 2: 9954; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20: 9970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9906; 1: 9988; 2: 9987; 5: 9; 6: 10; 7: 11; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 9519; 2: 9616; 5: 5; 6: 6; 7: 7; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 9696; 2: 9793; 5: 5; 6: 6; 7: 7; 8: 8; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 9874; 2: 9459; 5: 9095; 6: 8462; 7: 8841; 8: 8; 14: 14; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 9565; 2: 9662; 5: 9717; 6: 9342; 7: 9439; 8: 8222; 14: 7684; 20: 8166; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 9441; 2: 9529; 5: 5; 6: 6; 7: 7; 8..1000003: 0
+    callbacks after their due time: 132, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --sched nosync --runs 2
+cases-nosync-bdefault-qdefault: load 2.6, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'aa2a6542dca951f6': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -13
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: -13
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9770; 1: 10003; 2: 10002; 5: 9999; 6: 9998; 7: 9997; 8: 9996; 14: 18; 20: 24; 1000..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -14
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -14
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9890; 1: 10003; 2: 10002; 5: 9999; 6: 9998; 7: 9997; 8: 9996; 14: 18; 20: 24; 1000..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -20
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -20
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9502; 1: 10003; 2: 10002; 5: 9999; 6: 9998; 7: 9997; 8: 9996; 14: 8719; 20: 24; 1000..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -63
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000..1000003: -63
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9645; 1: 10003; 2: 10002; 5: 9999; 6: 9998; 7: 9997; 8: 9996; 14: 9990; 20: 9984; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -14
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: -14
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9921; 1: 10003; 2: 10002; 5: 9999; 6: 9998; 7: 9997; 8: 9996; 14: 18; 20: 24; 1000..1000003: 4
+    wfi, 0 after the store, P 0: 1: 9532; 2: 9629; 5: 9724; 6: 9821; 7: 9918; 8: 9503; 14: 14; 20: 20; 1000..1000003: 0
+    wfi, 0 after the store, P 1: 1: 9709; 2: 9806; 5: 9901; 6: 9486; 7: 9583; 8: 9680; 14: 14; 20: 20; 1000..1000003: 0
+    wfi, 0 after the store, P 7: 1: 9887; 2: 9472; 5: 9567; 6: 9664; 7: 9761; 8: 9858; 14: 14; 20: 20; 1000..1000003: 0
+    wfi, 0 after the store, P 50: 1: 9578; 2: 9675; 5: 9770; 6: 9355; 7: 9452; 8: 9549; 14: 9641; 20: 8101; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 9455; 2: 9543; 5: 9638; 6: 9735; 7: 9832; 8: 9417; 14: 14; 20: 20; 1000..1000003: 0
+    callbacks after their due time: 159, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --sched restart --runs 2
+cases-restart-bdefault-qdefault: load 2.5, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'7a824a88c2717bb5': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 1; 1..1000003: 0
+    running, 1000 after the store, P 0: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9961; 1: 9943; 2: 9939; 5: 9927; 6: 9923; 7: 9983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 1; 1: 0; 2..1000003: -1
+    running, 1000 after the store, P 1: 0: 1; 1: 0; 2..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9956; 1: 9940; 2: 9939; 5: 9927; 6: 9923; 7: 9919; 8: 9982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 1; 1: 0; 2: -1; 5: -4; 6: -5; 7: -6; 8..1000003: -7
+    running, 1000 after the store, P 7: 0: 1; 1: 0; 2: -1; 5: -4; 6: -5; 7: -6; 8..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9944; 1: 9922; 2: 9921; 5: 9918; 6: 9917; 7: 9916; 8: 9915; 14: 9976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 1; 1: 0; 2: -1; 5: -4; 6: -5; 7: -6; 8: -7; 14: -13; 20: -19; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 1; 1: 0; 2: -1; 5: -4; 6: -5; 7: -6; 8: -7; 14: -13; 20: -19; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9858; 1: 9793; 2: 9758; 5: 9789; 6: 9788; 7: 9787; 8: 9786; 14: 9780; 20: 9246; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 1; 1..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 1; 1..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9955; 1: 9939; 2: 9935; 5: 9923; 6: 9919; 7: 9982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1..6: 0; 7: 9936; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 1; 2..7: 0; 8: 9844; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 7; 2: 6; 5: 3; 6: 2; 7: 1; 8: 0; 14: 9596; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 50; 2: 49; 5: 6; 6: 45; 7: 44; 8: 43; 14: 37; 20: 31; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1..6: 0; 7: 9933; 8..1000003: 0
+    callbacks after their due time: 56, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --quantum 0.00001 --runs 2
+cases-action-bdefault-q0.00001: load 2.5, mips 100, max block 10000, quantum 10000 ns, 315 records, hashes {'e619ae9507dd2670': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 303; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 756; 1: 989; 2: 988; 5: 985; 6: 984; 7: 983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 21; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 876; 1: 989; 2: 988; 5: 985; 6: 984; 7: 983; 8: 982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 488; 1: 989; 2: 988; 5: 985; 6: 984; 7: 983; 8: 982; 14: 976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999: -45; 10000..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 631; 1: 989; 2: 954; 5: 985; 6: 984; 7: 983; 8: 982; 14: 976; 20: 970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 906; 1: 988; 2: 987; 5: 984; 6: 983; 7: 982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 519; 2: 616; 5: 711; 6: 808; 7: 905; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 696; 2: 793; 5: 888; 6: 473; 7: 570; 8: 135; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 874; 2: 459; 5: 554; 6: 651; 7: 748; 8: 845; 14: 123; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 565; 2: 662; 5: 717; 6: 342; 7: 439; 8: 536; 14: 628; 20: 136; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 441; 2: 529; 5: 624; 6: 721; 7: 818; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --quantum 0.001 --runs 2
+cases-action-bdefault-q0.001: load 2.5, mips 100, max block 10000, quantum 1000000 ns, 315 records, hashes {'e5e24bca6368bddb': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 99756; 1: 99989; 2: 99988; 5: 99985; 6: 99984; 7: 99983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 99876; 1: 99989; 2: 99988; 5: 99985; 6: 99984; 7: 99983; 8: 99982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 99488; 1: 99989; 2: 99988; 5: 99985; 6: 99984; 7: 99983; 8: 99982; 14: 99976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 99631; 1: 99989; 2: 99954; 5: 99985; 6: 99984; 7: 99983; 8: 99982; 14: 99976; 20: 99970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 99906; 1: 99988; 2: 99987; 5: 99984; 6: 99983; 7: 99982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 99519; 2: 99616; 5: 99711; 6: 99808; 7: 99905; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 99696; 2: 99793; 5: 99888; 6: 99473; 7: 99570; 8: 99135; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 99874; 2: 99459; 5: 99554; 6: 99651; 7: 99748; 8: 99845; 14: 98112; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 99565; 2: 99662; 5: 99717; 6: 99342; 7: 99439; 8: 99536; 14: 99628; 20: 98126; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 99441; 2: 99529; 5: 99624; 6: 99721; 7: 99818; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --gdb --runs 2
+cases-action-bdefault-qdefault-gdb: load 2.6, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'ab468451a6da5f5b': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9756; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9876; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9488; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9631; 1: 9989; 2: 9954; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20: 9970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9906; 1: 9988; 2: 9987; 5: 9984; 6: 9983; 7: 9982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 9519; 2: 9616; 5: 9711; 6: 9808; 7: 9905; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 9696; 2: 9793; 5: 9888; 6: 9473; 7: 9570; 8: 9135; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 9874; 2: 9459; 5: 9554; 6: 9651; 7: 9748; 8: 9845; 14: 8112; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 9565; 2: 9662; 5: 9717; 6: 9342; 7: 9439; 8: 9536; 14: 9628; 20: 8126; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 9441; 2: 9529; 5: 9624; 6: 9721; 7: 9818; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cases --real-time --runs 2
+cases-action-bdefault-qdefault-realtime: load 2.5, mips 100, max block 10000, quantum 100000 ns, 315 records, hashes {'ab468451a6da5f5b': 2}
+    systick 4, systick 5
+    running, 0 after the store, P 0: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, P 0: 0: 174; 1: 403; 2: 304; 5: 203; 6: 104; 7: 5; 8: 418; 14: 314; 20: 210; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, P 0: 0: 9756; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8..1000003: 4
+    running, 0 after the store, P 1: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: -1
+    running, 1000 after the store, P 1: 0: 49; 1: 224; 2: 125; 5: 24; 6: 437; 7: 338; 8: 239; 14: 135; 20: 31; 1000..1000003: -1
+    wfi, PRIMASK, 0 after the store, P 1: 0: 9876; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14..1000003: 4
+    running, 0 after the store, P 7: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: -3; 20: 13; 1000..1000003: -7
+    running, 1000 after the store, P 7: 0: 425; 1: 34; 2: 447; 5: 346; 6: 247; 7: 148; 8: 49; 14: 457; 20: 353; 1000..1000003: -7
+    wfi, PRIMASK, 0 after the store, P 7: 0: 9488; 1: 9989; 2: 9988; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20..1000003: 4
+    running, 0 after the store, P 50: 0: 33; 1: 32; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000: -50; 9999: -16; 10000..123457: -50; 1000003: -40
+    running, 1000 after the store, P 50: 0: 196; 1: 257; 2: 158; 5: 57; 6: 470; 7: 371; 8: 272; 14: 168; 20: 64; 1000: -14; 9999..25000: -50; 123457: -12; 1000003: -50
+    wfi, PRIMASK, 0 after the store, P 50: 0: 9631; 1: 9989; 2: 9954; 5: 9985; 6: 9984; 7: 9983; 8: 9982; 14: 9976; 20: 9970; 1000..1000003: 4
+    running, 0 after the store, ISB before it: 0: 33; 1: 23; 2: 31; 5: 28; 6: 27; 7: 26; 8: 25; 14: 19; 20: 13; 1000..1000003: 0
+    running, 1000 after the store, ISB before it: 0: 18; 1: 487; 2: 388; 5: 287; 6: 188; 7: 89; 8: 502; 14: 398; 20: 294; 1000..1000003: 0
+    wfi, PRIMASK, 0 after the store, ISB before it: 0: 9906; 1: 9988; 2: 9987; 5: 9984; 6: 9983; 7: 9982; 8..1000003: 4
+    wfi, 0 after the store, P 0: 1: 9519; 2: 9616; 5: 9711; 6: 9808; 7: 9905; 8..1000003: 0
+    wfi, 0 after the store, P 1: 1: 9696; 2: 9793; 5: 9888; 6: 9473; 7: 9570; 8: 9135; 14..1000003: 0
+    wfi, 0 after the store, P 7: 1: 9874; 2: 9459; 5: 9554; 6: 9651; 7: 9748; 8: 9845; 14: 8112; 20..1000003: 0
+    wfi, 0 after the store, P 50: 1: 9565; 2: 9662; 5: 9717; 6: 9342; 7: 9439; 8: 9536; 14: 9628; 20: 8126; 1000..1000003: 0
+    wfi, 0 after the store, ISB before it: 1: 9441; 2: 9529; 5: 9624; 6: 9721; 7: 9818; 8..1000003: 0
+    callbacks after their due time: 134, with ClockSource.CurrentValue off it: 0; delays from 1000 whose handler is off the device's due time: 0; ExecutedInstructions from the store to the handler, asleep: [7, 11]
+$ run.py OUT cost --runs 7 --period 200000000 --events 1
+cost-action-bdefault-qdefault: load 2.3, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 0.304 s (0.274 to 0.317), 200000072 instructions, 2000000720 ns, 1 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.094 s (0.092 to 0.097), 83 instructions, 2000000750 ns, 1 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 200000000 --events 1 --block-size 1
+cost-action-b1-qdefault: load 2.6, mips 100, max block 1, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 0.736 s (0.710 to 0.823), 200000102 instructions, 2000001020 ns, 1 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.099 s (0.081 to 0.124), 83 instructions, 2000000770 ns, 1 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7
+cost-action-bdefault-qdefault: load 2.5, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 2.319 s (2.278 to 2.462), 200000101 instructions, 2000001010 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 1.629 s (1.540 to 1.681), 15000008 instructions, 2000000750 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --sched timer
+cost-timer-bdefault-qdefault: load 2.9, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 2.308 s (2.211 to 2.343), 200000101 instructions, 2000001010 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 1.528 s (1.467 to 1.582), 15000008 instructions, 2000000750 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --sched guard
+cost-guard-bdefault-qdefault: load 3.0, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 3.012 s (2.961 to 3.206), 200000101 instructions, 2000001010 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 2.281 s (2.133 to 2.426), 15000008 instructions, 2000000750 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --block-size 1
+cost-action-b1-qdefault: load 3.4, mips 100, max block 1, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 2.894 s (2.838 to 2.977), 200000099 instructions, 2000000990 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 1.713 s (1.687 to 1.736), 15000008 instructions, 2000000770 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --sched guard --block-size 1
+cost-guard-b1-qdefault: load 2.7, mips 100, max block 1, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 3.568 s (3.369 to 3.692), 200000099 instructions, 2000000990 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 2.347 s (2.207 to 2.492), 15000008 instructions, 2000000770 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --quantum 0.00001
+cost-action-bdefault-q0.00001: load 2.2, mips 100, max block 10000, quantum 10000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 2.606 s (2.439 to 2.686), 200000101 instructions, 2000001010 ns, 200000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 1.875 s (1.787 to 1.924), 15000008 instructions, 2000000750 ns, 200000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000
+cost-action-bdefault-qdefault: load 2.2, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 0.650 s (0.621 to 0.675), 200000101 instructions, 2000001010 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.477 s (0.408 to 0.514), 1200008 instructions, 2000000750 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000 --sched timer
+cost-timer-bdefault-qdefault: load 2.4, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 0.701 s (0.684 to 0.741), 200000101 instructions, 2000001010 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.441 s (0.385 to 0.514), 1200008 instructions, 2000000750 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000 --sched guard
+cost-guard-bdefault-qdefault: load 2.1, mips 100, max block 10000, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 0.849 s (0.820 to 0.871), 200000101 instructions, 2000001010 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.443 s (0.328 to 0.574), 1200008 instructions, 2000000750 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000 --block-size 1
+cost-action-b1-qdefault: load 1.6, mips 100, max block 1, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 1.135 s (1.104 to 1.201), 200000099 instructions, 2000000990 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.184 s (0.161 to 0.351), 1200008 instructions, 2000000770 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000 --sched guard --block-size 1
+cost-guard-b1-qdefault: load 2.2, mips 100, max block 1, quantum 100000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 1.297 s (1.239 to 1.381), 200000099 instructions, 2000000990 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.221 s (0.213 to 0.239), 1200008 instructions, 2000000770 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results
+$ run.py OUT cost --runs 7 --period 12500 --events 16000 --quantum 0.00001
+cost-action-bdefault-q0.00001: load 2.9, mips 100, max block 10000, quantum 10000 ns, 0 records, hashes {'cbf29ce484222325': 7}
+    systick 4
+    computing: median 1.342 s (1.313 to 1.397), 200000101 instructions, 2000001010 ns, 16000 events, their handlers' read 0.00 instructions late in the mean, 0 at most, 1 distinct guest results
+    asleep: median 0.493 s (0.471 to 0.574), 1200008 instructions, 2000000750 ns, 16000 events, their handlers' read 1.00 instructions late in the mean, 1 at most, 1 distinct guest results

@@ -1,0 +1,30 @@
+$ count.py ... avx, x with the context as in x-lazy-instant.patch (y in the working copy)
+membench-registers-poll-short  a 84719594 v 88343839 +4.3% x 88343801 +4.3%
+membench-registers-poll-long   a 87934402 v 91950835 +4.6% x 91950797 +4.6%
+membench-registers-timebase    a 105026689 v 108290675 +3.1% x 108290640 +3.1%
+membench-registers-status      a 103993361 v 105775039 +1.7% x 105775005 +1.7%
+membench-registers-items       a 142056132 v 141030133 -0.7% x 141030099 -0.7%
+membench-registers-writes      a 68315581 v 67314566 -1.5% x 67314528 -1.5%
+membench-registers-config      a 105032434 v 103983631 -1.0% x 103983594 -1.0%
+membench-registers             a 94178855 v 97149357 +3.2% x 97149336 +3.2%
+sigbench-periodic              a 60551605 v 55284056 -8.7% x 57484756 -5.1%
+sigbench-deadline              a 60853675 v 57596638 -5.4% x 59230189 -2.7%
+sigbench-sampling              a 66810121 v 65156592 -2.5% x 65812165 -1.5%
+sigbench-chain                 a 127178874 v 118303768 -7.0% x 122524776 -3.7%
+sigbench-clocks                a 79328269 v 73904285 -6.8% x 75915084 -4.3%
+coremark                       a 17455640 v 17455920 +0.0% x 17455901 +0.0%
+membench-system                a 66604468 v 66605599 +0.0% x 66605700 +0.0%
+irqbench-systick-poll          a 9939269 v 9939090 -0.0% x 9938083 -0.0%
+irqbench-svc-call              a 68883877 v 68883872 -0.0% x 68883859 -0.0%
+embench-crc32                  a 16389306 v 16389288 -0.0% x 16389249 -0.0%
+
+$ ./x cargo test --workspace --lib --tests, on x with x-lazy-instant-tests.patch
+every suite passes but the 26 tests of the access count, which 3b changes, and native::tests::the_table_lies_at_offset_256_a_multiple_of_its_entries (208)
+$ ./x cargo test --release -p sim-model-bench --test benchmarks, on the retuned ELFs: 12 passed
+
+$ count.py ... azq: z is x with the two counts of membench not listed; q is x with no count one to one, so each goes by its ratio
+membench-registers-poll-short  a 84719594 z 147928889 +74.6% q 194845401 +130.0%
+membench-registers-timebase    a 105026689 z 170414503 +62.3% q 217913640 +107.5%
+membench-registers-status      a 103993361 z 166555167 +60.2% q 214063005 +105.8%
+membench-registers             a 94178855 z 153054987 +62.5% q 196962088 +109.1%
+sigbench-periodic              a 60551605 z 57484756 -5.1% q 57484742 -5.1%

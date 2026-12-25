@@ -4,7 +4,8 @@
 It fails where bench/numbers.toml isn't current: of these tools and ELFs, every benchmark measured and no other, each
 number within CURRENT_PERMILLE of the measured. Its line reports, and never fails on, the benchmarks whose window's
 instructions rise more than LIMIT_PERCENT over main's file (on main's own commit, over the parent's); the comparison is
-over the benchmarks both hold, and it counts the others as new. It ends with the approximate realtime factors
+over the benchmarks both hold with the same ELF: it names those with another ELF and counts those main's file lacks as
+new. It ends with the approximate realtime factors
 (bench.realtime), which no verdict uses. The gate gives it a file for the table as Markdown, which the workflow adds
 to the job summary. It runs on every host with the CPU flags bench.tools requires: under
 valgrind, each of them measures the same synthetic CPU."""
@@ -20,6 +21,7 @@ from common import BenchError, finished  # noqa: E402
 
 LIMIT_PERCENT = 2
 CURRENT_PERMILLE = 1
+NAMED = 5  # the benchmarks with another ELF that the line names
 ANEW = "write it anew (./x bench --write)"
 
 
@@ -40,10 +42,11 @@ def stale(tree, measured):
 
 def rises(measured, base):
     """{benchmark: (percent, text) of its rise over BASE, of the window's instructions} of the benchmarks over the limit,
-    of those BASE holds."""
+    of those BASE holds with the same ELF."""
+    skipped = set(bench.changed(base, measured))
     over = {}
     for b, numbers in measured["benchmarks"].items():
-        if b not in base["benchmarks"]:
+        if b not in base["benchmarks"] or b in skipped:
             continue
         new, old = bench.window(numbers), bench.window(base["benchmarks"][b])
         if (percent := 100 * (new - old) / old) > LIMIT_PERCENT:
@@ -58,13 +61,19 @@ def judge(tree, measured, base):
         return False, f"{bench.PATH}: {tree}: {ANEW}"
     if reason := bench.differs(tree, measured) or stale(tree, measured):
         return False, f"{bench.PATH}: {reason}: {ANEW}"
-    if reason := base if isinstance(base, str) else bench.differs(base, measured):
+    if reason := base if isinstance(base, str) else bench.other_tools(base, measured):
         return True, f"against main: not comparable ({reason})"
     over = rises(measured, base).values()
     worst = f", the worst {max(over)[1]}" if over else ""
-    common = sum(b in base["benchmarks"] for b in measured["benchmarks"])
-    new = f"; {len(measured['benchmarks']) - common} new" if common < len(measured["benchmarks"]) else ""
-    return True, f"against main: {len(over)} of {common} rise more than {LIMIT_PERCENT} %{worst}{new}"
+    skipped = bench.changed(base, measured)
+    new = [b for b in measured["benchmarks"] if b not in base["benchmarks"]]
+    compared = len(measured["benchmarks"]) - len(new) - len(skipped)
+    other = ""
+    if skipped:
+        more = f", and {len(skipped) - NAMED} more" if len(skipped) > NAMED else ""
+        other = f"; {len(skipped)} with another ELF: {', '.join(skipped[:NAMED])}{more}"
+    added = f"; {len(new)} new" if new else ""
+    return True, f"against main: {len(over)} of {compared} rise more than {LIMIT_PERCENT} %{worst}{other}{added}"
 
 
 def git(root, *args):
@@ -104,9 +113,13 @@ def check(ws, env=None, summary=None):
         ok, detail = judge(numbers(lambda: bench.tree_text(ROOT / bench.PATH)), measured, base)
         factors = bench.realtime(measured)
         detail = f"{detail}; {bench.realtime_summary(factors)}"
-        reason = base if isinstance(base, str) else bench.differs(base, measured)
-        notes = ([f"not comparable with main: {reason}"] if reason else
-                 [f"over the limit: {text}" for _, text in rises(measured, base).values()])
+        reason = base if isinstance(base, str) else bench.other_tools(base, measured)
+        if reason:
+            notes = [f"not comparable with main: {reason}"]
+        else:
+            notes = [f"over the limit: {text}" for _, text in rises(measured, base).values()]
+            if skipped := bench.changed(base, measured):
+                notes.append(f"another ELF than main's: {', '.join(skipped)}")
         with open(log, "a") as f:
             f.write(f"{detail}\n")
             f.writelines(f"{n}\n" for n in notes if not reason)

@@ -9,6 +9,14 @@
 # drivers/clock_control, drivers/interrupt_controller, drivers/gpio/gpio_stm32.c, drivers/entropy/entropy_stm32.c,
 # drivers/spi/spi_context.h, arch/arm/core/cortex_m, include/zephyr/arch/arm, include/zephyr/drivers/timer, subsys/pm,
 # soc/st/stm32, dts/arm/st/u5, boards/st/b_u585i_iot02a, samples/drivers/adc.
+# Read by dma's feature 2: drivers/dma/dma_stm32u5.c, drivers/dma/dma_stm32.c, include/zephyr/drivers/dma.h,
+# include/zephyr/dt-bindings/dma/stm32_dma.h, drivers/serial/uart_stm32.c, drivers/spi/spi_stm32.c,
+# drivers/adc/adc_stm32.c, drivers/i2s/i2s_stm32_sai.c, drivers/i2c, drivers/disk/sdmmc_stm32.c,
+# drivers/flash/flash_stm32_ospi.c, drivers/display, drivers/pwm/pwm_stm32.c, soc/st/stm32/common,
+# soc/st/stm32/stm32u5x, tests/drivers/dma, tests/drivers/uart, tests/drivers/spi/spi_loopback,
+# tests/drivers/adc/adc_api, tests/drivers/i2s/i2s_speed, tests/subsys/modem/backends/uart,
+# samples/drivers/uart/async_api, samples/drivers/spi_flash, samples/net/cellular_modem, subsys/llext; in
+# modules/hal/stm32, the U5 LL DMA header and the HAL's DMA and SAI drivers.
 [[suite]]
 name = "zephyr"
 repo = "https://github.com/zephyrproject-rtos/zephyr"
@@ -19,6 +27,10 @@ uses = ["samples/hello_world", "tests/arch/arm/*", "tests/kernel/*", "tests/driv
 
 # Read by connections' feature 1: embassy-executor/src/platform, embassy-stm32/src, embassy-stm32/build.rs,
 # embassy-time/src, embassy-time-driver, embassy-time-queue-utils, embassy-mcxa/src.
+# Read by dma's feature 2: embassy-stm32/src/dma, embassy-stm32/src/usart, embassy-stm32/src/spi,
+# embassy-stm32/src/i2c, embassy-stm32/src/adc, embassy-stm32/src/sai, embassy-stm32/src/sdmmc,
+# embassy-stm32/src/dma2d, embassy-stm32/src/timer, tests/stm32, examples/stm32u5,
+# examples/stm32f4/src/bin/ws2812_pwm.rs.
 [[suite]]
 name = "embassy"
 repo = "https://github.com/embassy-rs/embassy"
@@ -35,6 +47,10 @@ commit = "af1b110e46a1720349f6f125e386e126767699bd"
 uses = ["CMSIS/CoreValidation"]
 
 # Read by connections' feature 1: Drivers/STM32U5xx_HAL_Driver, Projects/NUCLEO-U575ZI-Q.
+# Read by dma's feature 2: Drivers/STM32U5xx_HAL_Driver (DMA, DMA2D, UART, SPI, ADC, SAI, SD),
+# Drivers/BSP/B-U585I-IOT02A, Utilities/lpbam, Projects/NUCLEO-U575ZI-Q (Examples, Examples_LL/DMA,
+# Applications/LPBAM), Projects/STM32U575I-EV (Examples/DMA, Examples/DMA2D, Examples/SAI),
+# Projects/STM32U5x9J-DK/Examples/DSI, Projects/B-U585I-IOT02A/Examples/BSP.
 [[suite]]
 name = "stm32cubeu5"
 repo = "https://github.com/STMicroelectronics/STM32CubeU5"
@@ -49,7 +65,10 @@ uses = ["Projects/B-U585I-IOT02A"]
 # `uses`: the subsystems the note's row names, then on a line of their own those that feature 1 of the connections
 # milestone read beyond them (specs/planned/connections/signal-profile.md at caefe55d3, "The projects"). The subsystems
 # it read in Zephyr, Embassy, and STM32CubeU5 are in each suite's comment above, since their `uses` names what the
-# corpus builds.
+# corpus builds. Then, on a further line of their own, those that feature 2 of the dma milestone read beyond both
+# (specs/planned/dma/dma-profile.md, "The projects"); its subsystems in Zephyr, Embassy, and STM32CubeU5 are in their
+# comments above too. A suite it only searched for DMA has no line of its own; LittleFS, which connections didn't read,
+# has dma's line second.
 
 [[suite]]
 name = "freertos-kernel"
@@ -80,7 +99,8 @@ commit = "2b5c0de5e933281c209f954a63b99cf10c132346"
 uses = ["fs", "drivers",
     "arch/arm/src/stm32u5", "arch/arm/src/common/stm32", "arch/arm/src/armv8-m", "arch/arm/include/armv8-m",
     "sched/sched", "sched/wdog", "sched/clock", "sched/Kconfig", "boards/arm/stm32u5/b-u585i-iot02a",
-    "boards/arm/common/stm32"
+    "boards/arm/common/stm32",
+    "arch/arm/src/stm32h7", "libs/libc/elf"
 ]
 
 [[suite]]
@@ -109,7 +129,8 @@ ref = "2.3.1"
 commit = "079c6f39023649b154152db30f1d781e884879bc"
 uses = ["src/rp2_common/hardware_*",
     "src/common/pico_time", "src/common/pico_sync", "src/rp2_common/pico_multicore",
-    "src/rp2_common/pico_runtime_init", "src/rp2_common/pico_flash", "src/rp2_common/pico_clib_interface"
+    "src/rp2_common/pico_runtime_init", "src/rp2_common/pico_flash", "src/rp2_common/pico_clib_interface",
+    "src/rp2_common/pico_cyw43_driver", "src/rp2_common/pico_sha256", "test/kitchen_sink", "test/pico_divider_test"
 ]
 
 [[suite]]
@@ -120,7 +141,8 @@ ref = "v6.1.1"
 commit = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
 uses = ["components/hal", "components/esp_hw_support",
     "components/esp_pm", "components/esp_driver_uart", "components/esp_adc", "components/esp_timer",
-    "components/freertos", "examples/peripherals"
+    "components/freertos", "examples/peripherals",
+    "components/esp_driver_dma", "components/esp_driver_i2s", "components/esp_driver_spi", "components/soc"
 ]
 
 [[suite]]
@@ -141,7 +163,8 @@ ref = "STABLE-2_2_1_RELEASE"
 commit = "77dcd25a72509eb83f72b033d219b1d40cd8eb95"
 uses = ["src/core/pbuf.c", "src/core/inet_chksum.c", "src/core/memp.c", "src/core/mem.c",
     "src/core/timeouts.c", "src/api/tcpip.c", "src/core/tcp.c", "src/core/ipv4/etharp.c", "src/include/lwip",
-    "contrib/ports/freertos", "contrib/examples/ethernetif", "contrib/examples/example_app"
+    "contrib/ports/freertos", "contrib/examples/ethernetif", "contrib/examples/example_app",
+    "doc/ZeroCopyRx.c"
 ]
 
 [[suite]]
@@ -152,7 +175,8 @@ ref = "0.21.0"
 commit = "dae3f9a366bfcddbf9dcf1b48d7500286a849539"
 uses = ["src/common/tusb_fifo.c", "src/device",
     "src/portable/synopsys/dwc2", "src/portable/st/stm32_fsdev", "src/osal", "src/class/cdc", "src/class/audio",
-    "examples/device/cdc_msc", "hw/mcu/dialog/da1469x/src"
+    "examples/device/cdc_msc", "hw/mcu/dialog/da1469x/src",
+    "src/common", "src/tusb.c", "src/tusb_option.h", "src/class/msc", "examples/device/audio_test"
 ]
 
 [[suite]]
@@ -185,7 +209,8 @@ ref = "v2026.12.0"
 commit = "bc967cb5ef3f9a5cc880d2327b1c7a222768bb99"
 uses = ["src/core/common/message.cpp", "src/core/mac",
     "src/core/common/timer.cpp", "src/core/common/time_ticker.cpp", "src/core/thread", "src/core/config",
-    "include/openthread/platform", "examples/apps/cli", "examples/platforms/simulation"
+    "include/openthread/platform", "examples/apps/cli", "examples/platforms/simulation",
+    "examples/platforms/zephyr"
 ]
 
 [[suite]]
@@ -195,7 +220,8 @@ repo = "https://github.com/STMicroelectronics/stm32-mw-fatfs"
 ref = "r0.16_stm32cube_20261120"
 commit = "620520d23f72b49503f7cd030a14197a3598a36a"
 uses = ["source/ff.c",
-    "source/drivers/sd", "source/drivers/template", "source/ffconf_template.h"
+    "source/drivers/sd", "source/drivers/template", "source/ffconf_template.h",
+    "source/ff.h", "source/drivers/usb_host"
 ]
 
 [[suite]]
@@ -204,7 +230,9 @@ kind = "source"
 repo = "https://github.com/littlefs-project/littlefs"
 ref = "v2.11.3"
 commit = "6cb4e86540eca0d9ba62500a298385c9d863c8be"
-uses = ["lfs.c"]
+uses = ["lfs.c",
+    "lfs.h", "lfs_util.h"
+]
 
 [[suite]]
 name = "coremqtt"
@@ -253,7 +281,9 @@ repo = "https://github.com/lvgl/lvgl"
 ref = "v9.6.0"
 commit = "80ca777e37a2b176770726a02e07a6fb79ef0b39"
 uses = ["src/draw/sw", "src/display",
-    "src/misc", "src/tick", "src/core", "src/indev", "src/drivers", "Kconfig"
+    "src/misc", "src/tick", "src/core", "src/indev", "src/drivers", "Kconfig",
+    "src/draw/dma2d", "lv_conf_template.h", "docs/src/integration/external_display_controllers",
+    "docs/src/main-modules/display"
 ]
 
 [[suite]]
@@ -274,7 +304,9 @@ ref = "v1.18.0"
 commit = "935addf1d6bec6e955b155494a52e7eb4b750eb3"
 uses = ["src/drivers", "platforms/common/uORB", "src/modules/ekf2",
     "platforms/nuttx/src/px4/stm/stm32_common", "platforms/common/px4_work_queue", "src/modules/mavlink",
-    "src/lib/rc", "src/lib/mixer_module", "src/lib/drivers/gyroscope", "src/modules/sensors", "boards/px4/fmu-v6x"
+    "src/lib/rc", "src/lib/mixer_module", "src/lib/drivers/gyroscope", "src/modules/sensors", "boards/px4/fmu-v6x",
+    "platforms/nuttx/src/px4/stm/stm32h7", "platforms/nuttx/src/px4/common/board_dma_alloc.c",
+    "src/modules/px4iofirmware/protocol.h", "src/lib/led"
 ]
 
 [[suite]]
@@ -285,7 +317,8 @@ ref = "Copter-4.7.3"
 commit = "d9c5097c3d8333435712ffed86bca8ce00c4bb46"
 uses = ["libraries/AP_InertialSensor", "libraries/AP_NavEKF3", "libraries/AP_HAL_ChibiOS",
     "libraries/AP_Scheduler", "libraries/SRV_Channel", "libraries/AP_RCProtocol", "libraries/AP_GPS",
-    "libraries/AP_SerialManager"
+    "libraries/AP_SerialManager",
+    "libraries/AP_Motors/AP_MotorsMulticopter.cpp"
 ]
 
 [[suite]]
@@ -305,7 +338,8 @@ repo = "https://github.com/micropython/micropython"
 ref = "v1.29.0"
 commit = "0fd6c573ea815774668bbb16b8e197c8822368b2"
 uses = ["py/gc.c", "py/vm.c", "py/obj.c",
-    "ports/stm32", "shared/runtime", "ports/alif", "ports/rp2", "ports/mimxrt", "ports/samd", "ports/nrf"
+    "ports/stm32", "shared/runtime", "ports/alif", "ports/rp2", "ports/mimxrt", "ports/samd", "ports/nrf",
+    "docs/library/machine.I2S.rst"
 ]
 
 [[suite]]
@@ -315,5 +349,6 @@ repo = "https://github.com/zmkfirmware/zmk"
 ref = "v0.3.0"
 commit = "edf5c0814fd3ea202e43aad2d68fd32e882a518c"
 uses = ["app/module/drivers/kscan", "app/src/matrix_transform.c", "app/src/hid.c",
-    "app/module/dts/bindings/kscan", "app/src/activity.c", "app/Kconfig"
+    "app/module/dts/bindings/kscan", "app/src/activity.c", "app/Kconfig",
+    "app/src/split/wired", "app/boards/arm/glove80", "app/src/rgb_underglow.c"
 ]

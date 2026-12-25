@@ -45,8 +45,11 @@ class FileTest(unittest.TestCase):
             other[part][name] = "another"
             with self.subTest(name):
                 self.assertIn(name, bench.differs(numbers(), other))
-                with self.assertRaises(bench.NotUsable):
-                    bench.comparable(lambda: bench.text(numbers()), other)
+                if part == "elfs":  # skipped by the comparison, not refused
+                    self.assertEqual(bench.comparable(lambda: bench.text(numbers()), other), numbers())
+                else:
+                    with self.assertRaises(bench.NotUsable):
+                        bench.comparable(lambda: bench.text(numbers()), other)
         self.assertIsNone(bench.differs(numbers(), numbers()))
 
     def test_main_s_file_with_a_cpu_parses_and_is_comparable(self):
