@@ -8,7 +8,7 @@
 
 use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View, Width};
-use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, CostClass, PriorityBits};
 use sim_engine::Core;
 use sim_engine::Translator;
@@ -26,7 +26,7 @@ const PERIOD: u64 = 6_250;
 
 /// A target that records each access: its offset, its width, and its instant. A read answers 0. One callback range
 /// both ways over its window, no bytes.
-struct Recorder<'a>(&'a mut Vec<Access>);
+struct Recorder<'a>(&'a mut Vec<Access<'static>>);
 
 impl MemoryView for Recorder<'_> {
     const SIZE: u32 = DEVICE_SIZE;
@@ -39,7 +39,11 @@ impl MemoryView for Recorder<'_> {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.0.push(access);
+        self.0.push(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        ));
         Ok(0)
     }
 
@@ -50,7 +54,11 @@ impl MemoryView for Recorder<'_> {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        self.0.push(access);
+        self.0.push(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        ));
         Ok(())
     }
 }
@@ -61,7 +69,7 @@ impl MemoryView for Recorder<'_> {
 struct Chip {
     flash: Flash<CHIP_CODE>,
     ram: Ram<CHIP_RAM>,
-    seen: Vec<Access>,
+    seen: Vec<Access<'static>>,
 }
 
 const CHIP: &[Target<Chip>] = &[
@@ -340,7 +348,8 @@ fn a_run_started_at_a_later_instant_gives_each_access_its_instant_from_that_star
         start,
     );
     let budget = |clock, cycles| Budget {
-        clock,
+        clock: CoreClock::new(clock),
+        first: CycleAt::ZERO,
         cycles: CycleCount::new(cycles),
     };
     let want = EXPECTED.map(|(offset, width, ps)| (offset, width, ps + 1_000_000));

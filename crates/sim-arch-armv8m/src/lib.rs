@@ -9,7 +9,7 @@
 //! ```
 //! use sim::memory::{Bus, Chip, Shape, Target};
 //! use sim_model_bench::memory::Flash;
-//! use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+//! use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 //! use sim::{Budget, CoreState, Progress};
 //! use sim_engine::{Core, Translator};
 //! use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
@@ -35,7 +35,7 @@
 //! arch.reset(&bus, 0, true);
 //! let mut core = Core::new(arch, bus);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
-//! let budget = Budget { clock, cycles: CycleCount::new(100) };
+//! let budget = Budget { clock: CoreClock::new(clock), first: CycleAt::ZERO, cycles: CycleCount::new(100) };
 //! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
 //! let progress = Translator::new()?.run(&mut core, budget);
 //! assert_eq!(progress, Progress { cycles: CycleCount::new(3), core: halted });

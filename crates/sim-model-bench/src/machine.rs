@@ -51,7 +51,9 @@
 //! - The models live in `sim-model-bench` and use only `sim`'s API. Why: a model inside the core's crate could reach
 //!   the core; the crate shows the layer rule in code before the STM32U585's peripherals.
 
-use sim::memory::{Access, BusFault, Chip, Connect, Connection, Model, Shape, Target, View};
+use sim::memory::{
+    Access, BusFault, Chip, Connect, Connection, Counted, Model, Shape, Target, View,
+};
 use sim::signal::{Change, Input, Level, Output, Pulses};
 use sim::time::{Clock, Freq};
 use sim_arch_armv8m::Fpu;
@@ -372,6 +374,12 @@ impl<const N: usize> TimerTarget<N> {
         target: Some(TIM_BASE[N]),
         wake: |m, view, at| m.sig.tim[N].wake(view, at),
     };
+
+    /// The count that a read of the timer's `CNT` asks: its source's edges.
+    const COUNT: Counted<BenchMachine> = Counted {
+        target: TIM_BASE[N],
+        edges: |m| m.sig.tim[N].edges(),
+    };
 }
 
 /// sigbench's six targets, sorted by base.
@@ -579,6 +587,14 @@ const MODELS: [Model<BenchMachine>; 5] = [
     },
 ];
 
+/// The counts asked at an access: the four timers'.
+const COUNTS: [Counted<BenchMachine>; 4] = [
+    TimerTarget::<0>::COUNT,
+    TimerTarget::<1>::COUNT,
+    TimerTarget::<2>::COUNT,
+    TimerTarget::<3>::COUNT,
+];
+
 /// A test chip of the bench machine's state, targets, and models, its connections each producer's in the reverse
 /// order: the two order-free rules' tests run their cases on it and on the bench machine
 /// (specs/architecture/bench-board.md, "Two changes in one wave").
@@ -613,6 +629,7 @@ impl Chip for Swapped {
         Connection::of::<BusClock<0>>(),
     ];
     const MODELS: &'static [Model<BenchMachine>] = &MODELS;
+    const COUNTS: &'static [Counted<BenchMachine>] = &COUNTS;
 }
 
 impl BenchMachine {
@@ -639,6 +656,7 @@ impl Chip for BenchMachine {
     const TARGETS: &'static [Target<Self>] = &DESCRIPTION;
     const CONNECTIONS: &'static [Connection<Self>] = &CONNECTIONS;
     const MODELS: &'static [Model<Self>] = &MODELS;
+    const COUNTS: &'static [Counted<Self>] = &COUNTS;
 }
 
 impl CortexMChip for BenchMachine {

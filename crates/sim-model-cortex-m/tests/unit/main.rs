@@ -18,6 +18,7 @@ mod chip;
 mod clock_input;
 mod coded;
 mod costs;
+mod counts;
 mod debug;
 mod end_to_end;
 mod fp_lines;

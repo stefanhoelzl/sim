@@ -84,7 +84,7 @@ impl MemoryView for Regs {
 }
 
 /// The access of `width` at `offset`.
-fn access(offset: u32, width: Width) -> Access {
+fn access(offset: u32, width: Width) -> Access<'static> {
     Access::new(offset, width, Instant::from_ps(0))
 }
 

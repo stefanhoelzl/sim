@@ -60,7 +60,7 @@ impl MemoryView for Recorder<'_> {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.seen.push(access.instant());
+        self.seen.push(access.instant().into());
         Ok(0)
     }
 
@@ -71,7 +71,7 @@ impl MemoryView for Recorder<'_> {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        self.seen.push(access.instant());
+        self.seen.push(access.instant().into());
         if access.offset() == SWITCH {
             self.clock.set(clock(SLOW, 0));
         }

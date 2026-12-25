@@ -42,9 +42,9 @@
 //!   `phase + m × k`, the same exact fraction, so a divider started at any edge stays on its source's phase.
 //! - **Renumbering** ([`Clock::renumbered`]) a clock from its edge `j` gives the same edges with `j` as 0, exactly:
 //!   with edge `j` at `q + r / den` (`q` whole picoseconds, `r < den`), the renumbered clock's anchor is `q` and its
-//!   offset `r / den`, so its numbers stay small however far `j` lies. A run's clock so starts at the run's first
-//!   cycle ([`Budget`](crate::Budget)). From an edge past the last instant, the renumbered clock has no edge with an
-//!   instant.
+//!   offset `r / den`, so its numbers stay small however far `j` lies. The core's segment, its cycles since its
+//!   clock's last change, so starts at the segment's first cycle ([`Budget`](crate::Budget)). From an edge past the
+//!   last instant, the renumbered clock has no edge with an instant.
 //! - **The fields.** The anchor is an [`Instant`]; the offset lies below the denominator; the period is its whole
 //!   picoseconds and a remainder below the denominator; the denominator is at most 10^12, below 2^40.
 //!   [`Clock::divided`] reduces the period and the offset by their gcd with the denominator, and [`Clock::renumbered`]
@@ -64,9 +64,11 @@
 //! # Decisions
 //! - Clocks have a rational period and an anchor. Why: exact derived clocks that keep their source's phase; a clock mux
 //!   over unanchored clocks restarted their grids (`FAILED_APPROACHES.md`, "A clock mux over unanchored helper forms").
-//! - An edge is at its instant, its exact value rounded up, and every comparison is between instants, not between exact
-//!   values. Why: one integer time line, whose functions agree with each other; exact comparisons broke the round trip
-//!   (`first_at_or_after(edge(n))` was `n + 1` for an edge between two picoseconds); the error is under a picosecond.
+//! - An edge is at its instant, its exact value rounded up, and every comparison is between instants, or gives what one
+//!   between instants does. Why: one integer time line, whose functions agree with each other; exact comparisons broke
+//!   the round trip (`first_at_or_after(edge(n))` was `n + 1` for an edge between two picoseconds); the error is under a
+//!   picosecond. A count at a core's cycle compares exact values (`Ratio`), only for the pairs of clocks where that is
+//!   the same (specs/architecture/signals.md, "A count at an access").
 //! - The constants of a conversion are computed once per clock, the reciprocal with the denominator, not per
 //!   conversion. Why: a `u128` division per conversion (`FAILED_APPROACHES.md`, "A u128 division per clock
 //!   conversion").
@@ -77,6 +79,11 @@
 
 use core::num::NonZeroU64;
 use core::ops::{Add, Sub};
+
+mod access;
+
+pub(crate) use access::Ratio;
+pub use access::{AccessInstant, CoreClock};
 
 /// World ticks per second: a tick is 1 ps.
 const TICKS_PER_SECOND: u64 = 1_000_000_000_000;
@@ -516,12 +523,15 @@ impl Clock {
         }
     }
 
-    /// `floor(y / den)`: the multiply-high of `y` by the reciprocal is the quotient or one less, since the reciprocal is
-    /// at least `2^64 / den - 1` and `y` below 2^64; one correction.
+    /// `floor(y / den)` by the reciprocal ([`quotient`]).
     #[inline]
     fn quotient(self, y: u64) -> u64 {
-        let q = mul_high(y, self.reciprocal);
-        q + u64::from(y - q * self.den >= self.den)
+        quotient(y, self.den, self.reciprocal)
+    }
+
+    /// The period in `den`ths of a picosecond, below 2^104.
+    fn numerator(self) -> i128 {
+        i128::from(self.whole) * i128::from(self.den) + i128::from(self.rem)
     }
 
     /// `y / den` and `y % den`: by the reciprocal below 2^64, else by a 128-bit division.
@@ -547,15 +557,23 @@ const fn gcd(mut a: u64, mut b: u64) -> u64 {
 }
 
 /// `floor(y / den)` by a 128-bit division, saturating at `u64::MAX`: [`Clock::part`] past 2^64, where `n` is at least
-/// 1, so that the edge, a whole period more, has no instant. Its division is checked, though `den` is never 0, so that
-/// it can't panic: the bus takes the instant of every access, and drops an instant no target reads only where its
-/// computation has no effect (`access_at` in `memory.rs`).
+/// 1, so that the edge, a whole period more, has no instant; and [`Ratio::through`] past 2^64, whose quotient, the
+/// clock's edges in the core's `n` cycles, fits up to the last instant, since a period is at least 1 ps. Its division is checked, though `den` is never 0, so that
+/// it can't panic: a model computes instants in its callbacks, and a panic reachable from an access gives it a frame.
 #[inline]
 fn wide_quotient(y: u128, den: u64) -> u64 {
     y.checked_div(u128::from(den))
         .and_then(|q| u64::try_from(q).ok())
-        // #[gamma::skip(expr.decrement, reason = "the saturated period's constants, which no edge reads")]
+        // #[gamma::skip(expr.decrement, reason = "a quotient past the range: an edge or a core's cycle past the last instant, whose value nothing reads")]
         .unwrap_or(u64::MAX)
+}
+
+/// `floor(y / den)` by `reciprocal`, `floor((2^64 - 1) / den)`: the multiply-high of `y` by it is the quotient or one
+/// less, since the reciprocal is at least `2^64 / den - 1` and `y` below 2^64; one correction.
+#[inline]
+fn quotient(y: u64, den: u64, reciprocal: u64) -> u64 {
+    let q = mul_high(y, reciprocal);
+    q + u64::from(y - q * den >= den)
 }
 
 /// The upper 64 bits of the 128-bit product `a × b`.

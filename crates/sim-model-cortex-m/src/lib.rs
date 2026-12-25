@@ -33,7 +33,7 @@ pub mod __private {
 
 use sim::memory::{Bus, Chip};
 use sim::signal::Input;
-use sim::time::{Clock, CycleAt, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
 #[cfg(feature = "testing")]
 use sim_arch_armv8m::Armv8mState;
@@ -148,8 +148,8 @@ pub struct CortexM<C: CortexMChip> {
     translator: Translator<Armv8m, C>,
     /// The clock the core runs on: its clock input's value at the start of the segment, the runs since the last change.
     clock: Clock,
-    /// The same clock, numbered from the segment's first edge, the segment's first cycle.
-    segment: Clock,
+    /// The segment: the same clock, numbered from its first edge there, the segment's first cycle.
+    segment: CoreClock,
     /// The cycles the core used before the segment.
     start: CycleAt,
     /// The cycles the core used since the machine's start: now is the segment's edge of those since its start.
@@ -220,7 +220,7 @@ impl<C: CortexMChip> CortexM<C> {
             core: Core::new(arch, bus),
             translator,
             clock,
-            segment: clock.renumbered(clock.first_at_or_after(Instant::from_ps(0))),
+            segment: segment_from(clock, Instant::from_ps(0)),
             start: CycleAt::ZERO,
             cycles: CycleAt::ZERO,
             stop,
@@ -348,8 +348,9 @@ impl<C: CortexMChip> CortexM<C> {
             }
             let done = CycleAt::new((self.cycles - self.start).get());
             let budget = Budget {
-                clock: self.segment.renumbered(done),
-                cycles: self.segment.first_at_or_after(end) - done,
+                clock: self.segment,
+                first: done,
+                cycles: self.segment.clock().first_at_or_after(end) - done,
             };
             let progress = self.translator.run(&mut self.core, budget);
             self.cycles = self.cycles + progress.cycles;
@@ -429,7 +430,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// range, the last instant.
     fn now(&self) -> Instant {
         let done = CycleAt::new((self.cycles - self.start).get());
-        self.segment.edge(done).unwrap_or(Instant::MAX)
+        self.segment.clock().edge(done).unwrap_or(Instant::MAX)
     }
 
     /// Starts a segment on `clock` at the core's now: its first cycle the clock's first edge at or after now, the wait
@@ -437,9 +438,14 @@ impl<C: CortexMChip> CortexM<C> {
     #[cold]
     #[inline(never)]
     fn switch(&mut self, clock: Clock) {
-        let first = clock.first_at_or_after(self.now());
-        (self.clock, self.segment, self.start) = (clock, clock.renumbered(first), self.cycles);
+        let segment = segment_from(clock, self.now());
+        (self.clock, self.segment, self.start) = (clock, segment, self.cycles);
     }
+}
+
+/// The segment of a core that runs on `clock` from `now`: numbered from the clock's first edge at or after it.
+fn segment_from(clock: Clock, now: Instant) -> CoreClock {
+    CoreClock::new(clock.renumbered(clock.first_at_or_after(now)))
 }
 
 /// The stop of `arch` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.

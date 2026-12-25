@@ -477,7 +477,7 @@ mod tests {
     }
 
     /// The word access at `offset`.
-    fn word(offset: u32) -> Access {
+    fn word(offset: u32) -> Access<'static> {
         Access::new(offset, Width::W32, Instant::from_ps(0))
     }
 

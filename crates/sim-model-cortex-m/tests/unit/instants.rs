@@ -36,7 +36,7 @@ impl MemoryView for Recorder<'_> {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.0.push(access.instant());
+        self.0.push(access.instant().into());
         Ok(0)
     }
 
@@ -47,7 +47,7 @@ impl MemoryView for Recorder<'_> {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        self.0.push(access.instant());
+        self.0.push(access.instant().into());
         Ok(())
     }
 }

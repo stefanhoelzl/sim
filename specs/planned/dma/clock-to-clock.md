@@ -18,8 +18,7 @@ framework answers from the core's cycle: the count forms no instant. Through the
   through the bus;
 - no expected value, trace, stored cycle, or ELF changes;
 - against the commit before this feature, `./x bench` shows no benchmark over 2 %, and `sigbench`'s kernels cheaper.
-  The prototype has them 1.5 to 5.1 % down **[M]**; the form with [the list](#the-list-of-counts) is measured again,
-  **[U]** until then;
+  The prototype has them 1.5 to 5.1 % down **[M]**; the code as built, 1.8 to 6.7 % ([measured](#measured));
 - `./x gate` passes.
 
 Out: `membench`'s peripherals and the check on the quick path, both [3b's](membench-guest-time.md#the-quick-path);
@@ -74,7 +73,7 @@ pub trait When: sealed::When {}
 |---|---|
 | `Access`, public | becomes `Access<'a>`, since it refers to the core's clock: 24 bytes, today 16. `Access::new` stays `const` and takes an `Instant`, as a cycle of a clock of 1 ps |
 | `Edges::new`, `at`, `every`, `change`, public | the same; `Edges` equals and hashes by its counting alone, as `Input` does without its sets (`signal.rs:195`) |
-| `CoreClock`, `CoreClock::new`, crate interface | the core's clock since its last change, with a number no other has; compares and hashes by both |
+| `CoreClock`, `CoreClock::new`, crate interface | the core's clock since its last change, by its value: compares and hashes by edge 0's exact instant and the exact period |
 | `AccessInstant::new(&CoreClock, CycleAt)`, crate interface | what the engine makes, and tests of a count without a core |
 | `Edges::follow(&mut self, &CoreClock)`, crate interface | makes the constants: the bus calls it, and the random test, which has no bus |
 | `Budget`, crate interface (`budget.rs:11`) | `clock` becomes the `CoreClock`, and the core's cycle on it at the run's first cycle comes in; it keeps `PartialEq`, `Eq`, and `Hash` |
@@ -89,20 +88,19 @@ pub trait When: sealed::When {}
 
 ## How it works
 ```text
- CortexM::run_until ── the clock input changed? ──► CoreClock { clock, number: a new one }
+ CortexM::run_until ── the clock input changed? ──► CoreClock, the clock from its first edge at or after now
       │ Budget: CoreClock, the core's cycle at the run's start
       ▼
  helper ──► Access { cycle n, &CoreClock }
       │
       ▼
- bus: the target's listed count, made for another number? ──► its constants, out of line
+ bus: the target's listed count, made for a stretch from another picosecond? ──► its constants, out of line
       │
       ▼
  callback ──► edges.count(access.instant())
-                │ 1 to 1 with this CoreClock?
-                ├─ yes ──► base + n
-                └─ no ───► out of line: base + floor((n P + R) / Q) where the constants
-                           are this number's, else the count at the Instant
+                │ made for this CoreClock, by its value?
+                ├─ yes ──► base + n where 1 to 1, else out of line: base + floor((n P + R) / Q)
+                └─ no ───► out of line: the count at the Instant
 ```
 - **The constants.** With the core's period Nc / Dc ps and the clock's Nb / Db, P / Q is Nc Db / (Nb Dc), reduced. The
   distance O of the two edges 0, in Q-ths of an edge, has a sign and any size: its whole edges, floor(O / Q), go into
@@ -111,14 +109,24 @@ pub trait When: sealed::When {}
   `Clock::quotient` does (`time.rs:522-525`). `sigbench`'s timers on 48 MHz, 120 MHz, and 32.768 kHz use it. It isn't
   the reciprocal of a clock's period in `sim::time`, which was tried and dropped (spike, variant c).
 - **Who makes them.** `count` takes `&self`, so it can't. The bus makes them before the callback, for the target's
-  listed count, where the numbers differ. A count that isn't listed, or that this callback has just started, goes by
+  listed count, where edge 0's picoseconds differ. A count that isn't listed, or that this callback has just started, goes by
   the `Instant`: right, and slower.
-- **Not before the clock's edge 0.** `count` is 0 there, which the ratio doesn't know. The bus makes no constants at
-  an access before the clock's edge 0, as of a clock with a later anchor, and tries again at the next.
-- **One comparison** says that the core's clock is still the one and the ratio 1 to 1: such a count keeps the number
-  in the word that `count` compares, every other keeps 0. Everything else is one call out of line.
-- **The numbers** come from one counter of the process, so no two core clocks share one, across copies of a chip and
-  host accesses too; 0 is none's, 1 the 1 ps clock's. No observation depends on them.
+- **Not before the clock's edge 0.** `count` is 0 there, which the ratio doesn't know. A clock has
+  constants only where its edge 0 lies at or before the core's stretch's.
+- **The identity by value.** The constants hold for a stretch of the core on one clock and depend on its value alone,
+  edge 0's exact instant and the exact period, so the value is the identity. No counter, no atomic, no `static`.
+  - The bus compares one word, edge 0's picoseconds. Where that word alone matches, the constants stay another
+    stretch's, and `count` goes by the `Instant`: right, and slower.
+  - `count` compares the whole value. Where the period and edge 0 are both whole picoseconds, as at 160 MHz, two words
+    are the value, edge 0's picoseconds and the period's; `CoreClock` keeps the second, 0 for any other clock, whose comparison of
+    every field is out of line.
+  - For the constants to depend on the value alone they must hold at every access of the stretch, also a second core's
+    behind the first, so only a clock whose edge 0 lies at or before the stretch's has any. **The limit:** a count whose
+    clock starts in the middle of a stretch goes by the `Instant` until the core's clock next changes; on a chip that
+    starts a peripheral's clock source after the core's last change, that is for good. No chip in the repository does.
+    The way out is one comparison per access, "before the clock's edge 0: 0", measured when the first chip needs it.
+  - An `Instant`, a cycle of the 1 ps clock, gets no constants, so that host code's access before a run doesn't keep
+    them from a core that starts at instant 0.
 - **What the general path still computes:** `watched_general` takes the access's `Instant` for the wake-ups and the
   delivery (`memory.rs:2172`), and every timer of `sigbench` goes by it. This feature saves their count's conversion,
   not that instant.
@@ -141,11 +149,12 @@ pub struct Counted<S> { pub target: u32, pub edges: fn(&mut S) -> &mut Edges }
   their first user, in 3b.
 
 ### When a clock changes
-- **The core's clock** changes at a run's start alone (`sim-model-cortex-m`, `lib.rs:339`, `:432`): a new number, its
-  cycles from 0. The bus and each `Edges` find the other number at the next access.
+- **The core's clock** changes at a run's start alone (`sim-model-cortex-m`, `lib.rs:339`, `:432`): a new stretch, its
+  cycles from 0, its edge 0 later than that of any stretch before it that made an access, also after a switch away and
+  back. The bus finds the other picosecond at the next access.
 - **In the middle of a run,** the access that changes the clock input ends the run at the boundary after its
-  instruction (`signals.md:125-128`). The instruction's other accesses keep the old number and cycles, which still
-  hold.
+  instruction (`signals.md:125-128`). The instruction's other accesses keep the old stretch and its cycles, which
+  still hold.
 - **The model's clock:** `Edges::change`, as today, drops the constants.
 
 ### The pairs that keep the instant
@@ -170,6 +179,24 @@ n P + R past 2^64 takes the 128-bit product, out of line. Past the last instant,
   leaving it out before `CNT` is equal only while the core runs on the bench clock. Every ELF that reaches a timer
   does (`cpu_only.rs`, `CLOCK`). On another core clock `CNT` then counts to the access itself. `sig.rs`, "The bench
   grid", says so.
+
+## Measured
+Whole windows by `./x bench`, every one that moves by more than 0.25 %; `membench-registers` and its kernels stay.
+
+| Window | Against 095c0e1ca, before the feature |
+|---|---:|
+| `sigbench-periodic` | -6.74 % |
+| `sigbench-deadline` | -3.21 % |
+| `sigbench-sampling` | -1.81 % |
+| `sigbench-chain` | -4.31 % |
+| `sigbench-clocks` | -5.14 % |
+| `sigbench` | -5.92 % |
+| `irqbench-systick-wfi` | -2.12 % |
+| `irqbench-systick-preempt` | -0.78 % |
+| `irqbench-pendsv-switch` | +0.33 % |
+
+The identity by value takes 0.15 to 1.22 % off `sigbench`'s windows against one by a counter; the forms tried are in
+[identity.txt](spikes/clock-translation/identity.txt).
 
 ## Risks
 - **A forgotten entry** in `Chip::COUNTS` is slow in silence, never wrong.
@@ -228,6 +255,14 @@ The human's, 2026-12-25.
 - `AccessInstant` and `Instant` are two types. Why: the one is valid in its callback, the other is what a model keeps.
 - `AccessInstant` from an `Instant`, and equality; no ordering, no automatic conversion. Why: host code outside a run
   has no core's cycle, `Access` keeps its equality, and every other use shows its cost.
+- The identity of a stretch of the core is its clock's value, not a number from a counter of the process. The bus
+  compares one word of it, the count the whole. Why: a clock has no state of its own, so the identity derives from it,
+  the same in every run and in a copied machine, and the determinism guideline needs no exception. A core's id and an
+  instant were the alternative; no machine has the id, and without it two cores from one instant count wrong in
+  silence.
+- Constants only for a clock whose edge 0 lies at or before the stretch's (the human, 2026-12-25). Why: made at any
+  access after the clock's edge 0, they gave a wrong count to a second core of an equal clock still before it; a count
+  whose clock starts within a stretch goes by the instant, which no chip in the repository has.
 - The reciprocal of the pair's divisor stays. Why: `sigbench`'s timers divide by it at each `CNT`.
 - `Edges` equals and hashes by its counting alone, the cached constants of the translation left out (the human,
   2026-12-25). Why: the constants are derived, and where runs split may change nothing that a comparison of two

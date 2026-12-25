@@ -113,24 +113,83 @@ The core consumes its clock as an `Input<Clock>` in the chip's state, which `Cor
 any model's input; the core has no target and no reaction. Every test machine (`TestMachine::reset`) takes its clock.
 
 ```text
- CortexM: clock, segment = clock renumbered from the segment's first edge, start, cycles
- run: CLOCK input's value ──changed?──► segment from its first edge at or after now ──► Budget
- Budget { clock: segment renumbered at the cycles done, cycles: to the run's end }
+ CortexM: clock, segment = CoreClock, the clock renumbered from the segment's first edge, start, cycles
+ run: CLOCK input's value ──changed?──► a segment from its first edge at or after now ──► Budget
+ Budget { clock: segment, first: the cycles done on it, cycles: to the run's end }
 ```
 
 - `CortexM::new` starts on the clock its input holds, its segment from that clock's first edge at or after instant 0,
   its cycles at 0. `CortexM` keeps the clock it runs on, the segment (that clock renumbered from the segment's first
-  edge), the cycles at the segment's start, and its cycles; its now is the segment's edge of the cycles since the
-  segment's start.
+  edge, a `CoreClock`), the cycles at the segment's start, and its cycles; its now is the segment's edge of the cycles
+  since the segment's start.
 - Each run of `CortexM::run_until` reads the input once, at its start. The same clock runs on; another clock starts a
   segment whose first cycle is its first edge at or after the core's now, so the wait is no cycle and each `Budget`
   holds one anchored clock. A change of the input during a run ends the run at the boundary after the access that
   made it, and the next run switches there ([agenda](agenda.md#the-early-end)).
-- `Budget` carries the core's clock numbered from the run's first cycle, with no start of its own: the run's cycle
-  `n` is the clock's edge `n`. The engine gives each access the instant of its instruction's first cycle, the budget's
-  clock's edge of the cycles the run spent before it: at denominator 1, as at 160 MHz, a multiplication and an
-  addition; at another, the reciprocal path of `sim::time`, no division per access.
+- `Budget` carries the segment and the core's cycle on it at the run's first cycle: the run's cycle `n` is the
+  clock's edge `first + n`. The engine gives each access its instruction's first cycle on that clock, an
+  `AccessInstant`, which computes the instant, the clock's edge of the cycle, only where a target uses it as one: at
+  denominator 1, as at 160 MHz, a multiplication and an addition; at another, the reciprocal path of `sim::time`, no
+  division per access.
 - `CortexM::cycles` counts the cycles of every clock the core ran on.
+
+### A count at an access
+A model asks its clock's count at an access, `edges.count(access.instant())`, and `Edges` answers from the core's
+cycle, with no instant between, where it has the constants of the core's clock.
+
+```text
+ CortexM::run_until ── the clock input changed? ──► CoreClock, the clock from its first edge at or after now
+      │ Budget: the CoreClock, the core's cycle at the run's start
+      ▼
+ helper ──► Access { cycle n, &CoreClock }
+      │
+      ▼
+ bus: the target's listed count, made for a stretch from another picosecond? ──► its constants, out of line
+      │
+      ▼
+ callback ──► edges.count(access.instant())
+                │ made for this CoreClock, by its value?
+                ├─ yes ──► base + n where 1 to 1, else out of line: base + floor((n P + R) / Q)
+                └─ no ───► out of line: the count at the Instant
+```
+
+- **The constants** (`sim::time`'s `Ratio`). With the core's period `Nc / Dc` ps and the clock's `Nb / Db`, `P / Q` is
+  `Nc Db / (Nb Dc)`, reduced. The distance of the core's edge 0 from the clock's, in parts `1 / Q` of an edge, has a
+  sign: its whole edges go into `base`, modulo 2^64, and `R` is the rest, from 0 to below `Q`. The count divides by the
+  reciprocal of `Q`, and by 128 bits where `n P + R` passes 2^64.
+- **Who makes them.** `Edges::count` takes `&self`, so it can't. The chip lists the counts its targets' callbacks ask
+  (`Chip::COUNTS`), at most one per target, and the bus makes a listed count's constants before the callback
+  (`Edges::follow_at`), after the wake-ups that the access makes. The check is on the read path of a target with
+  connections and on the general read path. A count that isn't listed, or that the callback has just started or
+  changed, goes by the instant: right, and slower.
+- **Whose the constants are.** They hold for one stretch of the core on one clock, a `CoreClock`, and depend on its
+  value alone: edge 0's exact instant, at or after the change that began it, and the exact period. So the value is the
+  stretch's identity: two stretches of one value have the same constants, on whatever core, machine, or copy of one,
+  and two that differ in an edge's instant or its number differ in the value.
+- **The comparison.** The count compares the whole value. Where the period and edge 0 are both whole
+  picoseconds, as at 160 MHz, two words are the value: edge 0's picoseconds and the period's (`CoreClock::period`). Any other clock's
+  comparison, of every field, is out of line. The bus compares one word, edge 0's picoseconds, to decide whether to
+  make the constants: where that word alone matches, they stay another stretch's, and the count goes by the instant,
+  right and slower. Two cores that start at one instant on two clocks and share a state are such a case.
+- **An `Instant` as an access's** is a cycle of the clock of 1 ps. The bus makes no constants for it, so that host
+  code's access before a run doesn't keep them from a core that starts at instant 0.
+- **When a clock changes.** The core's clock changes at a run's start alone, and the next stretch's edge 0 is a later
+  instant than any stretch's before it that made an access, also after a switch away and back. The access that changes
+  the clock input ends the run after its instruction, whose other accesses keep the old stretch and its cycles, which
+  still hold. `Edges::change` drops the constants.
+- **A clock that starts within a stretch.** Before the clock's edge 0 the count stands still, which the ratio doesn't
+  know, and the constants must hold at every access of the stretch, also those of another core behind the first. So
+  only a clock whose edge 0 lies at or before the stretch's has any (`Edges::follow`). A count whose clock starts in the
+  middle of a stretch goes by the instant until the core's clock next changes ([limits](#limits)).
+- **The pairs that keep the instant.** An edge is at its exact value rounded up to 1 ps, and the ratio compares exact
+  values. The two differ only where an edge of the model's clock lies after the core's exact edge and at or before its
+  rounded one. Where the core's edges lie on whole picoseconds, as at 160 MHz, none does. Else the distances from the
+  core's edges to the clock's repeat in steps of the greatest common divisor of the periods, and the ratio holds where
+  the smallest distance over 0 is 1 ps or more: for clocks from one anchor, a least common multiple of the frequencies
+  up to 10^12 Hz. Every other pair, such as 120 MHz and 999 999 937 Hz, and a constant past its range count by the
+  instant.
+- **Past the last instant**, 2^64 ps or 213 days, a count at an instant stands still and the ratio counts on; no run
+  gets there.
 
 ## Guarantees
 - A connection of two value types, a base that no target has, a list out of order, or more than `MAX_CONNECTIONS`
@@ -190,6 +249,9 @@ any model's input; the core has no target and no reaction. Every test machine (`
   a drive advances it.
 - `CortexM::drive` goes through `Core::bus_mut`, which discards every translation.
 - No trace of a signal's changes.
+- On a chip that starts a peripheral's clock source after the core's last change, that clock's counts go by the instant
+  for good: right, and slower. No chip in the repository does. The way out is one comparison per access, which answers
+  0 before the clock's edge 0, measured when the first chip needs it.
 
 ## Decisions
 - A signal is a value that changes at instants, and the one event is a change, not a waveform known ahead revised
@@ -243,8 +305,25 @@ any model's input; the core has no target and no reaction. Every test machine (`
   core is a model like every other, on the one wiring mechanism.
 - The core runs on its clock input's value at a run's start; a new clock's first cycle is its first edge at or after
   that boundary. Why: a clock is the core's edges, not a value it samples, and each `Budget` keeps one anchored clock.
-- `Budget` holds the core's clock numbered from the run's first cycle, and no start. Why: the run's start is the
-  clock's edge 0, one fact in one place, and a rational period rounds once, from the anchor.
+- `Budget` holds the segment's clock and the core's cycle on it at the run's start. Why: a count's constants hold for
+  the segment, where a clock renumbered at each run would make them anew, and a rational period rounds once, from the
+  anchor.
+- A count at an access translates directly behind `count(access.instant())`, no second method. Why: one way to ask one
+  thing; it costs the same.
+- `AccessInstant` and `Instant` are two types. Why: the one is valid in its callback, the other is what a model keeps.
+- `AccessInstant` comes from an `Instant` and has equality, but no ordering and no automatic conversion. Why: host code
+  outside a run has no core's cycle, `Access` keeps its equality, and every other use shows its cost.
+- `Edges` holds the reciprocal of its ratio's divisor. Why: `sigbench`'s timers divide by it at each `CNT`.
+- Its clock's value tells the constants' stretch, not a number drawn for it. Why: a clock has no state of its
+  own, the value is the same in every run and in a copied machine, and a number needs a counter of the process; a core
+  and an instant would need a core's id, which no machine has.
+- Constants only for a clock that has started by the stretch's edge 0. Why: they then depend on the stretch's value
+  alone; made at any access after the clock's edge 0, they gave a wrong count to a second core of an equal clock that
+  was still before it.
+- `Edges` equals, hashes, and shows by its counting alone. Why: the constants derive from it, and where runs split may
+  change nothing that a comparison of two machines sees.
+- `Chip::COUNTS` is a list of its own, checked at compile time, not a field of `Target`. Why: every description would
+  name it, for the few targets with a clock; a base that no target has would be slow in silence.
 - The time arithmetic is only in `sim::time`; no model converts between instants and edges itself. Why: the previous
   implementation's clock bugs were time arithmetic spread over its models.
 - A signal is the interface between two models, not a model's state. Why: a model's discrete state is fields

@@ -15,7 +15,7 @@ const AT: Instant = Instant::from_ps(7);
 /// Eight bytes that say where they are: `0x11` at 0, `0x88` at 7.
 const BYTES: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
 
-fn access(offset: u32, width: Width) -> Access {
+fn access(offset: u32, width: Width) -> Access<'static> {
     Access::new(offset, width, AT)
 }
 
@@ -25,13 +25,13 @@ fn split(addr: u32, width: Width) -> sim::Transfers {
 }
 
 #[test]
-fn an_access_gives_what_it_was_made_of_and_fits_two_registers() {
+fn an_access_gives_what_it_was_made_of_and_fits_three_words() {
     let access = Access::new(0x10, Width::W16, Instant::from_ps(9));
     assert_eq!(
-        (access.offset(), access.width(), access.instant()),
+        (access.offset(), access.width(), access.instant().into()),
         (0x10, Width::W16, Instant::from_ps(9))
     );
-    assert_eq!(size_of::<Access>(), 16);
+    assert_eq!(size_of::<Access>(), 24);
     assert_eq!(size_of::<Result<u32, BusFault>>(), 8);
 }
 
@@ -52,8 +52,8 @@ fn widths_count_bytes() {
 /// What a recording target saw: a read's access, or a write's access and value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Seen {
-    Read(Access),
-    Write(Access, u32),
+    Read(Access<'static>),
+    Write(Access<'static>, u32),
 }
 
 /// A target that records each access and faults at the offset `faults_at`. A read answers the bytes `0xA0 + offset`,
@@ -86,7 +86,11 @@ impl MemoryView for Recorder {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.seen.push(Seen::Read(access));
+        self.seen.push(Seen::Read(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        )));
         let bytes = 0..access.width().bytes();
         let value = bytes.fold(0, |value, k| {
             value | (0xA0 + access.offset() + k) << (8 * k)
@@ -104,7 +108,10 @@ impl MemoryView for Recorder {
         access: Access,
         value: u32,
     ) -> Result<(), BusFault> {
-        self.seen.push(Seen::Write(access, value));
+        self.seen.push(Seen::Write(
+            Access::new(access.offset(), access.width(), access.instant().into()),
+            value,
+        ));
         self.answer(access)
     }
 }

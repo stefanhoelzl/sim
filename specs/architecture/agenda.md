@@ -172,7 +172,9 @@ the translated code (`Code::faulted`), where a reaction or a wake-up of the faul
 A consumer of a clock holds an `Edges` per subscription beside its `Input<Clock>`, and puts the earliest instant of its
 subscriptions and its other timers into its slot. `Edges::new(clock, start)` counts the edges whose instants lie after
 `start`. "At edge `n`" is `Edges::at(n)`, the `n`-th edge after the start; "every `k` edges" is `Edges::every(k, t)`,
-the first edge after `t` whose number is a multiple of `k`. `Edges::count(t)` is the edges at or before `t`.
+the first edge after `t` whose number is a multiple of `k`. `Edges::count(t)` is the edges at or before `t`, an
+instant or an access's, which it answers from the core's cycle ([a count at an
+access](signals.md#a-count-at-an-access)).
 
 Its reaction to a change of the clock calls `Edges::change` and sets its slot again. The count across a change at `c`
 keeps the old clock's edges at or before `c`, then counts the new clock's after `c`, on its own grid: a timer on a
@@ -213,8 +215,11 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   `a_view_that_holds_no_slot_told_to_wake_panics`.
 - **`count-after-change`** (`sim` signal.rs, `Edges::count`): `Edges::count(t)` takes a `t` at or after the last
   change, since `Edges` keeps no count from before it. No type carries it: an instant is a value. Exit: a debug
-  assertion; in a release build the count of an earlier `t` saturates to the count at the change. Tests:
-  `a_count_before_the_last_change_panics`.
+  assertion, on both paths; in a release build the count of an earlier instant saturates to the count at the change,
+  and an earlier access's by the constants is wrong. An access before the last change would break `changes-in-order`
+  first ([signals](signals.md#invariants-not-enforced-by-types)). Tests: `a_count_before_the_last_change_panics`,
+  `a_count_at_an_access_before_the_last_change_panics`, `a_count_one_to_one_before_the_last_change_panics`,
+  `a_count_by_a_ratio_before_the_last_change_panics`.
 - **`stage-stays`** (`sim` exec/block.rs, the block's path to the copy and the copy's entry): nothing runs on the code
   stack between a run's exit at an access that ended it inside a block and the cold copy's entry after that access,
   so the stage open at the access stays in the code stack's words below the context's base, and the copy reads it

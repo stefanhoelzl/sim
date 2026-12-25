@@ -16,7 +16,7 @@ use sim::Transfers;
 use sim::desc::__private::{Encoding, EncodingField};
 use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, Progress};
 use sim_arch_armv8m::__private::{Verdict, verdict};
 use sim_arch_armv8m::facts::State;
@@ -612,10 +612,11 @@ impl Runs {
             view.expect("the window is mapped").copy_from_slice(bytes);
         }
         let budget = Budget {
-            clock: Clock::new(
+            clock: CoreClock::new(Clock::new(
                 Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
                 Instant::from_ps(0),
-            ),
+            )),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(1),
         };
         let end = self.translator.run(core, budget);

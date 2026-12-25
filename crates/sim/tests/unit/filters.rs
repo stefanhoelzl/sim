@@ -6,7 +6,7 @@
 use core::num::NonZeroU64;
 
 use sim::signal::{Change, Edges};
-use sim::time::{Clock, CycleAt, Freq, Instant};
+use sim::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant};
 
 /// Picoseconds per second.
 const TICKS: u128 = 1_000_000_000_000;
@@ -274,4 +274,328 @@ fn a_count_before_the_last_change_panics() {
         after: mhz120,
     });
     let _ = edges.count(Instant::from_ps(49_999));
+}
+
+/// Drawn numbers, the same on every run: a xorshift from a fixed state.
+struct Draws(u64);
+
+impl Draws {
+    /// The next number, below `n`.
+    const fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+
+    /// A frequency of the list, or one time in four any up to 2 GHz.
+    fn hz(&mut self) -> u64 {
+        const KNOWN: [u64; 9] = [
+            160_000_000,
+            120_000_000,
+            48_000_000,
+            110_000_000,
+            32_768,
+            999_999_937,
+            48_000_001,
+            31_987,
+            16_012_345,
+        ];
+        let known = KNOWN[usize::try_from(self.below(9)).expect("below 9")];
+        let any = 1 + self.below(2_000_000_000);
+        if self.below(4) == 0 { any } else { known }
+    }
+
+    /// A clock for sim and for the reference, anchored at 0, or one time in three up to 2^20 ps later.
+    fn clock(&mut self) -> (Clock, Exact) {
+        let (hz, anchor) = (self.hz(), self.below(1 << 20));
+        clock(hz, if self.below(3) == 0 { anchor } else { 0 })
+    }
+
+    /// A clock anchored within 2^15 ps after one of the 100 edges of `core` from its edge `from`.
+    fn clock_near(&mut self, core: Exact, from: u64) -> (Clock, Exact) {
+        let edge = core.edge(u128::from(from + self.below(100)));
+        let anchor = edge.expect("an instant") + self.below(1 << 15);
+        clock(self.hz(), anchor)
+    }
+
+    /// The same clock, one time in three divided from a phase.
+    fn divided(&mut self, (clock, exact): (Clock, Exact)) -> (Clock, Exact) {
+        let (k, phase) = (1 + self.below(5_000), self.below(100));
+        if self.below(3) > 0 {
+            return (clock, exact);
+        }
+        let divisor = NonZeroU64::new(k).expect("k > 0");
+        (
+            clock.divided(divisor, CycleAt::new(phase)),
+            exact.divided(k, phase),
+        )
+    }
+
+    /// A core's clock, numbered from one of its first 2^30 edges.
+    fn core(&mut self) -> (CoreClock, Exact) {
+        let (clock, exact) = self.clock();
+        let from = self.below(1 << 30);
+        let clock = clock.renumbered(CycleAt::new(from));
+        (CoreClock::new(clock), exact.divided(1, from))
+    }
+}
+
+/// A count asked at accesses of a core, beside the reference: at each cycle from the last change on, the count at the
+/// access equals the count at its instant and the reference's, before and after the count gets the constants of the core's
+/// clock.
+struct Asked {
+    core: (CoreClock, Exact),
+    edges: Edges,
+    reference: Reference,
+    zero: Option<Instant>,
+}
+
+impl Asked {
+    /// The count from the core's cycle 0 on the first of `clocks`, and from its cycle `from` on the second.
+    fn new(core: (CoreClock, Exact), clocks: [(Clock, Exact); 2], from: u64) -> Self {
+        let instant = |n: u64| core.1.edge(u128::from(n)).expect("an instant");
+        let case = Case {
+            start: (clocks[0], instant(0)),
+            changes: vec![(instant(from), clocks[1])],
+        };
+        let (edges, reference) = case.build();
+        Self {
+            core,
+            edges,
+            reference,
+            zero: clocks[1].0.edge(CycleAt::ZERO),
+        }
+    }
+
+    /// The count at the core's cycle `n`; nothing past the last instant.
+    fn check(&mut self, n: u64) {
+        let Some(ps) = self.core.1.edge(u128::from(n)) else {
+            return;
+        };
+        let (at, instant) = (
+            AccessInstant::new(&self.core.0, CycleAt::new(n)),
+            Instant::from_ps(ps),
+        );
+        assert_eq!(at, instant);
+        let want = self.reference.count(ps);
+        for _ in 0..2 {
+            let counts = [self.edges.count(at), self.edges.count(instant)];
+            assert_eq!(counts.map(u128::from), [want; 2], "{n}: {:?}", self.edges);
+            self.edges.follow(&self.core.0);
+        }
+    }
+
+    /// The core's first cycle at or after edge 0 of the count's clock.
+    fn cycle_of_edge_0(&self) -> u64 {
+        let zero = self.zero.expect("edge 0 has an instant").as_ps();
+        let before = zero.checked_sub(1);
+        let cycles = before.map_or(0, |ps| self.core.1.through(u128::from(ps)));
+        u64::try_from(cycles).expect("a cycle of the core")
+    }
+
+    /// The core's last cycle at or before the first edge the count has after cycle `n`.
+    fn before_an_edge(&self, n: u64) -> Option<u64> {
+        let ps = self.core.1.edge(u128::from(n))?;
+        let edge = self.edges.at(self.edges.count(Instant::from_ps(ps)) + 1)?;
+        let through = self.core.1.through(u128::from(edge.as_ps()));
+        u64::try_from(through.checked_sub(1)?).ok()
+    }
+}
+
+/// A count asked at an access is the count at the access's instant and the reference's, for a core and clocks of drawn
+/// frequencies, anchors, dividers, and phases, every second clock anchored near the core's first cycles after the last
+/// change. The accesses are at the last change, on both sides of the clock's edge 0 where it lies after that, at drawn
+/// cycles, one in ten up to 2^45 after the change, and at the three cycles around an edge, in no order. A clock whose edge
+/// 0 lies after the first access, which has no constants, and one whose edge 0 lies at or before the core's both occur.
+fn a_count_at_an_access_is_the_count_at_its_instant(state: u64) {
+    let mut draws = Draws(state);
+    let (mut started, mut later) = (0, 0);
+    for round in 0..300 {
+        let core = draws.core();
+        let from = draws.below(1_000_000);
+        let before = draws.clock();
+        let clock = if round % 2 == 0 {
+            draws.clock()
+        } else {
+            draws.clock_near(core.1, from)
+        };
+        let clocks = [before, clock].map(|clock| draws.divided(clock));
+        let mut asked = Asked::new(core, clocks, from);
+        asked.check(from);
+        let zero = asked.cycle_of_edge_0();
+        if zero > from {
+            later += 1;
+            asked.check(zero);
+            asked.check(zero - 1);
+        }
+        started += u32::from(zero == 0);
+        for k in 0..50 {
+            let bits = draws.below(if k % 10 == 0 { 45 } else { 24 });
+            let n = from + draws.below(2 << bits);
+            asked.check(n);
+            for beside in asked.before_an_edge(n).into_iter().flat_map(|m| m..m + 3) {
+                asked.check(beside.max(from));
+            }
+        }
+    }
+    assert!(started > 0 && later > 0, "{started} started, {later} later");
+}
+
+mod drawn {
+    use super::a_count_at_an_access_is_the_count_at_its_instant;
+
+    sim_test_support::test_each!(a_count_at_an_access_is_the_count_at_its_instant; [
+        state_1 = 0x9E37_79B9_7F4A_7C15,
+        state_2 = 0xBF58_476D_1CE4_E5B9,
+        state_3 = 0x94D0_49BB_1331_11EB,
+        state_4 = 0x2545_F491_4F6C_DD1D,
+        state_5 = 0xD6E8_FEB8_6659_FD93,
+        state_6 = 0xA076_1D64_78BD_642F,
+        state_7 = 0xE703_7ED1_A0B4_28DB,
+        state_8 = 0x8EBC_6AF0_9C88_C6E3,
+    ]);
+}
+
+/// 120 MHz against 999 999 937 Hz, whose edges fall less than a picosecond apart: at the core's first cycles where an
+/// edge of the other clock lies after the core's exact edge and at or before the picosecond after it, and around them,
+/// the count at the access is the count at its instant, one more than the ratio of the exact values gives.
+#[test]
+fn a_pair_whose_edges_fall_within_a_picosecond_counts_by_the_instant() {
+    let (own, exact) = clock(120_000_000, 0);
+    let other = clock(999_999_937, 0);
+    let mut asked = Asked::new((CoreClock::new(own), exact), [other; 2], 0);
+    for n in [634_921, 634_924, 634_927] {
+        let ps = exact.edge(u128::from(n)).expect("an instant");
+        let ratio = u128::from(n) * 999_999_937 / 120_000_000;
+        assert_eq!(asked.reference.count(ps), ratio + 1, "cycle {n}");
+        for near in n - 1..=n + 1 {
+            asked.check(near);
+        }
+    }
+}
+
+/// Products past 2^64: 160 MHz against 999 999 937 Hz, whose 999 999 937 × n passes it at cycle 18 446 745 236.
+#[test]
+fn a_count_whose_product_passes_2_to_the_64_is_exact() {
+    let (own, exact) = clock(160_000_000, 0);
+    let other = clock(999_999_937, 0);
+    let mut asked = Asked::new((CoreClock::new(own), exact), [other; 2], 0);
+    let last = u64::MAX / 999_999_937;
+    for n in [0, 1, last - 1, last, last + 1, 1 << 40, u64::MAX / 6_250] {
+        asked.check(n);
+    }
+}
+
+/// A count at the access before the last change, 160 MHz's edge 8, on a clock of `hz`, with the core's constants or
+/// none.
+fn asked_before_the_last_change(hz: u64, follows: bool) {
+    let core = CoreClock::new(clock(160_000_000, 0).0);
+    let at = |n| AccessInstant::new(&core, CycleAt::new(n));
+    let after = clock(hz, 0).0;
+    let mut edges = Edges::new(after, Instant::from_ps(0));
+    edges.change(Change {
+        at: at(8).into(),
+        before: after,
+        after,
+    });
+    if follows {
+        edges.follow(&core);
+    }
+    assert_eq!(edges.count(at(8)), 8 * hz / 160_000_000);
+    let _ = edges.count(at(7));
+}
+
+/// A count at an access before the last change panics in a debug build, as one at an instant does: with no constants,
+/// one to one with the core's clock, and by a ratio (specs/architecture/agenda.md, "Invariants not enforced by types").
+#[test]
+#[should_panic(expected = "Edges::count takes an instant at or after the last change")]
+fn a_count_at_an_access_before_the_last_change_panics() {
+    asked_before_the_last_change(160_000_000, false);
+}
+
+/// As above, one to one.
+#[test]
+#[should_panic(expected = "Edges::count takes an instant at or after the last change")]
+fn a_count_one_to_one_before_the_last_change_panics() {
+    asked_before_the_last_change(160_000_000, true);
+}
+
+/// As above, by a ratio.
+#[test]
+#[should_panic(expected = "Edges::count takes an instant at or after the last change")]
+fn a_count_by_a_ratio_before_the_last_change_panics() {
+    asked_before_the_last_change(48_000_000, true);
+}
+
+/// A count with the constants of one stretch of a core's clock, asked at another's accesses, which no bus made it follow,
+/// as at a write after a switch: right, for every two of stretches from one instant and from later ones, of one period
+/// and of others, and from two instants in one picosecond: 48 MHz from its edge 1 and from 20 833 ps, and its every third
+/// edge from edge 1, a whole period of 62 500 ps from 20 833 1/3 ps, and 16 MHz from 20 833 ps. 48 MHz from 0 has edge 1
+/// at cycle 0 of the first of each pair alone.
+#[test]
+fn a_count_asked_from_another_stretch_is_the_count_at_its_instant() {
+    let three = NonZeroU64::new(3).expect("3 > 0");
+    let from = |hz, anchor, n| CoreClock::new(clock(hz, anchor).0.renumbered(CycleAt::new(n)));
+    let stretches = [
+        from(160_000_000, 0, 0),
+        from(160_000_000, 0, 10),
+        from(48_000_000, 0, 0),
+        from(48_000_000, 0, 1),
+        from(48_000_000, 0, 3),
+        from(48_000_000, 20_833, 0),
+        CoreClock::new(clock(48_000_000, 0).0.divided(three, CycleAt::new(1))),
+        from(16_000_000, 20_833, 0),
+        CoreClock::PICOSECONDS,
+    ];
+    let asked = |hz: u64, made: &CoreClock, at: AccessInstant<'_>| {
+        let mut edges = Edges::new(clock(hz, 0).0, Instant::from_ps(0));
+        edges.follow(made);
+        assert_eq!(
+            edges.count(at),
+            edges.count(Instant::from(at)),
+            "{made:?} {at:?}"
+        );
+    };
+    for (made, asks) in stretches
+        .iter()
+        .flat_map(|made| stretches.map(|asks| (made, asks)))
+    {
+        for n in [0, 1, 7, 100_000] {
+            let at = AccessInstant::new(&asks, CycleAt::new(n));
+            asked(160_000_000, made, at);
+            asked(48_000_000, made, at);
+        }
+    }
+}
+
+/// Counts are equal, hash, and show alike by their counting alone: the constants of a core's clock, of another's, and none
+/// make no difference; another clock or start does.
+#[test]
+fn counts_are_equal_by_their_counting_whatever_core_asked() {
+    use core::hash::{Hash as _, Hasher as _};
+    let hash_of = |edges: &Edges| {
+        let mut hasher = std::hash::DefaultHasher::new();
+        edges.hash(&mut hasher);
+        hasher.finish()
+    };
+    let (mhz160, mhz48) = (clock(160_000_000, 0).0, clock(48_000_000, 0).0);
+    for own in [mhz160, mhz48] {
+        let fresh = Edges::new(own, Instant::from_ps(0));
+        for core in [mhz160, mhz48] {
+            let mut asked = fresh;
+            asked.follow(&CoreClock::new(core));
+            assert_eq!((asked, hash_of(&asked)), (fresh, hash_of(&fresh)));
+            assert_eq!(format!("{asked:?}"), format!("{fresh:?}"));
+        }
+    }
+    let fresh = Edges::new(mhz160, Instant::from_ps(0));
+    for other in [
+        Edges::new(mhz48, Instant::from_ps(0)),
+        Edges::new(mhz160, Instant::from_ps(1)),
+        Edges::new(mhz160, Instant::from_ps(6_250)),
+    ] {
+        assert_ne!(other, fresh);
+        assert_ne!(hash_of(&other), hash_of(&fresh));
+    }
 }

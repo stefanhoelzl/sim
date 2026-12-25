@@ -15,7 +15,8 @@ use crate::{ADDS_LOOP, B_SELF, CODE, HARD_FAULT, Memories, SV_CALL, TAKEN, VECTO
 /// The budget of `cycles` from the machine's start at the tests' clock.
 fn budget(cycles: u64) -> Budget {
     Budget {
-        clock: clock(),
+        clock: sim::time::CoreClock::new(clock()),
+        first: sim::time::CycleAt::ZERO,
         cycles: CycleCount::new(cycles),
     }
 }

@@ -34,7 +34,8 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
   rare path is its `exceptions` module.
 
 ## Concepts
-- **Budget** (`sim::Budget`): the core's clock, numbered from the run's first cycle, and the cycles the run may spend.
+- **Budget** (`sim::Budget`): the core's clock, the core's cycle on it at the run's start, and the cycles the run may
+  spend.
   An instruction starts only before the run has spent them, and always finishes.
 - **Progress** (`sim::Progress`): the cycles the run spent and the core's state after it, a `CoreState`.
 - **`CoreState`**: `Running`, or `Stopped` with the architecture's stop reason and the pc where the run ended.
@@ -71,8 +72,9 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
   run ends `Running`, a stopped one ends the run at once. So a core asleep after `WFI` stays asleep across runs until
   its wake rule holds ([waking](interrupts.md#waking)). The budget ends at the architecture's own next event at the
   latest (`Translate::event`, [the timer on the core's cycles](interrupts.md#the-timer-on-the-cores-cycles)).
-- **The cycles.** The run counts its cycles from 0 (`Spend`). Each access gets the instant of its instruction's first
-  cycle, the budget's clock's edge of the cycles spent before it ([the core's clock](signals.md#the-cores-clock)). A
+- **The cycles.** The run counts its cycles from 0 (`Spend`). Each access gets its instruction's first cycle on
+  the budget's clock: the budget's first cycle and the cycles spent before it
+  ([the core's clock](signals.md#the-cores-clock)). A
   run that ends `Running` spent its budget and the rest of its last instruction, or through the instruction of an
   access that ended it early ([the early end](agenda.md#the-early-end)); one that ends `Stopped` spent what it ran.
 - **Two exits for two meanings.** An instruction that raises an exception leaves by `Raise::Exception`, a direct exit

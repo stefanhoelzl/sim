@@ -44,16 +44,22 @@ use core::ops::Not;
 
 use core::num::NonZeroU64;
 
-use crate::time::{Clock, CycleAt, Instant};
+use crate::time::{AccessInstant, Clock, CoreClock, CycleAt, Instant, Ratio};
 
 /// A value type of a signal: [`Level`], [`Pulses`], or [`Clock`], the three this trait is
 /// implemented for.
 pub trait Value: Copy + Debug + PartialEq + 'static + sealed::Sealed {}
 
-/// The seal of [`Value`]: a trait no other crate can name.
+/// The seals of [`Value`] and [`When`]: traits no other crate can name.
 mod sealed {
     /// Implemented by the three value types alone.
     pub trait Sealed {}
+
+    /// Implemented by [`Instant`](super::Instant) and [`AccessInstant`](super::AccessInstant) alone.
+    pub trait When: Copy + Into<super::Instant> {
+        /// The count of `edges` then.
+        fn count(self, edges: &super::Edges) -> u64;
+    }
 }
 
 /// A digital level: a line's between two models, such as an interrupt line, an enable, or a reset; a trigger is
@@ -353,7 +359,7 @@ impl From<bool> for Level {
     clippy::too_long_first_doc_paragraph,
     reason = "the public text the human agreed word for word (specs/planned/connections/agenda-api.md at caefe55d3)"
 )]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub struct Edges {
     /// The clock since the last change, or since the start.
     clock: Clock,
@@ -363,6 +369,110 @@ pub struct Edges {
     counted: u64,
     /// The instant of the last change, or of the start.
     since: Instant,
+    /// The constants of the core's clock that asks, which [`Edges::count`] answers from at an access: derived, and no part
+    /// of the count's value.
+    constants: Constants,
+}
+
+/// The constants by which a count is asked at the cycles of one stretch of a core's clock: at cycle `n` it is `base` and
+/// the ratio's edges, modulo 2^64.
+#[derive(Clone, Copy, Debug)]
+struct Constants {
+    /// The whole picoseconds of the stretch's edge 0, all that the bus compares; [`Constants::NEVER`] for none.
+    edge_0: u64,
+    /// The stretch's [`CoreClock::period`], which with `edge_0` is the stretch where it is above 0;
+    /// [`CoreClock::NO_PERIOD`] where the constants answer no access so.
+    period: u64,
+    base: u64,
+    ratio: Ratio,
+    /// Whether the ratio is one to one, `n` edges in `n` cycles.
+    one_to_one: bool,
+    /// The stretch; `None` where the count goes by the instant ([`Edges::follow`]), or for none.
+    core: Option<CoreClock>,
+}
+
+impl Constants {
+    /// The last picosecond: a stretch from there on has no access but at it.
+    const NEVER: u64 = u64::MAX;
+
+    /// Those of no stretch.
+    const NONE: Self = Self::none(Self::NEVER);
+
+    /// Those of a stretch from `edge_0` whose accesses go by the instant.
+    const fn none(edge_0: u64) -> Self {
+        Self {
+            edge_0,
+            period: CoreClock::NO_PERIOD,
+            base: 0,
+            ratio: Ratio::ONE_TO_ONE,
+            one_to_one: false,
+            core: None,
+        }
+    }
+
+    /// The count at the stretch's cycle `n`.
+    #[inline]
+    fn count(&self, n: CycleAt) -> u64 {
+        self.base.wrapping_add(if self.one_to_one {
+            n.get()
+        } else {
+            self.ratio.through(n)
+        })
+    }
+}
+
+/// When a count is asked for: an [`Instant`], or an access's, [`AccessInstant`]. No other type is one.
+pub trait When: sealed::When {}
+
+impl When for Instant {}
+impl When for AccessInstant<'_> {}
+
+impl sealed::When for Instant {
+    #[inline]
+    fn count(self, edges: &Edges) -> u64 {
+        edges.count_at(self)
+    }
+}
+
+impl sealed::When for AccessInstant<'_> {
+    #[inline]
+    fn count(self, edges: &Edges) -> u64 {
+        let (made, core) = (&edges.constants, self.core());
+        // Two words are the stretch where its period and edge 0 are both whole picoseconds; for any other the core's
+        // `period` is 0, no constants'.
+        if made.period == core.period() && made.edge_0 == core.edge_0() {
+            return made.count(self.cycle());
+        }
+        edges.count_by_value(self)
+    }
+}
+
+/// By the counting alone, the constants of a core's clock apart.
+impl PartialEq for Edges {
+    fn eq(&self, other: &Self) -> bool {
+        self.counting() == other.counting()
+    }
+}
+
+impl Eq for Edges {}
+
+/// As the equality, so that equal counts show alike.
+impl Debug for Edges {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Edges")
+            .field("clock", &self.clock)
+            .field("first", &self.first)
+            .field("counted", &self.counted)
+            .field("since", &self.since)
+            .finish_non_exhaustive()
+    }
+}
+
+/// As the equality.
+impl Hash for Edges {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.counting().hash(state);
+    }
 }
 
 impl Edges {
@@ -374,20 +484,104 @@ impl Edges {
             first: first_after(clock, start),
             counted: 0,
             since: start,
+            constants: Constants::NONE,
         }
     }
 
     /// The edges counted whose instants lie at or before `t`, a `t` at or after the last change: the count keeps no
     /// edge from before it. A debug build panics for a `t` before it.
+    ///
+    /// In a callback `t` is the access's instant as it is, `edges.count(access.instant())`.
     #[must_use]
-    pub fn count(&self, t: Instant) -> u64 {
+    #[inline]
+    pub fn count(&self, t: impl When) -> u64 {
         // invariant-not-enforced: count-after-change (specs/architecture/agenda.md): the count keeps no edge from
         // before the last change.
         debug_assert!(
-            t >= self.since,
+            Into::<Instant>::into(t) >= self.since,
             "Edges::count takes an instant at or after the last change"
         );
+        t.count(self)
+    }
+
+    /// The count at the instant `t`.
+    fn count_at(&self, t: Instant) -> u64 {
         self.counted + (first_after(self.clock, t) - self.first).get()
+    }
+
+    /// The count at an access of any core: by the constants where their stretch is the access's, the whole value
+    /// compared, else at its instant.
+    #[inline(never)]
+    fn count_by_value(&self, at: AccessInstant<'_>) -> u64 {
+        if self.constants.core.as_ref() == Some(at.core()) {
+            self.constants.count(at.cycle())
+        } else {
+            self.count_at(at.into())
+        }
+    }
+
+    /// Before a callback at `at` that asks the count: the constants of the access's stretch, where the count's are of a
+    /// stretch from another picosecond, or none. One from the same picosecond keeps them, and [`Edges::count`], which
+    /// compares the whole value, answers its accesses by the instant.
+    #[inline]
+    pub(crate) fn follow_at(&mut self, at: AccessInstant<'_>) {
+        if self.constants.edge_0 != at.core().edge_0() {
+            self.reach(at);
+        }
+    }
+
+    /// [`Edges::follow_at`] at an access of a stretch from another picosecond. None are made at an [`Instant`]'s
+    /// access, host code's, which would keep them from a core that starts at instant 0.
+    #[cold]
+    #[inline(never)]
+    fn reach(&mut self, at: AccessInstant<'_>) {
+        if *at.core() != CoreClock::PICOSECONDS {
+            self.follow(at.core());
+        }
+    }
+
+    /// Makes the constants of the stretch `core`. A crate interface.
+    ///
+    /// Before edge 0 of the count's clock the count stands still and the ratio doesn't, so the constants must hold for
+    /// every access of the stretch, on whatever core: only a clock whose edge 0 lies at or before the stretch's has any.
+    /// A count whose clock starts in the middle of a stretch goes by the instant until the core's clock next changes; on
+    /// a chip that starts a peripheral's clock source after the core's last change, for good.
+    #[doc(hidden)]
+    pub fn follow(&mut self, core: &CoreClock) {
+        let zero = self.clock.edge(CycleAt::ZERO);
+        let started = zero.is_some_and(|zero| zero.as_ps() <= core.edge_0());
+        let ratio = started
+            .then(|| Ratio::of(core.clock(), self.clock))
+            .flatten();
+        self.constants = match ratio {
+            None => Constants::none(core.edge_0()),
+            Some((ratio, whole)) => Constants {
+                edge_0: core.edge_0(),
+                period: match core.period() {
+                    0 => CoreClock::NO_PERIOD,
+                    period => period,
+                },
+                // The count at an access is `counted` and the edges from `first` through the last one at or before it,
+                // whose number is `whole` and the ratio's; so many, and one.
+                base: (self.counted.wrapping_add(whole))
+                    .wrapping_add(1)
+                    .wrapping_sub(self.first.get()),
+                ratio,
+                one_to_one: ratio.is_one_to_one(),
+                core: Some(*core),
+            },
+        };
+    }
+
+    /// The stretch whose constants the count has: the bus's tests' seam.
+    #[cfg(test)]
+    pub(crate) const fn stretch(&self) -> Option<CoreClock> {
+        self.constants.core
+    }
+
+    /// What the count is, without the constants that derive from it and a core's clock.
+    const fn counting(&self) -> (Clock, CycleAt, u64, Instant) {
+        (self.clock, self.first, self.counted, self.since)
     }
 
     /// The instant of edge `n` of the count, the `n`-th edge after the start: at edge `n`. `None` for an edge counted
@@ -415,6 +609,7 @@ impl Edges {
             first: first_after(change.after, change.at),
             counted: self.count(change.at),
             since: change.at,
+            constants: Constants::NONE,
         };
     }
 }

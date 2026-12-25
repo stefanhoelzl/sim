@@ -11,7 +11,7 @@ use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Shape, Target, View,
 };
 use sim::signal::{Input, Level, Output};
-use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Moved};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop};
 use sim_engine::__private::stats;
@@ -716,7 +716,8 @@ fn an_entry_whose_store_raises_the_line(step: u64) -> (Core<Armv8m, Bus<Wired>>,
             }
         });
         let budget = Budget {
-            clock: clock().value().renumbered(CycleAt::new(cycles)),
+            clock: CoreClock::new(clock().value().renumbered(CycleAt::new(cycles))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
         let progress = translator.run(&mut core, budget);

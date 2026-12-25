@@ -61,7 +61,7 @@ use std::os::fd::FromRawFd;
 use memmap2::{MmapOptions, MmapRaw};
 
 use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer};
-use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+use sim::time::{AccessInstant, CoreClock, CycleAt, CycleCount};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
 use crate::Core;
@@ -71,9 +71,6 @@ use crate::map::{MEMORIES, Map};
 use crate::routine::{self, Routines};
 use crate::stubs;
 use sim::{AccessKind, Alignment, Fault, FaultKind, Transfers};
-
-/// The clock of a context before its first entry, which sets the run's: any clock.
-const NO_CLOCK: Clock = Clock::new(Freq::MAX, Instant::from_ps(0));
 
 /// The entries of the indirect table, a power of two.
 pub(crate) const TABLE: usize = 4096;
@@ -135,10 +132,8 @@ pub(crate) struct Context {
     /// The core being run, a `Core<I, Bus<C>>` of the architecture and the chip type of the helpers the code calls: its
     /// address, without its type (invariant `space-is-the-core`, specs/architecture/memory.md).
     pub(crate) space: *mut (),
-    /// The clock of the run, its budget's, numbered from the run's first cycle: its edge `n` is the run's cycle `n`.
-    pub(crate) clock: Clock,
-    /// The run's cycle at which the budget is 0, counted from the run's first cycle: the cycles it spent before the
-    /// entry plus the budget the entry starts with.
+    /// The core's cycle at which the budget is 0, counted from edge 0 of the core's clock: the run's first cycle, the
+    /// cycles the run spent before the entry, and the budget the entry starts with.
     pub(crate) end: CycleCount,
     /// The fault of the last access that faulted.
     pub(crate) fault: Fault,
@@ -161,6 +156,10 @@ pub(crate) struct Context {
     /// The sum of the budget and the access word of the load in [`read`], which [`read_general`] reads in their place,
     /// so that the helper keeps neither live through the route. After the table, since only Rust reaches it.
     pub(crate) before: u64,
+    /// The core's clock of the run, its budget's, which an access's instant refers to. After the table, as `before`.
+    pub(crate) clock: CoreClock,
+    /// The core's cycle at the run's first cycle, its budget's.
+    pub(crate) first: CycleAt,
 }
 
 impl Context {
@@ -242,7 +241,9 @@ impl CodeStack {
             (&raw mut (*context).rsp).write(0);
             (&raw mut (*context).state).write(core::ptr::null_mut());
             (&raw mut (*context).space).write(core::ptr::null_mut());
-            (&raw mut (*context).clock).write(NO_CLOCK);
+            // Any clock, until the first entry sets the run's.
+            (&raw mut (*context).clock).write(CoreClock::PICOSECONDS);
+            (&raw mut (*context).first).write(CycleAt::ZERO);
             (&raw mut (*context).end).write(CycleCount::ZERO);
             (&raw mut (*context).fault).write(Fault {
                 kind: FaultKind::Bus,
@@ -553,31 +554,22 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     stub(stack.base(), code);
 }
 
-/// The instant of an access whose access word is `word`, at the code's budget `budget`: the run's clock's edge of the
-/// run's cycle at which its instruction starts, the context's `end` less the budget, less the word; the last instant
-/// past the instants' range. Inline, as [`edge`], so that the crate that instantiates an access helper sees the clock's
-/// arithmetic, and drops an instant no target reads before the target's leaf takes its shape (membench-registers' window
-/// 2.5 % larger with an opaque call, which blocked the folding of its leaves).
+/// The instant of an access whose access word is `word`, at the code's budget `budget`: the core's cycle at which its
+/// instruction starts, the context's `end` less the budget, less the word, on the core's clock. It computes no instant,
+/// only the cycle: a target that uses the access's instant as one does ([`AccessInstant`]).
 #[inline]
-fn instant(context: &Context, budget: i64, word: u64) -> Instant {
-    edge((context.end, &context.clock), budget, word)
+const fn instant(context: &Context, budget: i64, word: u64) -> AccessInstant<'_> {
+    let before = budget.cast_unsigned().wrapping_add(word);
+    AccessInstant::new(&context.clock, cycle(context, before))
 }
 
-/// The instant of [`instant`] from the context's `end` and `clock` alone, so that a closure of it leaves the context's
-/// other fields free.
+/// The core's cycle at which an access's instruction starts, from edge 0 of its clock: the context's `end` less
+/// `before`, the sum of the code's budget and the access's word.
 #[inline]
-fn edge((end, clock): (CycleCount, &Clock), budget: i64, word: u64) -> Instant {
-    let cycles = cycle(end, budget.cast_unsigned().wrapping_add(word));
-    clock.edge(CycleAt::ZERO + cycles).unwrap_or(Instant::MAX)
-}
-
-/// The run's cycle at which an access's instruction starts: the context's `end` less `before`, the sum of the code's
-/// budget and the access's word.
-#[inline]
-const fn cycle(end: CycleCount, before: u64) -> CycleCount {
+const fn cycle(context: &Context, before: u64) -> CycleAt {
     // invariant-not-enforced: access-in-run (specs/architecture/access-site.md): the cycle lies from the run's entry to
     // `end`, so the operations modulo 2^64 are exact.
-    CycleCount::new(end.get().wrapping_sub(before))
+    CycleAt::new(context.end.get().wrapping_sub(before))
 }
 
 /// The form `INDEX` of [`AccessForm::ALL`], as [`Form::FORM`]: an index out of its range doesn't compile.
@@ -623,7 +615,7 @@ fn split_read<C: Chip>(
     space: Space<'_, C>,
     transfers: &Transfers,
     (then, address): (Option<FaultKind>, u32),
-    at: Instant,
+    at: AccessInstant<'_>,
 ) -> u64 {
     let Space { code, bus } = space;
     let mut changed = 0;
@@ -644,7 +636,7 @@ fn split_write<C: Chip>(
     space: Space<'_, C>,
     transfers: &Transfers,
     (then, address, value): (Option<FaultKind>, u32, u32),
-    at: Instant,
+    at: AccessInstant<'_>,
 ) -> u64 {
     let Space { code, bus } = space;
     let mut changed = 0;
@@ -857,17 +849,17 @@ type Helper = unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64;
 /// How a route's function reaches the bus: a target's quick access, none, or the bus's own route on a shared page.
 trait Route<C: Chip> {
     /// The quick read.
-    fn read(
+    fn read<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General>;
     /// The quick write.
-    fn write(
+    fn write<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<Option<Change>, BusFault>, General>;
 }
 
@@ -876,22 +868,22 @@ struct To<const T: usize>;
 
 impl<C: Chip, const T: usize> Route<C> for To<T> {
     #[inline]
-    fn read(
+    fn read<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
-        bus.read_quick_at::<T>(transfer, at)
+        bus.read_quick_at::<T, _>(transfer, at)
     }
 
     #[inline]
-    fn write(
+    fn write<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
-        bus.write_quick_at::<T>(transfer, value, at)
+        bus.write_quick_at::<T, _>(transfer, value, at)
     }
 }
 
@@ -900,20 +892,20 @@ struct Gap;
 
 impl<C: Chip> Route<C> for Gap {
     #[inline]
-    fn read(
+    fn read<'m>(
         bus: &mut Bus<C>,
         _: Transfer,
-        _: impl Fn() -> Instant,
+        _: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
         Ok(Err(bus.unrouted()))
     }
 
     #[inline]
-    fn write(
+    fn write<'m>(
         bus: &mut Bus<C>,
         _: Transfer,
         _: u32,
-        _: impl Fn() -> Instant,
+        _: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
         Ok(Err(bus.unrouted()))
     }
@@ -924,20 +916,20 @@ struct Shared;
 
 impl<C: Chip> Route<C> for Shared {
     #[inline]
-    fn read(
+    fn read<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
         bus.read_quick(transfer, at)
     }
 
     #[inline]
-    fn write(
+    fn write<'m>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
         bus.write_quick(transfer, value, at)
     }
@@ -1126,7 +1118,10 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
     let form = Form::<FORM>::FORM;
     match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
-            let at = instant(context, budget, word);
+            // On a copy of the clock, since the access's end writes the context.
+            let clock = context.clock;
+            let before = budget.cast_unsigned().wrapping_add(word);
+            let at = AccessInstant::new(&clock, cycle(context, before));
             split_read::<C>(context, space, &transfers, (then, address), at)
         }
         Err(kind) => faulted::<FORM>(context, kind, address),
@@ -1183,7 +1178,7 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let shared = &*context;
-    let at = move || edge((shared.end, &shared.clock), budget, word);
+    let at = move || instant(shared, budget, word);
     let answer = R::write(&mut *space.bus, transfer, value, at);
     // SAFETY: the caller's contract, which is `write_answered`'s.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
@@ -1254,7 +1249,7 @@ unsafe extern "C" fn write_general<I: Translate, C: Chip, const FORM: usize>(
     // SAFETY: the caller's contract, which is `entered`'s.
     let (context, space) = unsafe { entered::<I, C>(entry) };
     let shared = &*context;
-    let at = move || edge((shared.end, &shared.clock), budget, word);
+    let at = move || instant(shared, budget, word);
     let answer = space.bus.write(transfer, value, at);
     // SAFETY: the caller's contract, which is `wrote`'s.
     // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
@@ -1357,7 +1352,8 @@ const fn started(
         Direction::Read => context.before,
         Direction::Write => budget.cast_unsigned().wrapping_add(word),
     };
-    cycle(context.end, before)
+    // The run's first cycle is at or before the access's (`access-in-run`), so the operation modulo 2^64 is exact.
+    CycleCount::new((cycle(context, before).get()).wrapping_sub(context.first.get()))
 }
 
 /// The access of `form` at `address`, aligned, as it is wherever the bus was asked, and inside [`Translate::OWN`],
@@ -1454,7 +1450,10 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
     let form = Form::<FORM>::FORM;
     match I::align(address, form.width(), form.align()).transfers() {
         Ok((transfers, then)) => {
-            let at = instant(context, budget, word);
+            // On a copy of the clock, since the access's end writes the context.
+            let clock = context.clock;
+            let before = budget.cast_unsigned().wrapping_add(word);
+            let at = AccessInstant::new(&clock, cycle(context, before));
             split_write::<C>(context, space, &transfers, (then, address, value), at)
         }
         Err(kind) => faulted::<FORM>(context, kind, address),
@@ -1596,7 +1595,7 @@ fn helpers<I: Translate, C: Chip>() -> AccessTable {
 mod tests {
     use sim::Budget;
     use sim::memory::{Shape, Target};
-    use sim::time::Cycles1;
+    use sim::time::{Clock, Cycles1, Freq, Instant};
     use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
     use sim_model_bench::memory::Flash;
 
@@ -1714,10 +1713,10 @@ mod tests {
     fn an_access_is_at_the_edge_of_its_cycle_and_past_the_range_at_the_last_instant() {
         let mut stack = CodeStack::new(0).expect("a code stack maps");
         let context = stack.context_mut();
-        context.clock = Clock::new(
+        context.clock = CoreClock::new(Clock::new(
             Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
             Instant::from_ps(0),
-        );
+        ));
         context.end = CycleCount::new(107);
         assert_eq!(instant(context, 40, 10), Instant::from_ps(57 * 6_250));
         context.end = CycleCount::new(u64::MAX / 6_250 + 1);
@@ -1752,14 +1751,14 @@ mod tests {
         }
     }
 
-    /// The indirect table lies at offset 256, a multiple of 16, the size of its entries, so that each entry lies in one
-    /// 16-byte line; the context holds 65 792 bytes (specs/planned/memory-access/instant.md and site-layout.md at
+    /// The indirect table lies at offset 208, a multiple of 16, the size of its entries, so that each entry lies in one
+    /// 16-byte line; the context holds 65 840 bytes (specs/planned/memory-access/instant.md and site-layout.md at
     /// 53b89502d, "What changes"; specs/planned/connections/clocks.md at caefe55d3, "Tests that change").
     #[test]
-    fn the_table_lies_at_offset_256_a_multiple_of_its_entries() {
+    fn the_table_lies_at_offset_208_a_multiple_of_its_entries() {
         let table = offset_of!(Context, table);
-        assert_eq!((table, table % 16), (256, 0));
-        assert_eq!(size_of::<Context>(), 65_824);
+        assert_eq!((table, table % 16), (208, 0));
+        assert_eq!(size_of::<Context>(), 65_840);
     }
 
     /// The chip of the MXCSR test: the code's flash.
@@ -1801,7 +1800,8 @@ mod tests {
         state.fp.set_s(registers);
         let mut core = Core::new(arch, bus);
         let budget = Budget {
-            clock: NO_CLOCK,
+            clock: CoreClock::PICOSECONDS,
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(3),
         };
         let mut translator = Translator::new().expect("the translator builds");

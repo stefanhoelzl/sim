@@ -30,6 +30,6 @@ fn main() {
     );
     let mut translator = Translator::<Armv8m, Rom>::new().expect("the translator builds");
     let clock = Clock::new(Freq::from_hz(1).expect("1 Hz is a frequency"), Instant::from_ps(0));
-    let budget = Budget { clock, cycles: CycleCount::ZERO };
+    let budget = Budget { clock: sim::time::CoreClock::new(clock), first: sim::time::CycleAt::ZERO, cycles: CycleCount::ZERO };
     translator.run(&mut core, budget);
 }

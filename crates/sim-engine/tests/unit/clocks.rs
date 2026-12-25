@@ -25,7 +25,7 @@ const TICKS: u128 = 1_000_000_000_000;
 
 /// A target that records the instant of each access; a read answers 0. One callback range both ways over its window,
 /// no bytes.
-struct Recorder<'a>(&'a mut Vec<Access>);
+struct Recorder<'a>(&'a mut Vec<Access<'static>>);
 
 impl MemoryView for Recorder<'_> {
     const SIZE: u32 = DEVICE_SIZE;
@@ -38,7 +38,11 @@ impl MemoryView for Recorder<'_> {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.0.push(access);
+        self.0.push(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        ));
         Ok(0)
     }
 
@@ -49,7 +53,11 @@ impl MemoryView for Recorder<'_> {
         access: Access,
         _: u32,
     ) -> Result<(), BusFault> {
-        self.0.push(access);
+        self.0.push(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        ));
         Ok(())
     }
 }
@@ -60,7 +68,7 @@ impl MemoryView for Recorder<'_> {
 struct Chip {
     flash: Flash<CHIP_CODE>,
     ram: Ram<CHIP_RAM>,
-    seen: Vec<Access>,
+    seen: Vec<Access<'static>>,
 }
 
 const CHIP: &[Target<Chip>] = &[

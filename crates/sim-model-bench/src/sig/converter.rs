@@ -273,7 +273,8 @@ impl MemoryView for Converter {
         value: u32,
     ) -> Result<(), BusFault> {
         let reg = register(&access)?;
-        Self::write(self, view, reg, value, BenchCycle::of(access.instant()));
+        let t = BenchCycle::of(access.instant().into());
+        Self::write(self, view, reg, value, t);
         Ok(())
     }
 }

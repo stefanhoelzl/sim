@@ -22,8 +22,8 @@ const CHIP_RAM: u32 = 0x100;
 /// What a recording model saw: a read's access, or a write's access and value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Seen {
-    Read(Access),
-    Write(Access, u32),
+    Read(Access<'static>),
+    Write(Access<'static>, u32),
 }
 
 /// What a recording model saw, in the chip's state.
@@ -50,7 +50,11 @@ impl<M: MemoryView, const FROM: u32> MemoryView for Recording<'_, M, FROM> {
     }];
 
     fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.record.seen.push(Seen::Read(access));
+        self.record.seen.push(Seen::Read(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        )));
         sim::memory::read(&mut self.model, view, access)
     }
 
@@ -61,7 +65,10 @@ impl<M: MemoryView, const FROM: u32> MemoryView for Recording<'_, M, FROM> {
         access: Access,
         value: u32,
     ) -> Result<(), BusFault> {
-        self.record.seen.push(Seen::Write(access, value));
+        self.record.seen.push(Seen::Write(
+            Access::new(access.offset(), access.width(), access.instant().into()),
+            value,
+        ));
         sim::memory::write(&mut self.model, view, access, value)
     }
 }

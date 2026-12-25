@@ -51,7 +51,7 @@ use core::ops::{Deref, DerefMut, Range};
 use std::os::unix::fs::FileExt;
 
 use sim::memory::{Bus, BusFault, Chip, Shape, Target, Transfer};
-use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{AccessKind, Fault, FaultKind};
 use sim::{Budget, CoreState, FpForm, Progress};
 use sim_arch_armv8m::{
@@ -472,7 +472,8 @@ impl<C: Chip> Timed<C> {
     /// The budget of a run to the cycle `deadline`: the clock renumbered at the cycles the core ran, none past it.
     fn budget(&self, deadline: u64) -> Budget {
         Budget {
-            clock: self.clock.renumbered(CycleAt::new(self.now)),
+            clock: CoreClock::new(self.clock.renumbered(CycleAt::new(self.now))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(deadline.saturating_sub(self.now)),
         }
     }

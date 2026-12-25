@@ -24,7 +24,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sim::memory::{
     Bus, BusFault, Change, Chip, Code as BusCode, MAX_TARGETS, TargetId, Transfer, Width,
 };
-use sim::time::Instant;
+use sim::time::AccessInstant;
 use sim::{AccessKind, Fault, FaultKind, Fetch};
 
 /// The next number a [`CodeKey`] takes, one counter for the process.
@@ -271,10 +271,10 @@ fn flags<C: Chip>(
 /// # Errors
 /// The [`BusFault`] of the bus's write.
 #[inline]
-pub(crate) fn write<C: Chip>(
+pub(crate) fn write<'m, C: Chip>(
     (code, bus): (&mut Code, &mut Bus<C>),
     (transfer, value): (Transfer, u32),
-    at: impl Fn() -> Instant,
+    at: impl Fn() -> AccessInstant<'m>,
     changed: &mut u8,
 ) -> Result<(), BusFault> {
     let answer = bus.write(transfer, value, at);
@@ -289,10 +289,10 @@ pub(crate) fn write<C: Chip>(
 /// # Errors
 /// The [`BusFault`] of the bus's read.
 #[inline]
-pub(crate) fn read<C: Chip>(
+pub(crate) fn read<'m, C: Chip>(
     (code, bus): (&mut Code, &mut Bus<C>),
     transfer: Transfer,
-    at: impl Fn() -> Instant,
+    at: impl Fn() -> AccessInstant<'m>,
     changed: &mut u8,
 ) -> Result<u32, BusFault> {
     let answer = bus.read(transfer, at);

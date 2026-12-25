@@ -147,12 +147,15 @@ the context, and, where an access may end the run (`Layout::ends_runs`), `SLOW_E
 cold path tells apart ([agenda](agenda.md#the-early-end)).
 
 ### The instant
-At each entry the engine writes the context's `end`, the run's cycle at which the budget is 0: the cycles the run
-spent before the entry plus the budget it enters with (`Engine::execute`). In the code, the budget is `end` less the
+At each entry the engine writes the context's `end`, the core's cycle at which the budget is 0, counted from edge 0 of
+the core's clock (`CoreClock`): the run's first cycle, the cycles the run spent before the entry, and the budget it
+enters with (`Engine::execute`). In the code, the budget is `end` less the
 cycle at the block's start, less the block's max, and the access word is the max less the cycles before the
-instruction. So `end` less the budget, less the word, is the cycle at which the instruction starts, and the access's
-instant is the run's clock's edge of that cycle (`native::instant`); past the instants' range it's `Instant::MAX`. An
-access of the core's own registers gets that cycle itself (`native::cycle`,
+instruction. So `end` less the budget, less the word, is the cycle at which the instruction starts
+(`native::cycle`). An access carries that cycle and a reference to the core's clock, an `AccessInstant`
+(`native::instant`), and computes no instant: a target that uses it as one computes the clock's edge of the cycle, past
+the instants' range `Instant::MAX`, and a count takes the cycle ([signals](signals.md#a-count-at-an-access)). An
+access of the core's own registers gets the cycle less the run's first (`native::started`,
 [interrupts](interrupts.md#the-cores-own-registers)). The helper takes the budget from r8 and stores nothing; the
 context's budget keeps the entry's value until the exit stub stores r15. A load stores the sum of the budget and the
 word in the context's `before` for its cold paths ([route](route.md#the-frameless-helper)).
@@ -279,7 +282,9 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   helper stays the oracle of every fast path.
 - 8 context slots for memories. Why: the chips measured have at most 2 after the merge; more are still served.
 - One helper per form. Why: the form lives in the helper, not also in the word: one source per fact.
-- The access word is the constant alone, passed as 64 bits, and the instant comes from the context's `end`. Why: the
-  same instant in fewer host instructions, with no addition to `sim::time`.
+- The access word is the constant alone, passed as 64 bits, and the cycle comes from the context's `end`. Why: the
+  same cycle in fewer host instructions.
+- An access carries the core's cycle, not the instant. Why: a count of the core's own clock through the instant cost
+  the mix of `membench-registers` 27 % more host instructions.
 - No run-time check of an access's cycle. Why: the argument and the instants' tests are the check, and the coding
   guidelines rule out a check of the product's own invariant.

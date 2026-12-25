@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 use sim::Budget;
 use sim::desc::__private::Encoding;
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim_arch_armv8m::descriptions::TABLES;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits};
 use sim_engine::{Core, Translator};
@@ -307,10 +307,11 @@ fn run(insn: Insn, s: &State, pattern: Pattern) -> Option<(u32, u32)> {
     let mut core = Core::new(arch, bus);
     let mut translator = Translator::new().expect("the translator builds");
     let budget = Budget {
-        clock: Clock::new(
+        clock: CoreClock::new(Clock::new(
             Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
             Instant::from_ps(0),
-        ),
+        )),
+        first: CycleAt::ZERO,
         cycles: CycleCount::new(1),
     };
     let _ = translator.run(&mut core, budget);
