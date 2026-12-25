@@ -352,8 +352,16 @@ counts it alone. The runner writes the block map of the window's blocks.
 - **The file** `bench/numbers.toml` (`--write`): format 2, the tools (`rustc`, the C library, valgrind), each ELF's
   hash of its loaded segments, and the numbers per benchmark. The hash leaves out the debug sections, whose strings
   name the worktree.
-- **The comparison:** with the file committed at `REF`, else the tree's, over the benchmarks both hold. Another format,
-  a missing key, other tools, or another ELF of a common benchmark make it "not comparable": one line, no number.
+- **The comparison:** with the file committed at `REF`, else the tree's, over the benchmarks both hold with the same
+  ELF. A benchmark whose ELF differs does other work, so the comparison skips it: its row has no change and no mark, one line
+  below the table gives its numbers on both sides
+  (`<name>: ELF changed: generated <old> -> <new>, rust <old> -> <new>, window <old> -> <new>`), and the sum over the
+  compared ones is `common`. Another format, a missing key, or other tools make the whole comparison "not comparable":
+  one line, no number.
+- **A feature after an ELF change:** against `main`, a benchmark whose ELF a commit of the branch changed stays
+  skipped until the merge, even where a later commit slows it. So a feature compares with the commit before it,
+  `./x bench <that commit>`, where those ELFs are equal, and reports the rises. A feature that changes an ELF reports
+  that benchmark's numbers side by side.
 - **The host:** under valgrind the measured program sees valgrind's synthetic CPU, not the host's. Every host with
   the CPU flags `tools()` requires (`HOST_FLAGS` in `tools/bench/bench.py`) gets the same CPU and the same counts,
   whatever its model.
@@ -377,8 +385,11 @@ holds the window's instructions of the gate build at that measurement. A benchma
 - It fails where the file isn't current: other tools, another ELF, a benchmark in only one of the file and the
   measurement, or a number more than 0.1 % off the measured. The fix is `./x bench --write`.
 - Its line reports, and never fails on, the benchmarks whose window rises more than 2 % over `main`'s committed file,
-  over the parent's where HEAD is `main`'s own commit; the worst with its percent, all of them in the log. Where
-  nothing is comparable (no local `main`, no file there, other tools or ELF files), the line says why.
+  over the parent's where HEAD is `main`'s own commit; the worst with its percent, all of them in the log. It reads
+  `against main: N of M rise more than 2 %, the worst ...; K with another ELF: <names>; J new`. M counts the compared
+  benchmarks, the K with another ELF are [skipped](#x-bench) and named up to five, and the J are those `main`'s file
+  lacks. The log and the Markdown name every skipped one. Where nothing is comparable (no local `main`, no file there,
+  another format, or other tools), the line says why.
 - The line ends with the approximate real-time factors. The table goes to the log, and as Markdown to
   `target/gate-speed.md` for the job summary.
 

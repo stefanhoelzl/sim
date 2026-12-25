@@ -47,12 +47,12 @@ The catalog (HF:225-240, PAT:26-61; "how often" is from the analyzed sources **[
 
 | | What firmware does | Address, dir, width | How often | Cost today |
 |---|---|---|---|---|
-| A flag poll | loops on a status bit hardware sets later: USART TXE/TC/TXFNF, FLASH BSY, ADC ADRDY/EOC, RNG DRDY, PLL RDY, I2C/SPI flags, FDCAN IR.TFE, DMA2D CR.START, GPDMA IDLEF, SPI TXP; also whole repeated transactions (OCTOSPI RDSR) | constant address (one register per loop), read, 32-bit; value constant for long runs then changes once | 2 400 reads per character at 115 200 baud; FDCAN 3 750-5 700 per frame; SPI frame flush about 770 000; OCTOSPI erase 400-475 k reads + 275 k writes per 4 KB sector; DMA2D 1 200 per fill, 6 000 per blend (PAT:27-32) | P1, see table |
+| A flag poll | loops on a status bit hardware sets later: USART TXE/TC/TXFNF, FLASH BSY, ADC ADRDY/EOC, RNG DRDY, PLL RDY, I2C/SPI flags, FDCAN IR.TFE, DMA2D CR.START (LVGL, `lvgl src/draw/dma2d/lv_draw_dma2d.c:467`) or ISR.TCIF (Cube's `HAL_DMA2D_PollForTransfer`, `CU/stm32u5xx_hal_dma2d.c:1415-1530`), GPDMA IDLEF, SPI TXP; also whole repeated transactions (OCTOSPI RDSR) | constant address (one register per loop), read, 32-bit; value constant for long runs then changes once | 2 400 reads per character at 115 200 baud; FDCAN 3 750-5 700 per frame; SPI frame flush about 770 000; OCTOSPI erase 400-475 k reads + 275 k writes per 4 KB sector; DMA2D 1 200 per fill, 6 000 per blend (PAT:27-32) | P1, see table |
 | B progress counter | reads a free-running counter: SysTick CVR+CSR, TIM CNT, LPTIM CNT, DWT CYCCNT, DMA BNDT for circular RX | constant address, read, 32-bit; value differs on every read | 95 % of the corpus MMIO (Zephyr `elapsed()`); SysTick CVR 135-197 k reads per 100 ms [M, RL:31-32]; TIM CNT up to 430 k reads/s (ODrive) | P2 |
 | C status re-read in ISR | ISR reads status/enable registers once or several times: TIM SR (8 per IRQ in F1/F4 HAL), GPDMA CxSR (7), OTG_FS (34), FDCAN (12), RNG SR (4 per DR) | constant base per handler; read, then often a W1C/rc_w0 write | per interrupt | P3 |
 | D data with side effect | one access per data item: USART RDR/TDR, ADC DR, I2C/SPI DR, OCTOSPI DR, OTG FIFO windows, SDMMC FIFO, CAN RAM, FDCAN PSR read-clear | constant address, read pops / write pushes; 8/16/32-bit | OTG 16 accesses per 64-byte packet; CAN 4-66 per frame | about 229 Ir learned route before the model; 600-613 Ir per access in S2 (HF:228) |
 | E write stream | writes without reads: GPIO BSRR/BRR bit-bang, CCR updates, IWDG KR in idle, NVIC ICER/ISER per main-loop pass | constant address, write, 32-bit | display bit-bang about 260 k writes per frame; soft SPI about 120 per word; TinyUSB about 1 800 accesses per idle ms | P4 |
-| F DMA reprogrammed per op | 12-30 register accesses per transfer | constant base, mixed R/W | Zephyr SAI 27 R + 12 W per block; SPI display about 60 transfers per frame; Zephyr ADC 28 R + 38 W per sample | not measured as a pattern |
+| F DMA reprogrammed per op | 12-30 register accesses per transfer | constant base, mixed R/W | Zephyr SAI 27 R + 12 W per block; SPI display about 60 transfers per frame; Zephyr ADC 28 R + 38 W per sequence, one DMA block per sequence, not per sample (`ZE/drivers/adc/adc_stm32.c:1298-1326, 914-968`) | not measured as a pattern |
 | G timer-tied control loop | ISR at 8-30 kHz reads TIM SR/CR1.DIR, ADC JDR/DR, encoder CNT or SPI, writes 3-6 CCR and BDTR | B+C+D+E combined | ODrive, VESC, moteus, SimpleFOC | not measured |
 | H hardware without CPU | PWM pins 16-70 kHz, encoder counting, timer->ADC per PWM period, circular ADC->DMA, DMA writing peripheral registers, LPBAM chains, bulk DMA, OCTOSPI auto-polling | DMA/peripheral internal | VESC 375 k transfers/s; SD 512 B per block; audio 8 KB per half buffer; display about 300 KB per frame | DMA beat: read 131 Ir, peripheral write 1 075 Ir; memory copy 7 677 Ir per 4 KB (HF:232, PAT:99-100) |
 | I edge IRQ at high rate | EXTI per encoder/step edge, about 7 accesses each | constant | about 400 k/s (SimpleFOC) | not measured |
@@ -151,7 +151,10 @@ Timing-sensitive observations **[S]**:
   (`cpu_idle.c:119-139`).
 - **DMA completion:** firmware learns it from the TC interrupt (GPDMA CxSR.TCF read in ISRs in 7 projects, SR) or by
   polling IDLEF/TCF with a tick timeout (`HAL_DMA_PollForTransfer`); circular RX rings read BNDT to find the write
-  position (Embassy, NuttX per character, ODrive 8 kHz; PAT:35). DMA beats that write peripheral registers with
+  position (ODrive 8 kHz; PAT:35), once per event or read call (Embassy, 2 register reads per call,
+  `EM/embassy-stm32/src/dma/gpdma/mod.rs:618-624`), per byte only in NuttX's F2/F4/F7 serial driver
+  (`arch/arm/src/common/stm32/stm32_serial_m3m4_v1v2v3v4.c:1527-1534, 3003-3020` in the `nuttx` suite), which the U5
+  doesn't use. DMA beats that write peripheral registers with
   effects (timer DMAR bursts up to 26 accesses per event, LPTIM, GPIO BSRR) and that read with effects (ADC_DR,
   RDR, CCRx) are firmware-visible (PAT:114-117).
 - **Hardware configuration order:** flash with too few wait states reads wrong data (HF:181), so firmware raises

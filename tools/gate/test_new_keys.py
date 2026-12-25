@@ -1,7 +1,7 @@
 """The speed check and `./x bench` against a file that lacks benchmarks the tree has (main's file before membench
 merges): each test guards a new benchmark that makes every number "not comparable", one that counts as a rise, or a
 tree's file that lacks a benchmark and passes (tooling-guidelines.md)."""
-import copy, pathlib, sys, unittest
+import pathlib, sys, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
@@ -51,10 +51,13 @@ class NewKeysTest(unittest.TestCase):
             self.assertIn(b, str(e.exception))
             self.assertIn("only one of [elfs] and [benchmarks]", str(e.exception))
 
-    def test_an_elf_that_differs_in_a_common_benchmark_is_still_not_comparable(self):
-        other = copy.deepcopy(numbers())
-        other["elfs"]["embench-ud"] = "another"
-        self.assertIn("embench-ud", bench.differs(numbers(OLD), other))
+    def test_a_common_benchmark_with_another_elf_is_skipped_and_named_and_the_others_compared(self):
+        measured = numbers(**changed(embench_crc32={"generated": 1_030_000}, embench_ud={"generated": 3_000_000}))
+        measured["elfs"]["embench-ud"] = "another"
+        ok, detail = speed.judge(measured, measured, numbers(OLD))
+        self.assertTrue(ok)
+        self.assertEqual(detail, f"against main: 1 of {len(OLD) - 1} rise more than 2 %, the worst embench-crc32 instructions "
+                                 f"+2.97 %; 1 with another ELF: embench-ud; {NEW} new")
 
     def test_main_s_file_is_compared_over_the_common_benchmarks_and_the_others_are_new(self):
         measured = numbers(**changed(embench_crc32={"generated": 1_030_000}, membench_system={"generated": 3_000_000}))

@@ -1,0 +1,52 @@
+--- a/crates/sim-model-bench/src/peripherals.rs
++++ b/crates/sim-model-bench/src/peripherals.rs
+@@ -104,6 +104,7 @@
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub(crate) struct BenchPeripherals {
+     count: AccessCount,
++    relation: sim::time::Relation,
+     flag: BenchFlag,
+     counter: BenchCounter,
+     fifo: BenchFifo,
+@@ -126,6 +127,7 @@
+     pub(crate) fn at(count: AccessCount) -> Self {
+         Self {
+             count,
++            relation: sim::time::Relation::between(CORE, CORE).expect("1/1"),
+             flag: BenchFlag::default(),
+             counter: BenchCounter::default(),
+             fifo: BenchFifo::default(),
+@@ -192,10 +194,10 @@
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+         let register = BenchPeripherals::register(access)?;
+         let p = &mut *self.peripherals;
+-        let t = AccessCount(access.cycle().get());
++        let t = || AccessCount(p.relation.edges_through(access.cycle()).get());
+         Ok(match self.block {
+-            Block::Flag => p.flag.read(register, t),
+-            Block::Counter => p.counter.read(register, t),
++            Block::Flag => { let t = t(); p.flag.read(register, t) },
++            Block::Counter => { let t = t(); p.counter.read(register, t) },
+             Block::Fifo => p.fifo.read(register),
+             Block::Port => p.port.read(register),
+             Block::Port2 => p.port2.read(register),
+@@ -217,10 +219,10 @@
+     ) -> Result<(), BusFault> {
+         let register = BenchPeripherals::register(access)?;
+         let p = &mut *self.peripherals;
+-        let t = AccessCount(access.cycle().get());
++        let t = || AccessCount(p.relation.edges_through(access.cycle()).get());
+         match self.block {
+-            Block::Flag => p.flag.write(register, value, t),
+-            Block::Counter => p.counter.write(register, value, t),
++            Block::Flag => { let t = t(); p.flag.write(register, value, t); },
++            Block::Counter => { let t = t(); p.counter.write(register, value, t); },
+             Block::Fifo => p.fifo.write(register, value),
+             Block::Port => p.port.write(register, value),
+             Block::Port2 => p.port2.write(register, value),
+@@ -228,3 +230,5 @@
+         Ok(())
+     }
+ }
++
++const CORE: sim::time::Clock = sim::time::Clock::new(crate::cpu_only::CLOCK, sim::time::Instant::from_ps(0));

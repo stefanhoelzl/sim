@@ -1,0 +1,74 @@
+membench-registers-poll-short  a 84719594 h 89300944 +5.4% i 120774744 +42.6% j 94236044 +11.2% k 88347244 +4.3% l 107587844 +27.0%
+membench-registers-poll-long   a 87934402 h 92962541 +5.7% i 126236503 +43.6% j 98006888 +11.5% k 91954240 +4.6% l 112123102 +27.5%
+membench-registers-timebase    a 105026689 h 110421018 +5.1% i 142008018 +35.2% j 117324018 +11.7% k 111396018 +6.1% l 130158018 +23.9%
+membench-registers-status      a 103993361 h 107894605 +3.8% i 139634605 +34.3% j 113004605 +8.7% k 106936605 +2.8% l 126416605 +21.6%
+membench-registers-items       a 142056132 h 141035958 -0.7% i 141035958 -0.7% j 141035958 -0.7% k 141035958 -0.7% l 141035958 -0.7%
+membench-registers-writes      a 68315581 h 67316761 -1.5% i 67316761 -1.5% j 67316761 -1.5% k 67316761 -1.5% l 67316761 -1.5%
+membench-registers-config      a 105032434 h 103990150 -1.0% i 103990150 -1.0% j 103990150 -1.0% k 103990150 -1.0% l 103990150 -1.0%
+membench-registers             a 94178855 h 98319947 +4.4% i 127730491 +35.6% j 103061709 +9.4% k 97537559 +3.6% l 115498245 +22.6%
+sigbench-periodic              a 60551605 h 54164595 -10.5% i 54164811 -10.5% j 54164811 -10.5% k 54164811 -10.5% l 54164811 -10.5%
+coremark                       a 17455640 h 17504863 +0.3% i 17504863 +0.3% j 17504863 +0.3% k 17504863 +0.3% l 17504863 +0.3%
+membench-system                a 66604468 h 66812532 +0.3% i 66812532 +0.3% j 66812532 +0.3% k 66812532 +0.3% l 66812532 +0.3%
+membench-registers-poll-short  a 84719594 m 98586339 +16.4% n 124252939 +46.7%
+membench-registers-poll-long   a 87934402 m 103037912 +17.2% n 130260618 +48.1%
+membench-registers-timebase    a 105026689 m 119138675 +13.4% n 145784675 +38.8%
+membench-registers-status      a 103993361 m 117111039 +12.6% n 142817039 +37.3%
+membench-registers-items       a 142056132 m 141030133 -0.7% n 141030133 -0.7%
+membench-registers-writes      a 68315581 m 67314566 -1.5% n 67314566 -1.5%
+membench-registers-config      a 105032434 m 103983631 -1.0% n 103983631 -1.0%
+membench-registers             a 94178855 m 106910840 +13.5% n 130916565 +39.0%
+sigbench-periodic              a 60551605 m 55284056 -8.7% n 55284056 -8.7%
+sigbench-deadline              a 60853675 m 57596638 -5.4% n 57596638 -5.4%
+sigbench-sampling              a 66810121 m 65156592 -2.5% n 65156592 -2.5%
+sigbench-chain                 a 127178874 m 118303768 -7.0% n 118303768 -7.0%
+sigbench-clocks                a 79328269 m 73904285 -6.8% n 73904285 -6.8%
+coremark                       a 17455640 m 17455920 +0.0% n 17455920 +0.0%
+membench-system                a 66604468 m 66605599 +0.0% n 66605599 +0.0%
+membench-registers-poll-short  a 84719594 o 91204939 +7.7% p 100741939 +18.9%
+membench-registers-poll-long   a 87934402 o 94975738 +8.0% p 105058748 +19.5%
+membench-registers-timebase    a 105026689 o 114350675 +8.9% p 123236675 +17.3%
+membench-registers-status      a 103993361 o 109801039 +5.6% p 119381039 +14.8%
+membench-registers-items       a 142056132 o 141030133 -0.7% p 141030133 -0.7%
+membench-registers-writes      a 68315581 o 67314566 -1.5% p 67314566 -1.5%
+membench-registers-config      a 105032434 o 103983631 -1.0% p 103983631 -1.0%
+membench-registers             a 94178855 o 100181121 +6.4% p 109048617 +15.8%
+sigbench-periodic              a 60551605 o 55284047 -8.7% p 55284047 -8.7%
+coremark                       a 17455640 o 17455920 +0.0% p 17455920 +0.0%
+membench-system                a 66604468 o 66605599 +0.0% p 66605599 +0.0%
+membench-registers-poll-short  a 84719594 r 88343839 +4.3% s 186345439 +120.0%
+membench-registers-poll-long   a 87934402 r 91950835 +4.6% s 194809891 +121.5%
+membench-registers-timebase    a 105026689 r 108290675 +3.1% s 209183675 +99.2%
+membench-registers-status      a 103993361 r 105775039 +1.7% s 205601039 +97.7%
+membench-registers-items       a 142056132 r 141030133 -0.7% s 141030133 -0.7%
+membench-registers-writes      a 68315581 r 67314566 -1.5% s 67314566 -1.5%
+membench-registers-config      a 105032434 r 103983631 -1.0% s 103983631 -1.0%
+membench-registers             a 94178855 r 97149357 +3.2% s 189025464 +100.7%
+sigbench-periodic              a 60551605 r 55284053 -8.7% s 55284053 -8.7%
+coremark                       a 17455640 r 17455920 +0.0% s 17455920 +0.0%
+membench-system                a 66604468 r 66605599 +0.0% s 66605599 +0.0%
+membench-registers-poll-short  a 84719594 t 132149439 +56.0% u 141686439 +67.2%
+membench-registers-poll-long   a 87934402 t 137339547 +56.2% u 147422557 +67.7%
+membench-registers-timebase    a 105026689 t 152762675 +45.5% u 162638675 +54.9%
+membench-registers-status      a 103993361 t 151189039 +45.4% u 160769039 +54.6%
+membench-registers-items       a 142056132 t 141030133 -0.7% u 141030133 -0.7%
+membench-registers-writes      a 68315581 t 67314566 -1.5% u 67314566 -1.5%
+membench-registers-config      a 105032434 t 103983631 -1.0% u 103983631 -1.0%
+membench-registers             a 94178855 t 138306758 +46.9% u 147229694 +56.3%
+sigbench-periodic              a 60551605 t 55284053 -8.7% u 55284053 -8.7%
+coremark                       a 17455640 t 17455920 +0.0% u 17455920 +0.0%
+membench-system                a 66604468 t 66605599 +0.0% u 66605599 +0.0%
+membench-registers-poll-short  a 84719594 v 88343839 +4.3% w 172825339 +104.0%
+membench-registers-poll-long   a 87934402 v 91950835 +4.6% w 180690806 +105.5%
+membench-registers-timebase    a 105026689 v 108290675 +3.1% w 195209675 +85.9%
+membench-registers-status      a 103993361 v 105775039 +1.7% w 191743039 +84.4%
+membench-registers-items       a 142056132 v 141030133 -0.7% w 141030133 -0.7%
+membench-registers-writes      a 68315581 v 67314566 -1.5% w 67314566 -1.5%
+membench-registers-config      a 105032434 v 103983631 -1.0% w 103983631 -1.0%
+membench-registers             a 94178855 v 97149357 +3.2% w 176333766 +87.2%
+sigbench-periodic              a 60551605 v 55284056 -8.7% w 55284056 -8.7%
+sigbench-deadline              a 60853675 v 57596638 -5.4% w 57596638 -5.4%
+sigbench-sampling              a 66810121 v 65156592 -2.5% w 65156592 -2.5%
+sigbench-chain                 a 127178874 v 118303768 -7.0% w 118303768 -7.0%
+sigbench-clocks                a 79328269 v 73904285 -6.8% w 73904285 -6.8%
+coremark                       a 17455640 v 17455920 +0.0% w 17455920 +0.0%
+membench-system                a 66604468 v 66605599 +0.0% w 66605599 +0.0%

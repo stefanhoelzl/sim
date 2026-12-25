@@ -43,20 +43,20 @@ the core: no SAU, no MPU, and no cache.
 | Case | Kind |
 |---|---|
 | any unit reaches a callback | eager |
-| every unit in plain bytes, and the channel below the break-even | lazy |
-| every unit in plain bytes, and the channel past the break-even | eager |
+| every unit in plain bytes | lazy |
 
 A callback needs its own instant: the model behind it has state at that instant, and the signals it sets are
 delivered then. A catch-up runs later, so it can't run a callback. A transfer partly in plain bytes and partly in
 callbacks is eager as a whole. An eager unit reads or writes the plain side directly, since it runs at its instant
 anyway; its cost is the callback and the run's end at the unit's instant.
 
-**The break-even:** watched accesses cost a catch-up each, so a channel whose memory the core touches often runs
-cheaper eager. Legacy measured the same trade-off between page flags and the agenda per step
-(`FAILED_APPROACHES.md`, "One mechanism for DMA page visibility": a circular ring on the stack page cost 286 k against
-566 k host instructions eager; break-even about 14 core accesses per step). Its number came from legacy's costs and
-doesn't carry over; feature 7 measures the break-even on `dmabench`'s worst cases and sets the switch from it. Until a
-measured break-even exists, every channel in plain bytes stays lazy.
+**Where firmware's DMA falls** ([the study](dma-report.md)): about 85 % of its votes are eager, transfers to and from
+peripherals; only copies between memories and 2D operations are lazy, and no firmware touches one of those while it
+runs but one, NimBLE's CCM, whose output the core reads. So the eager path's cost per unit is the milestone's main speed
+target, and a watch is for correctness: firmware rarely meets one. Legacy's trade-off between page flags and the agenda per step (`FAILED_APPROACHES.md`, "One
+mechanism for DMA page visibility") has one small firmware case here, and no channel switches between the kinds by
+measure. Firmware does DMA into code, from loaders through an SD card's DMA (NuttX's ELF loader, Zephyr's LLEXT):
+eager writes, which reach the core's code tracking as every master's writes do.
 
 ## A lazy transfer
 ```text
@@ -71,9 +71,12 @@ measured break-even exists, every channel in plain bytes stays lazy.
 ```
 
 - **The schedule:** the model's position formula, `done(t)`, and its planned instants (half, end, error, circular
-  wrap) as wake-ups. An access at instant `s` runs before the units of `s`, so `done(s)` counts the units before `s`,
-  and a unit is visible from `s + 1` (`FAILED_APPROACHES.md`, "A transfer step made visible at its own instant": a
-  deadline at the step's own instant hung the run loop). The model re-plans when the rate changes: another channel
+  wrap) as wake-ups. A unit moved at instant `s` is visible to a core access at `s`: `done(s)` counts the units up
+  to and at `s`, as the agenda runs a model's wake-up at its instant before the core's accesses at it
+  ([the agenda](../../architecture/agenda.md#guarantees)), and as hardware does, an access's instant being the edge
+  at which its instruction starts. Legacy's run loop hung on a deadline at a step's own instant
+  (`FAILED_APPROACHES.md`, "A transfer step made visible at its own instant"); the agenda has no such deadline. The
+  model re-plans when the rate changes: another channel
   starts or stops, the clock changes, SUSP, RESET.
 - **The model's state per channel:** its registers as of the last catch-up, that instant, the rate since, and its
   watch handles. Running addresses and counts are computed at a read, as a timer computes its counter. The model
@@ -127,8 +130,9 @@ A watch therefore changes generated code in one of two ways, which a spike at fe
   whether a channel runs or not.
 
 The spike also decides how several watches map: per channel an output, inputs, and a descriptor, and two channels at
-once. Its result sets the milestone's target for the benchmarks without DMA; where neither way pays, the channel runs
-eager ([Lazy or eager](#lazy-or-eager)).
+once. Firmware rarely meets a watch ([Lazy or eager](#lazy-or-eager)), so the spike weighs the cost while no watch is
+hit, and while no channel runs, above the cost of a hit. Its result sets the milestone's target for the benchmarks
+without DMA; where neither way pays, the channel runs eager.
 
 Every writer of plain bytes meets the watches: the core, another master, and a model's write through its `View`. A
 view write comes from a callback or a wake-up, so it is on the cold path already. Models that write their own plain
@@ -157,10 +161,11 @@ What a peripheral or board author writes against, agreed word for word in each f
 
 ## Limits
 Estimates, each measured before a feature relies on it:
-- a watched access costs a helper call and a catch-up, about a register access (`dmabench`'s phase of a core poll on
-  the output, in feature 7);
-- an eager transfer ends the run at each unit's instant; fast ones (timer registers at 375 k beats/s) stay costly
-  (the H periph phase, in feature 5);
+- a watched access costs a helper call and a catch-up, about a register access (a correctness test, in feature 7;
+  no firmware hits a watch, so no phase measures it);
+- an eager unit costs a wake-up and, today, the run's end at its instant; timer-paced bursts reach 2.4 M beats/s
+  inside a frame (the study, DShot), so feature 5's note finds how to cut that cost, measured on `periph` and
+  `message`;
 - the cost of a watch in the generated code, flush or check (the spike, in feature 6).
 
 ## Decisions
@@ -169,12 +174,13 @@ The human's, 2026-12-19.
   constant ranges, and watches serve every master and later watchpoints.
 - How a watch reaches the generated code, a flush or a check in the context, is the spike's at feature 6's start, with
   eager as the fallback. Why: the site's limits are immediates, so neither way is free.
-- A transfer partly in plain bytes and partly in callbacks is eager as a whole. Why: no firmware is known to cross
-  from RAM into registers in one transfer.
+- A transfer partly in plain bytes and partly in callbacks is eager as a whole. Why: no firmware of the study crosses
+  from memory into registers in one transfer ([the study](dma-report.md)).
 - The description once at the start, the progress at each catch-up. Why: the ranges and the transform don't change
   during a transfer, and the framework derives the watches from them.
 - Translated code a lazy output overlaps is discarded at the start, and a fetch from a watched output catches up
   first. Why: code runs without accesses, so a catch-up alone comes too late.
-- A channel turns eager past a break-even that feature 7 measures; legacy's number isn't taken. Why: the trade-off
-  is legacy's, the costs are the new engine's.
+- No break-even switch; the eager path is the main speed target, and the worst cases no firmware has (a buffer on
+  the stack's page, a read of a 2D output while it runs, a lazy transfer into code) are correctness tests only. Why: the study
+  found about 85 % of firmware's DMA eager, and no firmware touching a lazy transfer while it runs.
 - The bus leaves the core. Why: the bus is the chip's, and the core is one master among several.

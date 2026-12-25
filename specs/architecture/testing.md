@@ -151,7 +151,8 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   host instructions of the generated code and of Rust, the same under any machine load. The committed
   `bench/numbers.toml` must be current, within 0.1 %, else the check fails. Its line reports, and doesn't fail on, the
   benchmarks whose window's instructions rise more than 2 % over `main`'s file (on `main`'s own commit, over its
-  parent's), or why nothing is comparable (no file or no `main`, another format, other tools, or other ELF files). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
+  parent's) and those it skips for another ELF, or why nothing is comparable (no file or no `main`, another format, or
+  other tools). It ends with the median, the minimum, and the maximum of the approximate real-time factor, which no verdict
   uses: the last measured factor of each benchmark, scaled by its window's instructions
   (`specs/planned/vectors-and-speed/bench-tools.md#approximate-real-time-factor` at `983c36404`). `./x bench --write`
   writes the file. The check runs on every host with the CPU flags `bench.tools()` requires, whose model doesn't

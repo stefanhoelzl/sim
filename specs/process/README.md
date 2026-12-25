@@ -117,7 +117,8 @@ cites what holds today.
 
 It ends when its last feature and that commit land and its pull request's workflow passes. `/ship` merges it into
 `main` once the human approves that merge; when asking for it, the lead names the benchmarks whose rises the speed line
-of the workflow's summary reports.
+of the workflow's summary reports, and the benchmarks that the line skipped for another ELF, with their old and new
+numbers.
 
 ## Measuring
 Target: at most three agents per feature outside a peripheral spec.

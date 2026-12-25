@@ -1,0 +1,687 @@
+--- a/crates/sim/tests/unit/agenda.rs
++++ b/crates/sim/tests/unit/agenda.rs
+@@ -416,7 +416,7 @@
+     /// A write at `access` of `value`: `CTRL` (0) starts it, bit 0, on the bus clock where bits 2:1 are 3; `ARR` (8),
+     /// `CCR` (0x18).
+     fn write(&mut self, view: &mut View<'_>, access: Access, value: u32) {
+-        let at = access.instant();
++        let at = Instant::from(access.instant());
+         match access.offset() {
+             0 => {
+                 self.bus = value >> 1 & 3 == 3;
+@@ -566,7 +566,7 @@
+             base: 0x0000,
+             shape: Shape::of::<Regs>(),
+             read: |s, _, access| {
+-                Ok(u32::try_from(s.tim0.count(access.instant()) % (s.tim0.arr + 1)).unwrap_or(0))
++                Ok(u32::try_from(s.tim0.count(access.instant().into()) % (s.tim0.arr + 1)).unwrap_or(0))
+             },
+             write: |s, view, access, value| {
+                 s.tim0.write(view, access, value);
+@@ -590,7 +590,7 @@
+         Target {
+             base: 0x3000,
+             shape: Shape::of::<Regs>(),
+-            read: |s, _, access| Ok(u32::try_from(s.tim3.count(access.instant())).unwrap_or(0)),
++            read: |s, _, access| Ok(u32::try_from(s.tim3.count(access.instant().into())).unwrap_or(0)),
+             write: |s, view, access, value| {
+                 s.tim3.write(view, access, value);
+                 Ok(())
+--- a/crates/sim/tests/unit/bus.rs
++++ b/crates/sim/tests/unit/bus.rs
+@@ -226,8 +226,8 @@
+ /// What a recording target saw: a read's access, or a write's access and value.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum Seen {
+-    Read(Access),
+-    Write(Access, u32),
++    Read(Access<'static>),
++    Write(Access<'static>, u32),
+ }
+ 
+ /// A target that records each access, and answers a bus fault at the offset `faults_at`. A read answers the bytes
+@@ -261,7 +261,7 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.seen.push(Seen::Read(access));
++        self.seen.push(Seen::Read(access.kept()));
+         let bytes = 0..access.width().bytes();
+         let value = bytes.fold(0, |value, k| {
+             value | ((self.base + access.offset() + k) & 0xFF) << (8 * k)
+@@ -279,7 +279,7 @@
+         access: Access,
+         value: u32,
+     ) -> Result<(), BusFault> {
+-        self.seen.push(Seen::Write(access, value));
++        self.seen.push(Seen::Write(access.kept(), value));
+         self.answer(access)
+     }
+ }
+@@ -329,7 +329,7 @@
+     bus.state()
+ }
+ 
+-fn access(offset: u32, width: Width) -> Access {
++fn access(offset: u32, width: Width) -> Access<'static> {
+     Access::new(offset, width, AT)
+ }
+ 
+--- a/crates/sim/tests/unit/filters.rs
++++ b/crates/sim/tests/unit/filters.rs
+@@ -275,3 +275,53 @@
+     });
+     let _ = edges.count(Instant::from_ps(49_999));
+ }
++
++/// A count asked at an access's instant is the count at that instant, for clocks and cores of any two frequencies,
++/// anchors, dividers, and phases, at cycles beside an edge and past products of 2^64, whichever way it goes.
++#[test]
++fn a_count_at_an_access_is_the_count_at_its_instant() {
++    use sim::time::{AccessInstant, CoreClock};
++    let mut x = 0x9E37_79B9_7F4A_7C15_u64;
++    let mut random = |n: u64| {
++        x ^= x << 13;
++        x ^= x >> 7;
++        x ^= x << 17;
++        x % n
++    };
++    let known = [160_000_000, 120_000_000, 48_000_000, 110_000_000, 32_768, 999_999_937, 48_000_001, 31_987, 16_012_345];
++    let mut compared = 0_u64;
++    for round in 0..4_000 {
++        let mut hz = || if random(4) == 0 { 1 + random(2_000_000_000) } else { known[random(9) as usize] };
++        let (core_hz, hz) = (hz(), hz());
++        let clock_of = |hz, anchor| Clock::new(Freq::from_hz(hz).unwrap(), Instant::from_ps(anchor));
++        let anchors = if round % 3 == 0 { (random(1 << 20), random(1 << 20)) } else { (0, 0) };
++        let core = CoreClock::new(clock_of(core_hz, anchors.0).renumbered(CycleAt::new(random(1 << 30))));
++        let mut to = clock_of(hz, anchors.1);
++        if random(3) == 0 {
++            to = to.divided(NonZeroU64::new(1 + random(5_000)).unwrap(), CycleAt::new(random(100)));
++        }
++        let at = |n| AccessInstant::new(&core, CycleAt::new(n));
++        let start = random(1_000_000);
++        let mut edges = Edges::new(to, at(start).into());
++        edges.follow(&core);
++        for k in 0..200 {
++            let bits = 1 + random(if k % 10 == 0 { 45 } else { 24 });
++            let mut n = start + random(1 << bits);
++            if k % 2 == 0 {
++                // the core's cycle at the clock's next edge after the one drawn, or beside it
++                let edge = edges.at(edges.count(Instant::from(at(n))) + 1);
++                if let Some(edge) = edge {
++                    let ps = u128::from(edge.as_ps() - Instant::from(at(0)).as_ps().min(edge.as_ps()));
++                    n = (u64::try_from(ps * u128::from(core_hz) / 1_000_000_000_000).unwrap() + random(3)).max(start);
++                }
++            }
++            let instant = Instant::from(at(n));
++            if instant == Instant::MAX {
++                continue;
++            }
++            assert_eq!(edges.count(at(n)), edges.count(instant), "{core_hz} {hz} {n} {edges:?}");
++            compared += 1;
++        }
++    }
++    assert!(compared > 700_000, "{compared}");
++}
+--- a/crates/sim/tests/unit/models.rs
++++ b/crates/sim/tests/unit/models.rs
+@@ -15,7 +15,7 @@
+ /// Eight bytes that say where they are: `0x11` at 0, `0x88` at 7.
+ const BYTES: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+ 
+-fn access(offset: u32, width: Width) -> Access {
++fn access(offset: u32, width: Width) -> Access<'static> {
+     Access::new(offset, width, AT)
+ }
+ 
+@@ -28,10 +28,10 @@
+ fn an_access_gives_what_it_was_made_of_and_fits_two_registers() {
+     let access = Access::new(0x10, Width::W16, Instant::from_ps(9));
+     assert_eq!(
+-        (access.offset(), access.width(), access.instant()),
++        (access.offset(), access.width(), access.instant().into()),
+         (0x10, Width::W16, Instant::from_ps(9))
+     );
+-    assert_eq!(size_of::<Access>(), 16);
++    assert_eq!(size_of::<Access>(), 24);
+     assert_eq!(size_of::<Result<u32, BusFault>>(), 8);
+ }
+ 
+@@ -52,8 +52,8 @@
+ /// What a recording target saw: a read's access, or a write's access and value.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum Seen {
+-    Read(Access),
+-    Write(Access, u32),
++    Read(Access<'static>),
++    Write(Access<'static>, u32),
+ }
+ 
+ /// A target that records each access and faults at the offset `faults_at`. A read answers the bytes `0xA0 + offset`,
+@@ -86,7 +86,7 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.seen.push(Seen::Read(access));
++        self.seen.push(Seen::Read(access.kept()));
+         let bytes = 0..access.width().bytes();
+         let value = bytes.fold(0, |value, k| {
+             value | (0xA0 + access.offset() + k) << (8 * k)
+@@ -104,7 +104,7 @@
+         access: Access,
+         value: u32,
+     ) -> Result<(), BusFault> {
+-        self.seen.push(Seen::Write(access, value));
++        self.seen.push(Seen::Write(access.kept(), value));
+         self.answer(access)
+     }
+ }
+--- a/crates/sim/tests/unit/views.rs
++++ b/crates/sim/tests/unit/views.rs
+@@ -84,7 +84,7 @@
+ }
+ 
+ /// The access of `width` at `offset`.
+-fn access(offset: u32, width: Width) -> Access {
++fn access(offset: u32, width: Width) -> Access<'static> {
+     Access::new(offset, width, Instant::from_ps(0))
+ }
+ 
+--- a/crates/sim-arch-armv8m/src/lib.rs
++++ b/crates/sim-arch-armv8m/src/lib.rs
+@@ -33,7 +33,7 @@
+ //! arch.reset(&bus, 0, true);
+ //! let mut core = Core::new(arch, bus);
+ //! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
+-//! let budget = Budget { clock, cycles: CycleCount::new(100) };
++//! let budget = Budget { clock, cycles: CycleCount::new(100) , core: sim::time::CoreClock::new(clock), first: sim::time::CycleAt::ZERO };
+ //! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
+ //! let progress = Translator::new()?.run(&mut core, budget);
+ //! assert_eq!(progress, Progress { cycles: CycleCount::new(3), core: halted });
+--- a/crates/sim-arch-armv8m/src/translate/runs/mod.rs
++++ b/crates/sim-arch-armv8m/src/translate/runs/mod.rs
+@@ -199,8 +199,7 @@
+     fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
+         let budget = Budget {
+             clock: self.clock.renumbered(self.now),
+-            cycles: CycleAt::new(deadline) - self.now,
+-        };
++            cycles: CycleAt::new(deadline) - self.now, core: sim::time::CoreClock::new(self.clock.renumbered(self.now)), first: sim::time::CycleAt::ZERO };
+         let progress = translator.run(&mut self.core, budget);
+         self.now = self.now + progress.cycles;
+         progress.core
+--- a/crates/sim-arch-armv8m/src/translate/tests/flag_words.rs
++++ b/crates/sim-arch-armv8m/src/translate/tests/flag_words.rs
+@@ -356,8 +356,10 @@
+             Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+             Instant::from_ps(0),
+         ),
+-        cycles: CycleCount::new(1),
+-    };
++        cycles: CycleCount::new(1), core: sim::time::CoreClock::new(Clock::new(
++            Freq::from_hz(160_000_000).expect("a nonzero frequency"),
++            Instant::from_ps(0),
++        )), first: sim::time::CycleAt::ZERO };
+     let end = translator.run(core, budget).core;
+     let mut state = core.arch().state;
+     let after = words(&mut state).map(core::mem::take);
+--- a/crates/sim-arch-armv8m/tests/exceptions/below_scs.rs
++++ b/crates/sim-arch-armv8m/tests/exceptions/below_scs.rs
+@@ -103,8 +103,7 @@
+         assert!(cycles < 1_000, "a halt");
+         let budget = Budget {
+             clock: clock.renumbered(CycleAt::new(cycles)),
+-            cycles: CycleCount::new(step),
+-        };
++            cycles: CycleCount::new(step), core: sim::time::CoreClock::new(clock.renumbered(CycleAt::new(cycles))), first: sim::time::CycleAt::ZERO };
+         let progress = translator.run(&mut core, budget);
+         cycles += progress.cycles.get();
+         if let CoreState::Stopped { stop, .. } = progress.core {
+--- a/crates/sim-arch-armv8m/tests/exceptions/main.rs
++++ b/crates/sim-arch-armv8m/tests/exceptions/main.rs
+@@ -227,8 +227,7 @@
+         );
+         let budget = Budget {
+             clock: clock.renumbered(CycleAt::new(self.cycles)),
+-            cycles: CycleCount::new(cycles),
+-        };
++            cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock.renumbered(CycleAt::new(self.cycles))), first: sim::time::CycleAt::ZERO };
+         let progress = self.translator.run(&mut self.core, budget);
+         self.cycles += progress.cycles.get();
+         progress.core
+--- a/crates/sim-arch-armv8m/tests/isa/main.rs
++++ b/crates/sim-arch-armv8m/tests/isa/main.rs
+@@ -1026,8 +1026,10 @@
+             Freq::from_hz(160_000_000).expect("a nonzero frequency"),
+             Instant::from_ps(0),
+         ),
+-        cycles: CycleCount::new(cycles),
+-    }
++        cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(Clock::new(
++            Freq::from_hz(160_000_000).expect("a nonzero frequency"),
++            Instant::from_ps(0),
++        )), first: sim::time::CycleAt::ZERO }
+ }
+ 
+ /// The xPSR of the state: APSR, EPSR (T and ITSTATE), and IPSR.
+--- a/crates/sim-arch-armv8m/tests/unit/main.rs
++++ b/crates/sim-arch-armv8m/tests/unit/main.rs
+@@ -274,8 +274,7 @@
+     fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
+         let budget = Budget {
+             clock: self.clock.renumbered(self.now),
+-            cycles: CycleAt::new(deadline) - self.now,
+-        };
++            cycles: CycleAt::new(deadline) - self.now, core: sim::time::CoreClock::new(self.clock.renumbered(self.now)), first: sim::time::CycleAt::ZERO };
+         let progress = translator.run(&mut self.core, budget);
+         self.now = self.now + progress.cycles;
+         progress.core
+--- a/crates/sim-engine/tests/compile/fail/core_of_another_chip.rs
++++ b/crates/sim-engine/tests/compile/fail/core_of_another_chip.rs
+@@ -30,6 +30,6 @@
+     );
+     let mut translator = Translator::<Armv8m, Rom>::new().expect("the translator builds");
+     let clock = Clock::new(Freq::from_hz(1).expect("1 Hz is a frequency"), Instant::from_ps(0));
+-    let budget = Budget { clock, cycles: CycleCount::ZERO };
++    let budget = Budget { clock, cycles: CycleCount::ZERO , core: sim::time::CoreClock::new(clock), first: sim::time::CycleAt::ZERO };
+     translator.run(&mut core, budget);
+ }
+--- a/crates/sim-engine/tests/cuts/cases.rs
++++ b/crates/sim-engine/tests/cuts/cases.rs
+@@ -494,8 +494,7 @@
+     ) -> CoreState<Stop> {
+         let budget = Budget {
+             clock: self.clock.renumbered(self.now),
+-            cycles: deadline - self.now,
+-        };
++            cycles: deadline - self.now, core: sim::time::CoreClock::new(self.clock.renumbered(self.now)), first: sim::time::CycleAt::ZERO };
+         let progress = translator.run(&mut self.core, budget);
+         self.now = self.now + progress.cycles;
+         progress.core
+--- a/crates/sim-engine/tests/unit/clocks.rs
++++ b/crates/sim-engine/tests/unit/clocks.rs
+@@ -25,7 +25,7 @@
+ 
+ /// A target that records the instant of each access; a read answers 0. One callback range both ways over its window,
+ /// no bytes.
+-struct Recorder<'a>(&'a mut Vec<Access>);
++struct Recorder<'a>(&'a mut Vec<Access<'static>>);
+ 
+ impl MemoryView for Recorder<'_> {
+     const SIZE: u32 = DEVICE_SIZE;
+@@ -38,7 +38,7 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.0.push(access);
++        self.0.push(access.kept());
+         Ok(0)
+     }
+ 
+@@ -49,7 +49,7 @@
+         access: Access,
+         _: u32,
+     ) -> Result<(), BusFault> {
+-        self.0.push(access);
++        self.0.push(access.kept());
+         Ok(())
+     }
+ }
+@@ -60,7 +60,7 @@
+ struct Chip {
+     flash: Flash<CHIP_CODE>,
+     ram: Ram<CHIP_RAM>,
+-    seen: Vec<Access>,
++    seen: Vec<Access<'static>>,
+ }
+ 
+ const CHIP: &[Target<Chip>] = &[
+--- a/crates/sim-engine/tests/unit/forms.rs
++++ b/crates/sim-engine/tests/unit/forms.rs
+@@ -122,7 +122,7 @@
+ 
+ impl Chip {
+     fn record(&mut self, addr: u32, access: Access, value: Option<u32>) -> Result<(), BusFault> {
+-        let seen = (addr, access.width(), access.instant(), value);
++        let seen = (addr, access.width(), access.instant().into(), value);
+         self.seen.push(seen);
+         if self.faults_at == Some(addr) {
+             Err(BusFault::new())
+--- a/crates/sim-engine/tests/unit/helper.rs
++++ b/crates/sim-engine/tests/unit/helper.rs
+@@ -22,8 +22,8 @@
+ /// What a recording model saw: a read's access, or a write's access and value.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum Seen {
+-    Read(Access),
+-    Write(Access, u32),
++    Read(Access<'static>),
++    Write(Access<'static>, u32),
+ }
+ 
+ /// What a recording model saw, in the chip's state.
+@@ -50,7 +50,7 @@
+     }];
+ 
+     fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.record.seen.push(Seen::Read(access));
++        self.record.seen.push(Seen::Read(access.kept()));
+         sim::memory::read(&mut self.model, view, access)
+     }
+ 
+@@ -61,7 +61,7 @@
+         access: Access,
+         value: u32,
+     ) -> Result<(), BusFault> {
+-        self.record.seen.push(Seen::Write(access, value));
++        self.record.seen.push(Seen::Write(access.kept(), value));
+         sim::memory::write(&mut self.model, view, access, value)
+     }
+ }
+--- a/crates/sim-engine/tests/unit/instants.rs
++++ b/crates/sim-engine/tests/unit/instants.rs
+@@ -26,7 +26,7 @@
+ 
+ /// A target that records each access: its offset, its width, and its instant. A read answers 0. One callback range
+ /// both ways over its window, no bytes.
+-struct Recorder<'a>(&'a mut Vec<Access>);
++struct Recorder<'a>(&'a mut Vec<Access<'static>>);
+ 
+ impl MemoryView for Recorder<'_> {
+     const SIZE: u32 = DEVICE_SIZE;
+@@ -39,7 +39,7 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.0.push(access);
++        self.0.push(access.kept());
+         Ok(0)
+     }
+ 
+@@ -50,7 +50,7 @@
+         access: Access,
+         _: u32,
+     ) -> Result<(), BusFault> {
+-        self.0.push(access);
++        self.0.push(access.kept());
+         Ok(())
+     }
+ }
+@@ -61,7 +61,7 @@
+ struct Chip {
+     flash: Flash<CHIP_CODE>,
+     ram: Ram<CHIP_RAM>,
+-    seen: Vec<Access>,
++    seen: Vec<Access<'static>>,
+ }
+ 
+ const CHIP: &[Target<Chip>] = &[
+@@ -341,8 +341,7 @@
+     );
+     let budget = |clock, cycles| Budget {
+         clock,
+-        cycles: CycleCount::new(cycles),
+-    };
++        cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock), first: sim::time::CycleAt::ZERO };
+     let want = EXPECTED.map(|(offset, width, ps)| (offset, width, ps + 1_000_000));
+     let mut translator = Translator::new().expect("the translator builds");
+     let mut whole = core(&PROGRAM);
+--- a/crates/sim-engine/tests/unit/main.rs
++++ b/crates/sim-engine/tests/unit/main.rs
+@@ -472,8 +472,7 @@
+     fn budget(&self, deadline: u64) -> Budget {
+         Budget {
+             clock: self.clock.renumbered(CycleAt::new(self.now)),
+-            cycles: CycleCount::new(deadline.saturating_sub(self.now)),
+-        }
++            cycles: CycleCount::new(deadline.saturating_sub(self.now)), core: sim::time::CoreClock::new(self.clock.renumbered(CycleAt::new(self.now))), first: sim::time::CycleAt::ZERO }
+     }
+ 
+     /// Counts the cycles of a run's `progress`; the core's state after it.
+--- a/crates/sim-engine/tests/unit/runs.rs
++++ b/crates/sim-engine/tests/unit/runs.rs
+@@ -16,8 +16,7 @@
+ fn budget(cycles: u64) -> Budget {
+     Budget {
+         clock: clock(),
+-        cycles: CycleCount::new(cycles),
+-    }
++        cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock()), first: sim::time::CycleAt::ZERO }
+ }
+ 
+ /// The progress of a run that spent `cycles` and ended with the core `core`.
+--- a/crates/sim-model-bench/tests/benchmarks/cycles.rs
++++ b/crates/sim-model-bench/tests/benchmarks/cycles.rs
+@@ -63,21 +63,21 @@
+     ("membench-code-packets", [50_961, 4_027_433, 4_126_337]),
+     ("membench-code-queue", [35_815, 4_009_857, 4_084_441]),
+     ("membench-code-stream", [21_840, 4_008_139, 4_130_186]),
+-    ("membench-registers", [9_776, 10_099_966, 10_111_334]),
++    ("membench-registers", [9_752, 9_943_495, 9_953_464]),
+     ("membench-registers-config", [6_315, 13_065_017, 13_068_242]),
+     ("membench-registers-items", [8_079, 26_544_081, 26_546_399]),
+     (
+         "membench-registers-poll-long",
+-        [6_217, 8_077_180, 8_078_493],
++        [6_211, 8_075_608, 8_076_390],
+     ),
+     (
+         "membench-registers-poll-short",
+-        [6_217, 7_902_719, 7_903_968],
++        [6_211, 7_810_913, 7_811_695],
+     ),
+-    ("membench-registers-status", [6_260, 12_892_262, 12_894_874]),
++    ("membench-registers-status", [6_254, 12_590_256, 12_592_403]),
+     (
+         "membench-registers-timebase",
+-        [6_263, 16_722_265, 16_723_521],
++        [6_251, 15_957_253, 15_958_042],
+     ),
+     ("membench-registers-writes", [7_543, 6_094_145, 6_094_923]),
+     ("membench-system", [149_969, 14_794_394, 15_643_707]),
+--- a/crates/sim-model-bench/tests/unit/models.rs
++++ b/crates/sim-model-bench/tests/unit/models.rs
+@@ -13,7 +13,7 @@
+ /// Eight bytes that say where they are: `0x11` at 0, `0x88` at 7.
+ const BYTES: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+ 
+-fn access(offset: u32, width: Width) -> Access {
++fn access(offset: u32, width: Width) -> Access<'static> {
+     Access::new(offset, width, AT)
+ }
+ 
+--- a/crates/sim-model-cortex-m/tests/unit/agenda.rs
++++ b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+@@ -144,7 +144,7 @@
+         _ => Ok(0),
+     };
+     toy.seen.push(Seen::Access(
+-        access.instant(),
++        access.instant().into(),
+         offset,
+         value.unwrap_or(u32::MAX),
+     ));
+@@ -164,7 +164,7 @@
+ ) -> Result<(), BusFault> {
+     let recorded = match access.offset() {
+         ARM_EDGES => {
+-            let edges = Edges::new(mhz48(), access.instant());
++            let edges = Edges::new(mhz48(), access.instant().into());
+             view.wake_at(edges.at(u64::from(value)));
+             value
+         }
+@@ -180,7 +180,7 @@
+         _ => value,
+     };
+     toy.seen
+-        .push(Seen::Access(access.instant(), access.offset(), recorded));
++        .push(Seen::Access(access.instant().into(), access.offset(), recorded));
+     Ok(())
+ }
+ 
+@@ -559,8 +559,7 @@
+ pub(crate) fn budget(cycles: u64) -> Budget {
+     Budget {
+         clock: clock().value(),
+-        cycles: CycleCount::new(cycles),
+-    }
++        cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock().value()), first: sim::time::CycleAt::ZERO }
+ }
+ 
+ /// The word an access that faulted sets ends only its run: a later run of the same translator whose access faults with
+@@ -765,7 +764,7 @@
+             read: |s, _, access| {
+                 let count = u32::try_from(s.edges.count(access.instant())).expect("a short count");
+                 s.reads
+-                    .push(Seen::Access(access.instant(), access.offset(), count));
++                    .push(Seen::Access(access.instant().into(), access.offset(), count));
+                 Ok(count)
+             },
+             write: |s, view, _, value| {
+--- a/crates/sim-model-cortex-m/tests/unit/asynchronous.rs
++++ b/crates/sim-model-cortex-m/tests/unit/asynchronous.rs
+@@ -150,8 +150,7 @@
+     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
+         let budget = Budget {
+             clock: clock().value().renumbered(CycleAt::new(self.cycles)),
+-            cycles: CycleCount::new(cycles),
+-        };
++            cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock().value().renumbered(CycleAt::new(self.cycles))), first: sim::time::CycleAt::ZERO };
+         let progress = self.translator.run(&mut self.core, budget);
+         self.cycles += progress.cycles.get();
+         progress.core
+--- a/crates/sim-model-cortex-m/tests/unit/clock_input.rs
++++ b/crates/sim-model-cortex-m/tests/unit/clock_input.rs
+@@ -49,6 +49,30 @@
+     clock: &'a mut Output<Clock>,
+ }
+ 
++std::thread_local! {
++    /// Counts on several clocks, asked at every access of every test here: how often, and on how many core clocks.
++    static COUNTS: std::cell::RefCell<(Vec<sim::signal::Edges>, u64, Vec<u64>)> = std::cell::RefCell::new((
++        [FAST, SLOW, 120_000_000, 32_768, 999_999_937]
++            .map(|hz| sim::signal::Edges::new(clock(hz, 0), Instant::from_ps(0)))
++            .to_vec(), 0, Vec::new()));
++}
++
++fn counts(access: Access) {
++    COUNTS.with_borrow_mut(|(edges, asked, cores)| {
++        for (k, e) in edges.iter_mut().enumerate() {
++            if k % 2 == 0 || *asked % 3 == 0 {
++                e.follow(access.instant().core());
++            }
++            assert_eq!(e.count(access.instant()), e.count(Instant::from(access.instant())));
++            *asked += 1;
++        }
++        let number = access.instant().core().number();
++        if !cores.contains(&number) {
++            cores.push(number);
++        }
++    });
++}
++
+ impl MemoryView for Recorder<'_> {
+     const SIZE: u32 = DEVICE_SIZE;
+     const BACKED: u32 = 0;
+@@ -60,7 +84,8 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.seen.push(access.instant());
++        self.seen.push(access.instant().into());
++        counts(access);
+         Ok(0)
+     }
+ 
+@@ -71,7 +96,8 @@
+         access: Access,
+         _: u32,
+     ) -> Result<(), BusFault> {
+-        self.seen.push(access.instant());
++        self.seen.push(access.instant().into());
++        counts(access);
+         if access.offset() == SWITCH {
+             self.clock.set(clock(SLOW, 0));
+         }
+@@ -360,6 +386,7 @@
+     assert_eq!(reached, edge_of(&[fast, slow], 10));
+     core.run_until(Instant::from_ps(1_000_000));
+     check_accesses(&core, &[fast, slow]);
++    COUNTS.with_borrow(|(_, asked, cores)| eprintln!("counts {asked} on {} core clocks", cores.len()));
+ }
+ 
+ /// A clock anchored at 1 000 ps starts the core at its edge 0: every access and the halt 1 000 ps later than at 0.
+--- a/crates/sim-model-cortex-m/tests/unit/instants.rs
++++ b/crates/sim-model-cortex-m/tests/unit/instants.rs
+@@ -36,7 +36,7 @@
+     }];
+ 
+     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
+-        self.0.push(access.instant());
++        self.0.push(access.instant().into());
+         Ok(0)
+     }
+ 
+@@ -47,7 +47,7 @@
+         access: Access,
+         _: u32,
+     ) -> Result<(), BusFault> {
+-        self.0.push(access.instant());
++        self.0.push(access.instant().into());
+         Ok(())
+     }
+ }
+--- a/crates/sim-model-cortex-m/tests/unit/lines.rs
++++ b/crates/sim-model-cortex-m/tests/unit/lines.rs
+@@ -716,8 +716,7 @@
+         });
+         let budget = Budget {
+             clock: clock().value().renumbered(CycleAt::new(cycles)),
+-            cycles: CycleCount::new(step),
+-        };
++            cycles: CycleCount::new(step), core: sim::time::CoreClock::new(clock().value().renumbered(CycleAt::new(cycles))), first: sim::time::CycleAt::ZERO };
+         let progress = translator.run(&mut core, budget);
+         cycles += progress.cycles.get();
+         if progress.core != CoreState::Running {
+--- a/crates/sim-model-cortex-m/tests/unit/registers.rs
++++ b/crates/sim-model-cortex-m/tests/unit/registers.rs
+@@ -144,8 +144,7 @@
+         self.core.wake(now, crate::at(self.cycles + cycles));
+         let budget = Budget {
+             clock,
+-            cycles: CycleCount::new(cycles),
+-        };
++            cycles: CycleCount::new(cycles), core: sim::time::CoreClock::new(clock), first: sim::time::CycleAt::ZERO };
+         let Progress { cycles, core } = self.translator.run(&mut self.core, budget);
+         self.cycles += cycles.get();
+         core
+--- a/crates/sim-vectors/src/plan/limits/tests.rs
++++ b/crates/sim-vectors/src/plan/limits/tests.rs
+@@ -311,8 +311,10 @@
+             Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+             Instant::from_ps(0),
+         ),
+-        cycles: CycleCount::new(1),
+-    };
++        cycles: CycleCount::new(1), core: sim::time::CoreClock::new(Clock::new(
++            Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
++            Instant::from_ps(0),
++        )), first: sim::time::CycleAt::ZERO };
+     let _ = translator.run(&mut core, budget);
+     let after = *core.arch().state();
+     if after.ipsr != 0 || after.exception != 0 || after.pc == s.regs[15] {
+--- a/crates/sim-vectors/src/rules/reads.rs
++++ b/crates/sim-vectors/src/rules/reads.rs
+@@ -613,8 +613,10 @@
+                 Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
+                 Instant::from_ps(0),
+             ),
+-            cycles: CycleCount::new(1),
+-        };
++            cycles: CycleCount::new(1), core: sim::time::CoreClock::new(Clock::new(
++                Freq::from_hz(160_000_000).expect("160 MHz is a frequency"),
++                Instant::from_ps(0),
++            )), first: sim::time::CycleAt::ZERO };
+         let end = self.translator.run(core, budget);
+         let left = *core.arch().state();
+         // A fault the word raised, taken in the run, its frame stacked: what the word shows is its cause and its return

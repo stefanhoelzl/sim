@@ -762,6 +762,41 @@ size_bytes = 1885492
 cache_path = "~/.cache/sim-dev/sources/cmsis-rtx-5.9.1/CMSIS-RTX-5.9.1.tar.gz"
 terms = "LICENSE: Apache-2.0"
 notes = "Commit from `git ls-remote --tags`. Extracted into a separate directory, ~/.cache/sim-dev/sources/cmsis-rtx-5.9.1-extract/CMSIS-RTX-5.9.1/; read only. Cited by specs/planned/exceptions/irqbench-report.md at 53b89502d for irqbench-svc-call's pattern: Source/GCC/irq_armv8mml.S's SVC_Handler and Source/rtx_core_cm.h's SVC0_* macros."
+
+[[source]]
+id = "arxiv-2007.01502-v3"
+kind = "pdf"
+status = "ok"
+title = "DICE: Automatic Emulation of DMA Input Channels for Dynamic Firmware Analysis"
+publisher = "A. Mera, B. Feng, L. Lu, E. Kirda, W. Robertson; arXiv (IEEE S&P 2021)"
+doc_number = "arXiv:2007.01502"
+revision = "v3 (15 Jan 2021)"
+url = "https://arxiv.org/pdf/2007.01502v3"
+page_url = "https://arxiv.org/abs/2007.01502"
+retrieved = "2026-12-19"
+sha256 = "8207add8be1d5fc33e7013e1b6d0dd817018c9ee9a196fad1755bb8d07ef9c5e"
+size_bytes = 517925
+cache_path = "~/.cache/sim-dev/sources/arxiv-2007.01502-v3/2007.01502v3.pdf"
+terms = "arXiv non-exclusive distribution license; copyright with the authors; no redistribution"
+notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work': section IV (p. 5, DMA in 88 of 350 ELF files), section V-B (p. 7, descriptors in RAM)."
+
+[[source]]
+id = "usenix-sec25-scharnowski-gdma"
+kind = "pdf"
+status = "ok"
+title = "GDMA: Fully Automated DMA Rehosting via Iterative Type Overlays"
+publisher = "T. Scharnowski, S. Hoffmann, M. Bley, S. Woerner, D. Klischies, F. Buchmann, N. O. Tippenhauer, T. Holz, M. Muench; USENIX Association"
+doc_number = "34th USENIX Security Symposium (2025)"
+revision = "proceedings version"
+url = "https://www.usenix.org/system/files/usenixsecurity25-scharnowski.pdf"
+page_url = "https://www.usenix.org/conference/usenixsecurity25/presentation/scharnowski"
+retrieved = "2026-12-19"
+sha256 = "c5b6b1e7acd6845c36aa94b69ccf7c4bf4980f0122717958eff9dd256ebb9e7b"
+size_bytes = 1260625
+cache_path = "~/.cache/sim-dev/sources/usenix-sec25-scharnowski-gdma/usenixsecurity25-scharnowski.pdf"
+terms = "USENIX open access; copyright with the authors; no redistribution"
+notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work': sections 2 and 3.2 (pp. 4-5, six configuration mechanisms), 4.1 (p. 6), 6.2 (p. 10)."
+
 # ---------------------------------------------------------------------------------------------
 # Capture board (hardware/boards/stm32u585) sources
 

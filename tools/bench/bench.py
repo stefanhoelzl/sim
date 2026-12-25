@@ -10,8 +10,9 @@ bench/numbers.toml that holds them, which the gate's speed check (tools/gate/spe
 It runs the runner of the bench machine (sim-model-bench's examples/profile) on each of the gate's ELFs under callgrind
 and counts the host instructions of the window only: those at the block map's addresses are the generated code's, every
 other one is Rust's (the engine's stubs too). It prints both and their sum per benchmark, each beside REF's committed
-file, or the tree's without REF; a file it can't compare with gives one line and no number. The comparison is over the
-benchmarks both hold: one the file lacks is shown as new, and the sum over the common ones is `common`, not `all`.
+file, or the tree's without REF; a file it can't compare with (another format or other tools) gives one line and no
+number. The comparison is over the benchmarks both hold with the same ELF: one the file lacks is shown as new, one with
+another ELF has no change and its numbers below the table, and the sum over the compared ones is `common`, not `all`.
 --write writes the file. A failure is one line on stderr and exit 1. The numbers are the same under any machine load, as
 long as the code and the tools are. Beside them, and not in the file, it prints an approximate realtime factor per
 benchmark (realtime), scaled from the last measured one.
@@ -198,13 +199,21 @@ def text(numbers):
     return "\n".join(lines) + "\n"
 
 
+def other_tools(a, b):
+    """Why the numbers A and B of two commits aren't comparable (another tool), or None."""
+    return next((f"{name}: {value} against {b['tools'][name]}" for name, value in a["tools"].items()
+                 if value != b["tools"][name]), None)
+
+
+def changed(a, b):
+    """The benchmarks both A and B hold whose ELF hashes differ, in B's order."""
+    return [name for name, value in b["elfs"].items() if name in a["elfs"] and a["elfs"][name] != value]
+
+
 def differs(a, b):
-    """Why the numbers A and B aren't comparable (another tool, or the ELF of a benchmark both hold), or None."""
-    for name, value in a["tools"].items():
-        if value != b["tools"][name]:
-            return f"{name}: {value} against {b['tools'][name]}"
-    return next((f"the ELF of {name} differs" for name, value in a["elfs"].items()
-                 if name in b["elfs"] and value != b["elfs"][name]), None)
+    """Why the numbers B aren't those of A (another tool, or the ELF of a benchmark both hold), as the tree's own file
+    must be of the measured, or None."""
+    return other_tools(a, b) or next((f"the ELF of {name} differs" for name in changed(a, b)), None)
 
 
 def committed(ref, root):
@@ -218,7 +227,7 @@ def committed(ref, root):
 def comparable(source, measured):
     """The numbers of SOURCE() (a file's text) for a comparison with MEASURED; NotUsable says why not."""
     numbers = parse(source())
-    if reason := differs(numbers, measured):
+    if reason := other_tools(numbers, measured):
         raise NotUsable(reason)
     return numbers
 
@@ -278,21 +287,29 @@ def realtime_source(factors):
 
 def rows(measured, base, factors):
     """The rows of the numbers MEASURED and their window, with their change against BASE's (None: no change), and of
-    FACTORS (realtime): [(benchmark, numbers, changes, realtime, the window's change in percent or None)]. A benchmark
-    BASE lacks is new; the last row is the sum over the benchmarks both hold, `all` where that is every one, else
-    `common`."""
-    summed = [b for b in measured["benchmarks"] if not base or b in base["benchmarks"]]
+    FACTORS (realtime): [(benchmark, numbers, changes, realtime, the window's change in percent or None, BASE's numbers
+    of a skipped benchmark or None)]. A benchmark BASE lacks is new, one whose ELF differs from BASE's is skipped, with
+    no change; the last row is the sum over the others, `all` where that is every one, else `common`."""
+    skipped = set(changed(base, measured)) if base else set()
+    summed = [b for b in measured["benchmarks"] if not base or b in base["benchmarks"] and b not in skipped]
     name = "all" if len(summed) == len(measured["benchmarks"]) else "common"
     old = with_sum(base["benchmarks"], name, summed) if base else None
     found = []
     for b, n in with_sum(measured["benchmarks"], name, summed).items():
         new = [*(n[k] for k in NUMBERS), window(n)]
         was = [*(old[b][k] for k in NUMBERS), window(old[b])] if old and b in old else None
-        change = [percent(k, w) for k, w in zip(new, was)] if was else ["new" if old else "-"] * len(new)
+        other, was = (was, None) if b in skipped else (None, was)
+        change = [percent(k, w) for k, w in zip(new, was)] if was else ["new" if old and not other else "-"] * len(new)
         approx = f"~{factors[b][0]:.2f}" if b in factors else "" if b == name else "-"
         moved = 100 * (new[-1] - was[-1]) / was[-1] if was and was[-1] else None
-        found.append((b, new, change, approx, moved))
+        found.append((b, new, change, approx, moved, other))
     return found
+
+
+def elf_changed(found):
+    """A line with its numbers for each skipped benchmark of the rows FOUND."""
+    return [f"{b}: ELF changed: " + ", ".join(f"{k} {w} -> {n}" for k, w, n in zip(SHOWN, was, new))
+            for b, new, *_, was in found if was]
 
 
 def table(measured, base, factors):
@@ -300,17 +317,19 @@ def table(measured, base, factors):
     width = max(15, *(len(b) + 1 for b in measured["benchmarks"]))
     head = f"{'benchmark':<{width}}" + "".join(f"{k:>13}{'change':>10}" for k in SHOWN) + f"{'realtime':>10}"
     lines = [head, "-" * len(head)]
-    for b, new, change, approx, _ in rows(measured, base, factors):
+    found = rows(measured, base, factors)
+    for b, new, change, approx, *_ in found:
         lines.append(f"{b:<{width}}" + "".join(f"{k:>13}{c:>10}" for k, c in zip(new, change)) + f"{approx:>10}".rstrip())
-    return "\n".join([*lines, realtime_summary(factors), realtime_source(factors)])
+    return "\n".join([*lines, *elf_changed(found), realtime_summary(factors), realtime_source(factors)])
 
 
 def markdown(measured, base, factors, limit, notes=()):
     """rows(MEASURED, BASE, FACTORS) as a Markdown section of a job summary, in a <details> that is open where a
     benchmark's window changed by more than LIMIT percent: such a change marked, 🔺 a rise and 🟢 a fall. Without BASE
-    the table has no change columns. NOTES (lines) go above the table, the realtime lines below it."""
+    the table has no change columns. NOTES (lines) go above the table, the skipped benchmarks' numbers and the realtime
+    lines below it."""
     found = rows(measured, base, factors)
-    moved = [m for *_, m in found[:-1] if m is not None]
+    moved = [m for *_, m, _ in found[:-1] if m is not None]
     up, down = sum(m > limit for m in moved), sum(m < -limit for m in moved)
     title = (f"speed: of {len(found) - 1} benchmarks, {up} 🔺 and {down} 🟢 change their window by more than {limit} %"
              if base else f"speed: {len(found) - 1} benchmarks, no change against main")
@@ -318,11 +337,13 @@ def markdown(measured, base, factors, limit, notes=()):
     lines = [f"<details{' open' if up or down else ''}><summary>{title}</summary>", "",
              *(f"{n}  " for n in notes), *([""] if notes else []),
              "| " + " | ".join(head) + " |", "|" + "|".join([":--", *["--:"] * (len(head) - 1)]) + "|"]
-    for b, new, change, approx, m in found:
+    for b, new, change, approx, m, _ in found:
         if m is not None and abs(m) > limit:
             change = [*change[:-1], f"{'🔺' if m > 0 else '🟢'} **{change[-1]}**"]
         cells = [b, *(c for k, d in zip(new, change) for c in ((str(k), d) if base else (str(k),))), approx]
         lines.append("| " + " | ".join(cells) + " |")
+    if skipped := elf_changed(found):
+        lines += ["", *(f"{line}  " for line in skipped)]
     return "\n".join([*lines, "", f"{realtime_summary(factors)}  ", realtime_source(factors), "", "</details>", ""])
 
 
