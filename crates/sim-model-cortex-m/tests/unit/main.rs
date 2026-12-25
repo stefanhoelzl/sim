@@ -25,6 +25,7 @@ mod fp_lines;
 mod instants;
 mod lines;
 mod machine;
+mod plain_counts;
 mod registers;
 mod reset;
 mod run;

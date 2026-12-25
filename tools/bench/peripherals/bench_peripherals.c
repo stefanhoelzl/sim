@@ -1,10 +1,10 @@
 /* The bench peripherals' C model (bench_peripherals.h); its rules are specs/architecture/bench-board.md's "membench's
- * bench peripherals", each at the function that keeps it. The time of an access is t, the count before it. */
+ * bench peripherals", each at the function that keeps it. The time of an access is t, its bench cycle. */
 #include "bench_peripherals.h"
 
 #include <stdlib.h>
 
-enum { FLAG = 0x1, COUNTER = 0x2, FIFO = 0x3, PORT = 0x4, PORT2 = 0xD }; /* the blocks, offset / 0x1000 */
+enum { FLAG = 0x0, COUNTER = 0x1, FIFO = 0x2, PORT = 0x3, PORT2 = 0x4 }; /* the blocks, offset / 0x1000 */
 
 #define FLAG_BITS 0xFF01u    /* F and the eight AUX flags */
 #define DELAY_BITS 0x01FFFFFFu
@@ -17,7 +17,7 @@ struct port {
 };
 
 struct bp {
-    uint64_t count;
+    uint64_t last; /* the previous access's cycle */
     /* BenchFlag: STATUS's bits set now; while armed, all nine set for every access at set_at or later */
     uint32_t flag_ctrl, flag_delay, flag_data, flag_status;
     int flag_armed;
@@ -32,13 +32,7 @@ struct bp {
     struct port port[2];
 };
 
-struct bp *bp_create_at(uint64_t count) {
-    struct bp *bp = calloc(1, sizeof *bp); /* every register 0 */
-    if (bp) bp->count = count;
-    return bp;
-}
-
-struct bp *bp_create(void) { return bp_create_at(0); }
+struct bp *bp_create(void) { return calloc(1, sizeof(struct bp)); } /* every register 0 */
 
 void bp_reset(struct bp *bp) { *bp = (struct bp){0}; }
 
@@ -172,18 +166,19 @@ static void port_write(struct port *p, uint32_t reg, uint32_t value) {
 
 /* ---------------------------------------------------------------------------------------------- the window */
 
-/* The block of OFFSET, or 0 for one outside the five blocks or not a word's. */
-static uint32_t block_of(uint32_t offset) {
-    if (offset >= BP_SIZE || (offset & 3u)) return 0;
-    uint32_t block = offset >> 12;
-    return block == FLAG || block == COUNTER || block == FIFO || block == PORT || block == PORT2 ? block : 0;
+/* The access at OFFSET and the cycle T: 0, the model brought up to T, or why it's refused, nothing changed. */
+static int access_at(struct bp *bp, uint32_t offset, uint64_t t) {
+    if (offset >= BP_SIZE || (offset & 3u)) return BP_UNMAPPED;
+    if (t < bp->last) return BP_TIME;
+    bp->last = t;
+    flag_at(bp, t);
+    return 0;
 }
 
-int bp_read(struct bp *bp, uint32_t offset, uint32_t *value) {
-    uint32_t block = block_of(offset), reg = offset & 0xFFFu;
-    if (!block) return BP_UNMAPPED;
-    uint64_t t = bp->count++;
-    flag_at(bp, t);
+int bp_read(struct bp *bp, uint32_t offset, uint64_t t, uint32_t *value) {
+    int refused = access_at(bp, offset, t);
+    if (refused) return refused;
+    uint32_t block = offset >> 12, reg = offset & 0xFFFu;
     switch (block) {
     case FLAG: *value = flag_read(bp, reg); break;
     case COUNTER: *value = counter_read(bp, reg, t); break;
@@ -193,11 +188,10 @@ int bp_read(struct bp *bp, uint32_t offset, uint32_t *value) {
     return 0;
 }
 
-int bp_write(struct bp *bp, uint32_t offset, uint32_t value) {
-    uint32_t block = block_of(offset), reg = offset & 0xFFFu;
-    if (!block) return BP_UNMAPPED;
-    uint64_t t = bp->count++;
-    flag_at(bp, t);
+int bp_write(struct bp *bp, uint32_t offset, uint64_t t, uint32_t value) {
+    int refused = access_at(bp, offset, t);
+    if (refused) return refused;
+    uint32_t block = offset >> 12, reg = offset & 0xFFFu;
     switch (block) {
     case FLAG: flag_write(bp, reg, value, t); break;
     case COUNTER: counter_write(bp, reg, value, t); break;

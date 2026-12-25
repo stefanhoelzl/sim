@@ -6,7 +6,7 @@
 //! 59 windows, sorted by base: the CPU-only machine's flash and SRAM, whose models and bytes it reuses; 46 dummy
 //! windows laid out as the STM32U585's nonsecure peripherals in the 16 MB at `0x4000_0000` (APB1, APB2, and AHB1;
 //! RM0456 Rev 7 §2.3.2 Table 6, the SVD's windows); membench's five bench blocks from `0x4040_0000`
-//! (specs/architecture/bench-board.md, "`membench`'s bench peripherals"); and sigbench's six from `0x4041_0000`, with
+//! (specs/architecture/bench-board.md, "`membench`'s bench peripherals"); and sigbench's six from `0x4040_5000`, with
 //! their models and the 21 connections between them (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
 //! A dummy is an [`Absent`] window of its size, which answers every access with a bus fault; an address in no window
 //! is the route's bus fault.
@@ -16,13 +16,13 @@
 //! machine stays the chip of the unit tests of the core and of the loader (specs/architecture/benchmarks.md,
 //! "Decisions").
 //!
-//! The state is the chip's: `BenchMachine`'s equality holds the peripherals and their count, so a run split into
+//! The state is the chip's: `BenchMachine`'s equality holds the peripherals, so a run split into
 //! slices compares them with the whole run (specs/architecture/benchmarks.md, "The checks"). The core runs on the bench
 //! machine's 160 MHz clock input in every kernel; no connection reaches it.
 //!
 //! # A target per block
 //! Each of membench's five blocks is a target of its own, [`BlockTarget`], at its offset from the base. All five
-//! reach the one `BenchPeripherals` and its count; each target's functions, [`read_block`] and [`write_block`], name
+//! reach the one `BenchPeripherals`; each target's functions, [`read_block`] and [`write_block`], name
 //! their block as a constant, so no access decodes its block from the offset. A target that took the window's offset
 //! and decoded the block kept that decode on every access's path, and pushes on the word writes
 //! (specs/planned/memory-access/route.md at `53b89502d`, "The bench machine").
@@ -38,12 +38,12 @@
 //! measurement; the constant block avoids the decode on the path.
 //!
 //! # Tests
-//! - **The bench machine:** `tests/unit/main.rs` reaches the blocks through the chip's path (a word counts, a halfword
-//!   and a gap fault without counting) and checks that each of the 46 dummy windows refuses both ways while the five
-//!   blocks share one count; `test_routes!` checks every window's route.
+//! - **The bench machine:** `tests/unit/main.rs` reaches the blocks through the chip's path (a word answers, a
+//!   halfword and an empty slot fault) and checks that each of the 46 dummy windows refuses both ways while the five
+//!   blocks answer; `test_routes!` checks every window's route.
 //! - **The path:** translated code reaches a block through the access helper, which returns to the code: an access to
 //!   a bench peripheral ends no block. `tests/unit/path.rs` shows it: a loop of `BenchCounter.UP` reads gives
-//!   consecutive counts and enters its block as often as the same loop over an SRAM word.
+//!   each access's bench cycle and enters its block as often as the same loop over an SRAM word.
 //!
 //! # Decisions
 //! - A target per block, its block a constant, among the U585's dummy windows. Why: an access then takes a real chip's
@@ -68,7 +68,7 @@ use crate::sig::{
     ADC, CLK, ClockBlock, Converter, SIG_PERIPHERALS, SigEvents, SigPeripherals, TIM, Timer,
 };
 
-/// The bench machine's state: the CPU-only machine's flash and SRAM, and the bench peripherals with their count.
+/// The bench machine's state: the CPU-only machine's flash and SRAM, and the bench peripherals.
 ///
 /// ```
 /// use sim_model_bench::BenchMachine;
@@ -587,8 +587,16 @@ const MODELS: [Model<BenchMachine>; 5] = [
     },
 ];
 
-/// The counts asked at an access: the four timers'.
-const COUNTS: [Counted<BenchMachine>; 4] = [
+/// The counts asked at an access: `BenchFlag`'s, `BenchCounter`'s, and the four timers'.
+const COUNTS: [Counted<BenchMachine>; 6] = [
+    Counted {
+        target: BENCH_PERIPHERALS + FLAG,
+        edges: |m| m.peripherals.flag_edges(),
+    },
+    Counted {
+        target: BENCH_PERIPHERALS + COUNTER,
+        edges: |m| m.peripherals.counter_edges(),
+    },
     TimerTarget::<0>::COUNT,
     TimerTarget::<1>::COUNT,
     TimerTarget::<2>::COUNT,

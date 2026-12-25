@@ -1,6 +1,6 @@
 /* The sig C model (sig_peripherals.h); its rules are specs/architecture/bench-board.md's "`sigbench`'s bench blocks",
  * each at the function that keeps it. Every instant is in bench-clock cycles since reset, but the one an access passes
- * in (bench_cycle).
+ * in (sp_cycle).
  *
  * The model steps from event to event: each access first fires, in time order, every model event up to its instant
  * (a timer's update or match, a conversion's end), then acts. Events at one instant fire in a fixed order: the
@@ -20,7 +20,7 @@
 #define NEVER UINT64_MAX
 
 enum { TIMERS = 4, TABLE_SIZE = 16, CAPTURES = 32, RING = 32 };
-enum { B_ADC = 6, B_CLK = 8 }; /* the blocks, offset / 0x1000; TIMn at n; none at 4, 5, and 7 */
+enum { B_ADC = 4, B_CLK = 5 }; /* the blocks, offset / 0x1000; TIMn at n */
 
 /* ------------------------------------------------------------------------------------------------ the clocks */
 
@@ -127,9 +127,9 @@ int sp_rate(struct sp *sp, uint64_t cycles, uint64_t instructions) {
     return 0;
 }
 
-/* The bench cycle of the access after INSTRUCTIONS instructions, at the rate, at most 2^64 - 1. */
-static uint64_t bench_cycle(const struct sp *sp, uint64_t instructions) {
-    unsigned __int128 t = (unsigned __int128)instructions * sp->rate_cycles / sp->rate_instructions;
+/* At most 2^64 - 1. */
+uint64_t sp_cycle(const struct sp *sp, uint64_t instant) {
+    unsigned __int128 t = (unsigned __int128)instant * sp->rate_cycles / sp->rate_instructions;
     return t > UINT64_MAX ? UINT64_MAX : (uint64_t)t;
 }
 
@@ -585,10 +585,7 @@ static void advance(struct sp *sp, uint64_t t) {
 /* ------------------------------------------------------------------------------------------------- the window */
 
 /* The block of OFFSET, or -1 for one outside the six blocks or not a word's. */
-static int block_of(uint32_t offset) {
-    int block = (int)(offset >> 12);
-    return offset >= SP_SIZE || (offset & 3u) || (block >= TIMERS && block != B_ADC && block != B_CLK) ? -1 : block;
-}
+static int block_of(uint32_t offset) { return offset >= SP_SIZE || (offset & 3u) ? -1 : (int)(offset >> 12); }
 
 /* A timer whose CLK.ENR bit is clear: its registers read 0 and ignore writes, and it keeps counting. */
 static int gated(const struct sp *sp, int block) { return block < TIMERS && !((sp->clk.enr >> block) & 1u); }
@@ -597,7 +594,7 @@ int sp_read(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t *value) {
     int block = block_of(offset);
     uint32_t reg = offset & 0xFFFu;
     if (block < 0) return SP_UNMAPPED;
-    instant = bench_cycle(sp, instant);
+    instant = sp_cycle(sp, instant);
     if (instant < sp->last) return SP_TIME;
     sp->last = instant;
     advance(sp, instant);
@@ -616,7 +613,7 @@ int sp_write(struct sp *sp, uint32_t offset, uint64_t instant, uint32_t value) {
     int block = block_of(offset), which;
     uint32_t reg = offset & 0xFFFu;
     if (block < 0) return SP_UNMAPPED;
-    instant = bench_cycle(sp, instant);
+    instant = sp_cycle(sp, instant);
     if (instant < sp->last) return SP_TIME;
     sp->last = instant;
     advance(sp, instant);

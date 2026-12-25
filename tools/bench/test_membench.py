@@ -81,7 +81,7 @@ class ExpectedTest(unittest.TestCase):
     def test_a_mix_prints_its_kernels_lines_in_its_sequence(self):
         """A call's result doesn't depend on the calls before it, so a mix's lines are its kernels' own."""
         for mix, kernels in build.MEMBENCH_MIXES.items():
-            if mix not in build.MEMBENCH:  # membench-registers' mix prints polls lines (MembenchRegistersTest)
+            if mix not in build.MEMBENCH:  # membench-registers' mix (MembenchRegistersTest)
                 continue
             with self.subTest(mix):
                 self.assertEqual(common.membench_lines(mix), [common.membench_lines(k)[0] for k in kernels])
@@ -152,7 +152,7 @@ class MembenchCodeTest(Work):
 
 class MembenchRegistersTest(Work):
     """membench-registers (specs/architecture/benchmarks.md, "membench"): its kernels and its mix,
-    checked by common.verdict against their lines, polls lines included, and among the benchmarks since 6b."""
+    checked by common.verdict against their lines, and among the benchmarks since 6b."""
 
     def test_every_kernel_of_the_part_has_its_elf(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked: the list is derived from
@@ -161,25 +161,22 @@ class MembenchRegistersTest(Work):
             *(f"membench-registers-{k}" for k in ("poll-short", "timebase", "status", "items", "writes", "config")),
             "membench-registers-poll-long", "membench-registers"])
 
-    def test_the_mix_prints_its_kernels_polls_lines_then_their_checksums(self):
-        """A call's result and its polls don't depend on the calls before it, so the mix's lines are its kernels' own:
-        each kernel's verify prints its polls line, then the mix prints every checksum line, in its sequence."""
+    def test_the_mix_prints_its_kernels_checksums(self):
+        """A call's result doesn't depend on the calls before it, so the mix's lines are its kernels' own, in its
+        sequence; each kernel prints one line, its checksum."""
         kernels = [common.membench_lines(k) for k in build.MEMBENCH_MIXES["membench-registers"]]
-        self.assertEqual(common.membench_lines("membench-registers"),
-                         [*(lines[0] for lines in kernels if len(lines) == 2), *(lines[-1] for lines in kernels)])
+        self.assertEqual([len(lines) for lines in kernels], [1] * len(kernels))
+        self.assertEqual(common.membench_lines("membench-registers"), [lines[0] for lines in kernels])
 
     def test_each_line_changed_by_one_bit_fails(self):
-        """The once-check of the design note: every checksum and polls line, any one bit of its value flipped, fails."""
+        """The once-check of the design note: every checksum line, any one bit of its value flipped, fails."""
         (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
         for b in build.MEMBENCH_REGISTERS:
             lines = common.membench_lines(b)
             for k, line in enumerate(lines):
-                name, value = line.split(": ")
-                number = int(value, 16) if value.startswith("0x") else int(value)
+                value = int(re.search(r"^checksum: 0x([0-9a-f]{8})$", line)[1], 16)
                 for bit in range(32):
-                    flipped = number ^ (1 << bit)
-                    bad = [*lines[:k], f"{name}: {f'0x{flipped:08x}' if value.startswith('0x') else flipped}",
-                           *lines[k + 1:]]
+                    bad = [*lines[:k], f"checksum: 0x{value ^ (1 << bit):08x}", *lines[k + 1:]]
                     (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in bad))
                     with self.subTest(b, line=k, bit=bit), self.assertRaises(common.RunFailed):
                         common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)

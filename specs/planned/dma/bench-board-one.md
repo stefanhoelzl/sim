@@ -103,8 +103,9 @@ without a model or a connection, so they keep the plain leaf (`agenda.md:54-55`)
 ## What the interface leaves ready
 The next feature ([dmabench-device.md](dmabench-device.md)) adds four things, each with its first user, and changes no
 signature above:
-- **The next event to the host:** the kept next event, as the instruction ceil(c × instructions / cycles), the first
-  whose access sees the event at c. The host reads it after each access and timer.
+- **The next event to the host:** not the kept next event, which with a DMA is each beat, but a bound on the next rise
+  of a line, never later than it: a bench cycle c, as the instruction ceil(c × instructions / cycles), the first whose
+  access sees an event at c. The host sets its timer to it after each access and timer.
 - **`bench_board_advance(b, instant)`:** the board brought to an instant with no register access, for the host's timer.
 - **The lines' levels:** a member of `struct peripheral`; the host reads them as a word. In sim, an `Output<Level>`
   and `Line<T>` ([interrupt lines](../../architecture/interrupts.md#interrupt-lines)).
@@ -155,12 +156,13 @@ No value changes; each edit is a move or a name. The human approves the list.
 end, with 3b's.
 
 ## The docs
-- **`bench-board.md`,** 474 lines against a file's limit of about 400, splits: - `bench-board.md`: the bench machine,
-  the window, the guest's time, the clocks and the rule at an instant, the C model and its interface, the hosts, the
-  Rust models, overrun, events, the connections, two changes in one wave, tests, limits, decisions; -
-  `bench-peripherals.md`: a section per peripheral, `BenchFlag`, `BenchCounter`, `BenchFifo`, `BenchPort`, the timers,
-  the converter, the clock block, each its registers, its rules, and its hand-worked cases. One notation for the
-  cases, `@t`, where `membench`'s take an implicit t today.
+- **`bench-board.md`,** 474 lines against a file's limit of about 400, splits:
+  - `bench-board.md`: the bench machine, the window, the guest's time, the clocks and the rule at an instant, the C
+    model and its interface, the hosts, the Rust models, overrun, events, the connections, two changes in one wave,
+    tests, limits, decisions;
+  - `bench-peripherals.md`: a section per peripheral, `BenchFlag`, `BenchCounter`, `BenchFifo`, `BenchPort`, the
+    timers, the converter, the clock block, each its registers, its rules, and its hand-worked cases. One notation for
+    the cases, `@t`, where `membench`'s take an implicit t today.
 - **Its decisions:** "A C model file and a window of their own" goes; "One bench machine for every benchmark" and "One
   QEMU device" get new words, since both name two sets of blocks.
 - **Links that break:** `benchmarks.md:80` and `:220`, `specs/planned/bench-board.md:8`, and
@@ -180,8 +182,6 @@ end, with 3b's.
   it, and with it the 5 %. The author keeps the attributes that pay.
 - **The order at one instant** is visible in the two open rules of `bench-board.md`, "Limits". The traces and the
   differential run are the check.
-- **[dmabench-device.md](dmabench-device.md)** speaks of three callbacks (lines 40 and 66), where the interface has
-  values and one function. Its next revision follows this note.
 
 ## Mechanisms, and what goes
 | Added | Replaces |

@@ -14,7 +14,7 @@
 #include "sig_peripherals.h"
 
 enum {
-    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x6000, CLK = 0x8000,
+    TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000,
     /* a timer */
     CTRL = 0x00, PSC = 0x04, ARR = 0x08, CNT = 0x0C, SR = 0x10, EGR = 0x14, CCR = 0x18, CAPT = 0x1C, CAPN = 0x20,
     BURST = 0x24, TABLE = 0x40,
@@ -110,6 +110,11 @@ static void rate_cases(void) {
     reads("the rate 7 to 4", sp, 3, TIM0 + CNT, 0, 5);
     reads("the rate 7 to 4", sp, 4, TIM0 + CNT, 0, 7);
     reads("time backwards at a rate", sp, 3, TIM0 + CNT, SP_TIME, 0);
+    /* sp_cycle: the conversion that an adapter passes to membench's model, with no access */
+    if (sp_cycle(sp, 3) != 5 || sp_cycle(sp, 4) != 7 || sp_cycle(sp, UINT64_MAX) != UINT64_MAX) {
+        printf("sp_cycle: not floor(7 n / 4), held at 2^64 - 1\n");
+        failures++;
+    }
     /* a 0 on either side is refused, and the rate stays */
     if (!sp_rate(sp, 0, 4) || !sp_rate(sp, 7, 0) || !sp_rate(sp, 0, 0)) {
         printf("a rate of 0: not refused\n");
@@ -251,11 +256,10 @@ int main(void) {
         X(0, 0x9000), Y(0, 0x9000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
         RE(0, TIM0 + 0x28, 0), W(0, TIM0 + 0x28, 5), RE(0, TIM0 + 0x28, 0), RE(0, CLK + 0xFFC, 0),
         W(0, CLK + 0xFFC, 1), END}));
-    /* the blocks of the two UARTs (+0x4000, +0x5000) and the matrix (+0x7000), which feature 2b removed: outside the
-     * blocks, as the window's end */
+    /* the window's empty slots 15, 16, 18, and 31, the last: outside the blocks, as the model's end */
     done(run("the removed blocks", (const struct access[]){
-        X(0, 0x4000), Y(0, 0x4008, 0x55), X(0, 0x5010), Y(0, 0x5000, 1), X(0, 0x7008), Y(0, 0x7000, 1),
-        X(0, 0x7FFC), END}));
+        X(0, 0xA000), Y(0, 0xA008, 0x55), X(0, 0xB010), Y(0, 0xB000, 1), X(0, 0xD008), Y(0, 0xD000, 1),
+        X(0, 0x1AFFC), END}));
     /* sp_reset: the state back at reset in place, its time 0 again */
     sp = sp_create();
     uint32_t v = 0;

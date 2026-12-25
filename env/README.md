@@ -44,9 +44,9 @@ documents (`sources/`). Every worktree shares it.
   `-device bench-peripherals` every such binary behaves as the archive's.
 - For `./x bench-reference`, the tool modules also unpack Renode's portable release, pinned in `env/versions.toml` with its
   .NET runtime bundled, into `native/renode-<version>`, compile the Unicorn runner
-  `tools/bench/unicorn/run.c` and the bench peripherals' C model with the host's `cc` against that Unicorn into
-  `native/bench-unicorn`, and compile the C model alone into the library that Renode's peripheral
-  calls, `libbench_peripherals.so` in `native/bench-peripherals-<hash>`, keyed by the model's hash.
+  `tools/bench/unicorn/run.c` with the host's `cc` against that Unicorn into `native/bench-unicorn`, and compile the
+  bench peripherals' two C models into the library that Renode's peripheral calls, `libbench_peripherals.so` in
+  `native/bench-peripherals-<hash>`, keyed by both models' hash.
   It runs natively at normal priority, since it measures wall time: each simulator alone, one after another, pinned to the
   same two physical cores, so nothing else should run meanwhile. No check refuses a run; the load, the temperature, and
   the clock are recorded. Renode's GDB server listens on every address, so Renode runs in a user and network namespace of

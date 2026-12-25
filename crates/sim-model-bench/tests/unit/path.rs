@@ -1,5 +1,5 @@
 //! The path: translated code reads `BenchCounter.UP` through feature 4's helper, which returns to the code, so a loop of
-//! reads gives consecutive counts and enters its block as often as the same loop over an SRAM word.
+//! reads gives each access's bench cycle and enters its block as often as the same loop over an SRAM word.
 
 use object::Endianness;
 use object::elf::{EM_ARM, ET_EXEC, PF_R, PT_LOAD};
@@ -104,12 +104,13 @@ fn run(read: u32) -> (CortexM<BenchMachine>, Vec<u32>) {
     (core, words)
 }
 
-/// N reads of `UP` give the counts 0 to N - 1, and the loop enters its block as often as the loop over an SRAM word:
-/// no access to a bench peripheral ends a block.
+/// N reads of `UP` give the bench cycle of each: the first at 5, after two literal loads of 2 cycles and a `MOVS`, then
+/// one every 8, the loop's `LDR`, `STM`, `SUBS`, and taken `BNE`. The loop enters its block as often as the loop over an
+/// SRAM word: no access to a bench peripheral ends a block.
 #[test]
-fn reads_of_up_give_consecutive_counts_and_end_no_block() {
-    let (bench, counts) = run(UP);
-    assert_eq!(counts, (0..N).collect::<Vec<_>>());
+fn reads_of_up_give_each_access_s_cycle_and_end_no_block() {
+    let (bench, cycles) = run(UP);
+    assert_eq!(cycles, (0..N).map(|k| 5 + 8 * k).collect::<Vec<_>>());
     let (memory, words) = run(WORD);
     assert_eq!(words, vec![0; N as usize]);
     let entries = |core: &CortexM<BenchMachine>| stats(translator(core)).entries;

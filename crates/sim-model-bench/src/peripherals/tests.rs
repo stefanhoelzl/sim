@@ -1,16 +1,15 @@
 //! The bench peripherals through their five targets: every register at reset, written and read back, the accesses that
-//! fault and don't count, the offsets that name no register, and the hand-worked cases of
+//! fault, the offsets that name no register, and the hand-worked cases of
 //! specs/architecture/bench-board.md ("The bench peripherals' hand-worked cases"), which the C model's test runs too.
 //! The register offsets from the base are that file's, written here as the tables give them. An access reaches its
-//! block's view as the bus makes it, by `sim::memory::read` and `write` over the block's bytes, none; a gap between the
-//! blocks is no target's, so its access goes through the bench machine's bus.
+//! block's view as the bus makes it, by `sim::memory::read` and `write` over the block's bytes, none; an empty slot
+//! is no target's, so its access goes through the bench machine's bus.
 
 use sim::memory::{Access, Bus, BusFault, Chip, Shape, Transfer, View, Width};
 use sim::time::{Freq, Instant};
 
 use super::{
-    AccessCount, BENCH_PERIPHERALS, BLOCK, BenchPeripherals, Block, BlockView, COUNTER, FIFO, FLAG,
-    PORT, PORT2,
+    BENCH_PERIPHERALS, BLOCK, BenchPeripherals, Block, BlockView, COUNTER, FIFO, FLAG, PORT, PORT2,
 };
 use crate::BenchMachine;
 use crate::cpu_only::{FLASH_SIZE, SRAM_SIZE, TestMachine};
@@ -52,11 +51,11 @@ fn registers() -> Vec<u32> {
         .collect()
 }
 
-/// The `UP` cases' count, 2^32 - 1.
+/// The `UP` case's first bench cycle, 2^32 - 1.
 const UP_LAST: u64 = (1 << 32) - 1;
 
-/// One step of a case: `W` writes a word, `R` reads one at the count t and expects its value, `Fault` is a read and a
-/// write of the width at the offset that both fault.
+/// One step of a case: `W` writes a word, `R` reads one at the bench cycle t and expects its value, `Fault` is a read
+/// and a write of the width at the offset that both fault.
 #[derive(Clone, Copy, Debug)]
 enum Op {
     W(u32, u32),
@@ -73,7 +72,7 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
     Err(_) => panic!("160 MHz is a frequency"),
 };
 
-/// The block that holds `offset` from the base and the offset in it; `None` in a gap between the blocks.
+/// The block that holds `offset` from the base and the offset in it; `None` in an empty slot.
 fn block(offset: u32) -> Option<(Block, u32)> {
     let block = match offset & !(BLOCK - 1) {
         FLAG => Block::Flag,
@@ -86,14 +85,14 @@ fn block(offset: u32) -> Option<(Block, u32)> {
     Some((block, offset & (BLOCK - 1)))
 }
 
-/// The access of `width` at `offset` in its block, its block; the instant plays no part, so each access gets another.
+/// The access of `width` at `offset` in its block, at the bench cycle `at`, and its block.
 fn access(offset: u32, width: Width, at: u64) -> (Block, Access<'static>) {
     let (block, offset) = block(offset).expect("the offset is inside a block");
-    let access = Access::new(offset, width, Instant::from_ps(at * 6_250 + 17));
+    let access = Access::new(offset, width, Instant::from_ps(at * 6_250));
     (block, access)
 }
 
-/// The read of `width` at `offset` from the base on `p`, at the instant of `at`, through its block's view.
+/// The read of `width` at `offset` from the base on `p`, at the bench cycle `at`, through its block's view.
 fn read(p: &mut BenchPeripherals, offset: u32, width: Width, at: u64) -> Result<u32, BusFault> {
     let (block, access) = access(offset, width, at);
     sim::memory::read(&mut p.block(block), &mut View::of(&mut []), access)
@@ -111,27 +110,25 @@ fn write(
     sim::memory::write(&mut p.block(block), &mut View::of(&mut []), access, value)
 }
 
-/// Step `k` of a case on `p`, `op` at the instant of `at`.
-fn step(p: &mut BenchPeripherals, k: usize, op: Op, at: u64) {
-    let before = p.count;
+/// Step `k` of a case on `p`, `op` at the bench cycle `at`: whether it took it, which a faulting one doesn't.
+fn step(p: &mut BenchPeripherals, k: usize, op: Op, at: u64) -> bool {
     match op {
         W(offset, value) => {
             let written = write(p, offset, Width::W32, at, value);
             assert_eq!(written, Ok(()), "op {k}: {op:?}");
-            assert_eq!(p.count, AccessCount::new(before.get() + 1), "op {k}");
         }
         R(offset, t, value) => {
-            assert_eq!(before, AccessCount::new(t), "op {k}: {op:?}, its t");
+            assert_eq!(at, t, "op {k}: {op:?}, its t");
             let read = read(p, offset, Width::W32, at);
             assert_eq!(read, Ok(value), "op {k}: {op:?}");
-            assert_eq!(p.count, AccessCount::new(t + 1), "op {k}");
         }
         Fault(offset, width) => fault(p, offset, width),
     }
+    !matches!(op, Fault(..))
 }
 
-/// A read and a write of `width` at `offset` both fault and change nothing, the count included: in a block, through
-/// its view; in a gap, through the bench machine's bus, whose state is the bench peripherals' with the memories'.
+/// A read and a write of `width` at `offset` both fault and change nothing: in a block, through its view; in an empty
+/// slot, through the bench machine's bus, whose state is the bench peripherals' with the memories'.
 fn fault(p: &mut BenchPeripherals, offset: u32, width: Width) {
     let what = format!("{width:?} at {offset:#x}");
     if block(offset).is_none() {
@@ -144,8 +141,8 @@ fn fault(p: &mut BenchPeripherals, offset: u32, width: Width) {
     assert_eq!(*p, state, "{what} changed the state");
 }
 
-/// A read and a write of `width` at `offset` from the base, in a gap between the blocks, through the bench machine's
-/// bus: both fault and change nothing.
+/// A read and a write of `width` at `offset` from the base, in an empty slot, through the bench machine's bus: both
+/// fault and change nothing.
 fn gap(offset: u32, width: Width, what: &str) {
     let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset(CLOCK));
     let transfer = Transfer::new(BENCH_PERIPHERALS + offset, width)
@@ -159,36 +156,29 @@ fn gap(offset: u32, width: Width, what: &str) {
         Bus::new(BenchMachine::reset(CLOCK)),
         "{what} changed the state"
     );
-    // The count is still 0: `UP` reads it, the bus's instant then taken.
-    let up = Transfer::new(BENCH_PERIPHERALS + CTR_UP, Width::W32)
-        .expect("the address of UP is word-aligned");
-    assert_eq!(bus.read(up, at), Ok((0, None)), "{what} counted");
 }
 
-/// Runs `ops` on `p`: each access that counts takes the next count, a faulting one none and changes nothing.
+/// Runs `ops` on `p`, an access a bench cycle, a faulting one none: the first at the cycle that puts the first read at
+/// its t, at 0 where nothing reads.
 fn run(p: &mut BenchPeripherals, ops: &[Op]) {
+    let mut before = 0;
+    let first = ops.iter().find_map(|op| match op {
+        R(_, t, _) => Some(t - before),
+        W(..) => {
+            before += 1;
+            None
+        }
+        Fault(..) => None,
+    });
+    let mut at = first.unwrap_or(0);
     for (k, &op) in ops.iter().enumerate() {
-        step(
-            p,
-            k,
-            op,
-            u64::try_from(k).expect("the op's index fits a u64"),
-        );
+        at += u64::from(step(p, k, op, at));
     }
 }
 
 /// Runs `ops` from reset.
 fn case(ops: &[Op]) {
     run(&mut BenchPeripherals::default(), ops);
-}
-
-#[test]
-fn reset_is_the_count_zero() {
-    assert_eq!(
-        BenchPeripherals::default(),
-        BenchPeripherals::at(AccessCount::new(0))
-    );
-    assert_eq!(BenchPeripherals::default().count, AccessCount::default());
 }
 
 // ---------------------------------------------------------------------------------------- the hand-worked cases
@@ -333,11 +323,7 @@ fn en_held_set_and_other_ctrl_writes() {
 
 #[test]
 fn up_modulo_2_32() {
-    let mut p = BenchPeripherals::at(AccessCount::new(UP_LAST));
-    run(
-        &mut p,
-        &[R(CTR_UP, UP_LAST, 0xFFFF_FFFF), R(CTR_UP, UP_LAST + 1, 0)],
-    );
+    case(&[R(CTR_UP, UP_LAST, 0xFFFF_FFFF), R(CTR_UP, UP_LAST + 1, 0)]);
 }
 
 #[test]
@@ -390,23 +376,81 @@ fn bench_port() {
 #[test]
 fn faults_and_offsets_with_no_register() {
     case(&[
-        Fault(0x0000, Width::W32),
-        Fault(0x5000, Width::W32),
-        Fault(0x2010, Width::W16),
-        R(0x1014, 0, 0),
-        W(0x1FFC, 5),
+        Fault(0xF000, Width::W32),
+        Fault(0x1_F000, Width::W32),
+        Fault(0x1010, Width::W16),
+        R(0x0014, 0, 0),
+        W(0x0FFC, 5),
         R(CTR_UP, 2, 2),
     ]);
 }
 
 #[test]
-fn one_count_for_the_five() {
+fn one_clock_for_the_five() {
     case(&[
         W(FLAG_DELAY, 2),
         W(FLAG_START, 0),
         R(PORT_OUT, 2, 0),
         R(PORT2_OUT, 3, 0),
         R(FLAG_STATUS, 4, 0xFF01),
+    ]);
+}
+
+/// An access of a case that gives its bench cycles: `.0` the cycle, `.1` the offset, `.2` the value written, or `None`
+/// and `.3` the value read.
+type Timed = (u64, u32, Option<u32>, u32);
+
+/// Runs `accesses` from reset, each at its cycle.
+fn timed(accesses: &[Timed]) {
+    let mut p = BenchPeripherals::default();
+    for (k, &(at, offset, written, read_back)) in accesses.iter().enumerate() {
+        match written {
+            Some(value) => assert_eq!(write(&mut p, offset, Width::W32, at, value), Ok(())),
+            None => assert_eq!(
+                read(&mut p, offset, Width::W32, at),
+                Ok(read_back),
+                "access {k}, {offset:#x} at {at}"
+            ),
+        }
+    }
+}
+
+/// Time passes with no access: `F` sets 100 cycles after the `START` at 10; the counter's 1 005 steps since 200 are 100
+/// reloads and 5 steps.
+#[test]
+fn time_that_passes_without_an_access() {
+    timed(&[
+        (0, FLAG_DELAY, Some(100), 0),
+        (10, FLAG_START, Some(0), 0),
+        (109, FLAG_STATUS, None, 0),
+        (110, FLAG_STATUS, None, 0xFF01),
+        (199, CTR_RELOAD, Some(9), 0),
+        (200, CTR_CTRL, Some(1), 0),
+        (1205, CTR_VALUE, None, 4),
+        (1205, CTR_STATUS, None, 1),
+        (1209, CTR_STATUS, None, 0),
+        (1210, CTR_STATUS, None, 1),
+        (5000, CTR_UP, None, 5000),
+    ]);
+}
+
+/// Accesses at one instant act in their order: `DELAY` 0's `F`, the restart, `WRAP` read once, and the sequence.
+#[test]
+fn two_accesses_at_one_instant() {
+    timed(&[
+        (5, FLAG_START, Some(0), 0),
+        (5, FLAG_STATUS, None, 0xFF01),
+        (5, CTR_RELOAD, Some(2), 0),
+        (5, CTR_CTRL, Some(1), 0),
+        (5, CTR_VALUE, None, 2),
+        (8, CTR_VALUE, None, 2),
+        (8, CTR_STATUS, None, 1),
+        (8, CTR_STATUS, None, 0),
+        (8, CTR_UP, None, 8),
+        (8, CTR_UP, None, 8),
+        (8, FIFO_CTRL, Some(0x10), 0),
+        (8, FIFO_RX, None, 0),
+        (8, FIFO_RX, None, 1),
     ]);
 }
 
@@ -451,26 +495,23 @@ fn the_two_ports_are_apart() {
     run(&mut p, &reads);
 }
 
-/// A byte or a halfword at any register of the five, and a word in each gap and in the gap's last word, faults and
-/// doesn't count.
+/// A byte or a halfword at any register of the five, and a word at the start and the end of each slot that no
+/// peripheral is planned for, 15 to 31, faults.
 #[test]
-fn a_narrower_access_and_a_gap_fault_without_counting() {
+fn a_narrower_access_and_an_empty_slot_fault() {
     let mut ops: Vec<Op> = registers()
         .into_iter()
         .flat_map(|r| [Fault(r, Width::W8), Fault(r + 2, Width::W16)])
         .collect();
-    for gap in [
-        0x0000, 0x5000, 0x6000, 0x7000, 0x8000, 0x9000, 0xA000, 0xB000, 0xC000,
-    ] {
-        ops.extend([Fault(gap, Width::W32), Fault(gap + 0xFFC, Width::W32)]);
+    for slot in (15..32).map(|slot| slot * BLOCK) {
+        ops.extend([Fault(slot, Width::W32), Fault(slot + 0xFFC, Width::W32)]);
     }
-    ops.push(R(CTR_UP, 0, 0));
     case(&ops);
 }
 
-/// An offset inside a block that names no register reads 0, ignores a write, and counts.
+/// An offset inside a block that names no register reads 0 and ignores a write.
 #[test]
-fn an_offset_that_names_no_register_reads_0_ignores_a_write_and_counts() {
+fn an_offset_that_names_no_register_reads_0_and_ignores_a_write() {
     let free = [
         FLAG + 0x14,
         FLAG + 0xFFC,
@@ -486,14 +527,14 @@ fn an_offset_that_names_no_register_reads_0_ignores_a_write_and_counts() {
     for offset in free {
         let mut p = BenchPeripherals::default();
         run(&mut p, &[W(offset, 0xFFFF_FFFF), R(offset, 1, 0)]);
-        assert_eq!(p, BenchPeripherals::at(AccessCount::new(2)), "{offset:#x}");
+        assert_eq!(p, BenchPeripherals::default(), "{offset:#x}");
     }
 }
 
-/// `UP` reads the count modulo 2^32 far past it too, and a time-dependent register reads by the count, not by the
-/// access's instant: the same accesses at other instants read the same.
+/// `UP` reads the bench cycle modulo 2^32 far past it too, and a time-dependent register reads by the access's instant,
+/// not by a count of accesses: the same accesses at other instants read other values.
 #[test]
-fn time_is_the_count_not_the_instant() {
+fn time_is_the_instant_not_the_count() {
     let writes = [
         (CTR_RELOAD, 3),
         (CTR_CTRL, 1),
@@ -508,19 +549,23 @@ fn time_is_the_count_not_the_instant() {
         write(&mut late, offset, Width::W32, 1_000_000 * k, value)
             .expect("the late write is answered");
     }
-    for (k, register) in [CTR_VALUE, FLAG_STATUS, CTR_UP, CTR_STATUS, CTR_VALUE]
-        .into_iter()
-        .enumerate()
-    {
-        let k = u64::try_from(k).expect("the read's index fits a u64");
-        assert_eq!(
-            read(&mut early, register, Width::W32, k),
+    // Early the counter restarts at 1 and the flags set at 7, late at 1 000 000 and at 3 000 004; the reads follow each
+    // other a cycle apart, from 4 and from 10^9.
+    let reads = [
+        (CTR_VALUE, 0, 3),
+        (FLAG_STATUS, 0, 0xFF01),
+        (CTR_UP, 6, 1_000_000_002),
+        (CTR_STATUS, 1, 1),
+        (CTR_VALUE, 0, 3),
+    ];
+    for (k, (register, at_early, at_late)) in (0..).zip(reads) {
+        let answers = [
+            read(&mut early, register, Width::W32, 4 + k),
             read(&mut late, register, Width::W32, 1_000_000_000 + k),
-            "{register:#x}"
-        );
+        ];
+        assert_eq!(answers, [Ok(at_early), Ok(at_late)], "{register:#x}");
     }
-    assert_eq!(early, late);
-    let mut far = BenchPeripherals::at(AccessCount::new(5 << 32 | 7));
+    let mut far = BenchPeripherals::default();
     run(&mut far, &[R(CTR_UP, 5 << 32 | 7, 7)]);
 }
 

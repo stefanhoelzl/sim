@@ -380,13 +380,11 @@ pub struct Edges {
 struct Constants {
     /// The whole picoseconds of the stretch's edge 0, all that the bus compares; [`Constants::NEVER`] for none.
     edge_0: u64,
-    /// The stretch's [`CoreClock::period`], which with `edge_0` is the stretch where it is above 0;
-    /// [`CoreClock::NO_PERIOD`] where the constants answer no access so.
+    /// The stretch's [`CoreClock::period`], which with `edge_0` is the stretch where it is above 0, for a ratio of one to
+    /// one, `n` edges in `n` cycles; [`CoreClock::NO_PERIOD`] where the constants answer no access so.
     period: u64,
     base: u64,
     ratio: Ratio,
-    /// Whether the ratio is one to one, `n` edges in `n` cycles.
-    one_to_one: bool,
     /// The stretch; `None` where the count goes by the instant ([`Edges::follow`]), or for none.
     core: Option<CoreClock>,
 }
@@ -405,7 +403,6 @@ impl Constants {
             period: CoreClock::NO_PERIOD,
             base: 0,
             ratio: Ratio::ONE_TO_ONE,
-            one_to_one: false,
             core: None,
         }
     }
@@ -413,11 +410,7 @@ impl Constants {
     /// The count at the stretch's cycle `n`.
     #[inline]
     fn count(&self, n: CycleAt) -> u64 {
-        self.base.wrapping_add(if self.one_to_one {
-            n.get()
-        } else {
-            self.ratio.through(n)
-        })
+        self.base.wrapping_add(self.ratio.through(n))
     }
 }
 
@@ -437,11 +430,8 @@ impl sealed::When for Instant {
 impl sealed::When for AccessInstant<'_> {
     #[inline]
     fn count(self, edges: &Edges) -> u64 {
-        let (made, core) = (&edges.constants, self.core());
-        // Two words are the stretch where its period and edge 0 are both whole picoseconds; for any other the core's
-        // `period` is 0, no constants'.
-        if made.period == core.period() && made.edge_0 == core.edge_0() {
-            return made.count(self.cycle());
+        if edges.is_one_to_one_at(self) {
+            return edges.constants.base.wrapping_add(self.cycle().get());
         }
         edges.count_by_value(self)
     }
@@ -513,11 +503,25 @@ impl Edges {
     /// compared, else at its instant.
     #[inline(never)]
     fn count_by_value(&self, at: AccessInstant<'_>) -> u64 {
-        if self.constants.core.as_ref() == Some(at.core()) {
+        if self
+            .constants
+            .core
+            .as_ref()
+            .is_some_and(|core| core.is(at.core()))
+        {
             self.constants.count(at.cycle())
         } else {
             self.count_at(at.into())
         }
+    }
+
+    /// Whether the count's constants are of the access's stretch and one to one with it, so that [`Edges::count`] adds the
+    /// cycle to `base`, with no call. Two words are the stretch where its period and edge 0 are both whole picoseconds;
+    /// for any other the core's `period` is 0, no constants'.
+    #[inline]
+    pub(crate) fn is_one_to_one_at(&self, at: AccessInstant<'_>) -> bool {
+        let (made, core) = (&self.constants, at.core());
+        made.period == core.period() && made.edge_0 == core.edge_0()
     }
 
     /// Before a callback at `at` that asks the count: the constants of the access's stretch, where the count's are of a
@@ -558,8 +562,8 @@ impl Edges {
             Some((ratio, whole)) => Constants {
                 edge_0: core.edge_0(),
                 period: match core.period() {
-                    0 => CoreClock::NO_PERIOD,
-                    period => period,
+                    period if period > 0 && ratio.is_one_to_one() => period,
+                    _ => CoreClock::NO_PERIOD,
                 },
                 // The count at an access is `counted` and the edges from `first` through the last one at or before it,
                 // whose number is `whole` and the ratio's; so many, and one.
@@ -567,7 +571,6 @@ impl Edges {
                     .wrapping_add(1)
                     .wrapping_sub(self.first.get()),
                 ratio,
-                one_to_one: ratio.is_one_to_one(),
                 core: Some(*core),
             },
         };

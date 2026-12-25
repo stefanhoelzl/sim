@@ -1,14 +1,15 @@
-"""The rates of sigbench's time base (specs/architecture/bench-board.md, "The guest's time"): per sigbench ELF, sim's
-guest cycles and guest instructions of the window, in bench/sigbench-rates.toml. On QEMU -icount and on Renode the bench
+"""The rates of the bench peripherals' time base (specs/architecture/bench-board.md, "The guest's time"): per ELF of
+membench-registers and sigbench (build.BENCH_BOARD), sim's guest cycles and guest instructions of the window, in
+bench/sigbench-rates.toml. On QEMU -icount and on Renode the bench
 clock advances by that ratio per instruction (build.sigbench_rate, which their adapters read), so that a window holds
 sim's instructions.
 
   uv run --no-project python -I tools/bench/rates.py [--write]
 
-It builds the example `instructions` of sim-model-bench in the release profile, counts each sigbench ELF of the gate's
+It builds the example `instructions` of sim-model-bench in the release profile, counts each of the ELFs of the gate's
 build, and compares the committed table with the counts: exit 1 with the first ELF that differs; --write writes it. An
 entry holds the hash of its ELF, as bench/numbers.toml does, by which the benchmark tests hold the table current
-(crates/sim-model-bench/tests/benchmarks/rates.rs). The mix counts for about half a minute, the kernels for a second.
+(crates/sim-model-bench/tests/benchmarks/rates.rs). sigbench's mix counts for about half a minute, the others for a second or two.
 """
 import concurrent.futures, os, pathlib, re, sys, tomllib
 
@@ -36,9 +37,10 @@ def table():
 
 def text(entries):
     """The file of ENTRIES."""
-    lines = ["# The rates of sigbench's time base (specs/architecture/bench-board.md), written by tools/bench/rates.py",
-             "# --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest cycles and guest",
-             "# instructions between its triggers. The benchmark tests hold it to the ELFs and the stored cycles."]
+    lines = ["# The rates of the bench peripherals' time base (specs/architecture/bench-board.md), written by",
+             "# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest",
+             "# cycles and guest instructions between its triggers. The benchmark tests hold it to the ELFs and the stored",
+             "# cycles."]
     for name, e in entries.items():
         lines += ["", f"[{name}]", f'elf = "{e["elf"]}"', *(f"{part} = {e[part]}" for part in PARTS[1:])]
     return "\n".join(lines) + "\n"
@@ -73,7 +75,7 @@ def count_all():
         elf = elfs / f"{name}.elf"
         return dict(zip(PARTS, (common.elf_hash(elf), *count(example, elf))))
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        return dict(zip(build.SIGBENCH, pool.map(entry, build.SIGBENCH)))
+        return dict(zip(build.BENCH_BOARD, pool.map(entry, build.BENCH_BOARD)))
 
 
 def main(argv):
@@ -82,7 +84,7 @@ def main(argv):
     held, path = None if argv else table(), build.SIGBENCH_RATES  # --write replaces any table, a malformed one too
     counted = count_all()
     for name, e in counted.items():
-        print(f"{name:20} {e['cycles']:>12} cycles {e['instructions']:>12} instructions "
+        print(f"{name:30} {e['cycles']:>12} cycles {e['instructions']:>12} instructions "
               f"{e['cycles'] / e['instructions']:.3f}")
     if argv:
         path.write_text(text(counted))

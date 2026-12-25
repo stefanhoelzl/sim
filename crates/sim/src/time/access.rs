@@ -38,6 +38,14 @@ impl CoreClock {
         }
     }
 
+    /// Whether `other` is this stretch: by the two words where they are the clock, else by every field.
+    #[inline]
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        self.period == other.period
+            && self.edge_0() == other.edge_0()
+            && (self.period > 0 || self == other)
+    }
+
     /// The clock.
     #[must_use]
     pub const fn clock(&self) -> Clock {

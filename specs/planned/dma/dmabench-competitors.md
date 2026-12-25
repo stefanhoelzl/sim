@@ -1,8 +1,9 @@
 # `dmabench`'s kernels, their device, and the competitors
 
 Status: planning, for the human's agreement with [the report](dma-report.md), whose phases, proportions, and rates it
-builds on. For feature 3 of [dma](README.md). The pattern IDs, their citations, and the marks are
-[the report's](dma-report.md#sources-and-marks).
+builds on. The study's text for features 3d and 3e of [dma](README.md): their notes, [the device](dmabench-device.md)
+and [the kernels](dmabench-kernels.md), and [the registers](bench-dma.md) go before it where they differ. The pattern
+IDs, their citations, and the marks are [the report's](dma-report.md#sources-and-marks).
 
 ## The kernels
 The interrupt kernels keep the rules of [`irqbench`'s](../../architecture/benchmarks.md#irqbenchs-interrupt-kernels):
@@ -22,7 +23,7 @@ loop on the flag with `SEV` in the handler (Embassy's waker, R2).
 | `ring-out` | two rings, one after the other, into the first `BenchFifo`'s `TX` at its `PERIOD`. The 4 096-unit ring: the `HALF` and `DONE` handler stores the half's start in a RAM word, on which `main` spins, and `main` refills that half. The 512-unit ring: the handler refills the half. A second channel, with no interrupt, drains the second `BenchFifo`, at the wire's other end, into a buffer of the ring's length; at each event the core adds to a CRC the half before the one that just ended, which has left the wire | Cube's `UpdatePointer` (H8, `SAI_AudioPlay/Src/main.c:176-198, 518-532`); MCUXpresso calls the application in the interrupt (H4), and MicroPython refills in it (L12) |
 | `periph` | per frame a table into a burst register of `BenchPort` that forwards each request's 4 beats to `CFG0`-`CFG3`, as `TIMx_DMAR` forwards to CCR1-CCR4, a burst per `BenchCounter` wrap; the `DONE` handler stops the channel and flags the frame's end, and `main` sleeps. Beside it the endless tables into `SETCLR`, one beat per wrap, with no interrupt, standing in for a DAC's data register (no firmware DMAs into a GPIO set or reset register); `main` stops them after the last frame's flag | ArduPilot's complete interrupt and its waiting output thread; NuttX's takes it for PX4 without use (L1); MSPM0's table runs on while the core sleeps by `WFI` (H9) |
 | `list` | a ring of 8 descriptors paced by `BenchFifo`, each block's status word written into its descriptor with its owner bit cleared; the handler turns its interrupt off at the NVIC and flags `main`, which clears `DONE`, takes each descriptor whose owner bit is clear, sets the bit again, writes `CTRL.EN` as NuttX writes the tail pointer, stops at the first descriptor still the DMA's, and turns the interrupt on; the channel runs the others meanwhile. The line is still high at the handler's return, which pends the interrupt again, so turning it on takes one more entry, which finds no flag and returns. After a call's last block `main` stops the channel, clears `DONE`, and turns the interrupt on, and that entry comes there, before the call returns with nothing pending; then `main` turns it off | NuttX's interrupt, worker, and receive loop (P1-P3, `stm32_ethernet.c:2767-2804, 2643-2748, 2015-2018, 1784-1819`). It clears no pending bit (`stm32_irq.c:453-482`), and its handler returns where the status reads 0 (`stm32_ethernet.c:2774-2775`), so it takes the empty entry too |
-| `2d-poll` | a 2D unit in `BenchDma`: fills, a blend of two inputs with alpha and a format conversion, a copy with line offsets; `main` reads the busy bit until it clears | LVGL's spin on the start bit (LB1, LB2); `HAL_DMA2D_PollForTransfer` (H14) |
+| `2d-poll` | a 2D unit in `BenchDma`: fills, one of them translucent, a constant color blended in place, a blend of two inputs with alpha and a format conversion, a copy with line offsets; `main` reads the busy bit until it clears | LVGL's spin on the start bit (LB1, LB2); `HAL_DMA2D_PollForTransfer` (H14) |
 | `2d-irq` | the 2D unit's copy of one render buffer into the frame buffer, with its interrupt; meanwhile the core draws the next area into the other buffer, then spins on the RAM flag the handler sets | LVGL's LTDC flush with two buffers (LB3) |
 | `head` | a packet from `BenchFifo` into a static buffer; the kernel sets `COUNT` to the packet's length, which it knows from its own table, since `BenchDma` has no end by a length field, as the radio has, and `DONE` would never come for a shorter packet; the handler of the first unit's event reads `STATUS` and `COUNT` until the head is there, reads it while the rest arrives, and decides by its type whether to keep the packet; the handler of `DONE` copies a kept packet into a queue; `main` sleeps | NimBLE's address event, its spin on the byte-count event, the header's read, and the copy at the disabled event (P7, `ble_phy.c:1422-1468, 1522-1541`). The decision by the header's type is the form of advertising and scanning; the voted connection hands the byte only to an empty trace call, so there the read may not even be compiled |
 
@@ -40,7 +41,8 @@ loop on the flag with `SEV` in the handler (Embassy's waker, R2).
 | `head` | the flags and `COUNT`, then the head, then the packet | the heads as read in mid-packet, the CRC of the kept packets, the counts of both | the head doesn't change once it's there, so a late handler reads the same value |
 
 ## `BenchDma`'s registers
-The verdict on each part of the draft in [bench-board.md](../bench-board.md#benchdma-0x5000-patterns-f-h):
+The verdict on each part of the draft in [bench-board.md](../bench-board.md); the registers that follow from it are in
+[bench-dma.md](bench-dma.md#benchdmas-channels):
 - **An interrupt line per channel** (the human, 2026-12-25), a level into the core's NVIC: high while a flag of
   `STATUS` is set with its enable. The 2D unit has flags and a line of its own, the ninth, as DMA2D has (LB3, H13, R12).
 - **`CTRL.IE`: changed to an enable per flag,** since firmware takes the end without the half: `DONE` with `ERR` (R1,
@@ -71,16 +73,18 @@ The verdict on each part of the draft in [bench-board.md](../bench-board.md#benc
 - **New, an idle flag** in `STATUS`, W1C, with an enable in `CTRL`: set once when two `PERIOD`s pass after an item's
   arrival without another, where a stream's next item comes after one. It is a UART's idle line, which wakes the reader
   of a ring between its half and full events (R3, R4, H7, L5, L7).
-- **An interrupt line of its own,** the tenth: the flag AND its enable, a level that the handler's clear lowers. The
-  draft's line, high while the FIFO isn't empty, has no kernel here: the channel takes each item.
+- **An interrupt line of its own,** the tenth, the second one's alone: the flag AND its enable, a level that the
+  handler's clear lowers. The draft's line, high while the FIFO isn't empty, has no kernel here: the channel takes
+  each item.
 - **Two of them, on one wire:** what goes into the first one's `TX` arrives in the second (R2 and R4 in Embassy's
   loopback test).
 
 ## On the competitors
 On both competitors `BenchDma` is a bus master in the C model: on QEMU the device reads and writes guest memory
-through an address space, as the PL081 does through its "downstream" region (QEMU 11.1.2 `hw/dma/pl080.c:190-197,
-424`); on Renode through the system bus. Its time base is the guest's time, as `sigbench`'s ([the guest's
-time](../../architecture/bench-board.md#the-guests-time)), so plain QEMU and Unicorn don't run `dmabench`.
+through the core's own address space, since system memory lacks the aliases that the firmware runs from
+([why](dmabench-device.md#qemu)); on Renode through the system bus. Its time base is the guest's time, as `sigbench`'s
+([the guest's time](../../architecture/bench-board.md#the-guests-time)), so plain QEMU and Unicorn don't run
+`dmabench`.
 
 Today's device acts only inside an access. An interrupt has to come at its own instant, while the core sleeps, spins on
 a RAM word, or draws, so the interrupt kernels need **an output into the interrupt controller** and **a timer at the
@@ -99,23 +103,24 @@ model's next event**:
 | `2d-irq` | the copy's end | 1, the 2D unit's | | the CRCs of both buffers |
 | `head` | `MARK`, `DONE` | 1 | the `COUNT` read moves the due units | the heads, the CRCs, the counts |
 
-What changes in how the device is attached, from reading the files; nothing was built, so each step is **[E]** until
-feature 3 builds it:
+What changes in how the device is attached, from reading the files, before the spike on Renode and before the bench
+board was unified; each step is **[E]** until feature 3d builds it, and [its note](dmabench-device.md#how-it-works) has
+the design:
 - **The C model** gains three things beside its reads and writes: the instant of its next event, in instructions
   rounded up from bench cycles; the lines' levels; and calls back into the simulator for its bus accesses. After each
   access and each timer the wrapper brings the model to the instant, sets the lines, and moves its timer.
 - **QEMU's line** needs no board change. `realize` can find the AN505's IoTKit by its type and take its named inputs
   `EXP_IRQ`, as the board's own devices do (`hw/arm/mps2-tz.c:360-382`; the IoTKit passes them to the NVIC from
   interrupt 32, `hw/arm/armsse.c:1071-1082`). The AN505 has 92 of them (`mps2-tz.c:1332`), and its device table uses 32
-  to 48 and 51 to 67, so ten from 68 are free.
+  to 48 and 51 to 67, so the interrupts from 68 are free; the lines take 100 to 109.
 - **QEMU's timer** is a `QEMU_CLOCK_VIRTUAL` timer. Under `-icount` the vCPU's budget ends at the next deadline
   (`accel/tcg/tcg-accel-ops-icount.c:37-66`), a timer armed inside an access sends the vCPU out to compute it anew
   (`system/cpu-timers.c:240-253`), and with `sleep=off`, which the adapter sets, a sleeping core's clock jumps to it
   (`qemu-options.hx:5336-5340`). So it should be exact to the instruction. QEMU sleeps in `WFE` on M-profile too
   (`target/arm/tcg/op_helper.c:578-641`).
-- **Renode's part rests on a spike** that runs before feature 3's design note: the time across a `WFI`, the timer's
-  exactness, and the cost of one instruction per block. Its report is [spikes/renode-interrupts.md](spikes/renode-interrupts.md);
-  the three points below are what the files say before it.
+- **Renode's part rests on a spike** that ran before feature 3d's design note: the time across a `WFI`, the timer's
+  exactness, and the cost of one instruction per block. Its report is
+  [spikes/renode-interrupts.md](spikes/renode-interrupts.md); the three points below are what the files say before it.
 - **Renode's lines** are numbered outputs of the peripheral, wired as the platform's DMA controllers are (`[0-7] ->
   nvic@[29-36]`, Renode 1.17.0 `platforms/cpus/stm32l552.repl:107-108`); `renode.py`'s one-line platform description
   gains them, with numbers no other peripheral of the L552 drives.

@@ -59,28 +59,19 @@ membench-code checksum: 0x9cabada8
 membench-code checksum: 0x14f49072
 membench-code checksum: 0x2394d85e
 #
-# membench-registers (specs/architecture/benchmarks.md, "membench"): a kernel that waits on the bench
-# peripherals prints `polls: <n>`, its polls per call, before its checksum line; the mix prints its kernels' polls
-# lines, then their checksum lines, in its sequence's order; poll-long, outside the mix, is poll-short's loop with a
-# longer DELAY. QEMU, QEMU -icount, Renode, and Unicorn agree on them in
-# the competitor build (MEMBENCH_SCALE 10), Unicorn in the gate's
-# (specs/planned/memory-access/bench-peripherals-competitors-report.md at 53b89502d).
-membench-registers-poll-short polls: 512
+# membench-registers (specs/architecture/benchmarks.md, "membench"): the mix prints its kernels' lines, in its
+# sequence's order; poll-long, outside the mix, is poll-short's loop with a longer DELAY. A kernel that waits on the
+# bench peripherals prints no count of its polls, which follows the firmware's timing. QEMU -icount and Renode, on the
+# guest's time, agree on them in the competitor build (MEMBENCH_SCALE 10), and sim in the gate's.
 membench-registers-poll-short checksum: 0x605c6935
-membench-registers-timebase polls: 260
-membench-registers-timebase checksum: 0x574b1059
-membench-registers-status polls: 256
+membench-registers-timebase checksum: 0x245d2cff
 membench-registers-status checksum: 0xc0580c0e
 membench-registers-items checksum: 0x09175ab7
 membench-registers-writes checksum: 0x25aa127a
 membench-registers-config checksum: 0x76c8a9e7
-membench-registers-poll-long polls: 34720
 membench-registers-poll-long checksum: 0x605c6935
-membench-registers polls: 512
-membench-registers polls: 260
-membench-registers polls: 256
 membench-registers checksum: 0x605c6935
-membench-registers checksum: 0x574b1059
+membench-registers checksum: 0x245d2cff
 membench-registers checksum: 0xc0580c0e
 membench-registers checksum: 0x09175ab7
 membench-registers checksum: 0x25aa127a

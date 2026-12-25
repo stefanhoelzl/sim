@@ -1,7 +1,10 @@
-//! `BenchCounter` (specs/architecture/bench-board.md, "`BenchCounter` (+0x2000)"): a down-counter that reloads, with
+//! `BenchCounter` (specs/architecture/bench-board.md, "`BenchCounter` (+0x1000)"): a down-counter that reloads, with
 //! a wrap flag, and a free-running up counter.
 
-use super::AccessCount;
+use sim::signal::Edges;
+use sim::time::{AccessInstant, Instant};
+
+use crate::sig::{BENCH, BenchCycle};
 
 const CTRL: u32 = 0x00;
 const RELOAD: u32 = 0x04;
@@ -19,8 +22,8 @@ const IE: u32 = 1 << 1;
 enum Counting {
     /// `VALUE` held, and whether a reload happened that no `STATUS` read returned.
     Held { value: u32, wrap: bool },
-    /// Restarted at the count `since`; the first `seen` reloads since then were returned by a `STATUS` read.
-    Running { since: AccessCount, seen: u64 },
+    /// Restarted at the bench cycle `since`; the first `seen` reloads since then were returned by a `STATUS` read.
+    Running { since: BenchCycle, seen: u64 },
 }
 
 /// `BenchCounter`'s registers.
@@ -29,6 +32,8 @@ pub(super) struct BenchCounter {
     ie: u32,
     reload: u32,
     counting: Counting,
+    /// The bench clock's edges from reset: the cycle of an access.
+    edges: Edges,
 }
 
 impl Default for BenchCounter {
@@ -40,46 +45,62 @@ impl Default for BenchCounter {
                 value: 0,
                 wrap: false,
             },
+            edges: Edges::new(BENCH, Instant::from_ps(0)),
         }
     }
 }
 
+/// The steps of the counting from `since` to `t`.
+const fn steps(since: BenchCycle, t: BenchCycle) -> u64 {
+    t.get() - since.get()
+}
+
 impl BenchCounter {
+    /// The count that the callbacks ask at an access.
+    pub(super) const fn edges(&mut self) -> &mut Edges {
+        &mut self.edges
+    }
+
+    /// The bench cycle of an access at `at`.
+    pub(super) fn cycle(&self, at: AccessInstant<'_>) -> BenchCycle {
+        BenchCycle::new(self.edges.count(at))
+    }
+
     /// The steps of one count from `RELOAD` down to 0.
     fn period(&self) -> u64 {
         u64::from(self.reload) + 1
     }
 
-    /// `VALUE` at the count `t`: `RELOAD` - (n mod (`RELOAD` + 1)) after n steps since the restart.
+    /// `VALUE` at the cycle `t`: `RELOAD` - (n mod (`RELOAD` + 1)) after n steps since the restart.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "n mod (RELOAD + 1) is at most RELOAD, a u32"
     )]
-    fn value(&self, t: AccessCount) -> u32 {
+    fn value(&self, t: BenchCycle) -> u32 {
         match self.counting {
             Counting::Held { value, .. } => value,
             Counting::Running { since, .. } => {
-                self.reload - (t.since(since) % self.period()) as u32
+                self.reload - (steps(since, t) % self.period()) as u32
             }
         }
     }
 
-    /// The reloads since the restart at `since` up to the count `t`: one at each step that is a multiple of
+    /// The reloads since the restart at `since` up to the cycle `t`: one at each step that is a multiple of
     /// `RELOAD` + 1 above 0.
-    fn reloads(&self, since: AccessCount, t: AccessCount) -> u64 {
-        t.since(since) / self.period()
+    fn reloads(&self, since: BenchCycle, t: BenchCycle) -> u64 {
+        steps(since, t) / self.period()
     }
 
     /// Whether a reload happened since the restart or the last `STATUS` read that returned `WRAP`, up to `t`.
-    fn wrapped(&self, t: AccessCount) -> bool {
+    fn wrapped(&self, t: BenchCycle) -> bool {
         match self.counting {
             Counting::Held { wrap, .. } => wrap,
             Counting::Running { since, seen } => self.reloads(since, t) > seen,
         }
     }
 
-    /// A restart at the count `t`: `VALUE` is `RELOAD` and `WRAP` clear.
-    fn restart(&mut self, t: AccessCount) {
+    /// A restart at the cycle `t`: `VALUE` is `RELOAD` and `WRAP` clear.
+    fn restart(&mut self, t: BenchCycle) {
         self.counting = match self.counting {
             Counting::Held { .. } => Counting::Held {
                 value: self.reload,
@@ -90,7 +111,7 @@ impl BenchCounter {
     }
 
     /// `STATUS` read at `t`: `WRAP`, which the read that returns it set clears.
-    fn read_status(&mut self, t: AccessCount) -> u32 {
+    fn read_status(&mut self, t: BenchCycle) -> u32 {
         if !self.wrapped(t) {
             return 0;
         }
@@ -104,26 +125,30 @@ impl BenchCounter {
         1
     }
 
-    /// The register at `register` read at the count `t`; an offset that names none reads 0.
+    /// The register at `register` read at the cycle `t`; `UP` is `t` modulo 2^32; an offset that names none reads 0.
     #[inline(always)]
     #[expect(
         clippy::inline_always,
         reason = "measured: with BlockView::read's, built into the word reads, whose three pushes go on every path (callgrind, membench-registers-timebase -15.23 host instructions per access; called, the pushes stay)"
     )]
-    pub(super) fn read(&mut self, register: u32, t: AccessCount) -> u32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the low 32 bits are UP's value: the cycle modulo 2^32"
+    )]
+    pub(super) fn read(&mut self, register: u32, t: BenchCycle) -> u32 {
         match register {
             CTRL => self.ie | u32::from(matches!(self.counting, Counting::Running { .. })),
             RELOAD => self.reload,
             VALUE => self.value(t),
             STATUS => self.read_status(t),
-            UP => t.low_word(),
+            UP => t.get() as u32,
             _ => 0,
         }
     }
 
-    /// `value` written to `register` at the count `t`. A `RELOAD` write restarts; a `CTRL` write that sets `EN` while
+    /// `value` written to `register` at the cycle `t`. A `RELOAD` write restarts; a `CTRL` write that sets `EN` while
     /// it was clear restarts, one that clears it holds `VALUE` and `WRAP`, and any other leaves the counting alone.
-    pub(super) fn write(&mut self, register: u32, value: u32, t: AccessCount) {
+    pub(super) fn write(&mut self, register: u32, value: u32, t: BenchCycle) {
         match register {
             CTRL => {
                 self.ie = value & IE;

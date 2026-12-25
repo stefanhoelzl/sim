@@ -39,7 +39,7 @@ class SigGuardTest(Work):
         return run
 
     def test_only_a_fault_at_the_first_access_to_sigbench_s_window_passes_the_guard(self):
-        """Guards: a plain QEMU whose bench-peripherals device answers sigbench's window, giving sigbench the host's
+        """Guards: a plain QEMU whose bench-peripherals device answers the bench window, giving sigbench the host's
         time, measured by `./x bench-reference` (sig_guard). The guard's run itself needs QEMU, so here it is fake:
         its stops and output as common.verdict sees them."""
         reference.faults_on_plain_qemu(self.run_of("1f"), self.dir)
@@ -51,7 +51,7 @@ class SigGuardTest(Work):
                 (self.dir / "out.bin").unlink(missing_ok=True)
                 with self.assertRaises(common.BenchError) as e:
                     reference.faults_on_plain_qemu(run, self.dir)
-                self.assertIn("did not fault at its first access to sigbench's window", str(e.exception))
+                self.assertIn("did not fault at its first access to the bench window", str(e.exception))
 
 
 class SigTreeTest(Work):

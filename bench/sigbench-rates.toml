@@ -1,33 +1,74 @@
-# The rates of sigbench's time base (specs/architecture/bench-board.md), written by tools/bench/rates.py
-# --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest cycles and guest
-# instructions between its triggers. The benchmark tests hold it to the ELFs and the stored cycles.
+# The rates of the bench peripherals' time base (specs/architecture/bench-board.md), written by
+# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest
+# cycles and guest instructions between its triggers. The benchmark tests hold it to the ELFs and the stored
+# cycles.
+
+[membench-registers-poll-short]
+elf = "8718267f263f132b3220e4377b87ba65dc053fac9fba2d8d8b17bdec378274ba"
+cycles = 7804702
+instructions = 4945302
+
+[membench-registers-timebase]
+elf = "ae149ec10a989be09001a5150212d9e8b144d1807dcec62a2f0617ca395a1d3a"
+cycles = 16566002
+instructions = 12564002
+
+[membench-registers-status]
+elf = "6963cfc7e5deb2f17fa37b2a429a52be73e188a430f9c6e93795e69e043b7649"
+cycles = 12584002
+instructions = 8214002
+
+[membench-registers-items]
+elf = "257a2dd2e4a68fad109f988b6b309b8de0395a875b71d39c80b83468d5b38fe7"
+cycles = 26536002
+instructions = 15710002
+
+[membench-registers-writes]
+elf = "023716b374927df0da9f51a1e29545e8629202d201f07d5f973a81406db6621e"
+cycles = 6086602
+instructions = 4040402
+
+[membench-registers-config]
+elf = "0a18a8c2cd424d2fcd3077d0999151485c4a3b35eeee02b42022488ae7f0fd8f"
+cycles = 13058702
+instructions = 9199802
+
+[membench-registers-poll-long]
+elf = "658f941caf9461d7012677d12fe5e676a21fb9eed30d276e0ea3dcec18f1b557"
+cycles = 8069397
+instructions = 5044523
+
+[membench-registers]
+elf = "100a7a95b6a4241e612ce8844bb0e53cc8d3ed668a45709492997afa8ee560cd"
+cycles = 9968183
+instructions = 6461879
 
 [sigbench-periodic]
-elf = "f6a0b4b7798671cdc2c93e2924a656919e4f1f1e9469d8a0fbd5713c623f0baa"
+elf = "fe26ffc63ad69da7a71405026f0fcd244722d401502d2951215b7bfc5e1ff526"
 cycles = 2880370
 instructions = 1708158
 
 [sigbench-deadline]
-elf = "17a301bdadb793f32e5640956ec5279a3af9737632b3da4559ff6d192b5e9901"
+elf = "a1a0a12d0e369f50f7c5156f215244a9ca6293cd6603b7bf901906c3580c5f8f"
 cycles = 4027094
-instructions = 2409232
+instructions = 2409237
 
 [sigbench-sampling]
-elf = "9c0d51075b382b414c41744167cc11b9c20a0b2121a0cd31bddb627115eeb4d6"
+elf = "43d1542b1c0c0968da9728353f09f3285bb397f434dc02132aa257e1109f2c03"
 cycles = 3094139
 instructions = 2476398
 
 [sigbench-chain]
-elf = "59f33438030f1560710d51fa5b04f126b66fcc7f356b2d7cdee3cbd54d0b60e6"
+elf = "14f2ae842993f4f9116d3e5bb3e90e63644445c326db6901581572740ab70b1f"
 cycles = 4018818
 instructions = 2751206
 
 [sigbench-clocks]
-elf = "415f7f7842a81eda7a39fa1d74fc0de0aa66837ea05e2f67a6ca16953939cb08"
+elf = "0cc28552d1e9f764c2d5a089ea5f6ae984622299ce73dba59e92475cf56fd36c"
 cycles = 3360287
 instructions = 1807469
 
 [sigbench]
-elf = "fcaa1b696df2313eada578d3a0f82a31a73276f5e7beccfd65a8b4ae62926ef4"
+elf = "790cf82017310e203e95f0f192eb1603740d8606a042cf23a22805ef60dfdf22"
 cycles = 627171327
-instructions = 373305525
+instructions = 373305665
