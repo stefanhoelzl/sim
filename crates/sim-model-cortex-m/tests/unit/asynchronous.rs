@@ -9,7 +9,7 @@
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View,
 };
-use sim::time::{CycleAt, CycleCount, Instant};
+use sim::time::{CoreClock, CycleAt, CycleCount, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_engine::{Core, Translator};
@@ -149,7 +149,8 @@ impl Machine {
     /// Runs the core for `cycles` at 160 MHz from the cycles it ran.
     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
         let budget = Budget {
-            clock: clock().value().renumbered(CycleAt::new(self.cycles)),
+            clock: CoreClock::new(clock().value().renumbered(CycleAt::new(self.cycles))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
         let progress = self.translator.run(&mut self.core, budget);

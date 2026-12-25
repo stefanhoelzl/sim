@@ -13,7 +13,7 @@ const AT: Instant = Instant::from_ps(7);
 /// Eight bytes that say where they are: `0x11` at 0, `0x88` at 7.
 const BYTES: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
 
-fn access(offset: u32, width: Width) -> Access {
+fn access(offset: u32, width: Width) -> Access<'static> {
     Access::new(offset, width, AT)
 }
 

@@ -21,7 +21,7 @@ use core::num::NonZeroUsize;
 
 use core::ops::{Deref, DerefMut};
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::{Clock, CycleAt, Cycles1, Freq};
+use sim::time::{Clock, CoreClock, CycleAt, Cycles1, Freq};
 
 use sim::time::Instant;
 use sim::{Budget, CoreState};
@@ -493,7 +493,8 @@ impl<C: Chip> Clocked<C> {
         deadline: CycleAt,
     ) -> CoreState<Stop> {
         let budget = Budget {
-            clock: self.clock.renumbered(self.now),
+            clock: CoreClock::new(self.clock.renumbered(self.now)),
+            first: CycleAt::ZERO,
             cycles: deadline - self.now,
         };
         let progress = translator.run(&mut self.core, budget);

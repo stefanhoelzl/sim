@@ -36,7 +36,7 @@ use std::path::PathBuf;
 
 use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, FaultKind, Transfers};
 use sim_arch_armv8m::descriptions::{FP_TABLES, TABLES};
 use sim_arch_armv8m::{
@@ -999,10 +999,11 @@ fn core_costing<C: Chip>(
 /// The budget of a run of `cycles` at 160 MHz from the machine's start: one for a vector's instruction.
 fn budget(cycles: u64) -> Budget {
     Budget {
-        clock: Clock::new(
+        clock: CoreClock::new(Clock::new(
             Freq::from_hz(160_000_000).expect("a nonzero frequency"),
             Instant::from_ps(0),
-        ),
+        )),
+        first: CycleAt::ZERO,
         cycles: CycleCount::new(cycles),
     }
 }

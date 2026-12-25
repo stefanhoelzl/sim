@@ -10,7 +10,7 @@ use sim::memory::{
     Target, View,
 };
 use sim::signal::{Change, Edges, Input, Level, Output};
-use sim::time::{Clock, CycleCount, Freq, Instant};
+use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop as Reason};
 use sim_engine::__private::stats;
@@ -144,7 +144,7 @@ fn probe_read(toy: &mut Toy, view: &mut View<'_>, access: Access) -> Result<u32,
         _ => Ok(0),
     };
     toy.seen.push(Seen::Access(
-        access.instant(),
+        access.instant().into(),
         offset,
         value.unwrap_or(u32::MAX),
     ));
@@ -164,7 +164,7 @@ fn probe_write(
 ) -> Result<(), BusFault> {
     let recorded = match access.offset() {
         ARM_EDGES => {
-            let edges = Edges::new(mhz48(), access.instant());
+            let edges = Edges::new(mhz48(), access.instant().into());
             view.wake_at(edges.at(u64::from(value)));
             value
         }
@@ -179,8 +179,11 @@ fn probe_write(
         MIRRORED => toy.mirrored,
         _ => value,
     };
-    toy.seen
-        .push(Seen::Access(access.instant(), access.offset(), recorded));
+    toy.seen.push(Seen::Access(
+        access.instant().into(),
+        access.offset(),
+        recorded,
+    ));
     Ok(())
 }
 
@@ -559,7 +562,8 @@ fn core(code: &[u16]) -> Core<Armv8m, Bus<Probed>> {
 /// A budget of `cycles` at 160 MHz.
 pub(crate) fn budget(cycles: u64) -> Budget {
     Budget {
-        clock: clock().value(),
+        clock: sim::time::CoreClock::new(clock().value()),
+        first: CycleAt::ZERO,
         cycles: CycleCount::new(cycles),
     }
 }
@@ -765,8 +769,11 @@ impl Chip for Switch {
             shape: Shape::of::<ProbeShape>(),
             read: |s, _, access| {
                 let count = u32::try_from(s.edges.count(access.instant())).expect("a short count");
-                s.reads
-                    .push(Seen::Access(access.instant(), access.offset(), count));
+                s.reads.push(Seen::Access(
+                    access.instant().into(),
+                    access.offset(),
+                    count,
+                ));
                 Ok(count)
             },
             write: |s, view, _, value| {

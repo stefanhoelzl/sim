@@ -155,8 +155,9 @@ registers (`Translate::OWN`), where no window of the chip may lie, goes to the a
 ([interrupts](interrupts.md#the-cores-own-registers)); host code's `Bus::read` and `Bus::write` don't reach them. The
 helpers and their routes are
 [route's](route.md#the-helpers) and the translator's side of the call site is the [access
-site's](access-site.md#the-helpers-call). The instant is a closure, `impl Fn() -> Instant`, that the leaf calls where it
-makes the `Access`: a target that never reads `Access::instant` makes it dead code, which the compiler removes.
+site's](access-site.md#the-helpers-call). The instant is a closure that gives an `AccessInstant`, or an `Instant` in host
+code, and that the leaf calls where it makes the `Access`: a target that never reads `Access::instant` makes it dead
+code, which the compiler removes.
 
 ### Execute-never
 Whether code may run at an address is the architecture's, by region: `sim-arch-armv8m`'s `execute_never` follows Arm's

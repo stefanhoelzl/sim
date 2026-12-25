@@ -8,7 +8,7 @@
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View,
 };
-use sim::time::{CycleAt, CycleCount, Instant};
+use sim::time::{CoreClock, CycleAt, CycleCount, Instant};
 use sim::{Budget, CoreState, Progress};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_engine::{Core, Translator};
@@ -143,7 +143,8 @@ impl Machine {
         let now = crate::at(self.cycles);
         self.core.wake(now, crate::at(self.cycles + cycles));
         let budget = Budget {
-            clock,
+            clock: CoreClock::new(clock),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
         let Progress { cycles, core } = self.translator.run(&mut self.core, budget);

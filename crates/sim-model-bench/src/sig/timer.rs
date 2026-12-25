@@ -1,8 +1,8 @@
 //! A timer, `TIM0` to `TIM3` (specs/architecture/bench-board.md, "The timers"; `sig_peripherals.c`'s `tim_*`).
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Change, Edges, Input, Level, Output, Pulses};
-use sim::time::{Clock, Instant};
+use sim::signal::{Change, Edges, Input, Level, Output, Pulses, When};
+use sim::time::{AccessInstant, Clock, Instant};
 
 use super::{BENCH, BLOCK, BenchCycle, KHZ32, MHZ48, register};
 
@@ -174,6 +174,11 @@ impl Timer {
         }
     }
 
+    /// The source's edges since the start, which the chip lists.
+    pub(crate) const fn edges(&mut self) -> &mut Edges {
+        &mut self.edges
+    }
+
     /// The source ticks per count, `PSC` + 1.
     fn divisor(&self) -> u64 {
         u64::from(self.psc) + 1
@@ -184,11 +189,11 @@ impl Timer {
         clippy::cast_possible_truncation,
         reason = "CNT is the count's low 32 bits, as the C model's"
     )]
-    fn cnt(&self, t: BenchCycle) -> u32 {
+    fn cnt(&self, t: impl When) -> u32 {
         if !self.running {
             return self.held;
         }
-        (self.edges.count(t.instant()).saturating_sub(self.base) / self.divisor()) as u32
+        (self.edges.count(t).saturating_sub(self.base) / self.divisor()) as u32
     }
 
     /// The bench edge of edge `n` of the count.
@@ -349,15 +354,18 @@ impl Timer {
         self.cmpoks = kept;
     }
 
-    /// The register `reg` at `t` (`tim_read`).
-    fn read(&mut self, reg: u32, t: BenchCycle) -> u32 {
+    /// The register `reg` at the access's instant `t` (`tim_read`): `CNT` counts at it as it is, and `SR` computes the
+    /// bench cycle only where a compare is pending.
+    fn read(&mut self, reg: u32, t: AccessInstant<'_>) -> u32 {
         match reg {
             CTRL => self.ctrl,
             PSC => self.psc_next.unwrap_or(self.psc),
             ARR => self.arr_next.unwrap_or(self.arr),
             CNT => self.cnt(t),
             SR => {
-                self.settle(t);
+                if self.cmpoks > 0 {
+                    self.settle(BenchCycle::of(t.into()));
+                }
                 core::mem::take(&mut self.sr)
             }
             CCR => self.ccr,
@@ -409,7 +417,7 @@ impl Timer {
             CCR => {
                 self.ccr = value;
                 // #[gamma::skip(logical.and_remove_left, reason = "matched of a stopped timer, which every start computes again")]
-                self.matched = self.running && value <= self.cnt(t);
+                self.matched = self.running && value <= self.cnt(t.instant());
                 self.settle(t);
                 self.compared(t);
                 self.set_output();
@@ -430,7 +438,7 @@ impl Timer {
         if value & EN == 0 {
             // #[gamma::skip(cond.always_true, reason = "the stop of a stopped timer holds the same count")]
             if self.running {
-                self.stop(self.cnt(t));
+                self.stop(self.cnt(t.instant()));
             }
             return;
         }
@@ -490,7 +498,7 @@ impl Timer {
     /// The reaction to an edge of `TIMn-1`'s output: counting with `CAPSEL` 2, a capture of `CNT` at its instant.
     pub(crate) fn on_edge(&mut self, change: Change<Level>) {
         if self.running && self.capsel() == 2 {
-            self.capture(self.cnt(BenchCycle::of(change.at)));
+            self.capture(self.cnt(BenchCycle::of(change.at).instant()));
         }
     }
 
@@ -521,7 +529,7 @@ impl MemoryView for Timer {
         if self.gate.value() == Level::Low {
             return Ok(0);
         }
-        Ok(Self::read(self, reg, BenchCycle::of(access.instant())))
+        Ok(Self::read(self, reg, access.instant()))
     }
 
     /// A word's write at its instant; nothing while the clock block's `ENR` bit is clear.
@@ -534,7 +542,8 @@ impl MemoryView for Timer {
     ) -> Result<(), BusFault> {
         let reg = register(&access)?;
         if self.gate.value() == Level::High {
-            Self::write(self, view, reg, value, BenchCycle::of(access.instant()));
+            let t = BenchCycle::of(access.instant().into());
+            Self::write(self, view, reg, value, t);
         }
         Ok(())
     }

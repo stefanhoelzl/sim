@@ -33,7 +33,7 @@ mod systick;
 mod waking;
 
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Transfers};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, CostClass, PriorityBits, Stop};
 use sim_engine::{Core, Translator};
@@ -235,7 +235,8 @@ impl Machine {
             Instant::from_ps(0),
         );
         let budget = Budget {
-            clock: clock.renumbered(CycleAt::new(self.cycles)),
+            clock: CoreClock::new(clock.renumbered(CycleAt::new(self.cycles))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };
         let progress = self.translator.run(&mut self.core, budget);

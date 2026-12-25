@@ -122,7 +122,7 @@ const fn byte(addr: u32) -> u32 {
 
 impl Chip {
     fn record(&mut self, addr: u32, access: Access, value: Option<u32>) -> Result<(), BusFault> {
-        let seen = (addr, access.width(), access.instant(), value);
+        let seen = (addr, access.width(), access.instant().into(), value);
         self.seen.push(seen);
         if self.faults_at == Some(addr) {
             Err(BusFault::new())

@@ -27,7 +27,7 @@ mod system;
 use sim::Fault;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Width};
-use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, Translate as _};
 use sim_engine::Core;
 use sim_engine::Translator;
@@ -198,7 +198,8 @@ impl<C: Chip> TestCore<C> {
     /// Runs the core on `translator` until the cycle `deadline`.
     fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
         let budget = Budget {
-            clock: self.clock.renumbered(self.now),
+            clock: CoreClock::new(self.clock.renumbered(self.now)),
+            first: CycleAt::ZERO,
             cycles: CycleAt::new(deadline) - self.now,
         };
         let progress = translator.run(&mut self.core, budget);

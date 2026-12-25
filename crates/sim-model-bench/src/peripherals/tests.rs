@@ -87,7 +87,7 @@ fn block(offset: u32) -> Option<(Block, u32)> {
 }
 
 /// The access of `width` at `offset` in its block, its block; the instant plays no part, so each access gets another.
-fn access(offset: u32, width: Width, at: u64) -> (Block, Access) {
+fn access(offset: u32, width: Width, at: u64) -> (Block, Access<'static>) {
     let (block, offset) = block(offset).expect("the offset is inside a block");
     let access = Access::new(offset, width, Instant::from_ps(at * 6_250 + 17));
     (block, access)

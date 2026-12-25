@@ -68,7 +68,11 @@ pub const fn byte(index: usize, offset: u32) -> u8 {
 macro_rules! wide_chip {
     () => {
         /// What a target of `Wide` saw: its index, the access, and a write's value.
-        type WideSeen = (usize, ::sim::memory::Access, ::core::option::Option<u32>);
+        type WideSeen = (
+            usize,
+            ::sim::memory::Access<'static>,
+            ::core::option::Option<u32>,
+        );
 
         /// The state of the chip `Wide` (`sim_test_support::wide`): what the targets saw.
         #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,7 +117,15 @@ macro_rules! wide_chip {
                 _: usize,
                 access: ::sim::memory::Access,
             ) -> ::core::result::Result<u32, ::sim::memory::BusFault> {
-                self.0.push((INDEX, access, None));
+                self.0.push((
+                    INDEX,
+                    ::sim::memory::Access::new(
+                        access.offset(),
+                        access.width(),
+                        access.instant().into(),
+                    ),
+                    None,
+                ));
                 view.load(access.offset(), access.width())
             }
 
@@ -124,7 +136,15 @@ macro_rules! wide_chip {
                 access: ::sim::memory::Access,
                 value: u32,
             ) -> ::core::result::Result<(), ::sim::memory::BusFault> {
-                self.0.push((INDEX, access, Some(value)));
+                self.0.push((
+                    INDEX,
+                    ::sim::memory::Access::new(
+                        access.offset(),
+                        access.width(),
+                        access.instant().into(),
+                    ),
+                    Some(value),
+                ));
                 view.store(access.offset(), access.width(), value)
             }
         }

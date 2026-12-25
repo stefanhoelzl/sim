@@ -7,7 +7,9 @@
 //! - **The bench grid.** Every instant a model keeps is a [`BenchCycle`], the bench cycles since reset, whose instant
 //!   is its count × 6 250 ps; a model sets a slot only from one, so every instant a model wakes at is a bench edge
 //!   (`on-the-bench-grid`, carried by the type). An access of the 160 MHz core is a bench edge, and
-//!   [`BenchCycle::of`] takes its instant exactly. A model event at a source's edge takes effect at the bench clock's
+//!   [`BenchCycle::of`] takes its instant exactly; a read of `CNT` counts at the access itself. So the two agree only
+//!   while the core runs on the bench clock, as every ELF that reaches a timer has it: on another core clock `CNT`
+//!   counts to the access, not to the bench edge after it. A model event at a source's edge takes effect at the bench clock's
 //!   first edge at or after it. A count of a clock at a bench edge is the C model's count: `sim::time`'s
 //!   `edges_through` equals floor(t × p / q) at every bench instant, which `sim`'s exact-clock test checks.
 //! - **The fixed clocks**, the bench clock, 32.768 kHz, 48 MHz, and 120 MHz, are `const` `Clock`s anchored at 0 in

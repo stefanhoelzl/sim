@@ -115,8 +115,8 @@ and its state; "ISA" names the instruction set alone.
   a run that the bus ended by the bus's end flag (`Bus::take_end`). An architecture with registers of its own gives
   every access its path to the end, also on a chip whose targets end no run.
 - **The cycle of an access.** `read_own` and `write_own` get `at`, the run's cycle at which the access's instruction
-  starts, the sum that gives a target its instant, so a run cut anywhere reads the same. `read_own` takes the state
-  mutably: a load of `SYST_CSR` clears COUNTFLAG.
+  starts, the cycle of a target's access less the run's first, so a run cut anywhere reads the same. `read_own` takes
+  the state mutably: a load of `SYST_CSR` clears COUNTFLAG.
 - **A frame at these registers.** The core refuses it, one of the two outcomes that the manual allows
   [DDI0553 rB.z §B8.2 p.267], and the board's: a frame's store is STKERR and a vector's load VECTTBL, each told by
   the word `exception`; a frame's load is UNSTKERR, by one test of the stack pointer at the head of the return

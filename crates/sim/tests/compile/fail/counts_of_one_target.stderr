@@ -1,0 +1,22 @@
+error[E0080]: evaluation panicked: a target has at most one count
+ --> $RUST/core/src/panic.rs
+  |
+  |         $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::COUNTS` failed here
+  |
+ ::: src/memory.rs
+  |
+  |             assert!(counts[index].is_none(), "a target has at most one count");
+  |             ------------------------------------------------------------------ in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::COUNTS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Lone>::new`
+  --> tests/compile/fail/counts_of_one_target.rs:25:13
+   |
+25 |     let _ = Bus::<Lone>::new(Edges::new(clock, Instant::from_ps(0)));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

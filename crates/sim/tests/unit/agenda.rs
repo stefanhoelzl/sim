@@ -416,7 +416,7 @@ impl Timer {
     /// A write at `access` of `value`: `CTRL` (0) starts it, bit 0, on the bus clock where bits 2:1 are 3; `ARR` (8),
     /// `CCR` (0x18).
     fn write(&mut self, view: &mut View<'_>, access: Access, value: u32) {
-        let at = access.instant();
+        let at = Instant::from(access.instant());
         match access.offset() {
             0 => {
                 self.bus = value >> 1 & 3 == 3;
@@ -566,7 +566,10 @@ impl Chip for Bench {
             base: 0x0000,
             shape: Shape::of::<Regs>(),
             read: |s, _, access| {
-                Ok(u32::try_from(s.tim0.count(access.instant()) % (s.tim0.arr + 1)).unwrap_or(0))
+                Ok(
+                    u32::try_from(s.tim0.count(access.instant().into()) % (s.tim0.arr + 1))
+                        .unwrap_or(0),
+                )
             },
             write: |s, view, access, value| {
                 s.tim0.write(view, access, value);
@@ -590,7 +593,9 @@ impl Chip for Bench {
         Target {
             base: 0x3000,
             shape: Shape::of::<Regs>(),
-            read: |s, _, access| Ok(u32::try_from(s.tim3.count(access.instant())).unwrap_or(0)),
+            read: |s, _, access| {
+                Ok(u32::try_from(s.tim3.count(access.instant().into())).unwrap_or(0))
+            },
             write: |s, view, access, value| {
                 s.tim3.write(view, access, value);
                 Ok(())

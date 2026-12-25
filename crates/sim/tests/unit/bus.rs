@@ -226,8 +226,8 @@ fn until_stops_at_the_first_transfer_its_stop_holds() {
 /// What a recording target saw: a read's access, or a write's access and value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Seen {
-    Read(Access),
-    Write(Access, u32),
+    Read(Access<'static>),
+    Write(Access<'static>, u32),
 }
 
 /// A target that records each access, and answers a bus fault at the offset `faults_at`. A read answers the bytes
@@ -261,7 +261,11 @@ impl MemoryView for Recorder {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.seen.push(Seen::Read(access));
+        self.seen.push(Seen::Read(Access::new(
+            access.offset(),
+            access.width(),
+            access.instant().into(),
+        )));
         let bytes = 0..access.width().bytes();
         let value = bytes.fold(0, |value, k| {
             value | ((self.base + access.offset() + k) & 0xFF) << (8 * k)
@@ -279,7 +283,10 @@ impl MemoryView for Recorder {
         access: Access,
         value: u32,
     ) -> Result<(), BusFault> {
-        self.seen.push(Seen::Write(access, value));
+        self.seen.push(Seen::Write(
+            Access::new(access.offset(), access.width(), access.instant().into()),
+            value,
+        ));
         self.answer(access)
     }
 }
@@ -329,7 +336,7 @@ fn pair(bus: &Bus<Pair>) -> &Pair {
     bus.state()
 }
 
-fn access(offset: u32, width: Width) -> Access {
+fn access(offset: u32, width: Width) -> Access<'static> {
     Access::new(offset, width, AT)
 }
 

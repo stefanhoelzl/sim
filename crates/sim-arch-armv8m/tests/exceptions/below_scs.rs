@@ -7,7 +7,7 @@
 use super::{BKPT, BX_LR, CODE, FLASH, FLASH_SIZE, MSP, RAM, RAM_SIZE, SV_CALL, T, THREAD_PSP};
 use super::{cost, handler, machine};
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_engine::__private::without_fast_path;
@@ -110,7 +110,8 @@ pub(super) fn run_to_halt<C: Chip>(
     loop {
         assert!(cycles < 1_000, "a halt");
         let budget = Budget {
-            clock: clock.renumbered(CycleAt::new(cycles)),
+            clock: CoreClock::new(clock.renumbered(CycleAt::new(cycles))),
+            first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
         let progress = translator.run(core, budget);

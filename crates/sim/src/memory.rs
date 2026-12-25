@@ -99,10 +99,12 @@ use core::fmt::Debug;
 use core::marker::PhantomData;
 use core::ops::Range;
 
-use crate::signal::{self, Input, Output, Value};
-use crate::time::Instant;
+use crate::signal::{self, Edges, Input, Output, Value};
+use crate::time::{AccessInstant, Instant};
 
 mod agenda;
+#[cfg(test)]
+mod counted;
 mod index;
 mod packed;
 mod table;
@@ -324,17 +326,21 @@ mod sealed {
 /// assert_eq!(access.instant(), Instant::from_ps(6_250));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Access {
-    at: Instant,
+pub struct Access<'a> {
+    at: AccessInstant<'a>,
     offset: u32,
     width: Width,
 }
 
-impl Access {
+impl<'a> Access<'a> {
     /// The access of `width` at `offset`, reaching its target at `at`.
     #[must_use]
     pub const fn new(offset: u32, width: Width, at: Instant) -> Self {
-        Self { at, offset, width }
+        Self {
+            at: AccessInstant::at(at),
+            offset,
+            width,
+        }
     }
 
     /// The offset in the target's window.
@@ -349,9 +355,10 @@ impl Access {
         self.width
     }
 
-    /// The instant the access reaches its target.
+    /// The instant the access reaches its target, computed where it is used as one.
     #[must_use]
-    pub const fn instant(&self) -> Instant {
+    #[inline]
+    pub const fn instant(&self) -> AccessInstant<'a> {
         self.at
     }
 }
@@ -397,6 +404,57 @@ pub trait Chip: 'static {
     /// The chip's models that have a slot in its agenda, none by default. A model whose `target` no target has, two
     /// models of one target, or more than [`MAX_TARGETS`] models don't compile.
     const MODELS: &'static [Model<Self::State>] = &[];
+    /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
+    /// base that no target has, or two entries of one target, don't compile.
+    const COUNTS: &'static [Counted<Self::State>] = &[];
+}
+
+/// A count that a target's callbacks ask at an access, `edges.count(access.instant())`, in the chip's state `S`.
+///
+/// The bus makes its constants of the core's clock before the callback, so that the count answers from the core's cycle.
+/// A count that no chip lists answers the same from the instant, slower. A read of a target with connections, or of one
+/// with a model where a slot lies before the run's end, makes them; other accesses answer by those that are there. A
+/// target whose callbacks ask counts of two clocks lists the one it asks often. A temporary crate interface, until the
+/// public API for building machines.
+///
+/// ```
+/// use sim::memory::Counted;
+/// use sim::signal::Edges;
+/// use sim::time::{Clock, Freq, Instant};
+///
+/// /// A chip's state with a timer's count.
+/// struct Board {
+///     ticks: Edges,
+/// }
+///
+/// const TICKS: Counted<Board> = Counted { target: 0x4000_0000, edges: |board| &mut board.ticks };
+/// let clock = Clock::new(Freq::from_hz(48_000_000)?, Instant::from_ps(0));
+/// let mut board = Board { ticks: Edges::new(clock, Instant::from_ps(0)) };
+/// assert_eq!((TICKS.edges)(&mut board).count(Instant::from_ps(62_500)), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub struct Counted<S> {
+    /// The base of the target in [`Chip::TARGETS`].
+    pub target: u32,
+    /// The count in the chip's state.
+    pub edges: fn(&mut S) -> &mut Edges,
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `S`, as `Connection`'s: the debug output names the target.
+impl<S> Clone for Counted<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Counted<S> {}
+
+impl<S> Debug for Counted<S> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Counted")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A model of a chip with a slot in the chip's agenda: the instant of its next wake-up, which its operations set
@@ -1276,6 +1334,30 @@ impl<C: Chip> All<C> {
         table
     };
 
+    /// The counts of `C` per target, by the target's index in the description: each entry's `target` a target's base, no
+    /// two of one target.
+    const COUNTS: Counts<C::State> = {
+        let (targets, list) = (C::TARGETS, C::COUNTS);
+        let mut counts: Counts<C::State> = [None; MAX_TARGETS];
+        let mut k = 0;
+        while k < list.len() {
+            let index = index_of(targets, list[k].target);
+            // compile-time: a count's target is a target's base, so that a wrong base, which is slow in silence, doesn't
+            // build (specs/architecture/signals.md, "Decisions").
+            assert!(index.is_some(), "a count's target is the base of a target");
+            let index = match index {
+                Some(index) => index,
+                None => 0,
+            };
+            // compile-time: a target has one count, which its leaf takes as a constant
+            // (specs/architecture/signals.md, "Decisions").
+            assert!(counts[index].is_none(), "a target has at most one count");
+            counts[index] = Some(list[k].edges);
+            k += 1;
+        }
+        counts
+    };
+
     /// Whether the bus delivers to a consumer with no target, the core: a connection whose `TO` is none.
     const TO_CORE: bool = {
         let list = C::CONNECTIONS;
@@ -1288,6 +1370,9 @@ impl<C: Chip> All<C> {
         to_core
     };
 }
+
+/// The count of each target of a chip of the state `S` that lists one, by the target's index in the description.
+type Counts<S> = [Option<fn(&mut S) -> &mut Edges>; MAX_TARGETS];
 
 /// The index of no model.
 const NO_MODEL: u16 = u16::MAX;
@@ -1649,6 +1734,8 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     };
     /// The index of the target's model in the list, [`NO_MODEL`] for none: the slot its callbacks' views hold.
     const MODEL: u16 = All::<C>::MODELS.of_target[I];
+    /// The count the target's callbacks ask at an access, where the chip lists one.
+    const COUNT: Option<fn(&mut C::State) -> &mut Edges> = All::<C>::COUNTS[I];
     /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
     /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model, with
     /// connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
@@ -1776,7 +1863,7 @@ type Read = Result<(u32, Option<Change>), BusFault>;
 /// target with no connection compiles to the leaf without.
 struct Pick<V, const I: usize>(PhantomData<V>);
 
-impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<ReadLeaf<'a, C, A>, I> {
+impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLeaf<'a, C, A>, I> {
     const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
         read_general::<C, I, A>
     } else if Leaf::<C, I>::WATCHED {
@@ -1788,7 +1875,7 @@ impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<ReadLeaf<'a, C, A>, I
     };
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<WriteLeaf<'a, C, A>, I> {
+impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<WriteLeaf<'a, C, A>, I> {
     const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
         if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
             write_general::<C, I, A>
@@ -1808,7 +1895,7 @@ struct ReadLeaf<'a, C: Chip, A> {
     at: A,
 }
 
-impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for ReadLeaf<'_, C, A> {
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for ReadLeaf<'_, C, A> {
     type Out = Result<(u32, Option<Change>), BusFault>;
 
     fn access(&self) -> (u32, Width) {
@@ -1828,7 +1915,7 @@ impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for ReadLeaf<'_, C, A> {
 
 /// The read of a leaf `I` whose target has no connection.
 #[inline]
-fn read_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn read_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     let Parts {
@@ -1854,17 +1941,31 @@ fn read_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// before it, a bug of sim (`region-is-the-layout`). An access to any other target keeps the record, so that a faulted
 /// access there may see an earlier operation's record, at worst a change of the code that wasn't needed
 /// (specs/architecture/signals.md, "Decisions").
+///
+/// Before the callback, after the wake-ups, the target's listed count gets the constants of the core's clock
+/// ([`Edges::follow_at`]).
 #[inline]
-fn read_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let (value, change) = watched_general::<C, I, _>(parts, access, |state, view| {
+        follow(state, Leaf::<C, I>::COUNT, access.instant());
         (target.read)(state, view, access)
     })?;
     Ok((value & mask(leaf.transfer.width), change))
+}
+
+/// The target's listed count `count`, where it has one, follows the core's clock of an access at `at`
+/// ([`Edges::follow_at`]). Not generic over the leaf, so that one chip's tests take both arms; `count` is the leaf's
+/// constant.
+#[inline]
+fn follow<S>(state: &mut S, count: Option<fn(&mut S) -> &mut Edges>, at: AccessInstant<'_>) {
+    if let Some(edges) = count {
+        edges(state).follow_at(at);
+    }
 }
 
 /// The record at an access that no window holds, a bus fault: emptied on a chip with connections, `wired`, where the core
@@ -1891,7 +1992,7 @@ pub struct General(());
 /// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf; at a watched or wired one, nothing.
 struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
 
-impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickRead<'_, C, A> {
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_, C, A> {
     type Out = Result<Read, General>;
 
     fn access(&self) -> (u32, Width) {
@@ -1913,7 +2014,7 @@ impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickRead<'_, C, A> {
 /// nothing done.
 struct QuickWrite<'a, C: Chip, A>(WriteLeaf<'a, C, A>);
 
-impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickWrite<'_, C, A> {
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickWrite<'_, C, A> {
     type Out = Result<Written, General>;
 
     fn access(&self) -> (u32, Width) {
@@ -1931,7 +2032,7 @@ impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for QuickWrite<'_, C, A> {
     }
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<QuickRead<'a, C, A>, I> {
+impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickRead<'a, C, A>, I> {
     /// [`General`] where the leaf is watched or wired, else the plain leaf's read.
     const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
         if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
@@ -1941,7 +2042,7 @@ impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<QuickRead<'a, C, A>, 
         };
 }
 
-impl<'a, C: Chip, A: Fn() -> Instant, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
+impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
     /// [`General`] where the leaf is watched or wired, else the plain leaf's write.
     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
         if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
@@ -1965,7 +2066,7 @@ struct WriteLeaf<'a, C: Chip, A> {
     at: A,
 }
 
-impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for WriteLeaf<'_, C, A> {
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for WriteLeaf<'_, C, A> {
     type Out = Result<Option<Change>, BusFault>;
 
     fn access(&self) -> (u32, Width) {
@@ -1985,7 +2086,7 @@ impl<C: Chip, A: Fn() -> Instant> table::Visit<C> for WriteLeaf<'_, C, A> {
 
 /// The write of a leaf `I` whose target has no connection.
 #[inline]
-fn write_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn write_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     let Parts {
@@ -2008,7 +2109,7 @@ fn write_plain<C: Chip, const I: usize, A: Fn() -> Instant>(
 
 /// The write of a leaf `I` whose target has connections, as [`read_wired`]'s.
 #[inline]
-fn write_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     let target = &Leaf::<C, I>::TARGET;
@@ -2026,7 +2127,7 @@ fn write_wired<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// holds the slot of its model, and then the test of the end ([`ending`]). No slot lies before the end, so none is due
 /// at the access's instant, which lies before it.
 #[inline]
-fn read_watched<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
@@ -2051,7 +2152,7 @@ fn read_watched<C: Chip, const I: usize, A: Fn() -> Instant>(
 
 /// The write of a leaf `I` whose access may end the core's run, as [`read_watched`]'s.
 #[inline]
-fn write_watched<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
@@ -2096,7 +2197,7 @@ fn ending<C: Chip, const I: usize, T>(
 /// leaf's line: [`watched_general`]'s, through [`read_wired`].
 #[cold]
 #[inline(never)]
-fn read_general<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn read_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
 ) -> Result<(u32, Option<Change>), BusFault> {
     read_wired::<C, I, A>(leaf)
@@ -2106,7 +2207,7 @@ fn read_general<C: Chip, const I: usize, A: Fn() -> Instant>(
 /// [`read_general`]'s.
 #[cold]
 #[inline(never)]
-fn write_general<C: Chip, const I: usize, A: Fn() -> Instant>(
+fn write_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: WriteLeaf<'_, C, A>,
 ) -> Result<Option<Change>, BusFault> {
     write_wired::<C, I, A>(leaf)
@@ -2122,7 +2223,7 @@ fn after_callback<C: Chip, const I: usize>(agenda: &mut Agenda, access: Access) 
     debug_assert!(
         !due(
             agenda.slots().get(usize::from(Leaf::<C, I>::MODEL)),
-            access.instant()
+            access.instant().into()
         ),
         "a callback sets its model's slot after its instant"
     );
@@ -2169,7 +2270,7 @@ fn watched_general<C: Chip, const I: usize, T>(
         agenda,
     } = parts;
     let (at, base, id) = (
-        access.instant(),
+        access.instant().into(),
         Leaf::<C, I>::TARGET.base,
         Leaf::<C, I>::ID,
     );
@@ -2297,11 +2398,19 @@ fn fetch_at(
 /// lies wholly in the window, and a transfer, naturally aligned and at most 4 bytes, never crosses a page; on a page a
 /// window edge splits, the tree's leaf checked the window first. Every way to a target goes through it.
 #[inline]
-fn access_at<S>(target: &Target<S>, transfer: Transfer, at: &impl Fn() -> Instant) -> Access {
+fn access_at<'m, S>(
+    target: &Target<S>,
+    transfer: Transfer,
+    at: &impl Fn() -> AccessInstant<'m>,
+) -> Access<'m> {
     // invariant-not-enforced: page-in-window (specs/architecture/route.md): a route names a window only for a page
     // wholly inside it, so the offset lies in the window.
     let offset = transfer.addr.wrapping_sub(target.base);
-    Access::new(offset, transfer.width, at())
+    Access {
+        at: at(),
+        offset,
+        width: transfer.width,
+    }
 }
 
 /// The bus of a chip of the type `C`: it leads each transfer by its address to a target of `C`'s description.
@@ -2376,6 +2485,7 @@ impl<C: Chip> Bus<C> {
     pub fn new(state: C::State) -> Self {
         let _ = All::<C>::WIRING;
         let _ = All::<C>::MODELS;
+        let _ = All::<C>::COUNTS;
         let mut bus = Self {
             state,
             table: Table::of::<C>(),
@@ -2552,10 +2662,10 @@ impl<C: Chip> Bus<C> {
         }
     }
 
-    /// The value of `transfer`, zero-extended, read at the instant `at`, in the bus's byte lanes: the byte at offset
-    /// `k` of the transfer is the value's bits 8k to 8k + 7; what its target answers above its width is dropped. With
-    /// it, `Some` where a read callback changed its target's bytes, the [`Change`] saying which; host code
-    /// ignores it.
+    /// The value of `transfer`, zero-extended, read at the instant `at` gives, an access's or an [`Instant`], in the
+    /// bus's byte lanes: the byte at offset `k` of the transfer is the value's bits 8k to 8k + 7; what its target
+    /// answers above its width is dropped. With it, `Some` where a read callback changed its target's bytes, the
+    /// [`Change`] saying which; host code ignores it.
     ///
     /// The page table of `C`'s windows leads the transfer to its target, whose window and functions are constants the
     /// compiler builds in. After a callback, before its answer, the bus delivers along each connection from its target
@@ -2565,16 +2675,16 @@ impl<C: Chip> Bus<C> {
     /// # Errors
     /// A [`BusFault`] where no window holds the transfer or its target answers one.
     #[inline]
-    pub fn read(
+    pub fn read<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<(u32, Option<Change>), BusFault> {
         let table = self.table;
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
-            at,
+            at: || at().into(),
         };
         table::find::<C, _>(table, transfer.addr, leaf)
     }
@@ -2591,18 +2701,18 @@ impl<C: Chip> Bus<C> {
     /// # Errors
     /// As [`Bus::read`]'s.
     #[inline]
-    pub fn write(
+    pub fn write<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<Option<Change>, BusFault> {
         let table = self.table;
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
-            at,
+            at: || at().into(),
         };
         table::find::<C, _>(table, transfer.addr, leaf)
     }
@@ -2661,16 +2771,16 @@ impl<C: Chip> Bus<C> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
-    pub fn read_quick(
+    pub fn read_quick<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
         let table = self.table;
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
-            at,
+            at: || at().into(),
         };
         table::find::<C, _>(table, transfer.addr, QuickRead(leaf))
     }
@@ -2730,18 +2840,18 @@ impl<C: Chip> Bus<C> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[inline]
-    pub fn write_quick(
+    pub fn write_quick<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
         let table = self.table;
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
-            at,
+            at: || at().into(),
         };
         table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
     }
@@ -2763,15 +2873,15 @@ impl<C: Chip> Bus<C> {
     /// As [`Bus::read_quick`]'s.
     #[doc(hidden)]
     #[inline]
-    pub fn read_quick_at<const I: usize>(
+    pub fn read_quick_at<'m, const I: usize, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
-            at,
+            at: || at().into(),
         };
         table::Visit::<C>::leaf::<I>(QuickRead(leaf))
     }
@@ -2782,17 +2892,17 @@ impl<C: Chip> Bus<C> {
     /// As [`Bus::read_quick`]'s.
     #[doc(hidden)]
     #[inline]
-    pub fn write_quick_at<const I: usize>(
+    pub fn write_quick_at<'m, const I: usize, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
         value: u32,
-        at: impl Fn() -> Instant,
+        at: impl Fn() -> M,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
-            at,
+            at: || at().into(),
         };
         table::Visit::<C>::leaf::<I>(QuickWrite(leaf))
     }
@@ -3447,7 +3557,7 @@ mod tests {
                 shape: Shape::of::<Quiet>(),
                 read: |_, view, access| super::read(&mut Quiet, view, access),
                 write: |_, view, access, _| {
-                    view.wake_at(Some(access.instant()));
+                    view.wake_at(Some(access.instant().into()));
                     Ok(())
                 },
             },

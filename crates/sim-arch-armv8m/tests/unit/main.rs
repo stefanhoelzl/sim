@@ -39,7 +39,7 @@ use core::num::NonZeroUsize;
 
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
-use sim::time::{Clock, CycleAt, Cycles1, Freq, Instant};
+use sim::time::{Clock, CoreClock, CycleAt, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::__private::with_block_cap;
 use sim_arch_armv8m::{
@@ -282,7 +282,8 @@ impl<C: Chip> TestCore<C> {
     /// Runs the core on `translator` until the cycle `deadline`.
     fn run_on(&mut self, translator: &mut Translator<Armv8m, C>, deadline: u64) -> End {
         let budget = Budget {
-            clock: self.clock.renumbered(self.now),
+            clock: CoreClock::new(self.clock.renumbered(self.now)),
+            first: CycleAt::ZERO,
             cycles: CycleAt::new(deadline) - self.now,
         };
         let progress = translator.run(&mut self.core, budget);
