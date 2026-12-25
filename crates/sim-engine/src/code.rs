@@ -1,6 +1,6 @@
-//! The core's code tracking (specs/architecture/memory.md, "Code tracking"):
+//! A bus's code tracking, which `TrackedBus` keeps beside the bus (specs/architecture/memory.md, "Code tracking"):
 //! per target of the chip's description, the range of the bytes the translator read code from, and the key of the code;
-//! the core's write of one transfer, which the bus answers with the [`Change`] of a target whose bytes it
+//! a core's write of one transfer, which the bus answers with the [`Change`] of a target whose bytes it
 //! changed, and the fetch the translator reads code through.
 //!
 //! ```text
@@ -10,7 +10,7 @@
 //!  after a translation ──► fold: hulls[id] widened over ranges[id], kept by a change ──► the write limits
 //! ```
 //!
-//! Per target, the hull of every range translated since the core's creation is the source of the write limits
+//! Per target, the hull of every range translated since the tracking's creation is the source of the write limits
 //! (specs/architecture/access-site.md, "The write limits and the lowering"): a change of code empties the ranges and
 //! keeps the hulls, so a lowered limit stays.
 //!
@@ -30,16 +30,16 @@ use sim::{AccessKind, Fault, FaultKind, Fetch};
 /// The next number a [`CodeKey`] takes, one counter for the process.
 static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
 
-/// The key of the code a core holds, which it keeps while that code stays.
+/// The key of the code a bus holds, which its tracking keeps while that code stays.
 ///
-/// A new core, a clone, `Core::bus_mut`, and an accepted write into translated code take a fresh one, so no two cores
-/// hold one key; a translator keeps the key its blocks were translated for. Firmware never observes it, so the
+/// A new tracked bus, a clone, `TrackedBus::bus_mut`, and an accepted write into translated code take a fresh one, so no
+/// two buses hold one key; a translator keeps the key its blocks were translated for. Firmware never observes it, so the
 /// counter's values don't break determinism.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CodeKey(u64);
 
 impl CodeKey {
-    /// A key no core held before.
+    /// A key no bus held before.
     fn fresh() -> Self {
         Self(NEXT_KEY.fetch_add(1, Ordering::Relaxed))
     }
@@ -91,20 +91,20 @@ impl Range {
     }
 }
 
-/// The code tracking of a core: the translated range of each target, by its id, the hull of every range translated from
-/// it since the core's creation, and the key of its code.
+/// The code tracking of a bus: the translated range of each target, by its id, the hull of every range translated from
+/// it since the tracking's creation, and the key of its code.
 #[derive(Debug)]
 pub(crate) struct Code {
     key: CodeKey,
     /// Per target of the description, by its id: its translated range. Inline, so that a constant id is a constant
     /// offset.
     ranges: [Range; MAX_TARGETS],
-    /// Per target, by its id: the hull of every range translated from it since the core's creation, which a change of
-    /// code keeps: the source of the write limits (specs/architecture/access-site.md, "Decisions"). Boxed, since only a
-    /// translation reads it, so that a core stays small.
+    /// Per target, by its id: the hull of every range translated from it since the tracking's creation, which a change
+    /// of code keeps: the source of the write limits (specs/architecture/access-site.md, "Decisions"). Boxed, since only
+    /// a translation reads it, so that a tracked bus stays small.
     hulls: Box<[Range; MAX_TARGETS]>,
     /// The ids of the targets whose range isn't empty, in the order of their first fetch, the first `count`: inline, so
-    /// that a warm run allocates nothing, and each below [`MAX_TARGETS`], so a `u16`, so that a core stays small.
+    /// that a warm run allocates nothing, and each below [`MAX_TARGETS`], so a `u16`, so that a tracked bus stays small.
     translated: [u16; MAX_TARGETS],
     /// The targets in [`Code::translated`].
     count: usize,
@@ -191,7 +191,7 @@ impl Code {
         grew
     }
 
-    /// A lowered write limit: a fresh key, so that every translator of the core flushes once at its key check, the
+    /// A lowered write limit: a fresh key, so that every translator of the bus's code flushes once at its key check, the
     /// ranges and the hulls kept, as at a flush of a full arena (specs/architecture/access-site.md, "The write limits
     /// and the lowering").
     pub(crate) fn lowered(&mut self) {
@@ -303,8 +303,8 @@ pub(crate) fn read<'m, C: Chip>(
     answer.map(|(value, _)| value)
 }
 
-/// What the translator reads code through: the bus's content, each fetch widening its target's range in the core's
-/// code.
+/// What the translator reads code through: the bus's content, each fetch widening its target's range in the bus's
+/// tracking.
 pub(crate) struct Fetching<'a> {
     pub(crate) code: &'a mut Code,
     pub(crate) bus: &'a dyn BusCode,

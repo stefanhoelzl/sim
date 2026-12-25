@@ -11,7 +11,7 @@ use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
 use sim_engine::__private::without_fast_path;
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::{Flash, Ram};
 
 /// The RAM below the System Control Space, which begins at its end [DDI0553 rB.z §B8.2 p.266].
@@ -56,10 +56,10 @@ impl Chip for Memories {
 
 /// `SVCall`'s handler at its return by BX LR to Thread mode on the process stack, whose frame is at `frame` in the RAM
 /// below the space, of the values 1 to 6, the BKPT behind the BX, and the xPSR's T; `BusFault` enabled.
-pub(super) fn returning(frame: u32) -> Core<Armv8m, Bus<Memories>> {
+pub(super) fn returning(frame: u32) -> (Core<Armv8m>, TrackedBus<Memories>) {
     // The flash of the other tests' machine: its vectors and its handlers.
     let flash = machine(&[BX_LR, BKPT], &[]);
-    let flash = flash.core.bus().view(FLASH).expect("the flash has a view");
+    let flash = flash.bus.bus().view(FLASH).expect("the flash has a view");
     let mut bus = Bus::new(Memories {
         flash: Flash,
         ram: Ram,
@@ -84,17 +84,19 @@ pub(super) fn returning(frame: u32) -> Core<Armv8m, Bus<Memories>> {
     let s = arch.state_mut();
     (s.ipsr, s.active, s.lr) = (SV_CALL, 1 << SV_CALL, THREAD_PSP);
     (s.sp, s.other_sp, s.shcsr) = (MSP, frame, BUSFAULTENA);
-    Core::new(arch, bus)
+    (Core::new(arch), TrackedBus::new(bus))
 }
 
 /// The state and the cycles once the return of the frame at `frame` halts, by runs of `step` cycles at most.
 fn halted(frame: u32, fast: bool, step: u64) -> (Armv8mState, u64) {
-    run_to_halt(&mut returning(frame), fast, step)
+    let (mut core, mut bus) = returning(frame);
+    run_to_halt(&mut core, &mut bus, fast, step)
 }
 
 /// The state and the cycles once `core` halts, by runs of `step` cycles at most.
 pub(super) fn run_to_halt<C: Chip>(
-    core: &mut Core<Armv8m, Bus<C>>,
+    core: &mut Core<Armv8m>,
+    bus: &mut TrackedBus<C>,
     fast: bool,
     step: u64,
 ) -> (Armv8mState, u64) {
@@ -114,7 +116,7 @@ pub(super) fn run_to_halt<C: Chip>(
             first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
-        let progress = translator.run(core, budget);
+        let progress = translator.run(core, bus, budget);
         cycles += progress.cycles.get();
         if let CoreState::Stopped { stop, .. } = progress.core {
             assert_eq!(stop, Stop::Halted);

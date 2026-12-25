@@ -9,10 +9,10 @@
 //! follow DDI0553 rB.z, each at its instruction.
 
 use crate::End;
-use crate::{Timed, bkpt};
+use crate::{Timed, bkpt, marked};
 use sim::memory::{Bus, Chip, MemoryView, Shape, Target};
 use sim_arch_armv8m::{Armv8m, Armv8mState};
-use sim_engine::__private::{blocks, marked, stats};
+use sim_engine::__private::{blocks, stats};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 

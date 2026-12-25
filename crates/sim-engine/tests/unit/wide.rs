@@ -5,13 +5,13 @@
 //! is code.rs's, on the ROM); and two chips of different layouts run in turns on translators of their own. What a target sees is
 //! `Wide`'s, which runs no code; these tests read the values loaded and the bytes stored.
 
-use crate::{STKERR, Timed, bkpt, locked_up};
+use crate::{STKERR, Timed, bkpt, locked_up, marked};
 use sim::CoreState;
 use sim::Transfers;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::{AccessKind, Fault, FaultKind};
 use sim_arch_armv8m::{Armv8m, Armv8mState};
-use sim_engine::__private::{marked, stats};
+use sim_engine::__private::stats;
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_test_support::wide::{WINDOWS, byte};

@@ -15,8 +15,9 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
 [interrupts](interrupts.md).
 
 ```text
- CortexM::run_until(t) ──► Translator::run(&mut core, Budget) ──► Progress { cycles, CoreState }
-   clock, cycles, stop       Core: architecture's value (its state), code tracking, bus
+ CortexM::run_until(t) ──► Translator::run(&mut core, &mut bus, Budget) ──► Progress { cycles, CoreState }
+   clock, cycles, stop       Core: the architecture's value (its state)
+                             TrackedBus: the bus, its code tracking
                               │ the architecture's blocks, chained like any block
                               ▼
  a raise (SVC, UDF, ...) ─────────────────────► exception block ──► frame, vector ──► handler
@@ -28,8 +29,9 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
 
 - **`CortexM`** (`sim-model-cortex-m`) runs a core to an instant: it holds the core's clock, the cycles the core used,
   and its stop, and turns the time to the next event into a `Budget` ([the run loop](agenda.md#the-run-loop)).
-- **`Translator::run`** (`sim-engine`) runs a `Core` with a `Budget` and returns its `Progress`.
-- **`Core`** (`sim-engine`) holds the architecture's value, the code tracking, and the bus, every field private.
+- **`Translator::run`** (`sim-engine`) runs a `Core` on a `TrackedBus` with a `Budget` and returns its `Progress`.
+- **`Core`** (`sim-engine`) holds the architecture's value, and **`TrackedBus`** the bus with its code tracking
+  ([memory](memory.md#code-tracking)), every field private.
 - **The exception block** and **the return block** are Armv8-M's (`sim-arch-armv8m`'s `translate::exception`); the
   rare path is its `exceptions` module.
 
@@ -65,8 +67,8 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
 ## How it works
 ### The run
 - **The levels.** `CortexM` keeps the cycles its core used and its clock; the core's instant derives from them
-  ([the core's clock](signals.md#the-cores-clock)). The engine holds only compiled code, and a run borrows the core.
-  `Core::new` takes a value of the architecture that `Armv8m::reset` reset, and a bus; nothing reaches the
+  ([the core's clock](signals.md#the-cores-clock)). The engine holds only compiled code, and a run borrows the core
+  and the bus. `Core::new` takes a value of the architecture that `Armv8m::reset` reset; nothing reaches the
   architecture's value inside a `Core` but the run, `Core::resume`, and the `testing` seam.
 - **The start.** Before its first block the run asks `Translate::execution`: a sleeping core spends the budget and the
   run ends `Running`, a stopped one ends the run at once. So a core asleep after `WFI` stays asleep across runs until
@@ -188,7 +190,7 @@ transcribed from the pseudocode, and of
 
 ### The public items
 - `sim`: `Budget`, `Progress`, `CoreState`, and `Execution`.
-- `sim-engine`: `Translator::run`, `Core::new`, and `Core::resume`.
+- `sim-engine`: `Translator::run`, `Core::new`, `Core::resume`, and `TrackedBus`.
 - `sim-arch-armv8m`: `Armv8m::reset`, which takes the bus as `Code`, VTOR, and whether halting debug is on,
   `Armv8m::resume`, `Stop`, `ExecutionState`, and `CostClass::ExceptionEntry` and `CostClass::ExceptionReturn`.
   `Exception`, `Syndrome`, `StatusRegister`, and `StackLimits` are the crate's, public only behind `testing`.
@@ -211,7 +213,7 @@ transcribed from the pseudocode, and of
 
 ## Invariants not enforced by types
 `cause-raised` and `slot-words` are `sim-arch-armv8m`'s alone, in the rustdoc of
-[`exceptions`](../../crates/sim-arch-armv8m/src/exceptions.rs). `space-is-the-core`, the core's bus at the context's
+[`exceptions`](../../crates/sim-arch-armv8m/src/exceptions.rs). `space-is-the-bus`, the run's bus at the context's
 `space`, is in [memory](memory.md#invariants-not-enforced-by-types), and
 `fp-ready`, the word of the FP check, in [floating point](floating-point.md#invariants-not-enforced-by-types).
 
@@ -256,10 +258,11 @@ transcribed from the pseudocode, and of
 ## Decisions
 - The engine stops only for the budget or for something the guest did; an event from outside becomes an instant before
   a run starts. Why: a stop at a host-dependent place makes runs nondeterministic.
-- The core owns the bus: it's the only master. Why: every write passes its code tracking.
+- The bus has an owner of its own, `TrackedBus`, apart from the core. Why: the bus is the chip's, and its owner's code
+  tracking sees every write ([memory](memory.md#decisions)).
 - A run takes a budget of cycles on a clock and reports the cycles it spent; the core holds no clock and no budget.
   Why: a core counts cycles and doesn't know the time.
-- The engine runs the core and owns neither it nor the architecture's value. Why: no layer holds another.
+- The engine runs the core on the bus and owns neither them nor the architecture's value. Why: no layer holds another.
 - One engine, `Translator`, generic over the architecture and the chip type, with no trait over engines and no `dyn`.
   Why: a trait waits for a second engine.
 - No `Sleeping` in `CoreState`: a sleeping core spends its budget, and the caller runs it again. Why: the caller needs

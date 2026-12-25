@@ -10,6 +10,7 @@ use sim::memory::{
 };
 use sim::signal::{Edges, Input, Output};
 use sim::time::{AccessInstant, Clock, Freq, Instant};
+use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMChip};
 
@@ -171,10 +172,12 @@ impl Chip for ListsNone {
 }
 
 impl CortexMChip for Lists {
+    const FPU: Fpu = Fpu::NONE;
     const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
 }
 
 impl CortexMChip for ListsNone {
+    const FPU: Fpu = Fpu::NONE;
     const CLOCK: fn(&Counting) -> &Input<Clock> = |c| &c.clock;
 }
 

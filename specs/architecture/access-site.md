@@ -48,7 +48,7 @@ code takes effect at the next instruction with no test after any access.
 - **Small range**: every other merged plain range, which the routines serve.
 - **Write limit**: per memory or small range and width, the offset below which the code serves a store: the range's
   bytes below the code translated from its targets. It's an immediate of the code.
-- **Hull**: per target, the hull of every range the core's translators fetched code from since the core's creation
+- **Hull**: per target, the hull of every range the translators fetched code from since the bus got its owner
   (`Code::fold`), the source of the write limits.
 - **Exit of a change of code**: the exit after an instruction that may change translated code
   (`BlockOut::changed_exit`), which leaves to the next instruction with `ExitReason::CodeChanged`.
@@ -114,21 +114,21 @@ over a subtree of at most `SHORT_LEAVES` leaves, is short, and a short jump out 
 at the translator's creation, never wrong code.
 
 ### The refresh
-At an entry where the core or its code key differs from the last, the engine writes the context's memory words from
+At an entry where the bus or its code key differs from the last, the engine writes the context's memory words from
 the region's address (`Map::refresh`) and writes the routines' table entries that changed into the arena
-(`Map::write_table`). The region doesn't move while a run borrows the core; another region comes only with another core
+(`Map::write_table`). The region doesn't move while a run borrows the bus; another region comes only with another bus
 or a fresh key, which the refresh sees.
 
 ### The write limits and the lowering
 A write limit is a range's bytes below the hull of the first of its parts that holds code (`Map::write_limits`); a
 range plain for reads alone has none. The engine keeps the limits its code holds (`Limits`). After a block's fetches,
-it folds the core's translated ranges into the hulls (`Code::fold`). Where a hull grew and a limit falls below the one
-held, it lowers it: the core takes a fresh code key (`Code::lowered`), whose key check flushes the cache, counted, and
+it folds the bus's translated ranges into the hulls (`Code::fold`). Where a hull grew and a limit falls below the one
+held, it lowers it: the bus's code takes a fresh key (`Code::lowered`), whose key check flushes the cache, counted, and
 takes the lowered limits and patches the routines' immediates (`Engine::relimit`); then the engine writes the block
-again, whose fetches grow no hull. Every translator of the core flushes at its next key check and takes the core's
-limits there, so the limits are the core's, never one translator's. A change of code empties the translated ranges and
-keeps the hulls, so a lowered limit stays until another core or a clone. A lowering inside the chain's lookup leaves
-the exit without a patch, since the chain compares the flushes around it
+again, whose fetches grow no hull. Every translator of the bus's code flushes at its next key check and takes the
+bus's limits there, so the limits are the bus's, never one translator's. A change of code empties the translated ranges
+and keeps the hulls, so a lowered limit stays until another bus or a clone. A lowering inside the chain's lookup
+leaves the exit without a patch, since the chain compares the flushes around it
 ([translator](translator.md#exits-and-chaining)).
 
 ### The helper's call
@@ -168,8 +168,8 @@ a change of code: a `jmp` to the instruction's end, which never runs, then the e
 its call, each such access writes the exit's address into the context's word (`Layout::changed_exit`), or 0 where no
 code follows the instruction, as after a load of the pc.
 
-Where the helper finds that its access changed translated code, the core takes a fresh key and empties its ranges
-([memory](memory.md)), then `patch_exit`:
+Where the helper finds that its access changed translated code, the bus's code takes a fresh key and its ranges
+empty ([memory](memory.md)), then `patch_exit`:
 - with an exit, it reads the instruction's end from the never-run `jmp`'s displacement, writes `jmp exit` over the 5
   bytes there through the arena's write map, and runs `CPUID`, since the engine writes the code at another address
   than it runs at. The instruction completes its other transfers, reaches the jump, and leaves
@@ -221,7 +221,7 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - **`write-below-code`** (`sim-engine` lib.rs, `Engine::translate` and `Engine::check`; map.rs,
   `Map::write_limits`; `Engine::rewrite_routines`; the emitter's `BlockOut::write_limit`): every write limit an
   immediate of a translator's code, in a block or a routine, lies at or below the lowest byte of its range's targets in
-  the hulls of the core's translated code. No type carries it: numbers in machine code, from `Code`'s hulls. Exit: a
+  the hulls of the bus's translated code. No type carries it: numbers in machine code, from `Code`'s hulls. Exit: a
   store served into translated code, stale code running. Tests: lowered.rs (a lowering drops the blocks before it, a
   second translator's lowering reaches the first, a change of code keeps the lowered limit, a store just below and at
   a lowered limit, a lowering inside the chain); patched.rs's stores below and at the code; sim-model-bench's
@@ -232,7 +232,7 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   synthetic.rs's chips, each access of interest against a translator with the fast path off; served.rs, every leaf
   kind; sim-model-bench's u585p.rs, against the helper alone.
 
-`space-is-the-core` ([memory](memory.md)) holds at the refresh and at `patch_exit`; `rare-from-scratch`
+`space-is-the-bus` ([memory](memory.md)) holds at the refresh and at `patch_exit`; `rare-from-scratch`
 ([route](route.md#invariants-not-enforced-by-types)) holds with the exit in the context.
 
 ## Performance
@@ -271,7 +271,7 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - Reads against the range's end and writes against a write limit, both immediates. Why: the limit's load is the
   site's last cost (`specs/planned/memory-access/site-layout.md` at `53b89502d`).
 - A translation below a limit lowers it with a counted flush, and the hulls keep the lowered limit. Why: a lowering
-  happens about once per range, and the limits are the core's.
+  happens about once per range, and the limits are the bus's.
 - An access through the helper that changes code patches a `jmp` to its exit and serializes, not a test after every
   store. Why: the test after every store kept several benchmarks past 2 % of a translator with RAM inline
   (`specs/planned/memory-access/fast-path.md` at `53b89502d`, "Alternatives rejected").

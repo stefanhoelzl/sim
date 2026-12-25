@@ -38,7 +38,7 @@ use sim::{Budget, CoreState, Execution, Translate};
 #[cfg(feature = "testing")]
 use sim_arch_armv8m::Armv8mState;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 
 /// The options of a Cortex-M33; its clock is an input in the chip's state ([`CortexMChip::CLOCK`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,8 +87,8 @@ pub struct Stop {
     pub at: Instant,
 }
 
-/// A Cortex-M33 core: the `Core` of the Armv8-M architecture, with its clock and the cycles it used, the translator
-/// that runs it, and its stop.
+/// A Cortex-M33 core: the `Core` of the Armv8-M architecture, the bus it runs on, its clock and the cycles it used, the
+/// translator that runs it, and its stop.
 ///
 /// ```
 /// use sim::memory::{Bus, Chip, Shape, Target};
@@ -144,7 +144,8 @@ pub struct Stop {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct CortexM<C: CortexMChip> {
-    core: Core<Armv8m, Bus<C>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<C>,
     translator: Translator<Armv8m, C>,
     /// The clock the core runs on: its clock input's value at the start of the segment, the runs since the last change.
     clock: Clock,
@@ -157,11 +158,12 @@ pub struct CortexM<C: CortexMChip> {
     stop: Option<Stop>,
 }
 
-/// The core, its translator, its clock, the segment's clock and first cycle, its cycles, and its stop.
+/// The core, its bus, its translator, its clock, the segment's clock and first cycle, its cycles, and its stop.
 impl<C: CortexMChip> core::fmt::Debug for CortexM<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CortexM")
             .field("core", &self.core)
+            .field("bus", &self.bus)
             .field("translator", &self.translator)
             .field("clock", &self.clock)
             .field("segment", &self.segment)
@@ -217,7 +219,8 @@ impl<C: CortexMChip> CortexM<C> {
         arch.reset(&bus, config.vtor, config.halting_debug);
         let stop = stopped_at_reset(&mut arch);
         Self {
-            core: Core::new(arch, bus),
+            core: Core::new(arch),
+            bus: TrackedBus::new(bus),
             translator,
             clock,
             segment: segment_from(clock, Instant::from_ps(0)),
@@ -333,15 +336,16 @@ impl<C: CortexMChip> CortexM<C> {
         }
         loop {
             let now = self.now();
-            let end = self.core.wake(now, t);
+            let end = self.bus.wake(now, t);
             // A constant: no code on a chip without lines.
             let lines = C::LINES.into_iter();
-            self.core
-                .hand_over(|state, input| lines.for_each(|lines| lines(state).hand_over(input)));
+            self.core.hand_over(&mut self.bus, |state, input| {
+                lines.for_each(|lines| lines(state).hand_over(input));
+            });
             if now >= t {
                 return now;
             }
-            let clock = (C::CLOCK)(self.core.bus().state()).value();
+            let clock = (C::CLOCK)(self.bus.bus().state()).value();
             // #[gamma::skip(cond.always_true, reason = "the switch to the same clock changes nothing")]
             if clock != self.clock {
                 self.switch(clock);
@@ -352,7 +356,7 @@ impl<C: CortexMChip> CortexM<C> {
                 first: done,
                 cycles: self.segment.clock().first_at_or_after(end) - done,
             };
-            let progress = self.translator.run(&mut self.core, budget);
+            let progress = self.translator.run(&mut self.core, &mut self.bus, budget);
             self.cycles = self.cycles + progress.cycles;
             if let CoreState::Stopped { stop: reason, pc } = progress.core {
                 let at = self.now();
@@ -364,11 +368,11 @@ impl<C: CortexMChip> CortexM<C> {
 
     /// Host code's operation on the chip at the core's now, between runs ([`Bus::drive`]): the core advances its bus's
     /// now to its own ([`Bus::advance`]), `drive` sets outputs in the chip's state, and the bus delivers their changes.
-    /// The core forgets what it translated, as after any change of its bus outside a run, and runs on a clock input
-    /// changed here from its next run.
+    /// The core's next run translates the bus's code anew, as after any change of the bus outside a run
+    /// ([`TrackedBus::bus_mut`]), and runs on a clock input changed here.
     pub fn drive(&mut self, drive: impl FnOnce(&mut C::State)) {
         let now = self.now();
-        let bus = self.core.bus_mut();
+        let bus = self.bus.bus_mut();
         bus.advance(now);
         bus.drive(drive);
     }
@@ -423,7 +427,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// The bus the core runs on: its memory and its peripherals.
     #[must_use]
     pub const fn bus(&self) -> &Bus<C> {
-        self.core.bus()
+        self.bus.bus()
     }
 
     /// The instant of the core's cycle count, the segment's edge of the cycles since its start; past the instants'

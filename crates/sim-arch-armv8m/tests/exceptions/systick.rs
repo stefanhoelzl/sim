@@ -117,7 +117,7 @@ fn halted(build: impl Fn() -> Machine) -> Machine {
     assert_eq!(cut.cycles, whole.cycles, "cut");
     assert_eq!(cut.state(), whole.state(), "cut");
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     whole
@@ -462,7 +462,7 @@ fn wraps_everywhere(cycles: core::ops::Range<u64>, build: impl Fn() -> Machine) 
         });
         assert_eq!((timed.state().pc, timed.cycles), (pc, seam.cycles));
         assert_eq!(without_the_count(&timed), without_the_count(&seam));
-        assert!(timed.core.bus() == seam.core.bus(), "{wrap}: the memory");
+        assert!(timed.bus.bus() == seam.bus.bus(), "{wrap}: the memory");
         taken.push(timed.state().r[4]);
     }
     taken

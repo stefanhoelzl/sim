@@ -7,12 +7,13 @@ Every load, store, and fetch of the core takes one path: the core issues it, the
 to a target of the chip's description, and the target answers. A chip is a type, its description constant data, so the
 compiler builds each target's code into the access. RAM, flash, and a peripheral are models of one interface,
 `MemoryView`. The bus owns the bytes that a model backs, in one region. It loads and stores them itself and runs the
-model only for the ranges whose accesses need it, through a handle that records every byte the model stores. The core is
-the bus's only master: the alignment rule, the split into transfers, and the code tracking are its business, not the
-bus's. The translator knows no region, memory, or peripheral.
+model only for the ranges whose accesses need it, through a handle that records every byte the model stores. The
+alignment rule and the split into transfers are the core's business, not the bus's. A bus has one owner, `TrackedBus`,
+which keeps the code tracking beside it; a run borrows it with the core, so the cores of a chip use it in turns. The
+translator knows no region, memory, or peripheral.
 
 ```text
- Core<I, Bus<C>> (sim-engine)                        Bus<C> (sim)
+ Core<I> (sim-engine)                                Bus<C> (sim), in TrackedBus<C> (sim-engine)
  load, store ──► I::align ──► Aligned(t) ──────────► Bus::read(t), Bus::write(t, v) ──► route
                     │ Split ──► Transfers: each t ──►┘                                    │
                     │ Refused ──► the architecture's fault                                ▼
@@ -25,18 +26,18 @@ bus's. The translator knows no region, memory, or peripheral.
  Code::touched(answer's Change)? ◄── value, Option<Change>, or BusFault ◄─────────────────┘
    │ yes: Code::changed: fresh key, every range empty; the instruction leaves by its exit
  translate ──► Fetching ──► Bus::fetch_held: the bytes, no model run ──► Code::widen(target)
- every return to Rust: core's key == the cache's? ──► no: flush
+ every return to Rust: the bus's key == the cache's? ──► no: flush
 ```
 
-- **`Core<I, Bus<C>>`**: `sim-engine`'s core, the architecture's value with its state, its code tracking (`Code`), and
-  the bus.
+- **`Core<I>`**: `sim-engine`'s core, the architecture's value with its state. It has no way to the bus.
+- **`TrackedBus<C>`**: `sim-engine`'s owner of a chip's bus, with the tracking of the code translated from it (`Code`).
 - **`I::align`**: the architecture's alignment of an access, `Translate::align` ([The core's side](#the-cores-side)).
 - **`Bus<C>`**: the chip's state, the region of every target's bytes, and the route ([The bus](#the-bus)).
 - **route**: the page table of the chip's windows ([route](route.md)).
 - **leaf**: the target's code for one kind of access, its constants built in ([A transfer at its
   target](#a-transfer-at-its-target)).
 - **`Fetching`**: what the translator reads code through ([The fetch](#the-fetch)).
-- **`Code::touched`**, **`Code::widen`**, **`Code::changed`**: the core's code tracking ([Code
+- **`Code::touched`**, **`Code::widen`**, **`Code::changed`**: the bus's code tracking ([Code
   tracking](#code-tracking)).
 
 ## Concepts
@@ -68,8 +69,8 @@ bus's. The translator knows no region, memory, or peripheral.
 - **Change** (`Change`): what an access changed of a target's bytes: the target, and whether the bytes are the
   transfer's or the bus's record (`Bus::changed`), with the bit that the access ended the core's run
   ([agenda](agenda.md#the-early-end)).
-- **Translated range**: per target, the hull of the bytes the translator fetched code from, kept by the core.
-- **Code key** (`CodeKey`): the number of the code a core holds; the translation cache keeps the key it translated for.
+- **Translated range**: per target, the hull of the bytes the translators fetched code from, kept beside the bus.
+- **Code key** (`CodeKey`): the number of the code a bus holds; the translation cache keeps the key it translated for.
 
 ## How it works
 ### A chip as a type
@@ -79,11 +80,12 @@ each model's ranges sorted, apart, each start below its end, both multiples of 4
 the window from `BACKED` on in a range. A description that breaks one doesn't compile (sim's `tests/compile`). So no
 transfer crosses a window's end, a view's end, or a range's end, since a transfer lies in one word.
 
-The chip type is a parameter of `Bus<C>`, of `Core` through its bus, of `Translator<I, C>`, of `CortexM<C>`, and of the
-engine's access helpers. The engine itself, a private `Engine<I>`, stays one instance per architecture. It runs a
-`Core<I, dyn Code>`, to which `Core<I, Bus<C>>` coerces, with its bus as the last field. `sim::memory::Code` is the
-bus's fetch without the chip's type; it's sealed, and only `Bus` implements it. `Translator<I, C>` holds the engine and a
-`PhantomData<fn(C) -> C>`, invariant in `C`, so a core of another chip type doesn't compile in its `run`.
+The chip type is a parameter of `Bus<C>`, `TrackedBus<C>`, `Translator<I, C>`, `CortexM<C>`, and the engine's access
+helpers, and not of `Core<I>`. The engine itself, a private `Engine<I>`, stays one instance per architecture. It runs a
+private `Running`, the borrows of the core's architecture's value and of a `Tracked<dyn Code>`, to which the
+`Tracked<Bus<C>>` inside a `TrackedBus<C>` coerces, with its bus as the last field. `sim::memory::Code` is the bus's
+fetch without the chip's type; it's sealed, and only `Bus` implements it. `Translator<I, C>` holds the engine and a
+`PhantomData<fn(C) -> C>`, invariant in `C`, so the bus of another chip type doesn't compile in its `run`.
 
 ### The bus
 `Bus::new` allocates the region zeroed, at the layout's size, so untouched pages cost nothing, and it builds no value of
@@ -166,9 +168,9 @@ before any bus access. A fetch the bus refuses is `FaultKind::Bus`, IBUSERR ([me
 map](../hardware/cortex-m33/ref/memory-map.md)). Code runs from any target's bytes, RAM included.
 
 ### Code tracking
-`sim-engine`'s private `Code`, a field of `Core`, keeps per target of the description its translated range, by the
-target's id, inline so a constant id is a constant offset; the list of targets with a range; the hulls of every range
-since the core's creation, which the write limits of the fast path read ([access
+`sim-engine`'s private `Code`, beside the bus in `TrackedBus`, keeps per target of the description its translated range,
+by the target's id, inline so a constant id is a constant offset; the list of targets with a range; the hulls of every
+range since the bus got its owner, which the write limits of the fast path read ([access
 site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **The fetch.** The engine hands the architecture a private `Fetching { code, bus }`, the one implementation of
   `Fetch`: it reads through `Code::fetch_held` of `sim::memory::Code`, the word and its target's id from one route, and
@@ -177,7 +179,7 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **The range** (`Range`) starts on a word, so a naturally aligned transfer touches it exactly where its first byte lies
   in it: one subtraction and one compare (`Range::holds`). The range is a hull: a write between two translated pieces of
   one target discards the code.
-- **The test.** After each transfer of the core, `Code::touched` tests the answer's `Change`: the transfer's address
+- **The test.** After each transfer of a core, `Code::touched` tests the answer's `Change`: the transfer's address
   against its target's range, or, where the change carries the record, the record against the range of every target
   translated from, since a reaction may have stored into another target. A faulted access tests the record on a chip
   with connections or models (`Code::faulted`), and a wake-up between runs its stores (`Code::woke`).
@@ -186,17 +188,21 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
   the next instruction runs the stored code at every slicing ([access site](access-site.md#the-patched-exit)). A store
   into translated code leaves the helper by a tail call of `wiped` after the bus's write.
 - **No rule of the same bytes.** A store into the range discards the code whether or not the bytes' values changed: the
-  core needs no content before the write. A callback that stores nothing changes no code, so a flash's write callback,
+  test needs no content before the write. A callback that stores nothing changes no code, so a flash's write callback,
   which stores nothing, keeps it.
 - **Reads.** A read callback that stores answers its record the same way. `Bus::READS_CHANGE` names the chips where a
   read can change bytes a fetch reads; only there does the architecture's code pass a load's exit, as a store's.
-- **The key.** `Core::new`, a clone, `Core::bus_mut`, and a change of code take a fresh one from one counter of the
-  process. At every return to Rust the engine compares the core's key with the cache's and flushes the whole cache where
-  they differ, so one translator runs cores of one chip type and their clones safely. Firmware never observes the key,
-  so the counter's values break no determinism.
-- **The test covers every writer.** The core's writes go through `Bus::write` and the test; host code reaches a core's
-  bus mutably only through `Core::bus_mut`, which forgets the code, and `CortexM` gives out `&Bus<C>` (sim-engine's
-  `tests/compile`: a `Core` literal and an assignment of its bus don't compile).
+- **The key.** `TrackedBus::new`, a clone, `TrackedBus::bus_mut`, and a change of code take a fresh one from one
+  counter of the process, so no two buses hold one key. At every return to Rust the engine compares the bus's key with
+  the cache's and flushes the whole cache where they differ, so one translator runs cores on any buses of one chip type
+  safely. Firmware never observes the key, so the counter's values break no determinism.
+- **Several cores on one bus.** A bus has one tracking, whichever core runs. A store of one core into code that another
+  runs takes a fresh key, which each translator compares before it runs a block. Where nothing changed, cores in turns
+  flush nothing, with a translator each or one for all.
+- **The test covers every writer.** A core's writes go through `Bus::write` and the test, and a wake-up's through its
+  record; host code reaches a tracked bus mutably only through `TrackedBus::bus_mut`, which forgets the code, and
+  `CortexM` gives out `&Bus<C>` (sim-engine's `tests/compile`: an assignment of the bus inside a `TrackedBus` doesn't
+  compile).
 
 ### The memory models and the loader
 `sim` holds the interfaces, no memory model: a chip's flash and RAM behave per chip. `sim-model-bench`'s `Ram<N>`,
@@ -221,18 +227,21 @@ and helpers in one instance.
 - No model holds, moves, or replaces a target's bytes; the bus knows every byte written, a plain store's as the
   transfer's bytes and a callback's through its view's record, so code tracking needs no promise from a model.
 - A store into translated code takes effect at the next instruction, at every slicing.
-- A description that breaks a rule of [A chip as a type](#a-chip-as-a-type), and a core of another chip type in a
-  translator, don't compile.
+- A description that breaks a rule of [A chip as a type](#a-chip-as-a-type), and the bus of another chip type in a
+  translator's run, don't compile.
 - No access through the bus allocates. `sim` has no `unsafe` block; its only `unsafe` items are the contract of
   `Translate` and `Translate::state_mut`.
 
 ## Invariants not enforced by types
-- **`space-is-the-core`** (`sim-engine` lib.rs, `Translator::new`, `Translator::with_chipset`, `Translator::run`, and
+- **`space-is-the-bus`** (`sim-engine` lib.rs, `Translator::new`, `Translator::with_chipset`, `Translator::run`, and
   the run's entry, which writes the context's `space`; native.rs, `entered` and each helper's jump): the context's
-  `space` points to the bus of the `Core<I, Bus<C>>` that the engine runs, of the helpers' `I` and `C`, with the
-  provenance of the whole core; the helper steps back by the bus's offset in the core and projects its fields `code` and
-  `bus`, both apart from the state that the context's `state` points to. The core owns the bus and is its only master.
-  No type carries it: the pointer crosses generated code, and a typed pointer would make `Context` and every method of
+  `space` points to the bus of the `Tracked<Bus<C>>` that the run borrows, of the helpers' `C`, with the provenance of
+  the whole; the helper steps back by the bus's offset in it and projects its fields `code` and `bus`. The state that the
+  context's `state` points to lies in the core, another borrow of the run, so the three don't overlap. The engine makes
+  both pointers anew at each entry and uses neither borrow until the code returns; a helper makes its references from
+  `space` for its own call. One that goes on in another, which makes its own, uses them no more past the jump and has no
+  reference parameter to what `entry` reaches, since a parameter holds to its function's end, used or not. No type
+  carries it: the pointer crosses generated code, and a typed pointer would make `Context` and every method of
   the engine generic over the chip, against [the coverage rule](#coverage-of-generic-code). Exit: undefined behavior, a
   helper reading another chip's bus at its layout. Tests:
   `two_chips_of_other_layouts_run_in_turns_on_translators_of_their_own` under memcheck, each chip judged by the values
@@ -281,7 +290,7 @@ and helpers in one instance.
 - A change of code flushes the whole translation cache, not the blocks it touched.
 - The speed of the access rests on inlining and dead-code removal under fat link-time optimization, which a later
   compiler can undo without a failed test; `./x bench` and the helpers' listing are the check.
-- A debugger's read, a DMA, and any second master aren't built; the bus has one master, the core.
+- A debugger's read and a DMA aren't built; the bus has no master but the cores, which use it in turns.
 
 ## Decisions
 - Load, store, and fetch take one path: a master, a route, a target. Why: one interface for RAM, flash, and peripherals,
@@ -294,8 +303,8 @@ and helpers in one instance.
 - `Width` is `#[non_exhaustive]`. Why: a 64-bit bus fits later.
 - The chip is a type, `Chip` with its own `State`, not a description handed over at run time. Why: the compiler builds
   each target's code into the access; a trait object costs an indirect call per access and builds no target in.
-- The engine stays one instance per architecture, the chip type reaching only the bus, the core, the translator, and the
-  helpers. Why: coverage counts a generic function's best instance, and compile time grows with each chip type.
+- The engine stays one instance per architecture, the chip type reaching only the bus, its owner, the translator,
+  and the helpers. Why: coverage counts a generic function's best instance, and compile time grows with each chip type.
 - Every target is a view of its window: one mechanism for RAM, flash, peripherals, and test chips. Why: a second
   mechanism for peripherals costs a trait and its paths beside the views.
 - The framework owns every view's bytes in one region in guest-address order; a callback gets a handle that changes but
@@ -306,18 +315,18 @@ and helpers in one instance.
   every byte written, so code tracking trusts no answer about content and sees a callback's change of another register.
 - `sim::memory::read` and `sim::memory::write` are free functions, not provided methods. Why: a model can't override the
   bus's own path.
-- The core keeps one translated range per target, and a store into it discards the code whatever its bytes. Why: no test
-  before the write and no content before it, and no benchmark discards code by it
+- The code tracking keeps one translated range per target, and a store into it discards the code whatever its bytes. Why:
+  no test before the write and no content before it, and no benchmark discards code by it
   (`specs/planned/memory-access/code-tracking.md` at `53b89502d`).
-- The bus answers a write with `Option<Change>`, one `u16`, not a hook into the core. Why: one value lets the compiler
-  fold the core's test into each leaf, and the bus calls nothing of the core.
-- The code tracking is the core's, in `sim-engine`, its bus private behind `Core::new`, `Core::bus`, and
-  `Core::bus_mut`. Why: the types cover every writer, a host write included, and `Code` and `CodeKey` stay private to
-  the crate that uses them.
-- The core owns the bus: it's the only master. Why: no master but the core exists; a second master moves the bus out of
-  the core.
-- A code key per core, compared at every return to Rust. Why: a core and its clone hold different code, and one
-  comparison per run keeps a shared translator right.
+- The bus answers a write with `Option<Change>`, one `u16`, not a hook into the code tracking. Why: one value lets the
+  compiler fold the test into each leaf, and the bus calls nothing of `sim-engine`.
+- The code tracking is the bus's, in `sim-engine`, beside the bus in `TrackedBus`, whose fields are private. Why: the
+  tracking says which of the bus's bytes hold translated code, so one per bus is right for every core and every master; the
+  types cover every writer, a host's write included; and `Code` and `CodeKey` stay private to the crate that uses them.
+- The bus has an owner of its own, `TrackedBus`, which `CortexM` holds, and `Core` has no way to it. Why: the bus is the
+  chip's, and a core is one master among several.
+- A code key per bus, compared at every return to Rust. Why: a bus and its clone hold different code, and one
+  comparison keeps a translator right for several cores, on one bus or on several.
 - Whether code may run at an address is the architecture's, by region. Why: the default memory map decides it, and a
   fetch from a target's bytes needs no executable flag.
 - `sim` holds no memory model; RAM and flash are `sim-model-bench`'s, and the loader only parses. Why: a flash ignores,

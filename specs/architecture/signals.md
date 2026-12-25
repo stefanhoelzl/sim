@@ -86,10 +86,10 @@ which costs nothing where a chip has none.
 A reaction stores into its target's view, bytes that firmware reads with no callback. The bus keeps the record of an
 access (`Bus::changed`): the hull of the addresses that the wake-ups before the callback, the callback, and the
 reactions stored, written by each access to a target with connections (`watched_general`), also where its callback
-refused. Where a wake-up or a reaction stored, the access answers a recorded `Change`, and the core's `Code::touched`
-tests the record against every target it translated from, not only the access's, so that the core discards code in a
-consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections or models
-only, the core tests the record (`Code::faulted`) before it raises the fault. An address that no window holds empties
+refused. Where a wake-up or a reaction stored, the access answers a recorded `Change`, and the bus's `Code::touched`
+tests the record against every target with translated code, not only the access's, so that the bus's tracking discards
+code in a consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections or models
+only, the helper tests the record (`Code::faulted`) before it raises the fault. An address that no window holds empties
 the record on a chip with connections (`unrouted`), so that its fault finds none; an access to a target that delivers
 nothing keeps the record.
 
@@ -103,8 +103,8 @@ whose bytes change. Its loads then pass their changes to the code test.
 - `Bus::drive` is host code's operation between runs: it sets outputs in the state, and the bus delivers along every
   connection at the bus's now (`Bus::now`), the latest instant it delivered a change at, woke a model at, or advanced to
   (`Bus::advance`). An earlier `advance` changes nothing. `Bus::state_mut` delivers nothing.
-- `CortexM::drive` advances the bus to the core's now and then drives, through `Core::bus_mut`, so the core forgets
-  what it translated, as after any change of its bus outside a run. Host code so changes a value at the core's
+- `CortexM::drive` advances the bus to the core's now and then drives, through `TrackedBus::bus_mut`, which
+  forgets the translated code, as after any change of the bus outside a run. Host code so changes a value at the core's
   current instant only, after the models due then and before the core's accesses at it.
 - Host code reads any signal's value and the agenda's head at any time.
 
@@ -256,7 +256,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   it.
 - `Bus::now` lags the core between runs: `CortexM::bus().now()` answers the last delivery's or wake-up's instant until
   a drive advances it.
-- `CortexM::drive` goes through `Core::bus_mut`, which discards every translation.
+- `CortexM::drive` goes through `TrackedBus::bus_mut`, which discards every translation.
 - No trace of a signal's changes.
 - On a chip that starts a peripheral's clock source after the core's last change, that clock's counts go by the instant
   for good: right, and slower. No chip in the repository does. The way out is one comparison per access, which answers

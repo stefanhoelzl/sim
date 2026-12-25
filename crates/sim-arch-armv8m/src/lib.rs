@@ -11,7 +11,7 @@
 //! use sim_model_bench::memory::Flash;
 //! use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 //! use sim::{Budget, CoreState, Progress};
-//! use sim_engine::{Core, Translator};
+//! use sim_engine::{Core, TrackedBus, Translator};
 //! use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
 //!
 //! let priority_bits = PriorityBits::Four;
@@ -33,11 +33,12 @@
 //! let mut bus = Bus::<OneFlash>::new(Flash);
 //! bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
 //! arch.reset(&bus, 0, true);
-//! let mut core = Core::new(arch, bus);
+//! let mut core = Core::new(arch);
+//! let mut bus = TrackedBus::new(bus);
 //! let clock = Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0));
 //! let budget = Budget { clock: CoreClock::new(clock), first: CycleAt::ZERO, cycles: CycleCount::new(100) };
 //! let halted = CoreState::Stopped { stop: Stop::Halted, pc: 12 };
-//! let progress = Translator::new()?.run(&mut core, budget);
+//! let progress = Translator::new()?.run(&mut core, &mut bus, budget);
 //! assert_eq!(progress, Progress { cycles: CycleCount::new(3), core: halted });
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

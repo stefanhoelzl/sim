@@ -10,8 +10,8 @@ use dynasmrt::{DynasmApi as _, dynasm};
 use sim::memory::{Bus, Chip, Target};
 use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 
 use super::{
@@ -292,9 +292,9 @@ fn the_samples_chip_is_sorted_and_the_bus_holds_each_window_s_bytes() {
         .windows(2)
         .all(|w| u64::from(w[0].base) + u64::from(w[0].shape.size()) <= u64::from(w[1].base));
     assert!(sorted);
-    let core = core_of(&[]);
+    let (_, bus) = core_of(&[]);
     let lengths =
-        [CODE, RAM].map(|base| core.bus().view(base).expect("each window has a view").len());
+        [CODE, RAM].map(|base| bus.bus().view(base).expect("each window has a view").len());
     let sizes: Vec<usize> = SAMPLES_CHIP
         .iter()
         .map(|t| t.shape.size() as usize)
@@ -307,7 +307,7 @@ fn the_samples_chip_is_sorted_and_the_bus_holds_each_window_s_bytes() {
 sim_test_support::test_routes!(each_access_takes_its_window_s_route = SAMPLES_CHIP);
 
 /// A core with the samples `code`, 8 bytes each, which runs blocks of one instruction.
-fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
+fn core_of(code: &[[u16; 4]]) -> (Core<Armv8m>, TrackedBus<Samples>) {
     let bytes: Vec<u8> = code
         .iter()
         .flatten()
@@ -323,14 +323,14 @@ fn core_of(code: &[[u16; 4]]) -> Core<Armv8m, Bus<Samples>> {
     bus.view_mut(RAM)
         .expect("the RAM window has a view")
         .fill(0x81);
-    Core::new(capped(1), bus)
+    (Core::new(capped(1)), TrackedBus::new(bus))
 }
 
 /// Runs the sample at `pc` on `core` at ITSTATE `itstate` from the flag words `flags`, R0 to R12 from `base` on and the
 /// monitor `exclusive`: how the run ends, the state after it with the flag words 0, and those words.
 fn run_sample(
     translator: &mut Translator<Armv8m, Samples>,
-    core: &mut Core<Armv8m, Bus<Samples>>,
+    (core, bus): &mut (Core<Armv8m>, TrackedBus<Samples>),
     ((pc, itstate), (base, exclusive)): ((u32, u8), (u32, u32)),
     flags: [u32; 6],
 ) -> (CoreState<Stop>, Armv8mState, [u32; 6]) {
@@ -359,7 +359,7 @@ fn run_sample(
         first: CycleAt::ZERO,
         cycles: CycleCount::new(1),
     };
-    let end = translator.run(core, budget).core;
+    let end = translator.run(core, bus, budget).core;
     let mut state = core.arch().state;
     let after = words(&mut state).map(core::mem::take);
     (end, state, after)
@@ -419,7 +419,7 @@ fn runs_of(samples: &[(String, Instance)]) -> ([bool; 6], [bool; 6]) {
             }
         }
     }
-    assert_eq!(clear.bus(), set.bus());
+    assert_eq!(clear.1.bus(), set.1.bus());
     (read, written)
 }
 

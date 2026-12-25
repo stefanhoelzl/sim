@@ -23,7 +23,8 @@ what the core does. [The board's programs](board-programs.md) test the blocks ag
   `write_own`, `input`, `spent`, and `event`, and `Raise::StateAt`; `sim` also holds `Moved`, how an input of the core
   moved.
 - `sim-engine` asks the architecture at a run's start and after each exit that changed the state, turns an access of
-  the core's own registers to it, bounds a run by its next event, and hands the lines' record over (`Core::hand_over`).
+  the core's own registers to it, bounds a run by its next event, and hands the lines' record, which the bus's
+  state holds, over to it (`Core::hand_over`).
 - `sim-arch-armv8m` holds the exception state and the decision of the exception that's due
   ([`exceptions`](../../crates/sim-arch-armv8m/src/exceptions.rs)), the interrupts' bits and the pend rule
   ([`interrupts`](../../crates/sim-arch-armv8m/src/interrupts.rs)), the registers
@@ -177,8 +178,8 @@ says.
   ([signals](signals.md#the-delivery-in-waves)). An input alone keeps its last change only, and the bus keeps one bit
   for all the core's inputs, so without the record the core would miss a rise that a fall follows before the next
   run.
-- **The hand-over before a run.** `CortexM::run_until` calls `Core::hand_over` after the wake-ups of a run's start
-  ([the run loop](agenda.md#the-run-loop)): each noted line goes to `Translate::input` with how it moved, and the
+- **The hand-over before a run.** `CortexM::run_until` calls `Core::hand_over` with the bus after the wake-ups of a run's
+  start ([the run loop](agenda.md#the-run-loop)): each noted line goes to `Translate::input` with how it moved, and the
   record starts empty again. Where no line moved it tests one word; a chip without lines has no code there. The core
   walks the noted lines alone, by no scan of every line.
 - **The pend rule** [DDI0553 rB.z §B12.2 p.294]

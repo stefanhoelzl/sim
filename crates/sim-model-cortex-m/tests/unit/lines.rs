@@ -15,7 +15,7 @@ use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Moved};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop};
 use sim_engine::__private::stats;
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines, costs};
@@ -686,7 +686,7 @@ const STKERR: u32 = 1 << 12;
 /// The engine's core of the toy chip, which the test drives in place of `CortexM` for the state's seam: an SVC on the
 /// process stack, which lies in the device, `BusFault` enabled at 0x40, `SVCall` at 0x60, and line A's interrupt at
 /// 0x20; run by runs of `step` cycles, the line handed over before each as `CortexM` does, until it halts.
-fn an_entry_whose_store_raises_the_line(step: u64) -> (Core<Armv8m, Bus<Wired>>, u64) {
+fn an_entry_whose_store_raises_the_line(step: u64) -> ((Core<Armv8m>, TrackedBus<Wired>), u64) {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
@@ -703,13 +703,13 @@ fn an_entry_whose_store_raises_the_line(step: u64) -> (Core<Armv8m, Bus<Wired>>,
     (s.shcsr, s.shpr) = (BUSFAULTENA, [0x40 << 8, 0x60 << 24, 0]);
     s.set_priorities(10, 0x20, 0xFF);
     s.enable_interrupts(1, 1 << 8);
-    let mut core = Core::new(arch, bus);
+    let (mut core, mut bus) = (Core::new(arch), TrackedBus::new(bus));
     let mut translator = Translator::<Armv8m, Wired>::new().expect("the translator builds");
     let (mut cycles, mut told) = (0, false);
     loop {
         assert!(cycles < 1_000, "a halt");
-        core.wake(at(cycles), at(cycles + step));
-        core.hand_over(|w, input| {
+        bus.wake(at(cycles), at(cycles + step));
+        core.hand_over(&mut bus, |w, input| {
             if w.a.value() == Level::High && !told {
                 told = true;
                 input(40, Moved::Rose);
@@ -720,10 +720,10 @@ fn an_entry_whose_store_raises_the_line(step: u64) -> (Core<Armv8m, Bus<Wired>>,
             first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
-        let progress = translator.run(&mut core, budget);
+        let progress = translator.run(&mut core, &mut bus, budget);
         cycles += progress.cycles.get();
         if progress.core != CoreState::Running {
-            return (core, cycles);
+            return ((core, bus), cycles);
         }
     }
 }
@@ -733,17 +733,17 @@ fn an_entry_whose_store_raises_the_line(step: u64) -> (Core<Armv8m, Bus<Wired>>,
 /// preempts it before its handler's first instruction [§B3.13 p.93]: its frame, on the main stack, returns there.
 #[test]
 fn a_line_that_a_frame_s_store_raises_is_taken_before_the_fault_handler_s_first_instruction() {
-    let (whole, cycles) = an_entry_whose_store_raises_the_line(500);
-    let (cut, cut_cycles) = an_entry_whose_store_raises_the_line(1);
+    let ((whole, bus), cycles) = an_entry_whose_store_raises_the_line(500);
+    let ((cut, cut_bus), cut_cycles) = an_entry_whose_store_raises_the_line(1);
     assert_eq!(
         (cut.arch().state(), cut_cycles),
         (whole.arch().state(), cycles)
     );
-    assert!(cut.bus() == whole.bus(), "the chip of the cut run");
+    assert!(cut_bus.bus() == bus.bus(), "the chip of the cut run");
     let s = whole.arch().state();
     assert_eq!((s.pc, s.ipsr, s.cfsr), (ISR_A, A, STKERR));
     assert_eq!(s.active, 1 << 16 | 1 << BUS_FAULT);
     assert_eq!((s.pending, s.sp), (1 << SV_CALL, STACK - 0x20));
-    let back = u32::from_le_bytes(bytes(whole.bus(), STACK - 8));
+    let back = u32::from_le_bytes(bytes(bus.bus(), STACK - 8));
     assert_eq!(back, handler(BUS_FAULT), "the frame's return address");
 }

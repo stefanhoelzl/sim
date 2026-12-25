@@ -199,7 +199,7 @@ fn the_seams_setters_keep_the_larger_limit() {
 fn reset_clears_the_limits_and_the_larger() {
     let mut m = machine(&[BKPT], &[]);
     m.state_mut().limits.set_psplim(PSP);
-    let bus = m.core.bus().clone();
+    let bus = m.bus.bus().clone();
     m.core.arch_mut().reset(&bus, super::FLASH, true);
     let limits = m.state().limits;
     assert_eq!(

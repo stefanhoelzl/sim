@@ -45,8 +45,8 @@ use sim_arch_armv8m::__private::with_block_cap;
 use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits, Stop,
 };
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::unpredictable::m33;
 
@@ -220,7 +220,7 @@ fn core(code: &[u16]) -> TestCore<Memories> {
     };
     let mut arch = arch();
     *arch.state_mut() = state;
-    TestCore::new(Core::new(arch, chip(bytes)))
+    TestCore::new((Core::new(arch), TrackedBus::new(chip(bytes))))
 }
 
 /// The end of a run: the core running, or stopped with its stop and pc.
@@ -230,16 +230,18 @@ type End = CoreState<Stop>;
 /// end at a cycle counted from the core's start.
 #[derive(Clone, Debug)]
 struct TestCore<C: Chip> {
-    core: Core<Armv8m, Bus<C>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<C>,
     clock: Clock,
     now: CycleAt,
 }
 
 impl<C: Chip> TestCore<C> {
     /// `core` at cycle 0 at 160 MHz.
-    fn new(core: Core<Armv8m, Bus<C>>) -> Self {
+    fn new((core, bus): (Core<Armv8m>, TrackedBus<C>)) -> Self {
         Self {
             core,
+            bus,
             clock: Clock::new(
                 Freq::from_hz(160_000_000).expect("a nonzero frequency"),
                 Instant::from_ps(0),
@@ -266,12 +268,12 @@ impl<C: Chip> TestCore<C> {
 
     /// The bus.
     fn bus(&self) -> &Bus<C> {
-        self.core.bus()
+        self.bus.bus()
     }
 
     /// The bus, to change it outside a run.
     fn bus_mut(&mut self) -> &mut Bus<C> {
-        self.core.bus_mut()
+        self.bus.bus_mut()
     }
 
     /// The cycles the core used.
@@ -286,7 +288,7 @@ impl<C: Chip> TestCore<C> {
             first: CycleAt::ZERO,
             cycles: CycleAt::new(deadline) - self.now,
         };
-        let progress = translator.run(&mut self.core, budget);
+        let progress = translator.run(&mut self.core, &mut self.bus, budget);
         self.now = self.now + progress.cycles;
         progress.core
     }

@@ -9,7 +9,7 @@ use sim::CoreState;
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View};
 use sim::time::{Clock, Cycles1, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
-use sim_engine::{Core, Translator};
+use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::{CODE, RAM, Timed, run};
@@ -136,7 +136,7 @@ const PROGRAM: [u16; 8] = [
 const ACCESSES: [u64; 3] = [1, 4, 6];
 
 /// A core whose classes cost 1 cycle each on the chip, at the start of [`PROGRAM`], r2 the recorder's base.
-fn core() -> Core<Armv8m, Bus<Chip>> {
+fn core() -> (Core<Armv8m>, TrackedBus<Chip>) {
     let config = Armv8mConfig {
         priority_bits: PriorityBits::Four,
         dsp: true,
@@ -155,7 +155,7 @@ fn core() -> Core<Armv8m, Bus<Chip>> {
     bus.view_mut(CODE)
         .expect("the code region has a view")
         .copy_from_slice(&bytes);
-    Core::new(arch, bus)
+    (Core::new(arch), TrackedBus::new(bus))
 }
 
 /// The instant of cycle `cycle` at `hz` from 0, exactly: `cycle × 10^12 / hz` rounded up; past the instants' range, the

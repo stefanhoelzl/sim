@@ -22,8 +22,8 @@ use sim_arch_armv8m::__private::{Verdict, verdict};
 use sim_arch_armv8m::facts::State;
 use sim_arch_armv8m::fields::FieldKind;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Armv8mState, PriorityBits, Stop};
-use sim_engine::Core;
 use sim_engine::Translator;
+use sim_engine::{Core, TrackedBus};
 use sim_model_bench::memory::{Flash, Ram};
 
 use crate::cases::found;
@@ -578,7 +578,8 @@ impl Encoded {
 /// again, as for a new core), the code window being a flash no run changes.
 struct Runs {
     translator: Translator<Armv8m, Windows>,
-    core: Core<Armv8m, Bus<Windows>>,
+    core: Core<Armv8m>,
+    bus: TrackedBus<Windows>,
     /// The bytes of the data and the stack window before a run.
     start: [Vec<u8>; 2],
     base: Armv8mState,
@@ -591,10 +592,11 @@ impl Runs {
         let start = WRITABLE.map(|window| bus.view(window).expect("the window is mapped").to_vec());
         let mut arch = encoded.arch.clone();
         *arch.state_mut() = *base;
-        let core = Core::new(arch, bus);
+        let core = Core::new(arch);
         Self {
             translator: Translator::new().expect("the translator builds"),
             core,
+            bus: TrackedBus::new(bus),
             start,
             base: *base,
         }
@@ -608,7 +610,7 @@ impl Runs {
         let core = &mut self.core;
         *core.arch_mut().state_mut() = state;
         for (window, bytes) in WRITABLE.iter().zip(&self.start) {
-            let view = core.bus_mut().view_mut(*window);
+            let view = self.bus.bus_mut().view_mut(*window);
             view.expect("the window is mapped").copy_from_slice(bytes);
         }
         let budget = Budget {
@@ -619,7 +621,7 @@ impl Runs {
             first: CycleAt::ZERO,
             cycles: CycleCount::new(1),
         };
-        let end = self.translator.run(core, budget);
+        let end = self.translator.run(core, &mut self.bus, budget);
         let left = *core.arch().state();
         // A fault the word raised, taken in the run, its frame stacked: what the word shows is its cause and its return
         // address, as the state before it; the frame, the entry's registers, and its escalation or lockup are the
@@ -643,7 +645,8 @@ impl Runs {
             self.start.clone()
         } else {
             WRITABLE.map(|window| {
-                core.bus()
+                self.bus
+                    .bus()
                     .view(window)
                     .expect("the window is mapped")
                     .to_vec()

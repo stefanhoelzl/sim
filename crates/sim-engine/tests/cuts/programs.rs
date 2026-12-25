@@ -89,7 +89,7 @@ impl<C: Chip> Clocked<C> {
     /// The core's write of `value` in `transfer` from Rust, at the instant of the cycles it ran.
     fn write(&mut self, transfer: Transfer, value: u32) -> Result<(), BusFault> {
         let at = self.instant();
-        write(self, transfer, value, at)
+        write(&mut self.bus, transfer, value, at)
     }
 
     /// The instant of the cycles the core ran; past the instants' range, the last instant.

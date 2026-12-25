@@ -51,7 +51,7 @@ fn ended(build: impl Fn() -> Machine, at: u64, seam: impl Fn(&mut Armv8mState)) 
     assert_eq!(cut.cycles, whole.cycles, "cut");
     assert_eq!(cut.state(), whole.state(), "cut");
     assert!(
-        cut.core.bus() == whole.core.bus(),
+        cut.bus.bus() == whole.bus.bus(),
         "the memory of the cut run"
     );
     whole
@@ -204,7 +204,7 @@ fn a_line_that_rises_wakes_a_sleeping_core() {
         let mut m = machine(&[wait, BKPT], &[]);
         m.set_word(FLASH + 4 * (16 + LINE), handler(16 + LINE) | 1);
         m.set_word(handler(16 + LINE), u32::from(BKPT));
-        let bus = m.core.bus().clone();
+        let bus = m.bus.bus().clone();
         let arch = m.core.arch_mut();
         *arch = arch.clone().with_interrupts(4).expect("a valid count");
         arch.reset(&bus, FLASH, true);
@@ -276,7 +276,7 @@ fn a_wfe_after_a_reset_sleeps() {
         let mut m = waited(&[WFE, BKPT], None);
         assert!(asleep(&m));
         m.state_mut().event = 1;
-        let bus = m.core.bus().clone();
+        let bus = m.bus.bus().clone();
         m.core.arch_mut().reset(&bus, FLASH, true);
         assert!(!asleep(&m));
         m.cycles = 0;
