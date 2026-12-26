@@ -5,49 +5,42 @@
 //! # The description
 //! 59 windows, sorted by base: the CPU-only machine's flash and SRAM, whose models and bytes it reuses; 46 dummy
 //! windows laid out as the STM32U585's nonsecure peripherals in the 16 MB at `0x4000_0000` (APB1, APB2, and AHB1;
-//! RM0456 Rev 7 §2.3.2 Table 6, the SVD's windows); membench's five bench blocks from `0x4040_0000`
-//! (specs/architecture/bench-board.md, "`membench`'s bench peripherals"); and sigbench's six from `0x4040_5000`, with
-//! their models and the 21 connections between them (specs/architecture/bench-board.md, "`sigbench`'s bench blocks").
+//! RM0456 Rev 7 §2.3.2 Table 6, the SVD's windows); and the 11 bench peripherals from `0x4040_0000`, a slot of 4 KB
+//! each, with their models and the 21 connections between them (specs/architecture/bench-board.md, "Concepts").
 //! A dummy is an [`Absent`] window of its size, which answers every access with a bus fault; an address in no window
 //! is the route's bus fault.
 //!
-//! The dummies make an access to a bench block find its route through a crowded 16 MB, as on a real chip, so the route
-//! costs every benchmark what it would cost firmware; the CPU-only machine's two windows hid that cost. The CPU-only
-//! machine stays the chip of the unit tests of the core and of the loader (specs/architecture/benchmarks.md,
+//! The dummies make an access to a bench peripheral find its route through a crowded 16 MB, as on a real chip, so the
+//! route costs every benchmark what it would cost firmware; the CPU-only machine's two windows hid that cost. The
+//! CPU-only machine stays the chip of the unit tests of the core and of the loader (specs/architecture/benchmarks.md,
 //! "Decisions").
 //!
 //! The state is the chip's: `BenchMachine`'s equality holds the peripherals, so a run split into
 //! slices compares them with the whole run (specs/architecture/benchmarks.md, "The checks"). The core runs on the bench
 //! machine's 160 MHz clock input in every kernel; no connection reaches it.
 //!
-//! # A target per block
-//! Each of membench's five blocks is a target of its own, [`BlockTarget`], at its offset from the base. All five
-//! reach the one `BenchPeripherals`; each target's functions, [`read_block`] and [`write_block`], name
-//! their block as a constant, so no access decodes its block from the offset. A target that took the window's offset
-//! and decoded the block kept that decode on every access's path, and pushes on the word writes
-//! (specs/planned/memory-access/route.md at `53b89502d`, "The bench machine").
+//! # A target per peripheral
+//! Each bench peripheral is a [`MemoryView`] with a target of its own at its slot, so no access decodes its peripheral
+//! from the offset. A target that took the window's offset and decoded it kept that decode on every access's path, and
+//! pushes on the word writes (specs/planned/memory-access/route.md at `53b89502d`, "The bench machine"). A connection,
+//! too, names its producer and consumer by target base, and a slot of the agenda belongs to one model. `Chip::MODELS`
+//! holds the four timers and the converter; `CLK` acts only in callbacks and reactions, and the others only in
+//! callbacks, so they have no slot of the agenda. An empty slot of the window holds no target, so the route answers a
+//! bus fault there, as the C model's `BENCH_BOARD_UNMAPPED`.
 //!
-//! Each of sigbench's blocks is a model with a 4 KB target at its offset from `SIG_PERIPHERALS`, since a connection
-//! names its producer and consumer by target base and a slot belongs to one model. `Chip::MODELS` holds the four
-//! timers and the converter; `CLK` acts only in callbacks and reactions and has no slot. The offsets with no block hold
-//! no target, so the route answers a bus fault there, as `SP_UNMAPPED`.
-//!
-//! # Performance
-//! Each access of the targets runs a block's read and write inline (`#[inline(always)]` on [`read_block`],
-//! [`write_block`], `BlockView`'s callbacks, and `BenchCounter`'s read), each attribute's reason stating its
-//! measurement; the constant block avoids the decode on the path.
+//! [`MemoryView`]: sim::memory::MemoryView
 //!
 //! # Tests
-//! - **The bench machine:** `tests/unit/main.rs` reaches the blocks through the chip's path (a word answers, a
-//!   halfword and an empty slot fault) and checks that each of the 46 dummy windows refuses both ways while the five
-//!   blocks answer; `test_routes!` checks every window's route.
-//! - **The path:** translated code reaches a block through the access helper, which returns to the code: an access to
-//!   a bench peripheral ends no block. `tests/unit/path.rs` shows it: a loop of `BenchCounter.UP` reads gives
-//!   each access's bench cycle and enters its block as often as the same loop over an SRAM word.
+//! - **The bench machine:** `tests/unit/main.rs` reaches the peripherals through the chip's path (a word answers, a
+//!   halfword and an empty slot fault) and checks that each of the 46 dummy windows refuses both ways while the 11
+//!   bench peripherals answer; `test_routes!` checks every window's route.
+//! - **The path:** translated code reaches a peripheral through the access helper, which returns to the code: an access
+//!   to a bench peripheral ends no block. `tests/unit/path.rs` shows it: a loop of `BenchCounter.UP` reads gives each
+//!   access's bench cycle and enters its translated block as often as the same loop over an SRAM word.
 //!
 //! # Decisions
-//! - A target per block, its block a constant, among the U585's dummy windows. Why: an access then takes a real chip's
-//!   route, and no access decodes its block.
+//! - A target per peripheral among the U585's dummy windows. Why: an access then takes a real chip's route, and no
+//!   access decodes its peripheral.
 //! - The models live in `sim-model-bench` and use only `sim`'s API. Why: a model inside the core's crate could reach
 //!   the core; the crate shows the layer rule in code before the STM32U585's peripherals.
 
@@ -59,14 +52,12 @@ use sim::time::{Clock, Freq};
 use sim_arch_armv8m::Fpu;
 use sim_model_cortex_m::CortexMChip;
 
+use crate::board::{
+    ADC, BENCH_PERIPHERALS, BenchCounter, BenchFifo, BenchFlag, BenchPort, Board, BoardEvents, CLK,
+    COUNTER, ClockBlock, Converter, FIFO, FLAG, PORT, TIM, Timer,
+};
 use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
 use crate::memory::{Absent, Flash, Ram};
-use crate::peripherals::{
-    BENCH_PERIPHERALS, BenchPeripherals, Block, BlockView, COUNTER, FIFO, FLAG, PORT, PORT2,
-};
-use crate::sig::{
-    ADC, CLK, ClockBlock, Converter, SIG_PERIPHERALS, SigEvents, SigPeripherals, TIM, Timer,
-};
 
 /// The bench machine's state: the CPU-only machine's flash and SRAM, and the bench peripherals.
 ///
@@ -87,8 +78,7 @@ use crate::sig::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchMachine {
     memories: CpuOnly,
-    peripherals: BenchPeripherals,
-    sig: SigPeripherals,
+    board: Board,
 }
 
 /// The nonsecure peripheral windows of the STM32U585 in the 16 MB at `0x4000_0000`, each a dummy of its size (SVD
@@ -280,58 +270,6 @@ const U585: [Target<BenchMachine>; 46] = [
     }, // GTZC1_MPCBB3
 ];
 
-/// The blocks, by their index in the description's last five targets.
-const BLOCKS: [(Block, u32); 5] = [
-    (Block::Flag, FLAG),
-    (Block::Counter, COUNTER),
-    (Block::Fifo, FIFO),
-    (Block::Port, PORT),
-    (Block::Port2, PORT2),
-];
-
-/// The read of the block `B` of [`BLOCKS`]: its target's function, built into each access.
-#[inline(always)]
-#[expect(
-    clippy::inline_always,
-    reason = "measured: as a closure, the compiler calls two blocks' reads, whose word reads then keep a frame of 2 \
-              pushes and a view on the stack (membench-registers, ./x bench)"
-)]
-fn read_block<const B: usize>(
-    m: &mut BenchMachine,
-    view: &mut View<'_>,
-    access: Access,
-) -> Result<u32, BusFault> {
-    sim::memory::read(&mut m.peripherals.block(BLOCKS[B].0), view, access)
-}
-
-/// The write of the block `B` of [`BLOCKS`], as [`read_block`]'s.
-#[inline(always)]
-#[expect(
-    clippy::inline_always,
-    reason = "measured: as read_block's (membench-registers, ./x bench)"
-)]
-fn write_block<const B: usize>(
-    m: &mut BenchMachine,
-    view: &mut View<'_>,
-    access: Access,
-    value: u32,
-) -> Result<(), BusFault> {
-    sim::memory::write(&mut m.peripherals.block(BLOCKS[B].0), view, access, value)
-}
-
-/// The target of the block `B` of [`BLOCKS`]: one callback range over its 4 KB, its functions the block's view, with
-/// no decode of the offset. A constant, which only the compiler evaluates.
-struct BlockTarget<const B: usize>;
-
-impl<const B: usize> BlockTarget<B> {
-    const TARGET: Target<BenchMachine> = Target {
-        base: BENCH_PERIPHERALS + BLOCKS[B].1,
-        shape: Shape::of::<BlockView<'_>>(),
-        read: read_block::<B>,
-        write: write_block::<B>,
-    };
-}
-
 /// The dummy window of `N` bytes at 0, which the description moves to its base: an absent model, every access a bus
 /// fault. A constant, which only the compiler evaluates.
 struct Dummy<const N: u32>;
@@ -347,15 +285,15 @@ impl<const N: u32> Dummy<N> {
 
 /// The bases of the timers' targets.
 const TIM_BASE: [u32; 4] = [
-    SIG_PERIPHERALS + TIM[0],
-    SIG_PERIPHERALS + TIM[1],
-    SIG_PERIPHERALS + TIM[2],
-    SIG_PERIPHERALS + TIM[3],
+    BENCH_PERIPHERALS + TIM[0],
+    BENCH_PERIPHERALS + TIM[1],
+    BENCH_PERIPHERALS + TIM[2],
+    BENCH_PERIPHERALS + TIM[3],
 ];
 
 /// The converter's base and the clock block's.
-const ADC_BASE: u32 = SIG_PERIPHERALS + ADC;
-const CLK_BASE: u32 = SIG_PERIPHERALS + CLK;
+const ADC_BASE: u32 = BENCH_PERIPHERALS + ADC;
+const CLK_BASE: u32 = BENCH_PERIPHERALS + CLK;
 
 /// The timer `N`'s target: one callback range over its 4 KB, its functions the timer's view. A constant, which only
 /// the compiler evaluates.
@@ -365,25 +303,102 @@ impl<const N: usize> TimerTarget<N> {
     const TARGET: Target<BenchMachine> = Target {
         base: TIM_BASE[N],
         shape: Shape::of::<Timer>(),
-        read: |m, view, access| sim::memory::read(&mut m.sig.tim[N], view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.sig.tim[N], view, access, value),
+        read: |m, view, access| sim::memory::read(&mut m.board.tim[N], view, access),
+        write: |m, view, access, value| {
+            sim::memory::write(&mut m.board.tim[N], view, access, value)
+        },
     };
 
     /// The timer's model: its slot, and its wake-up.
     const MODEL: Model<BenchMachine> = Model {
         target: Some(TIM_BASE[N]),
-        wake: |m, view, at| m.sig.tim[N].wake(view, at),
+        wake: |m, view, at| m.board.tim[N].wake(view, at),
     };
 
     /// The count that a read of the timer's `CNT` asks: its source's edges.
     const COUNT: Counted<BenchMachine> = Counted {
         target: TIM_BASE[N],
-        edges: |m| m.sig.tim[N].edges(),
+        edges: |m| m.board.tim[N].edges(),
     };
 }
 
-/// sigbench's six targets, sorted by base.
-const SIG: [Target<BenchMachine>; 6] = [
+/// The `BenchPort` `N`'s target. A constant, which only the compiler evaluates.
+struct PortTarget<const N: usize>;
+
+impl<const N: usize> PortTarget<N> {
+    const TARGET: Target<BenchMachine> = Target {
+        base: BENCH_PERIPHERALS + PORT[N],
+        shape: Shape::of::<BenchPort>(),
+        read: |m, view, access| sim::memory::read(&mut m.board.port[N], view, access),
+        write: |m, view, access, value| {
+            sim::memory::write(&mut m.board.port[N], view, access, value)
+        },
+    };
+}
+
+/// The read of `BenchFlag`'s target, built into each access.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: as a closure, the compiler calls it, a frame in the word reads (membench-registers-status +30.8 %, ./x bench)"
+)]
+fn read_flag(m: &mut BenchMachine, view: &mut View<'_>, access: Access) -> Result<u32, BusFault> {
+    sim::memory::read(&mut m.board.flag, view, access)
+}
+
+/// The write of `BenchFlag`'s target, as [`read_flag`]'s.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: as read_flag's, in the word writes (membench-registers-status +9.6 %, ./x bench)"
+)]
+fn write_flag(
+    m: &mut BenchMachine,
+    view: &mut View<'_>,
+    access: Access,
+    value: u32,
+) -> Result<(), BusFault> {
+    sim::memory::write(&mut m.board.flag, view, access, value)
+}
+
+/// The read of `BenchCounter`'s target, as [`read_flag`]'s.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: as read_flag's (membench-registers-timebase +33.9 %, ./x bench)"
+)]
+fn read_counter(
+    m: &mut BenchMachine,
+    view: &mut View<'_>,
+    access: Access,
+) -> Result<u32, BusFault> {
+    sim::memory::read(&mut m.board.counter, view, access)
+}
+
+/// The bench peripherals' targets, sorted by base.
+const BOARD: [Target<BenchMachine>; 11] = [
+    Target {
+        base: BENCH_PERIPHERALS + FLAG,
+        shape: Shape::of::<BenchFlag>(),
+        read: read_flag,
+        write: write_flag,
+    },
+    Target {
+        base: BENCH_PERIPHERALS + COUNTER,
+        shape: Shape::of::<BenchCounter>(),
+        read: read_counter,
+        write: |m, view, access, value| {
+            sim::memory::write(&mut m.board.counter, view, access, value)
+        },
+    },
+    Target {
+        base: BENCH_PERIPHERALS + FIFO,
+        shape: Shape::of::<BenchFifo>(),
+        read: |m, view, access| sim::memory::read(&mut m.board.fifo, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.board.fifo, view, access, value),
+    },
+    PortTarget::<0>::TARGET,
+    PortTarget::<1>::TARGET,
     TimerTarget::<0>::TARGET,
     TimerTarget::<1>::TARGET,
     TimerTarget::<2>::TARGET,
@@ -391,20 +406,20 @@ const SIG: [Target<BenchMachine>; 6] = [
     Target {
         base: ADC_BASE,
         shape: Shape::of::<Converter>(),
-        read: |m, view, access| sim::memory::read(&mut m.sig.adc, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.sig.adc, view, access, value),
+        read: |m, view, access| sim::memory::read(&mut m.board.adc, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.board.adc, view, access, value),
     },
     Target {
         base: CLK_BASE,
         shape: Shape::of::<ClockBlock>(),
-        read: |m, view, access| sim::memory::read(&mut m.sig.clk, view, access),
-        write: |m, view, access, value| sim::memory::write(&mut m.sig.clk, view, access, value),
+        read: |m, view, access| sim::memory::read(&mut m.board.clk, view, access),
+        write: |m, view, access, value| sim::memory::write(&mut m.board.clk, view, access, value),
     },
 ];
 
-/// The description, sorted by base: the flash, the SRAM, the dummies, membench's five blocks, and sigbench's six.
-const DESCRIPTION: [Target<BenchMachine>; 2 + U585.len() + 5 + SIG.len()] = {
-    let mut targets = [Dummy::<0x400>::TARGET; 2 + U585.len() + 5 + SIG.len()];
+/// The description, sorted by base: the flash, the SRAM, the dummies, and the bench peripherals.
+const DESCRIPTION: [Target<BenchMachine>; 2 + U585.len() + BOARD.len()] = {
+    let mut targets = [Dummy::<0x400>::TARGET; 2 + U585.len() + BOARD.len()];
     targets[0] = Target {
         base: FLASH,
         shape: Shape::of::<Flash<FLASH_SIZE>>(),
@@ -430,21 +445,9 @@ const DESCRIPTION: [Target<BenchMachine>; 2 + U585.len() + 5 + SIG.len()] = {
         targets[2 + k] = U585[k];
         k += 1;
     }
-    let blocks = [
-        BlockTarget::<0>::TARGET,
-        BlockTarget::<1>::TARGET,
-        BlockTarget::<2>::TARGET,
-        BlockTarget::<3>::TARGET,
-        BlockTarget::<4>::TARGET,
-    ];
     let mut k = 0;
-    while k < blocks.len() {
-        targets[2 + U585.len() + k] = blocks[k];
-        k += 1;
-    }
-    let mut k = 0;
-    while k < SIG.len() {
-        targets[2 + U585.len() + blocks.len() + k] = SIG[k];
+    while k < BOARD.len() {
+        targets[2 + U585.len() + k] = BOARD[k];
         k += 1;
     }
     targets
@@ -457,10 +460,10 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Trigger<N> {
     type Value = Pulses;
     const FROM: Option<u32> = Some(TIM_BASE[N]);
     const TO: Option<u32> = Some(TIM_BASE[N + 1]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.sig.tim[N].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.sig.tim[N + 1].trigger;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[N].update;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.tim[N + 1].trigger;
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
-        |m, view, change| m.sig.tim[N + 1].on_trigger(view, change);
+        |m, view, change| m.board.tim[N + 1].on_trigger(view, change);
 }
 
 /// `TIMn`'s output into `TIMn+1`'s edge: with `CAPSEL` 2, a capture.
@@ -470,10 +473,10 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Edge<N> {
     type Value = Level;
     const FROM: Option<u32> = Some(TIM_BASE[N]);
     const TO: Option<u32> = Some(TIM_BASE[N + 1]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.sig.tim[N].output;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.sig.tim[N + 1].edge;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.tim[N].output;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.tim[N + 1].edge;
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Level>) =
-        |m, _, change| m.sig.tim[N + 1].on_edge(change);
+        |m, _, change| m.board.tim[N + 1].on_edge(change);
 }
 
 /// `TIMn`'s update on the bus clock into the clock block: the overrun check.
@@ -483,10 +486,10 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for BusUpdate<N> 
     type Value = Pulses;
     const FROM: Option<u32> = Some(TIM_BASE[N]);
     const TO: Option<u32> = Some(CLK_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.sig.tim[N].bus_update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.sig.clk.bus_updates[N];
+    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[N].bus_update;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.clk.bus_updates[N];
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
-        |m, _, change| m.sig.clk.on_bus_update(change);
+        |m, _, change| m.board.clk.on_bus_update(change);
 }
 
 /// `TIM0`'s update into the converter: in mode 1, a conversion.
@@ -496,10 +499,10 @@ impl<C: Chip<State = BenchMachine>> Connect<C> for AdcTrigger {
     type Value = Pulses;
     const FROM: Option<u32> = Some(TIM_BASE[0]);
     const TO: Option<u32> = Some(ADC_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.sig.tim[0].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.sig.adc.trigger;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[0].update;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.adc.trigger;
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
-        |m, view, change| m.sig.adc.on_trigger(view, change);
+        |m, view, change| m.board.adc.on_trigger(view, change);
 }
 
 /// `TIM0`'s start into the converter: the instant mode 1's input is timed from; no reaction, the input holds it.
@@ -509,8 +512,8 @@ impl<C: Chip<State = BenchMachine>> Connect<C> for AdcOrigin {
     type Value = Pulses;
     const FROM: Option<u32> = Some(TIM_BASE[0]);
     const TO: Option<u32> = Some(ADC_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.sig.tim[0].start;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.sig.adc.origin;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[0].start;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.adc.origin;
 }
 
 /// `TIM3`'s update into the clock block: a pending write's switch.
@@ -520,10 +523,10 @@ impl<C: Chip<State = BenchMachine>> Connect<C> for Switch {
     type Value = Pulses;
     const FROM: Option<u32> = Some(TIM_BASE[3]);
     const TO: Option<u32> = Some(CLK_BASE);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.sig.tim[3].update;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.sig.clk.switch;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Pulses> = |m| &m.board.tim[3].update;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Pulses> = |m| &mut m.board.clk.switch;
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Pulses>) =
-        |m, _, change| m.sig.clk.on_switch(change);
+        |m, _, change| m.board.clk.on_switch(change);
 }
 
 /// The bus clock into `TIMn`: on `CKSEL` 3, the edges after a switch on the new clock.
@@ -533,10 +536,10 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for BusClock<N> {
     type Value = Clock;
     const FROM: Option<u32> = Some(CLK_BASE);
     const TO: Option<u32> = Some(TIM_BASE[N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Clock> = |m| &m.sig.clk.bus;
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Clock> = |m| &mut m.sig.tim[N].bus;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Clock> = |m| &m.board.clk.bus;
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Clock> = |m| &mut m.board.tim[N].bus;
     const REACTION: fn(&mut BenchMachine, &mut View<'_>, Change<Clock>) =
-        |m, view, change| m.sig.tim[N].on_bus(view, change);
+        |m, view, change| m.board.tim[N].on_bus(view, change);
 }
 
 /// `ENR`'s bit into `TIMn`'s gate; no reaction, the timer's callbacks read the input.
@@ -546,8 +549,8 @@ impl<C: Chip<State = BenchMachine>, const N: usize> Connect<C> for Gate<N> {
     type Value = Level;
     const FROM: Option<u32> = Some(CLK_BASE);
     const TO: Option<u32> = Some(TIM_BASE[N]);
-    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.sig.clk.enr_out[N];
-    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.sig.tim[N].gate;
+    const OUTPUT: fn(&BenchMachine) -> &Output<Level> = |m| &m.board.clk.enr_out[N];
+    const INPUT: fn(&mut BenchMachine) -> &mut Input<Level> = |m| &mut m.board.tim[N].gate;
 }
 
 /// The 21 connections, in the order of their producers' bases (specs/architecture/bench-board.md, "The connections").
@@ -583,7 +586,7 @@ const MODELS: [Model<BenchMachine>; 5] = [
     TimerTarget::<3>::MODEL,
     Model {
         target: Some(ADC_BASE),
-        wake: |m, view, at| m.sig.adc.wake(view, at),
+        wake: |m, view, at| m.board.adc.wake(view, at),
     },
 ];
 
@@ -591,11 +594,11 @@ const MODELS: [Model<BenchMachine>; 5] = [
 const COUNTS: [Counted<BenchMachine>; 6] = [
     Counted {
         target: BENCH_PERIPHERALS + FLAG,
-        edges: |m| m.peripherals.flag_edges(),
+        edges: |m| m.board.flag.edges(),
     },
     Counted {
         target: BENCH_PERIPHERALS + COUNTER,
-        edges: |m| m.peripherals.counter_edges(),
+        edges: |m| m.board.counter.edges(),
     },
     TimerTarget::<0>::COUNT,
     TimerTarget::<1>::COUNT,
@@ -641,21 +644,21 @@ impl Chip for Swapped {
 }
 
 impl BenchMachine {
-    /// The events sigbench's bench models counted since reset.
+    /// The events that the bench peripherals counted since reset (specs/architecture/bench-board.md, "Events").
     ///
     /// ```
-    /// use sim_model_bench::{BenchMachine, SigEvents};
+    /// use sim_model_bench::{BenchMachine, BoardEvents};
     /// use sim_model_bench::cpu_only::TestMachine;
     /// use sim::time::Freq;
     ///
     /// let machine = BenchMachine::reset(Freq::from_hz(160_000_000)?);
-    /// assert_eq!(machine.sig_events(), SigEvents::default());
-    /// assert_eq!(machine.sig_events().kinds(), [0; 14]);
+    /// assert_eq!(machine.events(), BoardEvents::default());
+    /// assert_eq!(machine.events().kinds(), [0; 14]);
     /// # Ok::<(), sim::time::FreqOutOfRange>(())
     /// ```
     #[must_use]
-    pub fn sig_events(&self) -> SigEvents {
-        self.sig.events()
+    pub fn events(&self) -> BoardEvents {
+        self.board.events()
     }
 }
 
@@ -676,8 +679,7 @@ impl TestMachine for BenchMachine {
     fn reset(clock: Freq) -> Self {
         Self {
             memories: CpuOnly::reset(clock),
-            peripherals: BenchPeripherals::default(),
-            sig: SigPeripherals::default(),
+            board: Board::default(),
         }
     }
 }

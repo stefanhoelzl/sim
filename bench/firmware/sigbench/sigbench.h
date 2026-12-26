@@ -1,5 +1,5 @@
 /* The kernels of sigbench (specs/planned/connections/signal-report.md at caefe55d3, "Benchmarks and kernels"; their
- * bench blocks: specs/architecture/bench-board.md, "sigbench's bench blocks"): K1 `periodic`, K2 `deadline`, K4
+ * bench peripherals: specs/architecture/bench-peripherals.md): K1 `periodic`, K2 `deadline`, K4
  * `sampling`, K5 `chain`, and K6 `clocks`, the polled forms of the signal patterns of open firmware whose signals are
  * internal to a chip (K3 `serial` left with the external connections). Each kernel has membench's three entry points
  * (membench.h), so that a kernel's own ELF is built from membench/main_kernel.c:
@@ -9,7 +9,7 @@
  *   <kernel>_verify() the kernel's self-check after the last call: 1 correct, 0 wrong.
  *
  * The rules every kernel keeps:
- * - it makes only 32-bit word accesses to a register (sig_regs.h), and polls: no exception, no WFI, no WFE;
+ * - it makes only 32-bit word accesses to a register (bench_regs.h), and polls: no exception, no WFI, no WFE;
  * - its checksum folds in only values its bench models fix at their own instants: captures, codes, counts at model
  *   events. A value read at an instant the firmware picks (a counter read, a poll's length) is checked, never folded
  *   in; no count of polls is folded in or printed;
@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 
-#include "sig_regs.h"
+#include "bench_regs.h"
 
 #define SIGBENCH_KERNEL(name)                                                                                          \
     void name##_init(void);                                                                                            \
@@ -41,7 +41,7 @@ SIGBENCH_KERNEL(sigbench_clocks)
 #define SIG_TIMEOUT 0x2000000u
 
 /* Stops timer T, empties its capture FIFO, and reads SR; returns 1 if SR held OVR. */
-static inline uint32_t sig_tim_stop(struct sig_tim_regs *t) {
+static inline uint32_t sig_tim_stop(struct bench_timer_regs *t) {
     t->CTRL = 0u;
     for (uint32_t n = t->CAPN; n != 0u; n--) (void)t->CAPT;
     return (t->SR & TIM_SR_OVR) != 0u;
@@ -50,7 +50,7 @@ static inline uint32_t sig_tim_stop(struct sig_tim_regs *t) {
 /* Sets up the stopped timer T: PSC and ARR (at once, since EN is clear), a CCR, no burst. A CCR above ARR never
  * matches, so a timer that needs no match gets SIG_NO_MATCH. */
 #define SIG_NO_MATCH 0xFFFFFFFFu
-static inline void sig_tim_setup(struct sig_tim_regs *t, uint32_t psc, uint32_t arr, uint32_t ccr) {
+static inline void sig_tim_setup(struct bench_timer_regs *t, uint32_t psc, uint32_t arr, uint32_t ccr) {
     t->PSC = psc;
     t->ARR = arr;
     t->CCR = ccr;

@@ -15,7 +15,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
 - [dma/](dma/README.md): bus masters beside the core, lazy transfers through watches, in planning
 - [bench-board.md](bench-board.md): the bench board's peripherals not built and the bench firmware's images, beside
-  the five that `membench-registers` uses
+  those of the [architecture](../architecture/bench-peripherals.md)
 - [external-connections.md](external-connections.md): the external connections, pins, lines between chips, decoders,
   and analog signals, beside the internal ones the connections milestone built
 - [interrupts.md](interrupts.md): the parts of the NVIC, the SCB, and SysTick that the interrupts milestone left, and

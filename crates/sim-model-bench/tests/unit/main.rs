@@ -32,15 +32,15 @@ const CLOCK: Freq = match Freq::from_hz(160_000_000) {
 
 /// The bench peripherals' base, 6a's fixed base.
 const BENCH: u32 = 0x4040_0000;
-/// `BenchCounter.UP` and `BenchFlag.DATA` (specs/architecture/bench-board.md, "membench's bench peripherals").
+/// `BenchCounter.UP` and `BenchFlag.DATA` (specs/architecture/bench-peripherals.md).
 const UP: u32 = BENCH + 0x1010;
 const DATA: u32 = BENCH + 0x0010;
 /// An empty slot of the window, the 16th, which no peripheral is planned for.
 const EMPTY: u32 = BENCH + 0xF000;
 
 /// Sorted and apart, checked at compile time, of the bench machine: the CPU-only machine's two windows
-/// first, the U585's dummy windows, membench's five blocks, and sigbench's six last, sorted by base, apart, each base
-/// and size even; only the memories executable.
+/// first, the U585's dummy windows, and the 11 bench peripherals last, sorted by base, apart, each base and size even;
+/// only the memories executable.
 #[test]
 fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
     let description = BenchMachine::TARGETS;
@@ -49,11 +49,7 @@ fn the_bench_machine_description_is_sorted_and_its_ends_are_even() {
         .map(|t| (t.base, t.shape.size()))
         .collect();
     assert_eq!(windows[..2], [(FLASH, FLASH_SIZE), (SRAM, SRAM_SIZE)]);
-    let blocks: Vec<(u32, u32)> = BLOCKS
-        .iter()
-        .chain(&SIG_BLOCKS)
-        .map(|&base| (base, 0x1000))
-        .collect();
+    let blocks: Vec<(u32, u32)> = BLOCKS.iter().map(|&base| (base, 0x1000)).collect();
     assert_eq!(windows[windows.len() - 11..], blocks);
     for pair in windows.windows(2) {
         let ((base, size), (next, _)) = (pair[0], pair[1]);
@@ -180,9 +176,13 @@ fn the_bench_peripherals_answer_the_path() {
     assert_ne!(soc, chip());
 }
 
-/// sigbench's six blocks' bases (specs/architecture/bench-board.md, "sigbench's bench blocks"): four timers, the
-/// converter, and the clock block.
-const SIG_BLOCKS: [u32; 6] = [
+/// The 11 bench peripherals' bases, their slots (specs/architecture/bench-board.md, "Concepts").
+const BLOCKS: [u32; 11] = [
+    BENCH,
+    BENCH + 0x1000,
+    BENCH + 0x2000,
+    BENCH + 0x3000,
+    BENCH + 0x4000,
     BENCH + 0x5000,
     BENCH + 0x6000,
     BENCH + 0x7000,
@@ -191,28 +191,15 @@ const SIG_BLOCKS: [u32; 6] = [
     BENCH + 0xA000,
 ];
 
-/// The five bench blocks' bases (specs/architecture/bench-board.md, "membench's bench peripherals").
-const BLOCKS: [u32; 5] = [
-    BENCH,
-    BENCH + 0x1000,
-    BENCH + 0x2000,
-    BENCH + 0x3000,
-    BENCH + 0x4000,
-];
-
 /// The U585's 46 peripheral windows refuse a read at their base and a write at their last word, as bus faults;
-/// each of the five blocks answers a write and a read at its base, and `BenchCounter.UP` reads the instant
+/// each of the 11 bench peripherals answers a write and a read at its base, and `BenchCounter.UP` reads the instant
 /// (crates/sim-model-bench/src/machine.rs, "The description").
 #[test]
 fn each_dummy_window_refuses_and_the_blocks_answer() {
     let mut soc = chip();
     let dummies: Vec<(u32, u32)> = BenchMachine::TARGETS
         .iter()
-        .filter(|t| {
-            soc.fetch(t.base, Width::W16).is_err()
-                && !BLOCKS.contains(&t.base)
-                && !SIG_BLOCKS.contains(&t.base)
-        })
+        .filter(|t| soc.fetch(t.base, Width::W16).is_err() && !BLOCKS.contains(&t.base))
         .map(|t| (t.base, t.shape.size()))
         .collect();
     assert_eq!(dummies.len(), 46);

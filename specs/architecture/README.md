@@ -11,9 +11,10 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   and mutation testing
 - [benchmarks.md](benchmarks.md): the benchmark firmware and its tests, the stop protocol of the simulators,
   `./x bench` and the gate's speed check, and `./x bench-reference` with its gates
-- [bench-board.md](bench-board.md): the bench peripherals and bench blocks of the bench machine, shared by the C model
-  of the competitors and the Rust models: the windows, the two time bases, the behavior, the hand-worked cases, and
-  the connections
+- [bench-board.md](bench-board.md): the board of the bench machine, shared by the C model of the competitors and the
+  Rust models: the window, the guest's time, the interface of a peripheral, the hosts, and the connections
+- [bench-peripherals.md](bench-peripherals.md): the bench peripherals on that board, a section each with its registers,
+  its rules, and its hand-worked cases
 - [isa-vectors.md](isa-vectors.md): the ISA vectors across crates: what the ISA gives the generator, the files
   between the steps, a run on the board, and the rows of UNPREDICTABLE words
 - [translator.md](translator.md): the translator across crates: descriptions to blocks, the code's registers, the

@@ -46,7 +46,7 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   [irqbench.h](../../bench/firmware/irqbench/irqbench.h),
   [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md), and
   [fpbench.h](../../bench/firmware/fpbench/fpbench.h) list them, and
-  [the bench board](bench-board.md) holds the bench peripherals and bench blocks they reach.
+  [the bench peripherals](bench-peripherals.md) holds those they reach.
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
   (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, `fpbench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
@@ -65,7 +65,7 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
     kernels, each kernel of the last two with its own, plus `empty.elf`, whose two triggers are back to back, the cost
     of a window alone.
 - **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
-  `./x bench`, and in `./x bench-reference`; [the bench board](bench-board.md#concepts) holds its windows and those
+  `./x bench`, and in `./x bench-reference`; [the bench board](bench-board.md#concepts) holds its window and what
   the competitors present.
 
 ## `membench`
@@ -80,7 +80,7 @@ from sim's access path. Per part, one ELF per kernel, `membench-<part>-<kernel>`
 | `system` | Real-Time Operating System (RTOS), driver, protocol, and interpreter code over data in RAM and flash | `queue`, `stream`, `lists`, `alloc`, `packets`, `calls`, `copies`, `interpreter` (S1 to S8) |
 | `arrays` | library code over arrays | `dot`, `biquad`, `fft`, `strided`, `cipher`, `hash`, `bignum`, `pixels` (A1 to A7; A3 as `fft` and `strided`) |
 | `code` | `system`'s nine ELFs, linked so that their code runs from RAM | as `system` |
-| `registers` | the registers of the [bench peripherals](bench-board.md#membenchs-bench-peripherals) | `poll-short`, `timebase`, `status`, `items`, `writes`, `config` (R1 to R6); `poll-long` outside the mix |
+| `registers` | the registers of the [bench peripherals](bench-peripherals.md) | `poll-short`, `timebase`, `status`, `items`, `writes`, `config` (R1 to R6); `poll-long` outside the mix |
 
 - **A kernel** (`membench.h`): `<kernel>_init()` sets up its data before the window; `<kernel>_call()` runs one
   repetition on the same input and returns its checksum, which doesn't depend on the calls before it;
@@ -220,8 +220,8 @@ each file and line).
 ## `sigbench`
 `sigbench` measures signals between the models of one chip: five kernels, K1 `periodic`, K2 `deadline`, K4
 `sampling`, K5 `chain`, and K6 `clocks`, and their mix, each the polled form of signal patterns that a study of open
-firmware found (`specs/planned/connections/signal-report.md` at `caefe55d3`). The kernels poll six bench blocks, four
-timers, a converter, and a clock block ([the bench board](bench-board.md#sigbenchs-bench-blocks));
+firmware found (`specs/planned/connections/signal-report.md` at `caefe55d3`). The kernels poll six bench peripherals,
+four timers, a converter, and a clock block ([the bench peripherals](bench-peripherals.md#the-timers));
 [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) lists the kernels, how they build, and
 each kernel's events per call.
 
@@ -315,8 +315,8 @@ worth of benchmarks, not four. Each run resumes past `BKPT #1` and `#2` as a deb
 cost table's oracle for the benchmarks; CoreMark's and Embench's were the same on the translator and on the
 interpreter it replaced; the other benchmarks' are a baseline whose oracle is their expected lines. `sigbench`'s whole
 runs also compare each kernel's events with its events per call (`events.rs`), and one more test holds
-`bench/sigbench-rates.toml`, the rates of `sigbench`'s bench clock on the competitors, to the list's hashes and the
-stored cycles (`rates.rs`).
+`bench/rates.toml`, the rates of the bench clock on the competitors, to the list's hashes and the stored cycles
+(`rates.rs`).
 
 ## The stop protocol
 Every simulator's run speaks one protocol with `tools/bench/core.py`, through two FIFOs in its working directory.
@@ -472,7 +472,7 @@ simulator is faster and by how much, not a difference of 3 %.
 - `--sim-runner FILE --out FILE` measures sim alone with another tree's runner on every benchmark whose ELF
   equals that of sim's entry in the reference file, into that file, without instruction counts. The runner must run
   the bench machine: a runner of a tree that runs the CPU-only machine fails `membench-registers`' run at its first
-  access to a bench block.
+  access to a bench peripheral.
 
 ## Limits
 - The approximate real-time factor assumes time proportional to instructions per benchmark. Across a large change of
@@ -550,7 +550,7 @@ The human decided each of these but the ones marked as the lead's.
 - No benchmark takes an interrupt from a line yet. Why: it needs an interrupt output of the competitors' bench
   device ([planned](../planned/interrupts.md#deferred)).
 - `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
-  `-icount`, and Renode. Why: its bench blocks take their instants from the guest's time
+  `-icount`, and Renode. Why: its bench peripherals take their instants from the guest's time
   ([the bench board](bench-board.md#decisions)).
 - `membench`'s kernels come from the study's patterns, written fresh from a brief that names only those. Why: kernels
   written from the access path's design would measure the design, not firmware.

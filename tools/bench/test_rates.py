@@ -45,16 +45,16 @@ class RateCommandTest(Work):
         return " ".join(map(str, argv))
 
     def test_an_elf_of_the_bench_peripherals_runs_at_its_own_rate(self):
-        table = tomllib.loads((common.ROOT / "bench/sigbench-rates.toml").read_text())
+        table = tomllib.loads((common.ROOT / "bench/rates.toml").read_text())
         self.assertEqual(list(table), [*build.MEMBENCH_REGISTERS, *build.SIGBENCH])
         for name in table:
             cycles, instructions = table[name]["cycles"], table[name]["instructions"]
             for adapter in (qemu, qemu_icount):
                 with self.subTest(name, adapter=adapter.NAME):
-                    self.assertIn(f"-device bench-peripherals,sig-cycles={cycles},sig-instructions={instructions} ",
+                    self.assertIn(f"-device bench-peripherals,cycles={cycles},instructions={instructions} ",
                                   self.command(adapter, name))
             with self.subTest(name, adapter=renode.NAME):
-                self.assertIn(f"{{ sigCycles: {cycles}; sigInstructions: {instructions} }}", self.command(renode, name))
+                self.assertIn(f"{{ cycles: {cycles}; instructions: {instructions} }}", self.command(renode, name))
 
     def test_another_elf_runs_without_a_rate(self):
         for name in UNRATED:
@@ -62,7 +62,7 @@ class RateCommandTest(Work):
                 with self.subTest(name, adapter=adapter.NAME):
                     command = self.command(adapter, name)
                     self.assertRegex(command, r"(?i)bench-?peripherals")
-                    self.assertNotRegex(command, r"(?i)sig-?(cycles|instructions)")
+                    self.assertNotRegex(command, r"(?i)\b(cycles|instructions)\b")
 
 
 class RateKeyTest(Work):
@@ -76,7 +76,7 @@ class RateKeyTest(Work):
             with self.subTest(adapter.NAME):
                 first = self.key(adapter, "sigbench-chain")
                 self.assertEqual(first, self.key(adapter, "sigbench-chain"))
-                cycles, instructions = build.sigbench_rate("sigbench-chain")
+                cycles, instructions = build.bench_rate("sigbench-chain")
                 with mock.patch.object(adapter, "rate", return_value=(cycles, instructions + 1)):
                     other = self.key(adapter, "sigbench-chain")
                 why = reference.stale({(adapter.NAME, "sigbench-chain"): {"key": first}},
@@ -98,7 +98,7 @@ class RateTableTest(Work):
 
     def command(self, *argv):
         with mock.patch.object(rates, "count_all", return_value=self.COUNTED), \
-                mock.patch.object(build, "SIGBENCH_RATES", self.dir / "rates.toml"), mock.patch("builtins.print"):
+                mock.patch.object(build, "RATES", self.dir / "rates.toml"), mock.patch("builtins.print"):
             rates.main(list(argv))
 
     def test_the_comparison_passes_only_the_counted_table(self):

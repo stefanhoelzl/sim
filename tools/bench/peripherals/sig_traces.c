@@ -1,20 +1,31 @@
-/* The sig C model's seeded traces (specs/architecture/bench-board.md, "Tests"): accesses at bench instants over the
- * kernels' configurations, each read's value from the C model, and the event counts at the end, printed as text; sim's
- * Rust models replay them (crates/sim-model-bench/src/sig/tests.rs), and tools/bench/test_sig_traces.py checks that the
- * committed file is this program's output.
+/* The bench board's seeded traces (specs/architecture/bench-board.md, "Tests"): accesses at bench instants to the
+ * timers, the converter, and the clock block over the configurations of sigbench's kernels, each read's value from the
+ * C model, and the event counts at the end, printed as text; sim's Rust models replay them
+ * (crates/sim-model-bench/src/board/tests.rs), and tools/bench/test_sig_traces.py checks that the committed file is
+ * this program's output.
  *
- * It includes sig_peripherals.c, so that it steps the model's events itself, one at a time up to each access's
- * instant, and leaves out the rules the note keeps open:
+ * It includes the board's files, so that it steps the board's events itself, one at a time up to each access's instant,
+ * and leaves out the rules the docs keep open:
  * - a CTRL write that changes CKSEL or TRGEN while EN is set: the scripts never make one;
  * - a trigger that restarts a timer at the instant of that timer's own event: a trace that reaches one is dropped, and
  *   the next seed is tried.
  *
  * Output: per trace, `trace <scenario> <seed>`, then `W <cycle> <offset> <value>` and `R <cycle> <offset> <value>` in
- * order (offsets and values in hex, from SP_BASE), then `E` and the 14 counts of sp_events. */
+ * order (offsets and values in hex, from TIM0's slot, SLOT5), then `E` and the 14 counts of bench_board_events. */
 #include <stdio.h>
 #include <string.h>
 
-#include "sig_peripherals.c"
+#include "bench_board.c"
+#include "bench_clocks.c"
+#include "clock_block.c"
+#include "converter.c"
+#include "counter.c"
+#include "fifo.c"
+#include "flag.c"
+#include "port.c"
+#include "timer.c"
+
+#define SLOT5 0x5000u /* TIM0's slot, from which the traces count their offsets */
 
 enum {
     TIM0 = 0x0000, TIM1 = 0x1000, TIM2 = 0x2000, TIM3 = 0x3000, ADC = 0x4000, CLK = 0x5000,
@@ -32,7 +43,7 @@ static const char *const NAMES[SCENARIOS] = {"periodic", "deadline", "sampling",
 static char lines[LINES][LINE];
 static int nlines, dropped;
 static uint64_t now;
-static struct sp *sp;
+static struct bench_board *board;
 static uint64_t rng;
 
 static uint64_t next_random(void) {
@@ -44,37 +55,34 @@ static uint64_t next_random(void) {
 
 static uint32_t below(uint32_t n) { return (uint32_t)(next_random() % n); }
 
-/* Steps the model's events up to T one at a time; marks the trace dropped where a timer's update triggers the next
- * timer at the instant of that timer's own event. */
+/* Whether the kept event is a timer's update that triggers the next timer at the instant of that timer's own event. */
+static int restarts_at_its_event(void) {
+    int n = board->next_slot - (int)(SLOT5 / SLOT_SIZE), update;
+    if (n < 0 || n >= TIMERS - 1) return 0;
+    const struct timer *triggered = &board->timer[n + 1];
+    timer_event(board, n, &update);
+    return update && (triggered->ctrl & (TIM_EN | TIM_TRGEN)) == (TIM_EN | TIM_TRGEN) && triggered->running &&
+           timer_next(board, triggered) == board->next;
+}
+
+/* Steps the board's events up to T one at a time; marks the trace dropped where one reaches the second open rule. */
 static void step_to(uint64_t t) {
-    while (sp->next <= t) {
-        int which, update;
-        uint64_t at = earliest(sp, &which);
-        if (which > 0 && which < TIMERS) {
-            int n = which - 1;
-            struct tim *next = &sp->tim[n + 1];
-            if (tim_next(sp, n, &update) == at && update && (next->ctrl & (TIM_EN | TIM_TRGEN)) == (TIM_EN | TIM_TRGEN) &&
-                next->running && tim_next(sp, n + 1, &update) == at)
-                dropped = 1;
-        }
-        if (which == 0)
-            adc_fire(sp);
-        else
-            tim_fire(sp, which - 1);
-        sp->next = earliest(sp, &which);
+    while (is_due(board->next, t)) {
+        if (restarts_at_its_event()) dropped = 1;
+        fire_next(board);
     }
 }
 
 static void w(uint32_t off, uint32_t value) {
     step_to(now);
-    if (sp_write(sp, off, now, value) != 0) dropped = 1;
+    if (bench_board_write(board, SLOT5 + off, now, value) != 0) dropped = 1;
     if (nlines < LINES) snprintf(lines[nlines++], LINE, "W %llu %x %x", (unsigned long long)now, off, value);
 }
 
 static void r(uint32_t off) {
     uint32_t value = 0;
     step_to(now);
-    if (sp_read(sp, off, now, &value) != 0) dropped = 1;
+    if (bench_board_read(board, SLOT5 + off, now, &value) != 0) dropped = 1;
     if (nlines < LINES) snprintf(lines[nlines++], LINE, "R %llu %x %x", (unsigned long long)now, off, value);
 }
 
@@ -127,7 +135,8 @@ static void deadline(void) {
         case 0: case 1: {
             uint32_t cnt = 0;
             step_to(now);
-            sp_read(sp, base + CNT, now, &cnt); /* the script's own peek, not a line: a read only of the C model */
+            /* the script's own peek, not a line: a read only of the C model */
+            bench_board_read(board, SLOT5 + base + CNT, now, &cnt);
             w(base + CCR, below(4) ? cnt + 1 + below(base == TIM0 ? 400 : 4) : cnt - below(3));
             break;
         }
@@ -212,7 +221,7 @@ static void clocks(void) {
 /* A timer's CTRL that the open rule allows: any while EN is clear; while it is set, EN with the same CKSEL and TRGEN
  * and any CAPSEL, or EN clear with any CKSEL. */
 static uint32_t timer_ctrl(int n) {
-    uint32_t ctrl = sp->tim[n].ctrl;
+    uint32_t ctrl = board->timer[n].ctrl;
     if (!(ctrl & TIM_EN)) return below(0x40);
     return below(4) ? below(0x40) & ~TIM_EN : (ctrl & 0xFu) | below(4) << 4;
 }
@@ -243,12 +252,12 @@ static void registers(void) {
 }
 
 int main(void) {
-    sp = sp_create();
-    if (!sp) return 1;
+    board = bench_board_create();
+    if (!board) return 1;
     for (int s = 0; s < SCENARIOS; s++) {
         int made = 0;
         for (uint64_t seed = 1; made < TRACES; seed++) {
-            sp_reset(sp);
+            bench_board_reset(board);
             rng = seed * 0x9E3779B97F4A7C15ull + (uint64_t)s;
             nlines = 0;
             dropped = 0;
@@ -266,11 +275,12 @@ int main(void) {
             printf("trace %s %llu\n", NAMES[s], (unsigned long long)seed);
             for (int k = 0; k < nlines; k++) printf("%s\n", lines[k]);
             printf("E");
-            for (int k = 0; k < SP_KINDS; k++) printf(" %llu", (unsigned long long)sp_events(sp, k));
+            for (int k = 0; k < BENCH_BOARD_KINDS; k++)
+                printf(" %llu", (unsigned long long)bench_board_events(board, k));
             printf("\n");
             made++;
         }
     }
-    free(sp);
+    free(board);
     return 0;
 }
