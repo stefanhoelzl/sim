@@ -19,5 +19,10 @@ int main(void) {
         W(0, RELOAD, 5), W(1, CTRL, 1), RE(2, VALUE, 4), W(3, CTRL, 3), RE(4, VALUE, 2), W(5, CTRL, 0),
         RE(6, VALUE, 1), RE(7, VALUE, 1), W(8, CTRL, 1), RE(9, VALUE, 4), RE(10, CTRL, 1)));
     check("UP modulo 2^32", CASE(RE(0xFFFFFFFFull, UP, 0xFFFFFFFFu), RE(0x100000000ull, UP, 0)));
+    /* the second and the third are the same, apart */
+    check("three counters", CASE(
+        W(0, CTR2 + 0x04, 9), W(0, CTR2, 1), W(5, CTR3 + 0x04, 3), W(5, CTR3, 1), RE(8, CTR2 + 0x08, 1),
+        RE(8, CTR3 + 0x08, 0), RE(9, CTR3 + 0x0C, 1), RE(10, CTR2 + 0x0C, 1), RE(10, VALUE, 0), RE(10, STATUS, 0),
+        RE(10, CTR2 + 0x10, 10)));
     return verdict();
 }

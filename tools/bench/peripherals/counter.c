@@ -1,5 +1,5 @@
-/* BenchCounter (specs/architecture/bench-peripherals.md, "BenchCounter"). It has no event: VALUE, WRAP, and UP are
- * functions of the access's cycle. */
+/* BenchCounter (specs/architecture/bench-peripherals.md, "BenchCounter"), three instances. VALUE, WRAP, and UP are
+ * functions of the access's cycle. Its reload is an event only while a channel of BenchDma waits for it. */
 #include "bench_board_internal.h"
 
 #define COUNTER_EN 1u
@@ -27,7 +27,7 @@ static int counter_wrapped(const struct counter *c, uint64_t t) {
 
 /* A restart at t: VALUE is RELOAD, WRAP clear. */
 static void counter_restart(struct counter *c, uint64_t t) {
-    c->restart = c->wrap_since = t;
+    c->restart = c->wrap_since = c->requested = t;
     c->held = c->reload;
     c->wrap = 0;
 }
@@ -66,5 +66,30 @@ static void counter_write(struct bench_board *b, void *self, uint32_t reg, uint3
     }
 }
 
-const struct peripheral bench_board_counter = {
-    .reset = counter_reset, .read = counter_read, .write = counter_write};
+void bench_board_counter_listen(struct bench_board *b, int n) { b->counter[n].requested = b->now; }
+
+uint64_t bench_board_counter_wrap(const struct bench_board *b, int n, uint64_t j) {
+    const struct counter *c = &b->counter[n];
+    if (!counter_en(c)) return NEVER;
+    return add_sat(c->restart, mul_sat(counter_reloads(c, c->requested) + j, (uint64_t)c->reload + 1u));
+}
+
+static int counter_index(const struct bench_board *b, const void *self) {
+    return (int)((const struct counter *)self - b->counter);
+}
+
+static uint64_t counter_next(const struct bench_board *b, const void *self) {
+    int n = counter_index(b, self);
+    return bench_board_dma_counts(b, n) ? bench_board_counter_wrap(b, n, 1) : NEVER;
+}
+
+static void counter_fire(struct bench_board *b, void *self) {
+    ((struct counter *)self)->requested = b->now;
+    bench_board_dma_wrap(b, counter_index(b, self));
+}
+
+const struct peripheral bench_board_counter = {.reset = counter_reset,
+                                               .read = counter_read,
+                                               .write = counter_write,
+                                               .next = counter_next,
+                                               .fire = counter_fire};

@@ -40,8 +40,11 @@ class, and everything firmware observes is exact against that time model and det
   - [architecture/testing.md](architecture/testing.md): the test concept and testing guidelines
   - [architecture/memory.md](architecture/memory.md), [architecture/access-site.md](architecture/access-site.md),
     [architecture/bench-board.md](architecture/bench-board.md),
-    [architecture/bench-peripherals.md](architecture/bench-peripherals.md): the bus and code tracking, the access site
-    in generated code, the bench machine's board, and the bench peripherals on it
+    [architecture/bench-peripherals.md](architecture/bench-peripherals.md),
+    [architecture/bench-dma.md](architecture/bench-dma.md),
+    [architecture/bench-competitors.md](architecture/bench-competitors.md): the bus and code tracking, the access site
+    in generated code, the bench machine's board, the bench peripherals and the bench DMA on it, and the board on QEMU
+    and Renode
   - [architecture/exceptions.md](architecture/exceptions.md): the run, the stepping version, and taking an exception
 - [process/](process/README.md): the process: how a change reaches main
 - [writing-style.md](writing-style.md): how to write every doc

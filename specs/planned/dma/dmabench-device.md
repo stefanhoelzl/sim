@@ -2,7 +2,8 @@
 
 Status: design note, design read done, its findings and the human's answers in (2026-12-25). Milestone:
 [dma](README.md). Builds on [feature 3c](bench-board-one.md)'s interface, at [3b](membench-guest-time.md#the-window)'s
-slots, on the guest's time. The registers are [bench-dma.md](bench-dma.md). No public API: the C model, its hosts, and
+slots, on the guest's time. The registers are
+[bench-dma.md](../../architecture/bench-dma.md). No public API: the C model, its hosts, and
 `tools/` are crate interfaces, and nothing of sim changes. **[U]** marks what nobody verified. QEMU is 11.1.2's
 source, Renode `renode-infrastructure` at 066a7f13c.
 
@@ -10,14 +11,15 @@ source, Renode `renode-infrastructure` at 066a7f13c.
 The board on QEMU with `-icount` and on Renode moves guest memory itself and raises interrupts at its own instants,
 also while the core sleeps. Its peripherals serve any benchmark; `dmabench` is the first. Done when:
 - `BenchDma` with its 2D unit, the second `BenchFifo`, the second and third `BenchCounter`, and what `BenchFifo` and
-  `BenchPort` gain are in the C board, as [bench-dma.md](bench-dma.md) has them, and pass its hand-worked cases;
+  `BenchPort` gain are in the C board, as [bench-dma.md](../../architecture/bench-dma.md) has
+  them, and pass its hand-worked cases;
 - both hosts give the board a bus, a timer at its next line, and ten interrupt lines, 100 to 109;
 - the [probe](#the-probe) passes on both, 5 of 5 runs each, and its numbers are in the report, the guard's cost with a
   line held high among them;
-- the board counts bytes, units, and events per kind;
+- the board counts bytes, units, and events per kind, and each channel's beats;
 - `membench-registers` and `sigbench` keep their lines on both hosts, and no ELF of theirs changes;
-- `bench-board.md` and `bench-peripherals.md` describe what is built, [the planned board](../bench-board.md) only what
-  isn't, and Renode's two repositories are in `sources/manifest.toml`;
+- `bench-board.md`, `bench-peripherals.md`, `bench-dma.md`, and `bench-competitors.md` describe what is built, [the
+  planned board](../bench-board.md) only what isn't, and Renode's two repositories are in `sources/manifest.toml`;
 - `./x gate` passes.
 
 Out: the kernels (3e); sim's models of all this (feature 5); channels that contend, which `BenchDma`'s don't, since
@@ -47,10 +49,14 @@ uint64_t bench_board_next(const struct bench_board *b);            /* instructio
 ```
 - **`reach`** answers how many of the `size` bytes from an address on the host would take, with no access made. The
   board asks at a block's start, at a descriptor's load, and per line at a 2D start, so [an error's
-  instant](bench-dma.md#beats) is planned as the block's end is. QEMU answers by `address_space_access_valid`, Renode
-  by the bus's registrations, both **[U]**.
+  instant](../../architecture/bench-dma.md#beats) is planned as the block's end is. QEMU answers by
+  `address_space_access_valid`, Renode by the bus's registrations, both **[U]**.
 - **The order at one instant:** the slots' table has every peripheral's own events before `BenchDma`'s beats and
-  pixels ([the rule](bench-dma.md#the-order-at-one-instant)). An access of the core comes last, as today.
+  pixels ([the rule](../../architecture/bench-board.md#the-order-at-one-instant)). An access of the core comes last, as
+  today. The board judges the requests of cycle t when it leaves t, at the first access or advance with a later cycle,
+  not at the end of an access or of `bench_board_advance`: another access of the core may still come at t, on Renode
+  every one of the same translation block. `bench_board_next` takes the requests as they stand at t, as if judged,
+  without judging them; the host asks again after each access.
 - **A counter's `next`** answers only while an enabled channel waits for it. Else each wrap would be an event of the
   board, also in `membench`'s counter kernels, which today have none.
 - **Two next events.** Inside, `next` is as in 3c, and each beat, pixel, and arriving item is an event of it. The host
@@ -88,11 +94,13 @@ planned error; b is its next beat's instant where one is scheduled, else now + 1
 - **Two events the host always gets,** since they can move every other bound: a beat that writes `CTRL` or `PERIOD` or
   `RELOAD` of a `BenchFifo` or a `BenchCounter`, and the end of a list's block, whose next descriptor isn't read yet.
 
-**Checked** by the stepping model of [bench-dma.md](bench-dma.md#hand-worked-cases): 6 000 seeded configurations of up
-to five channels, lists, the source, the wire, counters, and errors, 1 500 cycles each. Of their 57 480 rises none
-came before a bound given earlier, and no bound was at or before its own cycle. Into an empty `TX` at `PERIOD` 64, the
-bound at the start is `DONE`'s own instant for every length tried: 4, 32, 72, 3 336, and 25 352 for 1, 8, 9, 60, and
-404 beats. An exchange of 60 or 404 costs the host two events, one per line.
+**Checked** by the stepping model of
+[bench-dma.md](../../architecture/bench-dma.md#the-channels-cases): two seeds of 3 000 configurations
+of up to five channels, lists, the source, the wire, counters, and errors, 1 500 cycles each, with about 225 000
+accesses of the core per seed to the `BenchFifo`s and a counter, the bound asked again after each. Of their 58 903
+rises none came before a bound given earlier, and no bound was at or before its own cycle. Into an empty `TX` at
+`PERIOD` 64, the bound at the start is `DONE`'s own instant for every length tried: 4, 32, 72, 3 336, and 25 352 for
+1, 8, 9, 60, and 404 beats. An exchange of 60 or 404 costs the host two events, one per line.
 
 ### What a core sees of memory
 Registers are exact at every access. Memory isn't: the board moves the beats that are due when the core accesses it or
@@ -104,8 +112,8 @@ firmware on the competitors,** which [3e](dmabench-kernels.md#rules) takes:
 
 **A refusal by state:** `reach` answers for a range as it is mapped at the block's start. A target that takes the
 address and refuses the access later, by a state of its own, shows its error at the board's next advance, not at its
-instant; what the beat read is then gone ([the rule](bench-dma.md#beats)). No target of the kernels does.
-`bench-board.md`, "Limits", says so.
+instant; what the beat read is then gone ([the rule](../../architecture/bench-dma.md#beats)). No target of the kernels
+does. `bench-competitors.md`, "Limits", says so.
 
 ### QEMU
 - **The lines:** `realize` takes the IoTKit by its type and connects inputs 68 to 77 of `EXP_IRQ`, interrupts 100 to
@@ -121,11 +129,10 @@ instant; what the beat read is then gone ([the rule](bench-dma.md#beats)). No ta
   competitors](dmabench-competitors.md#on-the-competitors)).
 
 ### Renode
-- **Time:** `cpu.SyncTime()`, then `machine.ElapsedVirtualTime.TimeElapsed.Ticks / 10` as the instructions, in place
-  of `ExecutedInstructions`, which stands still while the core sleeps ([the spike](spikes/renode-interrupts.md)). It
-  holds for every benchmark that uses the board. Its cost: about 0.49 µs per access against 0.20 µs
-  (`specs/planned/connections/spikes/renode-instant.md` at `b313f2525`), which the report gives for
-  `membench-registers` and `sigbench`.
+- **Time:** at an access `ExecutedInstructions` plus the time slept so far, which is the most that
+  `machine.ElapsedVirtualTime.TimeElapsed.Ticks / 10` has been ahead of `ExecutedInstructions`. The virtual time gives
+  the sleep and schedules the actions. It holds for every benchmark that uses the board. This note first had
+  `cpu.SyncTime()` and the virtual time alone, which [lags at some accesses](#renodes-virtual-time-lags).
 - **The timer** is `machine.ScheduleAction` at an absolute instant. An action can't be taken back (`Machine.cs:591`),
   so the adapter keeps the earliest one outstanding: where `next` moves earlier it schedules another, where it moves
   later it does nothing, and the old action finds no line and schedules anew. A counter marks an action that a reset
@@ -133,11 +140,52 @@ instant; what the beat read is then gone ([the rule](bench-dma.md#beats)). No ta
 - **The lines** are ten numbered outputs, `[0-9] -> nvic@[100-109]`.
 - **The bus** is `machine.SystemBus.ReadBytes` and `WriteBytes`, called from C through a delegate that the adapter
   holds for its life.
-- **The guard:** while a line is high, an empty event every 10 instructions. Without it, a `WFI` entered with the
-  interrupt pending sleeps to the quantum's end, up to 10 000 instructions; a `WFE` is **[U]**. The 15 to 34 % of wall
-  time that the spike measured is for a handler that acknowledges first; while a line stays high, it goes on. The
-  probe measures that, and the number stands beside Renode's in the report. A guard only while the core sleeps is the
-  follow-up if that cost is large.
+- **The guard:** a hook before each `WFI` and `WFE` schedules one empty event an instruction after it. Without it, a
+  sleep entered with the interrupt pending, or at the instant of its rise, lasts to the quantum's end, up to 10 000
+  instructions. This note first had an event every 10 instructions while a line is high.
+
+### Renode's virtual time lags
+Found by the comparison of the two instants that this note asked for. `tlib_execute` runs the core in several legs
+where a block that the core reaches by a direct jump doesn't fit into what is left of the quantum. It adds the earlier
+legs' instructions up in a local variable, so `tlib_get_executed_instructions`, which `SyncTime` reads, doesn't count
+them until the call returns (tlib at 167decf91, `exports.c`, `tlib_get_executed_instructions` and `tlib_execute`). An
+access in a later leg then finds a virtual time that lies back by those instructions.
+
+| | The virtual time alone | The instant as built |
+|---|---|---|
+| the 14 ELFs of the board, 0.01 to 0.1 % of the accesses of each | behind `ExecutedInstructions` by up to 166 | 0 differences |
+| a loop that computes 10 to 6 000 passes between two accesses | 26 of 84 000 behind, by up to 9 999 | 0 differences |
+| a line after a start that follows a computation, in the probe | up to 50 instructions early, the whole block | 0 late |
+
+- **Its cost** is none that shows: `sigbench` takes 1.01 and `sigbench-periodic` 0.99 times the wall time of
+  `ExecutedInstructions` alone, where the virtual time with its `SyncTime` took 1.09 and 1.22 (medians of 5 pairs).
+- **While the core never slept,** the check is of the instant against `ExecutedInstructions`, at every access: equal, so
+  the virtual time never ran ahead and no lag was taken for a sleep.
+- **Across a sleep** there is no second counter of Renode's to compare with, so the firmware is the reference. The probe
+  starts a block, sleeps until its line rises, executes a counted loop, and reads `UP`: that must be the start, the
+  block's length, and the loop's instructions, over 2 000 lengths of both. It is, at 0.
+- **The scheduled actions** are exact after a computation too. A delay counts from the same reported time that it is
+  computed from, so the action stands at its absolute instant, and the core returns at the end of its block. The probe's
+  600 starts around the quantum's end check it.
+
+### The guard's cost
+On Renode, wall time, medians of 5 runs on a machine in use; from the second row on, times that of no guard:
+
+| 200 M instructions | No guard | An event every 10 while a line is high | An event at each sleep |
+|---|---:|---:|---:|
+| a line held high, the core awake | 0.58 s | 92.3 s, 160 times | 0.40 s against 0.38 s, 1.06 times |
+| an interrupt every 1 000, the core computing | 1 | 1.52 | 1.10 |
+| an interrupt every 1 000, the core asleep between | 1 | 1.33 | 1.70 |
+| every 12 500, computing | 1 | 0.84 | 0.76 |
+| every 12 500, asleep | 1 | 1.09 | 1.22 |
+
+The columns of no guard and of the event every 10 have the virtual time alone as their clock. A sleeping core pays more
+than before at a short period, since each `WFI` schedules two events. QEMU needs no guard, since it looks at the
+interrupts before it halts the core.
+
+**For the reference run at the milestone's end:** the guard makes Renode slower on the kernels that sleep, 1.70 times
+at an interrupt every 1 000 instructions and 1.22 at every 12 500. The report says so beside Renode's numbers, since a
+reader would take it for Renode's own speed.
 
 ## The probe
 Firmware of its own, `bench/firmware/dmaprobe/`, with its `expected.txt`, kept: it is the test of the two hosts.
@@ -179,9 +227,10 @@ Where QEMU isn't exact, or Renode is later than its bound, the author stops and 
 - **Renode with ten lines,** two pending at once, and `WFE`, none of which the spike had. Its two defects stay: a
   store that raises a line in the block of an unmasked `WFI` loses the wake, and an external line sets SysTick's
   `ENABLE`. The board's own lines rise 4 cycles after a start at the earliest; the kernels' rules cover the rest.
-- **Renode's other time base** under `sigbench`: unchanged lines wouldn't show an error, since its kernels print
-  nothing that depends on the instant. So once, over each of `sigbench`'s ELFs, a patched adapter compares both
-  instants at every access and reports the differences, 0 expected; its output goes to the evidence.
+- **Renode's other time base** ([what it found](#renodes-virtual-time-lags)) under `sigbench`: unchanged lines
+  wouldn't show an error, since its kernels print nothing that depends on the instant. So once, over each of
+  `sigbench`'s ELFs, a patched adapter compares both instants at every access and reports the differences, 0 expected;
+  its output goes to the evidence.
 - **`rise` too late** would delay an interrupt in silence. The C test steps the board cycle by cycle beside a second
   one that jumps from bound to bound, over seeded configurations, a `PERIOD` written between and two channels on one
   `BenchFifo` among them, and compares the lines' instants. Both broke the first formulas tried here.
@@ -193,6 +242,12 @@ Where QEMU isn't exact, or Renode is later than its bound, the author stops and 
   still; its case of `BenchFifo`'s bits has `READY` set too; `BenchCounter` gains no register; `BenchPort`'s two are
   at offsets that no case and no test of sim names. So no expected value changes, and nothing here goes to the human
   for that.
+- **One test of another author changes,** approved by the human after the design read (2026-12-26): in
+  `test_window.c`, the three accesses at +0xB000 and +0xE000 that expect `BENCH_BOARD_UNMAPPED` move to +0xF000. Why:
+  the agreed register map fills slots 11 and 14. The claims stay, that the first address past the filled slots and an
+  address that names no peripheral are refused.
+- **One word of another author's text changes,** approved after the diff read (2026-12-26): the docstring of
+  `test_peripherals.py` says that the board's check covers an access, no longer a write alone. No assertion changes.
 - **sim until feature 5** has the old behavior: slots 11 to 14 are bus errors, and `BenchFifo` has no time.
   `bench-board.md`, "Limits", says so. No ELF of sim's list reaches the difference.
 
@@ -201,7 +256,7 @@ Where QEMU isn't exact, or Renode is later than its bound, the author stops and 
 |---|---|
 | the bus function, `advance`, the lines, `bench_board_next` | nothing: the board acted only inside an access |
 | QEMU's timer, Renode's scheduled action and guard | nothing |
-| `SyncTime` with the virtual time | `ExecutedInstructions`, for every benchmark on the board |
+| `ExecutedInstructions` with the time slept | `ExecutedInstructions` alone, for every benchmark on the board |
 | the kinds of bytes, units, and events | nothing; they join `bench_board_events` |
 | the draft `BenchDma` of `specs/planned/bench-board.md` | goes, with the added parts of `BenchFifo` and `BenchCounter` |
 
@@ -213,8 +268,9 @@ Where QEMU isn't exact, or Renode is later than its bound, the author stops and 
 2. The two hosts, and the probe's first run on each, before anything is polished.
 3. The comparison of Renode's instants; `sigbench`'s and `membench-registers`' lines on both hosts; the whole probe
    and its numbers.
-4. The docs: `bench-board.md` (the interface, the hosts, the lines, the limits), `bench-peripherals.md` (the sections
-   of [bench-dma.md](bench-dma.md), which then goes), the planned board;
+4. The docs: `bench-board.md` (the order at one instant, the lines), `bench-competitors.md` (the interface, the hosts,
+   the probe, their limits), `bench-peripherals.md`, and [bench-dma.md](../../architecture/bench-dma.md)), into which
+   the register specification moved, the planned board;
    [dmabench-competitors.md](dmabench-competitors.md#on-the-competitors), whose text says that nothing was built and
    holds the bullets from before the spike; `sources/manifest.toml` with `renode-infrastructure` 066a7f13c and `tlib`
    167decf91.
@@ -234,8 +290,18 @@ Two rules of the built board that this feature must keep true:
   `BenchFifo`: a core's read of `RX` takes the item the channel waits for, and a write of `TX` or of `BenchCounter`
   moves a paced channel's next beat. The board finds the next event anew after such an access too; the board's
   check of the kept event fails on a peripheral that breaks the rule.
+  As built, no such access moves an event, since the board judges the levels of the `BenchFifo`s when it leaves their
+  cycle: the two rules hold for every peripheral, and the board's check covers reads too.
 - **The order at one instant.** A slot's `order` defaults to 0, the converter's place: each slot that gains a `next`
   here (`BenchDma`, `BenchFifo`, `BenchCounter`) sets it.
+
+## For feature 5
+**A limit of the order at one instant:** one instruction can make several accesses at one instant. In sim a master
+runs after the access that starts it, before the next access of a register or at the instruction's end. So a later
+plain access of the same instruction, the second word of a store of several, doesn't see what the DMA did at t, and
+the DMA sees that word. The C model isn't the same there: it loads the descriptor inside the write, before the second
+word. No firmware can tell on `BenchDma`: at a start it only reads, and the words beside `CTRL` are registers, not
+plain memory.
 
 ## Decisions
 The human's, 2026-12-25.
@@ -247,10 +313,23 @@ The human's, 2026-12-25.
   comes at its instant.
 - Ten lines: eight channels, the 2D unit, the idle event.
 - Renode's guard stays, its cost measured and stated. Why: without it a pending interrupt wakes the core up to 10 000
-  instructions late.
+  instructions late. From 2026-12-26 only where the core falls asleep. Why: an event every 10 instructions cost 160
+  times the wall time while a line stayed high, and an awake core needs none; its cost is [above](#the-guards-cost),
+  and the slower sleep is accepted, stated beside Renode's numbers in the reference report.
+- Renode's instant at an access is the executed instructions and the time slept (2026-12-26). Why: the virtual time
+  alone differed at 0.01 to 0.1 % of the accesses, by up to a quantum; as built it differs at none.
 - The board counts the bytes moved. Why: the mix's shares are bytes.
 - `BenchDma`'s channels don't contend; the framework's support for DMAs whose channels do is features 5 and 7's, on a
   test DMA. Why: firmware's patterns are paced by peripherals.
-- Interrupts 100 to 109 on every platform, and the register rules of [bench-dma.md](bench-dma.md#decisions).
-- Built peripherals are described in `specs/architecture/`, the human agreeing the text at the diff read.
+- Interrupts 100 to 109 on every platform, and the register rules of
+  [bench-dma.md](../../architecture/bench-dma.md#decisions).
+- Built peripherals are described in `specs/architecture/`, the human agreeing the text at the diff read, in four
+  files, a topic each (2026-12-26): the board, the peripherals, the bench DMA, and the board on the competitors. Why:
+  two files had passed 500 lines.
 - Renode's source is in the manifest. Why: this feature rests on it.
+- The board counts each channel's beats beside the sum (2026-12-26). Why: feature 5c compares counts between the
+  simulators, and in `periph` the endless tables' beats depend on when `main` stops them. Not the bytes: `periph` and
+  `list` move words alone, so a channel's bytes are its beats times 4.
+- A descriptor's status word that its target refuses by its state sets `ERR` in place of `DONE`, and a 2D address is
+  taken modulo 2^32 (2026-12-26). Why: the specification left both silent, and the Rust model needs one rule. The C
+  model set `DONE` beside `ERR` before; its 2D addresses were modulo 2^32 already.

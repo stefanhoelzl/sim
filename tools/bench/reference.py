@@ -460,7 +460,7 @@ def same_elfs(reference, keys, benchmarks, where):
                              f"{b}: no sim entry in {where} to compare its ELF with")
 
 
-# The guard of the bench peripherals on plain QEMU (specs/architecture/bench-board.md, "Decisions"): plain QEMU's
+# The guard of the bench peripherals on plain QEMU (specs/architecture/bench-competitors.md, "Decisions"): plain QEMU's
 #   time is the host's, so its bench-peripherals device answers every access to their window with a bus error, and
 #   an ELF that uses them stops at its first access, after its start trigger, with no output. One call of K1 for the an505
 #   shows it, once per command, before any run; a device that answers would let them print host-time lines.

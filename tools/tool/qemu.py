@@ -1,6 +1,6 @@
 """QEMU's `qemu-system-arm` with the bench device, for `./x bench-reference`, built from its source archive: DEVICE
-over the bench board's C model (MODEL; specs/architecture/bench-board.md, "The hosts"). Its tree is keyed by the hash of
-the device and the model, `<cache>/native/qemu-<version>-bench-<hash>` (tree), beside the archive's plain
+over the bench board's C model (MODEL; specs/architecture/bench-competitors.md, "The hosts"). Its tree is keyed by the
+hash of the device and the model, `<cache>/native/qemu-<version>-bench-<hash>` (tree), beside the archive's plain
 `native/qemu-<version>`, so worktrees with another device, or none, keep their own QEMU in the shared cache and never
 rebuild each other's. The model's library (bench_peripherals.py) is keyed by the model's hash the same way,
 `native/bench-peripherals-<hash>` (library_dir). Without `-device bench-peripherals` every such binary is the
@@ -19,7 +19,7 @@ DEVICE = "qemu-bench-peripherals.c"
 # The files of the bench board's C model, the one list that QEMU's build, the library's, Renode's key, and the C tests
 # take; the .c files are its sources (sources).
 MODEL = ["bench_board.h", "bench_board_internal.h", "bench_board.c", "bench_clocks.c", "flag.c", "counter.c", "fifo.c",
-         "port.c", "timer.c", "converter.c", "clock_block.c"]
+         "port.c", "timer.c", "converter.c", "clock_block.c", "dma.c", "dma_2d.c"]
 NATIVE = fetch.CACHE / "native"
 BIN = fetch.CACHE / "bin"
 PROGRAM = "bin/qemu-system-arm"

@@ -1,11 +1,11 @@
 """Renode's portable release on the STM32L552 platform of bench/firmware/targets/renode-l552: GDB stops at
 Trigger_Handler, reads the BKPT at the stacked return address, and speaks the stop protocol through the shell. Its GDB
 server listens on every address, so Renode runs in a user and network namespace with only the loopback, GDB joins it.
-The bench board (specs/architecture/bench-board.md, "The hosts") is one peripheral over the bench window,
+The bench board (specs/architecture/bench-competitors.md, "The hosts") is one peripheral over the bench window,
 BenchPeripherals.cs, which Renode compiles at its start and which calls the C model in the library of its tool module
 (tools/tool/bench_peripherals.py, in tools/tool/qemu.py's library_dir, keyed by the model's hash, on the library path). It
-is timed by the CPU's executed instructions at Renode's default block size, each the ELF's rate in bench cycles, two
-parameters of the peripheral (specs/architecture/bench-board.md, "The guest's time").
+is timed by the CPU's executed instructions and the time it slept, at Renode's default block size, each the ELF's rate
+in bench cycles, two parameters of the peripheral (specs/architecture/bench-board.md, "The guest's time").
 """
 import shutil
 
@@ -26,6 +26,8 @@ PERIPHERAL = PERIPHERALS / "BenchPeripherals.cs"
 MODEL = [PERIPHERALS / n for n in tool.qemu.MODEL]
 # the bench window at the fixed base, as bench/firmware/common/bench_regs.h names it
 WINDOW = "benchPeripherals: Miscellaneous.BenchPeripherals @ sysbus <0x40400000, +0x20000>"
+# and its ten interrupt lines, on every machine the interrupts 100 to 109, which no device of the L552 drives
+LINES = "benchPeripherals: { [0-9] -> nvic@[100-109] }"
 GDB_PORT_BASE = 47300  # the GDB port: this plus the run's index modulo 1000
 rate = build.bench_rate  # of a benchmark: what its script sets, and its entry's key holds (reference.entry_key)
 NETNS = ["unshare", "--user", "--map-root-user", "--net", "sh", "-c", 'ip link set lo up && exec "$@"', "sh"]
@@ -66,6 +68,7 @@ def command(elf, run_dir, index):
     (files / "run.resc").write_text(f'include @{PERIPHERAL}\nmach create "bench"\n'
                                     f"machine LoadPlatformDescription @{REPL}\n"
                                     f'machine LoadPlatformDescriptionFromString "{window}"\n'
+                                    f'machine LoadPlatformDescriptionFromString "{LINES}"\n'
                                     f"sysbus LoadELF @{elf}\nemulation SetGlobalAdvanceImmediately true\n"
                                     f"machine StartGdbServer {port}\n")
     (files / "cmds.gdb").write_text(COMMANDS.format(port=port, handler=core.symbol(elf, "Trigger_Handler") & ~1))

@@ -6,23 +6,30 @@ Read first: [benchmarks](benchmarks.md), [signals](signals.md), [the agenda](age
 The bench board is the test hardware of the one bench machine, on which every benchmark runs: a window of slots, a
 [bench peripheral](bench-peripherals.md) in each that isn't empty, one clock, and the connections between them. The
 peripherals belong to the board and not to a benchmark: any benchmark may use any of them, and
-[bench-peripherals.md](bench-peripherals.md) has a section for each, with its registers, its rules, and its hand-worked
-cases. Two models implement one specification: a C model that the competitors all call, and Rust models on sim's bench
-machine. One clock serves the board, the bench clock, on which each access takes its instant from [the guest's
-time](#the-guests-time); sim builds it on its clocks, signals, and agenda. The competitors agree on every line the
-kernels print, and sim prints the same lines. A window of a benchmark holds the same instructions on every simulator
-([the guest's time](#the-guests-time)), so the wall-time comparison compares like work.
+[bench-peripherals.md](bench-peripherals.md) has a section for each, with its registers, its rules, and its
+hand-worked cases, but for `BenchDma`, which has [a file of its own](bench-dma.md). Two models implement one
+specification: a C model that the competitors all call, and Rust models on sim's bench machine. One clock serves the
+board, the bench clock, on which each access takes its instant from [the guest's time](#the-guests-time); sim builds
+it on its clocks, signals, and agenda. The competitors agree on every line the kernels print, and sim prints the same
+lines. On the competitors the board also acts between the core's accesses: it moves the machine's memory as a second
+master of the bus, and raises ten interrupt lines ([the board on the competitors](bench-competitors.md)). A window of
+a benchmark holds the same instructions on every simulator ([the guest's time](#the-guests-time)), so the wall-time
+comparison compares like work.
 
 ```text
  firmware ──► a word access in 0x4040_0000 .. 0x4041_FFFF, 32 slots of 4 KB
      │
      ├──► QEMU -icount: qemu-bench-peripherals.c (instant: virtual ns) ─────────────────┐
-     ├──► Renode: BenchPeripherals.cs, P/Invoke (instant: ExecutedInstructions) ────────┤
+     ├──► Renode: BenchPeripherals.cs, P/Invoke (instant: executed and slept) ───────────┤
+     │      each host's timer, at the board's next instant ──► bench_board_advance ─────┤
      │                                                                                  ▼
      │      bench_board.c: instant x rate = bench cycle t ──► events up to t fire ──► the slot's read or write at t
      │                     (the ELF's rate: bench/rates.toml)   next, fire: in time order    │
      │                                                                                       ▼
-     │            flag.c  counter.c  fifo.c  port.c (2)  timer.c (4)  converter.c  clock_block.c
+     │            flag.c  counter.c (3)  fifo.c (2)  port.c (2)  timer.c (4)  converter.c  clock_block.c
+     │            dma.c, dma_2d.c ──► the host's bus function, or a slot's read or write
+     │                                                                                       │
+     │      after each: the lines ──► interrupts 100 to 109; the next instant ──► the host's timer
      │
      └──► sim: BenchMachine, a target per peripheral ──► BenchFlag, BenchCounter, BenchFifo, BenchPort x 2,
                                                          Timer x 4, Converter, ClockBlock (board.rs)
@@ -44,18 +51,22 @@ kernels print, and sim prints the same lines. A window of a benchmark holds the 
   | Slot | Peripheral | Offset from the base |
   |---|---|---|
   | 0 | `BenchFlag` | +0x0000 |
-  | 1 | `BenchCounter` | +0x1000 |
-  | 2 | `BenchFifo` | +0x2000 |
+  | 1, 13, 14 | `BenchCounter`, three times | +0x1000, +0xD000, +0xE000 |
+  | 2, 12 | `BenchFifo`, twice | +0x2000, +0xC000 |
   | 3, 4 | `BenchPort`, twice | +0x3000, +0x4000 |
   | 5 to 8 | the timers `TIM0` to `TIM3` | +0x5000 to +0x8000 |
   | 9 | the converter, `ADC` | +0x9000 |
   | 10 | the clock block, `CLK` | +0xA000 |
-  | 11 to 31 | none | +0xB000 to +0x1F000 |
+  | 11 | `BenchDma` | +0xB000 |
+  | 15 to 31 | none | +0xF000 to +0x1F000 |
+
+  sim's bench machine has the slots 0 to 10 ([limits](#limits)).
 
 - **The firmware's view:** `bench/firmware/common/bench_regs.h` names the base as the constant `BENCH_PERIPHERALS` and
-  each peripheral as a `volatile` register struct at its slot (`BFLAG`, `BCOUNTER`, `BFIFO`, `BPORT0`, `BPORT1`, `TIM0`
-  to `TIM3`, `ADC`, `CLK`). No linker symbol and no adapter carries the base, so a kernel is the same instructions on
-  every platform. Each register is a `volatile uint32_t`, so each access in the source is one word `LDR` or `STR`.
+  each peripheral as a `volatile` register struct at its slot (`BFLAG`, `BCOUNTER`, `BFIFO`, `BPORT0`, `BPORT1`,
+  `TIM0` to `TIM3`, `ADC`, `CLK`, `BCOUNTER1`, `BCOUNTER2`, `BFIFO1`, `BDMA(n)`, `BDMA2D`). No linker symbol and no
+  adapter carries the base, so a kernel is the same instructions on every platform. Each register is a `volatile
+  uint32_t`, so each access in the source is one word `LDR` or `STR`.
 - **The bench clock:** 160 MHz, a period of 6 250 ps; the time of the board is its cycles since reset.
 
 ## The guest's time
@@ -83,12 +94,13 @@ and handling on every simulator.
 - **QEMU** at `-icount shift=0`: each instruction is 1 ns of virtual time. The device reads the virtual clock at each
   access, less its value at the device's reset, as instructions. Under `-icount` an I/O access ends its translation
   block, so the clock is exact at it. QEMU `-icount` is the checksum oracle.
-- **Renode** at its default block size: the peripheral reads `cpu.ExecutedInstructions` at each access, the count at
-  the start of the access's translation block, short of the exact instant by the instructions before the access in
-  its block, a few tens, and by up to 1.86 times as many bench cycles. That error changes the work per event by well
-  under 1 %, and a kernel prints only values its models fix at their own instants
-  ([What a kernel prints](benchmarks.md#what-a-kernel-prints)), so its lines equal QEMU's. A kernel whose lines differ
-  on Renode prints a value the firmware's timing decides, a defect of the kernel.
+- **Renode** at its default block size: an access's instant is `cpu.ExecutedInstructions`, which stands still while
+  the core sleeps, and the time slept so far ([the hosts](bench-competitors.md#the-hosts)). It's the count at the
+  start of the access's translation block, short of the exact instant by the instructions before the access in its
+  block, a few tens, and by up to 1.86 times as many bench cycles. That error changes the work per event by well under
+  1 %, and a kernel prints only values its models fix at their own instants ([What a kernel
+  prints](benchmarks.md#what-a-kernel-prints)), so its lines equal QEMU's. A kernel whose lines differ on Renode
+  prints a value the firmware's timing decides, a defect of the kernel.
 - **sim:** the bench machine's core runs at 160 MHz in every kernel; an access's instant is a bench edge.
 - **Plain QEMU** sees host time, and Unicorn has no instant without a hook per instruction, so neither runs
   `membench-registers` or `sigbench` (`reference.simulators_of`). Without `-icount`, QEMU's device answers every access
@@ -110,70 +122,52 @@ one simulator").
   floor(t × p / q) − floor(s × p / q); a switch selects another anchored source, whose next tick is on its own grid
   (`FAILED_APPROACHES.md`, its entry on a clock mux over helper forms with no anchor).
 - **One instant, in order:** a model event at the instant t is visible to an access at t; accesses at one instant act
-  in their order; a trigger between peripherals acts at its source event's instant.
+  in their order; a trigger between peripherals acts at its source event's instant. With a second master there is more
+  to order, [below](#the-order-at-one-instant).
 
-## The competitors' model
-The C model is `tools/bench/peripherals/bench_board.h` and the files behind it, without dependencies: one state, the
-board's, one window, and a file per peripheral.
-
-### Its interface for a host
-- `bench_board_create` makes the board at reset; `bench_board_reset` puts it back at reset in place, its time at 0 and
-  its rate kept (a simulator's reset of the machine); `bench_board_rate` sets [the rate](#the-guests-time), and refuses
-  a 0 with `BENCH_BOARD_RATE`.
-- `bench_board_read` and `bench_board_write` take a word's offset from the base and the access's instant in
-  instructions. They return 0; `BENCH_BOARD_UNMAPPED` for an offset that isn't a word's or lies in an empty slot; or
-  `BENCH_BOARD_TIME` for an instant in an earlier bench cycle than the previous access's, to any slot. A refused access
-  changes nothing.
-- `bench_board_events` counts the [events](#events) per kind.
-
-### A peripheral of it
-A peripheral is a `struct peripheral` of five functions and a state in `struct bench_board`. `bench_board.c` alone turns
-an instant into a bench cycle, orders the events, and finds the slot; a peripheral sees bench cycles only.
-
-| Function | Does |
+## The order at one instant
+```text
+ the edge of cycle t: arrivals, idle events, wraps, a timer's update, a conversion's end
+      ▼
+ the accesses of cycle t: the beats of channels 0 to 7, the 2D unit's, then the core's
+      ▼
+ after the last access of t: what still asks is a request of t ──► beats from t + 4 on
+```
+| Rule | Whose |
 |---|---|
-| `reset` | puts the state at reset |
-| `read`, `write` | a register's access at the bench cycle t, up to which every event has fired |
-| `next` | the cycle of the peripheral's next event |
-| `fire` | that event |
+| A peripheral's own state changes at the edge, and every access of that cycle, a beat's as the core's, comes after it and sees it. So an item that arrives at a full `BenchFifo` gets lost, though a beat at that instant takes one out | hardware's |
+| Two arrivals or wraps at one edge don't see each other. An arrival at the very edge at which an idle time ends wins, since the time counts from the last item | hardware's; the last a convention |
+| Among the accesses of one cycle: channel 0 to 7, the 2D unit, the core | a convention; on hardware the arbiter decides |
+| A flag raises its line, to the NVIC or as a request, in its own cycle | hardware's: [the timing convention](../hardware/stm32u585/ref/timing-convention.md), item 2 |
+| A channel sees a request raised at r from its next slot, never at r itself | hardware's: the GPDMA sees a rise at t from the next slot (GPDMA-072; [chip.md](../facts/chip.md), GPDMA1, (c)) |
+| So the board judges the requests of a cycle after its last access, the core's included: [what the core takes in that cycle](bench-dma.md#beats), the channel never sees | hardware's, from the first row and the preceding one: the access comes in the cycle after the edge, and the slot after the access |
+| A channel's slot is the 4 cycles after the request or after its last beat, with the beat's two accesses in the last of them, so at r + 4 | the bench's; the GPDMA's beat is a read slot and a write slot (GPDMA-050 to -052) |
+| A channel holds a wrap until it takes it, one per channel | hardware's for one: a timer holds its update request until the acknowledge (TIM-060 to -064) |
 
-- **A peripheral without an event of its own** has no `next` and no `fire`: a value that depends on time is a function
-  of t. So are `BenchFlag`'s and `BenchCounter`'s, nothing of `BenchFifo` and `BenchPort` depends on time, and the clock
-  block acts inside `TIM3`'s update.
-- **The slots** are one table: per slot the peripheral, its state, and its place in the order of events at one instant,
-  the converter's before those of `TIM0` to `TIM3`.
-- **One kept event:** the board keeps the earliest event. An access compares its cycle with that one, and the board asks
-  every `next` again only after each event it fires and after a write to a peripheral that has a `next`. A read moves no
-  event, and neither does a write to a peripheral without a `next`, a rule for every peripheral: `test_events.c` checks
-  it, on a build that asks after every write (`BENCH_BOARD_CHECK`).
-- **What one peripheral does to another** is a function of `bench_board_internal.h`: a trigger or an edge of a timer, a
-  trigger or the origin of the converter, the clock block's switch and overrun, the bus clock's count and time, and a
-  timer's gate. No peripheral writes the fields of another.
-- **Names:** every external name begins `bench_board_`, since the model links into QEMU, which has global names of its
-  own.
+No convention remains in when the board judges a request. The order among the masters is one, but the requests come
+after all of them.
 
-A peripheral joins the board by its file, its state, and its slot's line in the table, and its file joins `MODEL` of
-`tools/tool/qemu.py`, the one list from which QEMU's build, the library, Renode's key, and the C tests take the model.
+No event leads to another at its own instant, but for a list's next descriptor and a start.
 
-## The hosts
-- **QEMU:** `tools/bench/peripherals/qemu-bench-peripherals.c`, GPL-2.0-or-later as QEMU's files, a `TYPE_DEVICE`
-  without a bus named `bench-peripherals`, which `-device bench-peripherals` adds to `mps2-an505` with no board change.
-  Its `realize` maps one region over the window; it takes aligned 4-byte accesses only, passes them to the board, and
-  puts the board back at reset with the machine. An access the board refuses, and every access without `-icount`, is
-  `MEMTX_DECODE_ERROR`: the core takes a BusFault, escalated to HardFault, which the trigger handler reports as a
-  failure. `tools/tool/qemu.py` copies the device and the C model into the source's `hw/misc/`, lists them in its
-  `meson.build`, and installs into a tree keyed by their hash, `native/qemu-<version>-bench-<hash>`, so a worktree with
-  another device builds its own beside it. Without `-device` the binary behaves as the archive's, so the ISA vectors'
-  QEMU oracle stays as it was.
-- **Renode:** `tools/bench/peripherals/BenchPeripherals.cs`, one `IDoubleWordPeripheral` over the window that holds no
-  behavior: its constructor calls `bench_board_create` and `bench_board_rate` through P/Invoke, its `Reset` calls
-  `bench_board_reset`, and `ReadDoubleWord` and `WriteDoubleWord` pass their offset and instant to the board. The
-  library `libbench_peripherals.so` (`tools/tool/bench_peripherals.py`) holds the C model, built with the host's `cc`
-  into a directory keyed by its hash; `tools/bench/sims/renode.py` puts it on the library path, includes the `.cs` in
-  each run's `.resc`, adds the peripheral at the base, and hashes the `.cs`, the model, and the library into its key. A
-  refused access logs an error and pauses the machine, so the run never reaches `BKPT #0` and fails. Renode ignores a
-  narrower access, which never reaches a double-word peripheral.
-- **Unicorn:** `tools/bench/unicorn/run.c` maps no bench window: an access there finds no memory and ends the run.
+**A start acts at the instant of its write:** `CTRL.EN` at t loads a list's descriptor at t, and what's wrong with
+the start or the descriptor sets `ERR` at t. An access of a register after it, also at t, sees that.
+
+## The lines
+Line n is the interrupt 100 + n on every platform: lines 0 to 7 are the channels of
+[`BenchDma`](bench-dma.md), line 8 its 2D unit, and line 9 the idle event of the second `BenchFifo`.
+The AN505 has these interrupts as its expansion inputs 68 to 77, and uses none past interrupt 67 (QEMU 11.1.2
+`hw/arm/mps2-tz.c:362-382`, `:945-988`, `:1332`). The highest that Renode 1.17.0's `stm32l552.repl` drives is 99, and
+its NVIC takes up to 512 (`NVIC.cs:2780`).
+
+`bench/firmware/common/vectors_lines.c` holds the vectors of the interrupts 0 to 109, `LineN_Handler` for each line.
+Only firmware that takes a line's interrupt links it, so the vector table of every other ELF stays 16 words.
+
+## What a core sees of memory
+Registers are exact at every access. Memory isn't: the board moves the beats that are due when the core accesses it or
+when its timer fires. So a core that reads a destination between the two sees older bytes than on hardware, and one that
+writes a source late may still change a beat that was due. Firmware on the competitors keeps two rules:
+- It reads a buffer behind the channel only after a read of that channel's `COUNT` or `STATUS`, or after its interrupt.
+- It writes a source ahead of the channel only after the same.
 
 ## The models in sim
 `sim-model-bench`'s module `board` has a module per peripheral: `BenchFlag`, `BenchCounter`, `BenchFifo`, `BenchPort`,
@@ -200,10 +194,13 @@ tolerance (`FAILED_APPROACHES.md`, "A timer workload that saturates the core").
 ## Events
 An event is a model event the firmware consumes: a wrap (a timer's update, not a forced one), a match, a code, a
 capture, a switch. Each model counts them per kind: the C model's `bench_board_events`, and `BenchMachine::events`,
-whose `BoardEvents::kinds` lists them in the C model's order. No kernel prints them. A kernel's events are the kinds it
-consumes, K1 wraps; K2 matches; K4 codes; K5 captures; K6 switches and wraps. The mix's shares of events come from QEMU
-`-icount`: a debug build of the C model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC,
-which only the mix's debug build makes, after its window. Each kernel's events per call are in [the kernels'
+whose `BoardEvents::kinds` lists them in the C model's order. The C model alone counts the beats of `BenchDma`, over
+all channels and per channel, and their bytes, `SIZE` once per beat, the 2D unit's pixels and their output's bytes,
+and the blocks, halves, marks, and idle events. A refused beat counts as no beat, and a block whose status word the
+bus refuses as no block. No kernel prints them. A kernel's events are the kinds it consumes, K1 wraps; K2 matches; K4
+codes; K5 captures; K6 switches and wraps. The mix's shares of events come from QEMU `-icount`: a debug build of the C
+model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC, which only the mix's debug build
+makes, after its window. Each kernel's events per call are in [the kernels'
 README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
 ## The connections
@@ -266,6 +263,10 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   and `test_events.c`, each compiled with the host's `cc` and run by `tools/bench/test_peripherals.py` in `./x
   test-tools tools/bench`, `bench_board_events` after the wrap, chain, code, and switch cases among them; the same cases
   as unit tests in `sim-model-bench`'s `board/tests/`. A wrong rule in the C model would pass every competitor alike.
+- **The bound:** `test_rise.c` steps one board cycle by cycle beside a second one that goes from bound to bound, over
+  6 000 seeded configurations, with writes and reads of the core between, many in the cycle of a request, and compares
+  the cycle at which every line rises.
+- **The hosts:** [the probe](bench-competitors.md#the-probe).
 - **The rate:** `test_rate.c`, at 7 cycles per 4 instructions: the instants 0, 1, 3, and 4 are the cycles 0, 1, 5, and
   7; `bench_board_reset` keeps the rate, `bench_board_rate` refuses a 0, and the board holds a count past 64 bits.
   `tools/bench/test_rates.py` checks the rate in an adapter's command and in a reference entry's key, and that
@@ -285,9 +286,11 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   installs into the tree the adapters run.
 
 ## Limits
-- No interrupt line, no wire, no DMA request, no FIFO source: the bench peripherals store `IE`, `SRC`, `DMAEN`,
-  `WIRE`, and `PERIOD`, which act on nothing, and the pins of a `BenchPort` reach no other model. The board they
-  belong to is a [planned](../planned/bench-board.md) design.
+- **sim's bench machine** has the slots 0 to 10. The slots 11 to 14 are bus errors there, `BenchFifo`'s `CTRL` bits
+  3:0 and `PERIOD` act on nothing, and while `READY` is 0 its `RX` and `STATUS` read 0; `BenchPort`'s `BURST` and
+  `BINDEX` name no register. No ELF of its list reaches the difference.
+- `BenchFlag`'s and `BenchCounter`'s `IE` act on nothing, and the pins of a `BenchPort` reach no other model. The rest
+  of the board is a [planned](../planned/bench-board.md) design.
 - An unaligned offset is `BENCH_BOARD_UNMAPPED` in the C model and UNALIGNED in sim, a fault either way; no kernel makes
   one.
 - Two rules of the timers that no kernel reaches stay open, in both models:
@@ -318,15 +321,15 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   room there, so one constant serves all, and no adapter reads an address from the ELF.
 - One way to write a bench peripheral, and a file and a module for each. Why: a peripheral more is a file, a module, and
   a slot, with no second dispatch, state, or test harness.
-- One C model for every competitor; Renode calls it through P/Invoke, with no C# copy of the behavior. Why: one model
-  of the behavior on the competitors, and the Rust models are the independent check.
-- One QEMU device, `bench-peripherals`, over the window and the one board, in a tree keyed by the device's and the
-  model's hash, built in a throwaway tree; without `-icount` the window answers a bus error, and `./x bench-reference`
-  checks that once per command, never a tool test. Why: a kept tree is state that can go stale, and a worktree with
-  another device never rebuilds the tree of another worktree in the shared cache; both competitors, QEMU and Renode,
-  then have one shape, and no tool test runs a competitor.
 - One clock for the board, the guest's time, so `membench-registers` too runs only on sim, QEMU `-icount`, and Renode.
   Why: a peripheral that counts its accesses can't act at an instant of its own, raise an interrupt, or move memory.
+- The order at one instant follows hardware: the edge's changes, then the cycle's accesses; only the order among the
+  masters is a convention. Why: an access on hardware comes after the edge and sees it, and the arbiter's order isn't a
+  peripheral's.
+- The board judges a request after the last access of its cycle, the core's too. Why: on hardware the core's access
+  comes in the cycle after the edge, and the DMA sees a request only from its next slot.
+- Ten lines, the interrupts 100 to 109 on every platform. Why: one vector table for all.
+- The board counts the bytes moved. Why: a mix's shares are bytes.
 - An event at an instant is visible to a core access at that instant. Why: the agenda has it so, and hardware does where
   an access's instant is the edge at which its instruction starts.
 - No marker peripheral: the firmware triggers and ends with `BKPT` and reports through `bench_out`. Why: one
@@ -341,9 +344,6 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   board, on sim too.
 - The count of sim's instructions is an example of its own, not a mode of the runner `bench`. Why: `./x bench-reference`
   times that runner, and its binary is in every key of sim's entries.
-- Renode runs `sigbench` at its default block size with the block-start instruction count; QEMU `-icount` is the exact
-  oracle. Why: exact instants need block size 1, which slows Renode 1.46 times, and the speed comparison needs only like
-  work per event.
 - The core at 160 MHz in every kernel. Why: a core cycle is then a bench cycle, so one rate per ELF turns a
   competitor's instructions into bench cycles; the `clock_input.rs` tests of `sim-model-cortex-m` cover a core clock
   switch's correctness.

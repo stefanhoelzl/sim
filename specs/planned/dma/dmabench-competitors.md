@@ -2,8 +2,9 @@
 
 Status: planning, for the human's agreement with [the report](dma-report.md), whose phases, proportions, and rates it
 builds on. The study's text for features 3d and 3e of [dma](README.md): their notes, [the device](dmabench-device.md)
-and [the kernels](dmabench-kernels.md), and [the registers](bench-dma.md) go before it where they differ. The pattern
-IDs, their citations, and the marks are [the report's](dma-report.md#sources-and-marks).
+and [the kernels](dmabench-kernels.md), and [the registers](../../architecture/bench-dma.md) go
+before it where they differ. The pattern IDs, their citations, and the marks are [the
+report's](dma-report.md#sources-and-marks).
 
 ## The kernels
 The interrupt kernels keep the rules of [`irqbench`'s](../../architecture/benchmarks.md#irqbenchs-interrupt-kernels):
@@ -42,7 +43,7 @@ loop on the flag with `SEV` in the handler (Embassy's waker, R2).
 
 ## `BenchDma`'s registers
 The verdict on each part of the draft in [bench-board.md](../bench-board.md); the registers that follow from it are in
-[bench-dma.md](bench-dma.md#benchdmas-channels):
+[bench-dma.md](../../architecture/bench-dma.md):
 - **An interrupt line per channel** (the human, 2026-12-25), a level into the core's NVIC: high while a flag of
   `STATUS` is set with its enable. The 2D unit has flags and a line of its own, the ninth, as DMA2D has (LB3, H13, R12).
 - **`CTRL.IE`: changed to an enable per flag,** since firmware takes the end without the half: `DONE` with `ERR` (R1,
@@ -103,43 +104,16 @@ model's next event**:
 | `2d-irq` | the copy's end | 1, the 2D unit's | | the CRCs of both buffers |
 | `head` | `MARK`, `DONE` | 1 | the `COUNT` read moves the due units | the heads, the CRCs, the counts |
 
-What changes in how the device is attached, from reading the files, before the spike on Renode and before the bench
-board was unified; each step is **[E]** until feature 3d builds it, and [its note](dmabench-device.md#how-it-works) has
-the design:
-- **The C model** gains three things beside its reads and writes: the instant of its next event, in instructions
-  rounded up from bench cycles; the lines' levels; and calls back into the simulator for its bus accesses. After each
-  access and each timer the wrapper brings the model to the instant, sets the lines, and moves its timer.
-- **QEMU's line** needs no board change. `realize` can find the AN505's IoTKit by its type and take its named inputs
-  `EXP_IRQ`, as the board's own devices do (`hw/arm/mps2-tz.c:360-382`; the IoTKit passes them to the NVIC from
-  interrupt 32, `hw/arm/armsse.c:1071-1082`). The AN505 has 92 of them (`mps2-tz.c:1332`), and its device table uses 32
-  to 48 and 51 to 67, so the interrupts from 68 are free; the lines take 100 to 109.
-- **QEMU's timer** is a `QEMU_CLOCK_VIRTUAL` timer. Under `-icount` the vCPU's budget ends at the next deadline
-  (`accel/tcg/tcg-accel-ops-icount.c:37-66`), a timer armed inside an access sends the vCPU out to compute it anew
-  (`system/cpu-timers.c:240-253`), and with `sleep=off`, which the adapter sets, a sleeping core's clock jumps to it
-  (`qemu-options.hx:5336-5340`). So it should be exact to the instruction. QEMU sleeps in `WFE` on M-profile too
-  (`target/arm/tcg/op_helper.c:578-641`).
-- **Renode's part rests on a spike** that ran before feature 3d's design note: the time across a `WFI`, the timer's
-  exactness, and the cost of one instruction per block. Its report is
-  [spikes/renode-interrupts.md](spikes/renode-interrupts.md); the three points below are what the files say before it.
-- **Renode's lines** are numbered outputs of the peripheral, wired as the platform's DMA controllers are (`[0-7] ->
-  nvic@[29-36]`, Renode 1.17.0 `platforms/cpus/stm32l552.repl:107-108`); `renode.py`'s one-line platform description
-  gains them, with numbers no other peripheral of the L552 drives.
-- **Renode's time base changes for the kernels that sleep.** The adapter on `main` counts `ExecutedInstructions`. The
-  spike on Renode's instant (`specs/planned/connections/spikes/renode-instant.md` at `7363a2d4d`) says that this count
-  stands still in `WFI` while the virtual time goes on, so a transfer would never end, and recommends `cpu.SyncTime()`
-  with `machine.ElapsedVirtualTime`, 10 ns per instruction. Both are exact only with `cpu MaximumBlockSize 1`; at the
-  default block size either gives the count at the start of the access's block. The spike measured `SyncTime` at block
-  size 1 at 1.46 times the wall time on its mix, and left the time across a `WFI` unmeasured.
-- **Renode's timer:** `machine.ScheduleAction` takes a delay in virtual time
-  (`tests/unit-tests/TestPeripheral.cs:39`); how exactly it fires inside a quantum of 10 000 instructions is unknown. No
-  line of a kernel depends on it, but the work per event does.
+[The hosts](../../architecture/bench-competitors.md#the-hosts) have these outputs, this timer, and the bus, and [the
+probe](../../architecture/bench-competitors.md#the-probe) shows them on both: on QEMU each line's interrupt comes at its
+instruction, on Renode so but for a sleep entered with the interrupt pending and a line that rises in its start's own
+block. What is still to do for the kernels:
 - **The rates** (`tools/bench/rates.py`): the bench clock advances by an ELF's cycles per instruction. A window that
   sleeps has cycles without instructions, which would make the clock run too fast while the core is awake, and the
   example `instructions` counts a run asleep, and an exception's entry and return, as instructions. The rate has to
   leave both out.
-- **The firmware:** the interrupts' numbers and vectors join the platform layers, whose vector table has the 16 system
-  entries (`bench/firmware/common/startup.c`), and the kernels write `NVIC_ISERn` and, in `list`, `NVIC_ICERn`. The
-  priorities keep their reset value, one for all.
+- **The firmware:** the kernels link the lines' vectors (`bench/firmware/common/vectors_lines.c`), and write
+  `NVIC_ISERn` and, in `list`, `NVIC_ICERn`. The priorities keep their reset value, one for all.
 - **sim:** the bench machine is the first chip to set `CortexMChip::INTERRUPTS` and `LINES`, ten lines, each a
   connection `Line<T>`, nine from outputs of `BenchDma` and one from `BenchFifo` ([interrupt
   lines](../../architecture/interrupts.md#interrupt-lines)).

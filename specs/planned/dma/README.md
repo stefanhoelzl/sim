@@ -32,7 +32,7 @@ Proposed; each design note may split or merge them.
 | 3t | The speed comparison per benchmark ([note](speed-comparison.md)): `./x bench REF` and the gate's speed line skip only the benchmarks whose ELF changed, report the rest, and list the skipped, a changed one's old and new numbers side by side; a tool change with its tests | | done |
 | 3b | Guest time for `membench`'s peripherals ([note](membench-guest-time.md)): `BenchFlag`, `BenchCounter`, `BenchFifo`, and `BenchPort` read the board's clock, the guest's time, in the C model and in sim, in place of a count of accesses; the register kernels retuned to the same accesses per event; the poll counts out of the expected output, the checksums unchanged; `membench-registers` leaves plain QEMU and Unicorn; the mix's rise under 5 % by 3a's translation; every bench peripheral, built and planned, at its slot in one window; no file moves; each changed test the human's approval | 3a, 3t | done (0f777c49b) |
 | 3c | One bench board ([note](bench-board-one.md)): one way to write a bench peripheral, for the C model and for sim: one interface, a file per peripheral on 3b's slots, one set of hand-worked cases each; `specs/architecture/bench-board.md` by peripheral; no expected value, stored cycle count, or ELF changes; `membench-registers`' rise under 5 % with 3b's | 3b | done |
-| 3d | The bench DMA on the competitors ([note](dmabench-device.md)): `BenchDma` with eight channels, a line per channel, its 2D unit with the ninth, bursts, lists with an owner bit, and the FIFO's idle event with the tenth, on 3c's interface, from [the register specification](bench-dma.md) the human agrees; QEMU's device (the AN505's free interrupt inputs, a virtual-clock timer, the core's address space) and Renode's (virtual time, scheduled events, the guard of [its spike](spikes/renode-interrupts.md)); a counter of bytes moved; a probe firmware on both, which also measures the guard with a line held high; [what each needs](dmabench-competitors.md); nothing of sim's engine | 3c | planned |
+| 3d | The bench DMA on the competitors ([note](dmabench-device.md)): `BenchDma` with eight channels, a line per channel, its 2D unit with the ninth, bursts, lists with an owner bit, and the FIFO's idle event with the tenth, on 3c's interface, from [the register specification](../../architecture/bench-dma.md) the human agrees; QEMU's device (the AN505's free interrupt inputs, a virtual-clock timer, the core's address space) and Renode's (virtual time, scheduled events, the guard of [its spike](spikes/renode-interrupts.md)); a counter of bytes moved; a probe firmware on both, which also measures the guard with a line held high; [what each needs](dmabench-competitors.md); nothing of sim's engine | 3c | done |
 | 3e | `dmabench`'s kernels ([note](dmabench-kernels.md)): the ten kernels of [the study](dma-report.md) (`copy`, `message-irq`, `message-poll`, `ring-in`, `ring-out`, `periph`, `list`, `2d-poll`, `2d-irq`, `head`) and their mix, its shares the bytes moved, each in the form firmware has, the same output on QEMU with `-icount` and Renode at one bench cycle per instruction; the 2D buffers shrunk to Renode's RAM; outside the benchmark list until feature 5; the worst cases no firmware has are correctness tests of features 6 and 7, not kernels | 3d | planned |
 | 4a | The bus out of the core ([note](bus-owner.md)): `TrackedBus` owns a chip's bus and the tracking of the code translated from it, `CortexM` holds it, `Core` has no way to it, and `Translator::run` takes the core and the bus; two cores in turns on one bus; no behavior, expected value, stored cycle, or ELF changes; the windows within 2 %; public API: `Core::new`, `TrackedBus`, `Translator::run` | 1 | done |
 | 4b | The masters ([note](masters.md)): a chip lists its masters (`Chip::MASTERS`), a master's wake-up returns one transfer at a time (`Step`), the bus makes it and hands the answer back, and a master's stores reach the core's code tracking through the wake-ups' record; a test master on a toy chip; public API: `Chip::MASTERS`, `Master`, `Step` | 3b, 4a | done |
@@ -89,6 +89,16 @@ the test master costs 989 host instructions, the run's end included, feature 5's
 (635 s), memcheck 941 of 941. Design read eleven findings; diff read six, a missing test of a master that its own
 output arms among them, fixed.
 
+Feature 3d: `BenchDma` and what `BenchFifo`, `BenchCounter`, and `BenchPort` gain, in the C model, on QEMU with
+`-icount` and on Renode, with the probe; all 52 hand-worked cases are C tests, no ELF's loaded segments change (379
+hashes), and the 14 ELFs pass 5 of 5 on both hosts. The probe: an interrupt reaches its handler 0 instructions late
+on QEMU in every case; on Renode 0 awake or asleep, up to 19 where an unmasked sleep starts with it pending, up to
+327 where the line rises in the start's own block. Renode's virtual time alone was behind at up to 0.1 % of the
+accesses, by up to a quantum: the instant is the instruction count plus the time slept, 0 differences. The guard
+only while the core sleeps: a line held high costs 1.06 times, where the first form cost 160; a core asleep between
+interrupts every 1 000 instructions 1.70 times. Design read's findings in; diff read seven, fixed, a wrong time
+after a machine reset on Renode among them. `./x gate` passes with 4b (516 s).
+
 ## Decisions
 The human's, 2026-12-19.
 - DMA is a milestone of its own, in place of the backlog item `A-dma-transfers`. Why: it changes the bus's owner, the
@@ -140,7 +150,8 @@ The human's, 2026-12-19.
   per instruction until feature 5 measures the rates; `./x bench-reference` runs once, at the milestone's end; the
   mix's shares are bytes moved, counted by the C model; the 2D buffers shrink to Renode's RAM at the study's bytes
   per second; Renode's guard stays, its cost with a line held high measured by the probe; built bench peripherals
-  are described in `specs/architecture/bench-peripherals.md`, a section per peripheral.
+  are described in `specs/architecture/bench-peripherals.md`, a section per peripheral, and the bench DMA in
+  `bench-dma.md` beside it.
 - `BenchDma`'s channels don't contend, and the framework supports DMAs whose channels do (the human, 2026-12-25):
   a test DMA that contends shows it in features 5 and 7. Why: firmware's patterns are paced by peripherals, so the
   benchmark needs no contention, while a chip's DMA, the U585's GPDMA, has one access per slot over all channels.

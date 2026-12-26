@@ -781,6 +781,13 @@ that directory was dissolved (`git show 6a789924c:specs/planned/rebuild/<path>`)
 - [periph] [bench] **A DMA's next slot as a planned event.** GPDMA planned its next slot before the requester lowered
   its request: a third instant per request (s3_timdma +15 to +36 %); derive the slot from the request lines. Source:
   facts/lessons.md:185-187.
+- [bench] [time] **Renode's virtual time as the clock of an access** (`cpu.SyncTime()`, then `ElapsedVirtualTime`) lags at
+  0.01 to 0.1 % of the accesses, by up to a quantum of 10 000 instructions: `tlib_execute` hides the instructions of its
+  earlier legs until it returns. The instant is `ExecutedInstructions` plus the time slept
+  (specs/planned/dma/dmabench-device.md, "Renode's virtual time lags"). (dma feature 3d)
+- [bench] [time] **An event every 10 instructions while a line is high,** against Renode's sleep with a pending
+  interrupt, cost 160 times the wall time while a line stayed high. One event at each `WFI` and `WFE` closes the same gap
+  (specs/architecture/bench-competitors.md, "The hosts"). (dma feature 3d)
 
 ## Tracking and memoization
 - [periph] [machine] [bench] **Per-cell tracking of every model on the access path.** Cells with ids for every field,

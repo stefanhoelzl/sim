@@ -40,13 +40,15 @@ class Fifo:
             if s.held(t)>=8: s.txovr=1
             else: s.tx.append((max(t,s.tx[-1][0] if s.tx else 0)+s.P(),v))
 class Ctr:
-    def __init__(s): s.ctrl=0;s.rel=0;s.w=0
+    def __init__(s): s.ctrl=0;s.rel=0;s.w=0;s.flag=0
     def wrap(s,t): return s.ctrl&1 and t>s.w and (t-s.w)%(s.rel+1)==0
-    def rd(s,r,t): return 0
+    def rd(s,r,t):
+        if r!=12: return 0
+        f=s.flag; s.flag=0; return f
     def wr(s,r,v,t):
-        if r==4: s.rel=v;s.w=t
+        if r==4: s.rel=v;s.w=t;s.flag=0
         if r==0:
-            if v&1 and not s.ctrl&1: s.w=t
+            if v&1 and not s.ctrl&1: s.w=t;s.flag=0
             s.ctrl=v&3
 class Port:
     def __init__(s): s.cfg=[0]*6;s.ix=0
@@ -107,9 +109,11 @@ class Board:
         if r[12]==c.n//2: r[16]|=2
         c.at=b.t+4 if r[0]>>12&15==0 or c.left>0 else INF
         if r[12]==0:
-            c.at=INF; c.left=0; r[16]|=1
+            c.at=INF; c.left=0
+            if r[0]&0x40 and b.mem(c.desc+16,4,1|(c.num&0xFFFF)<<8) is None: return b.fail(c)  # refused by state: no DONE
+            r[16]|=1
             if r[0]&0x40:
-                b.mem(c.desc+16,4,1|(c.num&0xFFFF)<<8); c.num+=1
+                c.num+=1
                 if r[20]==0: r[0]&=~1; c.latch=0
                 else: b.load(c)
             elif r[0]&0x20: r[4],r[8],r[12]=c.base; b.begin(c)
@@ -117,7 +121,7 @@ class Board:
     def pixel(b):
         u=b.u; m=u[0x100]>>4&3; pl,nl=u[0x108]>>16,u[0x108]&0xFFFF; y,x=divmod(b.k,pl); sz=[4,2]
         fmt=[u[0x100]>>i&1 for i in(8,9,10)]
-        ad=lambda base,off,f: u[base]+(y*(pl+u[off])+x)*sz[f]
+        ad=lambda base,off,f: u[base]+(y*(pl+u[off])+x)*sz[f]&0xFFFFFFFF
         use=[(0x11C,0x120,fmt[2])]+([(0x10C,0x110,fmt[0])] if m in(1,2) else [])+([(0x114,0x118,fmt[1])] if m>1 else [])
         if any(not(ad(*q)&(sz[q[2]]-1)==0 and ad(*q)+sz[q[2]]<=len(b.ram)) for q in use): return b.err2()
         def argb(p,f): return p if not f else 0xFF<<24|up(p)[0]<<16|up(p)[1]<<8|up(p)[2]
@@ -141,11 +145,13 @@ class Board:
     def err2(b): b.u[0x104]|=2; b.u[0x100]&=~1; b.px=INF
     def advance(b,t):
         while b.t<t:
+            b.requests()  # those of b.t, after every access at b.t: only now is the last one known
             b.t+=1
             for f in b.f: f.fire(b.t)
             for f in b.f: f.idles(b.t)
             for i,k in enumerate(b.c):
                 if k.wrap(b.t):
+                    k.flag=1
                     for c in b.d:
                         if c.r[0]&1 and c.r[0]>>12&15==5+i:
                             if c.latch: c.r[16]|=16
@@ -153,8 +159,8 @@ class Board:
             for c in b.d:
                 if c.at==b.t: b.beat(c)
             if b.px==b.t: b.pixel()
-            b.requests()
     def requests(b):
+        """Judges the requests of cycle b.t. The model calls it when it leaves the cycle."""
         for c in b.d:
             if c.r[0]&1 and not c.wait and c.at==INF and c.r[0]>>12&15:
                 if c.latch or b.level(c): c.latch=0; c.left=min((c.r[0]>>16&15)+1,c.r[12]); c.at=b.t+4
@@ -166,7 +172,7 @@ class Board:
             return b.u.get(o,0)
         return b.slot(off).rd(off&0xFFF,b.t)
     def wr(b,off,v):
-        if off>>12!=0xB: b.slot(off).wr(off&0xFFF,v,b.t); return b.requests()
+        if off>>12!=0xB: return b.slot(off).wr(off&0xFFF,v,b.t)
         o=off&0xFFF
         if o>=0x100:
             if o==0x104: b.u[o]&=~v
@@ -189,7 +195,6 @@ class Board:
                 c.r[0]=v&0xFF7FF
                 if v&1: c.num=0; c.latch=0; c.wait=0; b.load(c) if v&0x40 else b.begin(c)
         elif not c.r[0]&1: c.r[r]=v
-        b.requests()
     def lines(b):
         w=0
         for i,c in enumerate(b.d):
