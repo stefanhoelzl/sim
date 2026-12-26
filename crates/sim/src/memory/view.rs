@@ -197,18 +197,18 @@ pub struct View<'a> {
     lo: u32,
     /// The offset past the highest `store` wrote; 0 before the first.
     hi: u32,
-    /// The slot of the view's model.
+    /// The slot of the view's model or master.
     slot: Slot<'a>,
 }
 
-/// The slot a view holds: none, a model's test's, or a model's in the chip's agenda.
+/// The slot a view holds: none, a model's test's, or a model's or a master's in the chip's agenda.
 #[derive(Debug)]
 enum Slot<'a> {
-    /// No slot: a view of [`View::of`], or of a target with no model.
+    /// No slot: a view of [`View::of`], or of a target with no model and no master.
     None,
     /// A model's test's ([`View::with_wake`]).
     Test(&'a mut Option<Instant>),
-    /// The slot of model `model` in the agenda's `slots`.
+    /// The slot `model` in the agenda's `slots`.
     Agenda(Slots<'a>, usize),
 }
 
@@ -239,18 +239,23 @@ impl<'a> View<'a> {
     }
 
     /// Sets the slot of the view's model to `at`, an instant at or after the operation's, or empties it: the model
-    /// wakes at `at`, before the core's accesses at it; a wake-up sets a later instant than its own. A slot moved
+    /// wakes at `at`, before the core's accesses at it; a wake-up sets a later instant than its own, and so
+    /// does a callback of a model's target; one of a master's target may set its own instant ([`Master`]). A slot moved
     /// before the end of the core's run ends that run at the boundary after the access's instruction. A view that
-    /// holds no slot keeps nothing, and a debug build panics: the model is missing from [`Chip::MODELS`].
+    /// holds no slot keeps nothing, and a debug build panics: the model is missing from [`Chip::MODELS`], or the master
+    /// from [`Chip::MASTERS`].
     ///
     /// [`Chip::MODELS`]: super::Chip::MODELS
+    /// [`Chip::MASTERS`]: super::Chip::MASTERS
+    /// [`Master`]: super::Master
     pub fn wake_at(&mut self, at: Option<Instant>) {
         match &mut self.slot {
             // invariant-not-enforced: wake-has-a-slot (specs/architecture/agenda.md): only a view that holds a slot is
             // told to wake; a debug build panics here, a release build drops the wake-up.
             Slot::None => debug_assert!(
                 false,
-                "a view that holds no slot is told to wake: the model is missing from Chip::MODELS"
+                "a view that holds no slot is told to wake: the model is missing from Chip::MODELS, or the \
+                 master from Chip::MASTERS"
             ),
             Slot::Test(slot) => **slot = at,
             Slot::Agenda(slots, model) => slots.set(*model, at),

@@ -106,6 +106,7 @@ mod agenda;
 #[cfg(test)]
 mod counted;
 mod index;
+mod master;
 mod packed;
 #[cfg(test)]
 mod plain_counted;
@@ -117,6 +118,7 @@ mod watched;
 #[cfg(test)]
 mod wired;
 
+pub use master::{Master, Step};
 pub use view::{CallbackRange, MemoryView, View, read, write};
 
 use agenda::{Agenda, due};
@@ -404,8 +406,13 @@ pub trait Chip: 'static {
     /// [`MAX_CONNECTIONS`] connections doesn't compile.
     const CONNECTIONS: &'static [Connection<Self>] = &[];
     /// The chip's models that have a slot in its agenda, none by default. A model whose `target` no target has, two
-    /// models of one target, or more than [`MAX_TARGETS`] models don't compile.
+    /// models of one target, or more than [`MAX_TARGETS`] models don't compile. The chip's masters ([`Chip::MASTERS`])
+    /// count toward that limit.
     const MODELS: &'static [Model<Self::State>] = &[];
+    /// The chip's masters beside its cores, none by default, in the order in which they run where several are due at
+    /// one instant. A master has a slot in the agenda, as a model has. A master whose `target` no target has, one whose
+    /// target has a model or another master, or more than [`MAX_TARGETS`] models and masters together don't compile.
+    const MASTERS: &'static [Master<Self::State>] = &[];
     /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
     /// base that no target has, or two entries of one target, don't compile.
     const COUNTS: &'static [Counted<Self::State>] = &[];
@@ -413,13 +420,13 @@ pub trait Chip: 'static {
 
 /// A count that a target's callbacks ask at an access, `edges.count(access.instant())`, in the chip's state `S`.
 ///
-/// The bus makes its constants of the core's clock before the callback, so that the count answers from the core's cycle.
-/// A count that no chip lists answers the same from the instant, slower. A read of a target with connections, or of one
-/// with a model where a slot lies before the run's end, makes them, and an access of a target with neither, read or
-/// write; other accesses answer by those that are there. At a target with neither, a count one to one with the core's
-/// clock answers on the quick path ([`Bus::read_quick`]); any other takes each access off it, slower than a count that
-/// isn't listed. A target whose callbacks ask counts of two clocks lists the one it asks often. A temporary crate
-/// interface, until the public API for building machines.
+/// The bus makes its constants of the core's clock before the callback, so that the count answers from the core's
+/// cycle. A count that no chip lists answers the same from the instant, slower. A read of a target with connections, or
+/// of one with a model or a master where a slot lies before the run's end, makes them, and an access of a target with
+/// neither, read or write; other accesses answer by those that are there. At a target with neither, a count one to one
+/// with the core's clock answers on the quick path ([`Bus::read_quick`]); any other takes each access off it, slower
+/// than a count that isn't listed. A target whose callbacks ask counts of two clocks lists the one it asks often. A
+/// temporary crate interface, until the public API for building machines.
 ///
 /// ```
 /// use sim::memory::Counted;
@@ -508,7 +515,7 @@ impl<S> Debug for Counted<S> {
 ///         read: sim::memory::read,
 ///         write: sim::memory::write,
 ///     }];
-///     const MODELS: &'static [Model<OneShot>] = &[Model { target: Some(0x100), wake: fire }];
+///     const MODELS: &'static [Model<OneShot>] = &[Model { target: 0x100, wake: fire }];
 /// }
 ///
 /// let mut bus = Bus::<Board>::new(OneShot);
@@ -523,9 +530,8 @@ impl<S> Debug for Counted<S> {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Model<S> {
-    /// The base of the model's target in [`Chip::TARGETS`], whose views hold its slot; `None` for a model with no
-    /// target, whose wake-up alone sets its slot, with a view of no bytes.
-    pub target: Option<u32>,
+    /// The base of the model's target in [`Chip::TARGETS`], whose views hold its slot.
+    pub target: u32,
     /// The wake-up at the slot's instant, with the view of the target's bytes.
     pub wake: fn(&mut S, &mut View<'_>, Instant),
 }
@@ -1297,8 +1303,9 @@ impl<C: Chip> All<C> {
     /// The words of a wave's set that the list fills: a delivery reads no other.
     const WORDS: usize = C::CONNECTIONS.len().div_ceil(64);
 
-    /// The models of `C` as its agenda holds them: at most [`MAX_TARGETS`] models, each `target` a target's base, no
-    /// two of one target. A reference to a constant, so that a wake-up reads its entries in place.
+    /// The models and the masters of `C` as its agenda holds them, the models' slots first: at most [`MAX_TARGETS`]
+    /// together, each `target` a target's base, no two of one target. A reference to a constant, so that a wake-up
+    /// reads its entries in place.
     const MODELS: &'static Models = &{
         let (targets, models) = (C::TARGETS, C::MODELS);
         // compile-time: a model's slot is a leaf of the agenda's tree, its index 16 bits (specs/architecture/agenda.md,
@@ -1310,8 +1317,12 @@ impl<C: Chip> All<C> {
         };
         let mut k = 0;
         while k < models.len() {
-            if let Some(base) = models[k].target {
-                let index = index_of(targets, base);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
+            )]
+            let (model, target) = {
+                let index = index_of(targets, models[k].target);
                 // compile-time: a model's target is a target's base, so that its callbacks' views hold its slot
                 // (specs/architecture/agenda.md, "Decisions").
                 assert!(index.is_some(), "a model's target is the base of a target");
@@ -1325,14 +1336,40 @@ impl<C: Chip> All<C> {
                     table.of_target[index] == NO_MODEL,
                     "a target has at most one model"
                 );
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
-                )]
-                let (model, target) = (k as u16, index as u16);
-                table.of_target[index] = model;
-                table.target[k] = target;
-            }
+                (k as u16, index as u16)
+            };
+            table.of_target[target as usize] = model;
+            table.target[k] = target;
+            k += 1;
+        }
+        let masters = C::MASTERS;
+        // compile-time: a master's slot follows the models' in the agenda's tree (specs/architecture/agenda.md,
+        // "Decisions").
+        assert!(
+            models.len() + masters.len() <= MAX_TARGETS,
+            "a chip has at most 512 models and masters together"
+        );
+        while k < models.len() + masters.len() {
+            let index = index_of(targets, masters[k - models.len()].target);
+            // compile-time: a master's target is a target's base, so that its callbacks' views hold its slot
+            // (specs/architecture/agenda.md, "Decisions").
+            assert!(index.is_some(), "a master's target is the base of a target");
+            let index = match index {
+                Some(index) => index,
+                None => 0,
+            };
+            // compile-time: a target has one slot, a model's or a master's (specs/architecture/agenda.md, "Decisions").
+            assert!(
+                table.of_target[index] == NO_MODEL,
+                "a target has at most one model or master"
+            );
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "below MAX_TARGETS, asserted above and by KEYS, so they fit 16 bits"
+            )]
+            let (slot, target) = (k as u16, index as u16);
+            table.of_target[index] = slot;
+            table.target[k] = target;
             k += 1;
         }
         table
@@ -1378,14 +1415,15 @@ impl<C: Chip> All<C> {
 /// The count of each target of a chip of the state `S` that lists one, by the target's index in the description.
 type Counts<S> = [Option<fn(&mut S) -> &mut Edges>; MAX_TARGETS];
 
-/// The index of no model.
+/// The slot of no model and no master.
 const NO_MODEL: u16 = u16::MAX;
 
-/// The chip's models as its agenda holds them, computed by the compiler from its list, which it checks.
+/// The chip's models and masters as its agenda holds them, computed by the compiler from their lists, which it checks: a
+/// model's slot is its index in its list, a master's follows the models'.
 struct Models {
-    /// Per target, by its index in the description: the index of its model in the list, [`NO_MODEL`] for none.
+    /// Per target, by its index in the description: the slot of its model or its master, [`NO_MODEL`] for none.
     of_target: [u16; MAX_TARGETS],
-    /// Per model, by its index in the list: the index of its target in the description, [`NO_MODEL`] for none.
+    /// Per slot: the index of its target in the description, [`NO_MODEL`] past the last slot.
     target: [u16; MAX_TARGETS],
 }
 
@@ -1456,6 +1494,17 @@ impl Hull {
     /// Whether it holds no address.
     const fn is_empty(self) -> bool {
         self.lo >= self.hi
+    }
+
+    /// The hull `addresses`; none where it is empty.
+    fn over(addresses: &Range<u64>) -> Self {
+        if addresses.is_empty() {
+            return Self::EMPTY;
+        }
+        Self {
+            lo: addresses.start,
+            hi: addresses.end,
+        }
     }
 
     /// Its addresses; `0..0` where it holds none.
@@ -1641,11 +1690,21 @@ impl Woke {
         stored: Hull::EMPTY,
         core: false,
     };
+
+    /// What both did.
+    fn join(self, other: Self) -> Self {
+        Self {
+            stored: self.stored.join(other.stored),
+            // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+            core: self.core || other.core,
+        }
+    }
 }
 
-/// Wakes every model of `C` due at or before `through`, in the order of their instants, over the bus's `state`,
-/// `region`, the layout's bytes, and `agenda`; the bus's `now` each instant it woke models at: what they did. Out of
-/// every leaf's line: an access reaches it only where a slot moved before it during a run.
+/// Wakes every model and every master of `C` due at or before `through`, in the order of their instants, the models of
+/// one before its masters, over the bus's `state`, `region`, the layout's bytes, and `agenda`; the bus's `now` each
+/// instant it woke one at: what they did. Out of every leaf's line: an access reaches it only where a slot moved before
+/// it during a run.
 #[cold]
 #[inline(never)]
 fn wake_through<C: Chip>(
@@ -1655,41 +1714,59 @@ fn wake_through<C: Chip>(
 ) -> Woke {
     let mut woke = Woke::NONE;
     while let Some(at) = agenda.head().filter(|&head| head <= through) {
-        let instant = wake_instant::<C>((&mut *state, &mut *region, &mut *agenda), at);
-        woke.stored = woke.stored.join(instant.stored);
-        // #[gamma::skip(assign.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
-        // #[gamma::skip(stmt.delete_assign, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
-        woke.core |= instant.core;
+        let reach = (&mut *state, &mut *region, &mut *agenda);
+        woke = woke.join(match master::due_at::<C>(reach.2, at) {
+            Some(slot) => master::wake::<C>(reach, now, (slot, at)),
+            None => wake_instant::<C>(reach, at),
+        });
         *now = (*now).max(at);
     }
     woke
+}
+
+/// The first model in the list whose slot is `at`: none where only masters are due there.
+#[inline]
+fn model_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
+    agenda.first_at(at).filter(|&slot| slot < C::MODELS.len())
+}
+
+/// The target of the slot `slot`, a model's or a master's: its index, its base, and the view of its bytes in `region`,
+/// which holds the slot in `agenda`.
+#[inline]
+fn held<'a, C: Chip>(
+    region: &'a mut [u8],
+    agenda: &'a mut Agenda,
+    slot: usize,
+) -> (usize, u32, View<'a>) {
+    let layout = &All::<C>::LAYOUT;
+    let target = usize::from(All::<C>::MODELS.target[slot]);
+    // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+    let base = C::TARGETS.get(target).map_or(0, |target| target.base);
+    let (offset, len) = (
+        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+        layout.at.get(target).copied().unwrap_or(0),
+        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+        layout.len.get(target).copied().unwrap_or(0),
+    );
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "below MAX_TARGETS, which MODELS asserts, so it fits 16 bits"
+    )]
+    let slot = slot as u16;
+    let view = View::in_region(region, offset, len).holding(agenda.slots(), slot);
+    (target, base, view)
 }
 
 /// The wake-ups at `at`, one operation: every model whose slot is `at` wakes in the list's order, its slot emptied
 /// first, with the view of its target's bytes, which holds its slot; then the bus delivers along the connections from
 /// their targets, in waves, at `at`.
 fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) -> Woke {
-    let (wiring, models, layout) = (All::<C>::WIRING, All::<C>::MODELS, &All::<C>::LAYOUT);
     // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
     let mut sets = [[0; WORDS]; 2];
     let mut stored = Hull::EMPTY;
-    while let Some(model) = agenda.first_at(at) {
+    while let Some(model) = model_at::<C>(agenda, at) {
         agenda.slots().set(model, None);
-        let target = usize::from(models.target[model]);
-        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-        let base = C::TARGETS.get(target).map_or(0, |target| target.base);
-        let (offset, len) = (
-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            layout.at.get(target).copied().unwrap_or(0),
-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            layout.len.get(target).copied().unwrap_or(0),
-        );
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "below MAX_TARGETS, which MODELS asserts, so it fits 16 bits"
-        )]
-        let slot = model as u16;
-        let mut view = View::in_region(region, offset, len).holding(agenda.slots(), slot);
+        let (target, base, mut view) = held::<C>(region, agenda, model);
         (C::MODELS[model].wake)(state, &mut view, at);
         stored = stored.join(Hull::of(base, view.changed()));
         // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a wake-up at `at` sets its own slot
@@ -1703,7 +1780,7 @@ fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Insta
             &mut sets[0],
             // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            wiring.from.get(target).copied().unwrap_or((0, 0)),
+            All::<C>::WIRING.from.get(target).copied().unwrap_or((0, 0)),
         );
     }
     let delivered = waves::<C>((state, region, agenda), &mut sets, at);
@@ -1736,13 +1813,15 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     } else {
         undelivered::<C>
     };
-    /// The index of the target's model in the list, [`NO_MODEL`] for none: the slot its callbacks' views hold.
+    /// The slot of the target's model or master, [`NO_MODEL`] for none: the one its callbacks' views hold.
     const MODEL: u16 = All::<C>::MODELS.of_target[I];
+    /// Whether the slot is a master's, which the target's callbacks may set at their own instant.
+    const MASTER: bool = Self::MODEL != NO_MODEL && Self::MODEL as usize >= C::MODELS.len();
     /// The count the target's callbacks ask at an access, where the chip lists one.
     const COUNT: Option<fn(&mut C::State) -> &mut Edges> = All::<C>::COUNTS[I];
     /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
-    /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model, with
-    /// connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
+    /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model or a
+    /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
     const WATCHED: bool = Bus::<C>::ENDS_RUNS
         && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
@@ -1965,7 +2044,7 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
-    let (value, change) = watched_general::<C, I, _>(parts, access, |state, view| {
+    let (value, change) = watched_general::<C, I, _, true>(parts, access, |state, view| {
         follow(state, Leaf::<C, I>::COUNT, access.instant());
         (target.read)(state, view, access)
     })?;
@@ -2009,8 +2088,8 @@ fn is_quick<S>(
 /// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] off the quick path: nothing was done, and the access goes
 /// by [`Bus::read`] or [`Bus::write`].
 ///
-/// So answers a target with a model or a connection, one that consumes a connection, and one whose listed count isn't
-/// one to one with the core's clock.
+/// So answers a target with a model, a master, or a connection, one that consumes a connection, and one whose listed
+/// count isn't one to one with the core's clock.
 ///
 /// ```
 /// assert_eq!(sim::memory::General::default().to_string(), "the access takes the general path");
@@ -2180,7 +2259,7 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let bits = leaf.bits;
-    watched_general::<C, I, _>(parts, access, |state, view| {
+    watched_general::<C, I, _, true>(parts, access, |state, view| {
         (target.write)(state, view, access, bits)
     })
     .map(|((), change)| change)
@@ -2277,19 +2356,29 @@ fn write_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     write_wired::<C, I, A>(leaf)
 }
 
-/// After a callback of the leaf `I` at `access`: its model's slot lies after the access's instant
-/// (specs/architecture/agenda.md, "Decisions": a model never sets a wake-up at or before the instant of the callback it
-/// runs).
+/// After a callback of the leaf `I` at `access`: its model's slot lies after the access's instant, its master's at or
+/// after it (specs/architecture/agenda.md, "Decisions": a model never sets a wake-up at or before the instant of the
+/// callback it runs; a master starts at the instant of the write that starts it).
 #[inline]
 fn after_callback<C: Chip, const I: usize>(agenda: &mut Agenda, access: Access) {
     // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a callback sets its model's slot
     // after its instant; a debug build panics, and a release build computes no instant here.
     debug_assert!(
-        !due(
-            agenda.slots().get(usize::from(Leaf::<C, I>::MODEL)),
-            access.instant().into()
-        ),
+        Leaf::<C, I>::MASTER
+            | !due(
+                agenda.slots().get(usize::from(Leaf::<C, I>::MODEL)),
+                access.instant().into()
+            ),
         "a callback sets its model's slot after its instant"
+    );
+    // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): and its master's at or after it.
+    debug_assert!(
+        !Leaf::<C, I>::MASTER
+            | agenda
+                .slots()
+                .get(usize::from(Leaf::<C, I>::MODEL))
+                .is_none_or(|slot| slot >= access.instant().into()),
+        "a callback sets its master's slot at or after its instant"
     );
 }
 
@@ -2316,12 +2405,13 @@ fn ended(
 }
 
 /// An access of a target with connections, or a watched one ([`read_watched`]) where a slot lies before the run's end:
-/// the models due at or before the access's instant wake first, then the callback, then the delivery ([`delivered`]).
+/// the models and the masters due at or before the access's instant wake first, where `WAKES`, then the callback, then
+/// the delivery ([`delivered`]). A master's transfer wakes none: its wake-up runs already, and wakes the models itself.
 /// The record is the hull of every store of the wake-ups, the callback, and the reactions, also where the callback
 /// refused; where the wake-ups or the reactions stored, the answer is a recorded change. On a chip whose accesses end
 /// no run ([`Bus::ENDS_RUNS`]), the wake-ups and the end fold away: nothing wakes, and nothing ends a run.
 #[inline]
-fn watched_general<C: Chip, const I: usize, T>(
+fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
     parts: Wired<'_, C::State>,
     access: Access,
     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
@@ -2338,11 +2428,11 @@ fn watched_general<C: Chip, const I: usize, T>(
         Leaf::<C, I>::TARGET.base,
         Leaf::<C, I>::ID,
     );
-    // #[gamma::skip(cond.always_true, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
-    // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
-    // #[gamma::skip(logical.and_remove_right, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
-    // #[gamma::skip(logical.and_to_or, reason = "a wake-up check with nothing due wakes nothing; a chip with no model has no head")]
-    let woke = if Bus::<C>::ENDS_RUNS && due(agenda.head(), at) {
+    // #[gamma::skip(cond.always_true, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
+    // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
+    // #[gamma::skip(logical.and_remove_right, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
+    // #[gamma::skip(logical.and_to_or, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
+    let woke = if WAKES && Bus::<C>::ENDS_RUNS && due(agenda.head(), at) {
         wake_through::<C>((&mut *state, &mut *region, &mut *agenda), now, at)
     } else {
         Woke::NONE
@@ -2495,24 +2585,29 @@ pub struct Bus<C: Chip> {
     /// [`Change`] stored, or the stores of the reactions of an access that faulted; written by each access to a target
     /// that delivers ([`read_wired`]).
     changed: Range<u64>,
-    /// The latest instant the bus delivered a change at, woke a model at, or was advanced to.
+    /// The latest instant the bus delivered a change at, woke a model or a master at, or was advanced to.
     now: Instant,
-    /// The agenda: the slots of the chip's models, the end of the core's run, and whether an operation ended it.
+    /// The agenda: the slots of the chip's models and masters, the end of the core's run, and whether an operation
+    /// ended it.
     agenda: Agenda,
 }
 
 impl<C: Chip> Bus<C> {
-    /// Whether an access of a target may end the core's run early: the chip has a model ([`Chip::MODELS`]) or a
+    /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
+    /// interface.
+    pub const WAKES: bool = !C::MODELS.is_empty() || !C::MASTERS.is_empty();
+
+    /// Whether an access of a target may end the core's run early: the chip has a model, a master ([`Bus::WAKES`]), or a
     /// connection to a consumer with no target, the core. Where not, no leaf and no helper of a target tests for it;
     /// the blocks' code has the path all the same where the core's architecture answers registers itself
     /// ([`Translate::OWN`](crate::Translate::OWN)).
-    pub const ENDS_RUNS: bool = !C::MODELS.is_empty() || All::<C>::TO_CORE;
+    pub const ENDS_RUNS: bool = Self::WAKES || All::<C>::TO_CORE;
 
     /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
     /// or a connection's producer has a target with a read callback and a connection's consumer a target that backs
     /// bytes, or a read of a target with a read callback may wake models ([`Bus::ENDS_RUNS`]) whose targets, or whose
-    /// connections' consumers, back bytes. A fetch reads only a target's bytes, and a callback of a target that backs
-    /// none stores none.
+    /// connections' consumers, back bytes, or a master, which may write into any target that backs bytes. A fetch reads
+    /// only a target's bytes, and a callback of a target that backs none stores none.
     pub const READS_CHANGE: bool = {
         let (targets, wiring, models) = (C::TARGETS, All::<C>::WIRING, All::<C>::MODELS);
         let (mut reads, mut produces, mut consumes) = (false, false, false);
@@ -2521,8 +2616,9 @@ impl<C: Chip> Bus<C> {
         while index < targets.len() {
             let target = &targets[index];
             let (from, to) = (wiring.from[index], index);
-            let model = models.of_target[index] != NO_MODEL;
-            let watched = model || from.0 < from.1 || wiring.consumed[index];
+            // Its model's slot, or its master's.
+            let slot = models.of_target[index] != NO_MODEL;
+            let watched = slot || from.0 < from.1 || wiring.consumed[index];
             let mut k = 0;
             while k < target.shape.ranges.len() {
                 let read = target.shape.ranges[k].read;
@@ -2536,7 +2632,7 @@ impl<C: Chip> Bus<C> {
                 consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
                 c += 1;
             }
-            woken |= model && target.shape.backed > 0;
+            woken |= (slot || !C::MASTERS.is_empty()) && target.shape.backed > 0;
             index += 1;
         }
         reads || produces && consumes || wakes && (woken || consumes)
@@ -2558,7 +2654,7 @@ impl<C: Chip> Bus<C> {
             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
             changed: 0..0,
             now: Instant::from_ps(0),
-            agenda: Agenda::new(C::MODELS.len()),
+            agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
         };
         bus.deliver_all();
         bus
@@ -2608,16 +2704,18 @@ impl<C: Chip> Bus<C> {
         }
     }
 
-    /// The head of the agenda: the earliest slot of the chip's models; `None` where every slot is empty.
+    /// The head of the agenda: the earliest slot of the chip's models and masters; `None` where every slot is empty.
     #[must_use]
     pub fn head(&self) -> Option<Instant> {
         self.agenda.head()
     }
 
-    /// Wakes every model due at or before `through`, in the order of their instants: the models due at one instant
-    /// wake in the list's order, each with its slot emptied first, and then the bus delivers along the connections
-    /// from all of them, in waves, at that instant, its now. The record ([`Bus::changed`]) holds every byte they
-    /// stored. A wake-up at `w` sets its own slot after `w` or empties it; a debug build panics otherwise.
+    /// Wakes every model and every master due at or before `through`, in the order of their instants: the models due at
+    /// one instant wake in the list's order, each with its slot emptied first, and then the bus delivers along the
+    /// connections from all of them, in waves, at that instant, its now. The record ([`Bus::changed`]) holds every byte
+    /// they stored. A wake-up at `w` sets its own slot after `w` or empties it; a debug build panics otherwise. After
+    /// the models due at an instant wake the masters due at it, one after the other in the list's order, and the bus
+    /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
     pub fn wake(&mut self, through: Instant) {
         // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
         // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
@@ -2781,10 +2879,10 @@ impl<C: Chip> Bus<C> {
         table::find::<C, _>(table, transfer.addr, leaf)
     }
 
-    /// [`Bus::read`] where `transfer`'s target has neither a model nor a connection, nor consumes one, and its listed
-    /// count ([`Chip::COUNTS`]), where it has one, is one to one with the core's clock: a plain leaf, with no call out
-    /// of the caller's line. Anywhere else, [`General`], with nothing done: the caller makes the access
-    /// by [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
+    /// [`Bus::read`] where `transfer`'s target has no model, no master, and no connection, nor consumes one, and its
+    /// listed count ([`Chip::COUNTS`]), where it has one, is one to one with the core's clock: a plain leaf, with no
+    /// call out of the caller's line. Anywhere else, [`General`], with nothing done: the caller makes the access by
+    /// [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
     /// (specs/architecture/route.md, "The frameless helper").
     ///
     /// # Errors
@@ -2825,7 +2923,7 @@ impl<C: Chip> Bus<C> {
     ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///     ];
-    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: Some(0x100), wake: |_, _, _| {} }];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: 0x100, wake: |_, _, _| {} }];
     /// }
     ///
     /// let mut bus = Bus::<Board>::new(Alarm);
@@ -2890,7 +2988,7 @@ impl<C: Chip> Bus<C> {
     ///         Target { base: 0x100, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///         Target { base: 0x200, shape: Shape::of::<Alarm>(), read: sim::memory::read, write: sim::memory::write },
     ///     ];
-    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: Some(0x100), wake: |_, _, _| {} }];
+    ///     const MODELS: &'static [Model<Alarm>] = &[Model { target: 0x100, wake: |_, _, _| {} }];
     /// }
     ///
     /// let mut bus = Bus::<Board>::new(Alarm);
@@ -3575,7 +3673,7 @@ mod tests {
             },
         ];
         const MODELS: &'static [super::Model<()>] = &[super::Model {
-            target: Some(0x200),
+            target: 0x200,
             wake: |(), _, _: Instant| {},
         }];
     }
@@ -3632,7 +3730,7 @@ mod tests {
             super::Connection::of::<RingLine<1>>(),
         ];
         const MODELS: &'static [super::Model<Ring>] = &[super::Model {
-            target: Some(0x100),
+            target: 0x100,
             wake: |_, _, _: Instant| {},
         }];
     }

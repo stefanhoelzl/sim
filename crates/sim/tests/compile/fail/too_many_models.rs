@@ -2,7 +2,7 @@
 // (specs/architecture/agenda.md, "Decisions").
 use sim::memory::{Bus, Chip, Model, Target, MAX_TARGETS};
 
-const NONE: Model<()> = Model { target: None, wake: |_, _, _| {} };
+const NONE: Model<()> = Model { target: 0, wake: |_, _, _| {} };
 
 struct Crowded;
 impl Chip for Crowded {

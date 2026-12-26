@@ -148,21 +148,23 @@ impl Code {
     }
 
     /// Whether the reactions or the wake-ups of an access to `bus` that faulted stored into translated code, by the
-    /// record `bus` holds. Only for a chip with connections or models; on every other, an access that faults stores
-    /// nothing. On a chip with models and no connections, whose accesses don't empty the record ([`Bus::changed`]), the
-    /// record may be an earlier operation's: at worst a change of the code that wasn't needed, at a fault.
+    /// record `bus` holds. Only for a chip with connections, models, or masters; on every other, an access that faults
+    /// stores nothing. On a chip with models or masters and no connections, whose accesses don't empty the record
+    /// ([`Bus::changed`]), the record may be an earlier operation's: at worst a change of the code that wasn't needed, at
+    /// a fault.
     pub(crate) fn faulted<C: Chip>(&self, bus: &Bus<C>) -> bool {
-        // #[gamma::skip(logical.and_remove_left, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
-        // #[gamma::skip(logical.and_remove_right, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
-        // #[gamma::skip(logical.and_to_or, reason = "at :9 a code change that wasn't needed, only the flush count differs, or none where the record is empty; at :11 killed by the lone chip's test in tests/unit/general.rs")]
-        !(C::CONNECTIONS.is_empty() && C::MODELS.is_empty()) && self.stored(bus.changed())
+        // #[gamma::skip(logical.and_remove_left, reason = "a code change that wasn't needed, only the flush count differs, or none where the record is empty")]
+        // #[gamma::skip(logical.and_remove_right, reason = "a code change that wasn't needed, only the flush count differs, or none where the record is empty")]
+        // #[gamma::skip(logical.and_to_or, reason = "a code change that wasn't needed, only the flush count differs, or none where the record is empty")]
+        (Bus::<C>::WAKES || !C::CONNECTIONS.is_empty()) && self.stored(bus.changed())
     }
 
-    /// Whether the wake-ups of `bus`'s models stored into translated code, by the record [`Bus::wake`] left. Only for a
-    /// chip with models; on every other, nothing wakes.
+    /// Whether the wake-ups of `bus`'s models and masters stored into translated code, by the record [`Bus::wake`] left,
+    /// which holds the masters' transfers too. Only for a chip with either ([`Bus::WAKES`]); on every other, nothing
+    /// wakes.
     pub(crate) fn woke<C: Chip>(&self, bus: &Bus<C>) -> bool {
-        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is; on a chip with no model, the record is empty")]
-        !C::MODELS.is_empty() && self.stored(bus.changed())
+        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is; on a chip with no model and no master, the record is empty")]
+        Bus::<C>::WAKES && self.stored(bus.changed())
     }
 
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.

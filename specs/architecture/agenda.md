@@ -4,25 +4,27 @@ Crates: `sim`, `sim-engine`, `sim-arch-armv8m`, `sim-model-cortex-m`
 Read first: [signals](signals.md), [the translator](translator.md)
 
 A model of a chip wakes at an instant it computes, and the core runs between the wake-ups. Each chip has one agenda,
-one slot per model, which holds the model's next wake-up. The core's run ends before the first instruction that starts
+one slot per model, which holds the model's next wake-up, and one per master beside the core, such as a DMA, whose
+wake-up makes transfers on the bus. The core's run ends before the first instruction that starts
 at or after the agenda's head; the due models wake at their exact instants, and the core runs on, so a model's event
 at `t` is visible to the core's accesses at `t`. During a run, only an access that runs a model's callback can move a
 slot or change an input of the core, since plain bytes run no model code: the check whether the run's end moved
 earlier sits on that path alone, and the run then ends at the instruction boundary after the access. A chip with no
-model and no connection into the core compiles every check of its targets' accesses out.
+model, no master, and no connection into the core compiles every check of its targets' accesses out.
 
 ```text
  CortexM::run_until(t)
    │
    ▼
- ┌► TrackedBus::wake(now, t): each model due at or before now wakes, at its instant ──► waves at it
+ ┌► TrackedBus::wake(now, t): each model due at or before now wakes, at its instant ──► waves at it,
+ │    │                       and after an instant's models its masters, with their transfers
  │    │ the run's end: the earlier of the head after it and t
  │    ▼
  │  now before t? ──no──► return
  │    │ yes
  │    ▼
- │  Translator::run(Budget to the end) ──► access at a ──► a slot moved? the bus wakes the models due at or
- │    │                                       │             before a first
+ │  Translator::run(Budget to the end) ──► access at a ──► a slot moved? the bus wakes the models and masters
+ │    │                                       │             due at or before a first
  │    │                                       ▼
  │    │                          callback, reactions: a slot before the end, or a core input changed
  │    │                                       │ the answer's end bit
@@ -31,28 +33,30 @@ model and no connection into the core compiles every check of its targets' acces
  └────┘
 ```
 
-- `sim::memory` holds the agenda in the bus, `Model` and `Chip::MODELS`, the slot in each operation's `View`, and the
-  bus's wake-ups, run's end, and end flag.
+- `sim::memory` holds the agenda in the bus, `Model` and `Chip::MODELS`, `Master`, `Step`, and `Chip::MASTERS`, the slot
+  in each operation's `View`, and the bus's wake-ups, run's end, and end flag.
 - `sim::signal::Edges` counts a clock's edges across its changes, for a model that wakes at edge `n` or every `k`
   edges.
 - `sim::exec` holds the end's contract between the architecture and the engine: `SLOW_ENDED`, `EndTo`, `Resume`,
   `ExitReason::Resume`, `ExitReason::Ended`, and `Translate::translate_copy`.
 - `sim-arch-armv8m` writes each access's path to the end and the cold copies.
-- `sim-engine` compiles and enters the cold copies (`copies.rs`), ends the run, and wakes the models between runs
-  (`TrackedBus::wake`).
+- `sim-engine` compiles and enters the cold copies (`copies.rs`), ends the run, and wakes the models and the masters
+  between runs (`TrackedBus::wake`).
 - `sim-model-cortex-m` runs the loop: `CortexM::run_until`.
 
 ## Concepts
-- **Model** (`Model`): an entry of `Chip::MODELS`, a const list beside `Chip::TARGETS`: its target by base, or none,
-  and its wake-up function. A model merges its own timers into its one slot and handles everything due when it wakes.
-- **Slot**: the instant of a model's next wake-up, an `Option<Instant>`, empty at `Bus::new` and when its wake-up
-  starts.
-- **Agenda**: the slots of one chip, in a tournament tree allocated once by `Bus::new`; the **head** is its root, the
-  earliest slot (`Bus::head`).
+- **Model** (`Model`): an entry of `Chip::MODELS`, a const list beside `Chip::TARGETS`: its target by base and its
+  wake-up function. A model merges its own timers into its one slot and handles everything due when it wakes.
+- **Master** (`Master`): an entry of `Chip::MASTERS`, a model whose wake-up issues transfers on the chip's bus, each a
+  `Step`, a read or a write, which the bus makes ([masters](#masters)). A target has one model or one master.
+- **Slot**: the instant of the next wake-up of a model or a master, an `Option<Instant>`, empty at `Bus::new` and when
+  its wake-up starts.
+- **Agenda**: the slots of one chip, the models' and then the masters', in a tournament tree allocated once by
+  `Bus::new`; the **head** is its root, the earliest slot (`Bus::head`).
 - **The run's end**: the instant the engine's budget ends at, which `Bus::end_run_at` sets; `Instant::MAX` at
   `Bus::new`. An operation that sets a slot before it, or changes an input of the core, ends the run.
-- **Watched leaf**: the bus's leaf of a target that has a model, has connections, or consumes one, on a chip whose
-  accesses may end a run (`Bus::ENDS_RUNS`); every other target keeps the plain leaf.
+- **Watched leaf**: the bus's leaf of a target that has a model or a master, has connections, or consumes one, on a
+  chip whose accesses may end a run (`Bus::ENDS_RUNS`); every other target keeps the plain leaf.
 - **Cold copy**: an instruction's code again, with an entry after each of its accesses and exits that leave for the
   engine at the instruction's end; the engine enters it where an access of that instruction ended the run inside a
   block, or asked for the engine.
@@ -71,7 +75,8 @@ stands still. Otherwise it loops:
    instants. The models due at one instant are one operation: each wakes in the list's order, its slot emptied first,
    with the view of its target's bytes; then the bus delivers along the connections from all of them, in waves, at
    that instant ([signals](signals.md#the-delivery-in-waves)). A reaction may set a slot at that same instant, and the
-   loop wakes its model there. `TrackedBus::wake` then sets the run's end to the earlier of the head and `t`. Where a
+   loop wakes its model there. After an instant's models wake the masters due at it, with their transfers
+   ([masters](#masters)). `TrackedBus::wake` then sets the run's end to the earlier of the head and `t`. Where a
    wake-up stored into translated code, the bus's code takes a fresh key (`Code::woke`); the translations stay
    otherwise, where `TrackedBus::bus_mut` forgets them.
 2. At or past `t`, the loop returns the core's now.
@@ -88,38 +93,74 @@ bounds the run's budget by it at the run's start and wherever it asks `Translate
 starts at or after it, and tells the architecture the cycles of each run at its end (`Translate::spent`), which then
 sees the event. The loop goes on with the next run.
 
-**Why the loop can't spin.** A run starts only after every model due at or before the core's now has woken, so the
-head lies after the now, and the core's own next event lies at least one cycle after the run's start, as
+**Why the loop can't spin.** A run starts only after every model and every master due at or before the core's now has
+woken, so the head lies after the now, and the core's own next event lies at least one cycle after the run's start, as
 `Translate::event` promises, so the budget holds at least one cycle: each turn runs an instruction, or a sleeping core
 spends time to the budget's end. A wake-up at `w` sets its own slot after `w` or empties it (`wake-moves-on`), so no
-model keeps itself due. Runs split anywhere make the same observations, since every turn wakes first, at the same
-instants.
+model or master keeps itself due, and what a master's transfers and outputs make due at the instant again ends too
+(`steps-end`). Runs split anywhere make the same observations, since every turn wakes first, at the same instants.
 
-At a return, every model due at or before the core's now has woken and none after it: the chip as the core's next
-instruction sees it. `CortexM::drive` changes values there, after the models due at the core's now and before the
-core's accesses at it.
+At a return, every model and every master due at or before the core's now has woken and none after it: the chip as the
+core's next instruction sees it. `CortexM::drive` changes values there, after the models due at the core's now and
+before the core's accesses at it.
+
+### Masters
+```text
+ the head is due at t0
+   ├─ a model has it ──► every model due at t0, one operation ──► waves
+   └─ else the first master due, its slot emptied:
+
+        wake ──► its outputs ──► the models due ──► Step ──► the bus makes it ──► answer ──┐
+                 delivered       at t0 wake                  at t0                         │
+                      ▲                                                                    │
+                      └────────────────────────────────────────────────────────────────────┘
+        None: the same delivery, then back to the head
+```
+
+A master returns one transfer at a time, `Step::Read` or `Step::Write`, and the bus makes it at the wake-up's instant
+and hands its answer to `Master::answer`, which returns the next, until either function returns `None`. The function has
+returned by then, so the state and the region are free, and a master may reach its own target.
+- **The order at one instant:** the models' wake-ups with their waves, the clock edge; then the masters in the list's
+  order, each to its end; then the core. The masters' slots follow the models' in the tree, and `Agenda::first_at` gives
+  the lowest slot of an instant, so the order needs no code of its own. A master that another starts at the instant
+  takes its place among those still due.
+- **After each call** of `wake` and `answer`, the bus delivers the outputs that the call set, in waves, at the instant,
+  and wakes every model that this delivery, or the last transfer, made due at it. So the transfer that `wake` returns
+  sees a line set in `wake`.
+- **A transfer** takes the general path of its target, `watched_general`, on a leaf of its own, so that a core's leaves
+  keep their code, and wakes nothing itself; otherwise the next master would run inside this one's transfer. It carries
+  the instant and no core's cycle, as host code's access does. The core's own registers answer it a bus fault, since no
+  target holds one.
+- **A refused write** leaves the effect of the read before it, as on hardware, where the two take two slots.
+- **The start.** A callback of a master's target may set the master's slot at its own instant, so firmware's write of a
+  control register runs a DMA there: the slot lies before the run's end, so the access ends the run, and the master
+  wakes before the core's next instruction.
+- **Its stores** join the record of the wake-ups: those through its own view, each transfer's, those of the reactions to
+  either, and those of the models woken between. Between runs `Code::woke` tests the record; inside an access the
+  answer is a recorded change, which `Code::touched` tests, or `Code::faulted` where the access faulted. The tracking is
+  the bus's, so one test serves every core.
 
 ### The check on the callback path
 A callback's, a reaction's, and a wake-up's `View` holds its model's slot, the model's index a constant of the leaf
 and of the connection; `View::wake_at` sets it, and walks its leaf of the tree to the root. A view with no slot, of a
-target with no model or of `View::of`, keeps nothing (`wake-has-a-slot`). `View::with_wake` gives a model's unit test
-a view whose slot is the test's own.
+target with no model and no master or of `View::of`, keeps nothing (`wake-has-a-slot`). `View::with_wake` gives a
+model's unit test a view whose slot is the test's own.
 
 Setting a slot before the run's end sets the agenda's `moved` flag. A watched leaf first tests that flag, one load:
 - **Clear:** no slot lies before the end, so none is due at the access's instant, which lies before it. The callback
   runs; after it, the leaf takes the flag again, which the callback may have set, into the bus's end flag and into the
   answer's end bit. The leaf computes no instant where the target reads none.
 - **Set:** the general path, out of the leaf's line, compares the head with the access's instant `a`; a head at or
-  before `a` makes the bus wake every model due at or before `a` first, not only the callback's own. So an
+  before `a` makes the bus wake every model and master due at or before `a` first, not only the callback's own. So an
   instruction's later accesses at its instant (`LDM`, `STM`, a split access) see a wake-up an earlier access moved
   there. Then the callback and the delivery run. The run ends where a slot lies before the end, or where a wake-up's
   or a reaction's change reached an input of the core. The wake-ups' stores join the record, and the answer is a
   recorded change ([signals](signals.md)).
 
-`Bus::ENDS_RUNS` holds where `Chip::MODELS` isn't empty or a connection reaches the core. Where it doesn't, every
-leaf is the plain one, and the engine's helpers of a target don't test the end bit. The architecture writes the path to
-the end, and the engine the copies, where `Bus::ENDS_RUNS` holds or the architecture has registers of its own
-(`Layout::ends_runs`), so with Armv8-M on every chip.
+`Bus::ENDS_RUNS` holds where the chip has a model or a master (`Bus::WAKES`) or a connection reaches the core. Where
+it doesn't, every leaf is the plain one, and the engine's helpers of a target don't test the end bit. The architecture
+writes the path to the end, and the engine the copies, where `Bus::ENDS_RUNS` holds or the architecture has registers
+of its own (`Layout::ends_runs`), so with Armv8-M on every chip.
 
 ### The early end
 - **The answer's end bit.** `Change` is a `Packed` of 2 048 values: the record's two halves and, past them, the bit that
@@ -149,10 +190,10 @@ the end, and the engine the copies, where `Bus::ENDS_RUNS` holds or the architec
 - **On from the boundary.** `CortexM` runs on from the boundary the copy left at: the next run enters the block's
   stepping version there, by the boundaries' table, or compiles a block there.
 
-Two routes reach an instruction's end, and both stay: `patch_exit` for a store into translated code, and the end
-bit. A patch is undone by the flush its change makes, where an end flushes nothing and a stop writes no code; the
-end bit can't take changed code on a chip without models without changing its code. An access that does both leaves
-by `Resume`, its copy by `Ended`, and the next run's key check flushes.
+Two routes reach an instruction's end, and both stay: `patch_exit` for a store into translated code, and the end bit.
+A patch is undone by the flush its change makes, where an end flushes nothing and a stop writes no code; the end bit
+can't take changed code on a chip without models and masters without changing its code. An access that does both
+leaves by `Resume`, its copy by `Ended`, and the next run's key check flushes.
 
 A slot moved later ends nothing: the run ends at the old head, and `TrackedBus::wake` finds nothing due.
 
@@ -164,9 +205,9 @@ answer (`Bus::take_end`), and the engine's context has a word `ended`, which eac
   and from the flag on `Err`, and the alignment fault after the transfers keeps it;
 - a fully refused access made no transfer and ended nothing.
 
-`Engine::ended` hands a `Fault` exit to the architecture and then ends the run where the fault path set `ended`: the run
-ends at the exception's entry. On a chip with connections or models, the fault path also tests the bus's record against
-the translated code (`Code::faulted`), where a reaction or a wake-up of the faulting access stored.
+`Engine::ended` hands a `Fault` exit to the architecture and then ends the run where the fault path set `ended`: the
+run ends at the exception's entry. On a chip with connections, models, or masters, the fault path also tests the bus's
+record against the translated code (`Code::faulted`), where a reaction or a wake-up of the faulting access stored.
 
 ### The timed filters
 A consumer of a clock holds an `Edges` per subscription beside its `Input<Clock>`, and puts the earliest instant of its
@@ -186,30 +227,53 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 
 ## Guarantees
 - A model's wake-up runs at its exact instant, before every access of the core at that instant and after every one
-  before it.
+  before it, and so do a master's wake-up and its transfers, after the models' wake-ups at that instant; the accesses
+  that the starting instruction makes after a start at its own instant are the exception ([limits](#limits)).
 - A run stops before the first instruction that starts at or after the agenda's head, or at the boundary after an
   instruction whose access moved the head before the run's end or changed an input of the core.
 - Where runs split changes no access's instant or value, no wake-up's instant, no byte, and no cycle count.
-- Wake-ups, slot moves, `Edges::change`, and runs ended early allocate nothing once warm.
-- On a chip with no model and no connection into the core no access of a target ends a run or tests for an end. Its
-  generated code has the cold path to the end all the same with an architecture that has registers of its own.
+- Wake-ups, a master's transfers, slot moves, `Edges::change`, and runs ended early allocate nothing once warm.
+- On a chip with no model, no master, and no connection into the core no access of a target ends a run or tests for an
+  end. Its generated code has the cold path to the end all the same with an architecture that has registers of its
+  own.
 
 ## Invariants not enforced by types
-- **`wake-not-before-now`** (`sim` memory.rs, `after_callback` and the delivery's reactions): an operation at `t`
-  sets its model's slot at or after `t`, and a callback after `t`. No type carries it: an instant is a value. A
-  callback never sets its slot at or before its own instant: it does that work in the callback, since only a callback
-  compares the head, and a plain access later in the same instruction would read the bytes from before that wake-up.
-  Exit: none in a release build, since a check on the access's path costs every access; a debug build checks after
-  each callback, in the leaf, and after each reaction. Tests: `a_callback_that_sets_its_slot_at_its_instant_panics`,
-  `a_reaction_that_sets_its_slot_at_its_instant_wakes_its_model_there`.
-- **`wake-moves-on`** (`sim` memory.rs, `wake_instant`): a wake-up at `w` sets its own slot after `w`, or empties it.
-  No type carries it. Exit: a debug assertion after each wake-up; in a release build the loop wakes the model at `w`
-  again, a hang at one instant, the same on every run, which the test's watchdog finds. Tests:
-  `a_wake_up_that_sets_its_own_slot_at_its_instant_panics`.
+- **`wake-not-before-now`** (`sim` memory.rs, `after_callback` and the delivery's reactions): an operation at `t` sets
+  its model's slot at or after `t`, a callback of a model's target after `t`, and one of a master's target at or after
+  `t`. No type carries it: an instant is a value. A model's callback never sets its slot at or before its own instant:
+  it does that work in the callback, since only a callback compares the head, and a plain access later in the same
+  instruction would read the bytes from before that wake-up. A master's callback can't issue transfers, so it may
+  start the master at its instant. Exit: none in a release build, since a check on the access's path costs every
+  access; a debug build checks after each callback, in the leaf, and after each reaction. Tests:
+  `a_callback_that_sets_its_slot_at_its_instant_panics`,
+  `a_reaction_that_sets_its_slot_at_its_instant_wakes_its_model_there`,
+  `a_model_s_callback_that_sets_its_slot_at_its_instant_panics_beside_masters`,
+  `a_master_s_callback_that_sets_its_slot_before_its_instant_panics`, `a_write_starts_its_master_at_its_own_instant`.
+- **`wake-moves-on`** (`sim` memory.rs, `wake_instant`; memory/master.rs, `called`): a wake-up at `w` sets its own
+  slot after `w`, or empties it; so does each call of a master's `wake` and `answer` that changes its slot. A slot
+  that a callback or a reaction set at `w` while the master ran is no breach: it stays, and wakes the master again
+  after its `None`. No type carries it. Exit: a debug assertion after each wake-up and each call; in a release build
+  the loop wakes the model at `w` again, a hang at one instant, the same on every run, which the test's watchdog
+  finds. Tests: `a_wake_up_that_sets_its_own_slot_at_its_instant_panics`,
+  `a_wake_of_a_master_that_sets_its_own_slot_at_its_instant_panics`,
+  `an_answer_that_sets_its_own_slot_at_its_instant_panics`,
+  `a_slot_set_at_the_instant_while_the_master_ran_wakes_it_again`,
+  `an_output_set_in_wake_that_arms_its_own_master_wakes_it_again`,
+  `an_output_set_in_answer_that_arms_its_own_master_wakes_it_again`.
+- **`steps-end`** (`sim` memory/master.rs, `wake`): the masters end after finitely many wake-ups and transfers at one
+  instant, those of masters that they start or that a reaction wakes again at it included. A master whose own output
+  wakes it through a reaction goes on with no transfer at all, and `wake-moves-on` doesn't see it, since the reaction
+  set the slot. No type carries it: the next step and the output's value are the model's. Exit: a hang at one instant,
+  the same on every run, which the test's watchdog finds, as with waves that never settle. A chain that firmware
+  controls, such as a list of descriptors that loops or a DMA that starts itself, is the model's to bound. Tests:
+  `a_list_that_loops_ends_by_its_master_s_bound`, `a_master_that_its_own_output_wakes_ends_by_its_bound`; they show
+  that a master's bound ends the loop, not that every master has one.
 - **`wakes-are-local`**: a wake-up changes only its model, as `reactions-are-local` asks of a reaction
   ([signals](signals.md#invariants-not-enforced-by-types)), so the list's order of one instant's wake-ups changes no
-  result. No type carries it: a wake-up gets the whole state, as a target's functions do. Exit: a breach makes that
-  instant's results depend on the list's order. Tests: `the_wake_ups_of_one_instant_are_one_operation_in_either_order`.
+  result. A master changes another model only through a transfer or an output; a direct change would bypass its
+  delivery and the record. The order of the masters' list decides between them, for effects made so. No type carries
+  it: a wake-up gets the whole state, as a target's functions do. Exit: a breach makes that instant's results depend
+  on the list's order. Tests: `the_wake_ups_of_one_instant_are_one_operation_in_either_order`.
 - **`wake-has-a-slot`** (`sim` memory/view.rs, `View::wake_at`): only an operation whose view holds a slot calls it. No
   type carries it: every operation gets a `View`. Exit: a debug assertion; a release build drops the wake-up. Tests:
   `a_view_that_holds_no_slot_told_to_wake_panics`.
@@ -245,19 +309,38 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 - An access of an exception's frame, in its entry or its return block, has no copy: an end from it takes effect at
   the run's old end, not at the exception's boundary. Frames go to RAM, which runs no callback.
 - An access with no callback, to bytes a wake-up stores, made by the same instruction at the same instant after a
-  callback moved a slot to that instant, sees the bytes from before that wake-up: only a callback compares the head.
+  callback moved a slot to that instant, sees the bytes from before that wake-up: only a callback compares the head. For
+  a model those are its own bytes; for a master that the callback started, any byte it writes, such as the word after a
+  register whose read starts a DMA, both read by one `LDM`. The next instruction sees them.
 - A run ended inside a block costs the path out of the block, the copy's entry and exit, and a turn of the loop; the
   next run starts at a boundary inside the block, which compiles the block's stepping version at its first stop
   there.
-- On a chip with models and no connections, an access doesn't empty the record, so a fault's code test may read an
-  earlier operation's record: at worst a change of the code that wasn't needed, at a fault.
+- On a chip with models or masters and no connections, an access doesn't empty the record, so a fault's code test may
+  read an earlier operation's record: at worst a change of the code that wasn't needed, at a fault.
 - The core's loop wakes every model: one core per chip, and no machine type over several cores.
 
 ## Decisions
-- One agenda per chip, one slot per model, in the bus. Why: no allocation and no scan per run, and an operation
-  reaches its slot through the view it gets, so no target's functions change.
-- `Chip::MODELS`, a list of models by their target's base and wake-up, beside `TARGETS`. Why: a field of `Target`
-  would leave out models with no target or with two.
+- One agenda per chip, one slot per model and per master, in the bus. Why: no allocation and no scan per run, and an
+  operation reaches its slot through the view it gets, so no target's functions change.
+- `Chip::MODELS`, a list of models by their target's base and wake-up, beside `TARGETS`. Why: the agenda
+  has a slot per entry, so its tree is as small as the models, and a target without one names none.
+- Each model and each master names a target. Why: a slot starts empty, and only a view of its own target or its own
+  wake-up sets it, so one with no target would never wake.
+- `Chip::MASTERS`, a list of its own beside `MODELS`, empty by default. Why: a chip without masters compiles to the code
+  it has.
+- A master returns one transfer at a time and gets its answer before the next. Why: a write needs what the read
+  answered, the transfers need no allocation and no bound on their number, and model code never makes one itself.
+- A refused write leaves the read's effect in place, and a master can't ask whether a target holds an address. Why:
+  hardware makes two accesses in two slots.
+- A callback of a master's target may set the master's slot at its own instant, a model's may not. Why: a DMA acts at
+  the instant of the write that starts it, as hardware reacts within the cycle.
+- The masters wake after the models of their instant, in the list's order, and before the core. Why: every access of a
+  cycle sees its edge's events; the order among masters is a convention, on hardware the arbiter's.
+- A master's access carries an instant and no core's cycle. Why: it has none; a count answers by the instant.
+- A master's stores reach the code tracking through the wake-ups' record. Why: one mechanism for every store of a
+  wake-up.
+- The assertion on 512 models has one of its own beside it for the sum of models and masters. Why: a chip of too many
+  models keeps its message.
 - The loop's owner is `CortexM::run_until`, the chip's part in `Bus::wake` and `TrackedBus::wake`. Why: only the
   core's run needs the head; a machine type over a core trait waits for several cores.
 - A tournament tree keeps the minimum, in place of a scan over the slots. Why: a scan is linear in the models, and a
@@ -284,8 +367,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 - The debug check of a callback's slot sits in the leaf, after the callback, not in `View::wake_at`. Why: a floor kept
   in the view made the release build compute every access's instant, 127 host instructions per register write against
   55.
-- A watched leaf only for a target with a model, with connections, or that consumes one. Why: a callback of any
-  other target costs what it costs on a chip without the agenda.
+- A watched leaf only for a target with a model or a master, with connections, or that consumes one. Why: a callback
+  of any other target costs what it costs on a chip without the agenda.
 - Reactions stay; a change doesn't only update the consumer's slot for work at its wake-up. Why: on chips of the
   benchmarks' shapes the slot-only update cost 390 to 665 host instructions more per change than the reaction.
 - `Edges` lives in `sim::signal`, held by the model. Why: subscriptions held by the framework would change `Connect`

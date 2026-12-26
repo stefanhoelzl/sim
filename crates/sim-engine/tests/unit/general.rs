@@ -270,11 +270,11 @@ impl Chip for FourChip {
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
     const MODELS: &'static [Model<Four>] = &[
         Model {
-            target: Some(WATCHED),
+            target: WATCHED,
             wake: |_, _, _: Instant| {},
         },
         Model {
-            target: Some(EXEC),
+            target: EXEC,
             wake: |_, view, _: Instant| {
                 let _ = view.store(2, Width::W16, 0x2307);
             },
@@ -880,7 +880,7 @@ impl Chip for LoneChip {
         },
     ];
     const MODELS: &'static [Model<LoneState>] = &[Model {
-        target: Some(EXEC),
+        target: EXEC,
         wake: |_, view, _: Instant| {
             let _ = view.store(2, Width::W16, 0x2307);
         },

@@ -32,8 +32,8 @@ bus's own accesses take the same route.
   or one helper form: the target's leaf at `1 + i`, a bus fault at 0 and past `SHARED`, the tree at `SHARED`.
 - **Leaf**: the code of one target for one kind of access, `Leaf<C, const I: usize>` with its target's constants
   (`TARGET`, `ID`, `AT`, `LEN`, and the wiring's and the agenda's).
-- **General path**: the bus's full access (`Bus::read`, `Bus::write`) at a target with a model or a connection, or
-  that consumes one, or whose listed count isn't one to one with the core's clock
+- **General path**: the bus's full access (`Bus::read`, `Bus::write`) at a target with a model, a master, or a
+  connection, or that consumes one, or whose listed count isn't one to one with the core's clock
   ([a count at an access](signals.md#a-count-at-an-access)); the quick access (`Bus::read_quick`, `Bus::write_quick`)
   answers `General` there with nothing done.
 

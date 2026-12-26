@@ -225,3 +225,154 @@ sim_test_support::test_each!(check; [
 fn the_target_s_shape_is_its_model_s() {
     assert_eq!(OneRam::TARGETS[0].shape, Shape::of::<Ram<0x400>>());
 }
+
+/// Two cores in turns on a bus with a master, no model, and no connection: the master's stores reach the one tracking.
+mod with_a_master {
+    use sim::memory::{Access, BusFault, CallbackRange, Master, MemoryView, Step, View};
+    use sim::time::SimDuration;
+
+    use super::{
+        Armv8m, BKPT, Budget, Bus, Chip, Core, CoreClock, CycleAt, CycleCount, Exception,
+        ExecutionState, FIRST, Instant, OneRam, Ram, Shape, Target, TrackedBus, Transfer,
+        Translator, Width, clock, core, movs, stats,
+    };
+
+    /// The master's register: a write starts the master that many picoseconds after it.
+    const START: u32 = 0x1000;
+
+    struct Start;
+
+    impl MemoryView for Start {
+        const SIZE: u32 = 4;
+        const BACKED: u32 = 0;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 0,
+            end: 4,
+            read: false,
+            write: true,
+        }];
+
+        fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+            Err(BusFault::new())
+        }
+
+        fn write(
+            &mut self,
+            view: &mut View<'_>,
+            _: usize,
+            access: Access,
+            value: u32,
+        ) -> Result<(), BusFault> {
+            let delay = SimDuration::from_ps(u64::from(value));
+            view.wake_at(Some(access.instant() + delay));
+            Ok(())
+        }
+    }
+
+    /// The RAM, and the master, which writes `MOVS r0, #7` over the first program's first instruction.
+    struct Mastered;
+
+    impl Chip for Mastered {
+        type State = Ram<0x400>;
+        const TARGETS: &'static [Target<Ram<0x400>>] = &[
+            OneRam::TARGETS[0],
+            Target {
+                base: START,
+                shape: Shape::of::<Start>(),
+                read: |_, view, access| sim::memory::read(&mut Start, view, access),
+                write: |_, view, access, value| sim::memory::write(&mut Start, view, access, value),
+            },
+        ];
+        const MASTERS: &'static [Master<Ram<0x400>>] = &[Master {
+            target: START,
+            wake: |_, _, _| {
+                Transfer::new(FIRST, Width::W16).map(|at| Step::Write(at, u32::from(movs(7))))
+            },
+            answer: |_, _, _, _| None,
+        }];
+    }
+
+    /// Two cores with a translator each on one bus, whose first program gives 1 in r0.
+    struct Pair {
+        bus: TrackedBus<Mastered>,
+        cores: [(Core<Armv8m>, Translator<Armv8m, Mastered>); 2],
+    }
+
+    impl Pair {
+        fn new() -> Self {
+            let mut bus = Bus::new(Ram);
+            let ram = bus.view_mut(0).expect("the RAM has a view");
+            let bytes = [movs(1), BKPT].map(u16::to_le_bytes).concat();
+            ram[FIRST as usize..][..4].copy_from_slice(&bytes);
+            let translator = || Translator::new().expect("the translator builds");
+            Self {
+                bus: TrackedBus::new(bus),
+                cores: [(core(), translator()), (core(), translator())],
+            }
+        }
+
+        /// Each core's r0 after it ran the first program, one after the other.
+        fn round(&mut self) -> [u32; 2] {
+            let Self { bus, cores } = self;
+            cores.each_mut().map(|(core, translator)| {
+                let state = core.arch_mut().state_mut();
+                (state.pc, state.exception) = (FIRST, Exception::None.into());
+                state.execution_state = ExecutionState::Running.into();
+                let budget = Budget {
+                    clock: CoreClock::new(clock()),
+                    first: CycleAt::ZERO,
+                    cycles: CycleCount::new(1_000),
+                };
+                translator.run(core, bus, budget);
+                core.arch().state().r[0]
+            })
+        }
+
+        /// The flushes of both translators.
+        fn flushes(&self) -> u64 {
+            let flushes = self.cores.iter().map(|core| stats(&core.1).flushes);
+            flushes.sum()
+        }
+
+        /// Wakes what is due through `ps`.
+        fn wake(&mut self, ps: u64) {
+            self.bus
+                .wake(Instant::from_ps(ps), Instant::from_ps(1_000_000));
+        }
+    }
+
+    /// The word transfer of the start.
+    fn start() -> Transfer {
+        Transfer::new(START, Width::W32).expect("an aligned transfer")
+    }
+
+    /// The master's write into the code that both cores ran reaches both; a wake with nothing due flushes nothing.
+    #[test]
+    fn a_master_s_write_reaches_both_cores() {
+        let mut pair = Pair::new();
+        assert_eq!(pair.round(), [1, 1]);
+        sim_engine::__private::write(&mut pair.bus, start(), 10, Instant::from_ps(0))
+            .expect("the register takes the write");
+        let flushes = pair.flushes();
+        pair.wake(9);
+        assert_eq!((pair.round(), pair.flushes()), ([1, 1], flushes));
+        pair.wake(10);
+        assert_eq!((pair.round(), pair.flushes()), ([7, 7], flushes + 2));
+    }
+
+    /// A master that host code starts between runs, for a later instant: the cores run the old code until it wakes, on
+    /// the translation made since the host's write, and the new one after.
+    #[test]
+    fn a_master_that_the_host_starts_reaches_both_cores() {
+        let mut pair = Pair::new();
+        assert_eq!(pair.round(), [1, 1]);
+        pair.bus
+            .bus_mut()
+            .write(start(), 10, || Instant::from_ps(0))
+            .expect("the register takes the write");
+        pair.wake(9);
+        assert_eq!(pair.round(), [1, 1]);
+        pair.wake(10);
+        assert_eq!(pair.round(), [7, 7]);
+    }
+}

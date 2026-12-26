@@ -21,8 +21,9 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   budget, the exits and chaining, exactness, and the invariants that span crates
 - [signals.md](signals.md): signals and the wiring across crates: the value types, the chip's connections, the
   delivery in waves, a reaction's stores, host code's changes, and the core's clock as an input
-- [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model, the run loop, the check on
-  the callback path, the early end at an instruction boundary, and the timed filters
+- [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model and per master, the run loop,
+  the masters' transfers, the check on the callback path, the early end at an instruction boundary, and the timed
+  filters
 - [interrupts.md](interrupts.md): interrupts across crates: the exception taken where the engine asks, the core's
   own registers of the SCB, the NVIC, and SysTick, the interrupt lines as the core's inputs, SysTick on the core's
   cycles, and waking

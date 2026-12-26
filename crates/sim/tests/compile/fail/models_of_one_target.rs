@@ -13,8 +13,8 @@ impl Chip for Twice {
         write: sim::memory::write,
     }];
     const MODELS: &'static [Model<Ram<4>>] = &[
-        Model { target: Some(0x100), wake: |_, _, _| {} },
-        Model { target: Some(0x100), wake: |_, _, _| {} },
+        Model { target: 0x100, wake: |_, _, _| {} },
+        Model { target: 0x100, wake: |_, _, _| {} },
     ];
 }
 

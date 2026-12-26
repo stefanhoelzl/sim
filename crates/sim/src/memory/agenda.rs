@@ -1,7 +1,7 @@
 //! The agenda of a chip (specs/architecture/agenda.md, "Concepts"): one slot per model of
-//! [`Chip::MODELS`](super::Chip::MODELS), the instant of its next wake-up, in a tournament tree allocated once, whose
-//! root is the head, the earliest slot; the end of the core's run, whether a slot lies before it, and whether an
-//! operation ended the run.
+//! [`Chip::MODELS`](super::Chip::MODELS) and, after them, one per master of [`Chip::MASTERS`](super::Chip::MASTERS),
+//! the instant of its next wake-up, in a tournament tree allocated once, whose root is the head, the earliest slot; the
+//! end of the core's run, whether a slot lies before it, and whether an operation ended the run.
 
 use crate::time::Instant;
 
@@ -31,9 +31,10 @@ fn put(nodes: &mut [Option<Instant>], node: usize, at: Option<Instant>) {
     }
 }
 
-/// The slots of a chip's models, to read and set: the agenda's tree, node 1 the root, node `k`'s children `2k` and
-/// `2k + 1`, the slot of model `m` the leaf `width + m`, each inner node the earlier of its children. Every node lies in
-/// the tree, whose length is twice the leaves' width, a power of two, so that no walk leaves it.
+/// The slots of a chip's models and masters, to read and set; a model here is either: the agenda's tree, node 1 the
+/// root, node `k`'s children `2k` and `2k + 1`, the slot of model `m` the leaf `width + m`, each inner node the earlier
+/// of its children. Every node lies in the tree, whose length is twice the leaves' width, a power of two, so that no
+/// walk leaves it.
 #[derive(Debug)]
 pub(super) struct Slots<'a> {
     agenda: &'a mut Agenda,
@@ -69,8 +70,8 @@ impl Slots<'_> {
     }
 }
 
-/// The agenda of a chip: its models' slots, the end of the core's next run, whether a slot lies before it, and whether
-/// an operation ended the run.
+/// The agenda of a chip: its models' and masters' slots, the end of the core's next run, whether a slot lies before it,
+/// and whether an operation ended the run.
 #[derive(Clone, Debug)]
 pub(super) struct Agenda {
     /// The tree of [`Slots`]: twice the leaves' width, the smallest power of two that holds every model, at least 1.

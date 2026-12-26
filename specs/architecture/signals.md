@@ -88,21 +88,21 @@ access (`Bus::changed`): the hull of the addresses that the wake-ups before the 
 reactions stored, written by each access to a target with connections (`watched_general`), also where its callback
 refused. Where a wake-up or a reaction stored, the access answers a recorded `Change`, and the bus's `Code::touched`
 tests the record against every target with translated code, not only the access's, so that the bus's tracking discards
-code in a consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections or models
-only, the helper tests the record (`Code::faulted`) before it raises the fault. An address that no window holds empties
-the record on a chip with connections (`unrouted`), so that its fault finds none; an access to a target that delivers
-nothing keeps the record.
+code in a consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections,
+models, or masters only, the helper tests the record (`Code::faulted`) before it raises the fault. An address that no
+window holds empties the record on a chip with connections (`unrouted`), so that its fault finds none; an access to a
+target that delivers nothing keeps the record.
 
-`Bus::READS_CHANGE` holds where a read can change bytes a fetch reads: a target that backs bytes has a read
-callback, or a producer's target has a read callback and a consumer's target backs bytes, or a read may wake models
-whose bytes change. Its loads then pass their changes to the code test.
+`Bus::READS_CHANGE` holds where a read can change bytes a fetch reads: a target that backs bytes has a read callback,
+or a producer's target has a read callback and a consumer's target backs bytes, or a read may wake models whose bytes
+change, or a master, which may write any target that backs bytes. Its loads then pass their changes to the code test.
 
 ### Host code
 - `Bus::new` delivers along every connection at instant 0, so each input starts with its producer's value; a
   reaction runs only where an input's value differs from its producer's.
 - `Bus::drive` is host code's operation between runs: it sets outputs in the state, and the bus delivers along every
-  connection at the bus's now (`Bus::now`), the latest instant it delivered a change at, woke a model at, or advanced to
-  (`Bus::advance`). An earlier `advance` changes nothing. `Bus::state_mut` delivers nothing.
+  connection at the bus's now (`Bus::now`), the latest instant it delivered a change at, woke a model or a master at,
+  or advanced to (`Bus::advance`). An earlier `advance` changes nothing. `Bus::state_mut` delivers nothing.
 - `CortexM::drive` advances the bus to the core's now and then drives, through `TrackedBus::bus_mut`, which
   forgets the translated code, as after any change of the bus outside a run. Host code so changes a value at the core's
   current instant only, after the models due then and before the core's accesses at it.
@@ -160,16 +160,16 @@ cycle, with no instant between, where it has the constants of the core's clock.
 - **Who makes them.** `Edges::count` takes `&self`, so it can't. The chip lists the counts its targets' callbacks ask
   (`Chip::COUNTS`), at most one per target, and the bus makes a listed count's constants before the callback
   (`Edges::follow_at`), after the wake-ups that the access makes. The check is on the read path of a target with
-  connections, on the general read path, and on the general read and write of a target with neither a model nor a
-  connection. A count that isn't listed, or that the callback has just started or changed, goes by the instant: right,
-  and slower.
-- **On the quick path.** An access of a target with neither a model nor a connection answers inside the engine's helper,
-  which keeps no frame ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one not taken,
-  brings the frame back, so there the bus asks before the callback whether the listed count's constants are of the
-  access's stretch and one to one with it (`Edges::is_one_to_one_at`); then the count is an addition, and the compiler
-  drops its calls. Where they aren't, the access leaves with nothing done, as a `General` answer, and the general path
-  makes the constants and the access. So a count on another clock than the core's costs such a target each access
-  started twice; a count that isn't listed keeps the frame.
+  connections, on the general read path, and on the general read and write of a target with no model, no master, and
+  no connection. A count that isn't listed, or that the callback has just started or changed, goes by the instant:
+  right, and slower.
+- **On the quick path.** An access of a target with no model, no master, and no connection answers inside the engine's
+  helper, which keeps no frame ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one
+  not taken, brings the frame back, so there the bus asks before the callback whether the listed count's constants are
+  of the access's stretch and one to one with it (`Edges::is_one_to_one_at`); then the count is an addition, and the
+  compiler drops its calls. Where they aren't, the access leaves with nothing done, as a `General` answer, and the
+  general path makes the constants and the access. So a count on another clock than the core's costs such a target
+  each access started twice; a count that isn't listed keeps the frame.
 - **Whose the constants are.** They hold for one stretch of the core on one clock, a `CoreClock`, and depend on its
   value alone: edge 0's exact instant, at or after the change that began it, and the exact period. So the value is the
   stretch's identity: two stretches of one value have the same constants, on whatever core, machine, or copy of one,
@@ -180,8 +180,9 @@ cycle, with no instant between, where it has the constants of the core's clock.
   any other clock, is out of line. The bus compares one word, edge 0's picoseconds, to decide whether to make the
   constants: where that word alone matches, they stay another stretch's, and the count goes by the instant, right and
   slower. Two cores that start at one instant on two clocks and share a state are such a case.
-- **An `Instant` as an access's** is a cycle of the clock of 1 ps. The bus makes no constants for it, so that host
-  code's access before a run doesn't keep them from a core that starts at instant 0.
+- **An `Instant` as an access's**, host code's or a master's ([masters](agenda.md#masters)), is a cycle of the clock of
+  1 ps. The bus makes no constants for it, so that host code's access before a run doesn't keep them from a core that
+  starts at instant 0, and a master's leaves the core's.
 - **When a clock changes.** The core's clock changes at a run's start alone, and the next stretch's edge 0 is a later
   instant than any stretch's before it that made an access, also after a switch away and back. The access that changes
   the clock input ends the run after its instruction, whose other accesses keep the old stretch and its cycles, which
@@ -218,16 +219,19 @@ cycle, with no instant between, where it has the constants of the core's clock.
   takes until the producer's next set; a debug build panics where an output that no set reached differs from its input's
   value. Tests: `an_output_changed_without_a_set_panics`.
 - **`from-is-the-producer`** (`sim` memory.rs, `Connect`): a connection's `FROM` is the base of the target whose model
-  holds `OUTPUT`, and a model sets an output only in a callback of that target, in its wake-up, or in a reaction of a
-  connection whose `TO` is that target. No type carries it: `FROM` and `OUTPUT` are two constants of the chip's author,
-  as a target's base and functions are. Exit: the bus delivers an output set elsewhere at the next operation of `FROM`'s
-  target, or never. Tests: none can find a breach from outside; the toy chips and the doctests keep it.
-- **`changes-in-order`** (`sim` signal.rs, `Input::take`): an input's changes arrive in instant order: a run's accesses
-  come in instant order, the wake-ups of an instant before its accesses, `CortexM::drive` advances the bus to the core's
-  now, at or after every access of its runs, and `Bus::drive` delivers at the bus's now, at or after every delivery. No
-  type carries it: an access's instant is the core's, a closure the bus calls. Exit: a delivery checks nothing, since a
-  panic reachable from an access costs every access a frame; the bus takes an earlier instant as given. Tests:
-  `clock_input.rs` of `sim-model-cortex-m`, `a_drive_delivers_at_the_bus_s_now`.
+  holds `OUTPUT`, and a model sets an output only in a callback of that target, in its wake-up, for a master in its
+  `wake` or its `answer`, or in a reaction of a connection whose `TO` is that target. No type carries it: `FROM` and
+  `OUTPUT` are two constants of the chip's author, as a target's base and functions are. Exit: the bus delivers an
+  output set elsewhere at the next operation of `FROM`'s target, or never. Tests: none can find a breach from outside;
+  the toy chips and the doctests keep it.
+- **`changes-in-order`** (`sim` signal.rs, `Input::take`): an input's changes arrive in instant order: a run's
+  accesses come in instant order, the wake-ups of an instant before its accesses, but for those of a master that an
+  access starts at its own instant, which come after that access at the same instant ([masters](agenda.md#masters)),
+  `CortexM::drive` advances the bus to the core's now, at or after every access of its runs, and `Bus::drive` delivers
+  at the bus's now, at or after every delivery. No type carries it: an access's instant is the core's, a closure the
+  bus calls. Exit: a delivery checks nothing, since a panic reachable from an access costs every access a frame; the
+  bus takes an earlier instant as given. Tests: `clock_input.rs` of `sim-model-cortex-m`,
+  `a_drive_delivers_at_the_bus_s_now`.
 - **`reactions-are-local`** (`sim` memory.rs, `react_wave`): a reaction changes only its consumer's model (its state,
   its view's bytes, its outputs, its slot) and reads another model only through an input; where one consumer takes two
   changes in one wave, its reactions to them commute. No type carries it: a reaction gets the whole state, as a target's

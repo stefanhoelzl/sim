@@ -237,6 +237,13 @@ them costs the core's accesses, which feature 5 measures if it wants the 26.
   expected, and with the code in SRAM above the buffer. If firmware does the second: a test after each transfer, in
   place of one per wake, and what it costs a unit.
 
+### A later call replaces a request made at its instant
+- **Known:** a callback or a reaction may set the master's slot at the instant while the master runs, as a request line
+  does. A later call of `wake` or `answer` that sets the slot, such as to the next unit's instant, replaces that request
+  in silence: no check sees it. A DMA paced by a timer and a request line meets it.
+- **To resolve in feature 5's note:** the bus keeps the earlier of the two, or the model reads `View::wake` before it
+  sets the slot.
+
 ## Risks
 - **The rebase on 3b,** in `memory.rs`. 3b puts the check of a listed count on the plain leaf and the quick path:
   `read_plain` (`:1918`), `write_plain` (`:2089`), `QuickRead`, and `QuickWrite` (`:1995`, `:2017`). This feature

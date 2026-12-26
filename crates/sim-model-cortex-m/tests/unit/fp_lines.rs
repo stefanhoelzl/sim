@@ -96,7 +96,7 @@ impl Chip for Wired {
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
     const MODELS: &'static [Model<Self>] = &[Model {
-        target: Some(DEVICE),
+        target: DEVICE,
         wake: |_, _, _| {},
     }];
 }

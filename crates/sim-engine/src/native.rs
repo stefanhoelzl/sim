@@ -992,11 +992,11 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
     );
 }
 
-/// The load of [`read`] off its quick path, from the start: one transfer to a target with a model or a connection, or
-/// that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the load's path,
-/// with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the instant from
-/// the context's `before`, which `read` stored, since the word and the budget live in no register past `read`'s route
-/// (specs/architecture/route.md, "The frameless helper").
+/// The load of [`read`] off its quick path, from the start: one transfer to a target with a model, a master, or a
+/// connection, or that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the
+/// load's path, with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the
+/// instant from the context's `before`, which `read` stored, since the word and the budget live in no register past
+/// `read`'s route (specs/architecture/route.md, "The frameless helper").
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1067,28 +1067,28 @@ fn read_changed<C: Chip>(
     }
 }
 
-/// What an access whose transfer faulted does before its fault, by the chip `C`: nothing on a chip without connections
-/// and models, whose access that faults stores nothing and ends no run; else the test of the stores of its reactions
-/// and wake-ups and the end ([`reacted`]). Picked by the compiler.
+/// What an access whose transfer faulted does before its fault, by the chip `C`: nothing on a chip without connections,
+/// models, and masters, whose access that faults stores nothing and ends no run; else the test of the stores of its
+/// reactions and wake-ups and the end ([`reacted`]). Picked by the compiler.
 struct Faults<C>(PhantomData<C>);
 
 impl<C: Chip> Faults<C> {
-    const REACTED: fn(&mut Context, Space<'_, C>) =
-        if C::CONNECTIONS.is_empty() && C::MODELS.is_empty() {
-            unchanged::<C>
-        } else {
-            reacted::<C>
-        };
+    const REACTED: fn(&mut Context, Space<'_, C>) = if C::CONNECTIONS.is_empty() && !Bus::<C>::WAKES
+    {
+        unchanged::<C>
+    } else {
+        reacted::<C>
+    };
 }
 
 /// Nothing: the access that faulted stored nothing.
 #[inline]
 const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
 
-/// The end of [`read`] or [`write()`] whose transfer faulted on a chip with connections or models: where the reactions or
-/// the wake-ups of the access stored into translated code, by the bus's record, a change of the code and its
-/// instruction's exit patched ([`patch_exit`]); the context's `ended` set from the bus's end flag ([`Bus::take_end`]).
-/// Out of the access's path: only a chip with connections or models reaches it.
+/// The end of [`read`] or [`write()`] whose transfer faulted on a chip with connections, models, or masters: where the
+/// reactions or the wake-ups of the access stored into translated code, by the bus's record, a change of the code and
+/// its instruction's exit patched ([`patch_exit`]); the context's `ended` set from the bus's end flag
+/// ([`Bus::take_end`]). Out of the access's path: only a chip with connections, models, or masters reaches it.
 #[cold]
 #[inline(never)]
 fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
@@ -1228,8 +1228,9 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The store of [`write()`] off its quick path, from the start: one transfer to a target with a model or a connection, or
-/// that consumes one, by the bus's general path; any other alignment by [`write_cold`]; as [`read_general`]'s.
+/// The store of [`write()`] off its quick path, from the start: one transfer to a target with a model, a master, or a
+/// connection, or that consumes one, by the bus's general path; any other alignment by [`write_cold`]; as
+/// [`read_general`]'s.
 ///
 /// # Safety
 /// As [`entered`]'s.
@@ -1307,9 +1308,9 @@ unsafe fn wrote<I: Translate, C: Chip, const FORM: usize>(
 /// instruction's start, `value` a store's; else, or where it refuses too, the chip's test of the stores of its
 /// reactions and wake-ups ([`Faults::REACTED`]), then the bus fault at `address`. Out of the access's path, with the
 /// helper's arguments, so that the helper reaches it by a tail call and keeps no frame for the call of a chip with
-/// connections or models; the bus's access is made, so it redoes nothing. A store's budget and word give that cycle,
-/// and a load's their sum in the context's `before`, which both of its routes here hold: the load keeps neither through
-/// its route, so its arguments go unread.
+/// connections, models, or masters; the bus's access is made, so it redoes nothing. A store's budget and word give that
+/// cycle, and a load's their sum in the context's `before`, which both of its routes here hold: the load keeps neither
+/// through its route, so its arguments go unread.
 ///
 /// # Safety
 /// As [`entered`]'s.

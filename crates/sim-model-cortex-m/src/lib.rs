@@ -247,6 +247,10 @@ impl<C: CortexMChip> CortexM<C> {
     /// boundary after the access that changed it. When it returns, every model due at or before the core's now has
     /// woken.
     ///
+    /// A master of the chip ([`Master`](sim::memory::Master)) wakes as a model does, after the models due at its
+    /// instant, and its transfers run there. One that an access of the core starts at the access's own instant runs
+    /// before the next instruction, which is the new one where the master wrote it.
+    ///
     /// Before each run the core takes the lines of [`CortexMChip::LINES`] that moved since the last one, so an
     /// interrupt that they pend is taken at the first instruction boundary at or after the change where it is due. A
     /// stopped core takes them after its resume, and a sleeping one wakes where the interrupt they pend wakes it.
@@ -304,7 +308,7 @@ impl<C: CortexMChip> CortexM<C> {
     ///     ];
     ///     // The wake-up: one more firing in the second word.
     ///     const MODELS: &'static [Model<Self>] = &[Model {
-    ///         target: Some(0x4000_0000),
+    ///         target: 0x4000_0000,
     ///         wake: |_, view, _| {
     ///             let fired = view.load(4, Width::W32).unwrap_or(0);
     ///             let _ = view.store(4, Width::W32, fired + 1);
