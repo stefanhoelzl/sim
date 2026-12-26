@@ -85,6 +85,20 @@ class RunsTest(unittest.TestCase):
         # No ref main, or --full: there is no change.
         self.assertEqual(self.running(None), GROUPS)
 
+    def test_the_capture_boards_run_on_their_library_their_data_and_x_alone(self):
+        # The library, a board's data, a board's checked-in pin assignment, and the runner reach the boards' builds.
+        for path in ("hardware/boards/lib/src/place.py", "hardware/boards/uv.lock",
+                     "hardware/boards/stm32u585/src/units.py", "hardware/boards/stm32u585/build/pins.json", "x"):
+            with self.subTest(path):
+                self.assertTrue(self.scope.runs(scope.BOARD, [path]))
+        # And the simulator's code, the firmware, the docs, and no change at all don't.
+        for paths in (["crates/sim/src/lib.rs"], ["hardware/fw/Cargo.toml"], ["specs/README.md", "AGENTS.md"], []):
+            with self.subTest(paths):
+                self.assertFalse(self.scope.runs(scope.BOARD, paths))
+        # A change of the boards alone runs neither the firmware's checks nor the tool tests.
+        self.assertEqual(self.running(["hardware/boards/lib/src/place.py", "hardware/boards/stm32u585/src/units.py"]),
+                         [scope.DOCS])
+
 
 class ScopeFileTest(unittest.TestCase):
     """The skip lists' file against the discovered workspaces."""

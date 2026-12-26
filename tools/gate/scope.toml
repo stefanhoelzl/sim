@@ -33,6 +33,7 @@ skip = [
 # hardware/fw/Cargo.toml).
 [workspace."hardware/fw"]
 skip = [
+  "hardware/boards/**",        # the capture boards and their library: their own group
   "specs/**",                  # Markdown; no crate includes or reads it
   "legacy/**",                 # reference only; workspace discovery leaves it out
   ".claude/**",                # agent and skill text
@@ -72,5 +73,33 @@ skip = [
   "crates/*/tests/cuts/**",    # the cut tests
   "crates/*/*.md",             # a crate's docs
   "hardware/fw/**",            # Rust; the tool tests read only its manifests and exempt files
+  "hardware/boards/**",        # the capture boards and their library: their own group
   "tests/vectors/**",          # the ISA vectors; the Rust tests read them, no tool test
+]
+
+# The capture boards: `./x board build <board>` for each board of hardware/boards/ (tools/gate/gate.py, board_checks).
+# The build runs `x`, the library in hardware/boards/lib/, and the board's own data; never skipped besides:
+# env/versions.toml and tools/tool/**, which pin and install KiCad and the board's downloads.
+[board]
+skip = [
+  "specs/**",                  # Markdown; the build reads none
+  "legacy/**",                 # reference only
+  "crates/**",                 # Rust; the build runs no crate
+  "hardware/fw/**",            # the driver-module firmware; the build doesn't read it
+  "tests/**",                  # the simulator's tests
+  "bench/**",                  # the benchmarks
+  "corpus/**",                 # the firmware corpus
+  "tools/bench/**",            # the benchmarks' tools
+  "tools/corpus/**",           # the corpus's tools
+  "tools/hw/**",               # ./x hw
+  "tools/vectors/**",          # ./x vectors
+  "tools/memcheck/**",         # ./x memcheck
+  "tools/*/test_*.py",         # tool tests: their own group
+  "env/Containerfile",         # the dev container; the build runs natively
+  "env/seccomp-perf.json",     # the perf container's seccomp profile
+  ".claude/**",                # agent and skill text
+  ".github/**",                # the workflows; the build doesn't read them
+  "styles/**",                 # Vale's styles: the docs checks
+  ".vale.ini",                 # Vale's settings: the docs checks
+  "*.md",                      # the top-level Markdown
 ]

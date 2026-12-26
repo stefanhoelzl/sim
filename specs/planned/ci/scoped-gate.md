@@ -35,11 +35,12 @@ never what is known to reach.
 | a workspace | fmt, clippy, the test classes, bench, doctests, coverage, deny, machete (the check: fmt, clippy, tests) | `[workspace."<dir>"]` |
 | speed | the speed check | `[workspace."."]`'s: it runs with the root workspace's checks |
 | tool tests | `./x test-tools` | `[tool-tests]` |
+| capture boards | `./x board build <board>` for each board of `hardware/boards/`, a check per board | `[board]` |
 | docs | links, Vale | none: always, on the whole tree |
 
 Every list is in one file, `tools/gate/scope.toml`, a table per group, each a `skip` list of globs (the human,
 2026-12-09): one place and one format for a reviewer. A workspace the gate discovers without a table there, or a
-table naming no workspace, is an error. `[workspace."."]` is the workspace whose directory is the root
+table naming no workspace, is an error. Without a `[board]` table every change reaches the capture boards. `[workspace."."]` is the workspace whose directory is the root
 (`ws.dir == ""`, `tools/gate/workspace.py:70`). The docs group has no table, since it always runs. `tools/gate/scope.py`
 reads the file from the working tree, never from the base (FAILED_APPROACHES.md, "Suppressions and allow-lists": a
 list read from a base counted as empty when first added), and decides. First lists, each checked against the
@@ -58,6 +59,21 @@ measurement's misses:
   `crates/**` and `hardware/fw/**` but their `Cargo.toml` files and the `coverage-exempt-files` they name
   (`test_mutants.py:80`, `:89`, `:119` load every workspace, which reads each manifest and checks that each exempt file
   exists, `tools/gate/workspace.py:202-203`), `tests/vectors/**`. Not skipped: `bench/**` (`expected.txt`, `reference.json`), `corpus/build.py`, `env/**`.
+- `[board]`: `specs/**`, `legacy/**`, `crates/**`, `hardware/fw/**`, `tests/**`, `bench/**`, `corpus/**`,
+  `tools/bench/**`, `tools/corpus/**`, `tools/hw/**`, `tools/vectors/**`, `tools/memcheck/**`, `tools/*/test_*.py`,
+  `env/Containerfile`, `env/seccomp-perf.json`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`, the top-level
+  `*.md`. Not skipped: `hardware/boards/**` (the boards' library and each board's data, its checked-in pin assignment
+  and IBIS file with them), `x`, which runs the build, and `env/versions.toml` and `tools/tool/**`, which pin and
+  install the build's KiCad and each board's downloads. The fw workspace's and the tool tests' lists name
+  `hardware/boards/**`.
+
+## The capture boards' builds
+`gate.board_checks()` gives a check `board <name>` for each directory of `hardware/boards/` with a `src/target.py`:
+`./x board build <name>`, every step of the board. The check is strict on every host: no host condition skips it, and
+a build that fails or can't run fails the gate. So each input comes with the checkout or from a pin: KiCad, with its
+ngspice and its libraries, from the tool module `tools/tool/kicad.py`; a board's downloads from `env/versions.toml`
+through `tools/tool/fetch.py`; the Python packages from the library's `uv.lock`; and what no script can fetch, the
+target's IBIS file, checked in with the board.
 
 The `[tool-tests]` table holds plain globs; its two exceptions, every `Cargo.toml` and each workspace's
 `coverage-exempt-files`, are derived in `scope.py` from the manifests, since a glob can't say "but" and a copied list

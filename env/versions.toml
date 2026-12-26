@@ -146,3 +146,21 @@ name = "renode-portable"
 version = "1.17.0"
 url = "https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz"
 sha256 = "4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f"
+
+# KiCad, for the capture boards (./x board, hardware/boards/lib): its lite AppImage, the one without the 3D models,
+# in a tar, as KiCad publishes it; tools/tool/kicad.py unpacks it into native/kicad-<version>/ of the tool cache. The
+# build takes kicad-cli, KiCad's Python with pcbnew, its ngspice library, and its footprint and symbol libraries from
+# that tree. KiCad publishes no checksum file; the SHA-256 is of the download.
+[[download]]
+name = "kicad"
+version = "10.0.8"
+url = "https://downloads.kicad.org/kicad/linux/explore/stable/download/kicad-10.0.8-x86_64-lite.AppImage.tar"
+sha256 = "abb59cee9f9782736c1b9a92e3ab08b31320ee01d72a6f9442a07fdef71b87d0"
+
+# The capture board of the STM32U585 (hardware/boards/stm32u585/src/target.py): ST's open pin data of the chip, the
+# file st-open-pin-data-stm32u585zitxq-7d1f151 of sources/manifest.toml, BSD-3-Clause.
+[[download]]
+name = "st-open-pin-data-stm32u585zitxq"
+version = "7d1f151"
+url = "https://raw.githubusercontent.com/STMicroelectronics/STM32_open_pin_data/7d1f1514ed5583ec5007ad91236b4e1d377295b1/mcu/STM32U585ZITxQ.xml"
+sha256 = "b35fd04ca1344e89631a7e9bb75dd71d7483ce50ec0d3929554d1a46dbd4642c"

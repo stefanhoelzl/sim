@@ -50,9 +50,13 @@
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        fuzz profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   the host's perf (user-space events)
+  ./x board build [BOARD]              a board of hardware/boards/, the only one if none is named:
+                                       hardware/boards/lib/src/main.py in the boards' own uv environment
+                                       (its project's .venv), TMPDIR target/boards/tmp
+                                       (hardware/boards/AGENTS.md); the gate runs it for each board
 
-Each command is a stage module under tools/ (COMMANDS), which installs the pinned tools it uses into the tool cache,
-sim-dev in the user's cache directory (tools/tool/cache.py), on first use. The image tag is a content hash
+Each command but board is a stage module under tools/ (COMMANDS), which installs the pinned tools it uses into the
+tool cache, sim-dev in the user's cache directory (tools/tool/cache.py), on first use. The image tag is a content hash
 of the environment definition (env/Containerfile, the pins of env/versions.toml that it uses,
 env/python-requirements.lock, env/fetch.py, tools/tool/fetch.py). Any checkout computes its own tag and gets the matching
 image; it is built only if missing.
@@ -67,7 +71,13 @@ COMMANDS = {
     "test-tools": "tools/gate/tool_tests.py", "mutants": "tools/gate/mutants.py",
     "bench": "tools/bench/bench.py", "bench-reference": "tools/bench/reference.py",
     "vectors": "tools/vectors/vectors.py", "memcheck": "tools/memcheck/memcheck.py",
+    "board": "hardware/boards/lib/src/main.py",
 }
+# The one command with a project of its own: the boards' entry point runs in the boards' uv environment, not as
+# a uv script; its environment uv's default .venv in its project directory (the human's decision of 2026-12-18)
+# and its temporary directory under target/.
+BOARD = ROOT / "hardware/boards"
+BOARD_TARGET = ROOT / "target/boards"
 # The switch that lifts the watchdog's limits, memcheck.SWITCH (tools/memcheck/memcheck.py); every command but
 # ./x memcheck clears it.
 WATCHDOG_SWITCH = "SIM_WATCHDOG_MEMCHECK"
@@ -106,6 +116,11 @@ def main():
         sys.exit(f"unknown command {args[0]!r}; see ./x --help")
     argv = ["uv", "run", "--no-project", "--script", str(ROOT / COMMANDS[args[0]]), *args]
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}  # no __pycache__ of a stage's imports in tools/
+    if args[0] == "board":
+        argv = ["uv", "run", "--project", str(BOARD), "--locked", "--quiet", "python", "-E", "-s", "-B",
+                str(ROOT / COMMANDS["board"]), *args[1:]]  # fmt: skip
+        (BOARD_TARGET / "tmp").mkdir(parents=True, exist_ok=True)
+        env |= {"TMPDIR": str(BOARD_TARGET / "tmp")}
     def on_signal(signum, _frame):
         sys.exit(128 + signum)  # the finally below stops the stage's group
 

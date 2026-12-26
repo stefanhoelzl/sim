@@ -1,0 +1,1925 @@
+{
+ "key": "dc9d19360ebbbfbf4d7c380a76b033c62b0a82c51b3689b52dbefa565ec45113",
+ "lines": {
+  "PG6": [
+   0,
+   47
+  ],
+  "PG7": [
+   0,
+   46
+  ],
+  "PG8": [
+   0,
+   45
+  ],
+  "PC6": [
+   0,
+   44
+  ],
+  "PC7": [
+   0,
+   43
+  ],
+  "PC9": [
+   0,
+   42
+  ],
+  "PA8": [
+   0,
+   40
+  ],
+  "PA9": [
+   0,
+   39
+  ],
+  "PA10": [
+   0,
+   37
+  ],
+  "PA11": [
+   0,
+   36
+  ],
+  "PA12": [
+   0,
+   34
+  ],
+  "PA13": [
+   0,
+   31
+  ],
+  "PA14": [
+   0,
+   29
+  ],
+  "PA15": [
+   0,
+   28
+  ],
+  "PC10": [
+   0,
+   23
+  ],
+  "PC11": [
+   0,
+   21
+  ],
+  "PC12": [
+   0,
+   20
+  ],
+  "PD0": [
+   0,
+   19
+  ],
+  "PD1": [
+   0,
+   18
+  ],
+  "PD2": [
+   0,
+   15
+  ],
+  "PD3": [
+   0,
+   13
+  ],
+  "PD4": [
+   0,
+   12
+  ],
+  "PD5": [
+   0,
+   11
+  ],
+  "PD6": [
+   0,
+   10
+  ],
+  "PD7": [
+   0,
+   9
+  ],
+  "PG9": [
+   0,
+   8
+  ],
+  "PG10": [
+   0,
+   7
+  ],
+  "PC8": [
+   0,
+   6
+  ],
+  "PH3": [
+   0,
+   5
+  ],
+  "NRST": [
+   0,
+   4
+  ],
+  "PG12": [
+   1,
+   47
+  ],
+  "PG13": [
+   1,
+   46
+  ],
+  "PG14": [
+   1,
+   45
+  ],
+  "PG15": [
+   1,
+   43
+  ],
+  "PB3": [
+   1,
+   42
+  ],
+  "PB4": [
+   1,
+   41
+  ],
+  "PB5": [
+   1,
+   39
+  ],
+  "PB6": [
+   1,
+   38
+  ],
+  "PB7": [
+   1,
+   37
+  ],
+  "PB8": [
+   1,
+   36
+  ],
+  "PB9": [
+   1,
+   35
+  ],
+  "PE0": [
+   1,
+   34
+  ],
+  "PE1": [
+   1,
+   33
+  ],
+  "PE2": [
+   1,
+   32
+  ],
+  "PE3": [
+   1,
+   31
+  ],
+  "PE4": [
+   1,
+   30
+  ],
+  "PE5": [
+   1,
+   29
+  ],
+  "PE6": [
+   1,
+   28
+  ],
+  "PC13": [
+   1,
+   26
+  ],
+  "PC14": [
+   1,
+   24
+  ],
+  "PC15": [
+   1,
+   22
+  ],
+  "PF0": [
+   1,
+   20
+  ],
+  "PF1": [
+   1,
+   19
+  ],
+  "PF2": [
+   1,
+   18
+  ],
+  "PF3": [
+   1,
+   15
+  ],
+  "PF4": [
+   1,
+   14
+  ],
+  "PF5": [
+   1,
+   13
+  ],
+  "PF6": [
+   1,
+   12
+  ],
+  "PF7": [
+   1,
+   11
+  ],
+  "PF8": [
+   1,
+   10
+  ],
+  "PF9": [
+   1,
+   9
+  ],
+  "PF10": [
+   1,
+   8
+  ],
+  "PH0": [
+   1,
+   7
+  ],
+  "PH1": [
+   1,
+   5
+  ],
+  "PC0": [
+   1,
+   3
+  ],
+  "PC1": [
+   1,
+   2
+  ],
+  "PC2": [
+   1,
+   1
+  ],
+  "PC3": [
+   1,
+   0
+  ],
+  "VREF+": [
+   2,
+   46
+  ],
+  "PA0": [
+   2,
+   45
+  ],
+  "PA1": [
+   2,
+   44
+  ],
+  "PA2": [
+   2,
+   43
+  ],
+  "PA3": [
+   2,
+   42
+  ],
+  "PA4": [
+   2,
+   41
+  ],
+  "PA5": [
+   2,
+   40
+  ],
+  "PA6": [
+   2,
+   39
+  ],
+  "PA7": [
+   2,
+   38
+  ],
+  "PB0": [
+   2,
+   36
+  ],
+  "PB1": [
+   2,
+   35
+  ],
+  "PB2": [
+   2,
+   33
+  ],
+  "PF11": [
+   2,
+   31
+  ],
+  "PF12": [
+   2,
+   30
+  ],
+  "PF13": [
+   2,
+   29
+  ],
+  "PF14": [
+   2,
+   28
+  ],
+  "PF15": [
+   2,
+   27
+  ],
+  "PG0": [
+   2,
+   26
+  ],
+  "PG1": [
+   2,
+   25
+  ],
+  "PE7": [
+   2,
+   24
+  ],
+  "PE8": [
+   2,
+   23
+  ],
+  "PE9": [
+   2,
+   22
+  ],
+  "PE10": [
+   2,
+   21
+  ],
+  "PE11": [
+   2,
+   20
+  ],
+  "PE12": [
+   2,
+   19
+  ],
+  "PE13": [
+   2,
+   18
+  ],
+  "PE14": [
+   2,
+   15
+  ],
+  "PE15": [
+   2,
+   14
+  ],
+  "PB10": [
+   3,
+   44
+  ],
+  "PB11": [
+   3,
+   42
+  ],
+  "VLXSMPS": [
+   3,
+   40
+  ],
+  "PB13": [
+   3,
+   39
+  ],
+  "PB14": [
+   3,
+   38
+  ],
+  "PB15": [
+   3,
+   37
+  ],
+  "PD8": [
+   3,
+   36
+  ],
+  "PD9": [
+   3,
+   35
+  ],
+  "PD10": [
+   3,
+   34
+  ],
+  "PD11": [
+   3,
+   33
+  ],
+  "PD12": [
+   3,
+   32
+  ],
+  "PD13": [
+   3,
+   31
+  ],
+  "PD14": [
+   3,
+   30
+  ],
+  "PD15": [
+   3,
+   28
+  ],
+  "PG2": [
+   3,
+   27
+  ],
+  "PG3": [
+   3,
+   26
+  ],
+  "PG4": [
+   3,
+   25
+  ],
+  "PG5": [
+   3,
+   24
+  ]
+ },
+ "controls": {
+  "PC9": [
+   [
+    0,
+    41
+   ]
+  ],
+  "PA11": [
+   [
+    0,
+    35
+   ]
+  ],
+  "PA12": [
+   [
+    0,
+    33
+   ],
+   [
+    0,
+    32
+   ]
+  ],
+  "PA15": [
+   [
+    0,
+    27
+   ],
+   [
+    0,
+    26
+   ],
+   [
+    0,
+    25
+   ],
+   [
+    0,
+    24
+   ]
+  ],
+  "PC10": [
+   [
+    0,
+    22
+   ]
+  ],
+  "PD2": [
+   [
+    0,
+    14
+   ]
+  ],
+  "PB4": [
+   [
+    1,
+    40
+   ]
+  ],
+  "PC13": [
+   [
+    1,
+    25
+   ]
+  ],
+  "PC14": [
+   [
+    1,
+    23
+   ]
+  ],
+  "PC15": [
+   [
+    1,
+    21
+   ]
+  ],
+  "PH0": [
+   [
+    1,
+    6
+   ]
+  ],
+  "PH1": [
+   [
+    1,
+    4
+   ]
+  ],
+  "PA7": [
+   [
+    2,
+    37
+   ]
+  ],
+  "PB1": [
+   [
+    2,
+    34
+   ]
+  ],
+  "PB2": [
+   [
+    2,
+    32
+   ]
+  ],
+  "PE15": [
+   [
+    2,
+    13
+   ]
+  ],
+  "PB10": [
+   [
+    3,
+    43
+   ]
+  ],
+  "PB11": [
+   [
+    3,
+    41
+   ]
+  ],
+  "PD14": [
+   [
+    3,
+    29
+   ]
+  ]
+ },
+ "sync_trig": {
+  "0": [
+   16,
+   17
+  ],
+  "1": [
+   16,
+   17
+  ],
+  "2": [
+   16,
+   17
+  ],
+  "3": [
+   16,
+   17
+  ]
+ },
+ "supply": {
+  "VDDIO2": [
+   1,
+   44
+  ],
+  "VDDUSB": [
+   0,
+   30
+  ],
+  "VDD": [
+   3,
+   23
+  ],
+  "VDD_LOWER": [
+   3,
+   22
+  ],
+  "VBAT": [
+   1,
+   27
+  ],
+  "VBUS": [
+   0,
+   38
+  ]
+ },
+ "slave_swd": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "stands": {
+  "VDDUSB": 106,
+  "VDDIO2": 130,
+  "VBAT": 6
+ },
+ "units": {
+  "UART send": [
+   "PC12",
+   null
+  ],
+  "UART receive": [
+   "PD2",
+   null
+  ],
+  "UART stop sending by CTS": [
+   "PB13",
+   "PB10"
+  ],
+  "UART stop receiving by RTS": [
+   "PC11",
+   "PA15",
+   null
+  ],
+  "UART RS-485": [
+   "PA15",
+   "PC10",
+   null
+  ],
+  "UART shared line": [
+   "PB10"
+  ],
+  "UART both lines": [
+   "PC10",
+   "PC11"
+  ],
+  "UART with clock": [
+   "PC12",
+   "PC10",
+   "PC11"
+  ],
+  "UART with the tester's clock": [
+   "PD7",
+   "PD3",
+   "PA15",
+   "PD5",
+   null
+  ],
+  "UART smartcard": [
+   "PC10",
+   "PC12",
+   null
+  ],
+  "UART during sleep": [
+   "PA15",
+   "PD5",
+   "PC14",
+   "PA9"
+  ],
+  "UART start by comparator": [
+   "PA2",
+   "PA7"
+  ],
+  "UART clock change": [
+   "PA0",
+   "PA1",
+   "PC14",
+   null
+  ],
+  "LPUART send": [
+   "PB11",
+   null,
+   "PC14"
+  ],
+  "LPUART receive": [
+   "PA3",
+   null,
+   "PC14"
+  ],
+  "LPUART stop sending by CTS": [
+   "PG5",
+   "PB11",
+   "PC14"
+  ],
+  "LPUART stop receiving by RTS": [
+   "PA3",
+   "PB1",
+   null,
+   "PC14"
+  ],
+  "LPUART RS-485": [
+   "PB1",
+   "PA2",
+   null,
+   "PC14"
+  ],
+  "LPUART shared line": [
+   "PB11",
+   "PC14"
+  ],
+  "LPUART both lines": [
+   "PC1",
+   "PC0",
+   "PC14"
+  ],
+  "LPUART during sleep": [
+   "PB10",
+   "PB11",
+   "PC14",
+   "PD8"
+  ],
+  "LPUART clock output": [
+   "PG8",
+   "PA8"
+  ],
+  "ADC1 trigger": [
+   "PH0",
+   "PC15",
+   null
+  ],
+  "ADC1 sampling time": [
+   "PH0",
+   "PC0",
+   "PC15",
+   null
+  ],
+  "ADC1 data path": [
+   "PA0",
+   "PA5"
+  ],
+  "ADC1 differential": [
+   "PA4",
+   "PA5",
+   "PA6"
+  ],
+  "ADC1 input": [
+   "PA0"
+  ],
+  "ADC1 switch booster": [
+   "PH0",
+   "PA3"
+  ],
+  "ADC4 data path": [
+   "PA5"
+  ],
+  "ADC4 during sleep": [
+   "PD11"
+  ],
+  "ADC4 sampling time": [
+   "PH0",
+   "PC0",
+   "PC15"
+  ],
+  "reference voltage modes": [
+   "VREF+"
+  ],
+  "DAC output": [
+   "PA5"
+  ],
+  "DAC during sleep": [
+   "PA5",
+   "PC14"
+  ],
+  "DAC trigger": [
+   "PH0",
+   "PA9",
+   null
+  ],
+  "DAC hold": [
+   "PA5",
+   "PC14",
+   null
+  ],
+  "comparator input": [
+   "PB4"
+  ],
+  "comparator two inputs": [
+   "PB4",
+   "PB3",
+   "PB5"
+  ],
+  "comparator output": [
+   "PA2",
+   "PB0"
+  ],
+  "comparator input select": [
+   "PA2",
+   "PB2",
+   "PB1",
+   "PB0"
+  ],
+  "comparator stops a timer": [
+   "PH0",
+   "PB2",
+   "PE11"
+  ],
+  "comparator blanked by a timer": [
+   "PH0",
+   "PB2",
+   "PB0",
+   "PA2"
+  ],
+  "comparator window mode": [
+   "PB4",
+   "PB1",
+   "PB10"
+  ],
+  "amplifier output": [
+   "PA3"
+  ],
+  "amplifier follower": [
+   "PA0",
+   "PA3"
+  ],
+  "amplifier both inputs": [
+   "PA0",
+   "PA1",
+   "PA3"
+  ],
+  "amplifier gain node": [
+   "PA0",
+   "PA1",
+   "PA3"
+  ],
+  "supply reset at power-on": [
+   "NRST"
+  ],
+  "supply VBAT domain": [
+   "PA13",
+   "PA14"
+  ],
+  "supply backup memory": [],
+  "supply clock failure on VBAT": [
+   "PC14"
+  ],
+  "supply active tamper on VBAT": [
+   "PE4",
+   "PE5",
+   "PC14",
+   null
+  ],
+  "supply clock output on VBAT": [
+   "PC13",
+   "PC14",
+   null
+  ],
+  "supply time stamp on VBAT": [
+   "PC13",
+   "PC14"
+  ],
+  "supply VDDIO2": [
+   "PG2"
+  ],
+  "supply VDDUSB": [
+   "PA12"
+  ],
+  "supply monitor levels": [
+   "NRST",
+   null
+  ],
+  "supply read-out protection": [
+   "PA13",
+   "PA14",
+   "NRST",
+   "PH3"
+  ],
+  "regulator mode": [
+   "VLXSMPS"
+  ],
+  "sleep status pins": [
+   "PA5",
+   "PA6",
+   "PA7",
+   "PA0",
+   "NRST"
+  ],
+  "sleep status pins, autonomous": [
+   "PC6",
+   "PC7",
+   "PC8",
+   null
+  ],
+  "sleep wake-up time": [
+   "PA0",
+   null
+  ],
+  "sleep wake by event": [
+   "PA0",
+   "PA5",
+   "PA6"
+  ],
+  "sleep wake-up pins": [
+   "PB10",
+   "PB15"
+  ],
+  "sleep pulls": [
+   null,
+   "PE4"
+  ],
+  "sleep pull on a debug pin": [
+   "PB4",
+   "PE4"
+  ],
+  "sleep external monitor input": [
+   "PB7"
+  ],
+  "clock 32 kHz crystal": [
+   "PC14",
+   "PC15",
+   "PA8"
+  ],
+  "clock fast crystal": [
+   "PH0",
+   "PH1",
+   "PA8"
+  ],
+  "clock fast, from the tester": [
+   "PH0",
+   "PH1",
+   "PA8",
+   null
+  ],
+  "clock 32 kHz, from the tester": [
+   "PC14",
+   "PC15",
+   null
+  ],
+  "clock output": [
+   "PA8",
+   null
+  ],
+  "clock 32 kHz on the output": [
+   "PC14",
+   "PA8"
+  ],
+  "clock low-speed output": [
+   "PC14",
+   "PA2",
+   "NRST"
+  ],
+  "clock audio input": [
+   "PB0",
+   null
+  ],
+  "clock trim by pin": [
+   "PA10",
+   "PA8"
+  ],
+  "clock failure stops a timer": [
+   "PH0",
+   "PE11"
+  ],
+  "RTC time stamp": [
+   "PC13",
+   "PC14",
+   "PH0",
+   null
+  ],
+  "RTC clock": [
+   "PC14",
+   "PH0",
+   null
+  ],
+  "RTC calibration output": [
+   "PC13",
+   "PC14",
+   null
+  ],
+  "RTC alarm output": [
+   "PC13",
+   "PC14"
+  ],
+  "RTC both outputs": [
+   "PC13",
+   "PB2"
+  ],
+  "RTC reference clock": [
+   "PB15",
+   "PC14",
+   "PB2"
+  ],
+  "tamper active, shared": [
+   "PE3",
+   "PE6",
+   "PA0",
+   "PC14"
+  ],
+  "tamper passive": [
+   "PC13",
+   "PC14"
+  ],
+  "tamper in deep sleep": [
+   "PC13",
+   "PC14"
+  ],
+  "tamper with time stamp": [
+   "PC13",
+   "PC14",
+   "PH0",
+   null
+  ],
+  "tamper with alarm output": [
+   "PE3",
+   "PC13",
+   "PH0",
+   "PC14"
+  ],
+  "debug boot": [
+   "PA13",
+   "PA14",
+   "NRST",
+   "PH3",
+   null
+  ],
+  "debug trace on one wire": [
+   "PB3",
+   "PA13",
+   "PA14"
+  ],
+  "debug trace port": [
+   "PE2",
+   "PC1",
+   "PE4",
+   "PE5",
+   "PE6"
+  ],
+  "debug JTAG": [
+   "NRST",
+   "PB4",
+   "PA13",
+   "PA14",
+   "PA15",
+   "PB3"
+  ],
+  "pin speed settings": [
+   "PA8"
+  ],
+  "pin speed fast I2C mode": [
+   "PD14"
+  ],
+  "pin speed at low voltage VDD": [
+   "PA8"
+  ],
+  "pin speed at low voltage VDDIO2": [
+   "PA1"
+  ],
+  "pin input and interrupt": [
+   null,
+   null
+  ],
+  "pin drive": [
+   "PB1",
+   null
+  ],
+  "pin low-power port": [
+   "PB3",
+   null
+  ],
+  "pin state at reset": [
+   "NRST",
+   null
+  ],
+  "pin RTC pins in sleep": [
+   "NRST",
+   "PC15"
+  ],
+  "pin CC1 at reset": [
+   "NRST",
+   "PA15",
+   "PB5"
+  ],
+  "pin oscillator pins": [
+   "PH0",
+   "PH1"
+  ],
+  "pin timer output": [
+   "PA15"
+  ],
+  "DMA trigger": [
+   "PC6",
+   null,
+   null
+  ],
+  "DMA request": [
+   "PA5",
+   null,
+   "PA0",
+   null
+  ],
+  "DMA low-power trigger": [
+   "PD2",
+   "PC12",
+   null
+  ],
+  "DMA beats": [
+   null,
+   null,
+   null,
+   null
+  ],
+  "DMA pin read": [
+   null,
+   "PA0",
+   null
+  ],
+  "DMA low-power beats": [
+   "PC2",
+   "PB3",
+   "PB4"
+  ],
+  "DMA tamper trigger": [
+   "PC14",
+   "PC13",
+   "PB4"
+  ],
+  "CAN node": [
+   "PB9",
+   "PB8",
+   null
+  ],
+  "CAN receive": [
+   "PD0",
+   null
+  ],
+  "I2C bus": [
+   "PB10",
+   "PB11",
+   null
+  ],
+  "I2C alert": [
+   "PB2",
+   null
+  ],
+  "I2C trigger": [
+   "PG5",
+   "PA7",
+   "PB4"
+  ],
+  "I2C during sleep": [
+   "PA7",
+   "PB4",
+   "PC7",
+   "PC8"
+  ],
+  "SPI bus": [
+   "PG2",
+   "PG5",
+   "PG4",
+   "PG3",
+   null
+  ],
+  "SPI ready": [
+   "PB10",
+   "PB11",
+   null
+  ],
+  "SPI select": [
+   "PA1",
+   "PA4",
+   null
+  ],
+  "SPI trigger": [
+   "PD9",
+   "PB10",
+   "PB15"
+  ],
+  "SPI3 bus": [
+   "PC10",
+   "PA15",
+   "PC12",
+   "PC11"
+  ],
+  "SPI3 ready": [
+   "PB3",
+   "PG13"
+  ],
+  "SAI one block": [
+   "PB13",
+   "PD12",
+   "PD11",
+   null
+  ],
+  "SAI two blocks": [
+   "PE5",
+   "PE4",
+   "PE3",
+   "PB3",
+   "PF7",
+   null
+  ],
+  "SAI clocks": [
+   "PB8",
+   "PE5",
+   "PB9",
+   null
+  ],
+  "SAI S/PDIF": [
+   "PA10"
+  ],
+  "SAI audio clock": [
+   "PA0",
+   "PD9"
+  ],
+  "SAI microphones": [
+   "PE2",
+   "PE5",
+   "PE6",
+   "PE4",
+   "PF10",
+   "PB9",
+   null
+  ],
+  "filter clock output": [
+   "PC2",
+   "PB6",
+   null
+  ],
+  "filter with ADF": [
+   "PB8",
+   "PB3",
+   "PE4",
+   "PB4",
+   null
+  ],
+  "filter clock input": [
+   "PB2",
+   "PB1",
+   null
+  ],
+  "filter common clock": [
+   "PE9",
+   "PB1",
+   "PE7",
+   null
+  ],
+  "filter both clocks": [
+   "PB8",
+   "PF10",
+   null
+  ],
+  "filter trigger": [
+   "PF11",
+   "PB2",
+   "PB1"
+  ],
+  "filter stops a timer": [
+   "PB2",
+   "PB1",
+   "PE11"
+  ],
+  "filter audio clock": [
+   "PB0",
+   "PB8",
+   null
+  ],
+  "filter ADF clock and data": [
+   "PC10",
+   "PC11",
+   null
+  ],
+  "filter ADF trigger": [
+   "PC15",
+   "PB3",
+   "PB4"
+  ],
+  "filter ADF audio clock": [
+   "PB0",
+   "PE9",
+   null
+  ],
+  "SDMMC command": [
+   "PC12",
+   "PD2",
+   null
+  ],
+  "SDMMC data, 1 bit": [
+   "PC12",
+   "PD2",
+   "PC8",
+   null
+  ],
+  "SDMMC delay block": [
+   "PC12",
+   "PD2",
+   "PC8"
+  ],
+  "SDMMC data, 4 bits": [
+   "PC12",
+   "PD2",
+   "PC8",
+   "PC9",
+   "PC10",
+   "PC11",
+   null
+  ],
+  "SDMMC data, 8 bits": [
+   "PC12",
+   "PC8",
+   "PC9",
+   "PC10",
+   "PC11",
+   "PB8",
+   "PC0",
+   "PC6",
+   "PC7"
+  ],
+  "SDMMC card interrupt": [
+   "PC12",
+   "PC8",
+   "PC9"
+  ],
+  "SDMMC command direction": [
+   "PC12",
+   "PD2",
+   "PB9",
+   null
+  ],
+  "SDMMC D0 direction": [
+   "PC12",
+   "PD2",
+   "PC8",
+   "PC6",
+   null
+  ],
+  "SDMMC D1 to D3 direction": [
+   "PC12",
+   "PD2",
+   "PC8",
+   "PC9",
+   "PC10",
+   "PC7",
+   null
+  ],
+  "SDMMC clock input": [
+   "PC12",
+   "PD2",
+   "PB8",
+   "PC8"
+  ],
+  "OCTOSPI 8 bits": [
+   "PF10",
+   "PB11",
+   "PF8",
+   "PF9",
+   "PF7",
+   "PF6",
+   "PC1",
+   "PC2",
+   "PC3",
+   "PC0",
+   "PE3",
+   null
+  ],
+  "OCTOSPI 1 bit": [
+   "PE10",
+   "PE11",
+   "PE12",
+   "PE13",
+   null
+  ],
+  "OCTOSPI inverted clock": [
+   "PA3",
+   "PA2",
+   "PE9"
+  ],
+  "OCTOSPI both ports": [
+   "PA3",
+   "PA2",
+   "PE3",
+   "PF4",
+   "PF6",
+   "PG15"
+  ],
+  "OCTOSPI both ports, data": [
+   "PB1",
+   "PD4",
+   "PF0",
+   "PG0"
+  ],
+  "OCTOSPI shared port": [
+   "PA3",
+   "PB1",
+   "PA4",
+   "PA0"
+  ],
+  "memory 8 bits": [
+   "PD7",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PE0",
+   "PD14"
+  ],
+  "memory 16 bits": [
+   "PD7",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PE0",
+   "PE1",
+   "PF0",
+   "PD14",
+   "PD8"
+  ],
+  "memory shared lines": [
+   "PD7",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PE0",
+   "PD14",
+   "PD11"
+  ],
+  "memory wait": [
+   "PD7",
+   "PD4",
+   "PD5",
+   "PD6",
+   "PD1"
+  ],
+  "memory with clock": [
+   "PD3",
+   "PD7",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PE0",
+   "PD6",
+   "PD1",
+   "PE15",
+   "PF0",
+   "PD11"
+  ],
+  "memory bursts": [
+   "PD3",
+   "PD7",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PF0",
+   "PF1",
+   "PF2",
+   "PD1"
+  ],
+  "memory addresses": [
+   "PG12",
+   "PF0",
+   "PG13",
+   "PG14"
+  ],
+  "memory banks": [
+   "PD7",
+   "PG9",
+   "PG10",
+   "PG12"
+  ],
+  "memory free clock": [
+   "PD3",
+   "PD7",
+   "PG9",
+   null
+  ],
+  "memory write buffer": [
+   "PD7",
+   "PG9",
+   "PD5",
+   "PD4",
+   null
+  ],
+  "memory NAND": [
+   "PG9",
+   "PD7",
+   "PD4",
+   "PD5",
+   "PD11",
+   "PD12",
+   "PD14",
+   "PE11"
+  ],
+  "memory NAND ready": [
+   "PG9",
+   "PD7",
+   "PD4",
+   "PD5",
+   "PD6",
+   "PG7",
+   null
+  ],
+  "memory idle in sleep": [
+   "PG9",
+   "PD4",
+   "PD5",
+   "PB7",
+   "PD3",
+   "PE8",
+   "PB5",
+   null
+  ],
+  "camera sync": [
+   "PA6",
+   "PA4",
+   "PB7",
+   null
+  ],
+  "camera one data line": [
+   "PA6",
+   "PD8",
+   "PB7",
+   "PA10",
+   null
+  ],
+  "camera 8 bits": [
+   "PA6",
+   "PA4",
+   "PB7",
+   "PC6",
+   "PC7",
+   "PC8",
+   "PC9",
+   "PC11",
+   "PB6",
+   "PE5",
+   "PE6",
+   null
+  ],
+  "camera upper bits": [
+   "PA6",
+   "PD8",
+   "PB7",
+   "PC6",
+   "PC10",
+   "PC12",
+   "PB5",
+   "PD2",
+   "PB4",
+   "PG15"
+  ],
+  "parallel port one data line": [
+   "PA6",
+   "PA5",
+   null
+  ],
+  "parallel port flow control": [
+   "PA6",
+   "PF11",
+   "PA4",
+   "PB7",
+   null
+  ],
+  "parallel port 8 bits": [
+   "PA6",
+   "PC6",
+   "PC7",
+   "PC8",
+   "PC9",
+   "PC11",
+   "PD3",
+   "PE5",
+   "PE6"
+  ],
+  "parallel port upper bits": [
+   "PA6",
+   "PC6",
+   "PC10",
+   "PC12",
+   "PD6",
+   "PD2",
+   "PB4",
+   "PG15",
+   "PF8",
+   "PF9"
+  ],
+  "timer output": [
+   "PC6",
+   null
+  ],
+  "timer complementary": [
+   "PE9",
+   "PE8",
+   null
+  ],
+  "timer channel 4 complementary": [
+   "PE14",
+   "PE15",
+   null
+  ],
+  "timer six steps": [
+   "PE9",
+   "PA7",
+   "PE11",
+   null
+  ],
+  "timer break": [
+   "PE15",
+   "PE9",
+   "PA7",
+   null
+  ],
+  "timer two breaks": [
+   "PE15",
+   "PE14",
+   "PE9",
+   "PA7"
+  ],
+  "timer shared break": [
+   "PE15",
+   null
+  ],
+  "timer two channels": [
+   "PE9",
+   "PE11"
+  ],
+  "timer external trigger": [
+   "PE7",
+   "PE9"
+  ],
+  "timer three channels": [
+   "PC6",
+   "PC7",
+   "PC8"
+  ],
+  "timer encoder index": [
+   "PA8",
+   "PA9",
+   "PA12",
+   "PA10"
+  ],
+  "timer encoder pulse": [
+   "PC6",
+   "PC7",
+   "PC9"
+  ],
+  "timer pulse on compare": [
+   "PC8",
+   "PC9"
+  ],
+  "timer direction output": [
+   "PE14",
+   "PE13",
+   "PB1"
+  ],
+  "timer stop by debugger": [
+   "PE9",
+   "PA7",
+   "PA13",
+   "PA14"
+  ],
+  "timer stop by supply monitor": [
+   "PB7",
+   "PC6"
+  ],
+  "timer hall sensor": [
+   "PC6",
+   "PA8"
+  ],
+  "timer general: channel": [
+   "PB4"
+  ],
+  "timer general: preload": [
+   "PA0",
+   "PA2",
+   null
+  ],
+  "timer general: two channels": [
+   "PA0",
+   "PA1"
+  ],
+  "timer general: external trigger": [
+   "PA5",
+   "PA0"
+  ],
+  "timer general: three channels": [
+   "PF6",
+   "PF7",
+   "PF8"
+  ],
+  "timer general: encoder index": [
+   "PA5",
+   "PA1",
+   "PA0",
+   "PA2"
+  ],
+  "timer general: upper channels": [
+   "PB0",
+   "PB1"
+  ],
+  "timer general: stop by debugger": [
+   "PB4",
+   "PA13",
+   "PA14"
+  ],
+  "timer general: output in sleep": [
+   "PF6",
+   "PE5"
+  ],
+  "timer general: comparator": [
+   "PA2",
+   "PA0"
+  ],
+  "timer chained": [
+   "PA0",
+   "PA1",
+   "PA6"
+  ],
+  "timer small: output": [
+   "PF9",
+   null
+  ],
+  "timer small: complementary": [
+   "PB9",
+   "PB7",
+   null
+  ],
+  "timer small: break": [
+   "PB5",
+   "PB8",
+   "PB6",
+   null
+  ],
+  "timer small: shared break": [
+   "PB4",
+   null
+  ],
+  "timer small: clock failure": [
+   "PH0",
+   "PA9",
+   "PG10"
+  ],
+  "timer TIM15: two channels": [
+   "PA2",
+   "PA3"
+  ],
+  "timer TIM15: channel 2": [
+   "PB15",
+   null
+  ],
+  "timer TIM15: chained": [
+   "PB14",
+   "PB15",
+   "PD12",
+   null
+  ],
+  "timer TIM15: by TIM16": [
+   "PB8",
+   "PF9"
+  ],
+  "timer infrared": [
+   "PB9",
+   "PB8",
+   "PE1"
+  ],
+  "timer on the tester's clock": [
+   "PH0"
+  ],
+  "timer on 32 kHz": [
+   "PC14"
+  ],
+  "low-power timer output": [
+   "PB3",
+   "PC14",
+   null
+  ],
+  "low-power timer external clock": [
+   "PB1",
+   "PA4",
+   "PC14",
+   null
+  ],
+  "low-power timer external trigger": [
+   "PB14",
+   "PB10",
+   "PC14"
+  ],
+  "low-power timer capture": [
+   "PB3",
+   "PB4",
+   "PC14"
+  ],
+  "low-power timer encoder": [
+   "PD12",
+   "PD9"
+  ],
+  "low-power timer LPTIM4 output": [
+   "PD7",
+   "PC14",
+   null
+  ],
+  "touch one electrode": [
+   "PC10",
+   "PC12",
+   null
+  ],
+  "touch sync": [
+   "PD2",
+   "PC12",
+   "PC11",
+   null
+  ],
+  "touch two electrodes": [
+   "PB7",
+   "PB5",
+   "PB6"
+  ],
+  "touch two groups": [
+   "PC9",
+   "PC6",
+   "PD13",
+   "PD10"
+  ],
+  "USB device": [
+   "PH0",
+   "PA12",
+   "PA11",
+   null
+  ],
+  "USB host": [
+   "PH0",
+   "PA12",
+   "PA11",
+   null
+  ],
+  "USB frame output": [
+   "PA8",
+   "PA12",
+   "PA11"
+  ],
+  "USB drive output": [
+   "PC9",
+   "PA12",
+   "PA11"
+  ],
+  "USB during sleep": [
+   "PC14",
+   "PA12",
+   "PA11",
+   null
+  ],
+  "USB charger": [
+   "PA12",
+   "PA11"
+  ],
+  "USB ID": [
+   "PA10"
+  ],
+  "USB role change": [
+   "PA12",
+   "PA11",
+   "PA9",
+   "PA10",
+   null,
+   null
+  ],
+  "USB-PD frames": [
+   "PA15",
+   null
+  ],
+  "USB-PD fast role swap": [
+   "PG6",
+   "PC11",
+   "PA8",
+   null
+  ],
+  "USB-PD cable detection": [
+   "PA15",
+   "PB15",
+   null
+  ],
+  "USB-PD wake-up": [
+   "PC14",
+   "PA15",
+   null
+  ],
+  "USB-PD dead battery": [
+   "PB15",
+   "PB14",
+   null
+  ]
+ },
+ "out_of_order": [
+  "NRST",
+  "PC8",
+  "PH3"
+ ]
+}
