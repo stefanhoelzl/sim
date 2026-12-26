@@ -8,15 +8,16 @@ The GitHub Actions workflow `.github/workflows/gate.yml` runs `./x gate --full` 
 `main` it only fills the caches that pull requests restore. Beside it, everything runs locally, and no service,
 timer, or daemon stays running. Agents run on the host.
 Builds, tests, and gates run natively: `./x cargo`, `./x check`, and `./x gate`, with the pinned tools that their stage
-modules install on first use; `./x vectors` runs the ISA vector generator natively too. The pinned podman container
-(`./x env`) runs only the firmware corpus build, `./x hw`, `./x perf`, and `pdftotext`, which the skills run.
+modules install on first use. `./x vectors`, `./x hw`, and `./x perf` run natively too. The pinned podman container
+(`./x env`) runs only the firmware corpus build, whose downloaded build scripts run nowhere else. The skills run the
+host's `pdftotext` (`poppler-utils`).
 
 ## Tool cache
 The tool cache is `sim-dev` in the user's cache directory: `$XDG_CACHE_HOME/sim-dev` when `XDG_CACHE_HOME` is an
 absolute path, else `~/.cache/sim-dev`. `tools/tool/cache.py` computes it, and every tool takes it from there;
 `tools/linker/cc-mold` computes the same in shell. It holds the pinned tools (`bin/`, `native/`, `vale/`), their
 downloads (`dl/`), the benchmark ELFs (`bench/`), the container's cache volume (`cache/`, at `/cache`), and the source
-documents (`sources/`, read-only at `/sources`). Every worktree shares it.
+documents (`sources/`). Every worktree shares it.
 
 ## Native builds
 - `x` runs the stage module of each command under uv, its table `COMMANDS`. From a terminal, `x` execs the stage, so
@@ -26,12 +27,12 @@ documents (`sources/`, read-only at `/sources`). Every worktree shares it.
   then keeps running. Native commands run without `nice`, `ionice`, a job share, or a memory cap.
 - Each pinned tool is a module in `tools/tool/` that installs the tool into the [tool cache](#tool-cache) on first use,
   from its download pinned in `env/versions.toml` and checked by its sha256: mold, nextest, cargo-llvm-cov,
-  cargo-machete, cargo-deny, and Vale into `bin/`, with Vale's styles and dictionaries in `vale/`; the Arm GNU
+  cargo-machete, cargo-deny, picotool, and Vale into `bin/`, with Vale's styles and dictionaries in `vale/`; the Arm GNU
   toolchain, Unicorn's C library, QEMU, Renode, and cargo-gamma, built from its crate, into `native/`. A tool has a lock, so a second worktree waits for an install, and a stamp of its pin, so
   a new pin installs it anew. A missing tool on a machine without network fails in one line. Rust comes from
   `rust-toolchain.toml`.
-- Plain cargo, an editor's too, links through `tools/linker/cc-mold`: mold from the tool cache's `bin/`, else from
-  `PATH` (the container), else mold's tool module installs it first.
+- Plain cargo, an editor's too, links through `tools/linker/cc-mold`: mold from the tool cache's `bin/`,
+  where mold's tool module installs it first when it's missing.
 - QEMU's build adds the bench peripherals' device, `tools/bench/peripherals/qemu-bench-peripherals.c`, and their C
   model to its source before `configure`, and installs into a tree keyed by their hash,
   `native/qemu-<version>-bench-<hash>` of the tool cache (`tools/tool/qemu.py`): a change of either
@@ -55,36 +56,38 @@ documents (`sources/`, read-only at `/sources`). Every worktree shares it.
   (`./x bench --write`). The CPU model doesn't count: valgrind gives the measured program a synthetic CPU on every
   host with the CPU flags `bench.tools()` requires (`HOST_FLAGS`), and a host without one fails in one line.
 
+- `./x hw` runs a command with the pinned picotool, Arm GNU toolchain, and mold on `PATH`, builds into
+  `target/native/hw`, and holds the CodeHydra lock `fw-probe`. The host has libusb and grants the user access to the
+  boards through a udev rule ([driver-module firmware](../hardware/fw/hardware-test.md#usb-access)).
+- `./x perf` runs the host's perf, whose version nothing pins: `perf` on `PATH` where it works, else the newest one of
+  Ubuntu's `linux-tools` packages.
+
 ## Container
 - Mounts: only the repository, the caches, and the toolchains. No home directory, SSH, credentials, or other projects.
-- USB: only `./x hw <cmd>` bind-mounts `/dev/bus/usb`, with the SELinux label off, under the CodeHydra lock `fw-probe`;
-  `./x env` and the other containers see no USB device. The host grants the user access through a udev rule
-  ([driver-module firmware](../hardware/fw/hardware-test.md#the-containers-usb-access)).
+- USB: a container sees no USB device.
 - Network: open. `x` sets no network limit, so a container reaches what the host reaches.
 - Permissions inside the container are broad.
 - Every container gets equal CPU weight (`--cpu-shares=1024`), with no hard CPU cap. A run alone gets the whole host, and
   runs at once share it equally. Its processes run under `nice -n 19` and `ionice -c3`.
 - The host keeps a share: a quarter of the RAM, at least 2 GiB, and an eighth of the cores, at least 1. A container's
   `--memory` and `CARGO_BUILD_JOBS` are the rest. A run that exceeds its memory is killed by the kernel and fails.
-- One container differs. The tools of `./x hw` run without `nice` and `ionice`: they have timeouts that a gate running
-  at the same time must not starve.
 
 ## Toolchains and oracles
 Pinned in the image:
-- Rust (`rust-toolchain.toml`) with the `thumbv8m.main-none-eabihf` target;
+- rustup, which installs the toolchain that Embassy names into the cache volume, and sccache;
 - Arm GNU toolchain;
 - Zephyr SDK, west, and twister;
-- CMSIS-Toolbox;
-- valgrind, for callgrind in container runs;
-- picotool, for flashing the driver-module firmware through its reset interface.
+- CMSIS-Toolbox.
 
 A version bump is its own piece of work.
 
 ## Image identity
-`./x env <cmd>` runs a command in the image. The image tag is a hash of `env/Containerfile`, `env/versions.toml`,
-`env/python-requirements.lock`, `env/fetch.py`, and `tools/tool/fetch.py`, the download that `env/fetch.py` shares with
-the tool modules. The tool computes the tag from the checkout, builds the image only if
-it is missing, and otherwise reuses it, so an old branch gets its own image. Downloads go to a persistent cache volume.
+`./x env <cmd>` runs a command in the image. The image tag is a hash of `env/Containerfile`, the pins of
+`env/versions.toml` that the image uses (`[base]` and each download that the Containerfile names as
+`/dl/<name>-<version>/`), `env/python-requirements.lock`, `env/fetch.py`, and `tools/tool/fetch.py`, the download that
+`env/fetch.py` shares with the tool modules. A bump of a tool that only runs natively keeps the image and the corpus.
+The tool computes the tag from the checkout, builds the image only if it is missing, and otherwise reuses it, so an old
+branch gets its own image. Downloads go to a persistent cache volume.
 
 ## Firmware corpus
 Suites are pinned in `corpus/suites.toml`, and built in the container and cached as ELF files plus a manifest. The cache

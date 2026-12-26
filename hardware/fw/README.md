@@ -13,7 +13,7 @@ Until a capture board exists, a NUCLEO-U575ZI-Q stands in for the SoC.
 
 ```text
  ┌────────────────────────────────────────────────────────────────────────┐
- │ host: the container of ./x hw                                          │
+ │ host: ./x hw                                                           │
  │ hw.py ──► fw-host-cli ──► fw-host: bridge client, SWD driver           │
  │ hw.py ──► picotool                                                     │
  └───────────────────────────────────┬────────────────────────────────────┘
@@ -31,7 +31,7 @@ Until a capture board exists, a NUCLEO-U575ZI-Q stands in for the SoC.
  └────────────────────────────────┘  └────────────────────────────────────┘
 ```
 
-The host reaches the module through `./x hw`, the one command whose container sees USB devices. There `hw.py` runs
+The host reaches the module through `./x hw`, the one command that uses USB devices. There `hw.py` runs
 the command-line tool `fw-host-cli` over the library `fw-host`, and picotool, the Raspberry Pi command-line tool for
 RP2040 and RP2350 chips, which loads a new firmware over USB. The bridge task of `fw` runs each request on the I2C
 bridge, which drives I2C1 on GPIO 2 and 3, or on the PIO bridge, which moves every host-directed write to the three
@@ -220,8 +220,8 @@ The watchdog task of `fw` feeds the RP2350's watchdog every 250 ms, and the watc
 feeding stops for 1 s. `fw`'s panic handler restarts the module through the watchdog.
 
 ### Flashing and the hardware test
-[Flashing and the hardware test](hardware-test.md) describes how the host flashes the module, the container's USB
-access, the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
+[Flashing and the hardware test](hardware-test.md) describes how the host flashes the module, the USB access,
+the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
 
 ## Guarantees
 - `fw-protocol`, `fw-core`, and `fw-host` have 100 % region coverage from their unit tests on the host, like every
@@ -318,8 +318,8 @@ access, the hardware test, and the wiring of a NUCLEO-U575ZI-Q.
 - VID:PID `1209:0001`. Why: the module stays in-house, and the tools find it by its serial number and its interface
   class.
 - The reset interface of the Raspberry Pi SDK. Why: picotool knows it.
-- USB devices only in `./x hw`, under a CodeHydra lock. Why: a gate or an agent can't flash or reset hardware by
-  accident, and two workspaces can't use the module at once.
+- USB devices only through `./x hw`, under a CodeHydra lock. Why: two workspaces can't use the module at once, and no
+  other command flashes or resets hardware.
 - One module with `unsafe` code, `fw::bridge::dma`, under `#![expect(unsafe_code)]` with its reason; the crate root
   of `fw` denies `unsafe_code`, and every other module of `fw` and every other crate forbids it. Every block carries a
   `// SAFETY:` note, which clippy's `undocumented_unsafe_blocks` checks in the gate. PIO, GPIO, and pad registers go through embassy-rp's peripheral access crate, whose

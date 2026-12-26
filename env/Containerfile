@@ -1,5 +1,7 @@
-# Development environment. Built by `./x env` with the download cache mounted read-only at /dl
-# (populated and SHA-256-verified by env/fetch.py). Base image is pinned by digest via --build-arg.
+# The build environment of the firmware corpus. Built by `./x env` with the download cache mounted read-only at /dl
+# (populated and SHA-256-verified by env/fetch.py). The downloads this file names by their directory
+# there are the ones the build fetches and the image tag covers (tools/env/env.py, image_pins). Base image is pinned by
+# digest via --build-arg.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
@@ -7,31 +9,20 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential ca-certificates curl git file xz-utils bzip2 unzip pkg-config \
       python3 python3-venv python3-pip python3-dev \
-      cmake ninja-build gperf device-tree-compiler ccache dfu-util \
-      valgrind poppler-utils jq \
+      cmake ninja-build gperf device-tree-compiler ccache \
     && rm -rf /var/lib/apt/lists/*
 
-ARG RUST_VERSION
-ARG RUST_TARGETS
-ARG RUST_COMPONENTS
+# rustup alone: the corpus build installs the toolchain that Embassy names, into the cache volume.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN install -m 755 /dl/rustup-init-1.29.1/rustup-init /tmp/rustup-init \
-    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain ${RUST_VERSION} \
-         --target ${RUST_TARGETS} --component ${RUST_COMPONENTS} \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain none \
     && rm /tmp/rustup-init && chmod -R a+rwX /opt/rustup /opt/cargo
 
-# Build tools: sccache, mold, cargo-nextest
 RUN tar -xzf /dl/sccache-0.18.0/sccache-v0.18.0-x86_64-unknown-linux-musl.tar.gz -C /tmp \
     && install -m 755 /tmp/sccache-v0.18.0-x86_64-unknown-linux-musl/sccache /usr/local/bin/ \
-    && tar -xzf /dl/mold-3.0.0/mold-3.0.0-x86_64-linux.tar.gz -C /opt && ln -s /opt/mold-3.0.0-x86_64-linux/bin/mold /usr/local/bin/mold \
-    && ln -s /opt/mold-3.0.0-x86_64-linux/bin/mold /usr/local/bin/ld.mold \
-    && tar -xzf /dl/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin \
-    && tar -xzf /dl/cargo-llvm-cov-0.9.1/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz -C /usr/local/bin \
-    && tar -xzf /dl/cargo-deny-0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz -C /tmp \
-    && install -m 755 /tmp/cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny /usr/local/bin/ \
-    && rm -rf /tmp/sccache-* /tmp/cargo-deny-*
+    && rm -rf /tmp/sccache-*
 
-# Arm GNU toolchain (Cube examples, assembly tests, CMSIS CoreValidation)
+# Arm GNU toolchain (Cube examples, CMSIS CoreValidation)
 RUN tar -xJf /dl/arm-gnu-toolchain-15.2.rel1/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz -C /opt \
     && ln -s /opt/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi /opt/arm-gnu-toolchain
 ENV PATH=/opt/arm-gnu-toolchain/bin:$PATH
@@ -52,34 +43,6 @@ RUN python3 -m venv /opt/venv && pip install --no-cache-dir -r /tmp/python-requi
 RUN tar -xzf /dl/cmsis-toolbox-2.15.0/cmsis-toolbox-linux-amd64.tar.gz -C /opt \
     && ln -s /opt/cmsis-toolbox-linux-amd64 /opt/cmsis-toolbox
 ENV PATH=/opt/cmsis-toolbox/bin:$PATH CMSIS_PACK_ROOT=/cache/cmsis-packs
-
-# Profiling tools (./x perf): perf (user-space cycles/instructions), taskset (util-linux)
-RUN apt-get update && apt-get install -y --no-install-recommends linux-perf util-linux \
-    && rm -rf /var/lib/apt/lists/*
-
-# cargo-machete (unused dependencies, ./x gate). Own layer so adding it does not rebuild the layers above.
-RUN tar -xzf /dl/cargo-machete-0.9.2/cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz -C /tmp \
-    && install -m 755 /tmp/cargo-machete-v0.9.2-x86_64-unknown-linux-musl/cargo-machete /usr/local/bin/ \
-    && rm -rf /tmp/cargo-machete-*
-
-# Vale (./x gate, tools/gate/docs.py): the binary, the Google style package and the Hunspell en_US dictionary
-# under /opt/vale; the native gate uses the copies Vale's tool module installs in the tool cache (tools/tool/vale.py).
-# Own layer.
-RUN tar -xzf /dl/vale-3.26.0/vale_3.26.0_Linux_64-bit.tar.gz -C /tmp vale \
-    && install -m 755 /tmp/vale /usr/local/bin/vale && rm /tmp/vale \
-    && mkdir -p /opt/vale/styles /opt/vale/dictionaries \
-    && unzip -q /dl/vale-google-0.6.3/Google.zip -d /opt/vale/styles \
-    && install -m 644 /dl/hunspell-en-us-dic-e7f163feb2be/en_US.dic /dl/hunspell-en-us-aff-e7f163feb2be/en_US.aff \
-         /opt/vale/dictionaries/ \
-    && chmod -R a+rX /opt/vale && vale --version
-
-# Driver-module firmware tools (hardware/fw/README.md): picotool (release binary), which flashes the module, and
-# libusb, which picotool and pyusb load. Own layer.
-RUN apt-get update && apt-get install -y --no-install-recommends libusb-1.0-0 \
-    && rm -rf /var/lib/apt/lists/* \
-    && tar -xzf /dl/picotool-2.3.1/picotool-2.3.1-x86_64-lin.tar.gz -C /opt \
-    && ln -s /opt/picotool/picotool /usr/local/bin/picotool \
-    && picotool version
 
 # Shared caches live in the persistent volume mounted at /cache
 ENV SCCACHE_DIR=/cache/sccache RUSTC_WRAPPER=sccache CARGO_HOME_CACHE=/cache/cargo

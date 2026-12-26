@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# assemble.sh PROGRAMS IMAGES, in the dev container (vectors.py): assembles every program of PROGRAMS/inputs and of
+# assemble.sh PROGRAMS IMAGES, under ./x hw (vectors.py), with the pinned Arm GNU toolchain on PATH: assembles every program of PROGRAMS/inputs and of
 # PROGRAMS/selftest into the directory IMAGES, which it makes empty first: IMAGES/<group>/<name>.bin, the bytes from the
 # code window's start. It stops at the first failure with the file's name.
 set -euo pipefail
