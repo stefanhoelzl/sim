@@ -1,7 +1,7 @@
 """The rates of the bench peripherals' time base (specs/architecture/bench-board.md, "The guest's time"): per ELF of
 membench-registers and sigbench (build.BENCH_BOARD), sim's guest cycles and guest instructions of the window, in
-bench/sigbench-rates.toml. On QEMU -icount and on Renode the bench
-clock advances by that ratio per instruction (build.sigbench_rate, which their adapters read), so that a window holds
+bench/rates.toml. On QEMU -icount and on Renode the bench
+clock advances by that ratio per instruction (build.bench_rate, which their adapters read), so that a window holds
 sim's instructions.
 
   uv run --no-project python -I tools/bench/rates.py [--write]
@@ -25,14 +25,14 @@ PARTS = ("elf", "cycles", "instructions")  # of an entry
 
 
 def table():
-    """{ELF's name: {"elf", "cycles", "instructions"}} of the file build.SIGBENCH_RATES, empty without it;
+    """{ELF's name: {"elf", "cycles", "instructions"}} of the file build.RATES, empty without it;
     BenchError for a malformed one."""
     try:
-        return tomllib.loads(build.SIGBENCH_RATES.read_text())
+        return tomllib.loads(build.RATES.read_text())
     except FileNotFoundError:
         return {}
     except ValueError as e:  # no TOML, or no UTF-8
-        raise common.BenchError(f"{build.SIGBENCH_RATES}: {e}; --write writes it") from None
+        raise common.BenchError(f"{build.RATES}: {e}; --write writes it") from None
 
 
 def text(entries):
@@ -81,7 +81,7 @@ def count_all():
 def main(argv):
     if argv not in ([], ["--write"]):
         raise common.BenchError("usage: tools/bench/rates.py [--write]")
-    held, path = None if argv else table(), build.SIGBENCH_RATES  # --write replaces any table, a malformed one too
+    held, path = None if argv else table(), build.RATES  # --write replaces any table, a malformed one too
     counted = count_all()
     for name, e in counted.items():
         print(f"{name:30} {e['cycles']:>12} cycles {e['instructions']:>12} instructions "

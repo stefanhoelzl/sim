@@ -145,8 +145,8 @@ FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
 # The ELFs that use the bench peripherals (specs/architecture/bench-board.md), whose time is the guest's: only sim, QEMU
 # -icount, and Renode run them (reference.simulators_of).
 BENCH_BOARD = [*MEMBENCH_REGISTERS, *SIGBENCH]
-# Their rates on the competitors (sigbench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
-SIGBENCH_RATES = ROOT / "bench/sigbench-rates.toml"
+# Their rates on the competitors (bench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
+RATES = ROOT / "bench/rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
 # The test firmware of the fast path's u585p map (bench/firmware/plainregs/, specs/architecture/benchmarks.md, "The test
@@ -277,10 +277,10 @@ def irqbench_reload(name, target):
     return (cycles if per_count is None else round(instructions / per_count)) - over
 
 
-def sigbench_rate(name):
+def bench_rate(name):
     """(cycles, instructions) of the ELF NAME of BENCH_BOARD: on QEMU -icount and on Renode the bench clock advances by
     that many cycles per that many instructions. None for every other ELF."""
-    entry = tomllib.loads(SIGBENCH_RATES.read_text()).get(name)
+    entry = tomllib.loads(RATES.read_text()).get(name)
     return (entry["cycles"], entry["instructions"]) if entry else None
 
 

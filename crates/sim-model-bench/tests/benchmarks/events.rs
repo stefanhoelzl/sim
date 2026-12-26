@@ -2,12 +2,12 @@
 //! feature 2b's events per call (bench/firmware/sigbench/README.md, "One call of each kernel";
 //! specs/architecture/benchmarks.md, "The checks"), and the gate's build makes `MEMBENCH_CALLS`
 //! calls (tools/bench/build.py's `SIGBENCH`, `MEMBENCH_SCALE` 1). Every other benchmark's models count nothing: no
-//! other ELF reaches sigbench's window. The mix, a sequence of the kernels, is the kernels' lines' business.
+//! other ELF starts a timer or a conversion. The mix, a sequence of the kernels, is the kernels' lines' business.
 
-use sim_model_bench::SigEvents;
+use sim_model_bench::BoardEvents;
 
 /// Each kernel's ELF: its calls in the gate's build and its events per call, every kind the models count, in the C
-/// model's order (`SigEvents::kinds`): the timers' wraps, their matches, their captures, the codes, the switches.
+/// model's order (`BoardEvents::kinds`): the timers' wraps, their matches, their captures, the codes, the switches.
 const PER_CALL: [(&str, u64, [u64; 14]); 5] = [
     // 9 wraps of TIM0.
     (
@@ -43,7 +43,7 @@ const PER_CALL: [(&str, u64, [u64; 14]); 5] = [
 
 /// Checks the events of the benchmark `name`'s whole run: a kernel's calls times its events per call; none for a
 /// benchmark outside sigbench; the mix unchecked here.
-pub(crate) fn check(name: &str, events: SigEvents) {
+pub(crate) fn check(name: &str, events: BoardEvents) {
     if name == "sigbench" {
         return;
     }

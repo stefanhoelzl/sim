@@ -25,7 +25,7 @@ class TreeTest(Work):
         self.assertEqual(first.parent, native)
         self.assertNotEqual(first.name, "qemu-11.1.2")  # the archive's plain tree stays its own
         self.assertTrue(first.name.startswith("qemu-11.1.2-bench-"))
-        for name in (qemu.DEVICE, qemu.MODEL[0], qemu.MODEL[1]):
+        for name in (qemu.DEVICE, *qemu.MODEL):
             with self.subTest(name):
                 path = self.device / name
                 kept = path.read_bytes()

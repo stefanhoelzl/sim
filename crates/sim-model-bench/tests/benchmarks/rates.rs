@@ -1,5 +1,5 @@
 //! The table of `membench-registers`' and `sigbench`'s rates is current (specs/architecture/bench-board.md, "The
-//! guest's time"): `bench/sigbench-rates.toml`, from which the competitors' bench clock takes sim's cycles per
+//! guest's time"): `bench/rates.toml`, from which the competitors' bench clock takes sim's cycles per
 //! instruction of each ELF, written by `tools/bench/rates.py`. A changed kernel changes its ELF's hash in
 //! `bench/numbers.toml`, which the speed check holds current, and a changed cost moves its stored cycles
 //! (`cycles.rs`), so either fails here until the table is written anew.
@@ -8,7 +8,7 @@ use crate::list;
 
 /// The table: per ELF the line `[<name>]`, then `elf = "<sha256>"`, `cycles = <n>`, and `instructions = <n>`; a blank
 /// line between two, and `#` comments.
-const RATES: &str = include_str!("../../../../bench/sigbench-rates.toml");
+const RATES: &str = include_str!("../../../../bench/rates.toml");
 
 /// The file that holds each ELF's hash, in the lines `"<name>" = "<sha256>"` of `[elfs]`.
 const NUMBERS: &str = include_str!("../../../../bench/numbers.toml");
@@ -35,7 +35,7 @@ fn rates() -> Vec<Rate> {
         .chunks(4)
         .map(|entry| {
             rate(entry).unwrap_or_else(|| {
-                panic!("bench/sigbench-rates.toml: not a name, elf, cycles, and instructions: {entry:?}")
+                panic!("bench/rates.toml: not a name, elf, cycles, and instructions: {entry:?}")
             })
         })
         .collect()
@@ -88,7 +88,7 @@ fn the_rates_are_of_the_current_elfs_and_their_stored_windows() {
         .collect();
     assert!(
         stale.is_empty(),
-        "bench/sigbench-rates.toml isn't current (another ELF, other cycles than the stored window's, or an \
+        "bench/rates.toml isn't current (another ELF, other cycles than the stored window's, or an \
          instruction under a cycle); uv run --no-project python -I tools/bench/rates.py --write:\n{}",
         stale.join("\n")
     );

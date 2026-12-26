@@ -59,8 +59,9 @@ struct peripheral {
   entries use designated initializers, since `struct peripheral` gains members with the next feature and the builds
   have `-Wextra -Werror`.
 - **The next event is kept,** as `sp->next` is today (`sig_peripherals.c:572-583`, `:631`): an access compares one
-  number, and the board asks every `next` again only after a write and after each event it fires. A read changes no
-  peripheral's next event.
+  number, and the board asks every `next` again only after each event it fires and after a write to a peripheral that
+  has one. A read moves no event, nor does a write to a peripheral without `next`: `CLK`'s writes act at `TIM3`'s
+  update.
 - **The order at one instant** is a rule of its own: the converter, then `TIM0` to `TIM3`
   (`sig_peripherals.c:561-570`). The table names it.
 - **`BenchFlag`** settles its flags at its own accesses. Today `flag_at` runs at every access to the five; no read can
@@ -146,7 +147,8 @@ No value changes; each edit is a move or a name. The human approves the list.
 | `test_bench_peripherals.c`, `test_sig_peripherals.c` | split into `test_<peripheral>.c`, plus the window's and the rate's, found by a glob; every access with its cycle; offsets from the one base |
 | `sig_traces.c` | includes the board's files. Its stepping and its rule for dropping a trace use `struct sp`, `sp->next`, `earliest`, `tim_next`, `adc_fire`, and `tim_fire`, and are written anew on `next` and `fire`; that `sig-traces.txt` stays byte for byte is the check |
 | `peripherals/tests.rs`, `sig/tests.rs` | a module per peripheral on one harness; the cases of two peripherals go to the consumer's. A module `board/tests.rs` for what belongs to none: the trace replay, the allocation test, the narrow accesses, the empty slots, the shapes |
-| `tests/unit/main.rs`, `answers.rs` | one list of 11 bases for `BLOCKS` and `SIG_BLOCKS` |
+| `tests/unit/main.rs` | one list of 11 bases for `BLOCKS` and `SIG_BLOCKS` |
+| `answers.rs`, approved after the diff read (2026-12-25) | it takes the first five of the 11 bases. Why: its claim, `Ok(None)`, is true only of peripherals that schedule nothing; the test was about those five before; and `each_dummy_window_refuses_and_the_blocks_answer` writes and reads all 11 |
 | `tests/benchmarks/events.rs`, `harness.rs:113`, the doctest at `machine.rs:620-629` | `BoardEvents` and `events()` for `SigEvents` and `sig_events()` |
 | `tests/benchmarks/rates.rs`, `test_rates.py` | the table's name `bench/rates.toml`; the properties `cycles` and `instructions` without `sig-` |
 | `test_peripherals.py`, `test_sig_peripherals.py`, `test_sig_traces.py`, `test_qemu.py` | the compile commands, the first two merged; the guard's messages; one list of the model's files |

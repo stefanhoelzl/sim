@@ -5,11 +5,12 @@ peripherals in the form of the mechanism it measures; the firmware, the runner, 
 patterns come from the benchmark list ([benchmarks.md](benchmarks.md)) and from the memory study
 (`specs/planned/memory-access/study/report.md` at `53b89502d`).
 
-The built part is in [`membench`'s bench peripherals](../architecture/bench-board.md#membenchs-bench-peripherals):
-`BenchFlag`, `BenchCounter`, `BenchFifo` with `READY` and without its wires, and two `BenchPort`s, at their offsets from
-the fixed base `0x4040_0000`, with no interrupt line, their clock the count of the accesses to them. This file holds the
-rest of the board: the interrupt lines, wires, and clock of those peripherals, the peripherals not built, and the images
-that use them. The [dma milestone](dma/README.md) takes `BenchDma` and the [`dma` image](#the-bench-firmware).
+The built part is [the bench board](../architecture/bench-board.md) and [its
+peripherals](../architecture/bench-peripherals.md): `BenchFlag`, `BenchCounter`, `BenchFifo` with `READY` and without
+its wires, two `BenchPort`s, the timers, the converter, and the clock block, each at its slot, with no interrupt line,
+on the guest's time. This file holds the rest of the board: the interrupt lines and wires of those peripherals, the
+peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` and the [`dma`
+image](#the-bench-firmware).
 
 ## The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), the bench machine's
@@ -29,11 +30,11 @@ memories, and the bench peripherals. A second SoC (RISC-V) gets the same board w
 |---|---|---|
 | flash | `0x0800_0000` | the bench machine's; wait states from `BenchMemCtl.FLASH_WS`, through `BenchCache` when it is on |
 | SRAM | `0x2000_0000` | the bench machine's; wait states from `BenchMemCtl.SRAM_WS` |
-| bench peripherals | `0x4040_0000` | 4 KB each, at the offsets of [the bench peripherals](#the-bench-peripherals) |
+| bench peripherals | `0x4040_0000` | the [bench window](../architecture/bench-board.md#concepts), a slot of 4 KB each; a peripheral gets its slot when it is built |
 | external memory window | `0x9000_0000` | 16 MB, `BenchExtMem`, through `BenchCache` for fetches and reads when it is on |
 
 Clocks: `BenchClock` drives the core clock (`CCLK`, 160 MHz at reset) and the peripheral clock (`PCLK`), in place of
-the built peripherals' access count. Every bench peripheral's time runs on `PCLK` unless it says otherwise.
+the built peripherals' bench clock. Every bench peripheral's time runs on `PCLK` unless it says otherwise.
 
 Masters: the core (C path through the cache, S path direct) and `BenchDma` (no cache, no MPU, as the facts say for DMA
 on real chips).
@@ -44,22 +45,22 @@ master.
 
 ## The bench peripherals
 All registers are 32-bit, word access, little-endian. "W1C" clears the written ones; "RC" clears on read; "acts"
-means the write starts behavior beyond storing. Offsets are from `0x4040_0000`.
+means the write starts behavior beyond storing. An offset is from its peripheral's slot.
 
 ### What the built peripherals add
-- **`BenchFlag`** (+0x1000, patterns A, C, J): `CTRL` bit 0 `IE`; interrupt line `IE` AND `F`, a level.
-- **`BenchCounter`** (+0x2000, pattern B): interrupt line `WRAP`, when `CTRL` bit 1 `IE` is set; `UP` and the counting
+- **`BenchFlag`** (patterns A, C, J): `CTRL` bit 0 `IE`; interrupt line `IE` AND `F`, a level.
+- **`BenchCounter`** (pattern B): interrupt line `WRAP`, when `CTRL` bit 1 `IE` is set; `UP` and the counting
   on `PCLK`.
-- **`BenchFifo`** (+0x3000, patterns D, J, H (ring), W (wire)): an 8-item FIFO. `CTRL` bit 0 `SRC`: the internal
+- **`BenchFifo`** (patterns D, J, H (ring), W (wire)): an 8-item FIFO. `CTRL` bit 0 `SRC`: the internal
   source produces one item of the counting sequence per `PERIOD` `PCLK` cycles; bit 1 `IE`; bit 2 `DMAEN`: a DMA
   request while not empty; bit 3 `WIRE`: items come from the input wire instead of the source. `STATUS` bit 1 `OVR`,
   W1C, set when an item arrives at a full FIFO; bits 11:8 the level. `TX` sends the item on the output wire one
   `PERIOD` later. Interrupt line: `IE` AND `NE`, a level. Output wire: the items sent through `TX`; input wire: what
   another `BenchFifo` sends.
-- **`BenchPort`** (+0x4000, the second +0xD000, pattern E): the output pins are outputs of the model; a pin attachment
+- **`BenchPort`** (pattern E): the output pins are outputs of the model; a pin attachment
   can record them (the self-check counts edges).
 
-### `BenchMarker` (+0x0000)
+### `BenchMarker`
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
 | 0x00 | `PHASE` | write, acts | ends the current phase and starts phase n (the runner records the execution thread's count at the write) |
@@ -70,7 +71,7 @@ The built benchmarks trigger and end with `BKPT` and report through `bench_out` 
 ([benchmarks](../architecture/benchmarks.md#the-benchmark-firmware)); `BenchMarker` is the phases' mechanism of the
 images below.
 
-### `BenchDma` (+0x5000), patterns F, H
+### `BenchDma`, patterns F, H
 Two channels, each at 0x20 x n:
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
@@ -87,18 +88,18 @@ one beat. In list mode, at the end of a block the channel loads `SRC`, `DST`, `C
 at `NEXT` and writes `DONE` with the block number into the descriptor's fifth word. Interrupt line per channel: `IE`
 AND (`DONE` OR `HALF` OR `ERR`).
 
-### `BenchRam` (+0x6000 registers, +0x7000 window), pattern L
+### `BenchRam`, pattern L
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
 | 0x00 | `CTRL` | read/write | bit 0 `EN`; bit 1 `IE` |
 | 0x04 | `PERIOD` | read/write | the engine's frame period in `PCLK` cycles |
 | 0x08 | `STATUS` | read, W1C | bit 0 `RXF`: a frame arrived; bit 1 `TXE`: the TX slot was taken |
 
-The window is 4 KB of RAM that the CPU reads and writes like memory. Every `PERIOD`, while `EN` is set, the engine
-takes the 16-word TX frame at window offset 0 (if the CPU marked it full in its first word), writes a 16-word RX frame
-derived from it at offset 0x100, and sets `RXF` and `TXE`.
+It has a second slot, its window: 4 KB of RAM that the CPU reads and writes like memory. Every `PERIOD`, while `EN` is
+set, the engine takes the 16-word TX frame at window offset 0 (if the CPU marked it full in its first word), writes a
+16-word RX frame derived from it at offset 0x100, and sets `RXF` and `TXE`.
 
-### `BenchExtMem` (+0x8000 registers, window at `0x9000_0000`), patterns K, M
+### `BenchExtMem` (window at `0x9000_0000`), patterns K, M
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
 | 0x00 | `LATENCY` | read/write | read latency of the window in `CCLK` cycles per access |
@@ -107,7 +108,7 @@ derived from it at offset 0x100, and sets `RXF` and `TXE`.
 The window holds a fixed image (the build places the XIP code and the read data there). Writes to the window are
 ignored.
 
-### `BenchEdge` (+0x9000), pattern I
+### `BenchEdge`, pattern I
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
 | 0x00 | `CTRL` | read/write | bit 0 `IE`; bit 1 falling edge, bit 2 rising edge |
@@ -116,12 +117,12 @@ ignored.
 
 Input pin: wired to `BenchPort` pin 0, or to the `BenchCounter` wrap output (a pulse train at a programmed rate).
 
-### `BenchClock` (+0xA000), workload `config`
+### `BenchClock`, workload `config`
 | Offset | Register | Access | Behavior |
 |---|---|---|---|
 | 0x00 | `SEL` | read/write, acts | 0: `PCLK` = 80 MHz; 1: `PCLK` = 16 MHz; switches at the next `PCLK` edge; counters keep their elapsed cycles |
 
-### `BenchMemCtl` and `BenchCache` (+0xB000, +0xC000), workload `memory`
+### `BenchMemCtl` and `BenchCache`, workload `memory`
 | Register | Access | Behavior |
 |---|---|---|
 | `BenchMemCtl.FLASH_WS` | read/write | wait states per flash line (16 bytes) |
@@ -134,7 +135,8 @@ for the line.
 
 ## The bench firmware
 C on a platform layer (the register addresses and IRQ numbers of the board), so a second board changes only the
-platform layer; `membench`'s `bench_regs.h` is its built part, the window's base and the built blocks. Each image runs
+platform layer; `bench/firmware/common/bench_regs.h` is its built part, the window's base and the built
+peripherals. Each image runs
 its phases in order; each phase has a warm-up, a measured part, and a self-check written to `BenchMarker.CHECK`.
 
 | Image | Phases (in order) |

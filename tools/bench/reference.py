@@ -83,7 +83,7 @@ PRECISION = ("Precision: one run against one, under the gates: an accepted run i
 def entry_key(machine, adapter, parts, elf, runs, module=core.__file__):
     """An entry's key: MACHINE, the sha256 of the measuring MODULE, of ADAPTER (its file), its PARTS, the hash of ELF's
     loaded segments, and the number of RUNS; and the "rate" of the bench peripherals' time base where ADAPTER applies one to ELF
-    (build.sigbench_rate), no part of a key without one."""
+    (build.bench_rate), no part of a key without one."""
     rate = adapter.rate(elf.stem) if hasattr(adapter, "rate") else None
     return {"machine": machine, "measuring": common.sha256(module), "adapter": common.sha256(adapter.__file__),
             "simulator": parts, "elf": common.elf_hash(elf), "runs": runs,
@@ -491,7 +491,7 @@ def faults_on_plain_qemu(run, run_dir):
     else:
         found = "it passed its verdict"
     raise BenchError(f"plain QEMU: one call of {SIG_GUARD} did not fault at its first access to the bench window "
-                     f"({found}); its bench-peripherals device would give sigbench the host's time")
+                     f"({found}); its bench-peripherals device would give the bench board the host's time")
 
 
 def sig_guard(out, cpus):

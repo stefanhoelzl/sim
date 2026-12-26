@@ -1,4 +1,4 @@
-"""The sig C model's seeded traces (specs/architecture/bench-board.md, "Tests"): the driver, peripherals/sig_traces.c,
+"""The bench board's seeded traces (specs/architecture/bench-board.md, "Tests"): the driver, peripherals/sig_traces.c,
 compiled with the host's cc and run, prints exactly the committed file crates/sim-model-bench/tests/data/sig-traces.txt,
 which sim's Rust models replay in their unit test."""
 import pathlib, subprocess, sys

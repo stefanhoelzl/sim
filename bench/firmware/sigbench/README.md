@@ -4,12 +4,13 @@ The firmware of `sigbench`, the connections milestone's benchmark: five kernels,
 K4 `sampling`, K5 `chain`, and K6 `clocks`, each the polled form of signal patterns of open firmware whose signals are
 internal to a chip, and their mix. K3 `serial` and K5's key matrix left with the external connections (the human's
 cut, 2026-12-13, [Feature 2b](#feature-2b)). The kernels come from the study's patterns and
-kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"); their bench blocks,
-register map, and printing rule from [benchmarks.md](../../../specs/architecture/benchmarks.md#sigbench).
+kernels (`specs/planned/connections/signal-report.md` at `caefe55d3`, "Benchmarks and kernels"); their printing
+rule is from [benchmarks.md](../../../specs/architecture/benchmarks.md#sigbench), and their registers are
+`common/bench_regs.h`'s, the timers, the converter, and the clock block of
+[the bench peripherals](../../../specs/architecture/bench-peripherals.md).
 They run on QEMU `-icount`, Renode, and sim's bench machine.
 
 ## Files
-- `sig_regs.h`: the window's base `SIG_PERIPHERALS`, `0x4040_5000`, and each block's registers and bits.
 - `expected.txt`: each ELF's lines, which `common.verdict` checks.
 - `sigbench.h`: the kernels' entry points, membench's three per kernel, the rules every kernel keeps, and the timer
   helpers they share.

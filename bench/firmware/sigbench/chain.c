@@ -82,7 +82,7 @@ void sigbench_chain_init(void) {
 uint32_t sigbench_chain_call(void) {
     fails = 0u;
     calls++;
-    for (uint32_t t = 0u; t < 4u; t++) (void)sig_tim_stop(SIG_TIM(t));
+    for (uint32_t t = 0u; t < 4u; t++) (void)sig_tim_stop(BENCH_TIMER(t));
     uint32_t h = MB_SEED;
 
     /* The chain: TIM0 starts TIM1's burst each frame; TIM2 captures TIM1's output. */

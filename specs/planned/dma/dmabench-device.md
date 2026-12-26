@@ -226,6 +226,17 @@ decides how a trace holds memory.
 **`bench/reference/reference.json`:** QEMU's and Renode's entries are stale already since 3b, and run once, at the
 milestone's end.
 
+## From feature 3c's diff read
+Two rules of the built board that this feature must keep true:
+- **The kept next event.** The board finds its next event anew only after a write to a peripheral that has a `next`
+  of its own, and after no read: "a write to a peripheral without `next` moves no other's next event" and "a read
+  changes no peripheral's next event" hold for the peripherals built. Both stop holding with a channel that waits on
+  `BenchFifo`: a core's read of `RX` takes the item the channel waits for, and a write of `TX` or of `BenchCounter`
+  moves a paced channel's next beat. The board finds the next event anew after such an access too; the board's
+  check of the kept event fails on a peripheral that breaks the rule.
+- **The order at one instant.** A slot's `order` defaults to 0, the converter's place: each slot that gains a `next`
+  here (`BenchDma`, `BenchFifo`, `BenchCounter`) sets it.
+
 ## Decisions
 The human's, 2026-12-25.
 - `dmabench`'s peripherals are the board's, at 3b's slots, usable by any benchmark; `BenchFifo`, `BenchCounter`, and

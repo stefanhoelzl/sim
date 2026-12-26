@@ -1,14 +1,11 @@
 """Renode's portable release on the STM32L552 platform of bench/firmware/targets/renode-l552: GDB stops at
 Trigger_Handler, reads the BKPT at the stacked return address, and speaks the stop protocol through the shell. Its GDB
 server listens on every address, so Renode runs in a user and network namespace with only the loopback, GDB joins it.
-The bench peripherals (specs/architecture/bench-board.md, "The competitors") are one peripheral over their
-window of 32 slots of 4 KB at the fixed base, BenchPeripherals.cs, which Renode compiles at its start and which calls the C model in the
-library of its tool module (tools/tool/bench_peripherals.py, in tools/tool/qemu.py's library_dir, keyed by the hash
-of both C models, on the library path).
-sigbench's bench blocks (specs/architecture/bench-board.md, "`sigbench`'s bench blocks") are the same peripheral from
-0x4040_5000, their C model in the same library. Both are timed by the CPU's executed instructions at Renode's default
-block size, each the ELF's rate in bench cycles, two parameters of the peripheral (specs/architecture/bench-board.md,
-"The guest's time").
+The bench board (specs/architecture/bench-board.md, "The hosts") is one peripheral over the bench window,
+BenchPeripherals.cs, which Renode compiles at its start and which calls the C model in the library of its tool module
+(tools/tool/bench_peripherals.py, in tools/tool/qemu.py's library_dir, keyed by the model's hash, on the library path). It
+is timed by the CPU's executed instructions at Renode's default block size, each the ELF's rate in bench cycles, two
+parameters of the peripheral (specs/architecture/bench-board.md, "The guest's time").
 """
 import shutil
 
@@ -26,12 +23,11 @@ CORES = 2  # the physical cores of its busy threads (core.run_adapter): bench.cp
 REPL = core.ROOT / "bench/firmware/targets/renode-l552/stm32l552-bench.repl"
 PERIPHERALS = core.ROOT / "tools/bench/peripherals"
 PERIPHERAL = PERIPHERALS / "BenchPeripherals.cs"
-MODEL = [PERIPHERALS / n for n in [*tool.qemu.MODEL, *tool.qemu.SIG_MODEL]]
-# the window at the fixed base, as bench/firmware/membench/bench_regs.h names it, over sigbench's peripherals from
-# 0x4040_5000 (bench/firmware/sigbench/sig_regs.h)
+MODEL = [PERIPHERALS / n for n in tool.qemu.MODEL]
+# the bench window at the fixed base, as bench/firmware/common/bench_regs.h names it
 WINDOW = "benchPeripherals: Miscellaneous.BenchPeripherals @ sysbus <0x40400000, +0x20000>"
 GDB_PORT_BASE = 47300  # the GDB port: this plus the run's index modulo 1000
-rate = build.sigbench_rate  # of a benchmark: what its script sets, and its entry's key holds (reference.entry_key)
+rate = build.bench_rate  # of a benchmark: what its script sets, and its entry's key holds (reference.entry_key)
 NETNS = ["unshare", "--user", "--map-root-user", "--net", "sh", "-c", 'ip link set lo up && exec "$@"', "sh"]
 COMMANDS = """set pagination off
 set confirm off
@@ -66,7 +62,7 @@ def command(elf, run_dir, index):
     files.mkdir(parents=True)
     window = WINDOW
     if applied := rate(elf.stem):
-        window += " {{ sigCycles: {}; sigInstructions: {} }}".format(*applied)
+        window += " {{ cycles: {}; instructions: {} }}".format(*applied)
     (files / "run.resc").write_text(f'include @{PERIPHERAL}\nmach create "bench"\n'
                                     f"machine LoadPlatformDescription @{REPL}\n"
                                     f'machine LoadPlatformDescriptionFromString "{window}"\n'
@@ -84,7 +80,7 @@ def command(elf, run_dir, index):
 
 def key_parts():
     """What Renode's numbers depend on beyond the core and the ELF: its tree and libraries, the platform, the bench
-    peripherals' peripheral, both C models, their library, the module that names the library's directory, GDB."""
+    board's peripheral, its C model, the model's library, the module that names the library's directory, GDB."""
     binary = tool.renode.path()
     files = {"repl": REPL, "BenchPeripherals.cs": PERIPHERAL, **{p.name: p for p in MODEL},
              "libbench_peripherals.so": tool.bench_peripherals.path(), "tool/qemu.py": tool.qemu.__file__,
