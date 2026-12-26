@@ -1,13 +1,9 @@
-# Pinned development environment. The image tag is a hash of this file, env/Containerfile and env/*.sh/py.
+# Pinned development environment. The image tag covers [base] and the downloads that env/Containerfile names; the others
+# are the native tool modules' (tools/tool/), and a bump of one keeps the image.
 # Every download carries its SHA-256; fetch.py verifies before the image build uses it.
 
 [base]
 image = "docker.io/library/debian:trixie-slim@sha256:918311b7b6c4c6f68b232ba516584925f6c78ad82b6fd534b98979df6438e483"
-
-[rust]
-version = "1.99.0"
-targets = ["thumbv8m.main-none-eabihf", "thumbv8m.main-none-eabi", "thumbv7em-none-eabihf", "thumbv6m-none-eabi"]
-components = ["rustfmt", "clippy", "rust-src", "llvm-tools"]
 
 [[download]]
 name = "arm-gnu-toolchain"

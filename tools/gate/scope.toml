@@ -26,7 +26,6 @@ skip = [
   "bench/reference/**",        # the speed check reads reference.json only for its realtime line, no verdict
                                # (tools/bench/bench.py:219-225)
   "env/Containerfile",         # the dev container; the gate runs natively
-  "env/seccomp-perf.json",     # the perf container's seccomp profile
 ]
 
 # hardware/fw's checks: the root list without hardware/**, plus what only the root workspace reads. Never its own
@@ -48,7 +47,6 @@ skip = [
   "tools/bench/**",            # the benchmarks' tools: the root workspace's bench and speed checks
   "bench/**",                  # the benchmarks: the root workspace's bench and speed checks
   "env/Containerfile",         # the dev container; the gate runs natively
-  "env/seccomp-perf.json",     # the perf container's seccomp profile
 ]
 
 # The tool tests (./x test-tools). The files workspace.load reads never skip them, wherever a list names them: every

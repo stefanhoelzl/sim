@@ -3,20 +3,20 @@
 # ///
 """`./x vectors ARGS`: the ISA vectors on tests/vectors. `inputs`, `expect`, and `list` run the binary `sim-vectors`
 natively by the cargo stage in the release profile in the repository's root; `record [--class C] [--all] [--verify]`
-runs vectors-oracle on the board by the env stage's `./x hw`, its self-test first; `gen [--class C]` runs inputs,
+runs vectors-oracle on the board by the hw stage's `./x hw`, its self-test first; `gen [--class C]` runs inputs,
 record, then expect. `programs CMD` does each for the board's programs in tests/vectors/programs, with groups
-(`--group G`) for classes: its record assembles every program in the container first (assemble.sh). Its exit code, the
+(`--group G`) for classes: its record assembles every program first (assemble.sh). Its exit code, the
 first that isn't 0."""
 import os, pathlib, shlex, signal, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/cargo"))
-sys.path.insert(0, str(ROOT / "tools/env"))
+sys.path.insert(0, str(ROOT / "tools/hw"))
 from cargo import cargo_code  # noqa: E402
-from env import TARGET, hw_code  # noqa: E402
+from stage import TARGET, hw_code  # noqa: E402
 
-# The vectors' board side (hardware/fw): the runner's target and the host binary vectors-oracle, built and run in the
-# dev container under ./x hw.
+# The vectors' board side (hardware/fw): the runner's target and the host binary vectors-oracle, built and run
+# under ./x hw.
 RUNNER_TARGET = "thumbv8m.main-none-eabihf"
 RUNNER = f"{TARGET}/{RUNNER_TARGET}/release/vectors-runner"
 
@@ -70,6 +70,6 @@ def vectors_code(rest):
 
 
 if __name__ == "__main__":
-    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM, until the env stage's run_container takes them
+    for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM, until the env stage's run_client takes them
         signal.signal(sig, signal.SIG_DFL)
     sys.exit(vectors_code(sys.argv[2:]))

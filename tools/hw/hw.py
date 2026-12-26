@@ -1,5 +1,9 @@
-#!/usr/bin/env python3
-"""The hardware tool of the driver-module firmware (hardware/fw/README.md); runs inside `./x hw`.
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["pyusb==1.3.1"]
+# ///
+"""The hardware tool of the driver-module firmware (hardware/fw/README.md); runs under `./x hw`,
+by uv with pyusb pinned in hw.py.lock (`uv lock --script tools/hw/hw.py` after a change of its version).
 
   hw.py flash   build the tree's firmware `fw` with its build ID, then load it into the module with picotool; a
                 module running this firmware is restarted into its boot ROM first and followed there by its USB

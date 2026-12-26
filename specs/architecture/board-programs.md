@@ -34,7 +34,7 @@ The files, their formats, and the commands are in [the vector files](../../tests
   table is the shared one, of 16 + 126 entries. A generated program is such a file too, each access a macro's call.
 - **One start state** for every program, a table of the format crate; a program sets the rest by its instructions.
   It starts in Thread mode, since the debugger can't write IPSR, and ends at a BKPT, in a lockup, or asleep.
-- **The assembler runs at `record` alone,** the pinned one, in the container of `./x hw`. A result holds the image
+- **The assembler runs at `record` alone,** the pinned one, under `./x hw`. A result holds the image
   that the board ran, and `expect` and the replay take it from there: no test and no check of the gate needs an
   assembler, and a replay runs the bytes that the board ran. A test holds each expected line's hash against its
   input's files, so an input that changed without a record fails the gate.

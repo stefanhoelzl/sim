@@ -2,7 +2,7 @@
 
 Read first: [driver-module firmware](README.md)
 
-How the host flashes the driver module and reaches it from the container, and how the hardware test proves the
+How the host flashes the driver module and reaches it over USB, and how the hardware test proves the
 bridge and the SWD driver on a connected target, with the wiring of a NUCLEO-U575ZI-Q for it.
 
 ## Flashing the module
@@ -13,22 +13,18 @@ that runs other firmware enters its boot ROM when someone holds its BOOT button 
 whose firmware enumerates without a serial number: `hw.py flash` refuses it, because picotool can't follow it.
 
 ```text
-./x hw python3 -I tools/hw/hw.py flash
+./x hw uv run --no-project --locked --script tools/hw/hw.py flash
 ```
 
-## The container's USB access
-`./x hw <cmd>` runs a command in the pinned container, like `./x env`, with `/dev/bus/usb` bind-mounted and the SELinux
-label of the container turned off, so the container sees each device node that appears, also after a module restarts
-into its boot ROM. It holds the CodeHydra lock `fw-probe` while it runs, so only one workspace at a time uses the
-module; when another workspace holds the lock, it refuses with one line on stderr and exit code 1. `./x env` and the
-gate never see USB devices.
+## USB access
+`./x hw <cmd>` runs a command on the host, with the pinned picotool, Arm GNU toolchain, and mold on its `PATH`. picotool
+and `pyusb` load the host's `libusb` 1.0. It holds the CodeHydra lock `fw-probe` while it runs, so only one workspace at a
+time uses the module; when another workspace holds the lock, it refuses with one line on stderr and exit code 1. The
+gate runs nothing that opens a USB device.
 
 `ch lock run` releases `fw-probe` when its own process ends, even while another `./x hw` of the same workspace still
 runs, so `./x hw` also holds the file lock `target/hw.lock` of its checkout and refuses a second call in the same
 checkout with one line on stderr and exit code 1.
-
-`./x hw` keeps the memory cap of `./x env` but not its lower CPU and I/O priority, so a gate running at the same time
-doesn't starve the tools' timeouts.
 
 The host gives the user access to the devices through a udev rule with `TAG+="uaccess"`, in a file that sorts before
 systemd's `73-seat-late.rules`, for example `/etc/udev/rules.d/70-fw-probe.rules`:
@@ -44,7 +40,7 @@ NUCLEO-U575ZI-Q, through which the ISA vectors' hardware oracle steps its cases.
 `sudo udevadm control --reload` and `sudo udevadm trigger --subsystem-match=usb` apply it without a reboot.
 
 ## The hardware test
-`./x hw python3 -I tools/hw/hw.py test` runs on a connected target. It builds the tree's firmware, flashes it, and
+`./x hw uv run --no-project --locked --script tools/hw/hw.py test` runs on a connected target. It builds the tree's firmware, flashes it, and
 reads back its build ID and protocol version, which the firmware reports in its answer to `SessionStart`. The build ID is the git tree hash of `hardware/fw/`
 as it stands in the working tree: the tracked files plus the untracked files that aren't ignored, so `target/` stays out
 and a deleted file drops out. `hw.py` computes it with plumbing commands on a temporary index (`GIT_INDEX_FILE`):

@@ -5,12 +5,11 @@ description: Download a source document (RM, datasheet, errata, Arm ARM, HAL rel
 
 # fetch-source
 
-Fetching runs on the host. Only `pdftotext` runs in the container, which `./x env` starts.
+Everything runs on the host, `pdftotext` (`poppler-utils`) too.
 
 ## Locations
 - `$C` below is the [tool cache](../../../env/README.md#tool-cache): `${XDG_CACHE_HOME:-$HOME/.cache}/sim-dev`.
-- Each download: its own new, empty directory `$C/sources/<id>/`. The container sees that cache directory read-only
-  at `/sources`.
+- Each download: its own new, empty directory `$C/sources/<id>/`.
 - Playwright and Chromium: `$C/tools/playwright`, with `PLAYWRIGHT_BROWSERS_PATH` set to it and `NODE_PATH` to its
   `node_modules`.
 - Fetch scripts: `$C/tools/scripts/`, never in a download directory.
@@ -28,7 +27,7 @@ Fetching runs on the host. Only `pdftotext` runs in the container, which `./x en
    it in the new directory. Pass paths as arguments, and set `NODE_PATH=$C/tools/playwright/node_modules`
    and `PLAYWRIGHT_BROWSERS_PATH` ([sources](../../../sources/README.md), "Re-fetching").
 5. Compute `sha256` and `size_bytes`. Read the revision and title from the landing page or from the document's front
-   page: `./x env pdftotext -l 2 /sources/<id>/<file> -`.
+   page: `pdftotext -l 2 $C/sources/<id>/<file> -`.
 6. Append the manifest entry:
    ```toml
    [[source]]

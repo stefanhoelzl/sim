@@ -5,7 +5,7 @@
 """Project task runner.
 
   ./x env [--tag | --build] [CMD...]   run CMD in the pinned dev container (builds the image once per definition)
-  ./x hw [CMD...]                      run CMD like ./x env, with the host's USB devices, under the lock fw-probe
+  ./x hw [CMD...]                      run CMD natively with the board tools on PATH, under the lock fw-probe
   ./x cargo ARGS...                    native cargo
   ./x check [--full]                   fmt, clippy, and the unit tests of every Cargo workspace; seconds
   ./x gate [--full]                    every check a tree must pass to land; target/gate-summary.txt; skips the
@@ -49,18 +49,19 @@
                                        the debugger alone runs those without a current result on the board
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        fuzz profile; a failure prints the line of its fixed case, exit 1
-  ./x perf stat|record|annotate ARGS   perf in the perf-enabled container (user-space events; env/README.md)
+  ./x perf stat|record|annotate ARGS   the host's perf (user-space events)
 
 Each command is a stage module under tools/ (COMMANDS), which installs the pinned tools it uses into the tool cache,
-sim-dev in the user's cache directory (tools/tool/cache.py), on first use. The image tag is a content hash of the environment definition (env/Containerfile, env/versions.toml,
-env/python-requirements.lock, env/fetch.py, tools/tool/fetch.py). Any checkout computes its own tag and gets the
-matching image; it is built only if missing.
+sim-dev in the user's cache directory (tools/tool/cache.py), on first use. The image tag is a content hash
+of the environment definition (env/Containerfile, the pins of env/versions.toml that it uses,
+env/python-requirements.lock, env/fetch.py, tools/tool/fetch.py). Any checkout computes its own tag and gets the matching
+image; it is built only if missing.
 """
 import contextlib, os, pathlib, signal, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent
 COMMANDS = {
-    "env": "tools/env/env.py", "hw": "tools/env/env.py", "perf": "tools/env/env.py", "corpus": "tools/env/env.py",
+    "env": "tools/env/env.py", "hw": "tools/hw/stage.py", "perf": "tools/perf/perf.py", "corpus": "tools/env/env.py",
     "cargo": "tools/cargo/cargo.py", "fuzz": "tools/cargo/cargo.py",
     "gate": "tools/gate/gate.py", "check": "tools/gate/gate.py",
     "test-tools": "tools/gate/tool_tests.py", "mutants": "tools/gate/mutants.py",

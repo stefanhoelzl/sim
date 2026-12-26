@@ -10,7 +10,6 @@ the items it touches.
 - `A-corpus-l4-pointer`: corpus/README.md:167 cites tools/gate/l4.py, which doesn't exist (found by the design read of vectors-and-speed feature 1)
 
 ## Topic: build
-- `A-container-cut-down`: the container image keeps its Rust and cargo tools only for the corpus build and `./x hw` (its tag is the corpus key, human 2026-11-24); when the last Rust user leaves it, cut the image down to what remains (milestone-process-tooling.md feature 3)
 - `A-cargo-incremental`: decide whether `./x cargo` sets `CARGO_INCREMENTAL=0`: the native dev build's target was 20 GB against the spike's 14 GB, most likely from the incremental data; measure it, about 6 GB per worktree (specs/planned/process-tooling/measurements.md at `983c36404` "What stayed open")
 
 ## Topic: vectors

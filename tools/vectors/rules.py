@@ -4,7 +4,7 @@
 """rules.py DUMP: holds the statements of tests/vectors/programs/rules.txt against the manual, for a reader by hand, since
 the manual isn't in the repository. DUMP is the text of part B of DDI0553 rB.z, under target/:
 
-    ./x env pdftotext -f 55 -l 300 -layout /sources/ddi0553-bz/DDI0553B_z_armv8m_arm.pdf - > target/part-b.txt
+    pdftotext -f 55 -l 300 -layout ~/.cache/sim-dev/sources/ddi0553-bz/DDI0553B_z_armv8m_arm.pdf target/part-b.txt
     uv run --no-project tools/vectors/rules.py target/part-b.txt
 
 It prints the count of the rules (R) and of the information statements (I) of each section that the table names, then each
