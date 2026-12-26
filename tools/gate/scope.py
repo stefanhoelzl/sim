@@ -1,7 +1,8 @@
 """The check groups of the scoped gate (specs/planned/ci/scoped-gate.md) and their skip lists, tools/gate/scope.toml,
 read from the working tree and checked against the discovered workspaces: a table per workspace, `[workspace."<dir>"]`
-("." for the root), and `[tool-tests]`. A group runs unless every changed path matches its list; no change (None) runs
-every group, and the docs group has no list. The files workspace.load reads, every `Cargo.toml` and each workspace's
+("." for the root), `[tool-tests]`, and `[board]` of the capture boards, without which every change reaches them. A
+group runs unless every changed path matches its list; no change (None) runs every group, and the docs group has no
+list. The files workspace.load reads, every `Cargo.toml` and each workspace's
 `coverage-exempt-files`, never skip the tool tests, which load every workspace. Standard library only."""
 import pathlib, sys, tomllib
 
@@ -10,6 +11,7 @@ import workspace  # noqa: E402
 
 FILE = "tools/gate/scope.toml"
 TOOL_TESTS = "tool-tests"
+BOARD = "board"
 DOCS = "docs"
 
 
@@ -55,7 +57,7 @@ def parse(text, exempt):
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise ScopeError(f"{FILE}: {' '.join(str(e).split())}") from None
-    if unknown := sorted(set(table) - {"workspace", TOOL_TESTS}):
+    if unknown := sorted(set(table) - {"workspace", TOOL_TESTS, BOARD}):
         raise ScopeError(f"{FILE}: unknown table {unknown[0]}")
     wss = table.get("workspace", {})
     named = {("" if d == "." else d): d for d in wss}
@@ -67,6 +69,7 @@ def parse(text, exempt):
         raise ScopeError(f"{FILE}: no table [{TOOL_TESTS}]")
     lists = {workspace_group(d): skip_list(wss[key], f'workspace."{key}"') for d, key in named.items()}
     lists[TOOL_TESTS] = skip_list(table[TOOL_TESTS], TOOL_TESTS)
+    lists[BOARD] = skip_list(table[BOARD], BOARD) if BOARD in table else []
     return Scope(lists, {f for files in exempt.values() for f in files})
 
 

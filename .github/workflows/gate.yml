@@ -20,9 +20,11 @@ jobs:
   gate:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
-    # 30: the simulator's checks alone took 13.5 min at the interrupts milestone's end (coverage 6.5, compile, bench,
-    # and speed about 2 each), cut twice at 15 before the firmware's, the tools', and the docs' checks ran
-    timeout-minutes: 30
+    # 40: the simulator's checks alone took 13.5 min at the interrupts milestone's end (coverage 6.5, compile, bench,
+    # and speed about 2 each), cut twice at 15 before the firmware's, the tools', and the docs' checks ran: 30 for
+    # them. A capture board's build adds about 5 min on 4 cores (4 min measured on 4 of a faster host's), and KiCad's
+    # download and unpacking 3.5 min where the tool cache missed
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -64,6 +66,16 @@ jobs:
             target/gate-logs/
           retention-days: 14
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v7.0.1  # each capture board as the gate built it: to look at, and to order
+        if: ${{ !cancelled() }}
+        with:
+          name: boards
+          path: |
+            hardware/boards/*/build/kicad/*.svg
+            hardware/boards/*/build/kicad/*.kicad_pcb
+            hardware/boards/*/build/fab/
+          retention-days: 14
+          if-no-files-found: warn
 
   caches:
     if: ${{ github.event_name == 'push' }}
@@ -77,5 +89,5 @@ jobs:
       - run: cargo fetch --locked && cargo fetch --locked --manifest-path hardware/fw/Cargo.toml
       - name: The gate's tools and the benchmark ELFs, into the tool cache
         run: |
-          for tool in mold nextest llvm_cov deny machete vale arm_gcc; do uv run --no-project "tools/tool/$tool.py"; done
+          for tool in mold nextest llvm_cov deny machete vale arm_gcc kicad; do uv run --no-project "tools/tool/$tool.py"; done
           uv run --no-project tools/bench/build.py

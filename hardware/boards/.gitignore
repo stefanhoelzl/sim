@@ -1,0 +1,6 @@
+# What ./x board build makes
+/*/build/*
+# but the pin assignment: the solver finds one among equals, and another the next time
+!/*/build/pins.json
+__pycache__/
+/.venv/

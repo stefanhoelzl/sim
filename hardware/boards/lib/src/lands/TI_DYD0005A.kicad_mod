@@ -1,0 +1,175 @@
+(footprint "TI_DYD0005A"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "SOT-23-5 with thermal pad, TI DYD (LCSC C22399950, TLV75733PDYDR): pad 6 the thermal pad, on GND (SBVS322C Table 4-1); courtyard 0.25 mm around the pads (check_courtyards.py)")
+	(property "Reference" "REF**"
+		(at 0 -5.2 0)
+		(layer "F.SilkS")
+		(uuid "054f084b-61f4-56d9-89dc-96c683489cb0")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "TI_DYD0005A"
+		(at 0 5.2 0)
+		(layer "F.Fab")
+		(uuid "af1c08dc-f30b-5e3a-b684-44143c843387")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "18c3806d-e3dd-59d7-b5db-fb58c01e5e7a")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "0766bc10-f289-5668-b408-8cb22276dd66")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -1.52 -0.7)
+		(end -1.52 0.7)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "cd9d38d7-4848-5751-9b08-a4e71d30af54")
+	)
+	(fp_line
+		(start -0.38 -0.89)
+		(end 0.38 -0.89)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "f8441ad2-d607-515b-9d61-72b0d3f733c4")
+	)
+	(fp_line
+		(start 1.4 -0.42)
+		(end 1.4 0.42)
+		(stroke
+			(width 0.25)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "607fb9fe-6695-5b59-a31f-dfed0b19b9d6")
+	)
+	(fp_circle
+		(center -1.45 1.4)
+		(end -1.42 1.4)
+		(stroke
+			(width 0.06)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "66859eb6-5f54-53b4-9554-aa1c8aa9e619")
+	)
+	(fp_circle
+		(center -1.02 1.78)
+		(end -0.87 1.78)
+		(stroke
+			(width 0.3)
+			(type solid)
+		)
+		(fill no)
+		(layer "Cmts.User")
+		(uuid "a59afbf5-78e6-5db5-98f3-011ee431ad96")
+	)
+	(fp_rect
+		(start -1.73 -1.95)
+		(end 1.73 1.95)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "a4d23697-bee3-57a9-b596-8aa123bfdad1")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "c6550a11-c26a-5f39-8dc6-beaa237ec6e0")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(pad "1" smd rect
+		(at -0.95 1.2)
+		(size 0.6 1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "7c6bc322-0b74-5b9b-bfcf-5ae9c7177b44")
+	)
+	(pad "2" smd rect
+		(at 0 1.2)
+		(size 0.6 1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "38d413f4-90b2-5074-b5ac-bc4719ae1ae9")
+	)
+	(pad "3" smd rect
+		(at 0.95 1.2)
+		(size 0.6 1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "ac8dbd93-fc9b-58e1-96f5-30349bf26503")
+	)
+	(pad "4" smd rect
+		(at 0.95 -1.2)
+		(size 0.6 1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "04e6ccb8-eb13-59d3-a6e5-95831ed3d092")
+	)
+	(pad "5" smd rect
+		(at -0.95 -1.2)
+		(size 0.6 1)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "b0b64ef4-e5cf-5b7a-80b6-8ac3ee74717b")
+	)
+	(pad "6" smd rect
+		(at 0 0 90)
+		(size 0.975 1.7)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(uuid "69f61fc8-e994-5d68-85bd-d9ecbac51354")
+	)
+	(embedded_fonts no)
+	(model "${KICAD10_3DMODEL_DIR}/Package_TO_SOT_SMD.3dshapes/SOT-23-5.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 270)
+		)
+	)
+)

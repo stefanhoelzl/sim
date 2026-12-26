@@ -12,8 +12,9 @@ has `speed`, the speed check, the numbers of `./x bench` (speed.py); `cargo test
 items and RUSTDOCFLAGS `-D warnings`, on the host crates and on the target-only crates for the target; the unit
 tests of the host crates once, by `cargo llvm-cov nextest` (a process per test, so that no two tests share coverage
 counters), each test binary's watchdog checked by its mark (SIM_WATCHDOG_MARKS), the files of the crates outside
-`coverage-exempt` at 100 % regions but the `coverage-exempt-files`; `cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py), and over the repository's
-Markdown (docs.py): the link check and Vale. A line per check with its time goes to target/gate-summary.txt, its
+`coverage-exempt` at 100 % regions but the `coverage-exempt-files`; `cargo deny check licenses bans`; `cargo machete`. Then the tool tests (tool_tests.py); each capture board of
+hardware/boards/, built by `./x board build <board>`;
+and over the repository's Markdown (docs.py): the link check and Vale. A line per check with its time goes to target/gate-summary.txt, its
 output to target/gate-logs/<check>.log, the speed check's table as Markdown to target/gate-speed.md; exit 1 when one
 failed.
 
@@ -47,6 +48,7 @@ ERROR_LINE = re.compile(r"^(error(\[\w+\])?:|sim-test-support watchdog:|test \S+
 WALL_BOUND = 180  # seconds
 RUNNER = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"
 MARKS = "SIM_WATCHDOG_MARKS"  # the directory where each test binary's watchdog leaves its mark (sim-test-support)
+BOARDS = ROOT / "hardware/boards"  # the capture boards: each directory with a `src/target.py` (lib/src/main.py)
 
 
 def run(log, argv, env=None, cwd=ROOT, stdout=None):
@@ -272,6 +274,13 @@ def workspace_checks(ws, kind):
     return [(f"{name} {ws.dir or '.'}", check) for name, check in checks]
 
 
+def board_checks():
+    """[(name, check)] of the capture boards: `./x board build <board>`, every step of the board, for each directory
+    of hardware/boards/ with a `src/target.py`."""
+    names = sorted(d.name for d in BOARDS.iterdir() if (d / "src/target.py").is_file()) if BOARDS.is_dir() else []
+    return [(f"board {name}", commands([ROOT / "x", "board", "build", name])) for name in names]
+
+
 def docs_check(check):
     def run_docs(log):
         ok, detail, text = check(ROOT)
@@ -309,6 +318,7 @@ def all_checks(kind, paths, wss, scoped):
     if kind == "gate":
         groups += [(scope.TOOL_TESTS, [("tool tests", commands([sys.executable, "tools/gate/tool_tests.py",
                                                                  "test-tools"]))]),
+                   (scope.BOARD, board_checks()),
                    (scope.DOCS, [("links", docs_check(docs.links_check)), ("vale", docs_check(docs.vale_check))])]
     return select(groups, scoped, paths)
 

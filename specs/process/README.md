@@ -128,14 +128,16 @@ the private items and warnings denied, the unit tests once under `llvm-cov` with
 (`bench`, in the release profile) and the speed check (the numbers of `./x bench` against `bench/numbers.toml`, which must
 be current; the summary reports the rises over 2 % against `main`'s; see
 [System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
-then the tool tests, and for the Markdown outside `legacy/`, the link check and Vale. The summary is
+then the tool tests, the build of each capture board of `hardware/boards/` (`./x board build`, every step, with the
+pinned KiCad and the board's pinned downloads; a build that fails or can't run fails the gate on every host), and for
+the Markdown outside `legacy/`, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and the unit tests under plain `cargo test`.
 
 `./x gate` and `./x check` without `--full` are scoped to the change: the paths that differ between the merge-base
 with `main` and the working tree, uncommitted edits and untracked files included. A check group, each workspace's
-checks (the speed check with the root workspace's) or the tool tests, runs unless every changed path is on its skip
-list in `tools/gate/scope.toml`; the link check and Vale always run. A skipped check is a line
+checks (the speed check with the root workspace's), the tool tests, or the capture boards' builds, runs unless every
+changed path is on its skip list in `tools/gate/scope.toml`; the link check and Vale always run. A skipped check is a line
 `<name> skip 0 s  <reason>`, the summary's first lines name the base, and its last line counts the skipped checks.
 Without a ref `main`, every check runs.
 
