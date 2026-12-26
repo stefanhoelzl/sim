@@ -11,7 +11,8 @@
  *   the next seed is tried.
  *
  * Output: per trace, `trace <scenario> <seed>`, then `W <cycle> <offset> <value>` and `R <cycle> <offset> <value>` in
- * order (offsets and values in hex, from TIM0's slot, SLOT5), then `E` and the 14 counts of bench_board_events. */
+ * order (offsets and values in hex, from TIM0's slot, SLOT5), then `E` and the first 14 counts of bench_board_events,
+ * up to BENCH_BOARD_SWITCH. */
 #include <stdio.h>
 #include <string.h>
 
@@ -20,6 +21,8 @@
 #include "clock_block.c"
 #include "converter.c"
 #include "counter.c"
+#include "dma.c"
+#include "dma_2d.c"
 #include "fifo.c"
 #include "flag.c"
 #include "port.c"
@@ -275,7 +278,7 @@ int main(void) {
             printf("trace %s %llu\n", NAMES[s], (unsigned long long)seed);
             for (int k = 0; k < nlines; k++) printf("%s\n", lines[k]);
             printf("E");
-            for (int k = 0; k < BENCH_BOARD_KINDS; k++)
+            for (int k = 0; k <= BENCH_BOARD_SWITCH; k++)
                 printf(" %llu", (unsigned long long)bench_board_events(board, k));
             printf("\n");
             made++;

@@ -1,6 +1,6 @@
 """QEMU's mps2-an505 with semihosting: its stop handler speaks the stop protocol (bench/firmware/targets/qemu-an505).
 The bench board is the device that QEMU's tool module builds into QEMU
-(specs/architecture/bench-board.md, "The hosts"), in the tree of this checkout's device
+(specs/architecture/bench-competitors.md, "The hosts"), in the tree of this checkout's device
 (tools/tool/qemu.py, whose hash the key holds beside the binary's). For an ELF of the bench peripherals (build.BENCH_BOARD) the device's two
 properties set the rate of its bench clock (specs/architecture/bench-board.md, "The guest's time"); without -icount it
 refuses the window."""

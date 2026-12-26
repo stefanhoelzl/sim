@@ -117,7 +117,7 @@ as `Model`'s is: the doctest of `Master` in [the prototype's patch](spikes/bus-o
   wakes twice for one slot.
 - **The order at one instant:** the models' wake-ups with their waves, the clock edge; then the masters in the list's
   order, each to its end; then the core. The order among masters is a convention, as in
-  [the bench DMA](bench-dma.md#the-order-at-one-instant).
+  [the bench DMA](../../architecture/bench-board.md#the-order-at-one-instant).
 - **After each call of `wake` and `answer`,** also one that returns `None`, the bus does two things before the transfer
   that the call returned:
   1. It delivers the outputs the call set, in waves, at the instant. So a line set in `wake` is seen by the transfer
@@ -139,10 +139,11 @@ as `Model`'s is: the doctest of `Master` in [the prototype's patch](spikes/bus-o
   **[M]**.
 
 ### A start at the write's instant
-A callback of a master's target may set the master's slot at its own instant, so firmware's write of a control register
-runs the DMA there, as [the bench DMA's lists](bench-dma.md#lists) ask. The mechanism is the agenda's: the slot lies
-before the run's end, so the access ends the run (`agenda.rs:55`, `memory.rs:2188`), and the wake-ups due run before the
-core's next instruction **[M]**. Three checks of a debug build, none in a release build, hold the instants in order:
+A callback of a master's target may set the master's slot at its own instant, so firmware's write of a control
+register runs the DMA there, as [the bench DMA's lists](../../architecture/bench-dma.md#lists) ask. The
+mechanism is the agenda's: the slot lies before the run's end, so the access ends the run (`agenda.rs:55`,
+`memory.rs:2188`), and the wake-ups due run before the core's next instruction **[M]**. Three checks of a debug build,
+none in a release build, hold the instants in order:
 
 | Where | What is checked |
 |---|---|

@@ -15,10 +15,10 @@ int main(void) {
         X(0, 0xF000), X(0, 0x1F000), RE(0, FLAG + 0x14, 0), W(1, FLAG + 0xFFC, 5), RE(2, CTR + UP, 2)));
     /* beyond the table: the slots' end, unaligned offsets, and an empty slot's write, none at a cycle of its own */
     check("the slots' end and unaligned offsets", CASE(
-        X(0, 0xB000), Y(0, 0xF000, 1), Y(0, 0x1F004, 1), X(0, 0xFFFFFFFCu), X(0, CTR + UP + 2), RE(0, CTR + UP, 0)));
+        X(0, 0xF000), Y(0, 0xF000, 1), Y(0, 0x1F004, 1), X(0, 0xFFFFFFFCu), X(0, CTR + UP + 2), RE(0, CTR + UP, 0)));
     /* none refused but outside the peripherals */
     check("offsets with no register", CASE(
-        X(0, 0xE000), Y(0, 0xE000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
+        X(0, 0xF000), Y(0, 0xF000, 1), X(0, TIM0 + CNT + 2), Y(0, TIM0 + CCR + 1, 1), X(0, 0xFFFFFFFCu),
         RE(0, TIM0 + 0x28, 0), W(0, TIM0 + 0x28, 5), RE(0, TIM0 + 0x28, 0), RE(0, CLK + 0xFFC, 0),
         W(0, CLK + 0xFFC, 1)));
     /* the slots 15, 16, 18, and 31, the last */

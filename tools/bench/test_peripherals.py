@@ -20,7 +20,7 @@ TIMEOUT = 60  # seconds, of each compile and of each run
 class ModelTest(Work):
     def test_the_hand_worked_cases_hold(self):
         """Guards: a wrong rule of the shared behavior, which both competitors would print alike and so agree on; and,
-        by BENCH_BOARD_CHECK, a write that moves an event which the board doesn't ask for again."""
+        by BENCH_BOARD_CHECK, an access that moves an event which the board doesn't ask for again."""
         tests = sorted(MODEL.glob("test_*.c"))
         self.assertTrue(tests)
         for test in tests:

@@ -797,6 +797,36 @@ cache_path = "~/.cache/sim-dev/sources/usenix-sec25-scharnowski-gdma/usenixsecur
 terms = "USENIX open access; copyright with the authors; no redistribution"
 notes = "Fetched with curl, no login. Cited by specs/planned/dma/dma-report.md's 'Prior work': sections 2 and 3.2 (pp. 4-5, six configuration mechanisms), 4.1 (p. 6), 6.2 (p. 10)."
 
+[[source]]
+id = "renode-infrastructure-1.17.0-git"
+kind = "git"
+status = "ok"
+title = "renode-infrastructure at Renode 1.17.0's submodule (the machine, its virtual time, the system bus, the peripherals)"
+publisher = "Antmicro"
+doc_number = "renode-infrastructure"
+revision = "066a7f13c052215632d469c995c89aea37c573b1 (the submodule src/Infrastructure of github.com/renode/renode at refs/tags/v1.17.0)"
+url = "https://github.com/renode/renode-infrastructure"
+page_url = "https://github.com/renode/renode/tree/v1.17.0/src"
+retrieved = "2026-12-26"
+cache_path = "~/.cache/sim-dev/sources/renode-infrastructure-1.17.0-git/"
+terms = "MIT (the header of each cited file)"
+notes = "Shallow clone of the commit, read only. The source of the Renode release that env/versions.toml pins as renode-portable. Cited by tools/bench/peripherals/BenchPeripherals.cs's design (specs/architecture/bench-competitors.md, The hosts): src/Emulator/Main/Core/Machine.cs (ScheduleAction), src/Emulator/Main/Peripherals/Bus/SystemBus.cs (ReadBytes, WriteBytes, WhatIsAt), and by specs/planned/dma/spikes/renode-interrupts.md."
+
+[[source]]
+id = "tlib-renode-1.17.0-git"
+kind = "git"
+status = "ok"
+title = "tlib at Renode 1.17.0's submodule (the translation library of Renode's CPUs)"
+publisher = "Antmicro"
+doc_number = "tlib"
+revision = "167decf9129758829762e582939128c0694e90d6 (the submodule src/Emulator/Cores/tlib of renode-infrastructure at 066a7f13c)"
+url = "https://github.com/antmicro/tlib"
+page_url = "https://github.com/renode/renode-infrastructure/tree/066a7f13c052215632d469c995c89aea37c573b1/src/Emulator/Cores"
+retrieved = "2026-12-26"
+cache_path = "~/.cache/sim-dev/sources/tlib-renode-1.17.0-git/"
+terms = "LGPL-2.1 (LICENSE)"
+notes = "Shallow clone of the commit, read only, never vendored. Cited by specs/planned/dma/spikes/renode-interrupts.md: how a block ends at an event and what a sleep skips."
+
 # ---------------------------------------------------------------------------------------------
 # Capture board (hardware/boards/stm32u585) sources
 

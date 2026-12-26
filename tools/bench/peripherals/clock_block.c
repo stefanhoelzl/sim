@@ -72,9 +72,12 @@ static uint32_t clock_block_read(struct bench_board *b, void *self, uint32_t reg
 static void print_events(const struct bench_board *b, uint64_t t) {
     static const char *const KINDS[BENCH_BOARD_KINDS] = {
         "wrap0", "wrap1", "wrap2", "wrap3", "match0", "match1", "match2", "match3",
-        "capture0", "capture1", "capture2", "capture3", "code", "switch"};
+        "capture0", "capture1", "capture2", "capture3", "code", "switch", "beats", "beat-bytes", "pixels",
+        "pixel-bytes", "blocks", "halves", "marks", "idles", "beats0", "beats1", "beats2", "beats3", "beats4", "beats5",
+        "beats6", "beats7"};
     fprintf(stderr, "bench board events at %llu:", (unsigned long long)t);
-    for (int k = 0; k < BENCH_BOARD_KINDS; k++) fprintf(stderr, " %s %llu", KINDS[k], (unsigned long long)b->events[k]);
+    for (int k = 0; k < BENCH_BOARD_KINDS; k++)
+        fprintf(stderr, " %s %llu", KINDS[k], (unsigned long long)bench_board_events(b, k));
     fprintf(stderr, "\n");
     fflush(stderr);
 }

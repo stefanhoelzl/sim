@@ -121,6 +121,7 @@ LLVM
 LSB
 LSE
 LSPEN
+LVGL
 Latencies
 MCU
 MDIO

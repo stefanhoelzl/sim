@@ -5,6 +5,11 @@ Status: a spike for feature 3 of [dma](../README.md), about the interrupt kernel
 `git show b313f2525:specs/planned/connections/spikes/renode-instant.md`, and answers its RI-Q1. Study code and every
 result: [renode-interrupts/](renode-interrupts/). Nothing in `tools/`, `env/`, or `./x` changed.
 
+**Two findings of feature 3d correct this report,** whose measurements stand ([the
+hosts](../../../architecture/bench-competitors.md#the-hosts)): at an access after a computation, `SyncTime` and
+`ElapsedVirtualTime` can lag behind the executed instructions by up to a quantum, so they aren't the clock of an access;
+and the guard needs one event at each `WFI` and `WFE`, not one every 10 instructions while the line is set.
+
 ## Short answer
 - **Time:** only virtual time advances while the core sleeps; `ExecutedInstructions` stands still. A peripheral
   schedules with `machine.ScheduleAction` after `cpu.SyncTime()`, and takes `machine.ElapsedVirtualTime` as its clock.

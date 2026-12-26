@@ -1,6 +1,7 @@
-/* What the bench board's files share (bench_board.h; specs/architecture/bench-board.md, "The competitors' model"): the
- * interface of a peripheral, each peripheral's state, the board's, and the functions by which one peripheral acts on
- * another. A peripheral reads and writes its own state and calls these; none writes another's fields.
+/* What the bench board's files share (bench_board.h; specs/architecture/bench-competitors.md, "The competitors'
+ * model"): the interface of a peripheral, each peripheral's state, the board's, and the functions by which one
+ * peripheral acts on another. A peripheral reads and writes its own state and calls these; none writes another's
+ * fields.
  *
  * Every instant here is a bench cycle since reset; bench_board.c alone turns a host's instant into one. A static name
  * is unique across the board's files, since sig_traces.c includes them all in one unit. */
@@ -18,18 +19,23 @@ static inline int is_due(uint64_t at, uint64_t t) { return at <= t && at != NEVE
 
 /* A bench peripheral. SELF is its state in struct bench_board (bench_board.c's table); reg is the register's offset in
  * its slot, a word's; t is the access's bench cycle, up to which the board has fired every event. `next` and `fire` are
- * NULL where the peripheral has no event of its own; a write to such a one moves no other's next event, since the board
- * asks no `next` again after it. */
+ * NULL where the peripheral has no event of its own; a write to such a one, and a read of any, moves no next event,
+ * since the board asks no `next` again after it. An event's cycle is b->now while it fires. `lines` and `rise` are
+ * NULL where the peripheral has no interrupt line. */
 struct peripheral {
     void (*reset)(void *self);
     uint32_t (*read)(struct bench_board *b, void *self, uint32_t reg, uint64_t t);
     void (*write)(struct bench_board *b, void *self, uint32_t reg, uint32_t value, uint64_t t);
     uint64_t (*next)(const struct bench_board *b, const void *self); /* its next event's cycle, or NEVER */
     void (*fire)(struct bench_board *b, void *self);                 /* that event */
+    uint32_t (*lines)(const void *self);                             /* its lines' levels, from bit 0 */
+    /* past b->now, and no later than the cycle at which a low line of it can rise; NEVER while only an access can
+     * raise one */
+    uint64_t (*rise)(const struct bench_board *b, const void *self);
 };
 
 extern const struct peripheral bench_board_flag, bench_board_counter, bench_board_fifo, bench_board_port,
-    bench_board_timer, bench_board_converter, bench_board_clock_block;
+    bench_board_timer, bench_board_converter, bench_board_clock_block, bench_board_dma;
 
 /* ------------------------------------------------------------------------------------------ the peripherals' states */
 
@@ -40,20 +46,31 @@ struct flag { /* flag.c */
     uint64_t set_at;
 };
 
+enum { COUNTERS = 3, FIFOS = 2, FIFO_ITEMS = 8 };
+
 struct counter { /* counter.c */
     uint32_t ctrl, reload;
     uint32_t held;                /* VALUE while EN is clear */
     uint64_t restart, wrap_since; /* the restart; the reloads after wrap_since aren't yet read */
     int wrap;                     /* a reload not yet read, from before EN cleared */
+    uint64_t requested;           /* the cycle up to which its reloads were requests, or nobody waited for them */
 };
 
 struct fifo { /* fifo.c */
     uint32_t ctrl, period;
-    uint32_t item; /* the next item of the counting sequence */
+    uint32_t item; /* the next item of READY's counting sequence */
+    /* the timed side, at reset while READY is set */
+    uint32_t flags;                                 /* STATUS's OVR, IDLE, and TXOVR */
+    uint32_t held[FIFO_ITEMS], held_head, items;    /* the items to read */
+    uint32_t sent[FIFO_ITEMS], sent_head, on_way;   /* the items on their way to the other BenchFifo, */
+    uint64_t arrival[FIFO_ITEMS];                   /* and the cycle at which each arrives there */
+    uint64_t source_at, idle_at;                    /* the source's next item, and IDLE; NEVER */
+    uint32_t source_item;
 };
 
 struct port { /* port.c */
     uint32_t out, cfg[6];
+    uint32_t burst; /* the register that BURST writes next */
 };
 
 enum { TIMERS = 4, TABLE_SIZE = 16, CAPTURES = 32, RING = 32 };
@@ -92,19 +109,53 @@ struct clock_block { /* clock_block.c */
     uint64_t at, count;
 };
 
+enum { CHANNELS = 8 };
+
+struct channel { /* dma.c */
+    uint32_t ctrl, src, dst, count, status, next, mark;
+    uint32_t block, block_src, block_dst; /* COUNT, SRC, and DST at the block's start */
+    uint32_t good;                        /* the block's beats before the one that fails; `block` when none does */
+    uint64_t at;                          /* the next beat's cycle, NEVER without a request */
+    uint32_t left;                        /* the beats of the request from the next one on */
+    int held;                             /* a further wrap */
+    int waiting;                          /* at a descriptor that isn't the channel's */
+    uint32_t descriptor, number;          /* the block's, and the blocks ended since the start */
+};
+
+struct dma_2d { /* dma_2d.c */
+    uint32_t ctrl, status, area, color, alpha;
+    uint32_t base[3], skip[3]; /* of the foreground, the background, and the output */
+    uint32_t pixel, good;      /* the next pixel, and the operation's pixels before the one that fails */
+    uint64_t at;               /* the next pixel's cycle, NEVER while START is 0 */
+};
+
+struct dma { /* dma.c */
+    struct channel channel[CHANNELS];
+    uint32_t enabled, scheduled, level; /* a bit per channel: EN; `at` set; waiting for a BenchFifo's level */
+    struct dma_2d unit;
+};
+
 struct bench_board {
     uint64_t rate_cycles, rate_instructions; /* bench_board_rate's */
-    uint64_t last;                           /* the previous access's cycle */
+    uint64_t now;                            /* the cycle of the last access, advance, or event */
     uint64_t next;                           /* the earliest event's cycle, NEVER when none, */
     int next_slot;                           /* and the slot whose event it is */
-    uint64_t events[BENCH_BOARD_KINDS];      /* a peripheral counts its own events here */
+    int changed;                             /* an event or a write since `lines` and `rise` were found: */
+    uint32_t lines;                          /* the lines' levels, */
+    uint64_t rise;                           /* and the cycle up to which no low one rises */
+    bench_board_bus bus;                     /* bench_board_connect's */
+    bench_board_reach reach;
+    void *host;
+    uint64_t events[BENCH_BOARD_KINDS];      /* a peripheral counts its own events here; but BENCH_BOARD_BEATS, */
+                                             /* which bench_board_events adds up from the channels' */
     struct flag flag;
-    struct counter counter;
-    struct fifo fifo;
+    struct counter counter[COUNTERS];
+    struct fifo fifo[FIFOS];
     struct port port[2];
     struct timer timer[TIMERS];
     struct converter converter;
     struct clock_block clock_block;
+    struct dma dma;
 };
 
 /* ---------------------------------------------------------------------------------------------- the clocks' ratios */
@@ -148,5 +199,54 @@ uint64_t bench_board_bus_time(const struct bench_board *b, uint64_t k);
 static inline int bench_board_clock_enabled(const struct bench_board *b, int n) {
     return (b->clock_block.enr >> n) & 1u;
 }
+
+/* BenchCounter N's reload: a request to every channel that waits for its wraps. */
+void bench_board_dma_wrap(struct bench_board *b, int n);
+/* Whether a channel waits for BenchCounter N's wraps. */
+int bench_board_dma_counts(const struct bench_board *b, int n);
+/* The levels of the BenchFifos at the end of the cycle b->now as requests: whether a channel took one. */
+int bench_board_dma_judge(struct bench_board *b);
+/* Whether a beat of a channel, as the channels are, can write the register at OFFSET of the window. */
+int bench_board_dma_writes(const struct bench_board *b, uint32_t offset);
+/* A channel waits for BenchCounter N's wraps from now on. */
+void bench_board_counter_listen(struct bench_board *b, int n);
+/* The cycle of the J-th wrap still to come, J from 1, of BenchCounter N, which a channel waits for; NEVER while the
+ * counter is off. */
+uint64_t bench_board_counter_wrap(const struct bench_board *b, int n, uint64_t j);
+/* The items BenchFifo N holds, and the free places of its TX. */
+static inline uint32_t bench_board_fifo_items(const struct bench_board *b, int n) { return b->fifo[n].items; }
+static inline uint32_t bench_board_fifo_places(const struct bench_board *b, int n) {
+    return FIFO_ITEMS - b->fifo[n].on_way;
+}
+/* Whether BenchFifo N makes requests: DMAEN, and READY clear. */
+int bench_board_fifo_requests(const struct bench_board *b, int n);
+/* No later than the M-th arrival after b->now, M from 1, at BenchFifo N; NEVER while only an access can bring it. */
+uint64_t bench_board_fifo_arrival(const struct bench_board *b, int n, uint64_t m);
+/* No later than the M-th place that comes free after b->now in BenchFifo N's TX, where a beat sends from FIRST on. */
+uint64_t bench_board_fifo_departure(const struct bench_board *b, int n, uint64_t m, uint64_t first);
+
+/* The 2D unit, part of BenchDma's slot. */
+void bench_board_2d_reset(struct dma_2d *u);
+uint32_t bench_board_2d_read(const struct dma_2d *u, uint32_t reg);
+void bench_board_2d_write(struct bench_board *b, struct dma_2d *u, uint32_t reg, uint32_t value);
+void bench_board_2d_pixel(struct bench_board *b, struct dma_2d *u); /* its event, at b->now */
+int bench_board_2d_line(const struct dma_2d *u);
+uint64_t bench_board_2d_rise(const struct dma_2d *u);
+
+/* ------------------------------------------------------------------------------- the accesses of a master, at b->now
+ * */
+
+/* A unit of SIZE bytes, 1, 2, or 4, at ADDRESS, a multiple of SIZE: into *VALUE, extended with zeros, or from VALUE. An
+ * address in the window is a register, accessed as a word, where a multiple of 4. 0, or 1 where it is refused. */
+int bench_board_master_read(struct bench_board *b, uint32_t address, uint32_t size, uint32_t *value);
+int bench_board_master_write(struct bench_board *b, uint32_t address, uint32_t size, uint32_t value);
+/* A run of COUNT units of SIZE bytes from ADDRESS, one after the other, or all at ADDRESS where STAYS is set. */
+struct run {
+    uint32_t address, size, count;
+    int stays, write;
+    int memory; /* an address in the window is refused */
+};
+/* How many of the run's units come before the first that isn't aligned or routed, asked without an access. */
+uint32_t bench_board_master_reach(const struct bench_board *b, const struct run *run);
 
 #endif

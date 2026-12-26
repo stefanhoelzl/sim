@@ -1,7 +1,7 @@
-/* The rule of struct peripheral (bench_board_internal.h) by which the board keeps its next event across a write to a
- * peripheral without `next`: seeded reads and writes over every slot of the window, those of a later peripheral too,
- * while the timers and the converter run. tools/bench/test_peripherals.py builds the board with BENCH_BOARD_CHECK,
- * which aborts at a write that breaks the rule. */
+/* The rule of struct peripheral (bench_board_internal.h) by which the board keeps its next event across a read, and
+ * across a write to a peripheral without `next`: seeded reads and writes over every slot of the window, those of a
+ * later peripheral too, while the timers and the converter run. tools/bench/test_peripherals.py builds the board with
+ * BENCH_BOARD_CHECK, which aborts at an access that breaks the rule. */
 #include "test_cases.h"
 
 #ifndef BENCH_BOARD_CHECK

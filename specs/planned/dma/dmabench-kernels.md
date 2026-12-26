@@ -1,9 +1,10 @@
 # Feature 3e: `dmabench`'s kernels
 
 Status: design note, design read done, its findings and the human's answers in (2026-12-25). Milestone:
-[dma](README.md). Builds on [feature 3d](dmabench-device.md), its registers ([bench-dma.md](bench-dma.md)), and [the
-study's kernels](dmabench-competitors.md#the-kernels). No public API, nothing of sim. **[E]** marks an estimate from
-the constants below, **[U]** what nobody verified.
+[dma](README.md). Builds on [feature 3d](dmabench-device.md), its registers
+([bench-dma.md](../../architecture/bench-dma.md)), and [the study's
+kernels](dmabench-competitors.md#the-kernels). No public API, nothing of sim. **[E]** marks an estimate from the
+constants below, **[U]** what nobody verified.
 
 ## Goal
 `dmabench` as firmware: the study's ten kernels, each an ELF, and their mix, with the same output on QEMU with
@@ -21,7 +22,7 @@ the constants below, **[U]** what nobody verified.
 - every kernel fits its RAM budget, and the mix 160 KB;
 - `dmabench-report.md` has each kernel's bytes, units, events, and instructions per call on each competitor, the mix's
   shares and its measured guest time, the seconds the gate gains, each size or rate that differs from the study's with
-  its reason, and what `list`'s guard costs;
+  its reason;
 - `./x gate` passes.
 
 Out: sim, the rates, `common.BENCHMARKS`, and `./x bench` (feature 5); `./x bench-reference`, which runs once at the
@@ -39,13 +40,14 @@ Those of [`irqbench`'s interrupt kernels](../../architecture/benchmarks.md#irqbe
 - **Nothing stays on the wire.** Each ring and each call ends in this order: the channels and the source stop; the
   kernel waits until bits 15:12 of the sender's `STATUS` are 0 and the receiver has given its last item; then it
   writes `READY` and after it 0 to `CTRL` of both `BenchFifo`s, which ends a running idle time and clears the flags
-  ([`READY`](bench-dma.md#benchfifo-adds)). `verify` checks that `CTRL` and `STATUS` of both read 0.
+  ([`READY`](../../architecture/bench-peripherals.md#benchfifo)). `verify` checks that `CTRL` and `STATUS` of both
+  read 0.
 - **A `WFI` sleeps with PRIMASK set** around its test, and the interrupt is taken after the unmasking.
 - **A `WFE` sleeps unmasked,** in a loop on the flag, with `SEV` in the handler: an interrupt that PRIMASK masks
   doesn't end a `WFE` without SEVONPEND (DDI0553 rB.z §B2.1.1 p.63). `message-irq` and `ring-in` use it. An `ISB`
   stands between a store that can raise a line and the `WFE`.
-- **A handler acknowledges first,** so that Renode's guard fires once. `list` is the exception: its line stays high
-  until `main` clears `DONE`, as in NuttX, and the guard runs that long. The report gives its cost.
+- **A handler acknowledges first,** as firmware does. `list` is the exception: its line stays high until `main` clears
+  `DONE`, as in NuttX. A line held high costs nothing on Renode while the core is awake.
 - **Memory behind a channel** is read after a read of its `COUNT` or `STATUS`, or in or after its handler, and a
   source ahead of it written only then ([what a core sees of memory](dmabench-device.md#what-a-core-sees-of-memory)).
   The study's kernels do so already, except that `list` may read an owner bit late: it then takes the descriptor at
@@ -105,7 +107,8 @@ both competitors have the same one.
 
 ### The budget of each interrupt
 The period against the handler and what follows it (`FAILED_APPROACHES.md`, "A timer workload that saturates the
-core"), with Renode's lateness of 10 and up to 512 instructions once per start:
+core"), with Renode's lateness of at most 21 instructions, where the interrupt pends before an unmasked sleep, and up
+to 512 once per start:
 
 | Kernel | Until the next event or the deadline | Work before it **[E]** |
 |---|---:|---|

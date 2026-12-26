@@ -6,11 +6,11 @@ patterns come from the benchmark list ([benchmarks.md](benchmarks.md)) and from 
 (`specs/planned/memory-access/study/report.md` at `53b89502d`).
 
 The built part is [the bench board](../architecture/bench-board.md) and [its
-peripherals](../architecture/bench-peripherals.md): `BenchFlag`, `BenchCounter`, `BenchFifo` with `READY` and without
-its wires, two `BenchPort`s, the timers, the converter, and the clock block, each at its slot, with no interrupt line,
-on the guest's time. This file holds the rest of the board: the interrupt lines and wires of those peripherals, the
-peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` and the [`dma`
-image](#the-bench-firmware).
+peripherals](../architecture/bench-peripherals.md): `BenchFlag`, three `BenchCounter`s, two `BenchFifo`s on one wire,
+two `BenchPort`s, the timers, the converter, the clock block, and on the competitors `BenchDma`, each at its slot,
+with ten interrupt lines, on the guest's time. This file holds the rest of the board: the other interrupt lines, the
+peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` in sim and
+the [`dma` image](#the-bench-firmware).
 
 ## The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), the bench machine's
@@ -40,8 +40,8 @@ Masters: the core (C path through the cache, S path direct) and `BenchDma` (no c
 on real chips).
 
 The boxes: the core is the Cortex-M33 model; `BenchCache` the cache on the C path; flash and SRAM the bench machine's
-memories; `BenchMemCtl` their wait states; `BenchExtMem` the external memory and its window; `BenchDma` the second
-master.
+memories; `BenchMemCtl` their wait states; `BenchExtMem` the external memory and its window;
+[`BenchDma`](../architecture/bench-dma.md) the second master.
 
 ## The bench peripherals
 All registers are 32-bit, word access, little-endian. "W1C" clears the written ones; "RC" clears on read; "acts"
@@ -51,12 +51,7 @@ means the write starts behavior beyond storing. An offset is from its peripheral
 - **`BenchFlag`** (patterns A, C, J): `CTRL` bit 0 `IE`; interrupt line `IE` AND `F`, a level.
 - **`BenchCounter`** (pattern B): interrupt line `WRAP`, when `CTRL` bit 1 `IE` is set; `UP` and the counting
   on `PCLK`.
-- **`BenchFifo`** (patterns D, J, H (ring), W (wire)): an 8-item FIFO. `CTRL` bit 0 `SRC`: the internal
-  source produces one item of the counting sequence per `PERIOD` `PCLK` cycles; bit 1 `IE`; bit 2 `DMAEN`: a DMA
-  request while not empty; bit 3 `WIRE`: items come from the input wire instead of the source. `STATUS` bit 1 `OVR`,
-  W1C, set when an item arrives at a full FIFO; bits 11:8 the level. `TX` sends the item on the output wire one
-  `PERIOD` later. Interrupt line: `IE` AND `NE`, a level. Output wire: the items sent through `TX`; input wire: what
-  another `BenchFifo` sends.
+- **`BenchFifo`** (patterns D, J): an interrupt line while it holds an item, `NE` with an enable of its own.
 - **`BenchPort`** (pattern E): the output pins are outputs of the model; a pin attachment
   can record them (the self-check counts edges).
 
@@ -70,23 +65,6 @@ means the write starts behavior beyond storing. An offset is from its peripheral
 The built benchmarks trigger and end with `BKPT` and report through `bench_out` instead
 ([benchmarks](../architecture/benchmarks.md#the-benchmark-firmware)); `BenchMarker` is the phases' mechanism of the
 images below.
-
-### `BenchDma`, patterns F, H
-Two channels, each at 0x20 x n:
-| Offset | Register | Access | Behavior |
-|---|---|---|---|
-| 0x00 | `CTRL` | read/write, acts | bit 0 `EN` starts the channel; bit 1 `IE`; bits 4-5 the request (0 software, 1 `BenchFifo` not-empty, 2 `BenchCounter` wrap, 3 `BenchEdge`); bit 8 `CIRC`; bit 9 `LIST` |
-| 0x04 | `SRC` | read/write | source address; advances by 4 per beat when `CTRL` bit 10 is set |
-| 0x08 | `DST` | read/write | destination address; advances by 4 per beat when `CTRL` bit 11 is set |
-| 0x0C | `COUNT` | read/write | beats left; a read returns the progress at that instant |
-| 0x10 | `STATUS` | read, W1C | bit 0 `DONE`; bit 1 `HALF`; bit 2 `ERR` |
-| 0x14 | `NEXT` | read/write | in list mode, the address of the next descriptor in RAM |
-
-A beat reads one word at `SRC` and writes it at `DST`, one beat per 4 `PCLK` cycles, as one more master on the bus:
-a beat to a peripheral has that peripheral's side effects. With a request other than software, one request moves
-one beat. In list mode, at the end of a block the channel loads `SRC`, `DST`, `COUNT`, and `NEXT` from the descriptor
-at `NEXT` and writes `DONE` with the block number into the descriptor's fifth word. Interrupt line per channel: `IE`
-AND (`DONE` OR `HALF` OR `ERR`).
 
 ### `BenchRam`, pattern L
 | Offset | Register | Access | Behavior |

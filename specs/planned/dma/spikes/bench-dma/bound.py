@@ -38,6 +38,12 @@ def reach(b,c,L,n):
     R1=k.rel+1; w=k.w+((n-k.w)//R1+1)*R1; j=-(-m//B)
     return max(lo,w+(j-1)*R1+4*(m-(j-1)*B))
 def bound(b):
+    """The host asks inside cycle b.t, before its requests are judged: the bound takes them as they stand now, and a
+    further access of the core at b.t asks again."""
+    keep=[(c.at,c.latch,c.left) for c in b.d]; b.requests(); x=bound_judged(b)
+    for c,(c.at,c.latch,c.left) in zip(b.d,keep): pass
+    return x
+def bound_judged(b):
     n=b.t; out=INF
     for i,c in enumerate(b.d):
         r=c.r
@@ -92,8 +98,9 @@ def setup(R):
             w(q+S,src); w(q+D,dst); w(q+N,n); w(q+C,ctrl|R.choice([0,0,0x20]))
     if R.random()<.3: w(0xB11C,0x8000); w(0xB108,R.choice([1,5])<<16|R.choice([1,4])); w(0xB100,0x403)
     return b
-import copy
-R=random.Random(8); late=notafter=rises=evals=cyc=0; naive_late=0; ex=None
+import sys
+seed=int(sys.argv[1]) if len(sys.argv)>1 else 8
+R=random.Random(seed); CORE=random.Random(seed+100); core=0; late=notafter=rises=evals=cyc=0; naive_late=0; ex=None
 for cfg in range(3000):
     b=setup(R); T=1500; pend=[]; prev=b.lines()
     hist=[]
@@ -112,9 +119,13 @@ for cfg in range(3000):
         if R.random()<.02: # a handler: clear what is up
             for ch in range(8): b.wr(DM+32*ch+16,31)
             b.wr(F1+12,14); prev=b.lines(); hist=[]
+        if CORE.random()<.05: # the core at a peripheral, often in the cycle of a request
+            f=CORE.choice((F0,F1)); core+=1
+            CORE.choice((lambda:b.rd(f+8),lambda:b.wr(f+16,1),lambda:b.rd(C0+12),lambda:b.wr(f,b.rd(f)^4)))()
+            prev=b.lines(); hist=[]
     # host that jumps
     cyc+=T
-print("configs 3000, rises",rises,"| bounds later than the next rise:",late,"| bounds not after now:",notafter,ex)
+print("seed",seed,"configs 3000, accesses of the core",core,"rises",rises,"| bounds later than the next rise:",late,"| bounds not after now:",notafter,ex)
 # cost: evaluations of a jumping host, and the first bounds of the coordinator's lengths
 for n in (1,8,9,60,404):
     b=Board(); b.wr(F0+4,64); b.wr(F0,4); b.wr(F1+4,64); b.wr(F1,8)

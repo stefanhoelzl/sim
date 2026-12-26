@@ -12,9 +12,13 @@ Read them in this order: the coding guidelines first, since the testing guidelin
 - [benchmarks.md](benchmarks.md): the benchmark firmware and its tests, the stop protocol of the simulators,
   `./x bench` and the gate's speed check, and `./x bench-reference` with its gates
 - [bench-board.md](bench-board.md): the board of the bench machine, shared by the C model of the competitors and the
-  Rust models: the window, the guest's time, the interface of a peripheral, the hosts, and the connections
+  Rust models: the window, the guest's time, the order at one instant, the lines, and the connections
 - [bench-peripherals.md](bench-peripherals.md): the bench peripherals on that board, a section each with its registers,
   its rules, and its hand-worked cases
+- [bench-dma.md](bench-dma.md): the bench DMA on that board, its channels, its lists, and its 2D unit, with their
+  hand-worked cases
+- [bench-competitors.md](bench-competitors.md): the board on QEMU and Renode: the C model, its interface for a host,
+  the two hosts, and the probe that tests them
 - [isa-vectors.md](isa-vectors.md): the ISA vectors across crates: what the ISA gives the generator, the files
   between the steps, a run on the board, and the rows of UNPREDICTABLE words
 - [translator.md](translator.md): the translator across crates: descriptions to blocks, the code's registers, the

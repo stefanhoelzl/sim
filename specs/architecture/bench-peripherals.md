@@ -6,13 +6,18 @@ Read first: [the bench board](bench-board.md), their window, their clock, and th
 The bench peripherals are the test hardware of [the bench board](bench-board.md): each holds exactly the register
 behavior that a kernel of [the benchmarks](benchmarks.md) needs, and any benchmark may use any of them. This file is
 their one specification: a section per peripheral, with its registers, its rules, and its hand-worked cases, which the C
-model and the Rust models both keep. `BenchFlag`, `BenchCounter`, `BenchFifo`, and the two `BenchPort`s serve the
-kernels of [`membench-registers`](benchmarks.md#membench), which poll a flag, read a time base, re-read a status
-register, move items through a FIFO, stream set and clear writes, and reprogram a port; the four timers, the converter,
-and the clock block serve [`sigbench`](benchmarks.md#sigbench), whose kernels poll their signals.
+model and the Rust models both keep, but for [what sim doesn't have](bench-board.md#limits). `BenchFlag`, the first
+`BenchCounter` and `BenchFifo`, and the two `BenchPort`s serve the kernels of
+[`membench-registers`](benchmarks.md#membench), which poll a flag, read a time base, re-read a status register, move
+items through a FIFO, stream set and clear writes, and reprogram a port; the four timers, the converter, and the clock
+block serve [`sigbench`](benchmarks.md#sigbench), whose kernels poll their signals. `BenchDma` is a second master of the
+bus, with two more `BenchCounter`s and a second `BenchFifo` to pace it, in [a file of its own](bench-dma.md).
 
 ```text
- BenchFlag   BenchCounter   BenchFifo   BenchPort x 2      no connection: a function of the access's instant
+ BenchFlag   BenchPort x 2                                 no connection: a function of the access's instant
+
+ BenchCounter x 3 ──a request per wrap──► BenchDma         the two BenchFifos: one wire, both ways
+ BenchFifo x 2 ──requests──► BenchDma                      BenchFifo, slot 12: idle ──► line 9
 
  TIM0 ──update, output──► TIM1 ──update, output──► TIM2 ──update, output──► TIM3
   │ update, start                                                            │ update
@@ -21,7 +26,8 @@ and the clock block serve [`sigbench`](benchmarks.md#sigbench), whose kernels po
 ```
 
 `TIM0` to `TIM3` are the timers, `ADC` is the converter, and `CLK` is the clock block; [the
-connections](bench-board.md#the-connections) lists each arrow.
+connections](bench-board.md#the-connections) lists each arrow of the timers, the converter, and the clock block. A line
+is an interrupt ([the board's lines](bench-board.md#the-lines)).
 
 ## The rules of every peripheral
 - A register is a 32-bit word. An offset inside a slot that names no register reads 0 and ignores a write.
@@ -29,12 +35,18 @@ connections](bench-board.md#the-connections) lists each arrow.
 - Each access happens at the bench cycle t of its instant ([the guest's time](bench-board.md#the-guests-time)). Every
   rule below reads its time as t, and an access at t sees what happens at t ([one
   instant](bench-board.md#time-and-clocks)).
+- "W1C": a written 1 clears the bit. A flag's enable, a bit `...IE` of `CTRL`, raises a line together with its
+  flag; a line is a level, and a clear of the flag or of the enable lowers it at once.
 
 ### The hand-worked cases
-Each case starts at reset, the C model at a rate of 1 to 1. `@t W r v` writes v to the register r at the instant t, and
-`@t R r` reads it; `x n` makes an access n times. A read's expected value stands in the last
-column, in the order of the reads. A case of two peripherals stands at the one that consumes the other's signal, and the
-cases that belong to none are [the window's](bench-board.md#the-windows-hand-worked-cases).
+Each case starts at reset, the C model at a rate of 1 to 1. `@t W r v` writes v to the register r at the instant t,
+and `@t R r` reads it; `x n` makes an access n times. A read's expected value stands in the last column, in the order
+of the reads. The machine's bus is 64 KB of RAM at 0, all 0, which refuses each write from 0xE000 to 0xEFFF by its
+state: the range has a route, so no check at a start shows it. From 0xC000 to 0xCFFF a write has no
+route. `@t M a` reads the word (`M16` the halfword) at its
+address a, `@t L` the board's ten lines as a mask; `M a = v` is the RAM before, or with `@t` a write by the core.
+`RAM4` is the words 1, 2, 3, 4 at 0. A case of two peripherals stands at the one that consumes the other's signal, and
+the cases that belong to none are [the window's](bench-board.md#the-windows-hand-worked-cases).
 `tools/bench/peripherals/test_<peripheral>.c` checks each case against the C model, and `sim-model-bench`'s
 `board/tests/<peripheral>.rs` against the Rust models.
 
@@ -57,7 +69,8 @@ Slot 0, +0x0000. Registers: +0x00 `CTRL`, +0x04 `START`, +0x08 `DELAY`, +0x0C `S
 | `BenchFlag`'s bits | `@0 W CTRL 0xFFFF_FFFF`, `@1 R CTRL`, `@2 W DELAY 0xFFFF_FFFF`, `@3 R DELAY`, `@4 W DATA 0x1234_5678`, `@5 R DATA`, `@6 R START` | 1, `0x01FF_FFFF`, `0x1234_5678`, 0 |
 
 ## `BenchCounter`
-Slot 1, +0x1000. Registers: +0x00 `CTRL`, +0x04 `RELOAD`, +0x08 `VALUE`, +0x0C `STATUS`, +0x10 `UP`.
+Slots 1, 13, and 14, `CTR` at +0x1000, `CTR2` at +0xD000, and `CTR3` at +0xE000: counters 0, 1, and 2.
+Registers: +0x00 `CTRL`, +0x04 `RELOAD`, +0x08 `VALUE`, +0x0C `STATUS`, +0x10 `UP`.
 - `CTRL` keeps bits 1:0: bit 0 `EN`, bit 1 `IE`, which acts on nothing.
 - A restart happens at a write of `RELOAD` and at a `CTRL` write that sets `EN` from clear; a restart at w sets
   `VALUE` to `RELOAD` and clears `WRAP`.
@@ -68,6 +81,7 @@ Slot 1, +0x1000. Registers: +0x00 `CTRL`, +0x04 `RELOAD`, +0x08 `VALUE`, +0x0C `
 - `STATUS` bit 0 `WRAP` reads 1 when a reload happened since the restart or since the last `STATUS` read that returned
   it set, however many; that read clears it.
 - `UP` is t modulo 2^32.
+- Each reload is a request to every channel of [`BenchDma`](bench-dma.md) that waits for that counter.
 
 | Case | Accesses, in order | Reads |
 |---|---|---|
@@ -79,31 +93,71 @@ Slot 1, +0x1000. Registers: +0x00 `CTRL`, +0x04 `RELOAD`, +0x08 `VALUE`, +0x0C `
 | `UP` modulo 2^32 | `@0xFFFF_FFFF R UP`, `@0x1_0000_0000 R UP` | `0xFFFF_FFFF`, 0 |
 
 ## `BenchFifo`
-Slot 2, +0x2000. Registers: +0x00 `CTRL`, +0x04 `PERIOD`, +0x08 `RX`, +0x0C `STATUS`, +0x10 `TX`.
-- `CTRL` keeps bits 4:0 and `PERIOD` 32 bits; only bit 4 `READY` acts. `CTRL` stores `SRC`, `IE`, `DMAEN`, and
-  `WIRE`, bits 3:0, which act on nothing.
-- While `READY` is 1, each `RX` read returns the next item of a 32-bit counting sequence and advances it, and
-  `STATUS` reads `0x101` (`NE`, the level 1); while it's clear, `RX` and `STATUS` read 0 and the sequence stays. The
-  sequence starts at 0, and a write of `READY` neither restarts nor advances it.
-- The peripheral ignores a write to `TX`, since there is no wire, and a write to `STATUS` too, since `OVR` never sets.
+Slots 2 and 12, `FIFO` at +0x2000 and `FIFO2` at +0xC000: `BenchFifo` 0 and 1, the two ends of one wire. Each holds 8
+items to read and 8 to send. Registers:
+
+| Offset | Register | Behavior while `READY` is 0 |
+|---|---|---|
+| +0x00 | `CTRL` | bit 0 `SRC`: the source runs; bit 1 `IE`: the enable of `IDLE`; bit 2 `DMAEN`: the requests of both sides; bit 3 `WIRE`: items come from the other `BenchFifo`, and `SRC` has no effect; bit 4 `READY` |
+| +0x04 | `PERIOD` | 32 bits, the cycles per item of the source and of the sending side, and the unit of the idle time; 0 acts as 1 |
+| +0x08 | `RX` | a read takes the oldest item, 0 when empty |
+| +0x0C | `STATUS` | bit 0 `NE`; W1C bits 1 `OVR`, 2 `IDLE`, 3 `TXOVR`; bits 11:8 the items held, 0 to 8; bits 15:12 the items not yet sent, 0 to 8 |
+| +0x10 | `TX` | a write sends an item |
+
+- **`READY`** is a mode without time, `membench`'s. While it's 1, each `RX` read returns the next item of a 32-bit
+  counting sequence and advances it, `STATUS` reads `0x101` (`NE`, the level 1), and the peripheral ignores writes to
+  `TX` and `STATUS`. The sequence starts at 0, and a write of `READY` neither restarts nor advances it. The rest of
+  the block, the timed side, is then at reset: a write that sets `READY` stops the source, drops the items held and
+  those on their way out, ends a running idle time, and clears `OVR`, `IDLE`, and `TXOVR`; `CTRL`'s other bits and
+  `PERIOD` keep their values. A write that clears it starts from there.
+- **The source** runs while `SRC` is 1 and `WIRE` and `READY` are 0. Started at s, by the write that brings this
+  about, also one that clears `WIRE` or `READY`, it delivers the item k, from 0, at s + (k + 1) x `PERIOD`. A
+  write that ends it drops the next item; one that leaves it running changes nothing. Each start counts from 0; the
+  count of `READY`'s sequence is another.
+- **Sending:** an item written at w arrives at the wire's other end at max(w, the arrival of the item before) +
+  `PERIOD`, the sender's. It holds one of 8 places until then. A write with all 8 taken sends nothing and sets `TXOVR`.
+  An item whose other end has `WIRE` 0 or `READY` 1 at its arrival ends there: no `OVR`, and no arrival for `IDLE`.
+- **The wire** joins the two `BenchFifo`s in both directions.
+- **An arrival** at a `BenchFifo` with 8 items gets lost and sets `OVR`.
+- **`IDLE`** sets once, two of the receiver's `PERIOD`s after the last arrival, a dropped one included, if no other
+  comes up to and at that instant. An arrival starts the time anew, and `READY` ends it; nothing else does, neither a
+  write to `WIRE`, `SRC`, or `IE` nor a read.
+- **The requests:** with `DMAEN`, one while it holds an item, and one while a place is free.
+- **The line** is high while `IDLE` and `IE` are both 1. Only `BenchFifo` 1's reaches the interrupt controller, as
+  line 9.
+- **A `PERIOD` write** acts on what starts after it: the source's next item, every item already written to `TX`, and a
+  running idle time keep their instants.
 
 | Case | Accesses, in order | Reads |
 |---|---|---|
 | reset | `@10 R` each register, a cycle apart | 0 each |
 | `READY` and the sequence | `@0 R RX`, `@1 R STATUS`, `@2 W CTRL 0x10`, `@3 R STATUS`, `@4 R RX`, `@5 R RX`, `@6 W CTRL 0x10`, `@7 R RX`, `@8 W CTRL 0`, `@9 R RX`, `@10 R STATUS`, `@11 W CTRL 0x10`, `@12 R RX` | 0, 0, `0x101`, 0, 1, 2, 0, 0, 3 |
 | `BenchFifo`'s bits | `@0 W CTRL 0xFFFF_FFFF`, `@1 R CTRL`, `@2 W PERIOD 0xFFFF_FFFF`, `@3 R PERIOD`, `@4 W TX 7`, `@5 W STATUS 0xFFFF_FFFF`, `@6 R STATUS`, `@7 R RX` | `0x1F`, `0xFFFF_FFFF`, `0x101`, 0 |
+| the source | `@0 W FIFO.PERIOD 100`, `@0 W FIFO.CTRL 1`, `@99 R FIFO.STATUS`, `@100 R FIFO.STATUS`, `@200 R FIFO.STATUS`, `@200 R FIFO.RX` x 3, `@200 R FIFO.STATUS` | 0, 0x101, 0x201, 0, 1, 0, 0 |
+| an overrun | `@0 W FIFO.PERIOD 10`, `@0 W FIFO.CTRL 1`, `@89 R FIFO.STATUS`, `@90 R FIFO.STATUS`, `@90 W FIFO.STATUS 2`, `@90 R FIFO.STATUS` | 0x801, 0x803, 0x801 |
+| a source rewritten and stopped | `@0 W FIFO.PERIOD 100`, `@0 W FIFO.CTRL 1`, `@50 W FIFO.CTRL 5`, `@100 R FIFO.STATUS`, `@150 W FIFO.CTRL 0`, `@250 R FIFO.STATUS`, `@250 W FIFO.CTRL 1`, `@250 R FIFO.RX`, `@349 R FIFO.STATUS`, `@350 R FIFO.STATUS`, `@350 R FIFO.RX` | 0x101, 0x101, 0, 4, 0x105, 0 |
+| a new `PERIOD` and queued items | `@0 W FIFO.PERIOD 100`, `@0 W FIFO2.PERIOD 1000`, `@0 W FIFO2.CTRL 8`, `@0 W FIFO.TX` x 2, `@0 W FIFO.PERIOD 10`, `@0 W FIFO.TX 3`, `@199 R FIFO2.STATUS`, `@200 R FIFO2.STATUS`, `@209 R FIFO2.STATUS`, `@210 R FIFO2.STATUS` | 0x101, 0x201, 0x201, 0x301 |
+| the idle event | `@0 W FIFO.PERIOD 100`, `@0 W FIFO2.PERIOD 100`, `@0 W FIFO2.CTRL 0xA`, `@0 W FIFO.TX 7`, `@99 R FIFO2.STATUS`, `@299 R FIFO2.STATUS`, `@300 R FIFO2.STATUS`, `@300 L`, `@300 W FIFO2.STATUS 4`, `@300 L`, `@900 R FIFO2.STATUS` | 0, 0x101, 0x105, 0x200, 0, 0x101 |
+| an item at the idle instant | as the idle event to `FIFO.TX 7`, `@200 W FIFO.TX 8`, `@300 R FIFO2.STATUS`, `@499 R FIFO2.STATUS`, `@500 R FIFO2.STATUS` | 0x201, 0x201, 0x205 |
+| nine items sent at once | `@0 W FIFO.PERIOD 100`, `@0 W FIFO.TX` x 9, `@0 R FIFO.STATUS`, `@100 R FIFO.STATUS`, `@800 R FIFO.STATUS` | 0x8008, 0x7008, 8 |
+| `READY` stands apart | `@0 W FIFO.CTRL 0x10`, `@0 W FIFO.TX 7`, `@0 R FIFO.STATUS`, `@0 R FIFO.RX` x 2, `@0 W FIFO.CTRL 0`, `@0 R FIFO.STATUS` | 0x101, 0, 1, 0 |
+| an item at an end with `READY` | `@0 W FIFO.PERIOD 10`, `@0 W FIFO2.PERIOD 10`, `@0 W FIFO2.CTRL 0x18`, `@0 W FIFO.TX 7`, `@9 R FIFO.STATUS`, `@10 R FIFO.STATUS`, `@20 W FIFO2.CTRL 8`, `@20 R FIFO2.STATUS`, `@100 R FIFO2.STATUS` | 0x1000, 0, 0, 0 |
+| `READY` ends a running idle time | `@0 W FIFO.PERIOD 100`, `@0 W FIFO.TX 7`, `@0 W FIFO2.PERIOD 100`, `@0 W FIFO2.CTRL 0xA`, `@100 R FIFO2.STATUS`, `@150 W FIFO2.CTRL 0x1A`, `@150 W FIFO2.CTRL 0xA`, `@150 R FIFO2.STATUS`, `@400 R FIFO2.STATUS` | 0x101, 0, 0 |
 
 ## `BenchPort`
 Slots 3 and 4, `PORT` at +0x3000 and `PORT2` at +0x4000. Registers: +0x00 `OUT`, +0x04 `SETCLR`, +0x08 to +0x1C `CFG0`
-to `CFG5`.
+to `CFG5`, +0x40 `BURST`, +0x44 `BINDEX`.
 - `OUT` keeps bits 15:0, the pins; `SETCLR` sets the pins of its bits 15:0, then clears those of its bits 31:16, so a
   clear wins, and reads 0; `CFG0` to `CFG5` store 32 bits each.
+- **`BURST`:** a write goes to `CFG[n]`, and n steps through 0, 1, 2, 3, and 0 again; it reads 0. As a timer's burst
+  register, one address forwards to four registers. `BINDEX` reads n, and a write sets it to its bits 1:0.
 - The two ports are apart: a write to one changes nothing of the other.
 
 | Case | Accesses, in order | Reads |
 |---|---|---|
 | reset | `@15 R` each register of both, a cycle apart | 0 each |
 | `BenchPort` | `@0 W PORT.OUT 0xFFFF_00F0`, `@1 R PORT.OUT`, `@2 W PORT.SETCLR 0x0001_0003`, `@3 R PORT.OUT`, `@4 R PORT.SETCLR`, `@5 W PORT.CFG5 0xFFFF_FFFF`, `@6 R PORT.CFG5`, `@7 R PORT2.OUT` | `0xF0`, `0xF2`, 0, `0xFFFF_FFFF`, 0 |
+| the burst's index | `@0 W PORT.BURST 1`, `@0 W PORT.BURST 2`, `@0 R PORT.BINDEX`, `@0 W PORT.BINDEX 0`, `@0 W PORT.BURST 3`, `@0 R PORT.CFG0`, `@0 R PORT.CFG1`, `@0 R PORT.BURST` | 2, 3, 2, 0 |
 
 ## The timers
 Slots 5 to 8, `TIM0` to `TIM3` at +0x5000, +0x6000, +0x7000, and +0x8000. Registers: +0x00 `CTRL`, +0x04 `PSC`, +0x08
@@ -201,6 +255,12 @@ Slot 10, `CLK` at +0xA000. Registers: +0x00 `SRC` (0 48 MHz, 1 120 MHz), +0x04 `
 ## Decisions
 - One specification for both models, a section per peripheral and no list of peripherals per benchmark. Why: a
   peripheral can serve several benchmarks, and a peripheral more adds a section without a change to the others.
-- `BenchFifo` stores its bits but `READY` without behavior. Why: no behavior without a kernel that reaches it.
 - A stop that also changes `CKSEL` holds the count of the source the timer ran on, in both models. Why: the other
   reading mixed the new source's count with the old one's base.
+- `READY` puts `BenchFifo`'s timed side at reset. Why: `membench`'s kernels and cases don't change, and a kernel can
+  end a call with nothing left behind.
+- 8 places to send, and an item keeps its place until it arrives. Why: one rule then gives the level, the request, and
+  the arrival.
+- Only `BenchFifo` 1's idle event has a line. Why: no kernel needs the other's.
+- `BINDEX` sets the burst's first register, and `BURST` is at +0x40. Why: a call starts at `CFG0` whatever ran before,
+  and a test of sim checks that +0x20 names no register.

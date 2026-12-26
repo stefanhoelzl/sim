@@ -1,0 +1,137 @@
+# The probe's output (tools/bench/dma_probe.py): per ELF its lines in order, a check each, the same on every host.
+dmaprobe flash to RAM: ok
+dmaprobe RAM to RAM: ok
+dmaprobe a 2D fill: ok
+dmaprobe an error's line: ok
+dmaprobe an error's COUNT: ok
+dmaprobe running, by its own count: ok
+dmaprobe running, by UP: ok
+dmaprobe running, each interrupt once: ok
+dmaprobe after a computation: ok
+dmaprobe after a computation, each once: ok
+dmaprobe time after a sleep and a computation: ok
+dmaprobe in the start's block: ok
+dmaprobe in the start's block, each once: ok
+dmaprobe WFI, masked: ok
+dmaprobe   each once: ok
+dmaprobe WFI, unmasked: ok
+dmaprobe   each once: ok
+dmaprobe WFE, unmasked: ok
+dmaprobe   each once: ok
+dmaprobe WFE, unmasked, it sleeps: ok
+dmaprobe WFI, masked, pending before: ok
+dmaprobe   each once: ok
+dmaprobe WFI, unmasked, pending before: ok
+dmaprobe   each once: ok
+dmaprobe WFE, unmasked, pending before: ok
+dmaprobe   each once: ok
+dmaprobe WFI, masked, around the rise: ok
+dmaprobe   each once: ok
+dmaprobe WFI, unmasked, around the rise: ok
+dmaprobe   each once: ok
+dmaprobe WFE, unmasked, around the rise: ok
+dmaprobe   each once: ok
+dmaprobe WFI, masked, the line up in the store: ok
+dmaprobe an ISB, the line up in the store: ok
+dmaprobe WFE in a loop on a flag: ok
+dmaprobe code overwritten in an access: ok
+dmaprobe code overwritten by the timer: ok
+dmaprobe ten lines, each alone: ok
+dmaprobe two at one instant, asleep: ok
+dmaprobe two at one instant, running: ok
+dmaprobe a timer that moves: ok
+dmaprobe a timer that moves, the lines: ok
+dmaprobe SysTick beside the lines: ok
+dmaprobe nothing pends: ok
+dmaprobe-rate flash to RAM: ok
+dmaprobe-rate RAM to RAM: ok
+dmaprobe-rate a 2D fill: ok
+dmaprobe-rate an error's line: ok
+dmaprobe-rate an error's COUNT: ok
+dmaprobe-rate running, by its own count: ok
+dmaprobe-rate running, by UP: ok
+dmaprobe-rate running, each interrupt once: ok
+dmaprobe-rate after a computation: ok
+dmaprobe-rate after a computation, each once: ok
+dmaprobe-rate time after a sleep and a computation: ok
+dmaprobe-rate in the start's block: ok
+dmaprobe-rate in the start's block, each once: ok
+dmaprobe-rate WFI, masked: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFI, unmasked: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFE, unmasked: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFE, unmasked, it sleeps: ok
+dmaprobe-rate WFI, masked, pending before: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFI, unmasked, pending before: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFE, unmasked, pending before: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFI, masked, around the rise: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFI, unmasked, around the rise: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFE, unmasked, around the rise: ok
+dmaprobe-rate   each once: ok
+dmaprobe-rate WFI, masked, the line up in the store: ok
+dmaprobe-rate an ISB, the line up in the store: ok
+dmaprobe-rate WFE in a loop on a flag: ok
+dmaprobe-rate code overwritten in an access: ok
+dmaprobe-rate code overwritten by the timer: ok
+dmaprobe-rate ten lines, each alone: ok
+dmaprobe-rate two at one instant, asleep: ok
+dmaprobe-rate two at one instant, running: ok
+dmaprobe-rate a timer that moves: ok
+dmaprobe-rate a timer that moves, the lines: ok
+dmaprobe-rate SysTick beside the lines: ok
+dmaprobe-rate nothing pends: ok
+dmaprobe-reset the time after a reset: ok
+dmaprobe-reset the board after a reset: ok
+dmaprobe-reset flash to RAM: ok
+dmaprobe-reset RAM to RAM: ok
+dmaprobe-reset a 2D fill: ok
+dmaprobe-reset an error's line: ok
+dmaprobe-reset an error's COUNT: ok
+dmaprobe-reset running, by its own count: ok
+dmaprobe-reset running, by UP: ok
+dmaprobe-reset running, each interrupt once: ok
+dmaprobe-reset after a computation: ok
+dmaprobe-reset after a computation, each once: ok
+dmaprobe-reset time after a sleep and a computation: ok
+dmaprobe-reset in the start's block: ok
+dmaprobe-reset in the start's block, each once: ok
+dmaprobe-reset WFI, masked: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFI, unmasked: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFE, unmasked: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFE, unmasked, it sleeps: ok
+dmaprobe-reset WFI, masked, pending before: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFI, unmasked, pending before: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFE, unmasked, pending before: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFI, masked, around the rise: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFI, unmasked, around the rise: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFE, unmasked, around the rise: ok
+dmaprobe-reset   each once: ok
+dmaprobe-reset WFI, masked, the line up in the store: ok
+dmaprobe-reset an ISB, the line up in the store: ok
+dmaprobe-reset WFE in a loop on a flag: ok
+dmaprobe-reset code overwritten in an access: ok
+dmaprobe-reset code overwritten by the timer: ok
+dmaprobe-reset ten lines, each alone: ok
+dmaprobe-reset two at one instant, asleep: ok
+dmaprobe-reset two at one instant, running: ok
+dmaprobe-reset a timer that moves: ok
+dmaprobe-reset a timer that moves, the lines: ok
+dmaprobe-reset SysTick beside the lines: ok
+dmaprobe-reset nothing pends: ok
+dmaprobe-held held: ok
+dmaprobe-not-held held: ok
