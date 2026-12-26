@@ -311,7 +311,7 @@ impl<const N: usize> TimerTarget<N> {
 
     /// The timer's model: its slot, and its wake-up.
     const MODEL: Model<BenchMachine> = Model {
-        target: Some(TIM_BASE[N]),
+        target: TIM_BASE[N],
         wake: |m, view, at| m.board.tim[N].wake(view, at),
     };
 
@@ -585,7 +585,7 @@ const MODELS: [Model<BenchMachine>; 5] = [
     TimerTarget::<2>::MODEL,
     TimerTarget::<3>::MODEL,
     Model {
-        target: Some(ADC_BASE),
+        target: ADC_BASE,
         wake: |m, view, at| m.board.adc.wake(view, at),
     },
 ];

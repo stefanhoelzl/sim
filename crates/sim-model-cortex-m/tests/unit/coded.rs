@@ -166,7 +166,7 @@ impl Chip for Patched {
         },
     ];
     const MODELS: &'static [Model<Coded>] = &[Model {
-        target: Some(SCRATCH),
+        target: SCRATCH,
         wake: |s, view, at| {
             if let Some(value) = s.wake_patch {
                 let _ = store(view, value);

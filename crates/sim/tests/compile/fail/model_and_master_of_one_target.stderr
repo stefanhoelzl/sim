@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: a target has at most one model or master
+ --> $RUST/core/src/panic.rs
+  |
+  |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `sim::memory::All::<Lone>::MODELS` failed here
+  |
+ ::: src/memory.rs
+  |
+  | /             assert!(
+  | |                 table.of_target[index] == NO_MODEL,
+  | |                 "a target has at most one model or master"
+  | |             );
+  | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |         let _ = All::<C>::MODELS;
+  |                 ^^^^^^^^^^^^^^^^
+
+note: the above error was encountered while instantiating `fn sim::memory::Bus::<Lone>::new`
+  --> tests/compile/fail/model_and_master_of_one_target.rs:21:13
+   |
+21 |     let _ = Bus::<Lone>::new(Ram);
+   |             ^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let models = All::<C>::MODELS;
+  |                  ^^^^^^^^^^^^^^^^

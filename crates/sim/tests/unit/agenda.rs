@@ -189,11 +189,11 @@ impl Chip for Pair {
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Pulse>()];
     const MODELS: &'static [Model<Duo>] = &[
         Model {
-            target: Some(0x100),
+            target: 0x100,
             wake: first,
         },
         Model {
-            target: Some(0x200),
+            target: 0x200,
             wake: second,
         },
     ];
@@ -208,11 +208,11 @@ impl Chip for Swapped {
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Pulse>()];
     const MODELS: &'static [Model<Duo>] = &[
         Model {
-            target: Some(0x200),
+            target: 0x200,
             wake: second,
         },
         Model {
-            target: Some(0x100),
+            target: 0x100,
             wake: first,
         },
     ];
@@ -270,7 +270,7 @@ impl Chip for Stuck {
     type State = Duo;
     const TARGETS: &'static [Target<Duo>] = &[armed(0x100)];
     const MODELS: &'static [Model<Duo>] = &[Model {
-        target: Some(0x100),
+        target: 0x100,
         wake: |_, view, at| view.wake_at(Some(at)),
     }];
 }
@@ -623,11 +623,11 @@ impl Chip for Bench {
     ];
     const MODELS: &'static [Model<Sig>] = &[
         Model {
-            target: Some(0x0000),
+            target: 0x0000,
             wake: |s, view, at| s.tim0.wake(view, at),
         },
         Model {
-            target: Some(0x3000),
+            target: 0x3000,
             wake: |s, view, at| s.tim3.wake(view, at),
         },
     ];

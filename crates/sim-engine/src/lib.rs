@@ -219,9 +219,10 @@ impl<C: Chip> TrackedBus<C> {
         &mut self.tracked.bus
     }
 
-    /// Wakes the models of the chip due at or before `through` ([`Bus::wake`]) and sets the end of the next run to the
-    /// earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a wake-up stored
-    /// into translated code, that code is discarded, as after a core's store; it is kept otherwise. A crate interface.
+    /// Wakes the models and the masters of the chip due at or before `through` ([`Bus::wake`]) and sets the end of the
+    /// next run to the earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a
+    /// wake-up stored into translated code, that code is discarded, as after a core's store; it is kept otherwise. A
+    /// crate interface.
     pub fn wake(
         &mut self,
         through: sim::time::Instant,

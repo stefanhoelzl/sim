@@ -127,7 +127,7 @@ impl Connect<Watch> for CoreLine {
     const INPUT: fn(&mut State) -> &mut Input<Level> = |s| &mut s.core;
 }
 
-/// The chip: a model's target, a producer's, and a consumer's with a model, and a model of no target.
+/// The chip: a model's target, a producer's, and a consumer's with a model.
 struct Watch;
 
 impl Chip for Watch {
@@ -137,18 +137,14 @@ impl Chip for Watch {
         &[Connection::of::<Line>(), Connection::of::<CoreLine>()];
     const MODELS: &'static [Model<State>] = &[
         Model {
-            target: Some(MODEL),
+            target: MODEL,
             wake: |_, view, _| {
                 let _ = view.store(8, Width::W32, 0xA);
             },
         },
         Model {
-            target: Some(CONSUMER),
+            target: CONSUMER,
             wake: |s, _, _| s.woken += 1,
-        },
-        Model {
-            target: None,
-            wake: |_, _, _| {},
         },
     ];
 }
@@ -337,16 +333,15 @@ fn a_watched_access_over_a_region_shorter_than_the_layout_faults() {
     }
 }
 
-/// A model clones and shows its target; the model of no target wakes into nothing; a target of the regs at a base.
+/// A model clones and shows its target; a target of the regs at a base.
 #[test]
 fn a_model_clones_and_shows_its_target() {
-    (Watch::MODELS[2].wake)(&mut reset(), &mut View::of(&mut []), Instant::from_ps(0));
     assert_eq!(regs(MODEL).base, MODEL);
     let model = Watch::MODELS[0];
     #[expect(clippy::clone_on_copy, reason = "the test of the hand-written Clone")]
     let cloned = model.clone();
-    assert_eq!(cloned.target, Some(MODEL));
-    assert_eq!(format!("{model:?}"), "Model { target: Some(256), .. }");
+    assert_eq!(cloned.target, MODEL);
+    assert_eq!(format!("{model:?}"), "Model { target: 256, .. }");
 }
 
 /// A target with connections on a chip whose accesses end no run takes the leaf with a delivery: a write that sets the

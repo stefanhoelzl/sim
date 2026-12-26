@@ -252,15 +252,15 @@ impl Chip for Probed {
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line>()];
     const MODELS: &'static [Model<Toy>] = &[
         Model {
-            target: Some(NORMAL),
+            target: NORMAL,
             wake: fire,
         },
         Model {
-            target: Some(DEVICE),
+            target: DEVICE,
             wake: fire,
         },
         Model {
-            target: Some(MIRROR),
+            target: MIRROR,
             wake: |t, _, at| {
                 t.mirrored += 1;
                 t.seen.push(Seen::Mirror(at));
@@ -796,7 +796,7 @@ impl Chip for Switch {
         Connection::of::<CoreClock>(),
     ];
     const MODELS: &'static [Model<Switching>] = &[Model {
-        target: Some(TIMER),
+        target: TIMER,
         wake: |s, _, at| {
             s.update.pulse();
             s.reads.push(Seen::Wake(at));

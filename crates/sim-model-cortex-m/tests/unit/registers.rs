@@ -92,7 +92,7 @@ impl Chip for Toy {
         },
     ];
     const MODELS: &'static [Model<Self>] = &[Model {
-        target: Some(ALARM),
+        target: ALARM,
         wake: |_, _, _| {},
     }];
 }

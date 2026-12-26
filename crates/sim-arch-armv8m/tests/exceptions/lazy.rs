@@ -999,7 +999,7 @@ impl Chip for Peripheral {
         },
     ];
     const MODELS: &'static [Model<Self>] = &[Model {
-        target: Some(DEVICE),
+        target: DEVICE,
         wake: |_, _, _: Instant| {},
     }];
 }

@@ -42,8 +42,8 @@ translator knows no region, memory, or peripheral.
 
 ## Concepts
 - **Chip** (`Chip`): a type naming the state struct that holds the models (`State`) and the description,
-  `Chip::TARGETS`, with its connections and models ([signals](signals.md), [agenda](agenda.md)). `State` is a type of
-  its own, so that a marker type describes a chip whose state is a `Ram` or a `Vec`, with no wrapper.
+  `Chip::TARGETS`, with its connections, models, and masters ([signals](signals.md), [agenda](agenda.md)). `State` is
+  a type of its own, so that a marker type describes a chip whose state is a `Ram` or a `Vec`, with no wrapper.
 - **Target** (`Target<S>`): a window's base, the model's `Shape`, and the two functions of the state that reach the
   model, `read` and `write`, each with the `View` of the target's bytes. A chip writes each target as a literal.
 - **Shape** (`Shape`): a model's constants as a target holds them, `SIZE`, `BACKED`, and `RANGES`; only `Shape::of`
@@ -116,8 +116,9 @@ their states, bytes, agenda slots, and `Bus::now` are; the windows are the type'
   value of a read after it.
 - **The answer** (`answer_of`): none where the view recorded nothing; the transfer's `Change` with the record clear
   where the record is the transfer's bytes, a constant of the leaf; else the record, written to `Bus::changed` as
-  addresses, since a record can end at 2^32, and the `Change` with the record set. A target with connections or a model
-  takes a longer leaf ([signals](signals.md#a-reactions-stores), [agenda](agenda.md#the-check-on-the-callback-path)).
+  addresses, since a record can end at 2^32, and the `Change` with the record set. A target with connections, a model,
+  or a master takes a longer leaf ([signals](signals.md#a-reactions-stores),
+  [agenda](agenda.md#the-check-on-the-callback-path)).
 - **One `u16`.** `TargetId` wraps `Index`, a `#[repr(u16)]` enum of the 512 indices, and `Change` wraps `Packed`, a
   `#[repr(u16)]` enum of the index, the record bit, and the end bit, each a source file generated once with a `const`
   assertion against `MAX_TARGETS`. So `Result<Option<Change>, BusFault>` is one `u16`, its `None` and `Err` in the
@@ -182,7 +183,7 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **The test.** After each transfer of a core, `Code::touched` tests the answer's `Change`: the transfer's address
   against its target's range, or, where the change carries the record, the record against the range of every target
   translated from, since a reaction may have stored into another target. A faulted access tests the record on a chip
-  with connections or models (`Code::faulted`), and a wake-up between runs its stores (`Code::woke`).
+  with connections, models, or masters (`Code::faulted`), and a wake-up between runs its stores (`Code::woke`).
 - **A change of code** (`Code::changed`) takes a fresh key and empties every range; the hulls stay. The access's
   instruction completes its other transfers and register writes and leaves by its exit, `ExitReason::CodeChanged`, so
   the next instruction runs the stored code at every slicing ([access site](access-site.md#the-patched-exit)). A store
@@ -290,7 +291,8 @@ and helpers in one instance.
 - A change of code flushes the whole translation cache, not the blocks it touched.
 - The speed of the access rests on inlining and dead-code removal under fat link-time optimization, which a later
   compiler can undo without a failed test; `./x bench` and the helpers' listing are the check.
-- A debugger's read and a DMA aren't built; the bus has no master but the cores, which use it in turns.
+- A debugger's read isn't built. The bus's masters are the cores, which use it in turns, and those that a chip lists
+  beside them ([masters](agenda.md#masters)); no chip has a DMA model.
 
 ## Decisions
 - Load, store, and fetch take one path: a master, a route, a target. Why: one interface for RAM, flash, and peripherals,

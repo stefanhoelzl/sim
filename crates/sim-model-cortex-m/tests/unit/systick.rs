@@ -133,7 +133,7 @@ impl Chip for Board {
     ];
     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<DeviceLine>>()];
     const MODELS: &'static [Model<Self>] = &[Model {
-        target: Some(DEVICE),
+        target: DEVICE,
         wake: |b, _, _| b.line.set(Level::High),
     }];
 }

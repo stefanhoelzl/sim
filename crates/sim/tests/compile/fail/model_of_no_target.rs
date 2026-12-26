@@ -12,7 +12,7 @@ impl Chip for Lone {
         read: sim::memory::read,
         write: sim::memory::write,
     }];
-    const MODELS: &'static [Model<Ram<4>>] = &[Model { target: Some(0x200), wake: |_, _, _| {} }];
+    const MODELS: &'static [Model<Ram<4>>] = &[Model { target: 0x200, wake: |_, _, _| {} }];
 }
 
 fn main() {

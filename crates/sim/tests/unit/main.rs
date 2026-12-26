@@ -23,6 +23,7 @@ mod edges;
 mod elf;
 mod enc;
 mod filters;
+mod masters;
 mod models;
 mod pages;
 mod region;
