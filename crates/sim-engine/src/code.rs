@@ -264,8 +264,8 @@ fn flags<C: Chip>(
 
 /// The core's write of `value` in `transfer` at the instant `at`: the bus's write, then the test of the translated
 /// ranges; where it changed translated bytes, a change of the code, which sets [`CHANGED`] in `changed`, from which the
-/// access patches its instruction's exit. Where it faulted, the reactions' stores are tested ([`Code::faulted`]).
-/// Where it ended the core's run, it sets [`ENDED`].
+/// access patches its instruction's exit where it completed. Where it faulted, the reactions' stores are tested
+/// ([`Code::faulted`]). Where it ended the core's run, it sets [`ENDED`].
 ///
 /// Generic over the chip alone, so that each branch is one chip's, whatever form of an access calls it
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").

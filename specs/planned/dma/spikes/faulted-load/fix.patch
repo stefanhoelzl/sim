@@ -1,0 +1,47 @@
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index 132660d49..ea899e114 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -645,7 +645,9 @@ impl<I: Translate> Engine<I> {
+         self.boundaries.clear();
+         self.copies.clear();
+         let miss = miss(&self.arena);
+-        self.stack.context_mut().empty_table(miss);
++        let context = self.stack.context_mut();
++        context.empty_table(miss);
++        context.exit = 0;
+         self.stats.flushes += 1;
+     }
+ 
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 76d4d50e9..b3a23db50 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -634,13 +634,15 @@ fn ended(
+     flags: u8,
+ ) -> u64 {
+     let end = flags & code::ENDED != 0;
+-    if flags == code::CHANGED {
+-        patch_exit(context);
+-    }
+     context.ended |= end;
+     match (done, then) {
+         (Ok(value), None) if end => u64::from(value) | SLOW_ENDED,
+-        (Ok(value), None) => u64::from(value),
++        (Ok(value), None) => {
++            if flags == code::CHANGED {
++                patch_exit(context);
++            }
++            u64::from(value)
++        }
+         (Ok(_), Some(kind)) => failed(context, fault(direction, kind, address)),
+         (Err(fault), _) => failed(context, fault),
+     }
+@@ -1069,7 +1071,6 @@ fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
+     // #[gamma::skip(cond.always_true, reason = "a code change that wasn't needed: only the flush count differs")]
+     if code.faulted(bus) {
+         code.changed();
+-        patch_exit(context);
+     }
+     context.ended |= bus.take_end();
+ }

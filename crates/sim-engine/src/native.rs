@@ -143,8 +143,9 @@ pub(crate) struct Context {
     /// Whether an access that faulted ended the core's run ([`Bus::take_end`]): the engine then ends the run at the
     /// fault's exit. `execute` clears it at each entry.
     pub(crate) ended: bool,
-    /// The address of the exit of a change of code of the instruction of the access being made, 0 where it has none,
-    /// which an access that may change translated code writes before its call (`patched-exit`).
+    /// The address of the exit of a change of code of the instruction of the last access that wrote it, 0 where that
+    /// instruction has none: an access that may change translated code writes it before its call (`patched-exit`); a
+    /// flush sets it to 0.
     pub(crate) exit: usize,
     /// The address the arena's first byte is written at, and the one it runs at: where the access patches a jump.
     pub(crate) code_write: *mut u8,
@@ -534,9 +535,9 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // a boundary inside the 5 bytes of a patched exit: the change of code that patched it took a fresh key, whose flush
     // forgot the version and its boundaries before the run that follows enters again. The arena isn't written while the
     // code runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an
-    // access that changed translated code writes, on this thread, between its call and its return, `jmp` to its
-    // instruction's exit over the 5 bytes at the end of that instruction, which the running code reaches only after the
-    // return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the block. What was
+    // access that changed translated code writes, on this thread, between its call and its return, `jmp` to the
+    // exit the context names over the 5 bytes at the end of that exit's instruction, which the running code reaches only
+    // after the return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the block. What was
     // written before it runs after the serializing `CPUID` of the first entry since, on this core; a thread moved to
     // another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host with FRED, the
     // accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next run's first entry.
@@ -608,8 +609,9 @@ fn faulted<const FORM: usize>(context: &mut Context, kind: FaultKind, address: u
 }
 
 /// The load at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
-/// one transfer: each transfer read in order through the core's read until a bus fault, which patches its
-/// instruction's exit where a transfer's read changed translated code. Generic over the chip alone, as [`split_write`].
+/// one transfer: each transfer read in order through the core's read until a bus fault; where all completed and one
+/// changed translated code, its instruction's exit is patched ([`patch_exit`]). Generic over the chip alone, as
+/// [`split_write`].
 #[cold]
 #[inline(never)]
 fn split_read<C: Chip>(
@@ -626,8 +628,8 @@ fn split_read<C: Chip>(
 }
 
 /// The store at `address` that the core's alignment split into `transfers`, then its fault `then`, out of the path of
-/// one transfer: each transfer of `value` written in order through the core's write until a bus fault, which patches
-/// its instruction's exit where a transfer wrote into translated code ([`patch_exit`]).
+/// one transfer: each transfer of `value` written in order through the core's write until a bus fault; where all
+/// completed and one changed translated code, its instruction's exit is patched ([`patch_exit`]).
 ///
 /// Generic over the chip alone, a function per direction, so that one chip's tests run every arm in one instance
 /// (`FAILED_APPROACHES.md`, "llvm-cov counts the best single instantiation").
@@ -650,9 +652,9 @@ fn split_write<C: Chip>(
 
 /// The result of a split access in `direction` at `address` that ended as `done`, then the core's fault `then`, its
 /// transfers' flags `flags` ([`code::CHANGED`], [`code::ENDED`]): the value read or 0, with [`SLOW_ENDED`] where a
-/// transfer ended the core's run, or the fault bit, the context's `ended` set where one did. Where a transfer changed
-/// translated code, its instruction's exit is patched, unless one ended the run: the instruction then leaves by the
-/// end, and the next run's key check flushes the code.
+/// transfer ended the core's run, or the fault bit, the context's `ended` set where one did. Where the access completed
+/// and a transfer changed translated code, its instruction's exit is patched, unless one ended the run: the instruction
+/// then leaves by the end, and the next run's key check flushes the code.
 fn ended(
     context: &mut Context,
     done: Result<u32, Fault>,
@@ -660,13 +662,15 @@ fn ended(
     flags: u8,
 ) -> u64 {
     let end = flags & code::ENDED != 0;
-    if flags == code::CHANGED {
-        patch_exit(context);
-    }
     context.ended |= end;
     match (done, then) {
         (Ok(value), None) if end => u64::from(value) | SLOW_ENDED,
-        (Ok(value), None) => u64::from(value),
+        (Ok(value), None) => {
+            if flags == code::CHANGED {
+                patch_exit(context);
+            }
+            u64::from(value)
+        }
         (Ok(_), Some(kind)) => failed(context, fault(direction, kind, address)),
         (Err(fault), _) => failed(context, fault),
     }
@@ -1086,16 +1090,16 @@ impl<C: Chip> Faults<C> {
 const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
 
 /// The end of [`read`] or [`write()`] whose transfer faulted on a chip with connections, models, or masters: where the
-/// reactions or the wake-ups of the access stored into translated code, by the bus's record, a change of the code and
-/// its instruction's exit patched ([`patch_exit`]); the context's `ended` set from the bus's end flag
-/// ([`Bus::take_end`]). Out of the access's path: only a chip with connections, models, or masters reaches it.
+/// reactions or the wake-ups of the access stored into translated code, by the bus's record, a change of the code, with
+/// no exit patched, since the fault leaves for the engine, whose key check flushes; the context's `ended` set from the
+/// bus's end flag ([`Bus::take_end`]). Out of the access's path: only a chip with connections, models, or masters
+/// reaches it.
 #[cold]
 #[inline(never)]
 fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
     // #[gamma::skip(cond.always_true, reason = "a code change that wasn't needed: only the flush count differs")]
     if code.faulted(bus) {
         code.changed();
-        patch_exit(context);
     }
     context.ended |= bus.take_end();
 }
@@ -1456,15 +1460,17 @@ unsafe extern "C" fn write_cold<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// Patches `jmp exit` over the end of the instruction of the access that changed translated code, where `exit` is the
-/// context's, that instruction's exit of a change of code (`patched-exit`): the end is the target of the `jmp` just
-/// before the exit, which the block writes there and never runs. The instruction completes its other transfers, reaches
-/// the jump, and leaves; the flush after the exit drops the block. Then `CPUID`, since the code is written at another
-/// address than it runs at (Intel SDM 325462-093, vol. 3A §11.3).
+/// Patches `jmp exit` over the end of the instruction whose exit of a change of code, `exit`, the context names: the
+/// access's own, or, after a load that wrote none, an earlier access's (`patched-exit`). The end is the target of the
+/// `jmp` just before the exit, which the block writes there and never runs. The instruction completes its other
+/// transfers, reaches the jump, and leaves; the flush after the exit drops the block. Then `CPUID`, since the code is
+/// written at another address than it runs at (Intel SDM 325462-093, vol. 3A §11.3).
 ///
-/// Where the instruction has no exit, 0, no code follows it: it ends every path in a branch, which the indirect table
-/// could lead into a block the access changed. The table is emptied instead, so that the branch misses and returns to
-/// the engine, whose key check flushes the blocks: the change takes effect at the next instruction.
+/// Where the context names no exit, 0, no code follows the instruction, or the access is a load that wrote none and no
+/// exit was written since the last flush: the instruction may end in a branch, which the indirect table could lead into
+/// a block the access changed. The table is emptied instead, so that the branch misses and returns to the engine, whose
+/// key check flushes the blocks: the change takes effect at the next instruction; after a load that wrote no exit, at
+/// the code's next return to the engine.
 fn patch_exit(context: &mut Context) {
     let exit = context.exit;
     if exit == 0 {
@@ -1477,13 +1483,15 @@ fn patch_exit(context: &mut Context) {
             .wrapping_add(addr.wrapping_sub(context.code_run))
     };
     // invariant-not-enforced: patched-exit (specs/architecture/access-site.md): `exit` is the address of an exit of a
-    // block of the arena, which the access's instruction wrote into the context before its call; the 5 bytes before it
-    // are its `jmp rel32` to the end of the instruction, and the 5 bytes there are free to overwrite once the access
-    // changed code.
+    // block that the arena holds: only the arena's code writes the word, with an exit of its own block; the arena only
+    // appends until `Engine::flush`, its one reset, which sets the word to 0; and no flush runs while the code does.
+    // The 5 bytes before it are its `jmp rel32` to the end of its instruction, which nothing writes again, and the 5
+    // bytes there are free to overwrite once the code changed: the fresh key flushes them before the engine enters any
+    // block, and no jump of the running code lands inside them (`no-jump-into-a-patch`).
     // SAFETY: the write map holds the arena's bytes at the offsets of the run map, initialized, and maps them while the
-    // engine lives; the code runs on this thread, inside the access's call, and reaches the end of the instruction only
-    // after the return; no reference to the arena's bytes is alive during the run, whose entry holds the memory by
-    // `&mut`, so the slice of the 5 bytes is the only one, and it ends with `put`.
+    // engine lives; the code runs on this thread, inside the access's call, and reaches the 5 bytes only after the
+    // return, at their start; no reference to the arena's bytes is alive during the run, whose entry holds the memory
+    // by `&mut`, so the slice of the 5 bytes is the only one, and it ends with `put`.
     let (end, jump) = unsafe {
         let back = at(exit - 4).cast::<i32>().read_unaligned();
         let end = exit.wrapping_add_signed(back as isize);
@@ -1590,8 +1598,10 @@ fn helpers<I: Translate, C: Chip>() -> AccessTable {
 #[cfg(test)]
 mod tests {
     use sim::Budget;
-    use sim::memory::{Shape, Target};
-    use sim::time::{Clock, Cycles1, Freq, Instant};
+    use sim::memory::{
+        Access, CallbackRange, MemoryView, Model, Shape, Target, TargetId, View, Width,
+    };
+    use sim::time::{Clock, Cycles1, Freq, Instant, SimDuration};
     use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
     use sim_model_bench::memory::Flash;
 
@@ -1876,5 +1886,101 @@ mod tests {
             let start = format!("the code stack's {name}: ");
             assert!(error.to_string().starts_with(&start), "{error}");
         }
+    }
+
+    /// 8 bytes, code in the first word: a write of the last arms the wake-up of its model a picosecond later, which
+    /// stores into the code, and a read of it is refused.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Rewritten;
+
+    impl MemoryView for Rewritten {
+        const SIZE: u32 = 8;
+        const BACKED: u32 = 8;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 4,
+            end: 8,
+            read: true,
+            write: true,
+        }];
+
+        fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+            Err(BusFault::new())
+        }
+
+        fn write(
+            &mut self,
+            view: &mut View<'_>,
+            _: usize,
+            access: Access,
+            _: u32,
+        ) -> Result<(), BusFault> {
+            view.wake_at(Some(access.instant() + SimDuration::from_ps(1)));
+            Ok(())
+        }
+    }
+
+    /// A chip of [`Rewritten`] at 0 with its model, so that an access that faults tests the bus's record.
+    struct RewrittenChip;
+
+    impl Chip for RewrittenChip {
+        type State = Rewritten;
+        const TARGETS: &'static [Target<Rewritten>] = &[Target {
+            base: 0,
+            shape: Shape::of::<Rewritten>(),
+            read: sim::memory::read,
+            write: sim::memory::write,
+        }];
+        const MODELS: &'static [Model<Rewritten>] = &[Model {
+            target: 0,
+            wake: |_, view, _| {
+                let _ = view.store(0, Width::W32, 1);
+            },
+        }];
+    }
+
+    /// Where an access changed code, a context without an exit shows the patch as an empty table (`patched-exit`): a
+    /// split access empties it where it completed, not where a transfer or the core refused it.
+    #[test]
+    fn a_split_access_that_changed_code_patches_only_where_it_completed() {
+        let mut stack = CodeStack::new(0).expect("a code stack maps");
+        let context = stack.context_mut();
+        let refused = fault(Direction::Read, FaultKind::Bus, 4);
+        for (done, then, patched) in [
+            (Ok(7), None, true),
+            (Ok(7), Some(FaultKind::Unaligned), false),
+            (Err(refused), None, false),
+            (Err(refused), Some(FaultKind::Unaligned), false),
+        ] {
+            context.table[1] = Entry::new(4, 8);
+            let answer = ended(context, done, (Direction::Read, then, 4), code::CHANGED);
+            assert_eq!(answer, if patched { 7 } else { SLOW_FAULT });
+            assert_eq!(context.table[1].pc == 0, patched, "{done:?}, {then:?}");
+        }
+    }
+
+    /// A refused load of one transfer, whose model's wake-up, due before it, stored into translated code, changes the code
+    /// and patches no exit (`patched-exit`): the table of a context without one keeps its entries.
+    #[test]
+    fn a_refused_access_that_changed_code_patches_no_exit() {
+        let mut stack = CodeStack::new(0).expect("a code stack maps");
+        let context = stack.context_mut();
+        context.table[1] = Entry::new(4, 8);
+        let (mut code, mut bus) = (Code::new(), Bus::<RewrittenChip>::new(Rewritten));
+        let id = TargetId::holding::<RewrittenChip>(0).expect("the window holds address 0");
+        code.widen(id, 0, Width::W32);
+        let word = Transfer::new(4, Width::W32).expect("address 4 is aligned");
+        bus.write(word, 1, || Instant::from_ps(0))
+            .expect("the callback accepts the store");
+        assert!(bus.read(word, || Instant::from_ps(2)).is_err());
+        let key = code.key();
+        reacted(
+            context,
+            Space {
+                code: &mut code,
+                bus: &mut bus,
+            },
+        );
+        assert_ne!(code.key(), key);
+        assert_eq!(context.table[1].pc, 4);
     }
 }

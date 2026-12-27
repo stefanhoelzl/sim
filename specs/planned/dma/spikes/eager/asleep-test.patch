@@ -1,0 +1,312 @@
+diff --git a/crates/sim-model-cortex-m/tests/unit/asleep.rs b/crates/sim-model-cortex-m/tests/unit/asleep.rs
+new file mode 100644
+index 000000000..f7fc0d5f9
+--- /dev/null
++++ b/crates/sim-model-cortex-m/tests/unit/asleep.rs
+@@ -0,0 +1,306 @@
++//! A core that sleeps while a master works beside it (specs/architecture/agenda.md, "A sleeping core"): the master's
++//! wake-ups run without a run of the core each, and the first that changes an input of the core ends the sleep at its
++//! edge. Instants from the cycles of `costs::m4` at 160 MHz, 6 250 ps a cycle.
++
++use sim::memory::{
++    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model, Shape, Step, Target, Transfer,
++    View, Width,
++};
++use sim::signal::{Change, Input, Level, Output};
++use sim::time::{Clock, Instant, SimDuration};
++use sim_engine::Translator;
++use sim_model_bench::memory::{Flash as Rom, Ram};
++use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
++use sim_test_support::allocations;
++
++use crate::agenda::{imm, mov32, str};
++use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, at, clock, config};
++
++/// The master's target: a write of `START` starts it that many picoseconds later.
++const DEVICE: u32 = 0x4000_0000;
++const START: u32 = 0;
++/// A second target, with no slot: a write or a read of a register raises its line, lowers it, or is refused after it
++/// raised it; one arms the model.
++const HORN: u32 = 0x4000_1000;
++const RAISE: u32 = 0;
++const REFUSED: u32 = 4;
++const LOWER: u32 = 8;
++const ARM: u32 = 12;
++/// The model's target: a write starts it, as the master's.
++const TICK: u32 = 0x4000_2000;
++const ISR: u32 = FLASH + 0x200;
++const PERIOD: SimDuration = SimDuration::from_ps(100_000);
++
++/// Which operation raises a line at each third wake-up of the master.
++#[derive(Clone, Copy, Debug, PartialEq)]
++enum By {
++    /// A transfer's callback, taken or refused after it did.
++    Write,
++    RefusedWrite,
++    RefusedRead,
++    /// The master's own functions.
++    Wake,
++    Answer,
++    /// A model that a transfer's reaction arms at its instant, so that it wakes between two of the master's transfers.
++    ModelBetween,
++    /// A model at its own instant, the master's third.
++    Model,
++}
++
++#[derive(Clone, Debug, PartialEq)]
++struct Toy {
++    flash: Rom<0x1000>,
++    ram: Ram<RAM_SIZE>,
++    by: By,
++    wakes: u32,
++    rounds: Rounds,
++    /// The lines of the master's target, of the horn, and of the model's, and the horn's word to the model.
++    line: [Output<Level>; 3],
++    go: Output<Level>,
++    armed: Input<Level>,
++    lines: Lines,
++    clock: Input<Clock>,
++}
++
++/// The rounds of the core's loop: equal to any other, since they differ between slicings.
++#[derive(Clone, Debug)]
++struct Rounds(u64);
++impl PartialEq for Rounds {
++    fn eq(&self, _: &Self) -> bool { true }
++}
++
++struct Regs;
++impl MemoryView for Regs {
++    const SIZE: u32 = 0x10;
++    const BACKED: u32 = 0;
++    const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 0x10, read: true, write: true }];
++    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> { Err(BusFault::new()) }
++    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> { Err(BusFault::new()) }
++}
++
++fn start(view: &mut View<'_>, access: Access, value: u32) -> Result<(), BusFault> {
++    view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
++    Ok(())
++}
++
++fn horn(toy: &mut Toy, register: u32) -> Result<(), BusFault> {
++    match register {
++        RAISE => toy.line[1].set(Level::High),
++        LOWER => toy.line[1].set(Level::Low),
++        ARM => toy.go.set(if toy.go.value() == Level::High { Level::Low } else { Level::High }),
++        _ => {
++            toy.line[1].set(Level::High);
++            return Err(BusFault::new());
++        }
++    }
++    Ok(())
++}
++
++fn word(addr: u32) -> Transfer { Transfer::new(addr, Width::W32).expect("an aligned word") }
++
++/// The chip; the master's own target has a line of its own but where `APART`.
++struct Chips<const APART: bool>;
++impl<const APART: bool> Chip for Chips<APART> {
++    type State = Toy;
++    const TARGETS: &'static [Target<Toy>] = &[
++        Target { base: FLASH, shape: Shape::of::<Rom<0x1000>>(),
++            read: |t, view, a| sim::memory::read(&mut t.flash, view, a),
++            write: |t, view, a, v| sim::memory::write(&mut t.flash, view, a, v) },
++        Target { base: RAM, shape: Shape::of::<Ram<RAM_SIZE>>(),
++            read: |t, view, a| sim::memory::read(&mut t.ram, view, a),
++            write: |t, view, a, v| sim::memory::write(&mut t.ram, view, a, v) },
++        Target { base: DEVICE, shape: Shape::of::<Regs>(),
++            read: |_, _, _| Ok(0), write: |_, view, a, v| start(view, a, v) },
++        Target { base: HORN, shape: Shape::of::<Regs>(),
++            read: |t, _, a| horn(t, a.offset()).map(|()| 0), write: |t, _, a, _| horn(t, a.offset()) },
++        Target { base: TICK, shape: Shape::of::<Regs>(),
++            read: |_, _, _| Ok(0), write: |_, view, a, v| start(view, a, v) },
++    ];
++    const CONNECTIONS: &'static [Connection<Self>] = if APART {
++        &[Connection::of::<Line<From<1>>>(), Connection::of::<Go>()]
++    } else {
++        &[Connection::of::<Line<From<0>>>(), Connection::of::<Line<From<1>>>(), Connection::of::<Go>(), Connection::of::<Line<From<2>>>()]
++    };
++    const MODELS: &'static [Model<Toy>] = &[Model { target: TICK, wake: |t, _, _| t.line[2].set(Level::High) }];
++    const MASTERS: &'static [Master<Toy>] = &[Master {
++        target: DEVICE,
++        wake: |t, view, at| {
++            t.wakes += 1;
++            view.wake_at(Some(at + PERIOD));
++            if t.wakes % 3 != 0 {
++                return Some(Step::Write(word(RAM + 0x40), 1));
++            }
++            match t.by {
++                By::Write => Some(Step::Write(word(HORN + RAISE), 1)),
++                By::RefusedWrite => Some(Step::Write(word(HORN + REFUSED), 1)),
++                By::RefusedRead => Some(Step::Read(word(HORN + REFUSED))),
++                By::ModelBetween => Some(Step::Write(word(HORN + ARM), 1)),
++                By::Answer => Some(Step::Read(word(RAM))),
++                By::Wake => { t.line[0].set(Level::High); None }
++                By::Model => None,
++            }
++        },
++        answer: |t, _, _, _| {
++            if t.wakes % 3 == 0 && t.by == By::Answer { t.line[0].set(Level::High); }
++            None
++        },
++    }];
++}
++
++/// The horn's word: the model wakes at that instant.
++struct Go;
++impl<const APART: bool> Connect<Chips<APART>> for Go {
++    type Value = Level;
++    const FROM: Option<u32> = Some(HORN);
++    const TO: Option<u32> = Some(TICK);
++    const OUTPUT: fn(&Toy) -> &Output<Level> = |t| &t.go;
++    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |t| &mut t.armed;
++    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |_, view, change| view.wake_at(Some(change.at));
++}
++
++struct From<const N: usize>;
++impl<const N: usize, const APART: bool> Interrupt<Chips<APART>> for From<N> {
++    const NUMBER: u16 = [0, 1, 2][N];
++    const FROM: Option<u32> = Some([DEVICE, HORN, TICK][N]);
++    const OUTPUT: fn(&Toy) -> &Output<Level> = |t| &t.line[N];
++}
++
++impl<const APART: bool> CortexMChip for Chips<APART> {
++    const CLOCK: fn(&Toy) -> &Input<Clock> = |t| &t.clock;
++    const INTERRUPTS: u16 = 3;
++    // The loop asks it once a round, and each change of a line once; nothing else does where the master's target has no
++    // connection.
++    const LINES: Option<fn(&mut Toy) -> &mut Lines> = Some(|t| { t.rounds.0 += 1; &mut t.lines });
++}
++
++/// The machine: the interrupts enabled, `before`, the master started 1 ps after its store and the model 200 000 ps after,
++/// then `sleep`; the handler `isr`.
++fn machine<const APART: bool>(by: By, before: &[u16], sleep: &[u16], isr: &[u16]) -> CortexM<Chips<APART>> {
++    let low = || Output::new(Level::Low);
++    let mut bus = Bus::<Chips<APART>>::new(Toy {
++        flash: Rom, ram: Ram, by, wakes: 0, rounds: Rounds(0), line: [low(), low(), low()], go: low(),
++        armed: Input::new(Level::Low), lines: Lines::new(), clock: clock(),
++    });
++    let mut code = [&mov32(4, DEVICE)[..], &mov32(2, 0xE000_E100), &mov32(6, HORN), &mov32(5, TICK), &mov32(1, 200_001 - 12_500)].concat();
++    // MOVS r3, #7; STR r3, [r2]: NVIC_ISER0; MOVS r3, #1.
++    code.extend([0x2307, str(3, 2, 0), 0x2301]);
++    code.extend(before);
++    code.push(str(3, 4, imm(START)));
++    code.push(if by == By::Model { str(1, 5, imm(START)) } else { 0xBF00 });
++    code.extend(sleep);
++    let mut flash = Flash::table().code(ENTRY, &code).code(ISR, isr);
++    for n in 0..3 { flash = flash.word(FLASH + 0x40 + 4 * n, ISR | 1); }
++    bus.view_mut(FLASH).expect("the flash").copy_from_slice(&flash.0);
++    CortexM::new(config(FLASH, true), bus, Translator::new().expect("the translator builds"))
++}
++
++/// `WFI; B .-2` and `WFE; B .-2`.
++const WFI: &[u16] = &[0xBF30, 0xE7FD];
++const WFE: &[u16] = &[0xBF20, 0xE7FD];
++/// `STR r3, [r6, #LOWER]; BX lr`.
++const LOWERS: [u16; 2] = [str(3, 6, LOWER as u16), 0x4770];
++
++/// The machine at `end` or at its stop, in one run, which ends as the runs in each slicing do.
++fn slept<const APART: bool>(new: impl Fn() -> CortexM<Chips<APART>>, end: Instant) -> CortexM<Chips<APART>> {
++    let mut whole = new();
++    whole.run_until(end);
++    for slice in [6_250, 7_000, 33_333] {
++        let (mut cut, mut t) = (new(), 0);
++        while cut.stop().is_none() && t < end.as_ps() {
++            t = (t + slice).min(end.as_ps());
++            cut.run_until(Instant::from_ps(t));
++        }
++        assert_eq!((cut.stop(), cut.cycles()), (whole.stop(), whole.cycles()), "in slices of {slice} ps");
++        assert_eq!(cut.state(), whole.state(), "in slices of {slice} ps");
++        assert!(cut.bus() == whole.bus(), "the chip in slices of {slice} ps");
++    }
++    whole
++}
++
++/// The line rises at the master's third wake-up, whoever raises it: the core wakes at the next edge and takes the
++/// interrupt.
++#[test]
++fn a_line_that_rises_beside_a_sleep_ends_it_at_its_edge() {
++    for sleep in [WFI, WFE] {
++        let by = [By::Write, By::RefusedWrite, By::RefusedRead, By::Wake, By::Answer, By::ModelBetween, By::Model];
++        let stops = by.map(|by| {
++            let core = slept(|| machine::<false>(by, &[], sleep, &[BKPT]), at(40_000));
++            assert_eq!(core.stop().map(|stop| stop.pc), Some(ISR), "{by:?}");
++            assert_eq!(core.bus().state().wakes, 3, "{by:?}");
++            core.cycles().get()
++        });
++        println!("{stops:?}");
++        assert_eq!(stops, [stops[0]; 7]);
++    }
++}
++
++/// The rounds of the core's loop don't grow with the master's wake-ups while the core sleeps: a line that no transfer
++/// moves here, on the chip whose master's target has no connection.
++#[test]
++fn a_sleeping_core_makes_no_round_per_wake_up() {
++    let rounds = [2_000, 200_000].map(|cycles| {
++        let mut core = machine::<true>(By::Model, &[], WFI, &[BKPT]);
++        core.run_until(at(cycles));
++        let toy = core.bus().state();
++        assert!(toy.wakes > cycles as u32 / 17, "{}", toy.wakes);
++        toy.rounds.0
++    });
++    println!("{rounds:?}");
++    assert_eq!(rounds[0], rounds[1]);
++}
++
++/// PRIMASK holds the interrupt back, and `WFI` ends all the same [DDI0553 rB.z §B3.29]: the core halts at the `BKPT` after
++/// it. BASEPRI above it doesn't: the line rises, the core stays asleep, and the master goes on.
++#[test]
++fn a_masked_line_ends_a_sleep_only_where_the_architecture_says_so() {
++    // CPSID i.
++    let primask = slept(|| machine::<false>(By::Write, &[0xB672], &[0xBF30, BKPT], &[BKPT]), at(40_000));
++    println!("{:?}", primask.stop());
++    assert_eq!((primask.state().ipsr, primask.bus().state().wakes), (0, 3));
++    // NVIC_IPR0 = 0x8080_8080; MOVS r0, #0x40; MSR BASEPRI, r0.
++    let mut before = mov32(0, 0x8080_8080).to_vec();
++    before.extend([0xF8C2, 0x0300, 0x2040, 0xF380, 0x8811]);
++    let basepri = slept(|| machine::<false>(By::Write, &before, WFI, &[BKPT]), at(2_000));
++    assert_eq!((basepri.stop(), basepri.state().ipsr), (None, 0));
++    println!("{}", basepri.bus().state().wakes);
++    assert!(basepri.bus().state().wakes > 100);
++    assert_eq!(basepri.bus().state().line[1].value(), Level::High);
++}
++
++/// Each sleep ends in a handler that halts the core: while it is halted the chip stands still, and resumed it returns,
++/// sleeps again, and halts at the next line, at the same cycles in every slicing.
++#[test]
++fn a_halt_between_two_sleeps_stands_the_master_still() {
++    let halts = |slice: u64| {
++        let mut core = machine::<false>(By::Write, &[], WFI, &[BKPT, LOWERS[0], LOWERS[1]]);
++        let (mut t, mut halts) = (0, Vec::new());
++        while halts.len() < 5 {
++            t += slice;
++            core.run_until(Instant::from_ps(t));
++            if core.stop().is_some() {
++                let wakes = core.bus().state().wakes;
++                core.run_until(Instant::from_ps(t + 1_000_000));
++                assert_eq!(core.bus().state().wakes, wakes, "a halted core's chip");
++                halts.push((core.cycles().get(), wakes));
++                core.resume(ISR + 2).expect("a halted core");
++                t = 6_250 * core.cycles().get();
++            }
++        }
++        halts
++    };
++    let whole = halts(100_000_000);
++    println!("{whole:?}");
++    for slice in [6_250, 7_000, 33_333] { assert_eq!(halts(slice), whole, "in slices of {slice} ps"); }
++}
++
++/// The wake-ups beside a sleep, and the delivery after a quick store, the handler's that lowers the line, allocate
++/// nothing once warm.
++#[test]
++fn a_sleep_beside_a_master_and_a_quick_delivery_allocate_nothing() {
++    let mut core = machine::<false>(By::Write, &[], WFI, &LOWERS);
++    core.run_until(at(5_000));
++    let before = core.bus().state().wakes;
++    assert_eq!(allocations(|| { core.run_until(at(50_000)); }), 0);
++    assert!(core.bus().state().wakes > before + 2_000);
++    assert_eq!(core.bus().state().line[1].value(), Level::Low);
++}

@@ -673,14 +673,16 @@ impl<I: Translate> Engine<I> {
     }
 
     /// Forgets every block: the arena after the stubs, the cache, the stepping versions with the table of their
-    /// boundaries, and the indirect table.
+    /// boundaries, the indirect table, and the exit in the context, an address in the arena (`patched-exit`).
     fn flush(&mut self) {
         self.arena.reset();
         self.cache.clear();
         self.boundaries.clear();
         self.copies.clear();
         let miss = miss(&self.arena);
-        self.stack.context_mut().empty_table(miss);
+        let context = self.stack.context_mut();
+        context.empty_table(miss);
+        context.exit = 0;
         self.stats.flushes += 1;
     }
 
@@ -1679,6 +1681,21 @@ mod tests {
         );
         assert_eq!(translator.engine.stats.misses, 1);
         assert!(!table_is_empty(&translator));
+    }
+
+    /// `STR r0, [r1]` (T1, §C2.4.224) to the flash, whose write is a callback, and `B .` (T2, §C2.4.19): the store leaves
+    /// its exit in the context, and a flush, which drops the exit's block, forgets it (`patched-exit`).
+    #[test]
+    fn a_flush_forgets_the_exit_that_a_store_left() {
+        let mut translator = Translator::<Armv8m, FlashChip>::new().expect("the translator builds");
+        let (mut core, mut bus) = core(&[0x6008, 0xE7FE]);
+        assert_eq!(
+            run(&mut translator, (&mut core, &mut bus), 10),
+            CoreState::Running
+        );
+        assert_ne!(translator.engine.stack.context().exit, 0);
+        translator.engine.flush();
+        assert_eq!(translator.engine.stack.context().exit, 0);
     }
 
     #[test]

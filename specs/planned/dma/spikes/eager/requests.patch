@@ -1,0 +1,353 @@
+diff --git a/crates/sim-model-bench/examples/requests.rs b/crates/sim-model-bench/examples/requests.rs
+new file mode 100644
+index 000000000..a231cf418
+--- /dev/null
++++ b/crates/sim-model-bench/examples/requests.rs
+@@ -0,0 +1,347 @@
++//! Measured only: a request by a line beside a request by asking.
++//! A DMA whose channels contend and take their requests by lines (specs/planned/dma/eager.md, "The test DMA that
++//! contends"): one master, one access per slot of 100 ps over the whole controller, a channel's read and its write a
++//! slot each, the channels in turn. Channels 0 and 1 each wait for a source's request line, a connection; channel 2
++//! copies memory with no request. The instants are worked out by hand.
++
++use sim::memory::{
++    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model, Shape, Step, Target,
++    Transfer, View, Width,
++};
++use sim::signal::{Change, Input, Level, Output};
++use sim::time::{Instant, SimDuration};
++
++/// The picoseconds of a slot.
++const SLOT: u64 = 100;
++const DMA: u32 = 0;
++const SOURCE: [u32; 2] = [0x100, 0x200];
++const RAM: u32 = 0x1000;
++
++/// A channel moves `left` words from `from` to `to`, whose steps are `step`; the word it read and hasn't written.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++struct Channel {
++    from: u32,
++    to: u32,
++    left: u32,
++    held: Option<u32>,
++}
++
++/// The controller: its channels, their request inputs, the channel of the last slot, and each access it made: its
++/// instant, its channel, and whether it read.
++#[derive(Clone, Debug, PartialEq)]
++struct Dma {
++    channels: [Channel; 3],
++    requests: [Input<Level>; 2],
++    last: usize,
++    slots: Vec<(u64, usize, char)>,
++}
++
++/// A source of `left` more items, one each `period`, the numbers 1, 2, 3, ...: its line is high while it holds one.
++#[derive(Clone, Debug, PartialEq)]
++struct Source {
++    left: u32,
++    period: u32,
++    held: u32,
++    next: u32,
++    request: Output<Level>,
++}
++
++#[derive(Clone, Debug, PartialEq)]
++struct Board {
++    dma: Dma,
++    sources: [Source; 2],
++}
++
++/// The first slot after `at`.
++fn after(at: Instant) -> Instant {
++    Instant::from_ps((at.as_ps() / SLOT + 1) * SLOT)
++}
++
++impl Dma {
++    /// Whether channel `n` has an access for the slot at `at`: a write of what it holds, or a read, for which its line
++    /// was high just before the slot. So a rise at a slot's instant is seen from the next slot.
++    fn ready(&self, n: usize, at: Instant) -> bool {
++        let channel = &self.channels[n];
++        let requested = self.requests.get(n).is_none_or(|line| line.sample(at) == Level::High);
++        channel.left > 0 && (channel.held.is_some() || requested)
++    }
++
++    /// The channel of the slot at `at`: the next in turn after the last that is ready.
++    fn granted(&self, at: Instant) -> Option<usize> {
++        (1..=3).map(|k| (self.last + k) % 3).find(|&n| self.ready(n, at))
++    }
++
++    /// Sets the slot: the first after `at` where a channel is ready there by what stands now, else none, until a line
++    /// rises or a channel starts.
++    fn plan(&self, view: &mut View<'_>, at: Instant) {
++        let next = after(at);
++        view.wake_at(self.granted(next).map(|_| next));
++    }
++
++    /// A line changed at `at`: a rise arms the slot after it, but where the controller is due no later already.
++    fn on_request(&self, view: &mut View<'_>, change: Change<Level>) {
++        if change.after == Level::High && view.wake().is_none() {
++            view.wake_at(Some(after(change.at)));
++        }
++    }
++
++    fn wake(&mut self, view: &mut View<'_>, at: Instant) -> Option<Step> {
++        let Some(n) = self.granted(at) else {
++            self.plan(view, at);
++            return None;
++        };
++        self.last = n;
++        let channel = &mut self.channels[n];
++        let (step, kind) = match channel.held.take() {
++            None => (Step::Read(word(channel.from)), 'r'),
++            Some(value) => {
++                channel.left -= 1;
++                channel.to ^= 4;
++                (Step::Write(word(channel.to), value), 'w')
++            }
++        };
++        self.slots.push((at.as_ps(), n, kind));
++        Some(step)
++    }
++
++    /// The access is made, and its effect on the lines delivered.
++    fn answer(&mut self, view: &mut View<'_>, at: Instant, answer: Result<u32, BusFault>) -> Option<Step> {
++        if self.slots.last().is_some_and(|slot| slot.2 == 'r') {
++            let channel = &mut self.channels[self.last];
++            channel.held = answer.ok();
++            channel.from += if self.last == 2 { 4 } else { 0 };
++        }
++        self.plan(view, at);
++        None
++    }
++}
++
++/// Channel `n` at 16 x `n`: its source, its target, and its count, whose write starts it, or stops it with 0.
++impl MemoryView for Dma {
++    const SIZE: u32 = 0x30;
++    const BACKED: u32 = 0;
++    const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 0x30, read: true, write: true }];
++
++    fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
++        Ok(self.channels[access.offset() as usize / 16].left)
++    }
++
++    fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
++        let channel = &mut self.channels[access.offset() as usize / 16];
++        match access.offset() % 16 {
++            0 => channel.from = value,
++            4 => channel.to = value,
++            _ => {
++                (channel.left, channel.held) = (value, None);
++                self.plan(view, access.instant().into());
++            }
++        }
++        Ok(())
++    }
++}
++
++/// A read takes the oldest item, 0 for none; a write of the first word sets the items to come, and one of the second
++/// the period, which starts them.
++impl MemoryView for Source {
++    const SIZE: u32 = 8;
++    const BACKED: u32 = 0;
++    const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 8, read: true, write: true }];
++
++    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
++        if self.held == 0 {
++            return Ok(0);
++        }
++        self.held -= 1;
++        self.request.set(Level::from(self.held > 0));
++        Ok(self.next - self.held)
++    }
++
++    fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, value: u32) -> Result<(), BusFault> {
++        if access.offset() == 0 {
++            self.left = value;
++        } else {
++            self.period = value;
++            view.wake_at(Some(access.instant() + SimDuration::from_ps(u64::from(value))));
++        }
++        Ok(())
++    }
++}
++
++impl Source {
++    /// An item arrives.
++    fn wake(&mut self, view: &mut View<'_>, at: Instant) {
++        (self.left, self.held, self.next) = (self.left - 1, self.held + 1, self.next + 1);
++        self.request.set(Level::High);
++        let next = at + SimDuration::from_ps(u64::from(self.period));
++        view.wake_at((self.left > 0).then_some(next));
++    }
++}
++
++struct Ram;
++
++impl MemoryView for Ram {
++    const SIZE: u32 = 0x100;
++    const BACKED: u32 = 0x100;
++    const RANGES: &'static [CallbackRange] = &[];
++    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
++        Err(BusFault::new())
++    }
++    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
++        Err(BusFault::new())
++    }
++}
++
++/// The request line of source `N` into channel `N`.
++struct Request<const N: usize>;
++
++impl<const N: usize> Connect<Board> for Request<N> {
++    type Value = Level;
++    const FROM: Option<u32> = Some(SOURCE[N]);
++    const TO: Option<u32> = Some(DMA);
++    const OUTPUT: fn(&Board) -> &Output<Level> = |b| &b.sources[N].request;
++    const INPUT: fn(&mut Board) -> &mut Input<Level> = |b| &mut b.dma.requests[N];
++    const REACTION: fn(&mut Board, &mut View<'_>, Change<Level>) = |b, view, change| b.dma.on_request(view, change);
++}
++
++/// The source `N`'s target and its model.
++struct Placed<const N: usize>;
++
++impl<const N: usize> Placed<N> {
++    const TARGET: Target<Board> = Target {
++        base: SOURCE[N],
++        shape: Shape::of::<Source>(),
++        read: |b, view, access| sim::memory::read(&mut b.sources[N], view, access),
++        write: |b, view, access, value| sim::memory::write(&mut b.sources[N], view, access, value),
++    };
++    const MODEL: Model<Board> = Model {
++        target: SOURCE[N],
++        wake: |b, view, at| b.sources[N].wake(view, at),
++    };
++}
++
++impl Chip for Board {
++    type State = Self;
++    const TARGETS: &'static [Target<Self>] = &[
++        Target {
++            base: DMA,
++            shape: Shape::of::<Dma>(),
++            read: |b, view, access| sim::memory::read(&mut b.dma, view, access),
++            write: |b, view, access, value| sim::memory::write(&mut b.dma, view, access, value),
++        },
++        Placed::<0>::TARGET,
++        Placed::<1>::TARGET,
++        Target {
++            base: RAM,
++            shape: Shape::of::<Ram>(),
++            read: |_, view, access| sim::memory::read(&mut Ram, view, access),
++            write: |_, view, access, value| sim::memory::write(&mut Ram, view, access, value),
++        },
++    ];
++    const CONNECTIONS: &'static [Connection<Self>] =
++        &[Connection::of::<Request<0>>(), Connection::of::<Request<1>>()];
++    const MODELS: &'static [Model<Self>] = &[Placed::<0>::MODEL, Placed::<1>::MODEL];
++    const MASTERS: &'static [Master<Self>] = &[Master {
++        target: DMA,
++        wake: |b, view, at| b.dma.wake(view, at),
++        answer: |b, view, at, answer| b.dma.answer(view, at, answer),
++    }];
++}
++
++fn word(addr: u32) -> Transfer {
++    Transfer::new(addr, Width::W32).expect("an aligned word")
++}
++
++const fn ps(ps: u64) -> Instant {
++    Instant::from_ps(ps)
++}
++
++
++/// The same board with no connection and no model: the DMA asks its sources, whose items arrive by the time alone. Here
++/// `left` is the items in all, `held` those taken, and `next` the start in slots.
++struct Asking;
++
++impl Source {
++    fn arrival(&self, k: u32) -> Option<u64> {
++        (k <= self.left && self.period > 0).then(|| u64::from(self.next) * SLOT + u64::from(k) * u64::from(self.period))
++    }
++}
++
++fn wakes(b: &Board, n: usize, at: Instant) -> bool {
++    let channel = &b.dma.channels[n];
++    channel.left > 0 && (channel.held.is_some() || n == 2 || b.sources[n].arrival(b.sources[n].held + 1).is_some_and(|r| r < at.as_ps()))
++}
++
++fn turn(b: &Board, at: Instant) -> Option<usize> {
++    (1..=3).map(|k| (b.dma.last + k) % 3).find(|&n| wakes(b, n, at))
++}
++
++fn plan(b: &Board, view: &mut View<'_>, at: Instant) {
++    let next = after(at);
++    if turn(b, next).is_some() { return view.wake_at(Some(next)); }
++    let first = (0..2).filter(|&n| b.dma.channels[n].left > 0).filter_map(|n| b.sources[n].arrival(b.sources[n].held + 1)).min();
++    view.wake_at(first.map(|r| after(Instant::from_ps(r))));
++}
++
++impl Chip for Asking {
++    type State = Board;
++    const TARGETS: &'static [Target<Board>] = &[
++        Target {
++            write: |b, view, access, value| {
++                sim::memory::write(&mut b.dma, view, access, value)?;
++                plan(b, view, access.instant().into());
++                Ok(())
++            },
++            ..Board::TARGETS[0]
++        },
++        Target { base: SOURCE[0], shape: Shape::of::<Source>(), read: |b, _, _| { b.sources[0].held += 1; Ok(b.sources[0].held) }, write: |_, _, _, _| Ok(()) },
++        Target { base: SOURCE[1], shape: Shape::of::<Source>(), read: |b, _, _| { b.sources[1].held += 1; Ok(b.sources[1].held) }, write: |_, _, _, _| Ok(()) },
++        Board::TARGETS[3],
++    ];
++    const MASTERS: &'static [Master<Board>] = &[Master {
++        target: DMA,
++        wake: |b, view, at| {
++            let Some(n) = turn(b, at) else { plan(b, view, at); return None; };
++            b.dma.last = n;
++            let channel = &mut b.dma.channels[n];
++            let (step, kind) = match channel.held.take() {
++                None => (Step::Read(word(channel.from)), 'r'),
++                Some(value) => { channel.left -= 1; channel.to ^= 4; (Step::Write(word(channel.to), value), 'w') }
++            };
++            b.dma.slots.push((at.as_ps(), n, kind));
++            Some(step)
++        },
++        answer: |b, view, at, answer| {
++            if b.dma.slots.last().is_some_and(|slot| slot.2 == 'r') { b.dma.channels[b.dma.last].held = answer.ok(); }
++            plan(b, view, at);
++            None
++        },
++    }];
++}
++
++fn main() {
++    let arg = |k| std::env::args().nth(k).and_then(|a| a.parse::<u32>().ok()).expect("n ask both period");
++    let (n, ask, both, period) = (arg(1), arg(2) == 1, arg(3) == 1, arg(4));
++    let start = ps(100);
++    let source = |on: bool| Source { left: if on { n } else { 0 }, period: if on { period } else { 0 }, held: 0, next: u32::from(ask), request: Output::new(Level::Low) };
++    let state = Board {
++        dma: Dma { channels: [Channel::default(); 3], requests: [Input::new(Level::Low); 2], last: 0, slots: Vec::with_capacity(4 * n as usize + 8) },
++        sources: [source(true), source(both)],
++    };
++    // A target of the RAM alone: a fixed word, so that the address needs no bound.
++    fn drive<C: Chip<State = Board>>(state: Board, n: u32, both: bool, period: u32, ask: bool, start: Instant) -> (usize, u64) {
++        let mut bus = Bus::<C>::new(state);
++        for c in 0..=usize::from(both) {
++            if !ask {
++                bus.write(word(SOURCE[c] + 4), period, || start).expect("started");
++            }
++            bus.write(word(16 * c as u32), SOURCE[c], || start).expect("source");
++            bus.write(word(16 * c as u32 + 4), RAM, || start).expect("target");
++            bus.write(word(16 * c as u32 + 8), n, || start).expect("count");
++        }
++        bus.wake(ps(u64::MAX / 2));
++        let slots = &bus.state().dma.slots;
++        (slots.len(), slots.iter().fold(0, |h, s| h.wrapping_mul(31).wrapping_add(s.0 * 8 + s.1 as u64 * 2 + u64::from(s.2 == 'r'))))
++    }
++    let seen = if ask { drive::<Asking>(state, n, both, period, ask, start) } else { drive::<Board>(state, n, both, period, ask, start) };
++    println!("{seen:?}");
++}

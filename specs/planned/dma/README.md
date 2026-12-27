@@ -36,7 +36,11 @@ Proposed; each design note may split or merge them.
 | 3e | `dmabench`'s kernels ([note](dmabench-kernels.md)): the ten kernels of [the study](dma-report.md) (`copy`, `message-irq`, `message-poll`, `ring-in`, `ring-out`, `periph`, `list`, `2d-poll`, `2d-irq`, `head`) and their mix, its shares the bytes moved, each in the form firmware has, the same output on QEMU with `-icount` and Renode at one bench cycle per instruction; the 2D buffers shrunk to Renode's RAM; outside the benchmark list until feature 5; the worst cases no firmware has are correctness tests of features 6 and 7, not kernels | 3d | planned |
 | 4a | The bus out of the core ([note](bus-owner.md)): `TrackedBus` owns a chip's bus and the tracking of the code translated from it, `CortexM` holds it, `Core` has no way to it, and `Translator::run` takes the core and the bus; two cores in turns on one bus; no behavior, expected value, stored cycle, or ELF changes; the windows within 2 %; public API: `Core::new`, `TrackedBus`, `Translator::run` | 1 | done |
 | 4b | The masters ([note](masters.md)): a chip lists its masters (`Chip::MASTERS`), a master's wake-up returns one transfer at a time (`Step`), the bus makes it and hands the answer back, and a master's stores reach the core's code tracking through the wake-ups' record; a test master on a toy chip; public API: `Chip::MASTERS`, `Master`, `Step` | 3b, 4a | done |
-| 5 | Eager transfers and `BenchDma` in Rust: one bus access per unit at its instant; the bench machine's first interrupt lines into the core; the milestone's main speed target, about 85 % of firmware's DMA ([the study](dma-report.md)): its note finds how to cut the cost per unit (the wake-up, the run's end), measured on `periph` and `message`; a test DMA whose channels contend; `dmabench` in the benchmark list and `./x bench`, the bench clock's rates measured | 3e, 4b | planned |
+| 4c | A faulted load patches no exit ([note](faulted-load.md)): a load that faults, or that completes after host code left an output pending, patched the exit an earlier store left, in an arena flushed since: a wild write, on `main` too, which no chip of the repository reaches until `BenchDma` stores into RAM; a faulted access patches no exit, and a flush forgets the exit | 4b | done |
+| 5a1 | The cost of a unit in the bus ([note](eager.md)): a master's and a model's functions and connections as constants, deliveries only where an output was set, each store tested against the code, one wave form, one wake loop, one agenda descent per instant; a test DMA whose channels contend and take their requests through request lines | 4b | planned |
+| 5a2 | The cost of a unit in the engine ([note](eager-engine.md), at its design read): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | planned |
+| 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | planned |
+| 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | planned |
 | 6 | Watches: first a spike that measures a flush per watch against a check in the context on `dmabench`'s phases, weighing the cost while no watch is hit, and how several watches map; then a range of plain bytes whose accesses, fetches included, first run a catch-up; every writer meets them, a model's view write included ([Watches](concept.md#watches)) | 3e, 4b | planned |
 | 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start, `READS_CHANGE` for chips with a lazy master; the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6 | planned |
 
@@ -98,6 +102,18 @@ accesses, by up to a quantum: the instant is the instruction count plus the time
 only while the core sleeps: a line held high costs 1.06 times, where the first form cost 160; a core asleep between
 interrupts every 1 000 instructions 1.70 times. Design read's findings in; diff read seven, fixed, a wrong time
 after a machine reset on Renode among them. `./x gate` passes with 4b (516 s).
+
+Feature 5's prototype (the notes of 5a1 to 5c, evidence in `spikes/eager/`): a beat of `BenchDma` paced by request
+lines costs 1 912, 2 636, and 3 733 host instructions in stand-ins of `periph`, `message-irq`, and `message-poll`
+after the cuts, where the first form on 4b cost 3 396, 4 330, and 5 843; targets 2 000, 2 800, and 3 900, estimates
+until 3e's kernels exist. A request by reading another model's state cost 1 444, 1 320, and 2 423 and was dropped:
+a model's state is internal. `sigbench`'s mix falls by 34.8 %; `membench-registers`' rises by 4.57 %.
+
+Feature 4c: a faulted access patches no exit, and a flush forgets the exit a store left; of 68 cases, each in its own
+process, 20 crashed before (on `main` too) and none does now; memcheck reported the invalid write in each and passes
+1 012 of 1 012; the generated code of every benchmark is the same. A load that changes code by an output that host
+code left pending is memory-safe but not exact, a stated limit with a backlog item. Design read six findings, a
+third stale use among them; diff read three, wording. `./x gate` passes (500 s).
 
 ## Decisions
 The human's, 2026-12-19.
