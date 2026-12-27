@@ -22,7 +22,7 @@ They run on QEMU `-icount`, Renode, and sim's bench machine.
 As irqbench's kernels: each kernel's own ELF, `sigbench-<kernel>`, is `membench/main_kernel.c` with
 `MEMBENCH_ELF=sigbench_<kernel>`, its `MEMBENCH_CALLS` and `MEMBENCH_SCALE`, and the kernel's file; the mix, `sigbench`,
 is `main_sigbench.c` with every kernel's file and `MEMBENCH_SCALE`. Both link `membench/membench_common.c` and
-include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds `-DSIGBENCH_EVENTS`.
+include `sigbench/`, `membench/`, and `common/`. The mix's debug build adds `-DBENCH_EVENTS`.
 
 ## One call of each kernel
 The events the mix's counts rest on, from each kernel's script, as QEMU `-icount`'s debug build measured them on each

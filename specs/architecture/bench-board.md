@@ -199,8 +199,9 @@ all channels and per channel, and their bytes, `SIZE` once per beat, the 2D unit
 and the blocks, halves, marks, and idle events. A refused beat counts as no beat, and a block whose status word the
 bus refuses as no block. No kernel prints them. A kernel's events are the kinds it consumes, K1 wraps; K2 matches; K4
 codes; K5 captures; K6 switches and wraps. The mix's shares of events come from QEMU `-icount`: a debug build of the C
-model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC, which only the mix's debug build
-makes, after its window. Each kernel's events per call are in [the kernels'
+model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC. Only a debug build of firmware makes
+that write (`BENCH_EVENTS`): `sigbench`'s mix after its window, and [`dmabench`](benchmarks.md#dmabench) at both ends
+of the window. Each `sigbench` kernel's events per call are in [the kernels'
 README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
 ## The connections

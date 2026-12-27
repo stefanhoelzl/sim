@@ -40,30 +40,31 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
 - **Embench-IoT 1.0:** its 19 kernels; `verify_benchmark` sets `r0`, and the port prints `verify_benchmark: %d`, so a
   correct run prints `verify_benchmark: 1`, the line `bench/firmware/embench-port/expected.txt` holds per kernel.
   `CPU_MHZ` is a workload, never a score.
-- **`membench`, `irqbench`, `sigbench`, and `fpbench`** print their output in one format; the verdict is exactly the
-  lines of their `expected.txt`. [`membench`](#membench), [`irqbench`](#irqbench), [`sigbench`](#sigbench), and
-  [`fpbench`](#fpbench) describe their kernels, [membench.h](../../bench/firmware/membench/membench.h),
-  [irqbench.h](../../bench/firmware/irqbench/irqbench.h),
-  [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md), and
-  [fpbench.h](../../bench/firmware/fpbench/fpbench.h) list them, and
+- **`membench`, `irqbench`, `sigbench`, `fpbench`, and `dmabench`** print their output in one format; the verdict is
+  exactly the lines of their `expected.txt`. [`membench`](#membench), [`irqbench`](#irqbench),
+  [`sigbench`](#sigbench), [`fpbench`](#fpbench), and [`dmabench`](#dmabench) describe their kernels,
+  [membench.h](../../bench/firmware/membench/membench.h), [irqbench.h](../../bench/firmware/irqbench/irqbench.h),
+  [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md),
+  [fpbench.h](../../bench/firmware/fpbench/fpbench.h), and
+  [dmabench.h](../../bench/firmware/dmabench/dmabench.h) list them, and
   [the bench peripherals](bench-peripherals.md) holds those they reach.
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
-  (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, `fpbench`'s, else `membench`'s.
+  (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, `fpbench`'s, `dmabench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
   trigger handler (`trigger.c`). `common/startup.c` points HardFault and DebugMonitor, where a `BKPT` goes without
   halting debug, at `Trigger_Handler`, and every other exception vector at one handler that ends the run as a failure.
   The entries of `SVCall`, `PendSV`, and `SysTick` are weak aliases of that handler, `SVC_Handler`, `PendSV_Handler`,
-  and `SysTick_Handler`, which a kernel of `irqbench`, or `fpbench`'s switch kernel, replaces with its own. For
-  `fpbench`'s ELF files alone, and on every target but Unicorn, it first turns the FPU on.
+  and `SysTick_Handler`, which a kernel of `irqbench` or `dmabench`, or `fpbench`'s switch kernel, replaces with its
+  own. For `fpbench`'s ELF files alone, and on every target but Unicorn, it first turns the FPU on.
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
   commits, the compiler's version, and the build's target and sizes.
   - The gate build, on sim's layer `targets/sim/`, the bench machine's flash and SRAM, with CoreMark at 10
     iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
   - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000 iterations,
-    `CPU_MHZ` 600, and the larger scales of `membench`, `sigbench`, `irqbench`'s interrupt kernels, and `fpbench`'s
-    kernels, each kernel of the last two with its own, plus `empty.elf`, whose two triggers are back to back, the cost
-    of a window alone.
+    `CPU_MHZ` 600, and the larger scales of `membench`, `sigbench`, `irqbench`'s interrupt kernels, `fpbench`'s
+    kernels, and `dmabench`'s, each kernel of the last three with its own, plus `empty.elf`, whose two triggers are back
+    to back, the cost of a window alone.
 - **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
   `./x bench`, and in `./x bench-reference`; [the bench board](bench-board.md#concepts) holds its window and what
   the competitors present.
@@ -242,7 +243,7 @@ checks a value it reads at an instant the firmware picks, and never prints it.
   only its timers' rates, and the core runs at 160 MHz on every platform, so K6's lines don't depend on the core's
   clock.
 
-### `fpbench`
+## `fpbench`
 Four hard-float kernels, each with an ELF file of its own and a pattern of open firmware, cited at its source in the
 kernel's file (`specs/planned/floating-point/fpbench-report.md` at `c819a1fab` has each file and line, and the FP
 instructions each kernel runs).
@@ -272,6 +273,77 @@ instructions each kernel runs).
   as it takes no exception.
 - **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim runs the arithmetic in SSE behind a guard,
   and the soft float where the guard refuses.
+## `dmabench`
+`dmabench` measures transfers beside the core: ten kernels, each a pattern that a study of open firmware's DMA found, in
+the form in which firmware waits for it, by interrupt or by poll, and their mix. They run on [the bench
+DMA](bench-dma.md) and the peripherals that pace it. sim's bench machine [has none](bench-board.md#limits), so the list
+`build.DMABENCH` is outside `common.BENCHMARKS`: the gate builds its ELFs, and QEMU with `-icount` and Renode run them,
+their bench clock at a cycle per instruction.
+
+| Kernel | Pattern | The core waits | A call |
+|---|---|---|---|
+| `copy` | blocks between memories, the next started in the interrupt of the one before | asleep by `WFI`; for the last block on a RAM flag | 4 blocks of 2 048 words, one of 32 |
+| `message-irq` | messages on a channel per direction, set up for each | asleep by `WFI` until both ends; by `WFE` on a flag; on a RAM flag | 44 exchanges of 60 or 404 bytes, 3 transmit blocks, a sector of 512 bytes; 68 ticks |
+| `message-poll` | the same exchanges | by a poll of each channel's `STATUS` | exchanges of 60, 404, and 1 500 bytes |
+| `ring-in` | two endless receive rings, read behind the channel at the half, the full, and the idle event | asleep by `WFE` | 512 bytes in 4 blocks; 31 laps of 32 words, which the handler sums |
+| `ring-out` | two endless transmit rings, refilled ahead of the channel | on a RAM word, then `main` refills; asleep, the handler refills | a lap of 4 096 halfwords, two of 512 words |
+| `periph` | frames of bursts into a register that forwards them to four, beside two endless tables into registers | asleep by `WFI`; nothing waits for the tables | 12 frames of 17 or 19 requests; 12 ticks |
+| `list` | a ring of 8 descriptors, handed over by owner bits; the handler turns its interrupt off, `main` takes those with a clear bit | asleep by `WFI` | 24 frames of 148 or 14 words |
+| `2d-poll` | fills, a translucent fill in place, an image blended, a copy with a line offset | by a poll of the start bit | 5 operations, 24 960 pixels |
+| `2d-irq` | a render buffer copied into the frame buffer, its format converted, while the core draws the other buffer | draws longer than the copy takes, then looks at a RAM flag | 2 copies of 128 x 51 pixels |
+| `head` | a packet whose head the handler reads while the rest arrives, and decides by its type | asleep by `WFI`; the handler polls `COUNT` | 4 packets of 3 to 34 bytes; 4 ticks |
+
+- **Each kernel's file** opens with the patterns it compiles, each with its project, file, and lines, and ends its
+  comment with the counts of a call that the data fixes. Of `periph`, the data fixes the beats of the frames' channel
+  alone, and of `list` the blocks that `main` takes: the tables and the ring run on until `main` stops them.
+- **The expected lines come from no run.** `tools/bench/dmabench_lines.py` computes each from the kernel's data and
+  counts and the 2D unit's arithmetic, without a DMA, and `tools/bench/test_dmabench.py` holds `expected.txt` to it.
+  Each kernel's verify is a second computation without a DMA, by the core.
+- **What a line covers:** every unit that a peripheral's channel received, by value and position, but for those the table
+  names. A line ends with the kernel's count and its failures: a channel's `ERR` or `OVR`, a `BenchFifo`'s `OVR` or
+  `TXOVR`, a half refilled too late, work that outlasted its ticks. `copy`, `2d-poll`, and the first copy of `2d-irq`
+  move far more than their core could read in the time, so their lines hold one word in 64 and one pixel in 61 to 67 (one
+  in 31 of `2d-poll`'s copy).
+- **Every call counts:** each call's checksum must be that of the call before, or it's a failure that verify reads, so a
+  wrong unit in any call fails the run where a line covers it. `2d-poll` alternates two frames, whose background and
+  copied pixels differ, and compares each with its own kind's. `copy`'s blocks start a word apart. So a unit that didn't
+  move leaves another value than its own.
+- **What no check sees,** in bytes of a call:
+
+  | Kernel | In every call | In a call before the last, besides |
+  |---|---|---|
+  | `copy` | 24 192 of its first three blocks, 124 of the fourth, which the short block overwrites | 7 940 of the fourth |
+  | `message-irq` | 896, the transmit blocks and the sector, which nobody receives | |
+  | `periph` | 3 328 of the frames, all requests but the last; of the tables all but the last entry of each, about 2 468 | |
+  | `list` | the words of the frame that runs as `main` stops the channel, about 4 | |
+  | `2d-poll` | 6 528, the background under the opaque widget | the pixels that no sample reads: all but 430 of the buffer's 26 112 and 168 of the copy's 5 120 |
+  | `2d-irq` | 12 860 of the first copy | |
+  | `head` | 16, the dropped packet's payload at both ends | |
+- **The rules** are [`irqbench`'s interrupt kernels'](#irqbenchs-interrupt-kernels), and those of `dmabench.h`:
+  - A call stops what it started, waits until the wire is empty, and puts both `BenchFifo`s at reset by `READY`; its
+    lines are off at the NVIC and none pends. Verify doesn't look at SysTick's `ENABLE`, which [an external line sets
+    on Renode](bench-competitors.md#limits).
+  - `WFI` sleeps with PRIMASK set around the test. `WFE` sleeps unmasked, on a flag that the handler sets before its
+    `SEV`, an `ISB` before the loop. The source writes both `.n`, so the assembler makes the 16-bit encoding that
+    Renode's guard needs or fails; a tool test looks at every ELF's instructions.
+  - The core never reads `RX` or writes `TX`: each item belongs to a channel, so no kernel depends on [the order of a
+    request and the core's access](bench-dma.md#beats).
+  - The core reads a buffer behind a channel, and writes one ahead of it, only after an access to that channel or in or
+    after its handler ([what a core sees of memory](bench-board.md#what-a-core-sees-of-memory)). `list` may read an
+    owner bit late; it then takes the descriptor at the next interrupt.
+- **The ticks** of `message-irq`, `periph`, and `head`, which firmware's own timer starts, are `build.DMABENCH_TICKS`;
+  `build.systick_reload` turns them, as `irqbench`'s, into each platform's reload. A transfer has a fixed number of ticks,
+  1 to 5, and its kernel waits for the last of them, so a call has 68, 12, and 4 ticks on every simulator, up to 2.5
+  bench cycles an instruction; work that takes longer fails the run.
+- **The interrupts:** the ELFs link `common/vectors_lines.c`, and in a kernel's own ELF its handlers are at the vectors.
+  In the mix each vector branches to the handler in the table of the kernel that runs, 5 instructions.
+- **The mix** (`main_dmabench.c`) gives each kernel its share of the study's votes, counted in bytes moved: the
+  channels' beats times their size, both ends of an exchange and of the wire, and the 2D unit's output. A sequence
+  moves 1.71 MB in 4.3 s of guest time, each share within 0.6 points of the study's.
+- **The sizes** are the study's but where Renode's 192 KB of RAM bound them: `2d-poll`'s last copy is 1 280 pixels a
+  frame in place of 76 800 every two seconds, `2d-irq`'s 6 528 pixels in place of 13 056, twice as often.
+- **A debug build** (`BENCH_EVENTS`) makes a debug build of the board's model print [its counts](bench-board.md#events)
+  at both ends of the window.
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
@@ -552,6 +624,10 @@ The human decided each of these but the ones marked as the lead's.
 - `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
   `-icount`, and Renode. Why: its bench peripherals take their instants from the guest's time
   ([the bench board](bench-board.md#decisions)).
+- `dmabench`'s mix counts bytes, each share within 0.6 points. Why: a vote of the study is a share of a program's DMA
+  bytes, and half a point would take about 6 s of guest time.
+- `dmabench`'s kernels take the forms of firmware's waits, a kernel per form that holds a quarter of one program's
+  vote. Why: below it, a form can't move the benchmark by 2 %.
 - `membench`'s kernels come from the study's patterns, written fresh from a brief that names only those. Why: kernels
   written from the access path's design would measure the design, not firmware.
 - One ELF per kernel and one mix per part. Why: a kernel gives its own cost; the mix keeps what only code run together

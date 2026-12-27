@@ -1,0 +1,156 @@
+# Feature 3e's measurements after its diff read (run.py; the hosts of 'counts' are debug_hosts.py's), 2026-12-27, on
+# a machine in use: the wall times are no comparison of speed.
+
+# run.py lines 5
+qemu-icount  dmabench-copy                    5 of 5 2.27 to 2.46 s
+qemu-icount  dmabench-message-irq             5 of 5 1.28 to 1.82 s
+qemu-icount  dmabench-message-poll            5 of 5 1.42 to 2.10 s
+qemu-icount  dmabench-ring-in                 5 of 5 1.21 to 1.77 s
+qemu-icount  dmabench-ring-out                5 of 5 0.77 to 0.91 s
+qemu-icount  dmabench-periph                  5 of 5 0.77 to 0.79 s
+qemu-icount  dmabench-list                    5 of 5 0.79 to 2.20 s
+qemu-icount  dmabench-2d-poll                 5 of 5 1.25 to 2.42 s
+qemu-icount  dmabench-2d-irq                  5 of 5 0.75 to 0.88 s
+qemu-icount  dmabench-head                    5 of 5 0.79 to 0.81 s
+qemu-icount  dmabench                         5 of 5 2.31 to 2.60 s
+qemu-icount  membench-registers-poll-short    5 of 5 1.81 to 2.00 s
+qemu-icount  membench-registers-timebase      5 of 5 1.96 to 4.01 s
+qemu-icount  membench-registers-status        5 of 5 1.97 to 2.11 s
+qemu-icount  membench-registers-items         5 of 5 2.39 to 2.44 s
+qemu-icount  membench-registers-writes        5 of 5 1.75 to 2.11 s
+qemu-icount  membench-registers-config        5 of 5 2.35 to 2.40 s
+qemu-icount  membench-registers-poll-long     5 of 5 1.73 to 3.49 s
+qemu-icount  membench-registers               5 of 5 3.98 to 4.41 s
+qemu-icount  sigbench-periodic                5 of 5 2.89 to 3.22 s
+qemu-icount  sigbench-deadline                5 of 5 1.43 to 3.11 s
+qemu-icount  sigbench-sampling                5 of 5 2.79 to 3.63 s
+qemu-icount  sigbench-chain                   5 of 5 3.00 to 3.14 s
+qemu-icount  sigbench-clocks                  5 of 5 1.73 to 1.81 s
+qemu-icount  sigbench                         5 of 5 6.05 to 6.53 s
+renode       dmabench-copy                    5 of 5 5.06 to 5.35 s
+renode       dmabench-message-irq             5 of 5 1.85 to 1.91 s
+renode       dmabench-message-poll            5 of 5 2.75 to 2.98 s
+renode       dmabench-ring-in                 5 of 5 1.55 to 1.79 s
+renode       dmabench-ring-out                5 of 5 1.41 to 1.48 s
+renode       dmabench-periph                  5 of 5 1.48 to 1.55 s
+renode       dmabench-list                    5 of 5 1.80 to 1.92 s
+renode       dmabench-2d-poll                 5 of 5 4.07 to 4.32 s
+renode       dmabench-2d-irq                  5 of 5 3.58 to 3.89 s
+renode       dmabench-head                    5 of 5 1.68 to 1.82 s
+renode       dmabench                         5 of 5 4.03 to 4.26 s
+renode       membench-registers-poll-short    5 of 5 4.92 to 5.37 s
+renode       membench-registers-timebase      5 of 5 4.81 to 5.13 s
+renode       membench-registers-status        5 of 5 4.88 to 5.19 s
+renode       membench-registers-items         5 of 5 5.99 to 6.16 s
+renode       membench-registers-writes        5 of 5 4.69 to 5.06 s
+renode       membench-registers-config        5 of 5 5.31 to 5.66 s
+renode       membench-registers-poll-long     5 of 5 4.86 to 5.25 s
+renode       membench-registers               5 of 5 4.88 to 5.19 s
+renode       sigbench-periodic                5 of 5 3.54 to 3.77 s
+renode       sigbench-deadline                5 of 5 3.70 to 3.91 s
+renode       sigbench-sampling                5 of 5 6.67 to 7.29 s
+renode       sigbench-chain                   5 of 5 7.76 to 8.49 s
+renode       sigbench-clocks                  5 of 5 4.72 to 5.21 s
+renode       sigbench                         5 of 5 16.96 to 17.99 s
+
+# common.elf_hash of every ELF of the five builds, before the feature and after
+existing 379 changed [] new 55
+
+# run.py faults: the beat, pixel, or item of the fault, from reset
+dmabench-copy          flip1        16513  fails: r0 = 0, its verdict failed
+dmabench-copy          drop1       936456  fails: r0 = 0, its verdict failed
+dmabench-copy          droplast         0  fails: r0 = 0, its verdict failed
+dmabench-message-irq   flip1          500  fails: r0 = 0, its verdict failed
+dmabench-message-poll  flip1          500  fails: r0 = 0, its verdict failed
+dmabench-ring-in       flip1          500  fails: r0 = 0, its verdict failed
+dmabench-ring-in       flip1         1500  fails: r0 = 0, its verdict failed
+dmabench-ring-out      flip1         5000  fails: r0 = 0, its verdict failed
+dmabench-ring-out      flip1         9500  fails: r0 = 0, its verdict failed
+dmabench-periph        flip0           66  fails: r0 = 0, its verdict failed
+dmabench-list          flip1          500  fails: r0 = 0, its verdict failed
+dmabench-list          loseitem      2600  fails: r0 = 0, its verdict failed
+dmabench-2d-poll       flip1           62  fails: r0 = 0, its verdict failed
+dmabench-2d-poll       drop1      1223046  fails: r0 = 0, its verdict failed
+dmabench-2d-poll       drop1      1246726  fails: r0 = 0, its verdict failed
+dmabench-2d-irq        flip1         6538  fails: r0 = 0, its verdict failed
+dmabench-head          flip1          248  fails: r0 = 0, its verdict failed
+dmabench               flip1        25172  fails: r0 = 0, its verdict failed
+dmabench               flip1       830100  fails: r0 = 0, its verdict failed
+
+# run.py rates: line 10 is SysTick
+qemu-icount  dmabench-message-irq   at 1.0 cycles an instruction, 8 calls: line 0: 384 entries, 22; line 1: 352 entries, 22; line 10: 544 entries, 8
+qemu-icount  dmabench-periph        at 1.0 cycles an instruction, 42 calls: line 0: 504 entries, 22; line 10: 504 entries, 8
+qemu-icount  dmabench-head          at 1.0 cycles an instruction, 21 calls: line 1: 168 entries, 1296; line 10: 84 entries, 8
+qemu-icount  dmabench-message-irq   at 1.6 cycles an instruction, 8 calls: line 0: 384 entries, 36; line 1: 352 entries, 36; line 10: 544 entries, 13
+qemu-icount  dmabench-periph        at 1.6 cycles an instruction, 42 calls: line 0: 504 entries, 36; line 10: 504 entries, 13
+qemu-icount  dmabench-head          at 1.6 cycles an instruction, 21 calls: line 1: 168 entries, 1306; line 10: 84 entries, 13
+qemu-icount  dmabench-message-irq   at 1.884 cycles an instruction, 8 calls: line 0: 384 entries, 42; line 1: 352 entries, 42; line 10: 544 entries, 16
+qemu-icount  dmabench-periph        at 1.884 cycles an instruction, 42 calls: line 0: 504 entries, 42; line 10: 504 entries, 16
+qemu-icount  dmabench-head          at 1.884 cycles an instruction, 21 calls: line 1: 168 entries, 1312; line 10: 84 entries, 16
+qemu-icount  dmabench-message-irq   at 2.0 cycles an instruction, 8 calls: line 0: 384 entries, 44; line 1: 352 entries, 44; line 10: 544 entries, 16
+qemu-icount  dmabench-periph        at 2.0 cycles an instruction, 42 calls: line 0: 504 entries, 44; line 10: 504 entries, 16
+qemu-icount  dmabench-head          at 2.0 cycles an instruction, 21 calls: line 1: 168 entries, 1320; line 10: 84 entries, 16
+qemu-icount  dmabench-message-irq   at 2.5 cycles an instruction, 8 calls: line 0: 384 entries, 55; line 1: 352 entries, 55; line 10: 544 entries, 20
+qemu-icount  dmabench-periph        at 2.5 cycles an instruction, 42 calls: line 0: 504 entries, 55; line 10: 504 entries, 20
+qemu-icount  dmabench-head          at 2.5 cycles an instruction, 21 calls: line 1: 168 entries, 1320; line 10: 84 entries, 20
+renode       dmabench-message-irq   at 1.0 cycles an instruction, 8 calls: line 0: 384 entries, 25; line 1: 352 entries, 25; line 10: 544 entries, 11
+renode       dmabench-periph        at 1.0 cycles an instruction, 42 calls: line 0: 504 entries, 25; line 10: 504 entries, 11
+renode       dmabench-head          at 1.0 cycles an instruction, 21 calls: line 1: 168 entries, 1299; line 10: 84 entries, 11
+renode       dmabench-message-irq   at 1.6 cycles an instruction, 8 calls: line 0: 384 entries, 40; line 1: 352 entries, 40; line 10: 544 entries, 18
+renode       dmabench-periph        at 1.6 cycles an instruction, 42 calls: line 0: 504 entries, 40; line 10: 504 entries, 18
+renode       dmabench-head          at 1.6 cycles an instruction, 21 calls: line 1: 168 entries, 1311; line 10: 84 entries, 18
+renode       dmabench-message-irq   at 1.884 cycles an instruction, 8 calls: line 0: 384 entries, 48; line 1: 352 entries, 48; line 10: 544 entries, 21
+renode       dmabench-periph        at 1.884 cycles an instruction, 42 calls: line 0: 504 entries, 48; line 10: 504 entries, 21
+renode       dmabench-head          at 1.884 cycles an instruction, 21 calls: line 1: 168 entries, 1317; line 10: 84 entries, 21
+renode       dmabench-message-irq   at 2.0 cycles an instruction, 8 calls: line 0: 384 entries, 50; line 1: 352 entries, 50; line 10: 544 entries, 22
+renode       dmabench-periph        at 2.0 cycles an instruction, 42 calls: line 0: 504 entries, 50; line 10: 504 entries, 22
+renode       dmabench-head          at 2.0 cycles an instruction, 21 calls: line 1: 168 entries, 1326; line 10: 84 entries, 22
+renode       dmabench-message-irq   at 2.5 cycles an instruction, 8 calls: line 0: 384 entries, 63; line 1: 352 entries, 63; line 10: 544 entries, 28
+renode       dmabench-periph        at 2.5 cycles an instruction, 42 calls: line 0: 504 entries, 63; line 10: 504 entries, 27
+renode       dmabench-head          at 2.5 cycles an instruction, 21 calls: line 1: 168 entries, 1328; line 10: 84 entries, 28
+
+# run.py counts: per call; the mix per sequence
+qemu-icount  dmabench-copy          calls  114 bytes 32896.00 cycles 34278 awake 1539  beats 8224 beat-bytes 32896 blocks 5 halves 5 beats0 8224
+qemu-icount  dmabench-message-irq   calls    8 bytes 8928.00 cycles 544109 awake 48375  beats 8544 beat-bytes 8928 blocks 92 halves 92 idles 44 beats0 4528 beats1 4016
+qemu-icount  dmabench-message-poll  calls   31 bytes 3928.00 cycles 141616 awake 141616  beats 3928 beat-bytes 3928 blocks 6 halves 6 idles 3 beats0 1964 beats1 1964
+qemu-icount  dmabench-ring-in       calls    1 bytes 4992.00 cycles 5315728 awake 15536  beats 2016 beat-bytes 4992 blocks 37 halves 37 idles 4 beats0 512 beats1 512 beats2 992
+qemu-icount  dmabench-ring-out      calls    1 bytes 24576.00 cycles 18326263 awake 14946220  beats 10240 beat-bytes 24576 blocks 6 halves 6 beats0 4096 beats1 5120 beats2 1024
+qemu-icount  dmabench-periph        calls   42 bytes 5996.00 cycles 96170 awake 6962  beats 1499 beat-bytes 5996 blocks 21 halves 21 beats0 880 beats1 19 beats2 600
+qemu-icount  dmabench-list          calls    8 bytes 9924.00 cycles 496563 awake 22939  beats 2481 beat-bytes 9924 blocks 24 halves 24 beats0 2481
+qemu-icount  dmabench-2d-poll       calls   50 bytes 52480.00 cycles 77485 awake 77485  pixels 24960 pixel-bytes 52480
+qemu-icount  dmabench-2d-irq        calls   50 bytes 26112.00 cycles 87732 awake 87732  pixels 13056 pixel-bytes 26112
+qemu-icount  dmabench-head          calls   21 bytes 148.00 cycles 192130 awake 6577  beats 148 beat-bytes 148 blocks 8 halves 8 marks 4 idles 4 beats0 74 beats1 74
+qemu-icount  dmabench               calls    1 bytes 1711320.00 cycles 693675305 awake 133512865  beats 950778 beat-bytes 1.55414e+06 pixels 76032 pixel-bytes 157184 blocks 14354 halves 14354 marks 3272 idles 5697 beats0 477957 beats1 385357 beats2 87464
+renode       dmabench-copy          calls  114 bytes 32896.00 cycles 34267 awake 1536  beats 8224 beat-bytes 32896 blocks 5 halves 5 beats0 8224
+renode       dmabench-message-irq   calls    8 bytes 8928.00 cycles 544031 awake 48373  beats 8544 beat-bytes 8928 blocks 92 halves 92 idles 44 beats0 4528 beats1 4016
+renode       dmabench-message-poll  calls   31 bytes 3928.00 cycles 141611 awake 141611  beats 3928 beat-bytes 3928 blocks 6 halves 6 idles 3 beats0 1964 beats1 1964
+renode       dmabench-ring-in       calls    1 bytes 4992.00 cycles 5315677 awake 15494  beats 2016 beat-bytes 4992 blocks 37 halves 37 idles 4 beats0 512 beats1 512 beats2 992
+renode       dmabench-ring-out      calls    1 bytes 24576.00 cycles 18326222 awake 14946181  beats 10240 beat-bytes 24576 blocks 6 halves 6 beats0 4096 beats1 5120 beats2 1024
+renode       dmabench-periph        calls   42 bytes 5992.19 cycles 96039 awake 6962  beats 1498.05 beat-bytes 5992.19 blocks 21 halves 21 beats0 880 beats1 19 beats2 599.048
+renode       dmabench-list          calls    8 bytes 9924.00 cycles 496548 awake 22934  beats 2481 beat-bytes 9924 blocks 24 halves 24 beats0 2481
+renode       dmabench-2d-poll       calls   50 bytes 52480.00 cycles 77481 awake 77481  pixels 24960 pixel-bytes 52480
+renode       dmabench-2d-irq        calls   50 bytes 26112.00 cycles 87731 awake 87731  pixels 13056 pixel-bytes 26112
+renode       dmabench-head          calls   21 bytes 148.00 cycles 192031 awake 6575  beats 148 beat-bytes 148 blocks 8 halves 8 marks 4 idles 4 beats0 74 beats1 74
+renode       dmabench               calls    1 bytes 1711208.00 cycles 693581445 awake 133532347  beats 950750 beat-bytes 1.55402e+06 pixels 76032 pixel-bytes 157184 blocks 14354 halves 14354 marks 3272 idles 5697 beats0 477957 beats1 385357 beats2 87436
+
+# run.py budget: entries over the gate build's calls, the longest in instructions
+qemu-icount  dmabench-copy          line 0: 570 entries, 260
+qemu-icount  dmabench-message-irq   line 0: 384 entries, 22; line 1: 352 entries, 22; line 10: 544 entries, 8
+qemu-icount  dmabench-message-poll  no interrupt
+qemu-icount  dmabench-ring-in       line 1: 4 entries, 18; line 2: 62 entries, 135; line 9: 4 entries, 13
+qemu-icount  dmabench-ring-out      line 0: 2 entries, 26; line 2: 4 entries, 2606
+qemu-icount  dmabench-periph        line 0: 504 entries, 22; line 10: 504 entries, 8
+qemu-icount  dmabench-list          line 0: 384 entries, 16
+qemu-icount  dmabench-2d-poll       no interrupt
+qemu-icount  dmabench-2d-irq        line 8: 100 entries, 16
+qemu-icount  dmabench-head          line 1: 168 entries, 1296; line 10: 84 entries, 8
+renode       dmabench-copy          line 0: 570 entries, 263
+renode       dmabench-message-irq   line 0: 384 entries, 25; line 1: 352 entries, 25; line 10: 544 entries, 11
+renode       dmabench-message-poll  no interrupt
+renode       dmabench-ring-in       line 1: 4 entries, 21; line 2: 62 entries, 138; line 9: 4 entries, 16
+renode       dmabench-ring-out      line 0: 2 entries, 29; line 2: 4 entries, 2609
+renode       dmabench-periph        line 0: 504 entries, 25; line 10: 504 entries, 11
+renode       dmabench-list          line 0: 384 entries, 19
+renode       dmabench-2d-poll       no interrupt
+renode       dmabench-2d-irq        line 8: 100 entries, 19
+renode       dmabench-head          line 1: 168 entries, 1299; line 10: 84 entries, 11

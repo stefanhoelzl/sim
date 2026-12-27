@@ -269,7 +269,7 @@ class IrqbenchInterruptsTest(Work):
         for name in build.IRQBENCH_SYSTICK:
             for target in build.BENCH_TARGETS:
                 with self.subTest(name, target=target):
-                    reload = build.irqbench_reload(name, target)
+                    reload = build.systick_reload(name, target)
                     self.assertGreaterEqual(reload, 1)
                     self.assertLess(reload, 1 << 24)
 
