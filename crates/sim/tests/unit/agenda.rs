@@ -310,6 +310,7 @@ fn an_access_that_moves_a_slot_before_the_end_ends_the_run() {
     let change = bus.write(word(0x200), 6_000, || ps(1_000)).expect("taken");
     assert_eq!(change, None);
     assert!(!bus.take_end());
+    bus.end_run_at(ps(5_001));
     let (value, change) = bus.read(word(0x100), || ps(5_000)).expect("taken");
     assert_eq!(value, 2);
     assert_eq!(change.map(sim::memory::Change::recorded), Some(true));

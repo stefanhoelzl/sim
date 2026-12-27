@@ -37,7 +37,7 @@ Proposed; each design note may split or merge them.
 | 4a | The bus out of the core ([note](bus-owner.md)): `TrackedBus` owns a chip's bus and the tracking of the code translated from it, `CortexM` holds it, `Core` has no way to it, and `Translator::run` takes the core and the bus; two cores in turns on one bus; no behavior, expected value, stored cycle, or ELF changes; the windows within 2 %; public API: `Core::new`, `TrackedBus`, `Translator::run` | 1 | done |
 | 4b | The masters ([note](masters.md)): a chip lists its masters (`Chip::MASTERS`), a master's wake-up returns one transfer at a time (`Step`), the bus makes it and hands the answer back, and a master's stores reach the core's code tracking through the wake-ups' record; a test master on a toy chip; public API: `Chip::MASTERS`, `Master`, `Step` | 3b, 4a | done |
 | 4c | A faulted load patches no exit ([note](faulted-load.md)): a load that faults, or that completes after host code left an output pending, patched the exit an earlier store left, in an arena flushed since: a wild write, on `main` too, which no chip of the repository reaches until `BenchDma` stores into RAM; a faulted access patches no exit, and a flush forgets the exit | 4b | done |
-| 5a1 | The cost of a unit in the bus ([note](eager.md)): a master's and a model's functions and connections as constants, deliveries only where an output was set, each store tested against the code, one wave form, one wake loop, one agenda descent per instant; a test DMA whose channels contend and take their requests through request lines | 4b | planned |
+| 5a1 | The cost of a unit in the bus ([note](eager.md)): a master's and a model's functions and connections as constants, deliveries only where an output was set, each store tested against the code, one wave form, one wake loop, one agenda descent per instant; a test DMA whose channels contend and take their requests through request lines | 4b, 4c | done |
 | 5a2 | The cost of a unit in the engine ([note](eager-engine.md)): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | planned |
 | 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | planned |
 | 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | planned |
@@ -121,6 +121,12 @@ within 0.57 points of the study's, 153.9 KB of RAM. Every call's checksum must e
 kernels have their ticks fixed by structure at rates from 1 to 2.5. What no check covers is in `benchmarks.md`, by
 kernel in bytes. Awake instructions per call agree between the two hosts within 0.3 %. No existing ELF's loaded
 segments change (379 hashes). Diff read eight findings, fixed. `./x gate` passes with 4c.
+
+Feature 5a1: a unit of the test master costs 907 host instructions, where it cost 989, and a unit of the contending
+test DMA 2 020, 1 827, and 1 786, where it cost 2 621, 2 366, and 2 309; the generated code of every benchmark is the
+same and no window rises; `sigbench`'s mix falls by 14.40 %, `irqbench-systick-wfi` by 3.51 %. A target with more
+than 64 connections from it commits a few that change nothing: a limit on cost, the human's (2026-12-27). Design
+read thirteen findings with 5a2's; diff read four, fixed. `./x gate` passes with 3e (1 295 s on a loaded machine).
 
 ## Decisions
 The human's, 2026-12-19.

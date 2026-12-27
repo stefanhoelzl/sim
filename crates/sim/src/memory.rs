@@ -729,13 +729,13 @@ pub trait Connect<C: Chip> {
 /// a [`Connect`] type, its value type erased into a function pointer.
 ///
 /// The bus delivers the changes of one instant in waves. The first wave holds the connections whose outputs an
-/// operation may have set: those from its target after a callback, every connection after [`Bus::new`] and
+/// operation set: of those from its target after a callback, and every connection after [`Bus::new`] and
 /// [`Bus::drive`]. First, each connection of the wave compares its output's value with its input's, and where they
 /// differ, the input takes the change at the bus's instant: no reaction of the wave has run yet, so every input takes
 /// the value its producer's operation ended with. Then the reactions to those changes run, in the list's order. The
-/// connections from the targets whose reactions ran make the next wave, at the same instant, until a wave changes no
-/// input. An equal value is no change, so that a loop of models ends where nothing changes; a loop whose values never
-/// settle never ends, as a ring oscillator doesn't. The list's order decides only the order of one wave's reactions.
+/// connections whose outputs the reactions set make the next wave, at the same instant, until a wave changes no input.
+/// An equal value is no change, so that a loop of models ends where nothing changes; a loop whose values never settle
+/// never ends, as a ring oscillator doesn't. The list's order decides only the order of one wave's reactions.
 pub struct Connection<C: Chip + ?Sized> {
     /// The base of the producer's target, `Connect::FROM`.
     from: Option<u32>,
@@ -748,8 +748,9 @@ pub struct Connection<C: Chip + ?Sized> {
     commit: fn(&mut C::State, Instant) -> bool,
     /// Whether an operation set the output since the last commit.
     pending: fn(&mut C::State) -> bool,
-    /// The reaction to the input's last change, with the view of the consumer's bytes.
-    react: fn(&mut C::State, &mut View<'_>),
+    /// The reaction to the input's last change, with the view of the consumer's bytes; the connections from the
+    /// consumer's target whose output it left set go into the next wave, the last argument.
+    react: fn(&mut C::State, &mut View<'_>, &mut [u64]),
 }
 
 // Clone, Copy, and Debug by hand, with no bound on `C`: the debug output names `FROM` and `TO`.
@@ -828,10 +829,25 @@ fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
     pending
 }
 
-/// The reaction of the connection `W` to its input's last change, with `view`.
-fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>) {
+/// The reaction of the connection `W` to its input's last change, with `view`, and the connections from its consumer's
+/// target whose output is set after it, into `next`.
+fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>, next: &mut [u64]) {
     let change = (W::INPUT)(state).last();
     (W::REACTION)(state, view, change);
+    let from = Consumer::<C, W>::FROM;
+    let set = set_of::<C>(state, from);
+    mark_set(next, from, set);
+}
+
+/// The consumer of the connection `W`, a constant of its reaction.
+struct Consumer<C, W>(PhantomData<(C, W)>);
+
+impl<C: Chip, W: Connect<C>> Consumer<C, W> {
+    /// The connections from its target; none for a consumer with no target.
+    const FROM: (u16, u16) = match W::TO {
+        Some(_) => All::<C>::WIRING.from[consumer_of::<C>(W::TO).0 as usize],
+        None => (0, 0),
+    };
 }
 
 /// A model's constants as a target holds them: the size of its window, the bytes the bus holds for it, and its callback
@@ -1300,9 +1316,6 @@ impl<C: Chip> All<C> {
         wiring
     };
 
-    /// The words of a wave's set that the list fills: a delivery reads no other.
-    const WORDS: usize = C::CONNECTIONS.len().div_ceil(64);
-
     /// The models and the masters of `C` as its agenda holds them, the models' slots first: at most [`MAX_TARGETS`]
     /// together, each `target` a target's base, no two of one target. A reference to a constant, so that a wake-up
     /// reads its entries in place.
@@ -1427,20 +1440,59 @@ struct Models {
     target: [u16; MAX_TARGETS],
 }
 
-/// The words of a wave's set: one bit per connection.
+/// The words of a wave of a chip with more than 64 connections: a bit for each of [`MAX_CONNECTIONS`].
 const WORDS: usize = MAX_CONNECTIONS / 64;
 
-/// A set of connections of a wave, one bit each by its index in the list.
-type Wave = [u64; WORDS];
+/// The connections `first` to `past` whose output an operation set since their last commit: bit `b` for the connection
+/// `first + b`, and for every 64th after it, so that a range of more than 64 has a bit for more than one, which adds
+/// commits that change nothing. The compiler builds each compare in where the range is a constant.
+#[expect(
+    clippy::inline_always,
+    reason = "on every callback's path, where a constant range makes it a few compares and none makes it nothing"
+)]
+#[inline(always)]
+fn set_of<C: Chip>(state: &mut C::State, (first, past): (u16, u16)) -> u64 {
+    let (mut k, mut set) = (first, 0);
+    while k < past {
+        let pending = (C::CONNECTIONS[usize::from(k)].pending)(state);
+        set |= u64::from(pending) << ((k - first) % 64);
+        k += 1;
+    }
+    set
+}
 
-/// Adds the connections `first` to `past` to `wave`: a mask per word they reach.
-fn mark(wave: &mut Wave, (first, past): (u16, u16)) {
+/// Whether an operation set the output of a connection of the range `first` to `past` ([`set_of`]): what a watched leaf
+/// asks after its callback, which seldom sets one, at a compare and a jump each.
+#[inline]
+fn any_set<C: Chip>(state: &mut C::State, (first, past): (u16, u16)) -> bool {
+    let mut k = first;
+    while k < past {
+        if (C::CONNECTIONS[usize::from(k)].pending)(state) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// Adds the connections of the range `every` to `wave`.
+fn mark(wave: &mut [u64], every: (u16, u16)) {
+    mark_set(wave, every, u64::MAX);
+}
+
+/// Adds the connections of `first` to `past` whose bits are in `set` ([`set_of`]) to `wave`, a bit each by its index in
+/// the list.
+#[inline]
+fn mark_set(wave: &mut [u64], (first, past): (u16, u16), set: u64) {
     let (mut k, past) = (usize::from(first), usize::from(past));
     while k < past {
-        let (word, low) = (k / 64, k % 64);
-        let high = (past - 64 * word).min(64);
-        wave[word] |= (u64::MAX >> (64 - (high - low))) << low;
-        k = 64 * word + high;
+        let (word, low, len) = (k / 64, k % 64, (past - k).min(64));
+        let bits = set & (u64::MAX >> (64 - len));
+        wave[word] |= bits << low;
+        if low + len > 64 {
+            wave[word + 1] |= bits >> (64 - low);
+        }
+        k += 64;
     }
 }
 
@@ -1517,97 +1569,120 @@ impl Hull {
     }
 }
 
-/// Delivers at `at` along the connections `first` of `C`, the first wave, and the waves after it, over the chip's
-/// `state`, `region`, the layout's bytes, and `agenda`, whose slots the reactions' views hold: what it did. Out of every
-/// leaf's line, so that a leaf's frame holds no wave.
-#[inline(never)]
-fn deliver<C: Chip>(
-    state: &mut C::State,
-    region: &mut [u8],
-    agenda: &mut Agenda,
-    first: (u16, u16),
-    at: Instant,
-) -> Delivered {
-    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
-    let mut sets = [[0; WORDS]; 2];
-    mark(&mut sets[0], first);
-    waves::<C>((state, region, agenda), &mut sets, at)
+/// A delivery at an instant along the connections of a range whose bits are in a set ([`set_of`]): [`deliver`] for the
+/// words of the chip's waves.
+type Delivery<C> =
+    for<'a> fn(Reach<'a, <C as Chip>::State>, ((u16, u16), u64), Instant) -> Delivered;
+
+/// A delivery at an instant along every connection: [`deliver_every`] for the words of the chip's waves.
+type DeliverEvery<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, Instant) -> Delivered;
+
+/// The wake-ups of an instant's models, from the first due there: [`wake_instant`] for the words of the chip's waves.
+type WakeInstant<C> = for<'a> fn(Reach<'a, <C as Chip>::State>, (usize, Instant)) -> Woke;
+
+impl<C: Chip> All<C> {
+    /// Whether a wave of `C` is one word, picked by the compiler: at most 64 connections; else it is [`WORDS`].
+    const ONE_WORD: bool = C::CONNECTIONS.len() <= 64;
+    /// The delivery of `C`.
+    const DELIVER: Delivery<C> = if Self::ONE_WORD {
+        deliver::<C, 1>
+    } else {
+        deliver::<C, WORDS>
+    };
+    /// The delivery of `C` along every connection.
+    const DELIVER_EVERY: DeliverEvery<C> = if Self::ONE_WORD {
+        deliver_every::<C, 1>
+    } else {
+        deliver_every::<C, WORDS>
+    };
+    /// The wake-ups of an instant's models of `C`.
+    const WAKE_INSTANT: WakeInstant<C> = if Self::ONE_WORD {
+        wake_instant::<C, 1>
+    } else {
+        wake_instant::<C, WORDS>
+    };
 }
 
-/// A delivery after a target's callbacks at an instant, along a range of the list: [`delivered`], or [`undelivered`].
-type Delivery<C> =
-    for<'a> fn(Reach<'a, <C as Chip>::State>, (u16, u16), Instant, &'a mut Instant) -> Delivered;
+/// Delivers at `at` along the connections of the range `first` whose bits are in `set`, the first wave, and the waves
+/// after it, each of `W` words, over the chip's `state`, `region`, the layout's bytes, and `agenda`, whose slots the
+/// reactions' views hold: what it did. Out of every leaf's line, so that a leaf's frame holds no wave.
+#[inline(never)]
+fn deliver<C: Chip, const W: usize>(
+    reach: Reach<'_, C::State>,
+    (first, set): ((u16, u16), u64),
+    at: Instant,
+) -> Delivered {
+    let mut wave = [0; W];
+    mark_set(&mut wave, first, set);
+    waves::<C, W>(reach, wave, at)
+}
 
-/// The delivery at `at` along the connections `first` ([`deliver`]), where the callback set an output of one of them;
+/// [`deliver`] along every connection, whatever was set: the first wave of [`Bus::new`] and [`Bus::drive`].
+fn deliver_every<C: Chip, const W: usize>(reach: Reach<'_, C::State>, at: Instant) -> Delivered {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "at most MAX_CONNECTIONS, which WIRING asserts, so it fits 16 bits"
+    )]
+    let every = (0, C::CONNECTIONS.len() as u16);
+    let mut wave = [0; W];
+    mark(&mut wave, every);
+    waves::<C, W>(reach, wave, at)
+}
+
+/// The delivery at `at` along the connections of the range `first` whose bits are in `set`, where an operation set one;
 /// none where it set none, since only a set output can change an input; the bus's `now` the instant where an input
 /// changed.
+#[inline]
 fn delivered<C: Chip>(
-    (state, region, agenda): Reach<'_, C::State>,
-    first: (u16, u16),
+    reach: Reach<'_, C::State>,
+    (first, set): ((u16, u16), u64),
     at: Instant,
     now: &mut Instant,
 ) -> Delivered {
-    let range = usize::from(first.0)..usize::from(first.1);
-    let connections = C::CONNECTIONS.get(range).unwrap_or_default();
-    if !connections
-        .iter()
-        .any(|connection| (connection.pending)(state))
-    {
+    if set == 0 {
         return Delivered::NONE;
     }
-    let delivered = deliver::<C>(state, region, agenda, first, at);
+    let delivered = (All::<C>::DELIVER)(reach, (first, set), at);
     if delivered.changed {
         *now = (*now).max(at);
     }
     delivered
 }
 
-/// No delivery: a target with no connection.
-const fn undelivered<C: Chip>(
-    _: Reach<'_, C::State>,
-    _: (u16, u16),
-    _: Instant,
-    _: &mut Instant,
-) -> Delivered {
-    Delivered::NONE
-}
-
 /// What a delivery reaches of the bus: the chip's state, the region, the layout's bytes, and the agenda.
 type Reach<'a, S> = (&'a mut S, &'a mut [u8], &'a mut Agenda);
 
-/// The waves at `at` from the first in `sets[0]`: the two sets take turns as this wave's and the next's.
-fn waves<C: Chip>(
+/// The waves at `at` from the first, `wave`, each of `W` words.
+#[inline]
+fn waves<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    sets: &mut [Wave; 2],
+    mut wave: [u64; W],
     at: Instant,
 ) -> Delivered {
     let mut delivered = Delivered::NONE;
-    // Which set is this wave's: a toggle, so that a loop that never settles never ends, with no count to overflow.
-    let mut odd = false;
     loop {
-        let [first, second] = sets;
-        let (wave, next) = if odd {
-            (second, first)
-        } else {
-            (first, second)
-        };
-        let (left, core) = commit_wave::<C>(state, wave, at);
-        delivered.core |= core;
-        if !left {
+        delivered.core |= commit_wave::<C, W>(state, &mut wave, at);
+        if wave == [0; W] {
             return delivered;
         }
         delivered.changed = true;
-        let stored = react_wave::<C>((&mut *state, &mut *region, &mut *agenda), (wave, next), at);
+        let reach = (&mut *state, &mut *region, &mut *agenda);
+        let (stored, next) = react_wave::<C, W>(reach, &wave, at);
         delivered.stored = delivered.stored.join(stored);
-        odd = !odd;
+        wave = next;
     }
 }
 
 /// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
-/// leave the wave; whether any is left, and whether an input of a consumer with no target, the core, changed.
-fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> (bool, bool) {
-    let (mut left, mut core) = (0, false);
-    for (word, set) in wave.iter_mut().take(All::<C>::WORDS).enumerate() {
+/// leave the wave; whether an input of a consumer with no target, the core, changed.
+#[inline]
+fn commit_wave<C: Chip, const W: usize>(
+    state: &mut C::State,
+    wave: &mut [u64; W],
+    at: Instant,
+) -> bool {
+    let mut core = false;
+    for (word, set) in wave.iter_mut().enumerate() {
         let (mut bits, mut kept) = (*set, 0);
         while bits != 0 {
             let bit = bits.trailing_zeros();
@@ -1618,30 +1693,23 @@ fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> (
             core |= changed && connection.to.is_none();
         }
         *set = kept;
-        left |= kept;
     }
-    (left != 0, core)
+    core
 }
 
 /// The reactions at `at` of the connections of `wave`, in the list's order, each with the view of its consumer's bytes
-/// in the region, which holds the slot of the consumer's model: the connections from the targets whose reactions ran
-/// into `next`, emptied first; the hull of their stores.
-fn react_wave<C: Chip>(
+/// in the region, which holds the slot of the consumer's model: the hull of their stores, and the next wave, the
+/// connections whose output they set.
+#[inline]
+fn react_wave<C: Chip, const W: usize>(
     (state, region, agenda): Reach<'_, C::State>,
-    (wave, next): (&Wave, &mut Wave),
+    wave: &[u64; W],
     at: Instant,
     // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
-) -> Hull {
-    let wiring = All::<C>::WIRING;
+) -> (Hull, [u64; W]) {
     let models = All::<C>::MODELS;
-    let mut stored = Hull::EMPTY;
-    // #[gamma::skip(iter.take_to_skip, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
-    // #[gamma::skip(stmt.delete_call, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
-    next.iter_mut()
-        .take(All::<C>::WORDS)
-        // #[gamma::skip(assign_value.default, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
-        .for_each(|set| *set = 0);
-    for (word, &set) in wave.iter().take(All::<C>::WORDS).enumerate() {
+    let (mut stored, mut next) = (Hull::EMPTY, [0; W]);
+    for (word, &set) in wave.iter().enumerate() {
         let mut bits = set;
         while bits != 0 {
             let k = 64 * word + bits.trailing_zeros() as usize;
@@ -1654,7 +1722,7 @@ fn react_wave<C: Chip>(
             // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             let model = model.unwrap_or(NO_MODEL);
             let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
-            (connection.react)(state, &mut view);
+            (connection.react)(state, &mut view, &mut next);
             // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
             // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its
@@ -1666,18 +1734,13 @@ fn react_wave<C: Chip>(
                     .is_none_or(|slot| slot >= at),
                 "a reaction sets its model's slot at or after its instant"
             );
-            let from = wiring.from.get(usize::from(target)).copied();
-            // #[gamma::skip(call_result.default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
-            // #[gamma::skip(literal.int_increment, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
-            mark(next, from.unwrap_or((0, 0)));
         }
     }
-    stored
+    (stored, next)
 }
 
-/// What the wake-ups of one instant or more did: the hull of the addresses they and their deliveries stored, and
-/// whether a delivery changed an input of the core.
+/// What a wake-up's step, or the wake-ups inside an access, did: the hull of the addresses that they and their
+/// deliveries stored, and whether a delivery changed an input of the core.
 #[derive(Clone, Copy)]
 struct Woke {
     stored: Hull,
@@ -1691,99 +1754,161 @@ impl Woke {
         core: false,
     };
 
-    /// What both did.
-    fn join(self, other: Self) -> Self {
-        Self {
-            stored: self.stored.join(other.stored),
-            // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
-            core: self.core || other.core,
+    /// Hands its stores to `stored`, where there are any; whether an input of the core changed.
+    #[inline]
+    fn noted(self, stored: &mut impl FnMut(Hull)) -> bool {
+        if !self.stored.is_empty() {
+            stored(self.stored);
         }
+        self.core
     }
 }
 
 /// Wakes every model and every master of `C` due at or before `through`, in the order of their instants, the models of
 /// one before its masters, over the bus's `state`, `region`, the layout's bytes, and `agenda`; the bus's `now` each
-/// instant it woke one at: what they did. Out of every leaf's line: an access reaches it only where a slot moved before
-/// it during a run.
-#[cold]
-#[inline(never)]
-fn wake_through<C: Chip>(
+/// instant it woke one at; the chip's `table` leads the masters' transfers. The stores of each round of an instant's
+/// models and of each step of a master go to `stored`, which is where its callers differ; whether an input of the core
+/// changed.
+#[inline]
+fn wakes<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
-    through: Instant,
-) -> Woke {
-    let mut woke = Woke::NONE;
-    while let Some(at) = agenda.head().filter(|&head| head <= through) {
+    (through, table): (Instant, Table),
+    mut stored: impl FnMut(Hull),
+) -> bool {
+    let mut core = false;
+    // The one descent of an instant: its first slot, a model's where one is due.
+    while let Some((slot, at)) = agenda.first_through(through) {
         let reach = (&mut *state, &mut *region, &mut *agenda);
-        woke = woke.join(match master::due_at::<C>(reach.2, at) {
-            Some(slot) => master::wake::<C>(reach, now, (slot, at)),
-            None => wake_instant::<C>(reach, at),
-        });
+        let changed = if slot < C::MODELS.len() {
+            (All::<C>::WAKE_INSTANT)(reach, (slot, at)).noted(&mut stored)
+        } else {
+            master::wake::<C, _>(slot, (reach, now), (at, table), &mut stored)
+        };
+        // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+        core = core || changed;
         *now = (*now).max(at);
     }
-    woke
+    core
 }
 
-/// The first model in the list whose slot is `at`: none where only masters are due there.
+/// [`wakes`] inside an access, whose record holds the hull of their stores: what they did. Out of every leaf's line: an
+/// access reaches it only where a slot moved before it during a run.
+#[cold]
+#[inline(never)]
+fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
+    let mut stored = Hull::EMPTY;
+    let through = (through, Table::of::<C>());
+    let core = wakes::<C>(reach, now, through, |one| stored = stored.join(one));
+    Woke { stored, core }
+}
+
+/// The first model in the list whose slot is `at`: none where only masters are due there, or nothing; a constant `None`
+/// on a chip with no model.
 #[inline]
 fn model_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
-    agenda.first_at(at).filter(|&slot| slot < C::MODELS.len())
+    let first = (!C::MODELS.is_empty()).then(|| agenda.first_through(at));
+    let (slot, _) = first.flatten()?;
+    Some(slot).filter(|&slot| slot < C::MODELS.len())
 }
 
-/// The target of the slot `slot`, a model's or a master's: its index, its base, and the view of its bytes in `region`,
-/// which holds the slot in `agenda`.
-#[inline]
-fn held<'a, C: Chip>(
-    region: &'a mut [u8],
-    agenda: &'a mut Agenda,
-    slot: usize,
-) -> (usize, u32, View<'a>) {
-    let layout = &All::<C>::LAYOUT;
-    let target = usize::from(All::<C>::MODELS.target[slot]);
-    // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-    let base = C::TARGETS.get(target).map_or(0, |target| target.base);
-    let (offset, len) = (
-        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-        layout.at.get(target).copied().unwrap_or(0),
-        // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-        layout.len.get(target).copied().unwrap_or(0),
-    );
+/// The slot `S` of the agenda of `C`, a model's or a master's, a constant of its wake-up: an index past them doesn't
+/// compile.
+struct Slot<C, const S: usize>(PhantomData<C>);
+
+impl<C: Chip, const S: usize> Slot<C, S> {
+    /// The index of its target.
+    const TARGET: usize = All::<C>::MODELS.target[S] as usize;
+    /// The base of its target.
+    const BASE: u32 = C::TARGETS[Self::TARGET].base;
+    /// The connections from its target.
+    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::TARGET];
+    /// The slot, as a view holds it.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "below MAX_TARGETS, which MODELS asserts, so it fits 16 bits"
     )]
-    let slot = slot as u16;
-    let view = View::in_region(region, offset, len).holding(agenda.slots(), slot);
-    (target, base, view)
+    const SLOT: u16 = S as u16;
+
+    /// The view of its target's bytes in `region`, which holds the slot in `agenda`.
+    #[inline]
+    fn view<'a>(region: &'a mut [u8], agenda: &'a mut Agenda) -> View<'a> {
+        let layout = &All::<C>::LAYOUT;
+        View::in_region(region, layout.at[Self::TARGET], layout.len[Self::TARGET])
+            .holding(agenda.slots(), Self::SLOT)
+    }
 }
 
-/// The wake-ups at `at`, one operation: every model whose slot is `at` wakes in the list's order, its slot emptied
-/// first, with the view of its target's bytes, which holds its slot; then the bus delivers along the connections from
-/// their targets, in waves, at `at`.
-fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) -> Woke {
-    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
-    let mut sets = [[0; WORDS]; 2];
-    let mut stored = Hull::EMPTY;
-    while let Some(model) = model_at::<C>(agenda, at) {
-        agenda.slots().set(model, None);
-        let (target, base, mut view) = held::<C>(region, agenda, model);
-        (C::MODELS[model].wake)(state, &mut view, at);
-        stored = stored.join(Hull::of(base, view.changed()));
-        // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a wake-up at `at` sets its own slot
-        // after `at`, or empties it; otherwise it would wake again at `at`, a hang.
-        debug_assert!(
-            !due(agenda.slots().get(model), at),
-            "a wake-up sets its own slot after its instant, or empties it"
-        );
-        // #[gamma::skip(call_result.default, reason = "mark returns ()")]
-        mark(
-            &mut sets[0],
-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
-            All::<C>::WIRING.from.get(target).copied().unwrap_or((0, 0)),
-        );
+/// The wake-up of a model at an instant ([`wake_model`]).
+type WakeModel<C, const W: usize> =
+    for<'a> fn(Reach<'a, <C as Chip>::State>, Instant, &'a mut [u64; W]) -> Hull;
+
+/// The wake-up of each model of `C` by its slot, for waves of `W` words: a table that the compiler builds, so that each
+/// has its function and its target as constants.
+struct WakeModels<C, const W: usize>(PhantomData<C>);
+
+/// The row of the slot `S`: none past the models.
+struct WakeModelOf<C, const W: usize, const S: usize>(PhantomData<C>);
+
+impl<C: Chip, const W: usize, const S: usize> WakeModelOf<C, W, S> {
+    const WAKE: Option<WakeModel<C, W>> = if S < C::MODELS.len() {
+        Some(wake_model::<C, W, S>)
+    } else {
+        None
+    };
+}
+
+/// The rows of [`WakeModels`].
+macro_rules! wake_models {
+    ($chip:ty, $words:ident; $($slot:literal)*) => { [$(WakeModelOf::<$chip, $words, $slot>::WAKE),*] };
+}
+
+impl<C: Chip, const W: usize> WakeModels<C, W> {
+    const ALL: [Option<WakeModel<C, W>>; MAX_TARGETS] = crate::targets!(wake_models!(C, W));
+}
+
+/// The wake-up at `at` of the model whose slot is `S`, emptied first, with the view of its target's bytes, which holds
+/// its slot: the hull of its stores, the connections whose output it set into `wave`. The tree over the emptied slot is
+/// walked once, after the wake-up: nothing reads the head before.
+fn wake_model<C: Chip, const W: usize, const S: usize>(
+    (state, region, agenda): Reach<'_, C::State>,
+    at: Instant,
+    wave: &mut [u64; W],
+) -> Hull {
+    agenda.slots().empty(S);
+    let mut view = Slot::<C, S>::view(region, agenda);
+    (C::MODELS[S].wake)(state, &mut view, at);
+    let own = Hull::of(Slot::<C, S>::BASE, view.changed());
+    let mut slots = agenda.slots();
+    if slots.get(S).is_none() {
+        slots.set(S, None);
     }
-    let delivered = waves::<C>((state, region, agenda), &mut sets, at);
+    // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a wake-up at `at` sets its own slot
+    // after `at`, or empties it; otherwise it would wake again at `at`, a hang.
+    debug_assert!(
+        !due(slots.get(S), at),
+        "a wake-up sets its own slot after its instant, or empties it"
+    );
+    let from = Slot::<C, S>::FROM;
+    mark_set(wave, from, set_of::<C>(state, from));
+    own
+}
+
+/// The wake-ups at `at`, one operation, from `first`, the first model due there: every model whose slot is `at` wakes
+/// in the list's order; then the bus delivers along the connections whose output they set, in waves of `W` words, at
+/// `at`.
+fn wake_instant<C: Chip, const W: usize>(
+    (state, region, agenda): Reach<'_, C::State>,
+    (first, at): (usize, Instant),
+) -> Woke {
+    let (mut stored, mut wave) = (Hull::EMPTY, [0; W]);
+    let mut due = Some(first);
+    while let Some(wake) = due.and_then(|slot| WakeModels::<C, W>::ALL[slot]) {
+        let reach = (&mut *state, &mut *region, &mut *agenda);
+        stored = stored.join(wake(reach, at, &mut wave));
+        due = model_at::<C>(agenda, at);
+    }
+    let delivered = waves::<C, W>((state, region, agenda), wave, at);
     Woke {
         stored: stored.join(delivered.stored),
         // #[gamma::skip(bool_expr.negate, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
@@ -1807,11 +1932,12 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     const FROM: (u16, u16) = All::<C>::WIRING.from[I];
     /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
-    /// The delivery after the target's callbacks, picked by the compiler: none where it has no connection.
-    const DELIVER: Delivery<C> = if Self::WIRED {
-        delivered::<C>
+    /// The end of a watched access after the target's callback, picked by the compiler: with a delivery where it has
+    /// connections.
+    const ENDING: Ending<C> = if Self::WIRED {
+        ending_wired::<C, I>
     } else {
-        undelivered::<C>
+        ending::<C, I>
     };
     /// The slot of the target's model or master, [`NO_MODEL`] for none: the one its callbacks' views hold.
     const MODEL: u16 = All::<C>::MODELS.of_target[I];
@@ -1911,8 +2037,8 @@ struct Wired<'a, S> {
 }
 
 impl<'a, S> Parts<'a, S> {
-    /// The parts of a delivery of `C`: a bus fault where the region ends before the layout (`region-is-the-layout`),
-    /// before any callback, so that no input changes then.
+    /// The parts of a delivery of `C`: a bus fault where the region ends before the layout (`region-is-the-layout`), and
+    /// no input changes then. A watched target that backs no bytes has run its callback by then ([`delivering`]).
     fn wired<C: Chip<State = S>>(self) -> Result<Wired<'a, S>, BusFault> {
         let Self {
             state,
@@ -1934,6 +2060,15 @@ impl<'a, S> Parts<'a, S> {
     }
 }
 
+/// The end of a watched access after its callback, from what it answered, a write's value 0, and the offsets that its
+/// view stored: [`ending`], or [`ending_wired`].
+type Ending<C> = for<'a, 'm> fn(
+    Parts<'a, <C as Chip>::State>,
+    Result<u32, BusFault>,
+    Option<Range<u32>>,
+    Access<'m>,
+) -> Read;
+
 /// The answer of a write: the change, or a bus fault.
 type Written = Result<Option<Change>, BusFault>;
 
@@ -1941,15 +2076,12 @@ type Written = Result<Option<Change>, BusFault>;
 type Read = Result<(u32, Option<Change>), BusFault>;
 
 /// The leaf of the target `I` for the visitor `V`, picked by the compiler: where an access to `I` may end the
-/// core's run ([`Leaf::WATCHED`]), the general watched leaf, out of the route's line, where the target has connections,
-/// else a watched leaf; else a leaf with a delivery where the target has connections, else one without, so that a
-/// target with no connection compiles to the leaf without.
+/// core's run ([`Leaf::WATCHED`]), the watched leaf; else a leaf with a delivery where the target has connections, else
+/// one without, so that a target with no connection compiles to the leaf without.
 struct Pick<V, const I: usize>(PhantomData<V>);
 
 impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLeaf<'a, C, A>, I> {
-    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
-        read_general::<C, I, A>
-    } else if Leaf::<C, I>::WATCHED {
+    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED {
         read_watched::<C, I, A>
     } else if Leaf::<C, I>::WIRED {
         read_wired::<C, I, A>
@@ -1960,9 +2092,7 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLea
 
 impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<WriteLeaf<'a, C, A>, I> {
     const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
-        if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
-            write_general::<C, I, A>
-        } else if Leaf::<C, I>::WATCHED {
+        if Leaf::<C, I>::WATCHED {
             write_watched::<C, I, A>
         } else if Leaf::<C, I>::WIRED {
             write_wired::<C, I, A>
@@ -2029,11 +2159,11 @@ fn read_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
 /// the delivery. On a chip whose accesses end no run, the leaf itself, whose wake-ups and end fold away
 /// ([`Bus::ENDS_RUNS`]); on another, out of the route's line ([`read_general`]).
 ///
-/// An access to a target that delivers writes the record in [`watched_general`] before it returns, its callback's fault
-/// included, so that a faulted one records only its reactions' stores; only a region shorter than the layout faults
-/// before it, a bug of sim (`region-is-the-layout`). An access to any other target keeps the record, so that a faulted
-/// access there may see an earlier operation's record, at worst a change of the code that wasn't needed
-/// (specs/architecture/signals.md, "Decisions").
+/// An access to a target that delivers writes the record before it returns, here and in the watched leaf
+/// ([`ending_wired`]), its callback's fault included, so that a faulted one records only its own and its reactions'
+/// stores; only a region shorter than the layout faults before it, a bug of sim (`region-is-the-layout`). An access to
+/// any other target keeps the record, so that a faulted access there may see an earlier operation's record, at worst a
+/// change of the code that wasn't needed (specs/architecture/signals.md, "Decisions").
 ///
 /// Before the callback, after the wake-ups, the target's listed count gets the constants of the core's clock
 /// ([`Edges::follow_at`]).
@@ -2265,10 +2395,10 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     .map(|((), change)| change)
 }
 
-/// The read of a leaf `I` whose access may end the core's run ([`Leaf::WATCHED`]) and whose target has no connection, which
-/// [`Pick`] gives [`read_general`] alone: where a slot lies before the run's end, [`watched_general`]'s; else the callback with the view of the target's bytes, which
-/// holds the slot of its model, and then the test of the end ([`ending`]). No slot lies before the end, so none is due
-/// at the access's instant, which lies before it.
+/// The read of a leaf `I` whose access may end the core's run ([`Leaf::WATCHED`]): where a slot lies before the run's end,
+/// [`watched_general`]'s; else the callback with the view of the target's bytes, which holds the slot of its model, the
+/// target's listed count having the constants of the core's clock ([`Edges::follow_at`]), and then the end
+/// ([`Leaf::ENDING`]). No slot lies before the end, so none is due at the access's instant, which lies before it.
 #[inline]
 fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     leaf: ReadLeaf<'_, C, A>,
@@ -2279,18 +2409,14 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     }
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
-    let Parts {
-        state,
-        region,
-        changed,
-        agenda,
-        ..
-    } = leaf.parts;
-    let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
-    let done = (target.read)(state, &mut view, access);
+    let parts = leaf.parts;
+    follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
+    let mut view =
+        Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+    let done = (target.read)(parts.state, &mut view, access);
     let own = view.changed();
-    let value = ending::<C, I, _>((agenda, changed), done, own, access)?;
-    Ok((value.0 & mask(leaf.transfer.width), value.1))
+    let (value, change) = (Leaf::<C, I>::ENDING)(parts, done, own, access)?;
+    Ok((value & mask(leaf.transfer.width), change))
 }
 
 /// The write of a leaf `I` whose access may end the core's run, as [`read_watched`]'s.
@@ -2304,29 +2430,62 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     }
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
-    let Parts {
-        state,
-        region,
-        changed,
-        agenda,
-        ..
-    } = leaf.parts;
-    let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
-    let done = (target.write)(state, &mut view, access, leaf.bits);
+    let parts = leaf.parts;
+    let mut view =
+        Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+    let done = (target.write)(parts.state, &mut view, access, leaf.bits).map(|()| 0);
     let own = view.changed();
-    ending::<C, I, _>((agenda, changed), done, own, access).map(|((), change)| change)
+    (Leaf::<C, I>::ENDING)(parts, done, own, access).map(|(_, change)| change)
 }
 
-/// The end of a watched access at `access` whose callback answered `done` and stored `own`: its model's slot lies after
-/// the access's instant; where the agenda's head now lies before the run's end, the end flag is set, also where the
-/// callback refused, and the answer carries the end.
-#[inline]
-fn ending<C: Chip, const I: usize, T>(
-    (agenda, changed): (&mut Agenda, &mut Range<u64>),
-    done: Result<T, BusFault>,
+/// The end of a watched access at `access` of a target with connections: where its callback set an output, the delivery
+/// ([`delivering`]); else the record of the callback's own stores, also where it refused, and [`ending`].
+#[expect(
+    clippy::inline_always,
+    reason = "a call here costs each access of a model with connections about 60 host instructions"
+)]
+#[inline(always)]
+fn ending_wired<C: Chip, const I: usize>(
+    parts: Parts<'_, C::State>,
+    done: Result<u32, BusFault>,
     own: Option<Range<u32>>,
-    access: Access,
-) -> Result<(T, Option<Change>), BusFault> {
+    access: Access<'_>,
+) -> Read {
+    // #[gamma::skip(cond.always_true, reason = "the general end taken where the quick one would do: with no output set it delivers nothing")]
+    if any_set::<C>(parts.state, Leaf::<C, I>::FROM) {
+        return delivering::<C, I>(parts, done, own, access);
+    }
+    *parts.changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
+    ending::<C, I>(parts, done, own, access)
+}
+
+/// The end of [`ending_wired`] where the callback set an output: [`finished`], out of the leaf's line, since an
+/// access seldom sets one.
+#[cold]
+#[inline(never)]
+fn delivering<C: Chip, const I: usize>(
+    parts: Parts<'_, C::State>,
+    done: Result<u32, BusFault>,
+    own: Option<Range<u32>>,
+    access: Access<'_>,
+) -> Read {
+    let set = set_of::<C>(parts.state, Leaf::<C, I>::FROM);
+    finished::<C, I, _>(parts.wired::<C>()?, (Woke::NONE, set), (done, own), access)
+}
+
+/// The end of a watched access at `access` whose callback answered `done`, stored `own`, and set no output: its model's
+/// slot lies after the access's instant; where the agenda's head now lies before the run's end, the end flag is set,
+/// also where the callback refused, and the answer carries the end.
+#[inline]
+fn ending<C: Chip, const I: usize>(
+    parts: Parts<'_, C::State>,
+    done: Result<u32, BusFault>,
+    own: Option<Range<u32>>,
+    access: Access<'_>,
+) -> Read {
+    let Parts {
+        changed, agenda, ..
+    } = parts;
     after_callback::<C, I>(agenda, access);
     let ends = agenda.moved;
     agenda.ended |= ends;
@@ -2336,8 +2495,8 @@ fn ending<C: Chip, const I: usize, T>(
     Ok((value, ended(change, ends, id, changed)))
 }
 
-/// The read of [`read_watched`] where the target has connections or a slot lies before the run's end, out of the
-/// leaf's line: [`watched_general`]'s, through [`read_wired`].
+/// The read of [`read_watched`] where a slot lies before the run's end, out of the leaf's line:
+/// [`watched_general`]'s, through [`read_wired`].
 #[cold]
 #[inline(never)]
 fn read_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
@@ -2346,8 +2505,7 @@ fn read_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     read_wired::<C, I, A>(leaf)
 }
 
-/// The write of [`write_watched`] where the target has connections or a slot lies before the run's end, as
-/// [`read_general`]'s.
+/// The write of [`write_watched`] where a slot lies before the run's end, as [`read_general`]'s.
 #[cold]
 #[inline(never)]
 fn write_general<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
@@ -2423,11 +2581,7 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
         now,
         agenda,
     } = parts;
-    let (at, base, id) = (
-        access.instant().into(),
-        Leaf::<C, I>::TARGET.base,
-        Leaf::<C, I>::ID,
-    );
+    let at = access.instant().into();
     // #[gamma::skip(cond.always_true, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
     // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
     // #[gamma::skip(logical.and_remove_right, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
@@ -2441,8 +2595,39 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
         .holding(agenda.slots(), Leaf::<C, I>::MODEL);
     let done = call(state, &mut view);
     let own = view.changed();
+    let set = set_of::<C>(state, Leaf::<C, I>::FROM);
+    let parts = Wired {
+        state,
+        region,
+        changed,
+        now,
+        agenda,
+    };
+    finished::<C, I, T>(parts, (woke, set), (done, own), access)
+}
+
+/// The end of an access at `access` after the wake-ups before it, `woke`, and its callback, which answered `done`,
+/// stored `own`, and set the outputs `set` of its target: the delivery ([`delivered`]), the record, the end of the run,
+/// and the answer.
+#[inline]
+fn finished<C: Chip, const I: usize, T>(
+    parts: Wired<'_, C::State>,
+    (woke, set): (Woke, u64),
+    (done, own): (Result<T, BusFault>, Option<Range<u32>>),
+    access: Access<'_>,
+) -> Result<(T, Option<Change>), BusFault> {
+    let Wired {
+        state,
+        region,
+        changed,
+        now,
+        agenda,
+    } = parts;
+    let (base, id) = (Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
     after_callback::<C, I>(agenda, access);
-    let delivered = (Leaf::<C, I>::DELIVER)((state, region, agenda), Leaf::<C, I>::FROM, at, now);
+    let at = access.instant().into();
+    let first = Leaf::<C, I>::FROM;
+    let delivered = delivered::<C>((state, region, agenda), (first, set), at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
@@ -2693,14 +2878,9 @@ impl<C: Chip> Bus<C> {
     /// Delivers along every connection at the bus's now; nothing where the region ends before the layout
     /// (`region-is-the-layout`).
     fn deliver_all(&mut self) {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "at most MAX_CONNECTIONS, which WIRING asserts, so it fits 16 bits"
-        )]
-        let every = (0, C::CONNECTIONS.len() as u16);
         // A delivery at the bus's now leaves the now as it was.
         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
-            deliver::<C>(&mut self.state, region, &mut self.agenda, every, self.now);
+            (All::<C>::DELIVER_EVERY)((&mut self.state, region, &mut self.agenda), self.now);
         }
     }
 
@@ -2717,16 +2897,21 @@ impl<C: Chip> Bus<C> {
     /// the models due at an instant wake the masters due at it, one after the other in the list's order, and the bus
     /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
     pub fn wake(&mut self, through: Instant) {
-        // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
-        // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
-        // #[gamma::skip(range.exclusive_to_inclusive, reason = "the record is written again before any read")]
+        let mut all = Hull::EMPTY;
+        self.wake_each(through, |stored| all = all.join(Hull::over(&stored)));
+        self.changed = all.range();
+    }
+
+    /// [`Bus::wake`] whose record stays empty: the stores of each transfer and of each instant's models go to `stored`,
+    /// each their own range. A crate interface.
+    #[doc(hidden)]
+    pub fn wake_each(&mut self, through: Instant, mut stored: impl FnMut(Range<u64>)) {
         self.changed = 0..0;
         // Nothing where the region ends before the layout (`region-is-the-layout`).
         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
             let reach = (&mut self.state, region, &mut self.agenda);
-            self.changed = wake_through::<C>(reach, &mut self.now, through)
-                .stored
-                .range();
+            let through = (through, self.table);
+            wakes::<C>(reach, &mut self.now, through, |one| stored(one.range()));
         }
     }
 

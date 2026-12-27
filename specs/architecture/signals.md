@@ -53,22 +53,24 @@ which costs nothing where a chip has none.
 ### The delivery in waves
 - **Where it runs.** After a callback of a target, the leaf delivers along the target's connections, a constant range of
   the list (`Leaf::FROM`), since the chip sorts the list by producer as it sorts the description by base. A target with
-  no connection compiles to a leaf with no delivery (`undelivered`). The leaf delivers before it returns the callback's
-  fault, so that a callback that sets a value and then refuses still delivers.
+  no connection compiles to a leaf with no delivery. The leaf delivers before it returns the callback's fault, so that
+  a callback that sets a value and then refuses still delivers.
 - **Only where an operation set an output.** Each output counts its sets, and each input keeps the count it saw at its
-  last commit. After a callback, the bus delivers only where an operation set an output of the target's range since its
-  last commit (`pending`); a callback that set none delivers nothing, since only a set output can change an input.
-- **A wave** is a set of connections, one bit each by its index in the list. The first wave holds the target's range
-  after a callback, the woken models' ranges after a wake-up, and every connection after `Bus::new` and `Bus::drive`.
-  The wave first commits: each connection compares its output's value with its input's, and where they differ, the
-  input takes the `Change` at the instant (`Input::take`). No reaction of the wave has run yet, so every input holds
-  the value its producer's operation ended with. The connections whose inputs changed stay in the wave, and their
-  reactions run, in the list's order, each with the `View` of its consumer's target's bytes, which holds the slot of
-  that target's model. The connections from the targets whose reactions ran make the next wave, at the same instant.
-  A wave that changes no input is the last.
-- **The sets** are two arrays of `MAX_CONNECTIONS` bits on the stack of a delivery, this wave's and the next's, which
-  take turns. The loops read only the words that the chip's list fills, a constant of the chip. The delivery is out of
-  every leaf's line, so that no leaf's frame holds a wave.
+  last commit (`pending`). After a callback, a wake-up, and a reaction, `set_of` tests each connection of the target's
+  range, a constant, and gives those whose output the operation set, a bit each. In a range of more than 64, connections
+  64 apart share a bit, and those with no change leave the wave at its commit. Where the operation set none, the bus
+  delivers nothing, since only a set output can change an input.
+- **A wave** is a set of connections, one bit each by its index in the list. The first wave holds those whose output the
+  callback or the wake-ups set, and every connection after `Bus::new` and `Bus::drive`. The wave first commits: each
+  connection compares its output's value with its input's, and where they differ, the input takes the `Change` at the
+  instant (`Input::take`). No reaction of the wave has run yet, so every input holds the value its producer's operation
+  ended with. The connections whose inputs changed stay in the wave, and their reactions run, in the list's order, each
+  with the `View` of its consumer's target's bytes, which holds the slot of that target's model. The connections whose
+  output the reactions set make the next wave, at the same instant. A wave that changes no input is the last.
+- **The size.** A wave is a value of `W` words, and the delivery one generic function (`waves`), of which the compiler
+  picks the size for the chip: one word for a list of at most 64 connections, else a bit for each of
+  `MAX_CONNECTIONS`. The commit takes bits out of the wave, and the reactions fill the next, so no wave needs
+  clearing. The delivery is out of every leaf's line, so that no leaf's frame holds a wave.
 - **The list's order changes no result**, loops included: every input of a wave takes its value before any of the wave's
   reactions runs, and only the next wave reads the outputs a reaction sets. The list decides only the order of one
   wave's reactions, which no result sees while `reactions-are-local` holds. A consumer that a change reaches along two
@@ -85,8 +87,8 @@ which costs nothing where a chip has none.
 ### A reaction's stores
 A reaction stores into its target's view, bytes that firmware reads with no callback. The bus keeps the record of an
 access (`Bus::changed`): the hull of the addresses that the wake-ups before the callback, the callback, and the
-reactions stored, written by each access to a target with connections (`watched_general`), also where its callback
-refused. Where a wake-up or a reaction stored, the access answers a recorded `Change`, and the bus's `Code::touched`
+reactions stored, written by each access to a target with connections (`ending_wired`, `finished`), also where its
+callback refused. Where a wake-up or a reaction stored, the access answers a recorded `Change`, and the bus's `Code::touched`
 tests the record against every target with translated code, not only the access's, so that the bus's tracking discards
 code in a consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections,
 models, or masters only, the helper tests the record (`Code::faulted`) before it raises the fault. An address that no
@@ -159,9 +161,8 @@ cycle, with no instant between, where it has the constants of the core's clock.
   reciprocal of `Q`, and by 128 bits where `n P + R` passes 2^64.
 - **Who makes them.** `Edges::count` takes `&self`, so it can't. The chip lists the counts its targets' callbacks ask
   (`Chip::COUNTS`), at most one per target, and the bus makes a listed count's constants before the callback
-  (`Edges::follow_at`), after the wake-ups that the access makes. The check is on the read path of a target with
-  connections, on the general read path, and on the general read and write of a target with no model, no master, and
-  no connection. A count that isn't listed, or that the callback has just started or changed, goes by the instant:
+  (`Edges::follow_at`), after the wake-ups that the access makes. The check is on every read of a target with a model, a
+  master, or a connection, and on the general read and write of any other. A count that isn't listed, or that the callback has just started or changed, goes by the instant:
   right, and slower.
 - **On the quick path.** An access of a target with no model, no master, and no connection answers inside the engine's
   helper, which keeps no frame ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one
@@ -214,10 +215,11 @@ cycle, with no instant between, where it has the constants of the core's clock.
 ## Invariants not enforced by types
 - **`output-changes-by-set`** (`sim` memory.rs, `pending`): an output's value changes only by `Output::set` or
   `Output::pulse`, each of which counts a set, so that a callback that set no output changes no input and the bus
-  delivers nothing after it. No type carries it: code can replace an output in a model's state in place, by
-  `Output::new` or an assignment of another output, whose count may equal the input's. Exit: a change that no consumer
-  takes until the producer's next set; a debug build panics where an output that no set reached differs from its input's
-  value. Tests: `an_output_changed_without_a_set_panics`.
+  delivers nothing after it; a wave holds only connections whose output an operation set, after a reaction and a
+  wake-up, too. No type carries it: code can replace an output in a model's state in place, by `Output::new` or an
+  assignment of another output, whose count may equal the input's. Exit: a change that no consumer takes until the
+  producer's next set; a debug build panics where an output that no set reached differs from its input's value. Tests:
+  `an_output_changed_without_a_set_panics`.
 - **`from-is-the-producer`** (`sim` memory.rs, `Connect`): a connection's `FROM` is the base of the target whose model
   holds `OUTPUT`, and a model sets an output only in a callback of that target, in its wake-up, for a master in its
   `wake` or its `answer`, or in a reaction of a connection whose `TO` is that target. No type carries it: `FROM` and
@@ -240,7 +242,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
   order-free rules of `sim-model-bench`'s `sig` models, each with the list swapped.
 - **`region-is-the-layout`** ([memory](memory.md#invariants-not-enforced-by-types)), one site more: a delivery makes the
   consumer's view from the bus's region as a leaf does; where the region ends before the layout, a bug of sim, an
-  access answers a bus fault, and `Bus::new`, `Bus::drive`, and `Bus::wake` deliver nothing. Tests:
+  access answers a bus fault and delivers nothing, and `Bus::new`, `Bus::drive`, and `Bus::wake` deliver nothing. Tests:
   `over_a_region_shorter_than_the_layout_nothing_is_delivered`.
 
 ## Performance
@@ -290,9 +292,12 @@ cycle, with no instant between, where it has the constants of the core's clock.
   (`FAILED_APPROACHES.md`, "A commit phase that goes slot by slot").
 - No cap on waves. Why: no count tells a loop that settles late from one that never does; a cap that panics ends a
   correct chip, and a cap that stops leaves changes pending past their instant.
-- `MAX_CONNECTIONS`, 1 024, one bit per connection in two fixed arrays. Why: a stable Rust array can't take its length
-  from a generic chip's constant; an output is a function constant with no index, so the list's index marks a wave;
-  1 024 exceeds the STM32U585's lines.
+- `MAX_CONNECTIONS`, 1 024, one bit per connection in a wave. Why: an output is a function constant with no index, so
+  the list's index marks a wave; 1 024 exceeds the STM32U585's lines.
+- Waves of two sizes, one word and the most, by one generic function. Why: a stable Rust array can't take its length
+  from a generic chip's constant, most chips' lists fit one word, and one form is one thing to test.
+- A wave holds the connections whose output an operation set, not a target's whole range. Why: a DMA has a dozen lines, and each
+  change of one committed all of them.
 - Two changes of one consumer in one wave reach it in the list's order, under `reactions-are-local`, not as one
   reaction per consumer and wave. Why: as in hardware, the two changes are simultaneous, and their order is the
   model's own matter.

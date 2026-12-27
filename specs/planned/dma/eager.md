@@ -19,7 +19,8 @@ fast. Feature 5 is four authors' work, a note each:
 | 5c: `dmabench` in the benchmark list, the rates | [dmabench-list.md](dmabench-list.md) | 5b, 3e | after both |
 
 **5a1 is done when:**
-- a unit of the test master costs at most 910, against 989 (**[M]** 893, [measured so](#how-its-measured));
+- a unit of the test master costs at most 910, against 989 ([907 as built](#as-built), **[M]** 893, [measured
+  so](#how-its-measured));
 - a chip whose masters write on both sides of code in RAM flushes nothing;
 - the generated code of all 69 benchmarks is unchanged, no window rises by over 0.1 %, and `sigbench`'s mix falls by
   12 % or more (**[M]** 14.1 %);
@@ -106,7 +107,7 @@ stand at 1 912, 2 636, and 3 733.
 `called` (`master.rs:223`) takes its functions and its connections' range by a run-time slot, and `wake_instant`
 (`memory.rs:1763`) does so for a model. The wake-up becomes a function per master and per model, picked by the slot
 from a table that the compiler builds, as the leaves are by route. So the calls are direct, and the check of an output
-is two loads and a compare. `Table::of` runs once per wake-up of a master. A model's emptied slot is written without a
+is two loads and a compare. The page table comes from the bus, with no `Table::of` per transfer. A model's emptied slot is written without a
 walk of the tree; the walk comes once, after its function.
 
 ### 3: a watched target's leaf
@@ -143,13 +144,13 @@ wake-up may have changed the slots. A master's rounds pass none. `master::due_at
 ### 5 and 7: the waves
 - **What a wave commits.** After a reaction, the next wave takes every connection from the reaction's target
   (`memory.rs:1673`), and the first takes every one from the woken model's. The DMA has twelve, so each change of a
-  level committed twelve that hadn't moved. Now each function answers which of its target's outputs were set, a bit
-  each, and a wave holds those. Where none was set, no wave follows.
+  level committed twelve that hadn't moved. Now each function marks which of its target's outputs were set, a bit each
+  ([past 64, a shared one](#as-built)), and a wave holds those. Where none was set, no wave follows.
 - **Exact because** only a set output can change an input (`output-changes-by-set`), which the bus relies on after a
   callback already (`memory.rs:1551`). `Bus::new` and `Bus::drive` still commit every connection.
 - **A wave is `[u64; W]`,** and the delivery is one generic function, `waves::<C, W>`, for both sizes: 1 for a chip of
   at most 64 connections, `WORDS`, 16, for any other, picked by the compiler. A wave is a value: the commit takes bits
-  out of it, and the reactions return the next. So nothing is cleared between waves, and the toggle between two sets
+  out of it, and the reactions fill the next. So nothing is cleared between waves, and the toggle between two sets
   goes. The bench machine will have 43 connections.
 - **Against a form of its own for one word** it costs nothing that counts: a beat moves by +3, -5, and +16, a unit of
   the test DMA by about 1 % **[M]**.
@@ -183,6 +184,34 @@ feature 3e's kernels miss the per-beat targets.
   `message-irq`, 465 in `periph`, and 1 294 in `message-poll` **[M]**. How much of it such a line reaches is **[U]**.
 - **What it needs:** a fourth value type of signals, public API, against [their first
   decision](../../architecture/signals.md#decisions), that a signal isn't a waveform known ahead.
+
+### As built
+The author's measurements, in the prototype's way ([how](#how-its-measured)):
+
+| | On 4b | **[M]** | As built |
+|---|---:|---:|---:|
+| a unit of the test master | 989 | 893 | 907 |
+| the contending DMA: one source | 2 621 | 2 065 | 2 020 |
+| two, a slot left over at times | 2 366 | 1 867 | 1 827 |
+| two, every slot used | 2 309 | 1 825 | 1 786 |
+| `sigbench`'s mix | | -14.1 % | -14.4 % |
+
+**The 14 more a unit of the test master** are three parts. The table by slot is a real call, where the prototype's
+`match` of four arms folded into its caller on a chip of one master: +53. The page table comes from the bus, not from
+`Table::of`: -26. The transfers' leaves cost 13 less.
+
+Four things differ from the text above, and no result changes by them:
+- **A range of more than 64 connections shares bits.** A set of a target's outputs is one `u64`, so connections 64 apart
+  have one bit, and a wave can hold one whose output wasn't set. Right, since its commit finds the value that its input
+  holds and takes it out of the wave. It is a limit that bounds cost, not correctness: a commit more for each that
+  shares a set bit. A range of at most 64 is exact.
+- **A reaction marks the next wave itself,** and doesn't answer the bits. Right, since it marks the same set, from the
+  same constant range, and nothing reads the next wave before the last reaction of this one.
+- **A read of any watched target makes its listed count's constants,** not only one of a wired target. Right, since the
+  constants give the count that the instant gives; without them the count is only slower.
+- **Where the region is shorter than the layout,** a bug of sim that no run reaches, a watched producer that backs no
+  bytes has run its callback before its access faults. Right, since no input changes, as before; its leaf asks for no
+  region, and a test for it on each access would cost every such target.
 
 ## The test DMA that contends
 In `crates/sim/tests/unit/contended.rs`, on a toy chip with no core: three channels, one access per slot of 100 ps
@@ -280,10 +309,17 @@ impl<C: Chip> Bus<C> {
   after its instant or empties it.
 
 ## Tests of others that change
-One, approved by the human, 2026-12-26: `crates/sim/tests/unit/agenda.rs`, before the read at `:313`, gains one line,
+**The unit test,** approved by the human, 2026-12-26: `crates/sim/tests/unit/agenda.rs`, before the read at `:313`, gains one line,
 `bus.end_run_at(ps(5_001));`. Every expected value stays, and so does `:309`. The test's last access lies at the run's
 end itself, 5 000, where no core's access does; the general path hid that. The new line sets the end past it, after
 the write at `:310` that must end nothing has run **[M]**.
+
+**19 compile-test snapshots,** approved by the human, 2026-12-27, after the design read: in
+`crates/sim/tests/compile/fail/`, the 15 `chip_*.stderr` that hold the notes, and those of `connection_from_no_target`,
+`connection_to_no_target`, `connections_out_of_order`, and `too_many_connections`. Each error, its message, and its
+assertion stay. What changes is rustc's trailing notes, "erroneous constant encountered", which quote source lines of
+`memory.rs`: the choice of a watched leaf, which loses its arm for a wired target (cut 3), and the reaction's lookup of
+its consumer's connections, a constant now (cut 5).
 
 With it, the unit and documentation tests of `sim`, `sim-engine`, `sim-arch-armv8m`, `sim-model-cortex-m`, and
 `sim-model-bench` pass on 5a1's part of the prototype **[M]**; the two that fail there test 5a2.
@@ -291,7 +327,7 @@ With it, the unit and documentation tests of `sim`, `sim-engine`, `sim-arch-armv
 ## Mutation skips
 | Skip | What becomes of it |
 |---|---|
-| `memory.rs:1638`, `:1639`, `:1642`, "a stale bit commits an input that didn't change" | the three go with the clearing. One of the same reason stands at the next wave's first value, as `:1764` at the first wave's |
+| `memory.rs:1638`, `:1639`, `:1642`, "a stale bit commits an input that didn't change" | the three go with the clearing, and so do those at the waves' first values, `:1764` among them: a wave no longer ends at the list's words, so a stale bit past the list indexes out of its bounds, and the tests see it |
 | `:1670-1672`, on `mark` in `react_wave` | go: `mark_set` runs only where a bit is set, and the tests of the waves see one left out |
 | `:1698`, `:1789`, "`moved` already ends the run" | hold here, the first at the loop's `any`, since only an access reads whether the core changed. [5a2](eager-engine.md#mutation-skips) ends that for `:1789` |
 | `code.rs:166`, on `Code::woke` | goes with the function; the test of a store below, at, and above the code kills what replaces it |
@@ -343,7 +379,7 @@ The human's, 2026-12-26 but where a date says otherwise.
   the cycle after the edge, and the DMA sees a request only from its next slot.
 - An awake core's deferred units are left to feature 7, with feature 6's watches. Why: they save under 10 %, and a
   plain access of the buffer needs a watch to see them.
-- The test of others changes as [listed](#tests-of-others-that-change); an earlier edit of `agenda.rs:309` is
+- The tests of others change as [listed](#tests-of-others-that-change), the snapshots by a decision of 2026-12-27; an earlier edit of `agenda.rs:309` is
   withdrawn. Why: it makes an access that no core makes, and its expected values all stay.
 - No request line that carries the instant of the next request, now; it's revisited only if feature 3e's kernels miss
   the per-beat targets. Why: it needs a fourth value type and goes against a decision of `signals.md`.

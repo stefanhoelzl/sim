@@ -27,5 +27,11 @@ note: the above error was encountered while instantiating `fn sim::memory::Bus::
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |     let wiring = All::<C>::WIRING;
-  |                  ^^^^^^^^^^^^^^^^
+  |         Some(_) => All::<C>::WIRING.from[consumer_of::<C>(W::TO).0 as usize],
+  |                    ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let from = Consumer::<C, W>::FROM;
+  |                ^^^^^^^^^^^^^^^^^^^^^^
