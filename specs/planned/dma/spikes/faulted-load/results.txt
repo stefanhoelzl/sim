@@ -1,0 +1,82 @@
+Feature 4c, a faulted load patches no exit: the evidence of ../../faulted-load.md. 2026-12-26, on 16044720f (its crates
+are 3ed21a613's), in a clone.
+
+fix.patch    the two parts of the fix, code alone: (1) native.rs, no patch in `reacted`, and in `ended` only where the
+             access completed; (2) lib.rs, `Engine::flush` sets the context's `exit` to 0
+tests.patch  tests/unit/faulted.rs, 68 cases, its line in main.rs, and lib.rs's a_flush_forgets_the_exit_that_a_store_left
+state-mut.patch  a prototype for the check below, not proposed: what is pending after `Bus::state_mut` is forgotten before the
+             next operation of the bus; a commit takes a value only where the output was set since
+
+## The 66 faults, each in a process of its own (debug build)
+unfixed                                   47 pass, 19 SIGSEGV
+`reacted` alone changed                   54 pass, 12 SIGSEGV: the split loads
+part 1 (`reacted` and `ended`)            66 pass
+part 2 alone (the flush)                  66 pass
+both parts                                66 pass
+
+The 19, "nowhere" an address no window holds; * still crashes with `reacted` alone changed:
+  a_load_nowhere_after_a_wake_up_that_changed_code
+  woken, mastered:              a_load_nowhere, a_split_load_nowhere *,
+                                a_split_load_whose_second_transfer_is_nowhere *
+  woken, wired, both, mastered: a_load_refused, a_split_load_refused *,
+                                a_split_load_whose_second_transfer_is_refused *
+Every store passes in every column, and every case of bare.
+
+## The two accesses that complete, the same way
+pending: a_split_load_that_delivers_a_pending_output_changes_code_and_patches_no_dropped_exit
+no code: a_split_store_that_changes_no_code_keeps_its_loop_in_the_block
+              all 68                pending    no code
+unfixed       48 pass, 20 SIGSEGV   SIGSEGV    pass
+part 1 alone  67 pass, 1 SIGSEGV    SIGSEGV    pass
+part 2 alone  68 pass               pass       pass
+both parts    68 pass               pass       pass
+Both parts, `ended` patching after every completed access (`if true`): 586 unit tests pass, 1 fails, "no code": 85
+entries, not 3.
+
+## What a load that delivers a pending output leaves running, with both parts
+A loop in RAM, `LDR r3, [r2]; MOVS r0, #1; ADDS r7, r7, r0; MOV r2, r4; MOV r4, r5; MOV r5, r6; B`, whose third load, an
+unaligned one, reads the producer; the reaction turns the MOVS into `MOVS r0, #5`. r7 after 10 000 cycles:
+                                                     one run    split at every cycle
+as above: the context holds 0                        83         387
+`STR r1, [r1, #0x50]` before the B, unaligned, to
+bytes with no code: the context holds its exit       368        372
+
+## Checks with both parts
+$ ./x check                       pass
+$ ./x memcheck -p sim-engine      1010 tests run: 1010 passed, 0 skipped
+$ ./x bench 16044720f             generated +0.00 % on every row; Rust +0.00 %, but membench-code-stream -0.11 %,
+                                  -packets -0.17 %, and membench-code -0.04 %; no window rises
+  part 1 alone                    the same numbers
+
+## Memcheck, unfixed
+$ ./x memcheck -p sim-engine faulted      66 tests run (the faults): 47 passed, 19 failed, the 19 above, each
+  Invalid write of size 1
+     by sim_engine::native::patch_exit
+   Address 0x19597788 is not stack'd, malloc'd or (recently) free'd
+
+## The patch of a split access that completes
+Both parts, with the patch in `ended` taken out: sim-engine's unit tests fail 4 of 585:
+  callbacks::a_split_load_whose_read_callback_changes_translated_bytes_discards_the_code
+  wide::a_split_store_over_the_code_changes_it_at_the_next_instruction
+  forms::code_change::str, forms::code_change::strh
+
+## No benchmark faults a load or a store
+`failed` of native.rs, through which every data fault of a helper goes, made to abort the process, unfixed otherwise:
+`./x bench 16044720f` completes every row, each at +0.00 %.
+
+## main, a2689f746
+The reviewer's eight cases, in sim-model-cortex-m, with two split ones added, the refusing target at 0x3000_0040:
+  unfixed: SIGSEGV in a_model_nowhere, a_model_refused, a_connection_refused, both_refused, a_model_split_nowhere,
+           a_connection_split_refused; the other four pass
+  `reacted` alone changed: SIGSEGV in the two split ones; the other eight pass
+
+## Does anything rely on an output that `Bus::state_mut` leaves pending? (state-mut.patch, fix.patch, tests.patch)
+Callers of `Bus::state_mut` in crates/, doctests included: Core::hand_over (sim-engine's lib.rs:152), the one of product
+code, sets no output; two of the tests change one (sim's tests/unit/signals.rs:660, src/memory.rs:3352); the others clear
+or take a log, or set a plain field.
+$ ./x cargo test --workspace --no-fail-fast      3 tests fail, all others pass:
+  sim signals::a_drive_delivers_at_the_bus_s_now, signals.rs:670: the drive after the set delivers nothing
+  sim memory::tests::an_output_changed_without_a_set_panics: the debug check it tests is out of the prototype
+  sim-engine faulted::a_split_load_that_delivers_a_pending_output_...: as meant, the load delivers nothing, r0 is 7
+The two loops above, r7 in one run and split at every cycle: 79 and 79; 76 and 76.
+Not measured: its cost, one test of a flag at each access of the general path and more.

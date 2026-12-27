@@ -1,0 +1,124 @@
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index a73d0016a..0aa17bfac 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -748,6 +748,8 @@ pub struct Connection<C: Chip + ?Sized> {
+     commit: fn(&mut C::State, Instant) -> bool,
+     /// Whether an operation set the output since the last commit.
+     pending: fn(&mut C::State) -> bool,
++    /// The input's seen sets: the output's, so that nothing is pending, or, at `Bus::new`, others.
++    forget: fn(&mut C::State, bool),
+     /// The reaction to the input's last change, with the view of the consumer's bytes.
+     react: fn(&mut C::State, &mut View<'_>),
+ }
+@@ -780,6 +782,7 @@ impl<C: Chip> Connection<C> {
+             consumer: consumer_of::<C>(W::TO),
+             commit: commit::<C, W>,
+             pending: pending::<C, W>,
++            forget: forget::<C, W>,
+             react: react::<C, W>,
+         }
+     }
+@@ -808,23 +811,25 @@ fn commit<C: Chip, W: Connect<C>>(state: &mut C::State, at: Instant) -> bool {
+     let output = (W::OUTPUT)(state);
+     let (value, sets) = (output.value(), output.sets());
+     let input = (W::INPUT)(state);
++    if input.seen() == sets {
++        return false;
++    }
+     input.saw(sets);
+     input.take(value, at)
+ }
+ 
++fn forget<C: Chip, W: Connect<C>>(state: &mut C::State, all: bool) {
++    let sets = (W::OUTPUT)(state).sets();
++    (W::INPUT)(state).saw(if all { sets } else { sets.wrapping_sub(1) });
++}
++
+ /// Whether an operation set the output of the connection `W` since its last commit.
+ fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
+     let output = (W::OUTPUT)(state);
+     let (sets, value) = (output.sets(), output.value());
+     let input = (W::INPUT)(state);
+     let pending = input.seen() != sets;
+-    // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): an output that no operation set
+-    // since the last commit holds the value its input took; a debug build panics where it doesn't, an output replaced
+-    // in place.
+-    debug_assert!(
+-        pending || input.value() == value,
+-        "an output changes only by set or pulse"
+-    );
++    let _ = value;
+     pending
+ }
+ 
+@@ -2590,9 +2595,18 @@ pub struct Bus<C: Chip> {
+     /// The agenda: the slots of the chip's models and masters, the end of the core's run, and whether an operation
+     /// ended it.
+     agenda: Agenda,
++    touched: bool,
+ }
+ 
+ impl<C: Chip> Bus<C> {
++    fn settle(&mut self) {
++        if core::mem::take(&mut self.touched) {
++            for connection in C::CONNECTIONS {
++                (connection.forget)(&mut self.state, true);
++            }
++        }
++    }
++
+     /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
+     /// interface.
+     pub const WAKES: bool = !C::MODELS.is_empty() || !C::MASTERS.is_empty();
+@@ -2655,7 +2669,11 @@ impl<C: Chip> Bus<C> {
+             changed: 0..0,
+             now: Instant::from_ps(0),
+             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
++            touched: false,
+         };
++        for connection in C::CONNECTIONS {
++            (connection.forget)(&mut bus.state, false);
++        }
+         bus.deliver_all();
+         bus
+     }
+@@ -2669,12 +2687,14 @@ impl<C: Chip> Bus<C> {
+     /// The state struct, to change it without a transfer. A value set through it reaches no consumer: host code sets
+     /// outputs through [`Bus::drive`].
+     pub const fn state_mut(&mut self) -> &mut C::State {
++        self.touched = true;
+         &mut self.state
+     }
+ 
+     /// Host code's operation on the chip at the bus's now ([`Bus::now`]), between runs: `drive` sets outputs in the
+     /// state, as a model's operation does; then the bus delivers along every connection, in waves ([`Connection`]).
+     pub fn drive(&mut self, drive: impl FnOnce(&mut C::State)) {
++        self.settle();
+         drive(&mut self.state);
+         self.deliver_all();
+     }
+@@ -2717,6 +2737,7 @@ impl<C: Chip> Bus<C> {
+     /// the models due at an instant wake the masters due at it, one after the other in the list's order, and the bus
+     /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
+     pub fn wake(&mut self, through: Instant) {
++        self.settle();
+         // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
+         // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
+         // #[gamma::skip(range.exclusive_to_inclusive, reason = "the record is written again before any read")]
+@@ -2815,6 +2836,7 @@ impl<C: Chip> Bus<C> {
+     /// empties it first ([`read_wired`]), and every other records only its own change, and the wake-ups' stores of an
+     /// access of a watched target, which records them itself.
+     fn parts(&mut self) -> Parts<'_, C::State> {
++        self.settle();
+         Parts {
+             state: &mut self.state,
+             region: &mut self.region,
+@@ -3127,6 +3149,7 @@ impl<C: Chip> Clone for Bus<C> {
+             table: self.table,
+             region: self.region.clone(),
+             changed: self.changed.clone(),
++            touched: self.touched,
+             now: self.now,
+             agenda: self.agenda.clone(),
+         }

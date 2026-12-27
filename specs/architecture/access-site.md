@@ -174,12 +174,14 @@ empty ([memory](memory.md)), then `patch_exit`:
   bytes there through the arena's write map, and runs `CPUID`, since the engine writes the code at another address
   than it runs at. The instruction completes its other transfers, reaches the jump, and leaves
   with `ExitReason::CodeChanged`; the key check flushes the block;
-- with 0, it empties the indirect table instead: the instruction ends in a branch, which the table, matching the pc
-  alone, could lead into a stale block; the branch misses, returns to the engine, and the key check flushes.
+- with 0, it empties the indirect table instead: the instruction ends in a branch, or is a load that wrote no exit. The
+  table, matching the pc alone, could lead a branch into a stale block; the branch misses, returns to the engine, and
+  the key check flushes.
 
-Either way the change takes effect at the next instruction. Where the access also ended the run, it patches nothing:
-the instruction leaves by the end, and the next run's key check flushes. The architecture stores every flag before the
-exit (`flags-stored-at-a-changed-exit`, [`sim-arch-armv8m`'s block
+Either way the change takes effect at the next instruction, but for the load of [Limits](#limits). Where the access also
+ended the run, or faulted, it patches nothing: the instruction leaves by the end or by the fault, and the next key check
+flushes. A flush sets the context's word to 0, so the word never names an exit of a block that the arena dropped. The
+architecture stores every flag before the exit (`flags-stored-at-a-changed-exit`, [`sim-arch-armv8m`'s block
 code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-back clobbers no guest flag.
 
 ## Guarantees
@@ -207,16 +209,20 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   wrong instant. Tests: block.rs's `a_read_and_a_write_pass_their_access_word` and
   `each_form_s_call_site_loads_its_address_and_the_constant`, and the architecture's `assert_access`, which read the
   encoding.
-- **`patched-exit`** (`sim-engine` native.rs, `patch_exit`; `enter`; `sim` exec/block.rs, `BlockOut::changed_exit`;
-  the architecture's accesses that write the exit): the 5 bytes at the end of an access's instruction in the running
-  block are free to overwrite once that access changed code, and the 5 bytes before the exit are the `jmp` that names
-  that end. No type carries it: machine code, patched on the running thread between the access's call and its return. No
-  jump lands inside the 5 bytes (`no-jump-into-a-patch`, [translator](translator.md#invariants-not-enforced-by-types)),
+- **`patched-exit`** (`sim-engine` native.rs, `patch_exit`; `enter`; lib.rs, `Engine::flush`; `sim` exec/block.rs,
+  `BlockOut::changed_exit`; the architecture's accesses that write the exit): the context's word is 0 or the address of
+  an exit of a block that the arena holds, since a flush sets it to 0; only an access that completed and changed code
+  patches it. The 5 bytes at the end of the exit's instruction are then free to overwrite, and the 5 bytes before the
+  exit are the `jmp` that names that end. A load writes its exit only where `Bus::READS_CHANGE` holds. One that changes
+  code elsewhere, by an output host code left pending, finds 0 or an exit of a block the arena holds, never a dropped
+  one. No type carries it: machine code, patched on the running thread between the access's call and its return. No jump
+  lands inside the 5 bytes (`no-jump-into-a-patch`, [translator](translator.md#invariants-not-enforced-by-types)),
   and the engine enters no boundary of a stepping version there, since the change's fresh key flushes the version first.
   Exit: a jump into the patched bytes runs torn code. Tests: patched.rs (a store at the code of a memory and of a
   small range, a store-multiple whose first word changes code, a load whose callback changes code, an access as its
-  block's last instruction, a store after a flag setter, a load of the pc that changes code), the
-  `no_jump_into_a_patch` of each encoding over every changed-exit boundary, the code-in-RAM firmware at every
+  block's last instruction, a store after a flag setter, a load of the pc that changes code), faulted.rs (an access that
+  faults, whole and split, on each kind of chip; a load that delivers a pending output; a split store that changes no
+  code), the `no_jump_into_a_patch` of each encoding over every changed-exit boundary, the code-in-RAM firmware at every
   slicing, and `./x memcheck`.
 - **`write-below-code`** (`sim-engine` lib.rs, `Engine::translate` and `Engine::check`; map.rs,
   `Map::write_limits`; `Engine::rewrite_routines`; the emitter's `BlockOut::write_limit`): every write limit an
@@ -255,6 +261,9 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - The inline shape, the routines, and the patch are x86-64's. `CPUID` traps in a virtual machine
   ([native.rs](../../crates/sim-engine/src/native.rs)).
 - A chip with more than 8 memories serves the rest through the routines.
+- A load that changes code by an output host code left pending (`Bus::state_mut`), on a chip whose loads write no exit,
+  doesn't leave at its instruction's end: the running code may go on unchanged until it returns to the engine, at the
+  latest at the run's end.
 
 ## Decisions
 - The fast path is the chip's memory map, data from the models' shapes. Why: the translator knows no kind of target.
@@ -278,6 +287,8 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
 - The exit's address through the context. Why: the helpers keep five arguments, clippy's limit.
 - No exit where no code follows; the indirect table emptied instead. Why: the branch after the access could leave
   through the table, by the pc alone, into a stale block.
+- A faulted access patches no exit, and a flush forgets the context's. Why: a fault leaves for the engine, whose key
+  check flushes, and a load may have written no exit, whether it faults or completes.
 - The fast path off is a translator with an empty map and no routines, through the engine's test seam. Why: the
   helper stays the oracle of every fast path.
 - 8 context slots for memories. Why: the chips measured have at most 2 after the merge; more are still served.

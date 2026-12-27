@@ -1,0 +1,1750 @@
+diff --git a/crates/sim-engine/src/code.rs b/crates/sim-engine/src/code.rs
+index 7f79fb3f9..6ce8a6b50 100644
+--- a/crates/sim-engine/src/code.rs
++++ b/crates/sim-engine/src/code.rs
+@@ -140,7 +140,7 @@ impl Code {
+     }
+ 
+     /// Whether `addresses` touch the translated range of any target translated from.
+-    fn stored(&self, addresses: &Addresses<u64>) -> bool {
++    pub(crate) fn stored(&self, addresses: &Addresses<u64>) -> bool {
+         // #[gamma::skip(range.exclusive_to_inclusive, reason = "the id one past the count is 0, whose range is empty or already listed, and a count of MAX_TARGETS, 512 translated targets, is past every chip")]
+         self.translated[..self.count]
+             .iter()
+@@ -159,14 +159,6 @@ impl Code {
+         (Bus::<C>::WAKES || !C::CONNECTIONS.is_empty()) && self.stored(bus.changed())
+     }
+ 
+-    /// Whether the wake-ups of `bus`'s models and masters stored into translated code, by the record [`Bus::wake`] left,
+-    /// which holds the masters' transfers too. Only for a chip with either ([`Bus::WAKES`]); on every other, nothing
+-    /// wakes.
+-    pub(crate) fn woke<C: Chip>(&self, bus: &Bus<C>) -> bool {
+-        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is; on a chip with no model and no master, the record is empty")]
+-        Bus::<C>::WAKES && self.stored(bus.changed())
+-    }
+-
+     /// Widens the range of the target `id` over the fetch of `width` at `addr`.
+     pub(crate) fn widen(&mut self, id: TargetId, addr: u32, width: Width) {
+         let range = &mut self.ranges[usize::from(id)];
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index 132660d49..87e400d9c 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -154,6 +154,12 @@ impl<I: Translate> Core<I> {
+         });
+     }
+ 
++    /// How the core sleeps; `None` where it doesn't. It asks the architecture as a run's start does
++    /// ([`Translate::execution`]), so a sleeping core whose wake-up holds is awake after it, and the run asks again.
++    pub fn asleep(&mut self) -> Option<Asleep> {
++        matches!(self.arch.execution(), Execution::Sleeping).then(|| Asleep { event: self.arch.event() })
++    }
++
+     /// The architecture's value, with its state: the tests' seam, until the debug interface deletes it
+     /// (specs/architecture/exceptions.md, "Concepts").
+     #[cfg(feature = "testing")]
+@@ -229,8 +235,9 @@ impl<C: Chip> TrackedBus<C> {
+         t: sim::time::Instant,
+     ) -> sim::time::Instant {
+         let Tracked { code, bus } = &mut self.tracked;
+-        bus.wake(through);
+-        if code.woke(bus) {
++        let mut touched = false;
++        bus.wake_each(through, sim::memory::WakeUntil::Due, |stored| touched |= code.stored(&stored));
++        if touched {
+             code.changed();
+         }
+         let end = bus.head().map_or(t, |head| head.min(t));
+@@ -239,6 +246,29 @@ impl<C: Chip> TrackedBus<C> {
+     }
+ }
+ 
++impl<C: Chip> TrackedBus<C> {
++    /// [`TrackedBus::wake`] for a core that sleeps: wakes the models and the masters due at or before `through`, up to the
++    /// first instant that changed an input of the core, and sets the run's end to the instant it reached, that one or
++    /// `through`, which it returns. A crate interface.
++    pub fn wake_asleep(&mut self, through: sim::time::Instant) -> sim::time::Instant {
++        let Tracked { code, bus } = &mut self.tracked;
++        let mut touched = false;
++        let end = bus.wake_each(through, sim::memory::WakeUntil::CoreInput, |stored| touched |= code.stored(&stored));
++        if touched {
++            code.changed();
++        }
++        bus.end_run_at(end);
++        end
++    }
++}
++
++/// How a core sleeps ([`Core::asleep`]).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Asleep {
++    /// The cycles from now to its own next event, such as the wrap of its timer; `None` where only an input wakes it.
++    pub event: Option<CycleCount>,
++}
++
+ /// A clone of the bus, from which nothing is translated yet: a fresh key, and every range empty.
+ impl<C: Chip> Clone for TrackedBus<C> {
+     fn clone(&self) -> Self {
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 76d4d50e9..fb38fb8a1 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -60,7 +60,7 @@ use std::os::fd::FromRawFd;
+ 
+ use memmap2::{MmapOptions, MmapRaw};
+ 
+-use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer};
++use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer, Undelivered};
+ use sim::time::{AccessInstant, CoreClock, CycleAt, CycleCount};
+ use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
+ 
+@@ -634,7 +634,8 @@ fn ended(
+     flags: u8,
+ ) -> u64 {
+     let end = flags & code::ENDED != 0;
+-    if flags == code::CHANGED {
++    // A fault leaves for the engine, whose key check flushes the code: only an access that completes goes on.
++    if flags == code::CHANGED && done.is_ok() && then.is_none() {
+         patch_exit(context);
+     }
+     context.ended |= end;
+@@ -749,7 +750,7 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+ ///
+ /// # Safety
+ /// As [`entered`]'s.
+-unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
++unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<C>, const BY_CALL: bool>(
+     entry: *mut Context,
+     address: u32,
+     word: u64,
+@@ -770,14 +771,32 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
+         return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
+     };
+     let shared = &*context;
+-    let quick = R::read(&mut *space.bus, transfer, move || {
++    let quick = R::read::<BY_CALL>(&mut *space.bus, transfer, move || {
+         instant(shared, 0, before)
+     });
++    let whole = if R::BY_CALL && !BY_CALL { read_by_call::<I, C, FORM, R> } else { read_general::<I, C, FORM> };
+     // SAFETY: the caller's contract, which is `read_answered`'s.
+-    unsafe { read_answered::<I, C, FORM>((entry, address, word, other, budget), transfer, quick) }
++    unsafe { read_answered::<I, C, FORM>((entry, address, word, other, budget), quick, whole) }
+ }
+ 
+-/// The end of [`read_at`]: the quick read's answer `quick` of `transfer` at `address`, the access's arguments `entry`
++/// [`read_at`] of a target whose listed count isn't one to one with the core's clock: its callback asks the count by a
++/// call, so it has a frame. Out of [`read_at`]'s line, so that it keeps none.
++///
++/// # Safety
++/// As [`entered`]'s.
++#[inline(never)]
++unsafe extern "C" fn read_by_call<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    other: u32,
++    budget: i64,
++) -> u64 {
++    // SAFETY: the caller's contract, which is `read_at`'s.
++    unsafe { read_at::<I, C, FORM, R, true>(entry, address, word, other, budget) }
++}
++
++/// The end of [`read_at`]: the quick read's answer `quick`, the access's arguments `entry`
+ /// to `budget`. Generic over the form alone, not the route, so that one instance holds every answer's arm.
+ ///
+ /// It takes no reference to the context, the tracking, or the bus: a reference parameter holds for the whole call, in
+@@ -785,18 +804,18 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
+ ///
+ /// # Safety
+ /// As [`entered`]'s.
+-#[inline]
++#[inline(always)]
+ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
+     (entry, address, word, other, budget): (*mut Context, u32, u64, u32, i64),
+-    transfer: Transfer,
+     quick: Result<Result<(u32, Option<Change>), BusFault>, General>,
++    whole: Helper,
+ ) -> u64 {
+     match quick {
+         Ok(Ok((value, None))) => u64::from(value),
+         Ok(Ok((value, Some(change)))) => {
+             // SAFETY: the caller's contract, which is `entered`'s.
+             let (context, space) = unsafe { entered::<C>(entry) };
+-            read_changed(context, space, (change, transfer), value)
++            read_changed(context, space, (change, address), value)
+         }
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): this function holds no reference to
+         // what `entry` reaches, and the call makes its own.
+@@ -814,7 +833,9 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
+         // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
+         // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
+         // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
+-        Err(General { .. }) => unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) },
++        Err(General::Whole) => unsafe { whole(entry, address, word, other, budget) },
++        // SAFETY: as above.
++        Err(General::Delivery(answer)) => unsafe { delivering::<I, C, FORM>(entry, address, 0, answer, 0) },
+     }
+ }
+ 
+@@ -823,8 +844,10 @@ type Helper = unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64;
+ 
+ /// How a route's function reaches the bus: a target's quick access, none, or the bus's own route on a shared page.
+ trait Route<C: Chip> {
++    /// Whether a read is worth its second function, whose callback may ask its count by a call.
++    const BY_CALL: bool = false;
+     /// The quick read.
+-    fn read<'m>(
++    fn read<'m, const BY_CALL: bool>(
+         bus: &mut Bus<C>,
+         transfer: Transfer,
+         at: impl Fn() -> AccessInstant<'m>,
+@@ -842,13 +865,15 @@ trait Route<C: Chip> {
+ struct To<const T: usize>;
+ 
+ impl<C: Chip, const T: usize> Route<C> for To<T> {
++    const BY_CALL: bool = Bus::<C>::reads_by_call::<T>();
++
+     #[inline]
+-    fn read<'m>(
++    fn read<'m, const BY_CALL: bool>(
+         bus: &mut Bus<C>,
+         transfer: Transfer,
+         at: impl Fn() -> AccessInstant<'m>,
+     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+-        bus.read_quick_at::<T, _>(transfer, at)
++        bus.read_quick_at::<T, BY_CALL, _>(transfer, at)
+     }
+ 
+     #[inline]
+@@ -867,7 +892,7 @@ struct Gap;
+ 
+ impl<C: Chip> Route<C> for Gap {
+     #[inline]
+-    fn read<'m>(
++    fn read<'m, const BY_CALL: bool>(
+         bus: &mut Bus<C>,
+         _: Transfer,
+         _: impl Fn() -> AccessInstant<'m>,
+@@ -891,7 +916,7 @@ struct Shared;
+ 
+ impl<C: Chip> Route<C> for Shared {
+     #[inline]
+-    fn read<'m>(
++    fn read<'m, const BY_CALL: bool>(
+         bus: &mut Bus<C>,
+         transfer: Transfer,
+         at: impl Fn() -> AccessInstant<'m>,
+@@ -916,9 +941,9 @@ struct ReadTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+ 
+ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM, T> {
+     const AT: Helper = if T < C::TARGETS.len() {
+-        read_at::<I, C, FORM, To<T>>
++        read_at::<I, C, FORM, To<T>, false>
+     } else {
+-        read_at::<I, C, FORM, Gap>
++        read_at::<I, C, FORM, Gap, false>
+     };
+ }
+ 
+@@ -948,8 +973,8 @@ impl<I: Translate, C: Chip, const FORM: usize> Reads<I, C, FORM> {
+     const TO: [Helper; ROUTES] = sim::by_route!(
+         Helper;
+         sim::targets!(helpers!(ReadTo)),
+-        read_at::<I, C, FORM, Gap>,
+-        read_at::<I, C, FORM, Shared>
++        read_at::<I, C, FORM, Gap, false>,
++        read_at::<I, C, FORM, Shared, false>
+     );
+ }
+ 
+@@ -966,6 +991,41 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
+     );
+ }
+ 
++/// What is left of a quick access whose transfer is made ([`General::Delivery`]): the delivery, the end, and the
++/// access's answer. Out of the access's path, with the helper's own arguments but `answer` in the place of the value. Its
++/// instant is a load's from the context's `before`, which `read_at`'s caller stored, and a store's from its word and its
++/// budget, as [`refused`]'s.
++///
++/// # Safety
++/// As [`entered`]'s.
++#[cold]
++#[inline(never)]
++unsafe extern "C" fn delivering<I: Translate, C: Chip, const FORM: usize>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    answer: Undelivered,
++    budget: i64,
++) -> u64 {
++    // SAFETY: the caller's contract, which is `entered`'s.
++    let (context, space) = unsafe { entered::<C>(entry) };
++    let form = Form::<FORM>::FORM;
++    let before = match form.direction() {
++        Direction::Read => context.before,
++        Direction::Write => budget.cast_unsigned().wrapping_add(word),
++    };
++    let shared = &*context;
++    match space.bus.deliver_quick((address, form.width(), answer), move || instant(shared, 0, before)) {
++        Ok((value, None)) => u64::from(value),
++        Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
++        // A target's address is none of the core's own registers, so `refused` reads no store's value.
++        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
++        // past the call, which takes them anew from `entry`.
++        // SAFETY: the caller's contract, which is `refused`'s.
++        Err(BusFault { .. }) => unsafe { refused::<I, C, FORM>(entry, address, word, 0, budget) },
++    }
++}
++
+ /// The load of [`read`] off its quick path, from the start: one transfer to a target with a model, a master, or a
+ /// connection, or that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the
+ /// load's path, with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the
+@@ -1000,7 +1060,7 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
+         .read(transfer, move || instant(shared, budget, word))
+     {
+         Ok((value, None)) => u64::from(value),
+-        Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
++        Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
+         // past the call, which takes them anew from `entry`.
+         // SAFETY: the caller's contract, which is `refused`'s.
+@@ -1021,12 +1081,12 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
+ fn read_changed<C: Chip>(
+     context: &mut Context,
+     Space { code, bus }: Space<'_, C>,
+-    (change, transfer): (Change, Transfer),
++    (change, address): (Change, u32),
+     value: u32,
+ ) -> u64 {
+     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+     let ends = Bus::<C>::ENDS_RUNS && change.ends_run();
+-    if code.touched(change, transfer.addr(), bus) {
++    if code.touched(change, address, bus) {
+         code.changed();
+         // An access that also ended the run leaves by the end: the next run's key check flushes the code.
+         // #[gamma::skip(cond.always_true, reason = "an access that also ends the run leaves by the end, so its exit's patch is never taken")]
+@@ -1066,12 +1126,12 @@ const fn unchanged<C: Chip>(_: &mut Context, _: Space<'_, C>) {}
+ #[cold]
+ #[inline(never)]
+ fn reacted<C: Chip>(context: &mut Context, Space { code, bus }: Space<'_, C>) {
++    let ended = bus.take_end();
+     // #[gamma::skip(cond.always_true, reason = "a code change that wasn't needed: only the flush count differs")]
+     if code.faulted(bus) {
+         code.changed();
+-        patch_exit(context);
+     }
+-    context.ended |= bus.take_end();
++    context.ended |= ended;
+ }
+ 
+ /// The load of [`read`] that the core's alignment doesn't answer with one transfer, split or refused, from the start:
+@@ -1172,7 +1232,7 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
+ ///
+ /// # Safety
+ /// As [`entered`]'s; `space` is `entry`'s.
+-#[inline]
++#[inline(always)]
+ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
+     (entry, address, word, value, budget): (*mut Context, u32, u64, u32, i64),
+     space: &Space<'_, C>,
+@@ -1184,7 +1244,9 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
+         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): `write_quick` made no transfer and
+         // changed nothing at a watched or wired target, so `write_general` redoes the store from the same arguments and
+         // makes it once.
+-        Err(General { .. }) => {
++        // SAFETY: the caller's contract, which is `delivering`'s.
++        Err(General::Delivery(answer)) => return unsafe { delivering::<I, C, FORM>(entry, address, word, answer, budget) },
++        Err(General::Whole) => {
+             // SAFETY: the caller's contract, which is `write_general`'s.
+             // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+             return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
+diff --git a/crates/sim-model-cortex-m/src/lib.rs b/crates/sim-model-cortex-m/src/lib.rs
+index a7cfd7de7..230fedc21 100644
+--- a/crates/sim-model-cortex-m/src/lib.rs
++++ b/crates/sim-model-cortex-m/src/lib.rs
+@@ -333,7 +333,7 @@ impl<C: CortexMChip> CortexM<C> {
+         }
+         loop {
+             let now = self.now();
+-            let end = self.bus.wake(now, t);
++            let mut end = self.bus.wake(now, t);
+             // A constant: no code on a chip without lines.
+             let lines = C::LINES.into_iter();
+             self.core.hand_over(&mut self.bus, |state, input| {
+@@ -348,6 +348,13 @@ impl<C: CortexMChip> CortexM<C> {
+                 self.switch(clock);
+             }
+             let done = CycleAt::new((self.cycles - self.start).get());
++            // Only where a wake-up is due before `t`: with none, the core's one run spends the time.
++            if end < t
++                && let Some(asleep) = self.core.asleep()
++            {
++                let own = asleep.event.and_then(|event| self.segment.clock().edge(done + event));
++                end = self.bus.wake_asleep(own.map_or(t, |own| own.min(t)));
++            }
+             let budget = Budget {
+                 clock: self.segment,
+                 first: done,
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 6c9581e76..4be39571e 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -228,8 +228,9 @@ pub unsafe trait Translate {
+     )]
+     unsafe fn state_mut(&mut self) -> &mut Self::State;
+ 
+-    /// What the core does by its state, at a run's start and after each exit that changed the state. Before it answers,
+-    /// the architecture may write into its state what the core takes next.
++    /// What the core does by its state, at a run's start, after each exit that changed the state, and where a core's loop
++    /// asks whether it sleeps. Before it answers, the architecture may write into its state what the core takes next.
++    /// Asked again with nothing in between, it answers the same and changes nothing.
+     fn execution(&mut self) -> Execution<Self::Stop>;
+ 
+     /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index a73d0016a..354f3b4c7 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -749,7 +749,8 @@ pub struct Connection<C: Chip + ?Sized> {
+     /// Whether an operation set the output since the last commit.
+     pending: fn(&mut C::State) -> bool,
+     /// The reaction to the input's last change, with the view of the consumer's bytes.
+-    react: fn(&mut C::State, &mut View<'_>),
++    /// The reaction, and which outputs of its consumer's target it left set, a bit each from the target's first.
++    react: fn(&mut C::State, &mut View<'_>) -> u64,
+ }
+ 
+ // Clone, Copy, and Debug by hand, with no bound on `C`: the debug output names `FROM` and `TO`.
+@@ -829,9 +830,53 @@ fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
+ }
+ 
+ /// The reaction of the connection `W` to its input's last change, with `view`.
+-fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>) {
++fn react<C: Chip, W: Connect<C>>(state: &mut C::State, view: &mut View<'_>) -> u64 {
+     let change = (W::INPUT)(state).last();
+     (W::REACTION)(state, view, change);
++    set_of::<C>(state, Consumer::<C, W>::FROM)
++}
++
++/// The connections from the consumer's target of `W`, a constant range.
++struct Consumer<C, W>(PhantomData<(C, W)>);
++
++impl<C: Chip, W: Connect<C>> Consumer<C, W> {
++    const FROM: (u16, u16) = match consumer_of::<C>(W::TO).0 {
++        u16::MAX => (0, 0),
++        index => All::<C>::WIRING.from[index as usize],
++    };
++}
++
++/// The connections `first` whose output an operation set since the last commit, a bit each from the first; every one
++/// where they are more than 64. Where `first` is a constant the compiler builds each compare in.
++#[inline(always)]
++fn set_of<C: Chip>(state: &mut C::State, first: (u16, u16)) -> u64 {
++    if first.1 - first.0 > 64 {
++        return u64::MAX;
++    }
++    let (mut k, mut set) = (first.0, 0);
++    while k < first.1 {
++        set |= u64::from((C::CONNECTIONS[k as usize].pending)(state)) << (k - first.0);
++        k += 1;
++    }
++    set
++}
++
++/// Adds the connections of `first` whose bits are in `set` to `wave` ([`set_of`]).
++#[inline]
++fn mark_set<const W: usize>(wave: &mut Wave<W>, first: (u16, u16), set: u64) {
++    if first.1 - first.0 > 64 {
++        return mark(wave, first);
++    }
++    let (word, bit) = (usize::from(first.0) / 64, u32::from(first.0) % 64);
++    if let Some(low) = wave.get_mut(word) {
++        *low |= set << bit;
++    }
++    if W > 1
++        && bit != 0
++        && let Some(high) = wave.get_mut(word + 1)
++    {
++        *high |= set >> (64 - bit);
++    }
+ }
+ 
+ /// A model's constants as a target holds them: the size of its window, the bytes the bus holds for it, and its callback
+@@ -1300,9 +1345,6 @@ impl<C: Chip> All<C> {
+         wiring
+     };
+ 
+-    /// The words of a wave's set that the list fills: a delivery reads no other.
+-    const WORDS: usize = C::CONNECTIONS.len().div_ceil(64);
+-
+     /// The models and the masters of `C` as its agenda holds them, the models' slots first: at most [`MAX_TARGETS`]
+     /// together, each `target` a target's base, no two of one target. A reference to a constant, so that a wake-up
+     /// reads its entries in place.
+@@ -1430,11 +1472,18 @@ struct Models {
+ /// The words of a wave's set: one bit per connection.
+ const WORDS: usize = MAX_CONNECTIONS / 64;
+ 
+-/// A set of connections of a wave, one bit each by its index in the list.
+-type Wave = [u64; WORDS];
++/// A set of connections of a wave, one bit each by its index in the list, in `W` words.
++type Wave<const W: usize> = [u64; W];
++
++/// `$f` for a wave of one word where the chip `$c` lists at most 64 connections, else of [`WORDS`].
++macro_rules! by_words {
++    ($c:ident, $f:ident($($arg:expr),*)) => {
++        if $c::CONNECTIONS.len() <= 64 { $f::<$c, 1>($($arg),*) } else { $f::<$c, WORDS>($($arg),*) }
++    };
++}
+ 
+ /// Adds the connections `first` to `past` to `wave`: a mask per word they reach.
+-fn mark(wave: &mut Wave, (first, past): (u16, u16)) {
++fn mark<const W: usize>(wave: &mut Wave<W>, (first, past): (u16, u16)) {
+     let (mut k, past) = (usize::from(first), usize::from(past));
+     while k < past {
+         let (word, low) = (k / 64, k % 64);
+@@ -1517,21 +1566,32 @@ impl Hull {
+     }
+ }
+ 
+-/// Delivers at `at` along the connections `first` of `C`, the first wave, and the waves after it, over the chip's
+-/// `state`, `region`, the layout's bytes, and `agenda`, whose slots the reactions' views hold: what it did. Out of every
+-/// leaf's line, so that a leaf's frame holds no wave.
++/// Delivers at `at` along the connections of `first` whose bits are in `set`, the first wave, and the waves after it,
++/// over the chip's `state`, `region`, the layout's bytes, and `agenda`, whose slots the reactions' views hold: what it
++/// did. Out of every leaf's line, so that a leaf's frame holds no wave.
+ #[inline(never)]
+-fn deliver<C: Chip>(
+-    state: &mut C::State,
+-    region: &mut [u8],
+-    agenda: &mut Agenda,
++fn deliver<C: Chip>(reach: Reach<'_, C::State>, first: (u16, u16), set: u64, at: Instant) -> Delivered {
++    by_words!(C, deliver_words(reach, first, set, at))
++}
++
++/// [`deliver`] for waves of `W` words.
++#[inline]
++fn deliver_words<C: Chip, const W: usize>(
++    reach: Reach<'_, C::State>,
+     first: (u16, u16),
++    set: u64,
+     at: Instant,
+ ) -> Delivered {
+-    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+-    let mut sets = [[0; WORDS]; 2];
+-    mark(&mut sets[0], first);
+-    waves::<C>((state, region, agenda), &mut sets, at)
++    let mut wave = [0; W];
++    mark_set(&mut wave, first, set);
++    waves::<C, W>(reach, wave, at)
++}
++
++/// The delivery at `at` along each connection of `first`, whatever was set.
++fn deliver_every<C: Chip, const W: usize>(reach: Reach<'_, C::State>, first: (u16, u16), at: Instant) -> Delivered {
++    let mut wave = [0; W];
++    mark(&mut wave, first);
++    waves::<C, W>(reach, wave, at)
+ }
+ 
+ /// A delivery after a target's callbacks at an instant, along a range of the list: [`delivered`], or [`undelivered`].
+@@ -1547,15 +1607,11 @@ fn delivered<C: Chip>(
+     at: Instant,
+     now: &mut Instant,
+ ) -> Delivered {
+-    let range = usize::from(first.0)..usize::from(first.1);
+-    let connections = C::CONNECTIONS.get(range).unwrap_or_default();
+-    if !connections
+-        .iter()
+-        .any(|connection| (connection.pending)(state))
+-    {
++    let set = set_of::<C>(state, first);
++    if set == 0 {
+         return Delivered::NONE;
+     }
+-    let delivered = deliver::<C>(state, region, agenda, first, at);
++    let delivered = deliver::<C>((state, region, agenda), first, set, at);
+     if delivered.changed {
+         *now = (*now).max(at);
+     }
+@@ -1575,105 +1631,82 @@ const fn undelivered<C: Chip>(
+ /// What a delivery reaches of the bus: the chip's state, the region, the layout's bytes, and the agenda.
+ type Reach<'a, S> = (&'a mut S, &'a mut [u8], &'a mut Agenda);
+ 
+-/// The waves at `at` from the first in `sets[0]`: the two sets take turns as this wave's and the next's.
+-fn waves<C: Chip>(
++/// The waves at `at` from the first, `wave`, each of `W` words.
++fn waves<C: Chip, const W: usize>(
+     (state, region, agenda): Reach<'_, C::State>,
+-    sets: &mut [Wave; 2],
++    mut wave: Wave<W>,
+     at: Instant,
+ ) -> Delivered {
+     let mut delivered = Delivered::NONE;
+-    // Which set is this wave's: a toggle, so that a loop that never settles never ends, with no count to overflow.
+-    let mut odd = false;
+     loop {
+-        let [first, second] = sets;
+-        let (wave, next) = if odd {
+-            (second, first)
+-        } else {
+-            (first, second)
+-        };
+-        let (left, core) = commit_wave::<C>(state, wave, at);
+-        delivered.core |= core;
+-        if !left {
++        delivered.core |= commit_wave::<C, W>(state, &mut wave, at);
++        if wave == [0; W] {
+             return delivered;
+         }
+         delivered.changed = true;
+-        let stored = react_wave::<C>((&mut *state, &mut *region, &mut *agenda), (wave, next), at);
++        let (stored, next) = react_wave::<C, W>((&mut *state, &mut *region, &mut *agenda), &wave, at);
+         delivered.stored = delivered.stored.join(stored);
+-        odd = !odd;
++        if next == [0; W] {
++            return delivered;
++        }
++        wave = next;
+     }
+ }
+ 
+ /// The commit of each connection of `wave` at `at`, in the list's order: the connections whose inputs didn't change
+-/// leave the wave; whether any is left, and whether an input of a consumer with no target, the core, changed.
+-fn commit_wave<C: Chip>(state: &mut C::State, wave: &mut Wave, at: Instant) -> (bool, bool) {
+-    let (mut left, mut core) = (0, false);
+-    for (word, set) in wave.iter_mut().take(All::<C>::WORDS).enumerate() {
++/// leave the wave; whether an input of a consumer with no target, the core, changed.
++#[inline]
++fn commit_wave<C: Chip, const W: usize>(state: &mut C::State, wave: &mut Wave<W>, at: Instant) -> bool {
++    let mut core = false;
++    for (word, set) in wave.iter_mut().enumerate() {
+         let (mut bits, mut kept) = (*set, 0);
+         while bits != 0 {
+-            let bit = bits.trailing_zeros();
+-            bits &= bits - 1;
+-            let connection = &C::CONNECTIONS[64 * word + bit as usize];
++            let connection = &C::CONNECTIONS[64 * word + bits.trailing_zeros() as usize];
+             let changed = (connection.commit)(state, at);
+-            kept |= u64::from(changed) << bit;
++            kept |= if changed { bits & bits.wrapping_neg() } else { 0 };
+             core |= changed && connection.to.is_none();
++            bits &= bits - 1;
+         }
+         *set = kept;
+-        left |= kept;
+     }
+-    (left != 0, core)
++    core
+ }
+ 
+ /// The reactions at `at` of the connections of `wave`, in the list's order, each with the view of its consumer's bytes
+-/// in the region, which holds the slot of the consumer's model: the connections from the targets whose reactions ran
+-/// into `next`, emptied first; the hull of their stores.
+-fn react_wave<C: Chip>(
++/// in the region, which holds the slot of the consumer's model: the hull of their stores, and the next wave, the
++/// connections whose output they set.
++#[inline]
++fn react_wave<C: Chip, const W: usize>(
+     (state, region, agenda): Reach<'_, C::State>,
+-    (wave, next): (&Wave, &mut Wave),
++    wave: &Wave<W>,
+     at: Instant,
+-    // #[gamma::skip(parameter.default_shadow, reason = "a reaction's instant reaches only its debug check")]
+-) -> Hull {
+-    let wiring = All::<C>::WIRING;
+-    let models = All::<C>::MODELS;
+-    let mut stored = Hull::EMPTY;
+-    // #[gamma::skip(iter.take_to_skip, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+-    // #[gamma::skip(stmt.delete_call, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+-    next.iter_mut()
+-        .take(All::<C>::WORDS)
+-        // #[gamma::skip(assign_value.default, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+-        .for_each(|set| *set = 0);
+-    for (word, &set) in wave.iter().take(All::<C>::WORDS).enumerate() {
++) -> (Hull, Wave<W>) {
++    let (wiring, models) = (All::<C>::WIRING, All::<C>::MODELS);
++    let (mut stored, mut next) = (Hull::EMPTY, [0; W]);
++    for (word, &set) in wave.iter().enumerate() {
+         let mut bits = set;
+         while bits != 0 {
+-            let k = 64 * word + bits.trailing_zeros() as usize;
++            let connection = &C::CONNECTIONS[64 * word + bits.trailing_zeros() as usize];
+             bits &= bits - 1;
+-            let connection = &C::CONNECTIONS[k];
+             let (target, (offset, len)) = connection.consumer;
+             // A consumer with no target, u16::MAX, has no model and starts no wave.
+-            let model = models.of_target.get(usize::from(target)).copied();
+-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+-            // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+-            let model = model.unwrap_or(NO_MODEL);
++            let model = models.of_target.get(usize::from(target)).copied().unwrap_or(NO_MODEL);
+             let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
+-            (connection.react)(state, &mut view);
+-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
++            let set = (connection.react)(state, &mut view);
+             stored = stored.join(Hull::of(connection.to.unwrap_or(0), view.changed()));
+             // invariant-not-enforced: wake-not-before-now (specs/architecture/agenda.md): a reaction at `at` sets its
+             // model's slot at or after `at`.
+             debug_assert!(
+-                agenda
+-                    .slots()
+-                    .get(usize::from(model))
+-                    .is_none_or(|slot| slot >= at),
++                agenda.slots().get(usize::from(model)).is_none_or(|slot| slot >= at),
+                 "a reaction sets its model's slot at or after its instant"
+             );
+-            let from = wiring.from.get(usize::from(target)).copied();
+-            // #[gamma::skip(call_result.default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
+-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
+-            // #[gamma::skip(literal.int_increment, reason = "mark returns (), and its range's fallback is never taken: every consumer is in the wiring")]
+-            mark(next, from.unwrap_or((0, 0)));
++            if set != 0 {
++                let from = wiring.from.get(usize::from(target)).copied().unwrap_or((0, 0));
++                mark_set(&mut next, from, set);
++            }
+         }
+     }
+-    stored
++    (stored, next)
+ }
+ 
+ /// What the wake-ups of one instant or more did: the hull of the addresses they and their deliveries stored, and
+@@ -1690,38 +1723,61 @@ impl Woke {
+         stored: Hull::EMPTY,
+         core: false,
+     };
++}
+ 
+-    /// What both did.
+-    fn join(self, other: Self) -> Self {
+-        Self {
+-            stored: self.stored.join(other.stored),
+-            // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+-            core: self.core || other.core,
+-        }
+-    }
++/// Where the wake-ups of [`Bus::wake_each`] end. A crate interface.
++#[doc(hidden)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum WakeUntil {
++    /// After every one due.
++    Due,
++    /// Also after the first instant that changed an input of the core: a sleeping core's.
++    CoreInput,
+ }
+ 
+-/// Wakes every model and every master of `C` due at or before `through`, in the order of their instants, the models of
+-/// one before its masters, over the bus's `state`, `region`, the layout's bytes, and `agenda`; the bus's `now` each
+-/// instant it woke one at: what they did. Out of every leaf's line: an access reaches it only where a slot moved before
+-/// it during a run.
+-#[cold]
+-#[inline(never)]
+-fn wake_through<C: Chip>(
++/// Wakes the models and the masters of `C` due at or before `through`, in the order of their instants, the models of
++/// one before its masters, up to where `until` ends them, over the bus's `state`, `region`, the layout's bytes, and
++/// `agenda`; the bus's `now` each instant it woke one at. Each instant's models' stores and each transfer's go to
++/// `stored`: the instant of the last it woke, `through` where none is left, and whether an input of the core changed.
++#[inline]
++fn wakes<C: Chip>(
+     (state, region, agenda): Reach<'_, C::State>,
+     now: &mut Instant,
+-    through: Instant,
+-) -> Woke {
+-    let mut woke = Woke::NONE;
++    (through, until): (Instant, WakeUntil),
++    mut stored: impl FnMut(Hull),
++) -> (Instant, bool) {
++    let mut any = false;
+     while let Some(at) = agenda.head().filter(|&head| head <= through) {
+         let reach = (&mut *state, &mut *region, &mut *agenda);
+-        woke = woke.join(match master::due_at::<C>(reach.2, at) {
+-            Some(slot) => master::wake::<C>(reach, now, (slot, at)),
+-            None => wake_instant::<C>(reach, at),
+-        });
++        // One descent: the first slot due, a model's or, where no model is due, a master's.
++        let due = reach.2.first_at(at);
++        let core = match due.filter(|&slot| slot >= C::MODELS.len()) {
++            Some(slot) => master::wake::<C, _>(reach, now, (slot, at), &mut stored),
++            None => {
++                let woke = wake_instant::<C>(reach, at, due);
++                if !woke.stored.is_empty() {
++                    stored(woke.stored);
++                }
++                woke.core
++            }
++        };
+         *now = (*now).max(at);
++        any |= core;
++        if core && until == WakeUntil::CoreInput {
++            return (at, any);
++        }
+     }
+-    woke
++    (through, any)
++}
++
++/// [`wakes`] up to `through` inside an access, whose record holds the hull of the stores. Out of every leaf's line: an
++/// access reaches it only where a slot moved before it during a run.
++#[cold]
++#[inline(never)]
++fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
++    let mut stored = Hull::EMPTY;
++    let (_, core) = wakes::<C>(reach, now, (through, WakeUntil::Due), |one| stored = stored.join(one));
++    Woke { stored, core }
+ }
+ 
+ /// The first model in the list whose slot is `at`: none where only masters are due there.
+@@ -1757,36 +1813,71 @@ fn held<'a, C: Chip>(
+     (target, base, view)
+ }
+ 
+-/// The wake-ups at `at`, one operation: every model whose slot is `at` wakes in the list's order, its slot emptied
+-/// first, with the view of its target's bytes, which holds its slot; then the bus delivers along the connections from
+-/// their targets, in waves, at `at`.
+-fn wake_instant<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) -> Woke {
+-    // #[gamma::skip(literal.int_increment, reason = "a stale bit commits an input that didn't change, which delivers nothing")]
+-    let mut sets = [[0; WORDS]; 2];
+-    let mut stored = Hull::EMPTY;
+-    while let Some(model) = model_at::<C>(agenda, at) {
+-        agenda.slots().set(model, None);
+-        let (target, base, mut view) = held::<C>(region, agenda, model);
+-        (C::MODELS[model].wake)(state, &mut view, at);
+-        stored = stored.join(Hull::of(base, view.changed()));
+-        // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a wake-up at `at` sets its own slot
+-        // after `at`, or empties it; otherwise it would wake again at `at`, a hang.
++/// The model `K`: its function, its target's place, and its connections constants.
++struct Awake<C, const K: usize>(PhantomData<C>);
++
++impl<C: Chip, const K: usize> Awake<C, K> {
++    const TARGET: usize = if K < C::MODELS.len() { All::<C>::MODELS.target[K] as usize } else { 0 };
++    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::TARGET];
++
++    /// Its wake-up, its slot emptied first: its stores, and the connections whose output it set.
++    fn wake((state, region, agenda): Reach<'_, C::State>, at: Instant) -> (Hull, (u16, u16), u64) {
++        agenda.slots().empty(K);
++        let (offset, len) = (All::<C>::LAYOUT.at[Self::TARGET], All::<C>::LAYOUT.len[Self::TARGET]);
++        #[expect(clippy::cast_possible_truncation, reason = "below 512")]
++        let mut view = View::in_region(region, offset, len).holding(agenda.slots(), K as u16);
++        if let Some(model) = C::MODELS.get(K) {
++            (model.wake)(state, &mut view, at);
++        }
++        let own = Hull::of(C::TARGETS[Self::TARGET].base, view.changed());
++        if agenda.slots().get(K).is_none() {
++            agenda.slots().set(K, None);
++        }
+         debug_assert!(
+-            !due(agenda.slots().get(model), at),
++            !due(agenda.slots().get(K), at),
+             "a wake-up sets its own slot after its instant, or empties it"
+         );
+-        // #[gamma::skip(call_result.default, reason = "mark returns ()")]
+-        mark(
+-            &mut sets[0],
+-            // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+-            // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
+-            All::<C>::WIRING.from.get(target).copied().unwrap_or((0, 0)),
+-        );
++        (own, Self::FROM, set_of::<C>(state, Self::FROM))
++    }
++}
++
++/// The wake-up of the model `model`, by its index: a table in the product, sixteen arms here.
++#[inline]
++fn woken<C: Chip>(reach: Reach<'_, C::State>, (model, at): (usize, Instant)) -> (Hull, (u16, u16), u64) {
++    macro_rules! arms { ($($k:literal)*) => { match model { $($k => Awake::<C, $k>::wake(reach, at),)* _ => unreachable!("sixteen models") } } }
++    arms!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
++}
++
++/// The wake-ups at `at`, one operation: every model whose slot is `at` wakes in the list's order, its slot emptied
++/// first, with the view of its target's bytes, which holds its slot; then the bus delivers along the connections whose
++/// output they set, in waves, at `at`. `due` is the first of the models, where the caller's descent found it already.
++fn wake_instant<C: Chip>(reach: Reach<'_, C::State>, at: Instant, due: Option<usize>) -> Woke {
++    by_words!(C, wake_instant_words(reach, at, due))
++}
++
++/// [`wake_instant`] for waves of `W` words.
++#[inline]
++fn wake_instant_words<C: Chip, const W: usize>(
++    (state, region, agenda): Reach<'_, C::State>,
++    at: Instant,
++    mut due: Option<usize>,
++) -> Woke {
++    let (mut stored, mut wave) = (Hull::EMPTY, [0; W]);
++    while agenda.head() == Some(at)
++        && let Some(model) = due.take().or_else(|| model_at::<C>(agenda, at))
++    {
++        let (own, from, set) = woken::<C>((&mut *state, &mut *region, &mut *agenda), (model, at));
++        stored = stored.join(own);
++        if set != 0 {
++            mark_set(&mut wave, from, set);
++        }
+     }
+-    let delivered = waves::<C>((state, region, agenda), &mut sets, at);
++    if wave == [0; W] {
++        return Woke { stored, core: false };
++    }
++    let delivered = waves::<C, W>((state, region, agenda), wave, at);
+     Woke {
+         stored: stored.join(delivered.stored),
+-        // #[gamma::skip(bool_expr.negate, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
+         core: delivered.core,
+     }
+ }
+@@ -1824,6 +1915,8 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
+     /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
+     const WATCHED: bool = Bus::<C>::ENDS_RUNS
+         && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
++    /// Whether a read of the target answers on the quick path though its accesses deliver: no model, no consumer, no bytes.
++    const QUICK_WIRED: bool = Self::WATCHED && Self::LEN == 0;
+     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
+     const NEEDS: usize = if Self::LEN == 0 {
+         0
+@@ -1947,7 +2040,7 @@ type Read = Result<(u32, Option<Change>), BusFault>;
+ struct Pick<V, const I: usize>(PhantomData<V>);
+ 
+ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLeaf<'a, C, A>, I> {
+-    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
++    const READ: fn(ReadLeaf<'a, C, A>) -> Read = if false {
+         read_general::<C, I, A>
+     } else if Leaf::<C, I>::WATCHED {
+         read_watched::<C, I, A>
+@@ -1960,7 +2053,7 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<ReadLea
+ 
+ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<WriteLeaf<'a, C, A>, I> {
+     const WRITE: fn(WriteLeaf<'a, C, A>) -> Result<Option<Change>, BusFault> =
+-        if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
++        if false {
+             write_general::<C, I, A>
+         } else if Leaf::<C, I>::WATCHED {
+             write_watched::<C, I, A>
+@@ -2047,7 +2140,8 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let (value, change) = watched_general::<C, I, _, true>(parts, access, |state, view| {
+         follow(state, Leaf::<C, I>::COUNT, access.instant());
+         (target.read)(state, view, access)
+-    })?;
++    })
++    .0?;
+     Ok((value & mask(leaf.transfer.width), change))
+ }
+ 
+@@ -2085,24 +2179,75 @@ fn is_quick<S>(
+     count.is_none_or(|edges| edges(state).is_one_to_one_at(at))
+ }
+ 
+-/// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] off the quick path: nothing was done, and the access goes
+-/// by [`Bus::read`] or [`Bus::write`].
+-///
+-/// So answers a target with a model, a master, or a connection, one that consumes a connection, and one whose listed
+-/// count isn't one to one with the core's clock.
++/// Whether an access at `at` of a watched leaf whose target's listed count is `count` answers on the quick path: where
++/// [`follow`] would do nothing. Its callback may then ask the count by a call, since the leaf has a frame for its own.
++#[inline]
++fn is_followed<S>(state: &mut S, count: Option<fn(&mut S) -> &mut Edges>, at: AccessInstant<'_>) -> bool {
++    count.is_none_or(|edges| edges(state).is_followed_at(at))
++}
++
++/// What [`Bus::read_quick`] or [`Bus::write_quick`] left of an access that it didn't finish. A crate interface, as
++/// they are.
+ ///
+ /// ```
+ /// assert_eq!(sim::memory::General::default().to_string(), "the access takes the general path");
+ /// ```
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, thiserror::Error)]
+-#[error("the access takes the general path")]
+-pub struct General(());
++#[derive(Debug, Default, PartialEq, Eq, thiserror::Error)]
++pub enum General {
++    /// All of it: no transfer was made, and the caller makes the access by [`Bus::read`] or [`Bus::write`]. So answers,
++    /// by constants of the chip,
++    /// - a watched target, one with a model, a master, or a connection from it or to it on a chip whose accesses may end
++    ///   a run ([`Bus::ENDS_RUNS`]): always where it backs bytes, and where it backs none, while a slot may lie before the
++    ///   run's end;
++    /// - a target with a connection from it on any other chip: always;
++    /// - a target with a listed count ([`Chip::COUNTS`]) that isn't one to one with the core's clock, but for a write of a
++    ///   watched one: that answers so only until the count has its constants for this stretch of the core's clock.
++    #[default]
++    #[error("the access takes the general path")]
++    Whole,
++    /// Its delivery and its end: the transfer is made, and its callback set an output or a slot before the run's end. The
++    /// caller goes on by [`Bus::deliver_quick`], and doesn't make the access again.
++    #[error("the access's delivery is left")]
++    Delivery(Undelivered),
++}
++
++/// The answer of a transfer that is made and whose delivery is left ([`General::Delivery`]): the value read, 0 for a
++/// write, or the refusal. Neither `Clone` nor `Copy`, and only the bus makes one, so that each
++/// is delivered at most once. One register of a helper's arguments. A crate interface.
++#[derive(Debug, PartialEq, Eq)]
++#[repr(C)]
++#[must_use = "Bus::deliver_quick delivers what the access changed"]
++pub struct Undelivered {
++    value: u32,
++    refused: bool,
++}
++
++const _: () = assert!(size_of::<Undelivered>() == 8);
++
++impl General {
++    /// The delivery of a transfer that answered `answer` is left.
++    #[inline]
++    const fn delivery(answer: Result<u32, BusFault>) -> Self {
++        let (value, refused) = match answer {
++            Ok(value) => (value, false),
++            Err(BusFault(())) => (0, true),
++        };
++        Self::Delivery(Undelivered { value, refused })
++    }
++}
++
++impl Undelivered {
++    /// The transfer's answer.
++    const fn answer(&self) -> Result<u32, BusFault> {
++        if self.refused { Err(BusFault(())) } else { Ok(self.value) }
++    }
++}
+ 
+ /// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf, where [`is_quick`]; else [`General`], with nothing
+ /// done.
+-struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
++struct QuickRead<'a, C: Chip, A, const BY_CALL: bool = false>(ReadLeaf<'a, C, A>);
+ 
+-impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_, C, A> {
++impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool> table::Visit<C> for QuickRead<'_, C, A, BY_CALL> {
+     type Out = Result<Read, General>;
+ 
+     fn access(&self) -> (u32, Width) {
+@@ -2142,20 +2287,24 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickWrite<'
+     }
+ }
+ 
+-impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickRead<'a, C, A>, I> {
++impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize, const BY_CALL: bool> Pick<QuickRead<'a, C, A, BY_CALL>, I> {
+     /// [`General`] where the leaf is watched or wired, else the plain leaf's quick read.
+-    const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
+-        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
++    const QUICK: fn(QuickRead<'a, C, A, BY_CALL>) -> Result<Read, General> =
++        if Leaf::<C, I>::QUICK_WIRED {
++            read_quick_wired::<C, I, A, BY_CALL>
++        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
+             general
+         } else {
+-            read_quick::<C, I, A>
++            read_quick::<C, I, A, BY_CALL>
+         };
+ }
+ 
+ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
+     /// [`General`] where the leaf is watched or wired, else the plain leaf's quick write.
+     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
+-        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
++        if Leaf::<C, I>::QUICK_WIRED {
++            write_quick_wired::<C, I, A>
++        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
+             general
+         } else {
+             write_quick::<C, I, A>
+@@ -2164,14 +2313,58 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWr
+ 
+ /// The quick read of a plain leaf `I`: [`read_plain`]'s where [`is_quick`], else nothing done.
+ #[inline]
+-fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+-    QuickRead(leaf): QuickRead<'_, C, A>,
++fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool>(
++    QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
+ ) -> Result<Read, General> {
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(read_plain::<C, I, A>(leaf))
+     } else {
+-        Err(General(()))
++        Err(General::Whole)
++    }
++}
++
++/// The quick read of a wired leaf: [`read_plain`]'s where no slot lies before the run's end; where the callback set an
++/// output or a slot before the end, the answer in [`General::Delivery`], which the caller delivers off its path.
++#[inline]
++fn read_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool>(
++    QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
++) -> Result<Read, General> {
++    let ReadLeaf { parts, transfer, at } = leaf;
++    let Parts { state, region: _, changed, now: _, agenda } = parts;
++    *changed = 0..0;
++    let answers = if BY_CALL { is_followed } else { is_quick };
++    if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, at()) {
++        return Err(General::Whole);
++    }
++    let access = access_at(&Leaf::<C, I>::TARGET, transfer, &at);
++    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
++    let done = (Leaf::<C, I>::TARGET.read)(state, &mut view, access);
++    if any_pending::<C, I>(state) | agenda.moved {
++        return Err(General::delivery(done));
+     }
++    after_callback::<C, I>(agenda, access);
++    Ok(done.map(|value| (value & mask(transfer.width), None)))
++}
++
++/// The quick write of a watched leaf, as [`read_quick_wired`].
++#[inline]
++fn write_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
++    QuickWrite(leaf): QuickWrite<'_, C, A>,
++) -> Result<Written, General> {
++    let WriteLeaf { parts, transfer, bits, at } = leaf;
++    if parts.agenda.moved || !is_followed(parts.state, Leaf::<C, I>::COUNT, at()) {
++        return Err(General::Whole);
++    }
++    let Parts { state, region: _, changed, now: _, agenda } = parts;
++    *changed = 0..0;
++    let access = access_at(&Leaf::<C, I>::TARGET, transfer, &at);
++    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
++    let done = (Leaf::<C, I>::TARGET.write)(state, &mut view, access, bits);
++    if any_pending::<C, I>(state) | agenda.moved {
++        return Err(General::delivery(done.map(|()| 0)));
++    }
++    after_callback::<C, I>(agenda, access);
++    Ok(done.map(|()| None))
+ }
+ 
+ /// The quick write of a plain leaf `I`, as [`read_quick`].
+@@ -2182,14 +2375,14 @@ fn write_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(write_plain::<C, I, A>(leaf))
+     } else {
+-        Err(General(()))
++        Err(General::Whole)
+     }
+ }
+ 
+ /// The quick answer of a watched or wired leaf: nothing done.
+ #[inline]
+ fn general<V, T>(_: V) -> Result<T, General> {
+-    Err(General(()))
++    Err(General::Whole)
+ }
+ 
+ /// A write of the masked `bits` of `transfer` at the instant `at` to the bus's `parts`, as [`ReadLeaf`]'s.
+@@ -2262,6 +2455,7 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     watched_general::<C, I, _, true>(parts, access, |state, view| {
+         (target.write)(state, view, access, bits)
+     })
++    .0
+     .map(|((), change)| change)
+ }
+ 
+@@ -2284,11 +2478,19 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+         region,
+         changed,
+         agenda,
+-        ..
++        now,
+     } = leaf.parts;
++    follow(state, Leaf::<C, I>::COUNT, access.instant());
+     let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = (target.read)(state, &mut view, access);
+     let own = view.changed();
++    if Leaf::<C, I>::WIRED {
++        if any_pending::<C, I>(state) {
++            let parts = Parts { state, region, changed, now, agenda }.wired::<C>()?;
++            return delivering::<C, I, _>(parts, done, own, access).map(|(value, change)| (value & mask(leaf.transfer.width), change));
++        }
++        *changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
++    }
+     let value = ending::<C, I, _>((agenda, changed), done, own, access)?;
+     Ok((value.0 & mask(leaf.transfer.width), value.1))
+ }
+@@ -2309,14 +2511,80 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+         region,
+         changed,
+         agenda,
+-        ..
++        now,
+     } = leaf.parts;
++
+     let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = (target.write)(state, &mut view, access, leaf.bits);
+     let own = view.changed();
++    if Leaf::<C, I>::WIRED {
++        if any_pending::<C, I>(state) {
++            let parts = Parts { state, region, changed, now, agenda }.wired::<C>()?;
++            return delivering::<C, I, _>(parts, done, own, access).map(|((), change)| change);
++        }
++        *changed = Hull::of(Leaf::<C, I>::TARGET.base, own.clone()).range();
++    }
+     ending::<C, I, _>((agenda, changed), done, own, access).map(|((), change)| change)
+ }
+ 
++/// Whether an operation set an output of the leaf `I`'s target since its last delivery: each a compare the compiler
++/// builds in.
++#[inline(always)]
++fn any_pending<C: Chip, const I: usize>(state: &mut C::State) -> bool {
++    let (mut k, mut pending) = (Leaf::<C, I>::FROM.0 as usize, false);
++    while k < Leaf::<C, I>::FROM.1 as usize {
++        pending |= (C::CONNECTIONS[k].pending)(state);
++        k += 1;
++    }
++    pending
++}
++
++/// The end of a watched access of a wired leaf whose callback set an output: the delivery, then [`watched_general`]'s end.
++#[cold]
++#[inline(never)]
++fn delivering<C: Chip, const I: usize, T>(
++    parts: Wired<'_, C::State>,
++    done: Result<T, BusFault>,
++    own: Option<Range<u32>>,
++    access: Access,
++) -> Result<(T, Option<Change>), BusFault> {
++    let Wired { state, region, changed, now, agenda } = parts;
++    let (at, base, id) = (access.instant().into(), Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
++    after_callback::<C, I>(agenda, access);
++    let delivered = (Leaf::<C, I>::DELIVER)((state, region, agenda), Leaf::<C, I>::FROM, at, now);
++    let stored = delivered.stored;
++    *changed = Hull::of(base, own.clone()).join(stored).range();
++    let ends = agenda.moved | delivered.core;
++    agenda.ended |= ends;
++    let value = done?;
++    let change = if stored.is_empty() { answer_of(own, access, (base, id), changed) } else { Some(Change::recorded_of(id)) };
++    Ok((value, ended(change, ends, id, changed)))
++}
++
++/// The delivery of a quick read whose callback set an output.
++struct DeliveringLeaf<'a, C: Chip, A> {
++    parts: Parts<'a, C::State>,
++    transfer: Transfer,
++    answer: Undelivered,
++    at: A,
++}
++
++impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for DeliveringLeaf<'_, C, A> {
++    type Out = Read;
++    fn access(&self) -> (u32, Width) {
++        (self.transfer.addr, self.transfer.width)
++    }
++    fn leaf<const I: usize>(self) -> Read {
++        let access = access_at(&Leaf::<C, I>::TARGET, self.transfer, &self.at);
++        let mask = mask(self.transfer.width);
++        let done = self.answer.answer().map(|value| value & mask);
++        delivering::<C, I, _>(self.parts.wired::<C>()?, done, None, access)
++    }
++    fn none(self) -> Read {
++        Err(BusFault(()))
++    }
++}
++
+ /// The end of a watched access at `access` whose callback answered `done` and stored `own`: its model's slot lies after
+ /// the access's instant; where the agenda's head now lies before the run's end, the end flag is set, also where the
+ /// callback refused, and the answer carries the end.
+@@ -2415,7 +2683,7 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     parts: Wired<'_, C::State>,
+     access: Access,
+     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
+-) -> Result<(T, Option<Change>), BusFault> {
++) -> (Result<(T, Option<Change>), BusFault>, bool) {
+     let Wired {
+         state,
+         region,
+@@ -2446,15 +2714,18 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     let stored = woke.stored.join(delivered.stored);
+     *changed = Hull::of(base, own.clone()).join(stored).range();
+     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+-    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | woke.core | delivered.core);
++    let core = woke.core | delivered.core;
++    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | core);
+     agenda.ended |= ends;
+-    let value = done?;
+-    let change = if stored.is_empty() {
+-        answer_of(own, access, (base, id), changed)
+-    } else {
+-        Some(Change::recorded_of(id))
+-    };
+-    Ok((value, ended(change, ends, id, changed)))
++    let answer = done.map(|value| {
++        let change = if stored.is_empty() {
++            answer_of(own, access, (base, id), changed)
++        } else {
++            Some(Change::recorded_of(id))
++        };
++        (value, ended(change, ends, id, changed))
++    });
++    (answer, core)
+ }
+ 
+ /// The value of `width` at `addr` in the region `region` that a fetch reads, at the arm of its target: its target's bytes,
+@@ -2603,28 +2874,24 @@ impl<C: Chip> Bus<C> {
+     /// ([`Translate::OWN`](crate::Translate::OWN)).
+     pub const ENDS_RUNS: bool = Self::WAKES || All::<C>::TO_CORE;
+ 
+-    /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
+-    /// or a connection's producer has a target with a read callback and a connection's consumer a target that backs
+-    /// bytes, or a read of a target with a read callback may wake models ([`Bus::ENDS_RUNS`]) whose targets, or whose
+-    /// connections' consumers, back bytes, or a master, which may write into any target that backs bytes. A fetch reads
+-    /// only a target's bytes, and a callback of a target that backs none stores none.
++    /// Whether a read may change bytes a fetch reads in a run that goes on after it: a target of `C` that backs bytes has a
++    /// range with a read callback, or a connection's producer has a target with a read callback and a connection's consumer
++    /// a target that backs bytes. A fetch reads only a target's bytes, and a callback of a target that backs none stores
++    /// none. A read inside which a model or a master wakes may change such bytes too, but it ends the run
++    /// ([`Change::ends_run`]), and the next one's check of the code finds the change; so it doesn't count here, and a chip
++    /// pays nothing in its loads for a master.
+     pub const READS_CHANGE: bool = {
+-        let (targets, wiring, models) = (C::TARGETS, All::<C>::WIRING, All::<C>::MODELS);
++        let (targets, wiring) = (C::TARGETS, All::<C>::WIRING);
+         let (mut reads, mut produces, mut consumes) = (false, false, false);
+-        let (mut wakes, mut woken) = (false, false);
+         let mut index = 0;
+         while index < targets.len() {
+             let target = &targets[index];
+             let (from, to) = (wiring.from[index], index);
+-            // Its model's slot, or its master's.
+-            let slot = models.of_target[index] != NO_MODEL;
+-            let watched = slot || from.0 < from.1 || wiring.consumed[index];
+             let mut k = 0;
+             while k < target.shape.ranges.len() {
+                 let read = target.shape.ranges[k].read;
+                 reads |= target.shape.backed > 0 && read;
+                 produces |= from.0 < from.1 && read;
+-                wakes |= Self::ENDS_RUNS && watched && read;
+                 k += 1;
+             }
+             let mut c = 0;
+@@ -2632,10 +2899,9 @@ impl<C: Chip> Bus<C> {
+                 consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
+                 c += 1;
+             }
+-            woken |= (slot || !C::MASTERS.is_empty()) && target.shape.backed > 0;
+             index += 1;
+         }
+-        reads || produces && consumes || wakes && (woken || consumes)
++        reads || produces && consumes
+     };
+ 
+     /// The bus of `state`, with every target's bytes zero, in one region the bus allocates, every slot of its agenda
+@@ -2700,7 +2966,7 @@ impl<C: Chip> Bus<C> {
+         let every = (0, C::CONNECTIONS.len() as u16);
+         // A delivery at the bus's now leaves the now as it was.
+         if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
+-            deliver::<C>(&mut self.state, region, &mut self.agenda, every, self.now);
++            by_words!(C, deliver_every((&mut self.state, region, &mut self.agenda), every, self.now));
+         }
+     }
+ 
+@@ -2717,17 +2983,22 @@ impl<C: Chip> Bus<C> {
+     /// the models due at an instant wake the masters due at it, one after the other in the list's order, and the bus
+     /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
+     pub fn wake(&mut self, through: Instant) {
+-        // #[gamma::skip(stmt.delete_assign, reason = "the record is written again before any read")]
+-        // #[gamma::skip(literal.int_increment, reason = "the record is written again before any read")]
+-        // #[gamma::skip(range.exclusive_to_inclusive, reason = "the record is written again before any read")]
++        let mut all = Hull::EMPTY;
++        self.wake_each(through, WakeUntil::Due, |stored| all = all.join(Hull::over(&stored)));
++        self.changed = all.range();
++    }
++
++    /// [`Bus::wake`] up to where `until` ends it: the stores of each transfer and of each instant's models go to
++    /// `stored`, each their own range, and the record is left empty. The instant it reached: `through`, or an earlier one
++    /// that changed an input of the core. A crate interface.
++    #[doc(hidden)]
++    pub fn wake_each(&mut self, through: Instant, until: WakeUntil, mut stored: impl FnMut(Range<u64>)) -> Instant {
+         self.changed = 0..0;
+-        // Nothing where the region ends before the layout (`region-is-the-layout`).
+-        if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
+-            let reach = (&mut self.state, region, &mut self.agenda);
+-            self.changed = wake_through::<C>(reach, &mut self.now, through)
+-                .stored
+-                .range();
+-        }
++        let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) else {
++            return through;
++        };
++        let reach = (&mut self.state, region, &mut self.agenda);
++        wakes::<C>(reach, &mut self.now, (through, until), |one| stored(one.range())).0
+     }
+ 
+     /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
+@@ -2879,15 +3150,17 @@ impl<C: Chip> Bus<C> {
+         table::find::<C, _>(table, transfer.addr, leaf)
+     }
+ 
+-    /// [`Bus::read`] where `transfer`'s target has no model, no master, and no connection, nor consumes one, and its
+-    /// listed count ([`Chip::COUNTS`]), where it has one, is one to one with the core's clock: a plain leaf, with no
+-    /// call out of the caller's line. Anywhere else, [`General`], with nothing done: the caller makes the access by
+-    /// [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
++    /// The read that an engine's helper makes before [`Bus::read`]: finished here, in the caller's line and with no route
++    /// to a second function, where nothing is left to do after the target's callback. A crate interface.
++    ///
++    /// Where something is left, it answers [`General`], and what the caller does next depends on it: at
++    /// [`General::Whole`] no transfer was made, and it makes the access by [`Bus::read`]; at [`General::Delivery`] the
++    /// transfer is made, its callback ran, and the caller goes on by [`Bus::deliver_quick`]. A second [`Bus::read`] there
++    /// would make the transfer twice. Both ways lie out of the helper's line, so that it keeps no frame for them
+     /// (specs/architecture/route.md, "The frameless helper").
+     ///
+     /// # Errors
+-    /// [`General`] for an access to a watched or wired target, or to one whose listed count isn't one to one; inside
+-    /// `Ok`, [`Bus::read`]'s.
++    /// [`General`], as above; inside `Ok`, [`Bus::read`]'s.
+     ///
+     /// ```
+     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
+@@ -2899,7 +3172,7 @@ impl<C: Chip> Bus<C> {
+     ///
+     /// impl MemoryView for Alarm {
+     ///     const SIZE: u32 = 4;
+-    ///     const BACKED: u32 = 0;
++    ///     const BACKED: u32 = 4;
+     ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
+     ///
+     ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+@@ -2934,6 +3207,7 @@ impl<C: Chip> Bus<C> {
+     /// assert_eq!(bus.read(word(0x100)?, || ps(10)), Ok((7, None)));
+     /// # Ok::<(), Box<dyn std::error::Error>>(())
+     /// ```
++    #[doc(hidden)]
+     #[inline]
+     pub fn read_quick<'m, M: Into<AccessInstant<'m>>>(
+         &mut self,
+@@ -2946,10 +3220,12 @@ impl<C: Chip> Bus<C> {
+             transfer,
+             at: || at().into(),
+         };
+-        table::find::<C, _>(table, transfer.addr, QuickRead(leaf))
++        table::find::<C, _>(table, transfer.addr, QuickRead::<C, _, false>(leaf))
+     }
+ 
+-    /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, where it answers so.
++    /// The write that an engine's helper makes before [`Bus::write`], as [`Bus::read_quick`]: at [`General::Whole`] the
++    /// caller makes the access by [`Bus::write`], and at [`General::Delivery`], where the transfer is made, it goes on by
++    /// [`Bus::deliver_quick`]. A crate interface.
+     ///
+     /// # Errors
+     /// As [`Bus::read_quick`]'s.
+@@ -2964,7 +3240,7 @@ impl<C: Chip> Bus<C> {
+     ///
+     /// impl MemoryView for Alarm {
+     ///     const SIZE: u32 = 4;
+-    ///     const BACKED: u32 = 0;
++    ///     const BACKED: u32 = 4;
+     ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
+     ///
+     ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+@@ -3002,6 +3278,7 @@ impl<C: Chip> Bus<C> {
+     /// assert_eq!(bus.head(), Some(ps(15)));
+     /// # Ok::<(), Box<dyn std::error::Error>>(())
+     /// ```
++    #[doc(hidden)]
+     #[inline]
+     pub fn write_quick<'m, M: Into<AccessInstant<'m>>>(
+         &mut self,
+@@ -3029,6 +3306,13 @@ impl<C: Chip> Bus<C> {
+         self.table.route(addr)
+     }
+ 
++    /// Whether the target `I` answers a read by a call where its listed count isn't one to one with the core's clock.
++    #[doc(hidden)]
++    #[must_use]
++    pub const fn reads_by_call<const I: usize>() -> bool {
++        Leaf::<C, I>::QUICK_WIRED && Leaf::<C, I>::COUNT.is_some()
++    }
++
+     /// [`Bus::read_quick`] at the target `I` of `C`'s description, whose window holds the transfer's page: its leaf, with
+     /// no route. A crate interface.
+     ///
+@@ -3036,7 +3320,7 @@ impl<C: Chip> Bus<C> {
+     /// As [`Bus::read_quick`]'s.
+     #[doc(hidden)]
+     #[inline]
+-    pub fn read_quick_at<'m, const I: usize, M: Into<AccessInstant<'m>>>(
++    pub fn read_quick_at<'m, const I: usize, const BY_CALL: bool, M: Into<AccessInstant<'m>>>(
+         &mut self,
+         transfer: Transfer,
+         at: impl Fn() -> M,
+@@ -3046,7 +3330,7 @@ impl<C: Chip> Bus<C> {
+             transfer,
+             at: || at().into(),
+         };
+-        table::Visit::<C>::leaf::<I>(QuickRead(leaf))
++        table::Visit::<C>::leaf::<I>(QuickRead::<C, _, BY_CALL>(leaf))
+     }
+ 
+     /// [`Bus::write_quick`] at the target `I`, as [`Bus::read_quick_at`]. A crate interface.
+@@ -3070,6 +3354,25 @@ impl<C: Chip> Bus<C> {
+         table::Visit::<C>::leaf::<I>(QuickWrite(leaf))
+     }
+ 
++    /// The rest of a quick access of `width` at `addr` that answered [`General::Delivery`], which made the transfer: the
++    /// delivery along its target's
++    /// connections and the end of the run, at the instant `at` of the access, and the access's answer, a write's value 0.
++    /// A crate interface.
++    ///
++    /// # Errors
++    /// The [`BusFault`] with which the access's callback refused it; its changes are delivered all the same.
++    #[doc(hidden)]
++    pub fn deliver_quick<'m, M: Into<AccessInstant<'m>>>(
++        &mut self,
++        (addr, width, answer): (u32, Width, Undelivered),
++        at: impl Fn() -> M,
++    ) -> Result<(u32, Option<Change>), BusFault> {
++        let table = self.table;
++        let transfer = Transfer { addr, width };
++        let leaf = DeliveringLeaf::<C, _> { parts: self.parts(), transfer, answer, at: || at().into() };
++        table::find::<C, _>(table, addr, leaf)
++    }
++
+     /// The answer of an access whose route is 0, which no window holds: a bus fault, the record emptied on a chip with
+     /// connections, as [`Bus::read`]'s. A crate interface.
+     #[doc(hidden)]
+diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
+index 3b6a36aad..b06dbe6af 100644
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -48,6 +48,14 @@ impl Slots<'_> {
+         nodes.get(nodes.len() / 2 + model).copied().flatten()
+     }
+ 
++    /// Empties the slot of model `model` alone, the nodes over it as they were until it is set: its wake-up's start.
++    #[inline]
++    pub(super) fn empty(&mut self, model: usize) {
++        let nodes = &mut self.agenda.nodes;
++        let leaf = nodes.len() / 2 + model;
++        put(nodes, leaf, None);
++    }
++
+     /// Sets the slot of model `model` to `at`, and walks its leaf to the root; a slot set before the end of the run
+     /// lies before it from then on ([`Agenda::moved`]).
+     #[inline]
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index e051f4f52..7b15f94ce 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -3,11 +3,10 @@
+ 
+ use core::fmt::Debug;
+ 
+-use super::agenda::Agenda;
+ use super::table::{self, Table};
+ use super::{
+-    All, BusFault, Change, Chip, Hull, Leaf, Reach, Read, Transfer, View, Width, Wired, Woke,
+-    access_at, delivered, due, held, mask, model_at, wake_instant, watched_general,
++    All, BusFault, Chip, Hull, Leaf, Reach, Read, Transfer, View, Width, Wired, Woke,
++    access_at, delivered, held, mask, model_at, wake_instant, watched_general,
+ };
+ use crate::time::Instant;
+ 
+@@ -173,80 +172,93 @@ impl Step {
+     }
+ }
+ 
+-/// The slot of the first master in the list due at `at`, the agenda's head, where no model is due there; a constant
+-/// `None` on a chip with no master.
+-#[inline]
+-pub(super) fn due_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
+-    (!C::MASTERS.is_empty())
+-        .then(|| agenda.first_at(at))
+-        .flatten()
+-        .filter(|&slot| slot >= C::MODELS.len())
+-}
++/// The wake-up of the master `K`, its functions and its target's connections constants of the function.
++struct Woken<C, const K: usize>(core::marker::PhantomData<C>);
+ 
+-/// The wake-up at `at` of the master whose slot is `slot`, emptied first: its transfers one after the other, each made at
+-/// `at`, until a call returns none; before each, the delivery of what the call set and the wake-ups of the models due at
+-/// `at`. What it did, the stores of all of them.
+-pub(super) fn wake<C: Chip>(
+-    (state, region, agenda): Reach<'_, C::State>,
+-    now: &mut Instant,
+-    (slot, at): (usize, Instant),
+-) -> Woke {
+-    let master = C::MASTERS[slot - C::MODELS.len()];
+-    agenda.slots().set(slot, None);
+-    let mut woke = Woke::NONE;
+-    let mut last = None;
+-    // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
+-    // transfers; otherwise a hang at `at`.
+-    loop {
+-        let reach = (&mut *state, &mut *region, &mut *agenda);
+-        let (step, called) = called::<C>(reach, now, (slot, at), |state, view| match last {
+-            None => (master.wake)(state, view, at),
+-            Some(answer) => (master.answer)(state, view, at, answer),
+-        });
+-        woke = woke.join(called);
+-        let Some(step) = step else {
+-            return woke;
++impl<C: Chip, const K: usize> Woken<C, K> {
++    const MASTER: Option<Master<C::State>> = if K < C::MASTERS.len() { Some(C::MASTERS[K]) } else { None };
++    const SLOT: usize = C::MODELS.len() + K;
++    const FROM: (u16, u16) = if K < C::MASTERS.len() {
++        All::<C>::WIRING.from[All::<C>::MODELS.target[C::MODELS.len() + K] as usize]
++    } else {
++        (0, 0)
++    };
++
++    fn wake<F: FnMut(Hull)>((state, region, agenda): Reach<'_, C::State>, now: &mut Instant, at: Instant, stored: &mut F) -> bool {
++        let Some(master) = Self::MASTER else { return false };
++        agenda.slots().set(Self::SLOT, None);
++        let table = Table::of::<C>();
++        let mut core = false;
++        let mut note = |woke: Woke, core: &mut bool| {
++            *core |= woke.core;
++            if !woke.stored.is_empty() {
++                stored(woke.stored);
++            }
+         };
+-        while model_at::<C>(agenda, at).is_some() {
++        let mut last = None;
++        // invariant-not-enforced: steps-end (specs/architecture/agenda.md)
++        loop {
++            let reach = (&mut *state, &mut *region, &mut *agenda);
++            let (step, called) = Self::called(reach, now, at, |state, view| match last {
++                None => (master.wake)(state, view, at),
++                Some(answer) => (master.answer)(state, view, at, answer),
++            });
++            note(called, &mut core);
++            let Some(step) = step else { return core };
++            while agenda.head() == Some(at) && model_at::<C>(agenda, at).is_some() {
++                let reach = (&mut *state, &mut *region, &mut *agenda);
++                note(wake_instant::<C>(reach, at, None), &mut core);
++            }
+             let reach = (&mut *state, &mut *region, &mut *agenda);
+-            woke = woke.join(wake_instant::<C>(reach, at));
++            let (answer, made) = made::<C>(table, reach, now, (step, at));
++            note(made, &mut core);
++            last = Some(answer);
+         }
+-        let reach = (&mut *state, &mut *region, &mut *agenda);
+-        let (answer, made) = made::<C>(reach, now, (step, at));
+-        woke = woke.join(made);
+-        last = Some(answer);
++    }
++
++    #[inline(always)]
++    fn called(
++        (state, region, agenda): Reach<'_, C::State>,
++        now: &mut Instant,
++        at: Instant,
++        call: impl FnOnce(&mut C::State, &mut View<'_>) -> Option<Step>,
++    ) -> (Option<Step>, Woke) {
++        let before = agenda.slots().get(Self::SLOT);
++        let (_, base, mut view) = held::<C>(region, agenda, Self::SLOT);
++        let step = call(state, &mut view);
++        let own = Hull::of(base, view.changed());
++        // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md)
++        debug_assert!(
++            agenda.slots().get(Self::SLOT) == before || agenda.slots().get(Self::SLOT).is_none_or(|slot| slot > at),
++            "a master sets its own slot after its instant, or empties it"
++        );
++        let mut pending = false;
++        let mut k = Self::FROM.0 as usize;
++        while k < Self::FROM.1 as usize {
++            pending |= (C::CONNECTIONS[k].pending)(state);
++            k += 1;
++        }
++        if !pending {
++            return (step, Woke { stored: own, core: false });
++        }
++        let delivered = delivered::<C>((state, region, agenda), Self::FROM, at, now);
++        (step, Woke { stored: own.join(delivered.stored), core: delivered.core })
+     }
+ }
+ 
+-/// One call of a function of the master whose slot is `slot`, at `at`, with the view of its target's bytes, and the
+-/// delivery of the outputs it set: what it returned, and what both did.
+-fn called<C: Chip>(
+-    (state, region, agenda): Reach<'_, C::State>,
+-    now: &mut Instant,
+-    (slot, at): (usize, Instant),
+-    call: impl FnOnce(&mut C::State, &mut View<'_>) -> Option<Step>,
+-) -> (Option<Step>, Woke) {
+-    let before = agenda.slots().get(slot);
+-    let (target, base, mut view) = held::<C>(region, agenda, slot);
+-    let step = call(state, &mut view);
+-    let own = Hull::of(base, view.changed());
+-    // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a call that changes its master's slot sets
+-    // it after `at`, or empties it; one that a callback or a reaction set at `at` before the call stays.
+-    debug_assert!(
+-        agenda.slots().get(slot) == before || !due(agenda.slots().get(slot), at),
+-        "a master sets its own slot after its instant, or empties it"
+-    );
+-    let from = All::<C>::WIRING.from[target];
+-    let delivered = delivered::<C>((state, region, agenda), from, at, now);
+-    let woke = Woke {
+-        stored: own.join(delivered.stored),
+-        core: delivered.core,
+-    };
+-    (step, woke)
++/// The wake-up at `at` of the master whose slot is `slot`.
++pub(super) fn wake<C: Chip, F: FnMut(Hull)>(reach: Reach<'_, C::State>, now: &mut Instant, (slot, at): (usize, Instant), stored: &mut F) -> bool {
++    match slot - C::MODELS.len() {
++        0 => Woken::<C, 0>::wake(reach, now, at, stored),
++        1 => Woken::<C, 1>::wake(reach, now, at, stored),
++        2 => Woken::<C, 2>::wake(reach, now, at, stored),
++        _ => Woken::<C, 3>::wake(reach, now, at, stored),
++    }
+ }
+ 
+ /// The transfer of `step`, made at `at`: its answer, and what it, its callback, and the reactions to it did.
+ fn made<C: Chip>(
++    table: Table,
+     (state, region, agenda): Reach<'_, C::State>,
+     now: &mut Instant,
+     (step, at): (Step, Instant),
+@@ -260,11 +272,11 @@ fn made<C: Chip>(
+         agenda,
+     };
+     let leaf = StepLeaf::<C> { parts, step, at };
+-    let read = table::find::<C, _>(Table::of::<C>(), step.transfer().addr, leaf);
++    let (read, core) = table::find::<C, _>(table, step.transfer().addr, leaf);
+     let woke = Woke {
+         stored: Hull::over(&changed),
+-        // One that was refused ended the run by the bus's end flag alone, which the access around the wake-up keeps.
+-        core: read.is_ok_and(|(_, change)| change.is_some_and(Change::ends_run)),
++        // Beside the answer, so that a transfer refused after it changed an input of the core says so too.
++        core,
+     };
+     (read.map(|(value, _)| value), woke)
+ }
+@@ -278,14 +290,14 @@ struct StepLeaf<'a, C: Chip> {
+ }
+ 
+ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
+-    type Out = Read;
++    type Out = (Read, bool);
+ 
+     fn access(&self) -> (u32, Width) {
+         let transfer = self.step.transfer();
+         (transfer.addr, transfer.width)
+     }
+ 
+-    fn leaf<const I: usize>(self) -> Read {
++    fn leaf<const I: usize>(self) -> Self::Out {
+         let Self { parts, step, at } = self;
+         let target = &Leaf::<C, I>::TARGET;
+         let transfer = step.transfer();
+@@ -297,7 +309,7 @@ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
+         })
+     }
+ 
+-    fn none(self) -> Read {
+-        Err(BusFault(()))
++    fn none(self) -> Self::Out {
++        (Err(BusFault(())), false)
+     }
+ }
+diff --git a/crates/sim/src/signal.rs b/crates/sim/src/signal.rs
+index 85ab8e0b5..da585ddd4 100644
+--- a/crates/sim/src/signal.rs
++++ b/crates/sim/src/signal.rs
+@@ -529,11 +529,17 @@ impl Edges {
+     /// compares the whole value, answers its accesses by the instant.
+     #[inline]
+     pub(crate) fn follow_at(&mut self, at: AccessInstant<'_>) {
+-        if self.constants.edge_0 != at.core().edge_0() {
++        if !self.is_followed_at(at) {
+             self.reach(at);
+         }
+     }
+ 
++    /// Whether the count's constants, or their absence, are of a stretch from the picosecond of the access's.
++    #[inline]
++    pub(crate) fn is_followed_at(&self, at: AccessInstant<'_>) -> bool {
++        self.constants.edge_0 == at.core().edge_0()
++    }
++
+     /// [`Edges::follow_at`] at an access of a stretch from another picosecond. None are made at an [`Instant`]'s
+     /// access, host code's, which would keep them from a core that starts at instant 0.
+     #[cold]

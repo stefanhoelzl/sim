@@ -27,6 +27,7 @@ mod clocks;
 mod code;
 mod conditions;
 mod edges;
+mod faulted;
 mod forms;
 mod general;
 mod helper;
