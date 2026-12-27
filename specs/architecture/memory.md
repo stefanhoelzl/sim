@@ -183,7 +183,9 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **The test.** After each transfer of a core, `Code::touched` tests the answer's `Change`: the transfer's address
   against its target's range, or, where the change carries the record, the record against the range of every target
   translated from, since a reaction may have stored into another target. A faulted access tests the record on a chip
-  with connections, models, or masters (`Code::faulted`), and a wake-up between runs its stores (`Code::woke`).
+  with connections, models, or masters (`Code::faulted`). Between runs `TrackedBus::wake` tests the stores of each round
+  of an instant's models, and of each step of a master, on their own (`Code::stored`), each the hull of what it and its
+  reactions stored. So a master's transfers to two buffers on both sides of code discard none of it.
 - **A change of code** (`Code::changed`) takes a fresh key and empties every range; the hulls stay. The access's
   instruction completes its other transfers and register writes and leaves by its exit, `ExitReason::CodeChanged`, so
   the next instruction runs the stored code at every slicing ([access site](access-site.md#the-patched-exit)). A store
@@ -200,10 +202,10 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
 - **Several cores on one bus.** A bus has one tracking, whichever core runs. A store of one core into code that another
   runs takes a fresh key, which each translator compares before it runs a block. Where nothing changed, cores in turns
   flush nothing, with a translator each or one for all.
-- **The test covers every writer.** A core's writes go through `Bus::write` and the test, and a wake-up's through its
-  record; host code reaches a tracked bus mutably only through `TrackedBus::bus_mut`, which forgets the code, and
-  `CortexM` gives out `&Bus<C>` (sim-engine's `tests/compile`: an assignment of the bus inside a `TrackedBus` doesn't
-  compile).
+- **The test covers every writer.** A core's writes go through `Bus::write` and the test, and a wake-up's through
+  `Bus::wake_each` or the record of the access around it; host code reaches a tracked bus mutably only through
+  `TrackedBus::bus_mut`, which forgets the code, and `CortexM` gives out `&Bus<C>` (sim-engine's `tests/compile`: an
+  assignment of the bus inside a `TrackedBus` doesn't compile).
 
 ### The memory models and the loader
 `sim` holds the interfaces, no memory model: a chip's flash and RAM behave per chip. `sim-model-bench`'s `Ram<N>`,

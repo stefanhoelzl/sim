@@ -2,12 +2,12 @@
 //! wake-up, which makes its transfers on the bus one at a time and hands each answer back.
 
 use core::fmt::Debug;
+use core::marker::PhantomData;
 
-use super::agenda::Agenda;
 use super::table::{self, Table};
 use super::{
-    All, BusFault, Change, Chip, Hull, Leaf, Reach, Read, Transfer, View, Width, Wired, Woke,
-    access_at, delivered, due, held, mask, model_at, wake_instant, watched_general,
+    All, BusFault, Change, Chip, Hull, Leaf, MAX_TARGETS, Reach, Read, Slot, Transfer, View, Width,
+    Wired, Woke, access_at, delivered, due, mask, model_at, set_of, watched_general,
 };
 use crate::time::Instant;
 
@@ -173,71 +173,105 @@ impl Step {
     }
 }
 
-/// The slot of the first master in the list due at `at`, the agenda's head, where no model is due there; a constant
-/// `None` on a chip with no master.
-#[inline]
-pub(super) fn due_at<C: Chip>(agenda: &Agenda, at: Instant) -> Option<usize> {
-    (!C::MASTERS.is_empty())
-        .then(|| agenda.first_at(at))
-        .flatten()
-        .filter(|&slot| slot >= C::MODELS.len())
+/// The wake-up of a master at an instant ([`wake_master`]), whose stores go to an `F`.
+type WakeMaster<C, F> =
+    for<'a> fn(Reached<'a, <C as Chip>::State>, (Instant, Table), &'a mut F) -> bool;
+
+/// What a master's wake-up reaches of the bus: as a delivery, and the bus's now.
+type Reached<'a, S> = (Reach<'a, S>, &'a mut Instant);
+
+/// The wake-up of each master of `C` by its slot: a table that the compiler builds, so that each has its functions and
+/// its target as constants.
+struct WakeMasters<C, F>(PhantomData<(C, F)>);
+
+/// The row of the slot `S`: none for a model's, and past the masters.
+struct WakeMasterOf<C, F, const S: usize>(PhantomData<(C, F)>);
+
+impl<C: Chip, F: FnMut(Hull), const S: usize> WakeMasterOf<C, F, S> {
+    const WAKE: Option<WakeMaster<C, F>> =
+        if C::MODELS.len() <= S && S < C::MODELS.len() + C::MASTERS.len() {
+            Some(wake_master::<C, F, S>)
+        } else {
+            None
+        };
 }
 
-/// The wake-up at `at` of the master whose slot is `slot`, emptied first: its transfers one after the other, each made at
-/// `at`, until a call returns none; before each, the delivery of what the call set and the wake-ups of the models due at
-/// `at`. What it did, the stores of all of them.
-pub(super) fn wake<C: Chip>(
-    (state, region, agenda): Reach<'_, C::State>,
-    now: &mut Instant,
-    (slot, at): (usize, Instant),
-) -> Woke {
-    let master = C::MASTERS[slot - C::MODELS.len()];
-    agenda.slots().set(slot, None);
-    let mut woke = Woke::NONE;
-    let mut last = None;
+/// The rows of [`WakeMasters`].
+macro_rules! wake_masters {
+    ($chip:ty, $stored:ty; $($slot:literal)*) => { [$(WakeMasterOf::<$chip, $stored, $slot>::WAKE),*] };
+}
+
+impl<C: Chip, F: FnMut(Hull)> WakeMasters<C, F> {
+    const ALL: [Option<WakeMaster<C, F>>; MAX_TARGETS] = crate::targets!(wake_masters!(C, F));
+}
+
+/// The wake-up of the master whose slot is `slot` ([`wake_master`]); nothing for a slot of no master.
+#[inline]
+pub(super) fn wake<C: Chip, F: FnMut(Hull)>(
+    slot: usize,
+    reached: Reached<'_, C::State>,
+    at: (Instant, Table),
+    stored: &mut F,
+) -> bool {
+    WakeMasters::<C, F>::ALL[slot].is_some_and(|wake| wake(reached, at, stored))
+}
+
+/// The wake-up at `at` of the master whose slot is `S`, emptied first: its transfers one after the other, each made at
+/// `at` by the chip's `table`, until a call returns none; before each, the delivery of what the call set and the
+/// wake-ups of the models due at `at`. The stores of each of these go to `stored`; whether an input of the core changed.
+fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
+    ((state, region, agenda), now): Reached<'_, C::State>,
+    (at, table): (Instant, Table),
+    stored: &mut F,
+) -> bool {
+    let master = &C::MASTERS[S - C::MODELS.len()];
+    agenda.slots().set(S, None);
+    let (mut core, mut last) = (false, None);
     // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
     // transfers; otherwise a hang at `at`.
     loop {
         let reach = (&mut *state, &mut *region, &mut *agenda);
-        let (step, called) = called::<C>(reach, now, (slot, at), |state, view| match last {
+        let (step, called) = called::<C, S>(reach, now, at, |state, view| match last {
             None => (master.wake)(state, view, at),
             Some(answer) => (master.answer)(state, view, at, answer),
         });
-        woke = woke.join(called);
+        core |= called.noted(stored);
         let Some(step) = step else {
-            return woke;
+            return core;
         };
-        while model_at::<C>(agenda, at).is_some() {
+        while let Some(model) = model_at::<C>(agenda, at) {
             let reach = (&mut *state, &mut *region, &mut *agenda);
-            woke = woke.join(wake_instant::<C>(reach, at));
+            core |= (All::<C>::WAKE_INSTANT)(reach, (model, at)).noted(stored);
         }
         let reach = (&mut *state, &mut *region, &mut *agenda);
-        let (answer, made) = made::<C>(reach, now, (step, at));
-        woke = woke.join(made);
+        let (answer, made) = made::<C>(table, reach, now, (step, at));
+        core |= made.noted(stored);
         last = Some(answer);
     }
 }
 
-/// One call of a function of the master whose slot is `slot`, at `at`, with the view of its target's bytes, and the
+/// One call of a function of the master whose slot is `S`, at `at`, with the view of its target's bytes, and the
 /// delivery of the outputs it set: what it returned, and what both did.
-fn called<C: Chip>(
+#[inline]
+fn called<C: Chip, const S: usize>(
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
-    (slot, at): (usize, Instant),
+    at: Instant,
     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Option<Step>,
 ) -> (Option<Step>, Woke) {
-    let before = agenda.slots().get(slot);
-    let (target, base, mut view) = held::<C>(region, agenda, slot);
+    let before = agenda.slots().get(S);
+    let mut view = Slot::<C, S>::view(region, agenda);
     let step = call(state, &mut view);
-    let own = Hull::of(base, view.changed());
+    let own = Hull::of(Slot::<C, S>::BASE, view.changed());
     // invariant-not-enforced: wake-moves-on (specs/architecture/agenda.md): a call that changes its master's slot sets
     // it after `at`, or empties it; one that a callback or a reaction set at `at` before the call stays.
     debug_assert!(
-        agenda.slots().get(slot) == before || !due(agenda.slots().get(slot), at),
+        agenda.slots().get(S) == before || !due(agenda.slots().get(S), at),
         "a master sets its own slot after its instant, or empties it"
     );
-    let from = All::<C>::WIRING.from[target];
-    let delivered = delivered::<C>((state, region, agenda), from, at, now);
+    let from = Slot::<C, S>::FROM;
+    let set = set_of::<C>(state, from);
+    let delivered = delivered::<C>((state, region, agenda), (from, set), at, now);
     let woke = Woke {
         stored: own.join(delivered.stored),
         core: delivered.core,
@@ -245,8 +279,10 @@ fn called<C: Chip>(
     (step, woke)
 }
 
-/// The transfer of `step`, made at `at`: its answer, and what it, its callback, and the reactions to it did.
+/// The transfer of `step`, made at `at` by the chip's `table`: its answer, and what it, its callback, and the reactions
+/// to it did.
 fn made<C: Chip>(
+    table: Table,
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
     (step, at): (Step, Instant),
@@ -260,7 +296,7 @@ fn made<C: Chip>(
         agenda,
     };
     let leaf = StepLeaf::<C> { parts, step, at };
-    let read = table::find::<C, _>(Table::of::<C>(), step.transfer().addr, leaf);
+    let read = table::find::<C, _>(table, step.transfer().addr, leaf);
     let woke = Woke {
         stored: Hull::over(&changed),
         // One that was refused ended the run by the bus's end flag alone, which the access around the wake-up keeps.

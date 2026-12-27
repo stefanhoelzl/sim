@@ -27,8 +27,14 @@ note: the above error was encountered while instantiating `fn sim::memory::Bus::
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |     let wiring = All::<C>::WIRING;
-  |                  ^^^^^^^^^^^^^^^^
+  |         Some(_) => All::<C>::WIRING.from[consumer_of::<C>(W::TO).0 as usize],
+  |                    ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/memory.rs
+  |
+  |     let from = Consumer::<C, W>::FROM;
+  |                ^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: a chip's connections are in the order of their producers' bases, the producers with no target first
  --> $RUST/core/src/panic.rs

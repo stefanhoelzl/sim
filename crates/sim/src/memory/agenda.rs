@@ -48,6 +48,14 @@ impl Slots<'_> {
         nodes.get(nodes.len() / 2 + model).copied().flatten()
     }
 
+    /// Empties the slot of model `model` alone: the nodes over it stay as they were until it is set, before anything
+    /// reads the head.
+    #[inline]
+    pub(super) fn empty(&mut self, model: usize) {
+        let nodes = &mut self.agenda.nodes;
+        put(nodes, nodes.len() / 2 + model, None);
+    }
+
     /// Sets the slot of model `model` to `at`, and walks its leaf to the root; a slot set before the end of the run
     /// lies before it from then on ([`Agenda::moved`]).
     #[inline]
@@ -131,6 +139,13 @@ impl Agenda {
             };
         }
         (self.nodes.get(node).copied().flatten() == Some(at)).then_some(node - width)
+    }
+
+    /// The first model in the list due at the head, where the head lies at or before `through`, and the head.
+    #[inline]
+    pub(super) fn first_through(&self, through: Instant) -> Option<(usize, Instant)> {
+        let at = self.head().filter(|&head| head <= through)?;
+        self.first_at(at).map(|model| (model, at))
     }
 
     /// Whether the slots are `other`'s.

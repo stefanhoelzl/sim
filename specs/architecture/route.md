@@ -108,7 +108,9 @@ Every other case leaves it by a tail call of a cold function, `#[cold] #[inline(
 `Bus::read`, `Bus::write`, `Bus::read_quick`, `Bus::write_quick`, `Bus::fetch`, `Bus::view`, `Bus::view_mut`, and
 `TargetId::holding` reach their leaf through `table::find`: `Arms::<C, V>::ALL[route](visit)`, a table of
 `fn(V) -> V::Out` for the visitor `V` (`table::Visit`), whose row `1 + i` is `Visit::leaf::<i>`, built the same way
-from `Arm::<C, V, I>::LEAF`. One mechanism of leaves by index serves the helpers and the bus.
+from `Arm::<C, V, I>::LEAF`. One mechanism of leaves by index serves the helpers and the bus. A master's transfers
+reach theirs the same way, by the visitor `StepLeaf`; the bus hands its table to the wake-ups
+([agenda](agenda.md#masters)).
 
 - **No window check in the read and write leaves.** A page whose route names a window lies wholly in it, and a
   `Transfer` is naturally aligned and at most 4 bytes, so it never crosses a page: `access_at` takes the offset,

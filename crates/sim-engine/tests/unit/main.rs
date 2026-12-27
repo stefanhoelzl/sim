@@ -42,6 +42,7 @@ mod runs;
 mod served;
 mod signals;
 mod stops;
+mod stores;
 mod synthetic;
 mod turns;
 mod wide;

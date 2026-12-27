@@ -229,8 +229,9 @@ impl<C: Chip> TrackedBus<C> {
         t: sim::time::Instant,
     ) -> sim::time::Instant {
         let Tracked { code, bus } = &mut self.tracked;
-        bus.wake(through);
-        if code.woke(bus) {
+        let mut touched = false;
+        bus.wake_each(through, |stored| touched |= code.stored(&stored));
+        if touched {
             code.changed();
         }
         let end = bus.head().map_or(t, |head| head.min(t));

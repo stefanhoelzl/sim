@@ -298,3 +298,77 @@ fn an_access_that_faults_before_a_delivery_records_nothing() {
     assert_eq!(bus.read(word(LEVER + 0x10), ps(20)), Err(BusFault::new()));
     assert_eq!(bus.changed(), &(0..0));
 }
+
+/// The rig's chip whose lever backs no bytes: its leaf needs none of the region before its callback.
+struct BareChip;
+
+/// The bare lever's line into the lamp, and into the tap, which makes its accesses end runs.
+struct BareLine<const TAP: bool>;
+
+impl<const TAP: bool> Connect<BareChip> for BareLine<TAP> {
+    type Value = Level;
+    const FROM: Option<u32> = Some(LEVER);
+    const TO: Option<u32> = if TAP { None } else { Some(LAMP) };
+    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
+    const INPUT: fn(&mut Rig) -> &mut Input<Level> = if TAP {
+        |r| &mut r.tap
+    } else {
+        |r| &mut r.lamp.line
+    };
+}
+
+/// The bare lever's window: a word of callbacks, no bytes.
+struct Bare;
+
+impl MemoryView for Bare {
+    const SIZE: u32 = 4;
+    const BACKED: u32 = 0;
+    const RANGES: &'static [CallbackRange] = &[CallbackRange {
+        start: 0,
+        end: 4,
+        read: true,
+        write: true,
+    }];
+
+    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+        Err(BusFault::new())
+    }
+
+    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+        Err(BusFault::new())
+    }
+}
+
+impl Chip for BareChip {
+    type State = Rig;
+    const TARGETS: &'static [Target<Rig>] = &[
+        Target {
+            base: LEVER,
+            shape: Shape::of::<Bare>(),
+            read: |_, view, access| super::read(&mut Bare, view, access),
+            write: |r: &mut Rig, view, access, value| {
+                r.lever.line.set(Level::from(value != 0));
+                super::write(&mut Bare, view, access, value)
+            },
+        },
+        RigChip::TARGETS[1],
+    ];
+    const CONNECTIONS: &'static [Connection<Self>] = &[
+        Connection::of::<BareLine<false>>(),
+        Connection::of::<BareLine<true>>(),
+    ];
+}
+
+/// The same for a producer that backs no bytes, whose callback, which sets its line and refuses, runs before the region is
+/// asked for: no input changes, where over the whole region both do.
+#[test]
+fn a_producer_of_no_bytes_delivers_nothing_over_a_shorter_region() {
+    let mut bus = Bus::<BareChip>::new(rig().state().clone());
+    let inputs = |bus: &Bus<BareChip>| (bus.state().lamp.line.value(), bus.state().tap.value());
+    assert_eq!(bus.write(word(LEVER), 1, ps(10)), Err(BusFault::new()));
+    assert_eq!(inputs(&bus), (Level::High, Level::High));
+    assert_eq!(bus.read(word(LEVER), ps(15)), Err(BusFault::new()));
+    bus.region = Box::new([0; 3]);
+    assert_eq!(bus.write(word(LEVER), 0, ps(20)), Err(BusFault::new()));
+    assert_eq!(inputs(&bus), (Level::High, Level::High));
+}

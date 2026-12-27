@@ -140,7 +140,7 @@ impl Code {
     }
 
     /// Whether `addresses` touch the translated range of any target translated from.
-    fn stored(&self, addresses: &Addresses<u64>) -> bool {
+    pub(crate) fn stored(&self, addresses: &Addresses<u64>) -> bool {
         // #[gamma::skip(range.exclusive_to_inclusive, reason = "the id one past the count is 0, whose range is empty or already listed, and a count of MAX_TARGETS, 512 translated targets, is past every chip")]
         self.translated[..self.count]
             .iter()
@@ -157,14 +157,6 @@ impl Code {
         // #[gamma::skip(logical.and_remove_right, reason = "a code change that wasn't needed, only the flush count differs, or none where the record is empty")]
         // #[gamma::skip(logical.and_to_or, reason = "a code change that wasn't needed, only the flush count differs, or none where the record is empty")]
         (Bus::<C>::WAKES || !C::CONNECTIONS.is_empty()) && self.stored(bus.changed())
-    }
-
-    /// Whether the wake-ups of `bus`'s models and masters stored into translated code, by the record [`Bus::wake`] left,
-    /// which holds the masters' transfers too. Only for a chip with either ([`Bus::WAKES`]); on every other, nothing
-    /// wakes.
-    pub(crate) fn woke<C: Chip>(&self, bus: &Bus<C>) -> bool {
-        // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is; on a chip with no model and no master, the record is empty")]
-        Bus::<C>::WAKES && self.stored(bus.changed())
     }
 
     /// Widens the range of the target `id` over the fetch of `width` at `addr`.

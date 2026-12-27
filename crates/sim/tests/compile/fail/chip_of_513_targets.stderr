@@ -57,12 +57,6 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |     let wiring = All::<C>::WIRING;
-  |                  ^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/memory.rs
-  |
   |     const FROM: (u16, u16) = All::<C>::WIRING.from[I];
   |                              ^^^^^^^^^^^^^^^^
 
@@ -81,7 +75,7 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/memory.rs
   |
-  |     const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED && Leaf::<C, I>::WIRED {
+  |     const READ: fn(ReadLeaf<'a, C, A>) -> Read = if Leaf::<C, I>::WATCHED {
   |                                                     ^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered

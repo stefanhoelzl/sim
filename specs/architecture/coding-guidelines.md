@@ -176,8 +176,9 @@ Tests and coverage: see [testing](testing.md).
     are in `crates/sim-engine/tests/unit/allocations.rs`, with the slow-path calls and the runs that fault or raise,
     and `CortexM::run_until` in `crates/sim-model-cortex-m/tests/unit/allocations.rs`.
   - the delivery of signals (`sim`): the waves along a chip's connections after a callback, `Bus::new`, and
-    `Bus::drive`, their two sets fixed arrays on the stack; the test is `deliveries_allocate_nothing` in
-    `crates/sim/tests/unit/allocations.rs`, and the core's runs across changes of its clock input
+    `Bus::drive`, each wave a value of a fixed size; the tests are `deliveries_allocate_nothing` in
+    `crates/sim/tests/unit/allocations.rs`, `waves_of_either_size_allocate_nothing` in
+    `crates/sim/tests/unit/waves.rs`, and the core's runs across changes of its clock input
     `runs_across_changes_of_the_core_s_clock_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/clock_input.rs`.
   - the bus's routes (`sim`): the page table's lookup and the tables of functions by route, the reads, writes, fetches,
     `Code::fetch_held`, and `TargetId::holding` of a chip once its first bus exists; the test is `routes_allocate_nothing`
@@ -185,7 +186,9 @@ Tests and coverage: see [testing](testing.md).
   - the agenda (`sim`, `sim-engine`, `sim-model-cortex-m`): wake-ups, a master's transfers, slot sets,
     `Edges::change`, and runs an access ended early, their cold copies compiled; the tests are
     `wake_ups_slot_moves_and_edges_changes_allocate_nothing` in `crates/sim/tests/unit/agenda.rs`,
-    `wake_ups_and_transfers_of_a_master_allocate_nothing` in `crates/sim/tests/unit/masters.rs`, and
+    `wake_ups_and_transfers_of_a_master_allocate_nothing` in `crates/sim/tests/unit/masters.rs`,
+    `wake_ups_that_name_each_store_allocate_nothing` in `crates/sim/tests/unit/wakes.rs`,
+    `channels_that_contend_allocate_nothing` in `crates/sim/tests/unit/contended.rs`, and
     `wake_ups_and_runs_ended_early_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/agenda.rs`.
   - the hand-over of the core's interrupt lines (`sim-model-cortex-m`, `sim-engine`, `sim-arch-armv8m`), in every turn of
     `CortexM::run_until`'s loop on a chip that names its lines, with the entry and the return of the interrupts they
