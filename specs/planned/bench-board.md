@@ -9,8 +9,8 @@ The built part is [the bench board](../architecture/bench-board.md) and [its
 peripherals](../architecture/bench-peripherals.md): `BenchFlag`, three `BenchCounter`s, two `BenchFifo`s on one wire,
 two `BenchPort`s, the timers, the converter, the clock block, and on the competitors `BenchDma`, each at its slot,
 with ten interrupt lines, on the guest's time. This file holds the rest of the board: the other interrupt lines, the
-peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` in sim and
-the [`dma` image](#the-bench-firmware).
+peripherals not built, and the images that use them. The [dma milestone](dma/README.md) takes `BenchDma` in sim;
+its firmware is [`dmabench`](../architecture/benchmarks.md#dmabench).
 
 ## The board
 A Cortex-M33 core (the same core model as the STM32U585, with its NVIC, SysTick, MPU, and DWT), the bench machine's
@@ -122,7 +122,6 @@ its phases in order; each phase has a warm-up, a measured part, and a self-check
 | `reads` | A const, A ptr (`BenchFlag` poll after `START`, then a `DATA` write); B const, B ptr (`VALUE`, `STATUS`, `VALUE`, then `UP`; and the same on SysTick); D (`BenchFifo` source on, poll `NE`, pop `RX`); K byte, K word (loads from the `BenchExtMem` window) |
 | `writes` | E (`SETCLR` as an 8-bit TFT bus: data, strobe low, strobe high); E' (a loop over `CFG0`-`CFG5`) |
 | `interrupts` | T (`BenchCounter` wrap at 100 kHz, short ISR, WFI between); C (the same, the ISR reads `BenchFlag.STATUS` eight times and clears it); T3 (three sources at 100, 40, and 16 kHz, a rate check); G (20 kHz ISR: status, `UP`, three `CFG` writes as compare values, a W1C); I (`BenchEdge` from the counter's pulse train); J (`BenchFifo` level interrupt, one pop per entry) |
-| `dma` | H mem (1 024-word blocks SRAM to SRAM, `DONE` interrupt, WFI); H periph (counter-requested beats from a RAM table to `SETCLR`); H ring (`BenchFifo` source into a circular buffer, firmware reads `COUNT`); F (16-byte transfers to `BenchFifo.TX`, each reprogrammed); F list (a ring of 8 descriptors, the CPU polls the status words in RAM); L (frames through `BenchRam`) |
 | `memory` | a compute kernel (CoreMark's list, matrix, and state parts) from flash with `FLASH_WS` = 4 and the cache on; the same with the cache off; from SRAM; from the `BenchExtMem` window through the cache; data loads at run-time addresses over a buffer that crosses the SRAM's end into a guard |
 | `config` | two unprivileged threads with their own MPU regions, switched by PendSV from a 10 kHz `BenchCounter` interrupt; a `BenchClock` switch every 1 000 `FIFO` items while the counter and the FIFO run |
 

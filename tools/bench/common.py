@@ -14,6 +14,7 @@ MEMBENCH_EXPECTED = ROOT / "bench/firmware/membench/expected.txt"
 IRQBENCH_EXPECTED = ROOT / "bench/firmware/irqbench/expected.txt"
 SIGBENCH_EXPECTED = ROOT / "bench/firmware/sigbench/expected.txt"
 FPBENCH_EXPECTED = ROOT / "bench/firmware/fpbench/expected.txt"
+DMABENCH_EXPECTED = ROOT / "bench/firmware/dmabench/expected.txt"
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS,
               *build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH]
 COMMAND_TIMEOUT = 120  # seconds
@@ -93,6 +94,17 @@ def elf_hash(path):
     return h.hexdigest()
 
 
+def loaded(elf, address, size):
+    """SIZE bytes at ADDRESS of the loaded segments of ELF."""
+    data = pathlib.Path(elf).read_bytes()
+    offset, (entry, count) = struct.unpack_from("<I", data, 28)[0], struct.unpack_from("<HH", data, 42)
+    for k in range(count):
+        kind, at, vaddr, _, filesz = struct.unpack_from("<5I", data, offset + k * entry)
+        if kind == PT_LOAD and vaddr <= address and address + size <= vaddr + filesz:
+            return data[at + address - vaddr:][:size]
+    raise BenchError(f"{elf}: nothing at {address:#x}")
+
+
 def cpuinfo(root=pathlib.Path("/")):
     """{field: value} of the first CPU of ROOT's /proc/cpuinfo."""
     path = root / "proc/cpuinfo"
@@ -128,15 +140,17 @@ def coremark_lines(iterations):
 def expected_file(benchmark):
     """The expected file, in membench's format, of the build list BENCHMARK is in: EMBENCH_EXPECTED for
     build.EMBENCH_KERNELS, IRQBENCH_EXPECTED for build.IRQBENCH, IRQBENCH_PENDSV, and IRQBENCH_SYSTICK,
-    SIGBENCH_EXPECTED for build.SIGBENCH, FPBENCH_EXPECTED for build.FPBENCH, else MEMBENCH_EXPECTED. The benchmark
-    tests of crates/sim-model-bench choose by the word of each list's names (test_expected.py checks that the two
-    agree)."""
+    SIGBENCH_EXPECTED for build.SIGBENCH, FPBENCH_EXPECTED for build.FPBENCH, DMABENCH_EXPECTED for build.DMABENCH, else
+    MEMBENCH_EXPECTED. The benchmark tests of crates/sim-model-bench choose by the word of each list's names
+    (test_expected.py checks that the two agree)."""
     if benchmark in build.EMBENCH_KERNELS:
         return EMBENCH_EXPECTED
     if benchmark in [*build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK]:
         return IRQBENCH_EXPECTED
     if benchmark in build.FPBENCH:
         return FPBENCH_EXPECTED
+    if benchmark in build.DMABENCH:
+        return DMABENCH_EXPECTED
     return SIGBENCH_EXPECTED if benchmark in build.SIGBENCH else MEMBENCH_EXPECTED
 
 

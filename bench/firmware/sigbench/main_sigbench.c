@@ -9,7 +9,7 @@
  *
  * As membench's mixes (membench/membench_mix.h): every kernel's init before the window, then MEMBENCH_SCALE repeats of
  * the sequence between the triggers, then every kernel's verify (r0 is all of them) and each kernel's line
- * `checksum: 0x%08x` of its last call, in the sequence's order. A debug build (SIGBENCH_EVENTS defined) writes CLK's
+ * `checksum: 0x%08x` of its last call, in the sequence's order. A debug build (BENCH_EVENTS, common/bench.h) writes CLK's
  * EVENTS after the window, where a debug build of the C model prints its event counts. */
 #include "bench.h"
 #include "sigbench.h"
@@ -36,9 +36,7 @@ int main(void) {
         SEQUENCE(MIX_CALL)
     }
     bench_stop_trigger();
-#ifdef SIGBENCH_EVENTS
-    CLK->EVENTS = 1u;
-#endif
+    bench_print_events();
     int ok = 1;
     SEQUENCE(MIX_VERIFY)
     SEQUENCE(MIX_PRINT)

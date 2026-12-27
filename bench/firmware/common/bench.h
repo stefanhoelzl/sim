@@ -31,4 +31,14 @@ void bench_exit(int ok) __attribute__((noreturn));
 static inline void bench_start_trigger(void) { __asm volatile("bkpt #1" ::: "memory"); }
 static inline void bench_stop_trigger(void) { __asm volatile("bkpt #2" ::: "memory"); }
 
+/* A debug build of the firmware (BENCH_EVENTS), whose counts say what a kernel's calls do: a debug build of the bench
+ * board's model prints its event counts here (specs/architecture/bench-board.md, "Events"). In every other
+ * build nothing. */
+#ifdef BENCH_EVENTS
+#include "bench_regs.h"
+static inline void bench_print_events(void) { CLK->EVENTS = 1u; }
+#else
+static inline void bench_print_events(void) {}
+#endif
+
 #endif

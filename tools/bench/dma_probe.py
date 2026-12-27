@@ -47,20 +47,9 @@ def link(host, name, defines):
                              build.FW / "common/bench.c", trigger, FW / "dmaprobe.c", FW / "probe_blocks.S"],
                [], [build.FW / "common"], [f"-D{k}={v}" for k, v in {**HOSTS[host][2], **defines}.items()])
     first = core.symbol(elf, "vectors") + 4 * FIRST_LINE
-    words = struct.unpack("<10I", loaded(elf, first, 40))
+    words = struct.unpack("<10I", common.loaded(elf, first, 40))
     if list(words) != [core.symbol(elf, f"Line{n}_Handler") | 1 for n in range(10)]:
         raise common.BenchError(f"{name}: the lines' vectors aren't at the word {FIRST_LINE}")
-
-
-def loaded(elf, address, size):
-    """SIZE bytes at ADDRESS of ELF's loaded segments."""
-    data = elf.read_bytes()
-    offset, (entry, count) = struct.unpack_from("<I", data, 28)[0], struct.unpack_from("<HH", data, 42)
-    for k in range(count):
-        kind, at, vaddr, _, filesz = struct.unpack_from("<5I", data, offset + k * entry)
-        if kind == common.PT_LOAD and vaddr <= address and address + size <= vaddr + filesz:
-            return data[at + address - vaddr:][:size]
-    raise common.BenchError(f"{elf}: nothing at {address:#x}")
 
 
 def expected(name):
