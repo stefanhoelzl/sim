@@ -91,8 +91,9 @@ first rules on it, the synchronous ones here and the asynchronous ones, with the
   goes on at the state's key, the exception block's.
 - **The pc.** After each exit the engine sets the pc through `Translate::set_pc`; with a cause raised, Armv8-M keeps
   `ret` as the pc, so that a run that ends before the exception block or inside it leaves one state.
-- **A stop.** `CortexM::run_until` keeps a `Stopped` run's reason, pc, and instant as its `Stop` and runs the core no
-  more; `CortexM::resume` leaves a halt through `Core::resume` and `Armv8m::resume`, the cycles unchanged.
+- **A stop.** `CortexM::run_until` keeps a `Stopped` run's reason, pc, and instant as its `Stop`, wakes the chip's
+  models and masters through that instant, hands over the lines, and runs the core no more; `CortexM::resume` leaves a
+  halt through `Core::resume` and `Armv8m::resume`, the cycles unchanged.
 
 ### The stepping version
 A block whose max doesn't fit the budget gives it back and leaves by its partial exit; the engine compiles the block's

@@ -231,10 +231,10 @@ impl<C: CortexMChip> CortexM<C> {
     }
 
     /// Runs the core and the chip's models until `t`: returns the instant it reached, the edge of its cycle count at or
-    /// after `t` (the overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run. A
-    /// sleeping core spends the time until it wakes: at the cycle of `SysTick`'s wrap, or at the first edge of its
-    /// clock at or after the change of a line, where the exception that either pends wakes it. With nothing that wakes
-    /// it, it sleeps to `t`.
+    /// after `t` (the overshoot of the last instruction), or `t` for a stopped core, also one that stops in this run:
+    /// its [`Stop::at`] lies past `t` where `t` falls inside the stopping instruction. A sleeping core spends the time
+    /// until it wakes: at the cycle of `SysTick`'s wrap, or at the first edge of its clock at or after the change of a
+    /// line, where the exception that either pends wakes it. With nothing that wakes it, it sleeps to `t`.
     ///
     /// Every model of the chip due at or before the core's now wakes, at its instant, before the core's instructions at
     /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first instruction
@@ -245,15 +245,18 @@ impl<C: CortexMChip> CortexM<C> {
     /// on the clock the core's clock input holds when it starts; on another clock than the last run's, its first cycle is
     /// that clock's first edge at or after the run's start, so a clock changed during a run switches the core at the
     /// boundary after the access that changed it. When it returns, every model due at or before the core's now has
-    /// woken.
+    /// woken, also where the core stopped in this run: its now is then the stop's instant, [`Stop::at`], so the chip
+    /// shows what happened up to the halt. A call on a stopped core wakes none and takes no line.
     ///
     /// A master of the chip ([`Master`](sim::memory::Master)) wakes as a model does, after the models due at its
     /// instant, and its transfers run there. One that an access of the core starts at the access's own instant runs
     /// before the next instruction, which is the new one where the master wrote it.
     ///
-    /// Before each run the core takes the lines of [`CortexMChip::LINES`] that moved since the last one, so an
-    /// interrupt that they pend is taken at the first instruction boundary at or after the change where it is due. A
-    /// stopped core takes them after its resume, and a sleeping one wakes where the interrupt they pend wakes it.
+    /// Before each run and before a call in which the core ran returns, the core takes the lines of
+    /// [`CortexMChip::LINES`] that moved since the last time, so an interrupt that they pend is taken at the first
+    /// instruction boundary at or after the change where it is due. One that pends at a stop is taken after the resume,
+    /// and so is one of a line that host code moves while the core is stopped. A sleeping core wakes where the interrupt
+    /// they pend wakes it.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};
@@ -346,6 +349,9 @@ impl<C: CortexMChip> CortexM<C> {
             self.core.hand_over(&mut self.bus, |state, input| {
                 lines.for_each(|lines| lines(state).hand_over(input));
             });
+            if self.stop.is_some() {
+                return t;
+            }
             if now >= t {
                 return now;
             }
@@ -371,7 +377,6 @@ impl<C: CortexMChip> CortexM<C> {
             if let CoreState::Stopped { stop: reason, pc } = progress.core {
                 let at = self.now();
                 self.stop = Some(Stop { reason, pc, at });
-                return t;
             }
         }
     }

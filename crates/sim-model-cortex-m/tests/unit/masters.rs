@@ -4,6 +4,7 @@
 //! program runs in one run and in slices of 6 250, 7 000, and 33 333 ps, which end the same. The expected values are
 //! worked out by hand, the instants from the cycles of `costs::m4` [100166 r0p1-04 Table 3-1] at 160 MHz.
 
+use sim::CoreState;
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connection, Master, MemoryView, Shape, Step,
     Target, Transfer, View, Width,
@@ -15,7 +16,9 @@ use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
 use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
 
-use crate::agenda::{imm, ldr, mov32, str};
+mod stops;
+
+use crate::agenda::{first_run, imm, ldr, mov32, str};
 use crate::{
     BKPT, ENTRY, FLASH, Flash, HARD_FAULT, RAM, RAM_SIZE, STACK, at, clock, config, handler,
 };
@@ -335,6 +338,8 @@ fn a_master_that_wakes_inside_a_store_that_faults_changes_the_code() {
 #[test]
 fn a_refused_store_that_starts_the_master_runs_it_before_the_handler() {
     let program = [MOVS_R1_0, poke(1, REFUSE), NOP, BKPT];
+    let reset = machine::<Lone>(&program, BKPT, RAM + 0x80);
+    assert_eq!(first_run(reset.bus()), (8, CoreState::Running));
     let core = halted::<Lone>(&program, BKPT, RAM + 0x80);
     assert_eq!(core.stop().map(|stop| stop.pc), Some(handler(HARD_FAULT)));
     assert_eq!(core.bus().state().wakes, [50_000]);

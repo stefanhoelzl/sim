@@ -15,6 +15,8 @@ use sim_engine::Translator;
 use sim_model_bench::memory::{Flash as Rom, Ram};
 use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
 
+mod stops;
+
 use crate::agenda::{ldr, mov32, str};
 use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, clock, config, handler};
 

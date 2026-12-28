@@ -20,8 +20,8 @@ model, no master, and no connection into the core compiles every check of its ta
  │    │                       and after an instant's models its masters, with their transfers
  │    │ the run's end: the earlier of the head after it and t
  │    ▼
- │  now before t? ──no──► return
- │    │ yes
+ │  stopped, or now at or past t? ──yes──► return
+ │    │ no
  │    ▼
  │  Translator::run(Budget to the end) ──► access at a ──► a slot moved? the bus wakes the models and masters
  │    │                                       │             due at or before a first
@@ -81,7 +81,7 @@ stands still. Otherwise it loops:
    tests each against the translated code (`Code::stored`). Where one lies in it, the bus's code takes a fresh key; the
    translations stay otherwise, also between two transfers on both sides of them, where `TrackedBus::bus_mut` forgets
    them. Then it sets the run's end to the earlier of the head and `t`.
-2. At or past `t`, the loop returns the core's now.
+2. Where the core stopped in the last run, the loop returns `t`; at or past `t`, it returns the core's now.
 3. The core reads its clock input; another clock starts a segment ([signals](signals.md#the-cores-clock)).
 4. Where a wake-up is due before `t`, the loop asks whether the core sleeps (`Core::asleep`), and the wake-ups beside a
    sleeping one run without a run each ([a sleeping core](#a-sleeping-core)), which moves the end.
@@ -89,7 +89,8 @@ stands still. Otherwise it loops:
    before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget, and wakes at
    the start of a later run where the architecture answers so (`Translate::execution`). A run that an
    access ended returns early: `Progress::cycles` counts through that access's instruction, and the state is
-   `CoreState::Running`. So does a run that reaches the core's own next event.
+   `CoreState::Running`. So does a run that reaches the core's own next event. A run that stopped the core goes to
+   step 1 as every other, so the wake-ups through the stop's instant run before the return.
 
 **The core's own next event.** An architecture may have an event of its own in the core's cycles, such as the wrap of
 `SysTick`, which counts them (`Translate::event`). It isn't in the agenda, which holds instants of the chip. The engine
@@ -105,8 +106,8 @@ model or master keeps itself due, and what a master's transfers and outputs make
 (`steps-end`). Runs split anywhere make the same observations, since every turn wakes first, at the same instants.
 
 At a return, every model and every master due at or before the core's now has woken and none after it: the chip as the
-core's next instruction sees it. `CortexM::drive` changes values there, after the models due at the core's now and
-before the core's accesses at it.
+core's next instruction sees it. A stop is no exception: its now is the edge after the stopping instruction.
+`CortexM::drive` changes values there, after the models due at the core's now and before the core's accesses at it.
 
 ### A sleeping core
 ```text
@@ -301,6 +302,8 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   that the starting instruction makes after a start at its own instant are the exception ([limits](#limits)).
 - A run stops before the first instruction that starts at or after the agenda's head, or at the boundary after an
   instruction whose access moved the head before the run's end or changed an input of the core.
+- At the return of a run, whether it ended at its deadline or by a stop of the core, every wake-up due at or before the
+  core's now has run, and none after it.
 - Where runs split changes no access's instant or value, no wake-up's instant, no byte, and no cycle count.
 - Wake-ups, a master's transfers, slot moves, `Edges::change`, and runs ended early allocate nothing once warm.
 - On a chip with no model, no master, and no connection into the core no access of a target ends a run or tests for an
