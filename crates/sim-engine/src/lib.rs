@@ -96,7 +96,7 @@ use core::marker::PhantomData;
 use std::io;
 
 use sim::Fault;
-use sim::memory::{Bus, Chip, Code as BusCode};
+use sim::memory::{Bus, Chip, Code as BusCode, WakeUntil};
 use sim::time::CycleCount;
 use sim::{
     BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, FpForm, Layout,
@@ -154,6 +154,14 @@ impl<I: Translate> Core<I> {
         });
     }
 
+    /// How the core sleeps; `None` where it doesn't. It asks the architecture as a run's start does
+    /// ([`Translate::execution`]), so a sleeping core whose wake-up holds is awake after it, and the run asks again.
+    pub fn asleep(&mut self) -> Option<Asleep> {
+        matches!(self.arch.execution(), Execution::Sleeping).then(|| Asleep {
+            event: self.arch.event(),
+        })
+    }
+
     /// The architecture's value, with its state: the tests' seam, until the debug interface deletes it
     /// (specs/architecture/exceptions.md, "Concepts").
     #[cfg(feature = "testing")]
@@ -167,6 +175,13 @@ impl<I: Translate> Core<I> {
     pub const fn arch_mut(&mut self) -> &mut I {
         &mut self.arch
     }
+}
+
+/// How a core sleeps ([`Core::asleep`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asleep {
+    /// The cycles from now to its own next event, such as the wrap of its timer; `None` where only an input wakes it.
+    pub event: Option<CycleCount>,
 }
 
 /// The bus of a chip, with the tracking of the code that was translated from its bytes.
@@ -223,20 +238,40 @@ impl<C: Chip> TrackedBus<C> {
     /// next run to the earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a
     /// wake-up stored into translated code, that code is discarded, as after a core's store; it is kept otherwise. A
     /// crate interface.
+    // Measured: in the line of the core's loop, its registers cost each turn up to 10 host instructions.
+    #[inline(never)]
     pub fn wake(
         &mut self,
         through: sim::time::Instant,
         t: sim::time::Instant,
     ) -> sim::time::Instant {
-        let Tracked { code, bus } = &mut self.tracked;
-        let mut touched = false;
-        bus.wake_each(through, |stored| touched |= code.stored(&stored));
-        if touched {
-            code.changed();
-        }
+        self.woken(through, WakeUntil::Due);
+        let bus = &mut self.tracked.bus;
         let end = bus.head().map_or(t, |head| head.min(t));
         bus.end_run_at(end);
         end
+    }
+
+    /// [`TrackedBus::wake`] for a core that sleeps: wakes the models and the masters due at or before `through`, up
+    /// to the first instant that changed an input of the core, and sets the run's end to the instant it reached, that
+    /// one or `through`, which it returns. A crate interface.
+    pub fn wake_asleep(&mut self, through: sim::time::Instant) -> sim::time::Instant {
+        let end = self.woken(through, WakeUntil::CoreInput);
+        self.tracked.bus.end_run_at(end);
+        end
+    }
+
+    /// The wake-ups due at or before `through`, up to where `until` ends them: the instant they reached
+    /// ([`Bus::wake_each`]). Where one stored into translated code, a change of the code.
+    #[inline]
+    fn woken(&mut self, through: sim::time::Instant, until: WakeUntil) -> sim::time::Instant {
+        let Tracked { code, bus } = &mut self.tracked;
+        let mut touched = false;
+        let reached = bus.wake_each(through, until, |stored| touched |= code.stored(&stored));
+        if touched {
+            code.changed();
+        }
+        reached
     }
 }
 

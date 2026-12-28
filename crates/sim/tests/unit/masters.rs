@@ -755,10 +755,10 @@ fn walker(links: &[u32]) -> Bus<Alone> {
     bus
 }
 
-/// A master alone makes a chip's accesses end runs, and its reads change bytes a fetch reads where a watched target has
-/// a read callback.
+/// A master alone makes a chip's accesses end runs. No read changes bytes a fetch reads in a run that goes on, also
+/// where a watched target has a read callback: a read inside which the master wakes ends the run.
 #[test]
-fn a_master_alone_ends_runs_and_changes_bytes_by_reads() {
+fn a_master_alone_ends_runs_and_no_read_changes_bytes_in_one_that_goes_on() {
     let flags = [
         [
             Bus::<Alone>::WAKES,
@@ -776,7 +776,10 @@ fn a_master_alone_ends_runs_and_changes_bytes_by_reads() {
             Bus::<Bare>::READS_CHANGE,
         ],
     ];
-    assert_eq!(flags, [[true; 3], [true, true, false], [false; 3]]);
+    assert_eq!(
+        flags,
+        [[true, true, false], [true, true, false], [false; 3]]
+    );
 }
 
 /// `steps-end`: the bus makes a list's transfers at one instant as long as its master goes on; one whose last entry

@@ -1,0 +1,734 @@
+diff --git a/crates/sim-arch-armv8m/src/translate/emitter.rs b/crates/sim-arch-armv8m/src/translate/emitter.rs
+index 41f0376a9..43beda9d4 100644
+--- a/crates/sim-arch-armv8m/src/translate/emitter.rs
++++ b/crates/sim-arch-armv8m/src/translate/emitter.rs
+@@ -195,8 +195,8 @@ impl<'o> Emitter<'o> {
+     }
+ 
+     /// The start of the stepping version of the block whose most expensive exit costs `max` cycles.
+-    pub(super) const fn begin_stepping(&mut self, max: u32) {
+-        self.out.begin_stepping(BlockCycles::new(max));
++    pub(super) fn begin_stepping(&mut self, max: u32, version: bool) {
++        self.out.begin_stepping(BlockCycles::new(max), version);
+     }
+ 
+     /// The boundary of a stepping version in front of the instruction at `pc`, `cycles` of the block before it, of the
+diff --git a/crates/sim-arch-armv8m/src/translate/exception.rs b/crates/sim-arch-armv8m/src/translate/exception.rs
+index 1a6e82b3b..cd09a27f1 100644
+--- a/crates/sim-arch-armv8m/src/translate/exception.rs
++++ b/crates/sim-arch-armv8m/src/translate/exception.rs
+@@ -283,6 +283,11 @@ impl Emitter<'_> {
+                 ; cmp ecx, below.cast_signed() ; jae =>slow
+                 ; mov rax, QWORD [rsp + at]
+                 ; add rax, rcx
++            );
++            if self.out.site() != sim::Site::Immediate {
++                asm!(self ; js =>slow);
++            }
++            asm!(self
+                 ; mov DWORD [rax + 0x1C], edx
+             );
+             for (k, at) in [0_i32, 4, 8, 12].into_iter().enumerate() {
+@@ -554,6 +559,9 @@ impl Emitter<'_> {
+                 ; mov rax, QWORD [rsp + at]
+                 ; add rax, rcx
+             );
++            if self.out.site() != sim::Site::Immediate {
++                asm!(self ; js =>slow);
++            }
+             for (k, at) in [0_i32, 4, 8, 12].into_iter().enumerate() {
+                 let r = host(k).id();
+                 asm!(self; mov Rd(r), DWORD [rax + at]);
+diff --git a/crates/sim-arch-armv8m/src/translate/memory.rs b/crates/sim-arch-armv8m/src/translate/memory.rs
+index 11f8cd3f3..58767bf37 100644
+--- a/crates/sim-arch-armv8m/src/translate/memory.rs
++++ b/crates/sim-arch-armv8m/src/translate/memory.rs
+@@ -27,6 +27,8 @@ use sim::desc::RegNotPc;
+ use sim::memory::{MapAccess, Width};
+ use sim::{AccessForm, BlockOut, ColdLabel, Direction, EndTo, FaultExit, HostReg, MapRange, Stage};
+ 
++use sim::Site as WatchSite;
++
+ use super::Site;
+ use super::emitter::{Emitter, Privilege, Rd, asm, mov};
+ use crate::exceptions::BFARVALID;
+@@ -196,6 +198,9 @@ impl Emitter<'_> {
+ 
+     /// The first memory of the map from index `from` on that `form` may take, with its index.
+     fn memory(&mut self, form: Form, from: usize) -> Option<(usize, MapRange)> {
++        if self.out.site() == WatchSite::Helper {
++            return None;
++        }
+         let map = self.out.map();
+         (from..map.len())
+             .find(|&k| form.takes(&map[k]))
+@@ -213,13 +218,41 @@ impl Emitter<'_> {
+     ) {
+         let base = memory.base.wrapping_neg().cast_signed();
+         asm!(self ; lea ecx, [rax + base]);
+-        if form.write {
++        let site = self.out.site();
++        if matches!(site, WatchSite::Limit | WatchSite::LimitLoaded) {
++            // The limits lie past the host address: the reads' per width, then the writes'.
++            let at = memory.host + 8 + 4 * (3 * i32::from(form.write) + i32::try_from(MapRange::limit(form.width)).unwrap_or(0));
++            let mem = Mem::base(BlockOut::CONTEXT, self.out.context_at(at));
++            if site == WatchSite::LimitLoaded && !form.write {
++                enc::load(self, Size::Dword, HostReg::Rdx, mem);
++                asm!(self ; cmp ecx, edx ; jae =>miss);
++            } else {
++                enc::alu_mem(self, 0x3B, Size::Dword, HostReg::Rcx, mem);
++                asm!(self ; jae =>miss);
++            }
++        } else if form.write {
+             let limit = self.out.write_limit(k, form.width).cast_signed();
+             asm!(self ; cmp ecx, DWORD limit ; jae =>miss);
+         } else {
+             let last = (memory.len - form.width.bytes()).cast_signed();
+             asm!(self ; cmp ecx, DWORD last ; ja =>miss);
+         }
++        if site == WatchSite::Sign {
++            let host = self.out.context_at(memory.host);
++            enc::alu_mem(self, 0x03, Size::Qword, HostReg::Rcx, Mem::base(BlockOut::CONTEXT, host));
++            asm!(self ; js =>miss);
++            match (form.write, form.width, extend) {
++                (false, Width::W8, Extend::Zero) => asm!(self; movzx eax, BYTE [rcx]),
++                (false, Width::W8, Extend::Sign) => asm!(self; movsx eax, BYTE [rcx]),
++                (false, Width::W16, Extend::Zero) => asm!(self; movzx eax, WORD [rcx]),
++                (false, Width::W16, Extend::Sign) => asm!(self; movsx eax, WORD [rcx]),
++                (false, _, _) => asm!(self; mov eax, DWORD [rcx]),
++                (true, Width::W8, _) => asm!(self; mov BYTE [rcx], dl),
++                (true, Width::W16, _) => asm!(self; mov WORD [rcx], dx),
++                (true, _, _) => asm!(self; mov DWORD [rcx], edx),
++            }
++            return;
++        }
+         let into = if form.write {
+             HostReg::Rax
+         } else {
+diff --git a/crates/sim-arch-armv8m/src/translate/mod.rs b/crates/sim-arch-armv8m/src/translate/mod.rs
+index 7f597d4f6..eed93c936 100644
+--- a/crates/sim-arch-armv8m/src/translate/mod.rs
++++ b/crates/sim-arch-armv8m/src/translate/mod.rs
+@@ -473,7 +473,7 @@ impl Armv8m {
+         let mut items = Items::new();
+         let next = self.form(code, entry, &mut items)?;
+         if let Form::Copy(cycles, max) = form {
+-            x.begin_stepping(max.get());
++            x.begin_stepping(max.get(), false);
+             // #[gamma::skip(call_result.default, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+             // #[gamma::skip(struct_field.omit, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+             write_copy(&mut x, items.first(), |item| Site {
+@@ -645,7 +645,7 @@ impl Form {
+     fn begin(self, x: &mut Emitter<'_>, pc: u32, max: u32) {
+         match self {
+             Self::Block => x.begin_block(pc, max),
+-            Self::Stepping | Self::Copy(..) => x.begin_stepping(max),
++            Self::Stepping | Self::Copy(..) => x.begin_stepping(max, self == Self::Stepping),
+         }
+     }
+ }
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index a3b05907f..47dc1b857 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -96,11 +96,12 @@ use core::marker::PhantomData;
+ use std::io;
+ 
+ use sim::Fault;
++use sim::memory::watch::MODE;
+ use sim::memory::{Bus, Chip, Code as BusCode};
+ use sim::time::CycleCount;
+ use sim::{
+     BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Moved,
+-    Progress, RoutineSlots, Translate,
++    Progress, RoutineSlots, Site, Translate,
+ };
+ 
+ use __private::Stats;
+@@ -525,15 +526,20 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+         }
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the engine gets the helpers of `I`
+         // and `C`, and only this translator, whose runs take a `Core<I>` and a `TrackedBus<C>`, runs it.
+-        let second = Bus::<C>::LAZY;
++        let second = Bus::<C>::LAZY && MODE == 1;
+         let watched = second
+-            .then(|| native::chipset::<I, C>(false, true).and_then(|chipset| Engine::with_arena(bytes, chipset)))
++            .then(|| native::chipset::<I, C>(false, true, false).and_then(|chipset| Engine::with_arena(bytes, chipset)))
+             .transpose()?
+             .map(Box::new);
+-        native::chipset::<I, C>(map, false)
++        native::chipset::<I, C>(map, false, Bus::<C>::LAZY && matches!(MODE, 2 | 3))
+             .and_then(|chipset| Engine::with_arena(bytes, chipset))
+-            .map(|engine| Self {
+-                engine,
++            .map(|mut engine| Self {
++                engine: {
++                    if Bus::<C>::LAZY && !matches!(MODE, 1 | 7) {
++                        engine.mode = MODE;
++                    }
++                    engine
++                },
+                 watched,
+                 chip: PhantomData,
+             })
+@@ -609,8 +615,17 @@ struct Engine<I: Translate> {
+     /// The cycles of the run being made.
+     spend: Spend,
+     arch: PhantomData<fn() -> I>,
++    /// Prototype: the form, 0 on a chip with no lazy master; the watches' changes last seen; whether this run is made by
++    /// slow versions alone; and the memories whose reads, and writes, a watch blocks.
++    mode: u8,
++    changes: u64,
++    slow: bool,
++    blocked: [(bool, bool); map::MEMORIES],
+ }
+ 
++/// Prototype: what is off a block's budget while a watch stands, so that its check fails.
++const BIAS: i64 = 1 << 62;
++
+ impl<I: Translate> Engine<I> {
+     /// An engine whose arena holds `bytes`, its tables in proportion, and whose code calls the access of `chipset`.
+     fn with_arena(bytes: usize, chipset: Chipset) -> io::Result<Self> {
+@@ -634,6 +649,10 @@ impl<I: Translate> Engine<I> {
+                 table: 0,
+                 spend: Spend::default(),
+                 arch: PhantomData,
++                mode: 0,
++                changes: 0,
++                slow: false,
++                blocked: [(false, false); map::MEMORIES],
+             })
+     }
+ 
+@@ -683,6 +702,15 @@ impl<I: Translate> Engine<I> {
+                 .filter(|r| !r.host().callee_saved())
+                 .collect(),
+             map: self.chipset.map.ranges(),
++            sites: match self.mode {
++                2 => (Site::Immediate, Site::Sign),
++                3 => (Site::Immediate, Site::Helper),
++                4 => (Site::Limit, Site::Limit),
++                5 => (Site::Sign, Site::Sign),
++                6 => (Site::LimitLoaded, Site::LimitLoaded),
++                _ => (Site::Immediate, Site::Immediate),
++            },
++            slow: self.chipset.slow.clone().map(|table| (table, native::BIAS)),
+             routines: self.chipset.routines.as_ref().map(|_| RoutineSlots {
+                 read: core::array::from_fn(native::routine_at),
+                 write: core::array::from_fn(|w| native::routine_at(3 + w)),
+@@ -725,9 +753,43 @@ impl<I: Translate> Engine<I> {
+     fn relimit(&mut self, code: &Code) {
+         if self.limits.take(&self.chipset.map, code) {
+             self.rewrite_routines();
++            self.write_sites();
++        }
++    }
++
++    /// Prototype: the memories' limits in the context, from the limits held and the memories a watch blocks.
++    fn write_sites(&mut self) {
++        if !matches!(self.mode, 4 | 6) {
++            return;
++        }
++        let context = self.stack.context_mut();
++        for (k, memory) in self.chipset.map.memories.iter().enumerate() {
++            let (reads, writes) = self.blocked[k];
++            let limits = &mut context.host[k].limits;
++            limits[0] = if reads { [0; 3] } else { map::limits(memory.len) };
++            limits[1] = if writes { [0; 3] } else { self.limits.held[k] };
+         }
+     }
+ 
++    /// Prototype: takes the watches of `core`'s bus where they changed since the last run.
++    fn watch(&mut self, core: &Running<'_, I>) {
++        let (changes, stands) = core.tracked.bus.watched();
++        if changes == self.changes {
++            return;
++        }
++        self.changes = changes;
++        self.slow = stands && matches!(self.mode, 2 | 3);
++        self.stack.context_mut().bias = if self.slow { BIAS } else { 0 };
++        for (k, memory) in self.chipset.map.memories.iter().enumerate() {
++            self.blocked[k] = if stands { core.tracked.bus.watched_in(memory.base, memory.len) } else { (false, false) };
++            // One word for both directions: a frame and the sign test read the host address alone.
++            self.blocked[k].0 |= self.blocked[k].1;
++        }
++        self.write_sites();
++        // The host addresses carry the sign.
++        self.refreshed = None;
++    }
++
+     /// Writes the routines' write limits, the immediates of their stores' leaves, from the limits the code holds.
+     fn rewrite_routines(&mut self) {
+         let (Some(at), Some(routines)) = (self.limits.routines, &self.chipset.routines) else {
+@@ -922,6 +984,10 @@ impl<I: Translate> Engine<I> {
+     /// Where the run goes on from the state of `core`, through the stub at `entry`: the block that starts there, else the
+     /// boundary of a stepping version there, with the rest of its block's charge, else the block compiled there.
+     fn code_of(&self, key: BlockKey, entry: *const u8) -> Option<At> {
++        if self.slow {
++            let inside = self.boundaries.at(key).map(|inside| At::new(entry, self.arena.base() + inside.code, inside.charge));
++            return inside.or_else(|| self.cache.get(key).map(|block| At { biased: true, ..At::new(entry, block, 0) }));
++        }
+         if let Some(block) = self.cache.get(key) {
+             return Some(At::new(entry, block, 0));
+         }
+@@ -949,9 +1015,12 @@ impl<I: Translate> Engine<I> {
+             self.stack.context().budget
+         } else {
+             // #[gamma::skip(expr.decrement, reason = "a run of 2^63 cycles or more, which no test reaches: at 160 MHz, 1 800 years")]
+-            let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
++            let mut start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
++            if self.slow {
++                start = start.min(BIAS - 1);
++            }
+             let context = self.stack.context_mut();
+-            context.budget = start - i64::from(at.charged);
++            context.budget = start - i64::from(at.charged) - if at.biased { BIAS } else { 0 };
+             // The core's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
+             // (specs/architecture/access-site.md, "The instant"), counted from edge 0 of the core's clock.
+             let spent = CycleCount::new(self.spend.spent() + start.unsigned_abs());
+@@ -969,6 +1038,13 @@ impl<I: Translate> Engine<I> {
+         if self.refreshed != Some(seen) {
+             let table = (self.arena.memory(), self.table);
+             self.chipset.refresh(&mut self.stack, table);
++            if self.mode != 0 {
++                for (word, blocked) in self.stack.context_mut().host.iter_mut().zip(self.blocked) {
++                    if blocked.0 | blocked.1 {
++                        word.host = i64::MIN.cast_unsigned();
++                    }
++                }
++            }
+             self.refreshed = Some(seen);
+         }
+         native::enter(self.arena.memory(), at.stub, &mut self.stack, at.code);
+@@ -982,6 +1058,9 @@ impl<I: Translate> Engine<I> {
+         if matches!(reason, ExitReason::CodeChanged | ExitReason::Ended) {
+             core.arch.stopped(self.stack.context().word);
+         }
++        if self.slow && self.stack.context().budget < -BIAS / 2 {
++            self.stack.context_mut().budget += BIAS;
++        }
+         // A copy's exit gives back the cycles its block's exit had charged past its instruction: less than none.
+         self.spend.charge(start - self.stack.context().budget);
+         core.arch.set_pc(self.stack.context().pc);
+@@ -1190,6 +1269,8 @@ struct At {
+     /// Whether it is a cold copy entered where its block left after an access that ended the run or asked for the
+     /// engine, the budget as the block left it.
+     resumed: bool,
++    /// Prototype: a block entered while a watch stands: its check fails.
++    biased: bool,
+ }
+ 
+ impl At {
+@@ -1200,6 +1281,7 @@ impl At {
+             code,
+             charged,
+             resumed: false,
++            biased: false,
+         }
+     }
+ 
+@@ -1211,6 +1293,7 @@ impl At {
+             code,
+             charged: 0,
+             resumed: true,
++            biased: false,
+         }
+     }
+ }
+@@ -1333,6 +1416,9 @@ impl<I: Translate> Engine<I> {
+     /// Runs `core` as [`Translator::run`] does, its bus of the chip type of the engine's access.
+     fn run(&mut self, core: &mut Running<'_, I>, budget: Budget) -> Progress<I::Stop> {
+         self.arena.memory().arm();
++        if self.mode != 0 {
++            self.watch(core);
++        }
+         let stubs = self.stubs(core.arch);
+         let mut out = self.out(core.arch, stubs);
+         let entry = self.arena.at(stubs.entry);
+diff --git a/crates/sim-engine/src/map.rs b/crates/sim-engine/src/map.rs
+index 3534e75b4..34d89dd37 100644
+--- a/crates/sim-engine/src/map.rs
++++ b/crates/sim-engine/src/map.rs
+@@ -180,8 +180,8 @@ impl Map {
+     /// computes the small ranges' table entries, keeping for [`Map::write_table`] those that changed: at a full refresh,
+     /// where the bus, its region, or its code key changed.
+     pub(crate) fn refresh(&mut self, context: &mut Context, region: u64) {
+-        for (host, source) in context.host.iter_mut().zip(&self.memories) {
+-            *host = region + u64::from(source.at);
++        for (word, source) in context.host.iter_mut().zip(&self.memories) {
++            word.host = region + u64::from(source.at);
+         }
+         for (k, source) in self.small.iter().enumerate() {
+             let entry = TableEntry {
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 345188d9c..ff60048d1 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -104,6 +104,14 @@ impl Entry {
+     }
+ }
+ 
++/// Prototype: a memory's words: its host address, then the limits of a read and of a write per width.
++#[repr(C)]
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub(crate) struct Memory {
++    pub(crate) host: u64,
++    pub(crate) limits: [[u32; 3]; 2],
++}
++
+ /// What the generated code reads and writes besides the host registers; its layout is [`sim::Layout`]'s. It lies above
+ /// the code's stack ([`CodeStack`]), where the stack pointer is at depth 0.
+ #[repr(C)]
+@@ -115,7 +123,7 @@ pub(crate) struct Context {
+     pub(crate) budget: i64,
+     /// The host addresses of the chip's memories' first bytes, in the order of the map (`map::Map::memories`): the
+     /// region's address plus each memory's offset in it, which the code reads a memory's bytes at.
+-    pub(crate) host: [u64; MEMORIES],
++    pub(crate) host: [Memory; MEMORIES],
+     /// The host addresses of the routines of the chip's small plain ranges, the loads' per width, then the stores';
+     /// 0 where it has none.
+     pub(crate) routines: [u64; 6],
+@@ -161,6 +169,8 @@ pub(crate) struct Context {
+     pub(crate) clock: CoreClock,
+     /// The core's cycle at the run's first cycle, its budget's.
+     pub(crate) first: CycleAt,
++    /// Prototype: what a version's budget has more than a block's while a watch stands.
++    pub(crate) bias: i64,
+ }
+ 
+ impl Context {
+@@ -234,7 +244,8 @@ impl CodeStack {
+         // table is written through a raw pointer before any reference to the context is made.
+         unsafe {
+             (&raw mut (*context).budget).write(0);
+-            (&raw mut (*context).host).write([0; MEMORIES]);
++            (&raw mut (*context).host).write([Memory::default(); MEMORIES]);
++            (&raw mut (*context).bias).write(0);
+             (&raw mut (*context).routines).write([0; 6]);
+             (&raw mut (*context).pc).write(0);
+             (&raw mut (*context).reason).write(0);
+@@ -307,6 +318,7 @@ const fn offset(offset: usize) -> i32 {
+ /// The offset of the context's first field, which the stubs reach with an 8-bit displacement: the budget, at 0
+ /// (`the_offsets_are_the_fields`).
+ pub(crate) const BUDGET: i8 = offset_of!(Context, budget).to_le_bytes()[0].cast_signed();
++pub(crate) const BIAS: i32 = offset(offset_of!(Context, bias));
+ pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
+ pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
+ pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
+@@ -319,7 +331,7 @@ pub(crate) const TABLE_AT: i32 = offset(offset_of!(Context, table));
+ 
+ /// The offset in the context of memory `k`'s host address.
+ pub(crate) const fn host_at(k: usize) -> i32 {
+-    offset(offset_of!(Context, host) + 8 * k)
++    offset(offset_of!(Context, host) + size_of::<Memory>() * k)
+ }
+ 
+ /// The offset in the context of the address of routine `k`, the loads' per width, then the stores'.
+@@ -722,6 +734,7 @@ unsafe fn entered<'a, C: Chip>(context: *mut Context) -> (&'a mut Context, Space
+ ///
+ /// # Safety
+ /// As [`entered`]'s.
++#[inline]
+ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+     entry: *mut Context,
+     address: u32,
+@@ -1221,6 +1234,7 @@ unsafe extern "C" fn read_unaligned<I: Translate, C: Chip, const FORM: usize>(
+ ///
+ /// # Safety
+ /// As [`entered`]'s.
++#[inline]
+ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
+     entry: *mut Context,
+     address: u32,
+@@ -1614,6 +1628,7 @@ fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64
+ #[derive(Debug)]
+ pub(crate) struct Chipset {
+     pub(crate) access: AccessTable,
++    pub(crate) slow: Option<AccessTable>,
+     pub(crate) reads_change: bool,
+     pub(crate) ends_runs: bool,
+     pub(crate) map: Map,
+@@ -1654,7 +1669,7 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
+ ///
+ /// # Errors
+ /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
+-pub(crate) fn chipset<I: Translate, C: Chip>(map: bool, watches: bool) -> io::Result<Chipset> {
++pub(crate) fn chipset<I: Translate, C: Chip>(map: bool, watches: bool, slow: bool) -> io::Result<Chipset> {
+     let map = if map { Map::of::<C>() } else { Map::default() };
+     routine::write(&map.small)
+         .map_err(unassembled)
+@@ -1663,6 +1678,7 @@ pub(crate) fn chipset<I: Translate, C: Chip>(map: bool, watches: bool) -> io::Re
+             reads_change: Bus::<C>::READS_CHANGE,
+             // #[gamma::skip(logical.or_remove_left, reason = "the one architecture has registers of its own, so the other operand is true")]
+             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
++            slow: slow.then(watched_helpers::<I, C>),
+             map,
+             routines,
+             refresh: refresh::<C>,
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 4be39571e..e1109f718 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -626,6 +626,25 @@ pub struct Layout {
+     pub map: Vec<MapRange>,
+     /// The context's words of the routines of the chip's small plain ranges, none where it has none.
+     pub routines: Option<RoutineSlots>,
++    /// Prototype: how a site of a block tests for a watch, and one of a stepping version or a copy.
++    pub sites: (Site, Site),
++    /// Prototype: the access of a stepping version and a copy, and the offset of the bias, where they differ.
++    pub slow: Option<(AccessTable, i32)>,
++}
++
++/// Prototype: how a site tests for a watch.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Site {
++    /// Not: its limits are immediates.
++    Immediate,
++    /// By its limit, in the context past its memory's host address: `cmp ecx, [limit]`.
++    Limit,
++    /// The same, a read's limit loaded first.
++    LimitLoaded,
++    /// By the sign of the host address, negative where a watch stands.
++    Sign,
++    /// It has no inline access.
++    Helper,
+ }
+ 
+ /// A memory of the chip as the code tests it: its guest addresses, its access, and where its host address lies.
+@@ -922,6 +941,9 @@ pub struct BlockOut {
+     entries: Vec<u32>,
+     /// The block's tail of the exits after an access that ended the run, once one needs it.
+     tail: Option<DynamicLabel>,
++    /// Prototype: whether the code is a stepping version's or a copy's, and whether its budget is a version's.
++    slow: bool,
++    biased: bool,
+ }
+ 
+ /// Where the path of an access that ended the run leads ([`Layout::ends_runs`]).
+@@ -971,6 +993,8 @@ impl BlockOut {
+             ended: None,
+             entries: Vec::with_capacity(LOCALS),
+             tail: None,
++            slow: false,
++            biased: false,
+         }
+     }
+ 
+@@ -980,6 +1004,7 @@ impl BlockOut {
+         self.cold.clear();
+         self.boundaries.clear();
+         self.max = BlockCycles::MAX;
++        (self.slow, self.biased) = (false, false);
+         self.depth = Depth(0);
+         // #[gamma::skip(stmt.delete_assign, reason = "finish() resets it again")]
+         self.ended = None;
+@@ -1144,8 +1169,25 @@ impl BlockOut {
+     /// Starts the stepping version of a block whose most expensive exit costs `max`: no code, since a run enters it with
+     /// the block's max, or the rest of it, taken off the budget already; its first boundary ([`BlockOut::step`]) checks
+     /// the deadline.
+-    pub const fn begin_stepping(&mut self, max: BlockCycles) {
++    pub fn begin_stepping(&mut self, max: BlockCycles, version: bool) {
+         self.max = max;
++        self.slow = true;
++        self.biased = version && self.layout.slow.is_some();
++        self.bias(0x03);
++    }
++
++    /// Prototype: the bias added to a version's budget at its start, or taken off before another block.
++    fn bias(&mut self, opcode: u8) {
++        if let (true, Some((_, at))) = (self.biased, &self.layout.slow) {
++            let mem = enc::Mem::base(Self::CONTEXT, *at);
++            enc::alu_mem(&mut self.asm, opcode, Size::Qword, Self::BUDGET, mem);
++        }
++    }
++
++    /// Prototype: how this code's sites test for a watch.
++    #[must_use]
++    pub const fn site(&self) -> Site {
++        if self.slow { self.layout.sites.1 } else { self.layout.sites.0 }
+     }
+ 
+     /// What `cycles` of the block cost less than its max.
+@@ -1246,6 +1288,7 @@ impl BlockOut {
+     /// A patch site at depth 0, a 5-byte NOP, then a jump to the unchained exit, which leaves `at` in the context; the
+     /// engine writes a jump to the block of the state over the NOP at its first use.
+     fn chainable(&mut self, at: u32) {
++        self.bias(0x2B);
+         let (unchained, after) = (self.cold_label(), self.asm.new_dynamic_label());
+         // invariant-not-enforced: nop-exit (crates/sim-engine/src/arena.rs): the 5 bytes before `after` are the NOP
+         // until the chain.
+@@ -1263,6 +1306,7 @@ impl BlockOut {
+             let miss = out.cold_label();
+             out.move_to_eax(target);
+             out.give_back(cycles);
++            out.bias(0x2B);
+             let (table, mask) = (out.layout.table, out.layout.table_mask.cast_signed());
+             x64!(out.asm
+                 ; mov ecx, eax
+@@ -1437,7 +1481,11 @@ impl BlockOut {
+             (_, Ok(short)) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
+             (at, Err(_)) => x64!(self.asm ; lea rdi, [rsp + at]),
+         }
+-        let function = self.layout.access.address(form) as u64;
++        let table = match &self.layout.slow {
++            Some((slow, _)) if self.slow => slow,
++            _ => &self.layout.access,
++        };
++        let function = table.address(form) as u64;
+         let budget = Self::BUDGET.id();
+         x64!(self.asm
+             ; mov r8, Rq(budget)
+diff --git a/crates/sim/src/exec/enc.rs b/crates/sim/src/exec/enc.rs
+index 04f56602c..0291641bc 100644
+--- a/crates/sim/src/exec/enc.rs
++++ b/crates/sim/src/exec/enc.rs
+@@ -306,6 +306,12 @@ pub fn load(a: &mut impl Assemble, size: Size, to: HostReg, mem: Mem) {
+     .write(a, &[]);
+ }
+ 
++/// `opcode reg, mem` of `size`: 03 /r ADD, 2B /r SUB, 3B /r CMP (Intel SDM vol. 2).
++#[inline]
++pub fn alu_mem(a: &mut impl Assemble, opcode: u8, size: Size, reg: HostReg, mem: Mem) {
++    Insn { size, opcode, field: Field::Reg(reg), rm: Rm::Mem(mem) }.write(a, &[]);
++}
++
+ /// `mov to, imm`, 32 bits, the upper half of `to` cleared: B8 +rd id, REX.B for r8 to r15 (Intel SDM vol. 2B, MOV).
+ #[inline]
+ pub fn mov_imm(a: &mut impl Assemble, to: HostReg, imm: i32) {
+diff --git a/crates/sim/src/exec/mod.rs b/crates/sim/src/exec/mod.rs
+index cdcc6d4ee..e1c3bd851 100644
+--- a/crates/sim/src/exec/mod.rs
++++ b/crates/sim/src/exec/mod.rs
+@@ -11,7 +11,7 @@ pub use block::__private;
+ pub use block::{
+     AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
+     Direction, EndAt, EndTo, ExitReason, FaultExit, Fetch, HostReg, InvalidExitReason, Layout,
+-    MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
++    MapRange, MapReg, Raise, Resume, RoutineSlots, Site, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
+ };
+ 
+ /// How an input of the core moved since the core last ran ([`Translate::input`]).
+diff --git a/crates/sim/src/lib.rs b/crates/sim/src/lib.rs
+index 44c388e52..8aa5e8ecf 100644
+--- a/crates/sim/src/lib.rs
++++ b/crates/sim/src/lib.rs
+@@ -26,5 +26,5 @@ pub use exec::{
+     AccessForm, AccessKind, AccessTable, Align, Alignment, Assembler, BlockCycles, BlockKey,
+     BlockOut, Boundary, ColdLabel, Direction, EndAt, EndTo, Execution, ExitReason, Fault,
+     FaultExit, FaultKind, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Moved,
+-    Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Transfers, Translate,
++    Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Site, Stage, Transfers, Translate,
+ };
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index ab564d332..62a6cd9ca 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -309,7 +309,9 @@ pub trait Code: sealed::Sealed {
+     /// As [`Bus::take_end`].
+     fn take_end(&mut self) -> bool;
+     /// Prototype: the hull of the watches.
+-    fn watched(&mut self) -> (u32, u32);
++    fn watched(&self) -> (u64, bool);
++    /// Prototype: whether reads, and writes, of the `len` bytes from `lo` may meet a watch.
++    fn watched_in(&self, lo: u32, len: u32) -> (bool, bool);
+     /// Prototype: whether a fetch meets a lazy transfer's output.
+     fn fetch_meets(&self, addr: u32, width: Width) -> bool;
+ }
+@@ -2138,6 +2140,9 @@ fn read_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     leaf: ReadLeaf<'_, C, A>,
+ ) -> Result<(u32, Option<Change>), BusFault> {
+     follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
++    if watch::MODE >= 4 && Leaf::<C, I>::LEN > 0 {
++        meet::<C>((leaf.parts.state, leaf.parts.region), (leaf.transfer, false), || (leaf.at)().into());
++    }
+     read_plain::<C, I, A>(leaf)
+ }
+ 
+@@ -2358,6 +2363,9 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWr
+ fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool>(
+     QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
+ ) -> Result<Read, General> {
++    if watch::MODE >= 4 && Leaf::<C, I>::LEN > 0 && near::<C>(leaf.parts.state, leaf.transfer.addr) {
++        return Err(General::Whole);
++    }
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(read_plain::<C, I, A>(leaf))
+     } else {
+@@ -2414,6 +2422,9 @@ fn write_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+ fn write_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     QuickWrite(leaf): QuickWrite<'_, C, A>,
+ ) -> Result<Written, General> {
++    if watch::MODE >= 4 && Leaf::<C, I>::LEN > 0 && near::<C>(leaf.parts.state, leaf.transfer.addr) {
++        return Err(General::Whole);
++    }
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(write_plain::<C, I, A>(leaf))
+     } else {
+@@ -2459,6 +2470,9 @@ fn write_followed<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     leaf: WriteLeaf<'_, C, A>,
+ ) -> Result<Option<Change>, BusFault> {
+     follow(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)());
++    if watch::MODE >= 4 && Leaf::<C, I>::LEN > 0 {
++        meet::<C>((leaf.parts.state, leaf.parts.region), (leaf.transfer, true), || (leaf.at)().into());
++    }
+     write_plain::<C, I, A>(leaf)
+ }
+ 
+@@ -3506,8 +3520,15 @@ impl<C: Chip> Code for Bus<C> {
+         Self::take_end(self)
+     }
+ 
+-    fn watched(&mut self) -> (u32, u32) {
+-        C::LAZY.map_or((0, 0), |lazy| (lazy.watches)(&mut self.state).hull())
++    fn watched(&self) -> (u64, bool) {
++        C::LAZY.map_or((0, false), |lazy| {
++            let watches = (lazy.seen)(&self.state);
++            (watches.changes, watches.hull().1 != 0)
++        })
++    }
++
++    fn watched_in(&self, lo: u32, len: u32) -> (bool, bool) {
++        C::LAZY.map_or((false, false), |lazy| (lazy.seen)(&self.state).inside(lo, len))
+     }
+ 
+     fn fetch_meets(&self, addr: u32, width: Width) -> bool {
+diff --git a/crates/sim/src/memory/watch.rs b/crates/sim/src/memory/watch.rs
+index 0a81811c2..5624f319b 100644
+--- a/crates/sim/src/memory/watch.rs
++++ b/crates/sim/src/memory/watch.rs
+@@ -28,6 +28,10 @@ pub struct Watch {
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+ pub struct Watches {
+     hull: (u32, u32),
++    /// The hull as `near` tests it: from 3 bytes before, no byte where none stands.
++    test: (u32, u32),
++    /// The sets and releases so far.
++    pub(super) changes: u64,
+     count: usize,
+     list: [Watch; 32],
+     /// Sets and hits.
+@@ -64,6 +68,8 @@ impl Watches {
+         let lo = list.iter().map(|w| w.lo).min().unwrap_or(0);
+         let hi = list.iter().map(|w| w.lo + w.len).max().unwrap_or(0);
+         self.hull = (lo, hi - lo);
++        self.test = (lo.wrapping_sub(3), if hi == lo { 0 } else { hi - lo + 3 });
++        self.changes += 1;
+     }
+     /// The hull, its length 0 where none stands.
+     #[inline]
+@@ -73,8 +79,13 @@ impl Watches {
+     /// Whether an access at `addr`, of at most a word, may touch a watch, whatever its direction.
+     #[inline]
+     pub(super) fn near(&self, addr: u32) -> bool {
+-        let addr = addr.wrapping_add(3);
+-        addr.wrapping_sub(self.hull.0) < self.hull.1 + 3 && self.list[..self.count.min(32)].iter().any(|w| addr.wrapping_sub(w.lo) < w.len + 3)
++        addr.wrapping_sub(self.test.0) < self.test.1
++    }
++    /// Whether reads, and writes, of the `len` bytes from `lo` may meet one.
++    pub(super) fn inside(&self, lo: u32, len: u32) -> (bool, bool) {
++        let mut overlap = self.list[..self.count].iter().filter(|w| u64::from(w.lo) < u64::from(lo) + u64::from(len) && u64::from(lo) < u64::from(w.lo) + u64::from(w.len));
++        let writes = overlap.clone().next().is_some();
++        (overlap.any(|w| w.reads), writes)
+     }
+     /// The hull of the outputs set since the watch `since`, where there are any.
+     pub(super) fn outputs(&self, since: u64) -> Option<(u64, u64)> {

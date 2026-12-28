@@ -22,6 +22,7 @@ macro_rules! access {
 use sim_test_support as _;
 
 mod allocations;
+mod asleep;
 mod callbacks;
 mod clocks;
 mod code;
@@ -45,6 +46,7 @@ mod stops;
 mod stores;
 mod synthetic;
 mod turns;
+mod undelivered;
 mod wide;
 mod windows;
 

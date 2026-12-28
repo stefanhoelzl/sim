@@ -1,0 +1,10 @@
+error[E0382]: use of moved value: `answer`
+ --> tests/compile/fail/undelivered_twice.rs:9:51
+  |
+6 | fn deliver<C: Chip>(bus: &mut Bus<C>, answer: Undelivered) {
+  |                                       ------ move occurs because `answer` has type `Undelivered`, which does not implement the `Copy` trait
+7 |     let at = || Instant::from_ps(0);
+8 |     let _ = bus.deliver_quick((0x100, Width::W32, answer), at);
+  |                                                   ------ value moved here
+9 |     let _ = bus.deliver_quick((0x100, Width::W32, answer), at);
+  |                                                   ^^^^^^ value used here after move

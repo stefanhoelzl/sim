@@ -194,7 +194,9 @@ site](access-site.md#the-write-limits-and-the-lowering)); and the key.
   test needs no content before the write. A callback that stores nothing changes no code, so a flash's write callback,
   which stores nothing, keeps it.
 - **Reads.** A read callback that stores answers its record the same way. `Bus::READS_CHANGE` names the chips where a
-  read can change bytes a fetch reads; only there does the architecture's code pass a load's exit, as a store's.
+  read can change bytes a fetch reads in a run that goes on after it; only there does the architecture's code pass a
+  load's exit, as a store's. A load inside which a model or a master woke has ended the run, so it needs none: the
+  next run's key check finds the change. So listing a master costs a chip's loads nothing.
 - **The key.** `TrackedBus::new`, a clone, `TrackedBus::bus_mut`, and a change of code take a fresh one from one
   counter of the process, so no two buses hold one key. At every return to Rust the engine compares the bus's key with
   the cache's and flushes the whole cache where they differ, so one translator runs cores on any buses of one chip type

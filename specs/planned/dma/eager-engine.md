@@ -1,10 +1,11 @@
 # Feature 5a2: the cost of an eager unit, in the engine
 
 Status: design note; design read's fourteen findings in, decided by the human (2026-12-26). Milestone:
-[dma](README.md). Builds on [5a1](eager.md) and on [feature 4c](faulted-load.md), after which a faulted access patches
-no exit. Every `file:line` is at 3ed21a613; `memory.rs` is `crates/sim/src/memory.rs`, `native.rs` is
-`crates/sim-engine/src/native.rs`. **[M]** marks what the prototype showed ([its results](spikes/eager/results.txt),
-[its patch](spikes/eager/framework.patch)), **[U]** what nobody verified. Costs are host instructions under callgrind.
+[dma](README.md). Builds on [5a1](eager.md), [as built](eager.md#as-built), and on [feature 4c](faulted-load.md), after
+which a faulted access patches no exit. Every `file:line` is at 3ed21a613 but where the text says otherwise;
+`memory.rs` is `crates/sim/src/memory.rs`, `native.rs` is `crates/sim-engine/src/native.rs`. **[M]** marks what the
+prototype showed ([its results](spikes/eager/results.txt), [its patch](spikes/eager/framework.patch)), **[U]** what
+nobody verified. Costs are host instructions under callgrind.
 
 ## Goal
 Three changes that 5a1 leaves out, since they touch the engine's `unsafe` code or the core's run loop: a sleeping core
@@ -13,17 +14,68 @@ exit. Done when:
 - a sleeping core makes no round of its loop per wake-up, [shown by a count](#tests-that-decide-done), and wakes at
   the same edge in one run and in every slicing;
 - the generated code of all 69 benchmarks is unchanged on a bench machine that lists a master
-  ([listed-master.patch](spikes/eager/listed-master.patch), then `./x bench 3ed21a613`; the patch isn't committed);
-- `./x bench 3ed21a613` on the bench machine as it is: `sigbench`'s mix falls by 30 % or more (**[M]** 34.8 %), no
-  window of `irqbench` rises, and no other window rises by over 0.1 %;
-- a unit of the test master, whose core is awake, costs at most 940 ([measured as in 5a1](eager.md#how-its-measured);
-  **[M]** 924);
+  ([listed-master.patch](spikes/eager/listed-master.patch), then `./x bench d9c5a44e6`, 5a1's commit; the patch isn't
+  committed);
+- `./x bench d9c5a44e6` on the bench machine as it is: `sigbench`'s mix falls by 30 % or more against 4b (**[M]**
+  34.8 %), which is 18 % or more against 5a1 as built (about 24 % expected); the two `systick` rows of `irqbench` rise
+  by no more than the [0.06 and 0.02 %](#when-the-loop-asks) measured, and no other window rises by over 0.1 %;
+- a unit of the test master, whose core is awake, costs at most 950 ([measured as in 5a1](eager.md#how-its-measured)):
+  907 as 5a1 built it, and about 938 expected here;
 - no stored cycle, trace, or ELF changes; `./x gate` passes, and `./x memcheck -p sim-engine -p sim-model-cortex-m`,
   since `native.rs` gets [new unsafe calls](#the-unsafe-code).
 
 Per beat, `periph` falls from 2 298 to 1 912, `message-irq` from 2 876 to 2 636, `message-poll` from 4 102 to 3 733
 **[M]**. 5b's limit on `membench-registers` waits for this feature: with 5a1 alone the mix would rise by 15.1 %, with
 it by 4.6 % **[M]**.
+
+### As built
+The author's measurements, the shares against d9c5a44e6:
+
+| | On 4b | After 5a1 | As built |
+|---|---:|---:|---:|
+| a unit of the test master, limit 950 | 989 | 907 | 941 |
+| the contending DMA: one source | 2 621 | 2 020 | 2 008 |
+| two, a slot left over at times | 2 366 | 1 827 | 1 812 |
+| two, every slot used | 2 309 | 1 786 | 1 771 |
+| `sigbench`'s mix | | | -24.1 %, against 4b -35.1 % |
+| `irqbench-systick-wfi`, `-preempt` | | | -0.06 %, -0.02 % |
+
+No other window rises, and the generated code of all 69 is unchanged, also with a master listed, where
+`membench-registers-status` rises by 1.15 %: the master's target is its register's.
+
+What differs from the text below, and why:
+- **The loop's question is a function of its own,** `CortexM::beside`, out of the loop's line, and the wake-ups of a
+  sleeping core one more, which saves a running core's turn 8. In the line, a turn with nothing due paid 9 host
+  instructions for their registers, and `irqbench-systick-wfi` rose by 0.18 %.
+- **`TrackedBus::wake` stays out of the loop's line,** and `Bus::wake_each` and `wakes` in their callers', each by an
+  attribute. With the second caller the compiler chose otherwise, at 10 host instructions a turn.
+- **A master's leaf answers one register,** `Answered`: the value, the refusal, and whether an input of the core
+  changed. `watched_general` gives the pair of [its section](#what-says-that-an-input-changed); passed on as a pair it
+  went through memory, about 7 host instructions a transfer.
+- **A write tests no count** (the diff read, 2026-12-28). The prototype's test left a write whole until a read had
+  made the count's constants, and the general path then ran the same callback. A turn of a guest loop of one store to
+  such a register, `STR; B`, with a count of 160 MHz that nothing read: 255 host instructions after 5a1, 276 with the
+  test, 189 without; with a count of 48 MHz 300, 321, and 234. Where a read made the constants, 211, 143, and 143; at
+  48 MHz 248, 184, and 182. 5b's `BenchCounter`, plain today, becomes watched: the same turn on a plain target costs
+  128 at 160 MHz, read or not, so its write pays 15 more where a read has made the constants of the stretch, and 61
+  more where none has; at 48 MHz a plain one costs 250, and a watched one less in both.
+- **`read_answered`** is `#[inline(always)]` as a guard: the compiler inlines it by itself here. Called, it costs
+  `membench-registers-status` 19 %. `write_answered` left to the compiler costs `membench-registers-writes` 49 %.
+- **`read_changed`** also ends a store whose delivery was left, so it takes the address in place of the transfer.
+- **The record at `General::Whole`** is written anew by the general path or left empty: a watched target without
+  connections writes it only where it stored.
+- **`Undelivered`'s rustdoc** has its first paragraph split in two, as clippy asks.
+- **The tests of no allocation in `sim`** are in the new files `asleep.rs` and `quick.rs`, not in `masters.rs`, whose
+  chips have no line into the core and no quick target that delivers.
+- **The random tests are shorter than in their first commit,** since a test ran past the watchdog's 300 ms of CPU: the
+  programs of `loads.rs` are 40 of 1 000 cycles, a test each, in place of 54 of 3 000 in tests of three; the chips of
+  `random_sleeps.rs` are the same 48, a test each, of 1 000 cycles in place of 1 900. The lost interrupt still shows in
+  what is left: with `core` taken from an `Ok` answer alone, seeds 6, 13, and 17 fail among others.
+- **Two expected values changed** after a failing run, each worked out again by hand from the rule: the sleep's test
+  of a changed clock expects 7 wake-ups of the master, not 6, since the seventh, at 687 501 ps, falls into the
+  interrupt's entry, which ends at 750 000 ps; and the tests of a delivery that changes the code expect two flushes,
+  not one, since the translation of code in RAM lowers the write limit, which flushes once ([the
+  lowering](../../architecture/access-site.md#the-write-limits-and-the-lowering)).
 
 ## A sleeping core
 ```text
@@ -59,8 +111,9 @@ answer, and a refused transfer answers `Err`, which carries no change. A write t
 would leave the core asleep in one run and wake it in slices, against [the
 guarantee](../../architecture/agenda.md#guarantees) that where runs split changes nothing.
 
-`watched_general`, the leaf of a master's transfer, therefore returns the delivery's `core` beside its answer, whether
-that is `Ok` or `Err`:
+`finished`, the end of an access after its callback, which 5a1 took out of `watched_general`, therefore returns the
+delivery's `core` beside its answer, whether that is `Ok` or `Err`, and `watched_general`, the leaf of a master's
+transfer, passes both on:
 
 ```rust
 ) -> (Result<(T, Option<Change>), BusFault>, bool)
@@ -70,6 +123,11 @@ The master's leaf passes both on, and the core's leaves drop the second, which t
 earlier form the test's core sleeps through the refused write in one run; with this one it stops at the same edge as
 in every slicing, by `WFI` and by `WFE` **[M]**. `master::wake` joins `core` from its three sources: the master's own
 two functions, the models that wake between two transfers, and each transfer.
+
+**The bound.** 5a1's `Bus::wake_each` and its loop `wakes` have one bound, `through`, and answer nothing, or whether any
+wake-up of the call changed an input of the core. They gain `WakeUntil` and answer the instant they reached. At
+`WakeUntil::CoreInput` the first instant that changed an input becomes the bound: what else is due at it still wakes,
+as in every slicing, and nothing later does. `TrackedBus::wake` and `Bus::wake` pass `WakeUntil::Due`.
 
 **The design read's random chips** say the same: 400 seeds of a model and a master that start each other, two lines,
 `SysTick`, changes of the core's clock, `WFI` and `WFE`, PRIMASK, refused transfers, pulses, and several events at one
@@ -93,8 +151,8 @@ Against 3ed21a613 **[M]**:
 - **What the author sees** is the rows of today's bench machine, by the design reads' measurement; with a master
   listed -3.7 and -1.2 %. The fall is 5a1's. Against 5a1 alone this feature raises the two by 0.06 and 0.02 %.
 - **An awake core** beside a running master is asked once per wake-up, and once more by the run's start: 31
-  instructions. A unit of the test master costs 893 after 5a1 and 924 here. [Accepted](#decisions): to avoid it,
-  `Translate` would need a method more, or `Progress` a field.
+  instructions. A unit of the test master costs 907 after 5a1, as built, and about 938 here. [Accepted](#decisions):
+  to avoid it, `Translate` would need a method more, or `Progress` a field.
 
 ## The quick path of a watched target
 After 5a1 an access of a target with a model, a master, or a connection has a leaf that seldom delivers, but it
@@ -111,12 +169,14 @@ answers in the function of its route:
                               │
                             did it set an output, or a slot before the end? ──no──► the value
                               │ yes
-                            the engine's `delivering`, cold: the delivery, the end, the answer
+                            the engine's `undelivered`, cold: the delivery, the end, the answer
 ```
 - **The callback runs once.** Where the delivery is left, the quick answer carries the transfer's answer, the value or
-  the refusal, in a value that can't be copied ([API](#public-and-crate-api)). `delivering` hands it to the bus, which
-  delivers and answers. The agenda holds no flag for it.
-- **No arm for an unaligned address.** `delivering` doesn't align the address again: it passes
+  the refusal, in a value that can't be copied ([API](#public-and-crate-api)). `undelivered` hands it to the bus, whose
+  `Bus::deliver_quick` delivers and answers by `delivering`, 5a1's end of a watched access that set an output, and so by
+  `finished`. The agenda holds no flag for it. The engine's function has a name of its own, since `delivering` is the
+  bus's.
+- **No arm for an unaligned address.** `undelivered` doesn't align the address again: it passes
   the helper's address and the form's width, which the quick access had aligned. So there is no answer to give for a
   case that can't come. The prototype's first form had one, which would have dropped the delivery in silence.
 - **Frames.** `read_answered` and `write_answered` (`native.rs:789`, `:1176`) are `#[inline(always)]`. Called, they
@@ -146,8 +206,9 @@ output. The forms measured **[M]**, against 4b:
 - **Why it is a function of its own:** the callback's count is a call there, and a call gives the function a frame. In
   one function with the first read, `timebase` would pay it. It is `#[inline(never)]`, one per route and form, and
   only for a target that has a count, is watched, and backs no bytes; for every other it folds away.
-- **Writes** keep the one-instance form, whose test is the looser one: their callbacks are called, not built in, so
-  they have a frame already.
+- **Writes** test no count. No write of a watched target makes a count's constants, on the general path either, so that
+  path would run the same callback with the same count. Their callbacks are called, not built in, so they have a frame
+  already.
 
 ## `READS_CHANGE`
 **A master costs loads no exit.** Listing one turned `Bus::READS_CHANGE` on (`memory.rs:2611`, its last clause), and
@@ -167,9 +228,11 @@ After [4c](faulted-load.md#the-fix) no such load needs an exit:
   the run ends. The design read ran 600 random programs in RAM that a master rewrites, in one run and three slicings:
   every observation is 4b's, whose loads had exits, by the same hash over all accesses **[M]**, and 12 of them are
   clean under memcheck. The test is `loads.rs` beside `rnd.rs`, and the shape of the author's own.
-- **The premise is `patched-exit`** as 4c restates it: an exit is patched only for the access that wrote it, once it
-  completed. This feature adds the reason why a load that wrote none never asks for one. The constant's rustdoc and
-  the entry in `access-site.md` say so: "a load inside which a model or a master woke has ended the run".
+- **The premise is `patched-exit`** as 4c built it: only an access that completed and changed code patches an exit.
+  This feature adds why a load inside which a model or a master woke never asks for one, though it wrote none: it has
+  ended the run. The constant's rustdoc and the entry in `access-site.md` say so. The one load that asks for an exit it
+  didn't write stays 4c's: one that delivers an output host code left pending, which finds 0 or an exit of a block the
+  arena holds ([limits](../../architecture/access-site.md#limits)). 4c's text and its limit stay.
 - **The crash that 4c fixes** is reached by a master's chip in the same way: its form of 4c's cases crashes at
   3ed21a613, and passes here with the clause gone **[M]**, a load nowhere, one refused, and a split one nowhere.
 
@@ -197,8 +260,7 @@ pub enum General {
     ///   before the run's end;
     /// - a target with a connection from it on any other chip: always;
     /// - a target with a listed count ([`Chip::COUNTS`]) that isn't one to one with the core's clock, but for a write
-    ///   of a watched one: that answers so only until the count has its constants for this stretch of the core's
-    ///   clock.
+    ///   of a watched one, which doesn't depend on the count.
     #[default]
     #[error("the access takes the general path")]
     Whole,
@@ -341,11 +403,11 @@ fn execution(&mut self) -> Execution<Self::Stop>;
 
 | Site | Why it is sound |
 |---|---|
-| `delivering`, its `entered` | it is reached by a tail call alone, with the helper's own `entry`, and makes its references anew. `read_answered` holds none at the call; `write_answered` holds its parameter `&Space`, which `entered`'s contract allows, since it protects the caller's two pointers and not what they point to. So does today's call of `write_general` from there |
-| `delivering`, its call of `refused` | in the arm of a refusal: `context`, `space`, and the borrow `shared` in the closure of the instant have had their last use in `deliver_quick`, and `refused` makes its own from `entry` |
+| `undelivered`, its `entered` | it is reached by a tail call alone, with the helper's own `entry`, and makes its references anew. `read_answered` holds none at the call; `write_answered` holds its parameter `&Space`, which `entered`'s contract allows, since it protects the caller's two pointers and not what they point to. So does today's call of `write_general` from there |
+| `undelivered`, its call of `refused` | in the arm of a refusal: `context`, `space`, and the borrow `shared` in the closure of the instant have had their last use in `deliver_quick`, and `refused` makes its own from `entry` |
 | `read_answered`, the call through `whole` | the pointer is one of two functions of the helper's signature and contract, `read_general` or `read_by_call`, picked by a constant. It holds no reference there, as today at the direct call |
 | `read_by_call`, its call of `read_at` | it passes its own arguments on and makes no reference |
-| the two tail calls to `delivering` | the caller's contract is the callee's, `entered`'s |
+| the two tail calls to `undelivered` | the caller's contract is the callee's, `entered`'s |
 
 **The instant,** on which no memory depends: a load's is the context's `before`, which `read` stored before the route
 and which nothing writes until the load is done. A store's is its budget and word, which are arguments still, since a
@@ -360,14 +422,14 @@ it. The new form, in place of the sentence on `General`:
 > Its path to the jump is `I::align`, `entered`, the route, and the quick access. Where that answers
 > `General::Whole`, it made no transfer and changed nothing but the bus's record, which the general path writes anew;
 > the cold function, total over every alignment, redoes the access from the same arguments and makes it once. Where it
-> answers `General::Delivery`, the transfer is made, and the tail call is to `delivering`, which makes none: it hands
+> answers `General::Delivery`, the transfer is made, and the tail call is to `undelivered`, which makes none: it hands
 > the answer to `Bus::deliver_quick` with the helper's address and its form's width, which are the transfer's.
 
-Its sites gain `read_by_call`, which makes the access anew as the cold function does, and `delivering`. Its assumption
-on `Translate::align` reaches no further: `delivering` doesn't call it.
+Its sites gain `read_by_call`, which makes the access anew as the cold function does, and `undelivered`. Its assumption
+on `Translate::align` reaches no further: `undelivered` doesn't call it.
 
 The part that a type now carries: `Undelivered` can't be copied or made outside the bus, so an answer is delivered at
-most once. What none carries: that `delivering` passes the address and the width of that transfer. Exit: a register
+most once. What none carries: that `undelivered` passes the address and the width of that transfer. Exit: a register
 read twice, or a delivery along another target's connections; never memory. Tests: a target that counts its transfers,
 on a read, a write, and each refused, in each width, where the callback sets an output, moves a slot, both, and
 neither; each makes one transfer and one delivery, at the access's instant.
@@ -377,14 +439,24 @@ neither; each makes one transfer and one delivery, at the access's instant.
 ## Mechanisms, and what goes
 | Added | Replaces |
 |---|---|
-| `Core::asleep`, `TrackedBus::wake_asleep`, `WakeUntil` | a run per wake-up of a sleeping core |
-| the quick path of a watched target; `General::Delivery`, `Undelivered`, `delivering` | `General` as the one answer of every watched target |
+| `Core::asleep`, `TrackedBus::wake_asleep`, `WakeUntil` | a run per wake-up of a sleeping core; the one bound of 5a1's `Bus::wake_each` |
+| the quick path of a watched target; `General::Delivery`, `Undelivered`, `undelivered` | `General` as the one answer of every watched target |
 | the second function of a read, `read_by_call` | the general path for a count of another ratio |
 | nothing | the clause for loads in `READS_CHANGE` |
 
+The prototype picks a model's wake-up by a `match` of sixteen arms with an `unreachable!` past them. It stays out: 5a1's
+tables by slot (`WakeModels`, `WakeMasters`) have a row for each.
+
 ## Tests of others that change
-- **Approved by the human, 2026-12-26:** `crates/sim/tests/unit/masters.rs:784`, whose first row expects
-  `READS_CHANGE` false: `[true, true, false]` in place of `[true; 3]`.
+- **Approved by the human, 2026-12-26:** `crates/sim/tests/unit/masters.rs:784`, `:779` at d9c5a44e6, whose first row
+  expects `READS_CHANGE` true: `[true, true, false]` in place of `[true; 3]`.
+- **Approved by the human after the design read, 2026-12-27:**
+  - `crates/sim/tests/unit/wakes.rs`: 5a1's three calls of `Bus::wake_each` pass `WakeUntil::Due`, with its import;
+    every expected value and assertion stays. Why: the function's agreed signature gains the bound, and without it the
+    file doesn't compile.
+  - `crates/sim/tests/unit/masters.rs`: the test of the row above is named
+    `a_master_alone_ends_runs_and_no_read_changes_bytes_in_one_that_goes_on`, and its doc comment says so; no other
+    check changes. Why: both said that a master's reads change bytes a fetch reads, which the row no longer states.
 - **The two examples** of `Bus::read_quick` and `Bus::write_quick` stay as doctests of the hidden functions, which run
   as any. Each shows that a target with a model takes the general path, by one that backs no byte, which now answers
   there. In each, `BACKED` of its `Alarm` becomes 4 in place of 0; every assertion stays, and both pass **[M]**.
@@ -395,10 +467,10 @@ With these, the unit and documentation tests of `sim`, `sim-engine`, `sim-arch-a
 ## Mutation skips
 | Skip | What becomes of it |
 |---|---|
-| `memory.rs:1789`, on `core` in `wake_instant`, "`moved` already ends the run" | goes: the reason held only for an access. The test of a line that a model raises beside a sleeping core kills it |
-| `:1698`, now on the loop's `any` | stays: only an access reads it, and the loop's stop reads each instant's own |
+| `memory.rs:1917` at d9c5a44e6, on `core` in `wake_instant`, "`moved` already ends the run" | goes: the reason held only for an access. The test of a line that a model raises beside a sleeping core kills it |
+| `:1790` at d9c5a44e6, on the loop's `any` | stays: only an access reads it, and the loop's stop reads each instant's own |
 | new: `end < t` always true | a shortcut: with no wake-up due the bus wakes none, and one run spends the time |
-| new: the quick path's test of `moved` always true, and the count's always false | the general path taken where the quick one would do, as `:2276` |
+| none for the quick path's test of `moved` and of the count | the tests of `quick.rs` see which path answered |
 | `code.rs:156-158` | stay, with 4c's reason |
 
 ## Risks
@@ -472,6 +544,8 @@ The human's, 2026-12-26.
 - The row of `masters.rs` changes. Why: it states the constant that this feature corrects.
 - `Bus::read_quick` and `Bus::write_quick` become hidden. Why: their contract changes, a caller that follows today's
   text would make a transfer twice, and only the engine calls them.
-- An awake core pays 31 instructions per wake-up for the second ask, 924 against 893 a unit. Why: a method more on
+- An awake core pays 31 instructions per wake-up for the second ask, about 938 against 907 a unit. Why: a method more on
   `Translate`, or a field more in `Progress`, for 3 % of a unit isn't worth its text.
+- The limit for a unit of the test master is 950, in place of 940 (2026-12-27). Why: 5a1 came out at 907, not at the
+  prototype's 893.
 - The design read's fourteen findings are accepted.

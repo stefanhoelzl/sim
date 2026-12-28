@@ -9,7 +9,7 @@
 use super::{BKPT, BX_LR, CODE, FLASH, MSP, Machine, SV_CALL, handler, machine};
 use sim::memory::{Transfer, Width};
 use sim::time::CycleCount;
-use sim::{CoreState, Moved, Translate as _};
+use sim::{CoreState, Execution, Moved, Translate as _};
 use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState};
 
 /// WFI, WFE, SEV, NOP, and MOVS r0, #9 (T1 [§C2.4.491 p.1436, §C2.4.490 p.1435, §C2.4.179 p.843]).
@@ -351,4 +351,39 @@ fn a_wfi_after_a_wfe_s_sleep_wakes_as_a_wfi() {
     let m = ended(build, 0, |_| {});
     assert_eq!((m.state().pc, m.state().r[0]), (CODE + 8, 9));
     assert_eq!(m.cycles, 200 + 1 + 3);
+}
+
+/// Asked again with nothing in between, the architecture answers the same and changes nothing, on which a core's loop
+/// relies that asks whether the core sleeps before its run does (`Translate::execution`): a core asleep by `WFI` and
+/// by `WFE` and one that runs, with `PendSV` pending and not, under each mask; a halted core, and one locked up.
+#[test]
+fn asked_twice_the_architecture_answers_the_same_and_changes_nothing() {
+    let twice = |m: &mut Machine| {
+        let first = m.core.arch_mut().execution();
+        let state = *m.state();
+        let again = m.core.arch_mut().execution();
+        assert_eq!((again, *m.state()), (first, state));
+        first
+    };
+    let mut answers = Vec::new();
+    for wait in [WFI, WFE, NOP] {
+        for holds in [(0, 0, 0, None), (1, 0, 0, None), (0, 0x20, 0, None)] {
+            for pending in [0, 1 << PEND_SV] {
+                let mut m = machine(&[wait, MOVS_R0_9, BKPT], &[]);
+                hold(m.state_mut(), holds);
+                assert_eq!(m.run(1), CoreState::Running);
+                m.state_mut().pending |= pending;
+                answers.push(twice(&mut m) == Execution::Sleeping);
+            }
+        }
+    }
+    // `WFI` sleeps with nothing pending and under the BASEPRI, `WFE` under PRIMASK too, and `NOP` never.
+    let wfi = [true, false, true, false, true, true];
+    let wfe = [true, false, true, true, true, true];
+    assert_eq!(answers, [wfi, wfe, [false; 6]].concat());
+    for stop in [ExecutionState::Halted, ExecutionState::Lockup] {
+        let mut m = machine(&[NOP], &[]);
+        m.state_mut().execution_state = stop.into();
+        assert!(matches!(twice(&mut m), Execution::Stopped(_)));
+    }
 }

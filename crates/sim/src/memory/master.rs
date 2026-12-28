@@ -6,8 +6,8 @@ use core::marker::PhantomData;
 
 use super::table::{self, Table};
 use super::{
-    All, BusFault, Change, Chip, Hull, Leaf, MAX_TARGETS, Reach, Read, Slot, Transfer, View, Width,
-    Wired, Woke, access_at, delivered, due, mask, model_at, set_of, watched_general,
+    All, BusFault, Chip, Hull, Leaf, MAX_TARGETS, Reach, Slot, Transfer, View, Width, Wired, Woke,
+    access_at, delivered, due, mask, model_at, set_of, watched_general,
 };
 use crate::time::Instant;
 
@@ -296,13 +296,26 @@ fn made<C: Chip>(
         agenda,
     };
     let leaf = StepLeaf::<C> { parts, step, at };
-    let read = table::find::<C, _>(table, step.transfer().addr, leaf);
+    let answered = table::find::<C, _>(table, step.transfer().addr, leaf);
     let woke = Woke {
         stored: Hull::over(&changed),
-        // One that was refused ended the run by the bus's end flag alone, which the access around the wake-up keeps.
-        core: read.is_ok_and(|(_, change)| change.is_some_and(Change::ends_run)),
+        core: answered.core,
     };
-    (read.map(|(value, _)| value), woke)
+    let answer = if answered.refused {
+        Err(BusFault(()))
+    } else {
+        Ok(answered.value)
+    };
+    (answer, woke)
+}
+
+/// What a transfer of a master answered: the value read, 0 for a write, or that it was refused; and whether it changed
+/// an input of the core, also where it was refused. One register of a leaf's answer: a pair of a `Result` and a flag is
+/// two, which a leaf returns through memory (measured: about 7 host instructions a transfer).
+struct Answered {
+    value: u32,
+    refused: bool,
+    core: bool,
 }
 
 /// A transfer of a master at `at`, at its target's leaf: always the general one ([`watched_general`]), so that a core's
@@ -314,26 +327,38 @@ struct StepLeaf<'a, C: Chip> {
 }
 
 impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
-    type Out = Read;
+    type Out = Answered;
 
     fn access(&self) -> (u32, Width) {
         let transfer = self.step.transfer();
         (transfer.addr, transfer.width)
     }
 
-    fn leaf<const I: usize>(self) -> Read {
+    fn leaf<const I: usize>(self) -> Self::Out {
         let Self { parts, step, at } = self;
         let target = &Leaf::<C, I>::TARGET;
         let transfer = step.transfer();
         let mask = mask(transfer.width);
         let access = access_at(target, transfer, &|| at.into());
-        watched_general::<C, I, _, false>(parts, access, |state, view| match step {
-            Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
-            Step::Write(_, value) => (target.write)(state, view, access, value & mask).map(|()| 0),
-        })
+        let (answer, core) =
+            watched_general::<C, I, _, false>(parts, access, |state, view| match step {
+                Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
+                Step::Write(_, value) => {
+                    (target.write)(state, view, access, value & mask).map(|()| 0)
+                }
+            });
+        Answered {
+            value: answer.map_or(0, |(value, _)| value),
+            refused: answer.is_err(),
+            core,
+        }
     }
 
-    fn none(self) -> Read {
-        Err(BusFault(()))
+    fn none(self) -> Self::Out {
+        Answered {
+            value: 0,
+            refused: true,
+            core: false,
+        }
     }
 }

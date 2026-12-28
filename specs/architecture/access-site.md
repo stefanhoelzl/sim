@@ -162,8 +162,8 @@ word in the context's `before` for its cold paths ([route](route.md#the-frameles
 
 ### The patched exit
 A served access can't change code: its write limit lies below every byte translated from its targets. Only an access
-through the helper can. After an instruction that writes memory, or that accesses it where a load may change code
-(`Layout::reads_change`, a chip whose target that backs bytes has a read callback), the architecture writes the exit of
+through the helper can. After an instruction that writes memory, or that accesses it where a load may change code in a
+run that goes on after it (`Layout::reads_change`, from `Bus::READS_CHANGE`), the architecture writes the exit of
 a change of code: a `jmp` to the instruction's end, which never runs, then the exit, in the block's cold code. Before
 its call, each such access writes the exit's address into the context's word (`Layout::changed_exit`), or 0 where no
 code follows the instruction, as after a load of the pc.
@@ -213,7 +213,8 @@ code](../../crates/sim-arch-armv8m/src/translate/mod.rs)), so the exit's give-ba
   `BlockOut::changed_exit`; the architecture's accesses that write the exit): the context's word is 0 or the address of
   an exit of a block that the arena holds, since a flush sets it to 0; only an access that completed and changed code
   patches it. The 5 bytes at the end of the exit's instruction are then free to overwrite, and the 5 bytes before the
-  exit are the `jmp` that names that end. A load writes its exit only where `Bus::READS_CHANGE` holds. One that changes
+  exit are the `jmp` that names that end. A load writes its exit only where `Bus::READS_CHANGE` holds. A load inside
+  which a model or a master woke has ended the run, so it patches nothing, though it wrote no exit. One that changes
   code elsewhere, by an output host code left pending, finds 0 or an exit of a block the arena holds, never a dropped
   one. No type carries it: machine code, patched on the running thread between the access's call and its return. No jump
   lands inside the 5 bytes (`no-jump-into-a-patch`, [translator](translator.md#invariants-not-enforced-by-types)),

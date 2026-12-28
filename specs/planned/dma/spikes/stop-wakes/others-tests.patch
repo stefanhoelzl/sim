@@ -1,0 +1,117 @@
+diff --git a/crates/sim-model-cortex-m/tests/unit/agenda.rs b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+index dbe00cb0f..9f17a35c4 100644
+--- a/crates/sim-model-cortex-m/tests/unit/agenda.rs
++++ b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+@@ -514,11 +514,10 @@ fn faulting(addr: u32) -> Vec<u16> {
+     program
+ }
+ 
+-/// An access that moves the slot and faults ends the run at the exception's entry: the model wakes 1 ps after it, and
+-/// the core halts in the `HardFault` handler. Without the end, the core would halt there with the model asleep, since a
+-/// stopped core wakes no model. A single transfer that refuses; a split access whose second transfer refuses, its
+-/// first plain; and a split access whose first transfer, in Normal memory, is followed by the alignment fault of the
+-/// rest in Device memory.
++/// An access that moves the slot and faults ends the run at the exception's entry: the translator's run ends there, at
++/// the access's cycle, 2, the core running; the model wakes 1 ps after it, and the core halts in the `HardFault`
++/// handler. A single transfer that refuses; a split access whose second transfer refuses, its first plain; and a split
++/// access whose first transfer, in Normal memory, is followed by the alignment fault of the rest in Device memory.
+ #[test]
+ fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entry() {
+     let fault_at = Instant::from_ps(12_500);
+@@ -530,6 +529,14 @@ fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entr
+         ),
+         (NORMAL + 0xFE, vec![(0xFE, 0)]),
+     ] {
++        let mut translator = Translator::<Armv8m, Probed>::new().expect("the translator builds");
++        let (mut ended, mut bus) = core(&faulting(addr));
++        let run = translator.run(&mut ended, &mut bus, budget(1_000));
++        assert_eq!(
++            (run.cycles.get(), run.core),
++            (2, CoreState::Running),
++            "{addr:#x}"
++        );
+         let mut core = machine(&faulting(addr), 0);
+         core.run_until(Instant::from_ps(1_000_000));
+         let mut want: Vec<Seen> = transfers
+diff --git a/crates/sim-model-cortex-m/tests/unit/coded.rs b/crates/sim-model-cortex-m/tests/unit/coded.rs
+index b0f106d17..dd121f40a 100644
+--- a/crates/sim-model-cortex-m/tests/unit/coded.rs
++++ b/crates/sim-model-cortex-m/tests/unit/coded.rs
+@@ -282,18 +282,39 @@ fn each_answer_of_a_store_and_a_load_into_code_takes_its_path() {
+     assert_eq!(core.bus().state().woken.len(), 4);
+ }
+ 
+-/// A store and a split load that arm the model and refuse end in the `HardFault` handler, the model woken once.
++/// A store and a split load that arm the model and refuse end in the `HardFault` handler, the model woken once, before
++/// the handler's first instruction: `BX r5` (T1, §C2.4.27) to a `MOVS r1, #1` that the wake-up patches.
+ #[test]
+ fn a_store_and_a_split_load_that_arm_and_refuse_take_the_fault() {
+-    let mut store = mov32(2, REGS).to_vec();
+-    store.extend([str(0, 2, imm(FAULT - ARM)), BKPT]);
+-    let mut load = mov32(0, REGS + FAULT - ARM + 2).to_vec();
+-    load.extend([ldr(1, 0, 0), BKPT]);
+-    for program in [store, load] {
+-        let core = run(&program, (0, 0, None));
++    // The routine at halfword 10.
++    let start = mov32(5, at_halfword(10) | 1);
++    let routine = [movs(1, 1), BKPT];
++    let store = [
++        &start[..],
++        &mov32(2, REGS),
++        &[str(0, 2, imm(FAULT - ARM)), BKPT],
++        &routine,
++    ];
++    let load = [
++        &start[..],
++        &mov32(0, REGS + FAULT - ARM + 2),
++        &[ldr(1, 0, 0), BKPT],
++        &routine,
++    ];
++    for program in [store.concat(), load.concat()] {
++        let mut bus = bus(&program, (0, 0, Some(patch(at_halfword(10), movs(1, 2)))));
++        let flash = Flash::table()
++            .word(FLASH + 4, SCRATCH | 1)
++            .code(handler(HARD_FAULT), &[0x4728]);
++        bus.view_mut(FLASH)
++            .expect("the flash has a view")
++            .copy_from_slice(&flash.0);
++        let translator = Translator::new().expect("the translator builds");
++        let mut core = CortexM::new(config(FLASH, true), bus, translator);
++        core.run_until(Instant::from_ps(1_000_000));
+         assert_eq!(
+-            core.stop().map(|stop| stop.pc),
+-            Some(handler(HARD_FAULT)),
++            (core.stop().map(|stop| stop.pc), core.state().r[1]),
++            (Some(at_halfword(11)), 2),
+             "{program:x?}"
+         );
+         assert_eq!(core.bus().state().woken.len(), 1, "{program:x?}");
+diff --git a/crates/sim-model-cortex-m/tests/unit/masters.rs b/crates/sim-model-cortex-m/tests/unit/masters.rs
+index 6e59a720f..9937ca5e7 100644
+--- a/crates/sim-model-cortex-m/tests/unit/masters.rs
++++ b/crates/sim-model-cortex-m/tests/unit/masters.rs
+@@ -328,15 +328,17 @@ fn a_master_that_wakes_inside_a_store_that_faults_changes_the_code() {
+ }
+ 
+ /// A store that starts the master and is refused ends the run at the exception's entry: the master runs before the
+-/// handler's first instruction, a BKPT, which stops the core.
++/// handler's first instruction, `BX r5`, to a routine whose first instruction the master wrote: it logs 7, not 1.
+ #[test]
+ fn a_refused_store_that_starts_the_master_runs_it_before_the_handler() {
+-    let program = [MOVS_R1_0, poke(1, REFUSE), NOP, BKPT];
+-    let core = halted::<Lone>(&program, BKPT, RAM + 0x80);
+-    assert_eq!(core.stop().map(|stop| stop.pc), Some(handler(HARD_FAULT)));
+-    assert_eq!(core.bus().state().wakes, [50_000]);
+-    let copied = core.bus().fetch(RAM + 0x80, Width::W16);
+-    assert_eq!(copied, Ok(u32::from(MOVS_7)));
++    let routine = CODE + 14;
++    let mut program = mov32(5, routine | 1).to_vec();
++    program.extend([MOVS_R1_0, poke(1, REFUSE), BKPT]);
++    program.extend([MOVS_1, poke(0, LOG), BKPT]);
++    let core = halted::<Lone>(&program, 0x4728, routine);
++    assert_eq!(core.stop().map(|stop| stop.pc), Some(routine + 4));
++    assert_eq!(core.bus().state().wakes, [at(10).as_ps()]);
++    assert_eq!(logged(&core), [7]);
+ }
+ 
+ /// The limit: a plain load that the starting instruction makes after its start sees the bytes from before the master;

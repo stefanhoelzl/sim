@@ -22,6 +22,8 @@
 /// models (`model*`, `too_many_models`) whose target is no target's base, with two models of one target, or of more
 /// than `MAX_TARGETS` models (specs/architecture/agenda.md, "Decisions"). Nor does a chip's list of counts (`count*`) with
 /// a target that is no target's base, or with two counts of one target (specs/architecture/signals.md, "Decisions").
+/// A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by hand
+/// (specs/architecture/route.md, `rare-from-scratch`).
 #[test]
 fn compile_rules() {
     let t = trybuild::TestCases::new();

@@ -92,12 +92,14 @@ callback refused. Where a wake-up or a reaction stored, the access answers a rec
 tests the record against every target with translated code, not only the access's, so that the bus's tracking discards
 code in a consumer's bytes. An access that faults answers no `Change`: on its cold path, on a chip with connections,
 models, or masters only, the helper tests the record (`Code::faulted`) before it raises the fault. An address that no
-window holds empties the record on a chip with connections (`unrouted`), so that its fault finds none; an access to a
-target that delivers nothing keeps the record.
+window holds empties the record on a chip with connections (`unrouted`), so that its fault finds none, and so does a
+quick access of a watched target that backs no bytes; any other access to a target that delivers nothing keeps the
+record.
 
-`Bus::READS_CHANGE` holds where a read can change bytes a fetch reads: a target that backs bytes has a read callback,
-or a producer's target has a read callback and a consumer's target backs bytes, or a read may wake models whose bytes
-change, or a master, which may write any target that backs bytes. Its loads then pass their changes to the code test.
+`Bus::READS_CHANGE` holds where a read can change bytes a fetch reads in a run that goes on after it: a target that
+backs bytes has a read callback, or a producer's target has a read callback and a consumer's target backs bytes. A read
+that wakes a model or a master, which may change such bytes too, has ended the run and doesn't count
+([the patched exit](access-site.md#the-patched-exit)).
 
 ### Host code
 - `Bus::new` delivers along every connection at instant 0, so each input starts with its producer's value; a
@@ -164,13 +166,21 @@ cycle, with no instant between, where it has the constants of the core's clock.
   (`Edges::follow_at`), after the wake-ups that the access makes. The check is on every read of a target with a model, a
   master, or a connection, and on the general read and write of any other. A count that isn't listed, or that the callback has just started or changed, goes by the instant:
   right, and slower.
-- **On the quick path.** An access of a target with no model, no master, and no connection answers inside the engine's
-  helper, which keeps no frame ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one
+- **On the quick path.** An access of a target with no model, no master, and no connection, and one of any other target
+  that backs no bytes, answers inside the engine's helper, which keeps no frame
+  ([the frameless helper](route.md#the-frameless-helper)). A call on that path, even one
   not taken, brings the frame back, so there the bus asks before the callback whether the listed count's constants are
   of the access's stretch and one to one with it (`Edges::is_one_to_one_at`); then the count is an addition, and the
-  compiler drops its calls. Where they aren't, the access leaves with nothing done, as a `General` answer, and the
-  general path makes the constants and the access. So a count on another clock than the core's costs such a target
-  each access started twice; a count that isn't listed keeps the frame.
+  compiler drops its calls. Where they aren't, the access leaves with nothing done, as a `General::Whole` answer:
+  - of a target with a model, a master, or a connection that backs no bytes, a read goes on in a second function
+    (`read_by_call`), whose callback asks the count by a call, at any ratio, and which keeps the frame for it. Only
+    where the count has no constants of the stretch yet (`Edges::is_followed_at`) does it go on to the general path,
+    which makes them. A write of it doesn't ask: no write of such a target makes constants, on either path, and its
+    callback is a call already;
+  - of a target with none of the three, the general path makes the constants and the access. So a count on another clock
+    than the core's costs such a target each access started twice.
+
+  A count that isn't listed keeps the frame.
 - **Whose the constants are.** They hold for one stretch of the core on one clock, a `CoreClock`, and depend on its
   value alone: edge 0's exact instant, at or after the change that began it, and the exact period. So the value is the
   stretch's identity: two stretches of one value have the same constants, on whatever core, machine, or copy of one,

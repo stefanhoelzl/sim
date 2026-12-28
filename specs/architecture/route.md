@@ -32,10 +32,15 @@ bus's own accesses take the same route.
   or one helper form: the target's leaf at `1 + i`, a bus fault at 0 and past `SHARED`, the tree at `SHARED`.
 - **Leaf**: the code of one target for one kind of access, `Leaf<C, const I: usize>` with its target's constants
   (`TARGET`, `ID`, `AT`, `LEN`, and the wiring's and the agenda's).
-- **General path**: the bus's full access (`Bus::read`, `Bus::write`) at a target with a model, a master, or a
-  connection, or that consumes one, or whose listed count isn't one to one with the core's clock
-  ([a count at an access](signals.md#a-count-at-an-access)); the quick access (`Bus::read_quick`, `Bus::write_quick`)
-  answers `General` there with nothing done.
+- **Watched target**: one with a model, a master, or a connection, or that consumes one, on a chip whose accesses may
+  end a run ([agenda](agenda.md#concepts)).
+- **Quick access**: `Bus::read_quick` and `Bus::write_quick`, an access that finishes in its target's function. What it
+  can't finish it answers as a `General`: `General::Whole`, with no transfer made, or `General::Delivery`, with the
+  transfer made and its delivery left.
+- **General path**: the bus's full access (`Bus::read`, `Bus::write`), which makes what a quick access left whole: at a
+  watched target, where it backs bytes or a slot may lie before the run's end; at a target with a connection on any
+  other chip; and where a listed count doesn't answer
+  ([a count at an access](signals.md#a-count-at-an-access)).
 
 ## How it works
 ### The page table
@@ -66,15 +71,17 @@ bus's own accesses take the same route.
   `Reads::<I, C, FORM>::TO[route & (ROUTES - 1)]` with its own five arguments. The callee's signature is the helper's,
   so the call is a sibling call, which LLVM emits as a `jmp`, and the helper keeps no frame. `write` does the same
   through `Writes`.
-- **The rows** are `read_at::<I, C, FORM, R>` and `write_at`, the helper's body for one route `R` (`Route`): `To<T>`
-  calls `Bus::read_quick_at::<T>` or `Bus::write_quick_at::<T>`, the target's leaf with no route, inlined; `Gap` answers
-  `Bus::unrouted`; `Shared` calls `Bus::read_quick` or `Bus::write_quick`, whose route takes the tree.
-  `ReadTo::<I, C, FORM, T>::AT` and `WriteTo`'s are the target's row below the description's length and `Gap`'s past it,
-  a constant the compiler picks, so the compiler builds no function of a target past the description. `sim::targets!`
-  passes the literals 0 to 511 to the macro that writes each row, and `sim::by_route!` lays the rows out by route.
-- **Off the quick path**, a row leaves by a tail call with the helper's arguments, so that no call returns into it:
-  an unaligned access, and a `General` answer, to `read_general` or `write_general`, which redo the access from the
-  start by the bus's general path; a bus fault to `refused` ([the frameless helper](#the-frameless-helper)).
+- **The rows** are `read_at::<I, C, FORM, R, BY_CALL>` and `write_at`, the helper's body for one route `R` (`Route`):
+  `To<T>` calls `Bus::read_quick_at::<T, BY_CALL>` or `Bus::write_quick_at::<T>`, the target's leaf with no route,
+  inlined; `Gap` answers `Bus::unrouted`; `Shared` calls `Bus::read_quick` or `Bus::write_quick`, whose route takes the
+  tree. `ReadTo::<I, C, FORM, T>::AT` and `WriteTo`'s are the target's row below the description's length and `Gap`'s
+  past it, a constant the compiler picks, so the compiler builds no function of a target past the description.
+  `sim::targets!` passes the literals 0 to 511 to the macro that writes each row, and `sim::by_route!` lays the rows
+  out by route.
+- **Off the quick path**, a row leaves by a tail call with the helper's arguments, so that no call returns into it: an
+  unaligned access, and a `General::Whole` answer, to `read_general` or `write_general`, which redo the access from the
+  start by the bus's general path; a `General::Delivery` answer to `undelivered`; a bus fault to `refused` ([the
+  frameless helper](#the-frameless-helper)).
 - **The generated code's fast path** to plain ranges of memory ([the access site](access-site.md)) doesn't take the
   route.
 
@@ -85,14 +92,19 @@ Every other case leaves it by a tail call of a cold function, `#[cold] #[inline(
 
 | From | To | Why |
 |---|---|---|
-| a row, an access the core doesn't make one transfer, or a `General` answer | `read_general`, `write_general` | the access by the bus's general path, from the start |
+| a row, an access the core doesn't make one transfer, or a `General::Whole` answer | `read_general`, `write_general` | the access by the bus's general path, from the start |
+| a row of a load, a `General::Whole` answer of a watched target that backs no bytes and has a listed count | `read_by_call` | the quick load again, whose callback may ask the count by a call, and which keeps a frame for it; it isn't `#[cold]`. A target on a shared page has none, since `Shared` keeps `Route::BY_CALL` false: its read goes to `read_general` |
+| a row, a `General::Delivery` answer | `undelivered` | the delivery of the transfer that the row made, by `Bus::deliver_quick`, with the answer in the place of the operand |
 | `read_general`, `write_general`, an access the core doesn't make one transfer | `read_unaligned`, `write_cold` | the transfers of the core's split, or its refusal |
 | a row, a bus fault | `refused` | an address inside `Translate::OWN` to the architecture's answer ([interrupts](interrupts.md#the-cores-own-registers)); else, or where it refuses too, the stores of the access's reactions tested, then the fault |
 | a row, a store accepted into translated code | `wiped`, `wiped_ended` | a change of code ([the patched exit](access-site.md#the-patched-exit)) |
 
 - **The load's `before`.** `read` stores the sum of the budget and the access word into the context's `before` before
-  the route, so that neither stays live through it; `read_general` and `read_unaligned` take the instant from it. A
-  store passes its own word and budget, which `write_general` and `write_cold` take.
+  the route; `read_general`, `read_unaligned`, and `undelivered` take the instant from it. A
+  store passes its own word and budget, which `write_general`, `write_cold`, and `undelivered` take.
+- **The ends stay in the rows' line.** `read_answered` and `write_answered`, the match on the quick access's answer, are
+  `#[inline(always)]`: called, they give each access of a register a frame. The answer that `General::Delivery` holds,
+  the value and the refusal, is 8 bytes, one register of the helper's arguments (`Undelivered`).
 - **One cold shape per direction.** `read_unaligned` and `write_cold` match `I::align(...).transfers()`: an aligned
   access is one transfer there too. `split_read` and `split_write`, generic over the chip alone, take the transfers in
   order; `faulted`, cold, builds the fault at the access's address.
@@ -152,17 +164,24 @@ isn't built.
   16 MB boundary; `pages.rs`'s chips of the worst window shapes of Cortex-M class chips, every access of
   `sim_test_support::routes::accesses` and the `sweep` over each 256 MB of the space; `holding.rs`'s
   `each_access_s_first_byte_is_held_by_the_window_a_scan_finds` on the bench machine.
-- **`rare-from-scratch`** (`sim-engine` native.rs, `read_at`, `write_at`, `read_answered`, `write_answered`): up to its
-  tail call of `read_general`, `write_general`, `read_unaligned`, or `write_cold`, a helper does nothing with an
-  effect but the load's store of `before` into the context, which the cold function reads in place of the word and the
-  budget. Its path to the jump is `I::align`, `entered`, the route, and the quick access, whose `General` answer makes
-  no transfer; the cold function, total over every alignment, redoes the access from the same arguments and makes it
-  once. A tail call after the access, to `refused` or `wiped`, is outside it. No type carries it, since Rust has no
-  effect in a signature. The entry's assumption: `Translate::align` is a function of its arguments, and takes no
-  state. Exit: a transfer made twice, a peripheral's register read twice, observable. Tests: `sim-engine`'s forms.rs,
-  whose targets record each transfer and its instant for every form, aligned, split, and refused, in Normal and Device
-  memory; wide.rs's stores over the code, of one transfer and split; general.rs's targets, which record each access of
-  the general paths and its instant.
+- **`rare-from-scratch`** (`sim-engine` native.rs, `read_at`, `read_by_call`, `write_at`, `read_answered`,
+  `write_answered`, `undelivered`): up to its tail call of `read_general`, `read_by_call`, `write_general`,
+  `read_unaligned`, or `write_cold`, a helper does nothing with an effect but the load's store of `before` into the
+  context, which the cold function reads in place of the word and the budget. Its path to the jump is `I::align`,
+  `entered`, the route, and the quick access. Where that answers `General::Whole`, it made no transfer and changed
+  nothing but the bus's record, which the general path writes anew or leaves empty; the cold function, total over every
+  alignment, redoes the access from the same arguments and makes it once. Where it answers `General::Delivery`, it made
+  the transfer, and the tail call is to `undelivered`, which makes none: it hands the answer to `Bus::deliver_quick`
+  with the helper's address and its form's width, which are the transfer's. A tail call after the access, to `refused`
+  or `wiped`, is outside it. A type carries that the bus delivers an answer at most once: only the bus makes an
+  `Undelivered`, and nothing copies it. No type carries the rest, since Rust has no effect in a signature. The entry's
+  assumption: `Translate::align` is a function of its arguments, and takes no state. Exit: a transfer made twice, a
+  peripheral's register read twice, observable; or a delivery along another target's connections; never memory. Tests:
+  `sim-engine`'s undelivered.rs and `sim`'s quick.rs, whose target counts its transfers and its deliveries, in each
+  width, taken and refused, where its callback sets an output, a slot, both, and neither; forms.rs, whose targets
+  record each transfer and its instant for every form, aligned, split, and refused, in Normal and Device memory;
+  wide.rs's stores over the code, of one transfer and split; general.rs's targets, which record each access of the
+  general paths and its instant.
 
 ## Performance
 - The route is 10 host instructions in a read helper and 7 in a write helper, the jump included; a helper pushes
@@ -208,6 +227,15 @@ isn't built.
   asks a large table reserved up front to be an anonymous mapping.
 - A failed mapping aborts as a failed allocation does, and `Bus::new` and `TargetId::holding` stay infallible. Why: the
   mapping fails only on a host with less address space than it, which no supported host is.
+- A quick access of a watched target that sets an output leaves its delivery to a cold function, which gets the answer
+  as a value, not by a flag in the agenda. Why: the delivery is rare, and a call of it would give the helper a frame;
+  the bus can't deliver a value twice that nothing copies.
+- A count of another ratio than one to one answers in a second function of the load. Why: its callback calls, and in one
+  function with the first a load of a one-to-one count would keep the frame too. It changes only the cost: the general
+  path gives the same values, so no test fails without it, and `sigbench-periodic` and `sigbench-chain` in
+  `bench/numbers.toml` watch the cost.
+- `Bus::read_quick` and `Bus::write_quick` are crate interfaces, hidden from the docs. Why: a caller that made the
+  access again after a `General::Delivery` would make the transfer twice, and only the engine calls them.
 - An address in a gap empties the record on a chip with connections. Why: it changes no result, and the core's test of
   a faulted access's record then finds no stale change.
 - No window is special: not the memories tested first, not a split weighted by window size, not a hint from generated

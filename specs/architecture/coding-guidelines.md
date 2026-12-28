@@ -183,13 +183,17 @@ Tests and coverage: see [testing](testing.md).
   - the bus's routes (`sim`): the page table's lookup and the tables of functions by route, the reads, writes, fetches,
     `Code::fetch_held`, and `TargetId::holding` of a chip once its first bus exists; the test is `routes_allocate_nothing`
     in `crates/sim/tests/unit/pages.rs`.
-  - the agenda (`sim`, `sim-engine`, `sim-model-cortex-m`): wake-ups, a master's transfers, slot sets,
-    `Edges::change`, and runs an access ended early, their cold copies compiled; the tests are
+  - the agenda (`sim`, `sim-engine`, `sim-model-cortex-m`): wake-ups, a sleeping core's wake-ups without a run, a
+    master's transfers, slot sets, `Edges::change`, the delivery after a quick access, and runs an access ended early,
+    their cold copies compiled; the tests are
     `wake_ups_slot_moves_and_edges_changes_allocate_nothing` in `crates/sim/tests/unit/agenda.rs`,
     `wake_ups_and_transfers_of_a_master_allocate_nothing` in `crates/sim/tests/unit/masters.rs`,
     `wake_ups_that_name_each_store_allocate_nothing` in `crates/sim/tests/unit/wakes.rs`,
-    `channels_that_contend_allocate_nothing` in `crates/sim/tests/unit/contended.rs`, and
-    `wake_ups_and_runs_ended_early_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/agenda.rs`.
+    `channels_that_contend_allocate_nothing` in `crates/sim/tests/unit/contended.rs`,
+    `wake_ups_up_to_an_input_of_the_core_allocate_nothing` in `crates/sim/tests/unit/asleep.rs`,
+    `deliveries_of_quick_accesses_allocate_nothing` in `crates/sim/tests/unit/quick.rs`,
+    `wake_ups_and_runs_ended_early_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/agenda.rs`, and
+    `a_sleep_beside_a_master_and_a_quick_delivery_allocate_nothing` in `crates/sim-model-cortex-m/tests/unit/asleep.rs`.
   - the hand-over of the core's interrupt lines (`sim-model-cortex-m`, `sim-engine`, `sim-arch-armv8m`), in every turn of
     `CortexM::run_until`'s loop on a chip that names its lines, with the entry and the return of the interrupts they
     pend; the tests are `runs_across_changes_of_a_line_allocate_and_compile_nothing` in
