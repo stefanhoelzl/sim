@@ -1,0 +1,418 @@
+diff --git a/crates/sim-arch-armv8m/src/translate/emitter.rs b/crates/sim-arch-armv8m/src/translate/emitter.rs
+index 41f0376a9..43beda9d4 100644
+--- a/crates/sim-arch-armv8m/src/translate/emitter.rs
++++ b/crates/sim-arch-armv8m/src/translate/emitter.rs
+@@ -195,8 +195,8 @@ impl<'o> Emitter<'o> {
+     }
+ 
+     /// The start of the stepping version of the block whose most expensive exit costs `max` cycles.
+-    pub(super) const fn begin_stepping(&mut self, max: u32) {
+-        self.out.begin_stepping(BlockCycles::new(max));
++    pub(super) fn begin_stepping(&mut self, max: u32, version: bool) {
++        self.out.begin_stepping(BlockCycles::new(max), version);
+     }
+ 
+     /// The boundary of a stepping version in front of the instruction at `pc`, `cycles` of the block before it, of the
+diff --git a/crates/sim-arch-armv8m/src/translate/memory.rs b/crates/sim-arch-armv8m/src/translate/memory.rs
+index 11f8cd3f3..19dcd545c 100644
+--- a/crates/sim-arch-armv8m/src/translate/memory.rs
++++ b/crates/sim-arch-armv8m/src/translate/memory.rs
+@@ -196,6 +196,9 @@ impl Emitter<'_> {
+ 
+     /// The first memory of the map from index `from` on that `form` may take, with its index.
+     fn memory(&mut self, form: Form, from: usize) -> Option<(usize, MapRange)> {
++        if !self.out.inline() {
++            return None;
++        }
+         let map = self.out.map();
+         (from..map.len())
+             .find(|&k| form.takes(&map[k]))
+diff --git a/crates/sim-arch-armv8m/src/translate/mod.rs b/crates/sim-arch-armv8m/src/translate/mod.rs
+index 7f597d4f6..eed93c936 100644
+--- a/crates/sim-arch-armv8m/src/translate/mod.rs
++++ b/crates/sim-arch-armv8m/src/translate/mod.rs
+@@ -473,7 +473,7 @@ impl Armv8m {
+         let mut items = Items::new();
+         let next = self.form(code, entry, &mut items)?;
+         if let Form::Copy(cycles, max) = form {
+-            x.begin_stepping(max.get());
++            x.begin_stepping(max.get(), false);
+             // #[gamma::skip(call_result.default, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+             // #[gamma::skip(struct_field.omit, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
+             write_copy(&mut x, items.first(), |item| Site {
+@@ -645,7 +645,7 @@ impl Form {
+     fn begin(self, x: &mut Emitter<'_>, pc: u32, max: u32) {
+         match self {
+             Self::Block => x.begin_block(pc, max),
+-            Self::Stepping | Self::Copy(..) => x.begin_stepping(max),
++            Self::Stepping | Self::Copy(..) => x.begin_stepping(max, self == Self::Stepping),
+         }
+     }
+ }
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index a3b05907f..abb2c4a2f 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -483,8 +483,6 @@ pub mod __private {
+ /// whose code has another key than its blocks flushes them.
+ pub struct Translator<I: Translate, C: Chip> {
+     engine: Engine<I>,
+-    /// Prototype: the engine of a run while a watch stands.
+-    watched: Option<Box<Engine<I>>>,
+     /// The chip type, invariant: no coercion makes a translator of one chip type one of another.
+     chip: PhantomData<fn(C) -> C>,
+ }
+@@ -525,16 +523,10 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+         }
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the engine gets the helpers of `I`
+         // and `C`, and only this translator, whose runs take a `Core<I>` and a `TrackedBus<C>`, runs it.
+-        let second = Bus::<C>::LAZY;
+-        let watched = second
+-            .then(|| native::chipset::<I, C>(false, true).and_then(|chipset| Engine::with_arena(bytes, chipset)))
+-            .transpose()?
+-            .map(Box::new);
+-        native::chipset::<I, C>(map, false)
++        native::chipset::<I, C>(map)
+             .and_then(|chipset| Engine::with_arena(bytes, chipset))
+             .map(|engine| Self {
+                 engine,
+-                watched,
+                 chip: PhantomData,
+             })
+     }
+@@ -555,11 +547,10 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+     ) -> Progress<I::Stop> {
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the bus is a `Tracked<Bus<C>>`, of
+         // the chip type of the helpers the engine's code calls.
+-        let engine = match &mut self.watched {
+-            Some(watched) if Bus::<C>::LAZY && bus.tracked.bus.any_watch() => watched,
+-            _ => &mut self.engine,
+-        };
+-        engine.run(
++        if Bus::<C>::LAZY {
++            self.engine.watch(bus.tracked.bus.any_watch());
++        }
++        self.engine.run(
+             &mut Running {
+                 arch: &mut core.arch,
+                 tracked: &mut bus.tracked,
+@@ -609,8 +600,13 @@ struct Engine<I: Translate> {
+     /// The cycles of the run being made.
+     spend: Spend,
+     arch: PhantomData<fn() -> I>,
++    /// Prototype: whether a watch stands in this run, which stepping versions alone then make.
++    slow: bool,
+ }
+ 
++/// Prototype: what is off a block's budget while a watch stands, so that its check fails and leads to its version.
++const BIAS: i64 = 1 << 62;
++
+ impl<I: Translate> Engine<I> {
+     /// An engine whose arena holds `bytes`, its tables in proportion, and whose code calls the access of `chipset`.
+     fn with_arena(bytes: usize, chipset: Chipset) -> io::Result<Self> {
+@@ -634,6 +630,7 @@ impl<I: Translate> Engine<I> {
+                 table: 0,
+                 spend: Spend::default(),
+                 arch: PhantomData,
++                slow: false,
+             })
+     }
+ 
+@@ -683,6 +680,7 @@ impl<I: Translate> Engine<I> {
+                 .filter(|r| !r.host().callee_saved())
+                 .collect(),
+             map: self.chipset.map.ranges(),
++            slow: self.chipset.slow.clone().map(|table| (table, native::BIAS)),
+             routines: self.chipset.routines.as_ref().map(|_| RoutineSlots {
+                 read: core::array::from_fn(native::routine_at),
+                 write: core::array::from_fn(|w| native::routine_at(3 + w)),
+@@ -690,6 +688,12 @@ impl<I: Translate> Engine<I> {
+         }
+     }
+ 
++    /// Prototype: takes whether a watch stands in the next run.
++    fn watch(&mut self, stands: bool) {
++        self.slow = stands;
++        self.stack.context_mut().bias = if stands { BIAS } else { 0 };
++    }
++
+     /// Forgets every block: the arena after the stubs, the cache, the stepping versions with the table of their
+     /// boundaries, the indirect table, and the exit in the context, an address in the arena (`patched-exit`).
+     fn flush(&mut self) {
+@@ -919,13 +923,21 @@ impl<I: Translate> Engine<I> {
+         }
+     }
+ 
++    /// The boundary of a stepping version at `key`.
++    fn inside(&self, key: BlockKey, entry: *const u8) -> Option<At> {
++        self.boundaries.at(key).map(|inside| At::new(entry, self.arena.base() + inside.code, inside.charge))
++    }
++
+     /// Where the run goes on from the state of `core`, through the stub at `entry`: the block that starts there, else the
+     /// boundary of a stepping version there, with the rest of its block's charge, else the block compiled there.
+     fn code_of(&self, key: BlockKey, entry: *const u8) -> Option<At> {
++        if self.slow {
++            return self.inside(key, entry).or_else(|| self.cache.get(key).map(|block| At { biased: true, ..At::new(entry, block, 0) }));
++        }
+         if let Some(block) = self.cache.get(key) {
+             return Some(At::new(entry, block, 0));
+         }
+-        self.boundaries.at(key).map(|inside| At::new(entry, self.arena.base() + inside.code, inside.charge))
++        self.inside(key, entry)
+     }
+ 
+     /// Runs the code `at` from Rust until it returns; the end of the run, or `None` to go on.
+@@ -949,9 +961,12 @@ impl<I: Translate> Engine<I> {
+             self.stack.context().budget
+         } else {
+             // #[gamma::skip(expr.decrement, reason = "a run of 2^63 cycles or more, which no test reaches: at 160 MHz, 1 800 years")]
+-            let start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
++            let mut start = i64::try_from(self.spend.left() - 1).unwrap_or(i64::MAX);
++            if self.slow {
++                start = start.min(BIAS - 1);
++            }
+             let context = self.stack.context_mut();
+-            context.budget = start - i64::from(at.charged);
++            context.budget = start - i64::from(at.charged) - if at.biased { BIAS } else { 0 };
+             // The core's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
+             // (specs/architecture/access-site.md, "The instant"), counted from edge 0 of the core's clock.
+             let spent = CycleCount::new(self.spend.spent() + start.unsigned_abs());
+@@ -982,6 +997,9 @@ impl<I: Translate> Engine<I> {
+         if matches!(reason, ExitReason::CodeChanged | ExitReason::Ended) {
+             core.arch.stopped(self.stack.context().word);
+         }
++        if self.slow && self.stack.context().budget < -BIAS / 2 {
++            self.stack.context_mut().budget += BIAS;
++        }
+         // A copy's exit gives back the cycles its block's exit had charged past its instruction: less than none.
+         self.spend.charge(start - self.stack.context().budget);
+         core.arch.set_pc(self.stack.context().pc);
+@@ -1190,6 +1208,8 @@ struct At {
+     /// Whether it is a cold copy entered where its block left after an access that ended the run or asked for the
+     /// engine, the budget as the block left it.
+     resumed: bool,
++    /// Prototype: a block entered while a watch stands: its check fails.
++    biased: bool,
+ }
+ 
+ impl At {
+@@ -1200,6 +1220,7 @@ impl At {
+             code,
+             charged,
+             resumed: false,
++            biased: false,
+         }
+     }
+ 
+@@ -1211,6 +1232,7 @@ impl At {
+             code,
+             charged: 0,
+             resumed: true,
++            biased: false,
+         }
+     }
+ }
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 345188d9c..113fd81cf 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -161,6 +161,8 @@ pub(crate) struct Context {
+     pub(crate) clock: CoreClock,
+     /// The core's cycle at the run's first cycle, its budget's.
+     pub(crate) first: CycleAt,
++    /// Prototype: what a version's budget has more than a block's: [`crate::BIAS`] while a watch stands, else 0.
++    pub(crate) bias: i64,
+ }
+ 
+ impl Context {
+@@ -236,6 +238,7 @@ impl CodeStack {
+             (&raw mut (*context).budget).write(0);
+             (&raw mut (*context).host).write([0; MEMORIES]);
+             (&raw mut (*context).routines).write([0; 6]);
++            (&raw mut (*context).bias).write(0);
+             (&raw mut (*context).pc).write(0);
+             (&raw mut (*context).reason).write(0);
+             (&raw mut (*context).patch).write(0);
+@@ -307,6 +310,7 @@ const fn offset(offset: usize) -> i32 {
+ /// The offset of the context's first field, which the stubs reach with an 8-bit displacement: the budget, at 0
+ /// (`the_offsets_are_the_fields`).
+ pub(crate) const BUDGET: i8 = offset_of!(Context, budget).to_le_bytes()[0].cast_signed();
++pub(crate) const BIAS: i32 = offset(offset_of!(Context, bias));
+ pub(crate) const PC: i32 = offset(offset_of!(Context, pc));
+ pub(crate) const REASON: i32 = offset(offset_of!(Context, reason));
+ pub(crate) const PATCH: i32 = offset(offset_of!(Context, patch));
+@@ -1614,6 +1618,7 @@ fn address(helper: unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64
+ #[derive(Debug)]
+ pub(crate) struct Chipset {
+     pub(crate) access: AccessTable,
++    pub(crate) slow: Option<AccessTable>,
+     pub(crate) reads_change: bool,
+     pub(crate) ends_runs: bool,
+     pub(crate) map: Map,
+@@ -1654,15 +1659,16 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
+ ///
+ /// # Errors
+ /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
+-pub(crate) fn chipset<I: Translate, C: Chip>(map: bool, watches: bool) -> io::Result<Chipset> {
++pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
+     let map = if map { Map::of::<C>() } else { Map::default() };
+     routine::write(&map.small)
+         .map_err(unassembled)
+         .map(|routines| Chipset {
+-            access: if watches { watched_helpers::<I, C>() } else { helpers::<I, C>() },
++            access: helpers::<I, C>(),
+             reads_change: Bus::<C>::READS_CHANGE,
+             // #[gamma::skip(logical.or_remove_left, reason = "the one architecture has registers of its own, so the other operand is true")]
+             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
++            slow: Bus::<C>::LAZY.then(watched_helpers::<I, C>),
+             map,
+             routines,
+             refresh: refresh::<C>,
+diff --git a/crates/sim/src/exec/block.rs b/crates/sim/src/exec/block.rs
+index 4be39571e..f94f8bda1 100644
+--- a/crates/sim/src/exec/block.rs
++++ b/crates/sim/src/exec/block.rs
+@@ -626,6 +626,9 @@ pub struct Layout {
+     pub map: Vec<MapRange>,
+     /// The context's words of the routines of the chip's small plain ranges, none where it has none.
+     pub routines: Option<RoutineSlots>,
++    /// Prototype, on a chip with a lazy master: the access of a stepping version and a copy, which have no inline access
++    /// then, and the offset of the bias, what a version's budget has more than a block's while a watch stands.
++    pub slow: Option<(AccessTable, i32)>,
+ }
+ 
+ /// A memory of the chip as the code tests it: its guest addresses, its access, and where its host address lies.
+@@ -922,6 +925,9 @@ pub struct BlockOut {
+     entries: Vec<u32>,
+     /// The block's tail of the exits after an access that ended the run, once one needs it.
+     tail: Option<DynamicLabel>,
++    /// Prototype: whether the code is a stepping version's or a copy's, and whether its budget is a version's.
++    slow: bool,
++    biased: bool,
+ }
+ 
+ /// Where the path of an access that ended the run leads ([`Layout::ends_runs`]).
+@@ -971,6 +977,8 @@ impl BlockOut {
+             ended: None,
+             entries: Vec::with_capacity(LOCALS),
+             tail: None,
++            slow: false,
++            biased: false,
+         }
+     }
+ 
+@@ -980,6 +988,7 @@ impl BlockOut {
+         self.cold.clear();
+         self.boundaries.clear();
+         self.max = BlockCycles::MAX;
++        (self.slow, self.biased) = (false, false);
+         self.depth = Depth(0);
+         // #[gamma::skip(stmt.delete_assign, reason = "finish() resets it again")]
+         self.ended = None;
+@@ -1144,8 +1153,25 @@ impl BlockOut {
+     /// Starts the stepping version of a block whose most expensive exit costs `max`: no code, since a run enters it with
+     /// the block's max, or the rest of it, taken off the budget already; its first boundary ([`BlockOut::step`]) checks
+     /// the deadline.
+-    pub const fn begin_stepping(&mut self, max: BlockCycles) {
++    pub fn begin_stepping(&mut self, max: BlockCycles, version: bool) {
+         self.max = max;
++        self.slow = self.layout.slow.is_some();
++        self.biased = version && self.slow;
++        self.bias(0x03);
++    }
++
++    /// Prototype: the bias added to a version's budget at its start (03), or taken off before another block (2B).
++    fn bias(&mut self, opcode: u8) {
++        if let (true, Some((_, at))) = (self.biased, &self.layout.slow) {
++            let mem = enc::Mem::base(Self::CONTEXT, *at);
++            enc::alu_mem(&mut self.asm, opcode, Size::Qword, Self::BUDGET, mem);
++        }
++    }
++
++    /// Prototype: whether this code's accesses take a memory inline.
++    #[must_use]
++    pub const fn inline(&self) -> bool {
++        !self.slow
+     }
+ 
+     /// What `cycles` of the block cost less than its max.
+@@ -1246,6 +1272,7 @@ impl BlockOut {
+     /// A patch site at depth 0, a 5-byte NOP, then a jump to the unchained exit, which leaves `at` in the context; the
+     /// engine writes a jump to the block of the state over the NOP at its first use.
+     fn chainable(&mut self, at: u32) {
++        self.bias(0x2B);
+         let (unchained, after) = (self.cold_label(), self.asm.new_dynamic_label());
+         // invariant-not-enforced: nop-exit (crates/sim-engine/src/arena.rs): the 5 bytes before `after` are the NOP
+         // until the chain.
+@@ -1263,6 +1290,7 @@ impl BlockOut {
+             let miss = out.cold_label();
+             out.move_to_eax(target);
+             out.give_back(cycles);
++            out.bias(0x2B);
+             let (table, mask) = (out.layout.table, out.layout.table_mask.cast_signed());
+             x64!(out.asm
+                 ; mov ecx, eax
+@@ -1437,7 +1465,11 @@ impl BlockOut {
+             (_, Ok(short)) => x64!(self.asm ; lea rdi, [BYTE rsp + short]),
+             (at, Err(_)) => x64!(self.asm ; lea rdi, [rsp + at]),
+         }
+-        let function = self.layout.access.address(form) as u64;
++        let table = match &self.layout.slow {
++            Some((slow, _)) if self.slow => slow,
++            _ => &self.layout.access,
++        };
++        let function = table.address(form) as u64;
+         let budget = Self::BUDGET.id();
+         x64!(self.asm
+             ; mov r8, Rq(budget)
+diff --git a/crates/sim/src/exec/enc.rs b/crates/sim/src/exec/enc.rs
+index 04f56602c..007f3080e 100644
+--- a/crates/sim/src/exec/enc.rs
++++ b/crates/sim/src/exec/enc.rs
+@@ -306,6 +306,12 @@ pub fn load(a: &mut impl Assemble, size: Size, to: HostReg, mem: Mem) {
+     .write(a, &[]);
+ }
+ 
++/// `opcode reg, mem` of `size`: 03 /r ADD, 2B /r SUB (Intel SDM vol. 2A, ADD; vol. 2B, SUB).
++#[inline]
++pub fn alu_mem(a: &mut impl Assemble, opcode: u8, size: Size, reg: HostReg, mem: Mem) {
++    Insn { size, opcode, field: Field::Reg(reg), rm: Rm::Mem(mem) }.write(a, &[]);
++}
++
+ /// `mov to, imm`, 32 bits, the upper half of `to` cleared: B8 +rd id, REX.B for r8 to r15 (Intel SDM vol. 2B, MOV).
+ #[inline]
+ pub fn mov_imm(a: &mut impl Assemble, to: HostReg, imm: i32) {
+diff --git a/crates/sim/src/memory/watch.rs b/crates/sim/src/memory/watch.rs
+index 0a81811c2..d22e5ed05 100644
+--- a/crates/sim/src/memory/watch.rs
++++ b/crates/sim/src/memory/watch.rs
+@@ -28,6 +28,8 @@ pub struct Watch {
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+ pub struct Watches {
+     hull: (u32, u32),
++    /// The hull as `near` tests it: from 3 bytes before, no byte where none stands.
++    test: (u32, u32),
+     count: usize,
+     list: [Watch; 32],
+     /// Sets and hits.
+@@ -64,17 +66,17 @@ impl Watches {
+         let lo = list.iter().map(|w| w.lo).min().unwrap_or(0);
+         let hi = list.iter().map(|w| w.lo + w.len).max().unwrap_or(0);
+         self.hull = (lo, hi - lo);
++        self.test = (lo.wrapping_sub(3), if hi == lo { 0 } else { hi - lo + 3 });
+     }
+     /// The hull, its length 0 where none stands.
+     #[inline]
+     pub const fn hull(&self) -> (u32, u32) {
+         self.hull
+     }
+-    /// Whether an access at `addr`, of at most a word, may touch a watch, whatever its direction.
++    /// Whether an access at `addr`, of at most a word, may touch the watches' hull.
+     #[inline]
+     pub(super) fn near(&self, addr: u32) -> bool {
+-        let addr = addr.wrapping_add(3);
+-        addr.wrapping_sub(self.hull.0) < self.hull.1 + 3 && self.list[..self.count.min(32)].iter().any(|w| addr.wrapping_sub(w.lo) < w.len + 3)
++        addr.wrapping_sub(self.test.0) < self.test.1
+     }
+     /// The hull of the outputs set since the watch `since`, where there are any.
+     pub(super) fn outputs(&self, since: u64) -> Option<(u64, u64)> {

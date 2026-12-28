@@ -11,8 +11,8 @@ ends. A transfer that reaches a callback runs one bus access per unit at that un
 ```text
                        ┌──────────── start: Transfer ──────────►┌───────────┐
  ┌───────────┐         │                                        │ framework │──► watches
- │ DMA model │◄─ done(now) -> Progress ── catch-up ─────────────│           │──► moves units, shrinks
- └───────────┘         │                                        └───────────┘      the watches
+ │ DMA model │◄─ done(now) -> Progress ── catch-up ─────────────│           │──► moves units
+ └───────────┘         │                                        └───────────┘
        │               │                                              ▲
        └─ wake-ups ────┘ (half, end, error, wrap)                     │ a watched access: the core's
           in the agenda                                               │ read, write, or fetch; another
@@ -29,8 +29,7 @@ ends. A transfer that reaches a callback runs one bus access per unit at that un
 - **Transfer description:** what a model hands the framework at a lazy transfer's start: its input ranges, its output
   range, the unit count, the unit size, the stride, and the transform.
 - **Progress:** the units read and the units written by an instant; the model's answer at a catch-up.
-- **Catch-up:** the framework asks the model for its progress at `now`, moves the units that became due, and shrinks
-  the watches.
+- **Catch-up:** the framework asks the model for its progress at `now`, and moves the units that became due.
 - **Watch:** a range of plain bytes whose accesses of one direction first run a catch-up. The framework owns watches;
   `MemoryView::RANGES` stays constant.
 - **Transform:** `Copy`, which the framework runs as a copy, or `Model(kind)`, a method of the model's type that the
@@ -64,7 +63,7 @@ eager writes, which reach the core's code tracking as every master's writes do.
            framework: watches on the output (reads, writes, fetches), the inputs (writes), a list's next
            descriptor (writes); translated code the output overlaps is discarded
            model: wake-ups at its planned instants
- watched   framework ──► done(now) ──► Progress { read, written } ──► units moved ──► watches shrunk
+ watched   framework ──► done(now) ──► Progress { read, written } ──► units moved
  access    then the access, served as plain
  end       wake-up at the end ──► done(end) = all ──► framework moves the rest, releases the watches
            model: TC flag, interrupt line
@@ -83,22 +82,24 @@ eager writes, which reach the core's code tracking as every master's writes do.
   holds no bytes.
 - **Source writes:** the framework catches up before the write lands. Units read before `now` were moved at the
   catch-up, so the write misses the destination; units not read yet carry the new value later. No record per byte:
-  the shrinking watch is the record.
+  the count of units moved is the record. A watch stays whole until the transfer ends.
 - **Units in flight:** `read` runs ahead of `written` by the FIFO's depth. The framework holds the units read and not
   yet written in a small buffer per channel.
 - **Overlap:** where inputs and output overlap, the framework moves units in unit order; elsewhere in one copy.
 - **Errors:** the framework checks both ranges' routes at the start, so a bus fault at unit `k` is a planned instant.
-- **Circular mode:** the watch covers the whole buffer and doesn't shrink; each wrap is a planned instant.
+- **Circular mode:** the watch covers the whole buffer; each wrap is a planned instant.
 
 ## Translated code
 A lazy transfer's output changes bytes after their instants, while code translated from them may keep running
 without any access. So:
 - at the start, translated code that the output overlaps is discarded: the transfer overwrites it anyway;
-- a fetch from a watched output catches up first, so the translator reads the bytes of its instant;
-- the framework's writes at a catch-up are bus writes, and their answer reaches the core's code tracking;
-- a catch-up can run inside a load, so a chip with a lazy master sets `Bus::READS_CHANGE`, and its load sites pass
-  their exit ([the patched exit](../../architecture/access-site.md#the-patched-exit)). This changes the generated
-  code of those chips' loads; the benchmark measures it.
+- a fetch from a watched output turns the transfer eager: the run ends before the code runs, the framework catches up,
+  and each later unit is a bus write at its instant, whose store reaches the core's code tracking. A catch-up at the
+  fetch alone isn't enough, since later units change code that is translated already;
+- so a catch-up never changes translated code, and a chip with a lazy master doesn't set `Bus::READS_CHANGE`: no load
+  needs an exit for it.
+
+The mechanism is [the watches' note's](watches.md#fetches-and-the-code-tracking).
 
 ## Who runs the model
 A wake-up, a callback, and a view write each run with `&mut` of the region and of a model in `C::State`. A catch-up
@@ -122,17 +123,19 @@ The site compares an access against immediates ([the site](../../architecture/ac
 against its range's end, a write against its write limit. A write limit already falls at run time: a translation
 below it lowers it with a counted flush
 ([the lowering](../../architecture/access-site.md#the-write-limits-and-the-lowering)). No limit lies in the context.
-A watch therefore changes generated code in one of two ways, which a spike at feature 6's start measures on
-`dmabench`'s phases:
-- **a flush** when a watch is set or released: no cost while no channel runs, but firmware that reprograms a channel
-  per small transfer flushes per transfer;
-- **a check in the context**: every site compares against a watch held in the context, a cost on every access
-  whether a channel runs or not.
+A watch changes none of them. While one stands, the core runs on the blocks'
+[stepping versions](../../architecture/exceptions.md#the-stepping-version), entered through each block's check of the
+budget. On a chip with a lazy master these take every access through a helper, which tests the watches. So the blocks
+themselves test nothing, and an access pays nothing where no watch stands.
 
-The spike also decides how several watches map: per channel an output, inputs, and a descriptor, and two channels at
-once. Firmware rarely meets a watch ([Lazy or eager](#lazy-or-eager)), so the spike weighs the cost while no watch is
-hit, and while no channel runs, above the cost of a hit. Its result sets the milestone's target for the benchmarks
-without DMA; where neither way pays, the channel runs eager.
+A spike measured this against a flush at each change and a check in the context, the two ways this section first had,
+and against others ([the forms](spikes/watches/forms.md)): a flush makes `copy` 26 times as long. A
+check in the context costs every program for good: CoreMark 9.6 to 18.9 % more host instructions where the site gets a
+test more, and Embench 2.4 % more host cycles in the median, up to 10.3 %, where the site's limit moves into the
+context. The bound for the benchmarks without DMA is the note's ([decisions](watches.md#decisions)).
+
+A bus holds up to 64 watches: per channel an output, inputs, and a descriptor. Where a watch finds no room, or conflicts
+with another transfer, the transfer runs eagerly.
 
 Every writer of plain bytes meets the watches: the core, another master, and a model's write through its `View`. A
 view write comes from a callback or a wake-up, so it is on the cold path already. Models that write their own plain
@@ -156,30 +159,41 @@ second master" (`specs/planned/memory-access/bus.md` at `53b89502d`).
 ## Public API
 What a peripheral or board author writes against, agreed word for word in each feature's design note:
 - feature 4: `Core::new`, `Core::bus`, `Core::bus_mut`, and `Translator::run`, and the machine that owns the bus;
-- feature 6: the watches, as a master's model sets them;
+- feature 6: nothing for a peripheral's author, since feature 7's `Transfer` gives the framework the watches; for an
+  architecture's, a field of `Layout` and the start of a stepping version and of a cold copy
+  ([the note](watches.md#interfaces));
 - feature 7: `Transfer`, `Progress`, `done`, and `transform`.
 
 ## Limits
 Estimates, each measured before a feature relies on it:
-- a watched access costs a helper call and a catch-up, about a register access (a correctness test, in feature 7;
-  no firmware hits a watch, so no phase measures it);
+- an access that hits a watch costs a catch-up beside the helper's call, about 360 host instructions without the bytes'
+  move on the prototype; no firmware but NimBLE's CCM hits one, so no phase measures it;
 - an eager unit costs a wake-up and, today, the run's end at its instant; timer-paced bursts reach 2.4 M beats/s
   inside a frame (the study, DShot), so feature 5's note finds how to cut that cost, measured on `periph` and
   `message`;
-- the cost of a watch in the generated code, flush or check (the spike, in feature 6).
+- while a watch stands, every access takes the helper and every instruction checks the deadline: a store beside a watch
+  costs about 100 host instructions more, a register's access 9 ([measured](spikes/watches/forms.md) on the
+  prototype).
 
 ## Decisions
-The human's, 2026-12-19.
+The human's, 2026-12-19 but where a date says otherwise.
 - Watches owned by the framework; `MemoryView::RANGES` stays constant. Why: the bus and the translator rely on
   constant ranges, and watches serve every master and later watchpoints.
-- How a watch reaches the generated code, a flush or a check in the context, is the spike's at feature 6's start, with
-  eager as the fallback. Why: the site's limits are immediates, so neither way is free.
+- A watch reaches the generated code through one slow version of each block, its stepping version, which runs while a
+  watch stands (2026-12-27; it replaces the choice between a flush and a check in the context, left to feature 6's
+  spike). Why: it reuses what exists, and a block's accesses cost nothing where no watch stands
+  ([the note](watches.md#decisions)).
+- A watch doesn't shrink, and stands until its transfer ends (2026-12-27; it replaces the shrinking watch). Why: every
+  access takes the helper while a watch stands, so shrinking would save only a catch-up that finds nothing due.
 - A transfer partly in plain bytes and partly in callbacks is eager as a whole. Why: no firmware of the study crosses
   from memory into registers in one transfer ([the study](dma-report.md)).
 - The description once at the start, the progress at each catch-up. Why: the ranges and the transform don't change
   during a transfer, and the framework derives the watches from them.
-- Translated code a lazy output overlaps is discarded at the start, and a fetch from a watched output catches up
-  first. Why: code runs without accesses, so a catch-up alone comes too late.
+- Translated code a lazy output overlaps is discarded at the start. Why: code runs without accesses, so a catch-up
+  alone comes too late.
+- A running lazy transfer turns eager at a fetch from its output and at a conflict with another transfer (2026-12-27; it
+  replaces the catch-up before a fetch, and `READS_CHANGE` on chips with a lazy master). Why: later units change code
+  that is translated already, and eager is the reference, so it is always right.
 - No break-even switch; the eager path is the main speed target, and the worst cases no firmware has (a buffer on
   the stack's page, a read of a 2D output while it runs, a lazy transfer into code) are correctness tests only. Why: the study
   found about 85 % of firmware's DMA eager, and no firmware touching a lazy transfer while it runs.

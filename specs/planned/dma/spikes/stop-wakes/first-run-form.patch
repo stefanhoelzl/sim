@@ -1,0 +1,55 @@
+diff --git a/crates/sim-model-cortex-m/tests/unit/agenda.rs b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+index dbe00cb0f..383d99990 100644
+--- a/crates/sim-model-cortex-m/tests/unit/agenda.rs
++++ b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+@@ -530,6 +530,8 @@ fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entr
+         ),
+         (NORMAL + 0xFE, vec![(0xFE, 0)]),
+     ] {
++        println!("AGENDA {:?}", first_run(machine(&faulting(addr), 0).bus()));
++        assert_eq!(first_run(machine(&faulting(addr), 0).bus()), (2, CoreState::Running));
+         let mut core = machine(&faulting(addr), 0);
+         core.run_until(Instant::from_ps(1_000_000));
+         let mut want: Vec<Seen> = transfers
+@@ -853,3 +855,13 @@ fn a_switch_at_a_timer_s_update_moves_the_timer_and_the_core_to_the_new_clock()
+     }
+     assert_eq!(core.bus().state().reads, want);
+ }
++
++/// The first run of the translator alone from the reset of a core on a clone of `bus`: its cycles and how it ended.
++pub(crate) fn first_run<C: Chip>(bus: &Bus<C>) -> (u64, CoreState<sim_arch_armv8m::Stop>) {
++    let config = Armv8mConfig { priority_bits: PriorityBits::Four, dsp: true };
++    let mut arch = Armv8m::new(config, costs::m4).expect("the Armv8m configuration is valid");
++    arch.reset(bus, FLASH, true);
++    let mut translator = Translator::<Armv8m, C>::new().expect("the translator builds");
++    let run = translator.run(&mut Core::new(arch), &mut TrackedBus::new(bus.clone()), budget(1_000));
++    (run.cycles.get(), run.core)
++}
+diff --git a/crates/sim-model-cortex-m/tests/unit/coded.rs b/crates/sim-model-cortex-m/tests/unit/coded.rs
+index b0f106d17..57b148862 100644
+--- a/crates/sim-model-cortex-m/tests/unit/coded.rs
++++ b/crates/sim-model-cortex-m/tests/unit/coded.rs
+@@ -290,6 +290,9 @@ fn a_store_and_a_split_load_that_arm_and_refuse_take_the_fault() {
+     let mut load = mov32(0, REGS + FAULT - ARM + 2).to_vec();
+     load.extend([ldr(1, 0, 0), BKPT]);
+     for program in [store, load] {
++        let first = crate::agenda::first_run(&bus(&program, (0, 0, None)));
++        println!("CODED {first:?}");
++        assert_eq!(first.1, sim::CoreState::Running);
+         let core = run(&program, (0, 0, None));
+         assert_eq!(
+             core.stop().map(|stop| stop.pc),
+diff --git a/crates/sim-model-cortex-m/tests/unit/masters.rs b/crates/sim-model-cortex-m/tests/unit/masters.rs
+index 6e59a720f..389496079 100644
+--- a/crates/sim-model-cortex-m/tests/unit/masters.rs
++++ b/crates/sim-model-cortex-m/tests/unit/masters.rs
+@@ -332,6 +332,9 @@ fn a_master_that_wakes_inside_a_store_that_faults_changes_the_code() {
+ #[test]
+ fn a_refused_store_that_starts_the_master_runs_it_before_the_handler() {
+     let program = [MOVS_R1_0, poke(1, REFUSE), NOP, BKPT];
++    let first = crate::agenda::first_run(machine::<Lone>(&program, BKPT, RAM + 0x80).bus());
++    println!("MASTERS {first:?}");
++    assert_eq!(first, (8, sim::CoreState::Running));
+     let core = halted::<Lone>(&program, BKPT, RAM + 0x80);
+     assert_eq!(core.stop().map(|stop| stop.pc), Some(handler(HARD_FAULT)));
+     assert_eq!(core.bus().state().wakes, [50_000]);

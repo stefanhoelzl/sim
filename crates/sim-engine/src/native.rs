@@ -60,7 +60,9 @@ use std::os::fd::FromRawFd;
 
 use memmap2::{MmapOptions, MmapRaw};
 
-use sim::memory::{Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer};
+use sim::memory::{
+    Bus, BusFault, Change, Chip, Code as BusCode, General, ROUTES, Transfer, Undelivered,
+};
 use sim::time::{AccessInstant, CoreClock, CycleAt, CycleCount};
 use sim::{AccessForm, AccessTable, Direction, SLOW_ENDED, SLOW_FAULT, Translate};
 
@@ -776,10 +778,17 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
 ///
 /// Its path is an aligned load's: any other leaves it by a tail call of [`read_general`] with its own arguments, so
 /// that no call returns into it there and it keeps no frame (specs/architecture/route.md, "The frameless helper").
+/// Where `BY_CALL`, the target's callback may ask its listed count by a call ([`read_by_call`]).
 ///
 /// # Safety
 /// As [`entered`]'s.
-unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
+unsafe extern "C" fn read_at<
+    I: Translate,
+    C: Chip,
+    const FORM: usize,
+    R: Route<C>,
+    const BY_CALL: bool,
+>(
     entry: *mut Context,
     address: u32,
     word: u64,
@@ -800,33 +809,75 @@ unsafe extern "C" fn read_at<I: Translate, C: Chip, const FORM: usize, R: Route<
         return unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) };
     };
     let shared = &*context;
-    let quick = R::read(&mut *space.bus, transfer, move || {
+    let quick = R::read::<BY_CALL>(&mut *space.bus, transfer, move || {
         instant(shared, 0, before)
     });
-    // SAFETY: the caller's contract, which is `read_answered`'s.
-    unsafe { read_answered::<I, C, FORM>((entry, address, word, other, budget), transfer, quick) }
+    let whole = Whole::<I, C, FORM, R, BY_CALL>::READ;
+    // SAFETY: the caller's contract, which is `read_answered`'s; `whole` is `read_general` or `read_by_call`.
+    unsafe { read_answered::<I, C, FORM>((entry, address, word, other, budget), quick, whole) }
 }
 
-/// The end of [`read_at`]: the quick read's answer `quick` of `transfer` at `address`, the access's arguments `entry`
-/// to `budget`. Generic over the form alone, not the route, so that one instance holds every answer's arm.
-///
-/// It takes no reference to the context, the tracking, or the bus: a reference parameter holds for the whole call, in
-/// which [`refused`] and [`read_general`] make their own from `entry` and write through them.
+/// The load that [`read_at`] goes on with where its quick read left all of it, picked by the compiler: the second
+/// function of a target that has one ([`Route::BY_CALL`]), and after that, and for every other, the general path.
+struct Whole<I, C, const FORM: usize, R, const BY_CALL: bool>(PhantomData<(I, C, R)>);
+
+impl<I: Translate, C: Chip, const FORM: usize, R: Route<C>, const BY_CALL: bool>
+    Whole<I, C, FORM, R, BY_CALL>
+{
+    const READ: Helper = if R::BY_CALL && !BY_CALL {
+        read_by_call::<I, C, FORM, R>
+    } else {
+        read_general::<I, C, FORM>
+    };
+}
+
+/// [`read_at`] of a target whose listed count isn't one to one with the core's clock, from the start: its callback asks
+/// the count by a call, so it has a frame. Out of [`read_at`]'s line, with the helper's arguments, so that the read of
+/// a count that is one to one keeps none.
 ///
 /// # Safety
 /// As [`entered`]'s.
-#[inline]
+#[inline(never)]
+unsafe extern "C" fn read_by_call<I: Translate, C: Chip, const FORM: usize, R: Route<C>>(
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    other: u32,
+    budget: i64,
+    // #[gamma::skip(parameter.default_shadow, reason = "`other` reaches only read_at, whose answers ignore it")]
+) -> u64 {
+    // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read of the caller made no
+    // transfer, so this one makes the load from the same arguments, once.
+    // SAFETY: the caller's contract, which is `read_at`'s: it passes its own arguments on and makes no reference.
+    unsafe { read_at::<I, C, FORM, R, true>(entry, address, word, other, budget) }
+}
+
+/// The end of [`read_at`]: the quick read's answer `quick`, the access's arguments `entry` to `budget`, and the load that
+/// makes it from the start where the quick read left all of it, `whole`. Generic over the form alone, not the route, so
+/// that one instance holds every answer's arm.
+///
+/// It takes no reference to the context, the tracking, or the bus: a reference parameter holds for the whole call, in
+/// which [`refused`], `whole`, and [`undelivered`] make their own from `entry` and write through them.
+///
+/// # Safety
+/// As [`entered`]'s; `whole` is a function of the helper's contract, [`read_general`] or [`read_by_call`].
+#[expect(
+    clippy::inline_always,
+    reason = "measured: called, it gives each load of a register a frame, 19 % of membench-registers-status and 27 % of \
+              -timebase; the compiler inlines it by itself on the bench machine, and this keeps it so"
+)]
+#[inline(always)]
 unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
     (entry, address, word, other, budget): (*mut Context, u32, u64, u32, i64),
-    transfer: Transfer,
     quick: Result<Result<(u32, Option<Change>), BusFault>, General>,
+    whole: Helper,
 ) -> u64 {
     match quick {
         Ok(Ok((value, None))) => u64::from(value),
         Ok(Ok((value, Some(change)))) => {
             // SAFETY: the caller's contract, which is `entered`'s.
             let (context, space) = unsafe { entered::<C>(entry) };
-            read_changed(context, space, (change, transfer), value)
+            read_changed(context, space, (change, address), value)
         }
         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): this function holds no reference to
         // what `entry` reaches, and the call makes its own.
@@ -837,14 +888,19 @@ unsafe fn read_answered<I: Translate, C: Chip, const FORM: usize>(
             refused::<I, C, FORM>(entry, address, word, other, budget)
         },
         // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick read made no transfer and
-        // changed nothing where it answers so, so `read_general` redoes the load from the same address and
-        // `before`, and makes it once.
-        // SAFETY: the caller's contract, which is `read_general`'s.
-        // #[gamma::skip(literal.int_increment, reason = "the callee ignores this argument")]
-        // #[gamma::skip(expr.decrement, reason = "the callee ignores this argument")]
-        // #[gamma::skip(expr.increment, reason = "the callee ignores this argument")]
-        // #[gamma::skip(literal.int_decrement, reason = "the callee ignores this argument")]
-        Err(General { .. }) => unsafe { read_general::<I, C, FORM>(entry, address, 0, other, 0) },
+        // changed nothing but the bus's record where it answers so, so `whole` makes the load from the same arguments,
+        // once.
+        // SAFETY: the caller's contract, which is `whole`'s, one of two functions of the helper's contract; as at a
+        // direct call, this function holds no reference to what `entry` reaches, and the call makes its own.
+        Err(General::Whole) => unsafe { whole(entry, address, word, other, budget) },
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the transfer is made, and
+        // `undelivered` makes none.
+        // SAFETY: the caller's contract, which is `undelivered`'s, `entered`'s.
+        // #[gamma::skip(expr.decrement, reason = "the callee ignores a load's word and budget: its cycle is the context's `before`")]
+        // #[gamma::skip(expr.increment, reason = "the callee ignores a load's word and budget: its cycle is the context's `before`")]
+        Err(General::Delivery(answer)) => unsafe {
+            undelivered::<I, C, FORM>(entry, address, word, answer, budget)
+        },
     }
 }
 
@@ -853,8 +909,10 @@ type Helper = unsafe extern "C" fn(*mut Context, u32, u64, u32, i64) -> u64;
 
 /// How a route's function reaches the bus: a target's quick access, none, or the bus's own route on a shared page.
 trait Route<C: Chip> {
-    /// The quick read.
-    fn read<'m>(
+    /// Whether a read has a second function, whose callback may ask its listed count by a call ([`read_by_call`]).
+    const BY_CALL: bool = false;
+    /// The quick read, of the second function where `BY_CALL`.
+    fn read<'m, const BY_CALL: bool>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         at: impl Fn() -> AccessInstant<'m>,
@@ -872,13 +930,15 @@ trait Route<C: Chip> {
 struct To<const T: usize>;
 
 impl<C: Chip, const T: usize> Route<C> for To<T> {
+    const BY_CALL: bool = Bus::<C>::reads_by_call::<T>();
+
     #[inline]
-    fn read<'m>(
+    fn read<'m, const BY_CALL: bool>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         at: impl Fn() -> AccessInstant<'m>,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
-        bus.read_quick_at::<T, _>(transfer, at)
+        bus.read_quick_at::<T, BY_CALL, _>(transfer, at)
     }
 
     #[inline]
@@ -897,7 +957,7 @@ struct Gap;
 
 impl<C: Chip> Route<C> for Gap {
     #[inline]
-    fn read<'m>(
+    fn read<'m, const BY_CALL: bool>(
         bus: &mut Bus<C>,
         _: Transfer,
         _: impl Fn() -> AccessInstant<'m>,
@@ -921,7 +981,7 @@ struct Shared;
 
 impl<C: Chip> Route<C> for Shared {
     #[inline]
-    fn read<'m>(
+    fn read<'m, const BY_CALL: bool>(
         bus: &mut Bus<C>,
         transfer: Transfer,
         at: impl Fn() -> AccessInstant<'m>,
@@ -946,9 +1006,9 @@ struct ReadTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
 
 impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM, T> {
     const AT: Helper = if T < C::TARGETS.len() {
-        read_at::<I, C, FORM, To<T>>
+        read_at::<I, C, FORM, To<T>, false>
     } else {
-        read_at::<I, C, FORM, Gap>
+        read_at::<I, C, FORM, Gap, false>
     };
 }
 
@@ -978,8 +1038,8 @@ impl<I: Translate, C: Chip, const FORM: usize> Reads<I, C, FORM> {
     const TO: [Helper; ROUTES] = sim::by_route!(
         Helper;
         sim::targets!(helpers!(ReadTo)),
-        read_at::<I, C, FORM, Gap>,
-        read_at::<I, C, FORM, Shared>
+        read_at::<I, C, FORM, Gap, false>,
+        read_at::<I, C, FORM, Shared, false>
     );
 }
 
@@ -996,8 +1056,49 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
     );
 }
 
-/// The load of [`read`] off its quick path, from the start: one transfer to a target with a model, a master, or a
-/// connection, or that consumes one, by the bus's general path; any other alignment by [`read_unaligned`]. Out of the
+/// The end of [`read`] or [`write()`] whose quick access made its transfer, answered `answer`, and left its delivery
+/// ([`General::Delivery`]): the bus delivers and ends the run at the access's instant ([`Bus::deliver_quick`]), and the
+/// access answers as one of the general path. It makes no transfer: the address and the form's width are the
+/// transfer's, which the quick access had aligned. Out of the access's path, with the helper's arguments but `answer`
+/// in the place of the operand, so that the helper reaches it by a tail call. Its instant is a load's from the
+/// context's `before`, and a store's from its word and its budget ([`before`]).
+///
+/// # Safety
+/// As [`entered`]'s.
+#[cold]
+#[inline(never)]
+unsafe extern "C" fn undelivered<I: Translate, C: Chip, const FORM: usize>(
+    entry: *mut Context,
+    address: u32,
+    word: u64,
+    answer: Undelivered,
+    budget: i64,
+) -> u64 {
+    // SAFETY: the caller's contract, which is `entered`'s: this function is reached by a tail call alone, with the
+    // helper's own `entry`, and makes its references anew. `read_answered` holds none at the call, and `write_answered`
+    // holds its parameter `&Space` alone, which protects its two pointers and not what they point to.
+    let (context, space) = unsafe { entered::<C>(entry) };
+    let form = Form::<FORM>::FORM;
+    // A load's `before` is the one `read` stored for this access: nothing writes it until the load is done.
+    let before = before(context, form.direction(), (word, budget));
+    let shared = &*context;
+    // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the address and the width are those of
+    // the transfer that answered `answer`.
+    let transfer = (address, form.width(), answer);
+    match (space.bus).deliver_quick(transfer, move || instant(shared, 0, before)) {
+        Ok((value, None)) => u64::from(value),
+        Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
+        // The operand, 0: `refused` gives a store's to the core's own registers alone, which no target holds.
+        // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context`, `space`, and `shared`, in
+        // the closure of the instant, had their last use in `deliver_quick`, and the call makes its own from `entry`.
+        // SAFETY: the caller's contract, which is `refused`'s.
+        // #[gamma::skip(literal.int_increment, reason = "the callee gives the operand to the core's own registers alone, which no target holds")]
+        Err(BusFault { .. }) => unsafe { refused::<I, C, FORM>(entry, address, word, 0, budget) },
+    }
+}
+
+/// The load of [`read`] off its quick path, from the start: one transfer that the quick access left whole
+/// ([`General::Whole`]), by the bus's general path; any other alignment by [`read_unaligned`]. Out of the
 /// load's path, with the helper's arguments, so that [`read`] reaches it by a tail call and keeps no frame for it; the
 /// instant from the context's `before`, which `read` stored, since the word and the budget live in no register past
 /// `read`'s route (specs/architecture/route.md, "The frameless helper").
@@ -1030,7 +1131,7 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
         .read(transfer, move || instant(shared, budget, word))
     {
         Ok((value, None)) => u64::from(value),
-        Ok((value, Some(change))) => read_changed(context, space, (change, transfer), value),
+        Ok((value, Some(change))) => read_changed(context, space, (change, address), value),
         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used
         // past the call, which takes them anew from `entry`.
         // SAFETY: the caller's contract, which is `refused`'s.
@@ -1042,21 +1143,23 @@ unsafe extern "C" fn read_general<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The end of [`read`] where a read callback changed its target's bytes, `value` read: where they lie
-/// in translated code, a change of the code and its instruction's exit patched ([`patch_exit`]): only a load where the
-/// chip's reads may change code ([`sim::Layout::reads_change`]) passes one. Out of the load's path: only a chip
-/// whose target that backs bytes has a read callback reaches it (specs/architecture/memory.md, "Code tracking").
+/// The end of [`read`] at `address` whose answer carries a change, `value` read, and of an access of either direction
+/// that left its delivery ([`undelivered`]), a store's value 0: where the change lies in translated code, a change of the
+/// code and its instruction's exit patched ([`patch_exit`]), but where the access ended the run; and the end. Only a load
+/// where the chip's reads may change code in a run that goes on ([`sim::Layout::reads_change`]) passes an exit, and one
+/// inside which a model or a master woke has ended the run. Out of the access's path (specs/architecture/memory.md,
+/// "Code tracking").
 #[cold]
 #[inline(never)]
 fn read_changed<C: Chip>(
     context: &mut Context,
     Space { code, bus }: Space<'_, C>,
-    (change, transfer): (Change, Transfer),
+    (change, address): (Change, u32),
     value: u32,
 ) -> u64 {
     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
     let ends = Bus::<C>::ENDS_RUNS && change.ends_run();
-    if code.touched(change, transfer.addr(), bus) {
+    if code.touched(change, address, bus) {
         code.changed();
         // An access that also ended the run leaves by the end: the next run's key check flushes the code.
         // #[gamma::skip(cond.always_true, reason = "an access that also ends the run leaves by the end, so its exit's patch is never taken")]
@@ -1202,7 +1305,12 @@ unsafe extern "C" fn write_at<I: Translate, C: Chip, const FORM: usize, R: Route
 ///
 /// # Safety
 /// As [`entered`]'s; `space` is `entry`'s.
-#[inline]
+#[expect(
+    clippy::inline_always,
+    reason = "measured: left to the compiler, it is a call, which gives each store to a register a frame, 49 % of \
+              membench-registers-writes"
+)]
+#[inline(always)]
 unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
     (entry, address, word, value, budget): (*mut Context, u32, u64, u32, i64),
     space: &Space<'_, C>,
@@ -1211,10 +1319,18 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
 ) -> u64 {
     let answer = match answer {
         Ok(answer) => answer,
-        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): `write_quick` made no transfer and
-        // changed nothing at a watched or wired target, so `write_general` redoes the store from the same arguments and
-        // makes it once.
-        Err(General { .. }) => {
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the transfer is made, and
+        // `undelivered` makes none.
+        Err(General::Delivery(answer)) => {
+            // SAFETY: the caller's contract, which is `undelivered`'s, `entered`'s; `space` protects its two pointers,
+            // not what they point to, as at the call of `write_general`.
+            // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
+            return unsafe { undelivered::<I, C, FORM>(entry, address, word, answer, budget) };
+        }
+        // invariant-not-enforced: rare-from-scratch (specs/architecture/route.md): the quick write made no transfer and
+        // changed nothing but the bus's record, so `write_general` redoes the store from the same arguments and makes
+        // it once.
+        Err(General::Whole) => {
             // SAFETY: the caller's contract, which is `write_general`'s.
             // #[gamma::skip(expr.increment, reason = "bit 0 of the answer, which the generated code doesn't read")]
             return unsafe { write_general::<I, C, FORM>(entry, address, word, value, budget) };
@@ -1232,8 +1348,8 @@ unsafe fn write_answered<I: Translate, C: Chip, const FORM: usize>(
     }
 }
 
-/// The store of [`write()`] off its quick path, from the start: one transfer to a target with a model, a master, or a
-/// connection, or that consumes one, by the bus's general path; any other alignment by [`write_cold`]; as
+/// The store of [`write()`] off its quick path, from the start: one transfer that the quick access left whole
+/// ([`General::Whole`]), by the bus's general path; any other alignment by [`write_cold`]; as
 /// [`read_general`]'s.
 ///
 /// # Safety
@@ -1354,12 +1470,20 @@ const fn started(
     direction: Direction,
     (word, budget): (u64, i64),
 ) -> CycleCount {
-    let before = match direction {
-        Direction::Read => context.before,
-        Direction::Write => budget.cast_unsigned().wrapping_add(word),
-    };
+    let before = before(context, direction, (word, budget));
     // The run's first cycle is at or before the access's (`access-in-run`), so the operation modulo 2^64 is exact.
     CycleCount::new((cycle(context, before).get()).wrapping_sub(context.first.get()))
+}
+
+/// The sum of the budget and the word of an access, from which its cycle follows, for a function that an access leaves
+/// its path to: a store's from its arguments, a load's from the context, where [`read`] stored it. Not generic, as
+/// [`started`].
+#[inline]
+const fn before(context: &Context, direction: Direction, (word, budget): (u64, i64)) -> u64 {
+    match direction {
+        Direction::Read => context.before,
+        Direction::Write => budget.cast_unsigned().wrapping_add(word),
+    }
 }
 
 /// The access of `form` at `address`, aligned, as it is wherever the bus was asked, and inside [`Translate::OWN`],

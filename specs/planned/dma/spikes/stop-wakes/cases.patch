@@ -1,0 +1,217 @@
+diff --git a/crates/sim-model-cortex-m/tests/unit/agenda.rs b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+index 9f17a35c4..a20e916e8 100644
+--- a/crates/sim-model-cortex-m/tests/unit/agenda.rs
++++ b/crates/sim-model-cortex-m/tests/unit/agenda.rs
+@@ -860,3 +860,25 @@ fn a_switch_at_a_timer_s_update_moves_the_timer_and_the_core_to_the_new_clock()
+     }
+     assert_eq!(core.bus().state().reads, want);
+ }
++
++/// Feature 5d: a model's wake-up around [`armed`]'s BKPT, which starts at cycle 14, 87 500 ps, and halts at 93 750.
++#[test]
++fn stop_a_model_due_up_to_the_halt_has_woken_at_it() {
++    let mut wrong = Vec::new();
++    for (wake, wakes) in [
++        (87_500, true),
++        (87_501, true),
++        (93_749, true),
++        (93_750, true),
++        (93_751, false),
++    ] {
++        let delay = wake - 25_000;
++        let mut core = machine(&armed(imm(ARM_PS), delay), 0);
++        core.run_until(Instant::from_ps(1_000_000));
++        assert_eq!(core.stop().map(|stop| stop.at), Some(at(15)));
++        if core.bus().state().fired != u32::from(wakes) {
++            wrong.push(wake);
++        }
++    }
++    assert_eq!(wrong, []);
++}
+diff --git a/crates/sim-model-cortex-m/tests/unit/masters.rs b/crates/sim-model-cortex-m/tests/unit/masters.rs
+index 9937ca5e7..ab83a741c 100644
+--- a/crates/sim-model-cortex-m/tests/unit/masters.rs
++++ b/crates/sim-model-cortex-m/tests/unit/masters.rs
+@@ -394,3 +394,182 @@ fn a_transfer_that_raises_a_line_interrupts_the_core_at_the_next_boundary() {
+     let returns = core.bus().fetch(STACK - 8, Width::W32);
+     assert_eq!(returns, Ok(CODE + 16));
+ }
++
++// ---- feature 5d: a run that ends by a stop wakes through the stop's instant ----
++
++/// `MOVW`, `MOVT` r1 with `delay` at cycle 7, the store that starts the master at cycle 9, 56 250 ps, `nops` NOPs from
++/// cycle 11, and `last`: a BKPT there starts at cycle 11 + `nops` and halts the core one cycle later.
++fn started(delay: u64, nops: usize, last: &[u16]) -> Vec<u16> {
++    let mut program = mov32(1, u32::try_from(delay).expect("a short delay")).to_vec();
++    program.push(poke(1, START));
++    program.extend([NOP].repeat(nops));
++    program.extend(last);
++    program
++}
++
++/// The store of [`started`] that starts the master.
++const STORE: u64 = 9 * 6_250;
++
++/// The master's wake-up at each placement around a BKPT that starts at cycle 13, 81 250 ps, and halts at 87 500: at or
++/// before the halt's instant it has run at the halt, 1 ps past it it waits in the agenda.
++#[test]
++fn stop_a_master_due_up_to_the_halt_has_run_at_it() {
++    let mut wrong = Vec::new();
++    for (wake, runs) in [
++        (81_249, true),
++        (81_250, true),
++        (81_251, true),
++        (87_499, true),
++        (87_500, true),
++        (87_501, false),
++    ] {
++        let core = halted::<Lone>(&started(wake - STORE, 2, &[BKPT]), BKPT, RAM + 0x80);
++        assert_eq!(core.stop().map(|stop| stop.at), Some(at(14)));
++        let wakes = core.bus().state().wakes.clone();
++        let copied = core.bus().fetch(RAM + 0x80, Width::W16).expect("RAM");
++        let got = (wakes, copied, core.bus().head());
++        let want = if runs {
++            (vec![wake], u32::from(MOVS_7), None)
++        } else {
++            (vec![], 0, Some(Instant::from_ps(wake)))
++        };
++        if got != want {
++            wrong.push((wake, got));
++        }
++    }
++    assert!(wrong.is_empty(), "{wrong:?}");
++}
++
++/// The same by the number of NOPs, 0 to 23, with the wake-up at 100 001 ps: at no placement does the halt lack it.
++#[test]
++fn stop_no_placement_of_the_bkpt_lacks_a_wake_up() {
++    let mut lacks = Vec::new();
++    for nops in 0..24 {
++        let program = started(100_001 - STORE, nops, &[BKPT]);
++        let core = halted::<Lone>(&program, BKPT, RAM + 0x80);
++        let stop = core.stop().expect("a halt").at;
++        if core.bus().head().is_some_and(|head| head <= stop) {
++            lacks.push((nops, stop));
++        }
++    }
++    assert_eq!(lacks, []);
++}
++
++/// A lockup: the UDF at cycle 11 escalates, and the handler's UDF locks up, both of 1 cycle, the entry of 12 between
++/// them: at cycle 25, where the block that locks up starts and charges nothing.
++#[test]
++fn stop_a_master_due_up_to_a_lockup_has_run_at_it() {
++    const UDF: u16 = 0xDE00;
++    let quiet = halted::<Lone>(&started(4_000_000, 0, &[UDF]), UDF, RAM + 0x80);
++    let stop = quiet.stop().expect("a lockup");
++    assert_eq!(
++        (stop.reason, stop.at),
++        (sim_arch_armv8m::Stop::Lockup, at(25))
++    );
++    let end = stop.at.as_ps();
++    let mut lacks = Vec::new();
++    for back in 0..80 {
++        let wake = end - back * 3_125;
++        if wake <= STORE {
++            break;
++        }
++        let core = halted::<Lone>(&started(wake - STORE, 0, &[UDF]), UDF, RAM + 0x80);
++        assert_eq!(core.stop(), Some(stop));
++        if core.bus().state().wakes.is_empty() {
++            lacks.push(wake);
++        }
++    }
++    assert_eq!(lacks, []);
++}
++
++/// A line that a transfer raises in the BKPT pends at the halt, the core stays halted at the BKPT, and after its resume
++/// it takes the interrupt before the next instruction.
++#[test]
++fn stop_a_line_raised_in_the_bkpt_pends_at_the_halt() {
++    // r2 NVIC_ISER0; MOVS r3, #1; STR r3, [r2]: cycles 7 to 12; r1 the delay: 12, 13; the store at 14; BKPT at 16.
++    let mut program = mov32(2, 0xE000_E100).to_vec();
++    program.extend([0x2301, str(3, 2, 0)]);
++    program.extend(started(12_501, 0, &[BKPT, NOP, BKPT]));
++    let mut core = halted::<Lined>(&program, BKPT, DEVICE + LINE);
++    let stop = core.stop().expect("a halt");
++    let pc = CODE + 22;
++    assert_eq!((stop.pc, stop.at), (pc, at(17)));
++    let pending = core.state().interrupts.pending(0) & 1;
++    let active = core.state().interrupts.active(0) & 1;
++    let execution = core.state().execution_state;
++    core.resume(pc + 2).expect("a halt");
++    core.run_until(at(2_000));
++    assert_eq!(core.stop().map(|stop| stop.pc), Some(ISR));
++    assert_eq!(core.bus().fetch(STACK - 8, Width::W32), Ok(pc + 2));
++    assert_eq!((pending, active, execution), (1, 0, 2), "at the halt");
++}
++
++/// The master writes, in the BKPT, the instruction that the core runs after its resume: it logs 7.
++#[test]
++fn stop_a_write_in_the_bkpt_into_the_code_after_it_is_run_after_the_resume() {
++    let program = started(15_000, 0, &[BKPT, MOVS_1, poke(0, LOG), BKPT]);
++    let mut core = halted::<Lone>(&program, BKPT, CODE + 12);
++    let seen = core.bus().fetch(CODE + 12, Width::W16);
++    core.resume(CODE + 12).expect("a halt");
++    core.run_until(at(1_000));
++    assert_eq!(logged(&core), [7]);
++    assert_eq!(seen, Ok(u32::from(MOVS_7)), "at the halt");
++}
++
++/// A run whose deadline lies inside the BKPT returns the deadline, which lies before the stop; the wake-ups run through
++/// the stop's instant all the same, as at a deadline inside any other instruction, and a resumed run with the same
++/// deadline runs no instruction.
++#[test]
++fn stop_a_deadline_inside_the_bkpt() {
++    // The BKPT at cycle 11, 68 750 ps, the halt at 75 000; the wake-up at 74 000, the deadline at 70 000.
++    let mut core = machine::<Lone>(&started(74_000 - STORE, 0, &[BKPT, NOP]), BKPT, RAM + 0x80);
++    let t = Instant::from_ps(70_000);
++    assert_eq!(core.run_until(t), t);
++    assert_eq!(core.stop().map(|stop| stop.at), Some(at(12)));
++    let wakes = core.bus().state().wakes.clone();
++    core.resume(CODE + 12).expect("a halt");
++    assert_eq!((core.run_until(t), core.cycles().get()), (at(12), 12));
++    assert_eq!(wakes, [74_000], "at the halt");
++    // The same deadline inside a NOP: the wake-up has run.
++    let mut core = machine::<Lone>(&started(74_000 - STORE, 0, &[NOP, NOP]), BKPT, RAM + 0x80);
++    assert_eq!(core.run_until(t), at(12));
++    assert_eq!(core.bus().state().wakes, [74_000]);
++}
++
++/// Host code that sets an output at the halt comes after the wake-ups due before it: the master raises the line in the
++/// BKPT, host code lowers it at the halt, and it stays low.
++#[test]
++fn stop_a_drive_at_the_halt_comes_after_the_wake_ups_before_it() {
++    let mut core = halted::<Lined>(
++        &started(15_000, 0, &[BKPT, NOP, NOP, BKPT]),
++        BKPT,
++        DEVICE + LINE,
++    );
++    core.drive(|toy| toy.line.set(Level::Low));
++    core.resume(CODE + 12).expect("a halt");
++    core.run_until(at(1_000));
++    assert_eq!(core.bus().state().line.value(), Level::Low);
++}
++
++/// A halt with a wake-up due and the resume allocate nothing once warm.
++#[test]
++fn stop_a_halt_with_a_wake_up_allocates_nothing() {
++    // loop: STR r1, [r4, #START]; BKPT; B loop.
++    let program = started(12_501, 0, &[BKPT, 0xE7FC]);
++    let mut core = machine::<Lone>(&program, BKPT, RAM + 0x80);
++    core.drive(|toy| {
++        toy.wakes.reserve(1_000);
++        toy.answers.reserve(1_000);
++    });
++    let mut turns = |n: usize| {
++        for _ in 0..n {
++            core.run_until(at(100_000));
++            core.resume(CODE + 12).expect("a halt");
++        }
++        core.bus().state().wakes.len()
++    };
++    turns(10);
++    let mut ran = 0;
++    assert_eq!(sim_test_support::allocations(|| ran = turns(100)), 0);
++    assert_eq!(ran, 110);
++}

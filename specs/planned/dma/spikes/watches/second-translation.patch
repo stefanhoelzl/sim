@@ -1,0 +1,972 @@
+diff --git a/crates/sim-engine/src/code.rs b/crates/sim-engine/src/code.rs
+index 6ce8a6b50..773488108 100644
+--- a/crates/sim-engine/src/code.rs
++++ b/crates/sim-engine/src/code.rs
+@@ -108,6 +108,8 @@ pub(crate) struct Code {
+     translated: [u16; MAX_TARGETS],
+     /// The targets in [`Code::translated`].
+     count: usize,
++    /// Prototype: a fetch met a lazy output, so nothing translated since may run.
++    pub(crate) met: bool,
+ }
+ 
+ impl Code {
+@@ -119,6 +121,7 @@ impl Code {
+             hulls: Box::new([Range::default(); MAX_TARGETS]),
+             translated: [0; MAX_TARGETS],
+             count: 0,
++            met: false,
+         }
+     }
+ 
+@@ -316,6 +319,7 @@ impl Fetch for Fetching<'_> {
+             .fetch_held(addr, width)
+             .map_err(|BusFault { .. }| fault)?;
+         self.code.widen(id, addr, width);
++        self.code.met |= self.bus.fetch_meets(addr, width);
+         Ok(word)
+     }
+ }
+diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
+index f9ca8e325..a3b05907f 100644
+--- a/crates/sim-engine/src/lib.rs
++++ b/crates/sim-engine/src/lib.rs
+@@ -225,6 +225,11 @@ impl<C: Chip> TrackedBus<C> {
+         &mut self.tracked.bus
+     }
+ 
++    /// Prototype: [`Bus::settle`], which changes no translated code.
++    pub fn settle(&mut self, at: sim::time::Instant) {
++        self.tracked.bus.settle(at);
++    }
++
+     /// Wakes the models and the masters of the chip due at or before `through` ([`Bus::wake`]) and sets the end of the
+     /// next run to the earlier of the agenda's head after it and `t` ([`Bus::end_run_at`]), which it returns. Where a
+     /// wake-up stored into translated code, that code is discarded, as after a core's store; it is kept otherwise. A
+@@ -235,8 +240,14 @@ impl<C: Chip> TrackedBus<C> {
+         t: sim::time::Instant,
+     ) -> sim::time::Instant {
+         let Tracked { code, bus } = &mut self.tracked;
+-        let mut touched = false;
++        let met = Bus::<C>::LAZY && core::mem::take(&mut code.met);
++        let mut touched = met;
+         bus.wake_each(through, sim::memory::WakeUntil::Due, |stored| touched |= code.stored(&stored));
++        if met {
++            // After what is due: the slot it sets would replace a start's.
++            bus.demote(through);
++            bus.wake_each(through, sim::memory::WakeUntil::Due, |stored| touched |= code.stored(&stored));
++        }
+         if touched {
+             code.changed();
+         }
+@@ -472,6 +483,8 @@ pub mod __private {
+ /// whose code has another key than its blocks flushes them.
+ pub struct Translator<I: Translate, C: Chip> {
+     engine: Engine<I>,
++    /// Prototype: the engine of a run while a watch stands.
++    watched: Option<Box<Engine<I>>>,
+     /// The chip type, invariant: no coercion makes a translator of one chip type one of another.
+     chip: PhantomData<fn(C) -> C>,
+ }
+@@ -512,10 +525,16 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+         }
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the engine gets the helpers of `I`
+         // and `C`, and only this translator, whose runs take a `Core<I>` and a `TrackedBus<C>`, runs it.
+-        native::chipset::<I, C>(map)
++        let second = Bus::<C>::LAZY;
++        let watched = second
++            .then(|| native::chipset::<I, C>(false, true).and_then(|chipset| Engine::with_arena(bytes, chipset)))
++            .transpose()?
++            .map(Box::new);
++        native::chipset::<I, C>(map, false)
+             .and_then(|chipset| Engine::with_arena(bytes, chipset))
+             .map(|engine| Self {
+                 engine,
++                watched,
+                 chip: PhantomData,
+             })
+     }
+@@ -536,7 +555,11 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+     ) -> Progress<I::Stop> {
+         // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the bus is a `Tracked<Bus<C>>`, of
+         // the chip type of the helpers the engine's code calls.
+-        self.engine.run(
++        let engine = match &mut self.watched {
++            Some(watched) if Bus::<C>::LAZY && bus.tracked.bus.any_watch() => watched,
++            _ => &mut self.engine,
++        };
++        engine.run(
+             &mut Running {
+                 arch: &mut core.arch,
+                 tracked: &mut bus.tracked,
+@@ -773,6 +796,9 @@ impl<I: Translate> Engine<I> {
+         form: Form,
+     ) -> Result<usize, Fault> {
+         self.translate(core, out, key, form)?;
++        if core.tracked.code.met {
++            self.spend.cut();
++        }
+         let start = self.place(out);
+         self.boundaries.push(start, out);
+         Ok(self.arena.base() + start)
+@@ -878,10 +904,15 @@ impl<I: Translate> Engine<I> {
+             if !self.spend.has_time() {
+                 return CoreState::Running;
+             }
+-            let end = self
+-                .code_of(core, out, entry)
+-                .map(|at| self.enter(core, out, at));
+-            let end = end.unwrap_or_else(|fault| self.faulted(core.arch, fault));
++            let key = core.arch.key();
++            let end = match self.code_of(key, entry) {
++                Some(at) => self.enter(core, out, at),
++                // Compiled, it is entered in the next round, where a fetch that met a lazy output left no time.
++                None => match self.block(core, out, key) {
++                    Ok(_) => None,
++                    Err(fault) => self.faulted(core.arch, fault),
++                },
++            };
+             if let Some(end) = end {
+                 return end;
+             }
+@@ -890,22 +921,11 @@ impl<I: Translate> Engine<I> {
+ 
+     /// Where the run goes on from the state of `core`, through the stub at `entry`: the block that starts there, else the
+     /// boundary of a stepping version there, with the rest of its block's charge, else the block compiled there.
+-    fn code_of(
+-        &mut self,
+-        core: &mut Running<'_, I>,
+-        out: &mut BlockOut,
+-        entry: *const u8,
+-    ) -> Result<At, Fault> {
+-        let key = core.arch.key();
++    fn code_of(&self, key: BlockKey, entry: *const u8) -> Option<At> {
+         if let Some(block) = self.cache.get(key) {
+-            return Ok(At::new(entry, block, 0));
++            return Some(At::new(entry, block, 0));
+         }
+-        if let Some(inside) = self.boundaries.at(key) {
+-            let host = self.arena.base() + inside.code;
+-            return Ok(At::new(entry, host, inside.charge));
+-        }
+-        self.block(core, out, key)
+-            .map(|block| At::new(entry, block, 0))
++        self.boundaries.at(key).map(|inside| At::new(entry, self.arena.base() + inside.code, inside.charge))
+     }
+ 
+     /// Runs the code `at` from Rust until it returns; the end of the run, or `None` to go on.
+@@ -1283,6 +1303,11 @@ impl Spend {
+         self.spent
+     }
+ 
++    /// Prototype: no time left, so that the run ends before the code just compiled runs.
++    const fn cut(&mut self) {
++        self.budget = self.spent;
++    }
++
+     /// Whether an instruction may start: the budget isn't spent.
+     const fn has_time(self) -> bool {
+         self.spent < self.budget
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index fb38fb8a1..345188d9c 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -742,6 +742,59 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+     unsafe { to(entry, address, word, other, budget) }
+ }
+ 
++/// Prototype: the helper of the form `FORM` while a watch stands: the catch-up where the access meets one, then
++/// [`read`] or [`write()`] by a tail call.
++///
++/// # Safety
++/// As [`entered`]'s.
++unsafe extern "C" fn watched<I: Translate, C: Chip, const FORM: usize>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    other: u32,
++    budget: i64,
++) -> u64 {
++    // SAFETY: the caller's contract, which is `entered`'s.
++    let (_, space) = unsafe { entered::<C>(entry) };
++    if space.bus.near(address) {
++        // SAFETY: as above.
++        return unsafe { met::<I, C, FORM>(entry, address, word, other, budget) };
++    }
++    // SAFETY: as above.
++    unsafe {
++        match Form::<FORM>::FORM.direction() {
++            Direction::Read => read::<I, C, FORM>(entry, address, word, other, budget),
++            Direction::Write => write::<I, C, FORM>(entry, address, word, other, budget),
++        }
++    }
++}
++
++/// Prototype: [`watched`]'s catch-up.
++///
++/// # Safety
++/// As [`entered`]'s.
++#[cold]
++#[inline(never)]
++unsafe extern "C" fn met<I: Translate, C: Chip, const FORM: usize>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    other: u32,
++    budget: i64,
++) -> u64 {
++    let form = Form::<FORM>::FORM;
++    let write_ = form.direction() == Direction::Write;
++    {
++        // SAFETY: the caller's contract, which is `entered`'s.
++        let (context, space) = unsafe { entered::<C>(entry) };
++        space.bus.meet(address, form.width(), write_, instant(context, budget, word).into());
++    }
++    // SAFETY: as above.
++    unsafe {
++        if write_ { write::<I, C, FORM>(entry, address, word, other, budget) } else { read::<I, C, FORM>(entry, address, word, other, budget) }
++    }
++}
++
+ /// The load of [`read`] by the route `R`: `address` taken through the core's alignment, `I::align`, and the bus of the
+ /// chip type `C` at the route's target, at the access's instant; the value read, or the fault bit.
+ ///
+@@ -1601,12 +1654,12 @@ fn unassembled(error: dynasmrt::DynasmError) -> io::Error {
+ ///
+ /// # Errors
+ /// [`io::ErrorKind::InvalidData`] where the routines don't assemble: a short jump out of its range.
+-pub(crate) fn chipset<I: Translate, C: Chip>(map: bool) -> io::Result<Chipset> {
++pub(crate) fn chipset<I: Translate, C: Chip>(map: bool, watches: bool) -> io::Result<Chipset> {
+     let map = if map { Map::of::<C>() } else { Map::default() };
+     routine::write(&map.small)
+         .map_err(unassembled)
+         .map(|routines| Chipset {
+-            access: helpers::<I, C>(),
++            access: if watches { watched_helpers::<I, C>() } else { helpers::<I, C>() },
+             reads_change: Bus::<C>::READS_CHANGE,
+             // #[gamma::skip(logical.or_remove_left, reason = "the one architecture has registers of its own, so the other operand is true")]
+             ends_runs: Bus::<C>::ENDS_RUNS || !I::OWN.is_empty(),
+@@ -1627,6 +1680,22 @@ unsafe fn refresh<C: Chip>(entry: *mut Context, map: &mut Map) {
+     map.refresh(context, region);
+ }
+ 
++/// Prototype: the helpers while a watch stands.
++fn watched_helpers<I: Translate, C: Chip>() -> AccessTable {
++    AccessTable::new([
++        address(watched::<I, C, 0>),
++        address(watched::<I, C, 1>),
++        address(watched::<I, C, 2>),
++        address(watched::<I, C, 3>),
++        address(watched::<I, C, 4>),
++        address(watched::<I, C, 5>),
++        address(watched::<I, C, 6>),
++        address(watched::<I, C, 7>),
++        address(watched::<I, C, 8>),
++        address(watched::<I, C, 9>),
++    ])
++}
++
+ /// The host addresses of [`read`] and [`write()`] for the architecture `I` and the chip type `C`, one per form, in the
+ /// order of [`AccessForm::ALL`].
+ fn helpers<I: Translate, C: Chip>() -> AccessTable {
+diff --git a/crates/sim-model-bench/src/board/dma.rs b/crates/sim-model-bench/src/board/dma.rs
+index 3092fd5a1..acb5ae2a1 100644
+--- a/crates/sim-model-bench/src/board/dma.rs
++++ b/crates/sim-model-bench/src/board/dma.rs
+@@ -1,5 +1,6 @@
+ //! Prototype: `BenchDma`, eight channels and the 2D unit, one master.
+ use sim::memory::{Access, BusFault, CallbackRange, MemoryView, Step, Transfer, View, Width};
++use sim::memory::watch::{MODE, Plain, Watch, Watches};
+ use sim::signal::{Change, Input, Level, Output, Pulses};
+ use sim::time::Instant;
+ 
+@@ -28,11 +29,16 @@ struct Channel {
+     start: bool,
+     number: u32,
+     desc: u32,
++    /// Lazy since this cycle: unit k at `t0 + 4 k`.
++    lazy: bool,
++    t0: u64,
++    /// Stopped after this many units, which the wake-up at that instant moves.
++    cut: Option<u32>,
+ }
+ 
+ impl Default for Channel {
+     fn default() -> Self {
+-        Self { reg: [0; 7], base: [0; 3], n: 0, moved: 0, at: NEVER, left: 0, latch: false, waits: false, load: false, fresh: false, start: false, number: 0, desc: 0 }
++        Self { reg: [0; 7], base: [0; 3], n: 0, moved: 0, at: NEVER, left: 0, latch: false, waits: false, load: false, fresh: false, start: false, number: 0, desc: 0, lazy: false, t0: 0, cut: None }
+     }
+ }
+ 
+@@ -55,6 +61,20 @@ impl Channel {
+     fn raise(&mut self, t: u64) {
+         (self.at, self.left, self.fresh) = (t + 4, self.burst().min(self.reg[3] - 1), true);
+     }
++    /// The units done at `t`.
++    fn done(&self, t: u64) -> u32 { u32::try_from(((t - self.t0) / 4).min(u64::from(self.cut.unwrap_or(self.n)))).unwrap_or(self.n) }
++    /// The registers after `units` more.
++    fn count(&mut self, units: u32) {
++        let bytes = units * self.size();
++        self.reg[3] -= units;
++        if self.reg[0] & 0x80 != 0 { self.reg[1] = self.reg[1].wrapping_add(bytes); }
++        if self.reg[0] & 0x100 != 0 { self.reg[2] = self.reg[2].wrapping_add(bytes); }
++    }
++    /// The next planned instant after the units moved: the mark, the half, or the end.
++    fn plan_lazy(&mut self) {
++        let next = [self.reg[6], self.n - self.n / 2, self.n].into_iter().filter(|&k| k > self.moved && k <= self.n).min().unwrap_or(self.n);
++        self.at = self.t0 + 4 * u64::from(next);
++    }
+     fn line(&self) -> Level { Level::from(self.reg[4] & self.reg[0] >> 1 & 0xF != 0) }
+ }
+ 
+@@ -91,13 +111,18 @@ pub(crate) struct BenchDma {
+     pub(crate) listens: [Output<Level>; 3],
+     pub(crate) lines: [Output<Level>; 9],
+     pub(crate) events: DmaEvents,
++    pub(crate) watches: Watches,
++    /// The 2D operation is lazy since this cycle.
++    lazy2d: bool,
++    first2d: bool,
++    t2d: u64,
+ }
+ 
+ impl Default for BenchDma {
+     fn default() -> Self {
+         let mut u = [0; 11];
+         u[10] = 0xFF;
+-        Self { ch: Default::default(), u, px: NEVER, k: 0, pixel: 0, doing: Doing::None, on: 0, waiting: [0; 8], now: 0, last: Last::default(), levels: [Input::new(Level::Low); 4], wraps: [Input::new(Pulses::ZERO); 3], listens: [Output::new(Level::Low); 3], lines: [Output::new(Level::Low); 9], events: DmaEvents::default() }
++        Self { ch: Default::default(), u, px: NEVER, k: 0, pixel: 0, doing: Doing::None, on: 0, waiting: [0; 8], now: 0, last: Last::default(), levels: [Input::new(Level::Low); 4], wraps: [Input::new(Pulses::ZERO); 3], listens: [Output::new(Level::Low); 3], lines: [Output::new(Level::Low); 9], events: DmaEvents::default(), watches: Watches::default(), lazy2d: false, first2d: false, t2d: 0 }
+     }
+ }
+ 
+@@ -126,6 +151,7 @@ fn up(p: u32) -> [u32; 3] {
+ }
+ 
+ impl BenchDma {
++    pub(crate) fn shown(&self) -> String { self.ch[..3].iter().map(|c| format!("[{} {:x} {:x} {} m{} at{} {}] ", c.reg[0] & 1, c.reg[1], c.reg[2], c.reg[3], c.moved, c.at as i64, if c.lazy { "lazy" } else { "" })).collect() }
+     fn set_line(&mut self, n: usize, level: Level) {
+         if self.lines[n].value() != level { self.lines[n].set(level); }
+     }
+@@ -215,6 +241,10 @@ impl BenchDma {
+                 return self.load(i);
+             }
+             let c = &mut self.ch[i];
++            if c.at == t && c.lazy {
++                self.lazy_event(i);
++                continue;
++            }
+             if c.at == t {
+                 let size = c.size();
+                 if !(reaches(c.reg[1], size, false) && reaches(c.reg[2], size, false)) {
+@@ -225,6 +255,9 @@ impl BenchDma {
+                 return transfer(c.reg[1], size).map(Step::Read);
+             }
+         }
++        if self.px == t && self.lazy2d {
++            self.unit_ends();
++        }
+         if self.px == t { return self.pixel(); }
+         self.doing = Doing::None;
+         None
+@@ -238,7 +271,165 @@ impl BenchDma {
+     /// The block in channel `i`'s registers begins, and with it its first request.
+     fn begin(&mut self, i: usize) {
+         self.ch[i].begin(self.now);
+-        if self.ch[i].on() { self.request(i); } else { self.fails(i); }
++        if self.ch[i].on() {
++            if self.conflicts(i) { self.demote_conflicts(i); } else if self.goes_lazy(i) { return; }
++            self.request(i);
++        } else { self.fails(i); }
++    }
++    /// The memory that the channel `i`, or the 2D unit, 8, reads and writes from its start to its end.
++    fn ranges(&self, i: usize) -> [(u32, u32, bool); 3] {
++        if i == 8 {
++            let mode = self.u[0] >> 4 & 3;
++            let (line, lines) = (self.u[2] >> 16, self.u[2] & 0xFFFF);
++            let area = |base: usize, off: usize, fmt: u32| (self.u[base], (lines * line + (lines - 1) * self.u[off]) * if self.u[0] >> fmt & 1 != 0 { 2 } else { 4 });
++            let (out, fg, bg) = (area(7, 8, 10), area(3, 4, 8), area(5, 6, 9));
++            return [(out.0, out.1, true), (fg.0, if mode == 1 || mode == 2 { fg.1 } else { 0 }, false), (bg.0, if mode >= 2 { bg.1 } else { 0 }, false)];
++        }
++        let c = &self.ch[i];
++        let bytes = |bit: u32| if c.reg[0] & bit != 0 { c.n * c.size() } else { c.size() };
++        [(c.base[1], bytes(0x100), true), (c.base[0], bytes(0x80), false), (0, 0, false)]
++    }
++    /// Whether `i`, just begun, and `j`, which runs, write what the other reads or writes.
++    fn conflict(&self, i: usize, j: usize) -> bool {
++        let runs = if j == 8 { self.u[0] & 1 != 0 && self.px != NEVER } else { self.on >> j & 1 != 0 && self.ch[j].on() && !self.ch[j].start };
++        i != j && runs && self.ranges(i).iter().any(|a| self.ranges(j).iter().any(|b| (a.2 || b.2) && a.1 != 0 && b.1 != 0 && a.0 < b.0 + b.1 && b.0 < a.0 + a.1))
++    }
++    fn conflicts(&self, i: usize) -> bool { MODE != 0 && (0..9).any(|j| self.conflict(i, j)) }
++    /// Every lazy transfer in conflict with `i` goes on eagerly, its units up to this instant moved.
++    fn demote_conflicts(&mut self, i: usize) {
++        for j in 0..9 {
++            if self.conflict(i, j) { self.demote(j); }
++        }
++    }
++    /// Every lazy transfer goes on eagerly.
++    pub(crate) fn demote_all(&mut self) { (0..9).for_each(|j| self.demote(j)); }
++    fn demote(&mut self, j: usize) {
++        {
++            if j == 8 && self.lazy2d {
++                self.lazy2d = false;
++                self.px = self.t2d + [2, 4, 6, 4][(self.u[0] >> 4 & 3) as usize] * u64::from(self.k + 1);
++            } else if j < 8 && self.ch[j].lazy {
++                let c = &mut self.ch[j];
++                (c.lazy, c.at) = (false, c.t0 + 4 * u64::from(c.moved + 1));
++            } else { return; }
++            self.watches.demoted += 1;
++            self.watches.release(j as u8);
++        }
++    }
++    /// Channel `i`, just begun, runs lazily where both its ends are memory.
++    fn goes_lazy(&mut self, i: usize) -> bool {
++        let now = self.now;
++        let c = &mut self.ch[i];
++        let size = c.size();
++        let bytes = |bit: u32| if c.reg[0] & bit != 0 { c.n * size } else { size };
++        let (src, dst) = (bytes(0x80), bytes(0x100));
++        let whole = |addr: u32, len: u32, memories: &[(u32, u32)]| addr & (size - 1) == 0 && memories.iter().any(|&(base, all)| addr.wrapping_sub(base) < all && all - (addr - base) >= len);
++        if MODE == 0 || c.req() != 0 || c.reg[0] & 0x60 != 0 || !whole(c.reg[1], src, &MEMORIES) || !whole(c.reg[2], dst, &MEMORIES[1..]) { return false; }
++        (c.lazy, c.t0) = (true, now);
++        c.plan_lazy();
++        let word = |lo: u32, len: u32, reads: bool| Watch { tag: i as u8, lo: lo & !3, len: (lo & 3).wrapping_add(len).next_multiple_of(4), reads };
++        let (a, b) = (word(c.reg[1], src, false), word(c.reg[2], dst, true));
++        self.watches.set(a);
++        self.watches.set(b);
++        true
++    }
++    /// A planned instant of a lazy channel, whose units are moved.
++    fn lazy_event(&mut self, i: usize) {
++        let c = &mut self.ch[i];
++        if c.moved == c.reg[6] { c.reg[4] |= 8; self.events.marks += 1; }
++        if c.reg[3] == c.n / 2 { c.reg[4] |= 2; self.events.halves += 1; }
++        if c.reg[3] > 0 {
++            c.plan_lazy();
++            let line = c.line();
++            self.set_line(i, line);
++        } else {
++            (c.lazy, c.at) = (false, NEVER);
++            self.watches.release(i as u8);
++            self.block_done(i);
++        }
++    }
++    /// Moves every unit due at `at`.
++    pub(crate) fn catch_up(&mut self, plain: &mut Plain<'_>, at: Instant) {
++        let now = self.last.of(at);
++        for c in self.ch.iter_mut().filter(|c| c.lazy) {
++            let done = c.done(now);
++            let units = done - c.moved;
++            if units == 0 { continue; }
++            let size = c.size();
++            let (from, to) = (c.reg[1], c.reg[2]);
++            let (inc, outc) = (c.reg[0] & 0x80 != 0, c.reg[0] & 0x100 != 0);
++            if inc && outc && (from >= to || from + units * size <= to) {
++                plain.copy(from, to, units * size);
++            } else {
++                for k in 0..units {
++                    plain.copy(from + if inc { k * size } else { 0 }, to + if outc { k * size } else { 0 }, size);
++                }
++            }
++            self.events.beats[0] += 0;
++            self.events.beat_bytes += u64::from(units * size);
++            c.moved = done;
++            c.count(units);
++        }
++        if self.lazy2d {
++            let all = (self.u[2] >> 16) * (self.u[2] & 0xFFFF);
++            let step = [2, 4, 6, 4][(self.u[0] >> 4 & 3) as usize];
++            let done = u32::try_from(((now - self.t2d) / step).min(u64::from(all))).unwrap_or(all);
++            self.pixels(plain, done);
++        }
++    }
++    /// The pixels up to `done`.
++    #[inline(never)]
++    fn pixels(&mut self, plain: &mut Plain<'_>, done: u32) {
++        let doing = self.doing;
++        let mode = self.u[0] >> 4 & 3;
++        let bases = [plain.at(self.u[3]), plain.at(self.u[5]), plain.at(self.u[7])];
++        let near = |k: usize, addr: u32, base: u32| bases[k] + addr.wrapping_sub(base) as usize;
++        while self.k < done {
++            let (fg, bg) = (self.place(3, 4, 8), self.place(5, 6, 9));
++            self.pixel = match mode {
++                0 => self.u[9],
++                3 => 0xFF00_0000 | self.u[9] & 0xFF_FFFF,
++                _ => plain.load(near(0, fg.0, self.u[3]), fg.1),
++            };
++            let back = (mode >= 2).then(|| plain.load(near(1, bg.0, self.u[5]), bg.1));
++            let step = if mode == 0 { let out = self.place(7, 8, 10); transfer(out.0, out.1).map(|to| Step::Write(to, self.pixel)) } else { self.blended(back) };
++            if let Some(Step::Write(to, value)) = step {
++                plain.store(near(2, to.addr(), self.u[7]), to.width().bytes(), value);
++            }
++            self.k += 1;
++            self.events.pixels += 1;
++            self.events.pixel_bytes += if self.u[0] >> 10 & 1 != 0 { 2 } else { 4 };
++        }
++        self.doing = doing;
++    }
++    /// The 2D operation, just started at the cycle `t`, runs lazily where its rectangles lie in memory.
++    fn unit_goes_lazy(&mut self, t: u64) -> bool {
++        let mode = self.u[0] >> 4 & 3;
++        let (line, lines) = (self.u[2] >> 16, self.u[2] & 0xFFFF);
++        let area = |base: usize, off: usize, fmt: u32| {
++            let size = if self.u[0] >> fmt & 1 != 0 { 2 } else { 4 };
++            (self.u[base], (lines * line + (lines - 1) * self.u[off]) * size, size)
++        };
++        let (fg, bg, out) = (area(3, 4, 8), area(5, 6, 9), area(7, 8, 10));
++        let whole = |(addr, len, size): (u32, u32, u32), memories: &[(u32, u32)]| addr & (size - 1) == 0 && memories.iter().any(|&(base, all)| addr.wrapping_sub(base) < all && all - (addr - base) >= len);
++        let (fore, back) = (mode == 1 || mode == 2, mode >= 2);
++        if MODE == 0 || !whole(out, &MEMORIES[1..]) || fore && !whole(fg, &MEMORIES) || back && !whole(bg, &MEMORIES) { return false; }
++        let word = |(lo, len, _): (u32, u32, u32), reads: bool| Watch { tag: 8, lo: lo & !3, len: (lo & 3).wrapping_add(len).next_multiple_of(4), reads };
++        self.watches.set(word(out, true));
++        if fore { self.watches.set(word(fg, false)); }
++        if back { self.watches.set(word(bg, false)); }
++        (self.lazy2d, self.t2d) = (true, t);
++        self.px = t + u64::from(line * lines) * [2, 4, 6, 4][mode as usize];
++        true
++    }
++    /// The end of a lazy 2D operation.
++    fn unit_ends(&mut self) {
++        self.lazy2d = false;
++        self.watches.release(8);
++        self.u[1] |= 1;
++        self.u[0] &= !1;
++        self.px = NEVER;
++        self.unit_line();
+     }
+     fn load(&mut self, i: usize) -> Option<Step> {
+         let c = &mut self.ch[i];
+@@ -296,6 +487,17 @@ impl BenchDma {
+     }
+     pub(crate) fn wake(&mut self, view: &mut View<'_>, at: Instant) -> Option<Step> {
+         self.now = self.last.of(at);
++        for i in 0..8 {
++            if self.ch[i].cut.take().is_some() {
++                self.ch[i].lazy = false;
++                self.ch[i].stop();
++                self.watches.release(i as u8);
++            }
++        }
++        if core::mem::take(&mut self.first2d) {
++            let now = self.now;
++            if self.conflicts(8) { self.demote_conflicts(8); } else { let _ = self.unit_goes_lazy(now); }
++        }
+         let step = self.next_step();
+         if step.is_none() { self.plan(view); }
+         step
+@@ -408,7 +610,14 @@ impl BenchDma {
+         Ok(match reg {
+             0x100..=0x128 => self.u[(reg - 0x100) as usize / 4],
+             0..0x100 if reg & 0x1C != 0x1C => {
+-                self.ch[reg as usize >> 5].reg[(reg & 31) as usize / 4]
++                let c = &self.ch[reg as usize >> 5];
++                if c.lazy {
++                    let t = BenchCycle::of(access.instant().into()).get();
++                    let mut c = c.clone();
++                    c.count(c.done(t) - c.moved);
++                    return Ok(c.reg[(reg & 31) as usize / 4]);
++                }
++                c.reg[(reg & 31) as usize / 4]
+             }
+             _ => 0,
+         })
+@@ -430,6 +639,8 @@ impl BenchDma {
+                         if self.u[2] >> 16 == 0 || self.u[2] & 0xFFFF == 0 || rgb && value >> 10 & 1 == 0 { self.unit_fails(); }
+                         else {
+                             self.px = t + [2, 4, 6, 4][mode as usize];
++                            // The watch must stand from the next instruction on: a wake-up at this instant sets it.
++                            if MODE != 0 { self.first2d = true; act = true; }
+                             let first = BenchCycle::new(self.px).instant();
+                             if view.wake().is_none_or(|at| at > first) { view.wake_at(Some(first)); }
+                         }
+@@ -446,7 +657,12 @@ impl BenchDma {
+                 }
+                 0 if c.on() => {
+                     c.reg[0] = c.reg[0] & !0x1E | value & 0x1E;
+-                    if value & 1 == 0 { c.stop(); self.listen(i, false); } else if c.waits { c.load = true; c.waits = false; act = true; }
++                    if value & 1 == 0 && c.lazy {
++                        c.cut = Some(c.done(t));
++                        c.reg[0] &= !1;
++                        act = true;
++                        self.listen(i, false);
++                    } else if value & 1 == 0 { c.stop(); self.listen(i, false); } else if c.waits { c.load = true; c.waits = false; act = true; }
+                 }
+                 0 => {
+                     c.reg[0] = value & 0xF_F7FF;
+diff --git a/crates/sim-model-bench/src/machine.rs b/crates/sim-model-bench/src/machine.rs
+index 1aa0ce4f6..c2074c7b1 100644
+--- a/crates/sim-model-bench/src/machine.rs
++++ b/crates/sim-model-bench/src/machine.rs
+@@ -882,6 +882,9 @@ impl Chip for BenchMachine {
+     const MODELS: &'static [Model<Self>] = &MODELS;
+     const MASTERS: &'static [Master<Self>] = &MASTERS;
+     const COUNTS: &'static [Counted<Self>] = &COUNTS;
++    const LAZY: Option<sim::memory::watch::Lazy<Self>> = if sim::memory::watch::MODE == 0 { None } else {
++        Some(sim::memory::watch::Lazy { watches: |m| &mut m.board.dma.watches, catch_up: |m, plain, at| m.board.dma.catch_up(plain, at), seen: |m| &m.board.dma.watches, demote: |m| m.board.dma.demote_all() })
++    };
+ }
+ 
+ impl CortexMChip for BenchMachine {
+@@ -911,6 +914,12 @@ impl BenchMachine {
+         }
+     }
+ 
++    /// Prototype: the channels.
++    pub fn dma_channels(&self) -> String { self.board.dma.shown() }
++
++    /// Prototype: the watches.
++    pub fn dma_watches(&self) -> &sim::memory::watch::Watches { &self.board.dma.watches }
++
+     /// Prototype: the ten lines as a mask.
+     pub fn dma_lines(&self) -> u32 {
+         let line = |n: usize, l: &Output<Level>| u32::from(l.value() == Level::High) << n;
+diff --git a/crates/sim-model-cortex-m/src/lib.rs b/crates/sim-model-cortex-m/src/lib.rs
+index 230fedc21..9b166f334 100644
+--- a/crates/sim-model-cortex-m/src/lib.rs
++++ b/crates/sim-model-cortex-m/src/lib.rs
+@@ -340,6 +340,7 @@ impl<C: CortexMChip> CortexM<C> {
+                 lines.for_each(|lines| lines(state).hand_over(input));
+             });
+             if now >= t {
++                self.bus.settle(now);
+                 return now;
+             }
+             let clock = (C::CLOCK)(self.bus.bus().state()).value();
+@@ -365,6 +366,7 @@ impl<C: CortexMChip> CortexM<C> {
+             if let CoreState::Stopped { stop: reason, pc } = progress.core {
+                 let at = self.now();
+                 self.stop = Some(Stop { reason, pc, at });
++                self.bus.settle(at);
+                 return t;
+             }
+         }
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index 354f3b4c7..ab564d332 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -113,6 +113,7 @@ mod plain_counted;
+ mod table;
+ mod tree;
+ mod view;
++pub mod watch;
+ #[cfg(test)]
+ mod watched;
+ #[cfg(test)]
+@@ -307,6 +308,10 @@ pub trait Code: sealed::Sealed {
+ 
+     /// As [`Bus::take_end`].
+     fn take_end(&mut self) -> bool;
++    /// Prototype: the hull of the watches.
++    fn watched(&mut self) -> (u32, u32);
++    /// Prototype: whether a fetch meets a lazy transfer's output.
++    fn fetch_meets(&self, addr: u32, width: Width) -> bool;
+ }
+ 
+ /// The seal of [`Code`]: a trait no other crate can name.
+@@ -416,6 +421,8 @@ pub trait Chip: 'static {
+     /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
+     /// base that no target has, or two entries of one target, don't compile.
+     const COUNTS: &'static [Counted<Self::State>] = &[];
++    /// Prototype: the chip's lazy transfers.
++    const LAZY: Option<watch::Lazy<Self::State>> = None;
+ }
+ 
+ /// A count that a target's callbacks ask at an access, `edges.count(access.instant())`, in the chip's state `S`.
+@@ -2027,6 +2034,41 @@ impl<'a, S> Parts<'a, S> {
+     }
+ }
+ 
++/// The place in the region of the byte at `addr`.
++fn place<C: Chip>(addr: u32) -> Option<usize> {
++    let window = C::TARGETS.iter().zip(All::<C>::LAYOUT.at).find(|(t, _)| addr.wrapping_sub(t.base) < t.shape.backed)?;
++    Some((window.1 + (addr - window.0.base)) as usize)
++}
++
++/// Whether an access at `addr` lies in the watches' hull; a constant false on a chip with no lazy master.
++#[inline]
++fn near<C: Chip>(state: &mut C::State, addr: u32) -> bool {
++    match C::LAZY {
++        Some(lazy) => (lazy.watches)(state).near(addr),
++        None => false,
++    }
++}
++
++/// The catch-up of an access that meets a watch.
++#[inline]
++fn meet<C: Chip>((state, region): (&mut C::State, &mut [u8]), (transfer, write): (Transfer, bool), at: impl Fn() -> Instant) {
++    if near::<C>(state, transfer.addr) {
++        met::<C>((state, region), (transfer, write), at());
++    }
++}
++
++#[cold]
++#[inline(never)]
++fn met<C: Chip>((state, region): (&mut C::State, &mut [u8]), (transfer, write): (Transfer, bool), at: Instant) {
++    if let Some(lazy) = C::LAZY {
++        let watches = (lazy.watches)(state);
++        if watches.met(transfer.addr, transfer.width, write) {
++            watches.hits += 1;
++            (lazy.catch_up)(state, &mut watch::Plain { region, place: place::<C> }, at);
++        }
++    }
++}
++
+ /// The answer of a write: the change, or a bus fault.
+ type Written = Result<Option<Change>, BusFault>;
+ 
+@@ -2864,6 +2906,49 @@ pub struct Bus<C: Chip> {
+ }
+ 
+ impl<C: Chip> Bus<C> {
++    /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
++    /// interface.
++    pub const LAZY: bool = C::LAZY.is_some();
++
++    /// Prototype: whether a watch stands.
++    #[inline]
++    pub fn any_watch(&self) -> bool {
++        C::LAZY.is_some_and(|lazy| (lazy.seen)(&self.state).hull().1 != 0)
++    }
++
++    /// Prototype: whether an access at `addr`, unaligned too, may meet a watch.
++    #[inline]
++    pub fn near(&self, addr: u32) -> bool {
++        C::LAZY.is_some_and(|lazy| (lazy.seen)(&self.state).near(addr))
++    }
++
++    /// Prototype: the catch-up before an access of the core that meets a watch.
++    pub fn meet(&mut self, addr: u32, width: Width, write: bool, at: Instant) {
++        if let Some(lazy) = C::LAZY
++            && (lazy.seen)(&self.state).met(addr, width, write)
++        {
++            (lazy.watches)(&mut self.state).hits += 1;
++            (lazy.catch_up)(&mut self.state, &mut watch::Plain { region: &mut self.region, place: place::<C> }, at);
++        }
++    }
++
++    /// Prototype: every unit due at or before `at` moves, for host code that looks at the bus between runs.
++    pub fn settle(&mut self, at: Instant) {
++        if self.any_watch()
++            && let Some(lazy) = C::LAZY
++        {
++            (lazy.catch_up)(&mut self.state, &mut watch::Plain { region: &mut self.region, place: place::<C> }, at);
++        }
++    }
++
++    /// Prototype: a fetch met a lazy output: its units up to `at` move, and the transfers go on eagerly.
++    pub fn demote(&mut self, at: Instant) {
++        if let Some(lazy) = C::LAZY {
++            (lazy.catch_up)(&mut self.state, &mut watch::Plain { region: &mut self.region, place: place::<C> }, at);
++            (lazy.demote)(&mut self.state);
++            self.agenda.slots().set(C::MODELS.len(), Some(at));
++        }
++    }
+     /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
+     /// interface.
+     pub const WAKES: bool = !C::MODELS.is_empty() || !C::MASTERS.is_empty();
+@@ -3420,6 +3505,14 @@ impl<C: Chip> Code for Bus<C> {
+     fn take_end(&mut self) -> bool {
+         Self::take_end(self)
+     }
++
++    fn watched(&mut self) -> (u32, u32) {
++        C::LAZY.map_or((0, 0), |lazy| (lazy.watches)(&mut self.state).hull())
++    }
++
++    fn fetch_meets(&self, addr: u32, width: Width) -> bool {
++        C::LAZY.is_some_and(|lazy| (lazy.seen)(&self.state).met(addr, width, false))
++    }
+ }
+ 
+ /// A clone with a state and a region of its own.
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index 7b15f94ce..4e9c7a253 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -195,15 +195,27 @@ impl<C: Chip, const K: usize> Woken<C, K> {
+                 stored(woke.stored);
+             }
+         };
++        if let Some(lazy) = C::LAZY
++            && (lazy.watches)(state).hull().1 != 0
++        {
++            (lazy.catch_up)(state, &mut super::watch::Plain { region, place: super::place::<C> }, at);
++        }
+         let mut last = None;
+         // invariant-not-enforced: steps-end (specs/architecture/agenda.md)
+         loop {
++            let sets = C::LAZY.map_or(0, |lazy| (lazy.seen)(state).sets);
+             let reach = (&mut *state, &mut *region, &mut *agenda);
+             let (step, called) = Self::called(reach, now, at, |state, view| match last {
+                 None => (master.wake)(state, view, at),
+                 Some(answer) => (master.answer)(state, view, at, answer),
+             });
+             note(called, &mut core);
++            // The code translated from a new lazy output goes.
++            if let Some(lazy) = C::LAZY
++                && let Some((lo, hi)) = (lazy.seen)(state).outputs(sets)
++            {
++                note(Woke { stored: Hull { lo, hi }, core: false }, &mut core);
++            }
+             let Some(step) = step else { return core };
+             while agenda.head() == Some(at) && model_at::<C>(agenda, at).is_some() {
+                 let reach = (&mut *state, &mut *region, &mut *agenda);
+@@ -303,6 +315,9 @@ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
+         let transfer = step.transfer();
+         let mask = mask(transfer.width);
+         let access = access_at(target, transfer, &|| at.into());
++        if Leaf::<C, I>::LEN > 0 {
++            super::meet::<C>((&mut *parts.state, &mut *parts.region), (transfer, matches!(step, Step::Write(..))), || at);
++        }
+         watched_general::<C, I, _, false>(parts, access, |state, view| match step {
+             Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
+             Step::Write(_, value) => (target.write)(state, view, access, value & mask).map(|()| 0),
+diff --git a/crates/sim/src/memory/watch.rs b/crates/sim/src/memory/watch.rs
+new file mode 100644
+index 000000000..0a81811c2
+--- /dev/null
++++ b/crates/sim/src/memory/watch.rs
+@@ -0,0 +1,144 @@
++//! Prototype of feature 6's spike: the watches of a chip's lazy transfers, and what a hit runs.
++
++use super::Width;
++use crate::time::Instant;
++
++/// The candidate, by the build's `WATCH`: 0 no lazy transfer; 1 a second translation without the fast path while a
++/// watch stands; 2 a second translation that tests the hull; 3 a flush at each change; 4 a flag in the context; 5 the
++/// hull in the context; 6 the limits in the context; 7 lazy with no watch at all in the code, the bound.
++pub const MODE: u8 = match option_env!("WATCH") {
++    Some(mode) => mode.as_bytes()[0] - b'0',
++    None => 0,
++};
++
++/// One watched range.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Watch {
++    /// Whose it is.
++    pub tag: u8,
++    /// Its first address.
++    pub lo: u32,
++    /// Its bytes.
++    pub len: u32,
++    /// Whether a read meets it too: an output's. A write meets every one.
++    pub reads: bool,
++}
++
++/// The watches that stand, and their hull.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct Watches {
++    hull: (u32, u32),
++    count: usize,
++    list: [Watch; 32],
++    /// Sets and hits.
++    pub sets: u64,
++    /// The accesses that met one.
++    pub hits: u64,
++    /// The transfers that a start in conflict made eager.
++    pub demoted: u64,
++}
++
++impl Watches {
++    /// Adds `watch`.
++    pub fn set(&mut self, watch: Watch) {
++        self.list[self.count] = watch;
++        self.count += 1;
++        self.sets += 1;
++        self.hulled();
++    }
++    /// Drops the watches of `tag`.
++    pub fn release(&mut self, tag: u8) {
++        let mut kept = 0;
++        for k in 0..self.count {
++            if self.list[k].tag != tag {
++                self.list[kept] = self.list[k];
++                kept += 1;
++            }
++        }
++        self.list[kept..self.count].fill(Watch::default());
++        self.count = kept;
++        self.hulled();
++    }
++    fn hulled(&mut self) {
++        let list = &self.list[..self.count];
++        let lo = list.iter().map(|w| w.lo).min().unwrap_or(0);
++        let hi = list.iter().map(|w| w.lo + w.len).max().unwrap_or(0);
++        self.hull = (lo, hi - lo);
++    }
++    /// The hull, its length 0 where none stands.
++    #[inline]
++    pub const fn hull(&self) -> (u32, u32) {
++        self.hull
++    }
++    /// Whether an access at `addr`, of at most a word, may touch a watch, whatever its direction.
++    #[inline]
++    pub(super) fn near(&self, addr: u32) -> bool {
++        let addr = addr.wrapping_add(3);
++        addr.wrapping_sub(self.hull.0) < self.hull.1 + 3 && self.list[..self.count.min(32)].iter().any(|w| addr.wrapping_sub(w.lo) < w.len + 3)
++    }
++    /// The hull of the outputs set since the watch `since`, where there are any.
++    pub(super) fn outputs(&self, since: u64) -> Option<(u64, u64)> {
++        let new = (self.sets - since) as usize;
++        self.list[self.count - new.min(self.count)..self.count]
++            .iter()
++            .filter(|w| w.reads)
++            .map(|w| (u64::from(w.lo), u64::from(w.lo + w.len)))
++            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
++    }
++    /// Whether an access meets a watch.
++    pub fn met(&self, addr: u32, width: Width, write: bool) -> bool {
++        self.list[..self.count].iter().any(|w| {
++            (write || w.reads) && addr < w.lo + w.len && w.lo < addr + width.bytes()
++        })
++    }
++}
++
++/// What a chip's lazy transfers need.
++#[allow(missing_debug_implementations, reason = "a prototype")]
++pub struct Lazy<S> {
++    /// The watches, which the chip's state holds.
++    pub watches: fn(&mut S) -> &mut Watches,
++    /// Moves every unit due at or before the instant.
++    pub catch_up: fn(&mut S, &mut Plain<'_>, Instant),
++    /// The watches, to look at.
++    pub seen: fn(&S) -> &Watches,
++    /// Makes every lazy transfer, caught up, eager for the rest; its master wakes at the instant.
++    pub demote: fn(&mut S),
++}
++
++/// The plain bytes of the chip by guest address.
++#[derive(Debug)]
++pub struct Plain<'a> {
++    pub(super) region: &'a mut [u8],
++    pub(super) place: fn(u32) -> Option<usize>,
++}
++
++impl Plain<'_> {
++    /// `len` bytes from `from` to `to`, each whole in one target.
++    pub fn copy(&mut self, from: u32, to: u32, len: u32) {
++        if let (Some(from), Some(to)) = ((self.place)(from), (self.place)(to)) {
++            self.region.copy_within(from..from + len as usize, to);
++        }
++    }
++    /// The bytes at `at`, little endian.
++    #[inline]
++    pub fn load(&self, at: usize, size: u32) -> u32 {
++        let b = &self.region[at..at + size as usize];
++        match *b {
++            [a, b, c, d] => u32::from_le_bytes([a, b, c, d]),
++            [a, b] => u32::from(u16::from_le_bytes([a, b])),
++            [a] => u32::from(a),
++            _ => 0,
++        }
++    }
++    /// Writes them.
++    #[inline]
++    pub fn store(&mut self, at: usize, size: u32, value: u32) {
++        self.region[at..at + size as usize].copy_from_slice(&value.to_le_bytes()[..size as usize]);
++    }
++    /// The place of `addr`.
++    #[must_use]
++    pub fn at(&self, addr: u32) -> usize {
++        (self.place)(addr).unwrap_or(0)
++    }
++}

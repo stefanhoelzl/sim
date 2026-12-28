@@ -83,9 +83,11 @@ stands still. Otherwise it loops:
    them. Then it sets the run's end to the earlier of the head and `t`.
 2. At or past `t`, the loop returns the core's now.
 3. The core reads its clock input; another clock starts a segment ([signals](signals.md#the-cores-clock)).
-4. `Translator::run` gets a budget to the core clock's first edge at or after the end: instructions that start
-   before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget to the head,
-   and wakes at the start of a later run where the architecture answers so (`Translate::execution`). A run that an
+4. Where a wake-up is due before `t`, the loop asks whether the core sleeps (`Core::asleep`), and the wake-ups beside a
+   sleeping one run without a run each ([a sleeping core](#a-sleeping-core)), which moves the end.
+5. `Translator::run` gets a budget to the core clock's first edge at or after the end: instructions that start
+   before the head run, the first that starts at or after it doesn't. A sleeping core spends the budget, and wakes at
+   the start of a later run where the architecture answers so (`Translate::execution`). A run that an
    access ended returns early: `Progress::cycles` counts through that access's instruction, and the state is
    `CoreState::Running`. So does a run that reaches the core's own next event.
 
@@ -105,6 +107,37 @@ model or master keeps itself due, and what a master's transfers and outputs make
 At a return, every model and every master due at or before the core's now has woken and none after it: the chip as the
 core's next instruction sees it. `CortexM::drive` changes values there, after the models due at the core's now and
 before the core's accesses at it.
+
+### A sleeping core
+```text
+ a wake-up due before `t`? ──no──► run to `t`
+        │ yes
+ Core::asleep? ──no──► run to the head
+        │ yes
+        ▼
+ the wake-ups due next ──► did they change an input of the core? ──no──► again, up to the earlier of `t`
+        ▲                                 │ yes: to the end of its instant      and the core's own next event
+        └─────────────────────────────────┼─────────────────────────────────────────┘
+                                          ▼
+                           one run spends the time to the instant reached
+```
+
+A sleeping core makes no access and changes only by an input or by its own next event. So `TrackedBus::wake_asleep`
+wakes one instant after another, with no run between them, up to the earlier of `t` and the edge of the core's own next
+event, which `Core::asleep` answers. It stops after the first instant whose deliveries changed an input of the core;
+what else is due at that instant wakes too. Then one run spends the time to there.
+- **Exact because** the loop makes the same wake-ups at the same instants in the same order as with a run per wake-up,
+  and the core looks at its inputs at the first edge at or after the change, as it does there.
+- **What says that an input changed:** the commit of a wave notes a change of an input whose consumer has no target
+  (`commit_wave`), and every way passes it on by value: a model's round, a call of a master, and a master's transfer,
+  beside its answer (`finished`), since a refused transfer answers with no change. So a transfer that raises a line and
+  is then refused wakes the core at the same cycle at every slicing.
+- **The architecture decides whether the core sleeps**, not a flag of the loop's: the hand-over of the lines may have
+  pended an interrupt, or the last run `SysTick`'s. The loop asks before the run, and the run asks again at its start
+  with nothing in between, so `Translate::execution` asked twice answers the same and changes nothing.
+- **Only where a wake-up is due before `t`.** Else one run spends the time, and a machine where nothing wakes pays
+  nothing. Beside a busy master, a running core pays one question more per wake-up.
+- **The run's end** is the instant reached, as `TrackedBus::wake` sets it to the head.
 
 ### Masters
 ```text
@@ -153,10 +186,12 @@ Its callers differ in what they do with it:
 
 | Caller | A hull of stores |
 |---|---|
-| `Bus::wake_each`, between runs | goes to the engine, which tests it against the translated code at once |
+| `Bus::wake_each`, between runs and beside a sleeping core | goes to the engine, which tests it against the translated code at once |
 | `Bus::wake`, for host code | joins the record that `Bus::changed` gives |
 | `wake_through`, inside an access | joins the access's record, whose answer is a recorded change: `Code::touched` tests it, or `Code::faulted` where the access faulted |
 
+- **Where it ends.** Every caller gives its last instant. `Bus::wake_each` takes a `WakeUntil` too: with `CoreInput` the
+  first instant that changed an input of the core becomes the last one. It answers the instant it reached.
 - **A function per model and per master.** The compiler builds a table of them by slot (`WakeModels`, `WakeMasters`), as
   it does of the leaves by route. In each, the model's or the master's functions, its target's bytes, and the
   connections from its target are constants, so its calls are direct, and the test of its outputs is a compare each.
@@ -183,6 +218,14 @@ Setting a slot before the run's end sets the agenda's `moved` flag. A watched le
   there. Then the callback and the delivery run. The run ends where a slot lies before the end, or where a wake-up's
   or a reaction's change reached an input of the core. The wake-ups' stores join the record, and the answer is a
   recorded change ([signals](signals.md)).
+
+**The quick path.** The engine's helpers make an access of a watched target that backs no bytes in the function of its
+route (`read_quick_watched`, `write_quick_watched`), with the tests of a clear flag. Where the callback set no output
+and no slot before the end, nothing remains to do, and the value is the answer. Where it set one, the access has made
+its transfer and leaves its delivery: the answer is `General::Delivery`, with which a cold function of the engine calls
+`Bus::deliver_quick`, the delivery, the end, and the answer. A slot before the end, or for a read a count without its constants,
+leaves the whole access to the general path, with nothing done ([the frameless helper](route.md#the-frameless-helper)).
+A target that backs bytes takes the watched leaf.
 
 `Bus::ENDS_RUNS` holds where the chip has a model or a master (`Bus::WAKES`) or a connection reaches the core. Where
 it doesn't, every leaf is the plain one, and the engine's helpers of a target don't test the end bit. The architecture
@@ -342,8 +385,9 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
 - A run ended inside a block costs the path out of the block, the copy's entry and exit, and a turn of the loop; the
   next run starts at a boundary inside the block, which compiles the block's stepping version at its first stop
   there.
-- On a chip with models or masters and no connections, an access doesn't empty the record, so a fault's code test may
-  read an earlier operation's record: at worst a change of the code that wasn't needed, at a fault.
+- On a chip with models or masters and no connections, only a quick access of a watched target that backs no bytes
+  empties the record, so a fault's code test elsewhere may read an earlier operation's record: at worst a change of the
+  code that wasn't needed, at a fault.
 - The core's loop wakes every model: one core per chip, and no machine type over several cores.
 
 ## Decisions
@@ -371,6 +415,12 @@ A's edges to that instant once. Every conversion is `sim::time`'s.
   DMA paced by request lines costs about a fifth less, with the constant connections.
 - The assertion on 512 models has one of its own beside it for the sum of models and masters. Why: a chip of too many
   models keeps its message.
+- The wake-ups beside a sleeping core run with no run of the core each. Why: firmware sleeps while a DMA works, and the
+  end of a run and the start of the next cost about 435 host instructions.
+- The loop asks whether the core sleeps before a run, not after each. Why: asked after every run, the kernels of
+  `irqbench`, where nothing else wakes, paid up to 4.5 %.
+- A refused transfer's change of an input of the core travels beside its answer. Why: the refusal carries no change,
+  and the core would sleep through the line in one run and wake by it in slices.
 - The loop's owner is `CortexM::run_until`, the chip's part in `Bus::wake` and `TrackedBus::wake`. Why: only the
   core's run needs the head; a machine type over a core trait waits for several cores.
 - A tournament tree keeps the minimum, in place of a scan over the slots. Why: a scan is linear in the models, and a

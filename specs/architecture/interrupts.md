@@ -38,7 +38,8 @@ what the core does. [The board's programs](board-programs.md) test the blocks ag
   priority, and each interrupt's line's level.
 - **Due**: pending, enabled, and of a higher priority than the execution priority, the architecture's
   `PendingExceptionDetails` against `ExecutionPriority`.
-- **Ask**: the engine's call of `Translate::execution`, at a run's start and after each exit that changed the state.
+- **Ask**: the call of `Translate::execution`: the engine's at a run's start and after each exit that changed the state,
+  and the core's loop's, where it asks whether the core sleeps, which changes nothing for the run's own ask.
 - **The core's own registers** (`Translate::OWN`): the addresses that the architecture answers from its state, for
   Armv8-M the System Control Space, `0xE000_E000..0xE000_F000`.
 - **Line**: an input of type `Level` of the core in the chip's state, which a model's output drives through the
@@ -211,9 +212,9 @@ says.
   stands. The state holds the kind of sleep; `ExecutionState::Sleeping` is one value for both. A `WFI` or `WFE` whose
   rule holds already doesn't sleep: the engine asks after its exit. `WFI` under PRIMASK wakes, and the core takes no
   exception until the unmask.
-- **When.** A sleeping core's run spends its budget to the agenda's head or to the wrap. It wakes at the wrap's
-  cycle, or, by a line, at the first edge of its clock at or after the change, which the hand-over before the run
-  brings.
+- **When.** A sleeping core's run spends its budget to the first wake-up that changes an input of the core
+  ([a sleeping core](agenda.md#a-sleeping-core)) or to the wrap. It wakes at the wrap's cycle, or, by a line, at the
+  first edge of its clock at or after the change, which the hand-over before the run brings.
 
 ## Guarantees
 - The core takes an exception that's pending, enabled, and of enough priority at the first instruction boundary at

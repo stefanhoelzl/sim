@@ -1,0 +1,47 @@
+Feature 5d, the results of its spike. Base: c206ebb33. Apply change.patch, others-tests.patch, and cases.patch, in this order.
+
+1. The new cases (cases.patch), sim-model-cortex-m, `--test unit -- stop_`
+   with the change: 9 of 9 pass. Without it, 7 of 9 fail:
+     a master's wake-up around a BKPT from 81 250 to 87 500 ps: missing at the halt: 81 251, 87 499, 87 500 ps
+     a model's, BKPT from 87 500 to 93 750 ps:                   missing at the halt: 87 501, 93 749, 93 750 ps
+     0 to 23 NOPs, one wake-up at 100 001 ps:                    missing at 5 NOPs, the halt at 106 250 ps
+     a line raised in the BKPT:                                  not pending at the halt
+     code after the BKPT that the master rewrites in it:         the old halfword at the halt, 7 logged after the resume
+     a deadline inside the BKPT:                                 the wake-up at 74 000 ps missing at the halt at 75 000
+     host code lowers, at the halt, a line that the master raised in the BKPT: high after the resume
+   The two that pass without it: the lockup (nothing is ever due at one), and no allocation.
+
+2. The workspace's tests with the change alone (`./x cargo test --locked --workspace`, doctests included): no failure.
+   `./x check --full` on the base: the root workspace's fmt, clippy, and tests pass; stopped in hardware/fw's clippy.
+   The class `bench` with the change (the benchmark ELFs, whole and in slices, stored cycles, events): 12 of 12 pass.
+   The top return of `run_until` removed too: one failure, lines.rs:555 (a host's line pends on a stopped core).
+
+3. What tests of others can still catch: a mutation, and the tests of sim-model-cortex-m that no longer fail with it.
+   `Engine::ended`, lib.rs:983, a fault never ends the run, and
+   `reacted`, native.rs:1078, `ended` not set:   agenda.rs:523, coded.rs:287, masters.rs:333; 6 others still fail
+   `ended`, native.rs:639, `ended` not set:      agenda.rs:523, coded.rs:287; none is left, and sim-engine's tests pass too
+   lib.rs:985, `Ended` always asks:              coded.rs, each_answer_of_a_store...; masters.rs, a_master_s_write_of_a_
+                                                 register...; over 25 others still fail
+   lib.rs:237, the head ignored:                 agenda.rs:523; over 10 others still fail
+   With others-tests.patch the first two rows lose nothing: the three fail again. The last two weren't run again.
+
+4. rndhalts.py: the random chips of 5a2's design read (spikes/eager/read/rnd.rs), a BKPT in each handler, 400 seeds, one
+   run and six slicings, each resumed past every halt, on 3ed21a613 with 5a2's prototype (framework.patch):
+     with the change:    7 283 halts, a wake-up due at or before the halt missing at 0; every slicing equal
+     without the change: 7 283 halts, missing at 911; every slicing equal
+   The hash over every access and wake-up with its instant, and the cycles, is the same with and without it.
+   The unit tests of sim-model-cortex-m with change.patch, others-tests.patch, and cases.patch on that prototype: 146 of 146.
+
+5. A halt and its resume (halts.rs, an example of sim-model-bench, BenchMachine with its five models, nothing due;
+   callgrind, (11 000 - 1 000 halts) / 10 000): 550 host instructions without the change, 666 with it.
+
+6. `./x bench`, the change against c206ebb33 (whose own run is +0.00 % in every row): the rows whose Rust part moves by
+   over 0.1 %, then the extremes of the others. The generated code is +0.00 % in all 69 rows.
+benchmark                         generated    change         rust    change       window    change  realtime
+coremark                           14509609   +0.00 %      2948252   -0.03 %     17457861   -0.01 %    ~32.36
+embench-nbody                      11299911   +0.00 %        12570   +0.09 %     11312481   +0.00 %    ~31.39
+irqbench-pendsv-switch             68465989   +0.00 %     98583572   -0.33 %    167049561   -0.20 %     ~6.77
+irqbench-systick-poll               9722143   +0.00 %       214297   -0.25 %      9936440   -0.01 %    ~29.90
+irqbench-systick-wfi                 812927   +0.00 %      3327210   -1.71 %      4140137   -1.38 %    ~82.12
+irqbench-systick-preempt           11086042   +0.00 %      2073995   -2.37 %     13160037   -0.38 %    ~25.32
+all                              4910427606   +0.00 %   8155735328   -0.01 %  13066162934   -0.01 %

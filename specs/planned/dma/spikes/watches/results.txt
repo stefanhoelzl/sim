@@ -1,0 +1,442 @@
+# The spike of feature 6's note (watches.md). Throwaway code: short rustdoc, clippy not run, the crates' tests not run.
+# Every number is host instructions of a window under callgrind (cg.sh: --smc-check=all, --toggle-collect of the profile
+# runner's `window`), release profile with line information, valgrind on a loaded machine. No wall time was measured.
+
+# Round 1 is below: its recommended form, "alone", is the second engine. Round 2 has the form the note recommends; round 3, at
+# the end, that form with the design read's findings fixed.
+
+## The tree
+m0 is feature 5's prototype, the tip e96245f33 of its scratch clone, merged with 25e6e8baf. e96245f33 is 3ed21a613 with
+spikes/eager/framework.patch and bench-dma.patch, but for tests and two lines. In the merge five files keep the
+prototype's side: sim-engine's code.rs and native.rs, sim's memory.rs and memory/master.rs, and tests/unit/masters.rs. So
+the eager side is 5a1's, 5a2's, and 5b's prototype, not their final code. The ELFs are 25e6e8baf's gate build, the real
+dmabench kernels among them. On m0 all ten kernels print the lines of expected.txt.
+
+second-translation.patch  on m0: the lazy stand-in of BenchDma, the watches, the recommended candidate alone
+candidates.patch          on that: the other candidates, picked by the build's WATCH
+rndwatch.rs               the random programs, an example of sim-model-bench: rndwatch FIRST LAST [code] [-v]
+cg.sh, runall.sh          a window's instructions; the kernels' lines and cycles. bin/ holds the runners, elfs/ the ELFs
+fn.py                     calls and inclusive cost of functions in a callgrind file
+same.py                   whether two builds' block maps hold the same code but for host addresses
+sites.py                  the inline memory tests in a block map
+
+WATCH: 0 no lazy master; 1 second translation; 2 the same, with an inline test of the hull; 3 flush; 4 flag in the
+context; 5 hull in the context; 7 lazy with no watch, the bound. In candidates.patch's tree a run asks for a fetch from a
+watched output each round, which second-translation.patch moves to where a block is compiled.
+
+The stand-in: a channel's block between memories (no request, no list, no circle) and every 2D operation in memory is
+lazy; its wake-ups are the mark, the half, and the end. A copy's catch-up is one copy; a 2D operation's is a loop of the
+eager unit's arithmetic, about 180 a pixel, not a speed for feature 7. It costs the eager kernels 1.5 to 6.5 % by loops over
+the channels, so every candidate is compared with WATCH=7 of its tree, not with m0.
+
+## Lines and cycles
+WATCH 0, 1, 2, 4, 5, 7: all ten kernels print their lines and take m0's cycles, window by window: copy 3987035,
+message-irq 4353599, message-poll 4576746, ring-in 5317768, ring-out 18353222, periph 4045775, list 3975231, 2d-poll
+3920846, 2d-irq 6884049, head 4036913. WATCH 3: the seven with no lazy transfer; the runner refuses the other three, "570
+flushes of the cache in the window" (copy; 250 for 2d-poll, 100 for 2d-irq), half of all, those of one of the two caches.
+
+## The dmabench kernels, eager (WATCH 0) and lazy
+"alone" is second-translation.patch's tree, WATCH 1; the others candidates.patch's.
+kernel                     eager 0     bound 7     alone 1    inline 2     flush 3      flag 4      hull 5
+dmabench                3461444378  3419086762  3412139178  3420688388  3432682787  3493735925  3538703605
+dmabench-2d-irq         1207164591   138760619   162612114   153152524   205794261   166584879   155184334
+dmabench-2d-poll        2042324719   257766260   261562165   281014764   327240068   276036959   281101802
+dmabench-copy           1155564150     7586614     7911749     7876289   198018915     8257188     8076795
+dmabench-head             14388782    14804437    14771493    14804437    14820723    15234642    15299530
+dmabench-list             64315018    66648863    66541046    66648863    66741766    66790270    66847687
+dmabench-message-irq     189112735   196003141   195691802   196003141   196299738   196390605   196524442
+dmabench-message-poll    494719061   509216505   506600975   509216505   509892753   521246801   522675576
+dmabench-periph          122648793   130560989   130277724   130560989   130785870   130975120   131104678
+dmabench-ring-in           6993399     7214835     7205007     7214835     7223805     7250134     7258529
+dmabench-ring-out         76122181    77285638    77101548    77285638    77339110    82471048    87452636
+The mix in an earlier tree, where the flag's and the hull's helpers did not test the watches again, which is the fairer
+form of the two and the note's: bound 3305634073, second translation 3313122569 (+0.23 %), flush 3323155379 (+0.53 %),
+flag 3362177641 (+1.71 %), hull 3407344191 (+3.08 %); m0 3350275447.
+
+## The benchmark list
+m0; second-translation.patch with WATCH 0, a chip with no lazy master, and 1, one listed that starts nothing; then the
+flag and the hull in the context in the earlier tree (as the mix above). Percent against m0.
+benchmark                                m0   none 0 listed 1   flag 4   hull 5
+coremark                           17458740   +0.12%   +0.19%   +9.60%  +18.88%
+embench-aha-mont64                 10893961   +0.00%   +0.01%   +1.67%   +3.33%
+embench-crc32                      16389249   +0.00%   +0.00%  +10.63%  +21.25%
+embench-cubic                      17906588   +0.00%   +0.00%   +4.75%   +9.49%
+embench-edn                        17973825   +0.00%   +0.00%  +12.51%  +25.01%
+embench-huffbench                  12540677   +0.00%   +0.00%  +10.73%  +21.45%
+embench-matmult-int                19173858   +0.00%   +0.00%  +14.80%  +29.59%
+embench-minver                     16027887   +0.00%   +0.00%   +5.97%  +11.93%
+embench-nbody                      11312460   +0.00%   +0.00%   +4.11%   +8.22%
+embench-nettle-aes                 15654009   +0.00%   +0.00%  +12.15%  +24.29%
+embench-nettle-sha256              11447404   +0.00%   +0.00%  +11.69%  +23.38%
+embench-nsichneu                   16041909   +0.00%   +0.00%  +15.34%  +30.67%
+embench-picojpeg                   17017606   +0.00%   +0.00%  +12.08%  +24.16%
+embench-qrduino                    13675629   +0.00%   +0.00%  +10.20%  +20.40%
+embench-sglib-combined             14745455   +0.00%   +0.00%  +12.72%  +25.44%
+embench-slre                       14496222   +0.00%   +0.00%  +10.19%  +20.38%
+embench-st                         14729075   +0.00%   +0.00%   +3.49%   +6.96%
+embench-statemate                   9941951   +0.00%   +0.00%  +19.21%  +38.41%
+embench-ud                         15293085   +0.00%   +0.00%  +10.06%  +20.11%
+embench-wikisort                   10902288   +0.00%   +0.00%   +8.98%  +17.95%
+irqbench                           61517531   +0.01%   +0.01%   +6.57%  +12.26%
+irqbench-pendsv-switch            167376016   -0.13%   +0.00%   +6.94%  +10.69%
+irqbench-svc-call                  68883962   +0.00%   +0.00%   +7.63%  +14.49%
+irqbench-svc-number                67188343   +0.00%   +0.00%   +5.58%  +10.02%
+irqbench-svc-unprivileged          64234498   +0.00%   +0.00%   +6.33%  +11.75%
+irqbench-systick-poll               9936592   +0.01%   +0.02%  +11.57%  +23.07%
+irqbench-systick-preempt           13167791   -0.02%   +0.47%   +6.40%  +12.04%
+irqbench-systick-wfi                4155364   -0.21%   +1.43%   +4.41%   +5.15%
+membench-arrays                   261970844   +0.03%   +0.04%   +4.01%   +7.94%
+membench-arrays-bignum             15740519   +0.02%   +0.03%  +11.56%  +23.04%
+membench-arrays-biquad             13552991   +0.03%   +0.05%   +1.13%   +2.13%
+membench-arrays-cipher             18152550   +0.15%   +0.21%  +10.25%  +20.16%
+membench-arrays-dot                17333710   +0.07%   +0.11%   +2.68%   +5.19%
+membench-arrays-fft                17456714   +0.05%   +0.07%  +11.77%  +23.40%
+membench-arrays-hash               12194271   +0.05%   +0.07%   +9.79%  +19.41%
+membench-arrays-pixels             13980282   +0.05%   +0.08%   +6.99%  +13.87%
+membench-arrays-strided            14393022   +0.05%   +0.07%   +2.60%   +5.09%
+membench-code                     123910355   +0.06%   +0.09%   +9.11%  +14.18%
+membench-code-alloc                26274433   +0.04%   +0.05%   +8.14%  +12.77%
+membench-code-calls                46776433   +0.01%   +0.02%  +10.32%  +15.88%
+membench-code-copies               29288666   +0.02%   +0.03%   +9.69%  +15.08%
+membench-code-interpreter          21490788   +0.06%   +0.09%   +7.16%  +12.11%
+membench-code-lists                29018367   +0.03%   +0.04%  +10.11%  +16.50%
+membench-code-packets              30641484   +0.07%   +0.10%   +9.02%  +14.15%
+membench-code-queue                28743935   +0.02%   +0.02%   +9.61%  +15.05%
+membench-code-stream               28068968   +0.04%   +0.06%   +8.78%  +13.62%
+membench-registers                101967334   +0.01%   +0.02%   +2.93%   +5.82%
+membench-registers-config         103596142   +0.00%   +0.00%   +5.81%  +11.61%
+membench-registers-items          207506303   +0.00%   +0.00%   +5.51%  +11.01%
+membench-registers-poll-long       91991983   +0.00%   +0.00%   +2.20%   +4.40%
+membench-registers-poll-short      90752794   +0.00%   +0.00%   +2.33%   +4.65%
+membench-registers-status         106131491   +0.00%   +0.00%   +3.60%   +7.18%
+membench-registers-timebase       119830437   +0.00%   +0.00%   +2.90%   +5.80%
+membench-registers-writes          67317161   +0.00%   +0.00%   +4.08%   +8.15%
+membench-system                    66616594   +0.11%   +0.17%   +9.77%  +19.20%
+membench-system-alloc              15427864   +0.06%   +0.09%   +8.06%  +15.95%
+membench-system-calls              20482231   +0.03%   +0.05%  +12.84%  +25.55%
+membench-system-copies             14066988   +0.04%   +0.06%  +11.36%  +22.60%
+membench-system-interpreter        16834872   +0.08%   +0.12%   +6.49%  +12.81%
+membench-system-lists              16330781   +0.05%   +0.07%  +11.51%  +22.86%
+membench-system-packets            17194665   +0.12%   +0.18%   +9.50%  +18.64%
+membench-system-queue              14244119   +0.03%   +0.05%  +11.08%  +22.06%
+membench-system-stream             15339557   +0.07%   +0.11%   +9.05%  +17.89%
+sigbench                         7804852112   -0.00%   +0.00%   +2.67%   +5.33%
+sigbench-chain                     73811225   +0.00%   +0.02%   +1.18%   +2.33%
+sigbench-clocks                    45605444   +0.01%   +0.01%   +1.62%   +3.21%
+sigbench-deadline                  37651982   +0.02%   +0.04%   +3.87%   +7.64%
+sigbench-periodic                  38625674   +0.01%   +0.01%   +2.69%   +5.33%
+sigbench-sampling                  38879246   +0.01%   +0.03%   +1.87%   +3.68%
+
+## The generated code (same.py)
+m0 against WATCH 0: 69 of 69 the same. m0 against WATCH 1: 66 of 69 by the script; in the other three, membench-code and
+its kernels lists and queue, the one block that differs is the last of the arena, by 4 bytes of a host address past its
+end, left from before a flush.
+CoreMark: 345 blocks, 268627 bytes; with the flag 280659, with the hull 284051. membench-system 870895, 910912, 924037.
+Inline memory tests (sites.py): CoreMark 1078, picojpeg 788, membench-system 3673.
+
+## What one event costs
+a set 52, a release 59 (fn.py on copy: 1140 and 570 calls)
+a transfer of copy: (7911749 - 7586614) / 570 = 570
+a store of 2d-irq's drawing while a watch stands: 326400 of 652800; (162612114 - 138760619) / 326400 = 73; with the
+  inline test (153152524 - 138760619) / 326400 = 44
+a register's read of 2d-poll's poll: (261562165 - 257766260) / 628250 = 6
+a hit (fn.py on rndwatch 1 60): the cold helper's own 85, the watched helper's 46, the stand-in's catch_up 232, without the
+  bytes' move
+a flush of copy, with what is translated again: (198018915 - 7586614) / 1140 = 167046; 9064 blocks compiled at 14188 each,
+  8 a flush, so 54000 for the flush itself
+resident memory on copy: WATCH 0 13796 KiB, 1 13916 and, alone, 13972. The runner's text and data: 3550000 and 3594485
+
+## Exactness (rndwatch.rs)
+A hash over every cycle count, register, line, and byte of the buffers, at the end of a whole run and after each slice of
+a run in random slices; 3000 programs each.
+                                      data                 its own code
+eager, WATCH 0                        918d8a8b33f4f289     85358548f667bb37
+second translation, alone, WATCH 1    918d8a8b33f4f289     85358548f667bb37
+its sets, hits, transfers made eager  87762, 33551, 6600   109900, 74, 31243
+By an earlier form of the hash, of the ends of the runs alone: eager 6a0a5a8152293da5 and 6c499789df40bb1c; WATCH 1 and 2 the same.
+Controls: WATCH 7, no watch in the code: 55fb025c07633a6d on data, so it differs. Transfers made eager before the
+wake-ups due, not after: 34 of 3000 programs that overwrite their own code differed, each a start that was lost.
+Not run: exceptions' frames in a watched range, a view's access, a second master, two cores, the bus's refusals.
+
+# Round 2: the three forms the human asked for (2026-12-27)
+Both patches apply on second-translation.patch. The host is an AMD Ryzen 7 7840U (Zen 4).
+
+slow-version.patch   form 2 alone, the recommended form; WATCH 0 no lazy master, 1 one listed
+forms.patch          all in one tree: WATCH 1 the second engine (form 3); 2 the slow version whose sites keep the fast path with
+                     a test of the host address's sign; 3 the slow version whose accesses go through the helper (form 2); 4 limits
+                     in the context, cmp ecx, [limit] (form 1); 5 the sign test at every site; 6 as 4, a read's limit loaded
+                     first; 7 lazy, no watch: the bound
+cycles.py            user cycles of whole runs on the competitor build's ELFs
+
+Tags below: S0, S1 slow-version.patch's WATCH 0 and 1. V0 to V7 forms.patch's, but with the watches tested in all ten
+helpers for 4 to 6. W4, W5 forms.patch's 4 and 5 as in the patch, tested in the leaf of a target of plain bytes, cheaper for
+registers: form 1's numbers in the note. All ten kernels print their lines in m0's cycles in every tag looked at: V1 to V7, W4, W5, S1,
+and V0.
+
+## The kernels and the mix, percent against V7
+                                      V7       V0       V1       V2       V3       V4       V5       V6       W4       W5       S0       S1
+dmabench                      3449377234   -0.03%   +0.05%   +0.17%   +0.32%   +0.94%   +1.55%        -   -0.04%   +0.57%   -0.07%   -0.89%
+dmabench-2d-irq                138783039 +761.34%  +21.31%  +25.58%  +24.64%  +21.81%  +22.64%  +21.94%  +35.56%  +36.39% +761.81%  +23.41%
+dmabench-2d-poll               257805982 +684.90%   +3.18%   +6.87%   +5.65%   +4.46%   +4.45%   +4.95%   +0.06%   +0.06% +685.46%   +2.18%
+dmabench-copy                    7715684+14779.09%   +5.43%   +9.57%   +9.15%  +10.41%   +9.89%  +10.90%   +8.55%   +8.05%+14730.39%   +2.99%
+dmabench-head                   14917603   -3.77%   +0.00%   +0.07%   +0.07%   +2.86%   +2.99%   +3.19%   +0.16%   +0.31%   -3.83%   -0.89%
+dmabench-list                   67286704   -4.72%   +0.00%   +0.04%   +0.17%   +0.07%   +0.12%   +0.11%   -0.13%   -0.08%   -4.85%   -1.00%
+dmabench-message-irq           197631076   -4.69%   +0.00%   +0.02%   +0.09%   +0.08%   +0.12%   +0.11%   -0.15%   -0.12%   -4.72%   -0.93%
+dmabench-message-poll          516395401   -4.58%   +0.00%   +0.51%   +0.41%   +2.37%   +2.38%   +2.63%   -0.03%   -0.02%   -4.63%   -1.70%
+dmabench-periph                132078028   -7.83%   +0.00%   +0.05%   +0.35%   +0.15%   +0.21%   +0.17%   -0.12%   -0.07%   -7.81%   -1.16%
+dmabench-ring-in                 7275218   -4.06%   +0.00%   +0.03%   -0.01%   +0.21%   +0.39%   +0.24%   +0.22%   +0.44%   -4.17%   -0.93%
+dmabench-ring-out               77834127   -2.39%   +0.00%   +0.08%   +0.56%   +0.19%   +3.40%   +3.39%   +0.01%   +3.22%   -2.42%   -0.48%
+
+## The benchmark list, percent against m0; a dash: not run
+                                      m0       S0       S1       V0       V1       V2       V3       V4       V5       W4       W5
+coremark                        17458740   +0.21%   +0.27%   +0.25%   +0.32%   +0.32%   +0.32%   +0.50%   +5.27%   +0.78%   +5.60%
+embench-aha-mont64              10893961   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.85%   +0.02%   +0.85%
+embench-crc32                   16389249   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +5.32%   +0.00%   +5.32%
+embench-cubic                   17906588   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.01%   +2.38%   +0.01%   +2.38%
+embench-edn                     17973825   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.01%   +6.26%   +0.01%   +6.26%
+embench-huffbench               12540677   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +5.37%   +0.02%   +5.38%
+embench-matmult-int             19173858   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.01%   +7.40%   +0.01%   +7.41%
+embench-minver                  16027887   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +2.99%   +0.01%   +3.00%
+embench-nbody                   11312460   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +2.06%   +0.00%   +2.06%
+embench-nettle-aes              15654009   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +6.08%   +0.01%   +6.09%
+embench-nettle-sha256           11447404   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +5.85%   +0.02%   +5.86%
+embench-nsichneu                16041909   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +7.68%   +0.01%   +7.68%
+embench-picojpeg                17017606   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.01%   +6.05%   +0.01%   +6.05%
+embench-qrduino                 13675629   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +5.11%   +0.02%   +5.12%
+embench-sglib-combined          14745455   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +6.37%   +0.01%   +6.37%
+embench-slre                    14496222   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +5.10%   +0.01%   +5.10%
+embench-st                      14729075   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +1.75%   +0.02%   +1.76%
+embench-statemate                9941951   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +9.61%   +0.02%   +9.62%
+embench-ud                      15293085   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.01%   +5.03%   +0.01%   +5.04%
+embench-wikisort                10902288   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.01%   +4.50%   +0.02%   +4.50%
+irqbench                        61517531   +0.01%   +0.02%   +0.01%   +0.02%   +0.02%   +0.02%   +0.46%   +3.31%   +0.48%   +3.34%
+irqbench-pendsv-switch         167376016   +0.46%   +0.52%   +0.85%   +1.24%   +1.24%   +1.24%   +2.55%   +4.36%   +1.38%   +3.20%
+irqbench-svc-call               68883962   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%   +0.39%   +3.82%   +0.39%   +3.83%
+irqbench-svc-number             67188343   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.57%   +2.80%   +0.58%   +2.80%
+irqbench-svc-unprivileged       64234498   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.46%   +3.18%   +0.47%   +3.19%
+irqbench-systick-poll            9936592   +0.03%   +0.04%   +0.03%   +0.06%   +0.06%   +0.06%   +0.08%   +5.86%   +0.12%   +5.90%
+irqbench-systick-preempt        13167791   +0.17%   +1.33%   +0.24%   +1.64%   +1.76%   +2.81%   +1.80%   +4.64%   +1.83%   +4.68%
+irqbench-systick-wfi             4155364   +0.86%   +1.94%   +1.11%   +5.89%   +6.14%   +6.12%   +6.35%   +6.78%   +6.38%   +6.83%
+membench-arrays                261970844   +0.05%   +0.06%   +0.06%   +0.07%   +0.07%   +0.07%   +0.12%   +2.12%   +0.18%   +2.19%
+membench-arrays-bignum          15740519   +0.04%   +0.05%   +0.05%   +0.06%   +0.06%   +0.06%   +0.10%   +5.87%   +0.16%   +5.95%
+membench-arrays-biquad          13552991   +0.06%   +0.08%   +0.08%   +0.10%   +0.10%   +0.10%   +0.17%   +0.73%   +0.28%   +0.85%
+membench-arrays-cipher          18152550   +0.25%   +0.31%   +0.29%   +0.36%   +0.36%   +0.36%   +0.59%   +5.70%   +0.88%   +6.05%
+membench-arrays-dot             17333710   +0.12%   +0.15%   +0.15%   +0.18%   +0.18%   +0.18%   +0.30%   +1.64%   +0.45%   +1.82%
+membench-arrays-fft             17456714   +0.08%   +0.10%   +0.10%   +0.12%   +0.12%   +0.12%   +0.20%   +6.07%   +0.30%   +6.20%
+membench-arrays-hash            12194271   +0.09%   +0.12%   +0.12%   +0.14%   +0.14%   +0.14%   +0.24%   +5.14%   +0.40%   +5.31%
+membench-arrays-pixels          13980282   +0.09%   +0.12%   +0.11%   +0.14%   +0.14%   +0.14%   +0.22%   +3.70%   +0.35%   +3.85%
+membench-arrays-strided         14393022   +0.08%   +0.11%   +0.10%   +0.12%   +0.12%   +0.12%   +0.19%   +1.47%   +0.29%   +1.59%
+membench-code                  123910355   +0.12%   +0.15%   +0.14%   +0.18%   +0.18%   +0.18%  +17.40%  +19.06%   +4.31%   +6.00%
+membench-code-alloc             26274433   +0.07%   +0.09%   +0.08%   +0.10%   +0.10%   +0.10%  +15.48%  +16.99%   +3.64%   +5.16%
+membench-code-calls             46776433   +0.03%   +0.04%   +0.04%   +0.05%   +0.05%   +0.05%  +21.20%  +22.84%   +4.83%   +6.47%
+membench-code-copies            29288666   +0.04%   +0.05%   +0.04%   +0.05%   +0.05%   +0.05%  +19.14%  +20.80%   +4.38%   +6.05%
+membench-code-interpreter       21490788   +0.13%   +0.16%   +0.15%   +0.18%   +0.18%   +0.18%   +9.60%  +11.62%   +2.47%   +4.51%
+membench-code-lists             29018367   +0.05%   +0.06%   +0.06%   +0.07%   +0.07%   +0.07%  +16.48%  +18.80%   +3.83%   +6.17%
+membench-code-packets           30641484   +0.13%   +0.16%   +0.15%   +0.19%   +0.19%   +0.19%  +15.99%  +17.77%   +4.18%   +5.99%
+membench-code-queue             28743935   +0.03%   +0.04%   +0.03%   +0.04%   +0.04%   +0.04%  +18.60%  +20.31%   +4.23%   +5.95%
+membench-code-stream            28068968   +0.07%   +0.09%   +0.09%   +0.11%   +0.11%   +0.11%  +16.69%  +18.24%   +4.10%   +5.67%
+membench-registers             101967334   +0.02%   +0.03%   +0.03%   +0.03%   +0.03%   +0.03%  +17.70%  +18.19%   +0.09%   +0.58%
+membench-registers-config      103596142   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%  +18.24%  +20.13%   +0.02%   +1.91%
+membench-registers-items       207506303   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +8.90%  +11.16%   +0.01%   +2.27%
+membench-registers-poll-long    91991983   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%  +19.75%  +19.75%   +0.01%   +0.01%
+membench-registers-poll-short    90752794   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%  +19.50%  +19.58%   +0.01%   +0.09%
+membench-registers-status      106131491   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%   +0.01%  +16.26%  +17.16%   +0.02%   +0.92%
+membench-registers-timebase    119830437   +0.00%   +0.00%   +0.00%   +0.01%   +0.01%   +0.01%  +14.83%  +15.46%   +0.01%   +0.64%
+membench-registers-writes       67317161   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%   +0.00%  +26.77%  +27.32%   +0.01%   +0.56%
+membench-system                 66616594   +0.22%   +0.28%   +0.27%   +0.33%   +0.33%   +0.33%   +0.52%   +5.38%   +0.83%   +5.74%
+membench-system-alloc           15427864   +0.12%   +0.15%   +0.14%   +0.17%   +0.17%   +0.17%   +0.26%   +4.28%   +0.41%   +4.44%
+membench-system-calls           20482231   +0.07%   +0.09%   +0.09%   +0.11%   +0.11%   +0.11%   +0.19%   +6.59%   +0.31%   +6.74%
+membench-system-copies          14066988   +0.07%   +0.09%   +0.09%   +0.11%   +0.11%   +0.11%   +0.19%   +5.85%   +0.30%   +5.98%
+membench-system-interpreter     16834872   +0.17%   +0.20%   +0.19%   +0.23%   +0.23%   +0.23%   +0.33%   +3.58%   +0.51%   +3.78%
+membench-system-lists           16330781   +0.09%   +0.11%   +0.11%   +0.13%   +0.13%   +0.13%   +0.21%   +5.96%   +0.35%   +6.12%
+membench-system-packets         17194665   +0.23%   +0.28%   +0.27%   +0.34%   +0.34%   +0.34%   +0.55%   +5.27%   +0.88%   +5.65%
+membench-system-queue           14244119   +0.06%   +0.07%   +0.07%   +0.09%   +0.09%   +0.09%   +0.15%   +5.67%   +0.23%   +5.77%
+membench-system-stream          15339557   +0.13%   +0.17%   +0.16%   +0.20%   +0.20%   +0.20%   +0.30%   +4.82%   +0.49%   +5.04%
+sigbench                      7804852112   +0.00%   +0.01%   +0.00%   +0.01%   +0.01%        -   +8.50%   +9.36%   +0.01%        -
+sigbench-chain                  73811225   +0.01%   +0.03%   +0.02%   +0.06%   +0.08%   +0.07%  +10.38%  +10.39%   +0.09%   +0.10%
+sigbench-clocks                 45605444   +0.02%   +0.02%   +0.02%   +0.03%   +0.04%   +0.03%   +9.69%   +9.96%   +0.07%   +0.35%
+sigbench-deadline               37651982   +0.05%   +0.07%   +0.06%   +0.11%   +0.13%   +0.12%   +8.14%   +9.61%   +0.25%   +1.74%
+sigbench-periodic               38625674   +0.02%   +0.01%   +0.03%   +0.04%   +0.04%   +0.02%   +7.79%   +8.70%   +0.10%   +1.02%
+sigbench-sampling               38879246   +0.03%   +0.03%   +0.03%   +0.08%   +0.10%   +0.08%  +16.33%  +16.36%   +0.14%   +0.17%
+
+## Cycles (cycles.py: S0 twice a round, 11 rounds, 9 in the last row): percent of user cycles against S0, and of instructions
+Each the median over the rounds. V6 loads a read's limit first. The load of the machine fell from 16 to 5 in the first rows.
+embench-statemate          W4  +4.9 ( -0.0i) V6  +8.5 ( +3.6i) W5  +5.7 ( +9.6i) S1  +3.3 ( +0.0i) noise 2.4
+embench-matmult-int        W4  +8.6 ( -0.0i) V6  +9.3 ( +4.6i) W5  +8.5 ( +7.4i) S1  -0.0 ( +0.0i) noise 2.9
+embench-edn                W4 +10.3 ( -0.0i) V6  +9.9 ( +5.7i) W5  +8.8 ( +6.3i) S1  -0.1 ( +0.0i) noise 0.4
+coremark                   W4  +3.1 ( -0.0i) V6  +2.8 ( +4.4i) W5  +3.5 ( +5.5i) S1  +0.1 ( +0.0i) noise 0.7
+embench-nettle-sha256      W4  +3.2 ( -0.0i) V6  +5.7 ( +4.6i) W5  +6.7 ( +5.8i) S1  +0.5 ( +0.0i) noise 0.7
+embench-crc32              W4  +5.0 ( +0.0i) V6  -0.3 ( +7.4i) W5  +5.1 ( +5.3i) S1  -0.2 ( +0.0i) noise 0.8
+embench-huffbench          W4  +2.7 ( -0.0i) V6  +2.7 ( +3.3i) W5  +2.7 ( +5.4i) S1  -0.0 ( +0.0i) noise 0.3
+embench-picojpeg           W4  +3.3 ( -0.0i) V6  +2.9 ( +3.9i) W5  +2.4 ( +6.0i) S1  -0.3 ( -0.0i) noise 1.0
+embench-nsichneu           W4  +1.4 ( +0.0i) V6  +1.0 ( +7.6i) W5 -14.4 ( +7.7i) S1  -0.9 ( +0.0i) noise 2.8
+embench-wikisort           W4  +1.9 ( -0.0i) V6  +2.5 ( +2.3i) W5  +3.9 ( +4.5i) S1  -0.3 ( +0.0i) noise 2.8
+embench-sglib-combined     W4  +4.5 ( -0.0i) V6  +4.3 ( +4.7i) W5  +5.9 ( +6.4i) S1  +0.1 ( +0.0i) noise 0.9
+membench-system            W4  +2.2 ( -0.0i) V6  +1.4 ( +4.0i) W5  +2.8 ( +5.6i) S1  +0.3 ( -0.0i) noise 1.4
+embench-nettle-aes         W4  +3.9 ( -0.0i) V6  +4.1 ( +9.3i) W5  +5.6 ( +6.1i) S1  +0.8 ( +0.0i) noise 0.7
+embench-qrduino            W4  +0.6 ( -0.0i) V6  +1.4 ( +4.8i) W5  +3.5 ( +5.1i) S1  -1.8 ( -0.0i) noise 3.6
+embench-ud                 W4  +2.4 ( -0.0i) V6  +1.9 ( +3.4i) W5  +3.5 ( +5.0i) S1  -0.2 ( +0.0i) noise 1.8
+embench-slre               W4  +0.7 ( -0.0i) V6  +0.8 ( +4.0i) W5  +2.5 ( +5.1i) S1  -0.6 ( +0.0i) noise 2.0
+embench-aha-mont64         W4  +0.6 ( -0.0i) V6  -1.1 ( +0.4i) W5  +0.9 ( +0.8i) S1  +0.6 ( +0.0i) noise 1.9
+embench-cubic              W4  -3.8 ( -0.0i) V6  -4.4 ( +1.6i) W5  +1.9 ( +2.4i) S1  -0.3 ( +0.0i) noise 7.0
+embench-minver             W4  -0.3 ( -0.0i) V6  -3.0 ( +1.8i) W5  +3.1 ( +3.0i) S1  -0.5 ( +0.0i) noise 3.4
+embench-nbody              W4  -1.7 ( -0.0i) V6  +1.1 ( +1.3i) W5  -1.0 ( +2.1i) S1  +0.1 ( +0.0i) noise 2.0
+embench-st                 W4  +1.9 ( -0.0i) V6  +0.2 ( +1.0i) W5  +3.9 ( +1.7i) S1  -0.2 ( +0.0i) noise 3.6
+embench-statemate          W4  +7.1 ( -0.0i) V6  +7.5 ( +3.6i) W5  +3.1 ( +9.6i) S1  -0.3 ( +0.0i) noise 0.7
+
+## The generated code (block maps, but for 8-byte host addresses)
+m0 against S0: 66 of 69 the same by same.py, the other three as in round 1, bytes past the last block's end. S0 against S1:
+10688 of 10944 blocks the same. Of the others 64 are stepping versions; the rest differ in the cold copies behind them,
+or in 1 to 4 bytes, the displacements of chained jumps to blocks that moved.
+
+## One event, form 2
+a store of 2d-irq's drawing: (171278719 - 138783039) / 326400 = 100, its loop's checks of the deadline among them
+a register's read of 2d-poll's poll: (263425261 - 257805982) / 628250 = 9
+a transfer of copy: (7946279 - 7715684) / 570 = 405
+text and data of the runner: S0 3589044, S1 3633685, V0 3593676, V1 3638761, W4 3646877
+resident memory on copy, KiB: S0 10288, S1 10480, V1 10452
+
+## Exactness of slow-version.patch, WATCH 1 (rndwatch 1 3000, and with code)
+918d8a8b33f4f289 and 85358548f667bb37, as the eager runs of round 1; hits 33551 and 74, made eager 6600 and 31225.
+The sign test at every site (V5) and the slow version with it (V2): equal to V0 on 1500 programs of each kind. Form 1 (V4)
+crashed there: a watch on an input left its reads inline but made the host address negative. The patch and W4 have the fix,
+one word for both directions: W4 gives the eager hashes on 3000 programs of each kind.
+
+# Round 3: the design read's fourteen findings (design-read.patch, on slow-version.patch)
+F0, F1: its WATCH 0 and 1. The patch is the product code alone; the examples are beside this file: rndwatch.rs (now with
+BKPTs in the middle), order.rs, small.rs, rd.rs (the design read's), and budget.py, which rd's `big` needs: it gives a run
+another budget. mut.sh made the mutations. Feature 5d is stood in for: at a stop the loop calls a cold copy of
+TrackedBus::wake. The final tree ran everything below but "big", which ran on the commit before the last two, which
+change only the instant's mark on the bus and order.rs.
+
+rndwatch 1 3000        both WATCH cf63d43585aee2ef; hits 34547 sets 44067 made eager 6589 halts 14550; slices equal
+rndwatch 1 3000 code   both WATCH 85358548f667bb37; hits 37674 sets 54950 made eager 31228; slices equal
+rd halt, rd frame      both WATCH the same output; frames a37d066ec70d13ae
+rd big                 34 cycles and a stop at each of 2^60+1, 2^61+1, 2^62+1, 2^63-2^23-1, 2^63-2^23+1, 2^63+1, 2^64-1
+order 1 2000           4000 chips, 0 differ; sets 124918 looks 69057 entries 624594
+small                  1200 runs, 0 differ; hits 3564
+mutations              routine (slow code keeps the routines): small, 289 of 1200 differ. always (through s): order 1 500,
+                       157 of 1000. list (no mark of a complete instant at an access): 150 of 1000. nowake (no catch-up
+                       before the lazy master's own wake-up): the copier's own assertion fails in the first chip
+order.rs first woke the bus at every step, which marked every instant complete, and `list` survived it. Waking only where a
+run ends found a real gap: an access marked its instant only after its callback had looked. Fixed; the mutation is caught.
+
+A cold copy's bytes on a chip with a lazy master: 256 with one access (39 copies of 13 benchmarks), 2112 for an STM of 12.
+
+## Windows, percent against m0 (sigbench's mix not run)
+                                      m0       F0       F1
+coremark                        17458740   +0.06%   +0.09%
+embench-aha-mont64              10893961   +0.00%   +0.00%
+embench-crc32                   16389249   -0.00%   +0.00%
+embench-cubic                   17906588   +0.00%   +0.00%
+embench-edn                     17973825   +0.00%   +0.00%
+embench-huffbench               12540677   +0.00%   +0.00%
+embench-matmult-int             19173858   +0.00%   +0.00%
+embench-minver                  16027887   +0.00%   +0.00%
+embench-nbody                   11312460   -0.00%   +0.00%
+embench-nettle-aes              15654009   +0.00%   +0.00%
+embench-nettle-sha256           11447404   +0.00%   +0.00%
+embench-nsichneu                16041909   +0.00%   +0.00%
+embench-picojpeg                17017606   +0.00%   +0.00%
+embench-qrduino                 13675629   +0.00%   +0.00%
+embench-sglib-combined          14745455   -0.00%   +0.00%
+embench-slre                    14496222   -0.00%   +0.00%
+embench-st                      14729075   +0.00%   +0.00%
+embench-statemate                9941951   +0.00%   +0.00%
+embench-ud                      15293085   +0.00%   +0.00%
+embench-wikisort                10902288   +0.00%   +0.00%
+irqbench                        61517531   +0.00%   +0.00%
+irqbench-pendsv-switch         167376016   -3.44%   -3.51%
+irqbench-svc-call               68883962   +0.00%   +0.00%
+irqbench-svc-number             67188343   -0.00%   +0.00%
+irqbench-svc-unprivileged       64234498   +0.00%   +0.00%
+irqbench-systick-poll            9936592   -0.01%   +0.01%
+irqbench-systick-preempt        13167791   -0.64%   +0.71%
+irqbench-systick-wfi             4155364   -5.42%   -3.86%
+membench-arrays                261970844   +0.02%   +0.03%
+membench-arrays-bignum          15740519   +0.01%   +0.02%
+membench-arrays-biquad          13552991   +0.03%   +0.03%
+membench-arrays-cipher          18152550   +0.12%   +0.16%
+membench-arrays-dot             17333710   +0.05%   +0.07%
+membench-arrays-fft             17456714   +0.04%   +0.06%
+membench-arrays-hash            12194271   +0.04%   +0.05%
+membench-arrays-pixels          13980282   +0.03%   +0.04%
+membench-arrays-strided         14393022   +0.02%   +0.03%
+membench-code                  123910355   +0.03%   +0.05%
+membench-code-alloc             26274433   +0.02%   +0.03%
+membench-code-calls             46776433   +0.01%   +0.01%
+membench-code-copies            29288666   +0.01%   +0.01%
+membench-code-interpreter       21490788   +0.03%   +0.05%
+membench-code-lists             29018367   +0.02%   +0.02%
+membench-code-packets           30641484   +0.04%   +0.05%
+membench-code-queue             28743935   +0.01%   +0.01%
+membench-code-stream            28068968   +0.02%   +0.03%
+membench-registers             101967334   +0.01%   +0.01%
+membench-registers-config      103596142   +0.00%   +0.00%
+membench-registers-items       207506303   +0.00%   +0.00%
+membench-registers-poll-long    91991983   +0.00%   +0.00%
+membench-registers-poll-short    90752794   +0.00%   +0.00%
+membench-registers-status      106131491   +0.00%   +0.00%
+membench-registers-timebase    119830437   +0.00%   +0.00%
+membench-registers-writes       67317161   +0.00%   +0.00%
+membench-system                 66616594   +0.06%   +0.09%
+membench-system-alloc           15427864   +0.04%   +0.05%
+membench-system-calls           20482231   +0.02%   +0.03%
+membench-system-copies          14066988   +0.01%   +0.02%
+membench-system-interpreter     16834872   +0.04%   +0.06%
+membench-system-lists           16330781   +0.03%   +0.04%
+membench-system-packets         17194665   +0.07%   +0.10%
+membench-system-queue           14244119   +0.02%   +0.02%
+membench-system-stream          15339557   +0.04%   +0.06%
+sigbench                      7804852112        -        -
+sigbench-chain                  73811225   -0.02%   +0.02%
+sigbench-clocks                 45605444   +0.00%   +0.01%
+sigbench-deadline               37651982   -0.01%   +0.03%
+sigbench-periodic               38625674   +0.01%   -0.01%
+sigbench-sampling               38879246   -0.01%   +0.01%
+
+## The lazy and eager kernels, percent against V7, round 2's bound in an older tree
+                                      V7       V0       F0       F1
+dmabench-2d-irq                138783039 +761.34% +759.41%  +35.01%
+dmabench-2d-poll               257805982 +684.90% +681.46%   +9.05%
+dmabench-copy                    7715684+14779.09%+15247.21%   -0.70%
+dmabench-head                   14917603   -3.77%   -3.73%   -1.00%
+dmabench-list                   67286704   -4.72%   -3.86%   +0.03%
+dmabench-message-irq           197631076   -4.69%   -3.61%   -0.32%
+dmabench-message-poll          516395401   -4.58%   -4.95%   -2.30%
+dmabench-periph                132078028   -7.83%   -6.38%   -0.57%
+dmabench-ring-in                 7275218   -4.06%   -3.38%   -0.31%
+dmabench-ring-out               77834127   -2.39%   -2.42%   -0.64%
+Against round 2's S1 (263425261 and 171278719), 2d-poll and 2d-irq rose by 17.7 M and 16.1 M. Of these the stand-in's own
+pixel mover has 17.6 M and 12.9 M inclusive, by its copies of the bytes; a hit costs 19 more in the bus; the helpers' and the
+generated code's instructions are the same.
+The rows ran before the change of the instant's mark; seven of them, repeated after it, are the same to 0.01 %.
+Before the last change of the engine (the bias word as its only state) irqbench-systick-wfi was at +1.45 and +2.96 %,
+systick-preempt at +0.39 and +1.70, pendsv-switch at +0.65; before TrackedBus::wake at a stop left the loop's line,
+systick-wfi at +2.29 and +3.74.
+
+## Cycles (cycles.py, m0 twice a round, 9 rounds, load 25 to 38: noisier than round 2's)
+coremark                   F0  -0.3 ( -0.0i) F1  +0.2 ( -0.0i) noise 3.5
+embench-aha-mont64         F0  +1.0 ( +0.0i) F1  -2.2 ( +0.0i) noise 4.7
+embench-crc32              F0  -1.2 ( +0.0i) F1  -0.7 ( +0.0i) noise 2.4
+embench-cubic              F0  -0.0 ( +0.0i) F1  -0.7 ( +0.0i) noise 2.0
+embench-edn                F0  +0.5 ( +0.0i) F1  +3.1 ( +0.0i) noise 5.6
+embench-huffbench          F0  +2.7 ( +0.0i) F1  +1.3 ( +0.0i) noise 5.3
+embench-matmult-int        F0  -3.5 ( +0.0i) F1  -2.6 ( +0.0i) noise 5.3
+embench-minver             F0  +0.5 ( -0.0i) F1  -0.8 ( -0.0i) noise 3.9
+embench-nbody              F0  +1.3 ( -0.0i) F1  +0.7 ( +0.0i) noise 3.3
+embench-nettle-aes         F0  -0.5 ( -0.0i) F1  -0.7 ( +0.0i) noise 1.1
+embench-nettle-sha256      F0  +1.2 ( +0.0i) F1  +1.0 ( +0.0i) noise 4.3
+embench-nsichneu           F0  -1.6 ( -0.0i) F1  -0.4 ( +0.0i) noise 2.6
+embench-picojpeg           F0  -7.0 ( +0.0i) F1  -5.5 ( +0.0i) noise 6.6
+embench-qrduino            F0  +0.2 ( +0.0i) F1  +5.1 ( +0.0i) noise 5.3
+embench-sglib-combined     F0  -6.8 ( +0.0i) F1  -4.2 ( +0.0i) noise 8.3
+embench-slre               F0  +1.1 ( -0.0i) F1  -1.4 ( +0.0i) noise 3.0
+embench-st                 F0  -0.1 ( +0.0i) F1  +1.0 ( +0.0i) noise 3.6
+embench-statemate          F0  -0.2 ( -0.0i) F1  -1.4 ( -0.0i) noise 1.3
+embench-ud                 F0  -0.3 ( +0.0i) F1  -0.5 ( +0.0i) noise 1.3
+embench-wikisort           F0  -0.3 ( +0.0i) F1  -0.2 ( +0.0i) noise 2.3
+
+## The generated code
+m0 against F0 by same.py: 66 of 69 the same, the other three as in rounds 1 and 2, bytes past the last block's end in one
+block each. F0 against F1: 56 of 69 the same; the others differ where they hold stepping versions and cold copies.

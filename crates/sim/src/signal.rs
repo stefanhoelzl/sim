@@ -529,9 +529,16 @@ impl Edges {
     /// compares the whole value, answers its accesses by the instant.
     #[inline]
     pub(crate) fn follow_at(&mut self, at: AccessInstant<'_>) {
-        if self.constants.edge_0 != at.core().edge_0() {
+        if !self.is_followed_at(at) {
             self.reach(at);
         }
+    }
+
+    /// Whether the count's constants, or that it has none, are of a stretch from the picosecond of the access's, so that
+    /// [`Edges::follow_at`] does nothing.
+    #[inline]
+    pub(crate) fn is_followed_at(&self, at: AccessInstant<'_>) -> bool {
+        self.constants.edge_0 == at.core().edge_0()
     }
 
     /// [`Edges::follow_at`] at an access of a stretch from another picosecond. None are made at an [`Instant`]'s

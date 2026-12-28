@@ -7,7 +7,7 @@ use core::ops::Range;
 
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
-    Shape, Step, Target, Transfer, View, Width,
+    Shape, Step, Target, Transfer, View, WakeUntil, Width,
 };
 use sim::signal::{Change, Input, Level, Output};
 use sim::time::{Instant, SimDuration};
@@ -243,7 +243,7 @@ fn a_model_armed_at_the_instant_wakes_in_it() {
 fn each_round_of_the_models_and_each_transfer_names_its_own_stores() {
     let mut bus = full();
     let mut stored: Vec<Range<u64>> = Vec::new();
-    bus.wake_each(ps(500), |one| stored.push(one));
+    bus.wake_each(ps(500), WakeUntil::Due, |one| stored.push(one));
     let word = |at: u32| u64::from(at)..u64::from(at) + 4;
     assert_eq!(
         stored,
@@ -262,7 +262,7 @@ fn each_round_of_the_models_and_each_transfer_names_its_own_stores() {
     assert_eq!(whole.changed(), &(0x104..0x10C4));
     assert_eq!(whole, bus);
     // With none due, nothing is stored, and the record of the last wake-ups goes.
-    whole.wake_each(ps(900), |one| stored.push(one));
+    whole.wake_each(ps(900), WakeUntil::Due, |one| stored.push(one));
     assert_eq!(stored.len(), 6);
     assert_eq!(whole.changed(), &(0..0));
 }
@@ -288,7 +288,9 @@ fn wake_ups_that_name_each_store_allocate_nothing() {
     let mut bytes = 0;
     let counted = allocations(|| {
         for k in 1..=1_000 {
-            bus.wake_each(ps(500 * k), |one| bytes += one.end - one.start);
+            bus.wake_each(ps(500 * k), WakeUntil::Due, |one| {
+                bytes += one.end - one.start;
+            });
         }
     });
     // The first instant's models' 0x104 to 0x208 with the second due, its other round, and the four transfers; then two

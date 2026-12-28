@@ -38,7 +38,7 @@ use sim::{Budget, CoreState, Execution, Translate};
 #[cfg(feature = "testing")]
 use sim_arch_armv8m::Armv8mState;
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
-use sim_engine::{Core, TrackedBus, Translator};
+use sim_engine::{Asleep, Core, TrackedBus, Translator};
 
 /// The options of a Cortex-M33; its clock is an input in the chip's state ([`CortexMChip::CLOCK`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -340,7 +340,7 @@ impl<C: CortexMChip> CortexM<C> {
         }
         loop {
             let now = self.now();
-            let end = self.bus.wake(now, t);
+            let mut end = self.bus.wake(now, t);
             // A constant: no code on a chip without lines.
             let lines = C::LINES.into_iter();
             self.core.hand_over(&mut self.bus, |state, input| {
@@ -355,6 +355,12 @@ impl<C: CortexMChip> CortexM<C> {
                 self.switch(clock);
             }
             let done = CycleAt::new((self.cycles - self.start).get());
+            // Asked only where a wake-up is due before `t`: with none, one run spends the time as it is.
+            // #[gamma::skip(cond.always_true, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
+            // #[gamma::skip(relational.lt_to_le, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
+            if end < t {
+                end = self.beside(done, (end, t));
+            }
             let budget = Budget {
                 clock: self.segment,
                 first: done,
@@ -368,6 +374,27 @@ impl<C: CortexMChip> CortexM<C> {
                 return t;
             }
         }
+    }
+
+    /// The end of a run from the segment's cycle `done` that has a wake-up due at `end`, before `t`: `end` where the core
+    /// runs. Where it sleeps, it needs no run per wake-up: the bus makes them up to the first that changes an input of
+    /// the core, before the core's own next event, and one run spends the time to the instant they reached. Out of the
+    /// loop's line, where a turn with nothing due pays nothing for it (measured: in the line, `irqbench-systick-wfi`
+    /// rose by 0.18 %).
+    #[inline(never)]
+    fn beside(&mut self, done: CycleAt, (end, t): (Instant, Instant)) -> Instant {
+        match self.core.asleep() {
+            None => end,
+            Some(asleep) => self.beside_asleep(asleep, done, t),
+        }
+    }
+
+    /// [`CortexM::beside`] of a core that sleeps as `asleep` says. Out of its line, so that a running core's turn pays no
+    /// frame for it (measured: 8 host instructions a turn).
+    #[inline(never)]
+    fn beside_asleep(&mut self, asleep: Asleep, done: CycleAt, t: Instant) -> Instant {
+        let own = (asleep.event).and_then(|event| self.segment.clock().edge(done + event));
+        self.bus.wake_asleep(own.map_or(t, |own| own.min(t)))
     }
 
     /// Host code's operation on the chip at the core's now, between runs ([`Bus::drive`]): the core advances its bus's

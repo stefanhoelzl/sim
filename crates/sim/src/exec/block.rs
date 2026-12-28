@@ -242,8 +242,9 @@ pub unsafe trait Translate {
     )]
     unsafe fn state_mut(&mut self) -> &mut Self::State;
 
-    /// What the core does by its state, at a run's start and after each exit that changed the state. Before it answers,
-    /// the architecture may write into its state what the core takes next.
+    /// What the core does by its state, at a run's start, after each exit that changed the state, and where a core's loop
+    /// asks whether it sleeps. Before it answers, the architecture may write into its state what the core takes next.
+    /// Asked again with nothing in between, it answers the same and changes nothing.
     fn execution(&mut self) -> Execution<Self::Stop>;
 
     /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;

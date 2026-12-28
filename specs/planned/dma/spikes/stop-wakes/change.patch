@@ -1,0 +1,22 @@
+diff --git a/crates/sim-model-cortex-m/src/lib.rs b/crates/sim-model-cortex-m/src/lib.rs
+index a7cfd7de7..d2accf4bd 100644
+--- a/crates/sim-model-cortex-m/src/lib.rs
++++ b/crates/sim-model-cortex-m/src/lib.rs
+@@ -339,6 +339,9 @@ impl<C: CortexMChip> CortexM<C> {
+             self.core.hand_over(&mut self.bus, |state, input| {
+                 lines.for_each(|lines| lines(state).hand_over(input));
+             });
++            if self.stop.is_some() {
++                return t;
++            }
+             if now >= t {
+                 return now;
+             }
+@@ -358,7 +361,6 @@ impl<C: CortexMChip> CortexM<C> {
+             if let CoreState::Stopped { stop: reason, pc } = progress.core {
+                 let at = self.now();
+                 self.stop = Some(Stop { reason, pc, at });
+-                return t;
+             }
+         }
+     }

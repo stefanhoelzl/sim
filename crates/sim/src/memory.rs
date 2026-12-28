@@ -1764,18 +1764,33 @@ impl Woke {
     }
 }
 
+/// Where the wake-ups of [`Bus::wake_each`] end. A crate interface.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WakeUntil {
+    /// After every one due.
+    Due,
+    /// Also after the first instant that changed an input of the core: a sleeping core's.
+    CoreInput,
+}
+
 /// Wakes every model and every master of `C` due at or before `through`, in the order of their instants, the models of
 /// one before its masters, over the bus's `state`, `region`, the layout's bytes, and `agenda`; the bus's `now` each
 /// instant it woke one at; the chip's `table` leads the masters' transfers. The stores of each round of an instant's
-/// models and of each step of a master go to `stored`, which is where its callers differ; whether an input of the core
-/// changed.
-#[inline]
+/// models and of each step of a master go to `stored`. Where `until` ends the wake-ups at a change of an input of the
+/// core, its instant is their bound from there on: what else is due at it still wakes. The instant they reached,
+/// `through` or that one, and whether an input of the core changed. Its callers differ in `until` and `stored`.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: in its own line its answer goes through memory, and irqbench-systick-wfi rises by 1.3 %"
+)]
+#[inline(always)]
 fn wakes<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
-    (through, table): (Instant, Table),
+    (mut through, until, table): (Instant, WakeUntil, Table),
     mut stored: impl FnMut(Hull),
-) -> bool {
+) -> (Instant, bool) {
     let mut core = false;
     // The one descent of an instant: its first slot, a model's where one is due.
     while let Some((slot, at)) = agenda.first_through(through) {
@@ -1787,9 +1802,12 @@ fn wakes<C: Chip>(
         };
         // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
         core = core || changed;
+        if changed && until == WakeUntil::CoreInput {
+            through = at;
+        }
         *now = (*now).max(at);
     }
-    core
+    (through, core)
 }
 
 /// [`wakes`] inside an access, whose record holds the hull of their stores: what they did. Out of every leaf's line: an
@@ -1798,8 +1816,8 @@ fn wakes<C: Chip>(
 #[inline(never)]
 fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
     let mut stored = Hull::EMPTY;
-    let through = (through, Table::of::<C>());
-    let core = wakes::<C>(reach, now, through, |one| stored = stored.join(one));
+    let through = (through, WakeUntil::Due, Table::of::<C>());
+    let (_, core) = wakes::<C>(reach, now, through, |one| stored = stored.join(one));
     Woke { stored, core }
 }
 
@@ -1911,7 +1929,6 @@ fn wake_instant<C: Chip, const W: usize>(
     let delivered = waves::<C, W>((state, region, agenda), wave, at);
     Woke {
         stored: stored.join(delivered.stored),
-        // #[gamma::skip(bool_expr.negate, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
         core: delivered.core,
     }
 }
@@ -1950,6 +1967,9 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
     const WATCHED: bool = Bus::<C>::ENDS_RUNS
         && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
+    /// Whether an access answers on the quick path though it is watched: a target that backs no bytes, so that nothing it
+    /// changes but an output or a slot is left to do after its callback ([`General::Delivery`]).
+    const QUICK_WATCHED: bool = Self::WATCHED && Self::LEN == 0;
     /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
     const NEEDS: usize = if Self::LEN == 0 {
         0
@@ -2174,11 +2194,11 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
-    let (value, change) = watched_general::<C, I, _, true>(parts, access, |state, view| {
+    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
         follow(state, Leaf::<C, I>::COUNT, access.instant());
         (target.read)(state, view, access)
-    })?;
-    Ok((value & mask(leaf.transfer.width), change))
+    });
+    answer.map(|(value, change)| (value & mask(leaf.transfer.width), change))
 }
 
 /// The target's listed count `count`, where it has one, follows the core's clock of an access at `at`
@@ -2215,24 +2235,89 @@ fn is_quick<S>(
     count.is_none_or(|edges| edges(state).is_one_to_one_at(at))
 }
 
-/// The answer of [`Bus::read_quick`] and [`Bus::write_quick`] off the quick path: nothing was done, and the access goes
-/// by [`Bus::read`] or [`Bus::write`].
-///
-/// So answers a target with a model, a master, or a connection, one that consumes a connection, and one whose listed
-/// count isn't one to one with the core's clock.
+/// As [`is_quick`], where the callback may ask the count by a call: whether the count's constants are of the access's
+/// clock already, at whatever ratio, so that [`follow`] would do nothing ([`Edges::is_followed_at`]).
+#[inline]
+fn is_followed<S>(
+    state: &mut S,
+    count: Option<fn(&mut S) -> &mut Edges>,
+    at: AccessInstant<'_>,
+) -> bool {
+    count.is_none_or(|edges| edges(state).is_followed_at(at))
+}
+
+/// The test of a quick access's listed count: [`is_quick`], or [`is_followed`].
+type Answers<S> = for<'m> fn(&mut S, Option<fn(&mut S) -> &mut Edges>, AccessInstant<'m>) -> bool;
+
+/// What [`Bus::read_quick`] or [`Bus::write_quick`] left of an access that it didn't finish. A crate interface, as
+/// they are.
 ///
 /// ```
 /// assert_eq!(sim::memory::General::default().to_string(), "the access takes the general path");
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, thiserror::Error)]
-#[error("the access takes the general path")]
-pub struct General(());
+#[derive(Debug, Default, PartialEq, Eq, thiserror::Error)]
+pub enum General {
+    /// All of it: no transfer was made, and the caller makes the access by [`Bus::read`] or [`Bus::write`]. So
+    /// answers, by constants of the chip,
+    /// - a watched target, one with a model, a master, or a connection from it or to it on a chip whose accesses may
+    ///   end a run ([`Bus::ENDS_RUNS`]): always where it backs bytes, and where it backs none, while a slot may lie
+    ///   before the run's end;
+    /// - a target with a connection from it on any other chip: always;
+    /// - a target with a listed count ([`Chip::COUNTS`]) that isn't one to one with the core's clock, but for a write
+    ///   of a watched one, which doesn't depend on the count.
+    #[default]
+    #[error("the access takes the general path")]
+    Whole,
+    /// Its delivery and its end: the transfer is made, and its callback set an output or a slot before the run's end.
+    /// The caller goes on by [`Bus::deliver_quick`], and doesn't make the access again.
+    #[error("the access's delivery is left")]
+    Delivery(Undelivered),
+}
 
-/// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf, where [`is_quick`]; else [`General`], with nothing
-/// done.
-struct QuickRead<'a, C: Chip, A>(ReadLeaf<'a, C, A>);
+/// The answer of a transfer that is made and whose delivery is left ([`General::Delivery`]): the value read, 0 for a
+/// write, or the refusal.
+///
+/// Neither `Clone` nor `Copy`, and only the bus makes one, so that each is delivered at most once. One register of a
+/// helper's arguments. A crate interface.
+#[derive(Debug, PartialEq, Eq)]
+#[repr(C)]
+#[must_use = "Bus::deliver_quick delivers what the access changed"]
+pub struct Undelivered {
+    value: u32,
+    refused: bool,
+}
 
-impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_, C, A> {
+// compile-time: one register of a helper's arguments holds it (specs/architecture/route.md, "The frameless helper").
+const _: () = assert!(size_of::<Undelivered>() == 8);
+
+impl Undelivered {
+    /// The answer `done` of a callback.
+    #[inline]
+    const fn of(done: Result<u32, BusFault>) -> Self {
+        let (value, refused) = match done {
+            Ok(value) => (value, false),
+            Err(BusFault(())) => (0, true),
+        };
+        Self { value, refused }
+    }
+
+    /// The callback's answer.
+    const fn done(self) -> Result<u32, BusFault> {
+        if self.refused {
+            Err(BusFault(()))
+        } else {
+            Ok(self.value)
+        }
+    }
+}
+
+/// The read of [`Bus::read_quick`]: [`ReadLeaf`]'s at a plain leaf, where [`is_quick`], and [`read_quick_watched`]'s at a
+/// watched one that backs no bytes, whose test of its count is [`is_followed`] where `BY_CALL`; else [`General`].
+struct QuickRead<'a, C: Chip, A, const BY_CALL: bool>(ReadLeaf<'a, C, A>);
+
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool> table::Visit<C>
+    for QuickRead<'_, C, A, BY_CALL>
+{
     type Out = Result<Read, General>;
 
     fn access(&self) -> (u32, Width) {
@@ -2250,8 +2335,8 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickRead<'_
     }
 }
 
-/// The write of [`Bus::write_quick`]: [`WriteLeaf`]'s at a plain leaf, where [`is_quick`]; else [`General`], with
-/// nothing done.
+/// The write of [`Bus::write_quick`]: [`WriteLeaf`]'s at a plain leaf, where [`is_quick`], and [`write_quick_watched`]'s
+/// at a watched one that backs no bytes; else [`General`].
 struct QuickWrite<'a, C: Chip, A>(WriteLeaf<'a, C, A>);
 
 impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickWrite<'_, C, A> {
@@ -2272,20 +2357,29 @@ impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for QuickWrite<'
     }
 }
 
-impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickRead<'a, C, A>, I> {
-    /// [`General`] where the leaf is watched or wired, else the plain leaf's quick read.
-    const QUICK: fn(QuickRead<'a, C, A>) -> Result<Read, General> =
-        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
+impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize, const BY_CALL: bool>
+    Pick<QuickRead<'a, C, A, BY_CALL>, I>
+{
+    /// The watched leaf's quick read where it backs no bytes; [`General::Whole`] where it backs some, or the leaf is
+    /// wired on a chip that ends no run; else the plain leaf's.
+    const QUICK: fn(QuickRead<'a, C, A, BY_CALL>) -> Result<Read, General> =
+        if Leaf::<C, I>::QUICK_WATCHED {
+            read_quick_watched::<C, I, A, BY_CALL>
+        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
-            read_quick::<C, I, A>
+            read_quick::<C, I, A, BY_CALL>
         };
+    /// The test of the watched leaf's listed count.
+    const ANSWERS: Answers<C::State> = if BY_CALL { is_followed } else { is_quick };
 }
 
 impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
-    /// [`General`] where the leaf is watched or wired, else the plain leaf's quick write.
+    /// As a read's.
     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
-        if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
+        if Leaf::<C, I>::QUICK_WATCHED {
+            write_quick_watched::<C, I, A>
+        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
             general
         } else {
             write_quick::<C, I, A>
@@ -2294,14 +2388,55 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWr
 
 /// The quick read of a plain leaf `I`: [`read_plain`]'s where [`is_quick`], else nothing done.
 #[inline]
-fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
-    QuickRead(leaf): QuickRead<'_, C, A>,
+fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool>(
+    QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
 ) -> Result<Read, General> {
     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
         Ok(read_plain::<C, I, A>(leaf))
     } else {
-        Err(General(()))
+        Err(General::Whole)
     }
+}
+
+/// The quick read of a watched leaf `I` that backs no bytes: nothing done where a slot may lie before the run's end or
+/// the target's listed count doesn't answer ([`Answers`]); else the callback, whose view holds the slot of its model and
+/// no bytes. Where it set an output, or a slot before the end, its answer is [`General::Delivery`]'s.
+///
+/// It empties the record before the tests: between the count's test and the callback, the write kept the compiler from
+/// seeing that the count's call is never taken, and each read of a counter paid a frame (measured: 29 host instructions
+/// in place of 7).
+#[inline]
+fn read_quick_watched<
+    'm,
+    C: Chip,
+    const I: usize,
+    A: Fn() -> AccessInstant<'m>,
+    const BY_CALL: bool,
+>(
+    QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
+) -> Result<Read, General> {
+    let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+    *leaf.parts.changed = 0..0;
+    let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
+    if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+        return Err(General::Whole);
+    }
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
+    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+    let done = (target.read)(state, &mut view, access).map(|value| value & mask(access.width()));
+    if is_left::<C, I>(state, agenda) {
+        return Err(General::Delivery(Undelivered::of(done)));
+    }
+    after_callback::<C, I>(agenda, access);
+    Ok(done.map(|value| (value, None)))
+}
+
+/// Whether a callback of the watched leaf `I`, before which no slot lay before the run's end, left something to do: it set
+/// an output, or a slot before the end.
+#[inline]
+fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bool {
+    any_set::<C>(state, Leaf::<C, I>::FROM) | agenda.moved
 }
 
 /// The quick write of a plain leaf `I`, as [`read_quick`].
@@ -2312,14 +2447,63 @@ fn write_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
         Ok(write_plain::<C, I, A>(leaf))
     } else {
-        Err(General(()))
+        Err(General::Whole)
     }
 }
 
-/// The quick answer of a watched or wired leaf: nothing done.
+/// The quick write of a watched leaf `I` that backs no bytes, as [`read_quick_watched`], but for the target's listed count,
+/// which it doesn't test: no write of a watched target makes the count's constants, so the general path would run the
+/// same callback with the same count.
+#[inline]
+fn write_quick_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+    QuickWrite(leaf): QuickWrite<'_, C, A>,
+) -> Result<Written, General> {
+    let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+    *leaf.parts.changed = 0..0;
+    if agenda.moved {
+        return Err(General::Whole);
+    }
+    let target = &Leaf::<C, I>::TARGET;
+    let access = access_at(target, leaf.transfer, &leaf.at);
+    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+    let done = (target.write)(state, &mut view, access, leaf.bits);
+    if is_left::<C, I>(state, agenda) {
+        return Err(General::Delivery(Undelivered::of(done.map(|()| 0))));
+    }
+    after_callback::<C, I>(agenda, access);
+    Ok(done.map(|()| None))
+}
+
+/// The quick answer of a watched leaf that backs bytes, or of a wired one: nothing done.
 #[inline]
 fn general<V, T>(_: V) -> Result<T, General> {
-    Err(General(()))
+    Err(General::Whole)
+}
+
+/// The delivery that a quick access of `transfer` left, whose callback answered `answer`, at the access's instant.
+struct DeliverLeaf<'a, C: Chip, A> {
+    parts: Parts<'a, C::State>,
+    transfer: Transfer,
+    answer: Undelivered,
+    at: A,
+}
+
+impl<'m, C: Chip, A: Fn() -> AccessInstant<'m>> table::Visit<C> for DeliverLeaf<'_, C, A> {
+    type Out = Read;
+
+    fn access(&self) -> (u32, Width) {
+        (self.transfer.addr, self.transfer.width)
+    }
+
+    /// The target backs no bytes, so its callback stored none.
+    fn leaf<const I: usize>(self) -> Read {
+        let access = access_at(&Leaf::<C, I>::TARGET, self.transfer, &self.at);
+        delivering::<C, I>(self.parts, self.answer.done(), None, access)
+    }
+
+    fn none(self) -> Read {
+        Err(BusFault(()))
+    }
 }
 
 /// A write of the masked `bits` of `transfer` at the instant `at` to the bus's `parts`, as [`ReadLeaf`]'s.
@@ -2389,10 +2573,10 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let bits = leaf.bits;
-    watched_general::<C, I, _, true>(parts, access, |state, view| {
+    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
         (target.write)(state, view, access, bits)
-    })
-    .map(|((), change)| change)
+    });
+    answer.map(|((), change)| change)
 }
 
 /// The read of a leaf `I` whose access may end the core's run ([`Leaf::WATCHED`]): where a slot lies before the run's end,
@@ -2459,8 +2643,8 @@ fn ending_wired<C: Chip, const I: usize>(
     ending::<C, I>(parts, done, own, access)
 }
 
-/// The end of [`ending_wired`] where the callback set an output: [`finished`], out of the leaf's line, since an
-/// access seldom sets one.
+/// The end of [`ending_wired`] where the callback set an output, and of a quick access that left its delivery
+/// ([`Bus::deliver_quick`]): [`finished`], out of the leaf's line, since an access seldom sets one.
 #[cold]
 #[inline(never)]
 fn delivering<C: Chip, const I: usize>(
@@ -2470,7 +2654,7 @@ fn delivering<C: Chip, const I: usize>(
     access: Access<'_>,
 ) -> Read {
     let set = set_of::<C>(parts.state, Leaf::<C, I>::FROM);
-    finished::<C, I, _>(parts.wired::<C>()?, (Woke::NONE, set), (done, own), access)
+    finished::<C, I, _>(parts.wired::<C>()?, (Woke::NONE, set), (done, own), access).0
 }
 
 /// The end of a watched access at `access` whose callback answered `done`, stored `own`, and set no output: its model's
@@ -2567,13 +2751,14 @@ fn ended(
 /// the delivery ([`delivered`]). A master's transfer wakes none: its wake-up runs already, and wakes the models itself.
 /// The record is the hull of every store of the wake-ups, the callback, and the reactions, also where the callback
 /// refused; where the wake-ups or the reactions stored, the answer is a recorded change. On a chip whose accesses end
-/// no run ([`Bus::ENDS_RUNS`]), the wake-ups and the end fold away: nothing wakes, and nothing ends a run.
+/// no run ([`Bus::ENDS_RUNS`]), the wake-ups and the end fold away: nothing wakes, and nothing ends a run. With the
+/// answer, whether an input of the core changed ([`finished`]).
 #[inline]
 fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
     parts: Wired<'_, C::State>,
     access: Access,
     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
-) -> Result<(T, Option<Change>), BusFault> {
+) -> (Result<(T, Option<Change>), BusFault>, bool) {
     let Wired {
         state,
         region,
@@ -2608,14 +2793,15 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
 
 /// The end of an access at `access` after the wake-ups before it, `woke`, and its callback, which answered `done`,
 /// stored `own`, and set the outputs `set` of its target: the delivery ([`delivered`]), the record, the end of the run,
-/// and the answer.
+/// and the answer. Beside it, whether a wake-up or the delivery changed an input of the core, also where the callback
+/// refused: a master's wake-ups end the core's sleep by it ([`Bus::wake_each`]), and a refusal carries no change.
 #[inline]
 fn finished<C: Chip, const I: usize, T>(
     parts: Wired<'_, C::State>,
     (woke, set): (Woke, u64),
     (done, own): (Result<T, BusFault>, Option<Range<u32>>),
     access: Access<'_>,
-) -> Result<(T, Option<Change>), BusFault> {
+) -> (Result<(T, Option<Change>), BusFault>, bool) {
     let Wired {
         state,
         region,
@@ -2630,16 +2816,19 @@ fn finished<C: Chip, const I: usize, T>(
     let delivered = delivered::<C>((state, region, agenda), (first, set), at, now);
     let stored = woke.stored.join(delivered.stored);
     *changed = Hull::of(base, own.clone()).join(stored).range();
+    let core = woke.core | delivered.core;
     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
-    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | woke.core | delivered.core);
+    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | core);
     agenda.ended |= ends;
-    let value = done?;
-    let change = if stored.is_empty() {
-        answer_of(own, access, (base, id), changed)
-    } else {
-        Some(Change::recorded_of(id))
-    };
-    Ok((value, ended(change, ends, id, changed)))
+    let answer = done.map(|value| {
+        let change = if stored.is_empty() {
+            answer_of(own, access, (base, id), changed)
+        } else {
+            Some(Change::recorded_of(id))
+        };
+        (value, ended(change, ends, id, changed))
+    });
+    (answer, core)
 }
 
 /// The value of `width` at `addr` in the region `region` that a fetch reads, at the arm of its target: its target's bytes,
@@ -2788,28 +2977,24 @@ impl<C: Chip> Bus<C> {
     /// ([`Translate::OWN`](crate::Translate::OWN)).
     pub const ENDS_RUNS: bool = Self::WAKES || All::<C>::TO_CORE;
 
-    /// Whether a read may change bytes a fetch reads: a target of `C` that backs bytes has a range with a read callback,
-    /// or a connection's producer has a target with a read callback and a connection's consumer a target that backs
-    /// bytes, or a read of a target with a read callback may wake models ([`Bus::ENDS_RUNS`]) whose targets, or whose
-    /// connections' consumers, back bytes, or a master, which may write into any target that backs bytes. A fetch reads
-    /// only a target's bytes, and a callback of a target that backs none stores none.
+    /// Whether a read may change bytes a fetch reads in a run that goes on after it: a target of `C` that backs bytes
+    /// has a range with a read callback, or a connection's producer has a target with a read callback and a
+    /// connection's consumer a target that backs bytes. A fetch reads only a target's bytes, and a callback of a
+    /// target that backs none stores none. A read inside which a model or a master wakes may change such bytes too,
+    /// but it ends the run ([`Change::ends_run`]), and the next one's check of the code finds the change; so it
+    /// doesn't count here, and a chip pays nothing in its loads for a master.
     pub const READS_CHANGE: bool = {
-        let (targets, wiring, models) = (C::TARGETS, All::<C>::WIRING, All::<C>::MODELS);
+        let (targets, wiring) = (C::TARGETS, All::<C>::WIRING);
         let (mut reads, mut produces, mut consumes) = (false, false, false);
-        let (mut wakes, mut woken) = (false, false);
         let mut index = 0;
         while index < targets.len() {
             let target = &targets[index];
             let (from, to) = (wiring.from[index], index);
-            // Its model's slot, or its master's.
-            let slot = models.of_target[index] != NO_MODEL;
-            let watched = slot || from.0 < from.1 || wiring.consumed[index];
             let mut k = 0;
             while k < target.shape.ranges.len() {
                 let read = target.shape.ranges[k].read;
                 reads |= target.shape.backed > 0 && read;
                 produces |= from.0 < from.1 && read;
-                wakes |= Self::ENDS_RUNS && watched && read;
                 k += 1;
             }
             let mut c = 0;
@@ -2817,10 +3002,9 @@ impl<C: Chip> Bus<C> {
                 consumes |= C::CONNECTIONS[c].consumer.0 as usize == to && target.shape.backed > 0;
                 c += 1;
             }
-            woken |= (slot || !C::MASTERS.is_empty()) && target.shape.backed > 0;
             index += 1;
         }
-        reads || produces && consumes || wakes && (woken || consumes)
+        reads || produces && consumes
     };
 
     /// The bus of `state`, with every target's bytes zero, in one region the bus allocates, every slot of its agenda
@@ -2898,21 +3082,36 @@ impl<C: Chip> Bus<C> {
     /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
     pub fn wake(&mut self, through: Instant) {
         let mut all = Hull::EMPTY;
-        self.wake_each(through, |stored| all = all.join(Hull::over(&stored)));
+        let join = |stored: Range<u64>| all = all.join(Hull::over(&stored));
+        self.wake_each(through, WakeUntil::Due, join);
         self.changed = all.range();
     }
 
-    /// [`Bus::wake`] whose record stays empty: the stores of each transfer and of each instant's models go to `stored`,
-    /// each their own range. A crate interface.
+    /// [`Bus::wake`] up to where `until` ends it: the stores of each transfer and of each instant's models go to
+    /// `stored`, each their own range, and the record is left empty. The instant it reached: `through`, or an earlier
+    /// one that changed an input of the core. A crate interface.
     #[doc(hidden)]
-    pub fn wake_each(&mut self, through: Instant, mut stored: impl FnMut(Range<u64>)) {
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: a call here costs each turn of the core's loop about 11 host instructions, and its caller \
+                  is out of the loop's line"
+    )]
+    #[inline(always)]
+    pub fn wake_each(
+        &mut self,
+        through: Instant,
+        until: WakeUntil,
+        mut stored: impl FnMut(Range<u64>),
+    ) -> Instant {
         self.changed = 0..0;
         // Nothing where the region ends before the layout (`region-is-the-layout`).
-        if let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) {
-            let reach = (&mut self.state, region, &mut self.agenda);
-            let through = (through, self.table);
-            wakes::<C>(reach, &mut self.now, through, |one| stored(one.range()));
-        }
+        let Some(region) = self.region.get_mut(..All::<C>::LAYOUT.size) else {
+            return through;
+        };
+        let reach = (&mut self.state, region, &mut self.agenda);
+        let through = (through, until, self.table);
+        let (reached, _) = wakes::<C>(reach, &mut self.now, through, |one| stored(one.range()));
+        reached
     }
 
     /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
@@ -3064,15 +3263,17 @@ impl<C: Chip> Bus<C> {
         table::find::<C, _>(table, transfer.addr, leaf)
     }
 
-    /// [`Bus::read`] where `transfer`'s target has no model, no master, and no connection, nor consumes one, and its
-    /// listed count ([`Chip::COUNTS`]), where it has one, is one to one with the core's clock: a plain leaf, with no
-    /// call out of the caller's line. Anywhere else, [`General`], with nothing done: the caller makes the access by
-    /// [`Bus::read`], out of its line, so that a core's helper keeps no frame for the general path
-    /// (specs/architecture/route.md, "The frameless helper").
+    /// The read that an engine's helper makes before [`Bus::read`]: finished here, in the caller's line,
+    /// where nothing is left to do after the target's callback. A crate interface.
+    ///
+    /// Where something is left, it answers [`General`], and what the caller does next depends on it: at
+    /// [`General::Whole`] no transfer was made, and it makes the access by [`Bus::read`]; at [`General::Delivery`]
+    /// the transfer is made, its callback ran, and the caller goes on by [`Bus::deliver_quick`]. A second
+    /// [`Bus::read`] there would make the transfer twice. Both ways lie out of the helper's line, so that it keeps no
+    /// frame for them (specs/architecture/route.md, "The frameless helper").
     ///
     /// # Errors
-    /// [`General`] for an access to a watched or wired target, or to one whose listed count isn't one to one; inside
-    /// `Ok`, [`Bus::read`]'s.
+    /// [`General`], as above; inside `Ok`, [`Bus::read`]'s.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, Transfer, View, Width};
@@ -3084,7 +3285,7 @@ impl<C: Chip> Bus<C> {
     ///
     /// impl MemoryView for Alarm {
     ///     const SIZE: u32 = 4;
-    ///     const BACKED: u32 = 0;
+    ///     const BACKED: u32 = 4;
     ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
     ///
     ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
@@ -3119,6 +3320,7 @@ impl<C: Chip> Bus<C> {
     /// assert_eq!(bus.read(word(0x100)?, || ps(10)), Ok((7, None)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[doc(hidden)]
     #[inline]
     pub fn read_quick<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
@@ -3131,10 +3333,12 @@ impl<C: Chip> Bus<C> {
             transfer,
             at: || at().into(),
         };
-        table::find::<C, _>(table, transfer.addr, QuickRead(leaf))
+        table::find::<C, _>(table, transfer.addr, QuickRead::<C, _, false>(leaf))
     }
 
-    /// [`Bus::write`] at a plain leaf, as [`Bus::read_quick`]: [`General`], with nothing done, where it answers so.
+    /// The write that an engine's helper makes before [`Bus::write`], as [`Bus::read_quick`]: at [`General::Whole`]
+    /// the caller makes the access by [`Bus::write`], and at [`General::Delivery`], where the transfer is made, it
+    /// goes on by [`Bus::deliver_quick`]. A crate interface.
     ///
     /// # Errors
     /// As [`Bus::read_quick`]'s.
@@ -3149,7 +3353,7 @@ impl<C: Chip> Bus<C> {
     ///
     /// impl MemoryView for Alarm {
     ///     const SIZE: u32 = 4;
-    ///     const BACKED: u32 = 0;
+    ///     const BACKED: u32 = 4;
     ///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
     ///
     ///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
@@ -3187,6 +3391,7 @@ impl<C: Chip> Bus<C> {
     /// assert_eq!(bus.head(), Some(ps(15)));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    #[doc(hidden)]
     #[inline]
     pub fn write_quick<'m, M: Into<AccessInstant<'m>>>(
         &mut self,
@@ -3214,14 +3419,24 @@ impl<C: Chip> Bus<C> {
         self.table.route(addr)
     }
 
+    /// Whether the target `I` answers a read by a second function where its listed count isn't one to one with the
+    /// core's clock: `BY_CALL` of [`Bus::read_quick_at`]. A crate interface.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn reads_by_call<const I: usize>() -> bool {
+        Leaf::<C, I>::QUICK_WATCHED && Leaf::<C, I>::COUNT.is_some()
+    }
+
     /// [`Bus::read_quick`] at the target `I` of `C`'s description, whose window holds the transfer's page: its leaf, with
-    /// no route. A crate interface.
+    /// no route. Where `BY_CALL`, a watched target's listed count answers at any ratio, once it has its constants for
+    /// this stretch of the core's clock: its callback asks the count by a call, which gives the caller a frame. A crate
+    /// interface.
     ///
     /// # Errors
     /// As [`Bus::read_quick`]'s.
     #[doc(hidden)]
     #[inline]
-    pub fn read_quick_at<'m, const I: usize, M: Into<AccessInstant<'m>>>(
+    pub fn read_quick_at<'m, const I: usize, const BY_CALL: bool, M: Into<AccessInstant<'m>>>(
         &mut self,
         transfer: Transfer,
         at: impl Fn() -> M,
@@ -3231,7 +3446,7 @@ impl<C: Chip> Bus<C> {
             transfer,
             at: || at().into(),
         };
-        table::Visit::<C>::leaf::<I>(QuickRead(leaf))
+        table::Visit::<C>::leaf::<I>(QuickRead::<C, _, BY_CALL>(leaf))
     }
 
     /// [`Bus::write_quick`] at the target `I`, as [`Bus::read_quick_at`]. A crate interface.
@@ -3253,6 +3468,28 @@ impl<C: Chip> Bus<C> {
             at: || at().into(),
         };
         table::Visit::<C>::leaf::<I>(QuickWrite(leaf))
+    }
+
+    /// The rest of a quick access of `width` at `addr` that answered [`General::Delivery`], which made the transfer:
+    /// the delivery along its target's connections and the end of the run, at the instant `at` of the access, and the
+    /// access's answer, a write's value 0. A crate interface.
+    ///
+    /// # Errors
+    /// The [`BusFault`] with which the access's callback refused it; its changes are delivered all the same.
+    #[doc(hidden)]
+    pub fn deliver_quick<'m, M: Into<AccessInstant<'m>>>(
+        &mut self,
+        (addr, width, answer): (u32, Width, Undelivered),
+        at: impl Fn() -> M,
+    ) -> Result<(u32, Option<Change>), BusFault> {
+        let table = self.table;
+        let leaf = DeliverLeaf::<C, _> {
+            parts: self.parts(),
+            transfer: Transfer { addr, width },
+            answer,
+            at: || at().into(),
+        };
+        table::find::<C, _>(table, addr, leaf)
     }
 
     /// The answer of an access whose route is 0, which no window holds: a bus fault, the record emptied on a chip with
