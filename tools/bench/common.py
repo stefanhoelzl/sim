@@ -16,7 +16,8 @@ SIGBENCH_EXPECTED = ROOT / "bench/firmware/sigbench/expected.txt"
 FPBENCH_EXPECTED = ROOT / "bench/firmware/fpbench/expected.txt"
 DMABENCH_EXPECTED = ROOT / "bench/firmware/dmabench/expected.txt"
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS,
-              *build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH]
+              *build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH,
+              *build.DMABENCH]
 COMMAND_TIMEOUT = 120  # seconds
 PT_LOAD = 1
 CLOCK_HZ = 160_000_000  # a window's guest time is sim's cycles at 160 MHz

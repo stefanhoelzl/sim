@@ -273,7 +273,6 @@ indirect table names no version's boundaries (`specs/planned/interrupts/profile-
 - Which cycle the count and COUNTFLAG fall on rests on the manual alone: no program of the board records a cycle.
 - An exclusive access to one of the core's own registers behaves as any exclusive access (backlog
   `A-ppb-exclusives`).
-- No benchmark takes an interrupt from a line: the timer's kernels measure the entry, the return, and the waking.
 
 ## Decisions
 The human decided each of these but the ones marked as the board's.

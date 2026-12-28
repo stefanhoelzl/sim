@@ -11,6 +11,7 @@
 use sim_test_support as _;
 
 mod answers;
+mod count;
 mod cpu_only;
 mod holding;
 mod models;

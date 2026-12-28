@@ -1,6 +1,7 @@
 # Feature 5c: `dmabench` in the benchmark list
 
-Status: design note; design read's ten findings in, decided by the human (2026-12-26). Milestone: [dma](README.md).
+Status: built, [As built](#as-built) what differs; the design read's ten findings decided by the human (2026-12-26).
+Milestone: [dma](README.md).
 Builds on [feature 5b](bench-dma-model.md) and on [feature 3e](dmabench-kernels.md)'s ELFs. No public API: tools,
 tables, and tests. Every `file:line` is at 3ed21a613, whose code is also 16044720f's. **[M]** marks what the prototype
 showed ([its results](spikes/eager/results.txt)), **[E]** an estimate, **[U]** what nobody verified.
@@ -15,7 +16,8 @@ competitors run them at sim's work per event. Done when:
 - QEMU with `-icount` and Renode still print the lines, 5 of 5 runs, at those rates;
 - each ELF's awake instructions per call on QEMU and on Renode, at the new rates, lie within 1 % of sim's ([the
   test](#the-test-of-the-rates)); the author reports a kernel that can't meet it;
-- the targets of [feature 5](eager.md#goal-and-split) hold on `periph`, `message-irq`, and `message-poll`;
+- the report gives the host instructions per unit of `periph`, `message-irq`, and `message-poll` as they are; the
+  [targets](eager.md#goal-and-split) on the three are feature 5e's;
 - `./x bench` and the class `bench` take no longer than [estimated](#what-it-costs), or the report says why;
 - `./x gate` passes. `./x bench-reference` waits for the milestone's end.
 
@@ -163,7 +165,73 @@ Approved by the human, 2026-12-26, each no further than it says:
   whose rate changes if its `idle` is dropped; a changed rate changes `sizes(target)`, and so the key, of each
   competitor's build and not of the gate's; a kernel's reload in the mix goes by the mix's rate.
 - [The test of the rates](#the-test-of-the-rates), and both competitors' lines, 5 of 5.
-- The targets, read from `./x bench`.
+- The costs per unit, read from `./x bench`.
+
+## As built
+The runs are in [results-rates.txt](spikes/dmabench/results-rates.txt), by [run.py](spikes/dmabench/run.py).
+
+**Six ELFs miss the 1 %.** The awake instructions per call, the mix's per sequence:
+
+| ELF | Rate | sim | QEMU | Renode | Over sim's, % |
+|---|---:|---:|---:|---:|---:|
+| `copy` | 1.486 | 1 473 | 1 497 | 1 495 | +1.7, +1.5 |
+| `message-irq` | 1.473 | 43 674 | 45 396 | 45 400 | +3.9, +4.0 |
+| `message-poll` | 1.875 | 78 758 | 82 963 | 82 955 | +5.3, +5.3 |
+| `ring-in` | 1.512 | 15 482 | 15 536 | 15 494 | +0.3, +0.1 |
+| `ring-out` | 1.995 | 7 508 192 | 7 522 303 | 7 522 258 | +0.2, +0.2 |
+| `periph` | 1.508 | 6 962 | 6 963 | 6 962 | 0.0, 0.0 |
+| `list` | 1.397 | 22 933 | 22 939 | 22 934 | 0.0, 0.0 |
+| `2d-poll` | 1.971 | 39 786 | 40 342 | 40 341 | +1.4, +1.4 |
+| `2d-irq` | 1.569 | 87 731 | 87 732 | 87 731 | 0.0, 0.0 |
+| `head` | 1.646 | 4 511 | 4 568 | 4 583 | +1.3, +1.6 |
+| the mix | 1.945 | 70 076 150 | 71 443 903 | 71 443 509 | +2.0, +2.0 |
+
+- **The reason isn't an entry or a return:** the kernels that only sleep, with up to 70 exceptions a call, are within
+  0.4 %, so neither takes an instruction on a competitor. It's one rate over two phases. A spin through a transfer's
+  fixed time holds that time over the rate, and the kernel's own computing the same instructions at any rate. From the
+  counts at one cycle per instruction and at the ELF's rate, `message-poll` spins for 125 718 cycles a call and
+  computes 15 898 instructions; on sim the spin costs 2.00 cycles an instruction and the computing 1.38. At their
+  average, 1.875, the spin holds 6.7 % more instructions than on sim. The same split gives `message-irq` 9 274 cycles
+  of spin, the sector and the flags, `2d-poll` 75 396, `head` 5 118, its handler's, and `copy` 128, its last block,
+  each at 1.68 to 2.06.
+- **No rate is tuned,** and the human accepts the six as a limit ([decisions](#decisions)). `run.py counts` runs again
+  when a rate changes, since the percents in [the limits](../../architecture/bench-board.md#limits) come from it.
+- **Not taken: the spin's own rate.** Only the spin depends on the rate, so it would bring each of the six to sim's
+  count, but the computing's guest time would then be off, by the diff read's numbers: +6.7 % in `message-poll`, +4.5
+  % in `message-irq`, +1.5 % in `2d-poll`, about +2.5 % in `copy`, and under 0.1 % in `head`.
+- **Not taken: a rate per phase.** It needs a word that the firmware writes to the board at each change of phase, on sim
+  too, as [a rate per kernel in a mix](../../architecture/bench-board.md#decisions) does.
+
+**Where the note and the code differ:**
+- The count needs the pc alone beside IPSR and the sleep: an entry that a return chains into starts, as the return
+  does, at the `EXC_RETURN` value. The word `exception` shows nothing more, so the count doesn't read it. Unit
+  tests count by hand a line that stays high over its handler's returns, a masked sleep, and a masked `WFI` that wakes
+  into a second one (`tests/unit/count.rs`, over `examples/shared/count.rs`).
+- The count had a test of the pc between two sleeps, for an instruction that runs from one sleep into another. It's
+  gone: a `WFI` with the waking interrupt still pending doesn't sleep, and a masked `WFE` there sleeps forever, so no
+  window that ends holds the case. All 25 rates are the same without it.
+- Of other authors' files, beside the [listed ones](#tests-of-others-that-change): `crates/sim-model-bench`'s
+  `tests/unit/main.rs` gained `mod count;`, the line that registers the new test file, which the human approved. In
+  `test_expected.py`, `LISTS` gained its one entry, as listed. The test of `test_dmabench.py` that `dmabench` is
+  outside the benchmarks is deleted, since `test_membench.py` holds the exact list with `dmabench` at its end.
+- `irqbench`'s reloads are in the sizes too, one mechanism, and `build.DMABENCH_TICKS` holds bench cycles alone.
+- The ticks are 3e's as built, fixed per call, so the verdict checks them. A call on sim takes 544 200, 96 328, and
+  192 234 bench cycles in `message-irq`, `periph`, and `head`, its 68, 12, and 4 ticks and what stands around them.
+- The counts hold at one cycle per instruction and at the new rates, on both hosts; no other count left the comparison.
+- The mix's rates count for two minutes on a machine in use, every other ELF's in seconds.
+
+**The budgets:** the longest handlers, now in bench cycles, at each kernel's rate and at the mix's: `head` 1 325 of
+2 560, `message-irq` 49 of 4 096, `ring-in` 269 of 3 678, `ring-out`'s refill 5 205 of 853 000, `periph` 49 of 2 400,
+`list` 37 of 2 800. All fit.
+
+**The costs per unit,** in host instructions, the core's work in them: 2 067 in `periph`, 2 885 in `message-irq`, and
+4 007 in `message-poll`, where [feature 5e](#decisions) has the targets 2 000, 2 800, and 3 900; 1 369 in `copy`, 1
+744 a pixel in `2d-poll`, and 1 993 in `2d-irq`.
+
+**The cost:** the eleven windows are 9.27 G host instructions, 3.53 G of them the mix's, 2.18 G `2d-poll`'s, and 1.28
+G `copy`'s, over the 10.57 G of the other 69; the estimate was 8 G. `./x bench` took 78 s after 75 s without them, one
+pair of runs back to back on a machine in use, and the tests of the class `bench` 4.0 to 7.1 s after 3.1 to 3.3 s. In
+the gate, the speed check took 83 s and the class 66 s, its build included.
 
 ## Risks
 - **An entry or a return that takes instructions on a competitor** moves the work per event by its part, 5 and 9 %
@@ -176,8 +244,6 @@ Approved by the human, 2026-12-26, each no further than it says:
   before.
 - **A mix at one rate** holds kernels of several, as `sigbench`'s does
   ([limits](../../architecture/bench-board.md#limits)).
-- **A target missed on 3e's kernels** though met on the prototype's: 5c reports it with the profile, and the human
-  decides.
 
 ## Mechanisms, and what goes
 `idle` in the rates is added and replaces nothing. What goes: the separate list outside `BENCHMARKS`; the rule of one
@@ -199,7 +265,7 @@ bench cycle per instruction for `dmabench`, with 3e's sentence on equal ticks.
 1. The count and the table with `idle`, the fourteen old rates otherwise unchanged; the reloads in `sizes`.
 2. The list, the lines, the stored cycles, the fixed counts; `./x bench --write`.
 3. Both competitors at the new rates: the lines, the test of the rates, the budgets of each kernel and of the mix.
-4. The targets' report; the docs of the table above.
+4. The report of the costs per unit; the docs of the table above.
 
 ## Decisions
 The human's, 2026-12-26 but where a date says otherwise.
@@ -213,5 +279,15 @@ The human's, 2026-12-26 but where a date says otherwise.
   decisions](README.md#decisions).
 - The work on a competitor is within 1 % of sim's, measured per ELF, and the author reports a kernel that can't meet
   it. Why: it is what a rate is for and what the bench board claims, and no line shows a wrong rate.
+- The six ELFs over 1 %, `copy`, `message-irq`, `message-poll`, `2d-poll`, `head`, and the mix, are accepted as a
+  stated limit (2026-12-28). Why: one averaged rate can't fit a kernel's spin and its computing. The error is in sim's
+  favor, by about each ELF's percent, and a report of their wall times says so.
+- `crates/sim-model-bench/tests/unit/main.rs` gains `mod count;` (2026-12-28). Why: it registers the count's test.
+- The text in `specs/architecture/` is agreed, with the diff read's correction of the bench board's decision on the rate
+  (2026-12-28).
+- "Deferred" of [interrupts.md](../interrupts.md#deferred) names what is left of a benchmark's interrupts from lines
+  (2026-12-28). Why: `dmabench` takes ten of them, and the competitors' device has the outputs.
+- The targets per unit on `periph`, `message-irq`, and `message-poll` move to feature 5e, and 5c reports the costs as
+  they are (2026-12-28). Why: they can't be met without a cut in the bus, which 5e builds.
 - The tests of others change as [listed](#tests-of-others-that-change). Why: each states the old list, the old entry,
   or an equality that the longer list ends.

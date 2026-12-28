@@ -2,6 +2,7 @@
 and the structure of its ELFs. Each test guards a kernel that is silently not built or not checked, a line that comes
 from a run, or an ELF that runs on a simulator by luck (tooling-guidelines.md)."""
 import pathlib, re, struct, sys, tempfile, unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -82,17 +83,62 @@ class ListTest(unittest.TestCase):
                 self.assertGreater(scale, 0)
                 self.assertTrue((FW / f"{k.replace('-', '_')}.c").exists())
 
-    def test_it_is_outside_the_benchmarks(self):
-        """Guards: an ELF of the bench DMA among those that sim runs, before sim has one."""
-        self.assertFalse(set(build.DMABENCH) & set(common.BENCHMARKS))
+
+class ReloadTest(Work):
+    """The reloads of the kernels with a tick, at rates of the test's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.rates({name: (1, 1) for name in build.DMABENCH})
+
+    def rates(self, rates):
+        """The table of RATES {ELF: (its cycles awake, its instructions)}, each window with as many cycles asleep."""
+        path = self.dir / "rates.toml"
+        path.write_text("".join(f'[{name}]\nelf = "e"\ncycles = {2 * cycles}\nidle = {cycles}\n'
+                                f"instructions = {instructions}\n" for name, (cycles, instructions) in rates.items()))
+        patch = mock.patch.object(build, "RATES", path)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_the_reloads(self):
-        """At one bench cycle per instruction: a tick of 8 000 and of 48 000 cycles, in sim's cycles, in QEMU's counts of
-        50 instructions, and in Renode's of 100, whose period is its reload."""
-        for target, short, long in (("sim", 7999, 47999), ("qemu-an505", 159, 959), ("renode-l552", 80, 480)):
-            for name, want in (("dmabench-message-irq", short), ("dmabench-periph", short), ("dmabench-head", long)):
-                with self.subTest(name, target=target):
-                    self.assertEqual(build.systick_reload(name, target), want)
+        """A tick of 8 000 and of 48 000 cycles, in sim's cycles, in QEMU's counts of 50 instructions, and in Renode's of
+        100, whose period is its reload: at one cycle per instruction, and at 1.6, 5 000 and 30 000 instructions."""
+        for rate, counts in (((1, 1), {"sim": (7999, 47999), "qemu-an505": (159, 959), "renode-l552": (80, 480)}),
+                             ((8, 5), {"sim": (7999, 47999), "qemu-an505": (99, 599), "renode-l552": (50, 300)})):
+            self.rates({name: rate for name in build.DMABENCH})
+            for target, (short, long) in counts.items():
+                for name, want in (("dmabench-message-irq", short), ("dmabench-periph", short), ("dmabench-head", long)):
+                    with self.subTest(name, target=target, rate=rate):
+                        self.assertEqual(build.systick_reload(name, name, target), want)
+
+    def test_a_kernel_s_reload_in_the_mix_goes_by_the_mix_s_rate(self):
+        """Guards: a tick of the mix at a kernel's own rate, while the mix's bench clock runs at another."""
+        self.rates({**{name: (1, 1) for name in build.DMABENCH}, "dmabench": (2, 1)})
+        found = build.sizes("qemu-an505")["reloads"]
+        self.assertEqual(found["dmabench-periph"], {"dmabench-periph": 159})
+        self.assertEqual(found["dmabench"], {"dmabench-message-irq": 79, "dmabench-periph": 79, "dmabench-head": 479})
+
+    def test_a_changed_rate_changes_the_key_of_the_competitors_builds_alone(self):
+        """Guards: a competitor's ELF of an older rate's tick that the cache hands out after rates.py --write."""
+        def keys():
+            return {target: build.cache_key("c", "e", "g", build.sizes(target))
+                    for target in (None, "qemu-an505", "renode-l552")}
+        before = keys()
+        self.assertEqual(before, keys())
+        for changed in ("dmabench-head", "dmabench"):
+            self.rates({**{name: (1, 1) for name in build.DMABENCH}, changed: (3, 2)})
+            with self.subTest(changed):
+                self.assertEqual({target for target, key in keys().items() if key != before[target]},
+                                 {"qemu-an505", "renode-l552"})
+
+    def test_a_competitor_s_build_needs_the_rate_of_each_elf_with_a_tick(self):
+        """Guards: a tick at a cycle per instruction where the table has no entry yet. The gate's build, from which the
+        rates come, reads none."""
+        self.rates({})
+        self.assertEqual(build.sizes()["reloads"]["dmabench-head"], {"dmabench-head": 47999})
+        for target in ("qemu-an505", "renode-l552"):
+            with self.subTest(target), self.assertRaises(build.BuildError):
+                build.sizes(target)
 
     def test_an_elf_gets_the_reloads_of_its_kernels(self):
         """Guards: a kernel with a tick that the mix, or its own ELF, builds without one."""

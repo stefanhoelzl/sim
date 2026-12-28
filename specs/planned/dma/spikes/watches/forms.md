@@ -1,6 +1,6 @@
 # How a watch reaches the generated code: the three forms measured
 
-The evidence behind [the watches' note](../../watches.md#decisions): what each form of a watch costs, measured on
+The evidence behind [the engine's note](../../watches-engine.md#decisions): what each form of a watch costs, measured on
 feature 5's prototype merged with 25e6e8baf, not on 5a1 as committed nor on 5a2. The raw numbers, the patches, and the
 scripts are in [results.txt](results.txt), rounds 1 and 2. **[M]** marks what was measured, **[E]** an estimate. Costs
 are host instructions under callgrind, but where they are cycles. Every `file:line` is at d9c5a44e6; `lib.rs` is
@@ -8,8 +8,8 @@ are host instructions under callgrind, but where they are cycles. Every `file:li
 
 The prototype runs 3e's real `dmabench` ELFs. `BenchDma` has a lazy stand-in: a block between memories and each 2D
 operation run lazily, with a wake-up at the mark, the half, and the end. In all three forms the ten kernels print their
-expected lines in the eager run's cycles, and the random programs [of the note](../../watches.md#tests-that-decide-done)
-equal their eager runs **[M]**.
+expected lines in the eager run's cycles, and the random programs [of the
+note](../../watches-engine.md#tests-that-decide-done) equal their eager runs **[M]**.
 
 | Form | What it is |
 |---|---|
@@ -84,7 +84,7 @@ the median, `matmult-int` 8.6 %, `statemate` 5 to 7 %, and `edn` 10.3 % **[M]**,
 - **The slow version with its fast path,** where a watch makes the memory's host address negative and each site tests
   its sign: 1.0 % less in `irqbench-systick-preempt`, up to 1.2 % more in the lazy kernels, and one mechanism more
   **[M]**. It showed with an eager DMA, whose runs end inside blocks: so the stepping version now has its inline access,
-  behind one test of the context's bias ([the note](../../watches.md#the-design-in-short)).
+  behind one test of the context's bias ([the note](../../watches-engine.md#the-design-in-short)).
 - **A third version of a block,** only for watches, in the same arena. It would save stepping's rise, at the price of a
   patch site and a table of boundaries of its own; since stepping barely rises, it wasn't built **[E]**.
 - **A flush per watch** costs 54 000 instructions and 14 000 for each block that runs again: `copy` takes 26 times as

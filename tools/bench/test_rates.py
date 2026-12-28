@@ -1,7 +1,7 @@
 """The bench peripherals' time base on the competitors (specs/architecture/bench-board.md, "The guest's time"): the rates' table
 (rates.py), the rate in an adapter's command, and the rate in a reference entry's key. Each test guards a competitor
-that runs an ELF of them, membench-registers' or sigbench's, at another rate than its table's, or an entry of such a run that passes for current: the kernels'
-lines are the same at any rate, so no run shows either."""
+that runs an ELF of them, membench-registers', sigbench's, or dmabench's, at another rate than its table's, or an entry
+of such a run that passes for current: the kernels' lines are the same at any rate, so no run shows either."""
 import pathlib, sys, tomllib, unittest
 from unittest import mock
 
@@ -46,9 +46,9 @@ class RateCommandTest(Work):
 
     def test_an_elf_of_the_bench_peripherals_runs_at_its_own_rate(self):
         table = tomllib.loads((common.ROOT / "bench/rates.toml").read_text())
-        self.assertEqual(list(table), [*build.MEMBENCH_REGISTERS, *build.SIGBENCH])
+        self.assertEqual(list(table), [*build.MEMBENCH_REGISTERS, *build.SIGBENCH, *build.DMABENCH])
         for name in table:
-            cycles, instructions = table[name]["cycles"], table[name]["instructions"]
+            cycles, instructions = table[name]["cycles"] - table[name]["idle"], table[name]["instructions"]
             for adapter in (qemu, qemu_icount):
                 with self.subTest(name, adapter=adapter.NAME):
                     self.assertIn(f"-device bench-peripherals,cycles={cycles},instructions={instructions} ",
@@ -63,6 +63,16 @@ class RateCommandTest(Work):
                     command = self.command(adapter, name)
                     self.assertRegex(command, r"(?i)bench-?peripherals")
                     self.assertNotRegex(command, r"(?i)\b(cycles|instructions)\b")
+
+
+class RateTest(Work):
+    def test_a_rate_leaves_out_the_cycles_without_an_instruction(self):
+        """Guards: a bench clock that advances by the sleep of sim's window per instruction, many times too fast."""
+        path = self.dir / "rates.toml"
+        path.write_text('[dmabench-periph]\nelf = "e"\ncycles = 1000\nidle = 835\ninstructions = 100\n')
+        with mock.patch.object(build, "RATES", path):
+            self.assertEqual(build.bench_rate("dmabench-periph"), (165, 100))
+            self.assertIsNone(build.bench_rate("coremark"))
 
 
 class RateKeyTest(Work):
@@ -93,8 +103,8 @@ class RateKeyTest(Work):
 
 
 class RateTableTest(Work):
-    COUNTED = {"sigbench-chain": {"elf": "a" * 64, "cycles": 7, "instructions": 4},
-               "sigbench": {"elf": "b" * 64, "cycles": 9, "instructions": 5}}
+    COUNTED = {"sigbench-chain": {"elf": "a" * 64, "cycles": 7, "idle": 0, "instructions": 4},
+               "sigbench": {"elf": "b" * 64, "cycles": 9, "idle": 2, "instructions": 5}}
 
     def command(self, *argv):
         with mock.patch.object(rates, "count_all", return_value=self.COUNTED), \
@@ -113,6 +123,23 @@ class RateTableTest(Work):
                 with self.assertRaises(common.BenchError):
                     self.command()
 
+    def test_a_table_with_another_idle_or_none_fails(self):
+        """Guards: a stale count of the cycles asleep, which moves no cycle of the window."""
+        self.command("--write")
+        path = self.dir / "rates.toml"
+        written = path.read_text()
+        for new in ("idle = 1\n", ""):
+            with self.subTest(new):
+                path.write_text(written.replace("idle = 2\n", new, 1))
+                with self.assertRaises(common.BenchError):
+                    self.command()
+
+    def test_a_count_gives_the_window_its_idle_cycles_and_its_instructions(self):
+        for output, want in (("cycles 7 idle 0 instructions 4\n", (7, 0, 4)),
+                             ("cycles 90 idle 70 instructions 11\n", (90, 70, 11))):
+            with self.subTest(output), mock.patch.object(common, "run", return_value=output):
+                self.assertEqual(rates.count(pathlib.Path("instructions"), pathlib.Path("sigbench.elf")), want)
+
     def test_a_malformed_table_is_a_failure_that_a_write_repairs(self):
         path = self.dir / "rates.toml"
         path.write_text("[sigbench\n")
@@ -122,7 +149,8 @@ class RateTableTest(Work):
         self.command()
 
     def test_a_count_of_another_form_fails(self):
-        for output in ("", "cycles 7\n", "cycles 7 instructions 0\n", "cycles 0 instructions 4\n"):
+        for output in ("", "cycles 7\n", "cycles 7 idle 0 instructions 0\n", "cycles 0 idle 0 instructions 4\n",
+                       "cycles 7 instructions 4\n"):
             with self.subTest(output), mock.patch.object(common, "run", return_value=output):
                 with self.assertRaises(common.BenchError):
                     rates.count(pathlib.Path("instructions"), pathlib.Path("sigbench.elf"))

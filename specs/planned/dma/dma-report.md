@@ -411,7 +411,7 @@ Renode, and in the tools.
 | the spike's flush per watch against a check in the context (feature 6) | `copy` (a watch per block), both `2d` kernels (per operation, about 120 /s), `list`'s next descriptor |
 | the break-even (feature 7) | **none**: the kernels whose core touches a running transfer (`ring-in`, `ring-out`, `list`, `head`) have a register endpoint, so the concept makes them eager. The human dropped the break-even switch (2026-12-19) |
 | the `Model` transform (feature 7) | `2d-poll` (fill, blend with alpha, format conversion), `2d-irq` (format conversion) |
-| an interrupt line from a model into the core, the bench machine's first (feature 5) | every kernel but `message-poll` and `2d-poll`; no benchmark of `main` takes an interrupt from a line ([limits](../../architecture/interrupts.md#limits)) |
+| an interrupt line from a model into the core, the bench machine's first (feature 5) | every kernel but `message-poll` and `2d-poll`; no benchmark of `main` takes an interrupt from a line (`specs/architecture/interrupts.md` at `de57d1f19`, "Limits") |
 | the run's end at each change of a line, its rise and its fall in the handler (features 5 and 7) | the same eight, most often `copy` and `message-irq` ([What bears on the concept](#what-bears-on-the-concept)) |
 | waking from sleep while a transfer runs | `periph` (the tables run on), `ring-in` (the ring runs on), `message-irq` (the second channel of an exchange), by `WFI` and by `WFE` |
 | a transfer touched inside a handler while it runs | `head`, `ring-in` |

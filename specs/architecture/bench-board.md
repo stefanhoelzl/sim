@@ -69,21 +69,33 @@ comparison compares like work.
 - **The bench clock:** 160 MHz, a period of 6 250 ps; the time of the board is its cycles since reset.
 
 ## The guest's time
-The time of the board is the guest's. The bench clock is sim's clock of a
-window (`common.CLOCK_HZ`), and its cycles fix a window's length. sim's cost table charges a load 2 cycles and a taken
-branch 3, so sim executes fewer instructions than cycles. A competitor counts instructions, so its bench clock advances
-by the ELF's rate, sim's cycles per instruction of that ELF's window, 1.25 to 1.86. A window then holds sim's
-instructions on each competitor within 1 %; K1's 1 ms period, 160 000 cycles, is about 95 000 instructions of polling
-and handling on every simulator.
-- **The rates' table,** `bench/rates.toml`, holds per ELF of `membench-registers` and `sigbench`
-  (`build.BENCH_BOARD`) its hash, as `bench/numbers.toml` does, and sim's cycles and instructions between the triggers,
-  both of the gate's build: a kernel's calls are alike, so its rate holds at every scale. `uv run --no-project python -I
-  tools/bench/rates.py --write` writes it, and without `--write` compares it.
-- **The count:** the example `instructions` of `sim-model-bench` runs the window in runs of one clock period, each one
-  instruction, since every cost is a cycle at least.
-- **The table stays current** by a benchmark test (`rates.rs`): the table names each `membench-registers` and `sigbench`
-  ELF of the list and no other, each with its hash in `[elfs]` and with the cycles of its stored window. A changed
-  kernel or a changed cost fails it until `rates.py --write` runs.
+The time of the board is the guest's. The bench clock is sim's clock of a window (`common.CLOCK_HZ`), and its cycles
+fix a window's length. sim's cost table charges a load 2 cycles and a taken branch 3, so sim executes fewer
+instructions than cycles. A competitor counts instructions, so its bench clock advances by the ELF's rate, sim's
+cycles per instruction of that ELF's window, 1.25 to 2.00. Asleep, a competitor's core executes nothing, and its clock
+jumps by itself; an exception's entry and return are no instruction there either. So the rate is over the cycles in
+which sim's core executes instructions, without those asleep and in entries and returns. A window then holds sim's
+instructions on each competitor within 1 %, but for [six ELFs of `dmabench`](#limits); K1's 1 ms period, 160 000
+cycles, is about 95 000 instructions of polling and handling on every simulator.
+- **The rates' table,** `bench/rates.toml`, holds per ELF of `membench-registers`, `sigbench`, and `dmabench`
+  (`build.BENCH_BOARD`) its hash, as `bench/numbers.toml` does, and between the triggers of the gate's build sim's
+  `cycles`, those of them without an instruction, `idle`, and `instructions`. The rate is `cycles - idle` over
+  `instructions`. A kernel's calls are alike, so its rate holds at every scale. `uv run --no-project python -I
+  tools/bench/rates.py --write` writes the table, and without `--write` compares it.
+- **The count:** the example `instructions` of `sim-model-bench` runs the window in runs of one clock period, and
+  sorts each by the core's state around it: a cycle asleep, an entry or a return, or one instruction, since every cost
+  is a cycle at least. IPSR shows an entry, but not one that chains into the handler just left; that one starts, as
+  the return before it, with an `EXC_RETURN` value as its pc (`examples/shared/count.rs`, with its unit test).
+- **What keeps the table current** is a benchmark test (`rates.rs`) for the ELFs and the windows: the table names each
+  ELF of the three lists and no other, each with its hash in `[elfs]`, with the cycles of its stored window, and with
+  no more instructions than cycles that aren't idle. A changed kernel fails it until `rates.py --write` runs, and so
+  does a cost that moves a window's cycles. In a window that sleeps, awake work moves `idle` alone and no test fails,
+  so `rates.py` runs without `--write` after each change of the cost table, of an exception's cost, of the instants at
+  which a bench peripheral acts, or of when a sleeping core wakes, and with `--write` where it differs.
+- **A tick follows the rate:** a competitor's SysTick counts instructions, so the reload of a `dmabench` kernel is the
+  tick's bench cycles over the rate of the ELF it's built into, the mix's in the mix, over the instructions of a count
+  (`build.systick_reload`). A tick is right to half a count, 25 instructions on QEMU and 50 on Renode. The
+  reloads are in the build's sizes, so a changed rate changes the key of a competitor's build.
 - **The C model** brings an access after n instructions to the bench cycle floor(n × cycles / instructions), held at
   the largest 64-bit value. The rate is 1 to 1 until `bench_board_rate` sets it, and `bench_board_reset` keeps it, since
   QEMU resets the machine once after it makes the device.
@@ -96,15 +108,15 @@ and handling on every simulator.
 - **Renode** at its default block size: an access's instant is `cpu.ExecutedInstructions`, which stands still while
   the core sleeps, and the time slept so far ([the hosts](bench-competitors.md#the-hosts)). It's the count at the
   start of the access's translation block, short of the exact instant by the instructions before the access in its
-  block, a few tens, and by up to 1.86 times as many bench cycles. That error changes the work per event by well under
+  block, a few tens, and by up to twice as many bench cycles. That error changes the work per event by well under
   1 %, and a kernel prints only values its models fix at their own instants ([What a kernel
   prints](benchmarks.md#what-a-kernel-prints)), so its lines equal QEMU's. A kernel whose lines differ on Renode
   prints a value the firmware's timing decides, a defect of the kernel.
 - **sim:** the bench machine's core runs at 160 MHz in every kernel; an access's instant is a bench edge.
 - **Plain QEMU** sees host time, and Unicorn has no instant without a hook per instruction, so neither runs
-  `membench-registers` or `sigbench` (`reference.simulators_of`). Without `-icount`, QEMU's device answers every access
-  to the window with a bus error. `./x bench-reference` checks that once per command, before any run
-  (`reference.sig_guard`): one call of K1 built for the AN505 must stop at its first access to the window, with no
+  `membench-registers`, `sigbench`, or `dmabench` (`reference.simulators_of`). Without `-icount`, QEMU's device
+  answers every access to the window with a bus error. `./x bench-reference` checks that once per command, before any
+  run (`reference.sig_guard`): one call of K1 built for the AN505 must stop at its first access to the window, with no
   output.
 
 A kernel's checksum is in the bench clock's units, so the same on every platform and at every rate; the instructions
@@ -303,7 +315,9 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
 - **The rate:** `test_rate.c`, at 7 cycles per 4 instructions: the instants 0, 1, 3, and 4 are the cycles 0, 1, 5, and
   7; `bench_board_reset` keeps the rate, `bench_board_rate` refuses a 0, and the board holds a count past 64 bits.
   `tools/bench/test_rates.py` checks the rate in an adapter's command and in a reference entry's key, and that
-  `rates.py` passes only the table it counted; `rates.rs` of the benchmark tests holds the committed table current.
+  `rates.py` passes only the table it counted; `rates.rs` of the benchmark tests holds the committed table to the ELFs
+  and the stored windows. `tools/bench/test_dmabench.py` checks that a reload goes by its ELF's rate, and that a changed
+  rate changes the key of each competitor's build.
 - **The differential traces:** `tools/bench/peripherals/sig_traces.c` includes the C model's files and prints seeded
   traces of accesses at bench instants over the kernels' configurations, each read's value and the event counts at the
   end; `tools/bench/test_sig_traces.py` checks that `crates/sim-model-bench/tests/data/sig-traces.txt` is its output,
@@ -320,11 +334,11 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   flash, which the C driver's bus doesn't have.
 - **The interrupts:** `board/tests/dma_core.rs` wakes a core by each line, out of `WFI` and out of `WFE`, at the line's
   own cycle.
-- **The kernels:** every `membench-registers` and `sigbench` ELF is an entry of the [benchmark
-  tests](benchmarks.md#the-benchmark-tests), its lines of `bench/firmware/membench/expected.txt` or of
-  `bench/firmware/sigbench/expected.txt` the oracle the competitors agreed on; `tools/bench/test_membench.py`'s
-  `MembenchRegistersTest` checks that every kernel of the part has its ELF, the mix's line order, and that a line
-  changed by one bit fails.
+- **The kernels:** every `membench-registers`, `sigbench`, and `dmabench` ELF is an entry of the [benchmark
+  tests](benchmarks.md#the-benchmark-tests), its lines in the `expected.txt` of its list the oracle the competitors
+  agreed on; the counts of [`dmabench`](benchmarks.md#dmabench) that the data fixes are the C model's;
+  `tools/bench/test_membench.py`'s `MembenchRegistersTest` checks that every kernel of the part has its ELF, the mix's
+  line order, and that a line changed by one bit fails.
 - **QEMU's tree:** `tools/tool/test_qemu.py` checks that another device or model has another tree, and that the build
   installs into the tree the adapters run.
 
@@ -342,13 +356,20 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   agreement checks the adapters and the firmware, and the Rust models are the independent check. For `BenchFlag`,
   which the traces don't reach, the hand-worked cases and the checksums are the only checks of agreement, the
   checksums only on what the kernels reach. A difference goes to the rule here, not to a test's edit.
-- The rates of the bench clock leave two gaps:
+- The rates of the bench clock leave three gaps:
   - **In a mix, only the window holds sim's instructions.** `sigbench`'s runs at one rate, its window's average of
     1.680, while its kernels' own rates are 1.25 to 1.86: on a competitor an event of K4 holds 0.74 of sim's
     instructions and one of K6 1.11, on 3.4 % and 11.8 % of the mix's guest time. So does `membench-registers`' mix, at
-    1.543 for kernels of 1.32 to 1.69.
-  - **A changed cost that moves no cycle of a window** leaves the table's instructions stale, and no test shows it: a
-    timer's event ends the window, not the count of polls before it.
+    1.543 for kernels of 1.32 to 1.69, and `dmabench`'s, at 1.945 for kernels of 1.40 to 2.00.
+  - **A window that spins through a fixed time and also computes** has two rates, and its ELF one, their average. The
+    computing is as many instructions at any rate, while the spin, which costs sim more cycles per instruction, holds
+    more of them at the average. So a competitor executes more instructions than sim: in `dmabench-message-poll`,
+    whose polls cost 2.0 cycles an instruction and whose sums 1.38, 5.3 %, in `message-irq` up to 4.0 %, `copy` 1.7 %,
+    `head` 1.6 %, `2d-poll` 1.4 %, and in the mix 2.0 %. In the other five it's under 0.4 %. A comparison of wall times
+    is off by about that percent, in sim's favor.
+  - **A changed cost that moves no cycle of a window** leaves the table stale, and no test shows it. It's the
+    normal case: a timer's or a transfer's event ends the window, not the count of polls before it or the work beside
+    a sleep. So [`rates.py` runs after such a change](#the-guests-time).
 
 ## Decisions
 - One bench machine with every bench peripheral for every benchmark, in sim and on the competitors, and no list of
@@ -377,8 +398,10 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   every platform, so the wall-time comparison is fair. So only QEMU `-icount` and Renode run `sigbench`, beside sim,
   in `./x bench-reference`.
 - A competitor's bench clock advances by sim's cycles per instruction of the ELF, not by a cycle per instruction. Why:
-  at one cycle each, a competitor executes 1.25 to 1.86 times sim's instructions in a window, and the wall-time
+  at one cycle each, a competitor executes up to 2.0 times sim's instructions where a window spins, and the wall-time
   comparison counts that as sim's speed.
+- The rate leaves out the cycles asleep and in exceptions' entries and returns. Why: a competitor's core executes no
+  instruction in either, so with them the clock would run up to 227 times too fast in a window that sleeps.
 - One rate per ELF, the mix's too. Why: a rate per kernel inside the mix needs a word that the firmware writes to the
   board, on sim too.
 - The count of sim's instructions is an example of its own, not a mode of the runner `bench`. Why: `./x bench-reference`

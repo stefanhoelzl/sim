@@ -1,0 +1,40 @@
+diff --git a/crates/sim/tests/unit/masters.rs b/crates/sim/tests/unit/masters.rs
+index 199d2f2ff..04ac7072e 100644
+--- a/crates/sim/tests/unit/masters.rs
++++ b/crates/sim/tests/unit/masters.rs
+@@ -55,6 +55,8 @@ enum Act {
+     Issue(Step),
+     /// Toggles the first master's line.
+     Toggle,
++    /// Sets the line to the value it holds.
++    Keep,
+     /// Stores into its own `OWN`.
+     Store,
+     /// Sets its own slot that many picoseconds after its instant.
+@@ -276,6 +278,7 @@ fn act(toy: &mut Toy, view: &mut View<'_>, at: Instant, n: usize) -> Option<Step
+                 let line = toy.line.value();
+                 toy.line.set(!line);
+             }
++            Act::Keep => toy.line.set(toy.line.value()),
+             Act::Store => view.store(OWN, Width::W32, 1).expect("its bytes"),
+             Act::Sleep(delay) => view.wake_at(Some(at + SimDuration::from_ps(delay))),
+             Act::Rest => return None,
+@@ -496,6 +499,18 @@ fn an_output_is_delivered_before_the_transfer_its_call_returned() {
+     assert_eq!(bus.state().ticks, 33);
+ }
+ 
++/// A line that a call sets to the value it holds, or sets and sets back, is no change: neither its reaction nor the
++/// model's wake-up runs, in `wake`, in an `answer` that returns a transfer, and in the last.
++#[test]
++fn an_output_that_a_call_leaves_at_its_value_delivers_nothing() {
++    for acts in [&[Act::Keep][..], &[Act::Toggle, Act::Toggle]] {
++        let script = [acts, &[read(TICK)], acts, &[read(TICK)], acts].concat();
++        let bus = ran(&script, 500);
++        assert_eq!(bus.state().answers, [(500, Ok(0)); 2]);
++        assert_eq!(bus.state().ticks, 0);
++    }
++}
++
+ /// A model that a transfer's delivery arms at the instant wakes before the master's next transfer.
+ #[test]
+ fn a_model_that_a_transfer_arms_wakes_before_the_next_transfer() {

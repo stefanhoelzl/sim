@@ -34,9 +34,11 @@ The backlog's milestone [cortex-m33](../backlog/cortex-m33.md) has them as items
   item 2 of the capture queue; the cost classes of the entry and the return, the Cortex-M4's until a capture gives
   the Cortex-M33's.
 - **Exclusive accesses** to the core's own registers (backlog `A-ppb-exclusives`).
-- **An interrupt from a line in a benchmark:** the bench peripherals' interrupt patterns T, C, T3, G, I, and J
-  ([benchmarks.md](benchmarks.md)) and the signal study's interrupt kernels, the rest of the backlog's
-  `A-irqbench-kernels`, which need an interrupt output of the competitors' bench device.
+- **An interrupt from a signal peripheral's line in a benchmark:** `dmabench` takes the lines of `BenchDma`, its 2D
+  unit, and `BenchFifo`'s idle event, on sim, QEMU with `-icount`, and Renode. Left are the interrupt patterns T, C,
+  T3, G, I, and J ([benchmarks.md](benchmarks.md)) and the signal study's interrupt kernels, the rest of the backlog's
+  `A-irqbench-kernels`. They need lines of `BenchFlag`, `BenchCounter`, and the timers, whose `IE` acts on nothing yet;
+  the competitors' device has the interrupt outputs.
 - **MMFAR** while MMFARVALID is set, with MPU enforcement (backlog `A-mpu-enforce`): BFAR keeps the first fault's
   address on the board.
 
