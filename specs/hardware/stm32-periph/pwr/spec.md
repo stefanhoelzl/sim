@@ -52,7 +52,7 @@ keeps of them (PWR-035-system-reset-keeps, PWR-036-backup-domain-reset), not for
 ### Out of scope (reasons)
 Low-power modes (Sleep, Stop 0-3, Standby, Shutdown; `CR1`, `CR2`, `SR` flags, wake-up `WUCRx`/`WUSR`/`WUSCR`, I/O pull
 `APCR`/`PUCRx`/`PDCRx`, SRAM retention): no acceptance image enters a low-power mode
-([v1 scope](../../../../legacy/specs/planned/scope.md)). BOOSTEN/USBBOOSTEN clearing on Stop entry (§10.10.4 p.450):
+(v1 scope, `4aadb1006:legacy/specs/planned/scope.md`). BOOSTEN/USBBOOSTEN clearing on Stop entry (§10.10.4 p.450):
 no Stop. Backup-domain registers of the PWR (`BDCR1`, `BDCR2`, `BDSR`), VBAT charging and monitoring, BOR, PVD, and PVM
 (no supply model; `SVMSR` monitor bits: PWR-030-svmsr-ready-zero), supply isolation effects of `SVMCR.ASV/IO2SV/USV`
 (no analog, PG[15:2], or USB model in v1), UCPD dead-battery pull-downs (no UCPD, no CC pins), fast start `FSTEN`
@@ -356,7 +356,7 @@ The PWR shall serve each other register of the SVD list (offsets 0x00, 0x04, 0x1
 reset-value storage under its SVD field modes. When software first accesses such a register, the PWR shall record one
 trace warning `Unmodeled{offset}`.
 Cite: [Warning::Unmodeled (crates/sim-periph/src/effects.rs, the Default Stub rule,
-[peripheral model](../../../../legacy/specs/architecture/peripheral-model.md#default-stub) "Default `Stub`");
+peripheral model (`4aadb1006:legacy/specs/architecture/peripheral-model.md#default-stub`) "Default `Stub`");
 crates/sim-periph-stm32/src/regs/pwr.rs `pwr_regs` (the registers marked `unmodeled`); RM0456 r7 Table 111 pp.479-482]  Timing: none. Deviation,
 HW-CHECK: CONFLICT-PWR-07 (these registers have no behavior in v1; the `Unmodeled` warning marks the first access).
 Note: `BDCR1` is then writable whatever DBP, which matches ES0499 §2.2.13; `BDCR2` loses its DBP protection (deviation).
@@ -365,7 +365,7 @@ Note: `BDCR1` is then writable whatever DBP, which matches ES0499 §2.2.13; `BDC
 Status: in (v1.1)  Conflicts: none  Test: `pwr_032_unmapped_offsets`
 If software accesses an offset of the block past the last SVD register (0x98..0x3FC), then the PWR shall read 0, ignore
 a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [register DSL (`4aadb1006:legacy/specs/architecture/register-dsl.md#access-semantics`) "unmapped
 offsets: RazWi"; SVD PWR (last register PWR_PDCRI at 0x94)]  Timing: none.
 Note: RM Table 111 lists PUCRJ/PDCRJ, CR4, CR5 beyond 0x94 for other U5 devices; the U585 SVD has none.
 

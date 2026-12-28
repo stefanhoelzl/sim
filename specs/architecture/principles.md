@@ -38,7 +38,7 @@ and ICACHE), each adding and measuring only the part of the framework it needs.
 ## Decisions
 The human's, each with the reason the human gave, where there is one.
 - The simulator is rebuilt from first principles, from how the SoC and firmware work, not from the legacy code;
-  `legacy/` stays as reference only. Why: a prototype with no users is free to change anything.
+  that code is reference only, at `4aadb1006:legacy/`. Why: a prototype with no users is free to change anything.
 - Timing is level B: a cost per instruction class, from a table that a core model supplies and a calibration can adjust,
   and everything firmware observes (register values at read, interrupt boundaries, DMA beats, protocol timing) exact
   against it.

@@ -59,7 +59,7 @@ The spec and the test plan name `request[n]`, `ack[n]`, `irq(x: usize)` and `upd
   to the GPDMA and the acknowledges back to the TIM's `upd_dma` (TIM-061-dma-ack-lower)". The test plan's fixture
   and `gpdma_120_board` follow.
 - Source: `crates/sim-periph-stm32/src/gpdma.rs` (the ports), `crates/sim-periph-stm32/src/tim.rs` (`upd_dma:
-  Requester<DmaRequest>` and its noted acknowledge), [external interfaces](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)
+  Requester<DmaRequest>` and its noted acknowledge), external interfaces (`4aadb1006:legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge`)
   (ESC-1).
 
 ### TIM's request type (2026-11-15)

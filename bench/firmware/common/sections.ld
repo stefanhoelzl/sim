@@ -1,4 +1,4 @@
-/* The section layout of every ELF but membench-code's (taken from legacy/bench/firmware/common/sections.ld): code,
+/* The section layout of every ELF but membench-code's (taken from 4aadb1006:legacy/bench/firmware/common/sections.ld): code,
  * constants, and the vector table in flash, .data loaded there and copied to RAM by the start-up. A target's
  * targets/<target>/memory.ld holds MEMORY { FLASH, RAM } only; tools/bench/build.py passes this file as a second -T
  * after it (specs/planned/memory-access/code-in-ram-firmware.md). */

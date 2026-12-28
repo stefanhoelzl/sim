@@ -1,8 +1,9 @@
 # specs
 
 The knowledge the simulator is built from, and how the agents work. The simulator is being rebuilt from first
-principles; the previous implementation, its architecture docs, and its user docs are in
-[legacy/](../legacy/README.md) as reference only.
+principles. The previous implementation, its architecture docs, and its user docs are in the Git history, as reference
+only: a citation `4aadb1006:legacy/<path>` is read with `git show`, without its `#heading`; the index is
+`4aadb1006:legacy/README.md`.
 
 ## The simulator
 A Rust simulation framework for microcontroller-class SoCs with a Cranelift JIT, for real-time and

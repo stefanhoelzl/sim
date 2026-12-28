@@ -45,7 +45,7 @@ table naming no workspace, is an error. Without a `[board]` table every change r
 reads the file from the working tree, never from the base (FAILED_APPROACHES.md, "Suppressions and allow-lists": a
 list read from a base counted as empty when first added), and decides. First lists, each checked against the
 measurement's misses:
-- `[workspace."."]`: `specs/**`, `legacy/**`, `hardware/**`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`,
+- `[workspace."."]`: `specs/**`, `hardware/**`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`,
   the top-level `*.md`, `corpus/**`, `tools/hw/**`, `tools/corpus/**`, `tools/*/test_*.py`,
   `tools/bench/reference.py`, `tools/bench/sims/**`, `tools/bench/unicorn/**`, `tools/bench/peripherals/**`,
   `bench/reference/**` (the speed check reads `reference.json` only for its realtime line, no verdict,
@@ -55,11 +55,11 @@ measurement's misses:
 - `[workspace."hardware/fw"]`: the root list without `hardware/**`, plus `bench/**` and `tools/bench/**`; never its own
   directory (`tests/cover.rs` through `#[path]`, `README.md` as crate docs) or `crates/**` (path dependencies,
   `hardware/fw/Cargo.toml:108`, `:110`).
-- `[tool-tests]`: `specs/**`, `legacy/**`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`, the top-level `*.md`,
+- `[tool-tests]`: `specs/**`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`, the top-level `*.md`,
   `crates/**` and `hardware/fw/**` but their `Cargo.toml` files and the `coverage-exempt-files` they name
   (`test_mutants.py:80`, `:89`, `:119` load every workspace, which reads each manifest and checks that each exempt file
   exists, `tools/gate/workspace.py:202-203`), `tests/vectors/**`. Not skipped: `bench/**` (`expected.txt`, `reference.json`), `corpus/build.py`, `env/**`.
-- `[board]`: `specs/**`, `legacy/**`, `crates/**`, `hardware/fw/**`, `tests/**`, `bench/**`, `corpus/**`,
+- `[board]`: `specs/**`, `crates/**`, `hardware/fw/**`, `tests/**`, `bench/**`, `corpus/**`,
   `tools/bench/**`, `tools/corpus/**`, `tools/hw/**`, `tools/vectors/**`, `tools/memcheck/**`, `tools/*/test_*.py`,
   `env/Containerfile`, `env/seccomp-perf.json`, `.claude/**`, `.github/**`, `styles/**`, `.vale.ini`, the top-level
   `*.md`. Not skipped: `hardware/boards/**` (the boards' library and each board's data, its checked-in pin assignment

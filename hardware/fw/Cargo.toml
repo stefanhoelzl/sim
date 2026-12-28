@@ -24,7 +24,7 @@ coverage-exempt = ["fw", "fw-target-test", "fw-host-cli", "vectors-runner"]
 # The binary of vectors-oracle: its probe-rs adapter on the STLINK-V3E and the command line, beside fw-host-cli's.
 coverage-exempt-files = ["hardware/fw/host/vectors-oracle/src/main.rs", "hardware/fw/host/vectors-oracle/src/adapter.rs"]
 
-# The lint tables are legacy/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml's
+# The lint tables are 4aadb1006:legacy/Cargo.toml's, unchanged (specs/architecture/coding-guidelines.md); the root clippy.toml's
 # lists and limits apply too, since clippy reads the nearest clippy.toml up from each crate.
 [workspace.lints.rust]
 unsafe_code = "deny"

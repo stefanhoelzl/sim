@@ -10,7 +10,7 @@ faster-than-real-time execution. The framework is generic over the core's archit
 class, and everything firmware observes is exact against that time model and deterministic.
 
 The simulator is being rebuilt from first principles. The previous implementation, its architecture docs, and its
-user docs are in `legacy/`, as reference only.
+user docs are out of the tree; `git show 4aadb1006:legacy/README.md` is their index, as reference only.
 
 ## Where things are
 | Path | Holds |
@@ -21,7 +21,6 @@ user docs are in `legacy/`, as reference only.
 | `specs/writing-style.md`, `specs/tooling-guidelines.md` | how to write every doc; the rules for the tools and `x` |
 | `specs/planned/` | every design not built: the milestone files, their designs, and the design notes |
 | `specs/hardware/` | what the chip does: reference notes, peripheral requirement specs and their test plans |
-| `legacy/README.md` | the index of the previous implementation |
 | `specs/backlog/` | work no feature has taken, one file per milestone |
 | `specs/hardware/capture-queue.md` | chip behavior that waits for a capture on real hardware |
 | `FAILED_APPROACHES.md` | dead ends, with their reasons |
@@ -61,7 +60,8 @@ Each rule holds without exceptions.
    approves that merge (process README, "A milestone").
 9. Add no step, check, or limit to the process; raise it with its evidence.
 10. Keep reports short: the first divergence and a small context; full logs go to files.
-11. `legacy/` is reference only: read it for what was learned, never build on it.
+11. The previous implementation, cited as `4aadb1006:legacy/<path>` (`git show`), is reference only: read it for what
+    was learned, never build on it.
 
 ## Commands
 | Command | Does |

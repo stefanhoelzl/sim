@@ -54,7 +54,7 @@ the first read or write of each register. The old model has no write path for `B
 read-only), so a write to them did not warn. Which is right?
 - Decision: the requirement holds unchanged; a write is an access, so the first write warns even when it changes no
   bit. Source: PWR-031's text ("When software first accesses such a register, the PWR shall record one trace warning
-  `Unmodeled{offset}`") and the Default Stub rule it cites ([peripheral model](../../../../legacy/specs/architecture/peripheral-model.md#default-stub):
+  `Unmodeled{offset}`") and the Default Stub rule it cites (peripheral model (`4aadb1006:legacy/specs/architecture/peripheral-model.md#default-stub`):
   "The first access to each register raises one `Warning::Unmodeled { offset }`"); RM0456 r7 §10.10.17 p.463 and
   §10.10.18 p.464 (BDSR and WUSR fields `r`) and the SVD (fields `ro`): the write stores nothing. The old model's
   silence was an untested gap, not a requirement.

@@ -4,8 +4,8 @@ The model tests of the [GPIO requirements](spec.md): each test maps 1:1 onto cal
 port (`Gpio::of(port)`) at address 0, as in the USART test plan. The plan merges the two planners' test plans
 (`archive/extractions/gpio/` at `922dd838`), aligned to the reconciled IDs, fixes
 tests that contradicted a resolution, and fills gaps. Expected values come from RM0456 r7, the SVD, and
-[pin.md](../../../../legacy/docs/reference/interfaces/pin.md) only. Origin: [A] / [B] / [A+B] / [R]. Targets:
-[`tests/gpio/`](../../../../legacy/crates/sim-periph-stm32/tests/gpio/) (GPIO-048 in `pins.rs`) and [`tests/gpio_pins.rs`](../../../../legacy/crates/sim-periph-stm32/tests/gpio_pins.rs) (GPIO-046,
+pin.md (`4aadb1006:legacy/docs/reference/interfaces/pin.md`) only. Origin: [A] / [B] / [A+B] / [R]. Targets:
+`4aadb1006:legacy/crates/sim-periph-stm32/tests/gpio/` (GPIO-048 in `pins.rs`) and `4aadb1006:legacy/crates/sim-periph-stm32/tests/gpio_pins.rs` (GPIO-046,
 GPIO-047).
 Tags: `[stub]` (policy P5). No test is blocked: CONFLICT-GPIO-09 and OPEN-T-GPIO-1 are decided
 ([conflicts.md](conflicts.md)).

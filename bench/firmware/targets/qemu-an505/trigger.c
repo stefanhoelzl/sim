@@ -12,7 +12,7 @@
 #include "bench.h"
 
 /* Arm semihosting: the operations, the open modes ("rb", "wb"), and the exit reasons (legacy's values,
- * legacy/bench/firmware/common/bench.c). */
+ * 4aadb1006:legacy/bench/firmware/common/bench.c). */
 #define SYS_OPEN 0x01u
 #define SYS_CLOSE 0x02u
 #define SYS_WRITE 0x05u

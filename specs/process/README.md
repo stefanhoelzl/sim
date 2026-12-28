@@ -130,7 +130,7 @@ be current; the summary reports the rises over 2 % against `main`'s; see
 [System tests](../architecture/testing.md#system-tests-the-engine-configurations-and-the-system));
 then the tool tests, the build of each capture board of `hardware/boards/` (`./x board build`, every step, with the
 pinned KiCad and the board's pinned downloads; a build that fails or can't run fails the gate on every host), and for
-the Markdown outside `legacy/`, the link check and Vale. The summary is
+all Markdown, the link check and Vale. The summary is
 `target/gate-summary.txt`, the logs are in `target/gate-logs/`. A check joins the gate in the change that adds the
 first code it checks. `./x check` is the fast subset: formatting, clippy, and the unit tests under plain `cargo test`.
 

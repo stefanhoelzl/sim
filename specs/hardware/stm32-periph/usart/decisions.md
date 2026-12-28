@@ -26,7 +26,7 @@ entry names another date. All reconciler recommendations accepted. Applied to [s
   while empty.
 - P15 AUTOCR.TECLREN: plain storage. P16 character match on bits [7:0]. P18 unused RDR bits read 0.
 - P17 v1 scope: receiver timeout + character match in; RTS/CTS/DE stubs.
-- Errata: faithful (rev U), per-erratum switches ([silicon errata](../../../../legacy/specs/architecture/peripheral-model.md#silicon-errata)).
+- Errata: faithful (rev U), per-erratum switches (silicon errata, `4aadb1006:legacy/specs/architecture/peripheral-model.md#silicon-errata`).
 
 ## Pin-API dependent (architecture)
 - P6 v1 RX stimulus = frame port (characters with exact start time + optional injected noise/framing/parity
@@ -271,7 +271,7 @@ reset value of C1 and the field removals of P3) still say anything that the `req
   - The 24 removals (CR1.EOBIE, CR2.CLKEN, CPOL, CPHA, LBCL, DIS_NSS, SLVEN, CR3.SCEN, NACK, SCARCNT, TCBGTIE, GTPR.GT,
     each for UART4 and UART5) name fields that each carry `requires = "synchronous = Present"` or
     `"smartcard = Present"` (CLKEN either). `Usart::uart()` builds UART4/5 with neither, so these fields don't exist
-    there and read 0 ([register DSL](../../../../legacy/specs/architecture/register-dsl.md#overrides)), as P3 requires
+    there and read 0 (register DSL, `4aadb1006:legacy/specs/architecture/register-dsl.md#overrides`), as P3 requires
     [RM0456 r7 Table 673 p.2757, Table 674 p.2758; §66.8.1 p.2807, §66.8.3 pp.2816-2817, §66.8.4 pp.2818-2820,
     §66.8.7 p.2825].
   - The two ISR resets (0x0080_00C0) differ from the SVD value 0x0280_00C0 [STM32U585.svd, DFP 3.2.0] only in bit 25,

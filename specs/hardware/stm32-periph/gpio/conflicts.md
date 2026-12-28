@@ -7,7 +7,7 @@ decisions are in [decisions.md](decisions.md) (D-GPIO-1..5).
 
 CONFLICT-GPIO-01  pin representation (all pin requirements)
 A: `Option<bool>` drive plus a bool input; "not driven" and pulls escalated as E-GPIO-1 [A header, E-GPIO-1]
-B: [docs/reference/interfaces/pin.md](../../../../legacy/docs/reference/interfaces/pin.md) `Drive`/`Resolved` [B GPIO-040-idr-read-only..GPIO-047-idr-sampling-delay]
+B: `4aadb1006:legacy/docs/reference/interfaces/pin.md` `Drive`/`Resolved` [B GPIO-040-idr-read-only..GPIO-047-idr-sampling-delay]
 Evidence: pin.md is signed off. Orchestrator guidance 2026-10-20 says to keep its floating rule.
 Resolution: B (decisions.md D-GPIO-6). The port-kind dependency is escalated in the report.
 

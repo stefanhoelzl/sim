@@ -5,7 +5,7 @@ attempt 1.
 
 Human list: OPEN-TIM-H1 only (scope, not blocking). Decisions applied, not re-decided: ESC-1 (human 2026-10-21: held
 `Level` request + `Strobe` acknowledge,
-[DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)), OPEN-T2
+DMA request acknowledge (`4aadb1006:legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge`)), OPEN-T2
 (orchestrator 2026-10-21: UG effects in the access instant, convention 1a). No requirement is UNRESOLVED.
 
 ## Conflicts
@@ -46,7 +46,7 @@ CONFLICT-TIM-06  TIM-060-dma-request-raise..TIM-064-ude-gating (update DMA reque
 A: rising edge per UEV, width open, recommended 1 k pulse [A-060, OPEN-D1]   B: rising edge per UEV, width open,
 held-until-ack needs an ack port [B-070, OPEN-A1]
 Evidence: ESC-1 decided by the human 2026-10-21
-([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)): event requesters hold their `Level`
+(DMA request acknowledge, `4aadb1006:legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge`): event requesters hold their `Level`
 until `*_dma_ack`. Resolution: decided; TIM gets `upd_dma_ack: Input<Strobe>`; the lost-request deviation is gone.
 
 ## Gap decisions (`derived:` in spec.md; for specs/hardware/capture-queue.md; human may veto)
@@ -67,7 +67,7 @@ until `*_dma_ack`. Resolution: decided; TIM gets `upd_dma_ack: Input<Strobe>`; t
 
 ## Consequence decisions (orchestrator rule: consequence of decided docs)
 - TIM-072-stub-control-warning unimplemented-feature warning on stub controls (A OPEN-W1, B OPEN-A2):
-  [peripheral model "Warnings"](../../../../legacy/specs/architecture/peripheral-model.md#warnings).
+  peripheral model "Warnings" (`4aadb1006:legacy/specs/architecture/peripheral-model.md#warnings`).
 - TIM-006-counter-width 32-bit TIM3/TIM4 (B OPEN-R1): RM Table 556 p.2236 + HAL `IS_TIM_32B_COUNTER_INSTANCE` (source).
 
 ## Dropped / not taken

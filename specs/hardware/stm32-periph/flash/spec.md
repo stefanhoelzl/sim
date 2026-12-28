@@ -126,7 +126,7 @@ Cite: [RM0456 r7 §7.9.1 p.329 "word, half-word, and byte access"]  SVD: FLASH.F
 Status: in (v1.1)  Conflicts: OPEN-C-FLASH-2  Test: `flash_011_unmapped_offsets`
 If software accesses an offset of the block that holds no modeled register (0x04..0x3FC), then the FLASH shall read 0,
 ignore a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [register DSL (`4aadb1006:legacy/specs/architecture/register-dsl.md#access-semantics`) "unmapped
 offsets: RazWi"; RM0456 r7 Table 79 p.360 (registers exist there; option (a) does not model them)]  Timing: none.
 Decision D-FLASH-3.
 

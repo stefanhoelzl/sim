@@ -1,7 +1,7 @@
 """The Cargo workspaces of the repository and their `[workspace.metadata.gate]`, for `./x gate`, `./x check`, and
 `./x mutants`.
 
-`discover(root)` finds every workspace under ROOT (legacy/ left out) and fails on a package that belongs to none;
+`discover(root)` finds every workspace under ROOT and fails on a package that belongs to none;
 `load(root, ws_dir)` reads one from the working tree: its members (the root package too, if it has one) and the members
 each depends on, from the manifests (no `cargo metadata`), and its gate data
 (`target`, `target-only`, `coverage-exempt`, `coverage-exempt-files`, `bench`, `speed`). The unit
@@ -11,7 +11,7 @@ Every error is a WorkspaceError of one line naming the file. Standard library on
 import dataclasses, os, pathlib, posixpath, tomllib
 
 MANIFEST = "Cargo.toml"
-LEFT_OUT = {"testdata", "target", ".git", "legacy"}  # directories discover skips at any depth
+LEFT_OUT = {"testdata", "target", ".git"}  # directories discover skips at any depth
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 GATE_KEYS = {"target", "target-only", "coverage-exempt", "coverage-exempt-files", "bench", "speed"}
 SPEED_KEYS = {"package", "example", "features"}

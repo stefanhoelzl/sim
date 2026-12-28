@@ -1,4 +1,4 @@
-"""The docs checks of `./x gate` over the repository's Markdown files outside legacy/ (tracked and untracked, not
+"""The docs checks of `./x gate` over the repository's Markdown files (tracked and untracked, not
 ignored): `links`, every relative link names a file or directory that exists and, into a Markdown file, a heading or
 HTML anchor in it; and `vale`, Vale with `.vale.ini` as it is, every alert a failure. Each returns (ok, detail, log
 text). Standard library only, with Vale's tool module (tools/tool/vale.py)."""
@@ -24,10 +24,10 @@ RULE_PARAM = re.compile(r"\[[^\]]*\]\Z")  # the `[dictionaries]` of `Vale.Spelli
 
 
 def markdown_files(root):
-    """The Markdown files of the worktree ROOT outside legacy/, sorted."""
+    """The Markdown files of the worktree ROOT, sorted."""
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],
                          cwd=root, capture_output=True, text=True, check=True, timeout=60).stdout
-    return sorted({p for p in out.split("\0") if p and not p.startswith("legacy/") and (pathlib.Path(root, p)).is_file()})
+    return sorted({p for p in out.split("\0") if p and (pathlib.Path(root, p)).is_file()})
 
 
 def blank(match):
