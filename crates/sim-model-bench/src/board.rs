@@ -11,9 +11,9 @@
 //! callback, wake-up, or reaction stores a byte, so `Bus::<BenchMachine>::READS_CHANGE` stays false.
 //!
 //! What the C model has as `next` and `fire` is a peripheral's slot in the agenda, [`View::wake_at`], and its wake-up;
-//! what one does to another is an `Output`, a connection of the bench machine, and a reaction. `BenchFlag`,
-//! `BenchCounter`, `BenchFifo`, and `BenchPort` have neither, so their targets keep the bus's plain leaf
-//! (specs/architecture/agenda.md).
+//! what one does to another is an `Output`, a connection of the bench machine, and a reaction. `BenchFlag` and
+//! `BenchPort` have neither, so their targets keep the bus's plain leaf (specs/architecture/agenda.md). `BenchDma` is a
+//! master of the bus: its wake-ups make its transfers.
 //!
 //! # The clock
 //! - **The bench grid.** Every instant a model keeps is a [`BenchCycle`], the bench cycles since reset, whose instant
@@ -32,7 +32,10 @@
 //!   counts, so their accesses stay on the bus's quick path (specs/architecture/signals.md, "A count at an access"); on
 //!   another core clock they are right and slower. `BenchFlag` keeps its flags as set or pending until a cycle
 //!   (`Flags::Pending`), and `BenchCounter` its counting as held or running since a restart's cycle with the reloads a
-//!   `STATUS` read returned (`Counting::Running`). Nothing of `BenchFifo` or `BenchPort` depends on time.
+//!   `STATUS` read returned (`Counting::Running`). Nothing of `BenchPort` depends on time, nor of a `BenchFifo` while
+//!   `READY`.
+//! - **The `BenchFifo`s and `BenchDma`** convert an instant into its cycle themselves, once for all the reactions and
+//!   accesses of the instant ([`LastCycle`]).
 //!
 //! # The timers, the converter, and the clock block
 //! - **A timer** keeps one `Edges` of its source from its start, so `CNT` at `t` is the count less the period's base
@@ -55,6 +58,14 @@
 //! the bus; a narrower aligned one reaches the peripheral and faults there. An offset in an empty slot is no target's,
 //! so the route answers it with a bus fault.
 //!
+//! # The `BenchFifo`s, the counters' wraps, and `BenchDma`
+//! `BenchDma` ([`dma`], [`dma_2d`]) takes its requests by lines, never by another model's state: a `BenchFifo` drives
+//! two levels, a `BenchCounter` a pulse per wrap, and `BenchDma` tells each counter whether a channel listens. Each
+//! operation of a `BenchFifo` ends in the one function that sets its lines and its slot (`Fifos::update`).
+//!
+//! What a model keeps so as not to compute it again, the cycle of the last instant and the cycle before which no item
+//! arrives, is no state ([`Kept`]): two machines that differ in it are equal.
+//!
 //! # Performance
 //! What is built into the word accesses is chosen by `./x bench`: a callback that the compiler calls instead brings a
 //! frame that every access pays. `BenchFlag`'s and `BenchCounter`'s reads and `BenchFlag`'s write are
@@ -76,10 +87,21 @@
 //! - **`reactions-are-local`** (specs/architecture/signals.md, "Invariants not enforced by types"), at the two
 //!   consumers that take two changes in one wave (specs/architecture/bench-board.md, "Two changes in one wave").
 //!   Exit: a breach makes a wave's result depend on the list's order. Tests: each rule's case on `Swapped`.
-//! - **`wake-not-before-now`** (specs/architecture/agenda.md, "Invariants not enforced by types"): a callback's start,
-//!   compare, or conversion sets its slot after the callback's instant, since each falls a bench edge or more after
-//!   it; a trigger's reaction sets its slot at its instant. Exit: sim's debug assertion in the leaf after each
-//!   callback.
+//! - **`wake-not-before-now`** (specs/architecture/agenda.md, "Invariants not enforced by types"): a callback's
+//!   start, compare, or conversion sets its slot after the callback's instant, since each falls a bench edge or more
+//!   after it; a trigger's reaction sets its slot at its instant. A list's start in `BenchDma`'s callback sets it at
+//!   the callback's own instant, as a master's may. Exit: sim's debug assertion in the leaf after each callback.
+//! - **`steps-end`** (specs/architecture/agenda.md, "Invariants not enforced by types"): `BenchDma`'s bound is that a
+//!   block has at least one beat, 4 cycles after its load, so in one wake-up each channel moves at most one beat and
+//!   loads at most one descriptor, also where a list loops, and the 2D unit makes at most one pixel. Exit: a hang at
+//!   one instant. Tests: `a_list_of_one_descriptor_that_names_itself`, `a_block_s_number_past_8_bits`.
+//! - **`reactions-are-local`** at `BenchDma` too: a wave can bring it several requests. Each channel has one `REQ`,
+//!   so two lines never meet in one channel, and arming the slot takes the earlier of two instants. Tests: every
+//!   hand-worked case of the DMA on `Swapped`, but those of a refusal by a target's state, which run on `Refusing`.
+//! - **The loops settle** (specs/architecture/signals.md, "Limits"): `BenchDma` drives `listens` into a counter, whose
+//!   `wrap` comes back, and the `BenchFifo`s drive each other by `sends`. The reaction to `listens` moves only the
+//!   counter's slot, the reactions to a request set no output, and the reaction to `sends` sets request lines and a slot
+//!   and never pulses `sends`. Exit: a wave that never ends, a hang at one instant. Tests: the traces, all lines at once.
 //!
 //! The type [`BenchCycle`] carries `on-the-bench-grid`, and an access's instant comes in order by `changes-in-order`
 //! (specs/architecture/signals.md, "Invariants not enforced by types"); the models add no debug assertion of their
@@ -106,6 +128,8 @@
 mod clock_block;
 mod converter;
 mod counter;
+mod dma;
+mod dma_2d;
 mod fifo;
 mod flag;
 mod port;
@@ -114,12 +138,14 @@ mod tests;
 mod timer;
 
 use sim::memory::{Access, BusFault, CallbackRange, Width};
+use sim::signal::{Level, Output};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 
 pub(crate) use clock_block::ClockBlock;
 pub(crate) use converter::Converter;
 pub(crate) use counter::BenchCounter;
-pub(crate) use fifo::BenchFifo;
+pub(crate) use dma::BenchDma;
+pub(crate) use fifo::{FifoEnd, Fifos};
 pub(crate) use flag::BenchFlag;
 pub(crate) use port::BenchPort;
 pub(crate) use timer::Timer;
@@ -130,12 +156,15 @@ pub(crate) const BENCH_PERIPHERALS: u32 = 0x4040_0000;
 const SLOT: u32 = 0x1000;
 // The peripherals' slots, offsets from the base (specs/architecture/bench-board.md, "Concepts").
 pub(crate) const FLAG: u32 = 0x0000;
-pub(crate) const COUNTER: u32 = 0x1000;
-pub(crate) const FIFO: u32 = 0x2000;
+pub(crate) const COUNTER: [u32; 3] = [0x1000, 0xD000, 0xE000];
+pub(crate) const FIFO: [u32; 2] = [0x2000, 0xC000];
 pub(crate) const PORT: [u32; 2] = [0x3000, 0x4000];
 pub(crate) const TIM: [u32; 4] = [0x5000, 0x6000, 0x7000, 0x8000];
 pub(crate) const ADC: u32 = 0x9000;
 pub(crate) const CLK: u32 = 0xA000;
+pub(crate) const DMA: u32 = 0xB000;
+/// The slots that hold a peripheral, from the first on; the window's 32 end with empty ones.
+pub(crate) const FILLED_SLOTS: u32 = 15;
 
 /// The callback ranges of every bench peripheral: one over its slot, both ways.
 const WHOLE_SLOT: &[CallbackRange] = &[CallbackRange {
@@ -172,6 +201,9 @@ const MHZ120: Clock = match Freq::from_hz(120_000_000) {
 pub(crate) struct BenchCycle(u64);
 
 impl BenchCycle {
+    /// The cycle of no event: later than every instant's.
+    pub(crate) const NEVER: Self = Self(u64::MAX);
+
     /// The cycle `n`: a count of [`BENCH`]'s edges from reset.
     pub(crate) const fn new(n: u64) -> Self {
         Self(n)
@@ -188,6 +220,11 @@ impl BenchCycle {
         BENCH.edge(CycleAt::new(self.0)).unwrap_or(Instant::MAX)
     }
 
+    /// The slot of an event at the cycle: none for [`Self::NEVER`].
+    pub(crate) fn slot(self) -> Option<Instant> {
+        (self != Self::NEVER).then(|| self.instant())
+    }
+
     /// The cycles since reset.
     pub(crate) const fn get(self) -> u64 {
         self.0
@@ -196,6 +233,41 @@ impl BenchCycle {
     /// The cycle `n` cycles later.
     pub(crate) const fn after(self, n: u64) -> Self {
         Self(self.0.saturating_add(n))
+    }
+}
+
+/// What a model keeps only so as not to compute it again: it follows from the model's state or from an operation's
+/// instant, so it is no state, and any two are equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Kept<T>(T);
+
+impl<T> PartialEq for Kept<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Kept<T> {}
+
+/// The cycle of the last instant asked for: the reactions and the accesses of one instant convert it once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LastCycle(Kept<(Instant, BenchCycle)>);
+
+impl LastCycle {
+    /// [`BenchCycle::of`] `at`.
+    pub(crate) fn of(&mut self, at: Instant) -> BenchCycle {
+        if self.0.0.0 != at {
+            self.0.0 = (at, BenchCycle::of(at));
+        }
+        self.0.0.1
+    }
+}
+
+/// Brings `line` to `high`; a line that is there already isn't set, so that nothing is delivered.
+pub(crate) fn drive(line: &mut Output<Level>, high: bool) {
+    let level = Level::from(high);
+    if line.value() != level {
+        line.set(level);
     }
 }
 
@@ -212,8 +284,9 @@ fn register(access: &Access) -> Result<u32, BusFault> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Board {
     pub(crate) flag: BenchFlag,
-    pub(crate) counter: BenchCounter,
-    pub(crate) fifo: BenchFifo,
+    pub(crate) counter: [BenchCounter; 3],
+    /// The two `BenchFifo`s, on one wire.
+    pub(crate) fifo: Fifos,
     pub(crate) port: [BenchPort; 2],
     /// `TIM0` to `TIM3`.
     pub(crate) tim: [Timer; 4],
@@ -221,6 +294,8 @@ pub(crate) struct Board {
     pub(crate) adc: Converter,
     /// The clock block.
     pub(crate) clk: ClockBlock,
+    /// `BenchDma`, its channels and its 2D unit.
+    pub(crate) dma: BenchDma,
 }
 
 /// The events that the bench peripherals counted since reset (specs/architecture/bench-board.md, "Events").
@@ -257,7 +332,58 @@ impl BoardEvents {
     }
 }
 
+/// What `BenchDma` and the `BenchFifo`s counted (specs/architecture/bench-board.md, "Events").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DmaEvents {
+    /// The beats of each channel.
+    pub beats: [u64; 8],
+    /// The bytes of all beats, a beat's `SIZE` once.
+    pub beat_bytes: u64,
+    /// The 2D unit's pixels.
+    pub pixels: u64,
+    /// The bytes of their output.
+    pub pixel_bytes: u64,
+    /// The blocks that ended with `DONE`.
+    pub blocks: u64,
+    /// The halves of blocks.
+    pub halves: u64,
+    /// The beats at `MARK`.
+    pub marks: u64,
+    /// The idle events of both `BenchFifo`s.
+    pub idles: u64,
+}
+
+impl DmaEvents {
+    /// The counts in the C model's order of its kinds from `BENCH_BOARD_BEATS` on: the beats of all channels, their
+    /// bytes, the pixels, their bytes, the blocks, the halves, the marks, the idle events, each channel's beats.
+    #[must_use]
+    pub fn kinds(&self) -> [u64; 16] {
+        // #[gamma::skip(literal.int_increment, reason = "every entry is written after")]
+        let mut kinds = [0; 16];
+        kinds[..8].copy_from_slice(&[
+            self.beats.iter().sum(),
+            self.beat_bytes,
+            self.pixels,
+            self.pixel_bytes,
+            self.blocks,
+            self.halves,
+            self.marks,
+            self.idles,
+        ]);
+        kinds[8..].copy_from_slice(&self.beats);
+        kinds
+    }
+}
+
 impl Board {
+    /// The events of `BenchDma` and the `BenchFifo`s up to `at`.
+    pub(crate) fn dma_events(&self, at: Instant) -> DmaEvents {
+        DmaEvents {
+            idles: self.fifo.idles(at),
+            ..self.dma.events()
+        }
+    }
+
     /// The events since reset.
     pub(crate) fn events(&self) -> BoardEvents {
         let mut events = BoardEvents {

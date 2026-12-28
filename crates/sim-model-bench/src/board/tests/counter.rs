@@ -2,7 +2,10 @@
 //! model's (`tools/bench/peripherals/test_counter.c`), and what the table leaves untried.
 
 use super::Op::{R, W};
-use super::{CTR_CTRL, CTR_RELOAD, CTR_STATUS, CTR_UP, CTR_VALUE, run, unchanged_at_reset};
+use super::{
+    COUNTER2, COUNTER3, CTR_CTRL, CTR_RELOAD, CTR_STATUS, CTR_UP, CTR_VALUE, run,
+    unchanged_at_reset,
+};
 
 /// The `UP` case's first bench cycle, 2^32 - 1.
 const UP_LAST: u64 = (1 << 32) - 1;
@@ -124,4 +127,25 @@ fn wrap_is_held_with_value_while_en_is_clear() {
 #[test]
 fn each_storing_register_keeps_its_bits() {
     super::keeps(&[(CTR_CTRL, 3), (CTR_RELOAD, 0xFFFF_FFFF)]);
+}
+
+/// The second and the third are the same, apart.
+#[test]
+fn three_counters() {
+    run(
+        "three counters",
+        &[
+            W(0, COUNTER2 + 0x04, 9),
+            W(0, COUNTER2, 1),
+            W(5, COUNTER3 + 0x04, 3),
+            W(5, COUNTER3, 1),
+            R(8, COUNTER2 + 0x08, 1),
+            R(8, COUNTER3 + 0x08, 0),
+            R(9, COUNTER3 + 0x0C, 1),
+            R(10, COUNTER2 + 0x0C, 1),
+            R(10, CTR_VALUE, 0),
+            R(10, CTR_STATUS, 0),
+            R(10, COUNTER2 + 0x10, 10),
+        ],
+    );
 }

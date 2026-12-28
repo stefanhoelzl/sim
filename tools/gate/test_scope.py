@@ -55,7 +55,8 @@ class RunsTest(unittest.TestCase):
         (tools/bench/test_expected.py reads list.rs, tools/bench/test_sig_traces.py the traces), and the rest of
         crates/ running them for no reason."""
         for path in ("crates/sim-model-bench/tests/benchmarks/list.rs",
-                     "crates/sim-model-bench/tests/data/sig-traces.txt"):
+                     "crates/sim-model-bench/tests/data/sig-traces.txt",
+                     "crates/sim-model-bench/tests/data/dma-traces.txt"):
             with self.subTest(path):
                 self.assertTrue((ROOT / path).is_file())
                 self.assertIn(scope.TOOL_TESTS, self.running([path]))

@@ -6,7 +6,7 @@ Read first: [the bench board](bench-board.md), their window, their clock, and th
 The bench peripherals are the test hardware of [the bench board](bench-board.md): each holds exactly the register
 behavior that a kernel of [the benchmarks](benchmarks.md) needs, and any benchmark may use any of them. This file is
 their one specification: a section per peripheral, with its registers, its rules, and its hand-worked cases, which the C
-model and the Rust models both keep, but for [what sim doesn't have](bench-board.md#limits). `BenchFlag`, the first
+model and the Rust models both keep. `BenchFlag`, the first
 `BenchCounter` and `BenchFifo`, and the two `BenchPort`s serve the kernels of
 [`membench-registers`](benchmarks.md#membench), which poll a flag, read a time base, re-read a status register, move
 items through a FIFO, stream set and clear writes, and reprogram a port; the four timers, the converter, and the clock
@@ -48,7 +48,9 @@ address a, `@t L` the board's ten lines as a mask; `M a = v` is the RAM before, 
 `RAM4` is the words 1, 2, 3, 4 at 0. A case of two peripherals stands at the one that consumes the other's signal, and
 the cases that belong to none are [the window's](bench-board.md#the-windows-hand-worked-cases).
 `tools/bench/peripherals/test_<peripheral>.c` checks each case against the C model, and `sim-model-bench`'s
-`board/tests/<peripheral>.rs` against the Rust models.
+`board/tests/<peripheral>.rs` against the Rust models, with the RAM at SRAM's base. sim's bench machine has no range
+that takes a read and has no route for a write, so a case of one runs there at the RAM's end, which has no route at
+all.
 
 ## `BenchFlag`
 Slot 0, +0x0000. Registers: +0x00 `CTRL`, +0x04 `START`, +0x08 `DELAY`, +0x0C `STATUS`, +0x10 `DATA`.
