@@ -1,8 +1,11 @@
 //! `BenchCounter` (specs/architecture/bench-peripherals.md, "`BenchCounter`"; `counter.c`): a down-counter that
 //! reloads, with a wrap flag, and a free-running up counter.
+//!
+//! Each reload is a pulse of its request line while a channel of `BenchDma` listens, which another line tells; without
+//! a listener the reloads are no events.
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::Edges;
+use sim::signal::{Edges, Input, Level, Output, Pulses};
 use sim::time::{AccessInstant, Instant};
 
 use super::{BENCH, BenchCycle, SLOT, WHOLE_SLOT, register};
@@ -35,6 +38,10 @@ pub(crate) struct BenchCounter {
     counting: Counting,
     /// The bench clock's edges from reset: the cycle of an access.
     edges: Edges,
+    /// The request line: a pulse per reload while a channel listens.
+    pub(crate) wrap: Output<Pulses>,
+    /// Whether a channel of `BenchDma` that is on has this counter as its request.
+    pub(crate) listened: Input<Level>,
 }
 
 impl Default for BenchCounter {
@@ -47,6 +54,8 @@ impl Default for BenchCounter {
                 wrap: false,
             },
             edges: Edges::new(BENCH, Instant::from_ps(0)),
+            wrap: Output::new(Pulses::ZERO),
+            listened: Input::new(Level::Low),
         }
     }
 }
@@ -90,6 +99,31 @@ impl BenchCounter {
     /// `RELOAD` + 1 above 0.
     fn reloads(&self, since: BenchCycle, t: BenchCycle) -> u64 {
         steps(since, t) / self.period()
+    }
+
+    /// Sets the slot after `t`: the next reload while a channel listens, else none.
+    fn plan(&self, view: &mut View<'_>, t: BenchCycle) {
+        let next = match self.counting {
+            Counting::Running { since, .. } if self.listened.value() == Level::High => {
+                let reloads = self.reloads(since, t) + 1;
+                since.after(reloads * self.period()).slot()
+            }
+            _ => None,
+        };
+        if view.wake() != next {
+            view.wake_at(next);
+        }
+    }
+
+    /// The reload at `at` that a channel listens for.
+    pub(crate) fn wake(&mut self, view: &mut View<'_>, at: Instant) {
+        self.wrap.pulse();
+        view.wake_at(BenchCycle::of(at).after(self.period()).slot());
+    }
+
+    /// A channel listens from `at` on, or none does any more: a reload at `at` itself came before.
+    pub(crate) fn on_listened(&self, view: &mut View<'_>, at: Instant) {
+        self.plan(view, BenchCycle::of(at));
     }
 
     /// Whether a reload happened since the restart or the last `STATUS` read that returned `WRAP`, up to `t`.
@@ -189,7 +223,7 @@ impl MemoryView for BenchCounter {
 
     fn write(
         &mut self,
-        _: &mut View<'_>,
+        view: &mut View<'_>,
         _: usize,
         access: Access,
         value: u32,
@@ -197,6 +231,7 @@ impl MemoryView for BenchCounter {
         let reg = register(&access)?;
         let t = self.cycle(access.instant());
         Self::write(self, reg, value, t);
+        self.plan(view, t);
         Ok(())
     }
 }

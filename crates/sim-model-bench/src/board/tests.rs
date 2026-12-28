@@ -8,9 +8,14 @@
 //! cycle `c`, `c` × 6 250 ps. "time backwards" has no bus form, since sim's time never runs back (`changes-in-order`).
 //! The offsets are the docs', from the window's base, written here as the C tests write them.
 
+mod cases;
 mod clock_block;
 mod converter;
 mod counter;
+mod dma;
+mod dma_2d;
+mod dma_core;
+mod dma_traces;
 mod fifo;
 mod flag;
 mod port;
@@ -39,9 +44,14 @@ const TIM2: u32 = 0x7000;
 const TIM3: u32 = 0x8000;
 const ADC: u32 = 0x9000;
 const CLK: u32 = 0xA000;
+const DMA: u32 = 0xB000;
+const FIFO2: u32 = 0xC000;
+const COUNTER2: u32 = 0xD000;
+const COUNTER3: u32 = 0xE000;
 /// The peripherals' slots, in the window's order.
-const SLOTS: [u32; 11] = [
-    FLAG, COUNTER, FIFO, PORT, PORT2, TIM0, TIM1, TIM2, TIM3, ADC, CLK,
+const SLOTS: [u32; 15] = [
+    FLAG, COUNTER, FIFO, PORT, PORT2, TIM0, TIM1, TIM2, TIM3, ADC, CLK, DMA, FIFO2, COUNTER2,
+    COUNTER3,
 ];
 // A timer's registers that more than one module reaches; `CTRL` and `SR` the converter's too.
 const CTRL: u32 = 0x00;
@@ -382,7 +392,7 @@ fn a_narrow_access_is_a_bus_fault() {
 }
 
 /// `shape-is-the-model-s` of the bench machine: the flash's and the SRAM's shapes are their models', each of the 46
-/// dummies' an absent window's of its size (42 of 1 KB, the DMA2D's 3 KB, and 3 of 4 KB), and each of the 11 bench
+/// dummies' an absent window's of its size (42 of 1 KB, the DMA2D's 3 KB, and 3 of 4 KB), and each of the 15 bench
 /// peripherals' its view's.
 #[test]
 fn each_bench_machine_target_s_shape_is_its_model_s() {
@@ -406,7 +416,7 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
         [
             Shape::of::<super::BenchFlag>(),
             Shape::of::<super::BenchCounter>(),
-            Shape::of::<super::BenchFifo>(),
+            Shape::of::<super::FifoEnd<'_, 0>>(),
             port,
             port,
             timer,
@@ -415,6 +425,10 @@ fn each_bench_machine_target_s_shape_is_its_model_s() {
             timer,
             Shape::of::<super::Converter>(),
             Shape::of::<super::ClockBlock>(),
+            Shape::of::<super::BenchDma>(),
+            Shape::of::<super::FifoEnd<'_, 1>>(),
+            Shape::of::<super::BenchCounter>(),
+            Shape::of::<super::BenchCounter>(),
         ]
     );
 }

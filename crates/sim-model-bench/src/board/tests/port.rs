@@ -97,3 +97,46 @@ fn setclr_keeps_a_pin_that_is_set_already_set() {
         ],
     );
 }
+
+const PORT_CFG0: u32 = PORT + 0x08;
+const PORT_CFG1: u32 = PORT + 0x0C;
+const PORT_CFG3: u32 = PORT + 0x14;
+const PORT_CFG4: u32 = PORT + 0x18;
+const PORT_BURST: u32 = PORT + 0x40;
+const PORT_BINDEX: u32 = PORT + 0x44;
+
+#[test]
+fn the_burst_s_index() {
+    run(
+        "the burst's index",
+        &[
+            W(0, PORT_BURST, 1),
+            W(0, PORT_BURST, 2),
+            R(0, PORT_BINDEX, 2),
+            W(0, PORT_BINDEX, 0),
+            W(0, PORT_BURST, 3),
+            R(0, PORT_CFG0, 3),
+            R(0, PORT_CFG1, 2),
+            R(0, PORT_BURST, 0),
+        ],
+    );
+}
+
+/// The index wraps past `CFG3`, keeps bits 1:0, and is each port's own.
+#[test]
+fn the_burst_s_wrap() {
+    run(
+        "the burst's wrap",
+        &[
+            W(0, PORT_BINDEX, 7),
+            R(0, PORT_BINDEX, 3),
+            W(0, PORT_BURST, 5),
+            W(0, PORT_BURST, 6),
+            R(0, PORT_CFG3, 5),
+            R(0, PORT_CFG0, 6),
+            R(0, PORT_CFG4, 0),
+            R(0, PORT2 + 0x44, 0),
+            R(0, PORT2 + 0x08, 0),
+        ],
+    );
+}

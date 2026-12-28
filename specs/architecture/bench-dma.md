@@ -1,13 +1,14 @@
 # The bench DMA
 
-Crates: none (the C model `tools/bench/peripherals/dma.c` and `dma_2d.c`; [sim has none](bench-board.md#limits))
+Crates: `sim-model-bench`
 Read first: [the bench board](bench-board.md#the-order-at-one-instant), its order at one instant;
 [the bench peripherals](bench-peripherals.md#the-rules-of-every-peripheral), the rules of every one
 
 `BenchDma` is a master of the bus beside the core, one of [the bench peripherals](bench-peripherals.md): eight channels
 that move beats, by software or at the pace of a peripheral, and a 2D unit that fills, copies, and blends. This file is
 its specification: its registers, its rules, and its hand-worked cases, in [the notation of the
-others](bench-peripherals.md#the-hand-worked-cases).
+others](bench-peripherals.md#the-hand-worked-cases). Two models keep it: the C model, `dma.c` and `dma_2d.c` of
+`tools/bench/peripherals/`, and [sim's](bench-board.md#benchdma-in-sim).
 
 ```text
  BenchCounter x 3 ──a request per wrap──────┐

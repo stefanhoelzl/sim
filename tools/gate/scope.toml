@@ -50,9 +50,9 @@ skip = [
 
 # The tool tests (./x test-tools). The files workspace.load reads never skip them, wherever a list names them: every
 # Cargo.toml and the coverage-exempt-files of each workspace (test_mutants.py loads every workspace, which reads each
-# manifest and checks that each exempt file exists, tools/gate/workspace.py). Two tool tests read a file of the bench
-# machine's tests: tools/bench/test_expected.py its tests/benchmarks/list.rs, and tools/bench/test_sig_traces.py its
-# tests/data/sig-traces.txt. So crates/ is listed by its parts, and those two directories are on no list.
+# manifest and checks that each exempt file exists, tools/gate/workspace.py). Three tool tests read a file of the
+# bench machine's tests: tools/bench/test_expected.py its tests/benchmarks/list.rs, and tools/bench/test_sig_traces.py
+# and tools/bench/test_dma_traces.py the traces in its tests/data/. So crates/ is listed by its parts, and those two directories are on no list.
 [tool-tests]
 skip = [
   "specs/**",                  # Markdown; no tool test reads it

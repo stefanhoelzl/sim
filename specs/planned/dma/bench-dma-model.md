@@ -38,6 +38,51 @@ Both models are readings of one text, so the C model is still the check that cou
 `sim-model-bench`, [changed as listed](#tests-of-others-that-change), pass on the prototype, 128 of them, with cases
 of its own for what no trace holds: the refusals by a target's state, the memories' ends, and the counts **[M]**.
 
+## As built
+Nothing had to be cut. 128 traces of 38 783 operations give no difference against the C model, and every hand-worked
+case has the specification's values.
+
+| `./x bench d0715481d`, the window | Prototype | As built |
+|---|---:|---:|
+| `membench-registers`, limit 7.5 % | +4.57 % | +3.61 % |
+| `membench-registers-items` | +51.5 % | +40.8 % |
+| `membench-registers-timebase` | +6.4 % | +6.4 % |
+| `membench-registers-poll-short` | +2.4 % | +1.8 % |
+| `membench-registers-config` | -0.4 % | -0.4 % |
+| `sigbench`'s mix | | +0.01 % |
+
+The generated code of the 69 is unchanged, and the listing of `BenchCounter`'s quick reads has no push. The gate's ELFs of `dmabench`, which [5c](dmabench-list.md) lists, run on sim
+as they are and print 3e's lines, all eleven. Host instructions a beat, or a pixel, under callgrind:
+
+| Kernel | Prototype, its own kernels | As built, 3e's kernels |
+|---|---:|---:|
+| `periph` | 1 920 | 2 067 |
+| `message-irq` | 2 645 | 2 885 |
+| `message-poll` | 3 742 | 4 005 |
+| `copy` | | 1 369 |
+| a pixel of `2d-irq`, of `2d-poll` | | 1 991, 1 742 |
+
+The two columns are of different firmware, so the 7 to 9 % between them is no measured rise. 5a2's loop accounts for 1.6
+to 2.9 points of it; the rest isn't separated **[U]**.
+
+What the specification gained after this note, and what differs from the text below:
+- **A 2D address is taken modulo 2^32, and a refused beat isn't counted,** nor a block whose status word is refused, as
+  the specification has it now; the beats are counted per channel, and `kinds` adds them up.
+- **A start without `LIST` begins its block in the callback** of the write, not in a wake-up at its instant. A load needs
+  the bus and the check of a block doesn't. So an access later in the same instruction sees the start's error, too, and
+  a start costs no wake-up.
+- **A descriptor's status word is read first,** then its other four words, and only where `OWN` is 1.
+- **`EN` and `START` aren't stored:** the channel's phase and the unit's next cycle tell them.
+- **A list of a `REQ` over 7 hears no counter** while it waits at a descriptor. The prototype masked `REQ` to three bits
+  there, so a `REQ` of 13 held counter 0's wraps.
+- **A source that nobody reads costs no time per item** once 8 are held: only the last lost item is taken in.
+- **The cases without a route for a write** run at the RAM's end, where neither a read nor a write has one, since the
+  bench machine has no range of the specification's kind.
+- **The traces** are 16 scenarios, a unit test each, and 687 KB, not the 200 KB estimated: a channel that ended starts
+  again, and each trace ends with every word that its channels may have written. The last scenario, `odd`, is from the
+  diff read's wider driver: beats between any two registers and memory, any `SIZE` and `REQ`, a bad `NEXT`, an `AREA`
+  with a 0. It costs 65 KB and catches a value written uncut, which no other scenario does.
+
 ## The machine
 | Item | Is |
 |---|---|
@@ -324,6 +369,10 @@ Approved by the human, 2026-12-26. All are done in the prototype, and pass **[M]
 | `crates/sim-model-bench/src/board/tests.rs:43` | the slots, 15 in place of 11; the empty ones from 15 on stay as they are (`:360`) |
 | the same, `:388-423`, `each_bench_machine_target_s_shape_is_its_model_s` | four shapes more: `BenchDma`'s, `BenchFifo` 1's, two of `BenchCounter`; `super::BenchFifo` (`:409`) becomes the type of a FIFO's window, since the two are one model |
 | `crates/sim-model-bench/src/machine.rs:611-650`, the test chip `Swapped` | all 43 connections, each producer's in the reverse order; `MASTERS`; an impl of `CortexMChip`, which the lines need |
+
+Approved by the human after the design read, 2026-12-28: `crates/sim-model-bench/tests/data/dma-traces.txt` joins the
+files in `tools/gate/test_scope.py`'s `test_the_bench_machine_s_files_that_a_tool_test_reads_run_the_tool_tests`. Why:
+the new tool test `tools/bench/test_dma_traces.py` reads that file.
 
 The cases of `BenchFifo` with `READY`, of `BenchCounter`, and of `BenchPort` stay word for word.
 

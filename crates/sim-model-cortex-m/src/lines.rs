@@ -34,7 +34,7 @@ const WORDS: usize = MAX.div_ceil(32) as usize;
 /// A core learns a line's level by its changes alone, and the record is emptied as a core takes it: a core made on a
 /// bus that another core ran on, or one whose state were reset later than at its construction, doesn't see a line that
 /// is high already until it falls and rises.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lines {
     inputs: [Input<Level>; MAX as usize],
     /// Bit `m` of word `n`: line 32n + m moved since the core last took the record.

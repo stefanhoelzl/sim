@@ -31,11 +31,12 @@ comparison compares like work.
      │                                                                                       │
      │      after each: the lines ──► interrupts 100 to 109; the next instant ──► the host's timer
      │
-     └──► sim: BenchMachine, a target per peripheral ──► BenchFlag, BenchCounter, BenchFifo, BenchPort x 2,
-                                                         Timer x 4, Converter, ClockBlock (board.rs)
+     └──► sim: BenchMachine, a target per peripheral ──► BenchFlag, BenchCounter x 3, BenchFifo x 2,
+                                                         BenchPort x 2, Timer x 4, Converter, ClockBlock,
+                                                         BenchDma, a master of the bus (board.rs)
                                                           │ outputs set
                                                           ▼
-                                            waves along the chip's 21 connections; slots in the agenda
+                     waves along the chip's 43 connections, ten into the core's lines; slots in the agenda
 ```
 
 ## Concepts
@@ -59,8 +60,6 @@ comparison compares like work.
   | 10 | the clock block, `CLK` | +0xA000 |
   | 11 | `BenchDma` | +0xB000 |
   | 15 to 31 | none | +0xF000 to +0x1F000 |
-
-  sim's bench machine has the slots 0 to 10 ([limits](#limits)).
 
 - **The firmware's view:** `bench/firmware/common/bench_regs.h` names the base as the constant `BENCH_PERIPHERALS` and
   each peripheral as a `volatile` register struct at its slot (`BFLAG`, `BCOUNTER`, `BFIFO`, `BPORT0`, `BPORT1`,
@@ -170,19 +169,43 @@ writes a source late may still change a beat that was due. Firmware on the compe
 - It writes a source ahead of the channel only after the same.
 
 ## The models in sim
-`sim-model-bench`'s module `board` has a module per peripheral: `BenchFlag`, `BenchCounter`, `BenchFifo`, `BenchPort`,
-`Timer`, `Converter`, and `ClockBlock`, each a `MemoryView` with a 4 KB target of `BenchMachine`. They have the C
-model's form in sim's terms, and no mechanism of their own:
+`sim-model-bench`'s module `board` has a module per peripheral: `BenchFlag`, `BenchCounter`, the `BenchFifo`s
+(`Fifos`), `BenchPort`, `Timer`, `Converter`, `ClockBlock`, and `BenchDma`, each a `MemoryView` with a 4 KB target of
+`BenchMachine`. The two `BenchFifo`s are one model behind two targets, the two ends of one wire. They have the C model's
+form in sim's terms, and no mechanism of their own:
 
 | Part | C model | sim |
 |---|---|---|
 | reads and writes at t | `read`, `write` | the peripheral's `MemoryView` |
 | the next event | `next`, `fire` | its slot in the agenda, `View::wake_at`, and its wake-up |
 | an effect on another | a function between files | an `Output`, a connection, a reaction |
+| a beat, a pixel, a descriptor | `bench_board_master_read`, `_write` | a [master's](agenda.md#masters) `Step`s |
 
 In sim `BenchFlag` and `BenchCounter` count t from the core's cycle ([a count at an
 access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc of the private modules `board` and
 `machine`.
+
+### `BenchDma` in sim
+`BenchDma` is the machine's one master beside the core. No model reads the state of another: a request is a line.
+
+```text
+ BenchFifo 0, 1 ── item: Level ───┐                                 ┌─ a rise: a beat 4 cycles on, for each idle channel
+                ── place: Level ──┼─► BenchDma's inputs: reactions ─┤  a fall: takes back a request of its own cycle
+ BenchCounter 0, 1, 2 ── wrap: ───┘                                 └─ a pulse: the same beat, or held, or `OVR`
+          ▲          Pulses
+          └── listens: Level ── BenchDma: a channel that is on has this counter as its request
+```
+- **Every transfer is eager,** the 2D unit's too: each beat and each pixel moves at its own instant, so memory is
+  exact at every access of the core, without [the rules of the competitors](#what-a-core-sees-of-memory).
+- **A request judged after the last access of its cycle** needs no wake-up of its own: the last change of the line in
+  that cycle decides, whoever made it. A request that a fall takes back leaves the master one wake-up that finds nothing
+  due.
+- **Only a line that time alone changes is an event:** the next arrival at a `BenchFifo` that holds nothing, the next
+  place that frees while all 8 hold an item, the idle event with its enable, and a counter's wrap while a channel
+  listens.
+- **The memories that a beat reaches** are a constant that the compiler takes from the chip's description, since a
+  master can't ask the bus what it routes. A write into flash is no error: the bus routes it, and flash stores
+  nothing.
 
 ## Overrun
 The timers, the converter, and the clock block each set an overrun flag when firmware misses an event: a timer's `UIF`
@@ -194,18 +217,19 @@ tolerance (`FAILED_APPROACHES.md`, "A timer workload that saturates the core").
 ## Events
 An event is a model event the firmware consumes: a wrap (a timer's update, not a forced one), a match, a code, a
 capture, a switch. Each model counts them per kind: the C model's `bench_board_events`, and `BenchMachine::events`,
-whose `BoardEvents::kinds` lists them in the C model's order. The C model alone counts the beats of `BenchDma`, over
-all channels and per channel, and their bytes, `SIZE` once per beat, the 2D unit's pixels and their output's bytes,
-and the blocks, halves, marks, and idle events. A refused beat counts as no beat, and a block whose status word the
-bus refuses as no block. No kernel prints them. A kernel's events are the kinds it consumes, K1 wraps; K2 matches; K4
-codes; K5 captures; K6 switches and wraps. The mix's shares of events come from QEMU `-icount`: a debug build of the C
-model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a write to `CLK` + 0xFFC. Only a debug build of firmware makes
-that write (`BENCH_EVENTS`): `sigbench`'s mix after its window, and [`dmabench`](benchmarks.md#dmabench) at both ends
-of the window. Each `sigbench` kernel's events per call are in [the kernels'
-README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
+whose `BoardEvents::kinds` lists them in the C model's order. Both count too the beats of `BenchDma`, over all channels
+and per channel, and their bytes, `SIZE` once per beat, the 2D unit's pixels and their output's bytes, and the blocks,
+halves, marks, and idle events: sim in `BenchMachine::dma_events`, whose `DmaEvents::kinds` has the C model's order. It
+takes an instant, since the model notes an idle event that no enable waits for at its next operation only. A refused
+beat counts as no beat, and a block whose status word the bus refuses as no block. No kernel prints them. A kernel's
+events are the kinds it consumes, K1 wraps; K2 matches; K4 codes; K5 captures; K6 switches and wraps. The mix's shares
+of events come from QEMU `-icount`: a debug build of the C model (`BENCH_BOARD_PRINT_EVENTS`) prints its counts at a
+write to `CLK` + 0xFFC. Only a debug build of firmware makes that write (`BENCH_EVENTS`): `sigbench`'s mix after its
+window, and [`dmabench`](benchmarks.md#dmabench) at both ends of the window. Each `sigbench` kernel's events per call
+are in [the kernels' README](../../bench/firmware/sigbench/README.md#one-call-of-each-kernel).
 
 ## The connections
-`Chip::CONNECTIONS` holds 21, in the order of their producers' bases; a reaction acts as the C model acts inside the
+`Chip::CONNECTIONS` holds 43, in the order of their producers' bases; a reaction acts as the C model acts inside the
 source event, at its instant.
 
 | Producer's output | Consumer's input | Type | The consumer's reaction |
@@ -218,6 +242,11 @@ source event, at its instant.
 | `TIM3` `update` | `CLK` `switch` | `Pulses` | a write pending: the switch, `SWF`, the bus clock set |
 | `CLK` `bus` | `TIM0`..`TIM3` `bus` | `Clock` | on `CKSEL` 3: the edges after the switch on the new clock, the slot again |
 | `CLK` `enr_out[n]` | `TIMn` `gate` | `Level` | none: the timer's callbacks read the input |
+| `BenchFifo` 0, 1 `item`, `place` | `BenchDma` `levels` | `Level` | a rise is a request, and a fall takes back one of its own cycle |
+| `BenchCounter` 0 to 2 `wrap` | `BenchDma` `wraps` | `Pulses` | a request, held by a busy channel |
+| `BenchDma` `listens` | `BenchCounter` 0 to 2 `listened` | `Level` | the counter's slot: its next wrap, or none |
+| `BenchFifo` 0, 1 `sends` | the other's `sent_to` | `Pulses` | that end's slot, where it waits for an arrival |
+| `BenchDma` `lines`, `BenchFifo` 1 `idle` | the core's interrupts 100 to 109 | `Level` | [the record of the core's lines](interrupts.md#interrupt-lines) |
 
 A timer pulses `bus_update` at an update only while `CKSEL` is 3.
 
@@ -237,6 +266,9 @@ that its result is the same in either order:
   reaction may ([`wake-not-before-now`](agenda.md#invariants-not-enforced-by-types)), and starts in that wake-up,
   after the wave: every edge of the wave sees the run before the start, and an access at `t` sees the started run,
   since the bus wakes the due models before a callback. Every other timer starts in the reaction.
+
+`BenchDma` can take several requests in one wave, and hears no order either: a channel has one request line, so two
+lines never meet in one channel, and arming the master's slot takes the earlier of two instants.
 
 ## The window's hand-worked cases
 The cases that belong to no one peripheral, in [the notation of the others](bench-peripherals.md#the-hand-worked-cases);
@@ -278,6 +310,16 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   and a unit test replays each trace on the Rust models, every read and count compared. The traces leave out the [open
   rules](#limits): the driver writes no `CTRL` that changes `CKSEL` or `TRGEN` while `EN` holds 1, and drops a trace in
   which a trigger restarts a timer at the instant of that timer's own event.
+- **`BenchDma`'s traces:** `tools/bench/peripherals/dma_traces.c` does the same for the channels, the 2D unit, the
+  `BenchFifo`s, and the counters, 16 scenarios of 8 seeds, with the words of memory before the start, the core's reads
+  and writes of memory, and the lines. Three steps in ten bring the core to the cycle of an arrival, a freed place, or
+  a wrap. `tools/bench/test_dma_traces.py` checks `crates/sim-model-bench/tests/data/dma-traces.txt`, and a unit test
+  per scenario replays it. One scenario moves between any two registers and memory, with any `SIZE` and `REQ`, a bad
+  `NEXT`, and an `AREA` with a 0. The traces leave out two things, which cases of `board/tests/dma.rs`, `dma/more.rs`,
+  and `dma_2d.rs` hold: a refusal by a target's state, which the C board shows at its next advance, and a beat into
+  flash, which the C driver's bus doesn't have.
+- **The interrupts:** `board/tests/dma_core.rs` wakes a core by each line, out of `WFI` and out of `WFE`, at the line's
+  own cycle.
 - **The kernels:** every `membench-registers` and `sigbench` ELF is an entry of the [benchmark
   tests](benchmarks.md#the-benchmark-tests), its lines of `bench/firmware/membench/expected.txt` or of
   `bench/firmware/sigbench/expected.txt` the oracle the competitors agreed on; `tools/bench/test_membench.py`'s
@@ -287,9 +329,6 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   installs into the tree the adapters run.
 
 ## Limits
-- **sim's bench machine** has the slots 0 to 10. The slots 11 to 14 are bus errors there, `BenchFifo`'s `CTRL` bits
-  3:0 and `PERIOD` act on nothing, and while `READY` is 0 its `RX` and `STATUS` read 0; `BenchPort`'s `BURST` and
-  `BINDEX` name no register. No ELF of its list reaches the difference.
 - `BenchFlag`'s and `BenchCounter`'s `IE` act on nothing, and the pins of a `BenchPort` reach no other model. The rest
   of the board is a [planned](../planned/bench-board.md) design.
 - An unaligned offset is `BENCH_BOARD_UNMAPPED` in the C model and UNALIGNED in sim, a fault either way; no kernel makes
@@ -299,11 +338,10 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
     model, two edges that sim's `Level` delivers as none.
   - A trigger that restarts a counting timer at the instant of its own event: the C model drops it by its fixed order
     (converter, `TIM0` to `TIM3`), and sim fires it, since the wake-ups of an instant come before its waves.
-- The C model and the Rust models are two models of one behavior; the competitors share the C model, so their agreement
-  checks the adapters and the firmware, and the Rust models are the independent check. For `BenchFlag`, `BenchCounter`,
-  `BenchFifo`, and `BenchPort`, which the traces don't reach, the hand-worked cases and the checksums are the only
-  checks of agreement, the checksums only on what the kernels reach. A difference goes to the rule here, not to a test's
-  edit.
+- The C model and the Rust models are two models of one behavior; the competitors share the C model, so their
+  agreement checks the adapters and the firmware, and the Rust models are the independent check. For `BenchFlag`,
+  which the traces don't reach, the hand-worked cases and the checksums are the only checks of agreement, the
+  checksums only on what the kernels reach. A difference goes to the rule here, not to a test's edit.
 - The rates of the bench clock leave two gaps:
   - **In a mix, only the window holds sim's instructions.** `sigbench`'s runs at one rate, its window's average of
     1.680, while its kernels' own rates are 1.25 to 1.86: on a competitor an event of K4 holds 0.74 of sim's

@@ -1,7 +1,7 @@
 //! The bench machine and its runners: every benchmark runs on it (specs/architecture/benchmarks.md). The CPU-only
 //! machine ([`cpu_only`]): the U585's flash and SRAM as the models of [`memory`], `Flash` and `Ram`, and a Cortex-M33
 //! run by the translator; the bench machine's memories, and the chip of the unit tests of the core and of the loader.
-//! The bench machine: the CPU-only machine's flash and SRAM and the bench board, 11 bench peripherals, a target each,
+//! The bench machine: the CPU-only machine's flash and SRAM and the bench board, 15 bench peripherals, a target each,
 //! at their slots from the fixed base `0x4040_0000` (specs/architecture/bench-board.md, "Concepts"), among the dummy
 //! windows of the STM32U585's peripherals (crates/sim-model-bench/src/machine.rs, "The description").
 //!
@@ -19,5 +19,5 @@ pub mod cpu_only;
 mod machine;
 pub mod memory;
 
-pub use board::BoardEvents;
+pub use board::{BoardEvents, DmaEvents};
 pub use machine::BenchMachine;
