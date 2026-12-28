@@ -516,10 +516,10 @@ fn faulting(addr: u32) -> Vec<u16> {
 }
 
 /// An access that moves the slot and faults ends the run at the exception's entry: the model wakes 1 ps after it, and
-/// the core halts in the `HardFault` handler. Without the end, the core would halt there with the model asleep, since a
-/// stopped core wakes no model. A single transfer that refuses; a split access whose second transfer refuses, its
-/// first plain; and a split access whose first transfer, in Normal memory, is followed by the alignment fault of the
-/// rest in Device memory.
+/// the core halts in the `HardFault` handler. The translator's first run alone shows the end, at the access's cycle, 2:
+/// the model would wake at the halt either way. A single transfer that refuses; a split access whose second transfer
+/// refuses, its first plain; and a split access whose first transfer, in Normal memory, is followed by the alignment
+/// fault of the rest in Device memory.
 #[test]
 fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entry() {
     let fault_at = Instant::from_ps(12_500);
@@ -532,6 +532,8 @@ fn an_access_that_moves_the_slot_and_faults_ends_the_run_at_the_exception_s_entr
         (NORMAL + 0xFE, vec![(0xFE, 0)]),
     ] {
         let mut core = machine(&faulting(addr), 0);
+        let first = first_run(core.bus());
+        assert_eq!(first, (2, CoreState::Running), "{addr:#x}");
         core.run_until(Instant::from_ps(1_000_000));
         let mut want: Vec<Seen> = transfers
             .into_iter()
@@ -557,6 +559,22 @@ fn core(code: &[u16]) -> (Core<Armv8m>, TrackedBus<Probed>) {
         .copy_from_slice(&Flash::table().code(ENTRY, code).0);
     arch.reset(&bus, FLASH, true);
     (Core::new(arch), TrackedBus::new(bus))
+}
+
+/// The first run of the translator alone on a clone of `bus`, from the core's reset with its vector table at [`FLASH`]:
+/// the cycles that it spent, of 1 000, and how it ended. An access that ends the run ends it here, with no wake-up of
+/// `CortexM`'s loop beside it.
+pub(crate) fn first_run<C: Chip>(bus: &Bus<C>) -> (u64, CoreState<Reason>) {
+    let config = Armv8mConfig {
+        priority_bits: PriorityBits::Four,
+        dsp: true,
+    };
+    let mut arch = Armv8m::new(config, costs::m4).expect("the Armv8m configuration is valid");
+    arch.reset(bus, FLASH, true);
+    let (mut core, mut bus) = (Core::new(arch), TrackedBus::new(bus.clone()));
+    let mut translator = Translator::<Armv8m, C>::new().expect("the translator builds");
+    let run = translator.run(&mut core, &mut bus, budget(1_000));
+    (run.cycles.get(), run.core)
 }
 
 /// A budget of `cycles` at 160 MHz.
@@ -854,4 +872,19 @@ fn a_switch_at_a_timer_s_update_moves_the_timer_and_the_core_to_the_new_clock() 
         ));
     }
     assert_eq!(core.bus().state().reads, want);
+}
+
+/// A stop is no exception to the loop's wake-ups: around the BKPT of [`armed`] from cycle 14, 87 500 ps, to the halt at
+/// 93 750 ps, a model due at or before the halt has woken at the return, and one due 1 ps after it waits.
+#[test]
+fn a_model_due_up_to_the_halt_has_woken_at_it() {
+    for wake in [87_500, 87_501, 93_749, 93_750, 93_751] {
+        let mut core = machine(&armed(imm(ARM_PS), wake - 25_000), 0);
+        core.run_until(Instant::from_ps(1_000_000));
+        assert_eq!(core.stop().map(|stop| stop.at), Some(at(15)), "{wake}");
+        let due = wake <= 93_750;
+        let got = (core.bus().state().fired, core.bus().head());
+        let waits = (!due).then_some(Instant::from_ps(u64::from(wake)));
+        assert_eq!(got, (u32::from(due), waits), "{wake}");
+    }
 }

@@ -38,11 +38,11 @@ Proposed; each design note may split or merge them.
 | 4b | The masters ([note](masters.md)): a chip lists its masters (`Chip::MASTERS`), a master's wake-up returns one transfer at a time (`Step`), the bus makes it and hands the answer back, and a master's stores reach the core's code tracking through the wake-ups' record; a test master on a toy chip; public API: `Chip::MASTERS`, `Master`, `Step` | 3b, 4a | done |
 | 4c | A faulted load patches no exit ([note](faulted-load.md)): a load that faults, or that completes after host code left an output pending, patched the exit an earlier store left, in an arena flushed since: a wild write, on `main` too, which no chip of the repository reaches until `BenchDma` stores into RAM; a faulted access patches no exit, and a flush forgets the exit | 4b | done |
 | 5a1 | The cost of a unit in the bus ([note](eager.md)): a master's and a model's functions and connections as constants, deliveries only where an output was set, each store tested against the code, one wave form, one wake loop, one agenda descent per instant; a test DMA whose channels contend and take their requests through request lines | 4b, 4c | done |
-| 5a2 | The cost of a unit in the engine ([note](eager-engine.md)): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | planned |
+| 5a2 | The cost of a unit in the engine ([note](eager-engine.md)): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | done |
 | 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | planned |
 | 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | planned |
-| 5d | A stop wakes through its instant ([note](stop-wakes.md), at its design read): a run that ends by a stop first runs the wake-ups due up to the stop's instant and hands the lines over, as a run that ends at its deadline does and as hardware does; today a unit due during the stopping instruction is missing at the halt | 5a2 | planned |
-| 6 | Watches ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses, fetches included, first run a catch-up, by one slow version of each block, its stepping version, whose accesses go through a helper that tests the watches and which runs while a watch stands; every writer meets them, a model's view write included; its user a test master; public API: none for a peripheral's author, a field of `Layout` and the start of a stepping version for an architecture's | 3e, 5a2, 5d | planned |
+| 5d | A stop wakes through its instant ([note](stop-wakes.md)): a run that ends by a stop first runs the wake-ups due up to the stop's instant and hands the lines over, as a run that ends at its deadline does and as hardware does; today a unit due during the stopping instruction is missing at the halt | 5a2 | done |
+| 6 | Watches ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses, fetches included, first run a catch-up, by one slow version of each block, its stepping version, whose accesses go through a helper that tests the watches and which runs while a watch stands; the core and every other master meet them, and a range in a target with a callback, a model, or a reaction is refused, its transfer eager, but for an input in a flash, whose only functions are write callbacks; its user a test master; public API: none for a peripheral's author, a field of `Layout`, the start of a stepping version, and the test before an inline access for an architecture's | 3e, 5a2, 5d | planned |
 | 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start; a fetch from an output turns its transfer eager ([watches](watches.md)); the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6 | planned |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
@@ -128,6 +128,25 @@ test DMA 2 020, 1 827, and 1 786, where it cost 2 621, 2 366, and 2 309; the gen
 same and no window rises; `sigbench`'s mix falls by 14.40 %, `irqbench-systick-wfi` by 3.51 %. A target with more
 than 64 connections from it commits a few that change nothing: a limit on cost, the human's (2026-12-27). Design
 read thirteen findings with 5a2's; diff read four, fixed. `./x gate` passes with 3e (1 295 s on a loaded machine).
+
+Feature 5a2: a unit of the test master costs 941 host instructions (limit 950), the contending DMA's 2 008, 1 812,
+and 1 771; the generated code of every benchmark is the same and no window rises; `sigbench`'s mix falls by 24.1 %,
+35.1 % since 4b; `irqbench-systick-wfi` by 0.06 %. A watched counter's write costs 143 to 234 host instructions a
+loop's turn, where it cost 211 to 300. Memcheck 1 388 of 1 388. Design read fourteen findings; diff read six, fixed.
+`./x gate` passes with 5a1. `agenda.md`, at 458 lines, is split at the milestone's docs move (the masters and the
+loop of wake-ups as its second file), the human's decision (2026-12-28).
+
+Feature 5d: a run that ends by a stop wakes through the stop's instant; on 32 random chips with halts and line drives
+26 differed in slices before; a line that host code lowers at a halt stays low, where an earlier change was delivered
+after a later one. The generated code of every benchmark is the same, the largest rise of a window 40 host
+instructions; a halt with its resume costs 633 host instructions, where it cost 551. Design read five findings;
+diff read two, wording. Its author's `./x gate` passed; on the squashed tree, the same code with the notes, five runs
+failed in the 300 ms watchdog alone, in tests of crates it doesn't touch.
+
+The watchdog's timeouts (2026-12-28): under the gate's own load this machine's processor reaches its thermal limit
+within seconds; with two tests on a core and the clock lowered, a test of `stops::flags` that takes 0.08 s of CPU
+alone takes 0.20 s after 73 s of 16 at once, and rising, 0.13 s at 8 at once; it takes 0.081 s on `main` and 0.093 s
+here. The human accepts a gate run whose only failures are these timeouts in tests the feature doesn't touch.
 
 ## Decisions
 The human's, 2026-12-19.

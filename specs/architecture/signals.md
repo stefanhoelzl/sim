@@ -242,8 +242,8 @@ cycle, with no instant between, where it has the constants of the core's clock.
   `CortexM::drive` advances the bus to the core's now, at or after every access of its runs, and `Bus::drive` delivers
   at the bus's now, at or after every delivery. No type carries it: an access's instant is the core's, a closure the
   bus calls. Exit: a delivery checks nothing, since a panic reachable from an access costs every access a frame; the
-  bus takes an earlier instant as given. Tests: `clock_input.rs` of `sim-model-cortex-m`,
-  `a_drive_delivers_at_the_bus_s_now`.
+  bus takes an earlier instant as given. Tests: `clock_input.rs` and
+  `a_line_that_host_code_lowers_at_the_halt_stays_low` of `sim-model-cortex-m`, `a_drive_delivers_at_the_bus_s_now`.
 - **`reactions-are-local`** (`sim` memory.rs, `react_wave`): a reaction changes only its consumer's model (its state,
   its view's bytes, its outputs, its slot) and reads another model only through an input; where one consumer takes two
   changes in one wave, its reactions to them commute. No type carries it: a reaction gets the whole state, as a target's

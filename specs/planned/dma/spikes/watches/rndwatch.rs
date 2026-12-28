@@ -10,6 +10,8 @@ use sim_model_cortex_m::{CortexM, CortexMConfig};
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
 const DMA: u32 = 0x4040_B000;
+/// Where the instructions that overwrite a program's lie: a RAM, whose watch isn't refused.
+const CODES: u32 = RAM + 0x6000;
 
 fn next(s: &mut u64) -> u32 {
     *s ^= *s << 13;
@@ -23,7 +25,9 @@ fn mov32(rd: u16, v: u32) -> [u16; 4] {
     let [c, d] = h(0xF2C0, v >> 16);
     [a, b, c, d]
 }
-fn machine(seed: u64) -> CortexM<BenchMachine> {
+fn machine(seed: u64, flash: bool) -> CortexM<BenchMachine> {
+    // With `flash`, a destination and the core's stores may lie in the flash too, whose callback ignores a write.
+    let to = if flash { 6 } else { 5 };
     let mut r = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut code: Vec<u16> = Vec::new();
     // r4 a source, r5 a destination, r6 the DMA, r0 the hash, r1 to r3 scratch, r7 5.
@@ -35,7 +39,7 @@ fn machine(seed: u64) -> CortexM<BenchMachine> {
         let count = 1 + next(r) % 60;
         let off = next(r) % 64 << size;
         reg(code, ch + 4, places[next(r) as usize % 6] + off);
-        reg(code, ch + 8, places[next(r) as usize % 5] + (next(r) % 64 << size));
+        reg(code, ch + 8, places[next(r) as usize % to] + (next(r) % 64 << size));
         reg(code, ch + 12, count);
         reg(code, ch + 24, next(r) % 70);
         reg(code, ch, 1 | size << 9 | u32::from(next(r) % 5 != 0) << 7 | u32::from(next(r) % 5 != 0) << 8);
@@ -54,7 +58,7 @@ fn machine(seed: u64) -> CortexM<BenchMachine> {
     for _ in 0..12 {
         for _ in 0..1 + next(&mut r) % 2 { if next(&mut r) % 4 == 0 { unit(&mut code, &mut r) } else { start(&mut code, &mut r) } }
         code.extend(mov32(4, places[next(&mut r) as usize % 6]));
-        code.extend(mov32(5, places[next(&mut r) as usize % 5]));
+        code.extend(mov32(5, places[next(&mut r) as usize % to]));
         for _ in 0..next(&mut r) % 40 {
             let (n, imm) = (4 + next(&mut r) % 2, next(&mut r) % 260);
             let (n16, i16) = (n as u16, imm as u16);
@@ -118,7 +122,7 @@ fn code_machine(seed: u64) -> CortexM<BenchMachine> {
                 let word = next(r) % 2;
                 let count = 1 + next(r) % (len >> word);
                 let skip = next(r) % ((len >> word) - count + 1);
-                reg(&mut code, ch * 32 + 4, FLASH + 0x8000 + (next(r) % 64) * 4);
+                reg(&mut code, ch * 32 + 4, CODES + (next(r) % 64) * 4);
                 reg(&mut code, ch * 32 + 8, at + (from + (skip << word)) * 2);
                 reg(&mut code, ch * 32 + 12, count);
                 reg(&mut code, ch * 32, 1 | (1 + word) << 9 | 3 << 7);
@@ -141,7 +145,7 @@ fn code_machine(seed: u64) -> CortexM<BenchMachine> {
     for (i, x) in [RAM + 0x2000, FLASH + 0x401].iter().enumerate() { put(FLASH + 4 * i as u32, &[*x as u16, (x >> 16) as u16]); }
     put(FLASH + 0x400, &boot);
     let table: Vec<u16> = (0..0x400).map(|_| if next(&mut r) % 5 == 0 { 0x41F8 } else { 0x3000 | (next(&mut r) & 0xFF) as u16 }).collect();
-    put(FLASH + 0x8000, &table);
+    put(CODES, &table);
     assert!(code.len() < 0x400);
     put(at, &code);
     CortexM::new(CortexMConfig { vtor: FLASH, halting_debug: true }, bus, Translator::new().expect("host"))
@@ -159,8 +163,8 @@ fn run(c: &mut CortexM<BenchMachine>, t: Instant, seen: &mut impl FnMut(&CortexM
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (first, last) = (args[1].parse::<u64>().expect("n"), args[2].parse::<u64>().expect("n"));
-    let of = if args.get(3).is_some_and(|a| a == "code") { code_machine } else { machine };
-    let (mut all, mut hits, mut sets, mut demoted, mut bad) = (0xcbf2_9ce4_8422_2325_u64, 0, 0, 0, 0);
+    let of = match args.get(3).map(String::as_str) { Some("code") => code_machine, Some("flash") => |seed| machine(seed, true), _ => |seed| machine(seed, false) };
+    let (mut all, mut hits, mut sets, mut refused, mut demoted, mut bad) = (0xcbf2_9ce4_8422_2325_u64, 0, 0, 0, 0, 0);
     let mut halted = 0;
     let end = 6_250 * 400_000;
     if args.last().is_some_and(|a| a == "trace") {
@@ -192,8 +196,8 @@ fn main() {
         halts.iter().flatten().for_each(|&x| mix(x));
         let whole = sum(&a);
         whole.iter().for_each(|&x| mix(x));
-        let (w_sets, w_hits) = a.bus().watch_counts();
-        hits += w_hits; sets += w_sets; demoted += a.bus().state().dma_demoted();
+        let (w_sets, w_hits, w_refused) = a.bus().watch_counts();
+        hits += w_hits; sets += w_sets; refused += w_refused; demoted += a.bus().state().dma_demoted();
         let mut r = seed;
         let mut b = of(seed);
         let mut t = 0;
@@ -203,5 +207,5 @@ fn main() {
         if args.last().is_some_and(|a| a == "-v") { println!("{seed} {hash:x} {} hits {} sets {}", whole[0], w_hits, w_sets); }
         all = (all ^ hash).wrapping_mul(0x0100_0000_01b3);
     }
-    println!("hash {all:x} hits {hits} sets {sets} demoted {demoted} halts {halted} sliced differently {bad}");
+    println!("hash {all:x} hits {hits} sets {sets} refused {refused} demoted {demoted} halts {halted} sliced differently {bad}");
 }

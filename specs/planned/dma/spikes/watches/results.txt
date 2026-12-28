@@ -3,7 +3,7 @@
 # runner's `window`), release profile with line information, valgrind on a loaded machine. No wall time was measured.
 
 # Round 1 is below: its recommended form, "alone", is the second engine. Round 2 has the form the note recommends; round 3, at
-# the end, that form with the design read's findings fixed.
+# its end, that form with the design read's findings fixed; round 4 with the second read's; round 5, the refusal; round 6, the flash inputs, has the note's numbers.
 
 ## The tree
 m0 is feature 5's prototype, the tip e96245f33 of its scratch clone, merged with 25e6e8baf. e96245f33 is 3ed21a613 with
@@ -440,3 +440,251 @@ embench-wikisort           F0  -0.3 ( +0.0i) F1  -0.2 ( +0.0i) noise 2.3
 ## The generated code
 m0 against F0 by same.py: 66 of 69 the same, the other three as in rounds 1 and 2, bytes past the last block's end in one
 block each. F0 against F1: 56 of 69 the same; the others differ where they hold stepping versions and cold copies.
+
+# Round 4: the second read's findings (design-read.patch, now with these changes; still on slow-version.patch)
+The second read's own numbers, against m0, BenchDma as in m0, one lazy master listed that does nothing (new = this round's
+start, then its end against m5):
+                 read's F0   read's FL
+head             -0.61 %     +1.57 %
+list             -0.33 %     +2.84 %
+message-irq      -0.32 %     +2.26 %
+message-poll     -1.13 %     +1.33 %
+periph           -0.51 %     +4.07 %
+ring-in          -0.34 %     +2.35 %
+ring-out         -0.47 %     +1.12 %
+read2-stop.py on round 3's order.rs, M writing L's stop: 360 of 1000 chips differ; with a mover that does nothing once the
+stop is recorded, 0 of 2000.
+
+m5 is m0 with 5a2's shape of the loop (TrackedBus::wake out of line, sharing `woken`; `beside`) and 5d's stop: shape.py. It
+is 1.6 to 2.9 % slower than m0 on head, list, periph, and ring-in, since m0's loop has the wake-ups inline.
+F0, FL: the final tree with m0's BenchDma; FL lists a lazy master whose mover and `eager` do nothing. F1: the final tree with
+the lazy stand-in. windows.sh, the ELFs of ef1daf2c..., the profile runner's window.
+
+What each step gave FL on periph / list / 2d-irq / ring-out:
+  the turn and the looks behind one byte, against m0                      +1.41  +1.09  +0.78  +0.51
+  two forms of every wake-up function, picked at the start, against m0    +1.07  +1.59  +2.87
+  the same in 5a2's shape, against m5                                     -0.35  +0.63
+  one set of leaves                                                       +0.73  +0.87  +1.44  +0.94
+  one form of the models' wake-ups and reactions, a test each             +0.14  +0.45  +1.44  +0.71
+  one catch-up by the turn's rule before them, not one per function       -0.16  -0.13  +1.28  +0.44
+  the stepping version's inline access behind the bias                    -0.42  -0.24   0.00  +0.07
+
+Exactness, on the final tree:
+rndwatch 1 3000        cf63d43585aee2ef, as the eager run; hits 33614 sets 44067 made eager 6589 halts 14550; slices equal
+rndwatch 1 3000 code   85358548f667bb37, as the eager run; hits 74 sets 54950 made eager 31228; slices equal
+order 1 2000           6000 chips, 0 differ; sets 243042 looks 63856 entries 841777: two lazy masters, M in three places,
+                       writing a copier's start or stop, a reaction that starts or stops L
+small                  1200 runs, 0 differ; hits 3564
+rd halt, rd frame      as the eager run; frames a37d066ec70d13ae
+rd big                 34 cycles and a stop at 2^60+1, 2^62-2, 2^62-1, 2^62, 2^62+1, 2^62+2^23-1, 2^63-1, 2^63+1, 2^64-1
+                       (odd: the runs with a watch; even: every run), one commit before the final one
+mutations, 1 500 chips always 545, list 615, wave 1085 (no catch-up before a delivery's reactions), NOSTOP=1 (a mover that
+                       goes on after a stop) 138, nowake: the first chip's assertion. routine: small, 289 of 1200. guard (no
+                       test of the bias before an inline access): rndwatch 1 500, 265 differ by their slicing.
+A mutation that left the turn unmarked at a set changed nothing: nothing is due at a set's instant. So the mark went.
+The unit and doc tests of sim, sim-engine, sim-arch-armv8m, sim-model-cortex-m pass with the three `slow: None`: 6 245 passed, 0 failed.
+
+FL against F0 per turn of run_until: 5 in wake, 4 in run_until, 1 in wake_each (irqbench-systick-wfi, 150 006 turns).
+F1 against FL: message-poll +8 %, head +10 %: 40 more in BenchDma's read of its count, 11 in the helper around it.
+
+## Windows of the final tree, percent against m5 (sigbench's mix not run); coremark and dmabench's in the next table
+                                      m5       F0       FL
+embench-aha-mont64            6513563709   +0.00%   +0.00%
+embench-crc32                 9823638963   +0.00%   +0.00%
+embench-cubic                10721893180   +0.00%   +0.00%
+embench-edn                  10761017014   +0.00%   +0.00%
+embench-huffbench             7501466649   +0.00%   +0.00%
+embench-matmult-int          11480563604   +0.00%   +0.00%
+embench-minver                9592108222   +0.00%   +0.00%
+embench-nbody                 6779494519   +0.00%   +0.00%
+embench-nettle-aes            9365006893   +0.00%   +0.00%
+embench-nettle-sha256         6845170964   +0.00%   +0.00%
+embench-nsichneu              9595942067   +0.00%   +0.00%
+embench-picojpeg             10183904897   +0.00%   +0.00%
+embench-qrduino               8179127176   +0.00%   +0.00%
+embench-sglib-combined        8833828551   +0.00%   +0.00%
+embench-slre                  8686413316   +0.00%   +0.00%
+embench-st                    8806517185   +0.00%   +0.00%
+embench-statemate             5941534373   +0.00%   +0.00%
+embench-ud                    9158901121   +0.00%   +0.00%
+embench-wikisort              6522328169   +0.00%   +0.00%
+irqbench                        61517409   +0.01%   +0.01%
+irqbench-svc-call               68884035   +0.00%   +0.00%
+irqbench-svc-number             67188377   +0.00%   +0.00%
+irqbench-svc-unprivileged       64234520   +0.00%   +0.00%
+irqbench-systick-poll         2924640611   -0.00%   +0.00%
+membench-arrays              37899556521   +0.00%   +0.00%
+membench-arrays-bignum        9138869899   +0.00%   +0.00%
+membench-arrays-biquad        7720032360   +0.00%   +0.00%
+membench-arrays-cipher        9058229555   +0.00%   +0.00%
+membench-arrays-dot           9440868601   +0.00%   +0.00%
+membench-arrays-fft           9869455296   +0.00%   +0.00%
+membench-arrays-hash          6746695463   +0.00%   +0.00%
+membench-arrays-pixels        7785940432   +0.00%   +0.00%
+membench-arrays-strided       8099081488   +0.00%   +0.00%
+membench-code                16886189430   +0.00%   +0.00%
+membench-code-alloc          14992148432   +0.00%   +0.00%
+membench-code-calls          27295639616   +0.00%   +0.00%
+membench-code-copies         17056851205   +0.00%   +0.00%
+membench-code-interpreter    11839664535   +0.00%   +0.00%
+membench-code-lists          16716918564   +0.00%   +0.00%
+membench-code-packets        16512834277   +0.00%   +0.00%
+membench-code-queue          16843093146   +0.00%   +0.00%
+membench-code-stream         15889260953   +0.00%   +0.00%
+membench-registers            1003558870   +0.00%   +0.00%
+membench-registers-config     1032434009   +0.00%   +0.00%
+membench-registers-items      2072306319   +0.00%   +0.00%
+membench-registers-poll-long   918373172   +0.00%   +0.00%
+membench-registers-poll-short   905982779   +0.00%   +0.00%
+membench-registers-status     1056873414   +0.00%   +0.00%
+membench-registers-timebase   1195132483   +0.00%   +0.00%
+membench-registers-writes      672137064   +0.00%   +0.00%
+membench-system               8296774359   +0.00%   +0.00%
+membench-system-alloc         8486087293   +0.00%   +0.00%
+membench-system-calls        11521102304   +0.00%   +0.00%
+membench-system-copies        7925522803   +0.00%   +0.00%
+membench-system-interpreter   9049131499   +0.00%   +0.00%
+membench-system-lists         9106165162   +0.00%   +0.00%
+membench-system-packets       8449817605   +0.00%   +0.00%
+membench-system-queue         8144231430   +0.00%   +0.00%
+membench-system-stream        8254194246   +0.00%   +0.00%
+sigbench-chain                2949713336   +0.00%   +0.02%
+sigbench-clocks               1799637003   +0.00%   +0.00%
+sigbench-deadline             1450165376   +0.00%   +0.01%
+sigbench-periodic             1516796137   +0.00%   +0.00%
+sigbench-sampling             1525403092   +0.00%   +0.02%
+
+                                      m5       F0       FL       F1
+coremark                      4356434017   +0.00%   +0.00%        -
+dmabench                      3415663553   -0.19%   -0.15%   -1.42%
+dmabench-2d-irq               6226225741   -0.39%   -0.00%  -84.96%
+dmabench-2d-poll              4131823170   -0.48%   +0.30%  -86.37%
+dmabench-copy                 5838391994   -0.64%   -1.20%  -99.35%
+dmabench-head                  434939463   -0.21%   -0.05%   +9.82%
+dmabench-list                 3201614000   -0.24%   -0.24%   +0.86%
+dmabench-message-irq          2838048366   -0.26%   -0.42%   +0.51%
+dmabench-message-poll         1407021534   -0.01%   +0.34%   +7.93%
+dmabench-periph               1839525029   -0.35%   -0.42%   +1.56%
+dmabench-ring-in               803238104   -0.27%   -0.37%   +0.61%
+dmabench-ring-out             1509758901   -0.02%   +0.07%   +0.34%
+irqbench-pendsv-switch         666533458   -0.52%   -0.52%        -
+irqbench-systick-preempt      1036252217   +0.13%   +0.38%        -
+irqbench-systick-wfi           244713828   -0.25%   +0.36%        -
+
+## Host cycles (cycles.py, m5 twice a round, 11 rounds, a quiet machine), F0 and FL
+coremark                   F0  -0.1 ( +0.0i) FL  +0.0 ( +0.0i) noise 0.2
+dmabench-periph            F0  +0.2 ( -0.3i) FL  +3.0 ( -0.4i) noise 0.5
+embench-aha-mont64         F0  +0.0 ( -0.0i) FL  -0.0 ( +0.0i) noise 0.0
+embench-crc32              F0  +0.0 ( +0.0i) FL  -0.0 ( +0.0i) noise 0.1
+embench-cubic              F0  -0.1 ( +0.0i) FL  +0.0 ( +0.0i) noise 0.6
+embench-edn                F0  -0.0 ( +0.0i) FL  -0.1 ( +0.0i) noise 0.1
+embench-huffbench          F0  -0.0 ( +0.0i) FL  -0.0 ( +0.0i) noise 0.2
+embench-matmult-int        F0  +0.0 ( -0.0i) FL  +0.0 ( +0.0i) noise 0.1
+embench-minver             F0  -0.1 ( +0.0i) FL  -0.2 ( +0.0i) noise 0.2
+embench-nbody              F0  -0.3 ( +0.0i) FL  +0.1 ( +0.0i) noise 0.2
+embench-nettle-aes         F0  -0.0 ( -0.0i) FL  -0.0 ( +0.0i) noise 0.2
+embench-nettle-sha256      F0  +0.5 ( +0.0i) FL  +0.4 ( +0.0i) noise 1.1
+embench-nsichneu           F0  -0.4 ( +0.0i) FL  -0.2 ( +0.0i) noise 2.1
+embench-picojpeg           F0  -0.0 ( +0.0i) FL  +0.1 ( +0.0i) noise 0.2
+embench-qrduino            F0  -0.1 ( -0.0i) FL  +0.0 ( -0.0i) noise 0.1
+embench-sglib-combined     F0  +0.2 ( -0.0i) FL  -0.1 ( +0.0i) noise 0.3
+embench-slre               F0  -0.0 ( +0.0i) FL  -0.0 ( +0.0i) noise 0.2
+embench-st                 F0  +0.4 ( +0.0i) FL  +0.7 ( +0.0i) noise 0.2
+embench-statemate          F0  -0.0 ( +0.0i) FL  -0.0 ( +0.0i) noise 0.1
+embench-ud                 F0  +0.0 ( +0.0i) FL  +0.1 ( +0.0i) noise 0.0
+embench-wikisort           F0  -0.2 ( +0.0i) FL  -0.0 ( +0.0i) noise 0.2
+
+dmabench-periph            F0  -0.8 ( -0.4i) FL  +2.8 ( -0.4i) noise 0.4
+dmabench-list              F0  -3.2 ( -0.2i) FL  -2.3 ( -0.2i) noise 0.6
+dmabench-ring-in           F0  -4.8 ( -0.3i) FL  -4.3 ( -0.4i) noise 0.5
+dmabench-ring-out          F0  -3.1 ( -0.0i) FL  -4.8 ( +0.1i) noise 0.3
+dmabench-message-irq       F0  -5.2 ( -0.3i) FL  -6.9 ( -0.4i) noise 0.2
+dmabench-message-poll      F0  -1.8 ( -0.0i) FL  -7.7 ( +0.3i) noise 0.9
+dmabench-head              F0  -2.5 ( -0.2i) FL  -4.1 ( -0.0i) noise 0.5
+dmabench-2d-irq            F0  -2.1 ( -0.4i) FL  +1.4 ( +0.0i) noise 1.0
+dmabench-2d-poll           F0  -2.4 ( -0.5i) FL  +0.3 ( +0.3i) noise 1.0
+dmabench-copy              F0  +1.8 ( -0.6i) FL  +0.9 ( -1.2i) noise 0.2
+
+## The generated code of the final tree
+m5 against F0 by same.py: 68 of 68 the same (sigbench's mix not run).
+
+# Round 5: a set refuses a target with functions (design-read.patch, now with it; still on slow-version.patch)
+The build's FLASH=1 is form (b) of the note's open question: an input may also lie in a target whose only functions are
+write callbacks. Without it the refusal is by the letter. Trees and tags as in round 4: F0, FL with m0's eager BenchDma, FL
+with an idle lazy master listed; F1, F1f with the lazy stand-in, F1f built with FLASH=1.
+
+By the letter                                                                  FLASH=1
+rndwatch 1 3000        cf63d43585aee2ef, as eager; hits 29638 sets 38266        the same hash; hits 33614 sets 44067
+                       refused 5801 made eager 11680 halts 14550                refused 0 made eager 6589
+rndwatch 1 3000 code   31243d8d7f997619, as eager; hits 74 sets 54950           the same, all of it
+                       made eager 31228 (its instructions now from a RAM: from
+                       the flash, as before, all 54950 sets were refused)
+order 1 2000           6000 chips, 0 differ; sets 66481 refused 214703          0 differ; sets 96473 refused 184711
+small                  1200 runs, 0 differ; hits 3564, source in a RAM          the same, source in the flash
+rd halt, rd frame      as the eager run                                         as the eager run
+order.rs now also takes sources in the mail (callback, model, reaction) and in a flash whose write stores two words.
+
+mut.sh, 1500 chips each: always 137 differ, list 231, wave 540, bare (every target counts as bare) 155, nowake the first
+chip's assertion; NOSTOP=1 66. With FLASH=1, flash (no catch-up before the flash's write callback) 8. routine: small, 289 of
+1200. guard: rndwatch, 241 of 500 differ by their slicing.
+The unit and doc tests of the four crates with the three `slow: None`: 6 245 passed, 0 failed.
+
+A hit's cost doesn't move: 2d-irq, 163200 hits, 936377124 before and 936333124 now.
+Instructions a turn against m5, the sum of the functions that rose, none that fell taken off (irqbench-systick-wfi, 150006
+turns of 1631; systick-preempt, 200006 of 5181): F0 3 and 14; FL 12 and 26.
+
+## Windows, percent against m5
+                                      m5       F0       FL       F1      F1f
+dmabench                      3415663553   -0.19%   -0.29%   +0.13%   -0.45%
+dmabench-2d-irq               6226225741   -0.39%   -0.00%  -84.96%  -84.96%
+dmabench-2d-poll              4131823170   -0.48%   +0.12%  -61.17%  -86.37%
+dmabench-copy                 5838391994   -0.64%   -1.20%  -99.35%  -99.35%
+dmabench-head                  434939463   -0.21%   -0.31%  +10.58%  +10.75%
+dmabench-list                 3201614000   -0.24%   -0.46%   +2.03%   +2.03%
+dmabench-message-irq          2838048366   -0.26%   -0.55%   +1.78%   +1.78%
+dmabench-message-poll         1407021534   -0.01%   +0.25%   +8.82%   +8.82%
+dmabench-periph               1839525029   -0.35%   -0.92%   +3.33%   +3.62%
+dmabench-ring-in               803238104   -0.27%   -0.54%   +1.79%   +1.79%
+dmabench-ring-out             1509758901   -0.02%   +0.02%   +0.80%   +0.80%
+irqbench-pendsv-switch         666533458   -0.52%   -0.52%   -0.52%   -0.52%
+irqbench-systick-preempt      1036252217   +0.13%   +0.38%   +0.38%   +0.38%
+irqbench-systick-wfi           244713828   -0.25%   +0.36%   +0.36%   +0.36%
+
+# Round 6: an input in a flash (the human, 2026-12-28; design-read.patch, now with it and without round 5's FLASH switch)
+Targets: BARE for an output, SOURCE for an input; the range is the target's backed bytes. m5, F0, FL, F1 as before.
+rndwatch 1 3000        cf63d43585aee2ef, as eager; hits 33614 sets 44067 refused 0 made eager 6589 halts 14550
+rndwatch 1 3000 code   31243d8d7f997619, as eager; hits 74 sets 54950 made eager 31228
+rndwatch 1 3000 flash  d78bfd1ea86123b9, as eager; hits 26682 sets 39120 made eager 5386 halts 14550: destinations and the
+                       core's stores in the flash, too, whose callback ignores a write
+order 1 2000           6000 chips, 0 differ; sets 96473 refused 184711
+small                  2400 runs, 0 differ; hits 7128: the source in a RAM and in the flash
+rd halt, rd frame      as eager
+
+flash 1 1000, 2000 chips each, by the conflicts that the master finds (RULE):
+                          the whole target   the ranges alone   none
+refuses a write                 0                  0              0
+ignores a write                 0                  0              0
+stores the word                 0                  0            348
+stores another word too         0                 48            646
+
+mut.sh, 1500 chips each: always 175, list 343, wave 680, bare 155, nowake the copier's assertion; NOSTOP=1 99. Without the
+catch-up before a flash's write callback: order (look) 8, flash 1 500 (callback) 0, 0, 0, and 93 of 1000 for the four kinds.
+routine: small, 578 of 2400. guard: rndwatch, 265 of 500 differ by their slicing.
+The unit and doc tests of the four crates with the three `slow: None`: 6 245 passed, 0 failed.
+
+## Windows, percent against m5
+                                      m5       F0       FL       F1
+dmabench                      3415663553   -0.19%   -0.25%   -0.45%
+dmabench-2d-irq               6226225741   -0.39%   -0.00%  -84.96%
+dmabench-2d-poll              4131823170   -0.48%   +0.30%  -86.37%
+dmabench-copy                 5838391994   -0.64%   -1.20%  -99.35%
+dmabench-head                  434939463   -0.21%   -0.13%  +10.75%
+dmabench-list                 3201614000   -0.24%   -0.46%   +2.03%
+dmabench-message-irq          2838048366   -0.26%   -0.55%   +1.78%
+dmabench-message-poll         1407021534   -0.01%   +0.25%   +8.82%
+dmabench-periph               1839525029   -0.35%   -0.62%   +3.62%
+dmabench-ring-in               803238104   -0.27%   -0.54%   +1.79%
+dmabench-ring-out             1509758901   -0.02%   +0.02%   +0.80%
+irqbench-pendsv-switch         666533458   -0.52%   -0.52%   -0.52%
+irqbench-systick-preempt      1036252217   +0.13%   +0.38%   +0.38%
+irqbench-systick-wfi           244713828   -0.25%   +0.36%   +0.36%

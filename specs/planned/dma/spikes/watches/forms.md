@@ -83,7 +83,8 @@ the median, `matmult-int` 8.6 %, `statemate` 5 to 7 %, and `edn` 10.3 % **[M]**,
   own table.
 - **The slow version with its fast path,** where a watch makes the memory's host address negative and each site tests
   its sign: 1.0 % less in `irqbench-systick-preempt`, up to 1.2 % more in the lazy kernels, and one mechanism more
-  **[M]**. It is the way out if stepping's cost ever shows.
+  **[M]**. It showed with an eager DMA, whose runs end inside blocks: so the stepping version now has its inline access,
+  behind one test of the context's bias ([the note](../../watches.md#the-design-in-short)).
 - **A third version of a block,** only for watches, in the same arena. It would save stepping's rise, at the price of a
   patch site and a table of boundaries of its own; since stepping barely rises, it wasn't built **[E]**.
 - **A flush per watch** costs 54 000 instructions and 14 000 for each block that runs again: `copy` takes 26 times as

@@ -19,7 +19,7 @@ use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
 
-use crate::agenda::{budget, imm, ldr, mov32, str};
+use crate::agenda::{budget, first_run, imm, ldr, mov32, str};
 use crate::{BKPT, FLASH, Flash, HARD_FAULT, RAM, RAM_SIZE, clock, config, handler};
 
 /// The scratch window, after the RAM: executable, its bytes the code, its registers at `REGS`.
@@ -279,7 +279,8 @@ fn each_answer_of_a_store_and_a_load_into_code_takes_its_path() {
     assert_eq!(core.stop().map(|stop| stop.reason), Some(Reason::Halted));
     let r = core.state().r;
     assert_eq!([r[4], r[5], r[6], r[7]], [2; 4]);
-    // The ends: the store that patched, the store of `ARM`, the load that patched, the split load.
+    // The wake-ups of the store that patched, the store of `ARM`, the load that patched, and the split load; the last
+    // runs at the halt, whether or not the split load ended the run.
     assert_eq!(core.bus().state().woken.len(), 4);
 }
 
@@ -291,6 +292,8 @@ fn a_store_and_a_split_load_that_arm_and_refuse_take_the_fault() {
     let mut load = mov32(0, REGS + FAULT - ARM + 2).to_vec();
     load.extend([ldr(1, 0, 0), BKPT]);
     for program in [store, load] {
+        let first = first_run(&bus(&program, (0, 0, None)));
+        assert_eq!(first, (2, CoreState::Running), "{program:x?}");
         let core = run(&program, (0, 0, None));
         assert_eq!(
             core.stop().map(|stop| stop.pc),

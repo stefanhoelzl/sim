@@ -1,7 +1,7 @@
 Feature 5d, the results of its spike. Base: c206ebb33. Apply change.patch, others-tests.patch, and cases.patch, in this order.
 
 1. The new cases (cases.patch), sim-model-cortex-m, `--test unit -- stop_`
-   with the change: 9 of 9 pass. Without it, 7 of 9 fail:
+   with the change: 9 of 9 pass. Without it, 8 of 9 fail (corrected by the design read; 7 before):
      a master's wake-up around a BKPT from 81 250 to 87 500 ps: missing at the halt: 81 251, 87 499, 87 500 ps
      a model's, BKPT from 87 500 to 93 750 ps:                   missing at the halt: 87 501, 93 749, 93 750 ps
      0 to 23 NOPs, one wake-up at 100 001 ps:                    missing at 5 NOPs, the halt at 106 250 ps
@@ -9,7 +9,8 @@ Feature 5d, the results of its spike. Base: c206ebb33. Apply change.patch, other
      code after the BKPT that the master rewrites in it:         the old halfword at the halt, 7 logged after the resume
      a deadline inside the BKPT:                                 the wake-up at 74 000 ps missing at the halt at 75 000
      host code lowers, at the halt, a line that the master raised in the BKPT: high after the resume
-   The two that pass without it: the lockup (nothing is ever due at one), and no allocation.
+     no allocation in 110 halts, a wake-up in each:              109 wake-ups counted; nothing is allocated either way
+   The one that passes without it: the lockup (nothing is ever due at one).
 
 2. The workspace's tests with the change alone (`./x cargo test --locked --workspace`, doctests included): no failure.
    `./x check --full` on the base: the root workspace's fmt, clippy, and tests pass; stopped in hardware/fw's clippy.

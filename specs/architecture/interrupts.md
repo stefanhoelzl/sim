@@ -268,7 +268,8 @@ indirect table names no version's boundaries (`specs/planned/interrupts/profile-
 - A line that an access of an exception's frame changes reaches the core at the run's old end
   ([agenda](agenda.md#limits)).
 - A core made on a bus that an earlier core ran on, or reset under a high line, misses that line until it changes.
-- A change of a line by host code, or while the core stands halted, waits for the next run.
+- A change of a line by host code waits for the next run, and while the core stands halted for the first run after its
+  resume. A line that a model or a master moved up to the halt's instant pends at the halt.
 - Which cycle the count and COUNTFLAG fall on rests on the manual alone: no program of the board records a cycle.
 - An exclusive access to one of the core's own registers behaves as any exclusive access (backlog
   `A-ppb-exclusives`).

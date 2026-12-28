@@ -42,12 +42,16 @@ the core: no SAU, no MPU, and no cache.
 | Case | Kind |
 |---|---|
 | any unit reaches a callback | eager |
-| every unit in plain bytes | lazy |
+| a range in a target with a callback, a model, or a reaction, though its own bytes are plain | eager |
+| every unit in plain bytes, the output in a target with nothing attached, each input in one or in a flash, whose only functions are write callbacks | lazy |
 
 A callback needs its own instant: the model behind it has state at that instant, and the signals it sets are
 delivered then. A catch-up runs later, so it can't run a callback. A transfer partly in plain bytes and partly in
 callbacks is eager as a whole. An eager unit reads or writes the plain side directly, since it runs at its instant
-anyway; its cost is the callback and the run's end at the unit's instant.
+anyway; its cost is the callback and the run's end at the unit's instant. A target with a function of its own is eager as
+a whole, since the function may see the target's bytes at a unit's instant.
+A flash's write callback isn't run by a read, so a copy out of flash is lazy
+([the refusal](watches.md#setting-and-releasing)).
 
 **Where firmware's DMA falls** ([the study](dma-report.md)): about 85 % of its votes are eager, transfers to and from
 peripherals; only copies between memories and 2D operations are lazy, and no firmware touches one of those while it
@@ -105,7 +109,9 @@ The mechanism is [the watches' note's](watches.md#fetches-and-the-code-tracking)
 A wake-up, a callback, and a view write each run with `&mut` of the region and of a model in `C::State`. A catch-up
 needs the DMA model and the region too, so model code never calls a catch-up or issues a transfer itself:
 - a wake-up returns the transfers it issues, and the framework runs them;
-- before it runs a callback or a wake-up whose window overlaps a watch, the framework catches up the watch's channel.
+- before it runs a callback of a lazy master's own target, a reaction on it, or its wake-up, the framework catches up
+  that master, and every lazy master before a flash's write callback. No other function's window can overlap a watch,
+  since a set refuses such targets.
 
 Bench peripherals that share one state, as `BenchPeripherals` does, meet both rules: a beat to `SETCLR` runs after
 the DMA's own operation ended.
@@ -125,8 +131,8 @@ below it lowers it with a counted flush
 ([the lowering](../../architecture/access-site.md#the-write-limits-and-the-lowering)). No limit lies in the context.
 A watch changes none of them. While one stands, the core runs on the blocks'
 [stepping versions](../../architecture/exceptions.md#the-stepping-version), entered through each block's check of the
-budget. On a chip with a lazy master these take every access through a helper, which tests the watches. So the blocks
-themselves test nothing, and an access pays nothing where no watch stands.
+budget. On a chip with a lazy master these take every access through a helper while a watch stands, and the helper
+tests the watches. So the blocks themselves test nothing, and their accesses pay nothing where no watch stands.
 
 A spike measured this against a flush at each change and a check in the context, the two ways this section first had,
 and against others ([the forms](spikes/watches/forms.md)): a flush makes `copy` 26 times as long. A
@@ -135,11 +141,12 @@ test more, and Embench 2.4 % more host cycles in the median, up to 10.3 %, where
 context. The bound for the benchmarks without DMA is the note's ([decisions](watches.md#decisions)).
 
 A bus holds up to 64 watches: per channel an output, inputs, and a descriptor. Where a watch finds no room, or conflicts
-with another transfer, the transfer runs eagerly.
+with another transfer, or lies in a target with a callback, a model, or a reaction, the transfer runs eagerly. Only an
+input may lie in a target whose callbacks are all of writes, a flash.
 
-Every writer of plain bytes meets the watches: the core, another master, and a model's write through its `View`. A
-view write comes from a callback or a wake-up, so it is on the cold path already. Models that write their own plain
-bytes, such as a message RAM, and DWT and debugger watchpoints are later users of watches.
+Every writer that can reach a watched range meets the watches: the core and another master. A model can't: its `View`
+reaches its own target's bytes alone, and no watch lies in the target of a model. DWT and debugger watchpoints are later
+users of watches.
 
 ## The bus leaves the core
 A DMA issues its transfers through the same `Bus::read` and `Bus::write` as the core; the targets and the transfer
@@ -160,7 +167,8 @@ second master" (`specs/planned/memory-access/bus.md` at `53b89502d`).
 What a peripheral or board author writes against, agreed word for word in each feature's design note:
 - feature 4: `Core::new`, `Core::bus`, `Core::bus_mut`, and `Translator::run`, and the machine that owns the bus;
 - feature 6: nothing for a peripheral's author, since feature 7's `Transfer` gives the framework the watches; for an
-  architecture's, a field of `Layout` and the start of a stepping version and of a cold copy
+  architecture's, a field of `Layout`, the start of a stepping version and of a cold copy, and the test before an
+  inline access
   ([the note](watches.md#interfaces));
 - feature 7: `Transfer`, `Progress`, `done`, and `transform`.
 
@@ -185,6 +193,10 @@ The human's, 2026-12-19 but where a date says otherwise.
   ([the note](watches.md#decisions)).
 - A watch doesn't shrink, and stands until its transfer ends (2026-12-27; it replaces the shrinking watch). Why: every
   access takes the helper while a watch stands, so shrinking would save only a catch-up that finds nothing due.
+- A range in a target with a callback, a model, or a reaction is refused, and its transfer eager (2026-12-28; it replaces
+  the watch that a model's view write meets). Why: a lazy transfer is then only between plain bytes with nothing
+  attached, and eager is the reference, so refusing is always right. An input in a target whose only functions are write
+  callbacks, a flash, is admitted (2026-12-28): reading it runs none of them, and copies out of flash are common.
 - A transfer partly in plain bytes and partly in callbacks is eager as a whole. Why: no firmware of the study crosses
   from memory into registers in one transfer ([the study](dma-report.md)).
 - The description once at the start, the progress at each catch-up. Why: the ranges and the transform don't change
