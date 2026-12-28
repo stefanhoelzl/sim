@@ -1,15 +1,18 @@
 """The rates of the bench peripherals' time base (specs/architecture/bench-board.md, "The guest's time"): per ELF of
-membench-registers and sigbench (build.BENCH_BOARD), sim's guest cycles and guest instructions of the window, in
-bench/rates.toml. On QEMU -icount and on Renode the bench
-clock advances by that ratio per instruction (build.bench_rate, which their adapters read), so that a window holds
-sim's instructions.
+membench-registers, sigbench, and dmabench (build.BENCH_BOARD), sim's guest cycles of the window, those of them in which
+its core executes no instruction (`idle`: asleep, or in an exception's entry or return), and its guest instructions, in
+bench/rates.toml. On QEMU -icount and on Renode the bench clock advances by the cycles that aren't idle over the
+instructions, per instruction (build.bench_rate, which their adapters read), so that a window holds sim's instructions;
+asleep, it jumps there by itself. dmabench's ticks in the competitors' builds follow the rates too (build.reloads).
 
   uv run --no-project python -I tools/bench/rates.py [--write]
 
 It builds the example `instructions` of sim-model-bench in the release profile, counts each of the ELFs of the gate's
 build, and compares the committed table with the counts: exit 1 with the first ELF that differs; --write writes it. An
 entry holds the hash of its ELF, as bench/numbers.toml does, by which the benchmark tests hold the table current
-(crates/sim-model-bench/tests/benchmarks/rates.rs). sigbench's mix counts for about half a minute, the others for a second or two.
+(crates/sim-model-bench/tests/benchmarks/rates.rs). They don't see a window that sleeps keep its cycles while `idle` and
+the instructions move. So run it, without --write, after each change of the cost table, of an exception's cost, of the
+instants at which a bench peripheral acts, or of when a sleeping core wakes, and with --write where it differs.
 """
 import concurrent.futures, os, pathlib, re, sys, tomllib
 
@@ -21,12 +24,12 @@ from tool import mold  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 COUNT_TIMEOUT = 1800  # seconds, of one ELF's count: about 10 M instructions /s
-PARTS = ("elf", "cycles", "instructions")  # of an entry
+PARTS = ("elf", "cycles", "idle", "instructions")  # of an entry
 
 
 def table():
-    """{ELF's name: {"elf", "cycles", "instructions"}} of the file build.RATES, empty without it;
-    BenchError for a malformed one."""
+    """{ELF's name: {"elf", "cycles", "idle", "instructions"}} of the file build.RATES, empty without
+    it; BenchError for a malformed one."""
     try:
         return tomllib.loads(build.RATES.read_text())
     except FileNotFoundError:
@@ -38,9 +41,9 @@ def table():
 def text(entries):
     """The file of ENTRIES."""
     lines = ["# The rates of the bench peripherals' time base (specs/architecture/bench-board.md), written by",
-             "# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest",
-             "# cycles and guest instructions between its triggers. The benchmark tests hold it to the ELFs and the stored",
-             "# cycles."]
+             "# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and between its",
+             "# triggers sim's guest cycles, those of them without an instruction (asleep, or in an exception's entry or",
+             "# return), and guest instructions. The benchmark tests hold it to the ELFs and the stored cycles."]
     for name, e in entries.items():
         lines += ["", f"[{name}]", f'elf = "{e["elf"]}"', *(f"{part} = {e[part]}" for part in PARTS[1:])]
     return "\n".join(lines) + "\n"
@@ -55,12 +58,12 @@ def build_example():
 
 
 def count(example, elf):
-    """(cycles, instructions) of the window of the file ELF by EXAMPLE."""
+    """(cycles, idle, instructions) of the window of the file ELF by EXAMPLE."""
     out = common.run([example, elf], timeout=COUNT_TIMEOUT)
-    found = re.fullmatch(r"cycles ([1-9]\d*) instructions ([1-9]\d*)\n", out)
+    found = re.fullmatch(r"cycles ([1-9]\d*) idle (\d+) instructions ([1-9]\d*)\n", out)
     if not found:
-        raise common.BenchError(f"{elf.stem}: no cycles and instructions counted: {out[:200]!r}")
-    return int(found[1]), int(found[2])
+        raise common.BenchError(f"{elf.stem}: no cycles, idle ones, and instructions counted: {out[:200]!r}")
+    return tuple(map(int, found.groups()))
 
 
 def count_all():
@@ -84,8 +87,8 @@ def main(argv):
     held, path = None if argv else table(), build.RATES  # --write replaces any table, a malformed one too
     counted = count_all()
     for name, e in counted.items():
-        print(f"{name:30} {e['cycles']:>12} cycles {e['instructions']:>12} instructions "
-              f"{e['cycles'] / e['instructions']:.3f}")
+        print(f"{name:30} {e['cycles']:>12} cycles {e['idle']:>12} idle {e['instructions']:>12} "
+              f"instructions {(e['cycles'] - e['idle']) / e['instructions']:.3f}")
     if argv:
         path.write_text(text(counted))
         print(f"wrote {path}")

@@ -87,6 +87,7 @@ pub(crate) fn run_on(
     core.resume(core.state().pc + 2)
         .expect("the core resumes past BKPT #1");
     let stop = halt_at(&mut core, end, 2, name);
+    crate::events::check_dma(name, core.bus().state(), stop);
     core.resume(core.state().pc + 2)
         .expect("the core resumes past BKPT #2");
     let last = halt_at(&mut core, end, 0, name);

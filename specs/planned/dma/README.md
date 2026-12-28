@@ -18,7 +18,7 @@ Done when:
 - with lazy transfers off, every transfer eager, firmware makes the same observations;
 - a write by a DMA into translated code takes effect at the core's next instruction;
 - `dmabench` runs in `./x bench` and on QEMU with `-icount` and Renode with the same checksums;
-- the benchmarks without DMA meet the target that feature 6's spike sets for them, the human agreeing it;
+- the benchmarks without DMA meet the target that feature 6b's note sets for them, the human agreeing it;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -39,11 +39,13 @@ Proposed; each design note may split or merge them.
 | 4c | A faulted load patches no exit ([note](faulted-load.md)): a load that faults, or that completes after host code left an output pending, patched the exit an earlier store left, in an arena flushed since: a wild write, on `main` too, which no chip of the repository reaches until `BenchDma` stores into RAM; a faulted access patches no exit, and a flush forgets the exit | 4b | done |
 | 5a1 | The cost of a unit in the bus ([note](eager.md)): a master's and a model's functions and connections as constants, deliveries only where an output was set, each store tested against the code, one wave form, one wake loop, one agenda descent per instant; a test DMA whose channels contend and take their requests through request lines | 4b, 4c | done |
 | 5a2 | The cost of a unit in the engine ([note](eager-engine.md)): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | done |
-| 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | planned |
-| 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | planned |
+| 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | done |
+| 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | done |
+| 5e | The outputs of a master's call ([note](master-outputs.md), at its design read): after each call of a master the bus asks its connections in one pass that ends at the first where none was set, so a unit of `BenchDma` comes under its targets; the order of an output before the transfer its call returned stays | 5b | planned |
 | 5d | A stop wakes through its instant ([note](stop-wakes.md)): a run that ends by a stop first runs the wake-ups due up to the stop's instant and hands the lines over, as a run that ends at its deadline does and as hardware does; today a unit due during the stopping instruction is missing at the halt | 5a2 | done |
-| 6 | Watches ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses, fetches included, first run a catch-up, by one slow version of each block, its stepping version, whose accesses go through a helper that tests the watches and which runs while a watch stands; the core and every other master meet them, and a range in a target with a callback, a model, or a reaction is refused, its transfer eager, but for an input in a flash, whose only functions are write callbacks; its user a test master; public API: none for a peripheral's author, a field of `Layout`, the start of a stepping version, and the test before an inline access for an architecture's | 3e, 5a2, 5d | planned |
-| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start; a fetch from an output turns its transfer eager ([watches](watches.md)); the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6 | planned |
+| 6a | Watches in the bus ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses first run a catch-up; the table of watches, the set and what it refuses, a range in a target with a callback, a model, or a connection to it, but for an input in a flash; the turn, which says how far a catch-up goes at an instant; every catch-up of the bus's own, before the lazy master's wake-up, a callback of its target, a flash's write callback, another master's transfer, a delivery's reactions, and for host code; the conflicts of one master's transfers; tested by an enumeration of who acts at a unit's instant; its user a test master; no public API | 5d | planned |
+| 6b | Watches in the engine ([note](watches-engine.md)): the core's loads, stores, fetches, and exception frames meet the watches by one slow version of each block, its stepping version, which runs alone while a watch stands and whose accesses then go through a helper that tests the watches; a fetch from an output turns its transfer eager; random programs against the eager run; public API: none for a peripheral's author, a field of `Layout`, the start of a stepping version, and the test before an inline access for an architecture's | 6a | planned |
+| 7 | Lazy transfers: the transfer description, `Progress`, the catch-up, the buffer of units in flight, the transforms; translated code under an output discarded at the start; a fetch from an output turns its transfer eager ([watches](watches-engine.md)); the worst cases no firmware has, and NimBLE's CCM, as correctness tests; the schedule planned anew where a contending channel starts or stops, on the test DMA; `BenchDma` lazy where its endpoints are plain; public API: `Transfer`, `Progress`, `done`, `transform` | 5, 6b | planned |
 
 No chip's DMA model is part of the milestone, neither GPDMA1 nor DMA2D: no STM32 peripheral exists yet, and they
 come with the chip's peripherals. The concept's examples of them shape its interfaces
@@ -147,6 +149,25 @@ The watchdog's timeouts (2026-12-28): under the gate's own load this machine's p
 within seconds; with two tests on a core and the clock lowered, a test of `stops::flags` that takes 0.08 s of CPU
 alone takes 0.20 s after 73 s of 16 at once, and rising, 0.13 s at 8 at once; it takes 0.081 s on `main` and 0.093 s
 here. The human accepts a gate run whose only failures are these timeouts in tests the feature doesn't touch.
+
+Feature 5b: `BenchDma` in Rust with the 2D unit, the ten lines, and every request through a request line; 62 new
+hand-worked cases with the specification's values; 128 seeded traces of 38 783 operations made by the C model replay
+with no difference, and 4 500 of a wider driver in the diff read; `dmabench`'s eleven ELFs print their lines on sim.
+`membench-registers`' mix rises by 3.61 % (limit 7.5 %), `-items` by 40.8 %, `-timebase` by 6.4 %; the generated
+code of every benchmark is the same. A unit costs 2 067, 2 885, and 4 005 host instructions in `periph`,
+`message-irq`, and `message-poll`, 3 % over their targets of 2 000, 2 800, and 3 900: feature 5e. Design read twelve
+findings; diff read six, fixed. Its author's gate passed at 8 test threads; on the squashed tree the gate's failures
+were the watchdog's and six links of a note in progress.
+
+Feature 5c: `dmabench` in the benchmark list and `./x bench`, 80 ELFs in the gate's build; the bench clock's rates
+over the awake cycles, 1.397 to 1.995 for its eleven ELFs; each ELF prints its line on sim, whole and sliced, and 5
+of 5 on QEMU with `-icount` and on Renode; the counts that data fixes equal the C model's. Six ELFs miss the 1 %
+between a competitor's awake instructions and sim's, in sim's favor: `message-poll` 5.3 %, `message-irq` 4.0 %, the
+mix 2.0 %, `copy` 1.7 %, `head` 1.6 %, `2d-poll` 1.4 %: one averaged rate can't fit a kernel's spin and its
+computing; the human accepted it as a stated limit (2026-12-28), named beside the reference numbers. `./x bench`
+takes 78 s, where it took 75. The reference file lacks 33 entries (the eleven ELFs on sim, QEMU with `-icount`, and
+Renode), and every entry it holds is stale: one `./x bench-reference` at the milestone's end. Design read ten
+findings; diff read six, fixed. Its gate's only failures were the watchdog's.
 
 ## Decisions
 The human's, 2026-12-19.

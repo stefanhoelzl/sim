@@ -106,7 +106,8 @@ class ExpectedTest(unittest.TestCase):
     def test_the_benchmarks_hold_membench(self):
         self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
                                              *build.MEMBENCH_REGISTERS, *build.IRQBENCH, *build.IRQBENCH_PENDSV,
-                                             *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH])
+                                             *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH,
+                                             *build.DMABENCH])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -269,7 +270,7 @@ class IrqbenchInterruptsTest(Work):
         for name in build.IRQBENCH_SYSTICK:
             for target in build.BENCH_TARGETS:
                 with self.subTest(name, target=target):
-                    reload = build.systick_reload(name, target)
+                    reload = build.systick_reload(name, name, target)
                     self.assertGreaterEqual(reload, 1)
                     self.assertLess(reload, 1 << 24)
 

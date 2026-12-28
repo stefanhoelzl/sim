@@ -1,74 +1,154 @@
 # The rates of the bench peripherals' time base (specs/architecture/bench-board.md), written by
-# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and sim's guest
-# cycles and guest instructions between its triggers. The benchmark tests hold it to the ELFs and the stored
-# cycles.
+# tools/bench/rates.py --write: per ELF of the gate's build, the hash of its loaded segments, and between its
+# triggers sim's guest cycles, those of them without an instruction (asleep, or in an exception's entry or
+# return), and guest instructions. The benchmark tests hold it to the ELFs and the stored cycles.
 
 [membench-registers-poll-short]
 elf = "8718267f263f132b3220e4377b87ba65dc053fac9fba2d8d8b17bdec378274ba"
 cycles = 7804702
+idle = 0
 instructions = 4945302
 
 [membench-registers-timebase]
 elf = "ae149ec10a989be09001a5150212d9e8b144d1807dcec62a2f0617ca395a1d3a"
 cycles = 16566002
+idle = 0
 instructions = 12564002
 
 [membench-registers-status]
 elf = "6963cfc7e5deb2f17fa37b2a429a52be73e188a430f9c6e93795e69e043b7649"
 cycles = 12584002
+idle = 0
 instructions = 8214002
 
 [membench-registers-items]
 elf = "257a2dd2e4a68fad109f988b6b309b8de0395a875b71d39c80b83468d5b38fe7"
 cycles = 26536002
+idle = 0
 instructions = 15710002
 
 [membench-registers-writes]
 elf = "023716b374927df0da9f51a1e29545e8629202d201f07d5f973a81406db6621e"
 cycles = 6086602
+idle = 0
 instructions = 4040402
 
 [membench-registers-config]
 elf = "0a18a8c2cd424d2fcd3077d0999151485c4a3b35eeee02b42022488ae7f0fd8f"
 cycles = 13058702
+idle = 0
 instructions = 9199802
 
 [membench-registers-poll-long]
 elf = "658f941caf9461d7012677d12fe5e676a21fb9eed30d276e0ea3dcec18f1b557"
 cycles = 8069397
+idle = 0
 instructions = 5044523
 
 [membench-registers]
 elf = "100a7a95b6a4241e612ce8844bb0e53cc8d3ed668a45709492997afa8ee560cd"
 cycles = 9968183
+idle = 0
 instructions = 6461879
 
 [sigbench-periodic]
 elf = "fe26ffc63ad69da7a71405026f0fcd244722d401502d2951215b7bfc5e1ff526"
 cycles = 2880370
+idle = 0
 instructions = 1708158
 
 [sigbench-deadline]
 elf = "a1a0a12d0e369f50f7c5156f215244a9ca6293cd6603b7bf901906c3580c5f8f"
 cycles = 4027094
+idle = 0
 instructions = 2409237
 
 [sigbench-sampling]
 elf = "43d1542b1c0c0968da9728353f09f3285bb397f434dc02132aa257e1109f2c03"
 cycles = 3094139
+idle = 0
 instructions = 2476398
 
 [sigbench-chain]
 elf = "14f2ae842993f4f9116d3e5bb3e90e63644445c326db6901581572740ab70b1f"
 cycles = 4018818
+idle = 0
 instructions = 2751206
 
 [sigbench-clocks]
 elf = "0cc28552d1e9f764c2d5a089ea5f6ae984622299ce73dba59e92475cf56fd36c"
 cycles = 3360287
+idle = 0
 instructions = 1807469
 
 [sigbench]
 elf = "790cf82017310e203e95f0f192eb1603740d8606a042cf23a22805ef60dfdf22"
 cycles = 627171327
+idle = 0
 instructions = 373305665
+
+[dmabench-copy]
+elf = "f10e6d6bf3c83e31699f250b3315e71ee0b8acced9ef8572a21f7b4ec6911778"
+cycles = 3987035
+idle = 3737490
+instructions = 167920
+
+[dmabench-message-irq]
+elf = "db52aa1583e2e5e3ec7fb33a82741ce1bdea2210c32785cd79f18aa96dd3ff2a"
+cycles = 4353599
+idle = 3838864
+instructions = 349390
+
+[dmabench-message-poll]
+elf = "03eba14aa16ede4f208cf1fec5b2d62cfce5684cb7ebeac546fcddeb612f0975"
+cycles = 4576746
+idle = 0
+instructions = 2441496
+
+[dmabench-ring-in]
+elf = "b588ad9921aedf40e65490bce334562a25277a5c3ae8ce4b5566c3155456c36c"
+cycles = 5317768
+idle = 5294354
+instructions = 15482
+
+[dmabench-ring-out]
+elf = "f35e660eac2c5b546cdc74caa591753f82e817dc60cb16494193266cf1980aa2"
+cycles = 18353222
+idle = 3376189
+instructions = 7508192
+
+[dmabench-periph]
+elf = "6a850a39baa4c11cae4aab0f85eac31f9d7a4efb1776af57fb2f6dcc2f79cbc5"
+cycles = 4045775
+idle = 3604734
+instructions = 292402
+
+[dmabench-list]
+elf = "da1cc6d6aa52684e3f6d997aa95cda5a0166a4c87a2e8f3e7197b903d7bc1326"
+cycles = 3975231
+idle = 3718872
+instructions = 183462
+
+[dmabench-2d-poll]
+elf = "328ff09acd92893d672f16721126b0e54691d9bbe3d9e1ba3bc5e33190bbbafa"
+cycles = 3920846
+idle = 0
+instructions = 1989294
+
+[dmabench-2d-irq]
+elf = "3261d8d2180613e6941c10b9fe45142e47be6ea102bec30f61c3d66f3d48d9ec"
+cycles = 6884049
+idle = 2200
+instructions = 4386548
+
+[dmabench-head]
+elf = "51f3d11ea6d3e6d24e13a6f03ed9550a623d27a20489e0c51debee9cca3be190"
+cycles = 4036913
+idle = 3880968
+instructions = 94729
+
+[dmabench]
+elf = "3bbf4d5281a60069324fcd3a59de8882d9462952a955b9978fae5ffa86b548b0"
+cycles = 694424263
+idle = 558121112
+instructions = 70076150

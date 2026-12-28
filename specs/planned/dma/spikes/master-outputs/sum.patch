@@ -1,0 +1,99 @@
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index 26143a90e..3b19c67e2 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -748,6 +748,8 @@ pub struct Connection<C: Chip + ?Sized> {
+     commit: fn(&mut C::State, Instant) -> bool,
+     /// Whether an operation set the output since the last commit.
+     pending: fn(&mut C::State) -> bool,
++    /// The sets of the output since reset, wrapping.
++    sets: fn(&C::State) -> u32,
+     /// The reaction to the input's last change, with the view of the consumer's bytes; the connections from the
+     /// consumer's target whose output it left set go into the next wave, the last argument.
+     react: fn(&mut C::State, &mut View<'_>, &mut [u64]),
+@@ -781,6 +783,7 @@ impl<C: Chip> Connection<C> {
+             consumer: consumer_of::<C>(W::TO),
+             commit: commit::<C, W>,
+             pending: pending::<C, W>,
++            sets: sets::<C, W>,
+             react: react::<C, W>,
+         }
+     }
+@@ -813,6 +816,11 @@ fn commit<C: Chip, W: Connect<C>>(state: &mut C::State, at: Instant) -> bool {
+     input.take(value, at)
+ }
+ 
++/// The sets of the output of the connection `W` since reset, wrapping.
++fn sets<C: Chip, W: Connect<C>>(state: &C::State) -> u32 {
++    (W::OUTPUT)(state).sets()
++}
++
+ /// Whether an operation set the output of the connection `W` since its last commit.
+ fn pending<C: Chip, W: Connect<C>>(state: &mut C::State) -> bool {
+     let output = (W::OUTPUT)(state);
+@@ -1461,6 +1469,18 @@ fn set_of<C: Chip>(state: &mut C::State, (first, past): (u16, u16)) -> u64 {
+     set
+ }
+ 
++/// The sets since reset of the outputs of the connections `first` to `past`, added up, wrapping: two sums differ by the
++/// sets between them.
++#[inline(always)]
++fn sets_of<C: Chip>(state: &C::State, (first, past): (u16, u16)) -> u32 {
++    let (mut k, mut sum) = (first, 0u32);
++    while k < past {
++        sum = sum.wrapping_add((C::CONNECTIONS[usize::from(k)].sets)(state));
++        k += 1;
++    }
++    sum
++}
++
+ /// Whether an operation set the output of a connection of the range `first` to `past` ([`set_of`]): what a watched leaf
+ /// asks after its callback, which seldom sets one, at a compare and a jump each.
+ #[inline]
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index 27257b32a..397be3926 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -7,7 +7,7 @@ use core::marker::PhantomData;
+ use super::table::{self, Table};
+ use super::{
+     All, BusFault, Chip, Hull, Leaf, MAX_TARGETS, Reach, Slot, Transfer, View, Width, Wired, Woke,
+-    access_at, delivered, due, mask, model_at, set_of, watched_general,
++    access_at, delivered, due, mask, model_at, set_of, sets_of, watched_general,
+ };
+ use crate::time::Instant;
+ 
+@@ -227,11 +227,12 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
+     let master = &C::MASTERS[S - C::MODELS.len()];
+     agenda.slots().set(S, None);
+     let (mut core, mut last) = (false, None);
++    let mut sets = sets_of::<C>(state, Slot::<C, S>::FROM);
+     // invariant-not-enforced: steps-end (specs/architecture/agenda.md): the master returns `None` after finitely many
+     // transfers; otherwise a hang at `at`.
+     loop {
+         let reach = (&mut *state, &mut *region, &mut *agenda);
+-        let (step, called) = called::<C, S>(reach, now, at, |state, view| match last {
++        let (step, called) = called::<C, S>(reach, now, (at, &mut sets), |state, view| match last {
+             None => (master.wake)(state, view, at),
+             Some(answer) => (master.answer)(state, view, at, answer),
+         });
+@@ -256,7 +257,7 @@ fn wake_master<C: Chip, F: FnMut(Hull), const S: usize>(
+ fn called<C: Chip, const S: usize>(
+     (state, region, agenda): Reach<'_, C::State>,
+     now: &mut Instant,
+-    at: Instant,
++    (at, sets): (Instant, &mut u32),
+     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Option<Step>,
+ ) -> (Option<Step>, Woke) {
+     let before = agenda.slots().get(S);
+@@ -270,7 +271,9 @@ fn called<C: Chip, const S: usize>(
+         "a master sets its own slot after its instant, or empties it"
+     );
+     let from = Slot::<C, S>::FROM;
+-    let set = set_of::<C>(state, from);
++    let now_sets = sets_of::<C>(state, from);
++    let set = if now_sets == *sets { 0 } else { set_of::<C>(state, from) };
++    *sets = now_sets;
+     let delivered = delivered::<C>((state, region, agenda), (from, set), at, now);
+     let woke = Woke {
+         stored: own.join(delivered.stored),

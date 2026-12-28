@@ -17,12 +17,14 @@
 //! registers on 2026-12-23, a baseline whose oracle is its line, and its SysTick kernels' from the first run of
 //! `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is their lines and the time model: a tick
 //! is its reload plus one cycles; sigbench's (specs/architecture/benchmarks.md, "sigbench") from connections feature
-//! 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`; and fpbench's
+//! 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`; fpbench's
 //! (specs/architecture/benchmarks.md, "`fpbench`") from their first run on sim on 2026-12-30, a baseline of the cost
-//! table whose oracle is their lines, on which the competitors agree.
+//! table whose oracle is their lines, on which the competitors agree; and dmabench's
+//! (specs/architecture/benchmarks.md, "dmabench") from dma feature 5c's first run on 2026-12-28, a baseline whose oracle
+//! is their lines of `expected.txt`, the C model's counts (`events.rs`), and the cost table.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 73] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 84] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -108,6 +110,17 @@ pub(crate) const STORED: [(&str, [u64; 3]); 73] = [
     ("fpbench-control", [9_577, 6_784_039, 6_792_620]),
     ("fpbench-matrix", [17_000, 7_021_212, 7_039_352]),
     ("fpbench-switch", [8_771, 15_486_933, 15_490_845]),
+    ("dmabench-copy", [49_288, 4_036_323, 4_061_724]),
+    ("dmabench-message-irq", [13_257, 4_366_856, 4_413_109]),
+    ("dmabench-message-poll", [27_211, 4_603_957, 4_626_463]),
+    ("dmabench-ring-in", [7_189, 5_324_957, 5_338_325]),
+    ("dmabench-ring-out", [30_799, 18_384_021, 18_425_801]),
+    ("dmabench-periph", [6_701, 4_052_476, 4_053_928]),
+    ("dmabench-list", [13_554, 3_988_785, 4_014_794]),
+    ("dmabench-2d-poll", [56_915, 3_977_761, 5_078_146]),
+    ("dmabench-2d-irq", [161_267, 7_045_316, 7_255_042]),
+    ("dmabench-head", [6_523, 4_043_436, 4_045_108]),
+    ("dmabench", [317_085, 694_741_348, 696_229_776]),
 ];
 
 /// The stored cycles of the benchmark `name` at its start trigger, its stop trigger, and its end.

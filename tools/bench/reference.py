@@ -56,8 +56,8 @@ def simulators_of(benchmark):
     """The simulators that run BENCHMARK: all but Unicorn for irqbench's and for fpbench's switch kernel, since it has
     no exception model (specs/architecture/benchmarks.md, "irqbench"); sim, QEMU -icount, and Renode for irqbench's
     SysTick kernels, since plain QEMU's ticks are host time (specs/architecture/benchmarks.md, "Decisions"), and for
-    membench-registers' and sigbench's, since plain QEMU and Unicorn have no instant for the bench peripherals
-    (specs/architecture/bench-board.md, "The guest's time")."""
+    membench-registers', sigbench's, and dmabench's, since plain QEMU and Unicorn have no instant for the bench
+    peripherals (specs/architecture/bench-board.md, "The guest's time")."""
     if benchmark in [*build.IRQBENCH_SYSTICK, *build.BENCH_BOARD]:
         return [s for s in SIMULATORS if s in (sim.NAME, qemu_icount.NAME, renode.NAME)]
     exceptions = [*build.IRQBENCH, *build.IRQBENCH_PENDSV, "fpbench-switch"]

@@ -1,9 +1,10 @@
-# The spike of feature 6's note (watches.md). Throwaway code: short rustdoc, clippy not run, the crates' tests not run.
+# The spike of features 6a's and 6b's notes (watches.md, watches-engine.md). Throwaway code: short rustdoc, clippy not run, the crates' tests not run.
 # Every number is host instructions of a window under callgrind (cg.sh: --smc-check=all, --toggle-collect of the profile
 # runner's `window`), release profile with line information, valgrind on a loaded machine. No wall time was measured.
 
 # Round 1 is below: its recommended form, "alone", is the second engine. Round 2 has the form the note recommends; round 3, at
-# its end, that form with the design read's findings fixed; round 4 with the second read's; round 5, the refusal; round 6, the flash inputs, has the note's numbers.
+# its end, that form with the design read's findings fixed; round 4 with the second read's; round 5, the refusal; round 6, the flash inputs;
+# round 7, the reads of a lazy master and the enumeration, has the notes' numbers.
 
 ## The tree
 m0 is feature 5's prototype, the tip e96245f33 of its scratch clone, merged with 25e6e8baf. e96245f33 is 3ed21a613 with
@@ -685,6 +686,93 @@ dmabench-message-poll         1407021534   -0.01%   +0.25%   +8.82%
 dmabench-periph               1839525029   -0.35%   -0.62%   +3.62%
 dmabench-ring-in               803238104   -0.27%   -0.54%   +1.79%
 dmabench-ring-out             1509758901   -0.02%   +0.02%   +0.80%
+irqbench-pendsv-switch         666533458   -0.52%   -0.52%   -0.52%
+irqbench-systick-preempt      1036252217   +0.13%   +0.38%   +0.38%
+irqbench-systick-wfi           244713828   -0.25%   +0.36%   +0.36%
+
+# Round 7: the third read's findings, and the enumeration (design-read.patch, the whole of it; still on slow-version.patch)
+What changed in the bus: a read of a lazy master's target is caught up as a write is, and its callback answers from the
+state (BenchDma's stand-in, too). While a watch stands every access of a watched target takes the general path, by a second
+bit in the byte that sends it there where a slot moved; so the leaves have no test, no mark, and no catch-up of their own. A
+master's transfer comes after a catch-up whatever it reaches. A released output counts as stored. TrackedBus::wake leaves by
+a cold path while a watch stands.
+
+cells.rs, a build with FIXES=1, which can leave out each rule at run time:
+22968 cells, 56 actors with a touch that can't exist, 0 differ
+  494 an access marks its instant complete
+      a master that the core starts there, listed before, writes the input, at unit 1, alone
+   30 that mark before a flash's write callback alone
+      the core programs a word beside, which changes the flash input, at unit 1, alone
+  444 that mark on the general path alone
+      a master that the core starts there, listed before, writes the input, at unit 1, alone
+ 2016 each wake-up marks its slot
+      another master listed after writes the input, at unit 1, alone
+ 2159 a catch-up goes by the turn, not always through the instant
+      another master listed before writes the input, at unit 1, alone
+16699 the catch-up before the master's own wake-up
+      another master listed before reads the input, just after the start, alone
+ 3071 the catch-up before a master's transfer
+      another master listed before writes the input, +1 ps of unit 1, alone
+  450 the catch-up before a callback of the master's target, run by the core or host code
+      the core reads the count, at unit 1, alone
+  498 while a watch stands every watched access takes the general path
+      a master that the core starts there, listed before, writes the input, at unit 1, alone
+  630 the catch-up before a delivery's reactions
+      a model's wake-up moves a line whose reaction stops it, +1 ps of unit 1, alone
+  100 the catch-up before a flash's write callback, run by the core or host code
+      the core programs a word beside, which changes the flash input, at unit 1, alone
+ 7429 `Bus::wake` catches up
+      another master listed before reads the input, just after the start, alone
+  518 a target with functions is refused
+      its own channel, first runs a read callback that sums the output, at unit 1, alone
+ 1248 an overlap with a watch is refused
+      another master listed before reads the input, just after the start, beside one that reads its output, listed after
+ 5104 a set of a master that isn't listed is refused
+      another master listed before reads the input, just after the start, beside an unlisted master's, listed before
+   63 conflicts by the ranges
+      its own channel, first writes the input, at unit 1, alone
+   21 a conflict by the whole flash
+      its own channel, first programs a word beside, which changes the flash input, at unit 1, alone
+  126 a conflict by the master's own target
+      its own channel, first reads the count, at unit 1, alone
+  126 a stopped transfer moves nothing more
+      another master listed before writes the stop, at unit 1, alone
+    0 none left out
+
+It first passed without two marks of the turn that order.rs then missed (429 of 6000 chips): the cell of a run that goes on
+after an access moved a slot was not in the table. It is now.
+
+peek.rs, own.rs (the third read's): peek STATE=1 3000 chips, 0 differ; the count from the instant, 44 of 1500. own OWN=1 4000
+chips, 0 differ; without the rule 210, 184, 188, 192 of 1000 for the four flashes.
+order 1 2000           6000 chips, 0 differ; sets 96473 refused 184711
+flash 1 1000           8000 chips, 0 differ
+small                  2400 runs, 0 differ; without the routines' refusal in slow code 578
+rndwatch 1 3000        cf63d43585aee2ef, as eager; hits 33614 sets 44067 halts 14550
+rndwatch 1 3000 code   31243d8d7f997619, as eager; sets 54950 made eager 31317
+rndwatch 1 3000 flash  d78bfd1ea86123b9, as eager; hits 26682 sets 39120
+rd halt, rd frame      as eager
+guard (no test of the bias before an inline access): rndwatch, 228 of 500 differ by their slicing
+The unit and doc tests of the four crates, with the three `slow: None` and `agenda.moved()` in agenda.rs: 6245 passed, 0 failed
+
+Polls, F1 before (round 6) and after: 2d-poll 563144114 and 1149450912, 1256500 polls; message-poll 1531093293 and 1430824968;
+head 481717044 and 442657664. In 2d-poll's 1256500 catch-ups 749809000, all of a poll's helper 1072782500.
+What it took with an idle lazy master listed, 2d-poll and message-poll against m5: a test of its own at each quick read +0.36 and
++0.53 %; the bit +0.67 and +0.41; no test in a master's leaves +0.44 and +0.38; the cold path of wake +0.35 and +0.33.
+
+## Windows, percent against m5
+                                      m5       F0       FL       F1
+coremark                      4356434017   +0.00%   +0.00%   +0.00%
+dmabench                      3415663553   -0.08%   -0.18%   -2.31%
+dmabench-2d-irq               6226225741   -0.18%   +0.21%  -84.93%
+dmabench-2d-poll              4131823170   -0.24%   +0.35%  -72.18%
+dmabench-copy                 5838391994   -0.32%   -0.88%  -99.35%
+dmabench-head                  434939463   -0.07%   -0.19%   +1.77%
+dmabench-list                 3201614000   -0.15%   -0.37%   +2.08%
+dmabench-message-irq          2838048366   -0.15%   -0.45%   +1.86%
+dmabench-message-poll         1407021534   +0.07%   +0.33%   +1.69%
+dmabench-periph               1839525029   +0.17%   -0.43%   +3.79%
+dmabench-ring-in               803238104   -0.17%   -0.44%   +1.82%
+dmabench-ring-out             1509758901   +0.02%   +0.06%   +0.84%
 irqbench-pendsv-switch         666533458   -0.52%   -0.52%   -0.52%
 irqbench-systick-preempt      1036252217   +0.13%   +0.38%   +0.38%
 irqbench-systick-wfi           244713828   -0.25%   +0.36%   +0.36%

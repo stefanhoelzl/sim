@@ -84,10 +84,10 @@ index eed93c936..5586db274 100644
      }
  }
 diff --git a/crates/sim-engine/src/lib.rs b/crates/sim-engine/src/lib.rs
-index abb2c4a2f..ab290723c 100644
+index abb2c4a2f..a636c9c95 100644
 --- a/crates/sim-engine/src/lib.rs
 +++ b/crates/sim-engine/src/lib.rs
-@@ -230,46 +230,44 @@ impl<C: Chip> TrackedBus<C> {
+@@ -230,44 +230,48 @@ impl<C: Chip> TrackedBus<C> {
          self.tracked.bus.settle(at);
      }
  
@@ -114,9 +114,10 @@ index abb2c4a2f..ab290723c 100644
 +    /// As 5a2 has it.
 +    #[inline(never)]
 +    pub fn wake(&mut self, through: sim::time::Instant, t: sim::time::Instant) -> sim::time::Instant {
-+        self.woken(through, sim::memory::WakeUntil::Due);
-+        if Bus::<C>::LAZY && self.tracked.code.met {
-+            self.met(through);
++        let reached = self.woken(through, sim::memory::WakeUntil::Due);
++        // One released in these wake-ups counted its output as stored, so what was translated from it is gone.
++        if self.tracked.bus.is_watched() {
++            return self.met(reached, t);
          }
 +        let bus = &mut self.tracked.bus;
          let end = bus.head().map_or(t, |head| head.min(t));
@@ -144,23 +145,24 @@ index abb2c4a2f..ab290723c 100644
          if touched {
              code.changed();
          }
--        bus.end_run_at(end);
--        end
 +        reached
 +    }
 +
-+    /// Prototype: after the wake-ups, so that no start is lost: a run that met an output's code turns the transfers eager.
++    /// Prototype: the rest of [`TrackedBus::wake`] while a watch stands: a run that met an output's code turns the
++    /// transfers eager, after the wake-ups, so that no start is lost.
 +    #[cold]
 +    #[inline(never)]
-+    fn met(&mut self, through: sim::time::Instant) {
++    fn met(&mut self, through: sim::time::Instant, t: sim::time::Instant) -> sim::time::Instant {
 +        let Tracked { code, bus } = &mut self.tracked;
-+        code.met = false;
-+        bus.make_eager(through);
-+        code.changed();
++        if core::mem::take(&mut code.met) {
++            bus.make_eager(through);
++            code.changed();
++        }
++        let end = bus.head().map_or(t, |head| head.min(t));
+         bus.end_run_at(end);
+         end
      }
- }
- 
-@@ -548,7 +546,7 @@ impl<I: Translate, C: Chip> Translator<I, C> {
+@@ -548,7 +552,7 @@ impl<I: Translate, C: Chip> Translator<I, C> {
          // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): the bus is a `Tracked<Bus<C>>`, of
          // the chip type of the helpers the engine's code calls.
          if Bus::<C>::LAZY {
@@ -169,7 +171,7 @@ index abb2c4a2f..ab290723c 100644
          }
          self.engine.run(
              &mut Running {
-@@ -600,8 +598,6 @@ struct Engine<I: Translate> {
+@@ -600,8 +604,6 @@ struct Engine<I: Translate> {
      /// The cycles of the run being made.
      spend: Spend,
      arch: PhantomData<fn() -> I>,
@@ -178,7 +180,7 @@ index abb2c4a2f..ab290723c 100644
  }
  
  /// Prototype: what is off a block's budget while a watch stands, so that its check fails and leads to its version.
-@@ -630,7 +626,6 @@ impl<I: Translate> Engine<I> {
+@@ -630,7 +632,6 @@ impl<I: Translate> Engine<I> {
                  table: 0,
                  spend: Spend::default(),
                  arch: PhantomData,
@@ -186,7 +188,7 @@ index abb2c4a2f..ab290723c 100644
              })
      }
  
-@@ -690,7 +685,6 @@ impl<I: Translate> Engine<I> {
+@@ -690,7 +691,6 @@ impl<I: Translate> Engine<I> {
  
      /// Prototype: takes whether a watch stands in the next run.
      fn watch(&mut self, stands: bool) {
@@ -194,7 +196,7 @@ index abb2c4a2f..ab290723c 100644
          self.stack.context_mut().bias = if stands { BIAS } else { 0 };
      }
  
-@@ -925,17 +919,15 @@ impl<I: Translate> Engine<I> {
+@@ -925,17 +925,15 @@ impl<I: Translate> Engine<I> {
  
      /// The boundary of a stepping version at `key`.
      fn inside(&self, key: BlockKey, entry: *const u8) -> Option<At> {
@@ -215,7 +217,7 @@ index abb2c4a2f..ab290723c 100644
          }
          self.inside(key, entry)
      }
-@@ -961,12 +953,9 @@ impl<I: Translate> Engine<I> {
+@@ -961,12 +959,9 @@ impl<I: Translate> Engine<I> {
              self.stack.context().budget
          } else {
              // #[gamma::skip(expr.decrement, reason = "a run of 2^63 cycles or more, which no test reaches: at 160 MHz, 1 800 years")]
@@ -230,7 +232,7 @@ index abb2c4a2f..ab290723c 100644
              // The core's cycle at which the budget is 0: an access's cycle is it less the budget less the access word
              // (specs/architecture/access-site.md, "The instant"), counted from edge 0 of the core's clock.
              let spent = CycleCount::new(self.spend.spent() + start.unsigned_abs());
-@@ -997,11 +986,8 @@ impl<I: Translate> Engine<I> {
+@@ -997,11 +992,8 @@ impl<I: Translate> Engine<I> {
          if matches!(reason, ExitReason::CodeChanged | ExitReason::Ended) {
              core.arch.stopped(self.stack.context().word);
          }
@@ -243,7 +245,7 @@ index abb2c4a2f..ab290723c 100644
          core.arch.set_pc(self.stack.context().pc);
          reason
      }
-@@ -1021,15 +1007,19 @@ impl<I: Translate> Engine<I> {
+@@ -1021,15 +1013,19 @@ impl<I: Translate> Engine<I> {
          reason: ExitReason,
      ) -> Option<End<I>> {
          match reason {
@@ -270,7 +272,7 @@ index abb2c4a2f..ab290723c 100644
              reason => self.ended(core, reason),
          }
      }
-@@ -1051,7 +1041,8 @@ impl<I: Translate> Engine<I> {
+@@ -1051,7 +1047,8 @@ impl<I: Translate> Engine<I> {
              }
              ExitReason::Ended => core.tracked.bus.take_end(),
              ExitReason::State => false,
@@ -280,7 +282,7 @@ index abb2c4a2f..ab290723c 100644
              ExitReason::Lookup
              | ExitReason::Unchained
              | ExitReason::Miss
-@@ -1203,24 +1194,21 @@ struct At {
+@@ -1203,24 +1200,21 @@ struct At {
      stub: *const u8,
      /// The host address of the code.
      code: usize,
@@ -309,7 +311,7 @@ index abb2c4a2f..ab290723c 100644
          }
      }
  
-@@ -1230,9 +1218,8 @@ impl At {
+@@ -1230,9 +1224,8 @@ impl At {
          Self {
              stub,
              code,
@@ -320,7 +322,7 @@ index abb2c4a2f..ab290723c 100644
          }
      }
  }
-@@ -1342,7 +1329,8 @@ impl Spend {
+@@ -1342,7 +1335,8 @@ impl Spend {
  
      /// Adds `cycles` to those spent, fewer than none where a copy gives back what its block charged.
      const fn charge(&mut self, cycles: i64) {
@@ -344,7 +346,7 @@ index 113fd81cf..9e973dcc7 100644
          return unsafe { met::<I, C, FORM>(entry, address, word, other, budget) };
      }
 diff --git a/crates/sim-model-bench/src/board/dma.rs b/crates/sim-model-bench/src/board/dma.rs
-index acb5ae2a1..0870b2ced 100644
+index acb5ae2a1..495d38045 100644
 --- a/crates/sim-model-bench/src/board/dma.rs
 +++ b/crates/sim-model-bench/src/board/dma.rs
 @@ -1,6 +1,6 @@
@@ -534,7 +536,25 @@ index acb5ae2a1..0870b2ced 100644
          if step.is_none() { self.doing = Doing::None; self.plan(view); }
          step
      }
-@@ -658,9 +675,11 @@ impl BenchDma {
+@@ -609,16 +626,7 @@ impl BenchDma {
+         let reg = register(&access)?;
+         Ok(match reg {
+             0x100..=0x128 => self.u[(reg - 0x100) as usize / 4],
+-            0..0x100 if reg & 0x1C != 0x1C => {
+-                let c = &self.ch[reg as usize >> 5];
+-                if c.lazy {
+-                    let t = BenchCycle::of(access.instant().into()).get();
+-                    let mut c = c.clone();
+-                    c.count(c.done(t) - c.moved);
+-                    return Ok(c.reg[(reg & 31) as usize / 4]);
+-                }
+-                c.reg[(reg & 31) as usize / 4]
+-            }
++            0..0x100 if reg & 0x1C != 0x1C => self.ch[reg as usize >> 5].reg[(reg & 31) as usize / 4],
+             _ => 0,
+         })
+     }
+@@ -658,9 +666,11 @@ impl BenchDma {
                  0 if c.on() => {
                      c.reg[0] = c.reg[0] & !0x1E | value & 0x1E;
                      if value & 1 == 0 && c.lazy {
@@ -548,7 +568,7 @@ index acb5ae2a1..0870b2ced 100644
                          self.listen(i, false);
                      } else if value & 1 == 0 { c.stop(); self.listen(i, false); } else if c.waits { c.load = true; c.waits = false; act = true; }
                  }
-@@ -683,6 +702,26 @@ impl BenchDma {
+@@ -683,6 +693,26 @@ impl BenchDma {
      }
  }
  
@@ -723,7 +743,7 @@ index f94f8bda1..d6b4a45a5 100644
      fn less_than_max(&self, cycles: u32) -> u32 {
          let spent = BlockCycles::new(cycles).get();
 diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
-index ab564d332..5b08c0a8f 100644
+index ab564d332..122f70d7c 100644
 --- a/crates/sim/src/memory.rs
 +++ b/crates/sim/src/memory.rs
 @@ -308,8 +308,6 @@ pub trait Code: sealed::Sealed {
@@ -846,7 +866,7 @@ index ab564d332..5b08c0a8f 100644
      at: Instant,
  ) -> Delivered {
      let mut delivered = Delivered::NONE;
-+    if Bus::<C>::LAZY && agenda.watches.stands() {
++    if Bus::<C>::LAZY && watch::fix(6) && agenda.watches.stands() {
 +        by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at);
 +    }
      loop {
@@ -865,7 +885,7 @@ index ab564d332..5b08c0a8f 100644
          let reach = (&mut *state, &mut *region, &mut *agenda);
          // One descent: the first slot due, a model's or, where no model is due, a master's.
          let due = reach.2.first_at(at);
-+        if L {
++        if L && watch::fix(27) {
 +            reach.2.raise(at, due.unwrap_or(0).max(C::MODELS.len().saturating_sub(1)));
 +        }
          let core = match due.filter(|&slot| slot >= C::MODELS.len()) {
@@ -874,12 +894,12 @@ index ab564d332..5b08c0a8f 100644
              None => {
                  let woke = wake_instant::<C>(reach, at, due);
                  if !woke.stored.is_empty() {
-@@ -1771,19 +1843,70 @@ fn wakes<C: Chip>(
+@@ -1771,19 +1843,67 @@ fn wakes<C: Chip>(
          *now = (*now).max(at);
          any |= core;
          if core && until == WakeUntil::CoreInput {
 +            if L {
-+                woke_watched(agenda, None, &mut stored);
++                woke_watched(agenda, &mut stored);
 +            }
 +            return (at, any);
 +        }
@@ -889,7 +909,7 @@ index ab564d332..5b08c0a8f 100644
          }
      }
 +    if L {
-+        woke_watched(agenda, Some(through), &mut stored);
++        woke_watched(agenda, &mut stored);
 +    }
      (through, any)
  }
@@ -912,7 +932,7 @@ index ab564d332..5b08c0a8f 100644
 +        }
 +        any = woke.1;
 +        if any && until.1 == WakeUntil::CoreInput {
-+            woke_watched(agenda, None, &mut stored);
++            woke_watched(agenda, &mut stored);
 +            return woke;
 +        }
 +    }
@@ -920,14 +940,11 @@ index ab564d332..5b08c0a8f 100644
 +    (at, any | more)
 +}
 +
-+/// Prototype: the end of wake-ups with a watch, all of them through `complete`: the outputs set in them count as stored, so
++/// Prototype: the end of wake-ups with a watch: the outputs set in them count as stored, so
 +/// the code translated from them goes.
 +#[cold]
 +#[inline(never)]
-+fn woke_watched(agenda: &mut Agenda, complete: Option<Instant>, stored: &mut impl FnMut(Hull)) {
-+    if let Some(through) = complete {
-+        agenda.raise(through, usize::MAX);
-+    }
++fn woke_watched(agenda: &mut Agenda, stored: &mut impl FnMut(Hull)) {
 +    if let Some((lo, hi)) = agenda.watches.fresh() {
 +        stored(Hull { lo, hi });
 +    }
@@ -946,7 +963,7 @@ index ab564d332..5b08c0a8f 100644
      Woke { stored, core }
  }
  
-@@ -1924,6 +2047,10 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
+@@ -1924,6 +2044,10 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
          && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
      /// Whether a read of the target answers on the quick path though its accesses deliver: no model, no consumer, no bytes.
      const QUICK_WIRED: bool = Self::WATCHED && Self::LEN == 0;
@@ -957,7 +974,7 @@ index ab564d332..5b08c0a8f 100644
      /// The bytes of the region the view needs: the layout's, where the target backs bytes; none where it backs none.
      const NEEDS: usize = if Self::LEN == 0 {
          0
-@@ -2034,41 +2161,55 @@ impl<'a, S> Parts<'a, S> {
+@@ -2034,38 +2158,32 @@ impl<'a, S> Parts<'a, S> {
      }
  }
  
@@ -965,6 +982,14 @@ index ab564d332..5b08c0a8f 100644
 -fn place<C: Chip>(addr: u32) -> Option<usize> {
 -    let window = C::TARGETS.iter().zip(All::<C>::LAYOUT.at).find(|(t, _)| addr.wrapping_sub(t.base) < t.shape.backed)?;
 -    Some((window.1 + (addr - window.0.base)) as usize)
+-}
+-
+-/// Whether an access at `addr` lies in the watches' hull; a constant false on a chip with no lazy master.
+-#[inline]
+-fn near<C: Chip>(state: &mut C::State, addr: u32) -> bool {
+-    match C::LAZY {
+-        Some(lazy) => (lazy.watches)(state).near(addr),
+-        None => false,
 +/// Prototype: moves the units of the lazy master `k` due at or before `through`.
 +fn catch_up<C: Chip>((state, region, agenda): Reach<'_, C::State>, k: usize, through: Instant) {
 +    if let (Some(lazy), Some(&slot)) = (C::LAZY.get(k), All::<C>::LAZIES.get(k)) {
@@ -972,19 +997,6 @@ index ab564d332..5b08c0a8f 100644
 +        if !watches.is_empty() {
 +            (lazy.mover)(state, region, watches, through);
 +        }
-+    }
- }
- 
--/// Whether an access at `addr` lies in the watches' hull; a constant false on a chip with no lazy master.
--#[inline]
--fn near<C: Chip>(state: &mut C::State, addr: u32) -> bool {
--    match C::LAZY {
--        Some(lazy) => (lazy.watches)(state).near(addr),
--        None => false,
-+/// Prototype: the catch-up through `at`, of every lazy master.
-+fn catch_up_all<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
-+    for k in 0..C::LAZY.len() {
-+        catch_up::<C>((state, region, agenda), k, at);
      }
  }
  
@@ -993,20 +1005,16 @@ index ab564d332..5b08c0a8f 100644
 -fn meet<C: Chip>((state, region): (&mut C::State, &mut [u8]), (transfer, write): (Transfer, bool), at: impl Fn() -> Instant) {
 -    if near::<C>(state, transfer.addr) {
 -        met::<C>((state, region), (transfer, write), at());
-+/// Prototype: before a function of the chip runs at `at` with a watch: the catch-up of each lazy master, through `at` where
-+/// its turn there is past, else up to before it. One that nothing would have looked at is as exact, since a catch-up can't
-+/// be observed.
-+#[cold]
-+#[inline(never)]
-+fn by_turn<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
-+    for (k, &slot) in All::<C>::LAZIES.iter().enumerate().take(C::LAZY.len()) {
-+        let through = agenda.through(slot, at);
-+        catch_up::<C>((&mut *state, &mut *region, &mut *agenda), k, through);
++/// Prototype: the catch-up through `at`, of every lazy master.
++fn catch_up_all<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
++    for k in 0..C::LAZY.len() {
++        catch_up::<C>((state, region, agenda), k, at);
      }
  }
  
-+/// Prototype: before something at the instant `at` looks at `range`, or may change it if `write`: the catch-up of each
-+/// lazy master whose watch it meets, through `at` where the master's turn at `at` is past, else up to before it.
++/// Prototype: before a function of the chip runs at `at` with a watch: the catch-up of each lazy master, through `at` where
++/// its turn there is past, else up to before it. One that nothing would have looked at is as exact, since a catch-up can't
++/// be observed.
  #[cold]
  #[inline(never)]
 -fn met<C: Chip>((state, region): (&mut C::State, &mut [u8]), (transfer, write): (Transfer, bool), at: Instant) {
@@ -1015,26 +1023,15 @@ index ab564d332..5b08c0a8f 100644
 -        if watches.met(transfer.addr, transfer.width, write) {
 -            watches.hits += 1;
 -            (lazy.catch_up)(state, &mut watch::Plain { region, place: place::<C> }, at);
-+fn look<C: Chip>((state, region, agenda): Reach<'_, C::State>, range: &Range<u64>, write: bool, at: Instant) {
-+    for k in 0..C::LAZY.len() {
-+        let slot = All::<C>::LAZIES[k];
-+        if agenda.watches.met(slot, range, write) {
-+            agenda.watches.hits += 1;
-+            let through = agenda.through(slot, at);
-+            catch_up::<C>((state, region, agenda), k, through);
-         }
+-        }
++fn by_turn<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
++    for (k, &slot) in All::<C>::LAZIES.iter().enumerate().take(C::LAZY.len()) {
++        let through = agenda.through(slot, at);
++        catch_up::<C>((&mut *state, &mut *region, &mut *agenda), k, through);
      }
  }
  
-+/// Prototype: the bytes of a target of `len` bytes at `base`.
-+const fn bytes_at(base: u32, len: u32) -> Range<u64> {
-+    base as u64..base as u64 + len as u64
-+}
-+
- /// The answer of a write: the change, or a bus fault.
- type Written = Result<Option<Change>, BusFault>;
- 
-@@ -2150,6 +2291,7 @@ fn read_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+@@ -2150,6 +2268,7 @@ fn read_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
          state,
          region,
          changed,
@@ -1042,16 +1039,41 @@ index ab564d332..5b08c0a8f 100644
          ..
      } = leaf.parts;
      let target = &Leaf::<C, I>::TARGET;
-@@ -2394,7 +2536,7 @@ fn write_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+@@ -2375,13 +2494,13 @@ fn read_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, c
+     let Parts { state, region: _, changed, now: _, agenda } = parts;
+     *changed = 0..0;
+     let answers = if BY_CALL { is_followed } else { is_quick };
+-    if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, at()) {
++    if agenda.is_general() || !answers(state, Leaf::<C, I>::COUNT, at()) {
+         return Err(General::Whole);
+     }
+     let access = access_at(&Leaf::<C, I>::TARGET, transfer, &at);
+     let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = (Leaf::<C, I>::TARGET.read)(state, &mut view, access);
+-    if any_pending::<C, I>(state) | agenda.moved {
++    if any_pending::<C, I>(state) | agenda.moved() {
+         return Err(General::delivery(done));
+     }
+     after_callback::<C, I>(agenda, access);
+@@ -2394,7 +2513,7 @@ fn write_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
      QuickWrite(leaf): QuickWrite<'_, C, A>,
  ) -> Result<Written, General> {
      let WriteLeaf { parts, transfer, bits, at } = leaf;
 -    if parts.agenda.moved || !is_followed(parts.state, Leaf::<C, I>::COUNT, at()) {
-+    if parts.agenda.moved || (Leaf::<C, I>::LAZY.is_some() && parts.agenda.watches.stands()) || !is_followed(parts.state, Leaf::<C, I>::COUNT, at()) {
++    if parts.agenda.is_general() || !is_followed(parts.state, Leaf::<C, I>::COUNT, at()) {
          return Err(General::Whole);
      }
      let Parts { state, region: _, changed, now: _, agenda } = parts;
-@@ -2471,10 +2613,15 @@ fn write_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+@@ -2402,7 +2521,7 @@ fn write_quick_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let access = access_at(&Leaf::<C, I>::TARGET, transfer, &at);
+     let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = (Leaf::<C, I>::TARGET.write)(state, &mut view, access, bits);
+-    if any_pending::<C, I>(state) | agenda.moved {
++    if any_pending::<C, I>(state) | agenda.moved() {
+         return Err(General::delivery(done.map(|()| 0)));
+     }
+     after_callback::<C, I>(agenda, access);
+@@ -2471,10 +2590,15 @@ fn write_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
          state,
          region,
          changed,
@@ -1060,59 +1082,81 @@ index ab564d332..5b08c0a8f 100644
      } = leaf.parts;
      let target = &Leaf::<C, I>::TARGET;
      let access = access_at(target, leaf.transfer, &leaf.at);
-+    if Leaf::<C, I>::LOOKS && agenda.watches.stands() {
-+        agenda.raise(access.instant().into(), usize::MAX);
++    if Leaf::<C, I>::LOOKS && watch::fix(8) && agenda.watches.stands() {
++        agenda.mark(access.instant().into(), 20);
 +        by_turn::<C>((state, region, agenda), access.instant().into());
 +    }
      let mut view = Leaf::<C, I>::view(region)?;
      (target.write)(state, &mut view, access, leaf.bits)?;
      Ok(answer(
-@@ -2555,7 +2702,10 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+@@ -2510,7 +2634,7 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     leaf: ReadLeaf<'_, C, A>,
+ ) -> Result<(u32, Option<Change>), BusFault> {
+     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
+-    if leaf.parts.agenda.moved {
++    if leaf.parts.agenda.is_general() {
+         return read_general::<C, I, A>(leaf);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2543,7 +2667,7 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     leaf: WriteLeaf<'_, C, A>,
+ ) -> Result<Option<Change>, BusFault> {
+     // #[gamma::skip(cond.always_true, reason = "the general path taken where the quick one would do")]
+-    if leaf.parts.agenda.moved {
++    if leaf.parts.agenda.is_general() {
+         return write_general::<C, I, A>(leaf);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+@@ -2555,7 +2679,6 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
          agenda,
          now,
      } = leaf.parts;
 -    
-+    if (Leaf::<C, I>::LOOKS || Leaf::<C, I>::LAZY.is_some()) && agenda.watches.stands() {
-+        agenda.raise(access.instant().into(), usize::MAX);
-+        by_turn::<C>((state, region, agenda), access.instant().into());
-+    }
      let mut view = Leaf::<C, I>::view(region)?.holding(agenda.slots(), Leaf::<C, I>::MODEL);
      let done = (target.write)(state, &mut view, access, leaf.bits);
      let own = view.changed();
-@@ -2592,6 +2742,9 @@ fn delivering<C: Chip, const I: usize, T>(
- ) -> Result<(T, Option<Change>), BusFault> {
-     let Wired { state, region, changed, now, agenda } = parts;
-     let (at, base, id) = (access.instant().into(), Leaf::<C, I>::TARGET.base, Leaf::<C, I>::ID);
-+    if Bus::<C>::LAZY && agenda.watches.stands() {
-+        agenda.raise(at, usize::MAX);
-+    }
-     after_callback::<C, I>(agenda, access);
+@@ -2596,7 +2719,7 @@ fn delivering<C: Chip, const I: usize, T>(
      let delivered = (Leaf::<C, I>::DELIVER)((state, region, agenda), Leaf::<C, I>::FROM, at, now);
      let stored = delivered.stored;
-@@ -2639,6 +2792,9 @@ fn ending<C: Chip, const I: usize, T>(
+     *changed = Hull::of(base, own.clone()).join(stored).range();
+-    let ends = agenda.moved | delivered.core;
++    let ends = agenda.moved() | delivered.core;
+     agenda.ended |= ends;
+     let value = done?;
+     let change = if stored.is_empty() { answer_of(own, access, (base, id), changed) } else { Some(Change::recorded_of(id)) };
+@@ -2638,7 +2761,7 @@ fn ending<C: Chip, const I: usize, T>(
+     access: Access,
  ) -> Result<(T, Option<Change>), BusFault> {
      after_callback::<C, I>(agenda, access);
-     let ends = agenda.moved;
-+    if Bus::<C>::LAZY && ends && agenda.watches.stands() {
-+        agenda.raise(access.instant().into(), usize::MAX);
-+    }
+-    let ends = agenda.moved;
++    let ends = agenda.moved();
      agenda.ended |= ends;
      let value = done?;
      let id = Leaf::<C, I>::ID;
-@@ -2747,6 +2903,12 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+@@ -2747,6 +2870,13 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
      } else {
          Woke::NONE
      };
++    // A master's transfer had its catch-up before the leaf.
 +    if Bus::<C>::LAZY && WAKES && agenda.watches.stands() {
-+        agenda.raise(at, usize::MAX);
-+    }
-+    if (Leaf::<C, I>::LOOKS || Leaf::<C, I>::LAZY.is_some()) && agenda.watches.stands() {
-+        by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at);
++        agenda.mark(at, 25);
++        if Leaf::<C, I>::LAZY.is_some() && watch::fix(3) {
++            by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at);
++        }
 +    }
      let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN)
          .holding(agenda.slots(), Leaf::<C, I>::MODEL);
      let done = call(state, &mut view);
-@@ -2908,47 +3070,59 @@ pub struct Bus<C: Chip> {
+@@ -2757,7 +2887,7 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     *changed = Hull::of(base, own.clone()).join(stored).range();
+     // #[gamma::skip(logical.and_remove_left, reason = "only a chip whose runs end sets an end bit or an end flag, so the other operand is false where ENDS_RUNS is")]
+     let core = woke.core | delivered.core;
+-    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved | core);
++    let ends = Bus::<C>::ENDS_RUNS && (agenda.moved() | core);
+     agenda.ended |= ends;
+     let answer = done.map(|value| {
+         let change = if stored.is_empty() {
+@@ -2908,47 +3038,59 @@ pub struct Bus<C: Chip> {
  impl<C: Chip> Bus<C> {
      /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
      /// interface.
@@ -1193,7 +1237,7 @@ index ab564d332..5b08c0a8f 100644
      /// Whether the chip has a model ([`Chip::MODELS`]) or a master ([`Chip::MASTERS`]), whose wake-ups may store. A crate
      /// interface.
      pub const WAKES: bool = !C::MODELS.is_empty() || !C::MASTERS.is_empty();
-@@ -3007,6 +3181,8 @@ impl<C: Chip> Bus<C> {
+@@ -3007,6 +3149,8 @@ impl<C: Chip> Bus<C> {
              now: Instant::from_ps(0),
              agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
          };
@@ -1202,17 +1246,17 @@ index ab564d332..5b08c0a8f 100644
          bus.deliver_all();
          bus
      }
-@@ -3071,6 +3247,9 @@ impl<C: Chip> Bus<C> {
+@@ -3071,6 +3215,9 @@ impl<C: Chip> Bus<C> {
          let mut all = Hull::EMPTY;
          self.wake_each(through, WakeUntil::Due, |stored| all = all.join(Hull::over(&stored)));
          self.changed = all.range();
-+        if self.is_watched() {
++        if watch::fix(10) && self.is_watched() {
 +            self.settle(through);
 +        }
      }
  
      /// [`Bus::wake`] up to where `until` ends it: the stores of each transfer and of each instant's models go to
-@@ -3083,7 +3262,7 @@ impl<C: Chip> Bus<C> {
+@@ -3083,14 +3230,18 @@ impl<C: Chip> Bus<C> {
              return through;
          };
          let reach = (&mut self.state, region, &mut self.agenda);
@@ -1221,7 +1265,18 @@ index ab564d332..5b08c0a8f 100644
      }
  
      /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
-@@ -3506,12 +3685,8 @@ impl<C: Chip> Code for Bus<C> {
+     /// before `end`, or changes an input of the core, ends the run ([`Change::ends_run`]). At [`Bus::new`] the end is
+     /// [`Instant::MAX`].
+     pub fn end_run_at(&mut self, end: Instant) {
++        let watched = self.is_watched();
+         self.agenda.end_at(end);
++        if watched {
++            self.agenda.close();
++        }
+     }
+ 
+     /// Whether an operation ended the core's run since the last [`Bus::end_run_at`] or call of this, which clears
+@@ -3506,12 +3657,8 @@ impl<C: Chip> Code for Bus<C> {
          Self::take_end(self)
      }
  
@@ -1236,7 +1291,7 @@ index ab564d332..5b08c0a8f 100644
  }
  
 diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
-index b06dbe6af..1a6c56d2c 100644
+index b06dbe6af..6e55cb323 100644
 --- a/crates/sim/src/memory/agenda.rs
 +++ b/crates/sim/src/memory/agenda.rs
 @@ -3,6 +3,7 @@
@@ -1247,7 +1302,7 @@ index b06dbe6af..1a6c56d2c 100644
  use crate::time::Instant;
  
  /// The earlier of two slots, an empty one later than every instant.
-@@ -41,6 +42,11 @@ pub(super) struct Slots<'a> {
+@@ -41,6 +42,16 @@ pub(super) struct Slots<'a> {
  }
  
  impl Slots<'_> {
@@ -1256,11 +1311,29 @@ index b06dbe6af..1a6c56d2c 100644
 +        &mut self.agenda.watches
 +    }
 +
++    /// Prototype: a watch was set: every watched access takes the general path from here on.
++    pub(super) fn close(&mut self) {
++        self.agenda.close();
++    }
++
      /// The slot of model `model`.
      #[inline]
      pub(super) fn get(&self, model: usize) -> Option<Instant> {
-@@ -92,6 +98,11 @@ pub(super) struct Agenda {
-     pub(super) moved: bool,
+@@ -61,7 +72,7 @@ impl Slots<'_> {
+     #[inline]
+     pub(super) fn set(&mut self, model: usize, at: Option<Instant>) {
+         let agenda = &mut *self.agenda;
+-        agenda.moved |= at.is_some_and(|at| at < agenda.end);
++        agenda.general |= u8::from(at.is_some_and(|at| at < agenda.end));
+         let nodes = &mut agenda.nodes;
+         let mut node = nodes.len() / 2 + model;
+         put(nodes, node, at);
+@@ -89,9 +100,14 @@ pub(super) struct Agenda {
+     /// Whether a slot may lie before the end: set where one was set there since the end was set, so that an access
+     /// tests it, one load, before it compares the head with its instant ([`Agenda::head`]); a slot set and emptied
+     /// again leaves it set, which ends the run early at worst.
+-    pub(super) moved: bool,
++    general: u8,
      /// Whether an operation ended the core's run since the last end was set or taken.
      pub(super) ended: bool,
 +    /// Prototype: the latest instant at which something woke or the core accessed, and how far its wake-ups are: the last
@@ -1271,9 +1344,12 @@ index b06dbe6af..1a6c56d2c 100644
  }
  
  impl Agenda {
-@@ -103,9 +114,23 @@ impl Agenda {
+@@ -101,11 +117,51 @@ impl Agenda {
+         Self {
+             nodes: vec![None; 2 * width].into_boxed_slice(),
              end: Instant::MAX,
-             moved: false,
+-            moved: false,
++            general: 0,
              ended: false,
 +            turn: (Instant::from_ps(0), 0),
 +            watches: Watches::default(),
@@ -1286,17 +1362,69 @@ index b06dbe6af..1a6c56d2c 100644
 +        self.turn = self.turn.max((at, slot));
 +    }
 +
++    /// Prototype: a watch stands: every watched access takes the general path in this run.
++    pub(super) fn close(&mut self) {
++        self.general |= u8::from(super::watch::fix(4)) << 1;
++    }
++
++    /// Whether a slot may lie before the end ([`Slots::set`]).
++    #[inline]
++    pub(super) const fn moved(&self) -> bool {
++        self.general & 1 != 0
++    }
++
++    /// Whether an access of a watched target takes the general path: a slot may lie before the end, or, in the prototype, a
++    /// watch stands.
++    #[inline]
++    pub(super) const fn is_general(&self) -> bool {
++        self.general != 0
++    }
++
++    /// Prototype: an access at `at`, which comes after every wake-up there.
++    #[inline]
++    pub(super) fn mark(&mut self, at: Instant, place: u32) {
++        if super::watch::fix(0) && super::watch::fix(place) {
++            self.raise(at, usize::MAX);
++        }
++    }
++
 +    /// Prototype: how far a catch-up of the master at `slot` goes for something that looks at `at`: through it where the
 +    /// master has had its turn there, else up to before it.
 +    pub(super) fn through(&self, slot: usize, at: Instant) -> Instant {
-+        if self.turn >= (at, slot) { at } else { Instant::from_ps(at.as_ps().saturating_sub(1)) }
++        if self.turn >= (at, slot) || !super::watch::fix(1) { at } else { Instant::from_ps(at.as_ps().saturating_sub(1)) }
 +    }
 +
      /// The head: the earliest slot; `None` where every slot is empty.
      #[inline]
      pub(super) fn head(&self) -> Option<Instant> {
+@@ -121,7 +177,7 @@ impl Agenda {
+     /// Sets the end of the run, and clears the end an operation reported: a slot lies before it where the head does.
+     pub(super) fn end_at(&mut self, end: Instant) {
+         self.end = end;
+-        self.moved = self.head().is_some_and(|head| head < end);
++        self.general = u8::from(self.head().is_some_and(|head| head < end));
+         self.ended = false;
+     }
+ 
+@@ -235,12 +291,12 @@ mod tests {
+         agenda.end_at(t);
+         agenda.slots().set(1, ps(10));
+         agenda.slots().set(0, None);
+-        assert!(!agenda.moved);
++        assert!(!agenda.moved());
+         agenda.slots().set(0, ps(9));
+-        assert!(agenda.moved);
++        assert!(agenda.moved());
+         agenda.end_at(Instant::from_ps(9));
+-        assert!(!agenda.moved);
++        assert!(!agenda.moved());
+         agenda.end_at(Instant::from_ps(11));
+-        assert!(agenda.moved);
++        assert!(agenda.moved());
+     }
+ }
 diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
-index 4e9c7a253..9bdb88d17 100644
+index 4e9c7a253..cde4dbc97 100644
 --- a/crates/sim/src/memory/master.rs
 +++ b/crates/sim/src/memory/master.rs
 @@ -184,9 +184,14 @@ impl<C: Chip, const K: usize> Woken<C, K> {
@@ -1309,7 +1437,7 @@ index 4e9c7a253..9bdb88d17 100644
          agenda.slots().set(Self::SLOT, None);
 +        // Its due units first, while its state still says which: what it releases below loses none.
 +        #[expect(clippy::cast_possible_truncation, reason = "below 512")]
-+        if L && let Some(k) = All::<C>::lazy_of(Self::SLOT as u16) {
++        if L && super::watch::fix(2) && let Some(k) = All::<C>::lazy_of(Self::SLOT as u16) {
 +            super::catch_up::<C>((&mut *state, &mut *region, &mut *agenda), k, at);
 +        }
          let table = Table::of::<C>();
@@ -1377,10 +1505,10 @@ index 4e9c7a253..9bdb88d17 100644
      now: &mut Instant,
      (step, at): (Step, Instant),
  ) -> (Result<u32, BusFault>, Woke) {
-+    // Here and not in the leaves, of which there is one set.
-+    if L && agenda.watches.near(step.transfer().addr) {
-+        let range = super::bytes_at(step.transfer().addr, step.transfer().width.bytes());
-+        super::look::<C>((&mut *state, &mut *region, &mut *agenda), &range, matches!(step, Step::Write(..)), at);
++    // Whatever it reaches: a watched range, a callback of a lazy master's target, or a flash's. Not in the leaves, which pay
++    // nothing for it.
++    if L && super::watch::fix(7) {
++        super::by_turn::<C>((&mut *state, &mut *region, &mut *agenda), at);
 +    }
      let mut changed = 0..0;
      let parts = Wired {
@@ -1396,10 +1524,10 @@ index 4e9c7a253..9bdb88d17 100644
              Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
              Step::Write(_, value) => (target.write)(state, view, access, value & mask).map(|()| 0),
 diff --git a/crates/sim/src/memory/view.rs b/crates/sim/src/memory/view.rs
-index 549219443..af44dd844 100644
+index 549219443..194886b58 100644
 --- a/crates/sim/src/memory/view.rs
 +++ b/crates/sim/src/memory/view.rs
-@@ -262,6 +262,25 @@ impl<'a> View<'a> {
+@@ -262,6 +262,29 @@ impl<'a> View<'a> {
          }
      }
  
@@ -1409,7 +1537,11 @@ index 549219443..af44dd844 100644
 +    #[doc(hidden)]
 +    pub fn watch(&mut self, output: Range<u64>, inputs: &[Range<u64>]) -> Option<u8> {
 +        match &mut self.slot {
-+            Slot::Agenda(slots, model) => slots.watches().set(u16::try_from(*model).ok()?, &output, inputs),
++            Slot::Agenda(slots, model) => {
++                let id = slots.watches().set(u16::try_from(*model).ok()?, &output, inputs)?;
++                slots.close();
++                Some(id)
++            }
 +            _ => None,
 +        }
 +    }
@@ -1426,10 +1558,10 @@ index 549219443..af44dd844 100644
      ///
      /// # Panics
 diff --git a/crates/sim/src/memory/watch.rs b/crates/sim/src/memory/watch.rs
-index d22e5ed05..f780a9e34 100644
+index d22e5ed05..ffb08d272 100644
 --- a/crates/sim/src/memory/watch.rs
 +++ b/crates/sim/src/memory/watch.rs
-@@ -1,146 +1,186 @@
+@@ -1,146 +1,203 @@
 -//! Prototype of feature 6's spike: the watches of a chip's lazy transfers, and what a hit runs.
 +//! Prototype of feature 6: the watches of a chip's lazy transfers, in its bus.
  
@@ -1450,6 +1582,15 @@ index d22e5ed05..f780a9e34 100644
  
 -/// One watched range.
 -#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++/// The fixes that a build with `FIXES` leaves out, a bit each: of the enumeration alone.
++pub static OFF: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
++
++/// Whether the fix `k` is in: a constant in a build without `FIXES`.
++#[inline(always)]
++pub fn fix(k: u32) -> bool {
++    option_env!("FIXES").is_none() || OFF.load(core::sync::atomic::Ordering::Relaxed) >> k & 1 == 0
++}
++
 +/// The most watches a bus holds.
 +pub const MAX_WATCHES: usize = 64;
 +
@@ -1490,12 +1631,6 @@ index d22e5ed05..f780a9e34 100644
 +    id: u8,
 +    /// The slot of its master.
 +    slot: u16,
-+}
-+
-+impl Watch {
-+    fn overlaps(&self, range: &Range<u64>) -> bool {
-+        u64::from(self.base) < range.end && range.start < u64::from(self.base) + u64::from(self.len)
-+    }
  }
  
 -/// The watches that stand, and their hull.
@@ -1503,6 +1638,12 @@ index d22e5ed05..f780a9e34 100644
 -pub struct Watches {
 -    hull: (u32, u32),
 -    /// The hull as `near` tests it: from 3 bytes before, no byte where none stands.
++impl Watch {
++    fn overlaps(&self, range: &Range<u64>) -> bool {
++        u64::from(self.base) < range.end && range.start < u64::from(self.base) + u64::from(self.len)
++    }
++}
++
 +/// The bytes of a target that may hold a watch, for the test of a set.
 +#[derive(Clone, Copy, Debug)]
 +struct Plain {
@@ -1546,14 +1687,15 @@ index d22e5ed05..f780a9e34 100644
 -    pub fn set(&mut self, watch: Watch) {
 -        self.list[self.count] = watch;
 -        self.count += 1;
--        self.sets += 1;
--        self.hulled();
 +    /// The table of `C`, none stands; empty, with nothing allocated, on a chip with no lazy master.
 +    pub(super) fn new<C: Chip>(at: &[u32]) -> Self {
 +        if C::LAZY.is_empty() {
 +            return Self::default();
 +        }
-+        let (bare, source) = (super::All::<C>::BARE, super::All::<C>::SOURCE);
++        let (mut bare, mut source) = (super::All::<C>::BARE, super::All::<C>::SOURCE);
++        if !fix(9) {
++            (bare, source) = ([true; super::MAX_TARGETS], [true; super::MAX_TARGETS]);
++        }
 +        let plain = C::TARGETS.iter().zip(at).zip(bare).zip(source).filter(|&(_, source)| source).map(|(((target, &at), output), _)| Plain {
 +            base: target.base,
 +            len: target.shape.backed,
@@ -1562,14 +1704,7 @@ index d22e5ed05..f780a9e34 100644
 +        });
 +        let lazy = super::All::<C>::LAZIES.iter().copied().filter(|&slot| slot != usize::MAX).collect();
 +        Self { lazy, plain: plain.collect(), list: Vec::with_capacity(MAX_WATCHES), ..Self::default() }
-     }
--    /// Drops the watches of `tag`.
--    pub fn release(&mut self, tag: u8) {
--        let mut kept = 0;
--        for k in 0..self.count {
--            if self.list[k].tag != tag {
--                self.list[kept] = self.list[k];
--                kept += 1;
++    }
 +    fn placed(&self, range: &Range<u64>, output: bool) -> Option<Watch> {
 +        let plain = self.plain.iter().find(|p| u64::from(p.base) <= range.start && range.end <= u64::from(p.base) + u64::from(p.len))?;
 +        let base = u32::try_from(range.start).ok()?;
@@ -1584,34 +1719,47 @@ index d22e5ed05..f780a9e34 100644
 +    }
 +    /// Sets the watches of a transfer of the master at `slot`, all or none.
 +    pub(super) fn set(&mut self, slot: u16, output: &Range<u64>, inputs: &[Range<u64>]) -> Option<u8> {
-+        if !self.lazy.contains(&usize::from(slot)) || self.list.len() + 1 + inputs.len() > self.list.capacity().min(MAX_WATCHES) {
++        if fix(18) && !self.lazy.contains(&usize::from(slot)) || self.list.len() + 1 + inputs.len() > self.list.capacity().min(MAX_WATCHES) {
 +            return None;
 +        }
 +        self.refused += 1;
 +        let ranges = || core::iter::once((output, true)).chain(inputs.iter().map(|input| (input, false)));
-+        if ranges().any(|(range, out)| self.placed(range, out).is_none() || self.list.iter().any(|w| (out || w.output) && w.overlaps(range))) {
++        if ranges().any(|(range, out)| self.placed(range, out).is_none() || fix(17) && self.list.iter().any(|w| (out || w.output) && w.overlaps(range))) {
 +            return None;
 +        }
 +        let place = self.list.iter().position(|w| w.slot > slot).unwrap_or(self.list.len());
 +        for (range, out) in ranges() {
 +            if let Some(watch) = self.placed(range, out) {
 +                self.list.insert(place, Watch { slot, ..watch });
-             }
-         }
--        self.list[kept..self.count].fill(Watch::default());
--        self.count = kept;
++            }
++        }
 +        let fresh = self.fresh.unwrap_or((output.start, output.end));
 +        self.fresh = Some((fresh.0.min(output.start), fresh.1.max(output.end)));
 +        let id = self.next;
 +        self.next = self.next.wrapping_add(1);
-+        self.sets += 1;
+         self.sets += 1;
 +        self.refused -= 1;
 +        self.busy = true;
-+        self.hulled();
+         self.hulled();
 +        Some(id)
-+    }
+     }
+-    /// Drops the watches of `tag`.
+-    pub fn release(&mut self, tag: u8) {
+-        let mut kept = 0;
+-        for k in 0..self.count {
+-            if self.list[k].tag != tag {
+-                self.list[kept] = self.list[k];
+-                kept += 1;
+-            }
 +    pub(super) fn release(&mut self, slot: u16, id: Option<u8>) {
-+        self.list.retain(|w| w.slot != slot || id.is_some_and(|id| w.id != id));
++        let stays = |w: &Watch| w.slot != slot || id.is_some_and(|id| w.id != id);
++        for w in self.list.iter().filter(|w| w.output && !stays(w)) {
++            let (lo, hi) = self.fresh.unwrap_or((u64::MAX, 0));
++            self.fresh = Some((lo.min(w.base.into()), hi.max(u64::from(w.base) + u64::from(w.len))));
+         }
+-        self.list[kept..self.count].fill(Watch::default());
+-        self.count = kept;
++        self.list.retain(stays);
          self.hulled();
      }
      fn hulled(&mut self) {
@@ -1653,12 +1801,7 @@ index d22e5ed05..f780a9e34 100644
 -            .filter(|w| w.reads)
 -            .map(|w| (u64::from(w.lo), u64::from(w.lo + w.len)))
 -            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-+    /// Those of the master at `slot`.
-+    pub(super) fn of(&self, slot: usize) -> &[Watch] {
-+        let first = self.list.partition_point(|w| usize::from(w.slot) < slot);
-+        let past = self.list.partition_point(|w| usize::from(w.slot) <= slot);
-+        &self.list[first..past]
-     }
+-    }
 -    /// Whether an access meets a watch.
 -    pub fn met(&self, addr: u32, width: Width, write: bool) -> bool {
 -        self.list[..self.count].iter().any(|w| {
@@ -1693,7 +1836,12 @@ index d22e5ed05..f780a9e34 100644
 -        if let (Some(from), Some(to)) = ((self.place)(from), (self.place)(to)) {
 -            self.region.copy_within(from..from + len as usize, to);
 -        }
--    }
++    /// Those of the master at `slot`.
++    pub(super) fn of(&self, slot: usize) -> &[Watch] {
++        let first = self.list.partition_point(|w| usize::from(w.slot) < slot);
++        let past = self.list.partition_point(|w| usize::from(w.slot) <= slot);
++        &self.list[first..past]
+     }
 -    /// The bytes at `at`, little endian.
 +    /// Whether an access of `range`, a write if `write`, meets any.
      #[inline]

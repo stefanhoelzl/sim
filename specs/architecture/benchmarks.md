@@ -58,7 +58,7 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
   own. For `fpbench`'s ELF files alone, and on every target but Unicorn, it first turns the FPU on.
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
-  commits, the compiler's version, and the build's target and sizes.
+  commits, the compiler's version, and the build's target and sizes, SysTick's reloads among them.
   - The gate build, on sim's layer `targets/sim/`, the bench machine's flash and SRAM, with CoreMark at 10
     iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
   - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000 iterations,
@@ -274,11 +274,10 @@ instructions each kernel runs).
 - **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim runs the arithmetic in SSE behind a guard,
   and the soft float where the guard refuses.
 ## `dmabench`
-`dmabench` measures transfers beside the core: ten kernels, each a pattern that a study of open firmware's DMA found, in
-the form in which firmware waits for it, by interrupt or by poll, and their mix. They run on [the bench
-DMA](bench-dma.md) and the peripherals that pace it. sim's bench machine [has none](bench-board.md#limits), so the list
-`build.DMABENCH` is outside `common.BENCHMARKS`: the gate builds its ELFs, and QEMU with `-icount` and Renode run them,
-their bench clock at a cycle per instruction.
+`dmabench` measures transfers beside the core: ten kernels, each a pattern that a study of open firmware's DMA found,
+in the form in which firmware waits for it, by interrupt or by poll, and their mix. They run on [the bench
+DMA](bench-dma.md) and the peripherals that pace it. The list `build.DMABENCH` is the last of `common.BENCHMARKS`;
+beside sim, QEMU with `-icount` and Renode run it, each ELF at [its rate](bench-board.md#the-guests-time).
 
 | Kernel | Pattern | The core waits | A call |
 |---|---|---|---|
@@ -331,10 +330,16 @@ their bench clock at a cycle per instruction.
   - The core reads a buffer behind a channel, and writes one ahead of it, only after an access to that channel or in or
     after its handler ([what a core sees of memory](bench-board.md#what-a-core-sees-of-memory)). `list` may read an
     owner bit late; it then takes the descriptor at the next interrupt.
-- **The ticks** of `message-irq`, `periph`, and `head`, which firmware's own timer starts, are `build.DMABENCH_TICKS`;
-  `build.systick_reload` turns them, as `irqbench`'s, into each platform's reload. A transfer has a fixed number of ticks,
-  1 to 5, and its kernel waits for the last of them, so a call has 68, 12, and 4 ticks on every simulator, up to 2.5
-  bench cycles an instruction; work that takes longer fails the run.
+- **The counts:** `events.rs` stores the C model's events of a call per kernel, as QEMU with `-icount` and Renode
+  counted them alike, and sim's must equal them; none comes from a run of sim. Where a channel runs on until
+  `main` stops it, a count depends on that instant and isn't stored. `periph` has the beats of the frames' channel,
+  and that no pixel, mark, or idle event comes; `list` has the blocks, and the same three. The others have every kind.
+  The mix has its lines alone.
+- **The ticks** of `message-irq`, `periph`, and `head`, which firmware's own timer starts, are `build.DMABENCH_TICKS`,
+  in bench cycles; `build.systick_reload` turns them into each platform's reload, a competitor's by [the rate of the
+  ELF](bench-board.md#the-guests-time), so a kernel's in the mix differs from its own ELF's. A transfer has a fixed
+  number of ticks, 1 to 5, and its kernel waits for the last of them, so a call has 68, 12, and 4 ticks on every
+  simulator, up to 2.5 bench cycles an instruction; work that takes longer fails the run.
 - **The interrupts:** the ELFs link `common/vectors_lines.c`, and in a kernel's own ELF its handlers are at the vectors.
   In the mix each vector branches to the handler in the table of the kernel that runs, 5 instructions.
 - **The mix** (`main_dmabench.c`) gives each kernel its share of the study's votes, counted in bytes moved: the
@@ -365,12 +370,12 @@ and the fast path's map on a chip of its own (`u585p.rs`).
 ### The list
 The list is `bench/numbers.toml`'s `[elfs]`, which the speed check holds current: `common.BENCHMARKS` in its order.
 `list.rs` includes the file and reads it with a reader of the line format `./x bench` writes: the line `[elfs]`, then
-one line `"<name>" = "<sha256>"` per benchmark, up to the next blank line; a file without `[elfs]`, an empty list,
-or a line in another format fails the test, the line named. Each entry has its stored cycles in `cycles.rs` and its
+one line `"<name>" = "<sha256>"` per benchmark, up to the next blank line; a file without `[elfs]`, an empty list, or
+a line in another format fails the test, the line named. Each entry has its stored cycles in `cycles.rs` and its
 expected lines in the file of its build list, chosen by the word its name starts with (`embench-`, `membench-`,
-`irqbench-`, `sigbench-`, `fpbench-`; `coremark` is CoreMark's file), the rule `common.expected_file` follows by
-list membership; `tools/bench/test_expected.py` checks that each list's names carry their word alone. A name of the
-list without stored cycles fails, and so does a stored name not in the list.
+`irqbench-`, `sigbench-`, `fpbench-`, `dmabench-`; `coremark` is CoreMark's file), the rule `common.expected_file`
+follows by list membership; `tools/bench/test_expected.py` checks that each list's names carry their word alone. A name
+of the list without stored cycles fails, and so does a stored name not in the list.
 
 ### The checks
 Per entry, on the bench machine, each run within twice its stored end:
@@ -386,9 +391,9 @@ The four share one pool of `available_parallelism` threads, so the test harness 
 worth of benchmarks, not four. Each run resumes past `BKPT #1` and `#2` as a debugger does. The stored cycles are the
 cost table's oracle for the benchmarks; CoreMark's and Embench's were the same on the translator and on the
 interpreter it replaced; the other benchmarks' are a baseline whose oracle is their expected lines. `sigbench`'s whole
-runs also compare each kernel's events with its events per call (`events.rs`), and one more test holds
-`bench/rates.toml`, the rates of the bench clock on the competitors, to the list's hashes and the stored cycles
-(`rates.rs`).
+runs also compare each kernel's events with its events per call, and `dmabench`'s the DMA's counts of the window with
+the C model's per call ([the counts](#dmabench)), both in `events.rs`; and one more test holds `bench/rates.toml`, the
+rates of the bench clock on the competitors, to the list's hashes and the stored cycles (`rates.rs`).
 
 ## The stop protocol
 Every simulator's run speaks one protocol with `tools/bench/core.py`, through two FIFOs in its working directory.
@@ -406,9 +411,9 @@ other stop. Then it waits for one byte on `go`. At `0` and `f` it has written th
 | Unicorn | the runner `tools/bench/unicorn/run.c` hooks every exception and speaks the protocol at a `BKPT` |
 
 The guest time of a window is sim's cycles between the triggers at 160 MHz, for every simulator, so the tools compare
-each one on the same work. A `membench-registers` or `sigbench` window ends at events of its bench peripherals, not
-after a fixed count of instructions, so on the competitors their bench clock advances by sim's cycles per instruction
-([the guest's time](bench-board.md#the-guests-time)).
+each one on the same work. A `membench-registers`, `sigbench`, or `dmabench` window ends at events of its bench
+peripherals, not after a fixed count of instructions, so on the competitors their bench clock advances by sim's cycles
+per instruction of the awake core ([the guest's time](bench-board.md#the-guests-time)).
 
 ## `./x bench`
 `./x bench [REF] [--write]` builds the runner of the bench machine in the release profile (the example `profile` of
@@ -471,7 +476,7 @@ holds the window's instructions of the gate build at that measurement. A benchma
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
 `sim-model-bench`, on the bench machine. `reference.simulators_of` leaves out Unicorn for [`irqbench`](#irqbench) and
 for `fpbench-switch`, since it has no exception model; plain QEMU too for `irqbench`'s SysTick kernels, since its ticks
-are host time; and plain QEMU and Unicorn for `membench-registers` and `sigbench`
+are host time; and plain QEMU and Unicorn for `membench-registers`, `sigbench`, and `dmabench`
 ([the guest's time](bench-board.md#the-guests-time)). Before any run, the command checks once that one call of
 `sigbench`'s K1 on plain QEMU stops at its first access to the bench window (`reference.sig_guard`). `./x` lists the
 options.
@@ -485,8 +490,8 @@ window's instructions of `./x bench`. Its key holds:
 - the sha256 of the measuring module, `tools/bench/core.py`, and of the simulator's adapter (`tools/bench/sims/`);
 - what the adapter names: binaries, libraries, versions, and harness inputs;
 - the hash of the ELF's loaded segments, and the number of runs, 1;
-- for a `membench-registers` or `sigbench` ELF on QEMU with `-icount` and on Renode, the rate of its bench clock ([the
-  guest's time](bench-board.md#the-guests-time)).
+- for a `membench-registers`, `sigbench`, or `dmabench` ELF on QEMU with `-icount` and on Renode, the rate of its
+  bench clock ([the guest's time](bench-board.md#the-guests-time)).
 
 The command runs the entries that are missing or whose key differs (`--force`: every selected one), benchmark by
 benchmark, sim first, and prints first what runs and why. A stale entry it doesn't run keeps its ratio and shows
@@ -537,6 +542,10 @@ Per benchmark and simulator: the ratio, that simulator's time over sim's; the ti
 guest time over that time; the peak memory; and the date. The command states its precision: an accepted run is
 within about 7.5 % of a quiet run's time in nine of ten cases and about 11 % at most, so the ratios say which
 simulator is faster and by how much, not a difference of 3 %.
+
+On six ELFs of `dmabench`, QEMU with `-icount` and Renode execute 1 to 5 % more awake instructions than sim, which
+favors sim ([the limits](bench-board.md#limits) have each ELF's percent). The command doesn't print it, so a report of
+their numbers states the percent and its direction beside them.
 
 - `--check` runs each accepted combination once more under the same gates and flags a time more than 8 % off; it
   records nothing.
@@ -619,11 +628,9 @@ The human decided each of these but the ones marked as the lead's.
   times the competitors' work. Why: a window is the same work on every simulator, as for every other benchmark.
 - Plain QEMU runs the three SysTick kernels for their lines alone and isn't compared on them in wall time. Why: its
   ticks are host time.
-- No benchmark takes an interrupt from a line yet. Why: it needs an interrupt output of the competitors' bench
-  device ([planned](../planned/interrupts.md#deferred)).
-- `sigbench` runs in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim, QEMU with
-  `-icount`, and Renode. Why: its bench peripherals take their instants from the guest's time
-  ([the bench board](bench-board.md#decisions)).
+- `sigbench` and `dmabench` run in `./x bench` and in the benchmark tests on sim, and in `./x bench-reference` on sim,
+  QEMU with `-icount`, and Renode. Why: their bench peripherals take their instants from the guest's time ([the bench
+  board](bench-board.md#decisions)).
 - `dmabench`'s mix counts bytes, each share within 0.6 points. Why: a vote of the study is a share of a program's DMA
   bytes, and half a point would take about 6 s of guest time.
 - `dmabench`'s kernels take the forms of firmware's waits, a kernel per form that holds a quarter of one program's

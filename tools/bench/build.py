@@ -97,8 +97,8 @@ MEMBENCH_CODE = {**{f"membench-code-{k}": f"membench-system-{k}" for k in MEMBEN
 # membench/main_kernel.c with {its name: (its entry points' prefix in irqbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_irqbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M instructions on QEMU -icount, as membench's to about 4 M guest
-# cycles (specs/planned/exceptions/irqbench-report.md at 53b89502d). In common.BENCHMARKS, last, since sim takes an
-# SVC (specs/architecture/exceptions.md, "Taking an exception"); common.verdict checks their lines, of
+# cycles (specs/planned/exceptions/irqbench-report.md at 53b89502d). In common.BENCHMARKS, after membench's, since sim
+# takes an SVC (specs/architecture/exceptions.md, "Taking an exception"); common.verdict checks their lines, of
 # bench/firmware/irqbench/expected.txt.
 IRQBENCH = {**{f"irqbench-{k}": (f"irqbench_{k.replace('-', '_')}", calls)
                for k, calls in {"svc-call": 16200, "svc-number": 23700, "svc-unprivileged": 20500}.items()},
@@ -128,7 +128,7 @@ SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
-# common.BENCHMARKS, before fpbench's, with sim's bench models (connections feature 7); common.verdict checks their
+# common.BENCHMARKS, after irqbench's, with sim's bench models (connections feature 7); common.verdict checks their
 # lines, of bench/firmware/sigbench/expected.txt.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
@@ -137,8 +137,8 @@ SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
 # from membench/main_kernel.c with {its name: (its entry points' prefix in fpbench.h, its calls in the gate's build, its
 # MEMBENCH_SCALE in the competitor build)}, as IRQBENCH_PENDSV's. The calls size a window in the gate's build to about
 # 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md at c819a1fab).
-# In common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt. Unicorn runs
-# all but the switch kernel, as it takes no exception.
+# In common.BENCHMARKS, after sigbench's; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt.
+# Unicorn runs all but the switch kernel, as it takes no exception.
 FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
            "fpbench-control": ("fpbench_control", 830, 70),
            "fpbench-matrix": ("fpbench_matrix", 278, 180),
@@ -148,23 +148,22 @@ FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
 # MEMBENCH_SCALE in the competitor build)}, then the mix, built from main_dmabench.c with the repeat counts of its source
 # (None), one sequence of about 4.3 s in both builds. The calls size each kernel's window in the gate's build to about
 # 4 M bench cycles, a whole call at least; the scales size it to 0.5 s or more on QEMU -icount and to a few seconds on
-# Renode, whose time goes with the beats, not with the guest's time (specs/planned/dma/dmabench-report.md). Outside
-# common.BENCHMARKS until sim has the bench DMA; common.verdict checks their lines, of
-# bench/firmware/dmabench/expected.txt.
+# Renode, whose time goes with the beats, not with the guest's time (specs/planned/dma/dmabench-report.md). In
+# common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/dmabench/expected.txt.
 DMABENCH = {**{f"dmabench-{k}": (f"dmabench_{k.replace('-', '_')}", calls, scale)
                for k, (calls, scale) in {
                    "copy": (114, 5), "message-irq": (8, 15), "message-poll": (31, 3), "ring-in": (1, 130),
                    "ring-out": (1, 20), "periph": (42, 15), "list": (8, 50), "2d-poll": (50, 2), "2d-irq": (50, 5),
                    "head": (21, 35)}.items()},
             "dmabench": None}
-# The ticks of its kernels that a timer of firmware's own starts, as IRQBENCH_TICKS: bench cycles, and a competitor's
-# instructions, as many while its bench clock advances by a cycle per instruction.
-DMABENCH_TICKS = {"dmabench-message-irq": (8000, 8000), "dmabench-periph": (8000, 8000),
-                  "dmabench-head": (48_000, 48_000)}
+# The ticks of its kernels that a timer of firmware's own starts, in bench cycles: the instructions of a competitor's
+# tick follow from the rate of the ELF (systick_reload).
+DMABENCH_TICKS = {"dmabench-message-irq": 8000, "dmabench-periph": 8000, "dmabench-head": 48_000}
 # The ELFs that use the bench peripherals (specs/architecture/bench-board.md), whose time is the guest's: only sim, QEMU
 # -icount, and Renode run them (reference.simulators_of).
-BENCH_BOARD = [*MEMBENCH_REGISTERS, *SIGBENCH]
-# Their rates on the competitors (bench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
+BENCH_BOARD = [*MEMBENCH_REGISTERS, *SIGBENCH, *DMABENCH]
+# Their rates on the competitors (bench_rate): sim's cycles, those of them without an instruction, and instructions of
+# each ELF's window, by rates.py.
 RATES = ROOT / "bench/rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
 CODE_IN_RAM = ["code-ram-loaded", "code-self-modifying"]
@@ -281,34 +280,57 @@ def sizes(target=None):
     if target is None:
         return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES,
                 "membench": MEMBENCH_SCALE, "interrupts": dict.fromkeys([*IRQBENCH_PENDSV, *IRQBENCH_SYSTICK], 1),
-                "fpbench": dict.fromkeys(FPBENCH, 1), "dmabench": dict.fromkeys(DMABENCH, 1), "empty": False}
+                "fpbench": dict.fromkeys(FPBENCH, 1), "dmabench": dict.fromkeys(DMABENCH, 1),
+                "reloads": reloads(TARGET), "empty": False}
     if target not in BENCH_TARGETS:
         raise BuildError(f"no platform layer {target!r}; one of {', '.join(BENCH_TARGETS)}")
     return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES,
             "membench": BENCH_MEMBENCH_SCALE,
             "interrupts": {name: scale for name, (_, _, scale) in {**IRQBENCH_PENDSV, **IRQBENCH_SYSTICK}.items()},
             "fpbench": {name: scale for name, (_, _, scale) in FPBENCH.items()},
-            "dmabench": {name: kernel[2] if kernel else 1 for name, kernel in DMABENCH.items()}, "empty": True}
+            "dmabench": {name: kernel[2] if kernel else 1 for name, kernel in DMABENCH.items()},
+            "reloads": reloads(target), "empty": True}
 
 
-def systick_reload(name, target):
-    """SYST_RVR's value of the SysTick kernel NAME, irqbench's or dmabench's, on the platform layer TARGET: the counts of
-    a tick, rounded to a whole count, less what a period has over the reload."""
-    (cycles, instructions), (per_count, over) = {**IRQBENCH_TICKS, **DMABENCH_TICKS}[name], SYSTICK_COUNTS[target]
-    return (cycles if per_count is None else round(instructions / per_count)) - over
+def tick_instructions(name, elf):
+    """A competitor's instructions in a tick of the SysTick kernel NAME in the ELF ELF: irqbench's as counted, dmabench's
+    the tick's bench cycles by the ELF's rate, the mix's in the mix. BuildError without a rate."""
+    if name in IRQBENCH_TICKS:
+        return IRQBENCH_TICKS[name][1]
+    if not (rate := bench_rate(elf)):
+        raise BuildError(f"{RATES.relative_to(ROOT)} has no rate of {elf}, from which {name}'s tick follows; "
+                         "tools/bench/rates.py --write writes it")
+    cycles, instructions = rate
+    return DMABENCH_TICKS[name] * instructions / cycles
+
+
+def systick_reload(name, elf, target):
+    """SYST_RVR's value of the SysTick kernel NAME, irqbench's or dmabench's, in the ELF ELF on the platform layer TARGET:
+    the counts of a tick, rounded to a whole count, less what a period has over the reload."""
+    per_count, over = SYSTICK_COUNTS[target]
+    if per_count is None:
+        return (IRQBENCH_TICKS[name][0] if name in IRQBENCH_TICKS else DMABENCH_TICKS[name]) - over
+    return round(tick_instructions(name, elf) / per_count) - over
 
 
 def dmabench_reloads(elf, target):
-    """The defines DMABENCH_<KERNEL>_RELOAD of the kernels with a tick in dmabench's ELF: its own, or in the mix each."""
-    return [f"-D{name.replace('-', '_').upper()}_RELOAD={systick_reload(name, target)}" for name in DMABENCH_TICKS
-            if elf in (name, "dmabench")]
+    """{kernel: its reload} of the kernels with a tick in dmabench's ELF: its own, or in the mix each."""
+    return {name: systick_reload(name, elf, target) for name in DMABENCH_TICKS if elf in (name, "dmabench")}
+
+
+def reloads(target):
+    """{ELF: {kernel: its reload}} of every ELF with a SysTick kernel on the platform layer TARGET. A part of the sizes,
+    and so of the cache's key, which holds no hash of the file RATES."""
+    return {**{name: {name: systick_reload(name, name, target)} for name in IRQBENCH_SYSTICK},
+            **{elf: found for elf in DMABENCH if (found := dmabench_reloads(elf, target))}}
 
 
 def bench_rate(name):
     """(cycles, instructions) of the ELF NAME of BENCH_BOARD: on QEMU -icount and on Renode the bench clock advances by
-    that many cycles per that many instructions. None for every other ELF."""
+    that many cycles per that many instructions. The cycles are those in which sim's core executes instructions: the
+    window's but those asleep and in an exception's entry or return. None for every other ELF."""
     entry = tomllib.loads(RATES.read_text()).get(name)
-    return (entry["cycles"], entry["instructions"]) if entry else None
+    return (entry["cycles"] - entry["idle"], entry["instructions"]) if entry else None
 
 
 def common_sources(target):
@@ -320,7 +342,7 @@ def common_sources(target):
 def build_dmabench(stage, build_sizes, defines=()):
     """dmabench's ELFs of BUILD_SIZES into STAGE, with DEFINES (BENCH_EVENTS, a debug build). They alone take interrupts
     of the bench board, so they link the lines' vectors, which follow startup.c's."""
-    target, scale = build_sizes["target"], build_sizes["dmabench"]
+    target, scale, ticks = build_sizes["target"], build_sizes["dmabench"], build_sizes["reloads"]
     dma, membench = FW / "dmabench", FW / "membench"
     incs = [dma, FW / "irqbench", membench, FW / "common"]
     startup, *others = common_sources(target)
@@ -336,7 +358,8 @@ def build_dmabench(stage, build_sizes, defines=()):
             srcs = [dma / "main_dmabench.c", *sources.values()]
             defs = [f"-DMEMBENCH_SCALE={scale[name]}", "-DDMABENCH_MIX"]
         link(stage / f"{name}.elf", target, [*common, *srcs], [], incs,
-             [*defs, *dmabench_reloads(name, target), *defines])
+             [*defs, *(f"-D{kernel.replace('-', '_').upper()}_RELOAD={reload}"
+                       for kernel, reload in ticks.get(name, {}).items()), *defines])
 
 
 def build(stage, coremark, embench, build_sizes):
@@ -398,7 +421,7 @@ def build(stage, coremark, embench, build_sizes):
         defs = [f"-DMEMBENCH_SCALE={build_sizes['interrupts'][name]}", f"-DMEMBENCH_ELF={prefix}",
                 f"-DMEMBENCH_CALLS={calls}"]
         if name in IRQBENCH_SYSTICK:
-            defs.append(f"-DIRQBENCH_RELOAD={systick_reload(name, target)}")
+            defs.append(f"-DIRQBENCH_RELOAD={build_sizes['reloads'][name][name]}")
         srcs = [membench / "main_kernel.c", source, membench / "membench_common.c"]
         link(stage / f"{name}.elf", target, [*common, *srcs], [], incs, defs)
     sig, incs, scale = FW / "sigbench", [FW / "sigbench", membench, FW / "common"], build_sizes["membench"]["sigbench"]
