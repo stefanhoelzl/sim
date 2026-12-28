@@ -11,7 +11,7 @@ Read first: [timing convention](../../stm32u585/ref/timing-convention.md),
 
 The RCC produces the clock lines and the peripheral resets of the machine from its registers. Real behavior is
 modeled only for what the bench firmware needs. The original scope of this spec is a `plat_init`
-(`legacy/bench/firmware/targets/u585/plat.c`) of four read-modify-writes (AHB1ENR.GPDMA1EN, AHB2ENR1.GPIOAEN,
+(`4aadb1006:legacy/bench/firmware/targets/u585/plat.c`) of four read-modify-writes (AHB1ENR.GPDMA1EN, AHB2ENR1.GPIOAEN,
 APB1ENR1.TIM2EN..TIM4EN, APB2ENR.USART1EN) on the reset clock tree (`plat.h`: MSIS 4 MHz, all prescalers 1, timer
 clock 4 MHz, USART1 kernel clock = PCLK2), with no bench code touching any other RCC register, the clock switch,
 FLASH_ACR, or PWR (both planners grepped; the reconciler re-read `plat.c`, `plat.h`, `stm32.h`, and the scenarios).
@@ -280,7 +280,7 @@ Src: A-026, B-060..B-063 agreed.
 Status: in (v1)
 `derived:` from reset, the bench `plat_init` sequence (AHB1ENR |= 1; AHB2ENR1 |= 1; APB1ENR1 |= 7; APB2ENR |= 1<<14)
 shall leave AHB1ENR = 0xD000_0101, AHB2ENR1 = 0xC000_0001, APB1ENR1 = 0x0000_0007 and APB2ENR = 0x0000_4000.
-Premise: RCC-020-ahb1enr-reset, RCC-021-ahb2enr1-reset, RCC-023-other-enr-reset, RCC-030-enable-bits-storage.  Cite: [legacy/bench/firmware/targets/u585/plat.c]  Src: A-028, B-060 agreed.
+Premise: RCC-020-ahb1enr-reset, RCC-021-ahb2enr1-reset, RCC-023-other-enr-reset, RCC-030-enable-bits-storage.  Cite: [4aadb1006:legacy/bench/firmware/targets/u585/plat.c]  Src: A-028, B-060 agreed.
 
 ## Clock tree after reset
 

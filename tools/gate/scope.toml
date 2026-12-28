@@ -8,7 +8,6 @@
 [workspace."."]
 skip = [
   "specs/**",                  # Markdown; no crate includes or reads it
-  "legacy/**",                 # reference only; workspace discovery leaves it out
   "hardware/**",               # hardware/fw is a workspace of its own; no root crate reads it
   ".claude/**",                # agent and skill text
   ".github/**",                # the workflows; the gate doesn't read them
@@ -35,7 +34,6 @@ skip = [
 skip = [
   "hardware/boards/**",        # the capture boards and their library: their own group
   "specs/**",                  # Markdown; no crate includes or reads it
-  "legacy/**",                 # reference only; workspace discovery leaves it out
   ".claude/**",                # agent and skill text
   ".github/**",                # the workflows; the gate doesn't read them
   "styles/**",                 # Vale's styles: the docs checks
@@ -58,7 +56,6 @@ skip = [
 [tool-tests]
 skip = [
   "specs/**",                  # Markdown; no tool test reads it
-  "legacy/**",                 # reference only
   ".claude/**",                # agent and skill text
   ".github/**",                # the workflows; no tool test reads them
   "styles/**",                 # Vale's styles: the docs checks
@@ -83,7 +80,6 @@ skip = [
 [board]
 skip = [
   "specs/**",                  # Markdown; the build reads none
-  "legacy/**",                 # reference only
   "crates/**",                 # Rust; the build runs no crate
   "hardware/fw/**",            # the driver-module firmware; the build doesn't read it
   "tests/**",                  # the simulator's tests

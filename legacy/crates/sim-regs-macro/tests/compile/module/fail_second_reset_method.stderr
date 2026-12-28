@@ -1,5 +1,0 @@
-error: a second reset method of `CR`: a register has one
-  --> tests/compile/module/fail_second_reset_method.rs:20:17
-   |
-20 |         #[reset(CR)]
-   |                 ^^

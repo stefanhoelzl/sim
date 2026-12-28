@@ -4,7 +4,7 @@
 # ///
 """`./x gate` and `./x check`: a list of external commands, run natively, the pinned tools first on PATH (tool modules).
 
-The gate, for every Cargo workspace (workspace.discover; legacy/ left out) with its `[workspace.metadata.gate]`:
+The gate, for every Cargo workspace (workspace.discover) with its `[workspace.metadata.gate]`:
 `cargo fmt --check`; clippy on the host crates and on the target-only crates for the target; `cargo test` on the host
 crates of the test class `compile`, each of its binaries under WALL_BOUND; where the gate data sets `bench`, the class
 `bench` in the release profile on the benchmark ELFs (tools/bench/build.py, SIM_BENCH), under the same bound; where it

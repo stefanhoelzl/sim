@@ -62,7 +62,7 @@ fn a_multiple_load_or_store_takes_one_cycle_more_than_its_registers() {
     }
 }
 
-/// P "ranges from 1 to 3" (p.3-30); the stated choice is 2, legacy's (legacy/crates/sim-isa-thumb/src/costs.rs:7).
+/// P "ranges from 1 to 3" (p.3-30); the stated choice is 2, legacy's (4aadb1006:legacy/crates/sim-isa-thumb/src/costs.rs:7).
 #[test]
 fn the_refill_is_the_stated_choice_of_2() {
     assert_eq!(cycles(C::Refill), 2);

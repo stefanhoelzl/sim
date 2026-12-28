@@ -1,5 +1,5 @@
 /* The output into bench_out and the end in BKPT #0 (bench.h). The formatter is legacy's
- * (legacy/bench/firmware/common/bench.c): enough for CoreMark's ee_printf calls (HAS_FLOAT 0) and the ports. */
+ * (4aadb1006:legacy/bench/firmware/common/bench.c): enough for CoreMark's ee_printf calls (HAS_FLOAT 0) and the ports. */
 #include "bench.h"
 
 char bench_out[BENCH_OUT_SIZE];

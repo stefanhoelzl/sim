@@ -32,7 +32,7 @@ each model's `spec.md` "Ports" section. The specs here were written against the 
 this rule and its links come from; the model API of a peripheral feature's design decides it for the rebuild.
 An effect that crosses from one model to another lands at least one instant later, except a pure derivation: clock
 derivation, wire resolution, or a value read through a polled input
-([promises](../../../legacy/specs/planned/reactive-state/promises.md#instants)).
+(promises, `4aadb1006:legacy/specs/planned/reactive-state/promises.md#instants`).
 
 | Kind | What the receiver sees | Instant against a reaction in the source's instant |
 |---|---|---|
@@ -50,14 +50,14 @@ derivation, wire resolution, or a value read through a polled input
   again: sampled twice, a GPDMA request (GPDMA-072-request-presence) is seen one cycle late.
 - Every other input with a reaction, where RM0456 r7 names no synchronizer, is framework-sampled on the root clock
   with `k = 1`: a change at `t` is delivered at `t` + 1 ps. Model decision
-  ([promises](../../../legacy/specs/planned/reactive-state/promises.md#inputs-and-streams): "Paths that are
+  (promises (`4aadb1006:legacy/specs/planned/reactive-state/promises.md#inputs-and-streams`): "Paths that are
   asynchronous in hardware are sampled on the root clock with `k = 1`"): the system reset path has no clock in it
   [RM0456 r7 §11.3.2 Fig. 37 p.484], and RM0456 gives no synchronizer for the reset input of a block or for a
   board's enable line.
 - A DMA acknowledge, the input half of a `Requester`, is polled and noted in the requester (`DV3-ack-noted`, an
   interim deviation of the legacy framework): the requester takes each acknowledge with its own instant, so a
   requirement that acts in the acknowledge's instant (TIM-061-dma-ack-lower) keeps it
-  ([DMA request acknowledge](../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge)).
+  (DMA request acknowledge, `4aadb1006:legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge`).
 - So a reset reaction runs 1 ps after its reset line asserts, and each sampled hop on the way (the reset
   controller's line, the RCC's reset outputs) adds 1 ps. In a requirement, "the reset instant" and the `t_r` of
   "when the reset input is asserted at `t_r`" name the instant the model takes the reset: its delivery, 1 ps after

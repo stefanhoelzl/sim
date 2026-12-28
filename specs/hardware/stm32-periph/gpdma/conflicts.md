@@ -102,7 +102,7 @@ The gaps marked `derived:` in [spec.md](spec.md), for the [hardware-capture queu
   when the requester's handler ran in the same instant (GPDMA-072-request-presence).
 
 ## Dropped
-- B-085 (deterministic arbitration): framework-wide property ([determinism](../../../../legacy/specs/architecture/determinism.md)); every test asserts exact
+- B-085 (deterministic arbitration): framework-wide property (determinism, `4aadb1006:legacy/specs/architecture/determinism.md`); every test asserts exact
   sequences.
 - B-102 (abort flow) and B-101 (HAL_DMA_Init flow) as separate requirements: folded into GPDMA-102-abort-reset's tests.
 

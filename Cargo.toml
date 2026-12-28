@@ -1,5 +1,4 @@
-# The simulator's Cargo workspace. The driver-module firmware in `hardware/fw` is a workspace of its own; `legacy/`
-# is reference only and in no workspace.
+# The simulator's Cargo workspace. The driver-module firmware in `hardware/fw` is a workspace of its own.
 [workspace]
 resolver = "3"
 members = ["crates/*"]

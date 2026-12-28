@@ -18,7 +18,7 @@ Status of the Phase 0 list below (human checkpoint 2026-10-16, [decisions.md](de
   rev U), proposed in [errata.md](errata.md): decided by "Errata: faithful (rev U), per-erratum switches" ([decisions.md](decisions.md)).
 
 Resolved (orchestrator, 2026-10-21; consequences of decided documents and sources, applied in spec.md/tests.md):
-- OPEN-D1 resolved (orchestrator, 2026-10-21): v1 uses `Level` DMA request outputs ad hoc ([DMA request acknowledge](../../../../legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge),
+- OPEN-D1 resolved (orchestrator, 2026-10-21): v1 uses `Level` DMA request outputs ad hoc (DMA request acknowledge (`4aadb1006:legacy/specs/architecture/external-interfaces.md#dma-request-and-acknowledge`),
   decided 2026-10-18) and GPDMA is in v1; only the v2 internal DMA interface is postponed. DMA requirements stay
   `v1: in` and their tests are runnable (usart_003 stays `[machine]`).
 - OPEN-T9 resolved (orchestrator, 2026-10-21): RTOF at the start of the count + RTO·Tbit + 1 kc (convention item 4,

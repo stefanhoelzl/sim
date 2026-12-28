@@ -217,7 +217,7 @@ model-wide policy (decision D-ICACHE-4; untested).
 Status: in (v1.1)  Conflicts: none  Test: `icache_024_unmapped_offsets`
 If software accesses an offset of the block that holds no register (0x18, 0x1C, 0x30..0x3FC), then the ICACHE shall
 read 0, ignore a write, and record one trace warning `Unmapped{offset}` per access (policy `RazWi`).
-Cite: [[register DSL](../../../../legacy/specs/architecture/register-dsl.md#access-semantics) "unmapped
+Cite: [register DSL (`4aadb1006:legacy/specs/architecture/register-dsl.md#access-semantics`) "unmapped
 offsets: RazWi"; RM0456 r7 Table 88 p.380 (no registers there)]  Timing: none
 
 ## Errata

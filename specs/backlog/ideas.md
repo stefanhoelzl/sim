@@ -18,8 +18,8 @@ when the human moves it under a goal milestone.
 ## Topic: host-io
 - `B-offchip-devices` (hold: concept): off-chip devices (sensors, external flash) as endpoints on the interface nets
 - `B-zephyr-console` (hold: concept): Zephyr shell, an interactive console on a UART through a host bridge
-- `B-host-bridges` (hold: concept): host I/O adapters: virtual COM, Ethernet TAP, USB/IP, GPIO UI (legacy/specs/planned/usage.md)
-- `B-streaming` (hold: concept): streaming additions: waveform signals, lazy regions, bulk DMA, analog sources (legacy/specs/planned/pins-and-streaming.md)
+- `B-host-bridges` (hold: concept): host I/O adapters: virtual COM, Ethernet TAP, USB/IP, GPIO UI (4aadb1006:legacy/specs/planned/usage.md)
+- `B-streaming` (hold: concept): streaming additions: waveform signals, lazy regions, bulk DMA, analog sources (4aadb1006:legacy/specs/planned/pins-and-streaming.md)
 - `B-pacing` (hold: concept): real-time pacing modes and lag policies (A-machine-2 S4, dropped from v1.1)
 - `B-fmi-hdl` (hold: concept): FMI export and HDL co-simulation
 
@@ -31,11 +31,11 @@ when the human moves it under a goal milestone.
 - `B-coverage-tooling` (hold: concept): guest code coverage tooling
 
 ## Topic: users-and-api
-- `B-python-bindings` (hold: concept): Python bindings (PyO3) on the Rust API (legacy/specs/planned/usage.md)
+- `B-python-bindings` (hold: concept): Python bindings (PyO3) on the Rust API (4aadb1006:legacy/specs/planned/usage.md)
 - `B-test-infra-api` (hold: concept): a test infrastructure API and report formats for firmware test users
 
 ## Topic: machine-control
-- `A-board-files` (hold: needs-design): component registry (decided: generated registration list, legacy/specs/planned/usage.md), derived serde Config, a TOML machine-description file, `sim run --machine` / `--gdb`; legacy's plan: archive/reviews/2026-10-30-machine-1b-plan.md at 922dd838 (human 2026-10-30, from A-machine-1b S8)
+- `A-board-files` (hold: needs-design): component registry (decided: generated registration list, 4aadb1006:legacy/specs/planned/usage.md), derived serde Config, a TOML machine-description file, `sim run --machine` / `--gdb`; legacy's plan: archive/reviews/2026-10-30-machine-1b-plan.md at 922dd838 (human 2026-10-30, from A-machine-1b S8)
 - `A-parameter-kinds` (hold: needs-design): two kinds of model parameters in a description (planned reactive-state, D3/V4): instance parameters configure which hardware variant a model is (USART `synchronous`, `smartcard`: set by the board, fixed by the chip), behavior parameters configure how the model behaves (USART `erratum_2_21_2`, model decisions); users override behavior parameters from outside a built board (machine options, the command line, a config file) without changing the board crate, instance parameters stay the board's (human 2026-11-08)
 - `A-gdb-watchpoints`: GDB Z2-Z4 watchpoints on DWT comparators (model, an observer middleware on the core's master side on each interconnect input of the core's ports); open when it starts: DWT home, scope and the DDI0553 distillation (archive/reviews/2026-10-30-m5-design-questions.md at 922dd838 Q5-Q7) (human 2026-10-30 m5-watch-only)
 
