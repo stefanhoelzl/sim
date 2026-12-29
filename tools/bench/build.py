@@ -3,8 +3,8 @@
 the 19 kernels of Embench-IoT 1.0, membench's data parts (specs/planned/memory-access/membench-data.md),
 membench-code and the test firmware of code in RAM (specs/planned/memory-access/code-in-ram-firmware.md),
 membench-registers (specs/planned/memory-access/bench-peripherals-competitors.md), irqbench's SVC kernels
-(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/architecture/benchmarks.md), and
-sigbench's kernels (specs/architecture/sigbench.md), built
+(specs/planned/exceptions/irqbench.md) and interrupt kernels (specs/architecture/benchmarks.md), sigbench's
+kernels (specs/architecture/sigbench.md), and fpbench's hard-float kernels (specs/architecture/benchmarks.md), built
 natively with the pinned arm-none-eabi-gcc of its tool module (tools/tool/arm_gcc.py), installed on first use. Each ELF
 links its target's memory.ld, then a section layout of bench/firmware/common/: sections-ram.ld for membench-code,
 sections.ld for the others.
@@ -14,9 +14,9 @@ sections.ld for the others.
 Without arguments: the gate's build on sim's platform layer, its bench machine's memories, Embench's CPU_MHZ 1, CoreMark
 at 10 iterations, MEMBENCH_SCALE 1. With --bench: the competitor benchmark's build (specs/architecture/benchmarks.md)
 on the platform layer bench/firmware/targets/TARGET, CPU_MHZ 600, 3000 iterations, MEMBENCH_SCALE 600 for membench's
-kernels and 150 for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's and sigbench's),
-and the empty window empty.elf (empty-port/). A platform layer's trigger.c, where it has one, links into every ELF of
-its target.
+kernels and 150 for its mixes (10 for membench-registers', BENCH_MEMBENCH_SCALE's own for irqbench's and sigbench's,
+each kernel's own for irqbench's interrupt kernels and fpbench's), and the empty window empty.elf (empty-port/). A
+platform layer's trigger.c, where it has one, links into every ELF of its target.
 
 CoreMark and Embench are fetched at the commits of sources/manifest.toml (coremark-git, embench-iot-git) into the
 source cache cache/src-aside/<name>-<commit> of the tool cache (the container's /cache/src-aside); only the compiler
@@ -42,6 +42,10 @@ LOG = ROOT / "target" / "bench-build.log"
 TARGET = "sim"  # the gate's platform layer, bench/firmware/targets/<TARGET>/
 CFLAGS = ["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-O2", "-g", "-std=gnu11", "-Wall", "-Wextra",
           "-Werror", "-ffreestanding", "-fno-common"]
+# fpbench's: hard float on the Cortex-M33's FPU. No sum is fused but where the source says so (bench/firmware/fpbench/
+# fpbench.h), and a square root is an instruction, not a call of the library that sets errno.
+FP_CFLAGS = [*(f for f in CFLAGS if f != "-mfloat-abi=soft"), "-mfpu=fpv5-sp-d16", "-mfloat-abi=hard",
+             "-ffp-contract=off", "-fno-math-errno"]
 LDFLAGS = ["-nostartfiles", "--specs=nano.specs", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments"]
 COREMARK_FILES = ["core_list_join.c", "core_main.c", "core_matrix.c", "core_state.c", "core_util.c"]
 COREMARK_ITERATIONS = 10
@@ -125,6 +129,16 @@ SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
+# fpbench (specs/architecture/benchmarks.md, bench/firmware/fpbench/): the hard-float kernels, each built with FP_CFLAGS
+# from membench/main_kernel.c with {its name: (its entry points' prefix in fpbench.h, its calls in the gate's build, its
+# MEMBENCH_SCALE in the competitor build)}, as IRQBENCH_PENDSV's. The calls size a window in the gate's build to about
+# 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md). Not in
+# common.BENCHMARKS, since sim raises NOCP at an FP instruction; common.verdict checks their lines, of
+# bench/firmware/fpbench/expected.txt. Unicorn runs all but the switch kernel, as it takes no exception.
+FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
+           "fpbench-control": ("fpbench_control", 830, 70),
+           "fpbench-matrix": ("fpbench_matrix", 278, 180),
+           "fpbench-switch": ("fpbench_switch", 680, 4)}
 # Its rates on the competitors (sigbench_rate): sim's cycles and instructions of each ELF's window, by rates.py.
 SIGBENCH_RATES = ROOT / "bench/sigbench-rates.toml"
 # The test firmware of code in RAM (bench/firmware/code-in-ram/): never benchmarks.
@@ -215,10 +229,10 @@ def fetch_git(name, url, commit):
     return dest
 
 
-def link(elf, target, srcs, objs, incs, defs, libs=(), layout="sections.ld"):
+def link(elf, target, srcs, objs, incs, defs, libs=(), layout="sections.ld", cflags=CFLAGS):
     """ELF from our sources SRCS (with our warnings) and the objects OBJS, on the platform layer TARGET: its memory.ld,
-    then the section layout LAYOUT of bench/firmware/common/."""
-    run([gcc(), *CFLAGS, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS,
+    then the section layout LAYOUT of bench/firmware/common/, compiled with CFLAGS."""
+    run([gcc(), *cflags, *defs, *(f"-I{i}" for i in incs), *srcs, *objs, *LDFLAGS,
          "-T", FW / "targets" / target / "memory.ld", "-T", FW / "common" / layout,
          f"-Wl,-Map={elf.with_suffix('.map')}", "-o", elf, *libs])
 
@@ -240,13 +254,13 @@ def sizes(target=None):
     if target is None:
         return {"target": TARGET, "iterations": COREMARK_ITERATIONS, "embench": EMBENCH_DEFINES,
                 "membench": MEMBENCH_SCALE, "interrupts": dict.fromkeys([*IRQBENCH_PENDSV, *IRQBENCH_SYSTICK], 1),
-                "empty": False}
+                "fpbench": dict.fromkeys(FPBENCH, 1), "empty": False}
     if target not in BENCH_TARGETS:
         raise BuildError(f"no platform layer {target!r}; one of {', '.join(BENCH_TARGETS)}")
     return {"target": target, "iterations": BENCH_COREMARK_ITERATIONS, "embench": BENCH_EMBENCH_DEFINES,
             "membench": BENCH_MEMBENCH_SCALE,
             "interrupts": {name: scale for name, (_, _, scale) in {**IRQBENCH_PENDSV, **IRQBENCH_SYSTICK}.items()},
-            "empty": True}
+            "fpbench": {name: scale for name, (_, _, scale) in FPBENCH.items()}, "empty": True}
 
 
 def irqbench_reload(name, target):
@@ -265,7 +279,7 @@ def sigbench_rate(name):
 
 def build(stage, coremark, embench, build_sizes):
     """Every ELF of BUILD_SIZES (sizes()) into STAGE: coremark.elf, embench-*.elf, membench-*.elf, code-*.elf,
-    plainregs-*.elf, irqbench*.elf, sigbench*.elf, and for the bench build empty.elf."""
+    plainregs-*.elf, irqbench*.elf, sigbench*.elf, fpbench-*.elf, and for the bench build empty.elf."""
     target = build_sizes["target"]
     trigger = FW / "targets" / target / "trigger.c"
     common = [FW / "common/startup.c", FW / "common/bench.c", *([trigger] if trigger.exists() else [])]
@@ -337,6 +351,14 @@ def build(stage, coremark, embench, build_sizes):
             srcs = [sig / "main_sigbench.c", *sources.values()]
             defs = [f"-DMEMBENCH_SCALE={scale['mixes']}"]
         link(stage / f"{name}.elf", target, [*common, *srcs, membench / "membench_common.c"], [], incs, defs)
+    fp, incs = FW / "fpbench", [FW / "fpbench", irq, membench, FW / "common"]
+    for name, (prefix, calls, _) in FPBENCH.items():
+        defs = [f"-DMEMBENCH_SCALE={build_sizes['fpbench'][name]}", f"-DMEMBENCH_ELF={prefix}",
+                f"-DMEMBENCH_CALLS={calls}"]
+        if target != "unicorn":  # it starts with the FPU on, and its runner maps no CPACR
+            defs.append("-DBENCH_FPU")
+        srcs = [membench / "main_kernel.c", fp / f"{name.removeprefix('fpbench-')}.c", membench / "membench_common.c"]
+        link(stage / f"{name}.elf", target, [*common, *srcs], [], incs, defs, cflags=FP_CFLAGS)
 
 
 def elf_dir(target=None):
@@ -357,7 +379,8 @@ def elf_dir(target=None):
         stage.mkdir(parents=True)
         try:
             build(stage, coremark, embench, build_sizes)
-            manifest = {"key": key, "gcc": gcc_version, "cflags": CFLAGS, "ldflags": LDFLAGS, "target": build_sizes["target"],
+            manifest = {"key": key, "gcc": gcc_version, "cflags": CFLAGS, "fp_cflags": FP_CFLAGS, "ldflags": LDFLAGS,
+                        "target": build_sizes["target"],
                         "coremark": {"repo": url, "commit": commit, "iterations": build_sizes["iterations"]},
                         "embench": {"repo": embench_url, "commit": embench_commit, "defines": build_sizes["embench"]},
                         "elfs": {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.glob("*.elf"))}}

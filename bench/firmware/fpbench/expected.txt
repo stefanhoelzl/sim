@@ -1,0 +1,12 @@
+# The output of each fpbench ELF (specs/architecture/benchmarks.md, "fpbench"), in membench's format
+# (bench/firmware/membench/expected.txt): one line `<elf> <line>`, `checksum: 0x%08x` of its last call; a line starting
+# with `#` is a comment. A run passes when its output is exactly its line and r0 is 1. Read by common.verdict
+# (tools/bench/common.py).
+#
+# The values QEMU, QEMU -icount, Renode, and Unicorn agree on in the competitor build, the switch kernel's without
+# Unicorn, and a host build of the three arithmetic kernels (specs/planned/floating-point/fpbench-report.md); a call's
+# result doesn't depend on the calls before it, so the gate's build prints the same lines.
+fpbench-filter checksum: 0x863da32f
+fpbench-control checksum: 0x796cbabb
+fpbench-matrix checksum: 0x8e30ab60
+fpbench-switch checksum: 0xd2cdb410

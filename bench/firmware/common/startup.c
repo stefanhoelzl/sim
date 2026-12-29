@@ -5,7 +5,9 @@
  * without halting debug, point at Trigger_Handler: that handler unless a platform layer's trigger.c defines its own
  * (QEMU's and Renode's, specs/architecture/benchmarks.md, "The stop protocol"). SVCall, PendSV, and SysTick point at
  * SVC_Handler, PendSV_Handler, and SysTick_Handler: that handler too, a failure, unless the firmware defines its own
- * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/architecture/benchmarks.md). */
+ * (irqbench's kernels, specs/planned/exceptions/irqbench.md and specs/architecture/benchmarks.md; fpbench's switch
+ * kernel). With BENCH_FPU defined, which tools/bench/build.py does for fpbench's ELFs on every target but Unicorn, the
+ * start-up turns the FPU on first; no other ELF has a byte of it. */
 #include <stdint.h>
 
 #include "bench.h"
@@ -13,7 +15,17 @@
 extern uint32_t __stack_top, __data_load, __data_start, __data_end, __bss_start, __bss_end;
 extern int main(void);
 
+#ifdef BENCH_FPU
+#define CPACR (*(volatile uint32_t *)0xE000ED88u) /* [DDI0553 rB.z §D1.2.14 p.1483] */
+#define CPACR_CP10_CP11_FULL (0xFu << 20)
+#endif
+
 BENCH_BOOT void Reset_Handler(void) {
+#ifdef BENCH_FPU
+    CPACR |= CPACR_CP10_CP11_FULL;
+    __asm volatile("dsb\n"
+                   "isb" ::: "memory");
+#endif
     uint32_t *src = &__data_load, *dst = &__data_start;
     while (dst < &__data_end) *dst++ = *src++;
     for (dst = &__bss_start; dst < &__bss_end;) *dst++ = 0;

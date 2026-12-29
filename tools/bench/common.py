@@ -13,6 +13,7 @@ EMBENCH_EXPECTED = ROOT / "bench/firmware/embench-port/expected.txt"
 MEMBENCH_EXPECTED = ROOT / "bench/firmware/membench/expected.txt"
 IRQBENCH_EXPECTED = ROOT / "bench/firmware/irqbench/expected.txt"
 SIGBENCH_EXPECTED = ROOT / "bench/firmware/sigbench/expected.txt"
+FPBENCH_EXPECTED = ROOT / "bench/firmware/fpbench/expected.txt"
 BENCHMARKS = ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS,
               *build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK, *build.SIGBENCH]
 COMMAND_TIMEOUT = 120  # seconds
@@ -127,12 +128,15 @@ def coremark_lines(iterations):
 def expected_file(benchmark):
     """The expected file, in membench's format, of the build list BENCHMARK is in: EMBENCH_EXPECTED for
     build.EMBENCH_KERNELS, IRQBENCH_EXPECTED for build.IRQBENCH, IRQBENCH_PENDSV, and IRQBENCH_SYSTICK,
-    SIGBENCH_EXPECTED for build.SIGBENCH, else MEMBENCH_EXPECTED. The benchmark tests of crates/sim-model-bench choose
-    by the word of each list's names (test_expected.py checks that the two agree)."""
+    SIGBENCH_EXPECTED for build.SIGBENCH, FPBENCH_EXPECTED for build.FPBENCH, else MEMBENCH_EXPECTED. The benchmark
+    tests of crates/sim-model-bench choose by the word of each list's names (test_expected.py checks that the two
+    agree)."""
     if benchmark in build.EMBENCH_KERNELS:
         return EMBENCH_EXPECTED
     if benchmark in [*build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK]:
         return IRQBENCH_EXPECTED
+    if benchmark in build.FPBENCH:
+        return FPBENCH_EXPECTED
     return SIGBENCH_EXPECTED if benchmark in build.SIGBENCH else MEMBENCH_EXPECTED
 
 

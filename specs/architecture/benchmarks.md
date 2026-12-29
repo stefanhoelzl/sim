@@ -26,8 +26,8 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
 `bench/reference/reference.json`.
 
 ## The benchmark firmware
-- **The ports** (`coremark-port/`, `embench-port/`, and the ports of `membench` and `irqbench`) run each benchmark
-  unmodified between two triggers: `BKPT #1` before the measured work and `BKPT #2` after it
+- **The ports** (`coremark-port/`, `embench-port/`, and the ports of `membench`, `irqbench`, and `fpbench`) run each
+  benchmark unmodified between two triggers: `BKPT #1` before the measured work and `BKPT #2` after it
   (`bench_start_trigger()`, `bench_stop_trigger()` in `common/bench.h`). The run ends in `BKPT #0` with `r0` the
   benchmark's verdict, 1 for a pass. Every simulator stops at the same three points.
 - **No semihosting:** `bench_printf` writes into `bench_out` in SRAM with its length in `bench_out_len`; a debugger
@@ -40,26 +40,29 @@ build runs on sim's machines: the test class `bench` runs it, and so do `./x ben
 - **Embench-IoT 1.0:** its 19 kernels; `verify_benchmark` sets `r0`, and the port prints `verify_benchmark: %d`, so a
   correct run prints `verify_benchmark: 1`, the line `bench/firmware/embench-port/expected.txt` holds per kernel.
   `CPU_MHZ` is a workload, never a score.
-- **`membench`, `irqbench`, and `sigbench`** print their output in one format; the verdict is exactly the lines of
-  their `expected.txt`. [membench.h](../../bench/firmware/membench/membench.h) lists `membench`'s kernels,
+- **`membench`, `irqbench`, `sigbench`, and `fpbench`** print their output in one format; the verdict is exactly the
+  lines of their `expected.txt`. [membench.h](../../bench/firmware/membench/membench.h) lists `membench`'s kernels,
   [irqbench.h](../../bench/firmware/irqbench/irqbench.h) `irqbench`'s,
+  [fpbench.h](../../bench/firmware/fpbench/fpbench.h) `fpbench`'s,
   [bench/firmware/sigbench/README.md](../../bench/firmware/sigbench/README.md) `sigbench`'s, and
   [sigbench.md](sigbench.md) its bench blocks.
 - **The expected file** of a benchmark other than CoreMark is that of the build list it belongs to
-  (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, else `membench`'s.
+  (`common.expected_file`), Embench's, `irqbench`'s, `sigbench`'s, `fpbench`'s, else `membench`'s.
 - **The platform layers** (`targets/<target>/`): each target's `memory.ld`, and where a simulator needs one, a
   trigger handler (`trigger.c`). `common/startup.c` points HardFault and DebugMonitor, where a `BKPT` goes without
   halting debug, at `Trigger_Handler`, and every other exception vector at one handler that ends the run as a failure.
   The entries of `SVCall`, `PendSV`, and `SysTick` are weak aliases of that handler, `SVC_Handler`, `PendSV_Handler`,
-  and `SysTick_Handler`, which a kernel of `irqbench` replaces with its own.
+  and `SysTick_Handler`, which a kernel of `irqbench`, or `fpbench`'s switch kernel, replaces with its own. For
+  `fpbench`'s ELF files alone, and on every target but Unicorn, it first turns the FPU on.
 - **The two builds:** `tools/bench/build.py` builds with the pinned `arm-none-eabi-gcc`, CoreMark and Embench at
   the commits of `sources/manifest.toml`, into the tool cache under a key of `bench/firmware/`, the script, both
   commits, the compiler's version, and the build's target and sizes.
   - The gate build, on sim's layer `targets/sim/`, the bench machine's flash and SRAM, with CoreMark at 10
     iterations, `CPU_MHZ` 1, `MEMBENCH_SCALE` 1.
-  - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000
-    iterations, `CPU_MHZ` 600, and the larger scales of `membench`, `sigbench`, and `irqbench`'s interrupt kernels,
-    each of which has its own, plus `empty.elf`, whose two triggers are back to back, the cost of a window alone.
+  - The competitor build (`--bench TARGET`), per platform layer of `BENCH_TARGETS`, with CoreMark at 3000 iterations,
+    `CPU_MHZ` 600, and the larger scales of `membench`, `sigbench`, `irqbench`'s interrupt kernels, and `fpbench`'s
+    kernels, each kernel of the last two with its own, plus `empty.elf`, whose two triggers are back to back, the cost
+    of a window alone.
 - **One bench machine:** every benchmark runs on `sim-model-bench`'s `BenchMachine`, in the benchmark tests, in
   `./x bench`, and in `./x bench-reference`: the memories of the CPU-only machine, the dummy windows of the
   STM32U585's peripherals, `membench`'s bench blocks from `0x4040_0000`, and `sigbench`'s from `0x4041_0000`. QEMU,
@@ -96,6 +99,36 @@ each file and line).
   and its period is its reload, not the reload plus 1; its tick of the preempt kernel, 11 counts, is 3.8 % short of
   sim's, where 12 would be 4.9 % long.
 - **The lists:** `build.IRQBENCH_PENDSV` and `build.IRQBENCH_SYSTICK`, in `common.BENCHMARKS` behind `irqbench`'s.
+
+### `fpbench`
+Four hard-float kernels, each with an ELF file of its own and a pattern of open firmware, cited at its source in the
+kernel's file ([the report](../planned/floating-point/fpbench-report.md) has each file and line, and the FP instructions
+each kernel runs).
+
+| Kernel | Pattern |
+|---|---|
+| `fpbench-filter` | cascades of second-order filter stages (`biquad`), transposed direct form II, over blocks of samples |
+| `fpbench-control` | steps of a motor's current control: the ADC's counts to currents, Clarke, Park, two PID controllers with limits, inverse Park, and the voltages to a timer's compare values |
+| `fpbench-matrix` | matrix products, then the normalization of a vector by a square root and divisions |
+| `fpbench-switch` | two threads with live values in S0 to S31 that yield through PendSV, whose handler tests FType and saves S16 to S31 beside R4 to R11 and LR |
+
+- **The flags:** `build.FP_CFLAGS`, the other ELF files' `CFLAGS` with `-mfpu=fpv5-sp-d16 -mfloat-abi=hard` in place of
+  soft float, and `-ffp-contract=off -fno-math-errno`.
+- **The fused sums are explicit** (`FP_FMA`), those that the pinned GCC fuses by default in the pattern's own code. Why:
+  what GCC fuses depends on the code's shape, so a self-check written another way would round otherwise, and the mix of
+  instructions must be that of firmware. Two uses are the kernels' own code, in no pattern: the control kernel's
+  conversions to the timer's compare values, and the switch kernel's `steps()`, which mirrors the `VFMA` instructions of
+  its threads. GCC emits no `VMLA` or `VMLS` here, so no kernel measures them.
+- **Values are normal or zero:** no NaN, infinity, or subnormal reaches an operation or leaves one, and FPSCR keeps its
+  reset modes.
+- **What a kernel prints** is a checksum of its results' bits, never of FPSCR, EXC_RETURN, or a frame. Its self-check
+  computes the same results on a plain path.
+- **The switch kernel's second thread** starts without an EXC_RETURN of its own: the handler gives it the LR of the
+  call's first entry with FType 1. Why: a constant names a security state, and QEMU's AN505 runs Secure where Renode's
+  L552 has no Security Extension.
+- **Who runs them:** QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel, as it
+  takes no exception. The list, `build.FPBENCH`, isn't in `common.BENCHMARKS`: sim has no FPU, so an FP instruction
+  raises NOCP.
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
