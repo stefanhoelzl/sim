@@ -13,7 +13,7 @@ use sim::memory::{
 use sim::signal::Input;
 use sim::time::{Clock, Instant};
 use sim_arch_armv8m::{
-    Armv8m, Armv8mConfig, PriorityBits, Resolution, Stop as Reason, Unpredictable,
+    Armv8m, Armv8mConfig, Fpu, PriorityBits, Resolution, Stop as Reason, Unpredictable,
 };
 use sim_engine::{Core, Translator};
 use sim_model_bench::memory::Ram;
@@ -178,6 +178,7 @@ impl Chip for Patched {
 
 impl CortexMChip for Patched {
     const CLOCK: fn(&Coded) -> &Input<Clock> = |s| &s.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// The bus with `code` at the scratch window's start, where reset goes, the patches `(patch, patch_end, wake_patch)`.

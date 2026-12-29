@@ -88,6 +88,10 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Refill => 60,
         CostClass::ExceptionEntry => 61,
         CostClass::ExceptionReturn => 62,
+        CostClass::FpMove => 63,
+        CostClass::FpTransfer => 64,
+        CostClass::FpLoadMultiple(n) => 70 + u64::from(n),
+        CostClass::FpStoreMultiple(n) => 110 + u64::from(n),
     };
     Cycles1::new(cycles).expect("a nonzero cost")
 }

@@ -28,6 +28,7 @@ use sim::{AccessForm, BlockOut, ColdLabel, Direction, EndTo, FaultExit, HostReg,
 
 use super::Site;
 use super::emitter::{Emitter, Privilege, Rd, asm, mov};
+use super::fp::Check;
 use crate::exceptions::BFARVALID;
 use crate::memory_map::normal;
 use crate::scs::SCS;
@@ -96,7 +97,7 @@ pub(crate) struct Cold {
 
 impl Cold {
     /// The cold path of `path`, its instruction's exit not known yet.
-    const fn of(path: Path) -> Self {
+    pub(super) const fn of(path: Path) -> Self {
         Self {
             path,
             exit: None,
@@ -112,7 +113,7 @@ impl Cold {
 
 /// The code of a cold path.
 #[derive(Clone, Copy, Debug)]
-enum Path {
+pub(super) enum Path {
     /// An access the first memory doesn't hold: the other memories, then the engine's access; a load's value filled as
     /// `extend` says.
     Access {
@@ -138,6 +139,8 @@ enum Path {
         it: u8,
         next_it: u8,
     },
+    /// An FP check that found the state's word `ready` 0.
+    FpCheck(Check),
 }
 
 impl Emitter<'_> {
@@ -457,6 +460,7 @@ impl Emitter<'_> {
                 it,
                 next_it,
             } => self.unaligned_pc_load(label, nop, (site, it, next_it)),
+            Path::FpCheck(check) => self.write_fp_check(check),
         }
         // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         // #[gamma::skip(literal.bool_flip, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]

@@ -13,7 +13,7 @@ use sim::memory::{
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Moved};
-use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
 use sim_model_bench::memory::Ram;
@@ -208,6 +208,7 @@ impl Chip for Wired {
 
 impl CortexMChip for Wired {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const FPU: Fpu = Fpu::NONE;
     const INTERRUPTS: u16 = 480;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
 }

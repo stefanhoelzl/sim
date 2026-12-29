@@ -32,6 +32,7 @@ mod systick;
 use sim::memory::{Bus, Shape, Target};
 use sim::signal::Input;
 use sim::time::{Clock, Freq, Instant};
+use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
@@ -199,6 +200,7 @@ impl sim::memory::Chip for Chip {
 
 impl CortexMChip for Chip {
     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 // The route of each access around the windows' ends and the 16 MB boundaries (slow-path.md, "The route tests").

@@ -1,7 +1,7 @@
 //! The static cost of each class, and the refill a taken branch and every write of the pc charge on top. Each case runs
 //! one instruction from the same state.
 
-use sim_arch_armv8m::CostClass as C;
+use sim_arch_armv8m::{CostClass as C, FpState, Fpu};
 
 use crate::{CODE, RAM, core, cycles, now, step};
 
@@ -112,4 +112,25 @@ fn inv_state_charges_the_exception_class() {
     core.state_mut().t = 0;
     step(&mut core);
     assert_eq!(now(&core), cycles(C::Exception));
+}
+
+/// The FP classes, on a core with the FPU and CP10 on: vmov.f32 s0, #1.0; vmov s0, r1; vldmia r1, {s0-s2}; vstr d0,
+/// \[r1\].
+#[test]
+fn each_fp_class_charges_its_cycles() {
+    let cases: [Case; 4] = [
+        (&[0xEEB7, 0x0A00], &[C::FpMove]),
+        (&[0xEE00, 0x1A10], &[C::FpTransfer]),
+        (&[0xEC91, 0x0A03], &[C::FpLoadMultiple(3)]),
+        (&[0xED81, 0x0B00], &[C::FpStoreMultiple(2)]),
+    ];
+    for (code, classes) in cases {
+        let mut core = core(code);
+        let mut fp = FpState::new(Fpu::FPV5_SINGLE);
+        fp.set_cpacr(0xF << 20);
+        core.state_mut().fp = fp;
+        core.state_mut().r[1] = RAM;
+        step(&mut core);
+        assert_eq!(now(&core), cycles(classes[0]), "{code:x?}");
+    }
 }

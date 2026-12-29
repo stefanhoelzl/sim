@@ -44,7 +44,7 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // the real M33's behavior is on specs/hardware/capture-queue.md. Nor does it name MSR writing GE without the
         // DSP extension, which the M33 of the U585 has, so the case can't arise on it: executed, GE untouched and the
         // rest of the mask written (the mask treated as UNKNOWN, a CONSTRAINED UNPREDICTABLE behavior [DDI0553 rB.z
-        // §C2.4.126 p.760]).
+        // §C2.4.126 p.760]). VSEL in an IT block executes as conditional [100230 r1p0-08 §C.7 p.123-124].
         Unpredictable::OneRegister
         | Unpredictable::BaseInList
         | Unpredictable::BaseIsTransfer
@@ -62,7 +62,8 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         | Unpredictable::BranchSpPc
         | Unpredictable::LoadPcAndLr
         | Unpredictable::StatusOverlap
-        | Unpredictable::Preload => Resolution::Execute,
+        | Unpredictable::Preload
+        | Unpredictable::SelectInItBlock => Resolution::Execute,
         // A pc write but as the last instruction of an IT block, a conditional branch, a compare and branch, an IT,
         // and a CPS in an IT block raise UNDEFINSTR unconditionally [100230 r1p0-08 §C.7 p.123-124].
         Unpredictable::PcWriteInItBlock

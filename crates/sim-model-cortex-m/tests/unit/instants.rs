@@ -7,7 +7,7 @@
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View};
 use sim::signal::Input;
 use sim::time::{Clock, Freq, Instant};
-use sim_arch_armv8m::Stop as Reason;
+use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
@@ -94,6 +94,7 @@ impl sim::memory::Chip for Chip {
 
 impl CortexMChip for Chip {
     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// Each target's shape is that of the model its functions reach (`shape-is-the-model-s`); sorted and apart, each base

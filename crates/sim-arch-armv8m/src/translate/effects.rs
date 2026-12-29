@@ -94,6 +94,9 @@ pub(crate) struct Effects {
     /// Whether it writes SP with the stack limit's check, which may raise STKOF in place of completing, the state as
     /// before it: an exit of the block (`RSPCheck` [DDI0553 rB.z §E2.1.356 p.2067]).
     pub(crate) stack_limit: bool,
+    /// Whether it makes the FP check before anything else, which may raise NOCP in place of completing, the state as
+    /// before it: an exit of the block (`ExecuteFPCheck` [DDI0553 rB.z §E2.1.127 p.1977]).
+    pub(crate) fp_check: bool,
     /// The ITSTATE it sets, if it sets one.
     pub(crate) sets_itstate: Option<u8>,
     /// The UNPREDICTABLE case it is wherever it stands.
@@ -133,6 +136,7 @@ impl Effects {
             writes_memory: _,
             writes_pc: _,
             stack_limit: _,
+            fp_check: _,
             sets_itstate: _,
             case,
             in_it_block,

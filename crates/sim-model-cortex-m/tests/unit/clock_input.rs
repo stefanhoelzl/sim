@@ -13,7 +13,7 @@ use sim::memory::{
 };
 use sim::signal::{Input, Output};
 use sim::time::{Clock, Freq, Instant};
-use sim_arch_armv8m::Stop as Reason;
+use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
@@ -152,6 +152,7 @@ impl Chip for Hosted {
 
 impl CortexMChip for Hosted {
     const CLOCK: fn(&Clocked) -> &Input<Clock> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// A read may change no bytes a fetch reads on the chip whose recorder, a producer with a read callback, backs no
@@ -182,6 +183,7 @@ impl Chip for Switched {
 
 impl CortexMChip for Switched {
     const CLOCK: fn(&Clocked) -> &Input<Clock> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// Four times `LDR r1, [r2]` (T1, §C2.4.78), Load 2; `STR r0, [r2, #4]` (T1, §C2.4.183), Store 2; `MOVS r0, #1`

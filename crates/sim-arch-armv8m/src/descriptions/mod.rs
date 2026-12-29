@@ -14,6 +14,7 @@ mod data;
 mod dsp;
 mod dsp_multiply;
 mod emit;
+pub(crate) mod fp;
 pub(crate) mod helpers;
 mod hints;
 mod logic;
@@ -43,6 +44,7 @@ macro_rules! described {
         )),*]
     };
 }
+use described;
 
 /// The number of described instructions.
 const COUNT: usize = 218;
@@ -271,15 +273,20 @@ pub(crate) const DESCRIBED: [(&InstructionEntry<Armv8m>, &[Lowering]); COUNT] = 
 ];
 
 /// The entries of [`DESCRIBED`].
-const ENTRIES: [&InstructionEntry<Armv8m>; COUNT] = {
-    let mut entries = [DESCRIBED[0].0; COUNT];
+const ENTRIES: [&InstructionEntry<Armv8m>; COUNT] = entries(DESCRIBED);
+
+/// The entries of the described instructions `described`.
+const fn entries<const N: usize>(
+    described: [(&'static InstructionEntry<Armv8m>, &'static [Lowering]); N],
+) -> [&'static InstructionEntry<Armv8m>; N] {
+    let mut entries = [described[0].0; N];
     let mut i = 0;
-    while i < COUNT {
-        entries[i] = DESCRIBED[i].0;
+    while i < N {
+        entries[i] = described[i].0;
         i += 1;
     }
     entries
-};
+}
 
 /// When an instruction sets the flags: decoding can't read ITSTATE, so an encoding that sets them only outside an IT
 /// block decodes to [`SetFlags::OutsideItBlock`], which the operation tests.

@@ -10,6 +10,7 @@
 use sim::memory::{Access, BusFault, Chip, Connect, Connection, Model, Shape, Target, View};
 use sim::signal::{Change, Input, Level, Output, Pulses};
 use sim::time::{Clock, Freq};
+use sim_arch_armv8m::Fpu;
 use sim_model_cortex_m::CortexMChip;
 
 use crate::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
@@ -598,6 +599,7 @@ impl Chip for BenchMachine {
 
 impl CortexMChip for BenchMachine {
     const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.memories.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 impl TestMachine for BenchMachine {

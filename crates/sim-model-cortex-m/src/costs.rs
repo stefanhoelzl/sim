@@ -61,6 +61,13 @@ pub fn m4(class: CostClass) -> Cycles1 {
         CostClass::ExceptionEntry => 12,
         CostClass::ExceptionReturn => 10,
         CostClass::Refill => P,
+        // The FP rows [100166 r0p1-04 §7.2.3 p.7-67]: VMOV of an immediate, of a register, and of half a doubleword
+        // register, VABS, VNEG, VMRS, VMSR: 1. VSEL, which the M4 doesn't have, as VMOV (`approx:m4`).
+        CostClass::FpMove => 1,
+        // VMOV of a core register and a single, and of two core registers: 2.
+        CostClass::FpTransfer => 2,
+        // VLDM, VPOP, VSTM, VPUSH: 1+N words; VLDR, VSTR: 2 of a single, 3 of a double.
+        CostClass::FpLoadMultiple(n) | CostClass::FpStoreMultiple(n) => 1 + u64::from(n),
     };
     // Every row is at least 1 cycle: 1 + (cycles - 1).
     Cycles1::from(NonZeroU64::MIN.saturating_add(cycles - 1))

@@ -6,7 +6,8 @@
 //! [`Encoding::fields`](sim::desc::__private::Encoding::fields) gives the vector generator for each field.
 //!
 //! - Registers by role: [`Src`], [`Dst`], [`SrcDst`], [`Base`], [`WbBase`], and [`Index`] of 3 or 4 bits, and
-//!   [`DstPc`], [`SrcDstPc`], and [`Target`], which may be the pc.
+//!   [`DstPc`], [`SrcDstPc`], and [`Target`], which may be the pc;
+//!   [`FpReg`], four bits of an FP register's number.
 //! - Conditions: [`Cond`], and IT's [`FirstCond`] and [`ItMask`].
 //! - Immediates and shifts: [`Imm`], [`ModImm`], [`BranchOffset`], [`ShiftType`], [`ShiftAmount`], [`RegShiftType`],
 //!   and [`Rotate`]; a register list, [`RegList`].
@@ -230,6 +231,38 @@ impl BaseNotPc {
     /// The register.
     pub(crate) const fn reg(self) -> RegNotPc {
         self.0
+    }
+}
+
+/// Four bits of the number of an FP register, `Vd`, `Vn`, or `Vm`.
+///
+/// The fifth bit is a [`Flag`]: the lowest of an S register's, the highest of a D register's. Its kind is
+/// [`FieldKind::Src`], since the generator plans no FP instruction yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FpReg(u32);
+
+impl Field<Armv8m, 4> for FpReg {
+    const KIND: FieldKind = FieldKind::Src;
+
+    fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+impl FpReg {
+    /// The number of the S register, `Vx:X`.
+    pub(crate) const fn single(self, low: Flag) -> u32 {
+        self.0 << 1 | low.value()
+    }
+
+    /// The S register that holds the low word of the D register `X:Vx`: UNDEFINED above D15, which an FPU of 16 D
+    /// registers doesn't have (`VFPSmallRegisterBank`).
+    pub(crate) const fn double(self, high: Flag) -> Decoded<u32> {
+        if high.is_set() {
+            Err(Decode::Undefined)
+        } else {
+            Ok(self.0 << 1)
+        }
     }
 }
 

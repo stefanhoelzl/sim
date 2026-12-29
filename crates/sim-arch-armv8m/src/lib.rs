@@ -1,5 +1,6 @@
 //! The Armv8-M architecture (DDI0553 rB.z), Mainline without the Security Extension: its instruction set, the T32
-//! instructions with the DSP extension, integer only; its registers, the fields of [`Armv8mState`]; and its exception
+//! instructions with the DSP extension and, with an FPU ([`Fpu`]), its moves, no FP arithmetic yet; its registers, the
+//! fields of [`Armv8mState`]; and its exception
 //! model, with those of its registers that are built. Its instructions are described once each (`sim::desc`) and
 //! translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
 //! (specs/architecture/translator.md).
@@ -65,6 +66,7 @@ pub mod descriptions;
 mod exceptions;
 pub mod facts;
 pub mod fields;
+mod fpu;
 mod interrupts;
 mod it;
 mod memory_map;
@@ -76,6 +78,9 @@ mod translate;
 mod unpredictable;
 
 pub use costs::{CostClass, RefillTooLarge};
+#[cfg(feature = "testing")]
+pub use fpu::FpState;
+pub use fpu::Fpu;
 #[cfg(feature = "testing")]
 pub use interrupts::Interrupts;
 #[cfg(not(feature = "testing"))]
@@ -90,6 +95,8 @@ pub use unpredictable::{Resolution, Resolutions, Unpredictable};
 use sim::time::Cycles1;
 
 use costs::Costs;
+#[cfg(not(feature = "testing"))]
+use fpu::FpState;
 
 /// The number of implemented priority bits, 3 to 8.
 ///
@@ -139,8 +146,8 @@ impl From<PriorityBits> for u8 {
     }
 }
 
-/// The options of Armv8-M that this crate implements. The FPU, the Security Extension, and the MPU come with their
-/// features.
+/// The options of Armv8-M that this crate implements, but the FPU, [`Armv8m::with_fpu`]'s. The Security Extension and
+/// the MPU come with their features.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Armv8mConfig {
     /// The implemented priority bits, which BASEPRI and the priority fields of the SHPRs keep.
@@ -210,6 +217,13 @@ impl Armv8m {
     #[must_use]
     pub const fn with_unpredictable(mut self, resolutions: Resolutions) -> Self {
         self.resolutions = resolutions;
+        self
+    }
+
+    /// The architecture with `fpu` as its FPU, its registers at their reset values; none without this call.
+    #[must_use]
+    pub const fn with_fpu(mut self, fpu: Fpu) -> Self {
+        self.state.fp = FpState::new(fpu);
         self
     }
 

@@ -52,6 +52,16 @@ pub enum CostClass {
     Hint,
     /// `WFI`, `WFE`.
     Wait,
+    /// `VMOV` of an immediate, between S registers, or of a word of a D register; `VABS`, `VNEG`, `VSEL`, `VMRS`,
+    /// `VMSR`.
+    FpMove,
+    /// `VMOV` between a core register and an S register, or between two core registers and two S registers or a D
+    /// register.
+    FpTransfer,
+    /// `VLDM`, `VPOP`, `VLDR` of `n` words, `n` in 0..=32.
+    FpLoadMultiple(u8),
+    /// `VSTM`, `VPUSH`, `VSTR` of `n` words, `n` in 0..=32.
+    FpStoreMultiple(u8),
     /// `SVC`, `BKPT`, `UDF`, and every instruction that raises UNDEFINSTR, NOCP, or INVSTATE.
     Exception,
     /// Taking an exception: its frame stacked, its vector read, and the jump to its handler, the exception block's.
@@ -63,7 +73,7 @@ pub enum CostClass {
 }
 
 /// The classes without a register count, in table order: the table's one statement of their order.
-const FIXED: [CostClass; 22] = [
+const FIXED: [CostClass; 24] = [
     CostClass::Alu,
     CostClass::Multiply,
     CostClass::MultiplyAccumulate,
@@ -82,6 +92,8 @@ const FIXED: [CostClass; 22] = [
     CostClass::Barrier,
     CostClass::Hint,
     CostClass::Wait,
+    CostClass::FpMove,
+    CostClass::FpTransfer,
     CostClass::Exception,
     CostClass::ExceptionEntry,
     CostClass::ExceptionReturn,
@@ -91,6 +103,9 @@ const FIXED: [CostClass; 22] = [
 const MAX_REGISTERS: u8 = 16;
 /// The number of register counts, 0 to 16.
 const COUNTS: usize = MAX_REGISTERS as usize + 1;
+/// The most words of an FP load or store multiple, S0 to S31, and the number of their counts, 0 to 32.
+const MAX_WORDS: u8 = 32;
+const WORD_COUNTS: usize = MAX_WORDS as usize + 1;
 
 /// The refill's cycles don't fit one charge of a block, at most 2^23 - 1 (`sim::BlockCycles::MAX`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -109,10 +124,14 @@ impl Costs {
     pub(crate) fn new(cost: impl Fn(CostClass) -> Cycles1) -> Result<Self, RefillTooLarge> {
         let loads = (0..=MAX_REGISTERS).map(CostClass::LoadMultiple);
         let stores = (0..=MAX_REGISTERS).map(CostClass::StoreMultiple);
+        let fp_loads = (0..=MAX_WORDS).map(CostClass::FpLoadMultiple);
+        let fp_stores = (0..=MAX_WORDS).map(CostClass::FpStoreMultiple);
         let table: Vec<Cycles1> = FIXED
             .into_iter()
             .chain(loads)
             .chain(stores)
+            .chain(fp_loads)
+            .chain(fp_stores)
             .map(cost)
             .collect();
         let refill = table[index(CostClass::Refill)].get();
@@ -136,11 +155,14 @@ impl Costs {
     }
 }
 
-/// The index of `class` in the table: its position in `FIXED`, then the register counts of loads, then of stores.
+/// The index of `class` in the table: its position in `FIXED`, then the register counts of loads, then of stores, then
+/// the word counts of FP loads, then of FP stores.
 fn index(class: CostClass) -> usize {
     match class {
         CostClass::LoadMultiple(n) => FIXED.len() + usize::from(n),
         CostClass::StoreMultiple(n) => FIXED.len() + COUNTS + usize::from(n),
+        CostClass::FpLoadMultiple(n) => FIXED.len() + 2 * COUNTS + usize::from(n),
+        CostClass::FpStoreMultiple(n) => FIXED.len() + 2 * COUNTS + WORD_COUNTS + usize::from(n),
         fixed => FIXED.iter().take_while(|&&c| c != fixed).count(),
     }
 }

@@ -14,7 +14,7 @@ use sim::memory::{
 };
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, CycleCount, Freq, Instant};
-use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState, Stop};
+use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState, Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
@@ -148,6 +148,7 @@ impl Chip for Windows {
 
 impl CortexMChip for Windows {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const FPU: Fpu = Fpu::NONE;
     // The board's count (specs/architecture/board-programs.md, "The replay").
     const INTERRUPTS: u16 = 126;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);

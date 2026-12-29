@@ -2,16 +2,18 @@
 //! the exception model's words in [`Armv8mState`], which `Translate::read_own` and `Translate::write_own` answer from
 //! the state alone. Built are the SCB's ICSR, its NMI bits apart, and SHPR1 to SHPR3; `SysTick`'s `SYST_CSR`,
 //! `SYST_RVR`, and `SYST_CVR` (the crate's `systick` module); and the NVIC's `NVIC_ISERn`, `NVIC_ICERn`, `NVIC_ISPRn`,
-//! `NVIC_ICPRn`, and `NVIC_IPRn`, the words that hold an interrupt of the core; an access to another address of the
-//! space, an unprivileged access, a frame's store, and a vector's load are bus faults. A frame's load never arrives:
-//! the return block refuses it (`translate::exception`).
+//! `NVIC_ICPRn`, and `NVIC_IPRn`, the words that hold an interrupt of the core; and at the addresses of none of them,
+//! the registers of the FPU (the crate's `fpu` module). An access to another address of the space, an unprivileged
+//! access, a frame's store, and a vector's load are bus faults. A frame's load never arrives: the return block refuses
+//! it (`translate::exception`).
 //!
 //! ```text
 //!  LDR, STR ──► the core's alignment ──► no target ──► privileged? built?
 //!                                                      │ no   └──► the lanes of the register's word
 //!                                                      │                │ a store after which an
-//!                                                      │                │ exception is due, or
-//!                                                      │                │ which moves the wrap
+//!                                                      │                │ exception is due, which
+//!                                                      │                │ moves the wrap, or which
+//!                                                      │                │ writes an FPU's register
 //!                                                      ▼                ▼
 //!                                                    a bus fault      the engine asks at the next
 //!                                                                     boundary
@@ -74,11 +76,13 @@ enum Register {
     Icpr(u32),
     /// `NVIC_IPRn` [§D1.2.185 p.1769].
     Ipr(u32),
+    /// The FPU's at the address, if it has one there.
+    Fpu(u32),
 }
 
 impl Register {
     /// The register whose word holds `addr`, where one is built there: of the NVIC's, one that holds an interrupt of a
-    /// core with `count` of them.
+    /// core with `count` of them; where the core has none, the FPU's, which may have none either.
     fn at(addr: u32, count: u32) -> Option<Self> {
         let nvic = |register: fn(u32) -> Self, base: u32, each: u32| {
             let n = (addr - base) / 4;
@@ -97,14 +101,15 @@ impl Register {
             0xE000_E200..0xE000_E240 => nvic(Self::Ispr, 0xE000_E200, 32),
             0xE000_E280..0xE000_E2C0 => nvic(Self::Icpr, 0xE000_E280, 32),
             0xE000_E400..0xE000_E5F0 => nvic(Self::Ipr, 0xE000_E400, 4),
-            _ => None,
+            other => Some(Self::Fpu(other)),
         }
     }
 
-    /// Its word, as a load that starts at the run's cycle `at` reads it; a load of `SYST_CSR`, of any lane, clears
-    /// COUNTFLAG, as on the board.
-    fn read(self, state: &mut Armv8mState, at: CycleCount) -> u32 {
-        match self {
+    /// Its word, as a load that starts at the run's cycle `at` reads it, `None` where the FPU has no register; a load
+    /// of `SYST_CSR`, of any lane, clears COUNTFLAG, as on the board.
+    fn read(self, state: &mut Armv8mState, at: CycleCount) -> Option<u32> {
+        Some(match self {
+            Self::Fpu(addr) => return state.fp.fpu().unit().read(state, addr),
             Self::SystCsr => state.systick.read_control(),
             Self::SystRvr => state.systick.reload(),
             Self::SystCvr => state.systick.count_at(at.get()),
@@ -113,11 +118,12 @@ impl Register {
             Self::Iser(n) | Self::Icer(n) => state.interrupts.enabled(n),
             Self::Ispr(n) | Self::Icpr(n) => state.interrupts.pending(n),
             Self::Ipr(n) => state.interrupts.priorities(n),
-        }
+        })
     }
 
-    /// Writes the lanes `lanes` of `word` at the run's cycle `at`; whether it moved `SysTick`'s wrap, which only its
-    /// registers do; `None` where the write is refused, which changes nothing.
+    /// Writes the lanes `lanes` of `word` at the run's cycle `at`; whether the block ends after the instruction: it
+    /// moved `SysTick`'s wrap, or it wrote an FPU's register, which the FP check of the next instruction reads; `None`
+    /// where the write is refused, which changes nothing.
     fn write(
         self,
         state: &mut Armv8mState,
@@ -128,6 +134,10 @@ impl Register {
             Self::SystCsr => return Some(state.systick.write_control((word, lanes), at.get())),
             Self::SystRvr => return Some(state.systick.write_reload((word, lanes), at.get())),
             Self::SystCvr => return Some(state.systick.clear(at.get())),
+            Self::Fpu(addr) => {
+                let written = state.fp.fpu().unit().write(state, addr, word, lanes);
+                return written.map(|()| true);
+            }
             Self::Icsr => state.pending = pended(state.pending, word & lanes)?,
             Self::Shpr(n) => {
                 let written = (state.shpr[n] & !lanes) | (word & lanes);
@@ -149,15 +159,15 @@ impl Register {
 pub(crate) fn read(state: &mut Armv8mState, transfer: Transfer, at: CycleCount) -> Option<u32> {
     let register = reached(state, transfer)?;
     let (lanes, shift) = lanes(transfer);
-    Some((register.read(state, at) & lanes) >> shift)
+    register.read(state, at).map(|word| (word & lanes) >> shift)
 }
 
 /// The store of `value` at `transfer`, whose instruction starts at the run's cycle `at`: its lanes of the register's
 /// word written, and whether the engine asks at the boundary after the instruction: where an exception is due after it,
-/// which the core takes there, or where it moved `SysTick`'s wrap, which bounds the run. `None`, a bus fault that
-/// leaves the register as it was [DDI0553 rB.z §B8.2 p.267, RNSWG], for an unprivileged one, where no register is built
-/// or it takes no such write, and for the store of an exception's frame, one of the outcomes that [§B8.2 p.267, RRJHJ]
-/// allows.
+/// which the core takes there, where it moved `SysTick`'s wrap, which bounds the run, or where it wrote an FPU's
+/// register, since the block's next FP instruction may have no check. `None`, a bus fault that leaves the register as
+/// it was [DDI0553 rB.z §B8.2 p.267, RNSWG], for an unprivileged one, where no register is built or it takes no such
+/// write, and for the store of an exception's frame, one of the outcomes that [§B8.2 p.267, RRJHJ] allows.
 pub(crate) fn write(
     state: &mut Armv8mState,
     transfer: Transfer,
@@ -166,8 +176,8 @@ pub(crate) fn write(
 ) -> Option<bool> {
     let register = reached(state, transfer)?;
     let (lanes, shift) = lanes(transfer);
-    let moved = register.write(state, (value << shift, lanes), at)?;
-    Some(moved || pending_exception_details(state).is_some())
+    let ends = register.write(state, (value << shift, lanes), at)?;
+    Some(ends || pending_exception_details(state).is_some())
 }
 
 /// The register that `transfer` of an instruction reaches in its mode. Only in the exception block, at a store of a
@@ -180,7 +190,7 @@ fn reached(state: &Armv8mState, transfer: Transfer) -> Option<Register> {
 }
 
 /// `CurrentModeIsPrivileged()` [DDI0553 rB.z §E2.1.67 p.1949]: in Handler mode, or with CONTROL.nPRIV 0.
-const fn privileged(state: &Armv8mState) -> bool {
+pub(crate) const fn privileged(state: &Armv8mState) -> bool {
     state.ipsr != 0 || state.control & NPRIV == 0
 }
 

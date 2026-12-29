@@ -97,6 +97,8 @@ pub enum Unpredictable {
     /// tests/vectors/results/pld-pldw-register.txt T1 `unpredictable-Rm-sameRn`; of `Rm` 15, its T1
     /// `unpredictable-Rm-pc-preload`, `f83e f00f`). Its instance preloads nothing, as every preload here.
     Preload,
+    /// VSEL in an IT block [DDI0553 rB.z §C2.4.471 p.1385]. Its instance is conditional.
+    SelectInItBlock,
 }
 
 /// What an implementation does in an UNPREDICTABLE case.

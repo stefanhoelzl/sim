@@ -80,6 +80,7 @@ fn used() -> Armv8mState {
         interrupts: sim_arch_armv8m::Interrupts::default(),
         systick: used_systick(),
         wfe: w,
+        fp: sim_arch_armv8m::FpState::default(),
     };
     state.limits.set_msplim(w);
     state.limits.set_psplim(w);

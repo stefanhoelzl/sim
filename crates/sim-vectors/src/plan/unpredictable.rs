@@ -438,7 +438,9 @@ pub(super) const fn case_name(case: Unpredictable) -> Option<&'static str> {
         Unpredictable::CpsInItBlock => Some("cps"),
         Unpredictable::BarrierInItBlock => Some("barrier"),
         Unpredictable::UnshiftedMovInItBlock => Some("unshifted-mov"),
-        Unpredictable::Encoding
+        // Of an FP instruction, which the generator plans no row of.
+        Unpredictable::SelectInItBlock
+        | Unpredictable::Encoding
         | Unpredictable::EmptyList
         | Unpredictable::OneRegister
         | Unpredictable::BaseInList

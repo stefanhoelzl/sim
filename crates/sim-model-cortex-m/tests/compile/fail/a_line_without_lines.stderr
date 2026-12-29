@@ -17,7 +17,7 @@ note: erroneous constant encountered
   |                   ^^^^^^^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/a_line_without_lines.rs:32:54
+  --> tests/compile/fail/a_line_without_lines.rs:33:54
    |
-32 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+33 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
    |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

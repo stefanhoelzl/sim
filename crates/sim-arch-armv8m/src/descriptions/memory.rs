@@ -27,7 +27,7 @@ use crate::{Armv8m, CostClass, Unpredictable};
 const SINGLE: Align = Align::Any;
 
 /// The alignment of each word of a dual or multiple load or store, `MemA[]`: a word's.
-const SEVERAL: Align = Align::Natural;
+pub(super) const SEVERAL: Align = Align::Natural;
 
 /// The width and extension of a single load.
 type Shape = (Width, Extend);
@@ -39,7 +39,7 @@ fn base(n: impl Register) -> Decoded<RegNotPc> {
 }
 
 /// `imm32` added (`add`) or subtracted, as a displacement.
-const fn signed(imm32: u32, add: bool) -> i32 {
+pub(super) const fn signed(imm32: u32, add: bool) -> i32 {
     if add {
         imm32.cast_signed()
     } else {

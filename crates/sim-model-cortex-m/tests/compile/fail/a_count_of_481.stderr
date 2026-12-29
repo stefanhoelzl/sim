@@ -24,7 +24,7 @@ note: erroneous constant encountered
   | |_________^
 
 note: the above error was encountered while instantiating `fn CortexM::<Wired>::new`
-  --> tests/compile/fail/a_count_of_481.rs:47:20
+  --> tests/compile/fail/a_count_of_481.rs:49:20
    |
-47 |     let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: false }, bus, translator);
+49 |     let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: false }, bus, translator);
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

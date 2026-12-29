@@ -25,7 +25,7 @@ note: erroneous constant encountered
   |                   ^^^^^^^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/a_number_at_the_count.rs:33:54
+  --> tests/compile/fail/a_number_at_the_count.rs:34:54
    |
-33 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+34 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
    |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

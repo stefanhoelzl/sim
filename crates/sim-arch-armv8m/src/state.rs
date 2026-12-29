@@ -1,5 +1,6 @@
 //! The architectural state, a field per register, and the values of the fields that hold a kind.
 
+use crate::fpu::{FpState, Fpu};
 use crate::interrupts::Interrupts;
 use crate::systick::SysTick;
 
@@ -24,7 +25,7 @@ macro_rules! opaque_outside_the_crate {
 }
 
 opaque_outside_the_crate! {
-/// The architectural state of an Armv8-M PE without the Security Extension and the FPU [DDI0553 rB.z §B3.3 p.71].
+/// The architectural state of an Armv8-M PE without the Security Extension [DDI0553 rB.z §B3.3 p.71].
 ///
 /// One word per register, which the translated code reads and writes in place. A flag holds 0 or 1. The architecture's
 /// value holds it; no other crate reads or writes its fields.
@@ -65,7 +66,7 @@ pub struct Armv8mState {
     basepri: u32,
     /// FAULTMASK.FM.
     faultmask: u32,
-    /// CONTROL: nPRIV (bit 0) and SPSEL (bit 1).
+    /// CONTROL: nPRIV (bit 0), SPSEL (bit 1), and FPCA (bit 2), which only a core with an FPU sets.
     control: u32,
     /// MSPLIM and PSPLIM, and the larger of them.
     limits: StackLimits,
@@ -126,6 +127,8 @@ pub struct Armv8mState {
     systick: SysTick,
     /// Whether the PE that sleeps sleeps by WFE, 1, or by WFI, 0; of a PE that doesn't sleep, its last sleep's.
     wfe: u32,
+    /// The FPU and its registers. The last field, so that a core without an FPU has every other where it was.
+    fp: FpState,
 }
 }
 
@@ -170,6 +173,7 @@ impl Armv8mState {
         interrupts: Interrupts::new(0),
         systick: SysTick::OFF,
         wfe: 0,
+        fp: FpState::new(Fpu::NONE),
     };
 }
 

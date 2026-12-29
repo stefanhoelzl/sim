@@ -12,7 +12,7 @@ use sim::elf::{ElfError, Firmware, Image, parse};
 use sim::memory::{Bus, Chip, Shape, Target};
 use sim::signal::Input;
 use sim::time::{Clock, Freq, Instant};
-use sim_arch_armv8m::Armv8m;
+use sim_arch_armv8m::{Armv8m, Fpu};
 use sim_engine::Translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 
@@ -115,6 +115,7 @@ impl Chip for CpuOnly {
 
 impl CortexMChip for CpuOnly {
     const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 impl TestMachine for CpuOnly {

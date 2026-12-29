@@ -2,6 +2,7 @@
 use sim::memory::{Bus, Chip, Connection, Shape, Target};
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Freq, Instant};
+use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, Lines};
@@ -34,6 +35,7 @@ impl Chip for Wired {
 
 impl CortexMChip for Wired {
     const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const FPU: Fpu = Fpu::NONE;
     const INTERRUPTS: u16 = 126;
 }
 

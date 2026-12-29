@@ -31,9 +31,11 @@
 //!   address is a plain `Rd`. Exit: a typed address only `Emitter::address` makes, if a second caller appears. Tests:
 //!   each encoding's `effects` test; `a_load_with_an_offset_computes_its_address_in_eax`; the ISA vectors.
 //! - **`cold-paths-bounded`** (memory.rs, `Emitter::push_cold`): a block's cold paths fit its fixed array of
-//!   `COLDS_PER_INSTRUCTION` per instruction of the cap. No type carries it: an emitter writes one cold path per word
-//!   it accesses, known only as it writes. Exit: a larger bound, if an emitter ever accesses more words. Tests: each
-//!   encoding's `cold_paths`; `a_load_of_the_pc_writes_the_bound_of_cold_paths`.
+//!   `COLDS_PER_INSTRUCTION` per instruction of the cap: a block ends before an FP instruction that `cold_paths` counts
+//!   past it. No type carries it: an emitter writes one cold path per word it accesses, known only as it writes. Exit:
+//!   a larger bound, if an emitter of the core ever accesses more words. Tests: each encoding's `cold_paths`;
+//!   `a_load_of_the_pc_writes_the_bound_of_cold_paths`;
+//!   `each_fp_instance_does_what_its_effects_say_and_writes_the_cold_paths_counted`.
 //! - **`dropped-flag-unread`** (flags/places.rs, `Loc::place`): a flag the code dropped, as no later instruction reads
 //!   it, is never read, stored, or joined. No type carries it: the liveness pass finds the flags an instruction keeps
 //!   from the instructions behind it, and the emitters name the flags they read as they write. Exit: a tracker whose
@@ -96,6 +98,9 @@ macro_rules! field {
     (interrupts) => {
         compile_error!("the interrupts' bits are written with their counts (translate::interrupt)")
     };
+    (fp) => {
+        compile_error!("the FP registers and the FP check's word are written by `translate::fp`")
+    };
     ($name:ident) => {
         ::sim::BlockOut::field(::core::mem::offset_of!($crate::Armv8mState, $name))
     };
@@ -107,6 +112,7 @@ mod emitter;
 mod exception;
 mod flag_word;
 mod flags;
+mod fp;
 mod interrupt;
 mod limit;
 mod memory;
@@ -145,7 +151,7 @@ use crate::memory_map::{self, execute_never};
 use crate::scs;
 use crate::state::SYS_TICK;
 use crate::{
-    Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable,
+    Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable, fpu,
 };
 
 /// The function that writes an instance's code: its encoding's, which decodes the word again.
@@ -160,12 +166,12 @@ pub(crate) type Lowering = sim::desc::__private::Lowering<Emit, Effects, CostCla
 /// The most instructions of a block.
 pub(crate) const BLOCK_CAP: usize = 48;
 
-/// The most cold paths one instruction writes: one per access, a load of 14 registers the most; a load of the pc from an
-/// unaligned address writes one more, beside one access; the faults of its accesses are the block's exits (the
-/// invariant `cold-paths-bounded`).
+/// The most cold paths one instruction of the core writes: one per access, a load of 14 registers the most; a load of
+/// the pc from an unaligned address writes one more, beside one access; the faults of its accesses are the block's
+/// exits (the invariant `cold-paths-bounded`). An FP instruction writes up to 33, 32 accesses' and its check's.
 const COLDS_PER_INSTRUCTION: usize = 14;
 
-/// The most cold paths of a block.
+/// The most cold paths of a block, which ends before the instruction that would write more ([`cold_paths`]).
 pub(crate) const COLDS: usize = BLOCK_CAP * COLDS_PER_INSTRUCTION;
 
 /// The cold paths of a block, on the block code's stack: no allocation, and the emitter borrows them, so nothing
@@ -268,7 +274,8 @@ const MAP_FIELDS: [usize; 10] = [
 ];
 
 /// The instance of the 16-bit instruction `hw1` or of the 32-bit `hw1:hw2`, by the first halfword's length, decoded
-/// through the tables; [`Decode::Undefined`] where no encoding matches.
+/// through the core's tables; [`Decode::Undefined`] where no encoding matches. A word of CP10 or CP11 is the FPU's
+/// ([`Armv8m::decode`]).
 pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
     let (found, insn) = match Armv8m::length(hw1) {
         Width::W16 => (TABLES.find16(hw1), u32::from(hw1)),
@@ -357,7 +364,31 @@ fn case(effects: &Effects, itstate: ItState) -> Option<Unpredictable> {
         .or(effects.case)
 }
 
+/// The most cold paths of an instruction with `effects`, whose cost class is `cost`: of an FP instruction, one per word
+/// it accesses and the check's; of another that accesses memory, the bound of each, which the cap of a block's
+/// instructions keeps.
+fn cold_paths(effects: &Effects, cost: CostClass) -> usize {
+    match cost {
+        CostClass::FpLoadMultiple(words) | CostClass::FpStoreMultiple(words) => {
+            usize::from(words) + 1
+        }
+        _ if effects.fp_check => 1,
+        _ if effects.memory => COLDS_PER_INSTRUCTION,
+        _ => 0,
+    }
+}
+
 impl Armv8m {
+    /// The instance of the instruction `hw1:hw2`: of a word of CP10 or CP11 the FPU's, of another the core's
+    /// ([`decode`]).
+    fn decode(&self, hw1: u16, hw2: u16) -> Decoded<Instance> {
+        if fpu::is_fp(hw1, hw2) {
+            self.state.fp.fpu().unit().decode(hw1, hw2)
+        } else {
+            decode(hw1, hw2)
+        }
+    }
+
     /// The cycles of `class`, as a block charges them.
     fn cycles(&self, class: CostClass) -> u32 {
         let cycles = u32::try_from(self.costs.of(class).get());
@@ -387,7 +418,7 @@ impl Armv8m {
     /// The verdict on the word `halfwords` (the second ignored for a 16-bit encoding) at `pc` and `itstate`, taken as
     /// [`Self::plan`] takes it: the seam `__private::verdict`.
     pub(crate) fn verdict(&self, [hw1, hw2]: [u16; 2], pc: u32, itstate: ItState) -> Verdict {
-        match decode(hw1, hw2) {
+        match self.decode(hw1, hw2) {
             Err(decode) => decode.into(),
             Ok(instance) => self.instance_verdict(&instance.effects(), pc, itstate),
         }
@@ -445,6 +476,7 @@ impl Armv8m {
             resolutions: self.resolutions,
             dsp: self.dsp,
             basepri_mask: self.basepri_mask,
+            fpu: self.state.fp.fpu(),
         };
         let mut cold = Colds::new();
         let mut x = Emitter::new(out, &mut cold, entry, options);
@@ -506,27 +538,37 @@ impl Armv8m {
     }
 
     /// The instructions from `key` on into `items`: up to and including a pc write or a raise, before a fetch that
-    /// faults, at most the cap; the address after the last one.
+    /// faults, before one whose cold paths have no room left ([`COLDS`]), at most the cap; the address after the last
+    /// one.
     fn form(&self, code: &mut dyn Fetch, key: BlockKey, items: &mut Items) -> Result<u32, Fault> {
         let (mut pc, mut itstate) = (key.pc, ItState::new(key.word.to_le_bytes()[0]));
+        let mut room = COLDS;
         while items.len() < self.cap {
             let (hw1, hw2, len) = match fetch(code, pc) {
                 Ok(halfwords) => halfwords,
                 Err(fault) if items.is_empty() => return Err(fault),
                 Err(_) => break,
             };
-            let decoded = decode(hw1, hw2);
+            let decoded = self.decode(hw1, hw2);
             let (plan, cost) = self.plan(&decoded, pc, itstate);
+            let class = decoded
+                .as_ref()
+                .map_or(CostClass::Exception, Instance::cost);
             let effects = decoded.map_or_else(|_| Effects::default(), |i| i.effects());
+            match room.checked_sub(cold_paths(&effects, class)) {
+                Some(left) => room = left,
+                None => break,
+            }
             let ends = effects.writes_pc
                 || effects.ends_block()
                 || matches!(plan, Plan::Resolved(r) if raises(r));
-            let may_leave = match plan {
-                Plan::Resolved(resolution) => raises(resolution),
-                Plan::Emit(..) => {
-                    ends || effects.memory || effects.stack_limit || itstate.in_block()
-                }
-            };
+            let may_leave = effects.fp_check
+                || match plan {
+                    Plan::Resolved(resolution) => raises(resolution),
+                    Plan::Emit(..) => {
+                        ends || effects.memory || effects.stack_limit || itstate.in_block()
+                    }
+                };
             let next = pc.wrapping_add(len);
             items.push(Item {
                 pc,
@@ -598,7 +640,7 @@ impl Item {
 
     /// The most cycles of its exits, each `cycles` of the block before it: its own, with the refill where it writes
     /// the pc, or an exception's where it may raise one instead (a load of the pc from an unaligned address, a write of
-    /// SP below its limit).
+    /// SP below its limit, an FP instruction whose check refuses it).
     fn most(&self, site: &Site, cycles: u32) -> u32 {
         let e = self.effects;
         let own = if e.writes_pc {
@@ -606,7 +648,7 @@ impl Item {
         } else {
             self.cost
         };
-        let most = if (e.writes_pc && e.memory) || e.stack_limit {
+        let most = if (e.writes_pc && e.memory) || e.stack_limit || e.fp_check {
             own.max(site.exception)
         } else {
             own
@@ -667,7 +709,8 @@ fn liveness(items: &mut Items) {
 }
 
 /// The cycles of the most expensive exit of the block of `items`: the last one's, or the STKOF of an earlier write of
-/// SP, whose exception may cost more than the instructions after it; a fault costs less.
+/// SP or the NOCP of an FP instruction, whose exception may cost more than the instructions after it; a fault costs
+/// less.
 fn max(items: &Items, site: &Site) -> u32 {
     let mut before = 0_u32;
     let mut max = 0;
@@ -733,7 +776,7 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
     x.keep = item.keep();
     match item.plan.emitted() {
         Ok((word, emit)) => x.instruction(word, emit, &item.effects, site),
-        Err(resolution) => x.resolved(resolution, site),
+        Err(resolution) => x.resolved(resolution, &item.effects, site),
     }
 }
 
@@ -750,23 +793,25 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // through `BlockOut::bind_cold` in `Emitter::write_cold` (the invariant `no-boundary-in-a-stage`); it reads and writes
 // the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
 // `offset_of!`), within `size_of::<Armv8mState>()`, and guest memory only through `BlockOut::read` and `BlockOut::write`;
-// besides those it calls Rust only in `Emitter::decide`, which stores every register of the map into the state, calls
-// through `BlockOut::call_state`, and loads every one from it: the functions, `take_exception` and `exception_return`,
-// take `Armv8mState`, this implementation's state, and read and write nothing else;
-// it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
-// paths written before `BlockOut::finish`. The end of an instruction whose access may change code, where the access
-// patches its exit, is where the next instruction's code starts, in a stepping version its boundary's stores and check:
-// a jump lands there or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the
-// block's exit, 5 bytes or longer, follows the last one (the invariant `no-jump-into-a-patch`). At a stepping version's
-// boundary, `Emitter::step` leaves every flag and ITSTATE in the state, no scratch register holds a value, and no stage
-// is open, since a stage opens and closes inside one instruction. A cold copy (`translate_copy`, `Emitter::copy`) is
-// the instruction's code again, from the same emitter: its accesses' ends lead to its own entries, each written by
+// besides those it calls Rust only through `BlockOut::call_state`: in `Emitter::decide`, which stores every register of
+// the map into the state before the call and loads every one from it after, and in `Emitter::write_fp_check`, whose
+// function, `execute_fp_check`, reads and writes no word that the map holds; the functions, that one, `take_exception`,
+// and `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; it leaves
+// only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold paths written before
+// `BlockOut::finish`. The end of an instruction whose access may change code, where the access patches its exit, is
+// where the next instruction's code starts, in a stepping version its boundary's stores and check: a jump lands there
+// or inside an instruction past a jump of that instruction, which is 5 bytes or longer, and the block's exit, 5 bytes
+// or longer, follows the last one (the invariant `no-jump-into-a-patch`). At a stepping version's boundary,
+// `Emitter::step` leaves every flag and ITSTATE in the state, no scratch register holds a value, and no stage is open,
+// since a stage opens and closes inside one instruction. A cold copy (`translate_copy`, `Emitter::copy`) is the
+// instruction's code again, from the same emitter: its accesses' ends lead to its own entries, each written by
 // `BlockOut::entry` at the depth of the access before it, so the stage the engine enters with is the one that access
 // had open; the access stored every flag and ITSTATE in the state before it, which the copy reads there (`Flags::ALL`
 // live); the entry's eax is the access's value, as the access's own return leaves it; and every exit of the copy is
 // `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`). `read_own` and `write_own` read
-// and write only IPSR, CONTROL, the masks, the exception state, and `SysTick`, none of which the map holds, so the code
-// keeps them in the state across an access; the word `exception` is 0 there but in the exception block.
+// and write only IPSR, CONTROL, the masks, the exception state, `SysTick`, and the FPU's registers with its check's
+// word, none of which the map holds, so the code keeps them in the state across an access; the word `exception` is 0
+// there but in the exception block.
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -874,7 +919,8 @@ unsafe impl Translate for Armv8m {
         scs::read(state, transfer, at)
     }
 
-    /// As [`Self::read_own`]; it reads the masks too, and writes the exception state and `SysTick` alone.
+    /// As [`Self::read_own`]; it reads the masks too, and writes the exception state, `SysTick`, and the FPU's
+    /// registers alone.
     fn write_own(
         state: &mut Armv8mState,
         transfer: Transfer,

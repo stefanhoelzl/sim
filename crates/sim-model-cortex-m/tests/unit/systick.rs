@@ -11,7 +11,7 @@ use sim::memory::{
 };
 use sim::signal::{Input, Level, Output};
 use sim::time::{Clock, Instant};
-use sim_arch_armv8m::{ExecutionState, Stop};
+use sim_arch_armv8m::{ExecutionState, Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::{CortexM, CortexMChip, Interrupt, Line, Lines};
@@ -140,6 +140,7 @@ impl Chip for Board {
 
 impl CortexMChip for Board {
     const CLOCK: fn(&Self) -> &Input<Clock> = |b| &b.clock;
+    const FPU: Fpu = Fpu::NONE;
     const INTERRUPTS: u16 = 4;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|b| &mut b.lines);
 }
