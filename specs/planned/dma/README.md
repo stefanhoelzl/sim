@@ -41,7 +41,7 @@ Proposed; each design note may split or merge them.
 | 5a2 | The cost of a unit in the engine ([note](eager-engine.md)): a sleeping core's wake-ups without the engine, the quick path for every watched target without bytes, and loads with no exit for a wake-up | 4c, 5a1 | done |
 | 5b | `BenchDma` in Rust ([note](bench-dma-model.md)): the bench DMA on the bench machine to [its specification](../../architecture/bench-dma.md), every request through a request line, the bench machine's first interrupt lines into the core, the 2D unit eager, checked against the C model by seeded traces; `membench-registers`' mix may rise by 7.5 % | 3d, 5a2 | done |
 | 5c | `dmabench` in the benchmark list ([note](dmabench-list.md)): `common.BENCHMARKS` and `./x bench`, the bench clock's rates measured without sleep and exception entries, sim's stored cycles and expected lines, the counts that data fixes compared with the competitors' | 3e, 5b | done |
-| 5e | The outputs of a master's call ([note](master-outputs.md), at its design read): after each call of a master the bus asks its connections in one pass that ends at the first where none was set, so a unit of `BenchDma` comes under its targets; the order of an output before the transfer its call returned stays | 5b | planned |
+| 5e | The outputs of a master's call ([note](master-outputs.md)): the bus finds out which outputs an operation set by a cold branch for each connection, so a unit of `BenchDma` costs under 2 000, 2 800, and 3 900 host instructions in `periph`, `message-irq`, and `message-poll`; the order of an output before the transfer its call returned stays | 5b | done |
 | 5d | A stop wakes through its instant ([note](stop-wakes.md)): a run that ends by a stop first runs the wake-ups due up to the stop's instant and hands the lines over, as a run that ends at its deadline does and as hardware does; today a unit due during the stopping instruction is missing at the halt | 5a2 | done |
 | 6a | Watches in the bus ([note](watches.md), [concept](concept.md#watches)): a range of plain bytes whose accesses first run a catch-up; the table of watches, the set and what it refuses, a range in a target with a callback, a model, or a connection to it, but for an input in a flash; the turn, which says how far a catch-up goes at an instant; every catch-up of the bus's own, before the lazy master's wake-up, a callback of its target, a flash's write callback, another master's transfer, a delivery's reactions, and for host code; the conflicts of one master's transfers; tested by an enumeration of who acts at a unit's instant; its user a test master; no public API | 5d | planned |
 | 6b | Watches in the engine ([note](watches-engine.md)): the core's loads, stores, fetches, and exception frames meet the watches by one slow version of each block, its stepping version, which runs alone while a watch stands and whose accesses then go through a helper that tests the watches; a fetch from an output turns its transfer eager; random programs against the eager run; public API: none for a peripheral's author, a field of `Layout`, the start of a stepping version, and the test before an inline access for an architecture's | 6a | planned |
@@ -168,6 +168,13 @@ computing; the human accepted it as a stated limit (2026-12-28), named beside th
 takes 78 s, where it took 75. The reference file lacks 33 entries (the eleven ELFs on sim, QEMU with `-icount`, and
 Renode), and every entry it holds is stale: one `./x bench-reference` at the milestone's end. Design read ten
 findings; diff read six, fixed. Its gate's only failures were the watchdog's.
+
+Feature 5e: the bus finds the outputs an operation set by a cold branch for each connection; a unit costs 1 958,
+2 732, and 3 853 host instructions in `periph`, `message-irq`, and `message-poll`, under the targets of 2 000,
+2 800, and 3 900, where it cost 2 067, 2 885, and 4 007; the ten kernels' windows fall by 2.0 to 6.4 %. The
+generated code of every benchmark is the same; eight `membench` windows rise by 8 to 24 host instructions, by where
+the linker puts the data. Design read five findings, a simpler form among them, which the human took; diff read
+three, wording.
 
 ## Decisions
 The human's, 2026-12-19.
