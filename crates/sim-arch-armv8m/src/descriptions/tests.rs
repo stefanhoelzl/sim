@@ -109,3 +109,12 @@ fn a_seen_base_is_a_register_other_than_the_pc() {
         assert_eq!(field::<BaseNotPc, 4>(n).reg().number(), n);
     }
 }
+
+/// The entries that the decode tables are built from are the described instructions', in their order.
+#[test]
+fn the_entries_are_those_of_the_described_instructions() {
+    let entries = super::entries(super::DESCRIBED);
+    for (k, (entry, (described, _))) in entries.into_iter().zip(super::DESCRIBED).enumerate() {
+        assert!(core::ptr::eq(entry, described), "{k}");
+    }
+}

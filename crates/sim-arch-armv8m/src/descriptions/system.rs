@@ -15,6 +15,7 @@
     reason = "the registers are the pseudocode's d, n; the emitter is x"
 )]
 
+use sim::__private::enc::Alu;
 use sim::desc::{Decode, Decoded, RegNotPc, encoding, instruction, x86};
 
 use crate::facts::{Facts, State};
@@ -162,10 +163,11 @@ impl Mrs {
             Special::Xpsr(sysm) => read_xpsr(x, sysm, (s, t)),
             Special::Msp | Special::Psp => read_stack_pointer(x, self.reg == Special::Msp, s),
             Special::Control => {
-                let control = field!(control);
-                x.clobbers_flags(
-                    |f| x86!(f ; mov Rd(s.id()), DWORD [r14 + control] ; and Rd(s.id()), 3),
-                );
+                let (control, bits) = (field!(control), x.control_bits());
+                x.clobbers_flags(|f| {
+                    x86!(f ; mov Rd(s.id()), DWORD [r14 + control]);
+                    f.op_imm(Alu::And, s, bits);
+                });
             }
             Special::Reserved => x86!(x ; mov Rd(s.id()), 0),
             reg => read_privileged(x, reg, s),
@@ -451,15 +453,17 @@ fn write_stack_pointer(x: &mut Emitter, main: bool, v: Rd) {
     });
 }
 
-/// MSR of CONTROL from `v`, privileged only: nPRIV and SPSEL; a change of SPSEL in Thread mode swaps the stack
-/// pointers, at once (a permitted outcome before the ISB Armv8-M asks for [DDI0553 rB.z §B3.4 p.73]).
+/// MSR of CONTROL from `v`, privileged only: nPRIV, SPSEL, and with an FPU FPCA; a change of SPSEL in Thread mode swaps
+/// the stack pointers, at once (a permitted outcome before the ISB Armv8-M asks for [DDI0553 rB.z §B3.4 p.73]). The
+/// next FP instruction runs the check, which nPRIV and FPCA decide.
 fn write_control(x: &mut Emitter, (v, t): (Rd, Rd)) {
     let sp = x.reg(super::helpers::SP.into());
     let (i, k, p, w) = (v.id(), t.id(), sp.id(), WORDS);
+    let bits = x.control_bits();
     x.clobbers_flags(|f| {
         unless_privileged!(f, w);
+        f.op_imm(Alu::And, v, bits);
         x86!(f
-            ; and Rd(i), 3
             ; mov Rd(k), DWORD [r14 + w.control]
             ; mov DWORD [r14 + w.control], Rd(i)
             ; xor Rd(k), Rd(i)
@@ -471,6 +475,7 @@ fn write_control(x: &mut Emitter, (v, t): (Rd, Rd)) {
             ; unprivileged:
         );
     });
+    x.check_again();
 }
 
 /// MSR of `BASEPRI_MAX` from `v`, privileged only: a nonzero byte below BASEPRI, or any nonzero one while BASEPRI is
@@ -754,8 +759,8 @@ pub(crate) struct Nocp;
 /// NOCP [DDI0553 rB.z §C2.3.1 p.489]
 #[instruction(isa = Armv8m)]
 impl Nocp {
-    /// No coprocessor is present, CP10 and CP11 too until the FPU's feature: `UsageFault` NOCP after the
-    /// condition test, as today.
+    /// No coprocessor is present, CP10 and CP11 only with an FPU, whose tables answer their words ([`crate::fpu`]):
+    /// `UsageFault` NOCP after the condition test.
     fn emit(&self, x: &mut Emitter<'_>) {
         x.raise(Exception::NoCp);
     }

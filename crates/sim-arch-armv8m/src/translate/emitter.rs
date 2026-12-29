@@ -16,7 +16,7 @@ use super::flags::{Keep, Tracker};
 use super::{Colds, Emit, MAP, Site, T_BIT};
 use crate::exceptions::EXC_RETURN_PREFIX;
 use crate::it::{Cond, ItState};
-use crate::{Armv8mState, Exception, ExecutionState, Resolution, Resolutions};
+use crate::{Armv8mState, Exception, ExecutionState, Fpu, Resolution, Resolutions};
 
 /// `dynasm!` for x86-64 into the emitter's block.
 macro_rules! asm {
@@ -103,6 +103,7 @@ struct Skip {
     label: DynamicLabel,
     flags: Tracker,
     it_word: Option<u8>,
+    fp_ready: bool,
 }
 
 /// Completes `state` where a store that changed code left, at the word [`Emitter::code_changed`] gave its exit: ITSTATE,
@@ -113,6 +114,10 @@ pub(super) fn stopped(state: &mut Armv8mState, word: u32) {
 }
 
 /// The emitter of one block.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of the code being written, each with a writer and a reader of its own"
+)]
 #[derive(Debug)]
 pub(crate) struct Emitter<'o> {
     pub(super) out: &'o mut BlockOut,
@@ -137,6 +142,10 @@ pub(crate) struct Emitter<'o> {
     dsp: bool,
     /// The implemented bits of BASEPRI, which MSR keeps.
     basepri_mask: u32,
+    /// The FPU.
+    fpu: Fpu,
+    /// Whether the code before knows that the FP check holds (translate/fp.rs).
+    pub(super) fp_ready: bool,
     /// The number of the next access of the instruction being written, from 0; none outside an instruction, in an
     /// exception's block.
     pub(super) accesses: Option<u8>,
@@ -146,8 +155,8 @@ pub(crate) struct Emitter<'o> {
     pub(super) privilege: Privilege,
 }
 
-/// The architecture's options an emitter writes with: what the core does in each UNPREDICTABLE case, and those MRS and
-/// MSR read, whether the DSP extension is present and the implemented bits of BASEPRI.
+/// The architecture's options an emitter writes with: what the core does in each UNPREDICTABLE case, those MRS and MSR
+/// read, whether the DSP extension is present and the implemented bits of BASEPRI, and the FPU.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Options {
     /// What the core does in each UNPREDICTABLE case.
@@ -156,6 +165,8 @@ pub(crate) struct Options {
     pub(crate) dsp: bool,
     /// The implemented bits of BASEPRI.
     pub(crate) basepri_mask: u32,
+    /// The FPU.
+    pub(crate) fpu: Fpu,
 }
 
 impl<'o> Emitter<'o> {
@@ -182,6 +193,8 @@ impl<'o> Emitter<'o> {
             resolutions: options.resolutions,
             dsp: options.dsp,
             basepri_mask: options.basepri_mask,
+            fpu: options.fpu,
+            fp_ready: false,
             // #[gamma::skip(option.none_to_some, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
             accesses: None,
             ending: false,
@@ -201,10 +214,11 @@ impl<'o> Emitter<'o> {
 
     /// The boundary of a stepping version in front of the instruction at `pc`, `cycles` of the block before it, of the
     /// key word `word`: every flag and the instruction's ITSTATE in their state words, then the check of the deadline,
-    /// after which EFLAGS hold no flag.
+    /// after which EFLAGS hold no flag; the run may start there, so the next FP instruction runs the check.
     pub(super) fn step(&mut self, pc: u32, cycles: u32, word: u32) {
         self.leave(word.to_le_bytes()[0]);
         self.flags = Tracker::default();
+        self.fp_ready = false;
         self.out.step(pc, cycles, word);
     }
 
@@ -216,7 +230,7 @@ impl<'o> Emitter<'o> {
         self.begin(site);
         self.accesses = Some(0);
         let from = self.cold.len();
-        self.body(word, emit, effects.unconditional());
+        self.body(word, emit, effects);
         self.advance();
         // #[gamma::skip(stmt.delete_assign, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         self.accesses = None;
@@ -228,13 +242,20 @@ impl<'o> Emitter<'o> {
         }
     }
 
-    /// The instruction `word`, under the condition of the IT block where it is in one and not `unconditional`.
-    fn body(&mut self, word: u32, emit: Emit, unconditional: bool) {
+    /// The instruction `word` with `effects`, under the condition of the IT block where it is in one and not
+    /// unconditional, behind the FP check where it makes one.
+    fn body(&mut self, word: u32, emit: Emit, effects: &Effects) {
+        let checked = |x: &mut Self| {
+            if effects.fp_check {
+                x.fp_check();
+            }
+            emit(word, x);
+        };
         // #[gamma::skip(logical.or_remove_right, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
-        if unconditional || !self.itstate.in_block() {
-            emit(word, self);
+        if effects.unconditional() || !self.itstate.in_block() {
+            checked(self);
         } else {
-            self.conditional(|x| emit(word, x));
+            self.conditional(checked);
         }
     }
 
@@ -247,7 +268,7 @@ impl<'o> Emitter<'o> {
         self.begin(site);
         // #[gamma::skip(literal.int_increment, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         (self.accesses, self.ending) = (Some(0), true);
-        self.body(word, emit, effects.unconditional());
+        self.body(word, emit, effects);
         self.advance();
         // #[gamma::skip(cond.always_true, reason = "the human's decision (2026-12-15): deleting or changing a cold copy's end exit makes the copy leave by its raise exit, and the next run goes on from the same state; no test can observe the difference")]
         if !self.ended {
@@ -292,16 +313,26 @@ impl<'o> Emitter<'o> {
         self.out.changed_exit(self.site.next, cycles, word)
     }
 
-    /// Writes the instruction at `site` as `resolution` says, other than to execute it: UNDEFINSTR whatever the
-    /// condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED encoding),
-    /// or a NOP.
-    pub(crate) fn resolved(&mut self, resolution: Resolution, site: &Site) {
+    /// Writes the instruction of `effects` at `site` as `resolution` says, other than to execute it: UNDEFINSTR
+    /// whatever the condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED
+    /// encoding), or a NOP; each behind the FP check where it makes one.
+    pub(crate) fn resolved(&mut self, resolution: Resolution, effects: &Effects, site: &Site) {
         self.begin(site);
-        match resolution {
-            Resolution::UndefinedFirst => self.raise(Exception::UndefInstr),
-            Resolution::UndefinedAfterCondition => {
-                self.conditional(|x| x.raise(Exception::UndefInstr));
+        let check = |x: &mut Self| {
+            if effects.fp_check {
+                x.fp_check();
             }
+        };
+        match resolution {
+            Resolution::UndefinedFirst => {
+                check(self);
+                self.raise(Exception::UndefInstr);
+            }
+            Resolution::UndefinedAfterCondition => self.conditional(|x| {
+                check(x);
+                x.raise(Exception::UndefInstr);
+            }),
+            Resolution::Nop | Resolution::Execute if effects.fp_check => self.conditional(check),
             Resolution::Nop | Resolution::Execute => {}
         }
         self.advance();
@@ -644,6 +675,17 @@ impl<'o> Emitter<'o> {
 
     // ---- exits ----
 
+    /// The bits of CONTROL that MRS reads and MSR writes: the FPU's.
+    pub(crate) fn control_bits(&self) -> i32 {
+        self.fpu.unit().control_bits().cast_signed()
+    }
+
+    /// After a change of the mode or of CONTROL: the next FP instruction runs the check; no code without an FPU.
+    pub(crate) fn check_again(&mut self) {
+        let fpu = self.fpu;
+        fpu.unit().check_again(self);
+    }
+
     /// Before an exit or an access: every flag and ITSTATE `itstate` in the state words.
     pub(super) fn leave(&mut self, itstate: u8) {
         self.store_all();
@@ -825,8 +867,9 @@ impl<'o> Emitter<'o> {
 
     // ---- conditions ----
 
-    /// Runs `body` where `cond` holds [DDI0553 rB.z §E2.1.56 p.1945]. The two paths join with the flags tracked
-    /// alike: where they differ, both store them first. Neither has dropped one: the instruction keeps every flag.
+    /// Runs `body` where `cond` holds [DDI0553 rB.z §E2.1.56 p.1945]; the test clobbers rax and rcx. The two paths join
+    /// with the flags tracked alike: where they differ, both store them first. Neither has dropped one: the instruction
+    /// keeps every flag.
     pub(crate) fn if_condition(&mut self, cond: Cond, body: impl FnOnce(&mut Self)) {
         let skip = self.test(cond);
         body(self);
@@ -849,6 +892,7 @@ impl<'o> Emitter<'o> {
             label,
             flags: self.flags,
             it_word: self.it_word,
+            fp_ready: self.fp_ready,
         };
         body(self);
         self.join(Some(skip));
@@ -863,6 +907,7 @@ impl<'o> Emitter<'o> {
             label,
             flags: self.flags,
             it_word: self.it_word,
+            fp_ready: self.fp_ready,
         })
     }
 
@@ -872,10 +917,13 @@ impl<'o> Emitter<'o> {
             label: skip,
             flags,
             it_word,
+            fp_ready,
         }) = skip
         else {
             return;
         };
+        // The check holds where it held on every path that joins: a path that has left doesn't.
+        self.fp_ready = fp_ready && (self.ended || self.fp_ready);
         let before = (flags, it_word);
         if self.ended {
             asm!(self; =>skip);

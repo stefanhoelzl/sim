@@ -62,6 +62,26 @@ fn a_multiple_load_or_store_takes_one_cycle_more_than_its_registers() {
     }
 }
 
+/// The FP rows [100166 r0p1-04 §7.2.3 p.7-67]: VMOV of an immediate or an S register, VABS, VNEG, VMRS, VMSR, and VMOV
+/// of half a D register 1; VMOV of a core register and an S register, or of two core registers 2; VLDM and VSTM of N
+/// words 1+N, VLDR and VSTR of one 2, of a D register 3.
+#[test]
+fn the_fp_classes_take_their_rows() {
+    assert_eq!((cycles(C::FpMove), cycles(C::FpTransfer)), (1, 2));
+    for n in 0..=32 {
+        assert_eq!(
+            cycles(C::FpLoadMultiple(n)),
+            1 + u64::from(n),
+            "VLDM of {n}"
+        );
+        assert_eq!(
+            cycles(C::FpStoreMultiple(n)),
+            1 + u64::from(n),
+            "VSTM of {n}"
+        );
+    }
+}
+
 /// P "ranges from 1 to 3" (p.3-30); the stated choice is 2, legacy's (4aadb1006:legacy/crates/sim-isa-thumb/src/costs.rs:7).
 #[test]
 fn the_refill_is_the_stated_choice_of_2() {

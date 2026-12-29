@@ -397,6 +397,7 @@ impl Emitter<'_> {
             ; mov DWORD [r14 + w.exception], 0
             ; mov edx, eax ; and edx, 1 ; mov DWORD [r14 + w.t], edx
         );
+        self.check_again();
         (interrupt, activated)
     }
 
@@ -642,6 +643,7 @@ impl Emitter<'_> {
             ; movzx edx, dl
         );
         self.it_word = None;
+        self.check_again();
         self.branch_back(cost, Rd(Index::RDX));
     }
 }

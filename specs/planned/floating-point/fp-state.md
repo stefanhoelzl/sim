@@ -1,8 +1,8 @@
 # Feature 1: the FP state, its registers, and the moves
 
-Status: drafted, its architecture [decided](#decisions) by the human (2026-12-29); its design read done, its findings
-folded in. Milestone: [floating point](README.md). Builds on feature
-2a ([call.md](call.md)).
+Status: built (2026-12-29), its architecture [decided](#decisions) by the human. Any store to a register of the FPU ends
+the block, not only one to CPACR or FPCCR. Milestone: [floating point](README.md). Builds on feature 2a
+([call.md](call.md)).
 
 Oracle tests: `fp_move.json` and `fp_ldst.json`, 800 cases, which leave the skip list
 (`crates/sim-arch-armv8m/tests/isa/main.rs:67`), and by encoding the 102 cases of VSEL in `fp_v8.json` and the 173 of
@@ -101,7 +101,7 @@ pub(crate) trait Unit: Sync {
 ## The registers
 | Register | Reset | Written | Else |
 |---|---|---|---|
-| CPACR | 0 | CP10, CP11 | the other fields RAZ/WI; CP11 follows CP10 where they differ, and CP10 10, which is UNPREDICTABLE, refuses as 00: the simulator's choices [§D1.2.14 p.1483, §E2.1.242 p.2025] |
+| CPACR | 0 | CP10, CP11 | the other fields RAZ/WI; CP11 follows CP10 where they differ, and CP10 10, which is UNPREDICTABLE, refuses as 00: the simulator's choices [§D1.2.14 p.1483, §E2.1.242 p.2025]; UNKNOWN at reset in the architecture, 0 on the M33 [100230 r1p0-08 §3.1 p.33] |
 | FPCCR | 0xC0000000 | the Non-secure fields | LSPENS, CLRONRETS, TS, SFRDY, and S RAZ/WI [§D1.2.100 p.1633-1638] |
 | FPCAR | 0 | bits 31:3 | UNKNOWN at reset [§D1.2.99 p.1632] |
 | FPDSCR | 0 | bits 26:22 | |
@@ -121,10 +121,13 @@ pub(crate) trait Unit: Sync {
 - A compile-fail test: a chip that names no FPU.
 
 ## Risks
-- **NOCP before UNDEFINED** for a word of a disabled CP10 or CP11 is IMPLEMENTATION DEFINED [§E2.1.229 p.2022], also for
-  VLLDM and VLSTM. Feature 4 records such words.
-- **VLLDM and VLSTM** are UNDEFINED here. The board has them (`crates/sim-vectors/src/cases.rs:204`), and feature 4
-  leaves them out, as today.
+- **NOCP before UNDEFINED** for a word of a disabled CP10 or CP11 is IMPLEMENTATION DEFINED [§E2.1.229 p.2022]; Arm
+  recommends it for all but VLLDM and VLSTM [§B3.19 p.111 IGGMG]. Feature 4 records such words.
+- **VLLDM and VLSTM** raise UNDEFINSTR without the check: from Non-secure state they are UNDEFINED before
+  `CheckCPEnabled` [§C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178]. The board raised UNDEFINSTR for VLSTM (item 8 of
+  `specs/planned/hw-oracle/spikes/tzen0.md` at 983c36404), with CP10 off there by inference. Feature 4 records both
+  words with CPACR read back as 0.
+- **A core without an FPU** still raises NOCP for VLLDM and VLSTM, from `Nocp`. No chip we model lacks an FPU.
 - **A reference in the state** compares by name, since the addresses of two empty statics may be equal.
 - **About 20 chips in tests and examples** each gain a line, and the messages of the compile tests move with it.
 

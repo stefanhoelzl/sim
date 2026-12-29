@@ -1,0 +1,7 @@
+error[E0046]: not all trait items implemented, missing: `FPU`
+  --> tests/compile/fail/a_chip_without_an_fpu.rs:24:1
+   |
+24 | impl CortexMChip for Small {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `FPU` in implementation
+   |
+   = help: implement the missing item: `const FPU: sim_arch_armv8m::fpu::Fpu = /* value */;`

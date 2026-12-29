@@ -45,12 +45,14 @@ use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, FaultKind, Transfers};
 use sim_arch_armv8m::descriptions::TABLES;
 use sim_arch_armv8m::{
-    Armv8m, Armv8mConfig, Armv8mState, Exception, ExecutionState, PriorityBits, Stop,
+    Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, FpState, Fpu,
+    PriorityBits, Stop,
 };
 use sim_engine::Core;
 use sim_engine::Translator;
 use sim_model_bench::memory::{Flash, Ram};
 
+mod fp;
 mod old;
 mod scattered;
 
@@ -62,9 +64,13 @@ const AN505_RAM: u32 = 0x1000_0000;
 const AN505_RAM_END: u32 = 0x1040_0000;
 const AN505_CODE: u32 = 0x1010_0000;
 const AN505_CODE_END: u32 = AN505_CODE + 0x2_0000;
+/// The 64 KiB parts of its RAM that the vectors' data and stacks lie in ([`Used`]).
+const AN505_DATA: u32 = 0x1020_0000;
+const AN505_STACK: u32 = 0x1030_0000;
+const AN505_USED: u32 = 0x1_0000;
 
 /// The JSON files of `tests/vectors/thumb/` this feature doesn't run, with the reason.
-const SKIPPED: [(&str, &str); 13] = [
+const SKIPPED: [(&str, &str); 11] = [
     ("fp_arith.json", FPU),
     ("fp_cmp.json", FPU),
     ("fp_context.json", FPU),
@@ -72,18 +78,17 @@ const SKIPPED: [(&str, &str); 13] = [
     ("fp_cvt_dir.json", FPU),
     ("fp_cvt_fixed.json", FPU),
     ("fp_cvt_half.json", FPU),
-    ("fp_ldst.json", FPU),
     ("fp_mac.json", FPU),
-    ("fp_move.json", FPU),
     ("fp_rint.json", FPU),
     ("fp_sqrt.json", FPU),
     ("fp_v8.json", FPU),
 ];
-const FPU: &str = "the FPU comes with its own feature; without it, these instructions raise NOCP";
+const FPU: &str = "the FP arithmetic comes with its own feature; until then its words are UNDEFINED (fp.rs runs the \
+                   moves of fp_context.json and fp_v8.json)";
 
 /// The classes and files this feature runs, [`RUN`]: a class per described instruction and the undefined words, each
-/// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the NOCP vectors of an
-/// FPU-less core (format 2), each file with a test of its own. An encoding listed with its pcs
+/// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the vectors of an FPU
+/// (format 2), each file with a test of its own. An encoding listed with its pcs
 /// (`t32 { pc_20002000 = 0x2000_2000, ... }`) has a test per pc instead, which runs its vectors at that pc
 /// (`undefined::t32::pc_20002000`): each test keeps the unit tests' limits where the encoding's vectors together
 /// would pass them, and [`SHARDS`] lists the pcs, which together hold each of the encoding's vectors.
@@ -124,9 +129,47 @@ macro_rules! run_files {
         )*
 
         $(
-            #[test]
-            fn $json() {
-                run($json_file, None);
+            /// The file's vectors in eighths, so that each test keeps the unit tests' limits.
+            mod $json {
+                #[test]
+                fn first() {
+                    crate::run_eighth($json_file, 0);
+                }
+
+                #[test]
+                fn second() {
+                    crate::run_eighth($json_file, 1);
+                }
+
+                #[test]
+                fn third() {
+                    crate::run_eighth($json_file, 2);
+                }
+
+                #[test]
+                fn fourth() {
+                    crate::run_eighth($json_file, 3);
+                }
+
+                #[test]
+                fn fifth() {
+                    crate::run_eighth($json_file, 4);
+                }
+
+                #[test]
+                fn sixth() {
+                    crate::run_eighth($json_file, 5);
+                }
+
+                #[test]
+                fn seventh() {
+                    crate::run_eighth($json_file, 6);
+                }
+
+                #[test]
+                fn eighth() {
+                    crate::run_eighth($json_file, 7);
+                }
             }
         )*
     };
@@ -381,6 +424,8 @@ run_files! {
         r#yield => "yield" [t1, t2],
     }
     json {
+        fp_ldst => "fp_ldst.json",
+        fp_move => "fp_move.json",
         fp_nocp => "fp_nocp.json",
         fp_nocp2 => "fp_nocp2.json",
     }
@@ -399,14 +444,17 @@ struct Vector {
     insn: String,
     initial: Initial,
     outcome: Outcome,
+    /// The encoding of a vector of format 2; empty for a case of the inputs, whose name holds it.
+    #[serde(default)]
+    encoding: String,
     /// What the three regions around the pc hold, of a case of the inputs; format 2 has blocks instead.
     #[serde(skip)]
     pattern: Option<Pattern>,
 }
 
-/// The state before the instruction; a format 2 file's `fp` and `fixed` don't matter to an FPU-less core. The inputs
-/// add the special registers and both stack pointers; a file of format 2 has CONTROL, the masks, and the inactive
-/// stack pointer 0.
+/// The state before the instruction. The inputs add the special registers and both stack pointers; a file of format 2
+/// has CONTROL, the masks, and the inactive stack pointer 0, and adds the FP registers and the context they stand in,
+/// with which its core has the FPU.
 #[derive(Deserialize)]
 struct Initial {
     regs: [u32; 16],
@@ -416,7 +464,32 @@ struct Initial {
     #[serde(default)]
     mem: Vec<Block>,
     exclusive: Option<serde_json::Value>,
+    fp: Option<Box<FpRegisters>>,
+    #[serde(default)]
+    fixed: FpContext,
 }
+
+/// S0 to S31 and FPSCR of a vector of format 2.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+struct FpRegisters {
+    s: [u32; 32],
+    fpscr: u32,
+}
+
+/// The FP context of a vector of format 2 where it differs from the others': CP10 and CP11 on, a context active, and
+/// FPDSCR 0.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+struct FpContext {
+    cpacr: Option<u32>,
+    fpdscr: Option<u32>,
+    control_fpca: Option<bool>,
+}
+
+/// CPACR with CP10 and CP11 on for both privileges [DDI0553 rB.z §D1.2.14 p.1483].
+const CP10_CP11: u32 = 0xF << 20;
+
+/// CONTROL.FPCA: an FP context is active [DDI0553 rB.z §D1.2.29 p.1517].
+const FPCA: u32 = 1 << 2;
 
 /// The special registers, both stack pointers, and their limits of a case of the inputs.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -455,6 +528,7 @@ struct Final {
     special: Option<Special>,
     #[serde(default)]
     writes: Vec<Block>,
+    fp: Option<Box<FpRegisters>>,
 }
 
 /// The encoding of an id `<encoding> <row>`, in lower case.
@@ -491,6 +565,8 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
         exclusive: s
             .exclusive
             .map(|x| serde_json::json!({ "addr": x.addr, "size": x.size })),
+        fp: None,
+        fixed: FpContext::default(),
     };
     let outcome = match &e.outcome {
         format::Outcome::Exception(x) => Outcome::Exception(exception_name(x)),
@@ -515,6 +591,7 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
                     data: format::to_hex(&b.data),
                 })
                 .collect(),
+            fp: None,
         }),
     };
     Vector {
@@ -522,6 +599,7 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
         insn: input.insn.to_string(),
         initial,
         outcome,
+        encoding: String::new(),
         pattern: Some(input.pattern),
     }
 }
@@ -816,6 +894,53 @@ impl Format for An505 {
     }
 }
 
+/// The parts of the AN505 map that the vectors of format 2 use: the code window, and the 64 KiB of the RAM at each of
+/// [`AN505_DATA`] and [`AN505_STACK`]. An access anywhere else faults, and the comparison of the memory after each
+/// completion reads 256 KiB in place of [`An505`]'s 4 MiB, which keeps the unit tests' limits on a busy machine.
+#[derive(Clone, Debug, PartialEq)]
+struct Used {
+    table: Flash<TABLE_SIZE>,
+    code: Flash<{ AN505_CODE_END - AN505_CODE }>,
+    data: Ram<AN505_USED>,
+    stack: Ram<AN505_USED>,
+}
+
+impl Chip for Used {
+    type State = Self;
+    const TARGETS: &'static [Target<Self>] = &[
+        table!(Used),
+        Target {
+            base: AN505_CODE,
+            shape: Shape::of::<Flash<{ AN505_CODE_END - AN505_CODE }>>(),
+            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
+        },
+        Target {
+            base: AN505_DATA,
+            shape: Shape::of::<Ram<AN505_USED>>(),
+            read: |m, view, access| sim::memory::read(&mut m.data, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.data, view, access, value),
+        },
+        Target {
+            base: AN505_STACK,
+            shape: Shape::of::<Ram<AN505_USED>>(),
+            read: |m, view, access| sim::memory::read(&mut m.stack, view, access),
+            write: |m, view, access, value| sim::memory::write(&mut m.stack, view, access, value),
+        },
+    ];
+}
+
+impl Format for Used {
+    fn zeros() -> Bus<Self> {
+        with_table(Bus::new(Self {
+            table: Flash,
+            code: Flash,
+            data: Ram,
+            stack: Ram,
+        }))
+    }
+}
+
 /// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of both formats' chips.
 #[test]
 fn each_format_s_bus_holds_each_window_s_bytes() {
@@ -971,6 +1096,28 @@ fn core(vector: &Vector) -> Core<Armv8m, Bus<Windows>> {
 
 /// The core of `vector` on `bus`, which holds the vector's bytes.
 fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
+    core_costing(vector, bus, |_| Cycles1::ONE)
+}
+
+/// The FP state of `vector`: that of a core with the FPU where the vector has FP registers, else of one without.
+fn fp_state(initial: &Initial) -> FpState {
+    let Some(fp) = &initial.fp else {
+        return FpState::new(Fpu::NONE);
+    };
+    let mut state = FpState::new(Fpu::FPV5_SINGLE);
+    state.set_s(fp.s);
+    state.set_fpscr(fp.fpscr);
+    state.set_cpacr(initial.fixed.cpacr.unwrap_or(CP10_CP11));
+    state.set_fpdscr(initial.fixed.fpdscr.unwrap_or(0));
+    state
+}
+
+/// [`core_on`] with the cycles of each class that `cost` gives.
+fn core_costing<C: Chip>(
+    vector: &Vector,
+    bus: Bus<C>,
+    cost: fn(CostClass) -> Cycles1,
+) -> Core<Armv8m, Bus<C>> {
     let initial = &vector.initial;
     let pc = initial.regs[15];
     let (regs, xpsr) = (&initial.regs, initial.xpsr);
@@ -985,9 +1132,13 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
         v: bit(28),
         q: bit(27),
         t: bit(24),
+        fp: fp_state(initial),
         ..Armv8mState::default()
     };
     state.r.copy_from_slice(&regs[..13]);
+    if initial.fp.is_some() && initial.fixed.control_fpca != Some(false) {
+        state.control = FPCA;
+    }
     if let Some(s) = initial.special {
         state.other_sp = if s.control & SPSEL == 0 { s.psp } else { s.msp };
         state.primask = s.primask;
@@ -1012,7 +1163,7 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
             priority_bits,
             dsp: true,
         },
-        |_| Cycles1::ONE,
+        cost,
     )
     .expect("a valid Armv8-M configuration");
     *arch.state_mut() = state;
@@ -1084,6 +1235,7 @@ enum Ran {
         regs: [u32; 16],
         xpsr: u32,
         special: Special,
+        fp: Box<FpRegisters>,
     },
 }
 
@@ -1196,6 +1348,10 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
             regs,
             xpsr: xpsr(state),
             special: special(state),
+            fp: Box::new(FpRegisters {
+                s: state.fp.s(),
+                fpscr: state.fp.fpscr(),
+            }),
         }
     };
     let memory = matches!(ran, Ran::Final { .. }).then(|| core.bus().clone());
@@ -1235,11 +1391,15 @@ fn verdict<C: Chip>(vector: &Vector, outcome: &Outcome, run: &Run<C>) -> Result<
                 regs,
                 xpsr,
                 special,
+                fp,
             },
-        ) => match expected.special {
-            Some(want) if want != *special => Err(format!(
+        ) => match (expected.special, &expected.fp) {
+            (Some(want), _) if want != *special => Err(format!(
                 "special registers: expected {want:x?}, got {special:x?}"
             )),
+            (_, Some(want)) if want != fp => {
+                Err(format!("FP registers: expected {want:x?}, got {fp:x?}"))
+            }
             _ => {
                 let left = run.memory.as_ref();
                 let left = left.expect("a completed run keeps its memory");
@@ -1539,13 +1699,6 @@ fn a_pattern_fills_its_bytes_as_the_readme_writes_them() {
     assert_eq!(regions(end - 2)[0], (end - 0x1014, end));
 }
 
-/// Runs the vectors of `file`, of `encoding` alone where given, on the translator, in order on one memory; fails with
-/// no vector, with a vector of a class that doesn't decode to the class's instruction and the encoding, and with
-/// the first few divergences.
-fn run(file: &str, encoding: Option<&str>) {
-    run_on(file, encoding, Variant::Map, None);
-}
-
 /// The chip and the translator a test of the oracles' windows' vectors runs them on (specs/planned/memory-access/fast-path.md,
 /// "Tests that decide done"): the windows, the fast path on; the windows with their data in the map's second memory
 /// ([`Second`]); or the windows, the fast path off. A test of each, so that each keeps the unit tests' limits.
@@ -1556,7 +1709,9 @@ enum Variant {
     Off,
 }
 
-/// [`run`] on `variant`, of the vectors at `pc` alone where given.
+/// Runs the vectors of `file`, of `encoding` and at `pc` alone where given, on the translator, on `variant`, in order
+/// on one memory; fails with no vector, with a vector of a class that doesn't decode to the class's instruction and the
+/// encoding, and with the first few divergences.
 fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>) {
     let mut vectors = load(file, encoding);
     vectors.retain(|v| pc.is_none_or(|pc| v.initial.regs[15] == pc));
@@ -1571,6 +1726,23 @@ fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>)
             assert_eq!(decoded(&v.insn), expected, "{}: decodes to", v.name);
         }
     }
+    assert_none_diverges(&vectors, variant, &format!("{file} {encoding:?} {pc:x?}"));
+}
+
+/// Every eighth vector of the JSON file `file` from its vector `first`, 0 to 7, as [`run_on`] runs them.
+fn run_eighth(file: &str, first: usize) {
+    let vectors = eighth(load(file, None), first);
+    assert!(!vectors.is_empty(), "{file} {first}: no vector");
+    assert_none_diverges(&vectors, Variant::Map, &format!("{file} {first}"));
+}
+
+/// Every eighth of `vectors` from the one at `first`, 0 to 7.
+fn eighth(vectors: Vec<Vector>, first: usize) -> Vec<Vector> {
+    vectors.into_iter().skip(first).step_by(8).collect()
+}
+
+/// Fails with the first few divergences of `vectors`, those of `source`, on `variant`.
+fn assert_none_diverges(vectors: &[Vector], variant: Variant, source: &str) {
     let failures = divergences(vectors.iter(), variant);
     let mut report = String::new();
     for failure in failures.iter().take(10) {
@@ -1578,7 +1750,7 @@ fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>)
     }
     assert!(
         failures.is_empty(),
-        "{} of {} vectors of {file} {encoding:?} {pc:x?} diverge; the first ones:\n{report}",
+        "{} of {} vectors of {source} diverge; the first ones:\n{report}",
         failures.len(),
         vectors.len()
     );
@@ -1590,7 +1762,14 @@ fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>)
 fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>, variant: Variant) -> Vec<String> {
     let vectors: Vec<&Vector> = vectors.collect();
     match vectors.first() {
-        Some(v) if v.pattern.is_none() => divergences_on(&vectors, Runner::<An505>::new()),
+        Some(v) if v.pattern.is_none() => {
+            let completes = |v: &&Vector| matches!(v.outcome, Outcome::Final(_));
+            if vectors.iter().any(completes) {
+                divergences_on(&vectors, Runner::<Used>::new())
+            } else {
+                divergences_on(&vectors, Runner::<An505>::new())
+            }
+        }
         _ => match variant {
             Variant::Map => divergences_on(&vectors, Runner::<Windows>::new()),
             Variant::Second => divergences_on(&vectors, Runner::<Second>::new()),
@@ -1603,12 +1782,12 @@ fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>, variant: Variant) 
 fn divergences_on<C: Format>(vectors: &[&Vector], mut runner: Runner<C>) -> Vec<String> {
     let mut memory = Memory::default();
     let mut space = None;
+    let mut expected = Expected::default();
     let mut failures = Vec::new();
     for v in vectors {
         let before = memory.before(space.take(), v);
-        let expected = after(&before, v);
         let run = ran_on(&mut runner, core_on(v, before));
-        let checked = verdict(v, &v.outcome, &run).and_then(|()| strays(expected.as_ref(), &run));
+        let checked = verdict(v, &v.outcome, &run).and_then(|()| strays(expected.of(v), &run));
         if let Err(e) = checked {
             failures.push(format!("{}: {e}", v.name));
         }
@@ -1628,6 +1807,35 @@ fn after<C: Chip>(before: &Bus<C>, vector: &Vector) -> Option<Bus<C>> {
         poke(&mut b, addr, &[byte]);
     }
     Some(b)
+}
+
+/// What [`after`] gives, vector for vector, on one memory of its own: no copy of a chip's memory for each vector.
+struct Expected<C: Chip> {
+    memory: Memory,
+    space: Option<Bus<C>>,
+}
+
+impl<C: Chip> Default for Expected<C> {
+    fn default() -> Self {
+        Self {
+            memory: Memory::default(),
+            space: None,
+        }
+    }
+}
+
+impl<C: Format> Expected<C> {
+    /// The memory a completed run of `vector` must leave; none for an exception.
+    fn of(&mut self, vector: &Vector) -> Option<&Bus<C>> {
+        let Outcome::Final(end) = &vector.outcome else {
+            return None;
+        };
+        let mut b = self.memory.before(self.space.take(), vector);
+        for (addr, byte) in bytes_of(&end.writes) {
+            poke(&mut b, addr, &[byte]);
+        }
+        Some(self.space.insert(b))
+    }
 }
 
 /// Fails where `run` left another memory than `expected`, the memory before it with its outcome's writes: a store the

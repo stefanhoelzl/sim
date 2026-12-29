@@ -10,7 +10,7 @@ use std::io;
 use sim::memory::{Access, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View};
 use sim::signal::Input;
 use sim::time::{Clock, Freq, Instant};
-use sim_arch_armv8m::Armv8m;
+use sim_arch_armv8m::{Armv8m, Fpu};
 use sim_engine::__private::without_fast_path;
 use sim_engine::Translator;
 use sim_model_bench::cpu_only::{FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine, machine_on};
@@ -143,6 +143,7 @@ impl Chip for U585p {
 
 impl CortexMChip for U585p {
     const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// Runs the ELF `name` on the u585p chip through its triggers to its end on `translator`; its output and the core.

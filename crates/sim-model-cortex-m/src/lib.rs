@@ -37,7 +37,7 @@ use sim::time::{Clock, CycleAt, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
 #[cfg(feature = "testing")]
 use sim_arch_armv8m::Armv8mState;
-use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
 use sim_engine::{Core, Translator};
 
 /// The options of a Cortex-M33; its clock is an input in the chip's state ([`CortexMChip::CLOCK`]).
@@ -62,6 +62,9 @@ pub trait CortexMChip: Chip {
     /// [`CortexM::new`] fails with "the Cortex-M33 has at most 480 interrupts". A build shows the error; `cargo check`
     /// doesn't.
     const INTERRUPTS: u16 = 0;
+    /// The core's FPU, which the chip gives, as the real chip fixes it: [`Fpu::NONE`] for a core without one. Each chip
+    /// names it, so that none runs FP firmware by a default that its real chip doesn't have.
+    const FPU: Fpu;
     /// The core's interrupt lines in the chip's state, which the chip's connections [`Line`] drive. A chip without
     /// lines leaves it out; firmware can still pend its interrupts.
     const LINES: Option<fn(&mut Self::State) -> &mut Lines> = None;
@@ -92,7 +95,7 @@ pub struct Stop {
 /// use sim::signal::Input;
 /// use sim::time::{Clock, Freq, Instant};
 /// use sim_engine::Translator;
-/// use sim_arch_armv8m::Stop;
+/// use sim_arch_armv8m::{Fpu, Stop};
 /// use sim_model_bench::memory::{Flash, Ram};
 /// use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
 ///
@@ -123,6 +126,7 @@ pub struct Stop {
 ///
 /// impl CortexMChip for MyChip {
 ///     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+///     const FPU: Fpu = Fpu::NONE;
 /// }
 ///
 /// // The vector table: the stack, then the reset handler at 8, Thumb; movs r0, #42; bkpt.
@@ -208,7 +212,8 @@ impl<C: CortexMChip> CortexM<C> {
         )]
         let mut arch = arch
             .with_interrupts(C::INTERRUPTS)
-            .expect("at most 496 interrupts");
+            .expect("at most 496 interrupts")
+            .with_fpu(C::FPU);
         arch.reset(&bus, config.vtor, config.halting_debug);
         let stop = stopped_at_reset(&mut arch);
         Self {
@@ -247,6 +252,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};
     /// use sim::signal::Input;
     /// use sim::time::{Clock, Freq, Instant, SimDuration};
+    /// use sim_arch_armv8m::Fpu;
     /// use sim_engine::Translator;
     /// use sim_model_bench::memory::Flash;
     /// use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
@@ -305,6 +311,7 @@ impl<C: CortexMChip> CortexM<C> {
     ///
     /// impl CortexMChip for Board {
     ///     const CLOCK: fn(&Self) -> &Input<Clock> = |b| &b.clock;
+    ///     const FPU: Fpu = Fpu::NONE;
     /// }
     ///
     /// // The vector table, then at 8: movs r0, #100; ldr r1, [pc, #4]; str r0, [r1]; b .; the timer's address.

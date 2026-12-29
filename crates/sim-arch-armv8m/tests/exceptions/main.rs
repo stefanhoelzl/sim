@@ -20,6 +20,7 @@ mod below_scs;
 // Feature 5's tests: the derived exceptions, a pending exception taken when it becomes due, and the stack limits.
 mod derived;
 mod fault_address;
+mod fp;
 mod interrupts;
 mod limits;
 mod nvic;

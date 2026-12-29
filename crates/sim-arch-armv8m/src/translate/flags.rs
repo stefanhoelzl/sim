@@ -397,7 +397,7 @@ impl Emitter<'_> {
         }
     }
 
-    /// Jumps to `label` unless `test`, inverted if `inverted`, holds.
+    /// Jumps to `label` unless `test`, inverted if `inverted`, holds. Clobbers rax, rcx.
     pub(super) fn jump_unless(&mut self, test: Test, inverted: bool, label: DynamicLabel) {
         let need = reads(test);
         self.note_reads(need);

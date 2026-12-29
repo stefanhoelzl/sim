@@ -12,7 +12,7 @@ use sim::memory::{
 use sim::signal::{Change, Edges, Input, Level, Output};
 use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
-use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits, Stop as Reason};
+use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop as Reason};
 use sim_engine::__private::stats;
 use sim_engine::{Core, Translator};
 use sim_model_bench::memory::Ram;
@@ -268,6 +268,7 @@ impl Chip for Probed {
 
 impl CortexMChip for Probed {
     const CLOCK: fn(&Toy) -> &Input<Clock> = |t| &t.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// `MOVW rd, #imm16` (T3, §C2.4.117) and `MOVT rd, #imm16` (T1, §C2.4.122) of `value`: 2 cycles, Alu 1 each.
@@ -798,6 +799,7 @@ impl Chip for Switch {
 
 impl CortexMChip for Switch {
     const CLOCK: fn(&Switching) -> &Input<Clock> = |s| &s.core;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 /// K6's shape: `r2` the timer at cycles 0 and 1, `MOVS r0, #20` at 2, a store arming the timer's update at its 20th

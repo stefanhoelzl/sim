@@ -21,6 +21,7 @@ use crate::{Armv8m, Armv8mConfig, PriorityBits, Unpredictable};
 mod carry;
 mod encodings;
 mod flag_words;
+mod fp;
 mod less_code;
 mod quiet;
 mod site;
@@ -303,6 +304,7 @@ const fn options(resolutions: crate::Resolutions) -> Options {
         resolutions,
         dsp: true,
         basepri_mask: 0xF0,
+        fpu: crate::Fpu::NONE,
     }
 }
 

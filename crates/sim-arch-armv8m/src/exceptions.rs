@@ -343,6 +343,7 @@ fn activate_exception(state: &mut Armv8mState, n: u32) {
     state.ipsr = n;
     state.itstate = 0;
     state.control &= !SPSEL;
+    state.fp.check_again();
     state.activate(n);
     state.exclusive = 0;
     state.event = 1;
@@ -403,6 +404,7 @@ fn return_fault(state: &mut Armv8mState, exc_return: u32, fault: Exception) -> b
         state.sp = state.sp.wrapping_add(FRAME);
         state.ipsr = if thread { 0 } else { HARD_FAULT };
     }
+    state.fp.check_again();
     lockup(state);
     true
 }

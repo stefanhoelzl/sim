@@ -185,7 +185,7 @@ fn the_cycles_of_a_block_saturate() {
 }
 
 /// The text of the descriptions, whose code jumps to local labels.
-const DESCRIPTIONS: [&str; 21] = [
+const DESCRIPTIONS: [&str; 22] = [
     include_str!("../../descriptions/alu.rs"),
     include_str!("../../descriptions/arith.rs"),
     include_str!("../../descriptions/bits.rs"),
@@ -195,6 +195,7 @@ const DESCRIPTIONS: [&str; 21] = [
     include_str!("../../descriptions/dsp.rs"),
     include_str!("../../descriptions/dsp_multiply.rs"),
     include_str!("../../descriptions/emit.rs"),
+    include_str!("../../descriptions/fp.rs"),
     include_str!("../../descriptions/helpers.rs"),
     include_str!("../../descriptions/hints.rs"),
     include_str!("../../descriptions/logic.rs"),

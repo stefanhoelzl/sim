@@ -9,7 +9,7 @@ use sim::memory::{
 use sim::signal::Input;
 use sim::time::{Clock, CycleAt, Instant};
 
-use sim_arch_armv8m::Stop as Reason;
+use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::__private::blocks;
 use sim_engine::Translator;
 use sim_model_cortex_m::__private::translator;
@@ -243,6 +243,7 @@ struct WithStatus {
 
 impl CortexMChip for WithStatus {
     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
 }
 
 impl Chip for WithStatus {
