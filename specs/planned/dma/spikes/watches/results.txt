@@ -776,3 +776,353 @@ dmabench-ring-out             1509758901   +0.02%   +0.06%   +0.84%
 irqbench-pendsv-switch         666533458   -0.52%   -0.52%   -0.52%
 irqbench-systick-preempt      1036252217   +0.13%   +0.38%   +0.38%
 irqbench-systick-wfi           244713828   -0.25%   +0.36%   +0.36%
+
+# Round 8 (2026-12-28 and 29): form 1 on the code of dma at f0624321d, the human's choice; a lazy master's registers watched
+
+The tree: check-every-access.patch, against f0624321d. WATCH=0 lists no lazy master, 1 a lazy BenchDma, 2 one that never starts a
+lazy transfer. H is f0624321d; N and I are the patch with the BenchDma of f0624321d, none listed and one listed whose mover does
+nothing; P0 and P1 are the patch with its own BenchDma, none listed and lazy; F1 is P1 in a build with FIXES, F2 the same with the
+limits, the routines, and the frame's test left as with no watch, F3 without the watch over the master's registers.
+
+## Exactness
+cells (the rules left out one at a time)
+  344 an access marks its instant complete
+      a master that the core starts there, listed before, writes the input, at unit 1, alone
+   30   before a flash's write callback
+      the core programs a word beside, which changes the flash input, at unit 1, alone
+   81   before a delivery
+      the core moves a line whose reaction stops it, at unit 1, alone
+  144   where it ends the run
+      a master that the core starts there, listed before, writes the input, at unit 1, alone
+    9   on the general path
+      the core, in a run that goes on after a slot moved, moves a line whose reaction stops it, at unit 1, alone
+ 2016 each wake-up marks its slot
+      another master listed after writes the input, at unit 1, alone
+ 2159 a catch-up goes by the turn, not always through the instant
+      another master listed before writes the input, at unit 1, alone
+16709 the catch-up before the master's own wake-up
+      another master listed before reads the input, just after the start, alone
+ 3071 the catch-up before a master's transfer
+      another master listed before writes the input, +1 ps of unit 1, alone
+  450 the watch over the master's own registers
+      the core reads the count, at unit 1, alone
+  630 the catch-up before a delivery's reactions
+      a model's wake-up moves a line whose reaction stops it, +1 ps of unit 1, alone
+  100 the catch-up before a flash's write callback, run by the core or host code
+      the core programs a word beside, which changes the flash input, at unit 1, alone
+ 7536 `Bus::wake` catches up
+      another master listed before reads the input, just after the start, alone
+  518 a target with functions is refused
+      its own channel, first runs a read callback that sums the output, at unit 1, alone
+ 1298 an overlap with a watch is refused
+      another master listed before reads the input, just after the start, beside one that reads its output, listed after
+ 5104 a set of a master that isn't listed is refused
+      another master listed before reads the input, just after the start, beside an unlisted master's, listed before
+   63 conflicts by the ranges
+      its own channel, first writes the input, at unit 1, alone
+   21 a conflict by the whole flash
+      its own channel, first programs a word beside, which changes the flash input, at unit 1, alone
+  126 a conflict by the master's own target
+      its own channel, first reads the count, at unit 1, alone
+  126 a stopped transfer moves nothing more
+      another master listed before writes the stop, at unit 1, alone
+    0 none left out
+22968 cells, 56 actors with a touch that can't exist, 0 differ
+order 1 6000                   18000 chips, 0 differ
+flash 1 2000                   16000 chips, 0 differ
+STATE=1 peek 1 3000            9000 chips, 0 differ; the count from the instant (peek 1 1500), 130 of 4500
+OWN=1 own 1 1000               8000 chips, 0 differ; without the conflict by the master's own target 1630, by the ranges alone 1690
+small                          2400 runs, 0 differ; hits 8232
+rndwatch 1 3000                cf63d43585aee2ef, as eager; hits 290973 sets 42860 made eager 6589 halts 14550
+rndwatch 1 3000 code           31243d8d7f997619, as eager; hits 87753 sets 49242 made eager 24461
+rndwatch 1 3000 flash          d78bfd1ea86123b9, as eager; hits 255709 sets 37955 made eager 5519 halts 14550
+  limits left (OFF=28) 1 500: 227 programs change with their slicing, with the flash 185
+rd halt, rd frame              as eager
+core                           371 acts, 89040 runs, 48483 with a hit, 235680 hits, 0 acts differ; EVERY=24 also 0
+== without 26
+371 acts, 89040 runs, 47961 of them with a hit, 207344 hits, 10296 that run on; 14 acts differ
+== without 28
+371 acts, 89040 runs, 28407 of them with a hit, 150381 hits, 10296 that run on; 87 acts differ
+== without 29
+371 acts, 89040 runs, 38091 of them with a hit, 215415 hits, 10296 that run on; 56 acts differ
+== without 3
+371 acts, 89040 runs, 43983 of them with a hit, 173694 hits, 10296 that run on; 36 acts differ
+  the limits written in the helper too, or not (OFF=30): no difference in core, core EVERY=24, or rndwatch 1 500 of each kind; left out
+two cores                      160 runs in turns of 1, 3, 8, 50 cycles: 8 differ, all in turns of 8; AHEAD=1, the lazy units moved
+                               where the core that is ahead woke the eager ones: 0 differ
+Unit and doc tests of the four crates, with `limits: None` in two literals: 6465 passed, 1 failed: the size of the context that native.rs's own test holds, 66288 for 65840
+memcheck -p sim-engine: 1050 tests, no error of memcheck; the one failure is that size. rd halt and rd frame, lazy, under valgrind: no error
+
+## A poll where nothing is due: core poll 0|1 200000, 200000 rounds of ldr, subs, bne, under callgrind
+eager 26893277, lazy 63758806; of a poll: Bus::meet 72, the mover 38
+
+## The generated code, 84 benchmarks, same.py
+H against N: 84 of 84 the same
+
+## Windows of ./x bench, percent against H
+                                           H        N        I
+coremark                            17457902    +0.42    +0.51
+dmabench                          3526512464    +0.13    +0.33
+dmabench-2d-irq                   1301160587    +0.25    +0.65
+dmabench-2d-poll                  2176173666    +0.27    +0.71
+dmabench-copy                     1283843996    +0.44    +0.23
+dmabench-head                       13680937    +0.29    +0.79
+dmabench-list                       67343511    +0.21    +0.28
+dmabench-message-irq               197209975    +0.16    +0.20
+dmabench-message-poll              487891688    +0.08    +0.62
+dmabench-periph                    130141269    +0.31    +0.04
+dmabench-ring-in                     7199173    +0.45    +0.59
+dmabench-ring-out                   77434895    +0.08    +0.20
+embench-aha-mont64                  10894017    +0.01    +0.01
+embench-crc32                       16389305    +0.00    +0.00
+embench-cubic                       17906641    +0.01    +0.01
+embench-edn                         17973878    +0.01    +0.01
+embench-huffbench                   12540730    +0.01    +0.01
+embench-matmult-int                 19173911    +0.01    +0.01
+embench-minver                      16027940    +0.01    +0.01
+embench-nbody                       11312522    +0.00    +0.00
+embench-nettle-aes                  15654062    +0.01    +0.01
+embench-nettle-sha256               11447457    +0.01    +0.01
+embench-nsichneu                    16041962    +0.01    +0.01
+embench-picojpeg                    17017659    +0.01    +0.01
+embench-qrduino                     13675682    +0.01    +0.01
+embench-sglib-combined              14745511    +0.00    +0.00
+embench-slre                        14496278    +0.00    +0.00
+embench-st                          14729128    +0.01    +0.01
+embench-statemate                    9942004    +0.01    +0.01
+embench-ud                          15293141    +0.00    +0.01
+embench-wikisort                    10902347    +0.01    +0.01
+irqbench                            61517353    +0.03    +0.89
+irqbench-pendsv-switch             167049602    +0.01    +0.27
+irqbench-svc-call                   68883979    +0.01    +0.76
+irqbench-svc-number                 67188321    +0.01    +1.14
+irqbench-svc-unprivileged           64234464    +0.01    +0.91
+irqbench-systick-poll                9937031    +0.05    +0.07
+irqbench-systick-preempt            13215078    +0.05    +0.35
+irqbench-systick-wfi                 4195178    +0.07    +0.99
+membench-arrays                    261968776    +0.10    +0.12
+membench-arrays-bignum              15740449    +0.09    +0.10
+membench-arrays-biquad              13552885    +0.14    +0.17
+membench-arrays-cipher              18152054    +0.47    +0.56
+membench-arrays-dot                 17333424    +0.24    +0.29
+membench-arrays-fft                 17456656    +0.16    +0.19
+membench-arrays-hash                12194120    +0.21    +0.27
+membench-arrays-pixels              13980035    +0.19    +0.21
+membench-arrays-strided             14392775    +0.16    +0.19
+membench-code                      123890596    +0.24    +2.21
+membench-code-alloc                 26274147    +0.13    +1.86
+membench-code-calls                 46776156    +0.07    +2.43
+membench-code-copies                29288404    +0.07    +2.21
+membench-code-interpreter           21490325    +0.21    +1.29
+membench-code-lists                 29018114    +0.11    +1.95
+membench-code-packets               30623474    +0.26    +2.13
+membench-code-queue                 28743796    +0.06    +2.13
+membench-code-stream                28059148    +0.15    +2.07
+membench-registers                 101033336    +0.05    +0.06
+membench-registers-config          103596153    +0.01    +0.01
+membench-registers-items           192848302    +0.00    +0.01
+membench-registers-poll-long        91982239    +0.01    +0.01
+membench-registers-poll-short       90179923    +0.01    +0.01
+membench-registers-status          106131397    +0.01    +0.02
+membench-registers-timebase        119812320    +0.01    +0.01
+membench-registers-writes           67317208    +0.00    +0.01
+membench-system                     66613203    +0.44    +0.53
+membench-system-alloc               15427578    +0.22    +0.26
+membench-system-calls               20481954    +0.16    +0.19
+membench-system-copies              14066726    +0.16    +0.19
+membench-system-interpreter         16834409    +0.26    +0.32
+membench-system-lists               16330528    +0.19    +0.23
+membench-system-packets             17193791    +0.47    +0.56
+membench-system-queue               14243980    +0.12    +0.15
+membench-system-stream              15339145    +0.27    +0.33
+sigbench-chain                      73011725    +0.02    +0.03
+sigbench-clocks                     45362626    +0.04    +0.05
+sigbench-deadline                   37580312    +0.10    +0.14
+sigbench-periodic                   38448062    +0.05    +0.06
+sigbench-sampling                   38891245    +0.05    +0.07
+
+## Whole programs of the gate's ELFs, percent against H (stopped before membench-code's last)
+                                           H        N        I
+coremark                          4356433961    +0.00    +0.00
+dmabench                          3526512464    +0.13    +0.33
+dmabench-2d-irq                   6500459187    +0.25    +0.65
+dmabench-2d-poll                  4351800116    +0.27    +0.71
+dmabench-copy                     6417051950    +0.44    +0.23
+dmabench-head                      447380239    +0.11    +0.60
+dmabench-list                     3329783536    +0.18    +0.24
+dmabench-message-irq              2941803463    +0.15    +0.19
+dmabench-message-poll             1462771380    +0.08    +0.62
+dmabench-periph                   1936848291    +0.29    +0.02
+dmabench-ring-in                   831514599    +0.16    +0.23
+dmabench-ring-out                 1525662027    +0.04    +0.16
+irqbench                            61517353    +0.03    +0.89
+irqbench-pendsv-switch             666533402    +0.00    +0.26
+irqbench-svc-call                   68883979    +0.01    +0.76
+irqbench-svc-number                 67188321    +0.01    +1.14
+irqbench-svc-unprivileged           64234464    +0.01    +0.91
+irqbench-systick-poll             2924430555    -0.00    +0.00
+irqbench-systick-preempt          1030652161    -0.02    +0.27
+irqbench-systick-wfi               240513772    -0.06    +0.88
+membench-code-alloc              14992148376    +0.00    +1.79
+membench-code-calls              27295639560    +0.00    +2.41
+membench-code-copies             17056851149    +0.00    +2.18
+membench-code-interpreter        11839664479    +0.00    +1.13
+membench-code-lists              16716918508    +0.00    +1.89
+membench-code-packets            16502552621    +0.00    -3.58
+
+## A catch-up called in the leaf's line in place of the tail call: P0 and P2 of the first shape, membench-code
+                                          P0       P2
+membench-code                      124186313   +15.25
+membench-code-alloc                 26307655   +13.63
+membench-code-calls                 46809442   +18.78
+membench-code-copies                29310365   +16.93
+membench-code-interpreter           21534781    +8.33
+membench-code-lists                 29049283   +14.55
+membench-code-packets               30704597   +14.03
+membench-code-queue                 28760928   +16.47
+membench-code-stream                28100725   +14.75
+
+## Lazy BenchDma against eager, and with the core's side blind
+                                          P0       P1
+dmabench-2d-irq                   1308358160   -75.89
+dmabench-2d-poll                  2187951236   -64.57
+dmabench-copy                     1312899975   -99.13
+dmabench-head                       13813193    +7.51
+dmabench-list                       68000630    +1.56
+dmabench-message-irq               199116937    +2.33
+dmabench-message-poll              491722838    +0.95
+dmabench-periph                    131892731    +3.67
+dmabench-ring-in                     7280207    +1.61
+dmabench-ring-out                   77731578    +0.34
+                                          F2       F1
+dmabench-2d-irq                    269412056   +17.09
+dmabench-2d-poll                   775163996    +0.00
+dmabench-copy                       10947222    +3.16
+dmabench-head                       14848832    +0.01
+dmabench-list                       69056862    +0.00
+dmabench-message-irq               203748407    +0.00
+dmabench-message-poll              496381542    +0.00
+dmabench-periph                    136728796    +0.00
+dmabench-ring-in                     7397178    +0.01
+dmabench-ring-out                   77999211    +0.00
+                                          P0       P1       F3
+dmabench-2d-poll                  2187951236   -64.63   -73.61
+dmabench-head                       13813193    +7.51    +7.51
+dmabench-message-poll              491722838    +0.95    +0.95
+
+## Host cycles, cycles.py, 11 rounds, percent against H, H's own second run the noise
+coremark                   N  +0.1 ( +0.0i) I  +3.9 ( +0.0i) noise 0.8
+embench-aha-mont64         N  +0.1 ( +0.0i) I  +0.3 ( +0.0i) noise 0.1
+embench-crc32              N  -0.0 ( +0.0i) I  +6.1 ( +0.0i) noise 0.1
+embench-cubic              N  -0.4 ( +0.0i) I  +1.1 ( +0.0i) noise 0.6
+embench-edn                N  -0.3 ( +0.0i) I  +9.9 ( +0.0i) noise 0.5
+embench-huffbench          N  +0.3 ( +0.0i) I  +3.0 ( +0.0i) noise 0.1
+embench-matmult-int        N  -0.0 ( +0.0i) I  +9.1 ( +0.0i) noise 0.4
+embench-minver             N  +0.1 ( +0.0i) I  +1.1 ( +0.0i) noise 0.4
+embench-nbody              N  -0.9 ( +0.0i) I  -1.4 ( +0.0i) noise 1.1
+embench-nettle-aes         N  -0.1 ( +0.0i) I  +4.2 ( +0.0i) noise 0.2
+embench-nettle-sha256      N  -0.6 ( +0.0i) I  +3.4 ( +0.0i) noise 1.0
+embench-nsichneu           N  -1.1 ( +0.0i) I -17.9 ( +0.1i) noise 2.8
+embench-picojpeg           N  -0.3 ( +0.0i) I  +3.8 ( +0.0i) noise 1.4
+embench-qrduino            N  -0.3 ( +0.0i) I  +5.1 ( +0.0i) noise 0.7
+embench-sglib-combined     N  -0.1 ( +0.0i) I  +4.0 ( +0.0i) noise 0.7
+embench-slre               N  +0.2 ( +0.0i) I  +1.5 ( +0.0i) noise 1.6
+embench-st                 N  -0.4 ( +0.0i) I  +0.9 ( +0.0i) noise 1.0
+embench-statemate          N  -0.1 ( +0.0i) I  +8.8 ( +0.0i) noise 1.4
+embench-ud                 N  -0.2 ( +0.0i) I  +1.8 ( +0.0i) noise 0.9
+embench-wikisort           N  +4.5 ( +0.0i) I  +3.6 ( +0.0i) noise 7.0
+dmabench-2d-irq            N  +3.9 ( +0.3i) I  +6.2 ( +0.7i) noise 7.5
+dmabench-2d-poll           N  -0.2 ( +0.3i) I  +1.5 ( +0.7i) noise 2.8
+dmabench-copy              N  +0.9 ( +0.4i) I  +0.3 ( +0.2i) noise 1.2
+dmabench-head              N  +1.3 ( +0.1i) I  +0.0 ( +0.6i) noise 2.6
+dmabench-list              N  -1.8 ( +0.2i) I  -8.0 ( +0.2i) noise 8.5
+dmabench-message-irq       N  -1.9 ( +0.1i) I  -0.5 ( +0.2i) noise 5.1
+dmabench-message-poll      N  +1.4 ( +0.1i) I  +3.9 ( +0.6i) noise 1.0
+dmabench-periph            N  +5.0 ( +0.3i) I  +0.6 ( +0.0i) noise 0.9
+dmabench-ring-in           N  +0.1 ( +0.2i) I  -0.2 ( +0.2i) noise 1.1
+dmabench-ring-out          N  -0.0 ( +0.0i) I  +3.0 ( +0.2i) noise 0.7
+dmabench                   N  -0.4 ( +0.1i) I  +1.8 ( +0.3i) noise 0.7
+irqbench-pendsv-switch     N  +0.6 ( +0.0i) I  +1.3 ( +0.3i) noise 1.0
+irqbench-svc-call          N  +1.6 ( +0.0i) I  +2.1 ( +0.7i) noise 1.5
+irqbench-svc-number        N  -2.1 ( +0.0i) I  +2.7 ( +1.1i) noise 3.2
+irqbench-svc-unprivileged  N  +0.1 ( +0.0i) I  +3.6 ( +0.9i) noise 1.2
+irqbench-systick-poll      N  -0.0 ( +0.0i) I  -0.1 ( +0.0i) noise 0.2
+irqbench-systick-preempt   N  +0.4 ( -0.0i) I  +0.4 ( +0.3i) noise 0.3
+irqbench-systick-wfi       N  -0.1 ( -0.1i) I  -0.8 ( +0.9i) noise 0.7
+irqbench                   N  +0.3 ( +0.1i) I  +2.2 ( +0.9i) noise 3.6
+membench-arrays-bignum     N  -0.0 ( +0.0i) I  +8.1 ( +0.0i) noise 0.4
+membench-arrays-biquad     N  +0.3 ( +0.0i) I  -0.5 ( +0.0i) noise 1.4
+membench-arrays-cipher     N  -0.3 ( +0.0i) I  +4.1 ( +0.0i) noise 0.5
+membench-arrays-dot        N  +0.0 ( +0.0i) I  +1.6 ( +0.0i) noise 0.7
+membench-arrays-fft        N  -0.1 ( +0.0i) I  +3.0 ( +0.0i) noise 0.7
+membench-arrays-hash       N  -0.1 ( +0.0i) I  +2.1 ( +0.0i) noise 0.4
+membench-arrays-pixels     N  -0.5 ( +0.0i) I  +3.5 ( +0.0i) noise 0.6
+membench-arrays-strided    N  -4.1 ( +0.0i) I  +3.2 ( +0.0i) noise 6.0
+membench-arrays            N  +0.6 ( +0.0i) I  +0.8 ( +0.0i) noise 11.2
+membench-code-alloc        N  +0.1 ( +0.0i) I  +4.5 ( +1.8i) noise 7.9
+membench-code-calls        N  +2.8 ( +0.0i) I  +4.8 ( +2.4i) noise 18.3
+membench-code-copies       N  -0.2 ( +0.0i) I  +3.7 ( +2.2i) noise 3.1
+membench-code-interpreter  N  +9.2 ( +0.0i) I +10.5 ( +1.1i) noise 15.2
+membench-code-lists        N  +3.5 ( +0.0i) I  +4.7 ( +1.9i) noise 5.0
+membench-code-packets      N  -0.3 ( +0.0i) I  +1.1 ( +2.0i) noise 1.5
+membench-code-queue        N  +2.6 ( +0.0i) I  +6.3 ( +2.1i) noise 2.6
+membench-code-stream       N  -3.3 ( +0.0i) I  +3.1 ( +2.0i) noise 2.7
+membench-code              N  +1.0 ( +0.0i) I  +3.5 ( +2.1i) noise 1.2
+membench-registers-config  N  -3.8 ( +0.0i) I  -3.6 ( +0.0i) noise 5.6
+membench-registers-items   N  -1.6 ( +0.0i) I  +0.4 ( +0.0i) noise 2.2
+membench-registers-poll-long N  +5.2 ( +0.0i) I  +4.8 ( +0.0i) noise 1.2
+membench-registers-poll-short N  +4.5 ( +0.0i) I  +5.4 ( +0.0i) noise 1.1
+membench-registers-status  N  -0.6 ( +0.0i) I  -2.3 ( +0.0i) noise 6.6
+membench-registers-timebase N  +0.4 ( +0.0i) I  +3.9 ( +0.0i) noise 0.5
+membench-registers-writes  N  -5.1 ( +0.0i) I  -6.3 ( +0.0i) noise 1.3
+membench-registers         N  +1.0 ( +0.0i) I  +1.5 ( +0.0i) noise 1.9
+membench-system-alloc      N  +8.1 ( +0.0i) I  +0.1 ( +0.0i) noise 12.8
+membench-system-calls      N  +1.0 ( +0.0i) I  +1.4 ( +0.0i) noise 3.4
+membench-system-copies     N  +0.5 ( +0.0i) I  +1.0 ( +0.0i) noise 1.4
+membench-system-interpreter N  -0.8 ( +0.0i) I  +0.3 ( +0.0i) noise 1.7
+membench-system-lists      N  +0.1 ( +0.0i) I  +1.7 ( +0.0i) noise 6.8
+membench-system-packets    N  +0.1 ( +0.0i) I  +4.3 ( +0.0i) noise 1.4
+membench-system-queue      N  +0.1 ( +0.0i) I  +0.6 ( +0.0i) noise 0.6
+membench-system-stream     N  -0.9 ( +0.0i) I  +4.1 ( +0.0i) noise 1.5
+membench-system            N  +0.2 ( +0.0i) I  +2.8 ( +0.0i) noise 0.2
+sigbench-chain             N  +2.4 ( +0.0i) I  -3.9 ( +0.0i) noise 1.8
+sigbench-clocks            N  +2.8 ( +0.0i) I  -5.2 ( +0.0i) noise 2.2
+sigbench-deadline          N  -0.3 ( +0.0i) I  -0.7 ( +0.0i) noise 1.1
+sigbench-periodic          N  +0.8 ( +0.0i) I  -0.8 ( +0.0i) noise 7.8
+sigbench-sampling          N  -0.5 ( +0.0i) I  -0.4 ( +0.0i) noise 2.9
+sigbench                   N  +0.6 ( +0.0i) I  -1.7 ( +0.0i) noise 1.1
+the second pass
+dmabench-2d-irq            N  -0.9 ( +0.3i) I  +3.4 ( +0.7i) noise 2.5
+dmabench-2d-poll           N  -0.4 ( +0.3i) I  +0.9 ( +0.7i) noise 0.4
+dmabench-copy              N  +0.4 ( +0.4i) I  -0.1 ( +0.2i) noise 1.1
+dmabench-head              N  +0.7 ( +0.1i) I  +0.1 ( +0.6i) noise 1.1
+dmabench-list              N  -0.0 ( +0.2i) I  -0.6 ( +0.2i) noise 1.2
+dmabench-message-irq       N  +2.4 ( +0.1i) I  +3.3 ( +0.2i) noise 1.9
+dmabench-message-poll      N  +1.9 ( +0.1i) I  +4.6 ( +0.6i) noise 1.5
+dmabench-periph            N  +3.2 ( +0.3i) I  +1.9 ( +0.0i) noise 1.4
+dmabench-ring-in           N  +0.5 ( +0.2i) I  +0.2 ( +0.2i) noise 3.6
+dmabench-ring-out          N  -1.5 ( +0.0i) I  +2.1 ( +0.2i) noise 2.4
+irqbench-svc-call          N  -1.2 ( +0.0i) I  -0.3 ( +0.7i) noise 2.6
+irqbench-svc-number        N  -0.3 ( +0.0i) I  +3.7 ( +1.1i) noise 1.6
+irqbench-svc-unprivileged  N  -0.4 ( +0.0i) I  +2.6 ( +0.9i) noise 4.6
+embench-wikisort           N  +1.5 ( +0.0i) I  +1.0 ( +0.0i) noise 2.0
+embench-nsichneu           N  +0.3 ( +0.0i) I -19.4 ( +0.1i) noise 0.7
+the third pass, quiet
+dmabench-2d-irq            N  +2.4 ( +0.3i) I  +4.6 ( +0.7i) noise 0.6
+dmabench-2d-poll           N  +0.0 ( +0.3i) I  +1.2 ( +0.7i) noise 0.4
+dmabench-copy              N  +0.5 ( +0.4i) I  -0.1 ( +0.2i) noise 0.9
+dmabench-head              N  -0.2 ( +0.1i) I  +0.2 ( +0.6i) noise 0.7
+dmabench-list              N  -0.5 ( +0.2i) I  +0.1 ( +0.2i) noise 1.0
+dmabench-message-irq       N  +1.0 ( +0.1i) I  +2.4 ( +0.2i) noise 1.1
+dmabench-message-poll      N  +1.5 ( +0.1i) I  +4.8 ( +0.6i) noise 0.8
+dmabench-periph            N  +3.2 ( +0.3i) I  +0.7 ( +0.0i) noise 0.4
+dmabench-ring-in           N  +1.5 ( +0.2i) I  +1.2 ( +0.2i) noise 3.4
+dmabench-ring-out          N  +0.0 ( +0.0i) I  +3.6 ( +0.2i) noise 1.0
+membench-code-alloc        N  +0.4 ( +0.0i) I  +3.7 ( +1.8i) noise 0.4
+membench-code-calls        N  +3.7 ( +0.0i) I  +3.2 ( +2.4i) noise 0.5
+membench-code-copies       N  +0.4 ( +0.0i) I  +5.4 ( +2.2i) noise 0.3
+membench-code-interpreter  N  +0.1 ( +0.0i) I  +4.6 ( +1.1i) noise 0.3
+membench-code-lists        N  -0.6 ( +0.0i) I  +3.7 ( +1.9i) noise 0.3
+membench-code-packets      N  +0.6 ( +0.0i) I  +3.3 ( +2.0i) noise 0.5
+membench-code-queue        N  +0.0 ( +0.0i) I  +1.1 ( +2.1i) noise 0.1
+membench-code-stream       N  -0.0 ( +0.0i) I  +2.8 ( +2.0i) noise 0.4

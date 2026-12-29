@@ -83,6 +83,7 @@ fn machine(lazy: bool, flashed: bool, pad: usize, body: &[u16]) -> CortexM<K> {
     CortexM::new(CortexMConfig { vtor: FLASH, halting_debug: true }, bus, Translator::new().expect("host"))
 }
 fn main() {
+    if let Ok(off) = std::env::var("OFF") { sim::memory::watch::OFF.store(1 << off.parse::<u32>().expect("a rule"), std::sync::atomic::Ordering::Relaxed); }
     let bodies: [&[u16]; 5] = [
         &[0x6828, 0x6869, 0x68AA, 0x6A2B], // ldr r0 to r3
         &[0xE895, 0x000F],                 // ldm.w r5, {r0-r3}

@@ -222,7 +222,7 @@ fn play<const O: u8>(seed: u64, lazy: bool) -> (Vec<(u64, u32)>, u64, u64, u64) 
         for _ in 0..1 + next(&mut r) % 2 {
             let any = |r: &mut u64| if next(r) % 4 == 0 { X + 4 * (next(r) % 4) } else if next(r) % 5 == 0 { F + 4 * (next(r) % 16) } else { RAM + 4 * (next(r) % 64) };
             let (addr, value) = match next(&mut r) % 15 {
-                14 => { if std::env::var_os("NOCORE").is_none() { if std::env::var_os("CATCH").is_some() { bus.settle(at); } let (v, _) = bus.read(word(if next(&mut r) % 2 == 0 { L } else { K }), || at).expect("in"); bus.state_mut().log.push((t | 1 << 59, v)); } continue; }
+                14 => { if std::env::var_os("NOCORE").is_none() { let count = if next(&mut r) % 2 == 0 { L } else { K }; bus.meet(count, Width::W32, false, at); let (v, _) = bus.read(word(count), || at).expect("in"); bus.state_mut().log.push((t | 1 << 59, v)); } continue; }
                 0..=2 => (L, next(&mut r) & 0x7FFF),
                 10 | 11 => (K, if next(&mut r) % 4 == 0 { u32::MAX } else { next(&mut r) & 0x7FFF }),
                 12 => (HALT, if next(&mut r) % 2 == 0 { u32::MAX } else { next(&mut r) & 0x7FFF }),
@@ -241,6 +241,7 @@ fn play<const O: u8>(seed: u64, lazy: bool) -> (Vec<(u64, u32)>, u64, u64, u64) 
     (bus.state().log.clone(), sets, hits, refused)
 }
 fn main() {
+    if let Ok(off) = std::env::var("OFF") { sim::memory::watch::OFF.store(1 << off.parse::<u32>().expect("a rule"), std::sync::atomic::Ordering::Relaxed); }
     let n: Vec<u64> = std::env::args().skip(1).map(|a| a.parse().expect("n")).collect();
     let (mut bad, mut sets, mut hits, mut refused, mut log) = (0, 0, 0, 0, 0);
     for seed in n[0]..=n[1] {
