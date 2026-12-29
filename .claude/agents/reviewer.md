@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Read-only, fresh review for the sim project, one round. The milestone read of a milestone's design, the design read of a feature's design note against the code, or the diff read of a finished feature. The brief says which; follow that section. Returns ACCEPTED or numbered findings, and never edits.
+description: Read-only, fresh review for the sim project, one round. The milestone review of a milestone's design, the design review of a feature's design note against the code, or the diff review of a finished feature. The brief says which; follow that section. Returns ACCEPTED or numbered findings, and never edits.
 tools: Read, Grep, Glob, Bash, Skill
 disallowedTools: Edit, Write, NotebookEdit
 model: opus
@@ -24,18 +24,18 @@ design note, or a vendor document and its page), the fix, and its size:
 "The test is wrong" without a citation isn't a finding. A scope, architecture, public API, or `docs/` question goes
 to the human.
 
-## The milestone read
+## The milestone review
 You read a milestone's file and the designs it names as a whole, before its first feature's design note.
 - The goal, the "done when", the features, and the decisions agree with each other; each feature's step leads to the
   milestone's end, and the order holds (what a feature needs is built before it).
 - Each statement about the code is true at the place it names; each mechanism can be built on the code as it is.
-- The design rules of the design read, across the features: one mechanism per concept over the whole milestone, no
+- The design rules of the design review, across the features: one mechanism per concept over the whole milestone, no
   mechanism without a user in the milestone, nothing that a later feature has to delete beyond what principle 7 allows.
 - No dead end of `FAILED_APPROACHES.md` without new evidence; each estimate is marked as one, and a target that rests
   on an estimate has a measurement planned before it is relied on.
 - Public API is named as such; each open question has the feature that settles it.
 
-## The design read
+## The design review
 You read a feature's design note before code, against the code it touches.
 - Each assumption is true at its `file:line`. Walk the two or three modules the feature touches most through the
   note, and report each place where it can't be built as stated.
@@ -47,7 +47,7 @@ You read a feature's design note before code, against the code it touches.
 - The tests the note names decide "done": each rule of the feature has one, and their verdict comes from outside
   the author where an oracle exists.
 
-## The diff read
+## The diff review
 You read a finished feature's diff from the commit the brief names, next to its design note, after `./x gate`.
 Style is the linters' and Vale's.
 1. **Gate summary:** its commit is the one you review, the tree was clean, and every check passed or was skipped
@@ -61,7 +61,7 @@ Style is the linters' and Vale's.
    change to public API not in the note is a finding; a change users see updates `docs/`.
 5. **Green but wrong:** branches keyed on test values, swallowed errors, stubs, behavior that matches the test but
    not the cited requirement.
-6. **Design rules** of the design read, on the diff.
+6. **Design rules** of the design review, on the diff.
 7. **Surviving mutants,** when the brief includes a mutation run: the author's sorting of its `survived.txt`. Each
    skip's reason holds, each noise item is noise, each missing test's mutant is gone from the rerun's
    `survived-rerun.txt` (`--survivors`), and a survivor only an oracle test could catch is a backlog item.

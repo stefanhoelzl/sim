@@ -1,24 +1,24 @@
 # Process
 
 How a change reaches `main`, with the least work that still catches design issues early. The human decides the
-direction, a fresh read checks each milestone's design before its first feature, one author agent per feature writes
-its tests and code, two fresh reads catch what the author can't see, and `./x gate` is what a machine guarantees. The
+direction, a fresh review checks each milestone's design before its first feature, one author agent per feature writes
+its tests and code, two fresh reviews catch what the author can't see, and `./x gate` is what a machine guarantees. The
 evidence behind it is in [the facts about the process](facts.md).
 
 ```text
- milestone design ──► milestone read (fresh, once per milestone) ──► the features, each:
+ milestone design ──► milestone review (fresh, once per milestone) ──► the features, each:
 
- human agrees ──► design note ──► design read ──► author: tests, code, ./x check ──► ./x gate
-                   (one page)      (fresh)                                              │
-                                                                                         ▼
-  /ship merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff read (fresh)
+ human agrees ──► design note ──► design review ──► author: tests, code, ./x check ──► ./x gate
+                   (one page)      (fresh)                                                │
+                                                                                           ▼
+  /ship merges on human approval ◄── one commit ◄── lead checks the fixes ◄── diff review (fresh)
 ```
 
 ## Principles
 1. **Tooling follows the product.** A check enters the gate with the first code it checks, never before.
 2. **One author per feature.** One agent writes a feature's tests and code in one worktree. Every handoff costs a
    brief, a context load, a gate run, and commits.
-3. **Two reads, one round each.** A fresh reviewer reads the design note before code and the diff after it; once per
+3. **Two reviews, one round each.** A fresh reviewer reads the design note before code and the diff after it; once per
    milestone, the milestone's design before its first feature.
 4. **Machines check once.** `./x check` while working, `./x gate` once on the finished tree. The gate checks the
    product, and of the tools only their few tests.
@@ -52,7 +52,7 @@ evidence behind it is in [the facts about the process](facts.md).
 | human | agrees each design note's public API and architecture choices; decides separate CodeHydra workspaces; approves each merge into `main` |
 | lead | the main session: writes the design note with the human, starts the author and the reviewers, checks the fixes, squashes, removes the feature's worktrees, ships the milestone through `/ship`, which merges into `main` on the human's approval |
 | author | one agent per feature, fresh context, in its own worktree: a spike where needed, the tests, the code |
-| reviewer | read-only and fresh: the milestone read, the design read, and the diff read (`.claude/agents/reviewer.md`) |
+| reviewer | read-only and fresh: the milestone review, the design review, and the diff review (`.claude/agents/reviewer.md`) |
 | extractors (two, blind) and reconciler | a peripheral's requirement spec and its requirement tests (`.claude/agents/`) |
 
 A brief states the goal, the files, the tests, the boundaries, and the output format. An author may start research
@@ -64,20 +64,20 @@ worktrees, from the milestone branch; a separate CodeHydra workspace is the huma
    `file:line`; the mechanisms it adds, with the one each replaces; what it deletes. For a peripheral, the note names
    the reconciler's commit in a line `Oracle tests: <commit> <path>...`. The human agrees the public API and any
    architecture choice.
-2. **Design read** by one fresh reviewer, against the code, the [principles](../architecture/principles.md),
+2. **Design review** by one fresh reviewer, against the code, the [principles](../architecture/principles.md),
    and `FAILED_APPROACHES.md`. A finding that changes a mechanism goes back to the note and to the human; there is
-   no second read. A mechanism that stays unclear gets a spike by the author, measured against its target.
+   no second review. A mechanism that stays unclear gets a spike by the author, measured against its target.
 3. **Author:** the tests first, as the first commit, then the code, with `./x check` while working. For a peripheral,
    the extractors and the reconciler write the requirement tests first.
 4. **`./x gate`** once, on the finished tree. At the milestone's last feature, `./x mutants --base <milestone
    start>` runs too; the author sorts and fixes its survivors, `--survivors` reruns them and shows the fixes, and the
-   sorting goes to the diff read with the full run's `survived.txt` and the rerun's `survived-rerun.txt`
+   sorting goes to the diff review with the full run's `survived.txt` and the rerun's `survived-rerun.txt`
    ([mutation testing](../architecture/testing.md#mutation-testing)).
-5. **Diff read** by one fresh reviewer: logic, one mechanism per concept, tests that can't fail, and edited oracle
+5. **Diff review** by one fresh reviewer: logic, one mechanism per concept, tests that can't fail, and edited oracle
    tests (`git diff` against the commit of the first step's `Oracle tests:` line or the author's first commit).
-   The author fixes; the lead checks each fix against its finding. There is no re-read.
+   The author fixes; the lead checks each fix against its finding. There is no re-review.
 6. **One commit:** the lead squashes the feature onto the milestone branch, its docs commits since the last feature's
-   (design note, decisions, reads, measured entries) folded into it, so a milestone is about one commit per feature.
+   (design note, decisions, reviews, measured entries) folded into it, so a milestone is about one commit per feature.
    A commit a doc cites names that feature's commit. A conflict means a rebase and `./x gate` again.
 7. **Clean up:** the lead removes every worktree the feature's agents used (draft, spike, author, reviewers), with
    its build directory, and deletes their branches once the squash holds them. Evidence a note or spike report cites
@@ -97,14 +97,14 @@ choice.
 
 ## A milestone
 Before the design note of its first feature, one fresh reviewer reads the milestone's file and the designs it names
-as a whole: the milestone read, one round, against the code, the [principles](../architecture/principles.md), and
+as a whole: the milestone review, one round, against the code, the [principles](../architecture/principles.md), and
 `FAILED_APPROACHES.md`. A finding that changes the design goes to the human, who decides it before the first feature's
-design note. Why: a feature's design read sees only its own slice of the decisions that span the milestone.
+design note. Why: a feature's design review sees only its own slice of the decisions that span the milestone.
 
 Its docs follow the code before it ends: in a last commit, the lead moves its built design out of `specs/planned/`
 ([planning](#concepts)). What spans crates goes to `specs/architecture/`, what concerns one crate to that crate's
 rustdoc: each design note's mechanisms, invariants, and decisions with their reasons, checked against the code, without
-the history, the steps, or the reads. The code's citations point to the new place; evidence, a spike or measured data,
+the history, the steps, or the reviews. The code's citations point to the new place; evidence, a spike or measured data,
 stays cited at the commit before the move. The milestone's directory leaves `specs/planned/`, and the human agrees the
 new `specs/architecture/` text. Why: a design note stops being true as later milestones change the code, and the code
 cites what holds today.
@@ -166,12 +166,12 @@ An agent adds no step, check, or limit of its own; it raises the change with its
 
 ## Limits
 The human accepted these risks:
-- A skipped read, a weakened test outside the oracle tests, or an edited oracle test the diff read misses is not
+- A skipped review, a weakened test outside the oracle tests, or an edited oracle test the diff review misses is not
   detected by a machine.
 - Nothing stops a `git push` to `main` until `/ship-init` sets the branch ruleset.
 - The speed check measures valgrind's synthetic CPU: a host without the CPU flags that `bench.tools()` requires
   fails it, and a valgrind with another synthetic CPU needs the file written anew.
-- One read per design and per diff can miss what a second round would find; the gate and the oracles are the
+- One review per design and per diff can miss what a second round would find; the gate and the oracles are the
   backstop.
 - The tools have almost no tests; a tool bug that fails loudly shows the next time the tool runs.
 - Only x86-64 Linux builds; a platform-only bug shows when someone builds elsewhere.
@@ -186,3 +186,5 @@ to a decision is a link to its doc's heading, and git history keeps how a decisi
   its gate twice goes to Opus. Why: the trial of a cheaper implementer passed with no gate failure and one small
   finding.
 - `/ship` merges into `main`, and only on the human's approval of that merge.
+- The three checks by a fresh reviewer are called reviews, one round each; records before this change call them reads,
+  and "design review" in older ones means the former multi-round review. Why: the name matches the reviewer's role.

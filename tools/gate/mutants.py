@@ -1,15 +1,15 @@
 # /// script
 # requires-python = ">=3.13"
 # ///
-"""`./x mutants --base REF [--survivors]`: cargo-gamma over the Rust changed since REF, the input of the diff read of a
-milestone's last feature (specs/architecture/testing.md "Mutation testing"); with `--survivors`, a rerun of the mutants
-the last full run listed.
+"""`./x mutants --base REF [--survivors]`: cargo-gamma over the Rust changed since REF, the input of the diff review of
+a milestone's last feature (specs/architecture/testing.md "Mutation testing"); with `--survivors`, a rerun of the
+mutants the last full run listed.
 
 For each workspace with a `gamma.toml` (workspace.py's `discover`), which names what cargo-gamma mutates (`packages`),
 whose tests decide, its profile, mutators, and build timeout, one run of cargo-gamma (its tool module) in the
 workspace's directory:
 1. target/mutants/<ws>/ emptied (`<ws>` is `root` or the workspace's directory with `/` as `-`); with `--survivors`,
-   only its rerun/ and survived-rerun.txt, so the full run's report and survived.txt stay for the diff read;
+   only its rerun/ and survived-rerun.txt, so the full run's report and survived.txt stay for the diff review;
 2. the workspace's `git diff --relative REF` cut to the files below the `src/` of the packages gamma.toml names
    (`cut`): cargo-gamma refuses a diff that names Rust source outside its selection, and the code outside `src/` is
    tests and examples. An empty cut prints `<ws>: no changed code` and runs nothing;
