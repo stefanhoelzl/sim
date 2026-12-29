@@ -1,8 +1,7 @@
 # Feature 0: fpbench, the hard-float kernels on the competitors
 
-Status: drafted (2026-12-29); its design read done, the ten findings folded in. Milestone: [floating
-point](README.md). Its model is the interrupts milestone's feature 0
-(`specs/planned/interrupts/irqbench-interrupts.md` at f1260dc14).
+Status: built (2026-12-29; [report](fpbench-report.md)). Milestone: [floating point](README.md). Its model is the
+interrupts milestone's feature 0 (`specs/planned/interrupts/irqbench-interrupts.md` at f1260dc14).
 
 Oracle tests: none of sim. The output that QEMU, QEMU `-icount`, Renode, and Unicorn agree on is the verdict. All four
 take their soft float from QEMU, so the results of the three arithmetic kernels are also computed once on the host. The
@@ -31,8 +30,8 @@ Each follows a pattern of open firmware, in our own code. The author confirms it
 
 - **The interface** is `membench`'s: init, call, and verify, with `membench/main_kernel.c`. The switch kernel keeps
   `irqbench`'s rule that a call is whole; its `run` also saves main's S16 to S31.
-- **The filter** has the shape and the coefficients of `cascade_f32` (`bench/firmware/membench/arrays_biquad.c:42`), in
-  a file of its own: that kernel's bytes stay, and its q15 half has no FP instruction.
+- **The filter** has the shape and the coefficients of `cascade_f32` (`bench/firmware/membench/arrays_biquad.c:42`), but
+  CMSIS-DSP's order of sums, in a file of its own: that kernel's bytes stay, and its q15 half has no FP instruction.
 - **The switch's EXC_RETURN:** the handler saves LR per thread, so a thread that never ran needs a first value. It is
   the LR of the call's first entry with FType set to 1, not a constant: QEMU's AN505 runs Secure and Renode's L552 has
   no Security Extension, and FreeRTOS's constant faults on QEMU. That thread's first frame is then a basic one, which

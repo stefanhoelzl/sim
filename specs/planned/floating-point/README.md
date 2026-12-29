@@ -1,8 +1,8 @@
 # Milestone: floating point
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
-eleven findings folded in; the design notes of features [0](fpbench.md), [1](fp-state.md), and [2a](call.md) read; 2a
-built, 0 and 1 in work. Builds on the tree at 4aadb1006, after the interrupts milestone. It takes the backlog's
+eleven findings folded in; the design notes of features [0](fpbench.md), [1](fp-state.md), and [2a](call.md) read; 0
+and 2a built, 1 in work. Builds on the tree at 4aadb1006, after the interrupts milestone. It takes the backlog's
 `A-thumb-fp-move` ([soc-boot](../../backlog/soc-boot.md)) and `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
 ## Goal
@@ -52,7 +52,7 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 0 | Hard-float benchmarks on the competitors: kernels of open firmware's patterns, such as a filter, a control loop, a matrix product, and a context switch between two threads with FP contexts, built with `-mfpu=fpv5-sp-d16 -mfloat-abi=hard`; their output agreed on the competitors; the existing ELFs keep their bytes; nothing of sim | | [in work](fpbench.md) |
+| 0 | Hard-float benchmarks on the competitors: kernels of open firmware's patterns, such as a filter, a control loop, a matrix product, and a context switch between two threads with FP contexts, built with `-mfpu=fpv5-sp-d16 -mfloat-abi=hard`; their output agreed on the competitors; the existing ELFs keep their bytes; nothing of sim | | [built](fpbench.md) |
 | 1 | FP state, registers, and moves: [the type `Fpu`](#the-fpu) over a trait, with its implementations `NoFpu` and `Fpv5Single`; S0 to S31, FPSCR, and CONTROL.FPCA in the state; CPACR, FPCCR, FPCAR, FPDSCR, and MVFR0 to MVFR2; [the FP check](#the-fp-check); VMOV, VLDR, VSTR, VLDM, VSTM, VPUSH, VPOP, VABS, VNEG, VSEL, VMRS, and VMSR; the FP cost classes | 2a | [in work](fp-state.md) |
 | 2a | [One call from generated code into Rust](#the-call-into-rust) in place of `rare`, the exception decisions moved onto it; no change of behavior | | [built](call.md) |
 | 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back; then `legacy/crates/sim-isa-thumb/` goes | 1 | open |

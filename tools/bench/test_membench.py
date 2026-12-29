@@ -1,6 +1,6 @@
-"""The verdict of a membench or irqbench run (common.verdict) against its expected.txt: each test guards a run
-whose checksum lines are wrong, missing, or out of order passing, or an expected file that can't decide a benchmark
-(tooling-guidelines.md)."""
+"""The verdict of a membench, irqbench, sigbench, or fpbench run (common.verdict) against its expected.txt: each test
+guards a run whose checksum lines are wrong, missing, or out of order passing, or an expected file that can't decide a
+benchmark (tooling-guidelines.md)."""
 import os, pathlib, re, sys, unittest
 from unittest import mock
 
@@ -365,6 +365,58 @@ class SigbenchTest(Work):
                     (self.dir / "out.bin").write_text("".join(f"{x}\n" for x in bad))
                     with self.subTest(b, line=k, bad=bad_line), self.assertRaises(common.RunFailed):
                         common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+
+
+class FpbenchTest(Work):
+    """fpbench (specs/architecture/benchmarks.md): the hard-float kernels, a list of build.py, checked by
+    common.verdict against their lines of bench/firmware/fpbench/expected.txt, and no benchmark until sim has an FPU."""
+
+    KERNELS = ["filter", "control", "matrix", "switch"]
+
+    def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
+        """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
+        another kernel's entry points or file or with an empty window, or an fpbench ELF among the benchmarks of
+        `./x bench` while sim raises NOCP at its first FP instruction."""
+        self.assertEqual(list(build.FPBENCH), [f"fpbench-{k}" for k in self.KERNELS])
+        for k in self.KERNELS:
+            with self.subTest(k):
+                prefix, calls, scale = build.FPBENCH[f"fpbench-{k}"]
+                self.assertEqual(prefix, f"fpbench_{k}")
+                self.assertGreater(calls, 0)
+                self.assertGreater(scale, 0)
+                self.assertTrue((common.ROOT / f"bench/firmware/fpbench/{k}.c").exists())
+        self.assertFalse(set(build.FPBENCH) & set(common.BENCHMARKS))
+
+    def test_each_name_reads_the_fpbench_file(self):
+        """Guards: a kernel's lines read from another list's file, so that a name in the wrong file decides a run."""
+        for b in build.FPBENCH:
+            with self.subTest(b):
+                self.assertEqual(common.expected_file(b), common.ROOT / "bench/firmware/fpbench/expected.txt")
+                lines = common.membench_lines(b)
+                self.assertEqual(len(lines), 1)
+                self.assertRegex(lines[0], r"^checksum: 0x[0-9a-f]{8}$")
+
+    def test_only_these_elfs_have_the_fpu_s_flags(self):
+        """Guards: a kernel that runs in soft float, whose lines are the same and whose window measures no FPU."""
+        self.assertIn("-mfloat-abi=soft", build.CFLAGS)
+        self.assertNotIn("-mfloat-abi=soft", build.FP_CFLAGS)
+        for flag in ("-mfpu=fpv5-sp-d16", "-mfloat-abi=hard", "-ffp-contract=off", "-fno-math-errno"):
+            with self.subTest(flag):
+                self.assertIn(flag, build.FP_CFLAGS)
+                self.assertNotIn(flag, build.CFLAGS)
+
+    def test_a_run_with_one_wrong_line_fails(self):
+        """Guards: a run whose line has one bit flipped, is missing, or is followed by another passing its verdict."""
+        (self.dir / "r0.bin").write_bytes((1).to_bytes(4, "little"))
+        for b in build.FPBENCH:
+            line = common.membench_lines(b)[0]
+            (self.dir / "out.bin").write_text(f"{line}\n")
+            common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
+            value = int(line.split("0x")[1], 16)
+            for bad in (*(f"checksum: 0x{value ^ (1 << bit):08x}\n" for bit in range(32)), "", f"{line}\n{line}\n"):
+                (self.dir / "out.bin").write_text(bad)
+                with self.subTest(b, bad=bad), self.assertRaises(common.RunFailed):
+                    common.verdict(b, ["1", "2", "0"], self.dir, build.BENCH_COREMARK_ITERATIONS)
 
 
 if __name__ == "__main__":
