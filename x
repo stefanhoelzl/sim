@@ -50,7 +50,8 @@
   ./x fuzz SECONDS                     random cases of the translator's cut properties for SECONDS, natively, in the
                                        fuzz profile; a failure prints the line of its fixed case, exit 1
   ./x perf stat|record|annotate ARGS   the host's perf (user-space events)
-  ./x board build [BOARD]              a board of hardware/boards/, the only one if none is named:
+  ./x board build [--force] [BOARD]    a board of hardware/boards/, the only one if none is named; --force solves
+                                       the pin assignment again and doesn't use the one in its build/pins.json:
                                        hardware/boards/lib/src/main.py in the boards' own uv environment
                                        (its project's .venv), TMPDIR target/boards/tmp
                                        (hardware/boards/AGENTS.md); the gate runs it for each board

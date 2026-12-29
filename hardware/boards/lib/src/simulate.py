@@ -17,10 +17,12 @@ from classes import DIGITAL, PULL_UP, Class
 from inputs import Driver
 from pins import GROUPS, MEASURING, assignment
 from supply import Supply
+from switches import LEVELS, V_LOWER
 from target import (
     BUILD,
     FAST_AT_RESET,
-    LEVELS,
+    OWN_SUPPLY,
+    SPEEDS,
     TARGET,
     TARGET_HIGH,
     TARGET_LEAST,
@@ -28,7 +30,6 @@ from target import (
     TARGET_MOST,
     TARGET_OVER,
     USB_DOWN,
-    V_LOWER,
 )
 from target_circuit import RAILS, SETTLED
 from units import UNITS
@@ -37,9 +38,12 @@ RESULT = BUILD / "hints.json"
 SERIES = (None, "22", "49.9", "100", "200", "330")  # basic values; the first that does is taken
 PULLS = (None, "10k", "4.7k", "1.5k")
 USB_PULLS = ("1.5k",)  # the standard's (USB 2.0 §7.1.5), against the other side's pull-down
-SPEEDS: tuple[m.Speed, ...] = ("ls", "ms", "fs", "hs")  # the firmware takes the slowest that is in time
 LENGTHS = (250, 200, 150, 100)  # mm; a pin that doesn't reach the last one needs the next resistor
 SLOW_ENOUGH = 1e-6  # s: what meets this meets every slower need too
+RAISED = 10e-6  # s: for a level that only the chips' own pull-ups raise
+# Whether 3.3 V from a tester is too much for a pin of the target at the lower supply. There the tester only pulls low
+# and lets go, and the pull-ups raise the line
+TOO_HIGH = m.V3["fast"] > V_LOWER["slow"] + TARGET_OVER
 HOLD = 200e-9  # s
 # Gear damps the solver's own ringing at a track's steps; the tolerances are far under any limit here
 OPTIONS = ".options method=gear abstol=1e-9 vntol=1e-5"
@@ -101,11 +105,14 @@ def uses(pin: str) -> list[Use]:
         for at, role in zip(assignment().units[u.name], u.roles, strict=True):
             for driver in (Driver.TARGET, Driver.TESTER):
                 if at == pin and role.driver in {driver, Driver.BOTH}:
-                    key = (driver.name, PULL_UP in role.classes, u.needs.fast_edges, Supply.VDD_LOWER in u.supply)
+                    lower = Supply.VDD_LOWER in u.supply and pin not in OWN_SUPPLY
+                    let_go = lower and TOO_HIGH and driver is Driver.TESTER
+                    key = (driver.name, let_go or PULL_UP in role.classes, u.needs.fast_edges, lower)
                     # a pull-up that shows a device stands still
-                    still = pin in USB_DOWN and PULL_UP in role.classes
+                    still = role.still or (pin in USB_DOWN and PULL_UP in role.classes)
                     delay = SLOW_ENOUGH if still or u.needs.delay is None else u.needs.delay
-                    found[key] = min(delay, found.get(key, SLOW_ENOUGH))
+                    delay = RAISED if let_go else min(delay, SLOW_ENOUGH)
+                    found[key] = min(delay, found.get(key, delay))
     return [Use(*key, delay) for key, delay in sorted(found.items())]
 
 
@@ -290,13 +297,13 @@ def edge(found: dict[str, Hint], pin: str) -> tuple[str, dict[str, float | None]
     c, length = board(values(found)), found[pin].longest
     out: dict[str, float | None] = {}
     for level, lower in LEVELS.items():
-        use = Use("TARGET", open_drain=False, fast=True, lower=lower, delay=SLOW_ENOUGH)
+        use = Use("TARGET", open_drain=False, fast=True, lower=lower and pin not in OWN_SUPPLY, delay=SLOW_ENOUGH)
         out[level] = None
         for speed in SPEEDS:
             runs = [Run(pin, use, speed, e, length, near(c, pin)) for e in ENDS]
             if not all(_holds(judge(r, spice.run(deck(c, r), ("die", "pad")))) for r in runs):
                 break
-            pad = m.pad(pin, speed, "1v8" if lower else "3v3", "fast")
+            pad = m.pad(pin, speed, "1v8" if use.lower else "3v3", "fast")
             out[level] = math.floor(min(pad.rise, pad.fall) * 1e11) / 100
     return pin, out
 

@@ -20,7 +20,7 @@ need its room, and the blocks are laid down. The bus round the board is laid, th
 rows, one by one. What is left goes to a plane or over a hop. KiCad checks the board.
 
 ```text
- mm from the board's middle, straight out of a side of the target, through a tester in front of it
+ mm from the board's middle, straight out of a side of the target, through a tester in front of it (the STM32U585's)
 
  0           11.3   13.8                                    26.4           41.6  42.6        49.7
  │  target   │ caps │       row, then lines: 12.6 mm        │    tester    │     │   lanes   │ edge
@@ -33,15 +33,15 @@ tester, the room for a row and its lines reaches from 13.8 mm out to the lanes.
 ## Terms
 | Term | Meaning |
 |---|---|
-| target, tester | the STM32U585; an RP2350B, the master or a slave |
-| side | one of the target's four sides, with its 36 pins |
+| target, tester | the chip the board is for; an RP2350B, the master or a slave |
+| side | one of the target's four sides, with its pins |
 | line | the track from a target pin to its tester pin, as the pin assignment pairs them; a circuit's control pins have lines too |
 | circuit | the parts of a pin's classes, between the target pin and its tester pins |
 | plain line | a line with no part on it |
 | row | all that stands in front of one side: its circuits and its plain lines |
 | stretch | the uninterrupted run of target pins that one tester serves; also the run of a tester's pins that have lines |
 | bus | the lines of an uninterrupted run of pins on one side of a tester, which leave the tester together |
-| beginning | where a line's copper at the target ends outermost: the end of its way out of the pin, or of its circuit's line |
+| beginning | where a line's copper at the target ends outermost: the end of its way out of the pin, or of its circuit's line; of a line out of order, the via at which it comes up at its place in the bus (R-36) |
 | ring | the room one line takes beside another on the grid: 0.25 mm along it, 0.28 mm slantwise |
 | block | a chip with its surroundings, drawn once and placed as a whole: a tester, the USB socket, the clock |
 | hop | a piece of a net on the bottom layer, between two vias |
@@ -59,20 +59,26 @@ What the pin assignment gives the router.
 - **R-4** Every target pin that gets a track is in the pin assignment: a signal pin with its tester pin, and a switched
   supply (VBAT, VDDIO2, VDDUSB, VDD) with the pad its switch stands at and the tester pins of its controls. VDD's
   switch stands at no pad, since VDD reaches the target through its island: its controls are the outermost pins of
-  a tester, at an end of the tester's stretch, and its block stands beside that tester (R-20). Every other
+  a tester, at an end of the tester's stretch, and its block stands beside that tester (R-20). The switch of another
+  supply stands the same way where its side of the target has no room for it; its rail runs to its pins as a rail
+  with pins on several sides does (R-11). Every other
   supply pin goes to its plane or its rail (R-35, R-36). Everything that is joined to such a pin is part of the pin
   assignment and of the pin's circuit: each part stands in the circuit's layout in the row (R-20), and each of the
   circuit's lines to a tester is a line of the pin assignment. So the switch of a supply for a signal pin (5 V for
   PA9) stands in that pin's circuit, with its control on the tester pin beside the pin's line. A part of a line that
   stands in no layout is a fault.
 - **R-5** Each tester serves one stretch of the target's pins. The stretches follow each other round the target, in the
-  order the testers stand round it, the master first.
+  order the testers stand round it, the master first. The stretches are about even, so that the testers stand all
+  round the target: each covers 88 % of an even share of the target's pins at least.
 - **R-6** Along a stretch, with the target's pins rising, the tester's pins fall from GPIO47 toward GPIO0, and never go
   on past GPIO0 to GPIO47. So the first line of a stretch is the first at both chips, and the last the last.
 - **R-7** A circuit's control pins are the tester pins right beside its line.
-- **R-8** A pin that can't keep R-5 and R-6 is out of order. The pin assignment names these pins, keeps them as few as
-  it can, and puts them at the outside of their tester's stretch: at the end from which fewer testers' lines lie
-  between the pin and the stretch, where the tester has the pins for it.
+- **R-8** A pin that can't keep R-5 and R-6 is out of order: its line crosses others to its place in the bus (R-36).
+  The pin assignment names these pins and keeps what they cost as little as it can: the two vias of a crossing first,
+  then the lines it passes under. The lines out of order keep an order of their own, like the others: they lie on one
+  layer too, and where one breaks that order it is in the way of the others. Against that it weighs how much wider
+  than a side of the target is what stands there (R-22): a millimetre as much as two crossings. The place may lie
+  anywhere in its tester's stretch.
 - **R-9** SYNC and TRIG are GPIO16 and GPIO17 of every tester. They, the slaves' SWD, and the clocks are no lines of a
   stretch: they run in the bus round the board (R-31).
 
@@ -81,14 +87,18 @@ What the pin assignment gives the router.
   under the target, which reaches out to each of VDD's vias straight beside it. Bottom layer: the bus round the
   board (R-31), hops, and the few longer ways of R-11.
 - **R-11** A hop is at most 10 mm long. A way goes down as seldom as it can: between two things it has to cross that
-  lie less than 10 mm apart, it stays on the bottom layer. Longer ways on the bottom layer: a line out of order,
-  which runs there from the target to its tester (R-36); a rail with pins on several sides of the target (VDD11,
-  VDDIO2); and a supply that has no plane (the 5 V, R-34).
-- **R-12** A track is 0.127 mm wide and keeps 0.1 mm from other copper. A via is 0.45 mm wide with a hole of 0.2 mm.
+  lie less than 10 mm apart, it stays on the bottom layer. Longer ways on the bottom layer: a line out of order whose
+  place in the bus lies further off (R-36); a rail with pins on several sides of the target (VDD11, VDDIO2); and a
+  supply that has no plane (the 5 V, R-34).
+- **R-12** A line's track is 0.127 mm wide, a supply's 0.15 mm from end to end, which fits between the target's pins; a
+  layout may draw a supply's wider. A piece between two pins of the target that has no room for it is a line's width.
+  Every track keeps 0.1 mm from other copper. A via is 0.45 mm wide with a hole of 0.2 mm.
   A line between a tester and the target lies on the points of a grid of 0.05 mm, in pieces of 45 degrees. Two such
   lines side by side lie 0.25 mm apart along the grid and 0.28 mm slantwise (a ring). The ways out of the pins in a
   row, and the lines of a bus where they leave a tester, lie 0.277 mm apart. No track passes between two pads of one
-  part, whatever room they leave: between the middles of a part's pads lies a wall. A chip with more than 40 pins
+  part, whatever room they leave: between the middles of a part's pads lies a wall. The exception is a target with two
+  rows of pads: an inner pad's own line runs straight out between the two outer pads beside it, and an outer supply
+  pad's line runs straight in to its via the same way. A chip with more than 40 pins
   keeps 0.5 mm inside its pads' middles free, for the vias under it. What a layout draws between pads stays.
 - **R-13** No bend is sharper than 45 degrees, on either layer, wherever the copper beside leaves the room to cut
   the corner.
@@ -98,17 +108,19 @@ What the pin assignment gives the router.
 - **R-15** A tester stands in front of the middle of its stretch: where the line from the board's middle through the
   stretch's middle pin meets the square 34 mm round the middle. It is turned so that the middle of its pins with
   lines faces the target's middle; its longest run of pins without a line faces away. Where a row needs the room
-  the tester stands in, the tester makes way: it moves along that square, toward the corner of the target nearest
-  the middle of its stretch, as little as leaves the room free, and turns to the target again. The room is free when
-  nothing of a row lies in the tester's block, and each of its lines, as it leaves the tester (R-26), keeps from
-  everything in the rows a ring for each line that lies between the two in the order of the pins (R-29), the lines of
-  the other testers too.
+  the tester stands in, the tester makes way, as little aside from its place as it can: along that square, round its
+  corners too, up to 8 mm nearer the target, or up to 5 mm further out, where the bus round the board gives way (R-31).
+  All testers find their places together, and each turns to the target again. The room is free when nothing of a row
+  lies in the tester's block, the next tester's block is 3 mm away at least, and each of the tester's lines, as it
+  leaves the tester (R-26), keeps from everything in the rows a ring for each line that lies between the two in the
+  order of the pins (R-29), the lines of the other testers too.
 - **R-16** A tester is a block. Each of its supply capacitors stands straight in front of its supply pin. SYNC, TRIG,
   SWD, and the clock go down at a via at their pin and leave under the chip on the bottom layer; they end at the
   tester's back, where the bus meets them (R-31).
 - **R-17** The USB socket's block stands at the board's edge that the master's back looks at, toward the nearer
   corner, as far as the corner's hole lets it. The clock's block stands right at that edge, beside the socket
-  toward the master, turned so that its lines set out the way the bus runs. Each mounting hole in a corner keeps
+  toward the master, turned so that its lines set out the way the bus runs; where it finds no room there, the socket
+  makes way along the edge. Each mounting hole in a corner keeps
   3.5 mm round it free.
 - **R-17a** A net that is to be probed (ground, 3.3 V, 5 V, VDD, the target's SWD lines at the master) has a bare
   pad of 1.5 mm: at the nearest place to the part that gives the net, or to its tester's pin, that is clear of
@@ -119,8 +131,8 @@ What the pin assignment gives the router.
 - **R-18** A layout draws a circuit or a block once, as a small KiCad board that passes the board's rules alone. A
   circuit's inputs lie on its edge toward the target, in the order of the target's pins. Its outputs lie on the edge
   across, in the order of their tester pins. An open end of a track is an exit, on its layer. A via on a net that a
-  block gives out (the socket's 5 V) is where that supply comes in (R-34). The layout for a pin out of order ends
-  its line in a via, not in an exit (R-36). A layout draws the via of a ground pad itself where a line could shut
+  block gives out (the socket's 5 V) is where that supply comes in (R-34). Where the pin is
+  out of order, the build ends the circuit's lines in a via each, straight out from their exits (R-36). A layout draws the via of a ground pad itself where a line could shut
   the pad in (USB-PD's, a capacitor's in a row), and where several pads share one: the unused pads of an analog
   switch are tied along their rows to one via under the chip.
 
@@ -128,7 +140,10 @@ What the pin assignment gives the router.
 - **R-19** Each supply pin of the target has a via under the chip to its plane, and its smallest capacitor straight in
   front of it, lengthwise in the pin's own lane. The lines beside run straight past it. Where a neighbour's
   capacitor stands in the way, it stands behind that one. A pin whose net is led out to its row (R-23) has the
-  capacitor in the lane of the ground pin beside it, joined to its way.
+  capacitor in the lane of the ground pin beside it, joined to its way. In front of a target with two rows of pads a
+  capacitor takes three lanes: it stands between its pin and one beside that has no line, the ground pin if it can be,
+  or behind the others. Under such a target the ways to the vias step aside at less than 45 degrees (0.7 mm per mm
+  inwards), so that two of them keep their distance.
 - **R-20** A circuit stands in front of its pin, turned straight out, as near to the pin as R-19 and R-23 leave it,
   and 1 mm from the pin's tip at the nearest. The switch of a supply (R-4) stands in the row like a circuit, with
   the rail's largest capacitor at its output, and so does the circuit of a pin out of order. VDD's switch, with the
@@ -139,9 +154,10 @@ What the pin assignment gives the router.
   line's (NRST). No capacitor is placed after the lines.
 - **R-21** A row is worked out for its whole side at once: its circuits and plain lines in the order of the pins, none
   over the next, each as near to straight in front of its pin as the others allow. A circuit that works only close to
-  its pins (a crystal, the regulator's coil) counts ten times. The rows are worked out once, with each tester in front
-  of the middle of its stretch.
-- **R-22** A row lies within the length of its side, 25.9 mm. At a corner, one of the two sides may go past it, and the
+  its pins (a crystal, the regulator's coil) counts ten times. Where more stands in front of a side than it is long,
+  the single series resistors stand in two ranks, the second 2.2 mm behind the first. The rows are worked out twice:
+  with each tester in front of the middle of its stretch, and again where the testers stand once they have made way.
+- **R-22** A row lies within the length of its side (25.9 mm at the STM32U585, 23 mm at the MCXN947). At a corner, one of the two sides may go past it, and the
   other stays within; a corner that the one side does not use, the other may. The corners go to the sides that
   need them more: so that every row fits, and all rows together stand as near to their pins as they can (R-21's
   measure). The pin assignment, where it has the choice, keeps what
@@ -161,7 +177,7 @@ What the pin assignment gives the router.
 - **R-26** A bus holds the lines of an uninterrupted run of pins on one side of a tester, whichever sides of the
   target they come from, in order or out of it. Each bus first leaves its tester: its lines close up, to 0.277 mm,
   or to what the grid asks of lines that go on slantwise (up to 0.31 mm), and run straight out only as far as
-  something of the tester's stands between the bus and where its lines begin. Each line runs straight from its
+  something of the tester's own block stands between the bus and where its lines begin. Each line runs straight from its
   pad's tip to where the bus is closed up, so that the lines draw together like a fan; where something stands in
   that way, the line steps aside right in front of its pin, at 45 degrees. Closed up, the bus lies
   as near to the middle of its pins as the tester's capacitors and the buses beside it allow, at most 1.2 mm aside,
@@ -188,6 +204,7 @@ What the pin assignment gives the router.
 ## Bus round the board
 - **R-31** Every line between the master and the slaves (SYNC, TRIG, SWD, the clocks) runs in the bus round the board:
   on the bottom layer, outside the testers, in lanes 0.4 mm apart, the innermost 42.6 mm from the board's middle.
+  At a side where a slave stands further out, the lanes lie up to 3 mm further out, but not at the master's side.
   The bus runs from the master both ways round the board, to each slave the shorter way, and is open on the far
   side. The way that leads to more slaves is the way the bus runs: the lines set out along it, and their columns
   (R-33) lie that way behind the master. So a line of the bus has one via at each chip.
@@ -208,25 +225,34 @@ What the pin assignment gives the router.
   apart, clear of the vias on the lanes beside them. A line to a lane that runs back comes on the top layer over
   that lane to its column, or outside if that way is not free. The columns follow each other so that no bridge
   crosses a line that is still on the top layer.
-- **R-34** A supply that a block gives out and a circuit in a row takes (the socket's 5 V, for PA9's switch, R-4) has
-  no plane and no lane. It runs on the bottom layer, from a via of the block the direct way to the via in the
-  circuit's layout (R-18), and is laid after the lines out of order and the rails (R-36).
+- **R-34** A supply that a block gives out and a circuit in a row takes (the socket's 5 V, for the switch of a signal
+  pin, R-4) has no plane. It runs on the bottom layer from a via of the block to the via in the circuit's layout
+  (R-18), in a lane of the ring under the target where its way is longer than a hop (R-36), and is laid after the
+  lines out of order and the rails.
 
 ## What is left
 - **R-35** Every pad of a plane's net (ground, 3.3 V, VDD) gets a via to its plane, at most 4 mm from the pad. No via
   that the router sets lies on a pad. VDD's island reaches out to a via that lies straight beside one of its sides
   (R-10); a pad beyond a corner of the island is joined to such a via by a hop.
-- **R-36** A line out of order, and a rail with pins on several sides of the target, are joined on the bottom layer.
-  A line out of order is the whole line from its pin to its tester, behind a part on it too. It goes down at a via:
-  a plain line at one under the chip, as a supply pin has (R-19), a line with a circuit at the one behind its circuit
-  in the row (R-18, R-20). From that via it runs on the bottom layer all the way to its tester, and comes up where
-  its bus left the tester (R-26).
-  Its way is searched from either end, and the shorter one is kept: the search follows the straight way, so it
-  finds another way from each end. Such a way may pass under the target.
+- **R-36** A line out of order goes to its place in the bus on the bottom layer, comes up there at a via, and runs on
+  from it on the top layer like a line in order (R-27 to R-30). It goes down at a via: a plain line at one under the
+  chip, as a supply pin has (R-19), a line with a circuit at the one behind its circuit in the row (R-18, R-20). Its
+  place lies between the two lines that its tester pin lies between, beyond the rows, and the lines beside it leave the
+  via its room. The crossings are laid before the lines, in the ring under the target: lanes round the target's
+  middle, 0.4 mm apart, from the inner ends of its pads outwards, their corners cut. A line goes straight from its pin
+  into its lane, follows the ring the shorter way round, turns straight out level with its place, and comes up there.
+  It runs along the board's sides and at 45 degrees only. The lanes have the order in which the fewest lines cross.
+  One that has to pass another goes round its end, or changes to the top layer under the target, where no line runs;
+  where something lies in its lane it steps aside and comes back as soon as it can. A rail with pins on several sides
+  of the target takes the next free lane for each way that is longer than a hop; a shorter one is searched from either
+  end, and the shorter way is kept.
 - **R-37** Any other net that the top layer leaves open is joined there, with hops under what it has to cross (R-11)
   and as few changes of layer as it can. A net that needs a longer hop is a fault. What is left changes layers at a
-  via its net has already, such as the via under the chip, before it gets a new one.
-- **R-38** Last, the sharp corners are cut (R-13), and a layout's lead is cut back to where its line joins it. Then
+  via its net has already, such as the via under the chip, before it gets a new one. A hop's pieces run along the
+  board's sides and at 45 degrees. A net that finds no way was shut in by one before it: all are laid again with that
+  one first, in every order that this leads to; where a line begins, 1 mm straight on is kept for it.
+- **R-38** Last, the sharp corners are cut (R-13), and a layout's lead is cut back to where its line joins it, on both
+  layers; a via that nothing of its net reaches any more goes. Then
   the side steps go out of the tracks: where two pieces of a way, drawn on, meet at a bend of 45 degrees at most,
   the two take the place of what lies between them, if the way gets no longer, keeps clear of all other copper, and
   passes between no part's pads (R-12). Two pieces that run alike side by side are joined by one straight piece
@@ -237,8 +263,8 @@ What the pin assignment gives the router.
   to cut, and one with no room beside it.
 
 ## Faults and checks
-- **R-39** The run is one pass. The first thing that does not fit stops it and is named. The router tries no other
-  arrangement: a fault means that a rule or an input is wrong, and it goes to the human.
+- **R-39** The run is one pass. The first thing that does not fit stops it and is named. Apart from the order of
+  what is left (R-37) and of the crossings, the router tries no other arrangement: a fault means that a rule or an input is wrong, and it goes to the human.
 - **R-40** After the run, KiCad's check finds no error and no copper that joins nothing, and no line is longer than
   its layout hint allows.
 
@@ -248,22 +274,19 @@ The board has the room for the second; the rules have to give it out so that not
 
 | What it rests on | Who sees to it | Holds |
 |---|---|---|
-| No line has to cross another. The lines leave the target in the order of its pins, and reach each tester in the same order (R-5 to R-7). A circuit keeps the order (R-18), a capacitor stays in its pin's lane (R-19), and what runs between the testers stays outside them (R-31). | the pin assignment and the layouts; the router checks the order of each bus | yes; the pins out of order go below (R-36) |
+| No line has to cross another. The lines leave the target in the order of its pins, and reach each tester in the same order (R-5 to R-7). A circuit keeps the order (R-18), a capacitor stays in its pin's lane (R-19), and what runs between the testers stays outside them (R-31). | the pin assignment and the layouts; the router checks the order of each bus | yes; the pins out of order cross below to their place in that order (R-36) |
 | Each row has room along its side (R-22). | the router: the corners go to the sides that need them | yes |
 | Each circuit has room in depth, between the capacitors and a tester (R-15, R-20). | the router: the tester makes way | yes |
 | The lines that pass between a row and a tester have room (R-15). | the router: the tester makes way, by the rings the lines between need (R-29) | yes |
 | Each bus has a way out of its tester (R-26). | the router: the lines of a run close up as one, and lie aside of the tester's capacitors | yes on this pin assignment; no rule proves it for every run |
-| Each line has a way from its tester to its pin (R-27 to R-30). | the router: each line keeps the rings for the lines after it, and stays in front of their beginnings | yes: all 131 lines of this pin assignment |
+| Each line has a way from its tester to its pin (R-27 to R-30). | the router: each line keeps the rings for the lines after it, and stays in front of their beginnings | yes on both boards |
 | What is left finds its way to a plane or over a hop (R-35 to R-37). | the search on both layers, net after net, with no room kept for the next | yes on this pin assignment; no rule proves it for every one |
 | Each line between the testers has a lane (R-31 to R-33). | the router: the lanes nest, a slave's exits meet them in their order, and no bridge crosses a line | yes |
 
 ## Where the code differs
-The numbers are measured on the pin assignment of 2026-12-24 (its second solve that day) that knows the two goals of
-R-8 and R-22. Its run lays
-the rows, every circuit, the bus round the board, all 131 lines on the top layer, and what is left: every net is
-joined, and KiCad finds nothing, no warning either. Every tester stays in front of the middle of its stretch
-(R-15). The run takes 45 s. The board has 255 vias, 34 of them the bus's. Slave
-3's lines are 134 to 145 mm long. The bottom layer carries the bus (1.9 m), and 255 mm of other track.
+Measured on 2026-12-29 on the pin assignments in the boards' `build/pins.json`: every net of both boards is joined, and
+KiCad finds nothing. The STM32U585's board has 257 vias and 1.98 m of track on the bottom layer, the MCXN947's 314 and
+2.08 m, the bus included. The placement and the routing take 24 s and 65 s of processor time.
 
 - **D-1 How many lines lie before a thing (R-29).** The code takes it from where the thing lies: the place of its
   points round the tester, against the ends of the tester's lines, or round the target, against the lines'
@@ -274,21 +297,15 @@ joined, and KiCad finds nothing, no warning either. Every tester stays in front 
 - **D-3 A track between the pads of a part (R-12).** The wall holds the lines and what is left. The bus round the
   board and the layouts are not held to it. No track of the bus or of a layout lies so.
 - **D-4 The widths the pin assignment counts (R-22).** It does not count the capacitors that stand in a row as
-  circuits: NRST's, VREF+'s, and VDDA's on the left side, VDD11's on the top side. They stand at fixed pins. The left
-  side's row is 25.6 mm now, just within its side. The next solve counts them.
+  circuits (on the STM32U585's board NRST's, VREF+'s, VDDA's, and VDD11's).
 - **D-5 Guideline S-5.** It says that existing tools place and route. The router is the board's own code; KiCad
   checks the result.
 
 ## Open
 One decision each, the human's.
-1. **PA13's and PA14's lines (R-8).** One of the two tester pins lies at the near end of the master's stretch, the
-   other at the far end (in the assignment of 2026-12-24: PA13's near, PA14's far): the master's 48 pins are all
-   taken, and its groups of pins leave room for one of the two only. PA14 runs 49 mm on the bottom layer, PA13
-   55 mm, each with 2 vias, in two or three straight pieces, neither under the target. Both at the near end cost
-   three test units more on several testers (37 for 34).
-2. **The right side's row (R-22).** It needs 31.3 mm for a side of 25.9 mm, and its circuits stand up to 10.5 mm
-   aside of their pins. The pin assignment can't help further: 4.6 mm over is its proven least, since slave 3 holds
-   the right side's upper pins and the whole top side with all its 46 pins. Of the 31.3 mm, 5.4 mm are the 0.3 mm
-   kept free on both sides of each of its nine circuits; with 0.1 mm there the row needs 27.7 mm (tried, outside
-   the code: all lines are laid).
-3. **Guideline S-5 (D-5).** Its wording.
+1. **The right side's row of the STM32U585's board (R-22).** In the assignment of 2026-12-24 it needed 31.3 mm for a
+   side of 25.9 mm, and its circuits stood up to 10.5 mm aside of their pins. The pin assignment can't help further:
+   4.6 mm over is its proven least, since slave 3 holds the right side's upper pins and the whole top side with all
+   its 46 pins. Of the 31.3 mm, 5.4 mm are the 0.3 mm kept free on both sides of each of its nine circuits; with 0.1
+   mm there the row needs 27.7 mm (tried, outside the code: all lines are laid).
+2. **Guideline S-5 (D-5).** Its wording.

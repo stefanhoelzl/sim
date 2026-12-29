@@ -2,13 +2,10 @@
 switch stands, and the room the circuits take in front of the target's sides. The human approved each supply switch; a
 new one needs the same (guideline U-2).
 
-This file's text is a part of the pin assignment's key (`pins.assignment`): a change here solves it anew.
+A board that has its pin assignment keeps it: a change here counts with `./x board build --force`.
 """
 
-import pathlib
 from enum import Enum, auto
-
-FILE = pathlib.Path(__file__)
 
 
 class Supply(Enum):
@@ -45,3 +42,5 @@ PINS_A_SIDE = 36
 SWITCH = {Supply.VBAT: 4.0, Supply.VDDIO2: 4.0, Supply.VDDUSB: 4.0, Supply.VDD: 7.3}
 CIRCUITS = {"PA9": 4.0, "PA12": 5.5, "PA11": 0.0, "PA15": 7.4, "VLXSMPS": 6.1}
 CIRCUITS |= {"PC14": 3.6, "PC15": 0.0, "PH0": 4.8, "PH1": 0.0}  # the crystals
+# The pins of a rail with several that its switch can't stand at
+NO_ROOM: dict[Supply, tuple[int, ...]] = {}

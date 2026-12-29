@@ -8872,7 +8872,7 @@
 	)
 	(segment
 		(start 2.2 -5.45)
-		(end 2.06 -5.6)
+		(end 2.045 -5.6)
 		(width 0.127)
 		(layer "F.Cu")
 		(net "GND")
@@ -8911,8 +8911,8 @@
 		(uuid "8dbb656e-092a-4c7f-86c5-d24b9477c188")
 	)
 	(segment
-		(start 2.06 -5.6)
-		(end 2.06 -9.1)
+		(start 2.045 -5.6)
+		(end 2.045 -9.1)
 		(width 0.127)
 		(layer "F.Cu")
 		(net "GND")
@@ -8935,7 +8935,7 @@
 		(uuid "a8a5e509-1c02-4730-9d26-107b1a77cd71")
 	)
 	(segment
-		(start 2.06 -9.1)
+		(start 2.045 -9.1)
 		(end 2.1 -9.35)
 		(width 0.127)
 		(layer "F.Cu")

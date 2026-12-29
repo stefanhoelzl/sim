@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from river import Point
 
 INNER = 42.6  # mm from the middle to the innermost lane at most: a tester's own vias stay inside it
+GIVES = 3.0  # mm further out that it lies at most at a side where a slave's vias need the room (`Board.beyond`)
 BEHIND = 1.55  # mm from what stands furthest out at a side of the board to the innermost lane there
 CUT = 86.7  # where the outermost of the slaves' lanes cuts a corner (x + y), inside the corner's mounting hole
 PITCH = 0.4  # mm between the lanes: a via on a lane keeps its distance from the lane beside
@@ -40,6 +41,8 @@ FLAT = 0.7  # the cosine of the sharpest bend with which a slave's line meets it
 NEAR = 1.5  # times as far as the nearest stretch of a lane: a stretch that still counts as near
 AHEAD = 25.0  # mm past where a line comes in that its column lies at most
 LEAVE = 0.6  # mm a line runs straight out of its pin before it turns to its lane
+PASSED = 4.0  # mm the master's lines run straight out where they meet the lanes in a corner's cut: past its capacitors
+ASIDE = (0.0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3)  # mm that they step aside for that, all together
 EXACT = 1e-6  # mm
 INSIDE = river.EDGE - river.BORDER - river.WIDTH / 2  # mm from the middle that a track's middle may lie
 BUS = ("master", "slave", "supply")  # the blocks whose parts a line of the bus joins
@@ -147,7 +150,7 @@ def _lay(bus: Bus) -> None:
             late.append(end)
         else:
             begun[own[0]] = came
-    lines = [end for end in lines if end[0] not in apart]
+    lines = _past(bus, inside, [end for end in lines if end[0] not in apart])
     lines.sort(key=lambda end: -_way_in(inside, end[1], end[2], leaving=True)[0])
     for end in lines:
         net, at, _, layer = end
@@ -166,21 +169,42 @@ def _lay(bus: Bus) -> None:
     _columns(bus, lanes, drops, begun, _outside(lanes, late))
 
 
+def _past(bus: Bus, lane: list[Point], ends: list[End]) -> list[End]:
+    """The lines' ends, those at the master's pins past its capacitors where they meet the lanes in a corner's cut: a
+    line that runs square to the lanes would run aslant into the capacitor beside its pin. They run straight out side
+    by side, all as little aside as leaves them free. As they are, if there is no such way.
+    """
+    pins = [end for end in ends if end[3] == OVER]
+    heads = [_heading(lane, _foot(lane, at)[0]) for _, at, _, _ in pins]
+    if not pins or any(max(map(abs, head)) > 1 - EXACT for head in heads):
+        return ends
+    for aside in ASIDE:
+        ways = {}
+        for net, at, out, _ in pins:
+            points = (0.0, 0.0), (LEAVE, 0.0), (LEAVE + abs(aside), aside), (PASSED, aside)
+            ways[net] = [(at[0] + x * out[0] - y * out[1], at[1] + x * out[1] + y * out[0]) for x, y in points]
+        if all(bus.clear(net, way, OVER) is None for net, way in ways.items()):
+            for net, way in ways.items():
+                bus.line(net, way, OVER)
+            return [(net, ways[net][-1] if layer == OVER else at, out, layer) for net, at, out, layer in ends]
+    return ends
+
+
 def _into(bus: Bus, lanes: Lanes, drops: dict[int, tuple[float, list[Point]]], k: int, end: End) -> Begun | None:
     """A line into one of its net's lanes, if its way there is free: one on the bottom layer is laid at once as far
     as its slave, one on the top layer keeps its way. How it comes in, or None: not into this lane.
     """
     net, at, out, layer = end
     s, way = _way_in(lanes.line(k), at, out, leaving=True)
+    ahead = [*way, *_part(lanes.line(k), s, s + AHEAD)[1:]]  # a line on the top layer, as far as its column
     if k in lanes.back:  # over a lane that runs back, only a line on the top layer comes to its column
-        ahead = [*way, *_part(lanes.line(k), s, s + AHEAD)[1:]]
         if layer != OVER or bus.clear(net, way, OVER) is not None or bus.clear(net, ahead, KEPT) is not None:
             return None
         bus.keep(net, ahead)
         return s, way, layer
     rest = _onward(lanes, k, s, drops[k])
     whole = [*way, *rest[1:]]
-    if s >= drops[k][0] or bus.clear(net, whole, layer) is not None:
+    if s >= drops[k][0] or bus.clear(net, whole if layer == LANES else ahead, layer) is not None:
         return None
     if layer == LANES:
         bus.line(net, whole, LANES)
@@ -401,7 +425,7 @@ def _inner(board: Board) -> tuple[float, ...]:
     """How far from the middle the innermost lane lies at the top, at the right, at the bottom, and at the left: just
     behind what stands furthest out there (parts, vias, and tracks; not what stands at the edge, outside the bus:
     the socket), and no further than `INNER`; and likewise where it cuts the corner after each of these sides
-    (x + y there). The bus hugs the board's parts.
+    (x + y there). The bus hugs the board's parts. It gives way to the slaves that stand further out (`board.beyond`).
     """
     points = [v.at for v in board.vias] + [q for t in board.tracks for q in (t.start, t.end)]
     for ref, at in board.places.items():
@@ -412,7 +436,15 @@ def _inner(board: Board) -> tuple[float, ...]:
     points = [q for q in points if max(map(abs, q)) <= INNER - reach]  # the copper of what stands at the edge too
     sides = ((0, -1), (1, 0), (0, 1), (-1, 0))
     corners = ((1, -1), (1, 1), (-1, 1), (-1, -1))
-    at_sides = [min(INNER, max(x * u + y * v for x, y in points) + reach) for u, v in sides]
+    clear = river.VIA_SIZE / 2 + bends.APART + river.WIDTH / 2 + EXACT
+    at_sides = [
+        max(
+            min(INNER, max(x * u + y * v for x, y in points) + reach),
+            max((x * u + y * v + clear for x, y in board.beyond), default=0.0),
+        )
+        for u, v in sides
+    ]
+    points += board.beyond
     at_corners = [max(x * u + y * v for x, y in points) + (reach + CORNER) * math.sqrt(2) for u, v in corners]
     return (*at_sides, *at_corners)
 
@@ -481,7 +513,7 @@ def _lanes(
 
 
 def _across(
-    lanes: Lanes, first: int, home: float, ends: list[End], on: int
+    lanes: Lanes, first: int, home: Point, ends: list[End], on: int
 ) -> tuple[list[End], dict[int, tuple[float, list[Point]]]] | None:
     """A slave's ends, in an order of their own, and their ways straight across to its lanes along one of the
     board's eight directions: each line runs out of its pin a lane's width further than the one before, so that
@@ -504,13 +536,24 @@ def _across(
                 break
             ways[first + n] = (hit[0], [at, step, hit[1]])
         else:
-            met = [abs(s - home) for s, _ in ways.values()]
-            lie = sorted(way[1][0] * aim[1] - way[1][1] * aim[0] for _, way in ways.values())
-            apart = min((b - a for a, b in itertools.pairwise(lie)), default=math.inf)
+            # the lanes differ in length at the corners: each is measured from the master along itself
+            met = [abs(s - _foot(lanes.line(k), home)[0]) for k, (s, _) in ways.items()]
             cost = sum(met) + sum(math.dist(way[1], way[2]) for _, way in ways.values())
-            if met == sorted(met) and apart >= river.WIDTH + river.CLEARANCE and (best is None or cost < best[0]):
+            if met == sorted(met) and (best is None or cost < best[0]) and _apart([way for _, way in ways.values()]):
                 best = cost, order, ways
     return None if best is None else (best[1], best[2])
+
+
+def _apart(ways: list[list[Point]]) -> bool:
+    """Whether lines side by side cross none of the others, and keep their distance."""
+    copper = bends.Copper()
+    for n, way in enumerate(ways):
+        pieces = [(str(n), a, b, river.WIDTH / 2) for a, b in itertools.pairwise(way)]
+        if not all(map(copper.free, pieces)):
+            return False
+        for piece in pieces:
+            copper.add(piece)
+    return True
 
 
 def _aim(lane: list[Point], ends: list[End], home: float, on: int, *, kept: bool = False) -> Point | None:
@@ -588,7 +631,7 @@ def _nearer(
         ways = sum(math.dist(a, b) for _, way in found.values() for a, b in itertools.pairwise(way))
         return ways + sum(abs(s - _foot(lanes.line(k), home)[0]) for k, (s, _) in found.items())
 
-    across = _across(lanes, first, master, ends, -to_master)
+    across = _across(lanes, first, home, ends, -to_master)
     if across is not None:
         return across
     sharp = any(  # a way straight on that bends back sharply where it meets its lane
@@ -624,7 +667,7 @@ def _met(lanes: Lanes, board: Board, ref: str, first: int, *, leaving: bool) -> 
     """
     ends = [(e.net, e.at, e.out, e.layer) for e in board.exits[ref]]
     for net, _, _, layer in ends:
-        if not all(board.items[r].block.startswith(BUS) for r, _ in board.circuit.nets()[net]):
+        if not all(board.items[r].block.startswith(BUS) for r, _ in board.nets[net]):
             msg = f"{ref}: {net} is no line of the bus, but its pin's way out is drawn to the tester's back"
             raise BusError(msg)
         if layer != LANES:
@@ -647,7 +690,7 @@ def _begins(board: Board, slaves: list[str], master: str, net: str) -> list[End]
     ]
     item, at = board.items[master], board.places[master]
     pads = land(item.part.land).pads
-    for q in (q for r, q in board.circuit.nets()[net] if r == master and not ends):
+    for q in (q for r, q in board.nets[net] if r == master and not ends):
         side = max(SIDES, key=lambda u, q=q: pads[q][0] * u[0] + pads[q][1] * u[1])
         ends.append((net, at.pad(item, q), turned(side, at.turn), OVER))
     return ends

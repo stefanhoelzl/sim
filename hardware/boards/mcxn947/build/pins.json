@@ -1,0 +1,2311 @@
+{
+ "lines": {
+  "P4_23": [
+   0,
+   44
+  ],
+  "P5_8": [
+   0,
+   43
+  ],
+  "P5_9": [
+   0,
+   42
+  ],
+  "P3_23": [
+   0,
+   41
+  ],
+  "P3_22": [
+   0,
+   40
+  ],
+  "P3_21": [
+   0,
+   39
+  ],
+  "P3_20": [
+   0,
+   38
+  ],
+  "P3_17": [
+   0,
+   37
+  ],
+  "P3_16": [
+   0,
+   36
+  ],
+  "P3_15": [
+   0,
+   35
+  ],
+  "P3_14": [
+   0,
+   34
+  ],
+  "P3_13": [
+   0,
+   33
+  ],
+  "P3_12": [
+   0,
+   32
+  ],
+  "P3_11": [
+   0,
+   31
+  ],
+  "P3_10": [
+   0,
+   29
+  ],
+  "P3_9": [
+   0,
+   28
+  ],
+  "P3_8": [
+   0,
+   27
+  ],
+  "P3_7": [
+   0,
+   26
+  ],
+  "P3_5": [
+   0,
+   25
+  ],
+  "P3_4": [
+   0,
+   24
+  ],
+  "P3_3": [
+   0,
+   23
+  ],
+  "P3_2": [
+   0,
+   21
+  ],
+  "P3_1": [
+   0,
+   20
+  ],
+  "RESET_B": [
+   0,
+   18
+  ],
+  "P3_0": [
+   0,
+   15
+  ],
+  "P0_0": [
+   0,
+   14
+  ],
+  "P0_1": [
+   0,
+   13
+  ],
+  "P0_2": [
+   0,
+   12
+  ],
+  "P0_3": [
+   0,
+   11
+  ],
+  "P0_4": [
+   0,
+   10
+  ],
+  "P0_5": [
+   0,
+   9
+  ],
+  "P0_6": [
+   0,
+   8
+  ],
+  "P0_7": [
+   0,
+   7
+  ],
+  "P1_8": [
+   0,
+   6
+  ],
+  "P1_9": [
+   0,
+   4
+  ],
+  "P0_8": [
+   1,
+   47
+  ],
+  "P0_9": [
+   1,
+   46
+  ],
+  "P0_10": [
+   1,
+   45
+  ],
+  "P0_11": [
+   1,
+   44
+  ],
+  "P0_12": [
+   1,
+   43
+  ],
+  "P0_13": [
+   1,
+   42
+  ],
+  "P0_14": [
+   1,
+   41
+  ],
+  "P0_15": [
+   1,
+   40
+  ],
+  "P0_16": [
+   1,
+   39
+  ],
+  "P0_17": [
+   1,
+   31
+  ],
+  "P0_18": [
+   1,
+   29
+  ],
+  "P0_19": [
+   1,
+   27
+  ],
+  "P0_20": [
+   1,
+   25
+  ],
+  "P0_21": [
+   1,
+   23
+  ],
+  "P0_22": [
+   1,
+   22
+  ],
+  "P0_23": [
+   1,
+   21
+  ],
+  "P0_24": [
+   1,
+   20
+  ],
+  "P0_25": [
+   1,
+   19
+  ],
+  "P0_26": [
+   1,
+   18
+  ],
+  "P0_27": [
+   1,
+   15
+  ],
+  "P1_0": [
+   1,
+   14
+  ],
+  "P1_1": [
+   1,
+   13
+  ],
+  "P1_2": [
+   1,
+   12
+  ],
+  "P1_3": [
+   1,
+   11
+  ],
+  "P1_4": [
+   1,
+   9
+  ],
+  "P1_5": [
+   1,
+   8
+  ],
+  "P1_6": [
+   1,
+   7
+  ],
+  "P1_7": [
+   1,
+   6
+  ],
+  "P1_10": [
+   1,
+   5
+  ],
+  "P1_11": [
+   1,
+   4
+  ],
+  "P1_12": [
+   1,
+   3
+  ],
+  "P1_13": [
+   1,
+   2
+  ],
+  "P1_14": [
+   1,
+   1
+  ],
+  "P1_15": [
+   1,
+   0
+  ],
+  "P4_2": [
+   2,
+   40
+  ],
+  "P1_16": [
+   2,
+   39
+  ],
+  "P1_17": [
+   2,
+   38
+  ],
+  "P1_18": [
+   2,
+   36
+  ],
+  "P1_19": [
+   2,
+   31
+  ],
+  "P1_30": [
+   2,
+   30
+  ],
+  "P1_31": [
+   2,
+   28
+  ],
+  "P2_0": [
+   2,
+   26
+  ],
+  "P2_1": [
+   2,
+   25
+  ],
+  "P2_2": [
+   2,
+   24
+  ],
+  "P2_3": [
+   2,
+   22
+  ],
+  "P2_4": [
+   2,
+   21
+  ],
+  "P2_5": [
+   2,
+   20
+  ],
+  "P2_6": [
+   2,
+   18
+  ],
+  "P2_7": [
+   2,
+   15
+  ],
+  "P2_8": [
+   2,
+   14
+  ],
+  "P2_9": [
+   2,
+   13
+  ],
+  "P2_10": [
+   2,
+   12
+  ],
+  "P2_11": [
+   2,
+   11
+  ],
+  "P4_0": [
+   2,
+   9
+  ],
+  "ANA_0": [
+   2,
+   8
+  ],
+  "ANA_1": [
+   2,
+   7
+  ],
+  "P4_1": [
+   2,
+   6
+  ],
+  "P4_3": [
+   2,
+   5
+  ],
+  "P4_4": [
+   2,
+   4
+  ],
+  "ANA_4": [
+   2,
+   3
+  ],
+  "ANA_5": [
+   2,
+   2
+  ],
+  "P4_5": [
+   2,
+   1
+  ],
+  "ANA_6": [
+   3,
+   47
+  ],
+  "P4_6": [
+   3,
+   46
+  ],
+  "P4_7": [
+   3,
+   45
+  ],
+  "ANA_7": [
+   3,
+   44
+  ],
+  "P4_12": [
+   3,
+   43
+  ],
+  "P4_13": [
+   3,
+   42
+  ],
+  "ANA_14": [
+   3,
+   41
+  ],
+  "P4_14": [
+   3,
+   40
+  ],
+  "P4_15": [
+   3,
+   39
+  ],
+  "P4_16": [
+   3,
+   38
+  ],
+  "P4_17": [
+   3,
+   37
+  ],
+  "ANA_18": [
+   3,
+   36
+  ],
+  "P4_18": [
+   3,
+   35
+  ],
+  "P4_19": [
+   3,
+   34
+  ],
+  "P4_20": [
+   3,
+   33
+  ],
+  "P4_21": [
+   3,
+   32
+  ],
+  "ANA_22": [
+   3,
+   31
+  ],
+  "P4_22": [
+   3,
+   30
+  ],
+  "USB1_DP": [
+   3,
+   29
+  ],
+  "USB1_DM": [
+   3,
+   27
+  ],
+  "USB1_VBUS": [
+   3,
+   24
+  ],
+  "P3_6": [
+   3,
+   22
+  ],
+  "USB0_DM": [
+   3,
+   15
+  ],
+  "USB0_DP": [
+   3,
+   13
+  ],
+  "P5_0": [
+   3,
+   10
+  ],
+  "P5_1": [
+   3,
+   8
+  ],
+  "P5_2": [
+   3,
+   6
+  ],
+  "P5_3": [
+   3,
+   4
+  ],
+  "P5_4": [
+   3,
+   3
+  ],
+  "P5_5": [
+   3,
+   2
+  ],
+  "P5_6": [
+   3,
+   1
+  ],
+  "P5_7": [
+   3,
+   0
+  ]
+ },
+ "controls": {
+  "P3_11": [
+   [
+    0,
+    30
+   ]
+  ],
+  "P3_3": [
+   [
+    0,
+    22
+   ]
+  ],
+  "P3_1": [
+   [
+    0,
+    19
+   ]
+  ],
+  "P1_8": [
+   [
+    0,
+    5
+   ]
+  ],
+  "P0_16": [
+   [
+    1,
+    38
+   ]
+  ],
+  "P0_17": [
+   [
+    1,
+    30
+   ]
+  ],
+  "P0_18": [
+   [
+    1,
+    28
+   ]
+  ],
+  "P0_19": [
+   [
+    1,
+    26
+   ]
+  ],
+  "P0_20": [
+   [
+    1,
+    24
+   ]
+  ],
+  "P1_3": [
+   [
+    1,
+    10
+   ]
+  ],
+  "P1_17": [
+   [
+    2,
+    37
+   ]
+  ],
+  "P1_30": [
+   [
+    2,
+    29
+   ]
+  ],
+  "P1_31": [
+   [
+    2,
+    27
+   ]
+  ],
+  "P2_2": [
+   [
+    2,
+    23
+   ]
+  ],
+  "P2_5": [
+   [
+    2,
+    19
+   ]
+  ],
+  "USB1_DP": [
+   [
+    3,
+    28
+   ]
+  ],
+  "USB1_DM": [
+   [
+    3,
+    26
+   ],
+   [
+    3,
+    25
+   ]
+  ],
+  "P3_6": [
+   [
+    3,
+    21
+   ]
+  ],
+  "USB0_DM": [
+   [
+    3,
+    14
+   ]
+  ],
+  "USB0_DP": [
+   [
+    3,
+    12
+   ],
+   [
+    3,
+    11
+   ]
+  ],
+  "P5_0": [
+   [
+    3,
+    9
+   ]
+  ],
+  "P5_1": [
+   [
+    3,
+    7
+   ]
+  ],
+  "P5_2": [
+   [
+    3,
+    5
+   ]
+  ]
+ },
+ "sync_trig": {
+  "0": [
+   16,
+   17
+  ],
+  "1": [
+   16,
+   17
+  ],
+  "2": [
+   16,
+   17
+  ],
+  "3": [
+   16,
+   17
+  ]
+ },
+ "supply": {
+  "VDD_P2": [
+   2,
+   10
+  ],
+  "VDD_USB": [
+   2,
+   0
+  ],
+  "VDD_BAT": [
+   2,
+   45
+  ],
+  "VDD_BAT_LOWER": [
+   2,
+   44
+  ],
+  "VDD": [
+   2,
+   43
+  ],
+  "VDD_LOWER": [
+   2,
+   42
+  ],
+  "VBUS": [
+   3,
+   23
+  ]
+ },
+ "slave_swd": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "stands": {
+  "VDD_P2": 35
+ },
+ "units": {
+  "supply reset at power-on": [
+   "RESET_B"
+  ],
+  "supply monitor levels": [
+   "RESET_B",
+   null
+  ],
+  "supply VDD_P2": [
+   "P2_0"
+  ],
+  "supply VDD_USB": [
+   "USB0_DP"
+  ],
+  "VBAT mode registers and memory": [
+   "P0_0",
+   "P0_1"
+  ],
+  "VBAT mode wake-up pin": [
+   "P5_2",
+   "P5_0"
+  ],
+  "VBAT mode port 5": [
+   "P5_4",
+   "P5_1",
+   "P5_2"
+  ],
+  "VBAT mode active tamper": [
+   "P5_3",
+   "P5_4",
+   "P5_0",
+   "P5_2"
+  ],
+  "VBAT mode passive tamper": [
+   "P5_3",
+   "P5_0",
+   "P5_2"
+  ],
+  "VBAT mode clock output": [
+   "P5_3",
+   "P5_0"
+  ],
+  "supply low VDD_BAT": [
+   null,
+   "RESET_B"
+  ],
+  "VBAT mode low VDD_BAT": [
+   "P5_2"
+  ],
+  "sleep VDD_P2 off": [
+   "P2_0",
+   "P5_4",
+   "P1_3"
+  ],
+  "sleep wake by VDD_USB": [
+   "USB0_DP",
+   "P5_2"
+  ],
+  "sleep shortest wake-up": [
+   "P1_7",
+   null
+  ],
+  "sleep power request": [
+   "P5_4",
+   "P4_12",
+   null
+  ],
+  "sleep debugger": [
+   "P0_0",
+   "P0_1",
+   "P5_4",
+   "P4_15"
+  ],
+  "sleep wake by port 5": [
+   "P5_1",
+   "P5_4"
+  ],
+  "sleep wake by reset": [
+   "RESET_B",
+   "P5_4"
+  ],
+  "sleep two wake-up pins": [
+   "P1_11",
+   "P1_0"
+  ],
+  "sleep pin states": [
+   null,
+   "P3_20"
+  ],
+  "clock 32 kHz crystal": [
+   "P5_0",
+   "P5_1",
+   "P3_6"
+  ],
+  "clock fast crystal": [
+   "P1_31",
+   "P1_30",
+   "P2_2"
+  ],
+  "clock fast, from the tester": [
+   "P1_31",
+   "P3_6",
+   null
+  ],
+  "clock 32 kHz, from the tester": [
+   "P5_0",
+   "P3_6",
+   null
+  ],
+  "clock fast, its loss": [
+   "P1_31",
+   "P3_6",
+   "RESET_B",
+   null
+  ],
+  "clock 32 kHz, its loss": [
+   "P5_0",
+   "RESET_B",
+   null
+  ],
+  "clock frequency measurement": [
+   "P1_4",
+   "P1_5",
+   null
+  ],
+  "clock RTC output": [
+   "P5_3",
+   "P5_0",
+   "P3_6",
+   null
+  ],
+  "tamper passive": [
+   "P5_3",
+   "P5_0",
+   null
+  ],
+  "tamper active": [
+   "P5_3",
+   "P5_7",
+   "P5_0"
+  ],
+  "tamper reset": [
+   "P5_3",
+   "P5_0",
+   "RESET_B"
+  ],
+  "debug boot": [
+   "P0_0",
+   "P0_1",
+   "RESET_B",
+   "P0_6",
+   null
+  ],
+  "debug trace on one wire": [
+   "P0_2",
+   "P0_0",
+   "P0_1"
+  ],
+  "debug trace port": [
+   "P2_1",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11"
+  ],
+  "debug JTAG": [
+   "P0_0",
+   "P0_1",
+   "P0_3",
+   "P0_2",
+   "RESET_B",
+   null
+  ],
+  "boot ROM UART": [
+   "RESET_B",
+   "P0_6",
+   "P1_8",
+   "P1_9"
+  ],
+  "boot ROM I2C": [
+   "RESET_B",
+   "P0_6",
+   "P0_16",
+   "P0_17"
+  ],
+  "boot ROM SPI": [
+   "RESET_B",
+   "P0_6",
+   "P1_0",
+   "P1_1",
+   "P1_2",
+   "P1_3",
+   null
+  ],
+  "boot ROM CAN": [
+   "RESET_B",
+   "P0_6",
+   "P1_10",
+   "P1_11"
+  ],
+  "boot ROM USB0": [
+   "RESET_B",
+   "P0_6",
+   "USB0_DP",
+   "USB0_DM",
+   "P4_12"
+  ],
+  "boot ROM USB1": [
+   "RESET_B",
+   "P0_6",
+   "USB1_DP",
+   "USB1_DM",
+   "USB1_VBUS",
+   "P1_31"
+  ],
+  "boot ROM outer flash": [
+   "RESET_B",
+   "P0_6",
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11",
+   "P2_1",
+   null
+  ],
+  "boot ROM outer flash, programmed": [
+   "RESET_B",
+   "P0_6",
+   "P1_8",
+   "P1_9",
+   "P3_7",
+   "P3_0",
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P3_11"
+  ],
+  "boot ROM recovery flash": [
+   "RESET_B",
+   "P0_6",
+   "P3_0",
+   "P3_7",
+   "P3_8",
+   "P3_9",
+   null
+  ],
+  "boot ROM recovery flash, programmed": [
+   "RESET_B",
+   "P0_6",
+   "P1_8",
+   "P1_9",
+   "P3_0",
+   "P3_7",
+   "P3_8",
+   "P3_9"
+  ],
+  "pin input and interrupt": [
+   null,
+   null
+  ],
+  "pin drive": [
+   "P3_6",
+   null
+  ],
+  "pin port 4": [
+   "P4_17",
+   null
+  ],
+  "pin port 5": [
+   "P5_1",
+   null
+  ],
+  "pin pin interrupt": [
+   "P0_10",
+   null
+  ],
+  "pin pattern match": [
+   "P1_6",
+   "P1_7",
+   "P1_3",
+   "P1_5",
+   null
+  ],
+  "pin state at reset": [
+   "RESET_B",
+   null
+  ],
+  "DMA trigger": [
+   "P0_10",
+   null,
+   null
+  ],
+  "DMA stop by debugger": [
+   "P0_10",
+   null,
+   "P0_0",
+   "P0_1"
+  ],
+  "DMA pin read": [
+   null,
+   "P0_10",
+   null
+  ],
+  "DMA SmartDMA": [
+   "P3_8",
+   "P3_22",
+   "P1_9",
+   "P1_8",
+   null
+  ],
+  "DMA SmartDMA, 8 bits": [
+   "P1_4",
+   "P1_13",
+   "P1_12",
+   "P1_6",
+   "P1_11",
+   "P1_7",
+   "P1_5",
+   "P1_10",
+   "P1_14",
+   "P1_15"
+  ],
+  "UART send": [
+   "P3_15",
+   null
+  ],
+  "UART receive": [
+   "P0_0",
+   null
+  ],
+  "UART stop sending by CTS": [
+   "P3_5",
+   "P3_3"
+  ],
+  "UART stop receiving by RTS": [
+   "P3_20",
+   "P3_22",
+   null
+  ],
+  "UART RS-485": [
+   "P3_16",
+   "P3_15",
+   "P3_14",
+   null
+  ],
+  "UART shared line": [
+   "P3_3",
+   "P3_9"
+  ],
+  "UART both lines": [
+   "P0_17",
+   "P0_16",
+   null
+  ],
+  "UART modem lines": [
+   "P3_9",
+   "P3_8",
+   "P3_7",
+   null
+  ],
+  "UART trigger": [
+   "P1_31",
+   "P2_3",
+   "P2_4"
+  ],
+  "UART trigger output": [
+   "P0_25",
+   "P0_20",
+   "P1_3"
+  ],
+  "UART receive from a comparator": [
+   "P1_4",
+   "P0_25",
+   null
+  ],
+  "UART over USB's pins": [
+   "USB0_DP",
+   "USB0_DM",
+   null
+  ],
+  "UART in power down": [
+   "P0_0",
+   "P0_25",
+   "P5_0",
+   "P5_4"
+  ],
+  "SPI bus": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   null
+  ],
+  "SPI 4 bits": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_7",
+   "P2_6",
+   null
+  ],
+  "SPI selects": [
+   "P3_21",
+   "P3_23",
+   "P3_7",
+   "P3_9",
+   "P3_8"
+  ],
+  "SPI host request": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_0"
+  ],
+  "SPI trigger": [
+   "P3_1",
+   "P0_5",
+   "P0_4"
+  ],
+  "SPI stop by debugger": [
+   "P2_3",
+   "P2_4",
+   "P0_0",
+   "P0_1"
+  ],
+  "SPI in power down": [
+   "P0_17",
+   "P0_7",
+   "P0_16",
+   "P0_14",
+   "P5_4"
+  ],
+  "I2C bus": [
+   "P0_17",
+   "P0_16",
+   null
+  ],
+  "I2C two buses": [
+   "P0_17",
+   "P0_16",
+   "P0_18",
+   "P0_19"
+  ],
+  "I2C host request": [
+   "P0_17",
+   "P0_16",
+   "P0_8"
+  ],
+  "I2C trigger": [
+   "P1_1",
+   "P0_17",
+   "P0_16"
+  ],
+  "I2C trigger output": [
+   "P0_17",
+   "P0_16",
+   "P1_3"
+  ],
+  "I2C stop by debugger": [
+   "P0_17",
+   "P0_16",
+   "P0_0",
+   "P0_1"
+  ],
+  "I2C UART beside it": [
+   "P0_17",
+   "P0_16",
+   "P0_18",
+   "P0_19",
+   "P0_20",
+   "P0_9",
+   "P0_10"
+  ],
+  "I2C in power down": [
+   "P0_17",
+   "P0_16",
+   "P5_4"
+  ],
+  "I3C bus": [
+   "P0_17",
+   "P0_20",
+   null
+  ],
+  "I3C pull-up control": [
+   "P0_17",
+   "P0_20",
+   "P0_22"
+  ],
+  "I3C in power down": [
+   "P0_17",
+   "P0_20",
+   "P5_4"
+  ],
+  "I3C in deep sleep": [
+   "P1_17",
+   "P1_8",
+   "P5_4"
+  ],
+  "CAN node": [
+   "P1_13",
+   "P1_7",
+   null
+  ],
+  "CAN during sleep": [
+   "P4_13",
+   "P4_12",
+   "P5_2"
+  ],
+  "CAN stop by debugger": [
+   "P1_10",
+   "P1_11",
+   "P0_0",
+   "P0_1"
+  ],
+  "smart card card": [
+   "P3_16",
+   "P3_21",
+   "P3_22",
+   "P3_11",
+   "P3_20",
+   "P5_0",
+   null
+  ],
+  "SAI send": [
+   "P2_6",
+   "P2_7",
+   "P2_2",
+   "P2_5",
+   null
+  ],
+  "SAI receive": [
+   "P2_0",
+   "P2_1",
+   "P2_3",
+   "P2_4",
+   null
+  ],
+  "SAI both, on one clock": [
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P3_11",
+   null
+  ],
+  "SAI both, on two clocks": [
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P3_14",
+   "P3_15",
+   "P3_11"
+  ],
+  "SAI clocks": [
+   "P1_30",
+   "P2_6",
+   "P2_7",
+   null
+  ],
+  "SAI during sleep": [
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P2_3",
+   "P5_4"
+  ],
+  "SAI stop by debugger": [
+   "P2_6",
+   "P2_7",
+   "P2_2",
+   "P0_0",
+   "P0_1"
+  ],
+  "SAI one on the other's clocks": [
+   "P2_6",
+   "P2_7",
+   "P2_2",
+   "P2_8",
+   "P2_9"
+  ],
+  "SAI one on the other's master clock": [
+   "P3_7",
+   "P3_16",
+   "P3_17"
+  ],
+  "SAI master clock to a timer": [
+   "P3_6",
+   "P0_2"
+  ],
+  "SAI master clock to the state timer": [
+   "P1_30",
+   "P2_2"
+  ],
+  "SAI bit clock to a timer": [
+   "P3_8",
+   "P0_2"
+  ],
+  "microphones two pairs": [
+   "P0_16",
+   "P0_17",
+   "P0_18",
+   null
+  ],
+  "microphones on the audio clock": [
+   "P3_7",
+   "P0_16",
+   null
+  ],
+  "microphones during sleep": [
+   "P0_16",
+   "P0_17",
+   "P5_4"
+  ],
+  "microphones stop by debugger": [
+   "P0_16",
+   "P0_17",
+   "P0_0",
+   "P0_1"
+  ],
+  "ADC input": [
+   "P0_10"
+  ],
+  "ADC differential": [
+   "ANA_4",
+   "ANA_5"
+  ],
+  "ADC two channels": [
+   "P1_19",
+   "P1_18"
+  ],
+  "ADC outer reference": [
+   "ANA_7",
+   "P5_1"
+  ],
+  "ADC trigger": [
+   "P0_7",
+   "P1_9",
+   null
+  ],
+  "ADC trigger output": [
+   "P0_7",
+   "P5_8"
+  ],
+  "ADC trigger by ports 2 and 3": [
+   "P2_9",
+   "P4_3",
+   null
+  ],
+  "ADC two triggers": [
+   "P1_19",
+   "P1_16",
+   "P4_3",
+   "P2_5"
+  ],
+  "ADC sampling time": [
+   "P1_31",
+   "P0_11",
+   "P0_9",
+   null
+  ],
+  "ADC during sleep": [
+   "P0_10",
+   "P4_3",
+   "P5_4"
+  ],
+  "ADC low voltage": [
+   "P4_3"
+  ],
+  "reference voltage modes": [
+   "ANA_7"
+  ],
+  "reference voltage during sleep": [
+   "ANA_7",
+   "P5_4",
+   "P4_12"
+  ],
+  "DAC output": [
+   "P4_2",
+   null
+  ],
+  "DAC outer reference": [
+   "ANA_7",
+   "P4_2"
+  ],
+  "DAC during sleep": [
+   "P4_2",
+   "P5_4",
+   "P1_3"
+  ],
+  "DAC trigger": [
+   "P1_19",
+   "P4_2"
+  ],
+  "DAC of 14 bits output": [
+   "ANA_6",
+   null
+  ],
+  "DAC of 14 bits outer reference": [
+   "ANA_7",
+   "ANA_6"
+  ],
+  "DAC of 14 bits during sleep": [
+   "ANA_6",
+   "P5_2",
+   "P4_12"
+  ],
+  "DAC of 14 bits trigger": [
+   "P0_10",
+   "ANA_6"
+  ],
+  "CMP0 output": [
+   "P1_0",
+   "P0_18",
+   null
+  ],
+  "CMP0 two inputs": [
+   "P1_3",
+   "P1_0",
+   "P0_18"
+  ],
+  "CMP0 outer reference": [
+   "ANA_7",
+   "P1_0",
+   "P0_18"
+  ],
+  "CMP0 analog supply": [
+   "P4_3",
+   "P4_15",
+   "P0_18"
+  ],
+  "CMP0 window": [
+   "P1_5",
+   "P0_10",
+   "P0_18"
+  ],
+  "CMP1 output": [
+   "P0_3",
+   "P0_4",
+   null
+  ],
+  "CMP1 two inputs": [
+   "P1_1",
+   "P0_22",
+   "P0_19"
+  ],
+  "CMP1 outer reference": [
+   "ANA_7",
+   "P0_3",
+   "P0_19"
+  ],
+  "CMP1 analog supply": [
+   "P4_19",
+   "P4_3",
+   "P0_19"
+  ],
+  "CMP1 window": [
+   "P0_3",
+   "P0_6",
+   "P0_4"
+  ],
+  "CMP2 output": [
+   "P0_7",
+   "P0_6",
+   null
+  ],
+  "CMP2 two inputs": [
+   "P1_2",
+   "P0_23",
+   "P0_11"
+  ],
+  "CMP2 outer reference": [
+   "ANA_7",
+   "P0_7",
+   "P0_6"
+  ],
+  "CMP2 analog supply": [
+   "P4_23",
+   "P4_3",
+   "P0_6"
+  ],
+  "CMP2 window": [
+   "P0_7",
+   "P0_5",
+   "P0_6"
+  ],
+  "comparator round robin": [
+   "P1_0",
+   "P1_4",
+   "P1_3",
+   null
+  ],
+  "comparator round robin during sleep": [
+   "P1_4",
+   "P1_5",
+   "P5_2",
+   null
+  ],
+  "comparator to a timer": [
+   "P0_22",
+   "P0_10",
+   null
+  ],
+  "comparator to FlexIO": [
+   "P1_4",
+   "P0_10",
+   null
+  ],
+  "comparator four inputs": [
+   "P1_5",
+   "P1_4",
+   "P1_3",
+   "P1_0",
+   null
+  ],
+  "amplifier gain": [
+   "P4_20",
+   "P4_21",
+   "P4_23"
+  ],
+  "amplifier both inputs": [
+   "P4_20",
+   "P4_21",
+   "ANA_22",
+   "P4_23"
+  ],
+  "amplifier on the reference voltage": [
+   "ANA_22",
+   "P4_23",
+   "ANA_7"
+  ],
+  "amplifier during sleep": [
+   "P4_20",
+   "P4_23",
+   "P5_4"
+  ],
+  "amplifier input switched by a trigger": [
+   "P3_1",
+   "P4_20",
+   "P4_21",
+   "P4_23"
+  ],
+  "SINC filter own clock": [
+   "P2_1",
+   "P2_3",
+   "P2_5",
+   "P2_7",
+   "P4_2",
+   "P2_11",
+   null
+  ],
+  "SINC filter clock outputs": [
+   "P2_1",
+   "P4_19",
+   "P4_23",
+   null
+  ],
+  "SINC filter starts the ADC": [
+   "P2_2",
+   "P2_3",
+   "P4_3",
+   null
+  ],
+  "SINC filter outer clock": [
+   "P4_12",
+   "P4_13",
+   null
+  ],
+  "SINC filter five outer clocks": [
+   "P2_2",
+   "P2_4",
+   "P2_6",
+   "P4_0",
+   "P4_4",
+   "P2_3",
+   "P2_5",
+   "P2_7",
+   "P4_2",
+   "P2_11"
+  ],
+  "SINC filter trigger": [
+   "P1_31",
+   "P2_1",
+   "P2_3"
+  ],
+  "timer matches": [
+   "P0_10",
+   "P0_17",
+   "P0_26",
+   "P0_19",
+   null
+  ],
+  "timer capture": [
+   "P0_6",
+   "P3_4",
+   "P0_0",
+   "P3_9",
+   null
+  ],
+  "timer count": [
+   "P1_0",
+   "P0_9",
+   "P1_2"
+  ],
+  "timer trigger": [
+   "P1_7",
+   "P1_10",
+   null
+  ],
+  "timer stop by debugger": [
+   "P0_10",
+   "P0_0",
+   "P0_1"
+  ],
+  "timer in power down": [
+   "P1_7",
+   "P0_2",
+   "P5_4"
+  ],
+  "timer two started together": [
+   "P0_2",
+   "P3_10",
+   null
+  ],
+  "state timer inputs": [
+   "P2_0",
+   "P2_1",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11",
+   "P1_18",
+   "P1_19",
+   "P2_2"
+  ],
+  "state timer outputs": [
+   "P2_2",
+   "P2_3",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7",
+   "P1_16",
+   "P1_17",
+   null
+  ],
+  "state timer upper outputs": [
+   "P1_30",
+   "P1_31",
+   null
+  ],
+  "state timer pattern match": [
+   "P1_19",
+   "P1_18",
+   "P1_17",
+   "P1_16",
+   "P2_2"
+  ],
+  "state timer stop by debugger": [
+   "P2_2",
+   "P0_0",
+   "P0_1"
+  ],
+  "state timer clock by input": [
+   "P2_0",
+   "P2_1",
+   "P2_2",
+   "P2_3"
+  ],
+  "PWM submodule": [
+   "P3_0",
+   "P3_1",
+   "P3_2",
+   null
+  ],
+  "PWM three phases": [
+   "P2_6",
+   "P2_4",
+   "P2_2",
+   "P2_7",
+   "P2_5",
+   "P2_3",
+   null
+  ],
+  "PWM all submodules": [
+   "P2_6",
+   "P2_4",
+   "P2_2",
+   "P2_0",
+   "P2_7",
+   "P2_5",
+   "P2_3",
+   "P2_1",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11"
+  ],
+  "PWM fault": [
+   "P1_31",
+   "P2_6",
+   "P2_7",
+   null
+  ],
+  "PWM sync and force": [
+   "P4_3",
+   "P1_31",
+   "P2_6",
+   "P2_7"
+  ],
+  "PWM outer clock": [
+   "P4_3",
+   "P2_6"
+  ],
+  "PWM capture": [
+   "P2_8",
+   "P2_4",
+   "P2_5",
+   null
+  ],
+  "PWM trigger output": [
+   "P3_12",
+   "P5_8"
+  ],
+  "PWM fault by comparator": [
+   "P0_3",
+   "P3_0",
+   "P3_1"
+  ],
+  "PWM fault by the ADC": [
+   "P5_8",
+   "P3_12",
+   "P3_13",
+   null
+  ],
+  "PWM fault by the SINC filter": [
+   "P2_2",
+   "P2_3",
+   "P2_6",
+   "P2_7",
+   null
+  ],
+  "PWM starts the ADC": [
+   "P3_12",
+   "P5_8",
+   null
+  ],
+  "PWM starts the SINC filter": [
+   "P2_6",
+   "P2_1",
+   "P2_3",
+   null
+  ],
+  "PWM window of a comparator": [
+   "P3_0",
+   "P0_7",
+   "P0_4"
+  ],
+  "PWM on 32 kHz": [
+   "P5_0",
+   "P3_0"
+  ],
+  "PWM during sleep": [
+   "P2_6",
+   "P2_7",
+   "P5_4",
+   "P1_11"
+  ],
+  "PWM stop by debugger": [
+   "P3_0",
+   "P3_1",
+   "P0_0",
+   "P0_1"
+  ],
+  "PWM two in step": [
+   "P3_0",
+   "P3_1",
+   "P3_12",
+   "P3_13"
+  ],
+  "decoder phases, index, home": [
+   "P1_6",
+   "P1_13",
+   "P1_1",
+   "P1_0",
+   "P1_7"
+  ],
+  "decoder trigger": [
+   "P1_6",
+   "P1_1",
+   "P1_0",
+   null
+  ],
+  "tick timer captures": [
+   "P0_2",
+   "P0_3",
+   "P0_4",
+   "P0_5",
+   null
+  ],
+  "tick timer during sleep": [
+   "P0_2",
+   "P5_4"
+  ],
+  "low-power timer count pulses": [
+   "P1_0",
+   null
+  ],
+  "low-power timer trigger output": [
+   "P1_0",
+   "P1_3"
+  ],
+  "low-power timer stop by debugger": [
+   "P1_0",
+   "P1_7",
+   "P0_0",
+   "P0_1"
+  ],
+  "low-power timer during sleep": [
+   "P5_1",
+   "P5_4"
+  ],
+  "low-power timer on 32 kHz": [
+   "P5_0",
+   "P4_19",
+   null
+  ],
+  "outer watchdog input and output": [
+   "P0_22",
+   "P0_19",
+   "P5_0",
+   null
+  ],
+  "outer watchdog during sleep": [
+   "P0_19",
+   "P4_15",
+   "P5_4"
+  ],
+  "outer watchdog output at reset": [
+   "P0_19",
+   "RESET_B"
+  ],
+  "logic inputs": [
+   "P4_0",
+   "P4_1",
+   "P4_2",
+   "P4_3",
+   "P4_4",
+   "P1_19",
+   "P4_12"
+  ],
+  "logic outputs": [
+   "P4_0",
+   "P4_12",
+   "P4_13",
+   "P1_12",
+   "P1_13",
+   "P4_16",
+   "P4_17",
+   "P4_18",
+   "P4_19"
+  ],
+  "logic clocked": [
+   "P4_6",
+   "P1_10",
+   "P4_12",
+   "P1_9"
+  ],
+  "logic during sleep": [
+   "P4_0",
+   "P4_12",
+   "P5_4"
+  ],
+  "logic event generator": [
+   "P1_6",
+   "P1_13",
+   "P1_1",
+   "P1_0",
+   "P1_3"
+  ],
+  "FlexIO pins": [
+   "P1_15",
+   "P1_5",
+   "P0_22",
+   "P1_2",
+   null
+  ],
+  "FlexIO 8 bits": [
+   "P0_8",
+   "P0_9",
+   "P0_18",
+   "P0_19",
+   "P0_20",
+   "P0_21",
+   "P0_22",
+   "P0_23",
+   "P1_0",
+   "P1_1",
+   "P1_2"
+  ],
+  "FlexIO 16 bits": [
+   "P1_0",
+   "P1_1",
+   "P1_2",
+   "P1_3",
+   "P1_4",
+   "P1_5",
+   "P1_6",
+   "P1_7",
+   "P3_8",
+   "P3_9",
+   "P1_10",
+   "P1_11",
+   "P4_12",
+   "P1_13",
+   "P1_14",
+   "P1_15",
+   "P0_8",
+   "P0_9"
+  ],
+  "FlexIO upper pins": [
+   "P4_16",
+   "P4_17",
+   "P4_18",
+   "P4_19",
+   "P4_20",
+   "P4_21",
+   "P4_22",
+   "P3_23",
+   null
+  ],
+  "FlexIO trigger": [
+   "P1_6",
+   "P0_10",
+   null
+  ],
+  "FlexIO open drain": [
+   "P3_1",
+   "P1_8",
+   null
+  ],
+  "FlexIO during sleep": [
+   "P4_22",
+   "P3_6",
+   "P5_4"
+  ],
+  "FlexIO stop by debugger": [
+   "P1_6",
+   "P0_10",
+   "P0_0",
+   "P0_1"
+  ],
+  "touch one electrode": [
+   "P1_7",
+   null
+  ],
+  "touch two electrodes": [
+   "P1_10",
+   "P0_20",
+   null
+  ],
+  "touch electrode and shield": [
+   "P1_10",
+   "P1_6",
+   null
+  ],
+  "touch mutual": [
+   "P1_0",
+   "P1_10",
+   null
+  ],
+  "touch during sleep": [
+   "P1_7",
+   "P5_0",
+   "P5_4"
+  ],
+  "serial memory 8 bits": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7",
+   "P2_8",
+   "P2_9",
+   "P2_10",
+   "P2_11",
+   "P2_1",
+   null
+  ],
+  "serial memory 4 bits": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7",
+   null
+  ],
+  "serial memory 1 bit": [
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   null
+  ],
+  "serial memory two selects": [
+   "P2_3",
+   "P2_2",
+   "P2_0",
+   "P2_4"
+  ],
+  "serial memory both ports": [
+   "P3_7",
+   "P3_0",
+   "P3_1",
+   "P2_3",
+   "P2_2",
+   "P2_0"
+  ],
+  "serial memory both ports, data": [
+   "P3_7",
+   "P3_0",
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P3_11",
+   "P3_6",
+   "P2_3",
+   "P2_2",
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P2_7"
+  ],
+  "serial memory inverted clock": [
+   "P3_7",
+   "P3_0",
+   "P3_8",
+   "P3_9",
+   "P3_10",
+   "P3_11",
+   "P2_3"
+  ],
+  "card command": [
+   "P2_4",
+   "P2_5",
+   null
+  ],
+  "card data, 1 bit": [
+   "P2_4",
+   "P2_5",
+   "P2_3",
+   null
+  ],
+  "card detect": [
+   "P2_4",
+   "P2_5",
+   "P2_6",
+   "P5_4"
+  ],
+  "card interrupt during sleep": [
+   "P2_4",
+   "P2_5",
+   "P2_2",
+   "P2_6",
+   "P5_4"
+  ],
+  "card data, 4 bits": [
+   "P2_4",
+   "P2_5",
+   "P2_3",
+   "P2_2",
+   "P2_7",
+   "P2_6",
+   null
+  ],
+  "card data, 8 bits": [
+   "P2_4",
+   "P2_5",
+   "P2_3",
+   "P2_2",
+   "P2_7",
+   "P2_6",
+   "P2_1",
+   "P2_0",
+   "P2_9",
+   "P2_8"
+  ],
+  "card card interrupt": [
+   "P2_4",
+   "P2_5",
+   "P2_3",
+   "P2_2",
+   "P2_7",
+   "P2_6"
+  ],
+  "card delay line": [
+   "P2_4",
+   "P2_5",
+   "P2_3"
+  ],
+  "Ethernet send": [
+   "P1_4",
+   "P1_5",
+   "P1_10",
+   "P1_6",
+   "P1_7",
+   "P1_8",
+   "P1_9",
+   null
+  ],
+  "Ethernet receive": [
+   "P1_11",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   "P1_16",
+   "P1_17",
+   null
+  ],
+  "Ethernet both, half duplex": [
+   "P1_4",
+   "P1_5",
+   "P1_10",
+   "P1_6",
+   "P1_7",
+   "P1_8",
+   "P1_9",
+   "P1_11",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   "P1_16",
+   "P1_17",
+   "P1_18",
+   "P1_19"
+  ],
+  "Ethernet management": [
+   "P1_2",
+   "P1_3",
+   null
+  ],
+  "Ethernet time stamps": [
+   "P1_11",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   "P1_16",
+   "P1_17",
+   "P2_5"
+  ],
+  "Ethernet time stamps, sending": [
+   "P1_4",
+   "P1_5",
+   "P1_10",
+   "P1_6",
+   "P1_7",
+   "P1_8",
+   "P1_9",
+   "P5_4"
+  ],
+  "Ethernet wake-up": [
+   "P1_11",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   "P1_16",
+   "P1_17",
+   "P5_4"
+  ],
+  "Ethernet RMII": [
+   "P1_4",
+   "P1_5",
+   "P1_6",
+   "P1_7",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   null
+  ],
+  "Ethernet RMII, clock from the chip": [
+   "P1_31",
+   "P1_4",
+   "P1_5",
+   "P1_6",
+   "P1_7",
+   "P1_13",
+   "P1_12",
+   "P1_14",
+   "P1_15",
+   null
+  ],
+  "USB0 device": [
+   "P1_31",
+   "USB0_DP",
+   "USB0_DM",
+   "P4_12",
+   null
+  ],
+  "USB0 host": [
+   "P1_31",
+   "USB0_DP",
+   "USB0_DM",
+   null
+  ],
+  "USB0 during sleep": [
+   "P1_31",
+   "USB0_DP",
+   "USB0_DM",
+   "P5_4"
+  ],
+  "USB0 oscillator trimmed by the host": [
+   "USB0_DP",
+   "USB0_DM",
+   "P3_6"
+  ],
+  "USB1 device": [
+   "P1_31",
+   "USB1_DP",
+   "USB1_DM",
+   null
+  ],
+  "USB1 host": [
+   "P1_31",
+   "USB1_DP",
+   "USB1_DM",
+   null
+  ],
+  "USB1 during sleep": [
+   "P1_31",
+   "P5_0",
+   "USB1_DP",
+   "USB1_DM",
+   "P4_17",
+   "P5_4"
+  ],
+  "USB1 wake by VBUS": [
+   "USB1_VBUS",
+   "P5_0",
+   "P5_2"
+  ],
+  "USB0 charger": [
+   "USB0_DP",
+   "USB0_DM"
+  ],
+  "USB1 charger": [
+   "USB1_DM",
+   "USB1_DP"
+  ],
+  "USB supply seen by pins": [
+   "P4_12",
+   "P4_15"
+  ],
+  "USB host's supply": [
+   "P4_16",
+   "P4_17",
+   null
+  ],
+  "USB role change": [
+   "USB1_DP",
+   "USB1_DM",
+   "USB1_VBUS",
+   "P4_13",
+   null
+  ]
+ },
+ "out_of_order": [
+  "P1_9",
+  "RESET_B",
+  "P4_2",
+  "P4_23",
+  "P3_6",
+  "P1_8"
+ ]
+}

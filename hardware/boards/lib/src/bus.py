@@ -101,9 +101,10 @@ def _leaves(out: Point) -> tuple[int, float]:
     return step, pitch
 
 
-def leave_tester(f: Field, bus: Bus, toward: Point) -> list[list[Point]] | None:
+def leave_tester(f: Field, alone: Field, bus: Bus, toward: Point) -> list[list[Point]] | None:
     """The bus's lines from its pins out between the tester's supply capacitors, closed up as far out as the
-    capacitors reach that lie between it and where its lines begin (`toward`). Each ends on the point of the grid
+    capacitors reach that lie between it and where its lines begin (`toward`): of the tester's block `alone`, so that
+    what stands further out doesn't draw them on toward it. Each ends on the point of the grid
     nearest there, its lane as far aside as that point lies. Each line runs straight from its pad's tip to its
     lane's end, so that the lines draw together like a fan; where something stands in that way, it steps aside
     into its lane right in front of its pin, at 45 degrees, and runs out in it.
@@ -113,7 +114,7 @@ def leave_tester(f: Field, bus: Bus, toward: Point) -> list[list[Point]] | None:
     for shift in sorted(SHIFTS, key=lambda s: (abs(s) * (1.0 if s * turns >= 0 else AGAINST), -s * turns)):
         lanes = _closed(bus, shift)
         aside = [abs(dot(lane, across) - dot(pad, across)) for lane, pad in zip(lanes, bus.pads, strict=True)]
-        deep = max(max(aside) + 2 * LEAVE, _passed(f, bus, across, toward))
+        deep = max(max(aside) + 2 * LEAVE, _passed(alone, bus, across, toward))
         fan, stepped = [], []
         for pad, lane in zip(bus.pads, lanes, strict=True):
             end = river.on_grid(ahead(lane, bus.out, bus.tip + deep), bus.step)

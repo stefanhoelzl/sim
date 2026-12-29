@@ -68,6 +68,7 @@ RESISTORS = dict(
         _passive("0402WGF1501TCE", "C25867", R0402, "1.5k"),
         _passive("0402WGF4701TCE", "C25900", R0402, "4.7k"),
         _passive("0402WGF5101TCE", "C25905", R0402, "5.1k"),
+        _passive("0402WGF9101TCE", "C25926", R0402, "9.1k"),
         _passive("0402WGF1002TCE", "C25744", R0402, "10k"),
         _passive("0402WGF1502TCE", "C25756", R0402, "15k"),
         _passive("0402WGF5102TCE", "C25794", R0402, "51k"),
@@ -78,7 +79,9 @@ CAPACITORS = dict(
     (
         _passive("CL05C100JB5NNNC", "C32949", C0402, "10p"),
         _passive("0402CG150J500NT", "C1548", C0402, "15p"),
+        _passive("0402CG101J500NT", "C1546", C0402, "100p"),
         _passive("CL05B104KO5NNNC", "C1525", C0402, "100n"),
+        _passive("CL05B224KO5NNNC", "C16772", C0402, "220n"),
         _passive("CL05A105KA5NQNC", "C52923", C0402, "1u"),
         _passive("CL10A225KO8NNNC", "C23630", C0603, "2.2u"),
         _passive("CL05A475MP5NRNC", "C23733", C0402, "4.7u"),
@@ -106,6 +109,7 @@ CORE_LDO = Part(  # 1.1 V, SBVS320D Table 4-1 (DQN), pad 5 the thermal pad
     {"OUT": ("1",), "GND": ("2", "5"), "EN": ("3",), "IN": ("4",)},
 )
 SMPS_COIL = Part("FTC252012S2R2MBCA", "C5832372", "Inductor_SMD:L_Changjiang_FTC252012S", AB, "2.2uH")
+SMPS_COIL_1U5 = Part("FTC252012S1R5MBCA", "C5832371", "Inductor_SMD:L_Changjiang_FTC252012S", AB, "1.5uH")
 OSCILLATOR = Part(
     "X1G0041710018",
     "C255991",
@@ -120,6 +124,7 @@ CRYSTAL_FAST = Part(
     {"1": ("1",), "2": ("3",), "GND": ("2", "4")},
     "16MHz",
 )
+CRYSTAL_24M = Part("X322524MMB4SI", "C70583", CRYSTAL_FAST.land, CRYSTAL_FAST.pins, "24MHz")
 # YXC YST310S, 3.2 x 1.5 mm, 70 kOhm, CL 12.5 pF: AN2867 margin 5 at LSEDRV 11, not 10 on rev X. As Epson's FC-135
 # (Q13FC13500004, C32346) in size, pads, and values; the fab marks that one hard to place and this one not
 CRYSTAL_32K = Part(

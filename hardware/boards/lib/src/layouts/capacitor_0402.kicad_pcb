@@ -260,8 +260,8 @@
 		(uuid "962f26a8-4210-49c8-b467-bd9b33c4eb16")
 	)
 	(segment
-		(start 0.2335 -11.833499)
-		(end 0.2335 -14.2)
+		(start 0.24 -11.84)
+		(end 0.24 -14.2)
 		(width 0.127)
 		(layer "F.Cu")
 		(net "PIN")
@@ -277,7 +277,7 @@
 	)
 	(segment
 		(start 0 -11.6)
-		(end 0.2335 -11.833499)
+		(end 0.24 -11.84)
 		(width 0.127)
 		(layer "F.Cu")
 		(net "PIN")

@@ -7,8 +7,11 @@ import heapq
 import itertools
 import math
 from array import array
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from lands import Box, land, turned
 from layouts import Track, Via
@@ -23,6 +26,10 @@ if TYPE_CHECKING:
 GRID = 0.05  # mm between the points a line may pass
 WIDTH = TRACKS["track_width"]
 CLEARANCE = TRACKS["clearance"]
+ROUNDED = 1e-6  # mm
+MIDWAY = 0.0005  # mm: a place this near the middle between two points lies as near to either
+COARSE, ACROSS = 0.3, 5.0  # mm of the grid of `Reach`; how much dearer it is across other copper
+POWER = 0.15  # mm: how wide a track is that carries a supply: what fits between the pins, all the way
 REACH = CLEARANCE + WIDTH / 2 + 0.01  # from other copper to a line's middle; the grid steps, KiCad's check verifies
 PROBE_ROOM = 0.5  # mm round a bare pad to probe at that other nets' copper keeps free, for the probe's tip
 EDGE = 50.0  # mm from the middle to the board's edge
@@ -33,38 +40,47 @@ STEPS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
 LOOKS = 60_000  # points a search looks at before it gives up: a way that exists is found in far fewer
 GUIDED = 20  # times as many for a guided search, which knows the way round and only has to follow it
 PATIENT = 10  # times as many for a line among the room kept for others (`join`): its way round them is long
+PIECE = 1.5  # mm of a long slanted piece of copper that is marked at once
 PULL = 400  # points ahead a way is pulled straight over
 PITCH = WIDTH + CLEARANCE + GRID  # mm between the middles of two lines side by side (a grid step of room)
 OWN = REACH + WIDTH / 2  # mm from a line's middle that no other line's middle comes
 STRAIGHT = math.ceil(OWN / GRID)  # points from a line's middle to the next line's, along the grid
 SLANT = math.ceil(OWN * math.sqrt(2) / GRID) + 1  # and slantwise, where a line needs the points beside its steps too
 VIA_SIZE, VIA_DRILL = TRACKS["via_diameter"], TRACKS["via_drill"]
+APART_VIAS = VIA_SIZE + CLEARANCE + VIA_DRILL  # mm between the middles of two vias, at least
 STRIDE = 4  # points a step on both layers goes: a quarter of the points to look at
 BELOW = 4.0  # times what a millimetre of track costs on the bottom layer, against one on the top
 VIA_COST = 15.0  # mm of track a change of layer is worth: a way comes up between two crossings over 10 mm apart
 ROOM_BOTH = 30.0  # mm round its ends that a search on both layers may use
 BEND = 1.0  # what a 45 degree bend costs, in steps
 SHARPEST = 2  # eighths of a turn: no bend sharper than a right angle
+CORNER = 3.0  # mm: how little of the corners of the ring round the target is cut
+OFF_LANE, OFF_MOST = 1.0, 3.0  # how much dearer a way beside its lane is, per mm from it, and at most
+LANE_BEND = 4.0  # times what a bend costs a line on a lane: it has few
 LARGE = 40  # a part with more pins is a chip with vias under it, near its pads
 INSIDE = 0.5  # mm: such a chip's middle is closed up to this short of its pads' middles
 FREE, WALL = 0, -1
+LEAPS = [(sx, sy, STRIDE * (math.sqrt(2) if sx and sy else 1.0)) for sx, sy in STEPS]  # and how far a stride goes
+TURNED = [min(k, 8 - k) for k in range(8)]  # how many eighths of a turn lie between two steps, by their difference
 
 type Point = tuple[float, float]
+type Measure = Callable[[np.ndarray, np.ndarray], np.ndarray]  # how far places (their x, their y) lie from a shape
 
 
 class Field:
     """The board's points a line may pass: each free, owned by one net (its copper and the room round it), or a wall."""
 
-    def __init__(self, layer: str = "F.Cu") -> None:
-        """An empty board."""
+    def __init__(self, layer: str = "F.Cu", width: float = WIDTH) -> None:
+        """An empty board, for tracks of a width."""
         self.layer = layer
+        self.more = (width - WIDTH) / 2  # mm that such a track's middle keeps further from other copper
         self.n = round(2 * EDGE / GRID) + 1
         self.owner = array("i", [FREE]) * (self.n * self.n)
         self.copper = bytearray(self.n * self.n)  # a net's copper itself: its own, whatever comes near
         self.shut = bytearray(self.n * self.n)  # points kept, for a while, for lines still to come
         self.pads = bytearray(self.n * self.n)  # points where a via would lie on a pad, whose solder would run into it
         self.nets: dict[str, int] = {}
-        band = math.ceil((BORDER + WIDTH / 2) / GRID)
+        band = math.ceil((BORDER + WIDTH / 2 + self.more) / GRID)
         for k in range(self.n):  # the board's edge, and the copper's room from it
             for w in range(band + 1):
                 for c in (w * self.n + k, (self.n - 1 - w) * self.n + k, k * self.n + w, k * self.n + self.n - 1 - w):
@@ -79,7 +95,14 @@ class Field:
         """A point's place."""
         return round(cell % self.n * GRID - EDGE, 4), round(cell // self.n * GRID - EDGE, 4)
 
-    def mark(self, box: Box, reach: float, distance: Callable[[Point], float], net: str, core: float = 0.0) -> None:
+    @staticmethod
+    def _places(cells: tuple[int, int, int, int]) -> tuple[np.ndarray, np.ndarray]:
+        """The places of the points between two columns and two rows (`at`), which may be used against each other."""
+        i0, j0, i1, j1 = cells
+        xs, ys = (np.round(np.arange(a, b + 1) * GRID - EDGE, 4) for a, b in ((i0, i1), (j0, j1)))
+        return xs[None, :], ys[:, None]
+
+    def mark(self, box: Box, reach: float, distance: Measure, net: str, core: float = 0.0) -> None:
         """Gives the points within `reach` of a shape (`distance` measures to it, less than 0 inside) to a net; a point
         two nets claim is a wall, unless it is one's copper (at most `core` from the shape: so deep inside a pad that a
         line's own width stays on it). No net: a wall.
@@ -87,22 +110,22 @@ class Field:
         me = self.nets.setdefault(net, len(self.nets) + 1) if net else WALL
         i0, j0 = (max(1, math.floor((v - reach + EDGE) / GRID)) for v in box[:2])
         i1, j1 = (min(self.n - 2, math.ceil((v + reach + EDGE) / GRID)) for v in box[2:])
-        for j in range(j0, j1 + 1):
-            for i in range(i0, i1 + 1):
-                c = j * self.n + i
-                if self.copper[c]:
-                    continue
-                d = distance(self.at(c))
-                if d <= core and net:
-                    self.owner[c], self.copper[c] = me, 1
-                elif d < reach and self.owner[c] not in (me, WALL):
-                    self.owner[c] = me if self.owner[c] == FREE else WALL
+        if i0 > i1 or j0 > j1:
+            return
+        n, part = self.n, np.s_[j0 : j1 + 1, i0 : i1 + 1]
+        owner = np.frombuffer(self.owner, dtype=np.intc).reshape(n, n)[part]
+        copper = np.frombuffer(self.copper, dtype=np.uint8).reshape(n, n)[part]
+        d, still = distance(*self._places((i0, j0, i1, j1))), copper == 0
+        own = still & (d <= core) if net else np.zeros_like(still)
+        near = still & ~own & (d < reach)
+        owner[near] = np.where((owner[near] == FREE) | (owner[near] == me), me, WALL)
+        owner[own], copper[own] = me, 1
 
     def box(self, box: Box, reach: float, net: str) -> None:
         """A rectangle of copper."""
 
-        def distance(p: Point) -> float:
-            return _to_box(p, box)
+        def distance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+            return _to_box(x, y, box)
 
         self.mark(box, reach, distance, net, -WIDTH / 2)
 
@@ -111,8 +134,8 @@ class Field:
         corners = [turned(c, at[2]) for c in ((box[0], box[1]), (box[2], box[1]), (box[0], box[3]), (box[2], box[3]))]
         xs, ys = [at[0] + c[0] for c in corners], [at[1] + c[1] for c in corners]
 
-        def distance(p: Point) -> float:
-            return _to_box(turned((p[0] - at[0], p[1] - at[1]), -at[2]), box)
+        def distance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+            return _to_box(*_turned_back(x, y, at), box)
 
         self.mark((min(xs), min(ys), max(xs), max(ys)), reach, distance, net, -WIDTH / 2)
 
@@ -124,22 +147,23 @@ class Field:
         high = [at[k] + max(c[k] for c in corners) + reach for k in (0, 1)]
         i0, j0 = (max(1, math.floor((v + EDGE) / GRID)) for v in low)
         i1, j1 = (min(self.n - 2, math.ceil((v + EDGE) / GRID)) for v in high)
-        for j in range(j0, j1 + 1):
-            for i in range(i0, i1 + 1):
-                x, y = self.at(j * self.n + i)
-                if _to_box(turned((x - at[0], y - at[1]), -at[2]), box) < reach:
-                    self.pads[j * self.n + i] = 1
+        if i0 > i1 or j0 > j1:
+            return
+        pads = np.frombuffer(self.pads, dtype=np.uint8).reshape(self.n, self.n)[j0 : j1 + 1, i0 : i1 + 1]
+        pads[_to_box(*_turned_back(*self._places((i0, j0, i1, j1)), at), box) < reach] = 1
 
     def piece(self, a: Point, b: Point, reach: float, net: str) -> None:
-        """A straight piece of copper, marked in short pieces so that a long diagonal costs no more than its length."""
-        steps = math.ceil(math.dist(a, b) / reach) or 1
+        """A straight piece of copper; a long diagonal piece by piece (`PIECE`), so that it costs no more than its
+        length.
+        """
+        straight = min(abs(b[0] - a[0]), abs(b[1] - a[1])) < reach  # its box is little more than the piece itself
+        steps = 1 if straight else math.ceil(math.dist(a, b) / PIECE)
         for k in range(steps):
             s = (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
             e = (a[0] + (b[0] - a[0]) * (k + 1) / steps, a[1] + (b[1] - a[1]) * (k + 1) / steps)
             box = (min(s[0], e[0]), min(s[1], e[1]), max(s[0], e[0]), max(s[1], e[1]))
-            self.mark(
-                box, reach, lambda p, s=s, e=e: to_piece(p, s, e), net, GRID / math.sqrt(2)
-            )  # a line off the grid
+            # a line off the grid
+            self.mark(box, reach, lambda x, y, s=s, e=e: _to_pieces(x, y, s, e), net, GRID / math.sqrt(2))
 
     def way(  # noqa: PLR0913
         self, net: str, start: Point, end: Point, *, guided: bool = False, heading: int = -1, on_grid: bool = False
@@ -198,7 +222,7 @@ class Field:
         cells = [self.cell(ends[1])]
         while came[cells[-1]][0] != cells[-1]:
             cells.append(came[cells[-1]][0])
-        cells = self.straightened(cells[::-1], me) if heading is None else self._tighten(cells[::-1], me, heading)
+        cells = self.straightened(cells[::-1], me) if heading is None else self.tightened(cells[::-1], me, heading)
         return corners([ends[0], *map(self.at, cells[1:-1]), ends[1]])
 
     def _ahead(
@@ -209,15 +233,17 @@ class Field:
         """
         (x0, y0), (x1, y1) = box
         x, y = c % self.n, c // self.n
+        owner, shut, n = self.owner, self.shut, self.n  # `is_open`
+        near = [(o := owner[c + sy * n + sx]) == me or (o == FREE and not shut[c + sy * n + sx]) for sx, sy in STEPS]
         for e, (sx, sy) in enumerate(STEPS):
-            turn = 0 if d < 0 else min((e - d) % 8, (d - e) % 8)
-            inside = x0 <= x + sx <= x1 and y0 <= y + sy <= y1
-            n = (y + sy) * self.n + x + sx
-            if turn > SHARPEST or not inside or not self.is_open(n, me):
+            turn = 0 if d < 0 else TURNED[e - d]
+            if not near[e] or turn > SHARPEST or not (x0 <= x + sx <= x1 and y0 <= y + sy <= y1):
                 continue
-            if sx and sy and not (self.is_open(c + sx, me) and self.is_open(c + sy * self.n, me)):
-                continue
-            yield n, e, math.sqrt(2) if sx and sy else 1.0, BEND * turn * turn
+            if sx and sy:
+                if near[e - 1] and near[(e + 1) % 8]:  # a slanted step only between two open points
+                    yield c + sy * n + sx, e, math.sqrt(2), BEND * turn * turn
+            else:
+                yield c + sy * n + sx, e, 1.0, BEND * turn * turn
 
     def straightened(self, cells: list[int], me: int) -> list[int]:
         """A way with its steps pulled straight: from each corner, as far along as one straight piece, at any angle,
@@ -237,7 +263,7 @@ class Field:
             k = best
         return out
 
-    def _tighten(self, cells: list[int], me: int, heading: int) -> list[int]:
+    def tightened(self, cells: list[int], me: int, heading: int) -> list[int]:
         """A way with its steps pulled tight, on the grid's points still: from each corner, as far along as one
         straight piece and one slanted one, either first, keep to free points and bend no sharper than a right angle.
         """
@@ -304,13 +330,17 @@ class Field:
         return True
 
     def clear(self, way: list[Point], net: str) -> bool:
-        """Whether a way at any angle keeps to points a net may pass."""
+        """Whether a way at any angle keeps to points a net may pass: at each place to the nearest one, or, midway
+        between two, to either.
+        """
         me = self.nets.setdefault(net, len(self.nets) + 1)
         for a, b in itertools.pairwise(way):
             steps = max(1, math.ceil(math.dist(a, b) / (GRID / 2)))
             for k in range(steps + 1):
                 p = (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
-                if not self.is_open(self.cell(p), me):
+                if not self.is_open(self.cell(p), me) and not any(
+                    self.is_open(self.cell((p[0] + dx * MIDWAY, p[1] + dy * MIDWAY)), me) for dx, dy in STEPS
+                ):
                     return False
         return True
 
@@ -342,6 +372,16 @@ class Field:
         """Whether a net may pass a point."""
         owner = self.owner[cell]
         return owner == me or (owner == FREE and not self.shut[cell])
+
+    def rename(self, net: str, name: str, but: Box) -> None:
+        """Gives a net's copper here another name, but for what lies in a box: what comes later under the net's own is
+        apart from it.
+        """
+        was, now = self.nets.get(net), self.nets.setdefault(name, len(self.nets) + 1)
+        for c in (c for c, owner in enumerate(self.owner) if owner == was):
+            x, y = self.at(c)
+            if not (but[0] <= x <= but[2] and but[1] <= y <= but[3]):
+                self.owner[c] = now
 
     def keep(self, boxes: list[Box]) -> None:
         """Keeps some boxes, and only them, for lines still to come: no search passes them."""
@@ -397,20 +437,38 @@ def offset(line: list[Point], by: float) -> list[Point]:
     return out
 
 
-def _to_box(p: Point, box: Box) -> float:
-    """A point's distance to a rectangle; inside, less than 0 by how deep."""
-    dx, dy = max(box[0] - p[0], 0, p[0] - box[2]), max(box[1] - p[1], 0, p[1] - box[3])
-    if dx or dy:
-        return math.hypot(dx, dy)
-    return -min(p[0] - box[0], box[2] - p[0], p[1] - box[1], box[3] - p[1])
+def _turned_back(x: np.ndarray, y: np.ndarray, at: tuple[float, float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Places as they lie in the own frame of a part at `at` (x, y, turn) (`turned`)."""
+    (a, b), (c, d) = turned((1.0, 0.0), -at[2]), turned((0.0, 1.0), -at[2])
+    dx, dy = x - at[0], y - at[1]
+    return dx * a + dy * c, dx * b + dy * d
+
+
+def _to_box(x: np.ndarray, y: np.ndarray, box: Box) -> np.ndarray:
+    """The places' distances to a rectangle; inside, less than 0 by how deep."""
+    dx, dy = np.maximum(box[0] - x, x - box[2]), np.maximum(box[1] - y, y - box[3])
+    return np.where((dx > 0) | (dy > 0), np.hypot(np.maximum(dx, 0), np.maximum(dy, 0)), np.maximum(dx, dy))
+
+
+def _to_pieces(x: np.ndarray, y: np.ndarray, a: Point, b: Point) -> np.ndarray:
+    """The places' distances to a straight piece (`to_piece`)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = np.clip(((x - a[0]) * dx + (y - a[1]) * dy) / length, 0.0, 1.0) if length else 0.0
+    return np.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
+
+
+def nearest(p: Point, a: Point, b: Point) -> Point:
+    """The point of a straight piece nearest a place."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    t = 0.0 if not length else min(max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length, 0.0), 1.0)
+    return a[0] + t * dx, a[1] + t * dy
 
 
 def to_piece(p: Point, a: Point, b: Point) -> float:
     """A point's distance to a straight piece."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    length = dx * dx + dy * dy
-    t = 0.0 if not length else min(max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length, 0.0), 1.0)
-    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+    return math.dist(p, nearest(p, a, b))
 
 
 def corners(points: list[Point]) -> list[Point]:
@@ -433,17 +491,19 @@ def add(field: Field, board: Board, ref: str, *, open_middle: bool = False) -> N
 def add_part(field: Field, item: Item, at: tuple[float, float, float], *, open_middle: bool = False) -> None:
     """A part's copper into the field, the part at a place (x, y, turn), and as walls what no line passes: the
     ground between the middles of a part's pads (a large chip's middle only so far as it leaves the vias under it
-    their room; not at all with `open_middle`, for a rail that joins its pins under the chip), and what lies under
-    a part that is pegged to the board (a socket).
+    their room, and of two rows of pads the way straight out of the inner one; not at all with `open_middle`, for a
+    rail that joins its pins under the chip), and what lies under a part that is pegged to the board (a socket).
     """
     shape = land(item.part.land)
     # a pad the fab places nothing on is one to probe at: a line keeps the room of a probe's tip from it
     reach = REACH if item.part.stock else PROBE_ROOM + WIDTH / 2
+    if len(item.part.pins) <= LARGE:  # between a large chip's pads a supply's track is a line's width
+        reach += field.more
     for number, box in shape.copper if field.layer == "F.Cu" else shape.below:
         field.turned_box(at, box, reach, item.nets.get(number, "") if number else "hole")
     if field.layer == "F.Cu" and len(shape.pads) > 1 and not open_middle:
         xs, ys = sorted(x for x, _ in shape.pads.values()), sorted(y for _, y in shape.pads.values())
-        inset, reach = (2 * INSIDE, INSIDE) if len(item.part.pins) > LARGE else (0.0, GRID)
+        inset, reach = (2 * INSIDE + shape.second, INSIDE) if len(item.part.pins) > LARGE else (0.0, GRID)
         field.turned_box(at, (xs[0] + inset, ys[0] + inset, xs[-1] - inset, ys[-1] - inset), reach, "")
     if field.layer == "F.Cu" and any(not number for number, _ in shape.below):
         field.turned_box(at, shape.court, 0.0, "")
@@ -460,9 +520,9 @@ def add_copper(field: Field, tracks: list[Track], vias: list[Via]) -> None:
     """Tracks and vias into the field (a via reaches every layer)."""
     for t in tracks:
         if t.layer == field.layer:
-            field.piece(t.start, t.end, REACH + t.width / 2, t.net)
+            field.piece(t.start, t.end, REACH + field.more + t.width / 2, t.net)
     for v in vias:
-        field.box((*v.at, *v.at), REACH + v.size / 2, v.net)
+        field.box((*v.at, *v.at), REACH + field.more + v.size / 2, v.net)
 
 
 def room(field: Field, at: Point, radius: float, net: str) -> bool:
@@ -512,6 +572,20 @@ def until(way: list[Point], lying: list[Track]) -> list[Point]:
     return way
 
 
+def onto(tracks: list[Track], lying: list[Track]) -> list[Track]:
+    """A net's new tracks, their ends beside the middle of its copper that lies there already moved onto it: the grid's
+    points there count as the net's own, whatever comes near them. Those with no length left go.
+    """
+
+    def on(p: Point, layer: str) -> Point:
+        near = [nearest(p, o.start, o.end) for o in lying if o.layer == layer]
+        q = min(near, key=lambda q: math.dist(p, q), default=p)
+        return q if math.dist(p, q) <= GRID / math.sqrt(2) + ROUNDED else p
+
+    moved = [replace(t, start=on(t.start, t.layer), end=on(t.end, t.layer)) for t in tracks]
+    return [t for t in moved if t.start != t.end]
+
+
 def draw(field: Field, net: str, way: list[Point]) -> list[Track]:
     """A way as tracks, into the field."""
     tracks = [Track(net, field.layer, a, b, WIDTH) for a, b in itertools.pairwise(way)]
@@ -523,11 +597,76 @@ def draw(field: Field, net: str, way: list[Point]) -> list[Track]:
 class Hops:
     """How a way on both layers uses the bottom layer: how many mm it runs there at a stretch at most, under other
     copper; and whether it stays there (a line that runs on the bottom layer: the top layer costs it as much more
-    as the bottom layer costs another).
+    as the bottom layer costs another). And the lane of the ring round the target that it follows there (`ring`), as
+    mm from the target's middle, if it has one.
     """
 
     most: float = math.inf
     stay: bool = False
+    lane: float | None = None
+
+
+def ring(at: Point) -> tuple[float, Point]:
+    """How far out from the target's middle a place lies, as the lanes of the ring round it count: along an octagon,
+    a square with its corners cut; and which way is straight out there.
+    """
+    x, y = at
+    sx, sy = math.copysign(1.0, x), math.copysign(1.0, y)
+    far, corner = max(abs(x), abs(y)), (abs(x) + abs(y) - CORNER) / math.sqrt(2)
+    if corner > far:
+        return corner, (sx / math.sqrt(2), sy / math.sqrt(2))
+    return far, ((sx, 0.0) if abs(x) > abs(y) else (0.0, sy))
+
+
+class Reach:
+    """How far it is from a net's point to every other on a layer, roughly: on a coarse grid (`COARSE`), past other
+    copper, or across it at `ACROSS` times the way.
+    """
+
+    def __init__(self, field: Field, net: str, start: Point, ways: list[Point]) -> None:
+        """From `start`. `ways`: points of lines that aren't laid yet, taken as other copper."""
+        self.step = round(COARSE / GRID)
+        owner = np.frombuffer(field.owner, dtype=np.intc).reshape(field.n, field.n)[:: self.step, :: self.step]
+        self.n = len(owner)
+        price = np.where((owner == FREE) | (owner == field.nets.get(net, FREE)), 1.0, ACROSS)
+        for q in ways:
+            c = self._cell(q)
+            price[c // self.n, c % self.n] = ACROSS
+        price[[0, -1], :] = price[:, [0, -1]] = math.inf
+        cost, n, first = price.ravel().tolist(), self.n, self._cell(start)
+        steps = [
+            (d, COARSE * (1.0 if d in (1, -1, n, -n) else math.sqrt(2)))
+            for d in (1, n - 1, n, n + 1, -1, 1 - n, -n, -n - 1)
+        ]
+        self.costs, self.came = [math.inf] * (n * n), [first] * (n * n)
+        self.costs[first] = 0.0
+        queue = [(0.0, first)]
+        while queue:
+            here, c = heapq.heappop(queue)
+            if here > self.costs[c]:
+                continue
+            for d, far in steps:
+                new = here + far * cost[c + d]
+                if new < self.costs[c + d]:
+                    self.costs[c + d], self.came[c + d] = new, c
+                    heapq.heappush(queue, (new, c + d))
+
+    def _cell(self, at: Point) -> int:
+        i, j = (min(max(round((v + EDGE) / COARSE), 1), self.n - 2) for v in at)
+        return j * self.n + i
+
+    def far(self, at: Point) -> float:
+        """How far a point is; one off the board: too far."""
+        return self.costs[self._cell(at)] if max(map(abs, at)) < EDGE else math.inf
+
+    def way(self, at: Point) -> list[Point]:
+        """The way to a point."""
+        found: list[Point] = []
+        c = self._cell(at)
+        while self.came[c] != c:
+            found.append(((c % self.n) * COARSE - EDGE, (c // self.n) * COARSE - EDGE))
+            c = self.came[c]
+        return found
 
 
 def lay_both(
@@ -562,35 +701,64 @@ class _Both:
         self.top, self.bottom, self.fields = top, bottom, (bottom, top)
         self.net, self.holes, self.hops = net, holes, hops
         (self.start, self.from_layers), (self.end, self.to_layers) = ends
+        self.greedy = (
+            GREEDY if hops.lane is None else 1.0
+        )  # on a lane the way itself counts, not only that there is one
         self.price = (1.0, BELOW) if hops.stay else (BELOW, 1.0)
+        self.bend = 1.0 if hops.lane is None else LANE_BEND
         self.me = [f.nets.setdefault(net, len(f.nets) + 1) for f in self.fields]
         self.first, self.last = bottom.cell(self.start), bottom.cell(self.end)
         low = [(min(a, b) - ROOM_BOTH + EDGE) / GRID for a, b in zip(self.start, self.end, strict=True)]
         high = [(max(a, b) + ROOM_BOTH + EDGE) / GRID for a, b in zip(self.start, self.end, strict=True)]
         self.box = (low, high)
         reach = math.ceil((VIA_SIZE / 2 + CLEARANCE - REACH + WIDTH / 2) / GRID)
-        self.ring = [
-            (dx, dy)
-            for dx in range(-reach, reach + 1)
-            for dy in range(-reach, reach + 1)
-            if dx * dx + dy * dy <= reach * reach
-        ]
+        steps = [(dx, dy) for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1)]
+        steps.sort(key=lambda step: -math.hypot(*step))  # what lies in the way lies at the via's edge first
+        self.ring = [dy * bottom.n + dx for dx, dy in steps if dx * dx + dy * dy <= reach * reach]
         self.had = {bottom.cell(h.at): h.at for h in holes if h.net == net}
+        self.near: dict[tuple[int, int], list[Point]] = defaultdict(list)  # the vias, by squares of `APART_VIAS`
+        for h in holes:
+            i, j = (math.floor(v / APART_VIAS) for v in h.at)
+            for a, b in itertools.product((i - 1, i, i + 1), (j - 1, j, j + 1)):
+                self.near[a, b].append(h.at)
+        self.room: dict[int, bool] = {}  # whether a via has room (`_hole`), per point asked for
         self.below = {(self.first, 0): 0.0}  # how far each way has run on the bottom layer since its last via, in steps
 
     def _guess(self, c: int) -> float:
         n = self.bottom.n
         dx, dy = abs(c % n - self.last % n), abs(c // n - self.last // n)
-        return GREEDY * (max(dx, dy) + (math.sqrt(2) - 1) * min(dx, dy))
+        return self.greedy * (max(dx, dy) + (math.sqrt(2) - 1) * min(dx, dy))
+
+    def _on_ring(self, c: int, m: int, far: float) -> float:
+        """What a piece of a way costs on the bottom layer, for a line with a lane: its length on the lane, or
+        straight out from it or in to it; more, the further it runs beside the lane.
+        """
+        lane, (ax, ay), (bx, by) = self.hops.lane, self.bottom.at(c), self.bottom.at(m)
+        length = math.dist((ax, ay), (bx, by))
+        if lane is None or not length:
+            return far
+        out, (ox, oy) = ring(((ax + bx) / 2, (ay + by) / 2))
+        along = abs((bx - ax) * oy - (by - ay) * ox) / length
+        return far * (1.0 + along * min(abs(out - lane) * OFF_LANE, OFF_MOST))
 
     def _hole(self, c: int) -> bool:
         """Whether a via has room on both layers at a point, apart from the other vias."""
-        at, n = self.bottom.at(c), self.bottom.n
-        if self.top.pads[c] or any(math.dist(at, h.at) < VIA_SIZE + CLEARANCE + VIA_DRILL for h in self.holes):
+        if c not in self.room:
+            self.room[c] = self._has_room(c)
+        return self.room[c]
+
+    def _has_room(self, c: int) -> bool:
+        at = self.bottom.at(c)
+        beside = self.near.get((math.floor(at[0] / APART_VIAS), math.floor(at[1] / APART_VIAS)), ())
+        if self.top.pads[c] or any(math.dist(at, h) < APART_VIAS for h in beside):
             return False
-        return all(
-            f.is_open(c + dy * n + dx, m) for f, m in zip(self.fields, self.me, strict=True) for dx, dy in self.ring
-        )
+        for f, m in zip(self.fields, self.me, strict=True):
+            owner, shut = f.owner, f.shut  # `Field.is_open`
+            for step in self.ring:
+                o = owner[c + step]
+                if o != m and (o != FREE or shut[c + step]):
+                    return False
+        return True
 
     def _moves(self, c: int, layer: int, step: int) -> list[tuple[tuple[int, int], int, float, float]]:
         """Where a way goes on from a point on a layer it came to by a step: each state, its step, its cost, and how
@@ -602,7 +770,8 @@ class _Both:
         for m, e, far, bend in ahead:
             run = 0.0 if layer else self.below[c, 0] + far
             if run * GRID <= self.hops.most:
-                moves.append(((m, layer), e, far * self.price[layer] + bend, run))
+                cost = far if layer else self._on_ring(c, m, far)
+                moves.append(((m, layer), e, cost * self.price[layer] + bend * self.bend, run))
         # through a via the net has, at no cost, or through a new one; but not where the way sets out: there its
         # layers are given
         if c != self.first and (c in self.had or self._hole(c)):
@@ -627,7 +796,7 @@ class _Both:
             if layer in self.to_layers and near and field.clear([field.at(c), self.end], self.net):
                 if c != last:
                     came[last, layer] = ((c, layer), -1)
-                tracks, vias = _both_out(self.fields, self.net, (came, (last, layer)), (self.start, self.end), self.had)
+                tracks, vias = self._out(came, (last, layer))
                 self.holes += vias
                 return tracks, vias
             if costs[c, layer] < cost:
@@ -641,6 +810,43 @@ class _Both:
                     heapq.heappush(queue, (new + self._guess(state[0]), new, *state))
         return None
 
+    def _out(
+        self, came: dict[tuple[int, int], tuple[tuple[int, int], int]], end_state: tuple[int, int]
+    ) -> tuple[list[Track], list[Via]]:
+        """The tracks and new vias of the way found (`came`: each state's one before it and its step; and the last
+        state), into the fields, through the vias the net had where it changes layers at one of them. Its pieces
+        are pulled straight: on the top layer at any angle, on the bottom layer along the board's sides and at 45
+        degrees. But one with a lane keeps to its points: straight, it would run across the board.
+        """
+        states = [end_state]
+        while came[states[-1]][0] != states[-1]:
+            states.append(came[states[-1]][0])
+        states.reverse()
+        runs: list[tuple[int, list[int]]] = []
+        for c, layer in states:
+            if runs and runs[-1][0] == layer:
+                runs[-1][1].append(c)
+            else:
+                runs.append((layer, [c]))
+        tracks: list[Track] = []
+        vias: list[Via] = []
+        for k, (layer, cells) in enumerate(runs):
+            field = self.fields[layer]
+            me = field.nets[self.net]
+            pulled = cells
+            if self.hops.lane is None:
+                pulled = field.straightened(cells, me) if layer else field.tightened(cells, me, -1)
+            points = [field.at(c) for c in pulled]
+            points[0] = self.start if k == 0 else self.had.get(cells[0], points[0])
+            points[-1] = self.end if k == len(runs) - 1 else self.had.get(cells[-1], points[-1])
+            tracks += draw(field, self.net, corners(points))
+            if k and cells[0] not in self.had:
+                via = Via(self.net, field.at(cells[0]), VIA_SIZE, VIA_DRILL)
+                vias.append(via)
+                for f in self.fields:
+                    add_copper(f, [], [via])
+        return tracks, vias
+
 
 def _strides(
     field: Field, me: int, c: int, d: int, box: tuple[list[float], list[float]]
@@ -650,13 +856,19 @@ def _strides(
     """
     n, x, y = field.n, c % field.n, c // field.n
     (x0, y0), (x1, y1) = box
+    owner, shut = field.owner, field.shut  # `Field.is_open`, point by point: the searches spend their time here
     found = []
-    for e, (sx, sy) in enumerate(STEPS):
-        turn = 0 if d < 0 else min((e - d) % 8, (d - e) % 8)
-        inside = x0 <= x + sx * STRIDE <= x1 and y0 <= y + sy * STRIDE <= y1
-        path = [(y + sy * k) * n + x + sx * k for k in range(1, STRIDE + 1)]
-        if turn <= SHARPEST and inside and all(field.is_open(q, me) for q in path):
-            found.append((path[-1], e, STRIDE * (math.sqrt(2) if sx and sy else 1.0), BEND * turn * turn))
+    for e, (sx, sy, far) in enumerate(LEAPS):
+        turn = 0 if d < 0 else TURNED[e - d]
+        if turn > SHARPEST or not (x0 <= x + sx * STRIDE <= x1 and y0 <= y + sy * STRIDE <= y1):
+            continue
+        q, step = c, sy * n + sx
+        for _ in range(STRIDE):
+            q += step
+            if owner[q] != me and (owner[q] != FREE or shut[q]):
+                break
+        else:
+            found.append((q, e, far, BEND * turn * turn))
     return found
 
 
@@ -666,42 +878,3 @@ def _to_own(field: Field, net: str, c: int, had: dict[int, Point]) -> list[tuple
     near = [cell for cell in had if cell != c and abs(cell % n - x) <= STRIDE and abs(cell // n - y) <= STRIDE]
     near = [cell for cell in near if field.clear([field.at(c), had[cell]], net)]
     return [(cell, -1, math.hypot(cell % n - x, cell // n - y), 0.0) for cell in near]
-
-
-def _both_out(
-    fields: tuple[Field, Field],
-    net: str,
-    found: tuple[dict[tuple[int, int], tuple[tuple[int, int], int]], tuple[int, int]],
-    ends: tuple[Point, Point],
-    had: dict[int, Point],
-) -> tuple[list[Track], list[Via]]:
-    """The tracks and new vias of a way found on both layers (`found`: each state's one before it and its step, and
-    the last state), each layer's pieces pulled straight, into the fields: the way between its two `ends`, and
-    through the vias the net `had` where it changes layers at one of them.
-    """
-    came, end_state = found
-    states = [end_state]
-    while came[states[-1]][0] != states[-1]:
-        states.append(came[states[-1]][0])
-    states.reverse()
-    runs: list[tuple[int, list[int]]] = []
-    for c, layer in states:
-        if runs and runs[-1][0] == layer:
-            runs[-1][1].append(c)
-        else:
-            runs.append((layer, [c]))
-    tracks: list[Track] = []
-    vias: list[Via] = []
-    for k, (layer, cells) in enumerate(runs):
-        field = fields[layer]
-        me = field.nets[net]
-        points = [field.at(c) for c in field.straightened(cells, me)]
-        points[0] = ends[0] if k == 0 else had.get(cells[0], points[0])
-        points[-1] = ends[1] if k == len(runs) - 1 else had.get(cells[-1], points[-1])
-        tracks += draw(field, net, corners(points))
-        if k and cells[0] not in had:
-            via = Via(net, field.at(cells[0]), VIA_SIZE, VIA_DRILL)
-            vias.append(via)
-            for f in fields:
-                add_copper(f, [], [via])
-    return tracks, vias

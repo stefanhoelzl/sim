@@ -164,3 +164,17 @@ name = "st-open-pin-data-stm32u585zitxq"
 version = "7d1f151"
 url = "https://raw.githubusercontent.com/STMicroelectronics/STM32_open_pin_data/7d1f1514ed5583ec5007ad91236b4e1d377295b1/mcu/STM32U585ZITxQ.xml"
 sha256 = "b35fd04ca1344e89631a7e9bb75dd71d7483ce50ec0d3929554d1a46dbd4642c"
+
+# The capture board of the MCXN947 (hardware/boards/mcxn947/src/target.py): NXP's pin data as Zephyr's hal_nxp has it,
+# the files nxp-hal-mcxn947*-pinctrl-988839a of sources/manifest.toml, BSD-3-Clause.
+[[download]]
+name = "nxp-hal-mcxn947vdf-pinctrl"
+version = "988839a"
+url = "https://raw.githubusercontent.com/zephyrproject-rtos/hal_nxp/988839a3418edcb251d18bdb511bce74702925fc/dts/nxp/mcx/mcxn/pinctrl/MCXN947VDF-pinctrl.h"
+sha256 = "cf10f88d924ee8494556bc5811e2f5e6eb43d25a4aab2dc2a2a24bceea624937"
+
+[[download]]
+name = "nxp-hal-mcxn947vpb-pinctrl"
+version = "988839a"
+url = "https://raw.githubusercontent.com/zephyrproject-rtos/hal_nxp/988839a3418edcb251d18bdb511bce74702925fc/dts/nxp/mcx/mcxn/pinctrl/MCXN947VPB-pinctrl.h"
+sha256 = "891552f5da506f07542d854e8c1c2a1dc9f9aa572dda8ba13c5322ad6d0f6df5"

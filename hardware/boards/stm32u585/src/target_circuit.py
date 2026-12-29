@@ -3,8 +3,9 @@ board's circuit (`board.py`) and its simulation are given of the target's pins.
 """
 
 import parts as p
-from circuit import GND, V2, V3, V5, Circuit, lay, switch
-from supply import BESIDE, ON_PIN, Supply
+import switches
+from circuit import GND, V3, V5, Circuit, lay
+from supply import Supply
 from target import TARGET
 
 OWN_LAYOUT = {"VLXSMPS"}  # its line's resistor lies in the switching regulator's layout, from ST
@@ -16,7 +17,6 @@ LOADS = {p.CRYSTAL_FAST.mpn: "10p", p.CRYSTAL_32K.mpn: "15p"}
 # The target's capacitors that stand in their pin's circuit in the row, each with its pin: the larger one of a pin
 # that has two, and a line's, whose lane the line takes. A pin's smallest stands in its lane (`place._supply`)
 IN_ROW = {"C_TARGET_NRST": "NRST", "C_TARGET_VREF_1": "VREF+", "C_TARGET_VDDA_1": "VDDA", "C_TARGET_VDD11_2": "VDD11"}
-CAPACITOR_LAYOUTS = {"C_0402_1005Metric": "capacitor_0402", "C_0603_1608Metric": "capacitor_0603"}
 USB_PAIR = {"PA12": "PA11"}  # D+ and D-
 CHANNELS = {"PC14": 3, "PC15": 2, "PH0": 3, "PH1": 2}  # of each crystal's switch; the rest take channel 2
 # The order of some tester pins inside their blocks, rising GPIO by rising GPIO, as the parts in front of the target
@@ -29,9 +29,8 @@ ORDERS = (
     ("PA15", "PA15 SEND", "PA15 LOW", "PA15 RECEIVE", "PA15 ROLE"),
 )
 # The nets with a pad to probe them at, each by the name the silkscreen gives it: a rail; or a target pin, whose
-# line is probed at its tester. And the part each pad stands beside
+# line is probed at its tester.
 PROBES = {"GND": GND, "3V3": V3, "5V": V5, "VDD": "VDD", "SWDIO": "PA13", "SWCLK": "PA14"}
-PROBED_AT = {"GND": "J_USB", "3V3": "U_3V3", "5V": "J_USB", "VDD": "U_VDD"}
 RAILS = {GND, V3, "+5V", "+2V3", "VDD", "VBAT", "VDDIO2", "VDDUSB", "VDD11", "VBUS"}  # where a pin's circuit ends
 # What needs no run of the simulation: the reset line, with its capacitor, is far slower than its track; VREF+ stands
 # still. The regulator's output jumps from a source of some 0.1 Ohm, so its track starts with a resistor far over its
@@ -41,13 +40,9 @@ SETTLED: dict[str, str | None] = {"NRST": None, "VREF+": None, "VLXSMPS": "1.5k"
 LISTEN_ONLY = {"VREF+", "VLXSMPS"}  # the chip's own supplies' outputs: no tester drives them
 # What each supply's switch does, by the levels of its tester pins (TPS2116 SLVSFG1A §7.3.1, TPS22917 SLVSDW8B); the
 # switch on a pin's line is one of the pin's controls, by a name of its own
-SWITCH_STATES = {
-    "VDD": {
-        "3.3V": {Supply.VDD: "low", Supply.VDD_LOWER: "low"},
-        "2.3V": {Supply.VDD: "low", Supply.VDD_LOWER: "high"},
-        "off": {Supply.VDD: "high", Supply.VDD_LOWER: "low"},
-    }
-} | {s.name: {"off": {s: "low"}, "on": {s: "high"}} for s in (Supply.VBAT, Supply.VDDIO2, Supply.VDDUSB)}
+SWITCH_STATES = {"VDD": switches.VDD_STATES} | {
+    s.name: switches.rail_states(s) for s in (Supply.VBAT, Supply.VDDIO2, Supply.VDDUSB)
+}
 PIN_SWITCHES = {Supply.VBUS: "vbus_5v"}
 
 
@@ -75,45 +70,14 @@ def target(c: Circuit) -> None:
     # the switching regulator as one layout: its input capacitor, its coil, and what hangs on either end of the coil
     roles = {"C_TARGET_SMPS": "C", "L_TARGET": "L", "R_VLXSMPS_LINE": "R"}
     lay(c, "smps", "VLXSMPS", roles | {"C_TARGET_VDD11_1": "C2", "C_TARGET_VDD11_3": "C3"})
-    for ref, pin in IN_ROW.items():
-        land = next(i.part.land for i in c.items if i.ref == ref).split(":")[1]
-        lay(c, CAPACITOR_LAYOUTS[land], pin, {ref: "C"})
+    switches.in_row(c, IN_ROW)
 
 
 def target_supply(c: Circuit) -> None:
-    """The switches of the target's supply, each in front of its pin. VDD: a multiplexer between 3.3 V and 2.3 V
-    (TPS2116 SLVSFG1A §7.3.1), off with PR1 high and MODE low; with both low, as its tester starts, it passes 3.3 V;
-    the regulator of the 2.3 V stands with it. The other rails: a load switch each, off until its tester switches it
-    on, that empties the rail when off (TPS22917 SLVSDW8B §8.3), with the rail's largest capacitor at its output. The
-    5 V for PA9: the same switch in PA9's circuit, behind a resistor onto the line; its 5 V comes from the socket
-    round the board (`around.py`).
-    """
+    """The switches of the target's supply (`switches.py`): VDD's, the other rails', and the 5 V's for PA9."""
     c.block = "target"
-    c.add("U_2V3", p.LDO_LOW, IN=V3, EN=V3, GND=GND, OUT=V2, FB="2V3_FB")
-    c.r("2V3_TOP", "15k", V2, "2V3_FB")
-    c.r("2V3_BOTTOM", "4.7k", "2V3_FB", GND)
-    c.c("2V3_IN", V3, "1u")
-    c.c("2V3_OUT", V2, "10u")
-    off, lower = (switch(s) for s in (Supply.VDD, *BESIDE[Supply.VDD]))
-    c.add("U_VDD", p.MUX, VIN1=V3, VIN2=V2, GND=GND, PR1=off, MODE=lower, VOUT="VDD")
-    c.c("VDD_IN", V3, "1u")
-    c.r("VDD_EMPTY", "470", "VDD", GND)
-    roles = {"U_VDD": "U", "C_VDD_IN": "CI", "C_TARGET_VDD_BULK": "CB", "R_VDD_EMPTY": "RE", "U_2V3": "U2"}
-    roles |= {"R_2V3_TOP": "RT", "R_2V3_BOTTOM": "RB", "C_2V3_IN": "CI2", "C_2V3_OUT": "CO2"}
-    lay(c, "vdd_switch", "U_VDD", roles)
-    for rail, source, s in (
-        ("VBAT", V3, Supply.VBAT),
-        ("VDDIO2", "VDD", Supply.VDDIO2),
-        ("VDDUSB", "VDD", Supply.VDDUSB),
-    ):
-        c.add(f"U_{rail}", p.LOAD_SWITCH, VIN=source, GND=GND, ON=switch(s), VOUT=rail, QOD=rail)
-        c.c(f"{rail}_IN", source, "1u", at=f"U_{rail}.VIN")
-        largest = next(i.ref for i in c.items if i.ref.startswith(f"C_TARGET_{rail}"))  # `target` lists it first
-        lay(c, "supply_switch", rail, {f"U_{rail}": "U", f"C_{rail}_IN": "C", largest: "CO"})
-    for s, pin in ON_PIN.items():
-        rail = s.name
-        # QOD stays open: joined to VOUT it would hold the pin low through the resistor while the switch is off
-        c.add(f"U_{rail}", p.LOAD_SWITCH, VIN=V5, GND=GND, ON=switch(s), VOUT=rail)
-        c.c(f"{rail}_IN", V5, "1u", at=f"U_{rail}.VIN")
-        c.r(rail, "470", rail, pin)
-        lay(c, "switch_on_pin", pin, {f"U_{rail}": "U", f"C_{rail}_IN": "C", f"R_{rail}": "R"})
+    switches.vdd(c)
+    switches.rail(c, Supply.VBAT, V3)
+    switches.rail(c, Supply.VDDIO2, "VDD")
+    switches.rail(c, Supply.VDDUSB, "VDD")
+    switches.on_pins(c)
