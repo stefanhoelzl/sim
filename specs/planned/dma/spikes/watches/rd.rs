@@ -36,6 +36,7 @@ fn sum(c: &CortexM<BenchMachine>) -> u64 {
     h
 }
 fn main() {
+    if let Ok(off) = std::env::var("OFF") { sim::memory::watch::OFF.store(1 << off.parse::<u32>().expect("a rule"), std::sync::atomic::Ordering::Relaxed); }
     let which = std::env::args().nth(1).expect("which");
     let end = Instant::from_ps(6_250 * 20_000);
     match which.as_str() {

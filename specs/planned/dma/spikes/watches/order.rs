@@ -233,6 +233,7 @@ fn play<const O: u8>(seed: u64, lazy: bool) -> (Vec<(u64, u32)>, u64, u64, u64) 
     (bus.state().log.clone(), sets, hits, refused)
 }
 fn main() {
+    if let Ok(off) = std::env::var("OFF") { sim::memory::watch::OFF.store(1 << off.parse::<u32>().expect("a rule"), std::sync::atomic::Ordering::Relaxed); }
     let n: Vec<u64> = std::env::args().skip(1).map(|a| a.parse().expect("n")).collect();
     let (mut bad, mut sets, mut hits, mut refused, mut log) = (0, 0, 0, 0, 0);
     for seed in n[0]..=n[1] {

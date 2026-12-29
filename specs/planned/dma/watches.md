@@ -1,26 +1,25 @@
 # Feature 6a: watches in the bus
 
-Status: design note; three design reads' findings in, decided by the human (2026-12-28). Milestone: [dma](README.md).
-Builds on [feature 5d](stop-wakes.md). [Feature 6b](watches-engine.md) builds on it: the engine's side. Concept:
-[watches](concept.md#watches). Every `file:line` is at 0d44a58b7; `memory.rs` is `crates/sim/src/memory.rs`, `master.rs`
-is `crates/sim/src/memory/master.rs`. **[M]** marks what the prototype measured or ran ([its
-results](spikes/watches/results.txt)), **[E]** an estimate, **[U]** what nobody verified. Costs are host instructions
-under callgrind.
+Status: design note, rewritten for the human's decision of 2026-12-28 that a lazy master's registers are a watched
+range; its design read is next. Milestone: [dma](README.md). Builds on [feature 5d](stop-wakes.md). [Feature
+6b](watches-engine.md) builds on it: the engine's side. Concept: [watches](concept.md#watches). Every `file:line` is at
+f0624321d; `memory.rs` is `crates/sim/src/memory.rs`, `master.rs` is `crates/sim/src/memory/master.rs`. **[M]** marks
+what the prototype measured or ran ([its results](spikes/watches/results.txt)), **[E]** an estimate, **[U]** what nobody
+verified. Costs are host instructions under callgrind.
 
 ## Goal
-A lazy transfer leaves its units undone until something looks. A **watch** is a range of plain bytes whose accesses
-first run a **catch-up**, which moves every unit due by then. So whatever looks sees the bytes that an eager transfer
-would have left at that instant. This feature gives the bus the watches and every catch-up that the bus itself can make:
-for other masters, reactions, callbacks, wake-ups, and host code. The core's accesses in translated code are
-[6b's](watches-engine.md). Done when:
+A lazy transfer leaves its units undone until something looks. A **watch** is a range whose accesses first run a
+**catch-up**, which moves every unit due by then: the transfer's plain bytes, and its master's own registers. So
+whatever looks sees the bytes that an eager transfer would have left at that instant. This feature gives the bus the
+watches and every catch-up that the bus itself can make: for other masters, reactions, callbacks, wake-ups, and host
+code. The core's accesses in translated code are [6b's](watches-engine.md). Done when:
 - the toy chips pass, which have no core, no engine, and no generated code: each cell of [the
   enumeration](#the-enumeration), and the seeded chips, equal with the transfer lazy and eager in every byte, every
   value read, every line, and the instant of every access;
-- on a chip with no lazy master nothing changes: no stored cycle and no trace, and no window of `./x bench` rises by
-  over 0.1 %, since every test is behind a constant;
-- with a lazy master listed that starts nothing, `dmabench`'s ten eager kernels and its mix rise by at most 0.4 %
-  (**[M]** at most +0.35 %, `2d-poll`), measured by a patch that isn't committed: the wake-ups are this feature's, so
-  their cost is, too;
+- on a chip with no lazy master no stored cycle, no trace, and no generated code changes, since every test is behind a
+  constant, and the windows of `./x bench` stay within [6b's bound](watches-engine.md#goal), too;
+- with a lazy master listed that starts nothing, `dmabench`'s ten eager kernels and its mix stay within [6b's
+  bound](watches-engine.md#goal), which holds both features' cost, measured by a patch that isn't committed;
 - `./x gate` passes.
 
 Out: the engine, fetches, and the turn to eager, which are 6b's; the transfer's description, `Progress`, the bulk move,
@@ -41,9 +40,11 @@ state, one unit every few cycles, with a second, eager channel.
 - **Refuse what can't be exact.** A watch lies only where no function of the chip can see its bytes, but for a flash's
   write callback. Every other transfer runs eagerly, which is always right.
 - **One rule says how far a catch-up goes:** the turn, how far the wake-ups of an instant are.
-- **While no watch stands,** a chip with a lazy master pays the test of one byte: at the start and the end of a run of
-  wake-ups, after each master's own wake-up, and at the start of a delivery. An access pays nothing: the byte that
-  closes the quick path is tested today.
+- **One mechanism:** an access to a watched range catches up first. A range is a transfer's output or input, or the
+  whole target of a master that has a lazy transfer. So no register needs a rule of its own, and the model's author
+  names nothing.
+- **While no watch stands,** a chip with a lazy master pays the test of one byte: at the start of a run of wake-ups,
+  after each master's own wake-up, and at the start of a delivery.
 
 ## How it works
 ### Setting and releasing
@@ -80,6 +81,20 @@ state, one unit every few cycles, with a second, eager channel.
   master's slot at its own instant and so ends the run ([a start](masters.md#a-start-at-the-writes-instant)); the
   wake-up sets the watches; the next run begins with them. An end is a wake-up, too.
 
+### A lazy master's own registers
+**While a master has a lazy transfer, its whole target is watched,** both ways, by the framework: the window of its
+registers. Nobody sets it, names it, or calls for it.
+- **It is a range of its own kind.** No unit goes there, it has no place in the region, and it is met by a read and by a
+  write. What a set is tested against doesn't apply: `BARE` and `SOURCE`, the overlaps, and the 64.
+- **It stands with the master's watches:** from the set of its first lazy transfer to the release of its last. The table
+  holds each lazy master's target from `Bus::new` on, and the range counts while any watch of that master stands. So
+  there is no count to keep, and several transfers of one master have one such range. Two lazy masters have one each.
+- **It is met like the others.** The lazy master is caught up by the turn's rule, then the access goes on as it would:
+  the callback answers from the state. For the core that is `Bus::meet` ([6b](watches-engine.md#the-helper)); for
+  another master's transfer, the catch-up that every transfer has.
+- **What needs no test:** an access to any other peripheral, since the bus's paths of a target get none; and host code,
+  for which `Bus::wake` has caught up already.
+
 ### The catch-up
 The framework calls the lazy master's **mover** with the chip's state, the region of the chip's bytes, the master's
 standing watches, each with the place of its range in the region, and an instant. It moves every unit of the master due
@@ -102,8 +117,8 @@ at or before the instant. In this feature the mover is the test's; in feature 7 
   last unit would go in its order at that instant, not before its other channels.
 - **A register's value comes from the state.** A read callback of a lazy master answers a count, an address, or a status
   from what its state says, never from the access's instant: before it runs, the bus has moved every unit that an eager
-  run would have moved, and no other. A count computed from the instant is one unit ahead where another master listed
-  before the lazy one reads it at a unit's instant: 44 of 1 500 toy chips differ **[M]**.
+  run would have moved, and no other, since the target is watched. A count computed from the instant is one unit ahead
+  where another master listed before the lazy one reads it at a unit's instant: 44 of 1 500 toy chips differ **[M]**.
 
 ### Who acts, and how far a catch-up goes
 At one instant the models wake first, then the masters in the list's order, then the core
@@ -115,27 +130,30 @@ goes:
   access of the core or of host code came at `s`, which comes after every wake-up of `s`;
 - **up to before `s`,** 1 ps less, else.
 
-An access marks the turn before its callback runs: so a master that the core's store starts at `s`, listed before the
-lazy one, sees the lazy unit of `s`. Two places do it, `watched_general` and, for a flash, `write_plain`.
+An access marks the turn before anything that may look runs: so a master that the core's store starts at `s`, listed
+before the lazy one, sees the lazy unit of `s`. While a watch stands four places do it, each off the quick path or
+behind a test that it makes today:
 
-**While a watch stands, every access of a watched target takes the general path** (`watched_general`, `memory.rs:2757`),
-so that is the one place for the mark and for the catch-up before a callback that the core or host code runs. The byte
-that sends an access there is `Agenda::moved` (`crates/sim/src/memory/agenda.rs:92`), which today says that a slot may
-lie before the run's end. It gets a second bit, a watch stands, set with a watch and, while one stands, for each run by
-`Bus::end_run_at` (`memory.rs:3120`). The quick leaves (`:2409`, `:2458`) and the watched ones (`:2587`, `:2608`) test
-the whole byte as they do now; what ends a run tests the first bit alone. Such accesses get dearer while a watch stands,
-a timer's too: by the general path, and at a lazy master's own target by a catch-up. A test of its own at each quick
-read of the lazy master's target was tried first, and cost `message-poll` 0.5 % with an idle lazy master **[M]**.
+| The place | What may look |
+|---|---|
+| `watched_general` (`memory.rs:2757`), where a slot lies before the run's end | the wake-ups that it makes |
+| `ending` (`:2664`), where the access ends the run | the wake-ups after the run |
+| `delivering` (`:2650`), where the callback set an output | the reactions |
+| `write_plain` (`:2546`), for a flash | its write callback |
+
+**The quick path stays as it is.** An earlier form of this note sent every access of a target with a model to the
+general path while a watch stood, by a second bit beside `Agenda::moved` (`crates/sim/src/memory/agenda.rs:92`). The
+human didn't take it ([decisions](#decisions)): `Agenda` keeps its one `bool`, and no peripheral but the lazy master's
+gets dearer under a watch.
 
 | Who acts | Where the catch-up is | How far |
 |---|---|---|
 | the lazy master's own wake-up | before it: `wake` (`master.rs:210`) | through `s` |
 | a master's transfer, whatever it reaches: a watched range, a lazy master's registers, a flash | before its leaf: `made` (`master.rs:284`); the leaves pay nothing for it | the turn |
-| a read or a write callback of a lazy master's target, run by the core or host code | before it: `watched_general` | the turn |
 | the write callback of a flash, run by the core or host code | before it: `write_plain` (`:2546`) | the turn |
 | the reactions of a delivery | before the first: `waves` (`:1657`) | the turn |
-| host code after `Bus::wake(t)` | in it, after the wake-ups (`:3083`); `wake_each`, which the run loop calls, makes none | through `t` |
-| a core's access of a watched range | `Bus::meet`, which 6b's helpers call before the access | through `s` |
+| host code after `Bus::wake(t)`, whatever it does | in it, after the wake-ups (`:3083`); `wake_each`, which the run loop calls, makes none | through `t` |
+| a core's access of a watched range: a transfer's bytes, or a lazy master's registers | `Bus::meet`, which [6b's helper](watches-engine.md#the-helper) calls before the access, off its quick path | through `s` |
 | a transfer of the same master | as every master's, but the order at `s` is the master's own | [conflicts](#transfers-in-conflict) |
 
 - **No other function looks.** A `View` reaches the bytes of its own target alone, and a watch lies in no target with a
@@ -166,9 +184,13 @@ a pair. An eager transfer conflicts with a lazy one of its master where:
 |---|---|
 | writes what the lazy one reads or writes, or reads what it writes | the unit's bytes |
 | writes into the flash that the lazy one reads, anywhere in it | the write callback may change any of the target's bytes |
-| reads or writes the master's own target: its count, a stop, a start | it runs the master's own callback between two units |
+| reads or writes the master's own target: its count, a stop, a start | it runs the master's own callback between two units: see below |
 | writes into a target whose callback or connection stops, starts, or changes a lazy transfer of the master | the same, by another way |
 
+- **The watch over the registers doesn't replace the third row.** A master is caught up through `s` before its own
+  wake-up at `s`. Where its order puts the eager channel's unit first, the lazy unit of `s` has moved already when that
+  unit reads the count or writes the stop. Without the rule 126 cells of the enumeration differ, and 1 630 of 8 000 of
+  [own.rs](spikes/watches/own.rs)'s chips; with it none **[M]**.
 - **The master finds it.** It knows its eager transfers' ranges, and what its own callbacks and reactions do. In this
   feature that is the test's master, which knows its chip. In feature 7 the framework follows each start's ranges
   through the route, and so finds the first three by itself.
@@ -216,7 +238,8 @@ impl<C: Chip> Bus<C> {
     pub const LAZY: bool;
     /// Whether a watch stands.
     pub const fn is_watched(&self) -> bool;
-    /// The catch-up before a core's access of `width` at `addr`, where it meets a watch.
+    /// The catch-up before a core's access of `width` at `addr`, where it meets a watch: a transfer's range, or the
+    /// target of a master that has one.
     pub fn meet(&mut self, addr: u32, width: Width, write: bool, at: Instant);
     /// The catch-up of every lazy master through `at`, for host code that looks at the bus between runs.
     pub fn catch_up(&mut self, at: Instant);
@@ -227,7 +250,7 @@ impl View<'_> {
     /// `inputs`, all or none. Its number; `None` where the bus refuses them: a range that isn't wholly in one target, or
     /// lies in one with a callback, a model, a master, or a connection to it, but for an input in a target whose
     /// callbacks are all of writes and that has no connection; one that overlaps a watch, either an output; or the view
-    /// of any target but a lazy master's. The transfer then runs eagerly.
+    /// of any target but a lazy master's. The transfer isn't refused, it runs eagerly.
     pub fn watch(&mut self, output: Range<u64>, inputs: &[Range<u64>]) -> Option<u8>;
     /// The transfer `id` of the view's master ended: its watches go.
     pub fn release(&mut self, id: u8);
@@ -262,9 +285,10 @@ starts from. The prototype has these interfaces, but for `catch_up`'s name **[M]
 - **`mover-is-silent`**, new: a mover sets no output and no slot, and changes no byte but an output's and nothing
   observable of its master. No type carries it, since it gets the state. Exit: a run that goes on past an event. Tests:
   lazy against eager.
-- **`registers-from-the-state`**, new: a read callback of a lazy master computes nothing from the access's instant. No
-  type carries it, since every callback gets the instant. Exit: a count one unit ahead. Tests: another master, listed
-  before, that reads the count at a unit's instant.
+- **`registers-from-the-state`**, new: a read callback of a lazy master computes nothing from the access's instant. The
+  framework keeps the state current, by the watch over the master's target; that the callback answers from it no type
+  carries, since every callback gets the instant. Exit: a count one unit ahead. Tests: another master, listed before,
+  that reads the count at a unit's instant.
 - **`stopped-moves-nothing`**, new: after a callback or a reaction that stops or changes a transfer, the mover moves
   nothing more of it. No type carries it: the test master's here, the framework's mover from feature 7 on, which asks
   `done`. Exit: a unit too many. Tests: a stop at a unit's instant by a master listed before.
@@ -284,30 +308,36 @@ starts from. The prototype has these interfaces, but for `catch_up`'s name **[M]
   described as two targets.
 - **A 2D area** is one range from its first byte to its last, the skipped bytes included. An access there catches up for
   nothing.
-- **A target with functions of its own,** such as a message RAM, makes its transfers eager. A flash makes only those
-  into it eager.
-- **A poll of a lazy master's registers gets dearer** while a watch stands: 467 instructions more for each poll of
-  `2d-poll`, which doubles that kernel ([measured](#what-a-poll-costs)).
-- **An access at an instant before the last catch-up** sees the later bytes, as it does after an eager unit: two cores
-  on one bus.
+- **A transfer from or into a target with functions of its own,** such as a message RAM or a peripheral's registers,
+  isn't lazy: its watch is refused, and it runs eagerly. A flash makes only those into it eager.
+- **A poll of a lazy master's registers gets dearer** while a transfer of it runs: 184 instructions where nothing is due
+  ([measured](#what-a-poll-costs)). An access to any other peripheral doesn't.
+- **Two cores on one bus, one behind the other:** an eager unit shows to the core behind before its instant, since the
+  core ahead woke the bus; a lazy one shows as far as the last catch-up ([6b](watches-engine.md#limits)).
 
 ### What a poll costs
-Under a watch the read leaves the quick path and runs the catch-up. `BenchDma`'s lazy stand-in, before and after this
-rule, in millions of host instructions a window **[M]**:
+A core's read of a lazy master's register leaves the helper's quick path, has the master caught up, and goes on through
+the bus. On a toy chip whose units are 100 000 cycles apart, so that nothing is due, a loop of polls costs 134 host
+instructions a round with the transfer eager and 319 with it lazy **[M]**:
 
-| `dmabench` | Read on the quick path, the count from the instant | Caught up, the count from the state | Against eager |
-|---|---:|---:|---:|
-| `2d-poll` | 563.1 | 1 149.5 | -72 % |
-| `message-poll` | 1 531.1 | 1 430.8 | +1.7 % |
-| `head` | 481.7 | 442.7 | +1.8 % |
+| The 184 more | Instructions |
+|---|---:|
+| `Bus::meet`: which lazy master, one pass over the ranges, the instant, the turn | 72 |
+| the mover, which finds nothing due | 38 |
+| the bus's general path in place of the quick one, and the rest | 74 |
 
-- **`2d-poll`** polls the 2D unit's status 1.26 million times while its lazy transfer runs. A poll takes 467
-  instructions more: the general path, and a catch-up that moves the one or two pixels due. In all it takes 853, 597 of
-  them the catch-up with the pixels' move.
-- **`message-poll` and `head`** poll while no watch stands. They got faster, since the stand-in no longer computes the
-  count at each read.
-- **Feature 7 can win it back:** a status that changes only in the master's own wake-ups needs no catch-up, but only the
-  model knows which registers those are.
+- **A catch-up doesn't return at once where no unit came due since the last.** Only the model knows its next unit's
+  instant. The mover could hand it back, and the framework keep it until the master's state changes: by its wake-up, a
+  callback, a reaction. That saves at most the mover's 38 of the 184 **[E]**, for a rule that can go stale; so it isn't
+  built. The turn decides nothing here: a catch-up at an instant already reached costs the same.
+- **`2d-poll` with `BenchDma`'s lazy stand-in** polls 628 000 times while its transfers run, two pixels due at each
+  poll. It takes 64.6 % less than eager (without that catch-up, which this status doesn't need, it would take 73.6 %
+  less) **[M]**. The numbers of this note's earlier form, 72 and 86 %, were measured on another prototype and another
+  `BenchDma`.
+- **The other peripherals pay nothing,** by reading: whether a target can be watched is a constant of the compiler, so a
+  timer's access has no test, also while a watch stands. Only a target that shares its page with another tests one byte.
+- **Feature 7 can win more back:** a status that changes only in the master's own wake-ups needs no catch-up, but only
+  the model knows which registers those are.
 
 ## Risks
 - **A new way to look at the bus** that forgets the catch-up shows stale bytes; a debugger will be one more.
@@ -325,7 +355,7 @@ rule, in millions of host instructions a window **[M]**:
 |---|---|
 | the table of watches, `Lazy` | nothing; no transfer is lazy today |
 | `All::BARE` and `All::SOURCE` | nothing: today nobody asks |
-| a second bit beside `Agenda::moved` | a test of its own in each leaf |
+| a lazy master's target as a watched range | the second bit beside `Agenda::moved` of this note's earlier form, never built |
 | the turn, in the agenda | nothing: today nobody looks at another's future bytes |
 
 ## Tests that decide "done"
@@ -342,8 +372,8 @@ looked at only at the end and once at each half unit after the act. The axes, ea
 | when | 1 ps before, at, and 1 ps after the first, the second, and the last unit; just after the start; a unit after the last: 11 |
 | what stands beside | nothing; another lazy master's transfer; one that is refused; one that reads this one's output, refused for the overlap; one of a master that isn't listed as lazy; the other master listed before and after: 9 |
 
-**22 968 cells, and none differs [M]** ([cells.rs](spikes/watches/cells.rs), 0.4 s). 56 pairs of who and what can't
-exist, each with its reason in the table:
+**22 968 cells, and none differs [M]** ([cells.rs](spikes/watches/cells.rs)). 56 pairs of who and what can't exist, each
+with its reason in the table:
 
 | Pairs | Why there is no such cell |
 |---|---|
@@ -359,20 +389,21 @@ The core's load, store, fetch, and exception frame in translated code are the sa
 
 | Left out | Cells that differ | The simplest |
 |---|---:|---|
-| an access marks its instant complete | 494 | a master that the core starts there, listed before, writes the input, at unit 1, alone |
-| that mark before a flash's write callback alone | 30 | the core programs a word beside, which changes the flash input, at unit 1, alone |
-| that mark on the general path alone | 444 | a master that the core starts there, listed before, writes the input, at unit 1, alone |
+| an access marks its instant complete | 344 | a master that the core starts there, listed before, writes the input, at unit 1, alone |
+| that mark, before a flash's write callback | 30 | the core programs a word beside, which changes the flash input, at unit 1, alone |
+| that mark, before a delivery | 81 | the core moves a line whose reaction stops it, at unit 1, alone |
+| that mark, where it ends the run | 144 | a master that the core starts there, listed before, writes the input, at unit 1, alone |
+| that mark, on the general path | 9 | the core, in a run that goes on after a slot moved, moves a line whose reaction stops it, at unit 1, alone |
 | each wake-up marks its slot | 2 016 | another master listed after writes the input, at unit 1, alone |
 | a catch-up goes by the turn, not always through the instant | 2 159 | another master listed before writes the input, at unit 1, alone |
-| the catch-up before the master's own wake-up | 16 699 | another master listed before reads the input, just after the start, alone |
+| the catch-up before the master's own wake-up | 16 709 | another master listed before reads the input, just after the start, alone |
 | the catch-up before a master's transfer | 3 071 | another master listed before writes the input, +1 ps of unit 1, alone |
-| the catch-up before a callback of the master's target, run by the core or host code | 450 | the core reads the count, at unit 1, alone |
-| while a watch stands every watched access takes the general path | 498 | a master that the core starts there, listed before, writes the input, at unit 1, alone |
+| the watch over the master's own registers | 450 | the core reads the count, at unit 1, alone |
 | the catch-up before a delivery's reactions | 630 | a model's wake-up moves a line whose reaction stops it, +1 ps of unit 1, alone |
 | the catch-up before a flash's write callback, run by the core or host code | 100 | the core programs a word beside, which changes the flash input, at unit 1, alone |
-| `Bus::wake` catches up | 7 429 | another master listed before reads the input, just after the start, alone |
+| `Bus::wake` catches up | 7 536 | another master listed before reads the input, just after the start, alone |
 | a target with functions is refused | 518 | its own channel, first runs a read callback that sums the output, at unit 1, alone |
-| an overlap with a watch is refused | 1 248 | another master listed before reads the input, just after the start, beside one that reads its output, listed after |
+| an overlap with a watch is refused | 1 298 | another master listed before reads the input, just after the start, beside one that reads its output, listed after |
 | a set of a master that isn't listed is refused | 5 104 | another master listed before reads the input, just after the start, beside an unlisted master's, listed before |
 | conflicts by the ranges | 63 | its own channel, first writes the input, at unit 1, alone |
 | a conflict by the whole flash | 21 | its own channel, first programs a word beside, which changes the flash input, at unit 1, alone |
@@ -382,12 +413,12 @@ The core's load, store, fetch, and exception frame in translated code are the sa
 ### The others
 - **Seeded toy chips** ([order.rs](spikes/watches/order.rs), [flash.rs](spikes/watches/flash.rs)): random operations on
   a grid of half a unit, on two lazy copiers, a third master in every place, reactions, a model, and a flash of four
-  kinds, whose callback refuses a write, ignores it, stores the word, or stores another one too. 6 000 and 8 000 chips,
-  no difference **[M]**. The driver wakes the bus only where a run ends, as a core's loop does: one that woke it at each
-  step hid a missing mark.
-- **The third read's two chips:** a master that reads the count ([peek.rs](spikes/watches/peek.rs)), 3 000, and a
-  channel that stops its own master ([own.rs](spikes/watches/own.rs)), 4 000: no difference; without the two rules 44 of
-  1 500 and 184 to 210 of 1 000 **[M]**.
+  kinds, whose callback refuses a write, ignores it, stores the word, or stores another one too. 18 000 and 16 000
+  chips, no difference **[M]**. The driver wakes the bus only where a run ends, as a core's loop does: one that woke it
+  at each step hid a missing mark.
+- **The third read's two chips:** a master that reads the count ([peek.rs](spikes/watches/peek.rs)), 9 000, and a
+  channel that stops its own master ([own.rs](spikes/watches/own.rs)), 8 000: no difference **[M]**. With the count from
+  the instant 130 of 4 500 differ, and without the conflict by the master's own target 1 630 of 8 000 **[M]**.
 - **By hand, one for each rule:** the first and last byte of a watch and the bytes beside them, in each width; a split
   access across either edge.
 - **The refusals,** each for an output and for an input, each followed by the eager transfer: a target with a read
@@ -397,8 +428,8 @@ The core's load, store, fetch, and exception frame in translated code are the sa
   signal.
 - **No allocation** in a set, a release, and a catch-up once warm.
 
-**Tests of others that change,** for the human's approval: the unit test of `end_at` in `agenda.rs` (`:245` to `:251`)
-reads `agenda.moved` four times, which becomes `agenda.moved()`. What it asserts stays.
+**Tests of others that change:** none. The unit test of `end_at` in `agenda.rs` (`:245` to `:251`) reads `agenda.moved`
+four times; with the second bit gone it stays as it is.
 
 ## Docs that change
 `agenda.md` ("Masters") gains the turn, `memory.md` the watches and the refusal, `masters.md` what a lazy master must
@@ -419,9 +450,13 @@ The human's, 2026-12-28:
   engine's rests on it.
 - **The family of observers is tested by enumeration,** not by a wider random test. Why: every finding was a cell of it,
   and a table is complete by inspection.
-- **While a watch stands, a read of a lazy master's target leaves the quick path and is caught up by the turn's rule
-  first,** and the callback answers from the state alone. Why: only the bus knows the turn, so a count computed from the
-  instant is wrong for a master listed before.
+- **While a master has a lazy transfer, the framework watches its whole target,** automatically; an access there is
+  caught up by the turn's rule first, and the callback answers from the state alone. It replaces the bit that sent every
+  access of a target with a model to the general path while a watch stood. Why: no obligation on the model's author, and
+  no special handling of a DMA's registers; and only the bus knows the turn, so a count computed from the instant is
+  wrong for a master listed before.
+- **A transfer with an end in a target with functions is not lazy;** nothing else is refused of it. Why: eager is always
+  right there.
 - **A transfer that reaches the master's own target,** or a function that stops or changes its lazy transfer, conflicts
   with it. Why: it acts between two units, in an order that only the master knows.
 - **A set refuses a range in a target that has a callback, a model, or a connection to it,** and the transfer runs
@@ -442,8 +477,8 @@ The human's, 2026-12-27:
   nothing is built to be deleted.
 - **A run that ends by a halt first runs the wake-ups due up to the halt's instant:** [feature 5d](stop-wakes.md).
 - **A running lazy transfer may turn eager** at a conflict. Why: eager is the reference, so it is always right.
-- **The watches don't shrink.** Why: while one stands the core's accesses take the helper anyway, so shrinking would
-  save only a catch-up that finds nothing due.
+- **The watches don't shrink.** Why: while one stands the core's plain accesses take the helper anyway, so shrinking
+  would save only a catch-up that finds nothing due.
 
 The human's from before, which this rests on:
 - The framework owns the watches, and `MemoryView::RANGES` stays constant (2026-12-19).

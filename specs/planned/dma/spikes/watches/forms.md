@@ -1,5 +1,9 @@
 # How a watch reaches the generated code: the three forms measured
 
+**The human chose form 1 on 2026-12-28,** for its simplicity, after form 2 had been the design for a day. Its numbers on the
+code of `dma` are in [the engine's note](../../watches-engine.md#goal) and in [results.txt](results.txt), round 8. This file
+stays as it was measured, on an older prototype.
+
 The evidence behind [the engine's note](../../watches-engine.md#decisions): what each form of a watch costs, measured on
 feature 5's prototype merged with 25e6e8baf, not on 5a1 as committed nor on 5a2. The raw numbers, the patches, and the
 scripts are in [results.txt](results.txt), rounds 1 and 2. **[M]** marks what was measured, **[E]** an estimate. Costs
@@ -13,8 +17,8 @@ note](../../watches-engine.md#tests-that-decide-done) equal their eager runs **[
 
 | Form | What it is |
 |---|---|
-| 1, limits in the context | every site compares with a limit in the context, `cmp ecx, [rsp + d]`, one instruction as today; a watch sets it to 0, so the site's own cold path and helper take the access |
-| 2, the slow version (chosen) | while a watch stands every block's budget test fails and leads to its stepping version, whose accesses all go through a helper that tests the watches |
+| 1, limits in the context (chosen) | every site compares with a limit in the context, `cmp ecx, [rsp + d]`, one instruction as today; a watch sets it to 0, so the site's own cold path and helper take the access |
+| 2, the slow version (not taken) | while a watch stands every block's budget test fails and leads to its stepping version, whose accesses all go through a helper that tests the watches |
 | 3, the second engine | the note's first draft: a second translation of everything, without the fast path, in an arena of its own |
 
 **No watch stands,** a lazy master listed, against the same tree with none:
@@ -84,7 +88,7 @@ the median, `matmult-int` 8.6 %, `statemate` 5 to 7 %, and `edn` 10.3 % **[M]**,
 - **The slow version with its fast path,** where a watch makes the memory's host address negative and each site tests
   its sign: 1.0 % less in `irqbench-systick-preempt`, up to 1.2 % more in the lazy kernels, and one mechanism more
   **[M]**. It showed with an eager DMA, whose runs end inside blocks: so the stepping version now has its inline access,
-  behind one test of the context's bias ([the note](../../watches-engine.md#the-design-in-short)).
+  behind one test of the context's bias ([slow-version.patch](slow-version.patch)).
 - **A third version of a block,** only for watches, in the same arena. It would save stepping's rise, at the price of a
   patch site and a table of boundaries of its own; since stepping barely rises, it wasn't built **[E]**.
 - **A flush per watch** costs 54 000 instructions and 14 000 for each block that runs again: `copy` takes 26 times as

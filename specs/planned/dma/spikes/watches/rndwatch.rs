@@ -161,6 +161,7 @@ fn run(c: &mut CortexM<BenchMachine>, t: Instant, seen: &mut impl FnMut(&CortexM
     }
 }
 fn main() {
+    if let Ok(off) = std::env::var("OFF") { sim::memory::watch::OFF.store(1 << off.parse::<u32>().expect("a rule"), std::sync::atomic::Ordering::Relaxed); }
     let args: Vec<String> = std::env::args().collect();
     let (first, last) = (args[1].parse::<u64>().expect("n"), args[2].parse::<u64>().expect("n"));
     let of = match args.get(3).map(String::as_str) { Some("code") => code_machine, Some("flash") => |seed| machine(seed, true), _ => |seed| machine(seed, false) };
@@ -174,7 +175,7 @@ fn main() {
             let v = c.bus().view(RAM).expect("ram");
             let pc = c.state().pc;
             let a = (pc.wrapping_sub(RAM) as usize).min(0x4FF0);
-            println!("{} {pc:x} {:x} {:x} {:x} {}", c.cycles().get(), c.state().r[0], c.state().r[1], u32::from_le_bytes([v[a], v[a + 1], v[a + 2], v[a + 3]]), c.bus().state().dma_channels());
+            println!("{} {pc:x} {:x} {:x} {:x} {}", c.cycles().get(), c.state().r[0], c.state().r[1], u32::from_le_bytes([v[a], v[a + 1], v[a + 2], v[a + 3]]), "");
             if c.stop().is_some() { break; }
         }
         return;

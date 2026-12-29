@@ -419,11 +419,11 @@ fn differs(cell: &Cell) -> bool {
     };
     [false, true].into_iter().any(|looked| play(false, looked) != play(true, looked))
 }
-const FIXES: [(u32, &str); 20] = [
-    (0, "an access marks its instant complete"), (20, "that mark before a flash's write callback alone"), (25, "that mark on the general path alone"),
+const FIXES: [(u32, &str); 21] = [
+    (0, "an access marks its instant complete"), (20, "  before a flash's write callback"), (23, "  before a delivery"), (24, "  where it ends the run"), (25, "  on the general path"),
     (27, "each wake-up marks its slot"), (1, "a catch-up goes by the turn, not always through the instant"),
     (2, "the catch-up before the master's own wake-up"), (7, "the catch-up before a master's transfer"),
-    (3, "the catch-up before a callback of the master's target, run by the core or host code"), (4, "while a watch stands every watched access takes the general path"),
+    (3, "the watch over the master's own registers"), 
     (6, "the catch-up before a delivery's reactions"), (8, "the catch-up before a flash's write callback, run by the core or host code"), (10, "`Bus::wake` catches up"),
     (9, "a target with functions is refused"), (17, "an overlap with a watch is refused"), (18, "a set of a master that isn't listed is refused"),
     (12, "conflicts by the ranges"), (13, "a conflict by the whole flash"), (14, "a conflict by the master's own target"), (15, "a stopped transfer moves nothing more"),
@@ -444,6 +444,7 @@ fn main() {
             OFF.store(1 << k, Relaxed);
             let failing: Vec<_> = cells.iter().filter(|c| bad(c)).collect();
             println!("{:5} {name}", failing.len());
+            if std::env::var("LIST").ok().and_then(|v| v.parse::<u32>().ok()) == Some(k) { for c in &failing { println!("        {}", c.name()); } }
             // The simplest one: with nothing beside it, where there is one.
             if let Some(first) = failing.iter().find(|c| c.beside == Beside::Nothing).or(failing.first()) { println!("      {}", first.name()); }
         }
