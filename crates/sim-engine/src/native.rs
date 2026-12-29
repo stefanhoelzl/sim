@@ -165,8 +165,8 @@ const STACK: usize = 2 << 20;
 const GUARD: usize = 64 << 10;
 
 /// The code's stack and, above its top, the context: one anonymous mapping of the engine, whose lowest [`GUARD`] bytes
-/// have no access, so that an overflow hits them and kills the process with SIGSEGV. The generated code and the Rust its
-/// slow paths call, a peripheral model's too, run on it; the entry stub moves the stack pointer to the context's base,
+/// have no access, so that an overflow hits them and kills the process with SIGSEGV. The generated code and the Rust it
+/// calls, a peripheral model's too, run on it; the entry stub moves the stack pointer to the context's base,
 /// the stack's top (specs/architecture/translator.md, "The code's registers").
 #[derive(Debug)]
 pub(crate) struct CodeStack {
@@ -498,10 +498,16 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
     // serializes, or by `ERETU` on a host with FRED, the accepted exception (the module's limits); one moved
     // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
-    // chip, which the run borrows mutably. The stub makes the context's base, a pointer with the provenance of
-    // the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the Rust of its slow
-    // paths run on the stack below the context, the code keeps the stack pointer the base less the depth `BlockOut`
-    // knows, and every exit leaves at the base, where the exit stub reads the host's stack pointer back.
+    // chip, which the run borrows mutably. The code calls the architecture's functions of the state itself
+    // (`BlockOut::call_state`) and passes each the state's pointer as its `&mut I::State`: `pointers` made it from the
+    // `&mut I::State` of the architecture's value, the function takes the same state and reads and writes only it
+    // (`Translate`'s `# Safety`), no reference to the state or to that value is alive while the code runs, and no
+    // access helper, whose turn to the state is `own`'s, runs inside such a call, so the function's is the one
+    // reference to the state during it. The stub makes the
+    // context's base, a pointer with the provenance of the whole mapping of `stack`, which the call borrows mutably,
+    // the stack pointer: the code and the Rust it calls run on the stack below the context, the code keeps the stack
+    // pointer the base less the depth `BlockOut` knows, and every exit leaves at the base, where the exit stub reads
+    // the host's stack pointer back.
     let stub = unsafe {
         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
     };
@@ -1445,27 +1451,6 @@ fn patch_exit(context: &mut Context) {
     };
     put(jump, end, arena::jump(end, exit).into_iter());
     __cpuid(0);
-}
-
-/// The architecture's rare path the generated code calls ([`sim::BlockOut::rare`]): [`Translate::rare`] on the state at
-/// `state`.
-///
-/// # Safety
-/// `state` is the context's `state`, which the code holds in [`sim::BlockOut::STATE`]: the state of the core being run,
-/// an `I::State`, which nothing else refers to during the call.
-unsafe extern "C" fn rare_path<I: Translate>(state: *mut u8, kind: u32) {
-    // SAFETY: the caller's contract: [`pointers`] made the pointer from the `&mut I::State` of the architecture's
-    // value, which the run holds; while the code runs nothing makes a reference to that value, and the access helpers,
-    // whose turn to the state is `own`'s, don't run inside this call, so this is the one reference to the state during
-    // it.
-    let state = unsafe { &mut *state.cast::<I::State>() };
-    I::rare(state, kind);
-}
-
-/// The host address of the architecture's rare path, [`rare_path`] of `I`, its provenance exposed.
-pub(crate) fn rare<I: Translate>() -> usize {
-    let helper: unsafe extern "C" fn(*mut u8, u32) = rare_path::<I>;
-    (helper as *const ()).expose_provenance()
 }
 
 /// The host address of a helper, its provenance exposed: the generated code calls it with the context it is entered

@@ -102,9 +102,9 @@ and its state; "ISA" names the instruction set alone.
   constant assertion where the code builds `Translator<I, C>` fails with the message that a window of the chip lies
   over the core's own registers. A build shows it; `cargo check` doesn't. No other master reaches these registers:
   the PPB is private to the processor.
-- **The answer runs on the state alone,** as the rare path does: it reads and writes only the words that the code
-  keeps in the state across an access, for Armv8-M IPSR, CONTROL, the masks, and the exception state
-  (the safety text of `Translate`).
+- **The answer runs on the state alone,** as a function that the code calls with the state does: it reads and
+  writes only the words that the code keeps in the state across an access, for Armv8-M IPSR, CONTROL, the masks, and
+  the exception state (the safety text of `Translate`).
 - **`None` is a bus fault** at the access's address: a register that the simulator doesn't build, an unprivileged
   access [DDI0553 rB.z §B8.2 p.267], a frame's store, and a vector's load. The eight unprivileged forms, `LDRT`,
   `STRT`, and the others, test their address against the range in their own code and raise the same fault, since the
@@ -281,7 +281,7 @@ The human decided each of these but the ones marked as the board's.
   and the emitter of the entry's and the return's code; a second crate would put an interface where the manual has
   none.
 - The three blocks' bits are fields of the architecture's state, and their registers views of it. Not models on a
-  bus of the core's own. Why: the entry and the return write the bits in generated code, and the rare decisions run
+  bus of the core's own. Why: the entry and the return write the bits in generated code, and the decisions in Rust run
   on the state alone (`FAILED_APPROACHES.md`, "Splitting the core's exception state into peripherals").
 - `SysTick` lives inside the core: its count follows the core's cycles, and its wrap is the core's own next event.
   Not a model on the chip's bus and agenda, which another master could reach and each chip would list.

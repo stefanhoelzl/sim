@@ -123,9 +123,9 @@ Tests and coverage: see [testing](testing.md).
   exceptions below: entering generated code, `extern "C"` trampolines, guest memory arena / baked host pointers,
   executable memory. Every block and `unsafe impl` has a `// SAFETY:` justification (`clippy::undocumented_unsafe_blocks`, deny) and targeted tests.
 - Named exception: the translator's `unsafe trait Translate` (`sim::exec`), whose `# Safety` states the rules the
-  code an architecture writes keeps (registers, stack, memory, exits), and its one `unsafe impl` in `sim-arch-armv8m`,
-  whose `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies `unsafe_code` and
-  expects it at the trait or the impl.
+  code an architecture writes keeps (registers, stack, memory, calls into Rust, exits), and its one `unsafe impl` in
+  `sim-arch-armv8m`, whose `// SAFETY:` says how its emitter keeps them. Neither crate has other `unsafe`: each denies
+  `unsafe_code` and expects it at the trait or the impl.
 - Named exception: valgrind's client request, one `asm!` block in the engine's unsafe module (`client_request`), the
   instruction sequence of valgrind.h for amd64. Valgrind's interface for a JIT is that sequence, which only inline
   assembly emits; the engine issues it after every write of code, for the range written, and outside valgrind the

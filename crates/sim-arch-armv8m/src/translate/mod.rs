@@ -742,14 +742,17 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
     reason = "the one implementation of the translator's unsafe trait (coding-guidelines.md, \"unsafe\")"
 )]
 // SAFETY: the code the emitter writes keeps `Translate`'s ABI: it computes in the scratch registers (rax, rcx, rdx),
-// the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access or an
-// exit), and the stage of a load multiple, which only `BlockOut::stage` opens and `BlockOut::unstage` closes, in the
+// the map's registers, the xmm registers (caller-saved in System V, none holding a value across an access, a
+// call into Rust, or an exit), and the stage of a load multiple, which only `BlockOut::stage` opens and `BlockOut::unstage` closes, in the
 // same instruction (the invariant `no-boundary-in-a-stage`), so that rsp is the context's base less the depth
 // `BlockOut` knows at every access, call, and exit, and which every exit drops; its words it reads and writes only while
 // the stage is open; it jumps to each `ColdLabel` only from the access that made it, at that depth, and binds it once,
 // through `BlockOut::bind_cold` in `Emitter::write_cold` (the invariant `no-boundary-in-a-stage`); it reads and writes
 // the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
 // `offset_of!`), within `size_of::<Armv8mState>()`, and guest memory only through `BlockOut::read` and `BlockOut::write`;
+// besides those it calls Rust only in `Emitter::decide`, which stores every register of the map into the state, calls
+// through `BlockOut::call_state`, and loads every one from it: the functions, `take_exception` and `exception_return`,
+// take `Armv8mState`, this implementation's state, and read and write nothing else;
 // it leaves only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold
 // paths written before `BlockOut::finish`. The end of an instruction whose access may change code, where the access
 // patches its exit, is where the next instruction's code starts, in a stepping version its boundary's stores and check:
@@ -803,7 +806,7 @@ unsafe impl Translate for Armv8m {
     /// IMPLEMENTATION DEFINED [§B3.12 p.88, RTSCP], and the M33's choice (specs/hardware/cortex-m33/ref/system-registers.md,
     /// "SCB", MMFAR/BFAR). A data access with an exception raised is the exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address with the
     /// prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z §E2.1.294
-    /// p.2040-2041]. Each goes into `derived`, which the block, at the same key, takes on its rare path.
+    /// p.2040-2041]. Each goes into `derived`, which the block, at the same key, takes by its call into Rust.
     fn fault(&mut self, fault: Fault) {
         let state = &mut self.state;
         let raised = state.exception != u32::from(Exception::None);
@@ -821,11 +824,6 @@ unsafe impl Translate for Armv8m {
             state.bfar = fault.addr;
         }
         (state.exception, state.ret) = (exception.into(), state.pc);
-    }
-
-    /// The exception model's rare decisions (the crate's `exceptions` module).
-    fn rare(state: &mut Armv8mState, kind: u32) {
-        crate::exceptions::rare(state, kind);
     }
 
     /// Leaves Debug state ([`Armv8m::resume`]).

@@ -183,12 +183,13 @@ pub trait Fetch {
 /// every exit, call, and access; it reads and writes the stage's words only while the stage is open; it jumps to a
 /// [`ColdLabel`] only from the depth where the label was made, and binds it only through [`BlockOut::bind_cold`], once;
 /// it reads and writes memory only within `size_of::<State>()` of [`BlockOut::STATE`], and guest memory only through
-/// [`BlockOut::read`] and [`BlockOut::write`]; it calls Rust only through those accesses and [`BlockOut::rare`], before
-/// which it stores into the state what [`Translate::rare`] reads of the registers of the map, and after which it loads
-/// what the helper wrote of them; and it leaves the block only through the exits of [`BlockOut`]. Every
-/// label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine enters
-/// a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the version's
-/// charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
+/// [`BlockOut::read`] and [`BlockOut::write`]; it calls Rust only through those accesses and
+/// [`BlockOut::call_state`], whose function is one of the architecture's own [`Translate::State`] and reads and writes
+/// only the state: before the call the code stores into the state what the function reads of the registers of the map,
+/// and after it loads what the function wrote of them; and it leaves the block only through the exits of [`BlockOut`].
+/// Every label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine
+/// enters a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the
+/// version's charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
 /// xmm registers, and the host flags hold no value, and the state is whole, every flag and ITSTATE in the state. The
 /// engine also writes a jump to the version's first boundary over the partial exit's patch site, where a block's check
 /// leads. A boundary may lie inside the 5 bytes an access patches at the end of an instruction whose access changed
@@ -235,10 +236,6 @@ pub unsafe trait Translate {
     /// Writes the exception of `fault` into the state: an access's, or a fetch's while translating, at the state's pc;
     /// the run goes on at the state's key, where the architecture's code takes it.
     fn fault(&mut self, fault: Fault);
-
-    /// The architecture's rare path, which its code calls through [`BlockOut::rare`] with the state and `kind`, the
-    /// architecture's word of what to decide: it reads and writes only the state.
-    fn rare(state: &mut Self::State, kind: u32);
 
     /// Leaves the stop the core is in, the debugger's: the core runs on from `return_address`.
     fn resume(&mut self, return_address: u32);
@@ -598,9 +595,6 @@ pub struct Layout {
     /// u32, budget: i64) -> u64`: every load and store of the code. The access word is a `u64`, which the code passes
     /// zero-extended in rdx.
     pub access: AccessTable,
-    /// The address of the architecture's rare path, `extern "C" fn(state, kind: u32)`, which calls [`Translate::rare`]
-    /// with the state at the address it takes ([`BlockOut::rare`]).
-    pub rare: usize,
     /// The offset of the `u64` address of the exit of a change of code ([`BlockOut::changed_exit`]) that an access which
     /// may change translated code writes before its call, 0 where its instruction has none: the engine patches a jump to
     /// it over the end of the access's instruction where the access changed translated code (`patched-exit`), or, where
@@ -941,7 +935,7 @@ macro_rules! x64 {
 
 impl BlockOut {
     /// The register that reaches the engine's context: the stack pointer, the context's base less the stack's depth.
-    /// The context lies above the code's stack, which the code and the Rust its slow paths call run on.
+    /// The context lies above the code's stack, which the code and the Rust it calls run on.
     pub const CONTEXT: HostReg = HostReg::Rsp;
 
     /// The register that holds the address of the state.
@@ -1309,17 +1303,20 @@ impl BlockOut {
         });
     }
 
-    /// The call of the architecture's rare path ([`Translate::rare`]) with the state in rdi and `kind` in esi: the
-    /// map's registers a call doesn't keep saved around it, the stack aligned to 16. The helper reaches only the state:
-    /// the code stores there what it reads of the map's registers first and loads what it writes of them after.
-    /// Clobbers rax, rcx, rdx, and the host flags; keeps the map.
-    pub fn rare(&mut self, kind: u32) {
+    /// Calls `f`, a function of the architecture `I`, with the state in rdi and `arg` in esi: the map's registers a
+    /// call doesn't keep saved around it, the stack aligned to 16. `f` reads and writes only the state: the code
+    /// stores into it what `f` reads of the map's registers before the call, and loads what `f` writes of them after
+    /// it. Clobbers rax, rcx, rdx, the xmm registers, and the host flags; keeps the map. A panic in `f` aborts.
+    pub fn call_state<I: Translate>(&mut self, f: extern "C" fn(&mut I::State, u32), arg: u32) {
         let pad = self.push_saved();
-        let (state, rare) = (Self::STATE.id(), self.layout.rare as u64);
+        let (state, function) = (
+            Self::STATE.id(),
+            (f as *const ()).expose_provenance() as u64,
+        );
         x64!(self.asm
             ; mov rdi, Rq(state)
-            ; mov esi, kind.cast_signed()
-            ; mov rax, QWORD rare.cast_signed()
+            ; mov esi, arg.cast_signed()
+            ; mov rax, QWORD function.cast_signed()
             ; call rax
         );
         self.pop_saved(pad);
@@ -1701,7 +1698,6 @@ mod tests {
             access: AccessTable::new([
                 0x9000, 0x9100, 0x9200, 0x9300, 0x9400, 0x9500, 0x9600, 0x9700, 0x9800, 0x9900,
             ]),
-            rare: 0xA000,
             changed_exit: 24,
             reads_change: false,
             ends_runs: false,
