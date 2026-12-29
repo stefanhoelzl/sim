@@ -25,6 +25,8 @@ MODELS = {
     "Texas_X2SON-4_1x1mm_P0.65mm": ("Package_DFN_QFN.3dshapes/UDFN-4-1EP_1x1mm_P0.65mm_EP0.48x0.48mm.step", 0, 0),
 }
 
+ROWS = 2.0  # mm at most between the two rows of pads of a chip whose leads end alternately further out and further in
+
 type Node = list[Node | str]
 type Box = tuple[float, float, float, float]  # x0, y0, x1, y1 (mm)
 
@@ -37,6 +39,12 @@ class Land:
     court: Box
     copper: tuple[tuple[str, Box], ...] = ()  # each top-layer pad: its number and its box, turned as the pad is
     below: tuple[tuple[str, Box], ...] = ()  # likewise each bottom-layer pad and hole (a hole without a number)
+
+    @property
+    def second(self) -> float:
+        """How far in from its outer row of pads a chip's second row lies; 0 where it has one row."""
+        out = [max(abs(x), abs(y)) for x, y in self.pads.values()]
+        return max(max(out) - v for v in out if v > max(out) - ROWS)
 
 
 def file(land: str) -> pathlib.Path:

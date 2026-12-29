@@ -2,6 +2,7 @@
 the pin it belongs to. Nothing overlaps, because a part takes the nearest place that is free.
 """
 
+import functools
 import itertools
 import math
 from collections import Counter, defaultdict
@@ -21,8 +22,7 @@ from circuit import GND, Circuit, Item
 from formulas import number
 from lands import Box, land, turned
 from pins import assignment
-from supply import ASIDE as AT_NO_PIN
-from supply import SWITCHED
+from supply import ASIDE, SWITCHED
 from target_circuit import RAILS
 
 if TYPE_CHECKING:
@@ -36,20 +36,20 @@ LARGE = 40  # a part with more pins is a large chip
 EDGE = 50.0  # mm from the middle to the board's edge
 AROUND = 1.0  # mm kept free around a large chip, for its tracks and their vias
 RING = 34.0  # mm from the target's middle to a tester's
-NEARER = 8.0  # mm a tester moves in from there at most, where the rows before it leave the room
+NEARER = 8.0  # mm a tester stands nearer the target than the ring at most, where the rows before it leave the room
 HOLES = [(x, y) for x in (4 - EDGE, EDGE - 4) for y in (4 - EDGE, EDGE - 4)]  # M3, in the corners
 HOLE = 3.5  # mm around a hole for its screw
 USB = "J_USB"
 USB_EDGE = 3.19  # mm from the socket's origin to the board's edge: HRO's drawing, 5.79 from the pegs at -2.6
 USB_CORNER = 34.0  # mm from an edge's middle the socket lies at most: its block stays clear of the corner's hole
+USB_ASIDE = 2  # mm further along that it makes way for the clock's block, step by step
 USB_MASTER = 20.0  # mm along the edge from the master to the socket
-PAST_CORNER = 1.0  # mm more that a side with a gap may reach past the corner beside it
-DEEPER = 1.0  # mm further out than the other side's row reaches there
+DOWN = 2.0  # mm at most from the end of a circuit's line to the via it goes down at, if its pin is out of order
 CLOCK_BEHIND = 12.0  # mm behind the master's middle that the clock's block lies
-CLOCK_FAR = 15.0  # mm from there at most
+CLOCK_FAR = 15.0, 50.0  # mm from there at most, the next where it finds no room
+CLOCK_STEP = 0.5  # mm between the places it tries
 CLOCK_PAST = 5.0  # mm clockwise of the master's middle that the oscillator lies at least
 CLOCK = "Y_CLOCK"
-ASIDE = "U_VDD"  # the chip of the block that stands beside its tester, at no pin (`supply.ASIDE`)
 PROBE_STEP, PROBE_FAR, PROBE_SIZE = 0.5, 25.0, 1.5  # mm: a probe pad's search, and its size
 PROBE_ROOM = river.PROBE_ROOM
 # mm from a net's copper to its probe pad's middle, the nearest first
@@ -57,12 +57,26 @@ PROBE_OFF = (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
 PROBE_ALONG, PROBE_PITCH, PROBE_GAP = 2.0, 3.5, 8.0  # mm: a column of pads: moved at most, apart, and more at most
 ASIDE_STEP, ASIDE_FAR = 0.5, 30.0  # mm between the places tried for it, and from its tester's pin at most
 ON = 0.05  # mm: a point this close to a track lies on it
+AGAIN = 2.0  # mm a tester moves before the ways of its lines are worked out again
+STEP = 1.0  # mm between the places a tester tries, along the ring and toward the target
+ASIDE_MOST = 45.0  # mm along the ring from the middle of its stretch that a tester stands at most, either way
+DEEP = 0.5  # and toward the target or away from it
+FURTHER = 5.0  # mm further out than the ring that a tester stands at most, where the bus round the board gives way
+NEAR_TARGET = 0.1  # what a mm from the target counts beside a mm aside from the middle of its stretch
+BETWEEN = 3.0  # mm between the blocks of two testers: ten lines pass
+ROOMLESS = 1000.0  # mm aside that a mm of missing room counts as much as, where a tester stands
+UPS_APART = (
+    0.25  # mm more than their room between two lines that come up: their copper's rooms don't meet (`river.Field`)
+)
 LEAVE_PIN = 0.3  # mm straight out of a pin before its line can turn aside
 CLOSE = 10.0  # how much more a circuit counts that must lie close to its pin, against the others of its side
 SIDES = ((1, 0), (0, 1), (-1, 0), (0, -1))
 # mm from a target pin's middle inwards to its via, for the nets of the planes
 UNDER = {GND: 1.05, "VDD": 1.65}
+SLOPE = 0.7  # mm aside per mm inwards: at 45 degrees two pins' ways to their vias would lie too near each other
 BEYOND = 0.6  # mm from a capacitor's ground pad to its via
+BESIDE = 0.58  # mm from the middle of a resistor to that of a line that passes it
+RANK = 2.2  # mm from a single resistor to one that stands behind it
 SHIFTED = 0.5  # mm a circuit lies aside from its pins before their ways run along the side to it
 ROUNDED = 0.001  # mm: places are rounded to less
 HERE, BEFORE, BOTH = range(3)  # who may go past a corner of the target: a side, the side before it, or both
@@ -72,6 +86,7 @@ COURT = 0.03  # mm round a capacitor's courtyard that a line's middle keeps from
 SNUG = 1.0  # mm from where a circuit's offset points to the middle of its part nearest the pin
 ESCAPE = 1.0  # mm out from a pin's tip where its circuit begins at the nearest
 CLEARANCE = 0.1  # mm between copper of two nets (schematic.FAB)
+LANE_CLEAR = river.VIA_SIZE / 2 + river.CLEARANCE + river.WIDTH / 2  # mm from a via's middle to a lane's at least
 PAST = river.REACH - CLEARANCE + river.GRID  # mm a line's middle keeps from a claimed box, which holds the clearance
 TIP = 0.65  # mm from a target pad's middle to its outer end
 SUPPLIES = ("+3V3", "+5V")
@@ -151,7 +166,7 @@ class Board:
 
     def __init__(self, circuit: Circuit) -> None:
         """An empty board for a circuit."""
-        self.circuit = circuit
+        self.circuit, self.nets = circuit, circuit.nets()
         self.items = {i.ref: i for i in circuit.items}
         self.places: dict[str, Place] = {}
         self.boxes = Boxes()
@@ -163,9 +178,14 @@ class Board:
         self.zones: list[layouts.Zone] = []
         self.ways: list[tuple[Box, str]] = []  # in front of each connected pin of a large chip, with its net
         self.fans: list[layouts.Track] = []  # the lines' first pieces at the testers
+        self.beyond: list[tuple[float, float]] = []  # the testers' vias for which the bus round the board gives way
         self.exits: dict[str, list[layouts.Exit]] = {}  # per chip with a layout of its own: where its tracks end open
         self.planes: list[dict[str, Any]] = []  # the planes as they lie in the end (`below.planes`)
+        self.lanes: dict[str, float] = {}  # per line in the ring round the target: how far out its lane lies
+        coils = {n for i in circuit.items if i.block == "target" and i.ref.startswith("L_") for n in i.nets.values()}
+        self.power = {*RAILS, *coils, *(n for n in self.nets if n.endswith("1V1"))}  # the nets that carry a supply
         self.sharp = 0  # bends sharper than 45 degrees that have no room to be cut
+        self.close: set[str] = set()  # the resistors that stand in two ranks (`_ranks`): their courtyard is their room
         self.outside: set[str] = set()  # the parts at the board's edge, outside the bus round the board
         self.open = ""  # the first line or circuit that doesn't fit, and why
 
@@ -173,18 +193,26 @@ class Board:
         """Lays a part down."""
         item = self.items[ref]
         self.places[ref] = place
-        self.boxes[ref] = place.box(item, ROUND / 2 + (AROUND if len(item.part.pins) > LARGE else 0))
+        self.boxes[ref] = place.box(item, self.margin(ref) + (AROUND if len(item.part.pins) > LARGE else 0))
         if len(item.part.pins) > LARGE:
             self.ways += [(_way(place, place.pad(item, pad)), net) for pad, net in item.nets.items() if net != GND]
 
+    def margin(self, ref: str) -> float:
+        """How much room round its courtyard a part keeps, for the tracks between."""
+        return 0.0 if ref in self.close else ROUND / 2
+
     def free(self, ref: str, place: Place) -> bool:
         """Whether a part can lie there: on the board and over no other."""
-        box = place.box(self.items[ref], ROUND / 2)
+        box = place.box(self.items[ref], self.margin(ref))
         return max(map(abs, box)) <= EDGE and not self.boxes.over(box)
+
+    def width(self, net: str) -> float:
+        """How wide a net's tracks are."""
+        return river.POWER if net in self.power else river.WIDTH
 
     def pads(self, net: str) -> list[tuple[str, str]]:
         """The pads of a net on parts that already lie."""
-        return [(ref, pad) for ref, pad in self.circuit.nets().get(net, []) if ref in self.places]
+        return [(ref, pad) for ref, pad in self.nets.get(net, []) if ref in self.places]
 
 
 def testers(board: Board) -> None:
@@ -199,7 +227,7 @@ def testers(board: Board) -> None:
         far = RING / max(abs(x), abs(y))
         first = round(x * far / GRID) * GRID, round(y * far / GRID) * GRID
         spots = (_round_ring(first, sense * k * GRID) for k in range(int(RING / GRID) + 1) for sense in (1, -1))
-        board.places[ref] = next(at for at in (_facing(board, ref, s) for s in spots) if not _in_lanes(board, ref, at))
+        board.places[ref] = next(at for at in (_facing(board, ref)(s) for s in spots) if not _in_lanes(board, ref, at))
 
 
 def _round_ring(at: tuple[float, float], far: float) -> tuple[float, float]:
@@ -219,9 +247,15 @@ def _round_ring(at: tuple[float, float], far: float) -> tuple[float, float]:
 
 
 def _in_lanes(board: Board, ref: str, at: Place) -> bool:
-    """Whether a tester's own layout, with the tester at a place, has a via where the bus round the board runs."""
-    reach = around.INNER - river.VIA_SIZE / 2 - river.CLEARANCE - river.WIDTH / 2
-    return any(max(map(abs, via.at)) > reach for via in _laid(board, ref, at)[2].vias)
+    """Whether a tester's own layout, with the tester at a place, has a via where the bus round the board runs. The bus
+    gives way to a slave (`around.GIVES`), but not on the master's side, where the socket and the clock stand.
+    """
+    master = next(r for r in _testers(board) if board.items[r].block == "master")
+    home = max(SIDES, key=lambda u: bus.dot(_middle(board, master), u))
+    reach = around.INNER - LANE_CLEAR
+    gives = {side: 0.0 if ref == master or side == home else around.GIVES for side in SIDES}
+    vias = [via.at for via in _laid(board, ref, at)[2].vias]
+    return any(bus.dot(via, side) > reach + more for via in vias for side, more in gives.items())
 
 
 def _testers(board: Board) -> list[str]:
@@ -248,61 +282,164 @@ def _middle(board: Board, ref: str) -> tuple[float, float]:
     return board.places["U_TARGET"].pad(target, str((first + (last - first) % count // 2 - 1) % count + 1))
 
 
-def _facing(board: Board, ref: str, at: tuple[float, float]) -> Place:
-    """A tester at a place, turned so that the middle of its pins that have lines faces the target's middle
-    (`_front`).
+def _facing(board: Board, ref: str) -> Callable[[tuple[float, float]], Place]:
+    """A tester at each place it is asked for, turned so that the middle of its pins that have lines faces the target's
+    middle (`_front`), to the nearest degree.
     """
     toward = _front(board.items[ref], [int(b) for _, b in _stretch(board, ref)])
-    want = math.atan2(-at[1], -at[0])  # the target's middle
-    turn = min(range(int(FULL)), key=lambda q: abs(_off(math.atan2(*turned(toward, q)[::-1]) - want)))
-    return Place(*at, turn)
+
+    def facing(at: tuple[float, float]) -> Place:
+        want = math.atan2(-at[1], -at[0])  # the target's middle
+        exact = math.degrees(math.atan2(toward[1], toward[0]) - want)
+        near = sorted({math.floor(exact) % int(FULL), math.ceil(exact) % int(FULL)})
+        return Place(*at, min(near, key=lambda q: abs(_off(math.atan2(*turned(toward, q)[::-1]) - want))))
+
+    return facing
 
 
 def make_way(board: Board, stands: list[Stand]) -> None:
-    """Moves a tester where the rows need the room it stands in: along the ring, toward the corner of the target
-    nearest the middle of its stretch, as little as leaves its block free of every circuit of the rows and of every
-    way out of a pin, and leaves between each of its lines, as it leaves the tester (`_fans`), and all that stands
-    there the room for the lines that lie between the two (`room.clear`). A tester that finds no such place stays;
-    the line that finds no way says so when it is laid.
+    """Moves the testers where the rows need the room they stand in: all of them together (`_together`), each as little
+    aside from the middle of its stretch as it can, along the ring, round its corners too, and nearer the target or
+    further out (`_spots`). The block of each is free of the others', with room for lines between them (`BETWEEN`), of
+    every circuit of the rows and of every way out of a pin; between each of its lines, as it leaves the tester
+    (`_fans`), and all that stands there is the room for the lines that lie between the two (`room.lacking`). Where no
+    such places are, they stand where little room is missing; the line that finds no way says so when it is laid. The
+    bus round the board gives way to a slave that stands further out (`_in_lanes`).
+
+    Raises:
+        ValueError: the testers have no places clear of the rows and of each other.
+
     """
-    taken = _standing(board, stands)
-    buses = _buses(board)
-    ring = _circle(board, buses)
+    standing = _standing(board, stands)
+    ring = _circle(board, _buses(board))
     stood, begun = _stood(board, stands, ring), _begun(board, stands, ring)
-    for ref in _testers(board):
-        was = board.places[ref]
-        mine = [b for b in buses if b.tester == ref]
-        order = _run(board, ref, mine)
-        first, sense = ring.index(order[0]), 1 if ring[(ring.index(order[0]) + 1) % len(ring)] in order[1:2] else -1
+    refs = _testers(board)
+    missing = {ref: _missing(board, ref, ring, stood, begun) for ref in refs}
+    options = {ref: sorted(_spots(board, ref), key=lambda option: option[0]) for ref in refs}
 
-        def among(n: int, first: int = first, sense: int = sense) -> int:  # a line of the ring, counted as the tester's
-            return sense * ((n - first + len(ring) // 2) % len(ring) - len(ring) // 2)
+    @functools.cache
+    def lost(ref: str, at: Place) -> float:
+        """What the room missing at a place counts, in mm aside; inf: no place for the tester."""
+        if any(map(standing.over, _room(board, ref, at))) or _in_lanes(board, ref, at):
+            return math.inf
+        return ROOMLESS * missing[ref](at)
 
-        things = [(box, among(a), among(b)) if sense > 0 else (box, among(b), among(a)) for box, a, b in stood]
-        ways = _fans(board, ref, mine, begun)
-        fans = [(order.index(net), _points(way)) for net, way in ways.items() if net in order]
+    found = _together(board, options, lost)
+    if found is None:
+        msg = f"the testers find no places clear of the rows and of each other: {', '.join(refs)}"
+        raise ValueError(msg)
+    board.places.update(found)
+    beyond = around.INNER - LANE_CLEAR
+    vias = [via.at for ref in refs for via in _laid(board, ref, found[ref])[2].vias]
+    board.beyond = [at for at in vias if max(map(abs, at)) > beyond]
 
-        def fits(
-            at: Place, was: Place = was, things: list[Any] = things, fans: list[Any] = fans, ref: str = ref
-        ) -> bool:
-            block = _room(board, ref, at)
-            ways = [(k, [_carried(q, was, at) for q in way]) for k, way in fans]
-            return not any(map(taken.over, block)) and room.clear(ways, things) and not _in_lanes(board, ref, at)
 
-        board.places[ref] = next((at for at in _slide(board, ref) if fits(at)), was)
-        for at in _inwards(board, ref):  # and as near the target as it fits likewise
-            if not fits(at):
+def _spots(board: Board, ref: str) -> Iterator[tuple[float, Place]]:
+    """Where a tester may stand, and what each place counts, in mm: along the ring, `STEP` by `STEP` either way from in
+    front of the middle of its stretch, and from each place there straight toward the target and away from it. It
+    counts how far aside the place lies, how far further out than the ring, and a little how far from the target.
+    """
+    facing = _facing(board, ref)
+    x, y = _middle(board, ref)
+    far = RING / max(abs(x), abs(y))
+    for k in range(-round(ASIDE_MOST / STEP), round(ASIDE_MOST / STEP) + 1):
+        spot = _round_ring((x * far, y * far), k * STEP)
+        for n in range(-round(FURTHER / DEEP), round(NEARER / DEEP) + 1):
+            away = math.hypot(*spot) - n * DEEP
+            near = away / math.hypot(*spot)
+            at = facing((round(spot[0] * near / GRID) * GRID, round(spot[1] * near / GRID) * GRID))
+            yield abs(k) * STEP + max(-n * DEEP, 0.0) + away * NEAR_TARGET, at
+
+
+def _wider(box: Box, by: float) -> Box:
+    """A box, wider on every side."""
+    return box[0] - by, box[1] - by, box[2] + by, box[3] + by
+
+
+def _in_turn(places: dict[str, Place]) -> list[str]:
+    """Testers in the order in which they stand round the target, from the first by name."""
+    order = sorted(places, key=lambda ref: math.atan2(places[ref].y, places[ref].x))
+    first = order.index(min(order))
+    return order[first:] + order[:first]
+
+
+def _together(
+    board: Board, options: dict[str, list[tuple[float, Place]]], lost: Callable[[str, Place], float]
+) -> dict[str, Place] | None:
+    """A place for each tester of those it may take (what it counts, the least first), none nearer another's than
+    `BETWEEN`, and in the order round the target in which they stand now: those that count least in all, with what is
+    `lost` at each place, which is worked out only where the count alone doesn't rule a place out. None: there are
+    none.
+    """
+    rooms = functools.cache(lambda ref, at: _room(board, ref, at))
+    wide = functools.cache(lambda ref, at: [_wider(box, BETWEEN) for box in rooms(ref, at)])
+    apart = functools.cache(lambda a, at, b, to: not any(overlap(x, y) for x in wide(a, at) for y in rooms(b, to)))
+
+    def alone(ref: str) -> float:
+        """What a tester's best place costs with no other in its way."""
+        least = math.inf
+        for length, at in options[ref]:
+            if length >= least:
                 break
-            board.places[ref] = at
-        for box in _room(board, ref, board.places[ref]):  # the next tester keeps out of it
-            taken[str(len(taken))] = box
+            least = min(least, length + lost(ref, at))
+        return least
+
+    refs = sorted(options, key=lambda ref: -len(board.items[ref].nets))
+    rest = [sum(map(alone, refs[n:])) for n in range(len(refs) + 1)]
+    turn = _in_turn({ref: board.places[ref] for ref in refs})
+    best, found = math.inf, None
+
+    def seek(chosen: dict[str, Place], cost: float) -> None:
+        nonlocal best, found
+        if len(chosen) == len(refs):
+            best, found = cost, chosen
+            return
+        ref, after = refs[len(chosen)], rest[len(chosen) + 1]
+        for length, at in options[ref]:
+            if cost + length + after >= best:
+                break
+            more = {**chosen, ref: at}
+            if _in_turn(more) != [r for r in turn if r in more]:
+                continue
+            if cost + length + lost(ref, at) + after < best and all(apart(o, to, ref, at) for o, to in chosen.items()):
+                seek(more, cost + length + lost(ref, at))
+
+    seek({}, 0.0)
+    return found
 
 
-def _points(way: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Points along a way, `GRID` apart at most."""
+def _missing(
+    board: Board, ref: str, ring: list[str], stood: list[tuple[Box, int, int]], begun: dict[str, tuple[float, float]]
+) -> Callable[[Place], float]:
+    """How much room is missing between a tester's lines and what stands at the target, with the tester at a place;
+    its lines leave it as they do near there.
+    """
+    order = _run(board, ref, [b for b in _buses(board) if b.tester == ref])
+    first, sense = ring.index(order[0]), 1 if ring[(ring.index(order[0]) + 1) % len(ring)] in order[1:2] else -1
+
+    def among(n: int) -> int:  # a line of the ring, counted as the tester's
+        return sense * ((n - first + len(ring) // 2) % len(ring) - len(ring) // 2)
+
+    things = [(box, among(a), among(b)) if sense > 0 else (box, among(b), among(a)) for box, a, b in stood]
+    fans: dict[Place, list[tuple[int, list[tuple[float, float]]]]] = {}
+
+    def missing(at: Place) -> float:
+        near = min(fans, key=lambda f: math.dist((f.x, f.y), (at.x, at.y)), default=None)
+        if near is None or math.dist((near.x, near.y), (at.x, at.y)) > AGAIN:
+            was, board.places[ref] = board.places[ref], at
+            ways = _fans(board, ref, [b for b in _buses(board) if b.tester == ref], begun)
+            board.places[ref], near = was, at
+            fans[at] = [(order.index(net), _points(way)) for net, way in ways.items() if net in order]
+        return room.lacking([(k, [_carried(q, near, at) for q in way]) for k, way in fans[near]], things)
+
+    return functools.cache(missing)
+
+
+def _points(way: list[tuple[float, float]], apart: float = GRID) -> list[tuple[float, float]]:
+    """Points along a way, `apart` at most."""
     found: list[tuple[float, float]] = [way[0]]
     for a, b in itertools.pairwise(way):
-        steps = math.ceil(math.dist(a, b) / GRID) or 1
+        steps = math.ceil(math.dist(a, b) / apart) or 1
         found += [bus.ahead(a, (b[0] - a[0], b[1] - a[1]), k / steps) for k in range(1, steps + 1)]
     return found
 
@@ -320,20 +457,26 @@ def _fans(
     them: each net's way from its pin (`begun`: where the lines begin at the target). A bus that finds no way out is
     left out; it says so when it is laid.
     """
+    field = _block(board, ref)
+    ways: dict[str, list[tuple[float, float]]] = {}
+    middle = board.places["U_TARGET"]
+    for b in buses:  # a bus turns to where its lines in order begin; one with none, to the target
+        toward = [begun[n] for n in b.nets if n in begun] or [(middle.x, middle.y)]
+        found = bus.leave_tester(field, field, b, bus.middle(toward))
+        for net, way in zip(b.nets, found or [], strict=False):
+            ways[net] = way
+            river.draw(field, net, way)
+    return ways
+
+
+def _block(board: Board, ref: str) -> river.Field:
+    """A tester's own block where it stands, with nothing else round it."""
     field = river.Field()
     _, _, done = _laid(board, ref, board.places[ref])
     for r, ((x, y), turn) in done.parts.items():
         river.add_part(field, board.items[r], (x, y, turn))
     river.add_copper(field, done.tracks, done.vias)
-    ways: dict[str, list[tuple[float, float]]] = {}
-    middle = board.places["U_TARGET"]
-    for b in buses:  # a bus turns to where its lines in order begin; one with none, to the target
-        toward = [begun[n] for n in b.nets if n in begun] or [(middle.x, middle.y)]
-        found = bus.leave_tester(field, b, bus.middle(toward))
-        for net, way in zip(b.nets, found or [], strict=False):
-            ways[net] = way
-            river.draw(field, net, way)
-    return ways
+    return field
 
 
 def _circle(board: Board, buses: list[bus.Bus]) -> list[str]:
@@ -342,8 +485,10 @@ def _circle(board: Board, buses: list[bus.Bus]) -> list[str]:
     """
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
 
+    ups = coming_up(board)
+
     def place(net: str) -> float:
-        return room.round_one(at.pad(target, _pad_of(board, net)))
+        return room.round_one(ups[net].at if net in ups else at.pad(target, _pad_of(board, net)))
 
     runs = []
     for ref in _testers(board):
@@ -356,17 +501,14 @@ def _circle(board: Board, buses: list[bus.Bus]) -> list[str]:
 
 
 def _run(board: Board, ref: str, buses: list[bus.Bus]) -> list[str]:
-    """A tester's lines in order, in the order of its pins, from the first pin after its longest run of pins without
-    one. A line out of order leaves the tester in its bus, and goes on from there on the bottom layer (`below`).
+    """A tester's lines in order, in the order of its pins, from its back on (`_from_back`); a line out
+    of order among them, since it comes up at the target at its place in that order.
     """
     item = board.items[ref]
     number = {net: int(q) for q, net in item.nets.items()}
-    order = _pins_of_lines(board)
-    nets = sorted((n for b in buses for n in b.nets if _pin_of(board, n) in order), key=number.__getitem__)
-    count = len(land(item.part.land).pads) - 1  # the last is the pad under the chip
-    gaps = [(number[b] - number[a]) % count for a, b in zip(nets, nets[1:] + nets[:1], strict=True)]
-    first = (gaps.index(max(gaps)) + 1) % len(nets)  # the longest run of pins without a line lies behind it
-    return nets[first:] + nets[:first]
+    order, ups = _pins_of_lines(board), coming_up(board)
+    nets = (n for b in buses for n in b.nets if n in ups or _pin_of(board, n) in order)
+    return sorted(nets, key=lambda n: _from_back()[number[n]])
 
 
 def _begun(board: Board, stands: list[Stand], ring: list[str]) -> dict[str, tuple[float, float]]:
@@ -386,8 +528,8 @@ def _begun(board: Board, stands: list[Stand], ring: list[str]) -> dict[str, tupl
         for net, way in stand.lines:
             points[net] += way
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
-    begun = {}
-    for net in ring:
+    begun = {net: way[-1] for stand in stands for net, way in stand.ups}
+    for net in (n for n in ring if n not in begun):
         out = _target_side(board, net)
         found = points[net] or [at.pad(target, _pad_of(board, net))]
         begun[net] = max(found, key=lambda q, out=out: q[0] * out[0] + q[1] * out[1])
@@ -401,7 +543,8 @@ def _stood(board: Board, stands: list[Stand], ring: list[str]) -> list[tuple[Box
     """
     spot = {net: n for n, net in enumerate(ring)}
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
-    places = [room.round_one(at.pad(target, _pad_of(board, net))) for net in ring]
+    ups = coming_up(board)
+    places = [room.round_one(ups[n].at if n in ups else at.pad(target, _pad_of(board, n))) for n in ring]
 
     def beside(pad: tuple[float, float]) -> tuple[int, int]:
         mine = room.round_one(pad)
@@ -409,14 +552,16 @@ def _stood(board: Board, stands: list[Stand], ring: list[str]) -> list[tuple[Box
         return after, (after - 1) % len(ring)
 
     def own(net: str, span: tuple[int, int]) -> tuple[int, int]:
-        return (spot[net], spot[net]) if net in spot else span
+        return (spot[net], spot[net]) if net in spot and net not in ups else span  # at its pin it is another's
 
     found: list[tuple[Box, int, int]] = []
     groups = _groups(board)
     for stand in stands:
         for pin, out, aside in stand.circuits:
             spots, tracks, vias = _drawn(board, pin, groups[pin], (out, aside))
-            nets = {n for items in groups[pin].values() for i in items.values() for n in i.nets.values()} & set(spot)
+            nets = {n for items in groups[pin].values() for i in items.values() for n in i.nets.values()} & (
+                set(spot) - set(ups)
+            )
             pad = at.pad(target, _pad_at(board, pin))
             span = (min(spot[n] for n in nets), max(spot[n] for n in nets)) if nets else beside(pad)
             boxes = [(place.box(board.items[ref], ROUND / 2), span) for ref, place in spots.items()]
@@ -426,7 +571,8 @@ def _stood(board: Board, stands: list[Stand], ring: list[str]) -> list[tuple[Box
         for net, way in stand.lines:
             first, last = own(net, beside(way[0]))
             for a, b in itertools.pairwise(way):
-                found += [(box, first, last) for box in _pieces(layouts.Track(net, "F.Cu", a, b, river.WIDTH))]
+                found += [(box, first, last) for box in _pieces(layouts.Track(net, "F.Cu", a, b, board.width(net)))]
+        found += [(box, spot[net], spot[net]) for net, way in stand.ups for box in _up(net, way)]
     return found
 
 
@@ -443,34 +589,12 @@ def _standing(board: Board, stands: list[Stand]) -> Boxes:
                 taken[str(len(taken))] = box
         for net, way in stand.lines:
             for a, b in itertools.pairwise(way):
-                for box in _pieces(layouts.Track(net, "F.Cu", a, b, river.WIDTH)):
+                for box in _pieces(layouts.Track(net, "F.Cu", a, b, board.width(net))):
                     taken[str(len(taken))] = box
+        for net, way in stand.ups:
+            for box in _up(net, way):
+                taken[str(len(taken))] = box
     return taken
-
-
-def _slide(board: Board, ref: str) -> Iterator[Place]:
-    """Where a tester may stand: where it stands, and from there along the ring toward the corner of the target
-    nearest the middle of its stretch, `GRID` by `GRID`, turned to the target at each place.
-    """
-    at = board.places[ref]
-    x, y = _middle(board, ref)
-    step = (0.0, math.copysign(GRID, y)) if abs(at.x) > abs(at.y) else (math.copysign(GRID, x), 0.0)
-    for k in range(int(RING / GRID) + 1):
-        spot = at.x + k * step[0], at.y + k * step[1]
-        if max(map(abs, spot)) > RING:
-            break
-        yield _facing(board, ref, spot)
-
-
-def _inwards(board: Board, ref: str) -> Iterator[Place]:
-    """Where a tester may stand nearer the target: from where it stands straight toward the target's middle, `GRID`
-    by `GRID`, as far as `NEARER`.
-    """
-    at = board.places[ref]
-    far = math.hypot(at.x, at.y)
-    for k in range(1, int(NEARER / GRID) + 1):
-        near = 1 - k * GRID / far
-        yield _facing(board, ref, (round(at.x * near / ROUNDED) * ROUNDED, round(at.y * near / ROUNDED) * ROUNDED))
 
 
 def _room(board: Board, ref: str, at: Place) -> list[Box]:
@@ -489,7 +613,8 @@ def _laid(board: Board, chip: str, at: Place) -> tuple[str, dict[str, Item], lay
         for (r, q), role in layouts.layout(name).nets.items()
         if r in items and q in items[r].nets
     }
-    return name, items, layouts.placed(name, (at.x, at.y), at.turn, {r: i.ref for r, i in items.items()}, nets)
+    done = layouts.placed(name, (at.x, at.y), at.turn, {r: i.ref for r, i in items.items()}, nets)
+    return name, items, replace(done, tracks=below.widened(board, done.tracks))
 
 
 def _own_layout(board: Board, chip: str) -> None:
@@ -518,17 +643,26 @@ def _split(board: Board, lines: list[tuple[int, str]]) -> int:
     return min(turns, key=lambda k: abs(k - len(lines) / 2)) if turns else max(1, len(lines) // 2)
 
 
+@functools.cache
+def _from_back() -> dict[int, int]:
+    """Each pin of a tester, counted from its back on: the longest run of its pins that are no GPIO, where the bus round
+    the board leaves it.
+    """
+    count = len(land(p.TESTER.land).pads) - 1  # the last is the pad under the chip
+    lines = sorted(int(q) for name, pads in p.TESTER.pins.items() if name.startswith("GPIO") for q in pads)
+    gaps = [(b - a) % count for a, b in zip(lines, lines[1:] + lines[:1], strict=True)]
+    first = lines[(gaps.index(max(gaps)) + 1) % len(lines)]
+    return {(first + k - 1) % count + 1: k for k in range(count)}
+
+
 def _front(tester: Item, used: list[int]) -> tuple[float, float]:
-    """The middle of the stretch of a tester's pins that have lines, in its own frame: it faces the target, and the
-    longest run of pins without one faces away.
+    """The middle of the stretch of a tester's pins that have lines, in its own frame: it faces the target, and its
+    back (`_from_back`) faces away.
     """
     pads = land(tester.part.land).pads
     count = len(pads) - 1  # the last is the pad under the chip
-    used = sorted(used)
-    gaps = [(b - a) % count for a, b in zip(used, used[1:] + used[:1], strict=True)]
-    last = gaps.index(max(gaps))
-    first = used[(last + 1) % len(used)]
-    middle = first + ((used[last] - first) % count) / 2
+    used = sorted(used, key=_from_back().__getitem__)
+    middle = used[0] + ((used[-1] - used[0]) % count) / 2
     a, b = (pads[str((k - 1) % count + 1)] for k in (math.floor(middle), math.ceil(middle)))
     return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
 
@@ -545,55 +679,115 @@ def _lines(target: Item, tester: Item) -> list[tuple[str, str]]:
     crossing = assignment().out_of_order
     own = {n.removesuffix("_T").removesuffix("_R").removeprefix("SWITCH_"): pad for pad, n in tester.nets.items()}
     own = {n: pad for n, pad in own.items() if n not in crossing}
-    switched = {s.name for s in SWITCHED if s not in AT_NO_PIN}  # a switch at no pin has no line to one
+    switched = {s.name for s in SWITCHED if s not in ASIDE}  # a switch at no pin has no line to one
     return [
         (pad, own[n])
         for pad, n in target.nets.items()
-        if n in own and pad == _first(target, n) and (n.startswith(("P", "N", "VREF", "VLX")) or n in switched)
+        if n in own and pad == _first(target, n) and (n in assignment().lines or n in switched)
     ]
+
+
+@dataclass(frozen=True)
+class Comes:
+    """Where a line out of order comes up beside the target: its net, the side, and its place there in the row of the
+    pads, between the two lines that its tester pin lies between.
+    """
+
+    net: str
+    side: tuple[int, int]
+    at: tuple[float, float]
+
+
+def coming_up(board: Board) -> dict[str, Comes]:
+    """Each line out of order that has a tester pin, and those of the controls in its circuit, by its net: its place
+    in the bus (routing R-36).
+    """
+    target = board.items["U_TARGET"]
+    count = len(land(target.part.land).pads)
+    nets = {net for name in assignment().out_of_order for net in _of_pin(board, name)}
+    found = {}
+    for ref in _testers(board):
+        item = board.items[ref]
+        ours = {int(b): a for a, b in _stretch(board, ref)}  # the target pad of each tester pin in order
+        crossing = {int(q): n for q, n in item.nets.items() if n in nets}
+        pins = sorted(ours.keys() | crossing.keys(), key=_from_back().__getitem__)
+        inner = [ours[q] for q in pins if q in ours]
+        if sum((b - a) % count < count / 2 for a, b in itertools.pairwise(inner)) * 2 < len(inner) - 1:
+            pins.reverse()  # the target's pads rise along them
+        for crosses, run in itertools.groupby(range(len(pins)), key=lambda k: pins[k] in crossing):
+            if not crosses:
+                continue
+            here = list(run)
+            before = ours[pins[here[0] - 1]] if here[0] else None
+            after = ours[pins[here[-1] + 1]] if here[-1] + 1 < len(pins) else None
+            for n, k in enumerate(here, 1):
+                net = crossing[pins[k]]
+                part = n / (len(here) + 1)
+                found[net] = Comes(net, *_between(board, _pad_of(board, net), (before, after), part))
+    return found
+
+
+def _of_pin(board: Board, name: str) -> set[str]:
+    """The nets of a target pin and of its circuit, without the supplies."""
+    target = board.items["U_TARGET"]
+    found = {target.nets[_first(target, name)]}
+    found |= {net for i in board.circuit.items if i.at == f"U_TARGET.{name}" for net in i.nets.values()}
+    return {net for net in found if net not in below.NETS and not net.startswith("+")}
+
+
+def _between(
+    board: Board, pad: str, beside: tuple[int | None, int | None], part: float
+) -> tuple[tuple[int, int], tuple[float, float]]:
+    """The place in the row of the target's pads between two of them, a part of the way: on one side of the target; or,
+    where they lie on two or one is missing, close to the one that lies nearer to the line's own pin.
+    """
+    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
+    pads = [at.pad(target, str(q)) if q is not None else None for q in beside]
+    before, after = pads
+    if before is not None and after is not None and _side(before) == _side(after):
+        return _side(before), (before[0] + (after[0] - before[0]) * part, before[1] + (after[1] - before[1]) * part)
+    own = at.pad(target, pad)
+    near = min((q for q in pads if q is not None), key=lambda q: math.dist(q, own))
+    side = _side(near)
+    pitch = math.dist(at.pad(target, "1"), at.pad(target, "2"))
+    sense = 1.0 if near == before else -1.0  # the pads rise the way `_things` counts along a side
+    along = (side[1] * sense, -side[0] * sense)
+    return side, bus.ahead(near, along, pitch * (part if near == before else 1 - part))
 
 
 def rows(board: Board) -> list[Stand]:
     """What stands in front of each side of the target, the whole side at once (`_stand`): its circuits and its plain
     lines in the order of their pins, as near to them as they fit, beyond the supply pins' capacitors (`_supply`). A
-    capacitor that its pin's lane has no room for is such a circuit. Worked out with each tester in front of the
-    middle of its stretch, before any is laid.
+    capacitor that its pin's lane has no room for is such a circuit. Worked out with each tester where it stands, before
+    any is laid: a plain line runs out as far as its way to its tester asks (`_turn`). So it is worked out twice, with
+    each tester in front of the middle of its stretch, and again once they have made way.
 
     Raises:
         ValueError: more stands in front of a side than fits there, or a circuit at the target stands in no row.
 
     """
-    _supply(board)
+    if not any(ref.startswith("C_TARGET") for ref in board.places):
+        _supply(board)
+    board.tracks = below.widened(board, board.tracks)
     fronts = {side: _things(board, side) for side in SIDES}
     ends = _ends(board, fronts)
-    x0, y0, x1, y1 = board.boxes["U_TARGET"]
-    room = {s: max(x0 * s[0], x1 * s[0]) + max(y0 * s[1], y1 * s[1]) for s in SIDES}
-    lies = {s: front.spread(fronts[s].things, *ends[s]) for s in SIDES}
+    corners = _corners(board, fronts, ends)
     stood: dict[tuple[int, int], Stand] = {}
-    for side in sorted(SIDES, key=lambda s: bool(_gaps(board, s))):  # the sides that pass no corner first
-        # a side that leaves a gap for lines out of order may reach past the corner on the gap's far side, where
-        # their tester stands, as much further as the gap is wide and `PAST_CORNER` more. What it has past that
-        # corner stands further out than the other side's circuits reach that it comes in front of
-        beyond = None
-        if gaps := _gaps(board, side):
-            other = (-side[1], side[0])  # the side round that corner
-            begins = {n: begin for n, begin, _ in stood[other].circuits} if other in stood else {}
-            there = zip(fronts[other].pins, fronts[other].things, lies[other], strict=True)
-            reach = [(begins.get(n, 0.0), x + t.high - room[side] + DEEPER) for n, t, x in there]
-            beyond = room[other], [(out, deep) for out, deep in reach if deep > DEEPER]
-            ends[side] = ends[side][0] - sum(2 * half for _, half in gaps) - PAST_CORNER, ends[side][1]
-        stood[side] = _stand(board, side, fronts[side], ends[side], beyond)
+    for side in SIDES:
+        stood[side] = _stand(board, side, fronts[side], ends[side], corners[side])
     stands = [stood[side] for side in SIDES]
     left = _groups(board).keys() - {at for stand in stands for at, _, _ in stand.circuits}
     if left:
         msg = f"{min(left)}: its circuit stands in no row"
         raise ValueError(msg)
+    _come_up(board, stands)
     return stands
 
 
 def wire(board: Board, stands: list[Stand]) -> str:
     """The lines from the target to the testers. First the circuits of the rows (`rows`) are laid, and the pins
-    joined to them from the inside (`_join`). Then the lines leave their testers, bus by bus (`_buses`), and each
+    joined to them from the inside (`_join`), and the lines out of order cross to their places (`_crossings`). Then
+    the lines leave their testers, bus by bus (`_buses`), and each
     tester's lines are laid from there to their pins, one by one (`_lay`). The first that doesn't fit stops it, since
     the pin assignment makes every line routable; returns what it is, or nothing.
     """
@@ -604,8 +798,9 @@ def wire(board: Board, stands: list[Stand]) -> str:
     return (
         _bus_round(board, field)  # before the lines, which keep away from what it has on the top layer
         or next(filter(None, (_join(board, field, stand) for stand in stands)), "")
-        or _lines_laid(board, field)
-        or beside_tester(board)
+        or _crossings(board, field, stands)
+        or _lines_laid(board, field, {net: way[-1] for stand in stands for net, way in stand.ups})
+        or beside_testers(board)
         or probes(board)
     )
 
@@ -632,22 +827,50 @@ def _bus_round(board: Board, field: river.Field) -> str:
     return fault
 
 
-def _lines_laid(board: Board, field: river.Field) -> str:
-    """The lines leave their testers, bus by bus, and each tester's are laid to their pins; the first that doesn't
-    fit, or nothing.
+def _crossings(board: Board, field: river.Field, stands: list[Stand]) -> str:
+    """Each line out of order down at its pin, across on the bottom layer, and up at its place in the bus; the first
+    that finds no way, or nothing.
+    """
+    ways = {net: way for stand in stands for net, way in stand.ups}
+    laid, holes = len(board.tracks), len(board.vias)
+    fault = below.cross(board, {net: way[0] for net, way in ways.items()})
+    if fault:
+        return fault
+    for via in board.vias[holes:]:
+        board.boxes[f"{via.net} {via.at}"] = _hole(via)
+    ups = [via for via in board.vias[holes:] if via.at == ways[via.net][0]]
+    river.add_copper(field, board.tracks[laid:], [via for via in board.vias[holes:] if via not in ups])
+    for net in ways:  # what lies at its pin counts as another's from here on: the line begins where it comes up
+        at = board.places[below.tester(board, net)]
+        field.rename(
+            net, f"{net} at its pin", (at.x - room.REACH, at.y - room.REACH, at.x + room.REACH, at.y + room.REACH)
+        )
+    river.add_copper(field, [], ups)
+    for net, way in ways.items():
+        if not field.clear(way, net):
+            return f"{net}: its way from where it comes up is not free"
+        _claim(board, river.draw(field, net, way))
+    return ""
+
+
+def _lines_laid(board: Board, field: river.Field, ups: dict[str, tuple[float, float]]) -> str:
+    """The lines leave their testers, bus by bus, and each tester's are laid to their pins, or to where they
+    come up (`ups`); the first that doesn't fit, or nothing.
     """
     buses = _buses(board)
+    blocks = {ref: _block(board, ref) for ref in _testers(board)}
     for b in buses:
-        ways = bus.leave_tester(field, b, bus.middle(_toward(board, b)))
+        ways = bus.leave_tester(field, blocks[b.tester], b, bus.middle(_starts(board, b, ups)[0]))
         if ways is None:
             return f"{b.name()}: no way out between the tester's stubs"
         for net, way in zip(b.nets, ways, strict=True):
             board.fans += river.draw(field, net, way)
+            river.draw(blocks[b.tester], net, way)
     _claim(board, board.fans)
-    lines = {ref: _in_order(board, ref, [b for b in buses if b.tester == ref]) for ref in _testers(board)}
+    lines = {ref: _in_order(board, ref, [b for b in buses if b.tester == ref], ups) for ref in _testers(board)}
     ring = _circle(board, buses)
     for n, ref in enumerate(_testers(board)):
-        fault = _lay(board, field, ref, (lines[ref], _beside(lines, ring, ref, set(_testers(board)[n + 1 :]))))
+        fault = _lay(board, field, ref, (lines[ref], _beside(lines, ring, ref, set(_testers(board)[n + 1 :]))), ups)
         if fault:
             return fault
     return ""
@@ -770,48 +993,76 @@ def _beside_copper(board: Board, net: str, anchor: tuple[float, float], far: flo
     return [spot for _, _, spot in sorted(near)]
 
 
-def beside_tester(board: Board) -> str:
-    """The block that stands at no pin (VDD's switch), with its layout, beside its tester: where its lines to the
-    tester are shortest, in the room the lines leave, and where each via of its rail reaches the rail's plane
-    (`below.in_reach`). What is wrong, or nothing.
+def beside_testers(board: Board) -> str:
+    """The switches that stand at no pin (`supply.ASIDE`), one after the other. What is wrong, or nothing."""
+    ways: list[tuple[float, float]] = []
+    return next((wrong for s in ASIDE if (wrong := _beside_tester(board, f"U_{s.name}", ways))), "")
+
+
+def _beside_tester(board: Board, chip: str, ways: list[tuple[float, float]]) -> str:
+    """A switch's block that stands at no pin, with its layout, beside its tester: where its lines to the tester are
+    shortest (`river.Reach`: past what lies, and the lines of the switches before it, `ways`, which take its own),
+    in the room the lines leave (`_has_room`). What is wrong, or nothing.
     """
-    net, pin = next(
-        (n, board.places[r].pad(board.items[r], q))
-        for n in board.items[ASIDE].nets.values()
-        for r, q in board.circuit.nets()[n]
+    pins = {
+        n: board.places[r].pad(board.items[r], q)
+        for i in board.circuit.items
+        if chip in (i.ref, i.at)
+        for n in i.nets.values()
+        for r, q in board.nets[n]
         if board.items[r].part is p.TESTER and n not in below.NETS
-    )
+    }
+    field = below.upper_layer(board)
+    reach = {net: river.Reach(field, net, pin, ways) for net, pin in pins.items()}
+    drawn = {turn: _laid(board, chip, Place(0.0, 0.0, turn))[2] for turn in (0, 90, 180, 270)}
+    count = round(EDGE / ASIDE_STEP)
+    tries = [
+        (cost, turn, (x, y))
+        for turn, there in drawn.items()
+        for x, y in itertools.product((k * ASIDE_STEP for k in range(-count, count + 1)), repeat=2)
+        if (cost := sum(reach[e.net].far((e.at[0] + x, e.at[1] + y)) for e in there.exits if e.net in pins))
+        <= ASIDE_FAR * len(pins)
+    ]
+    has_room = _has_room(board)
+    turn, (x, y) = next(((turn, by) for _, turn, by in sorted(tries) if has_room(drawn[turn], by)), (-1, (0.0, 0.0)))
+    if turn < 0:
+        return f"{chip}: no room for its block within {ASIDE_FAR:.0f} mm of its tester's pin"
+    done = _laid(board, chip, Place(x, y, turn))[2]
+    ways += [q for e in done.exits if e.net in pins for q in reach[e.net].way(e.at)]
+    for ref, ((px, py), q) in done.parts.items():
+        board.put(ref, Place(px, py, q))
+    _claim(board, done.tracks)
+    board.vias += done.vias
+    board.zones += done.zones
+    board.exits[chip] = done.exits
+    return ""
+
+
+def _has_room(board: Board) -> Callable[[layouts.Layout, tuple[float, float]], bool]:
+    """Whether a block, moved by so far, keeps clear of all that lies, on both layers, and each of its vias reaches its
+    rail's plane, if the rail has one (`below.in_reach`).
+    """
     top, low = bends.copper(board), around.lower_copper(board)
     board.planes = below.planes(board)  # as they lie so far: what a via of the block has to reach
 
-    def fits(done: layouts.Layout) -> bool:
-        return (
-            all(board.free(ref, Place(x, y, turn)) for ref, ((x, y), turn) in done.parts.items())
-            and not any(board.boxes.over(_box(t)) for t in done.tracks)
-            and all(
-                top.free(hole) and low.free(hole) and below.in_reach(board, v.net, v.at)
-                for v in done.vias
-                for hole in [(v.net, v.at, v.at, v.size / 2)]
-            )
-        )
+    def fits(block: layouts.Layout, by: tuple[float, float]) -> bool:
+        x, y = by
+        if not all(board.free(ref, Place(px + x, py + y, turn)) for ref, ((px, py), turn) in block.parts.items()):
+            return False
+        for t in block.tracks:
+            x0, y0, x1, y1 = _box(t)
+            if board.boxes.over((x0 + x, y0 + y, x1 + x, y1 + y)):
+                return False
+        for v in block.vias:
+            at = v.at[0] + x, v.at[1] + y
+            hole = v.net, at, at, v.size / 2
+            if not (
+                top.free(hole) and low.free(hole) and (v.net not in below.NETS or below.in_reach(board, v.net, at))
+            ):
+                return False
+        return True
 
-    steps = range(-round(ASIDE_FAR / ASIDE_STEP), round(ASIDE_FAR / ASIDE_STEP) + 1)
-    tries = []
-    for turn in (0, 90, 180, 270):
-        end = next(e.at for e in _laid(board, ASIDE, Place(0.0, 0.0, turn))[2].exits if e.net == net)
-        for i, j in itertools.product(steps, steps):  # the line's end at the block, that far from the tester's pin
-            tries.append((math.hypot(i, j), turn, (pin[0] + i * ASIDE_STEP - end[0], pin[1] + j * ASIDE_STEP - end[1])))
-    for _, turn, (x, y) in sorted(tries):
-        done = _laid(board, ASIDE, Place(x, y, turn))[2]
-        if fits(done):
-            for ref, ((px, py), q) in done.parts.items():
-                board.put(ref, Place(px, py, q))
-            _claim(board, done.tracks)
-            board.vias += done.vias
-            board.zones += done.zones
-            board.exits[ASIDE] = done.exits
-            return ""
-    return f"{ASIDE}: no room for its block within {ASIDE_FAR:.0f} mm of its tester's pin"
+    return fits
 
 
 @dataclass
@@ -823,19 +1074,26 @@ class Stand:
     circuits: list[tuple[str, float, float]]
     lines: list[tuple[str, list[tuple[float, float]]]]
     first: list[str] = field(default_factory=list)  # the pins' nets, those whose ways run nearest to the pins first
+    # the lines out of order: each one's net, and its way from the via at which it comes up
+    ups: list[tuple[str, list[tuple[float, float]]]] = field(default_factory=list)
 
 
 def _supply(board: Board) -> None:
     """The target's supply pins: each pin without a line on the top layer with a via under the chip, and in front of
     each supply pin its smallest capacitor, lengthwise in the pin's own lane, so that the lines beside run straight
     past it; its ground goes back to the ground pin beside, or down to the plane. A pin whose net is led out to its
-    row (`_led_out`) has the capacitor in the lane of the ground pin beside, joined to its way.
+    row (`_led_out`) has the capacitor in the lane of the ground pin beside, joined to its way. A chip with two rows of
+    pads has its own way for both (`_fan`, `_close`).
     """
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
     size, drill = river.TRACKS["via_diameter"], river.TRACKS["via_drill"]
     lines = {target.nets[q] for q in _with_lines(board).values()}
-    under = [(q, net) for q, net in target.nets.items() if net in UNDER or net not in lines]
+    under = [(q, net) for q, net in target.nets.items() if net in UNDER or net not in lines or _apart(target, net)]
     apart = size + CLEARANCE
+    if land(target.part.land).second:
+        _fan(board, under)
+        _close(board)
+        return
     for q, net in sorted(under, key=lambda pin: pin[1] not in UNDER):  # the planes' first, each at its own depth
         pad = at.pad(target, q)
         s = _side(pad)
@@ -895,6 +1153,174 @@ def _supply(board: Board) -> None:
             board.boxes[f"{item.ref} {n}"] = _box(track)
 
 
+def _fan(board: Board, pins: list[tuple[str, str]]) -> None:
+    """The ways from the target's pins (each its number and its net) to their vias under it, for a chip with two rows
+    of pads, whose pins lie too near each other for a via straight behind each: straight in past the inner row, there
+    aside aslant (`SLOPE`) as little as leaves the vias of a side their room, and on to the vias, all at one depth; or,
+    where a side has more than fit so, by turns at one of two depths, the ways to the deeper ones between the others.
+    Two neighbours of one net round a corner share the second one's via: under the chip there is no room for both.
+    """
+    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
+    shape = land(target.part.land)
+    inner = max(max(abs(x), abs(y)) for x, y in shape.pads.values()) - shape.second
+    tip = max(b[2] - b[0] for _, b in shape.copper) / 2  # from a pad's middle to its end
+    size, drill = river.TRACKS["via_diameter"], river.TRACKS["via_drill"]
+    alone, by_turns = (size + CLEARANCE + river.GRID) / 2, (size / 2 + river.POWER / 2 + CLEARANCE + river.GRID) / 2
+    past = inner - tip - bus.LEAVE
+    nets, pads = dict(pins), {q: at.pad(target, q) for q, _ in pins}
+    shared = {q: n for q in nets if nets.get(n := str(int(q) + 1)) == nets[q] and _side(pads[q]) != _side(pads[n])}
+    for q, other in shared.items():
+        s, t = _side(pads[q]), _side(pads[other])
+        meet = bus.ahead(pads[other], t, past - bus.dot(pads[other], t))
+        turn = bus.ahead(
+            pads[q], s, bus.dot(meet, s) + abs(bus.dot(meet, t) - bus.dot(pads[q], t)) - bus.dot(pads[q], s)
+        )
+        for a, b in ((pads[q], turn), (turn, meet)):
+            board.tracks.append(layouts.Track(nets[q], "F.Cu", a, b, river.WIDTH))
+
+    def ways(s: tuple[int, int], ends: list[float]) -> list[tuple[str, list[tuple[float, float]]]]:
+        along = (-s[1], s[0])
+        mine = [(pad, nets[q]) for q, pad in pads.items() if q not in shared and _side(pad) == s]
+        mine.sort(key=lambda pin: bus.dot(pin[0], along))
+        half = alone if len(mine) * alone <= inner - tip else by_turns
+        things = [front.Thing(bus.dot(pad, along), -half, half, 1.0) for pad, _ in mine]
+        aside = [x - t.pin for x, t in zip(front.spread(things, *ends), things, strict=True)]
+        deep = min(inner - UNDER["VDD"], past - max(map(abs, aside), default=0.0) / SLOPE - alone)
+        found = []
+        for n, ((pad, net), by) in enumerate(zip(mine, aside, strict=True)):
+            depth = deep - (2 * alone if half != alone and n % 2 else 0.0)
+            turn = bus.ahead(pad, s, past - bus.dot(pad, s))
+            level = bus.ahead(bus.ahead(turn, along, by), s, -abs(by) / SLOPE)
+            found.append((net, river.corners([pad, turn, level, bus.ahead(level, s, depth - bus.dot(level, s))])))
+        return found
+
+    # round a corner the vias of two sides may come too near each other: then one side's stay further from it
+    far = inner - tip - (size / 2 + CLEARANCE + ON - by_turns)  # a via stays clear of the next side's pads too
+    ends = {s: [-far, far] for s in SIDES}
+    for s, other in zip(SIDES, SIDES[1:] + SIDES[:1], strict=True):
+        end = int(bus.dot(other, (-s[1], s[0])) > 0)  # which of its ends lies toward the next side
+        while _too_near(ways(s, ends[s]), ways(other, ends[other]), size):
+            ends[s][end] += river.GRID * (-1 if end else 1)
+    for s in SIDES:
+        for net, way in ways(s, ends[s]):
+            board.vias.append(layouts.Via(net, way[-1], size, drill))
+            board.tracks += [layouts.Track(net, "F.Cu", a, b, river.WIDTH) for a, b in itertools.pairwise(way)]
+
+
+def _too_near(
+    some: list[tuple[str, list[tuple[float, float]]]], others: list[tuple[str, list[tuple[float, float]]]], size: float
+) -> bool:
+    """Whether a via of one side comes too near a via or a way of the other, of another net."""
+    least = size / 2 + CLEARANCE + river.POWER / 2 + ON
+    return any(
+        net != name
+        and (
+            math.dist(a[-1], b[-1]) < size + CLEARANCE + ON
+            or any(river.to_piece(a[-1], *piece) < least for piece in itertools.pairwise(b))
+            or any(river.to_piece(b[-1], *piece) < least for piece in itertools.pairwise(a))
+        )
+        for (net, a), (name, b) in itertools.product(some, others)
+    )
+
+
+def _apart(target: Item, net: str) -> bool:
+    """Whether a net has pins of the target that lie apart: a rail, whose pins join under the target."""
+    pads = sorted(int(q) for q, n in target.nets.items() if n == net)
+    return bool(pads) and pads[-1] - pads[0] >= len(pads)
+
+
+def _close(board: Board) -> None:
+    """The supply pins' smallest capacitors of a chip whose pins lie so close that a capacitor takes the room of three
+    lanes: each in front of the middle between its pin and one beside that has no line, the ground pin if it can be,
+    so that the lines on both sides run straight past it. A pin that has no such place has its capacitor behind the
+    others: beside its own way, if that is free between them; behind the one that stands in it, beside the pin's way if
+    its net is led out (`_led_out`), and else joined through a via of its own.
+    """
+    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
+    led_out, lines = _led_out(board), set(_in_rows(board).values())
+    first, second = (at.pad(target, q) for q in ("1", "2"))
+    pitch = min(abs(first[0] - second[0]), abs(first[1] - second[1]))  # along the side: the two lie in both rows
+    aside = 1.5 * pitch  # from a capacitor's middle to the lines beside it
+    stood: dict[tuple[int, int], list[float]] = {s: [] for s in SIDES}  # those in the first row, along each side
+    later = []
+
+    def middles(q: str) -> list[float]:
+        # between the pin and one beside it that has no line, the ground pin first
+        pad = at.pad(target, q)
+        s = _side(pad)
+        beside = {k: str(int(q) + k) for k in (1, -1)}
+        ways = [k for k, n in beside.items() if n not in lines or n not in target.nets or _side(at.pad(target, n)) != s]
+        ways.sort(key=lambda k: target.nets.get(beside[k]) != GND)
+        x = bus.dot(pad, (s[1], -s[0]))  # the way the pads' numbers rise
+        return [] if q in led_out else [x + k * pitch / 2 for k in ways]
+
+    for q, item in sorted(_capacitors(board), key=lambda c: c[0] in led_out):  # a stable order: the pins' own
+        pad = at.pad(target, q)
+        s = _side(pad)
+        along = (s[1], -s[0])
+        middle = next((m for m in middles(q) if all(abs(m - o) > 2 * aside - ON for o in stood[s])), None)
+        if middle is None:
+            later.append((q, item))
+            continue
+        stood[s].append(middle)
+        _capacitor(board, item, (s, along), middle, [pad])
+    for q, item in later:
+        pad = at.pad(target, q)
+        s = _side(pad)
+        along = (s[1], -s[0])
+        x = bus.dot(pad, along)
+        before = min(stood[s], key=lambda o: abs(o - x), default=None)
+        if before is None or (abs(before - x) > aside - ON and q not in led_out):
+            _capacitor(board, item, (s, along), next(iter(middles(q)), x), [pad])
+        elif q in led_out:
+            _capacitor(board, item, (s, along), before, [pad, None])
+        else:
+            _capacitor(board, item, (s, along), before, [])
+
+
+def _capacitor(
+    board: Board,
+    item: Item,
+    way: tuple[tuple[int, int], tuple[int, int]],
+    x: float,
+    pin: list[tuple[float, float] | None],
+) -> None:
+    """A supply pin's capacitor in front of a side (`way`: outwards, and along it), lengthwise, at a place along it and
+    behind whatever stands there, its ground down to the plane behind it. Its pin joins it straight; where the
+    pin's own way runs past it (`pin` with a second place), by a track aside from there; and with no pin, by a via.
+    """
+    s, along = way
+    size, drill = river.TRACKS["via_diameter"], river.TRACKS["via_drill"]
+    shape = land(item.part.land)
+    turn = min(TURNS, key=lambda k: bus.dot(turned(shape.pads["1"], k), s))
+    edge = land(board.items["U_TARGET"].part.land).court[2] + shape.court[2] + ON + (0.0 if pin else BEYOND)
+    while True:
+        spot = bus.ahead(bus.ahead((0.0, 0.0), along, x), s, edge)
+        box = Place(*spot, turn).box(item, ON)
+        near, far = (Place(*spot, turn).pad(item, k) for k in ("1", "2"))
+        holes = [(GND, bus.ahead(far, s, BEYOND))] + ([] if pin else [(item.nets["1"], bus.ahead(near, s, -BEYOND))])
+        boxes = [box, *(_box(layouts.Track(n, "F.Cu", h, h, size + river.WIDTH + 2 * river.GRID)) for n, h in holes)]
+        others = [board.places[r].box(board.items[r]) for r in board.places if r != "U_TARGET"]
+        others += [b for n, b in board.boxes.items() if n.startswith("C_TARGET")]
+        if not any(overlap(b, o) for b in boxes for o in others):
+            break
+        edge += GRID
+    board.put(item.ref, Place(*spot, turn))
+    tracks = [layouts.Track(GND, "F.Cu", far, holes[0][1], river.WIDTH)]
+    if not pin:
+        tracks.append(layouts.Track(item.nets["1"], "F.Cu", holes[1][1], near, river.WIDTH))
+    elif pin[0] is not None:
+        level = bus.ahead(pin[0], s, bus.dot(near, s) - bus.dot(pin[0], s))
+        ends = [pin[0], level, near] if len(pin) > 1 else [pin[0], bus.ahead(near, along, bus.dot(pin[0], along) - x)]
+        tracks += [layouts.Track(item.nets["1"], "F.Cu", a, b, river.WIDTH) for a, b in itertools.pairwise(ends)]
+    for n, (net, hole) in enumerate(holes):
+        board.vias.append(layouts.Via(net, hole, size, drill))
+        board.boxes[f"{item.ref} via{n or ''}"] = boxes[1 + n]
+    for n, track in enumerate(tracks):
+        board.tracks.append(track)
+        board.boxes[f"{item.ref} {n}"] = _box(track)
+
+
 def _ground(board: Board, q: str) -> str | None:
     """The ground pin beside a target pin, on its side."""
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
@@ -904,7 +1330,8 @@ def _ground(board: Board, q: str) -> str | None:
 
 def _capacitors(board: Board) -> list[tuple[str, Item]]:
     """Each supply pin of the target with the smallest capacitor of its rail that no other pin has, unless a layout
-    serves it, or its net is led out of it and no ground pin lies beside.
+    serves it, or its net is led out of it and no ground pin lies beside (a chip with two rows of pads needs none:
+    `_close`).
     """
     target = board.items["U_TARGET"]
     free = [i for i in board.circuit.items if i.block == "target" and i.ref.startswith("C_TARGET") and not i.layout]
@@ -912,12 +1339,13 @@ def _capacitors(board: Board) -> list[tuple[str, Item]]:
     free.sort(key=lambda i: value[i.part])
     served = _served(board)
     found: list[tuple[str, Item]] = []
-    led_out = _led_out(board)
+    led_out, second = _led_out(board), land(target.part.land).second
     for q, net in sorted(target.nets.items(), key=lambda n: int(n[0])):
         name = next(n for n, pads in target.part.pins.items() if q in pads)
         ours = [i for i in free if i.nets["1"] == net and i.at in ("", f"U_TARGET.{name}")]
         # a pin whose net is led out has it in the lane of the ground pin beside
-        if ours and not served[q] and (q not in led_out or _ground(board, q) is not None):
+        lane = q not in led_out or second or _ground(board, q) is not None
+        if ours and not served[q] and lane:
             free.remove(ours[0])
             found.append((q, ours[0]))
     return found
@@ -926,13 +1354,15 @@ def _capacitors(board: Board) -> list[tuple[str, Item]]:
 @dataclass
 class Front:
     """What stands in front of a side of the target, in the order of its pins: the pins, each one's circuit or plain
-    line, how far out that reaches, its nearest and its furthest, and the places of the pins that are joined to it.
+    line, how far out that reaches, its nearest and its furthest, the places of the pins that are joined to it, and
+    its rank (`_ranks`).
     """
 
     pins: list[str]
     things: list[front.Thing]
     depths: list[tuple[float, float]]
     own: list[list[float]]
+    ranks: list[int]
 
 
 def _things(board: Board, side: tuple[int, int]) -> Front:
@@ -971,42 +1401,53 @@ def _things(board: Board, side: tuple[int, int]) -> Front:
         )
         if n in groups:
             low, high, near, far = _extent(board, n, groups[n], side)
-            nets = _own_nets(board, groups[n]) | ({target.nets[pads[n]]} - set(UNDER))  # its own pin, in any case
+            nets = _own_nets(board, groups[n]) - (
+                {target.nets[pads[n]]} if _apart(target, target.nets[pads[n]]) else set()
+            )
             weight = CLOSE if any(_near(i) for items in groups[n].values() for i in items.values()) else 1.0
             between = -math.inf, math.inf
         things.append(front.Thing(pin, low, high, weight, *between))
         depths.append((near, far))
         own.append(
-            sorted(place(q) for q, net in target.nets.items() if net in nets and _side(at.pad(target, q)) == side)
+            sorted(
+                place(q)
+                for q, net in target.nets.items()
+                if (net in nets or (q == pads[n] and net not in UNDER)) and _side(at.pad(target, q)) == side
+            )
         )
-    # a gap that the row leaves for lines out of order to come up in: the thing before it is as much wider on that
-    # side, so that the next keeps off it wherever the row's things come to lie
-    for middle, half in _gaps(board, side):
-        k = max((k for k, thing in enumerate(things) if thing.pin < middle), default=None)
-        if k is not None:
-            things[k] = replace(things[k], high=things[k].high + 2 * half)
-    return Front(mine, things, depths, own)
+    ups = coming_up(board)
+    x0, y0, x1, y1 = board.boxes["U_TARGET"]
+    length = (x1 - x0) * abs(along[0]) + (y1 - y0) * abs(along[1])
+    full = sum(t.high - t.low for t in things) > length  # side by side they'd be wider than the side
+    alone = [full and n in groups and set(groups[n]) == {"digital"} and n not in ups for n in mine]
+    plain = [n not in groups for n in mine]
+    ranks = _ranks(alone)
+    board.close |= {i.ref for n, one in zip(mine, alone, strict=True) if one for i in groups[n]["digital"].values()}
+    for k in (k for k, one in enumerate(alone) if one):  # to its neighbours it keeps only what their copper needs
+
+        def half(other: int, court: float) -> float:
+            if not 0 <= other < len(mine):
+                return court
+            return BESIDE / 2 if alone[other] else BESIDE - river.PITCH / 2 if plain[other] else court
+
+        things[k] = replace(things[k], low=-half(k - 1, -things[k].low), high=half(k + 1, things[k].high))
+    return Front(mine, things, depths, own, ranks)
 
 
-def _gaps(board: Board, side: tuple[int, int]) -> list[tuple[float, float]]:
-    """The gaps a side's row leaves for the lines out of order to come up in, each where their tester's stretch of
-    target pins ends beside its neighbour's (`below.gap`): its middle along the side, and half its width, which
-    takes their vias side by side with a line's room to each side.
+def _ranks(alone: list[bool]) -> list[int]:
+    """How far back each thing of a side stands, -1 for what is no single resistor: of those side by side every other
+    one stands behind the two beside it, so that the lines of each pass between those of the other rank.
     """
-    along = (side[1], -side[0])
-    found: dict[tuple[float, float], int] = defaultdict(int)
-    for name in assignment().out_of_order:
-        net = next(
-            (n for n in (name, f"{name}_R", f"{name}_T") if n in board.circuit.nets() and below.tester(board, n)), ""
-        )
-        gap = below.gap(board, net) if net else None
-        if gap is not None and gap[1] == (float(side[0]), float(side[1])):
-            found[gap[0]] += 1
-    via, room = river.VIA_SIZE, river.CLEARANCE + river.WIDTH / 2
-    return [
-        (x * along[0] + y * along[1], ((count - 1) * (via + river.CLEARANCE) + via) / 2 + room)
-        for (x, y), count in found.items()
-    ]
+    ranks: list[int] = []
+    for one in alone:
+        ranks.append(int(bool(ranks) and ranks[-1] == 0) if one else -1)
+    return ranks
+
+
+def _behind(begin: list[float], ranks: list[int]) -> None:
+    """Moves the second rank out behind the first."""
+    for k in (k for k, rank in enumerate(ranks) if rank > 0):
+        begin[k] = max([begin[k], *(begin[j] + RANK for j in (k - 1, k + 1) if j < len(ranks) and ranks[j] == 0)])
 
 
 def _lanes(board: Board, side: tuple[int, int]) -> list[tuple[float, float]]:
@@ -1019,7 +1460,8 @@ def _lanes(board: Board, side: tuple[int, int]) -> list[tuple[float, float]]:
         for ref, at in board.places.items()
         if board.items[ref].block == "target" and ref != "U_TARGET" and _side((at.x, at.y)) == side
     }
-    lanes = [bus.reach(at.box(board.items[ref], COURT), side, along)[1:] for ref, at in caps.items()]
+    keep = 0.0 if land(board.items["U_TARGET"].part.land).second else COURT  # there the lines beside are counted on
+    lanes = [bus.reach(at.box(board.items[ref], keep), side, along)[1:] for ref, at in caps.items()]
     for name, box in board.boxes.items():
         if name.startswith("C_TARGET") and name not in caps and _side((box[0], box[1])) == side:
             _, low, high = bus.reach(box, side, along)
@@ -1060,8 +1502,7 @@ def _ends(board: Board, fronts: dict[tuple[int, int], Front]) -> dict[tuple[int,
         ValueError: whichever sides go past the corners, a side's things don't fit.
 
     """
-    x0, y0, x1, y1 = board.boxes["U_TARGET"]
-    room = {s: max(x0 * s[0], x1 * s[0]) + max(y0 * s[1], y1 * s[1]) for s in SIDES}
+    room = {s: _edge(board, s) for s in SIDES}
 
     def off(side: tuple[int, int], low: float, high: float) -> tuple[float, float, float]:
         """How far off their pins a side's things lie between two ends, and from where to where they reach."""
@@ -1098,17 +1539,111 @@ def _ends(board: Board, fronts: dict[tuple[int, int], Front]) -> dict[tuple[int,
     return found[1]
 
 
+def _corners(
+    board: Board, fronts: dict[tuple[int, int], Front], ends: dict[tuple[int, int], tuple[float, float]]
+) -> dict[tuple[int, int], tuple[float, float]]:
+    """How far out a side's ways run at least that go into the corner at its near end, and at its far one: where the
+    ways of both sides come into a corner, those of the side that reaches further run round all that the other has
+    there. 0: the other side stays out of that corner, or runs round this one's.
+    """
+    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
+    line = max(max(map(abs, at.pad(target, q))) for q in target.nets)  # the outermost pads
+    near = line + TIP + LEAVE_PIN - river.PITCH / 2  # where the other side's ways begin to run
+    reach = {}
+    for s, f in fronts.items():
+        places = front.spread(f.things, *ends[s])
+        spans = [(x + t.low, x + t.high) for t, x in zip(f.things, places, strict=True)] or [(0.0, 0.0)]
+        reach[s] = -min(a for a, _ in spans), max(b for _, b in spans)
+    found = dict.fromkeys(SIDES, (0.0, 0.0))
+    for k, s in enumerate(SIDES):
+        before = SIDES[k - 1]  # its near end meets this side's far one
+        mine, other = reach[s][1], reach[before][0]
+        if min(mine, other) > near:
+            if mine > other:
+                found[s] = found[s][0], other
+            else:
+                found[before] = mine, found[before][1]
+    return found
+
+
+def _seen_from(box: Box, side: tuple[int, int], along: tuple[int, int]) -> Box:
+    """A box as it lies in front of a side: from where to where along it (the first and the third), and how far out."""
+    a, b = ((x * along[0] + y * along[1], x * side[0] + y * side[1]) for x, y in (box[:2], box[2:]))
+    return min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])
+
+
+def _come_up(board: Board, stands: list[Stand]) -> None:
+    """Where the lines out of order come up in front of the sides, once these are worked out: each as near to its place
+    in the bus and to the target as it finds a place from which it runs to its tester past all that stands there, with
+    the room on both sides for the lines that lie between (`room.come_up`): in a gap of the row, or behind it. The
+    lines of a side find their places one after the other, in the order that brings them all nearest.
+    """
+    target = board.places["U_TARGET"].box(board.items["U_TARGET"])
+    ring, coming = _circle(board, _buses(board)), coming_up(board)
+    number = {net: n for n, net in enumerate(ring)}
+    stood = _stood(board, stands, ring)
+    begun = {net: at for net, at in _begun(board, stands, ring).items() if net not in coming}
+    buses = _buses(board)
+    to = {net: (board.places[b.tester].x, board.places[b.tester].y) for b in buses for net in b.nets}
+    for ref in _testers(board):  # where each line leaves its tester
+        to |= {net: way[-1] for net, way in _fans(board, ref, [b for b in buses if b.tester == ref], begun).items()}
+    caps = [place.box(board.items[ref], ROUND / 2) for ref, place in board.places.items() if ref.startswith("C_TARGET")]
+    caps += [box for name, box in board.boxes.items() if name.startswith("C_TARGET") and name not in board.places]
+
+    def off(n: int, own: int) -> int:
+        """A line's place counted from another's."""
+        return (n - own + len(ring) // 2) % len(ring) - len(ring) // 2
+
+    for side, stand in zip(SIDES, stands, strict=True):
+        along = (-side[1], side[0])  # the way the lines' numbers rise
+        mine = sorted((n for n in coming if coming[n].side == side), key=number.__getitem__)
+        wish = {net: bus.dot(coming[net].at, along) for net in mine}
+
+        def seen_at(q: tuple[float, float], side: tuple[int, int] = side) -> tuple[float, float]:
+            return bus.dot(q, (-side[1], side[0])), bus.dot(q, side)
+
+        least = bus.reach(target, side, along)[0] + river.VIA_SIZE / 2
+        there = [(_seen_from(box, side, along), first, last) for box, first, last in stood]
+        clear = [(_seen_from(box, side, along), 0, 0) for box in caps]
+        found: list[tuple[float, dict[str, list[tuple[float, float]]]]] = []
+        middle = sorted(mine, key=lambda n: abs(mine.index(n) - len(mine) / 2))
+        for order in (mine, mine[::-1], middle, middle[::-1]):
+            ways: dict[str, list[tuple[float, float]]] = {}
+            things, far = list(there), 0.0
+            for net in order:
+                own = number[net]
+                seen = [(box, off(first, own), off(last, own)) for box, first, last in things] + clear
+                begins = begun | {n: w[0] for n, w in ways.items()}
+                lines = [(seen_at(q), seen_at(to[n]), off(number[n], own)) for n, q in begins.items()]
+                lines = [line for line in lines if line[0][1] > 0]  # those in front of this side
+                more = (river.VIA_SIZE - river.WIDTH) / 2 + UPS_APART
+                x, out = room.come_up(seen, lines, (wish[net], least), seen_at(to[net]), more)
+                foot = bus.ahead((0.0, 0.0), along, x)
+                ways[net] = [bus.ahead(foot, side, out + more) for more in (0.0, LEAVE_PIN)]
+                things += [(_seen_from(box, side, along), own, own) for box in _up(net, ways[net])]
+                far += out + abs(x - wish[net])
+            found.append((far, ways))
+        _, ways = min(found, key=lambda f: f[0])
+        stand.ups = [(net, ways[net]) for net in mine]
+        stood += [(box, number[net], number[net]) for net in mine for box in _up(net, ways[net])]
+
+
+def _edge(board: Board, side: tuple[int, int]) -> float:
+    """How far out the room round the target reaches on a side."""
+    x0, y0, x1, y1 = board.boxes["U_TARGET"]
+    return max(x0 * side[0], x1 * side[0]) + max(y0 * side[1], y1 * side[1])
+
+
 def _stand(
     board: Board,
     side: tuple[int, int],
     f: Front,
     ends: tuple[float, float],
-    beyond: tuple[float, list[tuple[float, float]]] | None = None,
+    corners: tuple[float, float],
 ) -> Stand:
     """Works out a side of the target: how far along each circuit and plain line lies (`front.spread`), how far
-    out the ways come that pass between it and the pins (`front.deepest`), and so how far out it begins. `beyond`:
-    how far along the side its corner lies that it may pass, and of the other side's things there how far out of
-    their side each begins and how far out of this side a thing begins at least that comes in front of it.
+    out the ways come that pass between it and the pins (`front.deepest`), and so how far out it begins. `corners`:
+    how far out its ways into the corners run at least (`_corners`).
     """
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
     mine, things, depths, own = f.pins, f.things, f.depths, f.own
@@ -1118,8 +1653,7 @@ def _stand(
     def place(pad: str) -> float:
         return bus.dot(at.pad(target, pad), along)
 
-    x0, y0, x1, y1 = board.boxes["U_TARGET"]
-    edge = max(x0 * side[0], x1 * side[0]) + max(y0 * side[1], y1 * side[1])
+    edge = _edge(board, side)
     places = front.spread(things, *ends)
     # each pin's way to its place; a circuit's pins go there together
     runs = [(q, q + x - t.pin, k) for k, (t, x) in enumerate(zip(things, places, strict=True)) for q in own[k]]
@@ -1138,42 +1672,50 @@ def _stand(
     # a way goes out past those that lie on its own way: as wide as the capacitor itself, as far out as its room
     lanes = [(row[ref][0], *bus.reach(place_.box(board.items[ref]), side, along)[1:]) for ref, place_ in caps.items()]
     lanes += [reach for n, reach in row.items() if n not in caps]
-    line = bus.dot(at.pad(target, pads[mine[0]]), side) if mine else 0.0
+    line = max((bus.dot(at.pad(target, q), side) for q in pads.values()), default=0.0)  # the side's pads
     floors = [
         max([LEAVE_PIN, *(out - line - TIP for out, low, high in lanes if low < max(a, b) and high > min(a, b))])
         for a, b, _ in runs
     ]
+    # a way that runs past the corner goes out past the room there first: the side round it stands up to that
+    floors = [
+        max(floor, edge - line - TIP + river.PITCH / 2) if abs(b) > edge else floor
+        for floor, (_, b, _) in zip(floors, runs, strict=True)
+    ]
+    near = line + TIP + LEAVE_PIN - river.PITCH
+    floors = [
+        max(floor, corners[b > 0] - line - TIP + river.PITCH / 2) if abs(b) > near else floor
+        for floor, (_, b, _) in zip(floors, runs, strict=True)
+    ]
     leaves, climbs = front.climb([(a, b) for a, b, _ in runs], floors, river.PITCH)
-    begin, end = [], []
+    begin = []
     for k, (thing, x) in enumerate(zip(things, places, strict=True)):
         under = [  # how far out the ways come that pass under it, its own pins' among them
             leave + (up if j == k else front.deepest((a, b), up, x + thing.low, x + thing.high))
             for (a, b, j), leave, up in zip(runs, leaves, climbs, strict=True)
             if abs(a - b) > ON and (j == k or front.deepest((a, b), up, x + thing.low, x + thing.high) >= 0)
         ]
-        pad = at.pad(target, pads[mine[k]])
-        tip = pad[0] * side[0] + pad[1] * side[1] + TIP
         past = max((out for out, low, high in row.values() if low < x + thing.high and high > x + thing.low), default=0)
-        free = max(edge - tip, past - tip, max(under) + river.PITCH if under else 0)
-        if beyond is not None and x + thing.low < -beyond[0]:
-            passes = -beyond[0] - (x + thing.low) + DEEPER  # how far past the corner it comes, and its room
-            free = max([free, *(deep for out, deep in beyond[1] if out < passes)])
+        free = max(edge - line - TIP, past - line - TIP, max(under) + river.PITCH if under else 0)
         begin.append(max(ESCAPE, free + ON - depths[k][0]))
-        end.append(begin[k] + depths[k][1] if mine[k] in groups else 0.0)
+    _behind(begin, f.ranks)
+    end = [b + depth[1] if n in groups else 0.0 for b, depth, n in zip(begin, depths, mine, strict=True)]
     # a plain line runs out as far as the circuits between it and the corner it turns to, and as the circuit right
     # beside it on its other side: that one's lines to the tester come out beside it, and it lies after them
-    testers = {q: ref for q, _, ref in _sequence(board)}
-    turns = [_turn(board, testers[int(pads[n])], side) if int(pads[n]) in testers else 0.0 for n in mine]
+    testers = {str(q): ref for q, _, ref in _sequence(board)}
+    turns = [_turn(board, testers.get(pads[n], ""), side) for n in mine]
     deep = [max(end[max(k - 1, 0) :] if turns[k] > 0 else end[: k + 2]) for k in range(len(mine))]
     stand = Stand([], [])
     for k, n in enumerate(mine):
         if n in groups:
-            stand.circuits.append((n, begin[k], places[k] - things[k].pin))
+            inner = line - bus.dot(at.pad(target, pads[n]), side)  # a pad of the inner row lies that much further in
+            stand.circuits.append((n, inner + begin[k], places[k] - things[k].pin))
             continue
         leave, up = next((o, c) for o, c, (_, _, j) in zip(leaves, climbs, runs, strict=True) if j == k)
-        a, by, out = at.pad(target, pads[n]), places[k] - things[k].pin, TIP + leave
+        a, by = at.pad(target, pads[n]), places[k] - things[k].pin
+        out = line - bus.dot(a, side) + TIP + leave
         steps = [(0.0, 0.0), (0.0, out), (math.copysign(up, by), out + up), (by, out + up)]
-        steps.append((by, max(out + up + LEAVE_PIN, TIP + deep[k])))
+        steps.append((by, max(out + up + LEAVE_PIN, out - leave + deep[k])))
         way = [(a[0] + along[0] * s + side[0] * d, a[1] + along[1] * s + side[1] * d) for s, d in steps]
         if deep[k] or abs(by) > ON:
             stand.lines.append((target.nets[pads[n]], river.corners(way)))
@@ -1191,7 +1733,11 @@ def _stand(
 
 
 def _turn(board: Board, tester: str, side: tuple[int, int]) -> float:
-    """Which way a line turns from a side of the target to its tester: 1 along the side as `_stand` counts, or -1."""
+    """Which way a line turns from a side of the target to its tester: 1 along the side as `_stand` counts, or -1; 0:
+    it has none.
+    """
+    if not tester:
+        return 0.0
     at = board.places[tester]
     return 1.0 if at.x * side[1] - at.y * side[0] > 0 else -1.0
 
@@ -1217,7 +1763,7 @@ def _join(board: Board, field: river.Field, stand: Stand) -> str:
     for net, way in stand.lines:
         if not field.clear(way, net):
             return f"{net}: its way out is not free"
-        _claim(board, river.draw(field, net, way))
+        _claim(board, _wide(board, field, river.draw(field, net, way)))
     parts = {at: {r for r, i in board.items.items() if i.at == at and i.layout} for at, _, _ in stand.circuits}
     nets = {n for refs in parts.values() for r in refs for n in board.items[r].nets.values() if _ours(board, n, refs)}
     # a pin's own net that has other pins and parts too (a rail): only this pin into its circuit
@@ -1231,22 +1777,20 @@ def _join(board: Board, field: river.Field, stand: Stand) -> str:
     return ""
 
 
-def _in_order(board: Board, ref: str, buses: list[bus.Bus]) -> list[room.Line]:
+def _in_order(board: Board, ref: str, buses: list[bus.Bus], ups: dict[str, tuple[float, float]]) -> list[room.Line]:
     """A tester's lines in the order of its pins (`_run`), each with its two ends."""
     ends = {
         net: room.Line(net, tip, b.step, begin, river.STEPS.index(s))
         for b in buses
-        for net, tip, begin, s in zip(b.nets, b.lanes, *_starts(board, b), strict=True)
+        for net, tip, begin, s in zip(b.nets, b.lanes, *_starts(board, b, ups), strict=True)
     }
     return [ends[net] for net in _run(board, ref, buses)]
 
 
-def _beside(
-    lines: dict[str, list[room.Line]], ring: list[str], ref: str, later: set[str]
-) -> tuple[list[room.Line], list[room.Line]]:
+def _beside(lines: dict[str, list[room.Line]], ring: list[str], ref: str, later: set[str]) -> room.Beside:
     """The lines of the tester whose lines begin at the target next before a tester's first line, and of the one
     next after its last (`ring`: all lines round the target), each from the nearest: of the testers laid `later`
-    only, whose lines still have to pass.
+    only, whose lines still have to pass. And how many lines still to come lie before each line that is laid already.
     """
     whose = {line.net: (r, line) for r, found in lines.items() for line in found}
     first, last = ring.index(lines[ref][0].net), ring.index(lines[ref][-1].net)
@@ -1261,11 +1805,23 @@ def _beside(
             n = (n + step) % len(ring)
         return found
 
-    return walk(first, -step), walk(last, step)
+    count = len(lines[ref])
+    others = [ring[(last + step * k) % len(ring)] for k in range(1, len(ring) - count + 1)]  # from its last line on
+    laid = {}
+    for k, net in enumerate(others):
+        if whose[net][0] not in later:
+            after = 2 * k < len(others)
+            between = sum(whose[n][0] in later for n in (others[:k] if after else others[k + 1 :]))
+            laid[net] = count + between if after else between + (between > 0)
+    return room.Beside(walk(first, -step), walk(last, step), laid)
 
 
 def _lay(
-    board: Board, field: river.Field, ref: str, lines: tuple[list[room.Line], tuple[list[room.Line], list[room.Line]]]
+    board: Board,
+    field: river.Field,
+    ref: str,
+    lines: tuple[list[room.Line], room.Beside],
+    ups: dict[str, tuple[float, float]],
 ) -> str:
     """Lays a tester's lines, one by one in the order of its pins: each the shortest way from where it leaves the
     tester to its pin at the target, with the room the lines after it need (`room.Room`: its own tester's, and those
@@ -1281,7 +1837,9 @@ def _lay(
         # to where its copper begins, if a track ends there: its net may lie round its circuit, as far as behind the
         # beginnings of the lines after it, and a line that went for its pin that way would shut those in
         ends = [t for t in lying if min(math.dist(line.begin, t.start), math.dist(line.begin, t.end)) < GRID]
-        end = line.begin if ends else _root(board, line.net)
+        if line.net in ups:  # to its via, whatever of it lies on the way
+            ends = lying = []
+        end = line.begin if ends or line.net in ups else _root(board, line.net)
         tracks = river.join(field, line.net, (line.tip, river.STEPS[line.out]), end, ends or lying)
         if tracks is None:
             return f"{line.net}: no way from its tester to its pin"
@@ -1299,17 +1857,16 @@ def _root(board: Board, net: str) -> tuple[float, float]:
     return min(pads, key=lambda q: q[0] * side[0] + q[1] * side[1])
 
 
-def _toward(board: Board, b: bus.Bus) -> list[tuple[float, float]]:
-    """Where a bus turns to as it leaves its tester: where its lines in order begin; with none, where all begin."""
-    order, starts = _pins_of_lines(board), _starts(board, b)[0]
-    return [at for net, at in zip(b.nets, starts, strict=True) if _pin_of(board, net) in order] or starts
-
-
-def _starts(board: Board, b: bus.Bus) -> tuple[list[tuple[float, float]], list[tuple[int, int]]]:
-    """Where each line of a bus starts, the outermost point of its copper at the target, and which way is out there."""
-    sides = [_target_side(board, n) for n in b.nets]
+def _starts(
+    board: Board, b: bus.Bus, ups: dict[str, tuple[float, float]]
+) -> tuple[list[tuple[float, float]], list[tuple[int, int]]]:
+    """Where each line of a bus starts, the outermost point of its copper at the target or the via where it comes up,
+    and which way is out there.
+    """
+    coming = coming_up(board)
+    sides = [coming[n].side if n in ups else _target_side(board, n) for n in b.nets]
     return [
-        max((at for _, at in _copper(board, n)[0]), key=lambda q, s=s: q[0] * s[0] + q[1] * s[1])
+        ups[n] if n in ups else max((at for _, at in _copper(board, n)[0]), key=lambda q, s=s: bus.dot(q, s))
         for n, s in zip(b.nets, sides, strict=True)
     ], sides
 
@@ -1324,7 +1881,8 @@ def _claim(board: Board, tracks: list[layouts.Track]) -> None:
 
 def _pieces(t: layouts.Track) -> list[Box]:
     """The room a track takes, in short pieces: a long slanted one would take the whole rectangle round it."""
-    pieces = math.ceil(math.dist(t.start, t.end) / CLAIM) or 1
+    straight = t.start[0] == t.end[0] or t.start[1] == t.end[1]
+    pieces = 1 if straight else math.ceil(math.dist(t.start, t.end) / CLAIM) or 1
     way = t.end[0] - t.start[0], t.end[1] - t.start[1]
     ends = [bus.ahead(t.start, way, k / pieces) for k in range(pieces + 1)]
     return [_box(layouts.Track(t.net, t.layer, c, d, t.width)) for c, d in itertools.pairwise(ends)]
@@ -1333,7 +1891,7 @@ def _pieces(t: layouts.Track) -> list[Box]:
 def _pin_of(board: Board, net: str) -> str:
     """The target pin a line belongs to, as the parts at it name it."""
     target = board.items["U_TARGET"]
-    parts = [board.items[r] for r, _ in board.circuit.nets()[net] if board.items[r].at.startswith("U_TARGET.")]
+    parts = [board.items[r] for r, _ in board.nets[net] if board.items[r].at.startswith("U_TARGET.")]
     if parts:
         return parts[0].at
     pad = next(q for q, n in target.nets.items() if n == net)
@@ -1363,7 +1921,9 @@ def _with_lines(board: Board) -> dict[str, str]:
     """
     pads = {pin: str(q) for pin, (q, _) in _pins_of_lines(board).items()}
     out = {f"U_TARGET.{name}" for name in assignment().out_of_order}
-    return pads | {i.at: _pad_at(board, i.at) for i in board.circuit.items if i.layout and i.at in out}
+    target = board.items["U_TARGET"]
+    ends = {i.at for i in board.circuit.items if i.layout and i.at in out}
+    return pads | {at: _first(target, at.removeprefix("U_TARGET.")) for at in sorted(ends)}
 
 
 def _in_rows(board: Board) -> dict[str, str]:
@@ -1398,7 +1958,7 @@ def _buses(board: Board) -> list[bus.Bus]:
         first = min(range(1, count + 1), key=lambda q, at=at, item=item: math.hypot(*at.pad(item, str(q))))
         for q in range(1, len(shape.pads) + 2):
             net = item.nets.get(str(q), GND)
-            ends = {r for r, _ in board.circuit.nets()[net]} if net not in (GND, *SUPPLIES) else set()
+            ends = {r for r, _ in board.nets[net]} if net not in (GND, *SUPPLIES) else set()
             line = any(r == "U_TARGET" or board.items[r].at.startswith("U_TARGET.") for r in ends)
             same = (
                 run and q == run[-1][0] + 1 and _side(shape.pads[str(q - 1)]) == _side(shape.pads.get(str(q), (0, 0)))
@@ -1447,10 +2007,17 @@ def _field(board: Board) -> river.Field:
     return field
 
 
+def _wide(board: Board, field: river.Field, tracks: list[layouts.Track]) -> list[layouts.Track]:
+    """A net's new tracks as wide as it asks (`below.widened`), into the field."""
+    done = below.widened(board, tracks)
+    river.add_copper(field, [t for t in done if t not in tracks], [])
+    return done
+
+
 def _ours(board: Board, net: str, parts: set[str]) -> bool:
     """Whether a net runs only between the target, a pin's circuit, and the testers: a line's own."""
     allowed = parts | {"U_TARGET"} | {r for r, i in board.items.items() if i.part is p.TESTER}
-    return all(r in allowed for r, _ in board.circuit.nets()[net])
+    return all(r in allowed for r, _ in board.nets[net])
 
 
 def _inputs(board: Board, field: river.Field, net: str, at: str = "") -> bool:
@@ -1466,10 +2033,12 @@ def _inputs(board: Board, field: river.Field, net: str, at: str = "") -> bool:
 
     while len(groups := pieces()) > 1:
         a, b = min(((a, b) for _, a in groups[0] for g in groups[1:] for _, b in g), key=lambda ab: math.dist(*ab))
-        tracks = river.lay(field, net, a, b)
+        wide = board.width(net) > river.WIDTH
+        tracks = river.lay(below.upper_layer(board, river.POWER) if wide else field, net, a, b)
         if tracks is None:
             return False
-        _claim(board, tracks)
+        tracks = river.onto(tracks, [t for t in board.tracks if t.net == net])
+        _claim(board, _wide(board, field, tracks) if wide else tracks)
     return True
 
 
@@ -1477,7 +2046,7 @@ def _copper(board: Board, net: str) -> list[list[tuple[str, tuple[float, float]]
     """A net's pieces of copper at the target as they are joined so far: each its points, a pad's middle (named by its
     part) or a track's end (named ""), the piece with the target's pad first.
     """
-    pads = [(r, q) for r, q in board.circuit.nets()[net] if r in board.places]
+    pads = [(r, q) for r, q in board.nets[net] if r in board.places]
     pads = [(r, q) for r, q in pads if board.items[r].part is not p.TESTER]
     tracks = [t for t in board.tracks if t.net == net and t not in board.fans]
     pieces: list[tuple[set[tuple[str, tuple[float, float]]], list[layouts.Track]]] = [
@@ -1555,7 +2124,7 @@ def _served(board: Board) -> Counter[str]:
     for item in board.circuit.items:
         if not (item.layout and item.at in lines and item.ref.startswith("C_TARGET")):
             continue
-        own = _pad_at(board, item.at)
+        own = lines[item.at]
         pin = at.pad(target, own)
         for net in set(item.nets.values()) - {GND, target.nets[own]}:  # a switch leaves its own pin its capacitor
             pads = [q for q, n in target.nets.items() if n == net]
@@ -1607,7 +2176,7 @@ def _drawn(
         role: items[r].nets[q]
         for name, items in named.items()
         for (r, q), role in layouts.layout(name).nets.items()
-        if q in items[r].nets  # a pad the circuit leaves open (an unused pin) has no net
+        if r in items and q in items[r].nets  # a part the circuit hasn't, or a pad it leaves open, has no net
     }
     # the offset counts from the part nearest the pin, wherever its layout draws it (outwards is up, -y)
     nearest = min(-y for name in named for (_, y), _ in layouts.layout(name).parts.values())
@@ -1620,10 +2189,76 @@ def _drawn(
     vias: list[layouts.Via] = []
     for name, items in named.items():
         done = layouts.placed(name, middle, turn, {r: i.ref for r, i in items.items()}, nets)
+        done = replace(done, tracks=below.widened(board, done.tracks))
         spots |= {ref: Place(x, y, q) for ref, ((x, y), q) in done.parts.items()}
         tracks += done.tracks
         vias += done.vias
+    if at.removeprefix("U_TARGET.") in assignment().out_of_order:
+        _ended(board, side, (spots, tracks, vias))
     return spots, tracks, vias
+
+
+def _ended(
+    board: Board, side: tuple[int, int], drawn: tuple[dict[str, Place], list[layouts.Track], list[layouts.Via]]
+) -> None:
+    """Ends each line of a circuit whose pin is out of order in a via, straight out from where its copper ends, as near
+    as it has room beside the circuit's other copper: there it goes down (routing R-18).
+
+    Raises:
+        ValueError: it has no room within `DOWN` mm.
+
+    """
+    spots, tracks, vias = drawn
+    coming = coming_up(board)
+    pads = [
+        (board.items[ref].nets[q], turned_box(box, spot))
+        for ref, spot in spots.items()
+        for q, box in land(board.items[ref].part.land).copper
+        if q in board.items[ref].nets
+    ]
+    ends: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for t in tracks:
+        ends[t.net] += [t.start, t.end]
+    for net, (x0, y0, x1, y1) in pads:
+        ends[net].append(((x0 + x1) / 2, (y0 + y1) / 2))
+    far = {net: max(ends[net], key=lambda q: bus.dot(q, side)) for net in ends if net in coming}
+    keep = below.SIZE / 2 + river.CLEARANCE + ON
+    for net, end in sorted(far.items(), key=lambda e: bus.dot(e[1], side)):
+        for k in range(1, round(DOWN / below.STEP) + 1):
+            spot = bus.ahead(end, side, k * below.STEP)
+            clear = (
+                all(math.dist(spot, v.at) >= keep + v.size / 2 for v in vias)
+                and all(river.to_piece(spot, t.start, t.end) >= keep + t.width / 2 for t in tracks if t.net != net)
+                and all(
+                    math.hypot(max(b[0] - spot[0], spot[0] - b[2], 0), max(b[1] - spot[1], spot[1] - b[3], 0)) >= keep
+                    for _, b in pads
+                )
+            )
+            if clear:
+                break
+        else:
+            msg = f"{net}: no room for the via behind its circuit"
+            raise ValueError(msg)
+        tracks.append(layouts.Track(net, "F.Cu", end, spot, river.WIDTH))
+        vias.append(_via(net, spot))
+
+
+def turned_box(box: Box, spot: Place) -> Box:
+    """A pad's box as its part lies, turned by quarters."""
+    corners = [turned(c, spot.turn) for c in (box[:2], box[2:])]
+    (a, b), (c, d) = corners
+    return spot.x + min(a, c), spot.y + min(b, d), spot.x + max(a, c), spot.y + max(b, d)
+
+
+def _up(net: str, way: list[tuple[float, float]]) -> list[Box]:
+    """The room a line out of order takes where it comes up: its via, and its way from there."""
+    ways = itertools.pairwise(way)
+    return [_hole(_via(net, way[0])), *(b for q in ways for b in _pieces(layouts.Track(net, "F.Cu", *q, river.WIDTH)))]
+
+
+def _via(net: str, at: tuple[float, float]) -> layouts.Via:
+    """A via at a place."""
+    return layouts.Via(net, at, below.SIZE, below.DRILL)
 
 
 def _hole(via: layouts.Via) -> Box:
@@ -1650,12 +2285,81 @@ def _near(item: Item) -> bool:
     return item.ref.startswith(("Y_", "L_")) or (item.ref.startswith("C_") and item.block == "target")
 
 
-def beside_master(board: Board) -> None:
+def _past_lines(board: Board, stands: list[Stand], ref: str) -> Callable[[list[Box]], bool]:
+    """Whether a block may lie somewhere beside a tester that stands in its place: clear of what stands in the target's
+    rows, and beside all of the tester's lines, each on its straight way to where it begins at the target, with the
+    room for those that lie between (`room.lacking`).
+    """
+    standing, buses = _standing(board, stands), _buses(board)
+    begun = _begun(board, stands, _circle(board, buses))
+    mine = [b for b in buses if b.tester == ref]
+    order, fans = _run(board, ref, mine), _fans(board, ref, mine, begun)
+    ways = [(k, _points([*fans[net], begun[net]], CLOCK_STEP)) for k, net in enumerate(order) if net in fans]
+
+    def free(boxes: list[Box]) -> bool:
+        low, high = ([f(box[k] for box in boxes) for k in ks] for f, ks in ((min, (0, 1)), (max, (2, 3))))
+        whole = (low[0], low[1], high[0], high[1])
+        return not any(map(standing.over, boxes)) and any(  # before the tester's first line, or after its last
+            not room.lacking(ways, [(whole, n, n)]) for n in (-1, len(order))
+        )
+
+    return free
+
+
+def _clock_at(
+    board: Board, free: Callable[[list[Box]], bool], at: Place, side: tuple[int, int], far: float
+) -> Place | None:
+    """Where the clock's oscillator lies with its block just inside the bus round the board at a side, clockwise of the
+    master (which stands at `at`), as far that way as it finds room, `far` from behind the master at most, where it is
+    `free` of the target's rows and the master's lines (`_past_lines`). None: it finds none.
+    """
+    along, corner = (abs(side[1]), abs(side[0])), float(side[0] - side[1])
+    behind = bus.ahead((at.x, at.y), turned((0.0, -1.0), at.turn), CLOCK_BEHIND)
+    start = Place(*behind, layouts.turn_to(side))  # its lines set out toward the edge, straight across the lanes
+    done = _laid(board, CLOCK, start)[2]
+    parts = {ref: Place(x, y, q) for ref, ((x, y), q) in done.parts.items()}
+    tracks, holes = [_box(track) for track in done.tracks], [_hole(via) for via in done.vias]
+    # its parts lie on the top layer, over no lane; its vias keep a track's distance from the innermost lane
+    inside = [spot.box(board.items[ref]) for ref, spot in parts.items()] + [(*v.at, *v.at) for v in done.vias]
+    reach = around.INNER - LANE_CLEAR
+    # and its lines meet every lane before the lanes turn to cut the corner
+    turns = around.CUT - around.INSIDE - around.PITCH
+
+    def moved(boxes: list[Box], by: tuple[float, float]) -> list[Box]:
+        return [(x0 + by[0], y0 + by[1], x1 + by[0], y1 + by[1]) for x0, y0, x1, y1 in boxes]
+
+    def lies(by: tuple[float, float]) -> bool:
+        spots = {ref: Place(spot.x + by[0], spot.y + by[1], spot.turn) for ref, spot in parts.items()}
+        past = bus.dot((start.x + by[0] - at.x, start.y + by[1] - at.y), along) * corner
+        copper = moved([*tracks, *holes], by)
+        return (
+            past > CLOCK_PAST  # clockwise of the master: its lines set out, and pass it on their way along the bus
+            and all((bus.dot(e.at, along) + bus.dot(by, along)) * corner <= turns for e in done.exits)
+            and all(board.free(ref, spot) for ref, spot in spots.items())
+            and not any(map(board.boxes.over, copper))  # clear of the master's own block
+            and free([*(spot.box(board.items[ref], ROUND / 2) for ref, spot in spots.items()), *copper])
+        )
+
+    steps = [k * CLOCK_STEP for k in range(-round(far / CLOCK_STEP), round(far / CLOCK_STEP) + 1)]
+    # as far clockwise as it finds room (toward the bus there, out of the way of the master's own lines), and of those
+    # places the nearest
+    low = [max(-reach - box[k] for box in inside) for k in (0, 1)]
+    high = [min(reach - box[k + 2] for box in inside) for k in (0, 1)]
+    columns, rows_ = ([v for v in steps if low[k] <= v <= high[k]] for k in (0, 1))
+    options = sorted(
+        itertools.product(columns, rows_), key=lambda by: (-round(bus.dot(by, along) * corner, 4), math.hypot(*by))
+    )
+    return next((Place(start.x + x, start.y + y, start.turn) for x, y in options if lies((x, y))), None)
+
+
+def beside_master(board: Board, front_of: list[Stand]) -> str:
     """What belongs to the master, each with its layout. The USB socket at the board's edge, its mouth outwards, a
     fixed way from the master along the edge, clockwise of it as seen from above (the bus round the board runs
     counterclockwise, away from it): at the edge the master's back looks at, or at the next nearest it where the
-    corner's hole leaves the socket no room. The clock's block at the edge the master's back looks at, clockwise of
-    the master, as near the corner's hole as it finds room, turned so that its lines set out the way the bus runs.
+    corner's hole leaves the socket no room; and further along where the clock's block needs the room. That block
+    lies at the edge the master's back looks at, or round the corner from there, clockwise of the master, as near the
+    corner's hole as it finds room, turned so that its lines set out the way the bus runs. Returns what finds no room,
+    or nothing.
     """
     master = next(r for r, i in board.items.items() if i.part is p.TESTER and i.block == "master")
     at = board.places[master]
@@ -1667,51 +2371,34 @@ def beside_master(board: Board) -> None:
 
     facing = sorted(SIDES, key=lambda u: -bus.dot(back, u))
     side = next((u for u in facing if abs(socket_at(u)) <= USB_CORNER), facing[0])
-    along, stands = (abs(side[1]), abs(side[0])), socket_at(side)
+    along, stands, clockwise = (abs(side[1]), abs(side[0])), socket_at(side), side[0] - side[1]
     mouth = {(1, 0): 90, (-1, 0): 270, (0, 1): 0, (0, -1): 180}[side]
-    socket = bus.ahead(bus.ahead((0.0, 0.0), side, EDGE - USB_EDGE), along, stands)
-    board.put(USB, Place(*socket, mouth))
+    # the clock's block: behind the master, just inside the bus round the board, which runs round it: at the side it
+    # faces whose corner lies clockwise, or where the corner leaves no room there, round it
+    faced = sorted((u for u in SIDES if bus.dot(back, u) > ROUNDED), key=lambda u: -bus.dot(back, (-u[1], u[0])))
+    free = _past_lines(board, front_of, master)
+    # the socket makes way for it, along the edge
+    for aside in range(0, math.floor(USB_CORNER - stands * clockwise) + 1, USB_ASIDE):
+        spot = bus.ahead(bus.ahead((0.0, 0.0), side, EDGE - USB_EDGE), along, stands + aside * clockwise)
+        socket = Place(*spot, mouth)
+        room_ = _room(board, USB, socket)
+
+        def clear(boxes: list[Box], room_: list[Box] = room_) -> bool:  # between the master and the socket
+            ends = [_seen_from(box, side, (along[0] * clockwise, along[1] * clockwise)) for box in (*boxes, *room_)]
+            return max(e[2] for e in ends[: len(boxes)]) < min(e[0] for e in ends[len(boxes) :]) and free(boxes)
+
+        found = (_clock_at(board, clear, at, u, far) for far in CLOCK_FAR for u in faced)
+        block = next(filter(None, found), None)
+        if block is not None:
+            break
+    else:
+        return "the clock's block finds no room beside the master"
+    board.put(USB, socket)
     _own_layout(board, USB)
-    # the clock's block: behind the master, just inside the bus round the board, which runs round it
-    side = max(SIDES, key=lambda u: (bus.dot(back, (-u[1], u[0])) > -ROUNDED, bus.dot(back, u)))
-    along, corner = (abs(side[1]), abs(side[0])), float(side[0] - side[1])
-    turn = layouts.turn_to(side)  # its lines set out toward the edge, straight across the lanes
-    behind = bus.ahead((at.x, at.y), back, CLOCK_BEHIND)
-    steps = range(-round(CLOCK_FAR / GRID), round(CLOCK_FAR / GRID) + 1)
-
-    def lies(i: int, j: int) -> tuple[dict[str, Place], layouts.Layout]:
-        done = _laid(board, CLOCK, Place(behind[0] + i * GRID, behind[1] + j * GRID, turn))[2]
-        return {ref: Place(x, y, q) for ref, ((x, y), q) in done.parts.items()}, done
-
-    def inside(parts: dict[str, Place], done: layouts.Layout) -> bool:
-        # its parts lie on the top layer, over no lane; its vias keep a track's distance from the innermost lane
-        boxes = [spot.box(board.items[ref]) for ref, spot in parts.items()]
-        reach = around.INNER - river.VIA_SIZE / 2 - river.CLEARANCE - river.WIDTH / 2
-        return all(max(map(abs, box)) <= reach for box in boxes) and all(
-            max(map(abs, v.at)) <= reach for v in done.vias
-        )
-
-    block = next(
-        parts
-        for parts, done in (
-            # as far clockwise as it finds room (toward the bus there, out of the way of the master's own lines), and
-            # of those places the nearest
-            lies(i, j)
-            for i, j in sorted(
-                itertools.product(steps, steps),
-                key=lambda ij: (-(ij[0] * along[0] + ij[1] * along[1]) * corner, math.hypot(*ij)),
-            )
-        )
-        # clockwise of the master: its lines set out toward the master, and pass it on their way along the bus
-        if (bus.dot((parts[CLOCK].x, parts[CLOCK].y), along) - bus.dot((at.x, at.y), along)) * corner > CLOCK_PAST
-        and inside(parts, done)
-        and all(board.free(ref, spot) for ref, spot in parts.items())
-        and not any(board.boxes.over(_box(track)) for track in done.tracks)  # clear of the master's own block
-        and not any(board.boxes.over(_hole(via)) for via in done.vias)
-    )
-    board.put(CLOCK, block[CLOCK])
+    board.put(CLOCK, block)
     _own_layout(board, CLOCK)
     board.outside = {USB}
+    return ""
 
 
 def place(circuit: Circuit) -> Board:
@@ -1723,10 +2410,12 @@ def place(circuit: Circuit) -> Board:
     except ValueError as fault:
         stands, board.open = [], str(fault)
     make_way(board, stands)
+    if not board.open:
+        stands = rows(board)
     for ref in _testers(board):
         board.put(ref, board.places[ref])
         _own_layout(board, ref)
-    beside_master(board)
+    board.open = beside_master(board, stands) or board.open
     if not board.open:
         board.open = wire(board, stands)
     board.sharp = bends.ease(board)
@@ -1734,11 +2423,10 @@ def place(circuit: Circuit) -> Board:
     if not board.open:
         board.open = "; ".join(below.finish(board))
         bends.trim(board)
+        bends.trim(board, around.lower_copper(board))
         board.sharp = bends.ease(board)  # what was joined since has corners too, and a lead that is cut back
         bends.straighten(board)
         # pieces in one line are one now, and long enough for a cut; the bottom layer's corners too
         board.sharp = bends.ease(board, around.lower_copper(board))
-        coils = {n for i in circuit.items if i.part is p.SMPS_COIL for n in i.nets.values()}
-        bends.widen(board, set(RAILS) | coils)  # what carries a supply's current
         bends.snap(board)
     return board

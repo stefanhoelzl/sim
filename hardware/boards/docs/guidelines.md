@@ -18,9 +18,12 @@ unclear.
 
 ## What the test units decide
 - **U-1** The test units define what the board needs. Circuit classes, supply switches, and simulated measures exist
-  only because a test unit needs them.
+  only because a test unit needs them. A test unit tests what firmware can observe or control, and no electrical
+  property (the human's decision of 2026-12-28).
 - **U-2** Before a new class, supply switch, or measure, the existing ones are reviewed: one is used or adapted. Only
   if none fits, the human is asked, and it is built after the human approved it.
+- **U-2a** On every board the target is off when the board gets power. Each supply comes on only when the master has its
+  tester switch it on (the human's decision of 2026-12-29).
 - **U-3** One measure holds for every pin: voltage and current stay within what both chips can withstand, in the cases
   in which the firmware really drives the pin.
 

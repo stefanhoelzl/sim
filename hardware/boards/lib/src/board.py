@@ -16,7 +16,6 @@ from target_circuit import (
     LOADS,
     ORDERS,
     OWN_LAYOUT,
-    PROBED_AT,
     PROBES,
     USB_PAIR,
     target,
@@ -35,12 +34,13 @@ CONTROL_NETS = {
 CLOCK = "CLK_12M"
 OUTER = 10.0  # mm from a target pin to the parts on its line: what needn't lie close lies this far out
 SHARED = ("SYNC", "TRIG")  # one net each, on every tester
-DOWN = {
-    "digital": "digital_down",
-    "capacitor_0402": "capacitor_0402_down",
-}  # a layout as a pin out of order has it: behind it the line ends in a via
+PROBED_AT = {"GND": "J_USB", "3V3": "U_3V3", "5V": "J_USB", "VDD": "U_VDD"}  # the part a rail's pad stands beside
 SWD_CLOCK = "SWD_CLK"  # the master's, to every slave
-CRYSTAL_LAYOUTS = {p.CRYSTAL_FAST.mpn: "crystal_fast", p.CRYSTAL_32K.mpn: "crystal_32k"}
+CRYSTAL_LAYOUTS = {
+    p.CRYSTAL_FAST.mpn: "crystal_fast",
+    p.CRYSTAL_24M.mpn: "crystal_fast",
+    p.CRYSTAL_32K.mpn: "crystal_32k",
+}
 
 
 def supply(c: Circuit) -> None:
@@ -104,23 +104,6 @@ def tester(c: Circuit, number: int, gpios: dict[int, str]) -> None:
         c.r("USB_DM", "27", f"{n}_DM", "USB_DM")
         roles |= {"R_USB_DP": "RDP", "R_USB_DM": "RDM"}
     lay(c, "rp2350", f"U_{n}", roles)
-
-
-def _down(c: Circuit, a: Assignment) -> None:
-    """The circuit of each pin out of order in the layout that ends in a via: there its line goes down, and on to
-    its tester on the bottom layer.
-
-    Raises:
-        ValueError: a layout that has no such form.
-
-    """
-    for n, item in enumerate(c.items):
-        name, _, role = item.layout.partition(":")
-        if name and item.at.removeprefix("U_TARGET.") in a.out_of_order:
-            if name not in DOWN:
-                msg = f"{item.ref}: its pin is out of order, and its layout {name} has no form that ends in a via"
-                raise ValueError(msg)
-            c.items[n] = replace(item, layout=f"{DOWN[name]}:{role}")
 
 
 def controls(a: Assignment) -> dict[int, str]:
@@ -307,7 +290,6 @@ def board(values: dict[tuple[str, Class], str] | None = None) -> Circuit:
     lay(c, "clock", "Y_CLOCK", {"Y_CLOCK": "Y", "C_CLOCK": "C"} | {f"R_T{t}_XIN": f"R{t}" for t in gpios})
     target(c)
     target_supply(c)
-    _down(c, a)
     probes(c, a)
     loose = [i.ref for i in c.items if i.block == "lines" and not i.layout]
     if loose:  # every part of a line stands in its pin's circuit

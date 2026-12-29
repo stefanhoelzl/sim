@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import river
 from bus import ahead
 from lands import land, turned
-from layouts import Track
+from layouts import Track, Via
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -32,9 +32,6 @@ GENTLE = 15.0  # degrees at most that a straight piece bends by where it takes t
 KEPT = 0.2  # mm of the piece after such a step that keeps its line
 LONGER = 0.05  # mm a way may get longer where one piece at 45 degrees takes the place of a side step
 SNAP = 0.025  # mm: ends of a net's tracks this near each other are one place
-WIDER = (0.4, 0.3, 0.25, 0.2)  # mm: the widths tried for a supply's track, the widest first
-NECK = 0.2  # mm past a pad that a widened track stays as narrow as the pad
-PROBE_REACH = 0.75 + river.PROBE_ROOM - APART  # mm from a probe pad's middle that a widened track keeps clear
 
 type Way = tuple[Point, Point]
 type Piece = tuple[str, Point, Point, float]  # net, from, to, half its width
@@ -443,58 +440,6 @@ def _alike(run: list[Point]) -> tuple[list[Point], float] | None:
     return [a0, c, d, b1], LONGER
 
 
-def widen(board: Board, nets: set[str]) -> None:
-    """Makes each top layer track of some nets (the supplies') as wide as it can be of `WIDER` and still keep its
-    distance from the other nets' copper, and a probe's room from a bare pad to probe at (`river.PROBE_ROOM`). Where
-    it ends in a pad it is no wider than the pad until it has left it by `NECK`: beside the pad lies the next pin.
-    """
-    found = copper(board)
-    pads: dict[str, list[tuple[Point, float, float]]] = defaultdict(list)  # per net: middle, width, and reach
-    for ref, at in board.places.items():
-        item = board.items[ref]
-        if not item.part.stock:
-            for q, net in item.nets.items():
-                found.add((net, at.pad(item, q), at.pad(item, q), PROBE_REACH))
-        for q, (x0, y0, x1, y1) in land(item.part.land).copper:
-            if q in item.nets:
-                x, y = turned(((x0 + x1) / 2, (y0 + y1) / 2), at.turn)
-                sides = sorted((x1 - x0, y1 - y0))
-                pads[item.nets[q]].append(((at.x + x, at.y + y), sides[0], sides[1] / 2))
-    tracks = []
-    for t in board.tracks:
-        if t.layer != "F.Cu" or t.net not in nets:
-            tracks.append(t)
-            continue
-        found.remove((t.net, t.start, t.end, t.width / 2))
-        for start, end, most in _necks(t, pads[t.net]):
-            fits = (w for w in WIDER if t.width < w <= most and found.free((t.net, start, end, w / 2)))
-            piece = Track(t.net, t.layer, start, end, next(fits, t.width))
-            found.add((t.net, start, end, piece.width / 2))
-            tracks.append(piece)
-    board.tracks = tracks
-
-
-def _necks(t: Track, pads: list[tuple[Point, float, float]]) -> list[tuple[Point, Point, float]]:
-    """A track in pieces, each with the width it may have at most: the piece out of a pad of its net that an end
-    lies in, as far as `NECK` past the pad, is no wider than the pad; the rest as wide as it fits.
-    """
-    length = math.dist(t.start, t.end)
-
-    def neck(end: Point) -> tuple[float, float] | None:  # how far the neck reaches from an end, and its width
-        inside = [(reach + NECK, width) for at, width, reach in pads if math.dist(end, at) <= reach]
-        return min(inside, key=lambda n: n[1]) if inside else None
-
-    first, last = neck(t.start), neck(t.end)
-    cuts = [0.0, *([first[0]] if first else []), *([length - last[0]] if last else []), length]
-    if cuts != sorted(cuts) or min(b - a for a, b in itertools.pairwise(cuts)) < LEFT:
-        most = min(n[1] for n in (first, last) if n)  # too short for a neck and a wide piece: all of it a neck
-        return [(t.start, t.end, most)]
-    points = [ahead(t.start, _unit(t.start, t.end), s) for s in cuts[1:-1]]
-    ends = [t.start, *points, t.end]
-    widths = [*([first[1]] if first else []), math.inf, *([last[1]] if last else [])]
-    return [(a, b, most) for (a, b), most in zip(itertools.pairwise(ends), widths, strict=True)]
-
-
 def snap(board: Board) -> None:
     """Makes one place of the ends of a net's tracks that lie within `SNAP` of each other on a layer: a pad's middle
     or a via where one is among them, else the first. A track left with no length goes, and so does a second one
@@ -526,12 +471,14 @@ def snap(board: Board) -> None:
     board.tracks = tracks
 
 
-def trim(board: Board) -> None:
+def trim(board: Board, lower: Copper | None = None) -> None:
     """Shortens each top layer track whose end joins nothing to where the last copper of its net joins it: a layout's
-    lead that the line left earlier. A lead that nothing joins but the pad it sets out from goes altogether.
+    lead that the line left earlier. A lead that nothing joins but the pad it sets out from goes altogether. Given the
+    bottom layer's copper: the tracks there, and the vias that nothing of their net comes to on either layer go too (a
+    layout's, for a part that the circuit hasn't).
     """
-    found = copper(board)
-    todo = [t for t in board.tracks if t.layer == "F.Cu"]
+    found, layer = (copper(board), "F.Cu") if lower is None else (lower, "B.Cu")
+    todo = [t for t in board.tracks if t.layer == layer]
     while todo:
         t = todo.pop()
         if t not in board.tracks:
@@ -562,7 +509,17 @@ def trim(board: Board) -> None:
             board.tracks.append(new)
             found.add((new.net, new.start, new.end, new.width / 2))
         # what it joined may end in nothing now
-        todo += [o for o in board.tracks if o.layer == "F.Cu" and (o.net, o.start, o.end, o.width / 2) in joined]
+        todo += [o for o in board.tracks if o.layer == layer and (o.net, o.start, o.end, o.width / 2) in joined]
+    if lower is not None:
+        layers = copper(board), lower
+        board.vias = [v for v in board.vias if any(_reached(v, layer) for layer in layers)]
+
+
+def _reached(via: Via, found: Copper) -> bool:
+    """Whether copper of its net comes to a via on a layer."""
+    own = (via.net, via.at, via.at, via.size / 2)
+    near = set().union(*(found.cells[c] for c in Copper.near(own, 0.0)))
+    return any(o[0] == via.net and o != own and river.to_piece(via.at, o[1], o[2]) <= via.size / 2 + o[3] for o in near)
 
 
 def _unit(a: Point, b: Point) -> Point:

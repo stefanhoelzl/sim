@@ -6,6 +6,7 @@ import copy
 import itertools
 import math
 from collections import defaultdict
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import bends
@@ -28,16 +29,14 @@ _WHOLE = [(-_IN, -_IN), (_IN, -_IN), (_IN, _IN), (-_IN, _IN)]
 NETS = ("GND", "VDD", "+3V3")  # the planes' nets; VDD before 3.3 V, whose plane VDD's island is cut out of
 ISLAND = (-15.0, -14.0, 15.0, 14.0)  # VDD's, under the target (mm)
 TONGUE = 1.0  # mm round a via of VDD outside the island that the island reaches out to
-LEVEL = 0.25  # mm between the places tried for the via of a line out of order in its gap
 INWARD = (1.6, 5.0)  # mm from a pad's middle inwards to the via of its line out of order: at least, at most
-GAP_TRIES = 12  # places tried for the via of a line out of order in its gap
-GAP_OFF = 0.5  # mm from the line beside it to such a via's middle, and from via to via across the gap
-GAP_MORE = (0.0, 0.125, 0.25)  # mm more than that, tried in turn
-SHORT = 0.05  # mm: a track no longer than this is none
 TRIES = 8  # pairs of ends tried between two pieces of a net
+LEAD = 1.0  # mm straight on from where a net begins, kept for it
+LANES = 0.4  # mm between two lanes of the ring round the target
 ALONG = 1.0  # mm between the points of a block's track that a line may come to
 SIZE, DRILL = river.TRACKS["via_diameter"], river.TRACKS["via_drill"]
 HOP = 10.0  # mm a line runs on the bottom layer at most, under others (the human's rule)
+EXACT = 1e-6  # mm
 WITHIN = 0.5  # mm inside its plane's edge a via has to be
 AWAY = 4.0  # mm from its pad a via may lie
 STEP = 0.1  # mm between the places tried for a via
@@ -55,32 +54,24 @@ def finish(board: Board) -> list[str]:
     """
     board.planes = planes(board)
     top, bottom = bends.copper(board), lower(board)
-    nets = board.circuit.nets()
+    nets = board.nets
     open_: list[str] = [fault for net in NETS for fault in _to_plane(board, top, bottom, net)]
-    _inwards(board)
-    top = bends.copper(board)  # with what is laid by now
     lying = {n for n, pads in nets.items() if n not in NETS and all(r in board.places for r, _ in pads)}
     left = {n: g for n in sorted(lying) if len(g := _side_by_side(board, top, n)) > 1}
-    below = _out_of_order(board) | {n for n in left if n.startswith("+")}  # the lines out of order, and the supplies
+    below = {n for n in left if n.startswith("+")}  # the supplies
     free = {n for n in left if n in below or _across(board, n)}  # they have to get under the target
     testers = {r for r, i in board.items.items() if i.block.startswith(("master", "slave")) and r in board.exits}
-    upper, bottom = _upper(board), lower(board)
-    # of the lines out of order the one that ends nearest the target first: it runs innermost beside its tester's
-    # lines, and the next lies outside it
-    order = _out_of_order(board)
-
-    def inner(net: str) -> float:
-        return max(max(map(abs, q)) for g in left[net] for q in _ends(g)) if net in order else _length(left[net])
-
-    for net in sorted(free, key=lambda n: (n.startswith("+"), n not in order, inner(n), n)):
+    upper, bottom = upper_layer(board), lower(board)
+    for net in sorted(free, key=lambda n: (n in below, _length(left[n]), n)):
         open_ += _join(board, (upper, bottom), net, left[net], None if net in below else math.inf)
     # the lines to the tracks a block draws for them first, the longest first: of two side by side that one runs
     # inside the other, and laid after it would be shut in; then the rest, the shortest first
     drawn = {e.net for ref, found in board.exits.items() if ref not in testers for e in found}
-    for net in sorted(
+    _lead(board, upper, left.keys() - free)
+    order = sorted(
         left.keys() - free, key=lambda n: (n not in drawn, _length(left[n]) * (1 if n not in drawn else -1), n)
-    ):
-        open_ += _join(board, (upper, bottom), net, left[net], HOP)
+    )
+    open_ += _in_turn(board, (upper, bottom), {net: left[net] for net in order})
     # a via that no track on the bottom layer comes to or passes through, of a net that has no plane: its line went
     # down elsewhere
     low = [t for t in board.tracks if t.layer == "B.Cu"]
@@ -90,6 +81,47 @@ def finish(board: Board) -> list[str]:
         if v.net in NETS or any(t.net == v.net and river.to_piece(v.at, t.start, t.end) < river.GRID for t in low)
     ]
     return open_
+
+
+def _lead(board: Board, upper: river.Field, nets: set[str]) -> None:
+    """Keeps the first `LEAD` mm straight on from where each of these nets begins for that net, at a pin of a tester
+    and at the end of a track that a block draws for it, so that no other net laid before it shuts it in.
+    """
+    top = bends.copper(board)
+    ways = []
+    for ref, i in board.items.items():
+        if i.part is parts.TESTER:
+            at = board.places[ref]
+            for q, net in i.nets.items():
+                if net in nets and not any(net == t.net and at.pad(i, q) in (t.start, t.end) for t in board.tracks):
+                    x, y = turned((at.pad(i, q)[0] - at.x, at.pad(i, q)[1] - at.y), -at.turn)
+                    out = (math.copysign(1, x), 0.0) if abs(x) > abs(y) else (0.0, math.copysign(1, y))
+                    ways.append((net, at.pad(i, q), turned(out, at.turn)))
+    ways += [(e.net, e.at, e.out) for found in board.exits.values() for e in found if e.net in nets]
+    for net, p, (dx, dy) in ways:
+        end = (p[0] + dx * LEAD, p[1] + dy * LEAD)
+        if top.free((net, p, end, board.width(net) / 2)):
+            upper.piece(p, end, river.REACH + board.width(net) / 2, net)
+
+
+def _in_turn(board: Board, fields: tuple[river.Field, river.Field], left: dict[str, list[Group]]) -> list[str]:
+    """Joins the pieces of these nets, one after the other. A net that finds no way was shut in by one before it: all
+    are laid again with that one first, in every order that this leads to. What couldn't be joined.
+    """
+    tracks, vias = list(board.tracks), list(board.vias)
+    order, tried = tuple(left), set[tuple[str, ...]]()
+    while True:
+        there, open_ = copy.deepcopy(fields), list[str]()
+        board.tracks[:], board.vias[:] = tracks, vias
+        for net in order:
+            fault = _join(board, there, net, left[net], HOP)
+            if fault and (again := (net, *(n for n in order if n != net))) not in tried:
+                tried.add(again)
+                order = again
+                break
+            open_ += fault
+        else:
+            return open_
 
 
 def _to_plane(board: Board, top: Copper, bottom: river.Field, net: str) -> list[str]:
@@ -110,7 +142,7 @@ def _to_plane(board: Board, top: Copper, bottom: river.Field, net: str) -> list[
         elif not any(in_reach(board, net, v.at) for v in vias) and _down(board, top, bottom, net, points) is None:
             far.append((points, vias))
     if far:
-        upper, bottom = _upper(board), lower(board)
+        upper, bottom = upper_layer(board), lower(board)
         near = [v for v in board.vias if v.net == net and in_reach(board, net, v.at)]
         for points, vias in far:
             open_ += _join(board, (upper, bottom), net, [(points, vias), ([], near)], HOP)
@@ -118,16 +150,103 @@ def _to_plane(board: Board, top: Copper, bottom: river.Field, net: str) -> list[
     return open_
 
 
-def _inwards(board: Board) -> None:
-    """A via under the target for each line out of order whose pin its tester's line joins itself (no part between
-    them): from the pin's pad straight inwards on the top layer, as near the pad as the via finds room. From there
-    the line runs on the bottom layer, and no further round than from the target's middle.
+def cross(board: Board, ups: dict[str, Point]) -> str:
+    """Lays the lines out of order from their pins to where they come up (`ups`), straight across on the bottom layer
+    (routing R-36), the shortest first: from the via behind its circuit, or from one under the target for a plain line.
+    The first that finds no way, or nothing.
+    """
+    fault = _inwards(board, set(ups))
+    if fault:
+        return fault
+    downs: dict[str, Point] = {}
+    for net, at in ups.items():
+        own = [v.at for v in board.vias if v.net == net]
+        if not own:
+            return f"{net}: no via at its pin"
+        downs[net] = min(own, key=lambda q, at=at: math.dist(q, at))
+    board.vias += [Via(net, at, SIZE, DRILL) for net, at in ups.items()]
+    fields = upper_layer(board), lower(board)
+    half = _under(board)  # the top layer is open to them under the target only
+    fields[0].keep(
+        [
+            (-river.EDGE, -river.EDGE, river.EDGE, -half),
+            (-river.EDGE, half, river.EDGE, river.EDGE),
+            (-river.EDGE, -half, -half, half),
+            (half, -half, river.EDGE, half),
+        ]
+    )
+    board.lanes = _lanes(half, {net: (downs[net], ups[net]) for net in ups})
+    order = sorted(ups, key=lambda net: board.lanes[net])
+    tracks, vias, first = list(board.tracks), list(board.vias), set[str]()
+    while True:  # a line that finds no way was shut in by one before it: all are laid again with that one first
+        there, holes, shut_in = copy.deepcopy(fields), list(vias), ""
+        board.tracks[:], board.vias[:] = tracks, vias
+        for net in order:
+            on = river.Hops(stay=True, lane=board.lanes[net])
+            found = river.lay_both(there, net, ((downs[net], {0}), (ups[net], {0})), holes, on)
+            if found is None:
+                shut_in = net
+                break
+            board.tracks += _new(board, found[0])
+            board.vias += found[1]
+        if not shut_in:
+            return ""
+        if shut_in in first:
+            return f"{shut_in}: no way under the other lines from {_at(downs[shut_in])} to {_at(ups[shut_in])}"
+        first.add(shut_in)
+        order = [shut_in, *(n for n in order if n != shut_in)]
+
+
+def _lanes(inner: float, ways: dict[str, tuple[Point, Point]]) -> dict[str, float]:
+    """The lanes of some lines in the ring round the target (`river.ring`), each from one place to another the shorter
+    way round: how far out each lies. The lanes begin at the inner ends of the target's pads (`inner`), where nothing
+    of the bottom layer is, with the order in which the fewest lines cross: a line crosses the lanes that lie between
+    its own and its end, where they pass there.
+    """
+
+    def turn(at: Point) -> float:
+        return math.atan2(at[1], at[0])
+
+    def passes(net: str, at: Point) -> bool:
+        a, b = (turn(p) for p in ways[net])
+        span = (b - a + math.pi) % (2 * math.pi) - math.pi
+        off = (turn(at) - a + math.pi) % (2 * math.pi) - math.pi
+        return 0 < off * math.copysign(1.0, span) < abs(span)
+
+    def crossed(inside: str, outside: str) -> int:
+        """How often two lines cross if the one's lane lies inside the other's."""
+        return sum(river.ring(p)[0] > inner and passes(outside, p) for p in ways[inside]) + sum(
+            river.ring(p)[0] <= inner and passes(inside, p) for p in ways[outside]
+        )
+
+    pairs = {(a, b): crossed(a, b) for a, b in itertools.permutations(ways, 2)}
+    # the best order of each set of lines, from the inside out: the best of one line fewer, and that one outside them
+    best: dict[frozenset[str], tuple[int, tuple[str, ...]]] = {frozenset(): (0, ())}
+    for count in range(1, len(ways) + 1):
+        for chosen in map(frozenset, itertools.combinations(sorted(ways), count)):
+            best[chosen] = min(
+                (cost + sum(pairs[a, last] for a in order), (*order, last))
+                for last in chosen
+                for cost, order in [best[chosen - {last}]]
+            )
+    return {net: inner + (n + 1) * LANES for n, net in enumerate(best[frozenset(ways)][1])}
+
+
+def _under(board: Board) -> float:
+    """How far from its middle the room between the target's pads reaches."""
+    boxes = [box for _, box in land(board.items["U_TARGET"].part.land).copper]
+    return min(max(min(abs(x0), abs(x1)), min(abs(y0), abs(y1))) for x0, y0, x1, y1 in boxes)
+
+
+def _inwards(board: Board, nets: set[str]) -> str:
+    """A via under the target for each of these lines whose pin its tester's line joins itself (no part between them):
+    from the pin's pad straight inwards on the top layer, as near the pad as the via finds room. The first that finds
+    none, or nothing.
     """
     target, at = board.items["U_TARGET"], board.places["U_TARGET"]
-    upper, bottom = _upper(board), lower(board)
+    upper, bottom = upper_layer(board), lower(board)
     for q, net in target.nets.items():
-        testers = [r for r, _ in board.circuit.nets()[net] if board.items[r].part is parts.TESTER]
-        if net not in assignment().out_of_order or not testers:
+        if net not in nets or any(v.net == net for v in board.vias):
             continue
         pad = at.pad(target, q)
         side = max(((1, 0), (-1, 0), (0, 1), (0, -1)), key=lambda u: pad[0] * u[0] + pad[1] * u[1])
@@ -145,6 +264,9 @@ def _inwards(board: Board) -> None:
                 river.add_copper(upper, [board.tracks[-1]], [board.vias[-1]])
                 river.add_copper(bottom, [], [board.vias[-1]])
                 break
+        else:
+            return f"{net}: no room for its via under the target"
+    return ""
 
 
 def _out_of_order(board: Board) -> set[str]:
@@ -161,9 +283,60 @@ def _across(board: Board, net: str) -> bool:
     return len({(abs(x) > abs(y), x + y > 0) for x, y in places}) > 1
 
 
-def lower(board: Board) -> river.Field:
-    """The bottom layer's field, as the board lies: the parts' pads and holes there, tracks, and vias."""
-    bottom = river.Field("B.Cu")
+def widened(board: Board, tracks: list[Track]) -> list[Track]:
+    """Tracks as wide as their nets ask (`Board.width`): a supply's all `river.POWER` wide at least, but where one runs
+    between the target's pads, which leave a line's width.
+    """
+    done = []
+    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
+    copper = [
+        (target.nets.get(q), (at.x + x0, at.y + y0, at.x + x1, at.y + y1))
+        for q, (x0, y0, x1, y1) in land(target.part.land).copper
+    ]
+    near = river.POWER / 2 + river.CLEARANCE
+    for t in tracks:
+        width = max(t.width, board.width(t.net))
+        if width == t.width:
+            done.append(t)
+            continue
+        (ax, bx), (ay, by) = (sorted(ends) for ends in zip(t.start, t.end, strict=True))
+        pads = [
+            box
+            for net, box in copper
+            if net != t.net
+            and t.layer == "F.Cu"
+            and box[0] - near < bx
+            and ax < box[2] + near
+            and box[1] - near < by
+            and ay < box[3] + near
+        ]
+        if not pads:
+            done.append(replace(t, width=width))
+            continue
+        length = math.dist(t.start, t.end)
+        count = max(1, math.ceil(length / river.GRID))
+        ends = [
+            (t.start[0] + (t.end[0] - t.start[0]) * k / count, t.start[1] + (t.end[1] - t.start[1]) * k / count)
+            for k in range(count + 1)
+        ]
+        tight = [
+            any(math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) < near for x0, y0, x1, y1 in pads)
+            for x, y in ends
+        ]
+        steps = [a or b for a, b in itertools.pairwise(tight)]
+        k = 0
+        for narrow, run in itertools.groupby(steps):
+            n = k + len(list(run))
+            done.append(Track(t.net, t.layer, ends[k], ends[n], t.width if narrow else width))
+            k = n
+    return done
+
+
+def lower(board: Board, width: float = river.WIDTH) -> river.Field:
+    """The bottom layer's field, as the board lies: the parts' pads and holes there, tracks, and vias. For tracks of a
+    width.
+    """
+    bottom = river.Field("B.Cu", width)
     for ref in board.places:
         river.add(bottom, board, ref)
     river.add_copper(bottom, board.tracks, board.vias)
@@ -179,11 +352,11 @@ def _holes(field: river.Field) -> None:
         field.box((x, y, x, y), HOLE, "hole")
 
 
-def _upper(board: Board) -> river.Field:
+def upper_layer(board: Board, width: float = river.WIDTH) -> river.Field:
     """The top layer's field, as the board lies, with its pads marked: no new via lies on one. Under the target the
-    top layer is open here: a rail joins its pins there without a via.
+    top layer is open here: a rail joins its pins there without a via. For tracks of a width.
     """
-    upper = river.Field()
+    upper = river.Field(width=width)
     for ref in board.places:
         river.add(upper, board, ref, open_middle=ref == "U_TARGET")
         river.add_pads(upper, board, ref)
@@ -295,7 +468,7 @@ def _copper(board: Board, net: str) -> tuple[list[tuple[list[Piece], list[Point]
     """A net's copper, piece by piece (a pad with its middle, a track, a via with itself), and each piece's layers."""
     pieces: list[tuple[list[Piece], list[Point], list[Via]]] = []
     layers: list[set[str]] = []  # of each piece
-    for ref, q in board.circuit.nets().get(net, []):
+    for ref, q in board.nets.get(net, []):
         if ref in board.places:
             at = board.places[ref].pad(board.items[ref], q)
             # a pad with a hole is a way down of its own
@@ -344,11 +517,11 @@ def _side_by_side(board: Board, top: Copper, net: str) -> list[Group]:
         groups, low = list(_groups(board, net)), _low(board, net)
         ends = [[p for p in g[0] if p not in low] for g in groups]
         ways = sorted((math.dist(p, q), p, q) for a, b in itertools.combinations(ends, 2) for p in a for q in b)
-        way = next((w for w in ways if w[0] < AWAY and top.free((net, w[1], w[2], river.WIDTH / 2))), None)
+        way = next((w for w in ways if w[0] < AWAY and top.free((net, w[1], w[2], board.width(net) / 2))), None)
         if way is None:
             return groups
-        board.tracks.append(Track(net, "F.Cu", way[1], way[2], river.WIDTH))
-        top.add((net, way[1], way[2], river.WIDTH / 2))
+        board.tracks.append(Track(net, "F.Cu", way[1], way[2], board.width(net)))
+        top.add((net, way[1], way[2], board.width(net) / 2))
 
 
 def _low(board: Board, net: str) -> set[Point]:
@@ -380,9 +553,9 @@ def _down(board: Board, top: Copper, bottom: river.Field, net: str, points: list
     """
     for via in (v for v in board.vias if v.net == net and in_reach(board, net, v.at)):
         p = min(points, key=lambda q: math.dist(q, via.at))
-        if math.dist(p, via.at) <= AWAY and top.free((net, p, via.at, river.WIDTH / 2)):
-            board.tracks.append(Track(net, "F.Cu", p, via.at, river.WIDTH))
-            top.add((net, p, via.at, river.WIDTH / 2))
+        if math.dist(p, via.at) <= AWAY and top.free((net, p, via.at, board.width(net) / 2)):
+            board.tracks.append(Track(net, "F.Cu", p, via.at, board.width(net)))
+            top.add((net, p, via.at, board.width(net) / 2))
             return via
     steps = range(-round(AWAY / STEP), round(AWAY / STEP) + 1)
     spots = sorted((math.hypot(i, j) * STEP, i, j) for i in steps for j in steps)
@@ -397,12 +570,12 @@ def _down(board: Board, top: Copper, bottom: river.Field, net: str, points: list
                 continue
             if _in_pad(board, at) or not river.room(bottom, at, SIZE / 2, net):
                 continue
-            if top.free((net, at, at, SIZE / 2)) and top.free((net, p, at, river.WIDTH / 2)):
-                via, track = Via(net, at, SIZE, DRILL), Track(net, "F.Cu", p, at, river.WIDTH)
+            if top.free((net, at, at, SIZE / 2)) and top.free((net, p, at, board.width(net) / 2)):
+                via, track = Via(net, at, SIZE, DRILL), Track(net, "F.Cu", p, at, board.width(net))
                 board.vias.append(via)
                 board.tracks.append(track)
                 top.add((net, at, at, SIZE / 2))
-                top.add((net, p, at, river.WIDTH / 2))
+                top.add((net, p, at, board.width(net) / 2))
                 river.add_copper(bottom, [], [via])
                 return via
     return None
@@ -422,6 +595,23 @@ def _in_pad(board: Board, at: Point) -> bool:
 
 
 def _join(
+    board: Board, fields: tuple[river.Field, river.Field], net: str, groups: list[Group], hop: float | None
+) -> list[str]:
+    """Joins the pieces of a net (`_joins`); a supply's in fields of its own, with the room its wider tracks ask, and
+    what it lays into the `fields` too. What finds no way.
+    """
+    if board.width(net) == river.WIDTH:
+        return _joins(board, fields, net, groups, hop)
+    tracks, vias = len(board.tracks), len(board.vias)
+    wide = upper_layer(board, river.POWER), lower(board, river.POWER)
+    open_ = _joins(board, wide, net, groups, hop)
+    board.tracks[tracks:] = widened(board, board.tracks[tracks:])
+    for field in fields:
+        river.add_copper(field, board.tracks[tracks:], board.vias[vias:])
+    return open_
+
+
+def _joins(
     board: Board, fields: tuple[river.Field, river.Field], net: str, groups: list[Group], hop: float | None
 ) -> list[str]:
     """Joins the pieces of a net (`fields`: the top and the bottom), the nearest first, with hops of at most `hop` mm
@@ -445,13 +635,16 @@ def _join(
         on = [q for t in lines for q in _along(board, net, t.end)]
         drawn = [to if set(_ends(g)) <= pads else [*_ends(g), *on] for g, to in zip(groups, drawn, strict=True)]
     # a line out of order goes on from where its tester's first piece ends in the open, not from the pad behind it
-    middles = {board.places[r].pad(board.items[r], q) for r, q in board.circuit.nets()[net] if r in board.places}
+    middles = {board.places[r].pad(board.items[r], q) for r, q in board.nets[net] if r in board.places}
     leads = [[q for q in _ends(g) if q not in middles] if under else [] for g in groups]
     pieces = [
         ({v.at for v in g[1]} if under and g[1] else set(lead or to or _ends(g)), {v.at for v in g[1]})
         for g, to, lead in zip(groups, drawn, leads, strict=True)
     ]
     down, low = {0} if under else {0, 1}, _low(board, net)
+    # and the points along a track there that a block draws for the line
+    bottom_ = [t for t in board.tracks if t.net == net and t.layer == "B.Cu"]
+    low |= {q for ends, _ in pieces for q in ends if any(river.to_piece(q, t.start, t.end) < EXACT for t in bottom_)}
     holes = list(board.vias)
     while len(pieces) > 1:
         _, p, q, i, j = min(
@@ -469,9 +662,12 @@ def _join(
             below = [point in pieces[k][1] or point in low for point, k in ((start_, i), (end_, j))]
             (start, a), (end, b) = ((end_, j), (start_, i)) if below[1] and not below[0] else ((start_, i), (end_, j))
             first, last = (down if x in pieces[k][1] else {0} if x in low else {1} for x, k in ((start, a), (end, b)))
-            if under:
-                found = _through_gap(board, (top, bottom), net, ((start, first), (end, last)), holes)
-                found = found or _either((top, bottom), net, ((start, first), (end, last)), holes, hop)
+            if hop == math.inf and math.dist(start, end) > HOP:  # a long way: round the target, in a lane of its own
+                lane = board.lanes.setdefault(net, _under(board) + (len(board.lanes) + 1) * LANES)
+                hops = river.Hops(hop, stay=under, lane=lane)
+                found = river.lay_both((top, bottom), net, ((start, first), (end, last)), holes, hops)
+            elif under:
+                found = _either((top, bottom), net, ((start, first), (end, last)), holes, hop)
             else:
                 found = river.lay_both((top, bottom), net, ((start, first), (end, last)), holes, river.Hops(hop))
             if found is not None:
@@ -486,117 +682,9 @@ def _join(
     return []
 
 
-def _through_gap(
-    board: Board,
-    fields: tuple[river.Field, river.Field],
-    net: str,
-    ends: tuple[tuple[Point, set[int]], ...],
-    holes: list[Via],
-) -> tuple[list[Track], list[Via]] | None:
-    """A line out of order's way as one of its tester's own lines: it comes up at a via in the gap where the tester's
-    stretch of target pins ends beside its neighbour's (`gap`), as near the target as a via finds room there, and
-    runs from there on the top layer beside the tester's last line to its pin, crossing none. The bottom layer
-    carries it only from its via at the pin to that one. None: no place in the gap, or no such ways.
-    """
-    (near, first), (far, last) = sorted(ends, key=lambda e: max(map(abs, e[0])))
-    where = gap(board, net)
-    if first != {0} or 0 in last or where is None:
-        return None  # from a via at the target to a track's end on the top layer at the tester
-    tried = 0
-    for spot in _beside_last(board, net, where[2]):
-        near_hole = any(math.dist(spot, h.at) < SIZE + river.CLEARANCE for h in holes)
-        if near_hole or not all(river.room(field, spot, SIZE / 2, net) for field in fields):
-            continue
-        tried += 1
-        if tried > GAP_TRIES:
-            return None
-        top, bottom = copy.deepcopy(fields[0]), copy.deepcopy(fields[1])
-        hole = Via(net, spot, SIZE, DRILL)
-        there = [*holes, hole]
-        for field in (top, bottom):
-            river.add_copper(field, [], [hole])
-        over = river.lay_both((top, bottom), net, ((far, {1}), (spot, {1})), there, river.Hops(0.0))
-        under = over and river.lay_both((top, bottom), net, ((near, {0}), (spot, {0})), there, river.Hops(stay=True))
-        if not over or not under or over[1] or under[1]:
-            continue  # each on its one layer all the way
-        for field, new in zip(fields, (top, bottom), strict=True):
-            field.__dict__.update(new.__dict__)
-        holes[:] = there
-        return [*under[0], *over[0]], [hole]
-    return None
-
-
-def _beside_last(board: Board, net: str, toward: Point) -> Iterator[Point]:
-    """The places for a line out of order's via in its gap: beside the top layer's track of its tester's last line
-    in order, on the gap's side (`toward`), as far off it as the lines out of order between the two need (each
-    `GAP_OFF`, and a little more), from the target outwards.
-    """
-    chip = board.items[tester(board, net)]
-    mine = int(next(q for q, n in chip.nets.items() if n == net))
-    out = set(assignment().out_of_order)
-    crossing = {int(q) for q, n in chip.nets.items() if n.removesuffix("_R").removesuffix("_T") in out}
-    lines = sorted(
-        (abs(int(q) - mine), int(q), n) for q, n in chip.nets.items() if int(q) not in crossing and n not in NETS
-    )
-    for _, q, other in lines:
-        tracks = [t for t in board.tracks if t.net == other and t.layer == "F.Cu" and math.dist(t.start, t.end) > SHORT]
-        between = sum(min(q, mine) < k < max(q, mine) for k in crossing)
-        spots = []
-        for t in tracks:
-            length = math.dist(t.start, t.end)
-            ahead = ((t.end[0] - t.start[0]) / length, (t.end[1] - t.start[1]) / length)
-            side = math.copysign(1.0, -ahead[1] * toward[0] + ahead[0] * toward[1]) or 1.0
-            for k, more in itertools.product(range(math.ceil(length / LEVEL) + 1), GAP_MORE):
-                off = (between + 1) * GAP_OFF + more
-                on = (t.start[0] + ahead[0] * min(k * LEVEL, length), t.start[1] + ahead[1] * min(k * LEVEL, length))
-                spots.append((round(on[0] - side * ahead[1] * off, 4), round(on[1] + side * ahead[0] * off, 4)))
-        if spots:
-            yield from sorted(spots, key=lambda q: max(map(abs, q)))
-            return
-
-
-def gap(board: Board, net: str) -> tuple[Point, Point, Point] | None:
-    """Where the stretch of target pins of a net's tester ends next to the line's own tester pin: the middle between
-    the stretch's last pad there and the pad beside it, which way is out of the target there, and which way the
-    pad beside it lies. None: the net has
-    no tester, or its tester no line in order.
-    """
-    target, at = board.items["U_TARGET"], board.places["U_TARGET"]
-    chip = board.items.get(tester(board, net))
-    if chip is None:
-        return None
-    mine = int(next(q for q, n in chip.nets.items() if n == net))
-    pad_of = {n: q for q, n in target.nets.items()}
-    out = set(assignment().out_of_order)
-    lines = {}  # the tester's lines in order: its pad's number, and the target's pad
-    for q, n in chip.nets.items():
-        pin = n.removesuffix("_R").removesuffix("_T")
-        if pin in pad_of and pin not in out and n not in NETS:
-            lines[int(q)] = int(pad_of[pin])
-    if not lines:
-        return None
-    last = lines[min(lines, key=lambda q: abs(q - mine))]
-    count = len(land(target.part.land).pads)
-    beside = next(
-        (
-            q
-            for q in ((last - 1) % count or count, last % count + 1)
-            if q not in lines.values() and str(q) in target.nets
-        ),
-        None,
-    )
-    if beside is None:
-        return None
-    a, b = at.pad(target, str(last)), at.pad(target, str(beside))
-    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    side = max(((1, 0), (-1, 0), (0, 1), (0, -1)), key=lambda w: middle[0] * w[0] + middle[1] * w[1])
-    far = math.dist(a, b)
-    return middle, (float(side[0]), float(side[1])), ((b[0] - a[0]) / far, (b[1] - a[1]) / far)
-
-
 def tester(board: Board, net: str) -> str:
     """The tester a net has a pad on, or nothing."""
-    return next((r for r, _ in board.circuit.nets()[net] if board.items[r].part is parts.TESTER), "")
+    return next((r for r, _ in board.nets[net] if board.items[r].part is parts.TESTER), "")
 
 
 def _along(board: Board, net: str, end: Point) -> list[Point]:
@@ -644,9 +732,8 @@ def _new(board: Board, tracks: list[Track]) -> list[Track]:
     lying = [t for t in board.tracks if tracks and t.net == tracks[0].net]
     return [
         t
-        for t in tracks
-        if t.start != t.end
-        and not any(
+        for t in river.onto(tracks, lying)
+        if not any(
             o.layer == t.layer and max(river.to_piece(p, o.start, o.end) for p in (t.start, t.end)) < bends.ON
             for o in lying
         )

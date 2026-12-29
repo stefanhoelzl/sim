@@ -6,7 +6,7 @@ beside another on the grid, so that no line shuts a later one in. How many they 
 pins: from where a thing lies round the target, or round the tester.
 
 And a line passes in front of where the lines after it begin at the target, never between two of those beginnings:
-behind them lies the copper those lines end on.
+behind them lies the copper those lines end on. In front of them it keeps the room for the lines between too.
 
 The lines of the testers beside it that are not laid yet count too: they begin at the target next to this tester's
 lines, and still have to pass.
@@ -30,6 +30,9 @@ BLOCK = OWN + 2 * GRID  # mm past the furthest end of a line at its tester that 
 ZONE = 1.0  # mm past the furthest beginning of a line that still lies in front of the target
 REACH = 9.0  # mm from a tester's middle to where its lines end, at most: the part of the board looked at reaches there
 ALWAYS = 30000  # more than any line's number: what is kept from every line
+STEP, ALONG, OUT = 0.2, 10.0, 20.0  # mm between the places tried for a via; how far aside and further out at most
+NEAR = 3.0  # mm nearer the target than the first place that a thing may count
+ASTRAY = 10.0  # how much a mm of missing room counts where a line comes up, against one further off
 RING = SLANT * GRID / math.sqrt(2)  # mm a line takes beside another, the wider way of the two
 END = 2  # steps of the grid straight on from a line's end that are its own: there it comes out, or goes in
 
@@ -47,17 +50,26 @@ class Line:
     away: int
 
 
+@dataclass(frozen=True)
+class Beside:
+    """The lines of other testers: those not laid yet that begin at the target before a tester's first line, and after
+    its last, the nearest first; and for each line laid already how many lines still to come lie before it.
+    """
+
+    before: list[Line]
+    after: list[Line]
+    laid: dict[str, int]
+
+
 class Marks:
     """Places round a square, those of the lines in their order: how many of them lie before another place."""
 
     def __init__(self, marks: np.ndarray) -> None:
-        """The lines' places; they run one way round, counted from the middle of the widest stretch without one."""
+        """The lines' places; they run one way round, counted from the middle between the last and the first."""
         ahead = np.diff(marks) % (4 * ROUND) < 2 * ROUND
         self.sense = 1.0 if ahead.sum() * 2 >= len(ahead) else -1.0
-        turned = np.sort(self.sense * marks % (4 * ROUND))
-        gaps = np.diff(np.append(turned, turned[0] + 4 * ROUND))
-        widest = int(np.argmax(gaps))
-        self.zero = turned[widest] + gaps[widest] / 2
+        first, last = self.sense * marks[0], self.sense * marks[-1]
+        self.zero = last + ((first - last) % (4 * ROUND) or 4 * ROUND) / 2
         self.marks = np.sort(self.along(marks))
 
     def along(self, places: np.ndarray) -> np.ndarray:
@@ -77,13 +89,14 @@ def round_square(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return side * ROUND + ROUND / 2 + along
 
 
-def clear(ways: list[tuple[int, list[Point]]], things: list[tuple[Box, int, int]]) -> bool:
-    """Whether lines keep, from all that stands, the room for the lines that lie between, before any is laid: each
-    line's number and points of its way; each thing's box and the numbers of the first and the last line it is part
-    of (a thing between two lines: the later one, then the earlier one). A line's own copper asks nothing of it.
+def lacking(ways: list[tuple[int, list[Point]]], things: list[tuple[Box, int, int]]) -> float:
+    """How many mm are missing, at the worst place, of the room that lines keep from all that stands for the lines that
+    lie between, before any is laid; 0: none. Each line's number and points of its way; each thing's box and the
+    numbers of the first and the last line it is part of (a thing between two lines: the later one, then the earlier
+    one). A line's own copper asks nothing of it.
     """
     if not ways or not things:
-        return True
+        return 0.0
     points = np.array([p for _, way in ways for p in way])
     numbers = np.array([k for k, way in ways for _ in way])[:, None]
     boxes = np.array([box for box, _, _ in things])
@@ -94,7 +107,63 @@ def clear(ways: list[tuple[int, list[Point]]], things: list[tuple[Box, int, int]
         np.maximum(np.maximum(boxes[None, :, 1] - y, y - boxes[None, :, 3]), 0.0),
     )
     between = np.where(numbers < first, first - 1 - numbers, np.where(numbers > last, numbers - last - 1, -1))
-    return bool(np.all((between < 0) | (apart >= OWN + between * RING)))
+    return max(0.0, float(np.max(np.where(between < 0, 0.0, OWN + between * RING - apart))))
+
+
+def come_up(
+    things: list[tuple[Box, int, int]], lines: list[tuple[Point, Point, int]], wish: Point, toward: Point, more: float
+) -> Point:
+    """Where a line comes up in front of a side, all in places along the side and out from it: as near to `wish` as it
+    finds room, which counts how far aside of it and how far out. It keeps from every thing the room for the lines
+    that lie between, and it runs straight to where it leaves its tester (`toward`), or straight out past the row
+    first. Each of the other `lines` runs straight too, from where it begins to where it leaves its tester. None runs
+    over another: what is part of a line with a lower number lies on the one side, the others on the other. What of
+    that room is missing counts too (`ASTRAY`).
+
+    Each thing's box and the numbers of the first and the last line it is part of, counted from this line (0 and 0: only
+    clear of it); each line's two ends and its number. `more`: how much wider the line's via is than the line, to one
+    side.
+    """
+    x, y = (axis.ravel() for axis in np.meshgrid(wish[0] + np.arange(-ALONG, ALONG, STEP), np.arange(0, OUT, STEP)))
+    y += wish[1]
+    boxes = np.array([box for box, _, _ in things if box[3] > wish[1] - NEAR])
+    numbers = [(a, b) for box, a, b in things if box[3] > wish[1] - NEAR]
+    first, last = np.array(numbers).T
+    need = _between(first, last) + more - river.CLEARANCE
+    cost = np.abs(x - wish[0]) + y
+    for (x0, y0, x1, y1), asks in zip(boxes, need, strict=True):
+        aside, off = np.maximum(np.maximum(x0 - x, x - x1), 0.0), np.maximum(np.maximum(y0 - y, y - y1), 0.0)
+        cost[aside**2 + off**2 < asks**2] = np.inf
+    keep = np.isfinite(cost)
+    x, y, cost = x[keep], y[keep], cost[keep]
+    beside = [(first <= 0) & (last < 0), (first > 0) & (last >= 0)]  # the things on its one side, and on its other
+    far = np.hypot(toward[0] - x, toward[1] - y)
+    ways = ((toward[0] - x) / far, (toward[1] - y) / far), (np.zeros_like(x), np.ones_like(x))
+    missing = np.full_like(cost, np.inf)
+    for dx, dy in ways:  # straight to its tester, or straight out past the row first
+        lacks = np.zeros_like(cost)
+        for mine, sense in zip(beside, (1.0, -1.0), strict=True):
+            for (x0, y0, x1, y1), asks in zip(boxes[mine], need[mine] - more, strict=True):
+                for u, v in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)):  # ahead of it: beside its way, with that room
+                    ahead = dx * (u - x) + dy * (v - y) > 0
+                    left = dx * (v - y) - dy * (u - x)
+                    lacks = np.where(ahead, np.maximum(lacks, asks - sense * left), lacks)
+        missing = np.minimum(missing, lacks)
+    for (u, v), (tu, tv), k in lines:
+        length = math.dist((u, v), (tu, tv))
+        ex, ey = (tu - u) / length, (tv - v) / length
+        left = ex * (y - v) - ey * (x - u)
+        asks = float(_between(np.array(k), np.array(k))) + more
+        missing = np.where(
+            ex * (x - u) + ey * (y - v) > 0, np.maximum(missing, asks + (left if k < 0 else -left)), missing
+        )
+    best = int(np.argmin(cost + ASTRAY * missing))
+    return float(x[best]), float(y[best])
+
+
+def _between(first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """The room a line keeps from what is part of other lines, for those that lie between."""
+    return OWN + np.where(first > 0, first - 1, np.where(last < 0, -last - 1, 0)) * RING
 
 
 def round_one(at: Point) -> float:
@@ -110,14 +179,14 @@ class Room:
         field: Field,
         lines: list[Line],
         tester: tuple[float, float, float],
-        beside: tuple[list[Line], list[Line]] = ([], []),
+        beside: Beside | None = None,
     ) -> None:
         """For a tester (its middle and its turn) and its lines in the order of its pins. `beside`: the lines of
         other testers not laid yet that begin at the target before its first line, and after its last, the nearest
         first.
         """
         n, count = field.n, len(lines)
-        before, after = beside
+        before, after, laid = (beside.before, beside.after, beside.laid) if beside else ([], [], {})
         # every line with the number its copper has: its own, or for another tester's how many lie between, and one
         every = [
             *((line, i + 1) for i, line in enumerate(before)),
@@ -142,6 +211,9 @@ class Room:
         number = np.full(len(field.nets) + len(every) + 2, -1, dtype=np.int16)
         for line, k in every:
             number[field.nets.setdefault(line.net, len(field.nets) + 1)] = k
+        for net, k in laid.items():  # wherever it lies: a line out of order comes up beside its place
+            if net in field.nets:
+                number[field.nets[net]] = k
         mine = np.where(own > 0, number[np.clip(own, 0, len(number) - 1)], -1)
         chain = [*reversed(before), *lines, *after]  # round the target
         lies, seam = self._lies((x, y), lines, tester, ([line.begin for line in chain], len(before)))
@@ -151,7 +223,10 @@ class Room:
         for line, k in every:
             for end, way in ((line.tip, line.out), (line.begin, line.away)):
                 self._end((x, y), end, way, k)
-        self.need = self._spread(self.stands, (own == FREE) & ~seam, max(k for _, k in every) + 1)
+        # the lines that pass in front of the beginnings pass side by side: each keeps the room for those after it
+        # from the front too, as from what stands there
+        ahead = np.where((self.stands < 0) & (self.front < ALWAYS), self.front, self.stands)
+        self.need = self._spread(ahead, (own == FREE) & ~seam, max(k for _, k in every) + 1)
 
     def _lies(
         self,

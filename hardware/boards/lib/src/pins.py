@@ -7,15 +7,20 @@ lines go from its GPIO47 end towards GPIO0 and never on past GPIO0 to GPIO47: be
 USB, the regulator), so a band passing there would run round the tester; this way the first line of a band is the
 first at both chips, and the last the last. A tester's pins form four groups, within which nothing but the order tells
 them apart (`GROUPS`); so the solver decides the group, and the order gives the pin. A pin whose group breaks the order
-is out of order.
+is out of order: its line crosses under the others to its group's place (routing R-36), the fewer the better. The lines
+that cross lie on one layer too, so they follow an order of their own: a second band.
+
+Which target pins each group's lines take, in order, is a band. The groups and the bands together are too much for one
+search, so they take turns (`crossing`): for the bands the solver finds every pin's group, for these groups `best_bands`
+finds the bands, until neither gets better.
 """
 
 import functools
-import hashlib
 import itertools
 import json
-import pathlib
+import math
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
@@ -23,16 +28,32 @@ from ortools.sat.python import cp_model
 
 from classes import CONFLICTS, PULL_UP, Class, Kind, Node
 from roles import ANY, AUDIOCLK, BOOT0, CLOCK_32K, CLOCK_FAST, MARK, NRST, SWCLK, SWDIO
-from supply import ASIDE, BESIDE, CIRCUITS, ON_PIN, PINS_A_SIDE, SIDE, SWITCH, SWITCHED, Supply
-from supply import FILE as SUPPLY_FILE
-from target import BUILD, FAST_AT_RESET, PIN_DATA, pin_numbers, positions
+from supply import ASIDE, BESIDE, CIRCUITS, NO_ROOM, ON_PIN, PINS_A_SIDE, SIDE, SWITCH, SWITCHED, Supply
+from target import BUILD, FAST_AT_RESET, pin_numbers
 from units import UNITS
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from ortools.sat.python.cp_model_helper import Literal
 
     from inputs import Role, TestUnit
 
+# What a line out of order costs: `HOP` for its two vias, `PASSED` for each line that it passes under, `FAR` more if it
+# passes more than `LONGEST`, about what the 10 mm of a hop have room for (routing R-11), and 1 for each place that it
+# lies outside the second band, where the others that cross are in its way. And a pin that has to stay in order
+HOP, PASSED, LONGEST, FAR, NEVER = 5, 0.25, 36, 60, 10_000
+WEIGHS = 100  # um beyond a side's length that count as much as 1 of that
+# s: the search for a first band, and for any other goal; a goal that isn't proven by then takes the best that was found
+START, LIMIT = 60, 30
+WORTH = 0.98  # of what the last turn cost: a turn that saves less is the last one
+STARTS = 3  # first bands tried side by side: each leads to another end, and the best is taken
+EVEN = (
+    0.88  # of an even share of the target's pins that each tester's stretch covers at least: the testers stand round it
+)
+WIDEST = (
+    40  # places of the ring that a group covers at most: more than it has pins, since lines out of order lie in between
+)
 TESTERS = 4  # at most; three don't hold the test units
 # An RP2350B's pins in falling order: GPIO40 to 47 measure voltages and take no 5 V; a PIO block reaches GPIO0 to 31 or
 # 16 to 47 (RP2350 datasheet, GPIOBASE), so the pins of a reaction may not lie in the first and the last group's reach
@@ -61,6 +82,8 @@ WORKERS = 14
 RESULT = BUILD / "pins.json"
 
 type Var = cp_model.IntVar
+type Ways = dict[int, tuple[float, list[int]]]  # by where they end: the cost, and where each zone ends
+type Bands = tuple[list[int], list[int]]  # the lines in order, and those that cross under them
 
 
 @dataclass(frozen=True)
@@ -81,9 +104,12 @@ class Assignment:
 
 def places() -> dict[str, int]:
     """Where each line of the assignment lies round the target, by its pin's number: a wired pin's, and for a supply's
-    switch each pin of its rail (named with it: VDD/38), of which the solver picks one.
+    switch each pin of its rail (named with it: VDD/38) but those with no room for it (`NO_ROOM`), of which the solver
+    picks one.
     """
-    return positions() | {f"{s.name}/{n}": int(n) for s in SWITCHED for n in pin_numbers()[s.name]}
+    return {name: int(numbers[0]) for name, numbers in pin_numbers().items()} | {
+        f"{s.name}/{n}": int(n) for s in SWITCHED for n in pin_numbers()[s.name] if int(n) not in NO_ROOM.get(s, ())
+    }
 
 
 def rail(place: str) -> str:
@@ -106,10 +132,26 @@ def fast(u: TestUnit) -> bool:
     return u.needs.delay is not None and u.needs.delay < TRIG
 
 
-class Model:
-    """The model, built from the roles, the classes, and the test units."""
+def options(role: Role, u: TestUnit) -> frozenset[str]:
+    """The pins a role of a unit may lie at, whichever peripheral the unit takes."""
+    return frozenset[str]().union(*(o[u.roles.index(role)] for o in u.options().values()))
 
-    def __init__(self) -> None:
+
+@functools.cache
+def fixed() -> dict[str, frozenset[Class]]:
+    """The classes that a pin carries in any case: those of the roles that have no other pin."""
+    found: dict[str, set[Class]] = {}
+    for u in UNITS:
+        for role in u.roles:
+            if not any_pin(role) and len(at := options(role, u)) == 1:
+                found.setdefault(next(iter(at)), set()).update(c for c in role.classes if extra_pins(c))
+    return {p: frozenset(cs) for p, cs in found.items()}
+
+
+class Model:
+    """The model, built from the roles, the classes, and test units: some of them, or all."""
+
+    def __init__(self, units: Sequence[TestUnit] = UNITS) -> None:
         """Builds the variables and the rules.
 
         Raises:
@@ -150,39 +192,20 @@ class Model:
         self.needs: dict[tuple[str, Class], Var] = {}
         self.asked: dict[tuple[str, Class], list[Var]] = {}  # the picks that make a pin need a class
         self.picks: dict[str, dict[tuple[str, int, str], Var]] = {}
-        self.single = [self._unit(u) for u in UNITS]
-        for key, need in self.needs.items():  # and nothing else does, so that no GPIO counts as used that isn't
-            self.m.add_bool_or(~need, *self.asked[key])
+        self.single = [self._unit(u) for u in units]
+        for (p, c), need in self.needs.items():  # and nothing else does, so that no GPIO counts as used that isn't
+            if c in fixed().get(p, ()):
+                self.m.add(need == 1)
+            else:
+                self.m.add_bool_or(~need, *self.asked[p, c])
         self._capacity()
-        self.next_turn: dict[str, Var] = {}
-        self._order()
-        self.far = [far for p, far in zip(self.pins, self._far(), strict=True) if p not in self.aside]
-        self.wide = self._sides()
-
-    def _order(self) -> None:
-        """The rules of the lines' order: which pins lie out of it, how even the testers' bands are, and where in a
-        tester's stretch a pin out of order lies.
-        """
-        self.out = self._ring()
-        # in order besides: a pin with a circuit of its own, whose layout has no form that ends in a via
-        for pin in {next(iter(role.pins(""))) for role in IN_ORDER} | (CIRCUITS.keys() & self.out.keys()):
-            self.m.add(self.out[pin] == 0)
+        self.ring = [p for p in self.pins if p not in self.aside]
         # the bands as even as they can be: a short band lies on one side of the target, a long one round a corner
         self.fullest = self.m.new_int_var(0, len(self.pins), "lines of the fullest tester")
         for t in range(TESTERS):
             self.m.add(sum(on[t] for on in self.on.values()) <= self.fullest)
-        self.holes, self.kept_in = self._stretches()
-        for p in self.aside:  # in no order, and at an end of its tester's stretch
-            self.m.add(self.out[p] == 1)
-            self.m.add(self.kept_in[self.pins.index(p)] == 0)
-        for t in range(TESTERS):  # a tester's pins out of order lie at one end of its stretch: their lines run together
-            ends = []
-            for g in range(ZONES):
-                ends.append(self.m.new_bool_var(f"tester {t} group {g} has pins out of order"))
-                for p in self.pins:
-                    if p not in self.aside:
-                        self.m.add_bool_or(~self.out[p], ~self.zone[p][t * ZONES + g], ends[-1])
-            self.m.add_at_most_one(ends)
+        self.holes = self._stretches()
+        self.widths = self._sides()
 
     def _any_of(self, literals: list[Var]) -> Var:
         """Set if one of these is; at most one of them ever is."""
@@ -209,7 +232,9 @@ class Model:
             pins: dict[str, list[Var]] = {}
             for i, testers in at.items():
                 role = []
-                for p in sorted(options[i] & set(self.pins)):
+                # a pin that a supply is switched onto has no room for the series resistor of fast edges
+                barred = set(ON_PIN.values()) if u.needs.fast_edges else set()
+                for p in sorted(options[i] & set(self.pins) - barred):
                     pick = picks[o, i, p] = self.m.new_bool_var(f"{u.name} {o} {i} {p}")
                     role.append(pick)
                     pins.setdefault(p, []).append(pick)
@@ -266,9 +291,10 @@ class Model:
         """
         size = self.size = [[[] for _ in GROUPS] for _ in range(TESTERS)]
         for p, zones in self.zone.items():
-            extra = [(need, extra_pins(c)) for (q, c), need in self.needs.items() if p == q]
+            always = fixed().get(p, frozenset())
+            extra = [(need, extra_pins(c)) for (q, c), need in self.needs.items() if p == q and c not in always]
             beside = sum(len(more) for s, more in BESIDE.items() if s.name == rail(p) != p)
-            beside += sum(pin == p for pin in ON_PIN.values())
+            beside += sum(pin == p for pin in ON_PIN.values()) + sum(map(extra_pins, always))
             for z, v in enumerate(zones):
                 here = size[z // ZONES][z % len(GROUPS)]
                 here.append((1 + beside) * v)
@@ -291,64 +317,32 @@ class Model:
                 if (p, a) in self.needs and (p, b) in self.needs:
                     self.m.add_at_most_one(self.needs[p, a], self.needs[p, b])
 
-    def _stretches(self) -> tuple[list[Var], list[Var]]:
+    def _stretches(self) -> list[Var]:
         """Per tester and group, the GPIOs its stretch of used ones passes over: what a group between the first and the
-        last used one leaves free (those two fill up from the stretch's inside, `exact`). And per pin out of order
-        whether it lies inside its tester's stretch: the tester has lines on both sides of its group.
+        last used one leaves free (those two fill up from the stretch's inside, `exact`). And a switch aside lies at an
+        end of the stretch: its tester has no lines on both sides of its group.
         """
         holes: list[Var] = []
-        kept_in = {p: self.m.new_bool_var(f"{p} inside") for p in self.pins}
-        self.groups_used: list[list[Var]] = []
         for t, groups in enumerate(self.size):
-            used = [self.m.new_bool_var(f"tester {t} group {g} used") for g in range(len(GROUPS))]
-            self.groups_used.append(used)
+            used = [self.m.new_bool_var(f"tester {t} group {g} used") for g in range(ZONES)]
             for g, pins in enumerate(groups):
                 for v in pins:
                     self.m.add(v == 0).only_enforce_if(~used[g])
-            for g in range(1, len(GROUPS) - 1):
+            for g in range(1, ZONES - 1):
                 room = len(GROUPS[g]) - SHARED_PINS * (g == MIDDLE)
                 hole = self.m.new_int_var(0, room, f"tester {t} group {g} left free")
-                for a, b in itertools.product(range(g), range(g + 1, len(GROUPS))):
+                for a, b in itertools.product(range(g), range(g + 1, ZONES)):
                     self.m.add(hole >= room - sum(groups[g])).only_enforce_if(used[a], used[b])
+                    for p in self.aside:
+                        self.m.add_bool_or(~self.zone[p][t * ZONES + g], ~used[a], ~used[b])
                 holes.append(hole)
-            for g in range(1, len(GROUPS) - 1):
-                for a, b in itertools.product(range(g), range(g + 1, len(GROUPS))):
-                    for p, zones in self.zone.items():
-                        self.m.add_bool_or(~self.out[p], ~zones[t * ZONES + g], ~used[a], ~used[b], kept_in[p])
-        return holes, list(kept_in.values())
+        return holes
 
-    def _far(self) -> list[Var]:
-        """Per pin whether it is out of order and lies at the far end of its tester's stretch. Its line joins the
-        tester's others at the outside of their first or their last group (`exact`), and crosses every line between
-        its pin and there. Going round the target from the pin, the tester's stretch comes after the stretches of
-        some testers one way and of some the other way; the near end is the one with fewer of them between.
-        """
-        n = TESTERS * ZONES
-        far = []
-        for p in self.pins:
-            far.append(self.m.new_bool_var(f"{p} at the far end"))
-            steps = self.reached[p]  # steps[k - 1]: at this pin the ring has come to zone k
-            for t, k in itertools.permutations(range(TESTERS), 2):  # its tester, and the one whose stretch it lies in
-                ahead, behind = (t - k) % TESTERS, (k - t) % TESTERS
-                if ahead == behind:
-                    continue
-                for turn, g in itertools.product((0, n), range(ZONES)):
-                    low, high = k * ZONES + turn, (k + 1) * ZONES + turn
-                    here = [~self.out[p], ~self.zone[p][t * ZONES + g]]
-                    here += [~steps[low - 1]] if low else []
-                    here += [steps[high - 1]] if high < 2 * n else []
-                    # the near end is the stretch's first group if it lies ahead, else its last
-                    for other in range(g) if ahead < behind else range(g + 1, ZONES):
-                        self.m.add_bool_or(*here, ~self.groups_used[t][other], far[-1])
-        return far
-
-    def _sides(self) -> cp_model.LinearExprT:
-        """How much wider than a side of the target is what stands in front of it, the four sides together, in um
-        (`SIDE`, and what each pin takes of it).
-        """
+    def _sides(self) -> list[cp_model.LinearExprT]:
+        """How wide what stands in front of each side of the target is, by what each pin takes of it, in um."""
         fast: dict[str, list[Var]] = {}
         for u in UNITS:
-            for (_, _, p), pick in self.picks[u.name].items() if u.needs.fast_edges else ():
+            for (_, _, p), pick in self.picks.get(u.name, {}).items() if u.needs.fast_edges else ():
                 fast.setdefault(p, []).append(pick)
         sides: list[list[cp_model.LinearExprT]] = [[] for _ in range(max(places().values()) // PINS_A_SIDE)]
         for p in self.pins:
@@ -367,91 +361,296 @@ class Model:
                     self.m.add(part >= wired)
                 width = round(1000 * LANE) * wired + round(1000 * (RESISTOR - LANE)) * part
             sides[(places()[p] - 1) // PINS_A_SIDE].append(width)
-        over = [self.m.new_int_var(0, round(4000 * SIDE), f"side {s} too wide") for s in range(len(sides))]
-        for too_wide, widths in zip(over, sides, strict=True):
-            self.m.add(too_wide >= sum(widths) - round(1000 * SIDE))
-        return sum(over)
+        return [sum(widths) for widths in sides]
 
-    def _ring(self) -> dict[str, Var]:
-        """The pins out of order. Going once around the target, the ring's zones may only go forward, at most one turn;
-        a pin in order lies in the zone that has been reached.
+    def in_order(self, testers: int) -> list[Var]:
+        """The pins in order, for a band that is still open. Going once around the target, the ring's zones may only go
+        forward, at most one turn; a pin in order lies in the zone that has been reached there. Each of
+        so many testers has its share of the target (`share`).
         """
         n = TESTERS * ZONES
-        # reached[p][k]: at pin p the ring has come to zone k or further; zones beyond n are the next turn's
-        reached = {p: [self.m.new_bool_var(f"{p} reached {k}") for k in range(1, 2 * n)] for p in self.pins}
-        self.reached = reached
-        out = {p: self.m.new_bool_var(f"{p} out of order") for p in self.pins}
-        for p, steps in reached.items():
-            self.next_turn[p] = steps[n - 1]
-            for a, b in itertools.pairwise(steps):
+        # reached[i][k]: at the i-th pin the ring has come to zone k or further; zones beyond n are the next turn's
+        reached = [[1, *(self.m.new_bool_var("") for _ in range(1, 2 * n)), 0] for _ in self.ring]
+        for steps in reached:
+            for a, b in itertools.pairwise(steps[1:-1]):
                 self.m.add_implication(b, a)
-            bounds = [None, *steps, None]
-            for z, here in enumerate(self.zone[p]):
-                # in zone z, and in order: z has been reached and z + 1 not, on this turn or the next
-                turns = [self._between(bounds[k], bounds[k + 1]) for k in (z, z + n)]
-                self.m.add_bool_or(~here, out[p], *turns)
-        for a, b in itertools.pairwise(self.pins):
-            for x, y in zip(reached[a], reached[b], strict=True):
+        for one, two in itertools.pairwise(reached):
+            for x, y in zip(one[1:-1], two[1:-1], strict=True):
                 self.m.add_implication(x, y)
-        first, last = reached[self.pins[0]], reached[self.pins[-1]]
-        for k in range(n - 1):
-            self.m.add_implication(last[k + n], first[k])
-        self.m.add(first[n - 1] == 0)
-        return out
+        for k in range(1, n):
+            self.m.add_implication(reached[-1][k + n], reached[0][k])
+        self.m.add(reached[0][n] == 0)
+        found: list[Var] = []
+        for p, steps in zip(self.ring, reached, strict=True):
+            inside = [self.m.new_bool_var("") for _ in range(n)]
+            for z, here in enumerate(self.zone[p]):
+                self.m.add_implication(inside[z], here)
+                self.m.add(inside[z] <= sum(steps[k] - steps[k + 1] for k in (z, z + n)))
+            if p in stay():
+                self.m.add(sum(inside) == sum(self.zone[p]))
+            found += inside
+        for t, used in enumerate(self.used):  # the testers' stretches are about even
+            begin, end = t * ZONES, (t + 1) * ZONES
+            covered = [
+                wide * (steps[k] - steps[k + end - begin])
+                for wide, steps in zip(widths(self.ring), reached, strict=True)
+                for k in (begin, begin + n)
+            ]
+            self.m.add(sum(covered) >= share(testers) * used)
+        return found
 
-    def _between(self, low: Var | None, high: Var | None) -> Var:
-        """Set only if `low` is and `high` isn't."""
-        v = self.m.new_bool_var("")
-        if low is not None:
-            self.m.add_implication(v, low)
-        if high is not None:
-            self.m.add_implication(v, ~high)
-        return v
+    def costs(self, bands: Bands) -> cp_model.LinearExprT:
+        """What two bands cost: the lines out of order, and how much wider than a side of the target (`SIDE`) is what
+        stands in front of it, the four sides together, in um.
+        """
+        count = len(self.ring)
+        crossed = [
+            round(WEIGHS * cost) * here
+            for i, p in enumerate(self.ring)
+            for z, here in enumerate(self.zone[p])
+            if (cost := price(p, *(off(i, band[z], band[z + 1], count) for band in bands)))
+        ]
+        over = [self.m.new_int_var(0, round(4000 * SIDE), f"side {s} too wide") for s in range(len(self.widths))]
+        for too_wide, width in zip(over, self.widths, strict=True):
+            self.m.add(too_wide >= width - round(1000 * SIDE))
+        total: cp_model.LinearExprT = cp_model.LinearExpr.sum([*crossed, *over])
+        return total
+
+
+@functools.cache
+def stay() -> frozenset[str]:
+    """The pins that have to stay in order: SWD's, and those with a circuit of their own."""
+    return frozenset({next(iter(role.pins(""))) for role in IN_ORDER} | CIRCUITS.keys())
+
+
+def share(testers: int) -> int:
+    """How many of the target's pins the stretch of one of so many testers covers at least."""
+    return math.ceil(EVEN * 4 * PINS_A_SIDE / testers)
+
+
+def widths(ring: list[str]) -> list[int]:
+    """How many of the target's pins lie from each pin of the ring to before the next."""
+    at = [places()[p] for p in ring]
+    return [(b - a) % (4 * PINS_A_SIDE) for a, b in zip(at, [*at[1:], at[0]], strict=True)]
+
+
+def off(place: int, begin: int, end: int, count: int) -> int:
+    """How many lines a pin's line crosses to the lines of the places from `begin` to before `end`, the shorter way
+    round the ring of `count` places.
+    """
+    if (place - begin) % count < end - begin:
+        return 0
+    return min((begin - place) % count or count, (place - end) % count + 1)
+
+
+def price(pin: str, passed: int, outside: int) -> float:
+    """What a line costs that lies so many places outside the first band, and so many outside the second."""
+    if not passed:
+        return 0
+    return NEVER if pin in stay() else HOP + PASSED * passed + FAR * (passed > LONGEST) + outside
+
+
+def best_bands(ring: list[str], zones: dict[str, int], bands: Bands | None = None) -> Bands:
+    """The two bands that cost the least with each pin's zone given, by turns, from two that are given or from none:
+    first as if all that lie outside the first lay in the second. In the first each tester has its `share`.
+    """
+    count = len(ring)
+    place = {p: i for i, p in enumerate(ring)}
+
+    def outside(band: list[int], p: str) -> int:
+        return off(place[p], band[zones[p]], band[zones[p] + 1], count)
+
+    least = share(max(zones.values()) // ZONES + 1)
+    found: tuple[float, Bands] | None = None
+    second = bands[1] if bands else None
+    while True:
+        there = {p: outside(second, p) if second is not None else 0 for p in zones if p in place}
+        _, first = best_band(ring, zones, lambda p, passed, there=there: price(p, passed, there[p]), least)
+        passed = {p: outside(first, p) for p in there}
+        cost, second = best_band(ring, zones, lambda p, out, passed=passed: price(p, passed[p], out))
+        if found is not None and cost >= found[0]:
+            return found[1]
+        found = cost, (first, second)
+
+
+def through(cost: list[list[float]], ways: Ways) -> Ways:
+    """From the ways to where the zones so far end, the least costly to each place where one more zone ends."""
+    after: Ways = {}
+    for begin, (spent, way) in ways.items():
+        for k, more in enumerate(cost[begin % len(cost)]):
+            if begin + k not in after or spent + more < after[begin + k][0]:
+                after[begin + k] = spent + more, [*way, begin + k]
+    return after
+
+
+def stretches(costs: list[list[list[float]]], upto: list[int], least: int) -> list[Ways]:
+    """For one tester, by the place where its zones begin: how wide they may be in all, what that costs, and where each
+    zone ends. `upto`: how many of the target's pins lie before each place; the zones cover `least` of them at least.
+    """
+    found = []
+    count = len(costs[0])
+    for a in range(count):
+        ways: Ways = {a: (0, [])}
+        for cost in costs:
+            ways = through(cost, ways)
+        found.append({end - a: way for end, way in ways.items() if end - a <= count and upto[end] - upto[a] >= least})
+    return found
+
+
+def best_band(
+    ring: list[str], zones: dict[str, int], price: Callable[[str, int], float], least: int = 0
+) -> tuple[float, list[int]]:
+    """The band that costs the least with each pin's zone given, and what it costs, by what a pin costs so many places
+    outside it: where each zone's lines begin along the ring, and where the last one's end, a turn after the first
+    one's beginning. The zones of each tester that has lines cover so many of the target's pins at `least`.
+    """
+    count, testers = len(ring), max(zones.values()) // ZONES + 1
+    most = min(count, WIDEST)
+    upto = [0, *itertools.accumulate(widths(ring) * 2)]
+    costs = []
+    for z in range(testers * ZONES):
+        mine = [(i, p) for i, p in enumerate(ring) if zones.get(p) == z]
+        costs.append(
+            [[sum(price(p, off(i, a, a + k, count)) for i, p in mine) for k in range(most + 1)] for a in range(count)]
+        )
+    each = [stretches(costs[t * ZONES : (t + 1) * ZONES], upto, least) for t in range(testers)]
+    found: list[tuple[float, list[int]]] = []
+    for first in range(count):
+        ways: Ways = {first: (0, [first])}  # by where the testers so far end: the least they cost, and their zones
+        for tester in each:
+            after: Ways = {}
+            for begin, (spent, way) in ways.items():
+                for wide, (cost, ends) in tester[begin % count].items():
+                    end = begin + wide
+                    if end <= first + count and (end not in after or spent + cost < after[end][0]):
+                        after[end] = spent + cost, [*way, *(begin - begin % count + e for e in ends)]
+            ways = after
+        if first + count in ways:
+            spent, way = ways[first + count]
+            found.append((spent, way + [first + count] * ((TESTERS - testers) * ZONES)))
+    return min(found)
+
+
+def reach(
+    model: Model, name: str, goal: cp_model.LinearExprT, limit: float = LIMIT, start: int | None = None
+) -> cp_model.CpSolver:
+    """The best that is found for a goal in its time, from what was found before. `start`: which of the first bands it
+    follows, while the others are searched beside it.
+
+    Raises:
+        RuntimeError: nothing was found.
+
+    """
+    m, solver = model.m, cp_model.CpSolver()
+    solver.parameters.num_workers = WORKERS if start is None else WORKERS // STARTS
+    solver.parameters.random_seed = start or 0
+    solver.parameters.max_time_in_seconds = limit
+    m.minimize(goal)
+    status = solver.solve(m)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        msg = f"{name}: {solver.status_name(status)}"
+        raise RuntimeError(msg)
+    best = round(solver.objective_value)
+    how = "proven" if status == cp_model.OPTIMAL else f"not proven, at least {abs(round(solver.best_objective_bound))}"
+    sys.stderr.write(f"{name}: {abs(best)}, {how}, {solver.wall_time:.0f} s\n")
+    m.clear_hints()
+    for i in range(len(m.proto.variables)):
+        v = m.get_int_var_from_proto_index(i)
+        m.add_hint(v, solver.value(v))
+    return solver
+
+
+def zones_of(model: Model, solver: cp_model.CpSolver) -> dict[str, int]:
+    """Each wired pin's zone."""
+    return {
+        p: next(z for z, v in enumerate(zs) if solver.value(v)) for p, zs in model.zone.items() if solver.value(sum(zs))
+    }
+
+
+def first_band(wired: int, testers: int, start: int) -> tuple[dict[str, int], Bands]:
+    """Bands to begin with: with the most pins in order, and of the test units those only that have no choice; with the
+    pins' zones.
+    """
+    units = [u for u in UNITS if all(any_pin(r) or len(options(r, u)) == 1 for r in u.roles)]
+    model = Model(units)
+    model.m.add(sum(v for on in model.on.values() for v in on) == wired)
+    model.m.add(sum(model.used) == testers)
+    solver = reach(model, "first band: pins in order", -sum(model.in_order(testers)), START, start)
+    zones = zones_of(model, solver)
+    return zones, best_bands(model.ring, zones)
+
+
+def crossing(wired: int, testers: int, start: int) -> tuple[Model, cp_model.CpSolver, Bands]:
+    """The groups and the bands by turns, until a turn saves next to nothing; the last bands, and the
+    solver with the groups.
+
+    Raises:
+        RuntimeError: a pin that has to stay in order doesn't.
+
+    """
+    zones, bands = first_band(wired, testers, start)
+    model = Model()
+    model.m.add(sum(v for on in model.on.values() for v in on) == wired)
+    model.m.add(sum(model.used) == testers)
+    for p, places_ in model.zone.items():  # to begin with; the test units left out may ask for others
+        for z, here in enumerate(places_):
+            model.m.add_hint(here, zones.get(p) == z)
+    best: tuple[cp_model.CpSolver, Bands] | None = None
+    while True:
+        solver = reach(
+            model, "lines crossed, and the sides' width", model.costs(bands), LIMIT if best else START, start
+        )
+        was = best[0].objective_value if best else math.inf
+        if solver.objective_value < was:
+            best = solver, bands
+        if best and solver.objective_value > WORTH * was:
+            break
+        bands = best_bands(model.ring, zones_of(model, solver), bands)
+    if best[0].objective_value >= WEIGHS * NEVER:
+        msg = "a pin that has to stay in order is out of it"
+        raise RuntimeError(msg)
+    return model, *best
 
 
 def solve() -> Assignment:
-    """The best assignment, each goal proven and held while the next is solved.
-
-    Raises:
-        RuntimeError: a goal without a proven optimum.
-
-    """
+    """The best assignment that is found, goal after goal, each held while the next is solved."""
     model = Model()
-    m = model.m
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = WORKERS
-    goals = (
-        ("target pins", -sum(v for on in model.on.values() for v in on)),
-        ("testers", sum(model.used)),
-        ("pins out of order", sum(model.out.values())),
+    wired = sum(v for on in model.on.values() for v in on)
+    count = round(-reach(model, "target pins", -wired).objective_value)
+    model.m.add(wired == count)
+    testers = round(reach(model, "testers", sum(model.used)).objective_value)
+    with ThreadPoolExecutor(STARTS) as pool:
+        runs = [pool.submit(crossing, count, testers, start) for start in range(STARTS)]
+    ends = [run.result() for run in runs if run.exception() is None]
+    if not ends:
+        runs[0].result()  # says why
+    model, solver, bands = min(ends, key=lambda end: end[1].objective_value)
+    model.m.add(model.costs(bands) <= round(solver.objective_value))
+    for name, goal in (
         ("tests on several testers", sum(1 - v for v in model.single)),
-        ("pins out of order inside a stretch", sum(model.kept_in)),
-        ("pins out of order at the far end of a stretch", sum(model.far)),
-        ("width beyond the target's sides, um", model.wide),
         ("lines of the fullest tester", model.fullest),
         ("unused tester pins between used ones", sum(model.holes)),
-    )
-    for name, goal in goals:
-        m.minimize(goal)
-        status = solver.solve(m)
-        if status != cp_model.OPTIMAL:
-            msg = f"{name}: {solver.status_name(status)}"
-            raise RuntimeError(msg)
-        best = round(solver.objective_value)
-        sys.stderr.write(f"{name}: {abs(best)}, proven in {solver.wall_time:.0f} s\n")
-        m.add(goal <= best)
-        m.clear_hints()
-        for i in range(len(m.proto.variables)):
-            v = m.get_int_var_from_proto_index(i)
-            m.add_hint(v, solver.value(v))
-    return exact(model, solver)
+    ):
+        solver = reach(model, name, goal)
+        model.m.add(goal <= round(solver.objective_value))
+    return exact(model, solver, bands[0])
 
 
-def exact(model: Model, solver: cp_model.CpSolver) -> Assignment:
-    """The tester pins: in each group, the lines in the order of the ring, each with its controls beside it."""
-    value = solver.value
-    zone = {p: next(z for z, v in enumerate(zs) if value(v)) for p, zs in model.zone.items() if value(sum(zs))}
-    order = sorted(zone, key=lambda p: (zone[p], 1 - value(model.next_turn[p]), places()[p]))
+def exact(model: Model, solver: cp_model.CpSolver, band: list[int]) -> Assignment:
+    """The tester pins: in each group, the lines in the order of the ring, each with its controls beside it. A line out
+    of order lies at the end of its group that it comes to first; a switch aside at the outside of its tester's stretch.
+    """
+    value, count = solver.value, len(model.ring)
+    zone = zones_of(model, solver)
+    lies = {p: off(i, band[zone[p]], band[zone[p] + 1], count) for i, p in enumerate(model.ring) if p in zone}
+
+    def along(p: str) -> int:
+        """Where a line comes to its group, counted on from the group's first."""
+        begin, end = band[zone[p]], band[zone[p] + 1]
+        after = (model.ring.index(p) - begin) % count
+        return after if not lies[p] or after - (end - begin) + 1 == lies[p] else after - count
+
+    order = sorted(zone, key=lambda p: (zone[p], 0 if p in model.aside else along(p)))
     picks = {
         u.name: {i: p for (_, i, p), v in model.picks[u.name].items() if value(v)} for u in UNITS
     }  # what the units really use decides the classes on a pin
@@ -463,15 +662,13 @@ def exact(model: Model, solver: cp_model.CpSolver) -> Assignment:
         + sum(pin == p for pin in ON_PIN.values())
         for p in zone
     }
-    out = {p for p, v in model.out.items() if value(v)}
     lines, controls, free, passed_on = {}, {}, {}, {}
     for t in range(value(sum(model.used))):
         free[t] = [g for group in GROUPS for g in reversed(group)]
         here = [p for p in order if zone[p] // ZONES == t]
         begin, last = (f(zone[p] for p in here) % ZONES for f in (min, max))
-        # a pin out of order lies at the outside of the first or the last group: before the others, or after them
-        # and a switch aside lies outside them all, at an end of the stretch
-        here.sort(key=lambda p: (zone[p], _outside(zone[p] % ZONES, begin, last, p in model.aside) if p in out else 0))
+        # a switch aside lies outside them all, before the first group's lines or after the last one's
+        here.sort(key=lambda p: (zone[p], (1 if zone[p] % ZONES == last != begin else -1) * (p in model.aside)))
         # SYNC and TRIG on the two lowest pins both reaches hold: the tester's layout takes them out at its back
         shared = list(GROUPS[MIDDLE])[:SHARED_PINS]
         passed_on[str(t)] = shared
@@ -479,9 +676,15 @@ def exact(model: Model, solver: cp_model.CpSolver) -> Assignment:
         for z, pins in itertools.groupby(here, key=zone.__getitem__):
             group = [g for g in free[t] if g in GROUPS[z % len(GROUPS)]]
             pins_here = list(pins)
-            count = sum(1 + extra[p] for p in pins_here)
-            # the first group's lines take its low end, the others' their high end: the band has no gap
-            take = iter(group[-count:] if z % ZONES == begin else group[:count])
+            low = z % ZONES == begin
+            aside, count = (sum(1 + extra[p] for p in pins_here if (p in model.aside) == a) for a in (True, False))
+            # the first group's lines take its low end, the others' their high end: the band has no gap; the switches
+            # aside take the middle of what is left, where they lie furthest from the capacitors at its two ends
+            left = len(group) - count
+            middle = (left - aside) // 2 + (0 if low else count)
+            apart = group[middle : middle + aside]
+            lined = group[left:] if low else group[:count]
+            take = iter(apart + lined if low else lined + apart)
             for p in pins_here:
                 lines[p] = (t, next(take))
                 controls[p] = [(t, next(take)) for _ in range(extra[p])]
@@ -505,39 +708,32 @@ def exact(model: Model, solver: cp_model.CpSolver) -> Assignment:
         slave_swd=[next(rest) for _ in range(len(free) - 1 + SWD_CLOCK * (len(free) > 1))],
         stands={name: places()[p] for name, p in stands.items() if p not in model.aside},
         units={u.name: [picks[u.name].get(i) for i in range(len(u.roles))] for u in UNITS},
-        out_of_order=[rail(p) for p in sorted(out, key=places().__getitem__) if p not in model.aside],
+        out_of_order=[rail(p) for p in model.ring if lies.get(p, 0)],
     )
 
 
-def _outside(group: int, begin: int, last: int, aside: bool) -> int:  # noqa: FBT001
-    """Where in its group a pin out of order lies: before the others in the first group, after them in the last; a
-    switch aside before or after those too, and in a tester's only group before.
-    """
-    side = (group == last) - (group == begin)
-    return (2 * side or -2) if aside else side
+def solve_anew() -> None:
+    """Solves the board's assignment and writes it, over the one it has once the new one is found."""
+    found = solve()
+    RESULT.parent.mkdir(exist_ok=True)
+    RESULT.write_text(json.dumps(asdict(found), indent=1))
 
 
 @functools.cache
 def assignment() -> Assignment:
-    """The assignment, solved once for its inputs and then read back."""
-    read = (
-        repr(([(u.name, u.peripherals, u.roles, fast(u)) for u in UNITS], [s.name for s in Supply]))
-        + pathlib.Path(__file__).read_text()
-        + SUPPLY_FILE.read_text()
-    )
-    key = hashlib.sha256(read.encode() + PIN_DATA.read_bytes()).hexdigest()
-    if RESULT.exists() and (kept := json.loads(RESULT.read_text()))["key"] == key:
-        kept.pop("key")
-        kept["supply"] = {s: tuple(g) for s, g in kept["supply"].items()}
-        tuples = {
-            "lines": {p: tuple(g) for p, g in kept["lines"].items()},
-            "controls": {p: [tuple(g) for g in gs] for p, gs in kept["controls"].items()},
-        }
-        return Assignment(**kept | tuples)
-    found = solve()
-    RESULT.parent.mkdir(exist_ok=True)
-    RESULT.write_text(json.dumps({"key": key} | asdict(found), indent=1))
-    return found
+    """The board's assignment: read back if it has one, whatever has changed since, and solved only if it has none
+    (`./x board build --force` solves it in any case).
+    """
+    if not RESULT.exists():
+        solve_anew()
+    kept = json.loads(RESULT.read_text())
+    kept.pop("key", None)  # an older file's
+    kept["supply"] = {s: tuple(g) for s, g in kept["supply"].items()}
+    tuples = {
+        "lines": {p: tuple(g) for p, g in kept["lines"].items()},
+        "controls": {p: [tuple(g) for g in gs] for p, gs in kept["controls"].items()},
+    }
+    return Assignment(**kept | tuples)
 
 
 if __name__ == "__main__":

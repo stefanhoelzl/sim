@@ -6,17 +6,16 @@ two ends: fast (strong, high supply, cold) and slow (weak, low supply, hot).
 
 import functools
 import itertools
-import lzma
 import math
 import re
 from dataclasses import dataclass
 from typing import Literal
 
-from target import FAMILY, IBIS
 from target import PULL as TARGET_PULL
+from target import ibis, pad_model
 
 type End = Literal["fast", "slow"]
-type Speed = Literal["ls", "ms", "fs", "hs"]  # OSPEEDR 00 to 11
+type Speed = str  # one of the target's `SPEEDS`
 
 COLUMN = {"slow": 1, "fast": 2}  # IBIS: typical, min, max
 TABLES = ("pulldown", "pullup", "gnd_clamp", "power_clamp")
@@ -61,11 +60,6 @@ class Pad:
     package: tuple[float, float, float]  # Ohm, H, F
 
 
-@functools.cache
-def _ibis() -> list[str]:
-    return lzma.decompress(IBIS.read_bytes()).decode("latin-1").splitlines()
-
-
 def number(text: str) -> float:
     """An IBIS number: `3.3pF`, `-31.1mA`."""
     m = re.fullmatch(r"([-+.\dE]+)([fpnumk]?)(?:[AFHVs]|Ohm)?", text)
@@ -77,21 +71,9 @@ def number(text: str) -> float:
 
 @functools.cache
 def pad(pin: str, speed: Speed, volts: Literal["3v3", "1v8"], end: End) -> Pad:
-    """A target pin's data: the pin's row gives its package and its family, the family and the setting its model.
-
-    Raises:
-        KeyError: the file has no such model.
-
-    """
-    lines = _ibis()
-    row = next(x.split() for x in lines if re.match(rf"\d+ {re.escape(pin)}\b", x))
-    family = row[2] if row[2] != "nc" else FAMILY
-    start = lines.index(next(x for x in lines if re.match(rf"\[Model Selector\] {family}\s*$", x)))
-    wanted = re.compile(rf"(\S+_{speed}_{volts})\s")
-    model = next((m[1] for x in lines[start + 1 : start + 80] if (m := wanted.match(x))), None)
-    if model is None:
-        msg = f"{pin}: no model for {speed} at {volts}"
-        raise KeyError(msg)
+    """A target pin's data: the board says which model of the file the pin has in a setting, and its package's part."""
+    lines = ibis()
+    model, package = pad_model(pin, speed, volts)
     tables: dict[str, list[tuple[float, float]]] = {t: [] for t in TABLES}
     section, die, edges = "", 0.0, {"r": 0.0, "f": 0.0}
     first = lines.index(next(x for x in lines if re.match(rf"\[Model\]\s+{model}\s*$", x))) + 1
@@ -107,7 +89,6 @@ def pad(pin: str, speed: Speed, volts: Literal["3v3", "1v8"], end: End) -> Pad:
         elif section in tables and re.match(r"\s*[-\d]", x):
             v = x.split()
             tables[section].append((float(v[0]), number(v[1 + COLUMN[end]])))
-    package = (float(row[3]), float(row[4]), float(row[5]))
     return Pad({k: thin(v) for k, v in tables.items()}, edges["r"], edges["f"], die, package)
 
 

@@ -80,8 +80,10 @@ def climb(runs: list[tuple[float, float]], floors: list[float], pitch: float) ->
             pin, place = (sign * v for v in runs[j])
             if place > pin + pitch / 100:
                 passed = [k for k in done if sign * runs[k][0] < place + pitch]
-                out[j] = max([floors[j], *(out[k] for k in passed)])
-                up[j] = min(place - pin, max(up[k] for k in passed) + pitch if passed else 0.0)
+                # slanted ways of pins that lie near each other come nearer still: the next one turns that much later
+                later = max([0.0, *(pitch * math.sqrt(2) - abs(runs[k][0] - runs[j][0]) for k in passed)])
+                out[j] = max([floors[j], *(out[k] + later for k in passed)])
+                up[j] = min(place - pin, max(up[k] for k in passed) + pitch - later if passed else 0.0)
             done.append(j)
     return out, up
 

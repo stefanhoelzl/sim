@@ -7,13 +7,18 @@ import describe
 import fab
 import formulas
 import layout
+import pins
 import schematic
 import simulate
 from board import board
 
 
-def build() -> None:
-    """Runs every step and writes the board's `build/`."""
+def build(*, force: bool = False) -> None:
+    """Runs every step and writes the board's `build/`. The one result of an earlier build it takes is the pin
+    assignment; with `force` it takes none.
+    """
+    if force:
+        pins.solve_anew()
     hints = simulate.hints()
     circuit = board(simulate.values(hints))
     results = [*checks.check(circuit), *formulas.check(circuit)]

@@ -214,7 +214,7 @@ def too_long(board: Board, hints: dict[str, Hint]) -> list[str]:
     """The lines whose straight way already leaves too little room for the track the simulation allows."""
     out = []
     for pin, hint in hints.items():
-        pads = [x for n in (pin, f"{pin}_T", f"{pin}_R") for x in board.circuit.nets().get(n, [])]
+        pads = [x for n in (pin, f"{pin}_T", f"{pin}_R") for x in board.nets.get(n, [])]
         ends = [
             board.places[ref].pad(board.items[ref], pad)
             for ref, pad in pads
