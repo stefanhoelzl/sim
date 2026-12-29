@@ -186,12 +186,12 @@ A firmware test runs firmware on a machine against a verdict from outside the si
   verdict, a timeout and an uncovered one included; cargo-gamma's own `--only-survivors` reruns only the plain
   survivors. The rerun writes its report to `target/mutants/<ws>/rerun/` and its list to `survived-rerun.txt`, keeps
   the full run's `survived.txt`, and exits 1 when its own list holds a mutant.
-- It runs once per milestone, at its last feature, beside `./x gate` and before the diff read; it's review input, not
+- It runs once per milestone, at its last feature, beside `./x gate` and before the diff review; it's review input, not
   a gate. The author sorts every line of `survived.txt`: it writes a missing test; it marks an equivalent mutant
   with `// #[gamma::skip(<mutator>, reason = "...")]` beside its code; it lists noise, such as a `Debug` impl or a log
   text, with a reason; and a survivor that only an oracle test could catch becomes a backlog item for the spec
   pipeline. Then `./x mutants --base <ref> --survivors` shows in `survived-rerun.txt` that the new tests catch their
-  mutants. The diff read checks the sorting against both lists.
+  mutants. The diff review checks the sorting against both lists.
 
 ### Memcheck
 A design note that changes `unsafe` code may ask that the engine's tests pass under valgrind's memcheck; its author

@@ -25,7 +25,7 @@ Read first:
 1. Run the requirement tests to see the starting failures: `./x cargo test -p <crate> --tests [<filter>]`.
 2. Build the model with the feature design's model API, requirement by requirement, and run the tests after each.
 3. On each failure, use `triage-divergence`. Fix the model, never the test: the requirement tests are oracle tests,
-   and the diff read rejects a change to them.
+   and the diff review rejects a change to them.
 4. Check the cost the feature's design states for an idle peripheral: no work while nothing observes it.
 
 ## Building a model
