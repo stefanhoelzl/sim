@@ -1,6 +1,6 @@
 Feature 5e, the results of its prototype. Base: 0d44a58b7 with feature 5b's branch at f5e629e0c merged. de57d1f19, where 5b
-landed, has the same crates but for 16 lines of crates/sim-model-bench/src/board.rs. change.patch is the recommended
-form and tests.patch its new test; sum.patch is candidate (c), masters alone; count.patch is candidate (a), a bound with a
+landed, has the same crates but for 16 lines of crates/sim-model-bench/src/board.rs. change.patch is the draft's form, not
+built, and tests.patch the draft's test, dropped; sum.patch is candidate (c), masters alone; count.patch is candidate (a), a bound with a
 count kept by hand, not a form to build. Both of these are against the base.
 
 1. Host instructions a unit (measure.py; the window under callgrind over 62 958, 68 352, and 121 768 units), every
@@ -48,3 +48,27 @@ count kept by hand, not a form to build. Both of these are against the base.
      set_from stops at the first set output:     8 tests, waves.rs's among them
      set_from leaves out the first set output:   18 tests
    The new test fails with none of the three: it holds the commit's compare, which this change leaves alone.
+
+7. The form that the human chose (2026-12-28), a cold branch for each bit in set_of itself, on f0624321d, whose crates are
+   de57d1f19's. measure.py, host instructions a unit; the generated code of each kernel is the same in the three:
+                          today  the branch without cold_path  the branch with it, as built    window, as built
+     periph              2067.1                        2025.7                        1958.1             -5.27 %
+     message-irq         2885.2                        2827.0                        2731.7             -5.32 %
+     message-poll        4006.7                        3948.8                        3853.4             -3.83 %
+     copy                1369.4                        1336.3                        1282.3             -6.36 %
+     ring-in             3571.0                        3510.0                        3410.4             -4.50 %
+     ring-out            7562.0                        7504.0                        7408.5             -2.03 %
+     list                3393.0                        3327.0                        3227.6             -4.87 %
+     2d-poll             1743.7                        1716.1                        1670.9             -4.18 %
+     2d-irq              1993.2                        1960.2                        1906.2             -4.37 %
+     head                4401.8                        4343.6                        4250.5             -3.44 %
+   The listing of wake_master: a load, a compare, and a jump for each of the 12 connections, 36 instructions.
+   any_set folded into set_of, too: 21 a unit more in message-poll (measured by the design read).
+   Wrong forms of it by hand, sim's 580 unit tests, no test edited, the failures: the bit one position too high 74; first
+   ignored 33; the first connection skipped 68; the end before the last connection 51; the end at the first set output 21;
+   the end after 64 connections 2. Without a change: none.
+   ./x bench against f0624321d: the generated code the same in all 69; sigbench-periodic -0.0012 %, -deadline -0.0120 %,
+     -sampling -0.0025 %, -chain -0.0081 %, -clocks -0.0023 %, sigbench -0.0029 %; membench-system-stream, -interpreter,
+     -arrays-fft, -code-stream, -code-interpreter, and the three mixes +8 to +24 instructions, at most +0.0001 %; the 55
+     others 0. By function, in system-stream and system-interpreter: all of it in glibc's memcmp (AVX2), whose path
+     depends on where the linker puts the data.

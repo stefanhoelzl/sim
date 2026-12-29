@@ -27,8 +27,9 @@ fast. Feature 5 is four authors' work, a note each:
 - the test DMA that contends gives its hand-worked schedule at every slicing;
 - no stored cycle, trace, or ELF changes, and `./x gate` passes. No `unsafe` code changes, so memcheck isn't asked.
 
-**The feature's speed target** is checked in 5c on feature 3e's kernels: the window's instructions over the beats
-moved. A unit is one paced by a **request line**, a connection from its source into the DMA, as a chip's DMA has it.
+**The feature's speed target** is checked in [5e](master-outputs.md#how-its-measured) on feature 3e's kernels: the
+window's instructions over the beats moved. A unit is one paced by a **request line**, a connection from its source into
+the DMA, as a chip's DMA has it.
 
 | Kernel | First form on 4b **[M]** | After 5a1 **[M]** | After 5a2 **[M]** | Target **[E]** |
 |---|---:|---:|---:|---:|
