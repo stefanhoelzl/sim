@@ -1,5 +1,6 @@
-//! The exception model's decisions in Rust: the rare ones that the exception and return blocks leave to it through
-//! `Translate::rare` (specs/planned/exceptions/synchronous-exceptions.md, "The engine"; derived-exceptions.md), and
+//! The exception model's decisions in Rust: the ones that the exception and return blocks leave to it by a call
+//! (`BlockOut::call_state`), [`take_exception`] and [`exception_return`]
+//! (specs/planned/exceptions/synchronous-exceptions.md, "The engine"; derived-exceptions.md), and
 //! what is due where the engine asks `Translate::execution` (specs/architecture/interrupts.md, "Taking an asynchronous
 //! exception"): whether an exception escalates to `HardFault` or locks the core up, what a fault of an entry or a
 //! return takes, and which pending exception is due, transcribed from the pseudocode with its function names
@@ -8,10 +9,10 @@
 //! the crate's `scs` module's, and the interrupts' bits its `interrupts` module's.
 //!
 //! ```text
-//!  exception block ──► TAKE: a derived fault ──► DerivedLateArrival ──────────────────► the target, or Lockup
-//!                            a cause ─────────► CreateException, HandleException ───► due: the entry, or Lockup
-//!  return block ─────► EXC_RETURN in kind: INVPC, UNSTKERR, or none ► pending, Lockup ► due: the tail chain, or none
-//!  the engine asks ──► due: no fault, cause, or return to go on with ───────────────► due: the entry, or none
+//!  exception block ──► take_exception: a derived fault ──► DerivedLateArrival ────────► the target, or Lockup
+//!                                      a cause ──► CreateException, HandleException ─► due: the entry, or Lockup
+//!  return block ─────► exception_return: INVPC, UNSTKERR, or none ──► pending, Lockup ► due: the tail chain, or none
+//!  the engine asks ──► due: no fault, cause, or return to go on with ─────────────────► due: the entry, or none
 //! ```
 //!
 //! What it decides to take it writes into the state's `exception`, the exception's number with
@@ -26,12 +27,8 @@ use crate::state::{
     TAKING, TAKING_NO_FRAME, USAGE_FAULT,
 };
 
-/// The `kind` of [`rare`] the exception block passes: take the exception being taken, or a derived one.
-pub(crate) const TAKE: u32 = 0;
-
 /// The prefix of an `EXC_RETURN` value, bits 31:24 0xFF [DDI0553 rB.z §D1.2.96 p.1628], which `IsReturn` tests in Handler
-/// mode [DDI0553 rB.z §E2.1.263 p.2033]: an address at or above it is the return block's, and a [`rare`] `kind` with it
-/// the value of a return.
+/// mode [DDI0553 rB.z §E2.1.263 p.2033]: an address at or above it is the return block's.
 pub(crate) const EXC_RETURN_PREFIX: u32 = 0xFF00_0000;
 
 /// `HighestPri()`, the priority of no exception [DDI0553 rB.z §E2.1.215 p.2016].
@@ -51,15 +48,6 @@ const MODE: u32 = 1 << 3;
 
 /// The size of a basic frame [DDI0553 rB.z §E2.1.62 p.1947 line 11].
 pub(crate) const FRAME: u32 = 0x20;
-
-/// The rare path of the exception block (`kind` [`TAKE`]) and of the return block (`kind` an `EXC_RETURN` value).
-pub(crate) fn rare(state: &mut Armv8mState, kind: u32) {
-    if kind & EXC_RETURN_PREFIX == EXC_RETURN_PREFIX {
-        returned(state, kind);
-    } else {
-        take(state);
-    }
-}
 
 /// What a running core takes next, where the engine asks: the pc at an instruction boundary, the state whole. The
 /// exception due there ([`pending_exception_details`]) is entered before the next instruction, its return address the pc
@@ -98,7 +86,8 @@ struct ExcInfo {
 /// The exception block's decision: a derived exception's (`DerivedLateArrival`); else the cause the state holds, its
 /// syndrome bit, which the raising instruction records, then `CreateException` and `HandleException` [DDI0553 rB.z
 /// §E2.1.195 p.2011], and the entry of the exception due, which is the one pended [§E2.1.196 p.2012 lines 69-92].
-fn take(state: &mut Armv8mState) {
+/// The block's code calls it, with an argument it has no use for.
+pub(crate) extern "C" fn take_exception(state: &mut Armv8mState, _: u32) {
     if state.derived != u32::from(Exception::None) {
         derived_late_arrival(state);
         return;
@@ -367,7 +356,8 @@ fn activate_exception(state: &mut Armv8mState, n: u32) {
 /// left on the stack [§E2.1.400 p.2079]: `EXC_RETURN` with PREFIX ones and `FType` 1 into LR, SPSEL CONTROL.SPSEL and
 /// ES 0 as `ExceptionTaken` writes them [§E2.1.122 p.1973 lines 29-36], its return address the value. UNSTKERR left the
 /// frame's stack active, the process stack for a return to it: the main one is active again, as in Handler mode.
-fn returned(state: &mut Armv8mState, exc_return: u32) {
+/// The return block's code calls it.
+pub(crate) extern "C" fn exception_return(state: &mut Armv8mState, exc_return: u32) {
     state.sample_line(state.ipsr);
     let fault = if state.derived == u32::from(Exception::None) {
         cause_in(state.exception)

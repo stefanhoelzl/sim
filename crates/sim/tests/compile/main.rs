@@ -6,8 +6,10 @@
 /// struct field, a 31-bit pattern, parameters that differ from the fields, a field whose first part has no type or
 /// whose later part has one, a parameter of another type than its field's, a field type that isn't a `Field` of the
 /// ISA, and an `Imm<N>` of another width than its field's don't compile. The encoder's forms that change the host
-/// flags (`enc_*`) don't compile outside a scope that may change them. A chip's description (`chip_*`) of more than
-/// 512 targets, or whose windows are out of order or overlap, doesn't compile once a bus reads it; one of 512 builds.
+/// flags (`enc_*`) don't compile outside a scope that may change them. A block's call of a function of another state
+/// than its architecture's, and one that names no architecture (`call_state_*`), don't compile. A chip's description
+/// (`chip_*`) of more than 512 targets, or whose windows are out of order or overlap, doesn't compile once a bus reads
+/// it; one of 512 builds.
 /// Nor does one whose window's base, model's `SIZE`, or `BACKED` isn't a multiple of 4, whose `BACKED` is past its
 /// `SIZE`, whose ranges are out of order, overlap, are empty, end past the `SIZE`, or start or end off a multiple of 4,
 /// or that has a byte past `BACKED` in no range, between two ranges or after the last. The case that passes makes

@@ -13,6 +13,7 @@ mod alignment;
 mod allocations;
 mod answers;
 mod apart;
+mod block;
 mod bus;
 mod clock;
 mod code;

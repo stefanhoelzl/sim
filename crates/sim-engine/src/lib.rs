@@ -553,7 +553,6 @@ impl<I: Translate> Engine<I> {
             table_mask: native::TABLE_MASK,
             exit: self.arena.base() + stubs.exit,
             access: self.chipset.access.clone(),
-            rare: native::rare::<I>(),
             changed_exit: native::EXIT,
             reads_change: self.chipset.reads_change,
             ends_runs: self.chipset.ends_runs,

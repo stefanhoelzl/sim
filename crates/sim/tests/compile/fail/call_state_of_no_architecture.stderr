@@ -1,0 +1,17 @@
+error[E0284]: type annotations needed
+ --> tests/compile/fail/call_state_of_no_architecture.rs:9:9
+  |
+9 |     out.call_state(own, 0);
+  |         ^^^^^^^^^^ cannot infer type of the type parameter `I` declared on the method `call_state`
+  |
+  = note: cannot satisfy `<_ as Translate>::State == Armv8mState`
+  = note: the type must also implement `Translate`
+note: required by a bound in `BlockOut::call_state`
+ --> src/exec/block.rs
+  |
+  |     pub fn call_state<I: Translate>(&mut self, f: extern "C" fn(&mut I::State, u32), arg: u32) {
+  |                          ^^^^^^^^^ required by this bound in `BlockOut::call_state`
+help: consider specifying a concrete type for the type parameter `I`
+  |
+9 |     out.call_state::</* Type */>(own, 0);
+  |                   ++++++++++++++
