@@ -15,10 +15,12 @@
 //! the core's own registers on 2026-12-23, a baseline whose oracle is its line, and its SysTick kernels' from the
 //! first run of `SysTick` on 2026-12-24 (specs/architecture/interrupts.md), whose oracle is their
 //! lines and the time model: a tick is its reload plus one cycles; sigbench's (specs/architecture/sigbench.md) from
-//! connections feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`.
+//! connections feature 7's first run on 2026-12-14, a baseline whose oracle is their lines of `expected.txt`; and
+//! fpbench's (specs/architecture/benchmarks.md, "`fpbench`") from their first run on sim on 2026-12-30, a baseline of
+//! the cost table whose oracle is their lines, on which the competitors agree.
 
 /// Each benchmark's name and its cycles at the start trigger, the stop trigger, and the end.
-pub(crate) const STORED: [(&str, [u64; 3]); 69] = [
+pub(crate) const STORED: [(&str, [u64; 3]); 73] = [
     ("coremark", [28_201, 4_381_017, 4_395_924]),
     ("embench-aha-mont64", [15_699, 3_970_847, 3_971_523]),
     ("embench-crc32", [33_901, 4_736_812, 4_737_490]),
@@ -100,6 +102,10 @@ pub(crate) const STORED: [(&str, [u64; 3]); 69] = [
     ("sigbench-chain", [7_133, 4_025_951, 4_026_730]),
     ("sigbench-clocks", [6_212, 3_366_499, 3_367_268]),
     ("sigbench", [50_447, 627_221_774, 627_225_608]),
+    ("fpbench-filter", [9_821, 7_625_498, 7_651_205]),
+    ("fpbench-control", [9_577, 6_784_039, 6_792_620]),
+    ("fpbench-matrix", [17_000, 7_021_212, 7_039_352]),
+    ("fpbench-switch", [8_771, 15_486_933, 15_490_845]),
 ];
 
 /// The stored cycles of the benchmark `name` at its start trigger, its stop trigger, and its end.

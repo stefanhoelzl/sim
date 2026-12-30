@@ -106,7 +106,7 @@ class ExpectedTest(unittest.TestCase):
     def test_the_benchmarks_hold_membench(self):
         self.assertEqual(common.BENCHMARKS, ["coremark", *build.EMBENCH_KERNELS, *build.MEMBENCH, *build.MEMBENCH_CODE,
                                              *build.MEMBENCH_REGISTERS, *build.IRQBENCH, *build.IRQBENCH_PENDSV,
-                                             *build.IRQBENCH_SYSTICK, *build.SIGBENCH])
+                                             *build.IRQBENCH_SYSTICK, *build.SIGBENCH, *build.FPBENCH])
         self.assertEqual(len(build.MEMBENCH), 18)
 
 
@@ -301,7 +301,8 @@ class IrqbenchInterruptsTest(Work):
 
 class SigbenchTest(Work):
     """sigbench (specs/architecture/sigbench.md): its five kernels and their mix, checked by common.verdict against
-    their lines of bench/firmware/sigbench/expected.txt, and benchmarks, last, with sim's bench models."""
+    their lines of bench/firmware/sigbench/expected.txt, and benchmarks, after irqbench's, with sim's bench
+    models."""
 
     KERNELS = ["periodic", "deadline", "sampling", "chain", "clocks"]
 
@@ -317,9 +318,10 @@ class SigbenchTest(Work):
                 self.assertEqual(prefix, f"sigbench_{k}")
                 self.assertGreater(calls, 0)
                 self.assertTrue((common.ROOT / f"bench/firmware/sigbench/{k}.c").exists())
-        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH):], list(build.SIGBENCH))
+        at = common.BENCHMARKS.index("sigbench-periodic")
+        self.assertEqual(common.BENCHMARKS[at:at + len(build.SIGBENCH)], list(build.SIGBENCH))
         irqbench = [*build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK]
-        self.assertEqual(common.BENCHMARKS[-len(build.SIGBENCH) - len(irqbench):-len(build.SIGBENCH)], irqbench)
+        self.assertEqual(common.BENCHMARKS[at - len(irqbench):at], irqbench)
 
     def test_membench_lines_reads_the_sigbench_file(self):
         """Guards: a sigbench ELF's lines read from another list's file, so that a name in the wrong file decides a
@@ -369,14 +371,14 @@ class SigbenchTest(Work):
 
 class FpbenchTest(Work):
     """fpbench (specs/architecture/benchmarks.md): the hard-float kernels, a list of build.py, checked by
-    common.verdict against their lines of bench/firmware/fpbench/expected.txt, and no benchmark until sim has an FPU."""
+    common.verdict against their lines of bench/firmware/fpbench/expected.txt, and benchmarks, last."""
 
     KERNELS = ["filter", "control", "matrix", "switch"]
 
-    def test_the_list_is_derived_by_name_and_holds_no_benchmark(self):
+    def test_the_list_is_derived_by_name_and_its_benchmarks_are_last(self):
         """Guards: a kernel whose ELF is silently never built, so its lines are never checked, a kernel built from
-        another kernel's entry points or file or with an empty window, or an fpbench ELF among the benchmarks of
-        `./x bench` while sim raises NOCP at its first FP instruction."""
+        another kernel's entry points or file or with an empty window, or an fpbench ELF missing from the
+        benchmarks of `./x bench`, or among them before sigbench's."""
         self.assertEqual(list(build.FPBENCH), [f"fpbench-{k}" for k in self.KERNELS])
         for k in self.KERNELS:
             with self.subTest(k):
@@ -385,7 +387,8 @@ class FpbenchTest(Work):
                 self.assertGreater(calls, 0)
                 self.assertGreater(scale, 0)
                 self.assertTrue((common.ROOT / f"bench/firmware/fpbench/{k}.c").exists())
-        self.assertFalse(set(build.FPBENCH) & set(common.BENCHMARKS))
+        self.assertEqual(common.BENCHMARKS[-len(build.FPBENCH):], list(build.FPBENCH))
+        self.assertEqual(common.BENCHMARKS[-len(build.FPBENCH) - 1], "sigbench")
 
     def test_each_name_reads_the_fpbench_file(self):
         """Guards: a kernel's lines read from another list's file, so that a name in the wrong file decides a run."""

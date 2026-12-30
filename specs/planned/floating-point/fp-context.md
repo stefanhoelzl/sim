@@ -1,8 +1,9 @@
 # Feature 3: the FP context across exceptions
 
 Status: built (2026-12-30), after a spike ([lazy-save.md](spikes/lazy-save.md)), its [decision](#decisions) the
-human's. The deviations of the code from the agreed design are in the text below, marked "as built". Milestone: [floating point](README.md#the-fp-frame).
-Builds on features 1 ([fp-state.md](fp-state.md)) and 2a ([call.md](call.md)).
+human's. The deviations of the code from the agreed design are in the text below, marked "as built". Milestone:
+[floating point](README.md#the-fp-frame). Builds on features 1 ([fp-state.md](fp-state.md)) and 2a
+([call.md](call.md)).
 
 Oracle tests: the manual's pseudocode, until feature 5 records the board's programs; the exception tests of today, but
 the nine that [Tests](#tests-that-decide-done) names.
@@ -117,8 +118,8 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
   code; the lead merges.
 
 ## The machines with the FPU
-As built, `BenchMachine` and `CpuOnly`, the machine of its memories alone, both have `Fpu::FPV5_SINGLE`. Why: both are the
-U585's Cortex-M33.
+As built, `BenchMachine` and `CpuOnly`, the machine of its memories alone, both have `Fpu::FPV5_SINGLE`. Why: both are
+the U585's Cortex-M33.
 
 ## Mechanisms added, each with what it replaces
 - The save block, `SAVING`, and `take_preserve_fp_exception`: replace the check's disregard of LSPACT.

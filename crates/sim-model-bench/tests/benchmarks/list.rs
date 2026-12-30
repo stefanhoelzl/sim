@@ -16,7 +16,7 @@ pub(crate) const COREMARK_EXPECTED: &str =
 
 /// The expected files in membench's format, `<benchmark> <line>` per line, by the word of the build list (each name of
 /// the list starts with it, followed by `-` or nothing).
-const EXPECTED: [(&str, &str); 4] = [
+const EXPECTED: [(&str, &str); 5] = [
     (
         "embench",
         include_str!("../../../../bench/firmware/embench-port/expected.txt"),
@@ -32,6 +32,10 @@ const EXPECTED: [(&str, &str); 4] = [
     (
         "sigbench",
         include_str!("../../../../bench/firmware/sigbench/expected.txt"),
+    ),
+    (
+        "fpbench",
+        include_str!("../../../../bench/firmware/fpbench/expected.txt"),
     ),
 ];
 
