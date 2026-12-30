@@ -6,40 +6,40 @@ Read first: [signals](../../architecture/signals.md), [the agenda](../../archite
 [signals.md](../../hardware/stm32u585/ref/signals.md)
 
 A pin of the MCU connects to models outside the chip: a flash, a sensor, a display, or a test partner. Inside a chip and
-inside an external model, every digital signal is high and low over time. Between them lies a wire with a pad at
+inside an external model, every digital signal is high and low over time. Between them lies a net with a pad at
 each end, and only there a line can also be released or pulled. A frame is a compact way to write levels
 ahead, never a value of its own, so firmware that toggles GPIOs and a hardware peripheral drive the same external
 model, which can't tell them apart. The scope is one MCU and any number of external models on one board.
 
 ```text
- MCU                                               wire               external model
+ MCU                                               net               external model
  SPI ───┐
  UART ──┼── Digital ──► GPIO model: mux ─► pad ◄── PadInput ──► pad ◄── Digital ──► decoder
  timer ─┘                                  │ ▲
- ADC, DAC ◄── PadInput, PadOutput ─────────┘ └── each pad to the wire: PadOutput
+ ADC, DAC ◄── PadInput, PadOutput ─────────┘ └── each pad to the net: PadOutput
 ```
 
 - **SPI, UART, timer**: protocol models. Each has one connection per signal to the GPIO model and knows no pin.
 - **GPIO model**: the one model of all ports. It muxes the protocol models' signals to pins and holds a pad per pin.
-- **pad**: the one converter between a digital signal and what the wire carries, the same code at both ends.
-- **ADC, DAC**: models of a voltage. They connect to the pad by the types of the wire, unconverted.
+- **pad**: the one converter between a digital signal and what the net carries, the same code at both ends.
+- **ADC, DAC**: models of a voltage. They connect to the pad by the types of the net, unconverted.
 
 ## Concepts
 - **Digital signal** (`Digital`): high and low over time, known ahead as far as its producer knows it. It is the value
   type of every digital signal inside a model or between the models of a chip, in place of `Level`, `Pulses`, and
   `Clock`. High and low stay as the values in it.
 - **Analog signal** (`Analog`): a voltage over time, constant or linear.
-- **Waveform** (`Waveform`): a digital or an analog signal, as a wire carries it.
-- **Supply**: the voltage of a digital high, that of the pad that drives the wire or pulls it up. Low is 0 V.
-- **Pad output** (`PadOutput`): what one pad does to its wire: it drives a waveform, or it releases the wire, with a
+- **Waveform** (`Waveform`): a digital or an analog signal, as a net carries it.
+- **Supply**: the voltage of a digital high, that of the pad that drives the net or pulls it up. Low is 0 V.
+- **Pad output** (`PadOutput`): what one pad does to its net: it drives a waveform, or it releases the net, with a
   pull-up, a pull-down, or none. It names the pad's supply.
-- **Pad input** (`PadInput`): what the wire gives each of its pads: its waveform and the supply behind it.
+- **Pad input** (`PadInput`): what the net gives each of its pads: its waveform and the supply behind it.
 - **Pad**: the part of a model that turns a digital signal into a pad output and a pad input into a digital signal.
-- **Wire**: the model of one external line. It takes the output of each of its pads and gives them one input.
+- **Net**: the model of one external line. It takes the output of each of its pads and gives them one input.
 - **Decoder**: a type that a model owns to read a protocol from digital signals.
 - **External model**: a model of the board outside the chip. It is a model like every other, with inputs, outputs, and
   a slot in the agenda; it only has no target on the chip's bus.
-- **Board**: the chip, the external models, and the wires, with the connections between them.
+- **Board**: the chip, the external models, and the nets, with the connections between them.
 
 A **wave** stays the bus's step of a delivery ([signals](../../architecture/signals.md#the-delivery-in-waves)).
 
@@ -119,7 +119,7 @@ received, as a flash's does on its command, decides at the last sampling edge, b
 The controller reads the answer with the same decoder, and the clock line through an input as every reader does, since
 its output keeps no earlier value.
 
-### Pads and wires
+### Pads and nets
 ```rust
 pub enum Waveform { Digital(Digital), Analog(Analog) }
 pub struct PadOutput { supply: MicroVolts, state: PadState }
@@ -128,26 +128,26 @@ pub struct PadInput { supply: MicroVolts, waveform: Waveform }
 pub enum Pull { None, Up, Down }
 ```
 
-- **The wire** adds no time. It gives the waveform and the supply of the pad that drives. Where none drives, a pull
-  decides, a pad's or the board's, which is a parameter of the wire, with its supply.
-- **A released wire with no pull** keeps the level or voltage that it had at the release, an edge at that instant
+- **The net** adds no time. It gives the waveform and the supply of the pad that drives. Where none drives, a pull
+  decides, a pad's or the board's, which is a parameter of the net, with its supply.
+- **A released net with no pull** keeps the level or voltage that it had at the release, an edge at that instant
   included, and its supply. Every reader sees the same, whenever it reads.
-- **The pad reads the wire**, not its own output, so that firmware sees the level the wire has.
-- **A pin with no wire** has a pad that reads its own output.
+- **The pad reads the net**, not its own output, so that firmware sees the level the net has.
+- **A pin with no net** has a pad that reads its own output.
 - **An external model** has a pad per pin, so that its decoders and its logic see only digital signals.
 
 For example, a button pulls its line to ground, and the MCU's pin is an input with a pull-up:
 
-| Button | Button's pad output | MCU's pad output | Wire |
+| Button | Button's pad output | MCU's pad output | Net |
 |---|---|---|---|
 | open | `Released(None)` | `Released(Up)` | high |
 | pressed | `Driven`, low | `Released(Up)` | low |
 
 ### Conversions between digital and analog
-A digital signal has no voltage. Only a conversion needs one: the supply comes with the wire's input, and the thresholds
+A digital signal has no voltage. Only a conversion needs one: the supply comes with the net's input, and the thresholds
 are parameters of the reading pad.
 
-| Reader | Wire carries `Digital` | Wire carries `Analog` |
+| Reader | Net carries `Digital` | Net carries `Analog` |
 |---|---|---|
 | a pad, for the digital signals behind it | the signal, where the supply is above the upper threshold | high above the upper threshold, low below the lower one, the last level in between |
 | an ADC, a comparator | the supply for high, 0 V for low | the voltage |
@@ -155,10 +155,10 @@ are parameters of the reading pad.
 - **A supply too weak for a pad**, such as a 1.8 V output at a 3.3 V input, never reads as high: between the thresholds,
   the pad keeps its last level, and below the lower one, it reads low. The pad compares once per change.
 - **On an analog signal**, a pad computes the next crossing of a threshold, wakes there, and gives a `Hold`.
-- **An ADC** computes the voltage just before an instant from either form, so a running clock on the wire costs no
+- **An ADC** computes the voltage just before an instant from either form, so a running clock on the net costs no
   change per edge.
 - A comparator or an analog watchdog computes its crossing ahead and wakes once.
-- A pad in analog mode gives low to the digital models whatever the wire carries [RM0456 r7 §13.3.12 p.629].
+- A pad in analog mode gives low to the digital models whatever the net carries [RM0456 r7 §13.3.12 p.629].
 
 An `Analog` holds two voltages, integers in microvolts, and two instants. It is linear between them and keeps the second
 voltage after its end; a constant voltage is one between equal ones. A sine or a recorded signal is a sequence of them
@@ -180,7 +180,7 @@ model's state today and doesn't know its connections, so this needs a mark that 
 [spike](README.md#features) finds.
 
 ### Boards
-The board is the unit that a bus runs: one state with the chip's models, the external models, and the wires; one
+The board is the unit that a bus runs: one state with the chip's models, the external models, and the nets; one
 agenda; and one list of connections, the chip's own and the board's. So an external model wakes at its exact instant,
 and its change reaches the chip in the same delivery as an internal one. The wiring is const data that the compiler
 checks.
@@ -197,14 +197,14 @@ What stands in the way in `sim::memory`, for the board's feature to settle, afte
 - `Target`, `Model`, and `Connection` hold functions over the chip's own state. A board needs them over the board's
   state, without the chip's author writing them twice.
 
-Host code drives a wire between runs through a model of the board, by `Bus::drive`, and reads every wire at any time.
+Host code drives a net between runs through a model of the board, by `Bus::drive`, and reads every net at any time.
 
 ## Guarantees
 - A receiver gives the same results at the same instants for a frame published ahead and for the same levels
   published edge by edge.
 - The order of the connections changes no result, as for [signals](../../architecture/signals.md#guarantees).
 - A delivery allocates nothing: every value is `Copy` and of a fixed size.
-- A chip with no wire pays nothing for wires.
+- A chip with no net pays nothing for nets.
 
 ## Performance
 Nothing is measured. What decides the design:
@@ -212,7 +212,7 @@ Nothing is measured. What decides the design:
   keeps three values. Interrupt lines are a hot path.
 - **A bit-banged edge.** A change costs about 130 host instructions per consumer for a `Level`, and about 52 where the
   value didn't change ([signals](../../architecture/signals.md#performance)). An edge changes at least three inputs, the
-  wire's, the external pad's, and the GPIO pad's, so about 390 before the larger value. The target is about 85 per
+  net's, the external pad's, and the GPIO pad's, so about 390 before the larger value. The target is about 85 per
   changed connected pin ([targets](../targets.md), pattern E).
 - **A read of GPIO's `IDR`.** The level at a read's instant changes with no change event while a signal runs. Either
   the read has a callback, far above the target of a flag poll (pattern A), or the pad wakes at each edge and stores
@@ -223,13 +223,13 @@ Nothing is measured. What decides the design:
 
 ## Limits
 - One MCU per board. Two cores that run firmware can each change a pin at any instruction, so neither may run far
-  ahead of the other, and the run loop drives one core. The wires stay the same when a later design adds this.
-- One pad drives a wire at a time. Open drain and pads that drive against each other come with the first protocol that
-  needs them, I2C. Until then the wire gives one fixed result, the same on every run.
-- A wire that changes twice at one instant shows its readers both changes, a pulse of no width.
+  ahead of the other, and the run loop drives one core. The nets stay the same when a later design adds this.
+- One pad drives a net at a time. Open drain and pads that drive against each other come with the first protocol that
+  needs them, I2C. Until then the net gives one fixed result, the same on every run.
+- A net that changes twice at one instant shows its readers both changes, a pulse of no width.
 - A voltage above what a pin tolerates reads as high. No damage is modeled.
 - No circuit simulation: loading, resistor dividers, and rise times belong to an external model, or aren't modeled.
-- No trace of a wire's changes. It is a debugging feature that must cost nothing while off.
+- No trace of a net's changes. It is a debugging feature that must cost nothing while off.
 
 ## Decisions
 The human's are in the [milestone](README.md#decisions). The choices of this design:
@@ -237,8 +237,8 @@ The human's are in the [milestone](README.md#decisions). The choices of this des
   the previous implementation; the sampling rule already makes lines that change together consistent.
 - No conversion in the wiring: decoders are the consumer's, and pads convert. Why: an output and its input always have
   one type. This replaces `SignalDecoder<F, T>`.
-- A wire is a model. Why: fan-in is a model inside a chip too; there is no second mechanism.
-- A released wire keeps its level, not each reader its last read. Why: two readers would otherwise disagree, by when
+- A net is a model. Why: fan-in is a model inside a chip too; there is no second mechanism.
+- A released net keeps its level, not each reader its last read. Why: two readers would otherwise disagree, by when
   each read last.
 - `Waveform` holds `Digital` or `Analog`, and a digital line carries `Digital` alone. Why: no model behind a pad has to
   handle a voltage, and a DAC wired to an interrupt line doesn't compile.
