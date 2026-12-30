@@ -30,8 +30,8 @@ documents (`sources/`). Every worktree shares it.
 - Each pinned tool is a module in `tools/tool/` that installs the tool into the [tool cache](#tool-cache) on first use,
   from its download pinned in `env/versions.toml` and checked by its sha256: mold, nextest, cargo-llvm-cov,
   cargo-machete, cargo-deny, picotool, and Vale into `bin/`, with Vale's styles and dictionaries in `vale/`; the Arm GNU
-  toolchain, Unicorn's C library, QEMU, Renode, cargo-gamma, built from its crate, and KiCad, the tree its AppImage
-  unpacks itself into, into `native/`. A tool has a lock, so a second worktree waits for an install, and a stamp of its pin, so
+  toolchain, Unicorn's C library, QEMU, Renode, cargo-gamma, built from its crate, TestFloat's generator, compiled with the host's
+  `cc` on SoftFloat, and KiCad, the tree its AppImage unpacks itself into, into `native/`. A tool has a lock, so a second worktree waits for an install, and a stamp of its pin, so
   a new pin installs it anew. A missing tool on a machine without network fails in one line. Rust comes from
   `rust-toolchain.toml`.
 - Plain cargo, an editor's too, links through `tools/linker/cc-mold`: mold from the tool cache's `bin/`,

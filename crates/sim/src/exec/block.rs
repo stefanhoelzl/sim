@@ -157,6 +157,15 @@ impl MapReg {
     }
 }
 
+/// An argument of a call ([`BlockOut::call_value`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Arg {
+    /// The `u32` of the state at the displacement that [`BlockOut::field`] gives.
+    Field(i32),
+    /// A constant.
+    Imm(u32),
+}
+
 /// What a translator reads code through: the core's fetch.
 ///
 /// It reads the content at an address from the core's bus and widens its target's translated range over the bytes it
@@ -186,7 +195,8 @@ pub trait Fetch {
 /// [`BlockOut::read`] and [`BlockOut::write`]; it calls Rust only through those accesses and
 /// [`BlockOut::call_state`], whose function is one of the architecture's own [`Translate::State`] and reads and writes
 /// only the state: before the call the code stores into the state what the function reads of the registers of the map,
-/// and after it loads what the function wrote of them; and it leaves the block only through the exits of [`BlockOut`].
+/// and after it loads what the function wrote of them, and [`BlockOut::call_value`], whose function reads and writes
+/// neither the state nor guest memory; and it leaves the block only through the exits of [`BlockOut`].
 /// Every label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine
 /// enters a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the
 /// version's charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
@@ -1319,6 +1329,26 @@ impl BlockOut {
             ; mov rax, QWORD function.cast_signed()
             ; call rax
         );
+        self.pop_saved(pad);
+    }
+
+    /// Calls `f` with the values of `args`, the map's registers a call doesn't keep saved around it, the stack aligned to
+    /// 16; its result is in rax. `f` reaches no state. Clobbers rax, rcx, rdx, the xmm registers, and the host flags;
+    /// keeps the map. A panic in `f` aborts.
+    pub fn call_value(&mut self, f: extern "C" fn(u32, u32, u32, u32) -> u64, args: [Arg; 4]) {
+        let pad = self.push_saved();
+        let registers = [HostReg::Rdi, HostReg::Rsi, HostReg::Rdx, HostReg::Rcx];
+        for (to, arg) in registers.into_iter().zip(args) {
+            match arg {
+                Arg::Field(at) => {
+                    let field = enc::Mem::base(Self::STATE, at);
+                    enc::load(&mut self.asm, Size::Dword, to, field);
+                }
+                Arg::Imm(value) => enc::mov_imm(&mut self.asm, to, value.cast_signed()),
+            }
+        }
+        let function = (f as *const ()).expose_provenance() as u64;
+        x64!(self.asm ; mov rax, QWORD function.cast_signed() ; call rax);
         self.pop_saved(pad);
     }
 

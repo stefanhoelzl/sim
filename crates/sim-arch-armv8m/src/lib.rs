@@ -1,5 +1,6 @@
 //! The Armv8-M architecture (DDI0553 rB.z), Mainline without the Security Extension: its instruction set, the T32
-//! instructions with the DSP extension and, with an FPU ([`Fpu`]), its moves, no FP arithmetic yet; its registers, the
+//! instructions with the DSP extension and, with an FPU ([`Fpu`]), its FP instructions of
+//! single precision; its registers, the
 //! fields of [`Armv8mState`]; and its exception
 //! model, with those of its registers that are built. Its instructions are described once each (`sim::desc`) and
 //! translate straight into x86-64: [`Armv8m`] implements `sim::Translate` for the translator of `sim-engine`
@@ -72,6 +73,7 @@ mod it;
 mod memory_map;
 mod reset;
 mod scs;
+mod softfloat;
 mod state;
 mod systick;
 mod translate;

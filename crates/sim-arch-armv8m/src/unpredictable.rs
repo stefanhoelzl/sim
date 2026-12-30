@@ -8,8 +8,8 @@ pub enum Unpredictable {
     /// An encoding the decoding rejects: R13 or R15 where they are UNPREDICTABLE [DDI0553 rB.z §C1.4.3 p.468]
     /// [DDI0553 rB.z §C1.4.4 p.469] but the cases of their own below, a modified immediate that is UNPREDICTABLE
     /// [DDI0553 rB.z §C1.5 p.473], a 32-bit load or store multiple that lists the SP, or a store multiple that lists the
-    /// pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905]. It has no instance to
-    /// execute.
+    /// pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905], or a VCVT of fixed point with
+    /// a negative count of fraction bits [DDI0553 rB.z §C2.4.324 p.1076]. It has no instance to execute.
     Encoding,
     /// A load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223 p.908]
     /// [DDI0553 rB.z §C2.4.222 p.905].
@@ -97,8 +97,11 @@ pub enum Unpredictable {
     /// tests/vectors/results/pld-pldw-register.txt T1 `unpredictable-Rm-sameRn`; of `Rm` 15, its T1
     /// `unpredictable-Rm-pc-preload`, `f83e f00f`). Its instance preloads nothing, as every preload here.
     Preload,
-    /// VSEL in an IT block [DDI0553 rB.z §C2.4.471 p.1385]. Its instance is conditional.
-    SelectInItBlock,
+    /// An FP instruction that has no condition in an IT block: VSEL [DDI0553 rB.z §C2.4.471 p.1385], VMAXNM and VMINNM
+    /// [§C2.4.370 p.1183] [§C2.4.375 p.1194], VCVTA, VCVTM, VCVTN, and VCVTP [§C2.4.331 p.1090] [§C2.4.333 p.1094]
+    /// [§C2.4.334 p.1096] [§C2.4.335 p.1098], and VRINTA, VRINTM, VRINTN, and VRINTP [§C2.4.456 p.1356] [§C2.4.457
+    /// p.1358] [§C2.4.458 p.1360] [§C2.4.459 p.1362]. Its instance is conditional.
+    UnconditionalFpInItBlock,
 }
 
 /// What an implementation does in an UNPREDICTABLE case.

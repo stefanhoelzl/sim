@@ -57,8 +57,8 @@ pub struct Fpu(&'static dyn Unit);
 impl Fpu {
     /// No FPU: every FP instruction raises NOCP, and the FPU's registers are bus faults.
     pub const NONE: Self = Self(&NoFpu);
-    /// The single-precision `FPv5` of the Cortex-M33 [100230 r1p0-08 §1.3 p.11]. Its instructions that only move bits
-    /// are built, no arithmetic yet, whose words are UNDEFINED.
+    /// The single-precision `FPv5` of the Cortex-M33 [100230 r1p0-08 §1.3 p.11], whose double-precision arithmetic is
+    /// UNDEFINED.
     pub const FPV5_SINGLE: Self = Self(&Fpv5Single);
 
     /// Its logic.

@@ -2,7 +2,7 @@
 program from its archive, the unpacking, the build steps and their log, and the replacement of a tree in one rename.
 A failure raises fetch.ToolError, `<tool>: <reason>`. Progress goes to stderr: a shell caller reads the path on stdout.
 """
-import contextlib, fcntl, os, pathlib, shutil, subprocess, sys, tarfile, tempfile
+import contextlib, fcntl, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, zipfile
 
 from tool import fetch
 from tool.fetch import ToolError  # noqa: F401  (the error of every tool module)
@@ -130,6 +130,22 @@ def unpack_tar(what, archive, into):
             tar.extractall(into, filter=unpack_filter)
     except (OSError, tarfile.TarError) as e:
         raise ToolError(f"{what}: {archive}: {first_line(e)}") from None
+    return top_dir(what, archive, into)
+
+
+def unpack_zip(what, archive, into):
+    """As unpack_tar, of the zip `archive`: zipfile drops a member's `..` and leading `/`, and writes a symbolic link as
+    a file."""
+    try:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(into)
+    except (OSError, zipfile.BadZipFile, RuntimeError) as e:  # RuntimeError: an encrypted member
+        raise ToolError(f"{what}: {archive}: {first_line(e)}") from None
+    return top_dir(what, archive, into)
+
+
+def top_dir(what, archive, into):
+    """The one directory that `archive` left in `into`; anything else there raises ToolError naming `what`."""
     tops = list(pathlib.Path(into).iterdir())
     if len(tops) != 1 or not tops[0].is_dir() or tops[0].is_symlink():
         raise ToolError(f"{what}: {archive} holds {len(tops)} top entries, not one directory")

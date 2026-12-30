@@ -423,6 +423,262 @@ fn a_new_context_takes_fpscr_from_fpdscr() {
     }
 }
 
+// ---- arithmetic, comparisons, and conversions (specs/planned/floating-point/soft-float.md, "Tests that decide done") ----
+
+/// An instruction of each kind that calls the soft float, with a condition in an IT block.
+const ARITHMETIC: [[u16; 2]; 35] = [
+    [0xEE30, 0x0A81], // vadd.f32 s0, s1, s2
+    [0xEE30, 0x0AC1], // vsub.f32 s0, s1, s2
+    [0xEE20, 0x0A81], // vmul.f32 s0, s1, s2
+    [0xEE20, 0x0AC1], // vnmul.f32 s0, s1, s2
+    [0xEE80, 0x0A81], // vdiv.f32 s0, s1, s2
+    [0xEEB1, 0x0AE0], // vsqrt.f32 s0, s1
+    [0xEE00, 0x0A81], // vmla.f32 s0, s1, s2
+    [0xEE00, 0x0AC1], // vmls.f32 s0, s1, s2
+    [0xEE10, 0x0AC1], // vnmla.f32 s0, s1, s2
+    [0xEE10, 0x0A81], // vnmls.f32 s0, s1, s2
+    [0xEEA0, 0x0A81], // vfma.f32 s0, s1, s2
+    [0xEEA0, 0x0AC1], // vfms.f32 s0, s1, s2
+    [0xEE90, 0x0AC1], // vfnma.f32 s0, s1, s2
+    [0xEE90, 0x0A81], // vfnms.f32 s0, s1, s2
+    [0xEEB4, 0x0A60], // vcmp.f32 s0, s1
+    [0xEEB4, 0x0AE0], // vcmpe.f32 s0, s1
+    [0xEEB5, 0x0A40], // vcmp.f32 s0, #0.0
+    [0xEEB5, 0x0AC0], // vcmpe.f32 s0, #0.0
+    [0xEEBD, 0x0AE0], // vcvt.s32.f32 s0, s1
+    [0xEEBC, 0x0AE0], // vcvt.u32.f32 s0, s1
+    [0xEEBD, 0x0A60], // vcvtr.s32.f32 s0, s1
+    [0xEEBC, 0x0A60], // vcvtr.u32.f32 s0, s1
+    [0xEEB8, 0x0AE0], // vcvt.f32.s32 s0, s1
+    [0xEEB8, 0x0A60], // vcvt.f32.u32 s0, s1
+    [0xEEBE, 0x0A46], // vcvt.s16.f32 s0, s0, #4
+    [0xEEBF, 0x0ACE], // vcvt.u32.f32 s0, s0, #4
+    [0xEEBB, 0x0A46], // vcvt.f32.u16 s0, s0, #4
+    [0xEEBA, 0x0ACE], // vcvt.f32.s32 s0, s0, #4
+    [0xEEB2, 0x0A60], // vcvtb.f32.f16 s0, s1
+    [0xEEB2, 0x0AE0], // vcvtt.f32.f16 s0, s1
+    [0xEEB3, 0x0A60], // vcvtb.f16.f32 s0, s1
+    [0xEEB3, 0x0AE0], // vcvtt.f16.f32 s0, s1
+    [0xEEB6, 0x0A60], // vrintr.f32 s0, s1
+    [0xEEB7, 0x0A60], // vrintx.f32 s0, s1
+    [0xEEB6, 0x0AE0], // vrintz.f32 s0, s1
+];
+
+/// Those without a condition.
+const UNCONDITIONAL: [[u16; 2]; 10] = [
+    [0xFEBC, 0x0AE0], // vcvta.s32.f32 s0, s1
+    [0xFEBD, 0x0AE0], // vcvtn.s32.f32 s0, s1
+    [0xFEBE, 0x0A60], // vcvtp.u32.f32 s0, s1
+    [0xFEBF, 0x0AE0], // vcvtm.s32.f32 s0, s1
+    [0xFEB8, 0x0A60], // vrinta.f32 s0, s1
+    [0xFEB9, 0x0A60], // vrintn.f32 s0, s1
+    [0xFEBA, 0x0A60], // vrintp.f32 s0, s1
+    [0xFEBB, 0x0A60], // vrintm.f32 s0, s1
+    [0xFE80, 0x0A81], // vmaxnm.f32 s0, s1, s2
+    [0xFE80, 0x0AC1], // vminnm.f32 s0, s1, s2
+];
+
+/// The double-precision form of each kind, and VCVT.F64.F32, whose word lies among the single-precision ones.
+const DOUBLE: [[u16; 2]; 40] = [
+    [0xEE31, 0x0B02], // vadd.f64 d0, d1, d2
+    [0xEE31, 0x0B42], // vsub.f64 d0, d1, d2
+    [0xEE21, 0x0B02], // vmul.f64 d0, d1, d2
+    [0xEE21, 0x0B42], // vnmul.f64 d0, d1, d2
+    [0xEE81, 0x0B02], // vdiv.f64 d0, d1, d2
+    [0xEEB1, 0x0BC1], // vsqrt.f64 d0, d1
+    [0xEE01, 0x0B02], // vmla.f64 d0, d1, d2
+    [0xEE01, 0x0B42], // vmls.f64 d0, d1, d2
+    [0xEE11, 0x0B42], // vnmla.f64 d0, d1, d2
+    [0xEE11, 0x0B02], // vnmls.f64 d0, d1, d2
+    [0xEEA1, 0x0B02], // vfma.f64 d0, d1, d2
+    [0xEEA1, 0x0B42], // vfms.f64 d0, d1, d2
+    [0xEE91, 0x0B42], // vfnma.f64 d0, d1, d2
+    [0xEE91, 0x0B02], // vfnms.f64 d0, d1, d2
+    [0xEEB4, 0x0B41], // vcmp.f64 d0, d1
+    [0xEEB4, 0x0BC1], // vcmpe.f64 d0, d1
+    [0xEEB5, 0x0B40], // vcmp.f64 d0, #0.0
+    [0xEEB5, 0x0BC0], // vcmpe.f64 d0, #0.0
+    [0xEEBD, 0x0BC1], // vcvt.s32.f64 s0, d1
+    [0xEEBC, 0x0B41], // vcvtr.u32.f64 s0, d1
+    [0xFEBC, 0x0BC1], // vcvta.s32.f64 s0, d1
+    [0xFEBD, 0x0BC1], // vcvtn.s32.f64 s0, d1
+    [0xFEBE, 0x0B41], // vcvtp.u32.f64 s0, d1
+    [0xFEBF, 0x0BC1], // vcvtm.s32.f64 s0, d1
+    [0xEEB8, 0x0BE0], // vcvt.f64.s32 d0, s1
+    [0xEEB7, 0x0AE0], // vcvt.f64.f32 d0, s1
+    [0xEEB7, 0x0BC1], // vcvt.f32.f64 s0, d1
+    [0xEEBE, 0x0B46], // vcvt.s16.f64 d0, d0, #4
+    [0xEEBB, 0x0BCE], // vcvt.f64.u32 d0, d0, #4
+    [0xEEB2, 0x0B60], // vcvtb.f64.f16 d0, s1
+    [0xEEB3, 0x0BC1], // vcvtt.f16.f64 s0, d1
+    [0xFEB8, 0x0B41], // vrinta.f64 d0, d1
+    [0xFEB9, 0x0B41], // vrintn.f64 d0, d1
+    [0xFEBA, 0x0B41], // vrintp.f64 d0, d1
+    [0xFEBB, 0x0B41], // vrintm.f64 d0, d1
+    [0xEEB6, 0x0B41], // vrintr.f64 d0, d1
+    [0xEEB7, 0x0B41], // vrintx.f64 d0, d1
+    [0xEEB6, 0x0BC1], // vrintz.f64 d0, d1
+    [0xFE81, 0x0B02], // vmaxnm.f64 d0, d1, d2
+    [0xFE81, 0x0B42], // vminnm.f64 d0, d1, d2
+];
+
+/// CP10 on in an active context, S`k` 1.5 times 2^k, and FPSCR `fpscr`.
+fn with_values(fpscr: u32) -> impl Fn(&mut Armv8mState) {
+    move |s| {
+        on(s);
+        s.control = FPCA;
+        s.fp.set_fpscr(fpscr);
+        s.fp.set_s(core::array::from_fn(value));
+    }
+}
+
+/// 1.5 times 2^k.
+fn value(k: usize) -> u32 {
+    0x3FC0_0000 + (u32::try_from(k).expect("a register") << 23)
+}
+
+/// Each kind raises NOCP with CP10 off, the FP registers as before it, and executes with it on.
+#[test]
+fn each_kind_of_arithmetic_makes_the_check_first() {
+    for word in ARITHMETIC.iter().chain(&UNCONDITIONAL) {
+        let m = raised(&[word], (0, NOCP), |s| {
+            with_values(0x9000_0000)(s);
+            s.fp.set_cpacr(0);
+        });
+        let fp = m.state().fp;
+        let before = (core::array::from_fn(value), 0x9000_0000);
+        assert_eq!((fp.s(), fp.fpscr()), before, "{word:04x?}");
+        let m = completed(&[word], with_values(0x9000_0000));
+        let fp = m.state().fp;
+        assert_ne!((fp.s(), fp.fpscr()), before, "{word:04x?}");
+    }
+}
+
+/// The FPU has no double precision: UNDEFINSTR, behind the check.
+#[test]
+fn each_double_precision_form_is_undefined_behind_the_check() {
+    for word in &DOUBLE {
+        raised(&[word], (0, NOCP), |_| {});
+        raised(&[word], (0, UNDEFINSTR), on);
+    }
+}
+
+/// VCVT of fixed point of 16 bits with 17 or 31 taken from them, a negative count of fraction bits, is UNPREDICTABLE
+/// [§C2.4.324 p.1076]: UNDEFINSTR, the simulator's choice, behind the check and where its condition passes. To S16, from
+/// S16, and to U16; with 16 taken, no fraction bit, it executes.
+#[test]
+fn a_negative_count_of_fraction_bits_is_undefined() {
+    for hw1 in [0xEEBE, 0xEEBA, 0xEEBF] {
+        for hw2 in [0x0A68, 0x0A6F] {
+            let word: &[u16] = &[hw1, hw2];
+            raised(&[word], (0, NOCP), |_| {});
+            raised(&[word], (0, UNDEFINSTR), on);
+            raised(&[&[CMP_EQUAL, IT_EQ], word], (4, UNDEFINSTR), on);
+            completed(&[&[CMP_EQUAL, IT_NE], word], on);
+        }
+        completed(&[&[hw1, 0x0A48]], on);
+    }
+}
+
+/// The (0) bits of VCMP and VCMPE with zero, each 1, change nothing: S0, 1.5, is greater than 0.
+#[test]
+fn a_comparison_with_zero_ignores_its_should_be_zero_bits() {
+    for hw2 in [0x0A40, 0x0AC0, 0x0A60, 0x0A41, 0x0A48, 0x0AEF] {
+        let m = completed(&[&[0xEEB5, hw2]], with_values(0x9000_0000));
+        assert_eq!(m.state().fp.fpscr(), 0x2000_0000, "{hw2:04x}");
+    }
+}
+
+/// Each kind runs under the condition of its IT block, also one that has no condition, for which that is UNPREDICTABLE
+/// [100230 r1p0-08 §C.7 p.123-124]: behind IT EQ as outside a block, and behind IT NE not at all.
+#[test]
+fn each_kind_of_arithmetic_is_conditional_in_an_it_block() {
+    for word in ARITHMETIC.iter().chain(&UNCONDITIONAL) {
+        let outside = completed(&[&[CMP_EQUAL], word], with_values(0));
+        let taken = completed(&[&[CMP_EQUAL, IT_EQ], word], with_values(0));
+        assert_eq!(taken.state().fp, outside.state().fp, "{word:04x?}");
+        let skipped = completed(&[&[CMP_EQUAL, IT_NE], word], with_values(0));
+        let fp = skipped.state().fp;
+        let before = (core::array::from_fn(value), 0);
+        assert_eq!((fp.s(), fp.fpscr()), before, "{word:04x?}");
+    }
+}
+
+/// VMOV.F32 s3, s3, which makes the FP check of a block before its flags are set: the check stores them too.
+const CHECK: [u16; 2] = [0xEEF0, 0x1A61];
+
+/// VADD.F32 s2, s0, s1, 1.5 and 3 to 4.5, between the instruction that sets the flags and the one that reads them, in
+/// one block: CMP r0, r1; VADD; then BEQ, BCS, BMI, or BVS past MOVS r2, #1. Each flag set and clear.
+#[test]
+fn the_flags_cross_a_call_of_the_soft_float() {
+    const VADD: [u16; 2] = [0xEE30, 0x1A20];
+    const MAX: u32 = 0x7FFF_FFFF;
+    // R0 and R1, and N, Z, C, and V of R0 - R1.
+    let rows = [
+        (5, 5, [false, true, true, false]),
+        (5, 6, [true, false, false, false]),
+        (6, 5, [false, false, true, false]),
+        (MAX, u32::MAX, [true, false, false, true]),
+    ];
+    let branches = [0xD400, 0xD000, 0xD200, 0xD600]; // BMI, BEQ, BCS, BVS
+    for (r0, r1, flags) in rows {
+        for (branch, set) in branches.into_iter().zip(flags) {
+            let m = completed(&[&CHECK, &[0x4288], &VADD, &[branch, 0x2201]], |s| {
+                with_values(0)(s);
+                (s.r[0], s.r[1]) = (r0, r1);
+            });
+            let s = m.state();
+            let expected = (u32::from(!set), 0x4090_0000);
+            assert_eq!((s.r[2], s.fp.s()[2]), expected, "{r0:x} {r1:x} {branch:x}");
+        }
+    }
+}
+
+/// The same in an IT block: CMP r0, r1; ITT EQ; VADDEQ s2, s0, s1; ADDEQ r2, #1; then BEQ past MOVS r3, #1.
+#[test]
+fn the_flags_cross_a_call_of_the_soft_float_in_an_it_block() {
+    for (r1, equal) in [(5, true), (6, false)] {
+        let code = [0x4288, 0xBF04, 0xEE30, 0x1A20, 0x3201, 0xD000, 0x2301];
+        // IXC, so that the new FPSCR isn't 0, which would set the host's flags as an equal comparison does.
+        let m = completed(&[&CHECK, &code], |s| {
+            with_values(0x10)(s);
+            (s.r[0], s.r[1]) = (5, r1);
+        });
+        let s = m.state();
+        let sum = if equal { 0x4090_0000 } else { value(2) };
+        assert_eq!(
+            (s.fp.s()[2], s.r[2], s.r[3]),
+            (sum, u32::from(equal), u32::from(!equal))
+        );
+    }
+}
+
+/// A call keeps every core register, those of the host's caller-saved registers among them: VFMA.F32 s0, s1, s2 in the
+/// middle of a block that writes R0 before it and reads it after.
+#[test]
+fn a_call_of_the_soft_float_keeps_the_core_registers() {
+    // ADDS r0, #1; VFMA; ADDS r0, #1.
+    let m = completed(&[&[0x3001, 0xEEA0, 0x0A81, 0x3001]], |s| {
+        with_values(0)(s);
+        s.r = core::array::from_fn(|k| 0x100 + u32::try_from(k).expect("a register"));
+        s.lr = 0x1234_5678;
+    });
+    let s = m.state();
+    let mut r: [u32; 13] = core::array::from_fn(|k| 0x100 + u32::try_from(k).expect("a register"));
+    r[0] += 2;
+    assert_eq!((s.r, s.lr, s.sp), (r, 0x1234_5678, MSP));
+    // 1.5 + 3 * 6.
+    assert_eq!(s.fp.s()[0], 0x419C_0000);
+}
+
+/// VCMP.F32 s0, s1; VMRS `APSR_nzcv`, FPSCR; BMI past MOVS r2, #1: 1.5 is less than 3.
+#[test]
+fn a_branch_reads_a_comparison_s_flags() {
+    let code = [0xEEB4, 0x0A60, 0xEEF1, 0xFA10, 0xD400, 0x2201];
+    let m = completed(&[&code], with_values(0x6000_0000));
+    assert_eq!((m.state().r[2], m.state().fp.fpscr()), (0, 0x8000_0000));
+}
+
 // ---- the writers of what the check's word mirrors ----
 
 /// A store that turns CP10 off, after an FP instruction in the same block: the next one raises NOCP. By STR, and by

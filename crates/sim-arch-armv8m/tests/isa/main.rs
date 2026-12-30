@@ -2,10 +2,9 @@
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
 //! instruction and gives that outcome. One test per class and encoding on the translator (a JSON file of format 2 in
 //! `tests/vectors/thumb/`: per file; the undefined words of 32 bits: per pc), each instruction a block of its own; each
-//! test has vectors, and each vector decodes to its class's instruction and the test's encoding. The JSON files the
-//! tests don't run are listed with their reasons, and tests check that every file is run or skipped, that every
-//! encoding of a class has its test, and that the tests of an encoding split by pc hold each of its vectors. Unit
-//! tests, counted for coverage.
+//! test has vectors, and each vector decodes to its class's instruction and the test's encoding. Tests check
+//! that every file is run, that every encoding of a class has its test, and that the tests of an encoding split by pc
+//! hold each of its vectors. Unit tests, counted for coverage.
 //!
 //! A test's vectors share one memory and one translator, flushed before a vector whose pc it holds a block at, so that
 //! no block of an earlier vector runs in its place. Before a vector runs, only the regions that differ from the last
@@ -68,23 +67,6 @@ const AN505_CODE_END: u32 = AN505_CODE + 0x2_0000;
 const AN505_DATA: u32 = 0x1020_0000;
 const AN505_STACK: u32 = 0x1030_0000;
 const AN505_USED: u32 = 0x1_0000;
-
-/// The JSON files of `tests/vectors/thumb/` this feature doesn't run, with the reason.
-const SKIPPED: [(&str, &str); 11] = [
-    ("fp_arith.json", FPU),
-    ("fp_cmp.json", FPU),
-    ("fp_context.json", FPU),
-    ("fp_cvt.json", FPU),
-    ("fp_cvt_dir.json", FPU),
-    ("fp_cvt_fixed.json", FPU),
-    ("fp_cvt_half.json", FPU),
-    ("fp_mac.json", FPU),
-    ("fp_rint.json", FPU),
-    ("fp_sqrt.json", FPU),
-    ("fp_v8.json", FPU),
-];
-const FPU: &str = "the FP arithmetic comes with its own feature; until then its words are UNDEFINED (fp.rs runs the \
-                   moves of fp_context.json and fp_v8.json)";
 
 /// The classes and files this feature runs, [`RUN`]: a class per described instruction and the undefined words, each
 /// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the vectors of an FPU
@@ -424,10 +406,21 @@ run_files! {
         r#yield => "yield" [t1, t2],
     }
     json {
+        fp_arith => "fp_arith.json",
+        fp_cmp => "fp_cmp.json",
+        fp_context => "fp_context.json",
+        fp_cvt => "fp_cvt.json",
+        fp_cvt_dir => "fp_cvt_dir.json",
+        fp_cvt_fixed => "fp_cvt_fixed.json",
+        fp_cvt_half => "fp_cvt_half.json",
         fp_ldst => "fp_ldst.json",
+        fp_mac => "fp_mac.json",
         fp_move => "fp_move.json",
         fp_nocp => "fp_nocp.json",
         fp_nocp2 => "fp_nocp2.json",
+        fp_rint => "fp_rint.json",
+        fp_sqrt => "fp_sqrt.json",
+        fp_v8 => "fp_v8.json",
     }
 }
 
@@ -444,9 +437,6 @@ struct Vector {
     insn: String,
     initial: Initial,
     outcome: Outcome,
-    /// The encoding of a vector of format 2; empty for a case of the inputs, whose name holds it.
-    #[serde(default)]
-    encoding: String,
     /// What the three regions around the pc hold, of a case of the inputs; format 2 has blocks instead.
     #[serde(skip)]
     pattern: Option<Pattern>,
@@ -599,7 +589,6 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
         insn: input.insn.to_string(),
         initial,
         outcome,
-        encoding: String::new(),
         pattern: Some(input.pattern),
     }
 }
@@ -2049,16 +2038,13 @@ fn names(dir: &str) -> Vec<String> {
     found
 }
 
-/// Every class of `inputs/` and every JSON file of `thumb/` is run or skipped with its reason, and every class run has
-/// its expected file.
+/// Every class of `inputs/` and every JSON file of `thumb/` is run, and every class has its expected file.
 #[test]
-fn every_vector_file_is_run_or_skipped_with_its_reason() {
+fn every_vector_file_is_run() {
     let mut listed: Vec<String> = RUN
         .iter()
         .filter(|(file, _)| json(file))
-        .map(|(file, _)| file)
-        .chain(SKIPPED.iter().map(|(file, _)| file))
-        .map(|file| (*file).to_owned())
+        .map(|(file, _)| (*file).to_owned())
         .collect();
     listed.sort();
     assert_eq!(names("thumb"), listed);

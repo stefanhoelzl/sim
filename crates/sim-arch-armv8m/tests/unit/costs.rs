@@ -115,14 +115,17 @@ fn inv_state_charges_the_exception_class() {
 }
 
 /// The FP classes, on a core with the FPU and CP10 on: vmov.f32 s0, #1.0; vmov s0, r1; vldmia r1, {s0-s2}; vstr d0,
-/// \[r1\].
+/// \[r1\]; vadd.f32 s0, s1, s2; vfma.f32 s0, s1, s2; vdiv.f32 s0, s1, s2.
 #[test]
 fn each_fp_class_charges_its_cycles() {
-    let cases: [Case; 4] = [
+    let cases: [Case; 7] = [
         (&[0xEEB7, 0x0A00], &[C::FpMove]),
         (&[0xEE00, 0x1A10], &[C::FpTransfer]),
         (&[0xEC91, 0x0A03], &[C::FpLoadMultiple(3)]),
         (&[0xED81, 0x0B00], &[C::FpStoreMultiple(2)]),
+        (&[0xEE30, 0x0A81], &[C::FpArithmetic]),
+        (&[0xEEA0, 0x0A81], &[C::FpMultiplyAccumulate]),
+        (&[0xEE80, 0x0A81], &[C::FpDivide]),
     ];
     for (code, classes) in cases {
         let mut core = core(code);

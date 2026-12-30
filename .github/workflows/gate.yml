@@ -89,5 +89,5 @@ jobs:
       - run: cargo fetch --locked && cargo fetch --locked --manifest-path hardware/fw/Cargo.toml
       - name: The gate's tools and the benchmark ELFs, into the tool cache
         run: |
-          for tool in mold nextest llvm_cov deny machete vale arm_gcc kicad; do uv run --no-project "tools/tool/$tool.py"; done
+          for tool in mold nextest llvm_cov deny machete testfloat vale arm_gcc kicad; do uv run --no-project "tools/tool/$tool.py"; done
           uv run --no-project tools/bench/build.py

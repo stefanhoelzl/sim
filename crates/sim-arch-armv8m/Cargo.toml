@@ -1,6 +1,6 @@
 [package]
 name = "sim-arch-armv8m"
-description = "The Armv8-M architecture (Mainline without the Security Extension): its registers as state slots, its exception model, and its instruction set (T32 with the DSP extension, integer only), the instructions described once each (sim::desc), with their decode tables and their x86-64 emitters, which the translator runs (sim::Translate)."
+description = "The Armv8-M architecture (Mainline without the Security Extension): its registers as state slots, its exception model, and its instruction set (T32 with the DSP extension and, with an FPU, single-precision FP), the instructions described once each (sim::desc), with their decode tables and their x86-64 emitters, which the translator runs (sim::Translate)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

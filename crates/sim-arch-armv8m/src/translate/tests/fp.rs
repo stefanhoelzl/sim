@@ -94,9 +94,11 @@ fn every_fp_word_makes_the_check() {
     }
 }
 
-/// The observed effects of `instance` written with the FPU at the block's start, and the cold paths it writes.
-fn written_with_the_fpu(instance: &Instance) -> (Effects, usize) {
-    let (mut out, mut cold) = (BlockOut::new(layout()), Colds::new());
+/// The observed effects of `instance` written with the FPU at the start of a block into `out`, cleared first, and the
+/// cold paths it writes.
+fn written_with_the_fpu(instance: &Instance, out: &mut BlockOut) -> (Effects, usize) {
+    out.clear();
+    let mut cold = Colds::new();
     let key = BlockKey {
         pc: CODE,
         word: 1 << 8,
@@ -105,7 +107,7 @@ fn written_with_the_fpu(instance: &Instance) -> (Effects, usize) {
         fpu: Fpu::FPV5_SINGLE,
         ..options(undefined)
     };
-    let mut x = Emitter::new(&mut out, &mut cold, key, options);
+    let mut x = Emitter::new(out, &mut cold, key, options);
     let site = Site {
         pc: CODE,
         next: CODE + 4,
@@ -120,10 +122,12 @@ fn written_with_the_fpu(instance: &Instance) -> (Effects, usize) {
 /// for it: one per word it accesses, and the check's.
 #[test]
 fn each_fp_instance_does_what_its_effects_say_and_writes_the_cold_paths_counted() {
+    // One buffer for all: a new one per word gives its memory back each time, which takes most of the test's time.
+    let mut out = BlockOut::new(layout());
     for word in words() {
         let instance = instance(word);
         let said = instance.effects();
-        let (did, colds) = written_with_the_fpu(&instance);
+        let (did, colds) = written_with_the_fpu(&instance, &mut out);
         assert_eq!(did.reads, said.reads, "{word:04x?}: the flags read");
         assert_eq!(
             did.writes.0,
@@ -292,6 +296,16 @@ fn each_fp_instance_has_its_cost_class() {
         ([0xEC53, 0x2A10], CostClass::FpTransfer),
         ([0xEC53, 0x2B10], CostClass::FpTransfer),
         ([0xEEB0, 0x0B41], CostClass::Exception),
+        // VADD, VCMP with zero, VCVTA, VRINTX, and VMAXNM; VMLA and VFNMS; VDIV and VSQRT.
+        ([0xEE30, 0x0A81], CostClass::FpArithmetic),
+        ([0xEEB5, 0x0A40], CostClass::FpArithmetic),
+        ([0xFEBC, 0x0AE0], CostClass::FpArithmetic),
+        ([0xEEB7, 0x0A60], CostClass::FpArithmetic),
+        ([0xFE80, 0x0A81], CostClass::FpArithmetic),
+        ([0xEE00, 0x0A81], CostClass::FpMultiplyAccumulate),
+        ([0xEE90, 0x0A81], CostClass::FpMultiplyAccumulate),
+        ([0xEE80, 0x0A81], CostClass::FpDivide),
+        ([0xEEB1, 0x0AE0], CostClass::FpDivide),
     ] {
         assert_eq!(instance(word).cost(), class, "{word:04x?}");
     }
@@ -370,5 +384,32 @@ fn a_block_of_fp_loads_and_stores_allocates_nothing() {
             let counted = compiled(&word.repeat(48), (1 << 8, stepping), by, &mut out);
             assert_eq!(counted, 0, "{word:04x?} stepping {stepping}");
         }
+    }
+}
+
+/// The instructions without a condition are UNPREDICTABLE in an IT block, a case of their own, which a core model
+/// resolves: VSEL; VMAXNM and VMINNM; VCVTA, VCVTN, VCVTP, and VCVTM; VRINTA, VRINTN, VRINTP, and VRINTM
+/// [100230 r1p0-08 §C.7 p.123-124]. VADD, VCVT, and VRINTZ, which have one, aren't.
+#[test]
+fn an_fp_instruction_without_a_condition_has_a_case_in_an_it_block() {
+    let case = |word| instance(word).effects().in_it_block;
+    for word in [
+        [0xFE00, 0x0A81],
+        [0xFE80, 0x0A81],
+        [0xFE80, 0x0AC1],
+        [0xFEBC, 0x0AE0],
+        [0xFEBD, 0x0AE0],
+        [0xFEBE, 0x0A60],
+        [0xFEBF, 0x0AE0],
+        [0xFEB8, 0x0A60],
+        [0xFEB9, 0x0A60],
+        [0xFEBA, 0x0A60],
+        [0xFEBB, 0x0A60],
+    ] {
+        let expected = Some(Unpredictable::UnconditionalFpInItBlock);
+        assert_eq!(case(word), expected, "{word:04x?}");
+    }
+    for word in [[0xEE30, 0x0A81], [0xEEBD, 0x0AE0], [0xEEB6, 0x0AE0]] {
+        assert_eq!(case(word), None, "{word:04x?}");
     }
 }

@@ -1,39 +1,11 @@
-//! The FP vectors of format 2 beyond a file's own test (specs/planned/floating-point/fp-state.md, "Tests that decide
-//! done"): the moves of the files whose arithmetic waits for its feature, by encoding; each vector in the stepping
-//! version of its block; and the NOCP vectors on a core without an FPU.
+//! The FP vectors of format 2 beyond a file's own test (specs/planned/floating-point/soft-float.md, "Tests that decide
+//! done"): each vector in the stepping version of its block, and the NOCP vectors on a core without an FPU.
 
 use super::{
-    CostClass, Cycles1, Expected, Fpu, Memory, Outcome, Runner, Used, Vector, core_costing, load,
-    ran_on, strays, verdict,
+    CostClass, Cycles1, Expected, Fpu, Memory, Outcome, Runner, Used, Vector, core_costing, eighth,
+    json, load, ran_on, strays, verdict,
 };
 use sim_arch_armv8m::FpState;
-
-/// The encodings of this feature in `fp_context.json`, a new context at each, with their counts of vectors.
-const CONTEXT: [(&str, usize); 5] = [
-    ("ctx/VLDR_VSTR_S_T2", 29),
-    ("ctx/VMSR_T1", 32),
-    ("ctx/VMOV_reg_T2", 36),
-    ("ctx/VMRS_T1", 33),
-    ("ctx/VMOV_core_T1", 43),
-];
-
-/// The vectors of `file` of `encodings`, each with its count of them.
-fn vectors(file: &str, encodings: &[(&str, usize)]) -> Vec<Vector> {
-    let mut vectors = load(file, None);
-    for &(encoding, count) in encodings {
-        let found = vectors.iter().filter(|v| v.encoding == encoding).count();
-        assert_eq!(found, count, "{encoding}");
-    }
-    vectors.retain(|v| encodings.iter().any(|&(e, _)| v.encoding == e));
-    vectors
-}
-
-/// The vectors of this feature's instructions in the files that stay skipped.
-fn moves_of_skipped_files() -> Vec<Vector> {
-    let mut all = vectors("fp_v8.json", &[("VSEL_T1", 102)]);
-    all.extend(vectors("fp_context.json", &CONTEXT));
-    all
-}
 
 /// The costs of a stepping run: with an exception of 5 cycles, the most expensive exit of an FP instruction's block, a
 /// budget of one cycle is below the block's most, so that the run takes its stepping version.
@@ -70,70 +42,59 @@ fn assert_raised_without_an_fpu(vectors: &[Vector]) {
     }
 }
 
-/// The files' runs that `run_files!` doesn't write, an eighth of the vectors in each test, so that each keeps the unit
-/// tests' limits.
-macro_rules! eighths {
-    ($($name:ident = $first:literal),+) => {
-        $(
-            mod $name {
-                use super::super::{Variant, divergences, eighth, load};
-                use super::{assert_raised_without_an_fpu, moves_of_skipped_files, stepped};
-
-                /// VSEL, and VLDR, VSTR, VMOV, VMRS, and VMSR in a new FP context, whose FPSCR is FPDSCR.
-                #[test]
-                fn the_moves_of_the_skipped_files_give_their_outcomes() {
-                    let vectors = eighth(moves_of_skipped_files(), $first);
-                    let failures = divergences(vectors.iter(), Variant::Map);
-                    assert_eq!(failures, Vec::<String>::new());
-                }
-
-                #[test]
-                fn the_moves_of_the_skipped_files_give_their_outcomes_stepping() {
-                    let vectors = eighth(moves_of_skipped_files(), $first);
-                    assert_eq!(stepped(&vectors), Vec::<String>::new());
-                }
-
-                #[test]
-                fn the_moves_give_their_outcomes_stepping() {
-                    let vectors = eighth(load("fp_move.json", None), $first);
-                    assert_eq!(stepped(&vectors), Vec::<String>::new());
-                }
-
-                #[test]
-                fn the_loads_and_stores_give_their_outcomes_stepping() {
-                    let vectors = eighth(load("fp_ldst.json", None), $first);
-                    assert_eq!(stepped(&vectors), Vec::<String>::new());
-                }
-
-                #[test]
-                fn an_fp_word_with_cp10_off_raises_nocp_stepping() {
-                    for file in ["fp_nocp.json", "fp_nocp2.json"] {
-                        let vectors = eighth(load(file, None), $first);
-                        assert_eq!(stepped(&vectors), Vec::<String>::new(), "{file}");
-                    }
-                }
-
-                #[test]
-                fn an_fp_word_without_an_fpu_raises_nocp() {
-                    for file in ["fp_nocp.json", "fp_nocp2.json"] {
-                        assert_raised_without_an_fpu(&eighth(load(file, None), $first));
-                    }
-                }
-            }
-        )+
-    };
+/// Every eighth vector of `file` from its vector `first`, 0 to 7, in its block's stepping version.
+fn step_eighth(file: &str, first: usize) {
+    let vectors = eighth(load(file, None), first);
+    assert!(!vectors.is_empty(), "{file} {first}: no vector");
+    assert_eq!(stepped(&vectors), Vec::<String>::new(), "{file}");
 }
 
-eighths!(
-    first = 0,
-    second = 1,
-    third = 2,
-    fourth = 3,
-    fifth = 4,
-    sixth = 5,
-    seventh = 6,
-    eighth = 7
-);
+/// The files in eighths, so that each test keeps the unit tests' limits.
+mod stepping_version {
+    use super::step_eighth;
+
+    sim_test_support::test_each!(step_eighth; const FILES: &[&str] = [
+        fp_arith = "fp_arith.json",
+        fp_cmp = "fp_cmp.json",
+        fp_context = "fp_context.json",
+        fp_cvt = "fp_cvt.json",
+        fp_cvt_dir = "fp_cvt_dir.json",
+        fp_cvt_fixed = "fp_cvt_fixed.json",
+        fp_cvt_half = "fp_cvt_half.json",
+        fp_ldst = "fp_ldst.json",
+        fp_mac = "fp_mac.json",
+        fp_move = "fp_move.json",
+        fp_nocp = "fp_nocp.json",
+        fp_nocp2 = "fp_nocp2.json",
+        fp_rint = "fp_rint.json",
+        fp_sqrt = "fp_sqrt.json",
+        fp_v8 = "fp_v8.json",
+    ]; [first = 0, second = 1, third = 2, fourth = 3, fifth = 4, sixth = 5, seventh = 6, eighth = 7]);
+
+    /// Every JSON file, all of them FP files, runs in the stepping version too.
+    #[test]
+    fn every_json_file_steps() {
+        let run: Vec<&str> = super::super::RUN
+            .iter()
+            .map(|&(file, _)| file)
+            .filter(|file| super::json(file))
+            .collect();
+        assert_eq!(FILES, run);
+    }
+}
+
+/// Every eighth vector that raises NOCP, from the one at `first`, on a core without an FPU.
+fn without_an_fpu(first: usize) {
+    for file in ["fp_nocp.json", "fp_nocp2.json"] {
+        assert_raised_without_an_fpu(&eighth(load(file, None), first));
+    }
+}
+
+mod raises_nocp_without_an_fpu {
+    use super::without_an_fpu;
+
+    sim_test_support::test_each!(without_an_fpu; [first = 0, second = 1, third = 2, fourth = 3, fifth = 4, sixth = 5, seventh = 6, eighth = 7]);
+}
 
 /// A run whose S registers or FPSCR differ from the outcome's diverges.
 #[test]

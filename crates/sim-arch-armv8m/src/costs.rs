@@ -55,6 +55,12 @@ pub enum CostClass {
     /// `VMOV` of an immediate, between S registers, or of a word of a D register; `VABS`, `VNEG`, `VSEL`, `VMRS`,
     /// `VMSR`.
     FpMove,
+    /// `VADD`, `VSUB`, `VMUL`, `VNMUL`, `VCMP`, `VCMPE`, the conversions, `VRINTx`, `VMAXNM`, `VMINNM`.
+    FpArithmetic,
+    /// The multiply-accumulates, `VMLA`, `VFMA`, and the others, rounded once or twice.
+    FpMultiplyAccumulate,
+    /// `VDIV`, `VSQRT`.
+    FpDivide,
     /// `VMOV` between a core register and an S register, or between two core registers and two S registers or a D
     /// register.
     FpTransfer,
@@ -73,7 +79,7 @@ pub enum CostClass {
 }
 
 /// The classes without a register count, in table order: the table's one statement of their order.
-const FIXED: [CostClass; 24] = [
+const FIXED: [CostClass; 27] = [
     CostClass::Alu,
     CostClass::Multiply,
     CostClass::MultiplyAccumulate,
@@ -93,6 +99,9 @@ const FIXED: [CostClass; 24] = [
     CostClass::Hint,
     CostClass::Wait,
     CostClass::FpMove,
+    CostClass::FpArithmetic,
+    CostClass::FpMultiplyAccumulate,
+    CostClass::FpDivide,
     CostClass::FpTransfer,
     CostClass::Exception,
     CostClass::ExceptionEntry,
