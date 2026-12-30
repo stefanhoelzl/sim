@@ -1,21 +1,23 @@
 # Milestone: external-connections
 
-Status: planning; the concept's direction agreed with the human (2026-12-30), its milestone review not done, no feature
-started.
+Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
+findings settled below, no feature started.
 
 ## Goal
-Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. A wire carries levels or a
-voltage over time, so that firmware that toggles GPIOs and a hardware peripheral drive the same external model. The
-design is the [concept](concept.md).
+Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every signal inside a chip or
+a model is a waveform of high and low; pads and wires between them add released lines, pulls, and voltages. Firmware
+that toggles GPIOs and a hardware peripheral so drive the same external model.
 
 Done when:
+- `Waveform` is the one value type of internal signals, and `sigbench` gives the results it gives with `Level`,
+  `Pulses`, and `Clock`;
 - a board of one chip and external models runs on one bus, its wiring checked by the compiler;
-- an SPI frame published ahead and the same frame by GPIO writes give an external model equal words at equal instants,
-  and its answer on MISO reaches both;
+- an exchange of the bench protocol by its peripheral and the same exchange by GPIO writes give an external model equal
+  words at equal instants, and its answer reaches both, also where a frame is cut at any edge;
 - `sigbench`'s kernel K3 `serial` and K5's pin matrix run in `./x bench`;
-- an analog value reaches a consumer through a wire;
-- the cost of a bit-banged edge and of a read of a pin's level is measured, and the human has the numbers;
-- the benchmarks that use no wire stay within 2 %;
+- a voltage reaches a consumer through a wire;
+- the human has decided on the measured cost of a bit-banged edge on a port of 16 pins, before feature 5 starts;
+- the benchmarks that exist before the milestone stay within 2 %;
 - `./x gate` passes on the tip.
 
 ## Features
@@ -23,22 +25,45 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 1 | `Wave` and its two questions, the level just before an instant and the next edge after it, against a brute-force oracle that lists every edge | | open |
-| 2 | The board: names for models with no target, the chip's lists over the board's state, and one external model | | open |
-| 3 | `Drive`, `PinSignal` without `Analog`, and the net, with a bench GPIO pad; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR` | 1, 2 | open |
-| 4 | `SpiDecoder` and the answer on MISO; its test runs every mode and word length by hardware frames and by GPIO writes, cuts frames at every edge, and expects equal results | 3 | open |
-| 5 | The UART decoder, with `sigbench`'s kernel K3 `serial`, then K5's pin matrix | 3 | open |
-| 6 | `Analog`, with the first model that reads or drives a voltage | 3 | open |
+| 0 | Spike, a report: `Waveform` in place of `Level`, `Pulses`, and `Clock` on the existing benchmarks; interrupt lines and a clock that stops as waveforms into the core; a delivery that visits only the outputs that were set; one bit-banged edge. Over 2 %, the human decides on the numbers | | open |
+| 1 | `Waveform` in place of `Level`, `Pulses`, and `Clock`: its two questions, against a brute-force oracle that lists every edge, and the rule for an edge at the instant of a change | 0 | open |
+| 2 | [Only what changed](concept.md#only-what-changed): the delivery visits only the connections of outputs that were set | 0 | open |
+| 3 | The [board](concept.md#boards): a spike of the merged lists on the benchmarks first; models with no target, a model of several targets, the chip's lists over the board's state, and one external model | 1, 2 | open |
+| 4 | Pads and wires without voltages, with a bench GPIO model of 16 pins and its mux; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR`; the human decides on them | 3 | open |
+| 5 | The bench protocol: a bench peripheral that shifts a word out and in by a select, a clock, and two data lines, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | open |
+| 6 | A bench UART with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | open |
+| 7 | An external model that replays a list of edges, and K5's pin matrix | 4 | open |
+| 8 | Voltages, with the first model that reads or drives one | 4 | open |
+
+Features 6 and 7 add their models to the C model that QEMU and Renode run, too.
+
+## Public API
+`Waveform`, `PinSignal`, `Pull`, `Drive`, the pad, the wire, the decoders, and the board's type are public API: a
+model's or a board's author writes against them. Each design note gives its part word for word for the human to agree.
 
 ## Out of scope
-Two connected MCUs, the gating of a clock inside a chip, and a trace of a wire's changes: backlog
-[ideas](../../backlog/ideas.md), `B-multi-mcu`, `B-clock-gating`, and `B-wire-trace`.
+- The decoders of real protocols, such as SPI: each comes with its first real peripheral.
+- Open drain and pads that drive against each other: with I2C.
+- Two connected MCUs, and a trace of a wire's changes: backlog [ideas](../../backlog/ideas.md), `B-multi-mcu` and
+  `B-wire-trace`.
 
 ## Decisions
 The human's, 2026-12-30:
 - Every external line is representable as high and low over time. Why: bit banging a protocol must work against the same
   models as the hardware peripheral.
-- The forms of a wave are a closed set. Why: every pin has one type, so a pin can switch its source and the compiler
-  checks the wiring; a value stays `Copy` with no `dyn`; and the edge arithmetic is in one tested place.
+- The forms of a waveform are a closed set. Why: every internal signal has one type, so the compiler checks the wiring;
+  a value stays `Copy` with no `dyn`; and the edge arithmetic is in one tested place.
 - One MCU and external models; not two MCUs. Why: an external model shares the chip's agenda, where a second core needs
   its own synchronization.
+
+The human's, 2026-12-30, on the milestone review:
+- `Waveform` is the one type of internal signals, clocks and triggers among them, where the spike's numbers allow it.
+  Why: one mechanism; a gated clock is a `Hold`, and a periodic trigger is published once.
+- Internal signals are only high and low; released lines, pulls, and voltages exist only at pads. Why: no model behind a
+  pad has to handle them.
+- Protocol models connect only to the GPIO model, which muxes them to pins and alone has the external connections. Why:
+  so the chip does it, and a signal has one connection, not one per pin it can reach.
+- An edge of the old waveform at the instant of a change counts. Why: a model that woke for it has acted on it.
+- The bus visits only the outputs that were set. Why: a GPIO model has hundreds, of which a write changes few.
+- An artificial bench protocol, not a bench SPI. Why: it proves the mechanism with no real protocol's rules.
+- Open drain and conflicts wait for I2C. Why: no mechanism without a user in the milestone.
