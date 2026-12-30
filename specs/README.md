@@ -31,7 +31,8 @@ class, and everything firmware observes is exact against that time model and det
     `70e57ea9b` ([planned/](planned/README.md#files))
   - [planned/targets.md](planned/targets.md), [planned/benchmarks.md](planned/benchmarks.md): what "correct"
     means with the targets, and the benchmark list
-  - [planned/external-connections.md](planned/external-connections.md): the external connections, not built
+  - [planned/external-connections/](planned/external-connections/README.md): the milestone of the external connections,
+    in planning
   - [planned/interrupts.md](planned/interrupts.md): the parts of the NVIC, the SCB, and SysTick that aren't built
   - [planned/interceptors.md](planned/interceptors.md): the interceptors of an access that aren't built
 - [facts/](facts/README.md): the fact base (chip, firmware, host, lessons, agent factories)

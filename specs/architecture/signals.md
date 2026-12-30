@@ -264,7 +264,7 @@ cycle, with no instant between, where it has the constants of the core's clock.
 
 ## Limits
 - External connections aren't built: pins, lines between chips, a UART's lines, edge lists published ahead, decoders,
-  analog values, and gating ([external connections](../planned/external-connections.md)). An output connects only to an
+  analog values, and gating ([external connections](../planned/external-connections/README.md)). An output connects only to an
   input of its own value type, and a consumer that needs another form decodes its input itself.
 - An input knows its past back to its last change only. A clock set to another and back at one instant through a loop
   is two changes, which a consumer that restarts a grid at each takes twice.

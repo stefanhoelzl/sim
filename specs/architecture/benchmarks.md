@@ -650,7 +650,7 @@ The human decided each of these but the ones marked as the lead's.
 - A run on the competitors checks the test firmware of code in RAM once, its expected file the record. Why: like a
   benchmark, it doesn't change, and a tool option would serve one check.
 - Only `sigbench` kernels whose signals are internal to the chip; K3 `serial` and K5's key matrix wait for the
-  [external connections](../planned/external-connections.md). Why: a line between two serial ports and a pin input are
+  [external connections](../planned/external-connections/README.md). Why: a line between two serial ports and a pin input are
   external connections, a concern of their own.
 - `irqbench`'s target has no number in advance: sim faster than each competitor, then a profiling run. Why: the speed
   comes from the measurement, not from a guess.
