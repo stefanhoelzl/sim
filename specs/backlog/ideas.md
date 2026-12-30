@@ -14,6 +14,8 @@ when the human moves it under a goal milestone.
 - `B-trustzone` (hold: concept): TrustZone beyond GTZC/MPCBB (soc-boot topic memory-access): SAU, secure and non-secure states, TF-M boot; with it the core window's non-secure alias 0xE002_xxxx (privileged RAZ/WI, unprivileged BusFault): the core declares extra alias windows that the builder places and that answer by privilege (merges A-ppb-ns-alias, human 2026-10-30 board-ppb-ns-alias (a))
 - `B-riscv` (hold: concept): RISC-V as a second ISA front end (sim-arch-rv)
 - `B-armv6v7-machines` (hold: concept): Armv6-M and Armv7-M machines (M0/M3/M4 boards) on the same CortexMSpec
+- `B-multi-mcu` (hold: concept): two MCUs that both run firmware, connected by wires: each core can change a pin at any instruction, so neither may run far ahead of the other (out of the external-connections milestone, human 2026-12-30)
+- `B-clock-gating` (hold: concept): a `Clock` signal inside a chip whose edges stop while its gate is off (out of the external-connections milestone, human 2026-12-30)
 - `B-conformance` (hold: concept): Arm conformance beyond what boot needs (A-hw-checks only collects spec deviations)
 
 ## Topic: host-io
@@ -28,6 +30,7 @@ when the human moves it under a goal milestone.
 - `B-replay` (hold: concept): replay of the host-input log (legacy's log came with A-machine-2 S3)
 - `B-reverse-debug` (hold: concept): reverse debugging on snapshots and the input log
 - `B-trace-exports` (hold: concept): tracing exports (VCD, Perfetto)
+- `B-wire-trace` (hold: concept): a trace of a signal's or a wire's changes, at no cost while off; its export is `B-trace-exports` (out of the external-connections milestone, human 2026-12-30)
 - `B-itm` (hold: concept): ITM/SWO trace on the product side (the RTT reader and defmt decoder are A-firmware-suite S8)
 - `B-coverage-tooling` (hold: concept): guest code coverage tooling
 

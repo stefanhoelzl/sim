@@ -17,8 +17,8 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
   access's way, beside what the dma milestone built
 - [bench-board.md](bench-board.md): the bench board's peripherals not built and the bench firmware's images, beside
   those of the [architecture](../architecture/bench-peripherals.md)
-- [external-connections.md](external-connections.md): the external connections, pins, lines between chips, decoders,
-  and analog signals, beside the internal ones the connections milestone built
+- [external-connections/](external-connections/README.md): one MCU and external models on a board, wires that carry
+  waves, nets, decoders, and analog signals, in planning
 - [interrupts.md](interrupts.md): the parts of the NVIC, the SCB, and SysTick that the interrupts milestone left, and
   what it deferred
 
