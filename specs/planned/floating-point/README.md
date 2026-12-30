@@ -1,8 +1,8 @@
 # Milestone: floating point
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
-eleven findings folded in; features 0 to 3 and 6 built; 4 and
-5 wait for the board. Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
+eleven findings folded in; features 0 to 3, 6, and 7 built;
+4 in work, and 5 after it. Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
 `A-thumb-fp-move` ([soc-boot](../../backlog/soc-boot.md)) and `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
 ## Goal
@@ -37,7 +37,8 @@ Done when:
 - the hard-float benchmarks run in `./x bench` and on the competitors with the same output;
 - each native path passes the same tests as the soft float, and a run with the native paths off gives the same
   observations;
-- the benchmarks already in `bench/numbers.toml` stay within 2 %: a block without an FP instruction pays nothing, and
+- the benchmarks already in `bench/numbers.toml` stay within 2 %, but `irqbench-systick-wfi`, at 3.7 %
+  ([decided](#decisions)): a block without an FP instruction pays nothing, and
   the entry and the return pay only on a core with an FPU;
 - `./x gate` passes on the tip.
 
@@ -60,7 +61,7 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 | 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | [in work](fp-vectors.md) |
 | 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3, 4 | [designed](fp-programs.md) |
 | 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | [built](fp-benchmarks.md) |
-| 7 | [Native paths](#native-paths) for every FP operation | 6 | [in work](native-paths.md) |
+| 7 | [Native paths](#native-paths) for every FP operation | 6 | [built](native-paths.md) |
 
 Feature 2a comes first, then 1, then 2b and 3 in parallel, and feature 0 beside them all. Features 4 and 5 each need a
 session with the board.
@@ -212,6 +213,9 @@ the underflow range, or an exact zero. Everything else calls the soft float.
   the Cortex-M4 lacks take 1 cycle.
 
 ## Decisions
+- `irqbench-systick-wfi` may rise by 3.7 % over the milestone (the human, 2026-12-30), where the limit is 2 %. Why: it
+  does little but sleep and wake, 100 000 times a second, so the entry's work for the FP context and the look at MXCSR
+  once a run show there alone.
 - Every FP operation gets a native path, and the guard tests FPSCR and the result, not each operand (the human,
   2026-12-30; [feature 7's note](native-paths.md#decisions)).
 - The FP speed target is QEMU's: in each kernel of `fpbench` sim is at least as fast as QEMU, on the wall times of

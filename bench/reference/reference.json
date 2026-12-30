@@ -9001,7 +9001,7 @@
  },
  {
   "benchmark": "fpbench-control",
-  "date": "2026-12-30T09:42:42Z",
+  "date": "2026-12-30T21:42:26Z",
   "key": {
    "adapter": "379f806b4b1fa00e0777aa20a69010dd185eed625678273de78f90a321d96a6e",
    "elf": "42c166c67780ad6b8132ff4440edbc0bd351d68e8a27d4752ac5a7b4e568a831",
@@ -9019,7 +9019,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9086,36 +9086,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4290.362,
+    "clock_mhz": 4095.372,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4295.8,
-     "clock_mhz_mean": 4295.8,
+     "clock_mhz": 4084.7,
+     "clock_mhz_mean": 4084.7,
      "mains": true,
-     "other_threads_percent": 2.9,
+     "other_threads_percent": 3.2,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 0.0,
-     "temperature": 92.9,
-     "temperature_go": 89.8
+     "siblings_mean_percent": 1.6,
+     "temperature": 85.4,
+     "temperature_go": 83.6
     },
-    "load1": 2.1103515625,
-    "memory": 67559424,
-    "others_percent": 39.900560239960036,
-    "siblings_percent": 0.0,
-    "temperature": 93.625,
-    "waited_s": 1.1,
-    "window_s": 0.5764330090023577
+    "load1": 6.16748046875,
+    "memory": 67252224,
+    "others_percent": 59.757423171308346,
+    "siblings_percent": 1.615065491116442,
+    "temperature": 90.375,
+    "waited_s": 0.0,
+    "window_s": 0.6191699379996862
    }
   ],
   "simulator": "qemu"
  },
  {
   "benchmark": "fpbench-control",
-  "date": "2026-12-30T09:42:43Z",
+  "date": "2026-12-30T21:42:27Z",
   "key": {
    "adapter": "228b4ff63a9fec4f080b7c9f0eadbc39fd17e9a831c222cb0e230ae9d3bf079c",
    "elf": "42c166c67780ad6b8132ff4440edbc0bd351d68e8a27d4752ac5a7b4e568a831",
@@ -9133,7 +9133,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9205,36 +9205,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4417.493,
+    "clock_mhz": 4090.053,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4385.2,
-     "clock_mhz_mean": 4385.2,
+     "clock_mhz": 4052.8,
+     "clock_mhz_mean": 4064.0,
      "mains": true,
-     "other_threads_percent": 4.0,
+     "other_threads_percent": 4.7,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 1.6,
-     "temperature": 91.6,
-     "temperature_go": 89.6
+     "siblings_mean_percent": 0.0,
+     "temperature": 91.3,
+     "temperature_go": 89.9
     },
-    "load1": 2.1103515625,
-    "memory": 70246400,
-    "others_percent": 55.51634341979006,
-    "siblings_percent": 1.6328336299938253,
-    "temperature": 93.5,
-    "waited_s": 0.7,
-    "window_s": 0.6124322659889003
+    "load1": 6.16748046875,
+    "memory": 69709824,
+    "others_percent": 66.60309876640692,
+    "siblings_percent": 0.0,
+    "temperature": 94.0,
+    "waited_s": 0.2,
+    "window_s": 0.6306012899985944
    }
   ],
   "simulator": "qemu-icount"
  },
  {
   "benchmark": "fpbench-control",
-  "date": "2026-12-30T09:42:50Z",
+  "date": "2026-12-30T21:42:35Z",
   "key": {
    "adapter": "abfbe316956b1c030d477c0d2450888148386eef74de5a4e9cb3f99f99cf933f",
    "elf": "568b2cf529d3753f22daec09bc3acb115d8abbb8d63a36faa492a5eb952d0ae0",
@@ -9254,7 +9254,7 @@
      "10": "performance",
      "6": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9286,30 +9286,30 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4615.854,
+    "clock_mhz": 4614.887,
     "cpus": [
      6,
      10
     ],
     "gates": {
-     "clock_mhz": 4197.7,
-     "clock_mhz_mean": 4263.6,
+     "clock_mhz": 4050.4,
+     "clock_mhz_mean": 4099.3,
      "mains": true,
-     "other_threads_percent": 5.2,
+     "other_threads_percent": 5.9,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 9.3,
-     "temperature": 99.6,
-     "temperature_go": 97.0
+     "siblings_mean_percent": 9.4,
+     "temperature": 99.8,
+     "temperature_go": 98.1
     },
-    "load1": 1.94091796875,
-    "memory": 433942528,
-    "others_percent": 49.25693317386649,
-    "siblings_percent": 9.300260109751017,
-    "temperature": 99.75,
-    "waited_s": 0.6,
-    "window_s": 2.90314460900845
+    "load1": 6.16748046875,
+    "memory": 433451008,
+    "others_percent": 44.58681387465193,
+    "siblings_percent": 9.369692770760189,
+    "temperature": 99.875,
+    "waited_s": 1.0,
+    "window_s": 3.0950854750008148
    }
   ],
   "simulator": "renode"
@@ -9317,8 +9317,8 @@
  {
   "benchmark": "fpbench-control",
   "cycles": 474212202,
-  "date": "2026-12-30T09:42:40Z",
-  "instructions": 409403737,
+  "date": "2026-12-30T21:42:26Z",
+  "instructions": 35356517,
   "key": {
    "adapter": "e8c75a6b8a07070d335a44fa3e9a2b47c042e0d9681d73ed78c39a0cec460c9d",
    "elf": "486c426417edb1273bb37d438533e22420f69ec9f98d271437d41d4ce9f7648a",
@@ -9336,7 +9336,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9348,43 +9348,43 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "47e542a40b7fe4c1a29c21404542118eb68657ac266da3a85b64a020c95c0cf3"
+     "bench": "39c4378b39bd395a48635eac77848fd9a816aec00dc3da5cf9330887ac06fdb5"
     }
    }
   },
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 2803.571,
+    "clock_mhz": 4316.898,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4475.1,
-     "clock_mhz_mean": 4483.3,
+     "clock_mhz": 4316.8,
+     "clock_mhz_mean": 4316.8,
      "mains": true,
-     "other_threads_percent": 4.2,
+     "other_threads_percent": 1.5,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 7.2,
-     "temperature": 96.9,
-     "temperature_go": 89.9
+     "siblings_mean_percent": 0.0,
+     "temperature": 81.9,
+     "temperature_go": 81.2
     },
-    "load1": 2.20703125,
-    "memory": 5365760,
-    "others_percent": 56.35311931781819,
-    "siblings_percent": 7.172215185904133,
-    "temperature": 97.875,
-    "waited_s": 0.8,
-    "window_s": 1.951977128002909
+    "load1": 6.16748046875,
+    "memory": 5361664,
+    "others_percent": 40.97419648670426,
+    "siblings_percent": 0.0,
+    "temperature": 83.375,
+    "waited_s": 7.3,
+    "window_s": 0.1464336219978577
    }
   ],
   "simulator": "sim"
  },
  {
   "benchmark": "fpbench-control",
-  "date": "2026-12-30T09:42:53Z",
+  "date": "2026-12-30T21:42:38Z",
   "key": {
    "adapter": "2864d1fcc8d2ea0b2216aecb8874dc428e586e099b3ace91487e67a03c415d36",
    "elf": "baed1556aaf32b079c0805e8803caa61e2211f0c8b63c087a373f27bfa0b93d3",
@@ -9402,7 +9402,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9422,36 +9422,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4341.437,
+    "clock_mhz": 3721.525,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4287.7,
-     "clock_mhz_mean": 4326.5,
+     "clock_mhz": 4011.5,
+     "clock_mhz_mean": 4051.8,
      "mains": true,
-     "other_threads_percent": 4.4,
+     "other_threads_percent": 7.0,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 3.8,
-     "temperature": 94.3,
-     "temperature_go": 89.8
+     "siblings_mean_percent": 6.6,
+     "temperature": 95.0,
+     "temperature_go": 90.0
     },
-    "load1": 1.94580078125,
-    "memory": 7200768,
-    "others_percent": 55.690001220650686,
-    "siblings_percent": 3.8143836452500475,
-    "temperature": 96.375,
-    "waited_s": 1.4,
-    "window_s": 1.3108277680003084
+    "load1": 5.45263671875,
+    "memory": 7106560,
+    "others_percent": 81.57495798307231,
+    "siblings_percent": 6.555130552211167,
+    "temperature": 96.75,
+    "waited_s": 1.7,
+    "window_s": 1.3729703669996525
    }
   ],
   "simulator": "unicorn"
  },
  {
   "benchmark": "fpbench-filter",
-  "date": "2026-12-30T09:42:27Z",
+  "date": "2026-12-30T21:42:03Z",
   "key": {
    "adapter": "379f806b4b1fa00e0777aa20a69010dd185eed625678273de78f90a321d96a6e",
    "elf": "92172915e4a21c85e3106a8da093edfe2b7befbbc07bc246b5ea6c28fb03173a",
@@ -9469,7 +9469,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9536,36 +9536,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4314.702,
+    "clock_mhz": 3750.724,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4362.8,
-     "clock_mhz_mean": 4362.8,
+     "clock_mhz": 3902.9,
+     "clock_mhz_mean": 3943.2,
      "mains": true,
-     "other_threads_percent": 3.6,
+     "other_threads_percent": 5.3,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 0.0,
-     "temperature": 92.8,
-     "temperature_go": 89.5
+     "siblings_mean_percent": 4.8,
+     "temperature": 91.7,
+     "temperature_go": 89.9
     },
-    "load1": 2.4189453125,
-    "memory": 67710976,
-    "others_percent": 40.3434259804067,
-    "siblings_percent": 0.0,
-    "temperature": 93.125,
-    "waited_s": 1.0,
-    "window_s": 0.5453180900076404
+    "load1": 8.5703125,
+    "memory": 69697536,
+    "others_percent": 63.032201483781705,
+    "siblings_percent": 4.848630883367823,
+    "temperature": 94.125,
+    "waited_s": 1.2,
+    "window_s": 0.6187313640002685
    }
   ],
   "simulator": "qemu"
  },
  {
   "benchmark": "fpbench-filter",
-  "date": "2026-12-30T09:42:29Z",
+  "date": "2026-12-30T21:42:05Z",
   "key": {
    "adapter": "228b4ff63a9fec4f080b7c9f0eadbc39fd17e9a831c222cb0e230ae9d3bf079c",
    "elf": "92172915e4a21c85e3106a8da093edfe2b7befbbc07bc246b5ea6c28fb03173a",
@@ -9583,7 +9583,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9655,36 +9655,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4362.445,
+    "clock_mhz": 4041.411,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4367.0,
-     "clock_mhz_mean": 4367.0,
+     "clock_mhz": 4017.3,
+     "clock_mhz_mean": 4042.2,
      "mains": true,
-     "other_threads_percent": 3.2,
+     "other_threads_percent": 2.3,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 7.0,
-     "temperature": 91.4,
-     "temperature_go": 89.5
+     "siblings_mean_percent": 1.6,
+     "temperature": 91.7,
+     "temperature_go": 89.9
     },
-    "load1": 2.4189453125,
-    "memory": 70246400,
-    "others_percent": 40.40462824995173,
-    "siblings_percent": 7.026891869556823,
-    "temperature": 93.375,
-    "waited_s": 0.5,
-    "window_s": 0.5692417179961922
+    "load1": 8.0439453125,
+    "memory": 69890048,
+    "others_percent": 36.072522461971076,
+    "siblings_percent": 1.6396601119077765,
+    "temperature": 94.0,
+    "waited_s": 1.2,
+    "window_s": 0.609882494998601
    }
   ],
   "simulator": "qemu-icount"
  },
  {
   "benchmark": "fpbench-filter",
-  "date": "2026-12-30T09:42:35Z",
+  "date": "2026-12-30T21:42:15Z",
   "key": {
    "adapter": "abfbe316956b1c030d477c0d2450888148386eef74de5a4e9cb3f99f99cf933f",
    "elf": "6711e0442de2177b500a8d8a8c861603a1f9b2c69824808105c03e4ef2148a42",
@@ -9704,7 +9704,7 @@
      "10": "performance",
      "6": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9736,30 +9736,30 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4614.143,
+    "clock_mhz": 4566.119,
     "cpus": [
      6,
      10
     ],
     "gates": {
-     "clock_mhz": 4155.7,
-     "clock_mhz_mean": 4268.7,
+     "clock_mhz": 3842.4,
+     "clock_mhz_mean": 4032.1,
      "mains": true,
-     "other_threads_percent": 5.7,
+     "other_threads_percent": 4.9,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 6.0,
-     "temperature": 99.3,
-     "temperature_go": 96.4
+     "siblings_mean_percent": 4.6,
+     "temperature": 99.7,
+     "temperature_go": 98.1
     },
-    "load1": 2.22509765625,
-    "memory": 433156096,
-    "others_percent": 63.65707518850224,
-    "siblings_percent": 6.005384451745494,
-    "temperature": 99.5,
-    "waited_s": 0.5,
-    "window_s": 2.497758489989792
+    "load1": 8.0439453125,
+    "memory": 433582080,
+    "others_percent": 34.137531351103014,
+    "siblings_percent": 4.551670846813734,
+    "temperature": 99.75,
+    "waited_s": 3.0,
+    "window_s": 2.6363945029988827
    }
   ],
   "simulator": "renode"
@@ -9767,8 +9767,8 @@
  {
   "benchmark": "fpbench-filter",
   "cycles": 609254002,
-  "date": "2026-12-30T09:42:26Z",
-  "instructions": 568794379,
+  "date": "2026-12-30T21:42:01Z",
+  "instructions": 31380068,
   "key": {
    "adapter": "e8c75a6b8a07070d335a44fa3e9a2b47c042e0d9681d73ed78c39a0cec460c9d",
    "elf": "6306248587b4878417999b33f2881a81b540fb920f0b31419c3e3b4317fe2eab",
@@ -9786,7 +9786,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9798,43 +9798,43 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "47e542a40b7fe4c1a29c21404542118eb68657ac266da3a85b64a020c95c0cf3"
+     "bench": "39c4378b39bd395a48635eac77848fd9a816aec00dc3da5cf9330887ac06fdb5"
     }
    }
   },
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4565.975,
+    "clock_mhz": 4266.406,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4524.8,
-     "clock_mhz_mean": 4550.3,
+     "clock_mhz": 4283.3,
+     "clock_mhz_mean": 4283.3,
      "mains": true,
-     "other_threads_percent": 3.9,
+     "other_threads_percent": 2.0,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 1.0,
-     "temperature": 96.8,
-     "temperature_go": 75.0
+     "siblings_mean_percent": 0.0,
+     "temperature": 91.4,
+     "temperature_go": 89.9
     },
-    "load1": 2.54296875,
-    "memory": 5255168,
-    "others_percent": 45.13445027092085,
-    "siblings_percent": 0.9883456263705295,
-    "temperature": 97.875,
-    "waited_s": 6.2,
-    "window_s": 3.0353753990057157
+    "load1": 8.5703125,
+    "memory": 5058560,
+    "others_percent": 41.768243747988606,
+    "siblings_percent": 0.0,
+    "temperature": 91.5,
+    "waited_s": 201.8,
+    "window_s": 0.21547470500081545
    }
   ],
   "simulator": "sim"
  },
  {
   "benchmark": "fpbench-filter",
-  "date": "2026-12-30T09:42:37Z",
+  "date": "2026-12-30T21:42:18Z",
   "key": {
    "adapter": "2864d1fcc8d2ea0b2216aecb8874dc428e586e099b3ace91487e67a03c415d36",
    "elf": "89011c610b8df12837b6c0675337710fc19a9f1495589ebdc0234b7bb87b0890",
@@ -9852,7 +9852,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9872,36 +9872,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4291.615,
+    "clock_mhz": 4038.871,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4313.6,
-     "clock_mhz_mean": 4320.7,
+     "clock_mhz": 4045.9,
+     "clock_mhz_mean": 4053.8,
      "mains": true,
-     "other_threads_percent": 3.9,
+     "other_threads_percent": 2.8,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 3.2,
-     "temperature": 94.0,
-     "temperature_go": 89.4
+     "siblings_mean_percent": 0.8,
+     "temperature": 94.5,
+     "temperature_go": 89.9
     },
-    "load1": 2.20703125,
-    "memory": 7192576,
-    "others_percent": 54.225201894370365,
-    "siblings_percent": 3.189717758492374,
-    "temperature": 96.125,
-    "waited_s": 1.3,
-    "window_s": 1.2540294480131706
+    "load1": 7.1142578125,
+    "memory": 7163904,
+    "others_percent": 33.96010867079853,
+    "siblings_percent": 0.7546690815733007,
+    "temperature": 96.5,
+    "waited_s": 2.1,
+    "window_s": 1.325084099000378
    }
   ],
   "simulator": "unicorn"
  },
  {
   "benchmark": "fpbench-matrix",
-  "date": "2026-12-30T09:42:58Z",
+  "date": "2026-12-30T21:43:31Z",
   "key": {
    "adapter": "379f806b4b1fa00e0777aa20a69010dd185eed625678273de78f90a321d96a6e",
    "elf": "abb94b7ada3cb100713b7c3cbe0cd3b3e5a33587707c597a2183b97e10ad678a",
@@ -9919,7 +9919,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -9986,36 +9986,36 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4208.586,
+    "clock_mhz": 3917.7,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4252.2,
-     "clock_mhz_mean": 4252.2,
+     "clock_mhz": 3718.0,
+     "clock_mhz_mean": 3839.1,
      "mains": true,
-     "other_threads_percent": 3.4,
+     "other_threads_percent": 11.1,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 3.4,
-     "temperature": 92.9,
-     "temperature_go": 89.9
+     "siblings_mean_percent": 1.6,
+     "temperature": 89.2,
+     "temperature_go": 87.8
     },
-    "load1": 1.78955078125,
-    "memory": 70320128,
-    "others_percent": 52.620950497442834,
-    "siblings_percent": 3.3949000320930858,
-    "temperature": 93.625,
-    "waited_s": 1.1,
-    "window_s": 0.58911896700738
+    "load1": 3.82421875,
+    "memory": 69898240,
+    "others_percent": 130.67260126483384,
+    "siblings_percent": 1.5556262055337364,
+    "temperature": 93.25,
+    "waited_s": 0.0,
+    "window_s": 0.6428279469982954
    }
   ],
   "simulator": "qemu"
  },
  {
   "benchmark": "fpbench-matrix",
-  "date": "2026-12-30T09:42:59Z",
+  "date": "2026-12-30T21:43:33Z",
   "key": {
    "adapter": "228b4ff63a9fec4f080b7c9f0eadbc39fd17e9a831c222cb0e230ae9d3bf079c",
    "elf": "abb94b7ada3cb100713b7c3cbe0cd3b3e5a33587707c597a2183b97e10ad678a",
@@ -10033,7 +10033,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -10105,29 +10105,29 @@
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4191.36,
+    "clock_mhz": 3141.832,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4259.5,
-     "clock_mhz_mean": 4259.5,
+     "clock_mhz": 3918.8,
+     "clock_mhz_mean": 3956.5,
      "mains": true,
-     "other_threads_percent": 4.2,
+     "other_threads_percent": 3.8,
      "profiles": [
       "performance"
      ],
      "siblings_mean_percent": 0.0,
-     "temperature": 92.0,
-     "temperature_go": 90.2
+     "temperature": 91.7,
+     "temperature_go": 89.8
     },
-    "load1": 1.78955078125,
-    "memory": 67604480,
-    "others_percent": 58.39649663326421,
+    "load1": 3.82421875,
+    "memory": 67026944,
+    "others_percent": 46.47892996226806,
     "siblings_percent": 0.0,
-    "temperature": 94.125,
-    "waited_s": 0.6,
-    "window_s": 0.6164753379998729
+    "temperature": 94.25,
+    "waited_s": 1.1,
+    "window_s": 0.6669688830006635
    }
   ],
   "simulator": "qemu-icount"
@@ -10217,8 +10217,8 @@
  {
   "benchmark": "fpbench-matrix",
   "cycles": 1260757802,
-  "date": "2026-12-30T09:42:56Z",
-  "instructions": 184799995,
+  "date": "2026-12-30T21:43:30Z",
+  "instructions": 26449743,
   "key": {
    "adapter": "e8c75a6b8a07070d335a44fa3e9a2b47c042e0d9681d73ed78c39a0cec460c9d",
    "elf": "0d997ae24b54135e6a4341ae9c0aff4391482d19d4bf159377d86dbdb676ec6f",
@@ -10236,7 +10236,7 @@
     "epp": {
      "10": "performance"
     },
-    "kernel": "7.2.11-200.fc44.x86_64",
+    "kernel": "7.3.11-300.fc45.x86_64",
     "microcode": "0xa70410a",
     "platform_profile": "performance",
     "smt": "on"
@@ -10248,36 +10248,36 @@
      "/lib/x86_64-linux-gnu/libc.so.6": "d8db8739a1633c972cec6a4fe0566bdcec6fd088f98723492ab0361f66238f75",
      "/lib/x86_64-linux-gnu/libgcc_s.so.1": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb",
      "/lib64/ld-linux-x86-64.so.2": "1cd555ac46b7887edeaf3c42aac5408c8135e52f6b37870da2cf82d5fe14e829",
-     "bench": "47e542a40b7fe4c1a29c21404542118eb68657ac266da3a85b64a020c95c0cf3"
+     "bench": "39c4378b39bd395a48635eac77848fd9a816aec00dc3da5cf9330887ac06fdb5"
     }
    }
   },
   "runs": [
    {
     "attempt": 1,
-    "clock_mhz": 4491.154,
+    "clock_mhz": 3816.641,
     "cpus": [
      10
     ],
     "gates": {
-     "clock_mhz": 4451.9,
-     "clock_mhz_mean": 4468.0,
+     "clock_mhz": 3908.8,
+     "clock_mhz_mean": 3908.8,
      "mains": true,
-     "other_threads_percent": 3.9,
+     "other_threads_percent": 6.1,
      "profiles": [
       "performance"
      ],
-     "siblings_mean_percent": 0.5,
-     "temperature": 96.9,
-     "temperature_go": 89.2
+     "siblings_mean_percent": 11.2,
+     "temperature": 85.3,
+     "temperature_go": 84.5
     },
-    "load1": 1.78955078125,
-    "memory": 5357568,
-    "others_percent": 53.163603842296546,
-    "siblings_percent": 0.4877394847917114,
-    "temperature": 98.0,
-    "waited_s": 1.0,
-    "window_s": 2.0502748520084424
+    "load1": 3.82421875,
+    "memory": 5062656,
+    "others_percent": 219.69256535179485,
+    "siblings_percent": 11.170808407718381,
+    "temperature": 87.75,
+    "waited_s": 52.1,
+    "window_s": 0.26855710800009547
    }
   ],
   "simulator": "sim"

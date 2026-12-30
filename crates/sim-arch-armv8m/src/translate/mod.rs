@@ -32,7 +32,8 @@
 //!   each encoding's `effects` test; `a_load_with_an_offset_computes_its_address_in_eax`; the ISA vectors.
 //! - **`cold-paths-bounded`** (memory.rs, `Emitter::push_cold`): a block's cold paths fit its fixed array of
 //!   `COLDS_PER_INSTRUCTION` per instruction of the cap: a block ends before an FP instruction that `cold_paths` counts
-//!   past it. No type carries it: an emitter writes one cold path per word it accesses, known only as it writes. Exit:
+//!   past it, at 2 for an FP operation, its check's and its native path's. No type carries it: an emitter writes one cold
+//!   path per word it accesses, known only as it writes. Exit:
 //!   a larger bound, if an emitter of the core ever accesses more words. Tests: each encoding's `cold_paths`;
 //!   `a_load_of_the_pc_writes_the_bound_of_cold_paths`;
 //!   `each_fp_instance_does_what_its_effects_say_and_writes_the_cold_paths_counted`.
@@ -116,10 +117,11 @@ mod fp;
 mod interrupt;
 mod limit;
 mod memory;
+pub(crate) mod native;
 #[cfg(test)]
 mod runs;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use effects::{Effects, Flags, Mark, Writes};
 pub(crate) use emitter::{
@@ -130,7 +132,6 @@ pub(crate) use exception::FpEntry;
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
-pub(crate) use fp::s_arg;
 use fp::{SAVE_CLASS, SAVE_KEY};
 pub(crate) use limit::{read_limit, write_limit};
 use memory::Cold;
@@ -172,7 +173,8 @@ pub(crate) const BLOCK_CAP: usize = 48;
 
 /// The most cold paths one instruction of the core writes: one per access, a load of 14 registers the most; a load of
 /// the pc from an unaligned address writes one more, beside one access; the faults of its accesses are the block's
-/// exits (the invariant `cold-paths-bounded`). An FP instruction writes up to 33, 32 accesses' and its check's.
+/// exits (the invariant `cold-paths-bounded`). An FP instruction writes up to 33, 32 accesses' and its check's; one
+/// that computes, its native path's and its check's.
 const COLDS_PER_INSTRUCTION: usize = 14;
 
 /// The most cold paths of a block, which ends before the instruction that would write more ([`cold_paths`]).
@@ -369,13 +371,14 @@ fn case(effects: &Effects, itstate: ItState) -> Option<Unpredictable> {
 }
 
 /// The most cold paths of an instruction with `effects`, whose cost class is `cost`: of an FP instruction, one per word
-/// it accesses and the check's; of another that accesses memory, the bound of each, which the cap of a block's
+/// it accesses, or the one behind its native path's guard (`native`), and the check's; of another that accesses memory, the bound of each, which the cap of a block's
 /// instructions keeps.
 fn cold_paths(effects: &Effects, cost: CostClass) -> usize {
     match cost {
         CostClass::FpLoadMultiple(words) | CostClass::FpStoreMultiple(words) => {
             usize::from(words) + 1
         }
+        CostClass::FpArithmetic | CostClass::FpMultiplyAccumulate | CostClass::FpDivide => 2,
         _ if effects.fp_check => 1,
         _ if effects.memory => COLDS_PER_INSTRUCTION,
         _ => 0,
@@ -813,7 +816,9 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // `take_preserve_fp_exception`, read and write no word that the map holds; the functions, those, `take_exception`, and
 // `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; and through
 // `BlockOut::call_value` in `Emitter::soft_float`, whose functions are the soft float's operations (`softfloat`), which
-// compute on their arguments alone; it leaves
+// compute on their arguments alone; it uses of the CPU SSE4.1 and BMI2, and FMA (`Emitter::fused`) and F16C (`Native::
+// has_path`) only in `FpForm::Fma`; the FP paths need MXCSR at the default that the engine gives, change no control bit,
+// and read no sticky flag; it leaves
 // only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold paths written before
 // `BlockOut::finish`. The end of an instruction whose access may change code, where the access patches its exit, is
 // where the next instruction's code starts, in a stepping version its boundary's stores and check: a jump lands there

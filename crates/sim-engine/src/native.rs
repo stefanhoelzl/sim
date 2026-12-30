@@ -476,6 +476,20 @@ fn client_request(default: usize, request: &[usize; 6]) -> usize {
     result
 }
 
+/// Whether MXCSR has the control bits of a thread's default, which the generated code needs ([`stubs`]).
+pub(crate) fn has_default_mxcsr() -> bool {
+    let mut word = 0_u32;
+    // SAFETY: the instruction stores MXCSR into the word that the pointer is to, and changes nothing else.
+    unsafe {
+        let () = asm!(
+            "stmxcsr [{word}]",
+            word = in(reg) &raw mut word,
+            options(nostack, preserves_flags),
+        );
+    }
+    word & !stubs::STICKY == stubs::MXCSR
+}
+
 /// Runs the generated code at host address `code`, which `memory` holds, through the entry stub at `entry`, on `stack`
 /// with its context; first, after a write or at a run's first entry, makes what was written to `memory` visible to the
 /// instruction fetch.
@@ -483,31 +497,32 @@ pub(crate) fn enter(memory: &mut CodeMemory, entry: *const u8, stack: &mut CodeS
     if core::mem::take(&mut memory.written) {
         __cpuid(0);
     }
-    // SAFETY: `entry` is the entry stub the engine assembled at the start of its arena, which follows the System V ABI
-    // of this signature: it saves the callee-saved registers, and returns through the exit stub after the code it jumps
-    // to, of the same arena compiled for this context's layout: a block at its start, or a stepping version at the
-    // check of one of its boundaries, where the state is whole and the host flags hold nothing the code reads
-    // (`Translate`'s `# Safety`), with the rest of the block's charge taken off the budget. No entry reaches a boundary
-    // inside the 5 bytes of a patched exit: the change of code that patched it took a fresh key, whose flush forgot the
-    // version and its boundaries before the run that follows enters again. The arena isn't written while the code
-    // runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an access that changed translated
-    // code writes, on this thread, between its call and its return, `jmp` to its instruction's exit over the 5 bytes at
-    // the end of that instruction, which the running code reaches only after the return, then runs `CPUID`; the exit
-    // leaves as any exit does, and the flush that follows drops the block. What was written before it runs after the
-    // serializing `CPUID` of the
-    // first entry since, on this core; a thread moved to another core during the run returns there by `IRET`, which
-    // serializes, or by `ERETU` on a host with FRED, the accepted exception (the module's limits); one moved
-    // between runs meets the `CPUID` of the next run's first entry. The context's pointers are the core's state and
-    // chip, which the run borrows mutably. The code calls the architecture's functions of the state itself
-    // (`BlockOut::call_state`) and passes each the state's pointer as its `&mut I::State`: `pointers` made it from the
-    // `&mut I::State` of the architecture's value, the function takes the same state and reads and writes only it
-    // (`Translate`'s `# Safety`), no reference to the state or to that value is alive while the code runs, and no
-    // access helper, whose turn to the state is `own`'s, runs inside such a call, so the function's is the one
-    // reference to the state during it. The stub makes the
-    // context's base, a pointer with the provenance of the whole mapping of `stack`, which the call borrows mutably,
-    // the stack pointer: the code and the Rust it calls run on the stack below the context, the code keeps the stack
-    // pointer the base less the depth `BlockOut` knows, and every exit leaves at the base, where the exit stub reads
-    // the host's stack pointer back.
+    // SAFETY: `entry` is the entry stub or the holding stub that the engine assembled at the start of its arena, which
+    // follows the System V ABI of this signature: it saves the callee-saved registers and returns through the exit stub
+    // after the code it jumps to, of the same arena compiled for this context's layout: a block at its start, or a
+    // stepping version at the check of one of its boundaries, where the state is whole and the host flags hold nothing
+    // the code reads (`Translate`'s `# Safety`), with the rest of the block's charge taken off the budget. The code
+    // finds MXCSR's control bits at the default: the run read them at its start, and nothing since changed them
+    // (`stubs`), or the holding stub loads the default and restores the word before it returns. The code uses the CPU's
+    // features that the engine tested for or gave it by the layout's `fp`, after its test of the host. No entry reaches
+    // a boundary inside the 5 bytes of a patched exit: the change of code that patched it took a fresh key, whose flush
+    // forgot the version and its boundaries before the run that follows enters again. The arena isn't written while the
+    // code runs, since writes take the memory by `&mut`, which this call holds, but for one patch (`patched-exit`): an
+    // access that changed translated code writes, on this thread, between its call and its return, `jmp` to its
+    // instruction's exit over the 5 bytes at the end of that instruction, which the running code reaches only after the
+    // return, then runs `CPUID`; the exit leaves as any exit does, and the flush that follows drops the block. What was
+    // written before it runs after the serializing `CPUID` of the first entry since, on this core; a thread moved to
+    // another core during the run returns there by `IRET`, which serializes, or by `ERETU` on a host with FRED, the
+    // accepted exception (the module's limits); one moved between runs meets the `CPUID` of the next run's first entry.
+    // The context's pointers are the core's state and chip, which the run borrows mutably. The code calls the
+    // architecture's functions of the state itself (`BlockOut::call_state`) and passes each the state's pointer as its
+    // `&mut I::State`: `pointers` made it from the `&mut I::State` of the architecture's value, the function takes the
+    // same state and reads and writes only it (`Translate`'s `# Safety`), no reference to the state or to that value is
+    // alive while the code runs, and no access helper, whose turn to the state is `own`'s, runs inside such a call, so
+    // the function's is the one reference to the state during it. The stub makes the context's base, a pointer with the
+    // provenance of the whole mapping of `stack`, which the call borrows mutably, the stack pointer: the code and the
+    // Rust it calls run on the stack below the context, the code keeps the stack pointer the base less the depth
+    // `BlockOut` knows, and every exit leaves at the base, where the exit stub reads the host's stack pointer back.
     let stub = unsafe {
         core::mem::transmute::<*const u8, extern "sysv64" fn(*mut Context, usize)>(entry)
     };
@@ -1549,7 +1564,14 @@ fn helpers<I: Translate, C: Chip>() -> AccessTable {
 
 #[cfg(test)]
 mod tests {
+    use sim::Budget;
+    use sim::memory::{Shape, Target};
+    use sim::time::Cycles1;
+    use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits};
+    use sim_model_bench::memory::Flash;
+
     use super::*;
+    use crate::Translator;
 
     /// The bytes of a memory of the tests.
     const SIZE: usize = 1 << 16;
@@ -1708,6 +1730,105 @@ mod tests {
         let table = offset_of!(Context, table);
         assert_eq!((table, table % 16), (256, 0));
         assert_eq!(size_of::<Context>(), 65_824);
+    }
+
+    /// The chip of the MXCSR test: the code's flash.
+    struct CodeOnly;
+
+    impl Chip for CodeOnly {
+        type State = Flash<0x100>;
+        const TARGETS: &'static [Target<Flash<0x100>>] = &[Target {
+            base: 0,
+            shape: Shape::of::<Flash<0x100>>(),
+            read: sim::memory::read,
+            write: sim::memory::write,
+        }];
+    }
+
+    /// Three sums on the native paths, IXC set, which MXCSR's control bits would change: S8, a subnormal difference,
+    /// which FTZ flushes; S9, of a subnormal operand, which DAZ does; and S10, inexact and rounded up, which another
+    /// rounding changes and an unmasked exception traps.
+    fn sums() -> [u32; 3] {
+        let config = Armv8mConfig {
+            priority_bits: PriorityBits::Four,
+            dsp: true,
+        };
+        let mut arch = Armv8m::new(config, |_| Cycles1::ONE)
+            .expect("a valid configuration")
+            .with_fpu(Fpu::FPV5_SINGLE);
+        let mut bus = Bus::<CodeOnly>::new(Flash);
+        // VSUB s8, s0, s1; VADD s9, s2, s1; VADD s10, s3, s4; B to itself.
+        let program: [u16; 7] = [0xEE30, 0x4A60, 0xEE71, 0x4A20, 0xEE31, 0x5A82, 0xE7FE];
+        let program = program.map(u16::to_le_bytes);
+        let flash = bus.view_mut(0).expect("the flash has a view");
+        flash[..14].copy_from_slice(program.as_flattened());
+        let state = arch.state_mut();
+        (state.t, state.control) = (1, 1 << 2);
+        state.fp.set_cpacr(0xF << 20);
+        state.fp.set_fpscr(1 << 4);
+        let mut registers = [0; 32];
+        registers[..5].copy_from_slice(&[0x0080_0001, 0x0080_0000, 1, 0x3F80_0000, 0x33C0_0000]);
+        state.fp.set_s(registers);
+        let mut core = Core::new(arch, bus);
+        let budget = Budget {
+            clock: NO_CLOCK,
+            cycles: CycleCount::new(3),
+        };
+        let mut translator = Translator::new().expect("the translator builds");
+        translator.run(&mut core, budget);
+        let left = core.arch.state().fp.s();
+        [left[8], left[9], left[10]]
+    }
+
+    /// [`sums`] into `to`: a function that the assembly of [`with_mxcsr`] calls.
+    extern "C" fn sums_into(to: &mut [u32; 3]) {
+        *to = sums();
+    }
+
+    /// MXCSR's default, as [`stubs`] loads it.
+    const DEFAULT: u32 = 0x1F80;
+
+    /// [`sums`] as a host program calls it whose MXCSR is `word`, with the word that the CPU held before the call and
+    /// the one after it.
+    fn with_mxcsr(word: u32) -> ([u32; 3], [u32; 2]) {
+        let mut sums = [0; 3];
+        let mut words = [word, 0, 0, DEFAULT];
+        // SAFETY: the block leaves MXCSR at the default, which Rust assumes. The function it calls gets the reference
+        // that its signature names, on the stack that the block finds aligned; the call's registers are clobbered, and
+        // r12, which it keeps, points to the four words. Rust computes with no float in it, so MXCSR reaches the
+        // generated code alone.
+        unsafe {
+            let () = asm!(
+                "ldmxcsr [r12]",
+                "stmxcsr [r12 + 4]",
+                "call {called}",
+                "stmxcsr [r12 + 8]",
+                "ldmxcsr [r12 + 12]",
+                called = sym sums_into,
+                in("rdi") &raw mut sums,
+                in("r12") words.as_mut_ptr(),
+                clobber_abi("C"),
+            );
+        }
+        (sums, [words[1], words[2]])
+    }
+
+    /// A run gives the default's results whatever MXCSR its thread has, and leaves the word as it was: FTZ, DAZ, the
+    /// other roundings, inexact and every exception unmasked, and all of them with sticky flags. With the default's
+    /// control bits the run may add sticky flags. Valgrind models the rounding alone (`./x memcheck`): it holds the
+    /// default for a word that differs in another bit, and the test compares with the word held.
+    #[test]
+    fn a_run_computes_with_the_default_mxcsr_and_leaves_the_host_s() {
+        let native = client_request(0, &[0x1001, 0, 0, 0, 0, 0]) == 0;
+        for word in [
+            DEFAULT, 0x1FBF, 0x9F80, 0x1FC0, 0x3F80, 0x5F80, 0x7F80, 0x0F80, 0x0000, 0xFFC0, 0xFFFF,
+        ] {
+            let (sums, [held, left]) = with_mxcsr(word);
+            assert_eq!(sums, [1, 0x0080_0001, 0x3F80_0001], "MXCSR {word:#x}");
+            assert!(!native || held == word, "MXCSR {word:#x}: {held:#x} held");
+            let sticky = if held & !0x3F == DEFAULT { 0x3F } else { 0 };
+            assert_eq!(left & !sticky, held & !sticky, "MXCSR {word:#x}");
+        }
     }
 
     /// The code stack's mapping and its guard's protection each name themselves in an error: a mapping larger than

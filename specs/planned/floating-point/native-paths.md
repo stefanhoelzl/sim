@@ -1,9 +1,8 @@
 # Feature 7: native paths for the FP operations
 
-Status: drafted from a spike ([native-paths.md](spikes/native-paths.md)), its [decisions](#decisions) the human's
-(2026-12-30); its design read done, the findings folded in. Milestone:
-[floating point](README.md#native-paths). Builds on features 2b ([soft-float.md](soft-float.md)) and 6
-([fp-benchmarks.md](fp-benchmarks.md)).
+Status: built (2026-12-30; [report](native-paths-report.md)), after a spike ([native-paths.md](spikes/native-paths.md)),
+its [decisions](#decisions) the human's. Milestone: [floating point](README.md#native-paths). Builds on features 2b
+([soft-float.md](soft-float.md)) and 6 ([fp-benchmarks.md](fp-benchmarks.md)).
 
 Oracle tests: the FP JSON files; the lines of `bench/firmware/fpbench/expected.txt`. The soft float, which TestFloat
 tests, is what each native path has to equal.
@@ -55,12 +54,14 @@ which every CPU with BMI2 has. A test picks one by a seam of the engine, as `wit
   lies higher, is refused by the range test. The halves need F16C and are soft in this form.
 - **VMLA and its variants** guard the product and the sum. A zero product of a zero operand is accepted in the cold
   path, as a zero result is elsewhere.
-- **MXCSR:** the entry stub compares its control bits, without the sticky flags, with the default, 0x1F80;
-  where they differ it keeps the old word in the context and loads the default, and the exit stub puts it back
-  (`crates/sim-engine/src/stubs.rs:52`). Why: a host program may have set FTZ or DAZ, with which the paths are wrong.
-  Not by Rust at a run's start and end: the standard library calls that undefined behavior. Every way out of the
-  generated code passes the exit stub, and a panic in a function that it calls aborts. The Rust that a block calls
-  sees the default.
+- **MXCSR:** a run reads it once, at its start, and compares its control bits, without the sticky flags, with the
+  default, 0x1F80. With the default it enters every time through the entry stub, which has no test. With other bits it
+  enters through a holding stub (`crates/sim-engine/src/stubs.rs`), which keeps the word in its frame, loads the
+  default, calls the entry stub, and puts the word back when that call returns. Why: a host program may have set FTZ or
+  DAZ, with which the paths are wrong. Rust only reads MXCSR: the standard library calls loading another word undefined
+  behavior. Between two entries of a run nothing changes the bits: the engine writes none, and a chip's callback, a
+  nested run among them, keeps them, as Rust and the System V ABI ask. Every way out of the generated code returns
+  through the exit stub, and a panic in a function that it calls aborts. The Rust that a block calls sees the default.
 - **The contract:** `Translate`'s `# Safety` says that the code uses only the CPU's features that `Layout` gives, and
   what MXCSR holds.
 - **Cold paths:** an arithmetic instruction writes two, the check's and its own, so `cold_paths`
@@ -87,8 +88,9 @@ which every CPU with BMI2 has. A test picks one by a seam of the engine, as `wit
 - `./x bench` and, on a quiet machine, `./x bench-reference`.
 
 ## Risks
-- **MXCSR's test runs at every entry** into generated code, also for firmware without FP. The author measures it first,
-  on `sigbench`'s kernels and `irqbench-systick-wfi`, whose runs are the shortest; the milestone's 2 % holds.
+- **MXCSR's test runs once a run,** also for firmware without FP. It costs `irqbench-systick-wfi`, whose runs have about
+  one entry each, 1.7 %, and with the milestone's earlier features that benchmark is over the 2 %
+  ([report](native-paths-report.md#x-bench)).
 - **IXC 0 stays soft:** the first inexact operation of a context sets it. A handler's new context starts with it 0, so
   its first operation is soft; firmware whose results are all exact never leaves the soft float. Not measured.
 - **`./x bench` counts one form.** Valgrind's CPU decides which; the author checks whether it depends on the host's, and
@@ -112,7 +114,8 @@ Nothing: the soft float is behind each guard.
 - **S registers stay in the state,** not in xmm registers across a block (the human, 2026-12-30). That would make the
   filter and the control kernel another 28 to 35 % faster. Why: the target doesn't need it, and it adds an invariant
   that every writer of an S register has to keep.
-- **MXCSR is held in the entry and the exit stub** (the human, 2026-12-30), not by Rust at a run's start and end. Why:
-  Rust's documentation calls the second undefined behavior.
+- **MXCSR is held by a stub around the entry stub, which a run takes only where its thread's word needs it** (the human,
+  2026-12-30), not loaded by Rust at a run's start and end. Why: Rust's documentation calls the second undefined
+  behavior, and a test in the entry stub costs every entry.
 - **FZ 1 has a second guard** (the human, 2026-12-30), though no benchmark sets FZ. Why: without it firmware that turns
   flush-to-zero on runs every FP operation in the soft float.

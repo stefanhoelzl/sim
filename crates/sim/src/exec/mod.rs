@@ -10,8 +10,9 @@ pub use access::{AccessKind, Align, Alignment, Fault, FaultKind, Transfers};
 pub use block::__private;
 pub use block::{
     AccessForm, AccessTable, Arg, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
-    Direction, EndAt, EndTo, ExitReason, FaultExit, Fetch, HostReg, InvalidExitReason, Layout,
-    MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
+    Direction, EndAt, EndTo, ExitReason, FaultExit, Fetch, FpForm, HostReg, InvalidExitReason,
+    Layout, MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage,
+    Translate,
 };
 
 /// How an input of the core moved since the core last ran ([`Translate::input`]).

@@ -5,12 +5,26 @@
 //! registers, and returns. The miss stub is where an empty entry of the indirect table leads. Every stub runs at depth 0,
 //! the stack pointer the context's base.
 //!
+//! The code runs with MXCSR's control bits at the default, [`MXCSR`]: with the FTZ, the DAZ, or the rounding of a host
+//! program its FP paths are wrong. A run reads them once, at its start ([`crate::native::has_default_mxcsr`]), and enters
+//! every time through one of two stubs: with the default, through the entry stub, which has no test; with other ones,
+//! through the holding stub, which loads the default, calls the entry stub, and puts the word back when that call returns
+//! (specs/planned/floating-point/native-paths.md, "How"). Nothing between two entries of a run changes the bits: the
+//! engine's Rust writes no MXCSR, and a chip's callback, a nested run among them, keeps them, as Rust and the System V ABI
+//! ask of every function.
+//!
+//! ```text
+//!  the run's start: control bits the default? ──yes──► entry stub ──► code ──► exit stub ──► the run
+//!                       │ no                            ▲                          │
+//!                       └──► holding stub: the default ─┘   the old word ◄─────────┘ ──► the run
+//! ```
+//!
 //! # Invariants not enforced by types
-//! - **`stub-labels-resolve`** ([`assemble`]): the stubs' code finishes; its one label is defined by the stubs
+//! - **`stub-labels-resolve`** ([`assemble`]): the stubs' code finishes; its labels are defined by the stubs
 //!   themselves. No type carries it: dynasm-rs reports an undefined label only when it finalizes. Exit: none needed;
 //!   the stubs are fixed code. Tests: every engine test writes the stubs at its first run.
 
-use dynasmrt::{DynasmApi, DynasmLabelApi, dynasm};
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi, dynasm};
 use sim::{Assembler, BlockOut, ExitReason, HostReg, MapReg};
 
 use crate::native::{BUDGET, PC, REASON, RSP, STATE};
@@ -23,8 +37,17 @@ pub(crate) const MISS: usize = 0;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stubs {
     pub(crate) entry: usize,
+    /// The entry of a run whose thread has other control bits of MXCSR than the default.
+    pub(crate) holding: usize,
     pub(crate) exit: usize,
 }
+
+/// MXCSR as a thread starts with it, and as Rust and the generated code need it: round to nearest, FTZ and DAZ 0, every
+/// exception masked, no sticky flag set.
+pub(crate) const MXCSR: u32 = 0x1F80;
+
+/// The sticky flags of MXCSR, which change no operation.
+pub(crate) const STICKY: u32 = 0x3F;
 
 /// The callee-saved registers the entry stub saves, in push order.
 const SAVED: [HostReg; 6] = [
@@ -45,7 +68,7 @@ pub(crate) fn assemble(base: usize, registers: &[MapReg], fields: &[usize]) -> (
     let stubs = write(&mut asm, registers, fields);
     #[expect(
         clippy::expect_used,
-        reason = "invariant-not-enforced: stub-labels-resolve (the stubs' one label is defined by the stubs)"
+        reason = "invariant-not-enforced: stub-labels-resolve (the stubs' labels are defined by the stubs)"
     )]
     let code = asm.finalize().expect("the stubs' labels resolve");
     (code, stubs)
@@ -61,7 +84,10 @@ fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) -> Stubs {
         ; mov DWORD [rsp + REASON], ExitReason::Miss as i32
         ; jmp =>exit_label
     );
+    let entry_label = asm.new_dynamic_label();
+    let holding = write_holding(asm, entry_label);
     let entry = asm.offset().0;
+    dynasm!(asm ; .arch x64 ; =>entry_label);
     write_entry(asm, registers, fields);
     dynasm!(asm ; .arch x64 ; jmp rax ; =>exit_label);
     let exit = asm.offset().0;
@@ -79,7 +105,30 @@ fn write(asm: &mut Assembler, registers: &[MapReg], fields: &[usize]) -> Stubs {
         dynasm!(asm ; .arch x64 ; pop Rq(r.id()));
     }
     dynasm!(asm ; .arch x64 ; ret);
-    Stubs { entry, exit }
+    Stubs {
+        entry,
+        holding,
+        exit,
+    }
+}
+
+/// Writes the holding stub, which calls the entry stub at `entry` with the default MXCSR and then gives the caller its
+/// word back; its offset. The word lies in the frame around the call, which finds the stack as a call of the entry stub
+/// does.
+fn write_holding(asm: &mut Assembler, entry: DynamicLabel) -> usize {
+    let holding = asm.offset().0;
+    dynasm!(asm
+        ; .arch x64
+        ; lea rsp, [rsp - 24]
+        ; stmxcsr [rsp + 20]
+        ; mov DWORD [rsp + 16], MXCSR.cast_signed()
+        ; ldmxcsr [rsp + 16]
+        ; call =>entry
+        ; ldmxcsr [rsp + 20]
+        ; lea rsp, [rsp + 24]
+        ; ret
+    );
+    holding
 }
 
 /// Writes the entry stub up to its jump to the code at rax: the context in rdi becomes the stack pointer.

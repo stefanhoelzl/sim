@@ -227,8 +227,8 @@ The invariants of one crate are in its rustdoc: `stub-labels-resolve` in
   `the_accesses_inside_a_stage_reach_the_context_and_a_fault_there_drops_it`.
 
 ## Limits
-- The host is Linux x86-64 with BMI2: `Translator::new` refuses a host without BMI2, and another host fails to compile
-  with a message that names the mapping it needs. A port adds one implementation of the code's memory in
+- The host is Linux x86-64 with BMI2 and SSE4.1: `Translator::new` refuses a host without one of them, and another host
+  fails to compile with a message that names the mapping it needs. A port adds one implementation of the code's memory in
   [native.rs](../../crates/sim-engine/src/native.rs).
 - One translator runs the cores of one value of the architecture and one chip type: its blocks hold the costs, the cap,
   and the resolutions of the first core it runs. Nothing checks a core of another value of the architecture.

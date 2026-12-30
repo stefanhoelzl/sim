@@ -25,6 +25,7 @@ mod fp_frame;
 mod interrupts;
 mod lazy;
 mod limits;
+mod native;
 mod nvic;
 mod registers;
 mod systick;

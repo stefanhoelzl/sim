@@ -5,8 +5,8 @@ use dynasmrt::{DynasmApi as _, dynasm};
 use sim::memory::{Bus, BusFault, Chip, Code, MapAccess, MemoryView, Shape, Target, Width};
 use sim::time::Cycles1;
 use sim::{
-    AccessForm, AccessTable, BlockKey, BlockOut, Direction, HostReg, Layout, MapRange, MapReg,
-    RoutineSlots, Translate,
+    AccessForm, AccessTable, BlockKey, BlockOut, Direction, FpForm, HostReg, Layout, MapRange,
+    MapReg, RoutineSlots, Translate,
 };
 use sim::{AccessKind, Align, Fault, FaultKind, Fetch};
 use sim_model_bench::memory::{Flash, Ram};
@@ -23,6 +23,7 @@ mod encodings;
 mod flag_words;
 mod fp;
 mod less_code;
+pub(crate) mod native;
 mod quiet;
 mod site;
 mod stepping;
@@ -261,6 +262,7 @@ fn layout() -> Layout {
         ],
         map: vec![RAM_MEMORY, FLASH_MEMORY],
         routines: Some(ROUTINES),
+        fp: FpForm::Fma,
     }
 }
 

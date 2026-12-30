@@ -2,7 +2,7 @@
 //! of values, from the bytes the block holds. Here and not beside the block's own unit tests, since the first call names its architecture, and an implementation of the unsafe
 //! trait `Translate` is only `sim-arch-armv8m`'s (specs/architecture/coding-guidelines.md, "unsafe").
 
-use sim::{AccessTable, Arg, BlockOut, Layout, MapReg};
+use sim::{AccessTable, Arg, BlockOut, FpForm, Layout, MapReg};
 use sim_arch_armv8m::{Armv8m, Armv8mState};
 
 /// A function of the state that a block calls.
@@ -26,6 +26,7 @@ fn layout(saved: Vec<MapReg>) -> Layout {
         saved,
         map: Vec::new(),
         routines: None,
+        fp: FpForm::Fma,
     }
 }
 

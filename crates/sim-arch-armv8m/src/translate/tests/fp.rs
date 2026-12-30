@@ -312,12 +312,12 @@ fn each_fp_instance_has_its_cost_class() {
 }
 
 /// The cycles of each class, and the resolution of each UNPREDICTABLE case.
-type By = (fn(CostClass) -> u64, Resolutions);
+pub(super) type By = (fn(CostClass) -> u64, Resolutions);
 
 /// Writes the block of `code` at key word `word`, or its stepping version, with the FPU, the class costs of `cost`, and
 /// every UNPREDICTABLE case resolved as `resolution`, up to its finish, which fails for an exit that costs more than
 /// the block's max; the allocations it made.
-fn compiled(
+pub(super) fn compiled(
     code: &[u16],
     (word, stepping): (u32, bool),
     (cost, resolutions): By,
