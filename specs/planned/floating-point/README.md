@@ -8,7 +8,7 @@ eleven findings folded in; features 0 to 3 and 6 built; 4 and
 ## Goal
 A core with the FP extension runs the Cortex-M33's FPv5 single-precision instructions, exact in every result and every
 FPSCR flag, and keeps the FP context across exceptions as the architecture says, lazy preservation included. Every
-operation has an exact soft float; common operations then get a faster path in host FP code that a guard keeps exact.
+operation has an exact soft float; every operation then gets a faster path in host FP code that a guard keeps exact.
 Today every CP10 and CP11 instruction raises NOCP (`crates/sim-arch-armv8m/src/descriptions/system.rs:757`), and an
 access to CPACR is a bus fault (`crates/sim-arch-armv8m/src/scs.rs:87`), so firmware built for the FPU stops where it
 enables it.
@@ -57,10 +57,10 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 | 2a | [One call from generated code into Rust](#the-call-into-rust) in place of `rare`, the exception decisions moved onto it; no change of behavior | | [built](call.md) |
 | 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back | 1 | [built](soft-float.md) |
 | 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | [built](fp-context.md) |
-| 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | open |
-| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3 | open |
+| 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | [in work](fp-vectors.md) |
+| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3, 4 | [designed](fp-programs.md) |
 | 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | [built](fp-benchmarks.md) |
-| 7 | [Native paths](#native-paths) for the operations that feature 6 shows to be worth it | 4, 6 | open |
+| 7 | [Native paths](#native-paths) for every FP operation | 6 | [in work](native-paths.md) |
 
 Feature 2a comes first, then 1, then 2b and 3 in parallel, and feature 0 beside them all. Features 4 and 5 each need a
 session with the board.
@@ -179,17 +179,14 @@ One call, which a block writes with a Rust function and its arguments, and which
 
 ### Native paths
 A native path computes in SSE and keeps the result only where it equals Arm's bit for bit, flags included. The guard
-follows QEMU's: round to nearest, FPSCR.IXC already set, every operand normal or zero, and a result that is finite and
-clear of the underflow range, or an exact zero. Everything else calls the soft float.
+tests FPSCR, for round to nearest, FZ 0, and IXC already set, and then the result, which has to be finite and clear of
+the underflow range, or an exact zero. Everything else calls the soft float.
 
-- **Candidates:** VADD, VSUB, VMUL, VDIV, VSQRT, VCMP, and the multiply-accumulates. The unfused ones round twice, and
-  the guard holds for each step. The fused ones need a host with FMA; without it they stay in soft float.
+- **Every operation has one** ([feature 7's note](native-paths.md)). A fused operation needs a host with FMA; without it
+  double precision gives the same result, behind a test for a tie.
 - **Why a guard:** x86 has another default NaN, picks another NaN operand, flushes after rounding where Arm flushes
   before, and detects tininess after rounding where Arm does before.
 - **Why not MXCSR's flags:** the guard needs no read of the host's flags, whose cost would come with each operation.
-- **When:** feature 7 builds a path only where feature 6 measures that the soft float takes more than about 5 % of a
-  benchmark's host time, legacy's threshold
-  (`4aadb1006:legacy/specs/planned/fp-and-stack-limit.md`, "Performance").
 
 ## Oracles
 | What | Oracle |
@@ -215,6 +212,14 @@ clear of the underflow range, or an exact zero. Everything else calls the soft f
   the Cortex-M4 lacks take 1 cycle.
 
 ## Decisions
+- Every FP operation gets a native path, and the guard tests FPSCR and the result, not each operand (the human,
+  2026-12-30; [feature 7's note](native-paths.md#decisions)).
+- The FP speed target is QEMU's: in each kernel of `fpbench` sim is at least as fast as QEMU, on the wall times of
+  `./x bench-reference` (the human, 2026-12-30). Why: QEMU is the fastest of the competitors there, 3.4 to 5.6 times as
+  fast as sim's soft float.
+- Feature 7 starts before the board's work (the human, 2026-12-30). Why: a native path has to equal the soft float,
+  which tests it without the board. An error that the board shows in the soft float is mended there, and the native
+  paths are tested again.
 - The lazy save's mark is a value of the state's `exception`, and the check decides CP10 and SPLIMVIOL (the human,
   2026-12-30), not a word of its own and three tests in the block. Why: the spike needed two changed places, not five.
 - A chip names its FPU by `Fpu`, an opaque struct over the crate's own trait `Unit` (the human, 2026-12-29), not by
@@ -232,7 +237,6 @@ clear of the underflow range, or an exact zero. Everything else calls the soft f
   state. Why: the engine already points into that value, so passing it changes `unsafe` code; the state has a precedent.
 - The lazy save is a block of its own, after a spike (the human, 2026-12-29). Why: only a block stores to guest memory,
   and `TakePreserveFPException` has three outcomes that no code has built yet.
-- The human sets a speed target for FP after feature 6 measures, before feature 7. Why: no number here has a source yet.
 - `CortexMChip::FPU` has no default (the human, 2026-12-29). Why: there are few chips, and each can say what it has.
 - The FPU's logic is in a trait, picked by a constant of `CortexMChip` (the human, 2026-12-29). Not an
   enum or a struct of facts. Why: the core then asks nothing about the kind of FPU, and another FPU changes no code of
@@ -243,5 +247,3 @@ clear of the underflow range, or an exact zero. Everything else calls the soft f
   feature 2b deletes `legacy/crates/sim-isa-thumb/`. Feature 2b ports from the Git history at 4aadb1006.
 - Soft float first, then native paths in the same milestone, not deferred (the human, 2026-12-29). Why: the native
   paths need the soft float for every case that their guard refuses, and as an oracle.
-- A native path still waits for the measurement, which feature 6 makes inside the milestone. Why: a mechanism enters
-  the design when a measurement shows the need ([principles](../../architecture/principles.md#measured-not-assumed)).
