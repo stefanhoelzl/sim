@@ -9,7 +9,7 @@ use std::io;
 
 use sim::elf::{ElfError, Firmware, Image, parse};
 use sim::memory::{Bus, Chip, Shape, Target};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Fpu};
 use sim_engine::Translator;
@@ -53,7 +53,7 @@ pub struct CpuOnly {
     /// The SRAM, [`SRAM_SIZE`] bytes.
     pub sram: Ram<SRAM_SIZE>,
     /// The core's clock input.
-    pub clock: Input<Clock>,
+    pub clock: Input<Digital>,
 }
 
 /// Copies each segment of `firmware` into the bytes of `bus`'s memory that holds all of them, the flash or the SRAM,
@@ -113,7 +113,7 @@ impl Chip for CpuOnly {
 }
 
 impl CortexMChip for CpuOnly {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |m| &m.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
 }
 
@@ -122,7 +122,7 @@ impl TestMachine for CpuOnly {
         Self {
             flash: Flash,
             sram: Ram,
-            clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+            clock: Input::new(Digital::clock(Clock::new(clock, Instant::from_ps(0)))),
         }
     }
 }

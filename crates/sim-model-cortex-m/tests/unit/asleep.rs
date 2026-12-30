@@ -3,6 +3,8 @@
 //! edge, in one run and in every slicing. The instants are worked out by hand from the cycles of `costs::m4` [100166
 //! r0p1-04 Table 3-1] at 160 MHz, 6 250 ps a cycle.
 
+use core::num::NonZeroU32;
+
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, Master, MemoryView, Model,
     Shape, Step, Target, Transfer, View, Width,
@@ -450,6 +452,26 @@ fn a_line_that_basepri_masks_leaves_the_core_asleep() {
     let wakes = u32::try_from((2_000 - started - 1) / 16 + 1).expect("few wake-ups");
     assert_eq!(core.bus().state().wakes, wakes);
     assert_eq!(core.bus().state().lines[1].value(), Level::High);
+}
+
+/// A clock that ends while the core sleeps leaves the chip's time to the master: after the last of 40 rises the core
+/// uses no cycle, so the line that the third wake-up raises, at cycle 46 of an endless clock, wakes it no more, and the
+/// wake-ups, each 16 cycles from cycle 14 on, go on to the end.
+#[test]
+fn a_clock_that_ends_beside_a_sleep_stops_the_core_and_not_the_master() {
+    let one = NonZeroU32::MIN;
+    let double = Clock::new(Freq::from_hz(320_000_000).expect("not 0"), at(0));
+    let forty = Digital::periodic(double, one, one, NonZeroU32::new(40), Level::Low);
+    let new = || {
+        let mut core = machine::<false>(By::Write, &[], WFI, &[BKPT]);
+        core.drive(|toy| toy.tick.set(FASTER, forty));
+        core
+    };
+    let core = slept(new, at(1_000));
+    assert_eq!((core.stop(), core.state().ipsr), (None, 0));
+    assert_eq!(core.cycles().get(), 40);
+    let wakes = u32::try_from((1_000 - START - 1) / 16 + 1).expect("few wake-ups");
+    assert_eq!(core.bus().state().wakes, wakes);
 }
 
 /// Each sleep ends in a handler that halts the core: while it is halted the chip stands still, and resumed it lowers the

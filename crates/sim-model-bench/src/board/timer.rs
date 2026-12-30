@@ -1,8 +1,8 @@
 //! A timer, `TIM0` to `TIM3` (specs/architecture/bench-peripherals.md, "The timers"; `timer.c`).
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Change, Edges, Input, Level, Output, Pulses, When};
-use sim::time::{AccessInstant, Clock, Instant};
+use sim::signal::{Change, Digital, Edges, Input, Level, Outputs, When};
+use sim::time::{AccessInstant, Instant};
 
 use super::{BENCH, BenchCycle, KHZ32, MHZ48, SLOT, WHOLE_SLOT, register};
 
@@ -19,6 +19,16 @@ const BURST: u32 = 0x24;
 /// `TABLE[0]` to `TABLE[15]`, from here to past [`TABLE_END`].
 const TABLE: u32 = 0x40;
 const TABLE_END: u32 = 0x80;
+
+/// The outputs, by line: a pulse per update, `TIMn+1`'s trigger, the converter's for `TIM0`, and the clock block's switch
+/// for `TIM3`.
+pub(crate) const UPDATE: usize = 0;
+/// A pulse per start: the converter's origin for `TIM0`.
+pub(crate) const START: usize = 1;
+/// High from each period's start to its match, low after and while stopped: `TIMn+1`'s edge.
+pub(crate) const OUTPUT: usize = 2;
+/// A pulse per update while on the bus clock: the clock block's overrun check.
+pub(crate) const BUS_UPDATE: usize = 3;
 
 /// `CTRL`'s bit 0, `EN`, and bit 3, `TRGEN`.
 const EN: u32 = 1;
@@ -83,22 +93,16 @@ pub(crate) struct Timer {
     wraps: u64,
     matches: u64,
     captures: u64,
-    /// A pulse per update: `TIMn+1`'s trigger, the converter's for `TIM0`, the clock block's switch for `TIM3`.
-    pub(crate) update: Output<Pulses>,
-    /// A pulse per start: the converter's origin for `TIM0`.
-    pub(crate) start: Output<Pulses>,
-    /// High from each period's start to its match, low after and while stopped: `TIMn+1`'s edge.
-    pub(crate) output: Output<Level>,
-    /// A pulse per update while on the bus clock: the clock block's overrun check.
-    pub(crate) bus_update: Output<Pulses>,
+    /// Its outputs: [`UPDATE`], [`START`], [`OUTPUT`], and [`BUS_UPDATE`].
+    pub(crate) outs: Outputs<Digital, 4>,
     /// `TIMn-1`'s update.
-    pub(crate) trigger: Input<Pulses>,
+    pub(crate) trigger: Input<Digital>,
     /// `TIMn-1`'s output.
-    pub(crate) edge: Input<Level>,
+    pub(crate) edge: Input<Digital>,
     /// The clock block's bus clock.
-    pub(crate) bus: Input<Clock>,
+    pub(crate) bus: Input<Digital>,
     /// The clock block's `ENR` bit: low, the registers read 0 and ignore writes.
-    pub(crate) gate: Input<Level>,
+    pub(crate) gate: Input<Digital>,
 }
 
 impl Default for Timer {
@@ -116,7 +120,7 @@ impl Default for Timer {
             running: false,
             held: 0,
             // #[gamma::skip(literal.int_increment, reason = "a reset value that every start sets again before a read")]
-            edges: Edges::new(BENCH, Instant::from_ps(0)),
+            edges: Edges::new(Digital::clock(BENCH), Instant::from_ps(0)),
             // #[gamma::skip(literal.int_increment, reason = "a reset value that every start sets again before a read")]
             base: 0,
             // #[gamma::skip(literal.bool_flip, reason = "a reset value that every start sets again before a read")]
@@ -136,14 +140,11 @@ impl Default for Timer {
             wraps: 0,
             matches: 0,
             captures: 0,
-            update: Output::new(Pulses::ZERO),
-            start: Output::new(Pulses::ZERO),
-            output: Output::new(Level::Low),
-            bus_update: Output::new(Pulses::ZERO),
-            trigger: Input::new(Pulses::ZERO),
-            edge: Input::new(Level::Low),
-            bus: Input::new(MHZ48),
-            gate: Input::new(Level::High),
+            outs: Outputs::new([Digital::LOW; 4]),
+            trigger: Input::new(Digital::LOW),
+            edge: Input::new(Digital::LOW),
+            bus: Input::new(Digital::clock(MHZ48)),
+            gate: Input::new(Digital::HIGH),
         }
     }
 }
@@ -165,13 +166,13 @@ impl Timer {
     }
 
     /// The source: the bench clock, 32.768 kHz, 48 MHz, or the clock block's bus clock.
-    fn source(&self) -> Clock {
-        match self.cksel() {
+    fn source(&self) -> Digital {
+        Digital::clock(match self.cksel() {
             0 => BENCH,
             1 => KHZ32,
             2 => MHZ48,
-            _ => self.bus.value(),
-        }
+            _ => return self.bus.value(),
+        })
     }
 
     /// The source's edges since the start, which the chip lists.
@@ -236,7 +237,7 @@ impl Timer {
     /// The output: high from the period's start to its match, low after and while stopped (`timer_output`).
     fn set_output(&mut self) {
         let high = self.running && self.ccr != 0 && !self.matched;
-        self.output.set(Level::from(high));
+        self.outs.set(OUTPUT, Level::from(high).into());
     }
 
     /// Sets `flag`; a set of `UIF` or `CCIF` while it is set is an overrun.
@@ -269,7 +270,7 @@ impl Timer {
             self.ccr = self.table[0];
             self.step = 1;
         }
-        self.start.pulse();
+        self.outs.set(START, s.trigger());
         self.set_output();
     }
 
@@ -290,8 +291,8 @@ impl Timer {
         }
     }
 
-    /// The event at the head of [`Timer::next`]: a match, or an update (`timer_fire`).
-    fn fire(&mut self, update: bool) {
+    /// The event at the head of [`Timer::next`], at `at`: a match, or an update (`timer_fire`).
+    fn fire(&mut self, at: BenchCycle, update: bool) {
         if !update {
             self.matched = true;
             self.flag(CCIF);
@@ -308,9 +309,9 @@ impl Timer {
         self.matched = false;
         self.flag(UIF);
         self.wraps += 1;
-        self.update.pulse();
+        self.outs.set(UPDATE, at.trigger());
         if self.cksel() == 3 {
-            self.bus_update.pulse();
+            self.outs.set(BUS_UPDATE, at.trigger());
         }
         if self.burst != 0 {
             self.updates = self.updates.wrapping_add(1);
@@ -327,8 +328,8 @@ impl Timer {
     /// The wake-up at `at`: the events due fire in order, then a pending start; the slot set again.
     pub(crate) fn wake(&mut self, view: &mut View<'_>, at: Instant) {
         let t = BenchCycle::of(at);
-        while let Some((_, update)) = self.next().filter(|&(event, _)| event <= t) {
-            self.fire(update);
+        while let Some((event, update)) = self.next().filter(|&(event, _)| event <= t) {
+            self.fire(event, update);
         }
         // A pending start is due at its own instant, which its trigger's reaction set with EN and TRGEN, and no access
         // comes between: the bus wakes the models due at an instant before it returns.
@@ -482,8 +483,8 @@ impl Timer {
     /// The reaction to `TIMn-1`'s update: with `EN` and `TRGEN`, a start at its instant; with `CAPSEL` 2, in the
     /// wake-up at the instant, after the wave's edges, so that an edge of the same wave captures the run before it
     /// (specs/architecture/bench-board.md, "Two changes in one wave").
-    pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Pulses>) {
-        if self.ctrl & (EN | TRGEN) != EN | TRGEN {
+    pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Digital>) {
+        if change.edge() != Some(Level::High) || self.ctrl & (EN | TRGEN) != EN | TRGEN {
             return;
         }
         let t = BenchCycle::of(change.at);
@@ -497,14 +498,14 @@ impl Timer {
     }
 
     /// The reaction to an edge of `TIMn-1`'s output: counting with `CAPSEL` 2, a capture of `CNT` at its instant.
-    pub(crate) fn on_edge(&mut self, change: Change<Level>) {
-        if self.running && self.capsel() == 2 {
+    pub(crate) fn on_edge(&mut self, change: Change<Digital>) {
+        if change.edge().is_some() && self.running && self.capsel() == 2 {
             self.capture(self.cnt(BenchCycle::of(change.at).instant()));
         }
     }
 
     /// The reaction to a switch of the bus clock: counting on it, the edges after the switch on the new clock.
-    pub(crate) fn on_bus(&mut self, view: &mut View<'_>, change: Change<Clock>) {
+    pub(crate) fn on_bus(&mut self, view: &mut View<'_>, change: Change<Digital>) {
         // #[gamma::skip(logical.and_remove_left, reason = "a stopped timer's clock change: every start takes the clock again")]
         if self.running && self.cksel() == 3 {
             self.edges.change(change);
@@ -522,7 +523,7 @@ impl MemoryView for Timer {
     /// A word's read at its instant; 0 while the clock block's `ENR` bit is clear.
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         let reg = register(&access)?;
-        if self.gate.value() == Level::Low {
+        if self.gate.signal().level_from(access.instant().into()) == Level::Low {
             return Ok(0);
         }
         Ok(Self::read(self, reg, access.instant()))
@@ -537,9 +538,9 @@ impl MemoryView for Timer {
         value: u32,
     ) -> Result<(), BusFault> {
         let reg = register(&access)?;
-        if self.gate.value() == Level::High {
-            let t = BenchCycle::of(access.instant().into());
-            Self::write(self, view, reg, value, t);
+        let at = access.instant().into();
+        if self.gate.signal().level_from(at) == Level::High {
+            Self::write(self, view, reg, value, BenchCycle::of(at));
         }
         Ok(())
     }

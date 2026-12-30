@@ -1,7 +1,7 @@
 //! The converter, `ADC` (specs/architecture/bench-peripherals.md, "The converter"; `converter.c`).
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Change, Input, Pulses};
+use sim::signal::{Change, Digital, Input, Level};
 use sim::time::Instant;
 
 use super::{BenchCycle, SLOT, WHOLE_SLOT, register};
@@ -58,9 +58,9 @@ pub(crate) struct Converter {
     /// The codes into the ring since reset.
     codes: u64,
     /// `TIM0`'s update.
-    pub(crate) trigger: Input<Pulses>,
+    pub(crate) trigger: Input<Digital>,
     /// `TIM0`'s start: its last change's instant times the input in mode 1.
-    pub(crate) origin: Input<Pulses>,
+    pub(crate) origin: Input<Digital>,
 }
 
 impl Default for Converter {
@@ -79,8 +79,8 @@ impl Default for Converter {
             // #[gamma::skip(literal.int_increment, reason = "a reset value that every start sets again before a read")]
             code: 0,
             codes: 0,
-            trigger: Input::new(Pulses::ZERO),
-            origin: Input::new(Pulses::ZERO),
+            trigger: Input::new(Digital::LOW),
+            origin: Input::new(Digital::LOW),
         }
     }
 }
@@ -242,8 +242,9 @@ impl Converter {
     }
 
     /// The reaction to `TIM0`'s update: in mode 1, a conversion at its instant.
-    pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Pulses>) {
-        if self.ctrl & EN != 0 && self.mode() == BY_TIM0 {
+    pub(crate) fn on_trigger(&mut self, view: &mut View<'_>, change: Change<Digital>) {
+        let rose = change.edge() == Some(Level::High);
+        if rose && self.ctrl & EN != 0 && self.mode() == BY_TIM0 {
             self.start(BenchCycle::of(change.at));
             self.schedule(view);
         }

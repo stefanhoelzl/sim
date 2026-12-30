@@ -1,14 +1,13 @@
 // A chip says which FPU its core has: one that names none doesn't compile (specs/architecture/floating-point.md).
 use sim::memory::{Chip, Shape, Target};
-use sim::signal::Input;
-use sim::time::Clock;
+use sim::signal::{Digital, Input};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::CortexMChip;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Small {
     ram: Ram<8>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 impl Chip for Small {
@@ -22,7 +21,7 @@ impl Chip for Small {
 }
 
 impl CortexMChip for Small {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |s| &s.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |s| &s.clock;
 }
 
 fn main() {}

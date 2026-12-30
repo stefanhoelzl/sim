@@ -16,7 +16,7 @@ use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::costs;
 
-use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, STACK, SV_CALL, clock, handler};
+use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, STACK, SV_CALL, grid, handler};
 
 /// The refusing target, in Device memory [DDI0553 rB.z §B7.1.2 p.211, the default memory map].
 const REFUSING: u32 = 0x4000_0000;
@@ -151,7 +151,7 @@ impl Machine {
     /// Runs the core for `cycles` at 160 MHz from the cycles it ran.
     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
         let budget = Budget {
-            clock: CoreClock::new(clock().value().renumbered(CycleAt::new(self.cycles))),
+            clock: CoreClock::new(grid().renumbered(CycleAt::new(self.cycles))),
             first: CycleAt::ZERO,
             cycles: CycleCount::new(cycles),
         };

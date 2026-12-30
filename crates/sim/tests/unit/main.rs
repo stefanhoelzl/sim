@@ -21,6 +21,7 @@ mod clock;
 mod code;
 mod contended;
 mod desc;
+mod digital;
 mod edges;
 mod elf;
 mod enc;

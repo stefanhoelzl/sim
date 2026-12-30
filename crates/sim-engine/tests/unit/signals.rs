@@ -7,10 +7,11 @@
 //! The cycles: the test's costs (main.rs, `cost`); the encodings follow DDI0553 rB.z, each at its instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
-    Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Producer, Shape,
+    Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
+use sim::time::Instant;
 use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::stats;
 use sim_engine::Translator;
@@ -45,7 +46,7 @@ const LDR: u16 = 0x6811;
 /// handler's first instruction.
 #[derive(Clone, Debug, PartialEq)]
 struct Code {
-    line: Input<Level>,
+    line: Input<Digital>,
 }
 
 impl MemoryView for Code {
@@ -65,7 +66,15 @@ impl MemoryView for Code {
 /// A switch of no bytes: its registers set its line.
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
+}
+
+impl Switch {
+    /// Turns its line over at `at`.
+    fn turn(&mut self, at: Instant) {
+        self.line
+            .set(0, (!self.line.values()[0].level_from(at)).into());
+    }
 }
 
 impl MemoryView for Switch {
@@ -80,9 +89,9 @@ impl MemoryView for Switch {
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
         match access.offset() {
-            TURN => self.line.set(!self.line.value()),
+            TURN => self.turn(access.instant()),
             REFUSE => {
-                self.line.set(!self.line.value());
+                self.turn(access.instant());
                 return Err(BusFault::new());
             }
             _ => {}
@@ -97,7 +106,7 @@ impl MemoryView for Switch {
         access: Access,
         value: u32,
     ) -> Result<(), BusFault> {
-        self.line.set(Level::from(value != 0));
+        self.line.set(0, Level::from(value != 0).into());
         if access.offset() == REFUSE {
             return Err(BusFault::new());
         }
@@ -112,16 +121,25 @@ struct Wired {
     switch: Switch,
 }
 
+/// The switch's output, its line.
+struct FromSwitch;
+
+impl Producer<WiredChip> for FromSwitch {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(SWITCH);
+    const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.switch.line;
+}
+
 /// The switch's line into the code, whose reaction rewrites it.
 struct Line;
 
 impl Connect<WiredChip> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(SWITCH);
+    type Value = Digital;
+    type From = FromSwitch;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(BASE);
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.switch.line;
-    const INPUT: fn(&mut Wired) -> &mut Input<Level> = |w| &mut w.code.line;
-    const REACTION: fn(&mut Wired, &mut View<'_>, Change<Level>) = |_, view, _| {
+    const INPUT: fn(&mut Wired) -> &mut Input<Digital> = |w| &mut w.code.line;
+    const REACTION: fn(&mut Wired, &mut View<'_>, Change<Digital>) = |_, view, _| {
         for at in [2, HANDLER] {
             view.store(at, Width::W16, u32::from(MOVS_7))
                 .expect("the code's bytes hold the halfword");
@@ -160,10 +178,10 @@ impl Chip for WiredChip {
 fn core(code: &[u16], register: u32) -> Timed<WiredChip> {
     let mut bus = Bus::<WiredChip>::new(Wired {
         code: Code {
-            line: Input::new(Level::Low),
+            line: Input::new(Digital::LOW),
         },
         switch: Switch {
-            line: Output::new(Level::Low),
+            line: Outputs::new([Digital::LOW]),
         },
     });
     let bytes = bus.view_mut(BASE).expect("the code has a view");
@@ -209,7 +227,7 @@ fn a_store_whose_reaction_rewrites_code_in_another_target_discards_it() {
     assert_eq!(run_from(&mut translator, &mut core, BASE), bkpt(BASE + 4));
     assert_eq!(core.state().r[0], 7);
     assert_eq!(stats(&translator).flushes, flushes + 2);
-    assert_eq!(core.bus().state().code.line.value(), Level::High);
+    assert_eq!(core.bus().state().code.line.value(), Digital::HIGH);
 }
 
 /// `LDR r1, [r2]` of the switch's register whose read turns its line over: the chip's reads may change code only by
@@ -222,7 +240,7 @@ fn a_load_whose_reaction_rewrites_code_in_another_target_discards_it() {
     let mut core = core(&[LDR, MOVS_1, BKPT], TURN);
     assert_eq!(run_from(&mut translator, &mut core, BASE), bkpt(BASE + 4));
     assert_eq!((core.state().r[0], core.state().r[1]), (7, 0));
-    assert_eq!(core.bus().state().code.line.value(), Level::High);
+    assert_eq!(core.bus().state().code.line.value(), Digital::HIGH);
 }
 
 /// The run of `program` from the code's start, `r2` the switch's register `register`, after a run of the same

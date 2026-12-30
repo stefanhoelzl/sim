@@ -1,8 +1,8 @@
 # Spike: digital signals
 
-Status: report of feature 0 of the [milestone](README.md#features), throwaway code, base `3be01db3d`. The commits it names
-are the patches of [spikes/variants.patch](spikes/variants.patch), each under its commit's hash; no branch holds them.
-Read first: [the concept](concept.md)
+Status: report of feature 0 of the [milestone](README.md#features), throwaway code, base `3be01db3d`. The commits it
+names are the patches of [spikes/variants.patch](spikes/variants.patch), each under its commit's hash; no branch holds
+them. Read first: [the concept](concept.md)
 
 `Digital` can replace `Level`, `Pulses`, and `Clock`. Done plainly, it costs `sigbench` 4.8 %. With marks on the set
 outputs and a level read in place, `sigbench` is 2.4 % below the base. The core takes a clock that stops and lines that

@@ -5,7 +5,7 @@
 //! a listener the reloads are no events.
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Edges, Input, Level, Output, Pulses};
+use sim::signal::{Digital, Edges, Input, Outputs};
 use sim::time::{AccessInstant, Instant};
 
 use super::{BENCH, BenchCycle, SLOT, WHOLE_SLOT, register};
@@ -15,6 +15,9 @@ const RELOAD: u32 = 0x04;
 const VALUE: u32 = 0x08;
 const STATUS: u32 = 0x0C;
 const UP: u32 = 0x10;
+
+/// The output: the request line, a pulse per reload while a channel listens.
+pub(crate) const WRAP: usize = 0;
 
 /// `CTRL`'s bit 0, `EN`.
 const EN: u32 = 1;
@@ -38,10 +41,10 @@ pub(crate) struct BenchCounter {
     counting: Counting,
     /// The bench clock's edges from reset: the cycle of an access.
     edges: Edges,
-    /// The request line: a pulse per reload while a channel listens.
-    pub(crate) wrap: Output<Pulses>,
+    /// Its output, [`WRAP`].
+    pub(crate) outs: Outputs<Digital, 1>,
     /// Whether a channel of `BenchDma` that is on has this counter as its request.
-    pub(crate) listened: Input<Level>,
+    pub(crate) listened: Input<Digital>,
 }
 
 impl Default for BenchCounter {
@@ -53,9 +56,9 @@ impl Default for BenchCounter {
                 value: 0,
                 wrap: false,
             },
-            edges: Edges::new(BENCH, Instant::from_ps(0)),
-            wrap: Output::new(Pulses::ZERO),
-            listened: Input::new(Level::Low),
+            edges: Edges::new(Digital::clock(BENCH), Instant::from_ps(0)),
+            outs: Outputs::new([Digital::LOW]),
+            listened: Input::new(Digital::LOW),
         }
     }
 }
@@ -104,7 +107,7 @@ impl BenchCounter {
     /// Sets the slot after `t`: the next reload while a channel listens, else none.
     fn plan(&self, view: &mut View<'_>, t: BenchCycle) {
         let next = match self.counting {
-            Counting::Running { since, .. } if self.listened.value() == Level::High => {
+            Counting::Running { since, .. } if *self.listened.signal() == Digital::HIGH => {
                 let reloads = self.reloads(since, t) + 1;
                 since.after(reloads * self.period()).slot()
             }
@@ -117,8 +120,9 @@ impl BenchCounter {
 
     /// The reload at `at` that a channel listens for.
     pub(crate) fn wake(&mut self, view: &mut View<'_>, at: Instant) {
-        self.wrap.pulse();
-        view.wake_at(BenchCycle::of(at).after(self.period()).slot());
+        let t = BenchCycle::of(at);
+        self.outs.set(WRAP, t.trigger());
+        view.wake_at(t.after(self.period()).slot());
     }
 
     /// A channel listens from `at` on, or none does any more: a reload at `at` itself came before.

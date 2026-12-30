@@ -4,7 +4,7 @@
 
 use sim::Transfers;
 use sim::memory::{Bus, Width};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, Freq, Instant};
 use sim_engine::Translator;
 use sim_model_bench::cpu_only::machine_on;
@@ -18,7 +18,7 @@ fn cpu_only(clock: Freq) -> CpuOnly {
     CpuOnly {
         flash: Flash,
         sram: Ram,
-        clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+        clock: Input::new(Digital::clock(Clock::new(clock, Instant::from_ps(0)))),
     }
 }
 

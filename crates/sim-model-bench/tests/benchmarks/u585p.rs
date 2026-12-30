@@ -9,7 +9,7 @@
 use std::io;
 
 use sim::memory::{Access, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Fpu};
 use sim_engine::__private::without_fast_path;
@@ -41,14 +41,14 @@ const ELFS: [&str; 4] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct U585p {
     counts: [u32; N],
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 impl TestMachine for U585p {
     fn reset(clock: Freq) -> Self {
         Self {
             counts: [0; N],
-            clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+            clock: Input::new(Digital::clock(Clock::new(clock, Instant::from_ps(0)))),
         }
     }
 }
@@ -143,7 +143,7 @@ impl Chip for U585p {
 }
 
 impl CortexMChip for U585p {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |m| &m.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 

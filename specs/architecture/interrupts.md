@@ -42,7 +42,7 @@ what the core does. [The board's programs](board-programs.md) test the blocks ag
   and the core's loop's, where it asks whether the core sleeps, which changes nothing for the run's own ask.
 - **The core's own registers** (`Translate::OWN`): the addresses that the architecture answers from its state, for
   Armv8-M the System Control Space, `0xE000_E000..0xE000_F000`.
-- **Line**: an input of type `Level` of the core in the chip's state, which a model's output drives through the
+- **Line**: an `Input<Digital>` of the core in the chip's state, which a model's output drives through the
   connection `Line<T>`; the **record** holds the lines that moved since the core last took it, each with how
   (`Moved`).
 - **The core's own next event** (`Translate::event`): the wrap of `SysTick`, the cycle that takes its count from 1
@@ -170,8 +170,9 @@ says.
 
 ### Interrupt lines
 - **In the chip's state.** `Lines` is a value of the core model's in the chip's state, which `CortexMChip::LINES`
-  names: an `Input<Level>` per line and the record. A chip wires a model's output to a line by the connection
-  `Line<T>`, over a type that gives the interrupt's number and the output (`Interrupt<C>`). The connection has no
+  names: an `Input<Digital>` per line, the record, and each line's next edge ahead. A chip wires a model's output to a
+  line by the connection `Line<T>`, over a type that gives the interrupt's number, the producer, and its line
+  (`Interrupt<C>`). The connection has no
   target, so a change inside a run ends the run at the next instruction boundary
   ([the early end](agenda.md#the-early-end)). Each number has one connection: sources that share an interrupt are one
   output of a model.
@@ -179,10 +180,16 @@ says.
   ([signals](signals.md#the-delivery-in-waves)). An input alone keeps its last change only, and the bus keeps one bit
   for all the core's inputs, so without the record the core would miss a rise that a fall follows before the next
   run.
+- **Edges ahead.** A line's signal may move by itself, with no change delivered: a pulse of a known length, a train of
+  pulses, or a clock. At each change `Lines` keeps the instant of the line's next edge, and the earliest of all lines'
+  bounds the run as a wake-up does. The hand-over before the next run notes the edges up to the core's now in the
+  record. Two edges, a rise and a fall, note as much as any more, so the note takes no more for a line that moved often.
+  The runs aren't so bounded: a core that sleeps takes one turn of the run loop per edge of a line ahead, and so does a
+  core without a clock ([limits](#limits)). A change notes the edges that the signal before it had up to its instant.
 - **The hand-over before a run.** `CortexM::run_until` calls `Core::hand_over` with the bus after the wake-ups of a run's
   start ([the run loop](agenda.md#the-run-loop)): each noted line goes to `Translate::input` with how it moved, and the
-  record starts empty again. Where no line moved it tests one word; a chip without lines has no code there. The core
-  walks the noted lines alone, by no scan of every line.
+  record starts empty again. Where no line moved it compares one instant and tests one word; a chip without lines has
+  no code there. The core walks the noted lines alone, by no scan of every line.
 - **The pend rule** [DDI0553 rB.z §B12.2 p.294]
   ([exception-model.md](../hardware/cortex-m33/ref/exception-model.md#14-interrupt-lines-nvic-inputs)) applies in
   three places: at a line's change, where a rise pends the interrupt, active or not, also where the line fell again
@@ -190,8 +197,8 @@ says.
   [PM0264 r8 §4.2.10.1 p.182]; and at a write of `NVIC_ICPRn`, which leaves pending an inactive interrupt whose line
   is high. After each, an interrupt whose line is high and that isn't active is pending. An interrupt without its
   enable still pends.
-- **The architecture's copy is current in a run:** a change of a line ends the run, so the level in the state is the
-  line's at every instruction, and the return's sample calls nothing.
+- **The architecture's copy is current in a run:** a change of a line, or an edge ahead, ends the run, so the level in
+  the state is the line's at every instruction, and the return's sample calls nothing.
 
 ### The timer on the core's cycles
 - **`SysTick` counts the core's cycles.** The processor clock is the core's clock, whose cycles a run counts; a core
@@ -221,8 +228,8 @@ says.
   or after the instant that made it so, and the frame's return address is that boundary's PC.
 - Where runs split changes no boundary at which the core takes an exception, no value that a register reads, and no
   cycle of a wrap.
-- A rise of a line that a connection delivers pends its interrupt, also where a fall follows it before the core's
-  next run.
+- A rise of a line, delivered as a change or ahead in the line's signal, pends its interrupt, also where a fall follows
+  it before the core's next run.
 - An access that a target answers pays nothing for the core's own registers, and a chip without lines nothing for
   the hand-over.
 - An existing register of the three blocks answers every access as the architecture says or, where the manual
@@ -248,21 +255,25 @@ says.
 
 ## Performance
 Host instructions, from `./x bench` at the milestone's end (`specs/planned/interrupts/README.md` at `f1260dc14`,
-"Measured"): the entry and return of an `SVC` 220 to 227.6; a PendSV context switch 1 513, of which the choice of
-the exception due takes about 200; a tick with `WFI` between 1 782, and one that preempts a handler 5 389; a
-hand-over with no change 2; a line's change to the end of its entry about 3 090. The state takes 992 bytes. Of a
-tick, a run's end and the next run's start take about 800 in Rust. No return of the interrupt kernels enters a
-block's stepping version at its PC, and a return compiled a block at a PC inside one 3 times in 113 850, so the
-indirect table names no version's boundaries (`specs/planned/interrupts/profile-report.md` at `f1260dc14`).
+"Measured"): the entry and return of an `SVC` 220 to 227.6; a PendSV context switch 1 513, of which the choice of the
+exception due takes about 200; a tick with `WFI` between 1 782, and one that preempts a handler 5 389; a hand-over with
+no change 2, before `Lines` kept the edges ahead; a line's change to the end of its entry about 3 090. The state takes
+992 bytes. Of a tick, a run's end and the next run's start take about 800 in Rust. No return of the interrupt kernels
+enters a block's stepping version at its PC, and a return compiled a block at a PC inside one 3 times in 113 850, so
+the indirect table names no version's boundaries (`specs/planned/interrupts/profile-report.md` at `f1260dc14`).
 
 ## Limits
+- Each edge ahead of a line ends a run, also where the core sleeps, or stands without a clock, and nothing takes the
+  interrupt: about 1 580 host instructions without a clock and 1 820 asleep. A line that carries a fast
+  clock slows such a wait to the clock's edges.
+- `Lines` takes about 100 KB, 480 inputs of 200 bytes, once per core.
 - The simulator takes an exception at the first boundary; the Cortex-M33 executes one to four more instructions
   where no barrier follows the write that made it due. The architecture fixes the boundary only behind a context
   synchronization event [DDI0553 rB.z §B8.3 p.268, §B3.32 p.145].
 - An exception that becomes due during an entry gets a frame of its own after it; the simulator has no late
   arrival, which reuses the entry's frame and is IMPLEMENTATION DEFINED for an asynchronous exception
   [§B3.24 p.124].
-- Every rise that a connection delivers pends; the simulator has no rule for a pulse shorter than a processor clock
+- Every rise of a line pends; the simulator has no rule for a pulse shorter than a processor clock
   cycle, and the record holds no instants, which that rule needs. A level that its model raises and lowers within
   one operation is no change ([signals](signals.md#concepts)).
 - A line that an access of an exception's frame changes reaches the core at the run's old end

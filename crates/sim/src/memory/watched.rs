@@ -7,10 +7,10 @@
 use core::cell::Cell;
 
 use super::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Shape,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
+    Shape, Target, Transfer, View, Width,
 };
-use crate::signal::{Change, Input, Level, Output};
+use crate::signal::{Change, Digital, Input, Level, Outputs};
 use crate::time::Instant;
 
 std::thread_local! {
@@ -79,9 +79,9 @@ impl MemoryView for Regs {
 /// The state: the producer's line into the consumer and into the core, the consumer's wake-ups.
 #[derive(Clone, Debug, PartialEq)]
 struct State {
-    line: Output<Level>,
-    seen: Input<Level>,
-    core: Input<Level>,
+    line: Outputs<Digital, 1>,
+    seen: Input<Digital>,
+    core: Input<Digital>,
     woken: u32,
 }
 
@@ -92,10 +92,19 @@ const fn regs(base: u32) -> Target<State> {
         shape: Shape::of::<Regs>(),
         read: |_, view, access| super::read(&mut Regs, view, access),
         write: |s, view, access, value| {
-            s.line.set(Level::from(value >> 31 != 0));
+            s.line.set(0, Level::from(value >> 31 != 0).into());
             super::write(&mut Regs, view, access, value)
         },
     }
+}
+
+/// The producer's outputs: its line.
+struct FromRegs;
+
+impl<C: Chip<State = State>> Producer<C> for FromRegs {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(PRODUCER);
+    const OUTPUTS: fn(&mut State) -> &mut Self::Outputs = |s| &mut s.line;
 }
 
 /// The producer's line into the consumer, whose reaction stores the line's level into its word at 4 and arms its
@@ -103,13 +112,13 @@ const fn regs(base: u32) -> Target<State> {
 struct Line;
 
 impl Connect<Watch> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(PRODUCER);
+    type Value = Digital;
+    type From = FromRegs;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(CONSUMER);
-    const OUTPUT: fn(&State) -> &Output<Level> = |s| &s.line;
-    const INPUT: fn(&mut State) -> &mut Input<Level> = |s| &mut s.seen;
-    const REACTION: fn(&mut State, &mut View<'_>, Change<Level>) = |_, view, change| {
-        let high = change.after == Level::High;
+    const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.seen;
+    const REACTION: fn(&mut State, &mut View<'_>, Change<Digital>) = |_, view, change| {
+        let high = change.after == Digital::HIGH;
         let _ = view.store(4, Width::W32, u32::from(high));
         if high {
             view.wake_at(Some(change.at));
@@ -121,10 +130,10 @@ impl Connect<Watch> for Line {
 struct CoreLine;
 
 impl Connect<Watch> for CoreLine {
-    type Value = Level;
-    const FROM: Option<u32> = Some(PRODUCER);
-    const OUTPUT: fn(&State) -> &Output<Level> = |s| &s.line;
-    const INPUT: fn(&mut State) -> &mut Input<Level> = |s| &mut s.core;
+    type Value = Digital;
+    type From = FromRegs;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.core;
 }
 
 /// The chip: a model's target, a producer's, and a consumer's with a model.
@@ -154,13 +163,13 @@ impl Chip for Watch {
 struct Quiet;
 
 impl Connect<Unwatched> for Quiet {
-    type Value = Level;
-    const FROM: Option<u32> = Some(PRODUCER);
+    type Value = Digital;
+    type From = FromRegs;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(CONSUMER);
-    const OUTPUT: fn(&State) -> &Output<Level> = |s| &s.line;
-    const INPUT: fn(&mut State) -> &mut Input<Level> = |s| &mut s.seen;
-    const REACTION: fn(&mut State, &mut View<'_>, Change<Level>) = |_, view, change| {
-        let _ = view.store(4, Width::W32, u32::from(change.after == Level::High));
+    const INPUT: fn(&mut State) -> &mut Input<Digital> = |s| &mut s.seen;
+    const REACTION: fn(&mut State, &mut View<'_>, Change<Digital>) = |_, view, change| {
+        let _ = view.store(4, Width::W32, u32::from(change.after == Digital::HIGH));
     };
 }
 
@@ -176,9 +185,9 @@ impl Chip for Unwatched {
 /// The state at reset.
 fn reset() -> State {
     State {
-        line: Output::new(Level::Low),
-        seen: Input::new(Level::Low),
-        core: Input::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
+        seen: Input::new(Digital::LOW),
+        core: Input::new(Digital::LOW),
         woken: 0,
     }
 }
@@ -282,7 +291,7 @@ fn a_watched_access_with_a_slot_before_the_end_wakes_the_models_due_first() {
         both(&mut bus, PRODUCER + 4, 300, 1 << 31)[0],
         Ok(Some((true, true)))
     );
-    assert_eq!(bus.state().core.value(), Level::High);
+    assert_eq!(bus.state().core.value(), Digital::HIGH);
     NOW.with(|now| now.set(300));
     let _ = bus.read(word(CONSUMER + 4), at);
     assert_eq!(

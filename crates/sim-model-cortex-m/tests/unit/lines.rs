@@ -7,10 +7,13 @@
 //! expected value is worked out by hand from the rules of DDI0553 rB.z, cited at its test, and from the cycles of
 //! `costs::m4` [100166 r0p1-04 Table 3-1] at 160 MHz, a cycle 6 250 ps, never taken from a run of the code.
 
+use core::num::NonZeroU32;
+
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Shape, Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Producer, Shape,
+    Target, View,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Level, Outputs, Word};
 use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Moved};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop};
@@ -24,19 +27,23 @@ use sim_test_support::allocations;
 use crate::agenda::{mov32, str};
 use crate::{
     BKPT, ENTRY, FLASH, Flash, HARD_FAULT, PS_PER_CYCLE, RAM, RAM_SIZE, STACK, SV_CALL, at, clock,
-    config, handler,
+    config, grid, handler,
 };
 
 /// The device whose model drives the lines, in Device memory [DDI0553 rB.z §B7.1.2 p.211, the default memory map].
 const DEVICE: u32 = 0x4000_0000;
 /// Its registers, each a word a store writes: `RISE` raises line A that many picoseconds after the store, `PULSE` too
-/// and lowers it 1 ps later, `SET_A` and `SET_B` set a line's level to bit 0, and from `FAULT` on a store raises line A
-/// and is refused.
+/// and lowers it 1 ps later, both by the model's wake-ups; `SET_A` and `SET_B` set a line's level to bit 0; `RISE_AHEAD`
+/// and `PULSE_AHEAD` do as `RISE` and `PULSE`, the signal set whole at the store, and `TRAIN_AHEAD` sets 8 periods of 40
+/// cycles from then on, high for 20; a store to any other raises line A and is refused.
 const RISE: u16 = 0x00;
 const PULSE: u16 = 0x04;
 const SET_A: u16 = 0x08;
 const SET_B: u16 = 0x0C;
 const FAULT: u16 = 0x10;
+const RISE_AHEAD: u16 = 0x20;
+const PULSE_AHEAD: u16 = 0x24;
+const TRAIN_AHEAD: u16 = 0x28;
 
 /// The exception numbers of the interrupts of the device's lines and of the host's, the Cortex-M33's last one [DDI0553
 /// rB.z §B3.9 p.80].
@@ -108,35 +115,58 @@ impl MemoryView for DeviceShape {
     }
 }
 
+/// The device's outputs: its lines.
+const LINE_A: usize = 0;
+const LINE_B: usize = 1;
+
 /// The toy chip: its memories, the device's lines and what its model does next, the host's line, the core's lines, and
 /// its clock.
 #[derive(Clone, Debug, PartialEq)]
 struct Wired {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
-    a: Output<Level>,
-    b: Output<Level>,
+    device: Outputs<Digital, 2>,
     next: Next,
-    host: Output<Level>,
+    host: Outputs<Digital, 1>,
     lines: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
+}
+
+/// Line A as the store `register` sets it whole, from the instant `at` on.
+fn ahead(register: u16, at: Instant) -> Digital {
+    let one = NonZeroU32::MIN;
+    let ticks = |freq| Clock::new(freq, at);
+    match register {
+        RISE_AHEAD => {
+            let high = Word::new(1, 1).expect("one bit");
+            Digital::bits(ticks(Freq::MAX), one, high, Level::Low, Level::High)
+        }
+        PULSE_AHEAD => Digital::pulse(ticks(Freq::MAX), CycleAt::ZERO),
+        _ => {
+            let mhz8 = Freq::from_hz(8_000_000).expect("8 MHz is a frequency");
+            Digital::periodic(ticks(mhz8), one, one, NonZeroU32::new(8), Level::Low)
+        }
+    }
 }
 
 /// A store of `value` at `access` of the device.
 fn store(w: &mut Wired, view: &mut View<'_>, access: Access, value: u32) -> Result<(), BusFault> {
-    let level = Level::from(value & 1 == 1);
+    let level = Digital::hold(Level::from(value & 1 == 1));
+    let at = Instant::from_ps(access.instant().as_ps() + u64::from(value));
     let mut arm = |next| {
         w.next = next;
-        let at = access.instant().as_ps() + u64::from(value);
-        view.wake_at(Some(Instant::from_ps(at)));
+        view.wake_at(Some(at));
     };
     match u16::try_from(access.offset()).expect("an offset of the window") {
         RISE => arm(Next::Rise),
         PULSE => arm(Next::Pulse),
-        SET_A => w.a.set(level),
-        SET_B => w.b.set(level),
+        SET_A => w.device.set(LINE_A, level),
+        SET_B => w.device.set(LINE_B, level),
+        register @ (RISE_AHEAD | PULSE_AHEAD | TRAIN_AHEAD) => {
+            w.device.set(LINE_A, ahead(register, at));
+        }
         _ => {
-            w.a.set(Level::High);
+            w.device.set(LINE_A, Digital::HIGH);
             return Err(BusFault::new());
         }
     }
@@ -145,32 +175,48 @@ fn store(w: &mut Wired, view: &mut View<'_>, access: Access, value: u32) -> Resu
 
 /// The device's wake-up at `at`.
 fn wake(w: &mut Wired, view: &mut View<'_>, at: Instant) {
-    w.a.set(Level::from(w.next != Next::Fall));
+    let level = Level::from(w.next != Next::Fall);
+    w.device.set(LINE_A, level.into());
     if w.next == Next::Pulse {
         w.next = Next::Fall;
         view.wake_at(Some(Instant::from_ps(at.as_ps() + 1)));
     }
 }
 
+/// The device's outputs, and the host's, a producer with no target.
+struct Device;
+impl Producer<Wired> for Device {
+    type Outputs = Outputs<Digital, 2>;
+    const BASE: Option<u32> = Some(DEVICE);
+    const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.device;
+}
+
+struct Host;
+impl Producer<Wired> for Host {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = None;
+    const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.host;
+}
+
 struct LineA;
 impl Interrupt<Wired> for LineA {
     const NUMBER: u16 = 40;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.a;
+    type From = Device;
+    const LINE: usize = LINE_A;
 }
 
 struct LineB;
 impl Interrupt<Wired> for LineB {
     const NUMBER: u16 = 5;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.b;
+    type From = Device;
+    const LINE: usize = LINE_B;
 }
 
 struct HostLine;
 impl Interrupt<Wired> for HostLine {
     const NUMBER: u16 = 479;
-    const FROM: Option<u32> = None;
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.host;
+    type From = Host;
+    const LINE: usize = 0;
 }
 
 impl Chip for Wired {
@@ -207,7 +253,7 @@ impl Chip for Wired {
 }
 
 impl CortexMChip for Wired {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |w| &w.clock;
     const FPU: Fpu = Fpu::NONE;
     const INTERRUPTS: u16 = 480;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
@@ -324,10 +370,9 @@ fn bus(flash: &Flash, a: Level) -> Bus<Wired> {
     let mut bus = Bus::<Wired>::new(Wired {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
-        a: Output::new(a),
-        b: Output::new(Level::Low),
+        device: Outputs::new([a.into(), Digital::LOW]),
         next: Next::Rise,
-        host: Output::new(Level::Low),
+        host: Outputs::new([Digital::LOW]),
         lines: Lines::new(),
         clock: clock(),
     });
@@ -453,7 +498,7 @@ fn a_pulse_between_two_runs_is_taken_once() {
         let keeps = isr(1, SET_B, LOWERED);
         let m = halted(&flash(&code).code(ISR_A, &keeps));
         assert_eq!((order(&m), held(&m, A)), (1, [false; 2]));
-        assert_eq!(m.bus().state().a.value(), Level::Low);
+        assert_eq!(m.bus().state().device.values()[LINE_A], Digital::LOW);
     }
 }
 
@@ -516,9 +561,9 @@ fn a_line_that_host_code_moves_is_taken_in_the_next_run() {
     let mut m = core(&flash(&code));
     m.run_until(at(100));
     assert_eq!((m.state().pc, order(&m)), (start, 0));
-    m.drive(|w| w.host.set(Level::High));
+    m.drive(|w| w.host.set(0, Digital::HIGH));
     assert_eq!(held(&m, HOST), [false; 2], "the core hasn't run since");
-    m.drive(|w| w.host.set(Level::Low));
+    m.drive(|w| w.host.set(0, Digital::LOW));
     m.run_until(at(200));
     assert_eq!((order(&m), held(&m, HOST)), (6, [false; 2]));
     assert_eq!(m.state().pc, start);
@@ -533,9 +578,9 @@ fn a_line_that_rises_with_a_new_clock_is_taken_on_it() {
     m.run_until(at(100));
     let (cycles, now) = (m.cycles(), m.cycles().get());
     m.drive(|w| {
-        w.host.set(Level::High);
+        w.host.set(0, Digital::HIGH);
         let half = Freq::from_hz(80_000_000).expect("80 MHz is a frequency");
-        w.clock = Input::new(Clock::new(half, at(now)));
+        w.clock = Input::new(Digital::clock(Clock::new(half, at(now))));
     });
     m.run_until(at(now + 200));
     let stop = m.stop().expect("the handler's BKPT halts");
@@ -551,7 +596,7 @@ fn a_line_that_moves_while_the_core_is_halted_is_taken_after_its_resume() {
     let mut m = core(&flash(&code).code(ISR_HOST, &[BKPT]));
     m.run_until(at(100));
     assert_eq!(m.stop().map(|stop| stop.pc), Some(start));
-    m.drive(|w| w.host.set(Level::High));
+    m.drive(|w| w.host.set(0, Digital::HIGH));
     m.run_until(at(200));
     assert_eq!(held(&m, HOST), [false; 2]);
     assert_eq!(m.resume(start + 2), Ok(()));
@@ -710,13 +755,13 @@ fn an_entry_whose_store_raises_the_line(step: u64) -> ((Core<Armv8m>, TrackedBus
         assert!(cycles < 1_000, "a halt");
         bus.wake(at(cycles), at(cycles + step));
         core.hand_over(&mut bus, |w, input| {
-            if w.a.value() == Level::High && !told {
+            if w.device.values()[LINE_A] == Digital::HIGH && !told {
                 told = true;
                 input(40, Moved::Rose);
             }
         });
         let budget = Budget {
-            clock: CoreClock::new(clock().value().renumbered(CycleAt::new(cycles))),
+            clock: CoreClock::new(grid().renumbered(CycleAt::new(cycles))),
             first: CycleAt::ZERO,
             cycles: CycleCount::new(step),
         };
@@ -746,4 +791,86 @@ fn a_line_that_a_frame_s_store_raises_is_taken_before_the_fault_handler_s_first_
     assert_eq!((s.pending, s.sp), (1 << SV_CALL, STACK - 0x20));
     let back = u32::from_le_bytes(bytes(bus.bus(), STACK - 8));
     assert_eq!(back, handler(BUS_FAULT), "the frame's return address");
+}
+
+// ---- a line that moves by itself, with no change delivered ----
+
+/// The core after the store of `ps` to the device's `register`, then `body` and a BKPT, with `isr` as line A's handler,
+/// once it halts; and the address of `body`.
+fn after_a_store(register: u16, ps: u64, body: &[u16], isr: &[u16]) -> (CortexM<Wired>, u32) {
+    let mut code = mov32(0, u32::try_from(ps).expect("a short delay")).to_vec();
+    code.push(str(0, 1, register));
+    let before = u32::try_from(code.len()).expect("a short program");
+    code.extend(body);
+    code.push(BKPT);
+    let (code, start) = program(0x20, &code);
+    let m = halted(&flash(&code).code(ISR_A, isr));
+    (m, start + 2 * before)
+}
+
+/// The end of the core of [`after_a_store`]: the marks of its handlers, the first frame's return address, its stop, and
+/// its cycles.
+fn end_after_a_store(
+    register: u16,
+    ps: u64,
+    body: &[u16],
+    isr: &[u16],
+) -> (u32, u32, Option<sim_model_cortex_m::Stop>, CycleAt) {
+    let (m, _) = after_a_store(register, ps, body, isr);
+    (order(&m), logged(&m, 0), m.stop(), m.cycles())
+}
+
+/// A rise and a pulse that the store sets whole give the core the end that the same line moved by the model's wake-ups
+/// gives, awake and asleep, at instants on and off the grid; `halted` cuts each run at every cycle.
+#[test]
+fn a_line_published_ahead_is_taken_as_one_that_a_wake_up_moves() {
+    let (lowers, keeps) = (isr(1, SET_A, LOWERED), isr(1, SET_B, LOWERED));
+    let mut asleep = [NOP; 20];
+    asleep[0] = WFI;
+    for body in [[NOP; 20], asleep] {
+        for ps in [
+            2 * PS_PER_CYCLE + 1,
+            3 * PS_PER_CYCLE - 1,
+            3 * PS_PER_CYCLE,
+            5 * PS_PER_CYCLE + 7,
+        ] {
+            for (woken, ahead, isr) in [(RISE, RISE_AHEAD, &lowers), (PULSE, PULSE_AHEAD, &keeps)] {
+                let end = end_after_a_store(ahead, ps, &body, isr);
+                assert_eq!(end.0, 1, "{ahead:#x} {ps}");
+                assert_eq!(
+                    end,
+                    end_after_a_store(woken, ps, &body, isr),
+                    "{ahead:#x} {ps}"
+                );
+            }
+        }
+    }
+}
+
+/// A line set once as 8 periods of 40 cycles is taken at each of its 8 rises. The first, 3 cycles after the store's
+/// instant, comes after one NOP; each handler takes 12 cycles of entry, 14 to its BX, and 10 of return, 36 in all, so
+/// that 4 NOPs run before the next rise.
+#[test]
+fn a_train_of_pulses_published_once_is_taken_at_each_rise() {
+    let keeps = isr(1, SET_B, LOWERED);
+    let (m, start) = after_a_store(TRAIN_AHEAD, 3 * PS_PER_CYCLE, &[NOP; 40], &keeps);
+    assert_eq!((order(&m), held(&m, A)), (0x1111_1111, [false; 2]));
+    for n in 0..8 {
+        assert_eq!(logged(&m, n), start + 2 * (1 + 4 * n), "rise {n}");
+    }
+}
+
+/// Two lines set ahead at once, A to rise at cycle 100 and the host's to pulse at cycle 200: at A's rise the other's is
+/// still ahead, and each ends one WFI and is taken once, in the order of their instants.
+#[test]
+fn two_lines_with_edges_ahead_are_each_taken_at_their_own() {
+    let (code, start) = program(0x20, &[WFI, WFI, BKPT]);
+    let mut m = core(&flash(&code));
+    m.drive(|w| {
+        w.device.set(LINE_A, ahead(RISE_AHEAD, at(100)));
+        w.host.set(0, ahead(PULSE_AHEAD, at(200)));
+    });
+    m.run_until(at(1_000));
+    assert_eq!(m.stop().map(|stop| stop.reason), Some(Stop::Halted));
+    assert_eq!((order(&m), logged(&m, 0)), (0x16, start + 2));
 }

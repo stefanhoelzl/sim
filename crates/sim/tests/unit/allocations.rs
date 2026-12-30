@@ -34,7 +34,9 @@ fn deliveries_allocate_nothing() {
                 .expect("the source takes the write");
             echo.write(word(PINGER), low, || at)
                 .expect("the pinger takes the write");
-            bus.drive(|b| b.host.set(Level::from(low == 0)));
+            bus.drive(|b| {
+                b.host.set(0, Level::from(low == 0).into());
+            });
         }
     });
     assert_eq!(counted, 0);

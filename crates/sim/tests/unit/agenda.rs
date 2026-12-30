@@ -8,11 +8,11 @@
 use core::num::NonZeroU64;
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Shape,
-    Target, Transfer, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
+    Shape, Target, Transfer, View, Width,
 };
-use sim::signal::{Change, Edges, Input, Level, Output, Pulses};
-use sim::time::{Clock, Freq, Instant, SimDuration};
+use sim::signal::{Change, Digital, Edges, Input, Outputs};
+use sim::time::{Clock, CycleAt, Freq, Instant, SimDuration};
 use sim_test_support::allocations;
 
 /// The instant of `ps` picoseconds.
@@ -106,6 +106,11 @@ impl MemoryView for OneShot {
     }
 }
 
+/// A pulse of 1 ps from `at` on.
+fn pulse(at: Instant) -> Digital {
+    Digital::pulse(Clock::new(Freq::MAX, at), CycleAt::ZERO)
+}
+
 /// A model's unit test through `View::with_wake` sees the instant its callback sets, and the view's `wake` gives it.
 #[test]
 fn a_model_s_unit_test_sees_the_instant_its_callback_sets() {
@@ -126,8 +131,8 @@ fn a_model_s_unit_test_sees_the_instant_its_callback_sets() {
 /// both wake-ups stored: the state of [`Pair`] and [`Swapped`].
 #[derive(Clone, Debug, PartialEq)]
 struct Duo {
-    pulse: Output<Pulses>,
-    pulses: Input<Pulses>,
+    pulse: Outputs<Digital, 1>,
+    pulses: Input<Digital>,
     /// What the second's reaction saw of the two wake-ups: the first's and the second's count.
     seen: Vec<(Instant, u32, u32)>,
     first: u32,
@@ -137,10 +142,10 @@ struct Duo {
 }
 
 /// The first model's wake-up: one more, its word stored, a pulse.
-fn first(duo: &mut Duo, view: &mut View<'_>, _: Instant) {
+fn first(duo: &mut Duo, view: &mut View<'_>, at: Instant) {
     duo.first += 1;
     let _ = view.store(0, Width::W32, duo.first);
-    duo.pulse.pulse();
+    duo.pulse.set(0, pulse(at));
 }
 
 /// The second model's wake-up: one more, its word stored.
@@ -162,16 +167,25 @@ const fn armed(base: u32) -> Target<Duo> {
     }
 }
 
+/// The first's output, its pulses.
+struct First;
+
+impl<C: Chip<State = Duo>> Producer<C> for First {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(0x100);
+    const OUTPUTS: fn(&mut Duo) -> &mut Self::Outputs = |d| &mut d.pulse;
+}
+
 /// The first's pulses into the second.
 struct Pulse;
 
 impl<C: Chip<State = Duo>> Connect<C> for Pulse {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(0x100);
+    type Value = Digital;
+    type From = First;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(0x200);
-    const OUTPUT: fn(&Duo) -> &Output<Pulses> = |d| &d.pulse;
-    const INPUT: fn(&mut Duo) -> &mut Input<Pulses> = |d| &mut d.pulses;
-    const REACTION: fn(&mut Duo, &mut View<'_>, Change<Pulses>) = |d, view, change| {
+    const INPUT: fn(&mut Duo) -> &mut Input<Digital> = |d| &mut d.pulses;
+    const REACTION: fn(&mut Duo, &mut View<'_>, Change<Digital>) = |d, view, change| {
         d.seen.push((change.at, d.first, d.second));
         if d.again {
             d.again = false;
@@ -222,8 +236,8 @@ impl Chip for Swapped {
 /// slot at its own instant.
 fn duo<C: Chip<State = Duo>>(s: u64, again: bool) -> Bus<C> {
     let mut bus = Bus::<C>::new(Duo {
-        pulse: Output::new(Pulses::ZERO),
-        pulses: Input::new(Pulses::ZERO),
+        pulse: Outputs::new([Digital::LOW]),
+        pulses: Input::new(Digital::LOW),
         seen: Vec::new(),
         first: 0,
         second: 0,
@@ -324,7 +338,7 @@ fn wake_ups_slot_moves_and_edges_changes_allocate_nothing() {
     let mut bus = duo::<Pair>(1_000, false);
     bus.drive(|duo| duo.seen.reserve(2_000));
     let mut t = 1_000;
-    let mhz = |hz| Clock::new(Freq::from_hz(hz).expect("a frequency"), ps(0));
+    let mhz = |hz| Digital::clock(Clock::new(Freq::from_hz(hz).expect("a frequency"), ps(0)));
     let mut edges = Edges::new(mhz(48_000_000), ps(0));
     let counted = allocations(|| {
         for k in 0..1_000_u64 {
@@ -350,6 +364,10 @@ fn wake_ups_slot_moves_and_edges_changes_allocate_nothing() {
 
 // sigbench's timers and clock block.
 
+/// A timer's outputs: its line, high from each period's start to its match, and its update.
+const OUT: usize = 0;
+const UPDATE: usize = 1;
+
 /// A timer: counting from its start the ticks of the bench clock or of the clock block's bus clock, an update at
 /// `ARR` + 1 ticks, a match at `CCR`; its output high from each period's start to its match.
 #[derive(Clone, Debug, PartialEq)]
@@ -360,9 +378,8 @@ struct Timer {
     edges: Option<Edges>,
     /// Whether it counts the bus clock.
     bus: bool,
-    out: Output<Level>,
-    update: Output<Pulses>,
-    clock: Input<Clock>,
+    outs: Outputs<Digital, 2>,
+    clock: Input<Digital>,
 }
 
 /// The bench clock, 160 MHz, its edge 0 at 0.
@@ -386,9 +403,8 @@ impl Timer {
             ccr: 0,
             edges: None,
             bus: false,
-            out: Output::new(Level::Low),
-            update: Output::new(Pulses::ZERO),
-            clock: Input::new(mhz48()),
+            outs: Outputs::new([Digital::LOW; 2]),
+            clock: Input::new(Digital::clock(mhz48())),
         }
     }
 
@@ -424,10 +440,10 @@ impl Timer {
                 let source = if self.bus {
                     self.clock.value()
                 } else {
-                    bench()
+                    Digital::clock(bench())
                 };
                 self.edges = Some(Edges::new(source, at));
-                self.out.set(Level::High);
+                self.outs.set(OUT, Digital::HIGH);
             }
             8 => self.arr = u64::from(value),
             _ => self.ccr = u64::from(value),
@@ -439,16 +455,16 @@ impl Timer {
     fn wake(&mut self, view: &mut View<'_>, at: Instant) {
         let count = self.count(at) % (self.arr + 1);
         if count == 0 {
-            self.update.pulse();
-            self.out.set(Level::High);
+            self.outs.set(UPDATE, pulse(at));
+            self.outs.set(OUT, Digital::HIGH);
         } else if count == self.ccr {
-            self.out.set(Level::Low);
+            self.outs.set(OUT, Digital::LOW);
         }
         view.wake_at(self.next(at));
     }
 
     /// Its reaction to a change of the bus clock: the count across it.
-    fn clocked(&mut self, view: &mut View<'_>, change: Change<Clock>) {
+    fn clocked(&mut self, view: &mut View<'_>, change: Change<Digital>) {
         if self.bus
             && let Some(edges) = &mut self.edges
         {
@@ -464,7 +480,7 @@ struct Capture {
     on: bool,
     n: u32,
     sr: u32,
-    input: Input<Level>,
+    input: Input<Digital>,
 }
 
 /// The clock block: a switch pending, its status, its bus clock, and the updates of `TIM3` and `TIM0`.
@@ -474,9 +490,9 @@ struct Clk {
     src: u32,
     div: u32,
     sr: u32,
-    clock: Output<Clock>,
-    tim3: Input<Pulses>,
-    tim0: Input<Pulses>,
+    clock: Outputs<Digital, 1>,
+    tim3: Input<Digital>,
+    tim0: Input<Digital>,
 }
 
 impl Clk {
@@ -486,8 +502,8 @@ impl Clk {
             (self.src, self.div) = (src, div);
             let source = if src == 1 { mhz120() } else { mhz48() };
             let k = NonZeroU64::new(u64::from(div) + 1).expect("a divider");
-            self.clock
-                .set(source.divided(k, sim::time::CycleAt::new(0)));
+            let clock = Digital::clock(source.divided(k, CycleAt::new(0)));
+            self.clock.set(0, clock);
             self.sr |= 1 | src << 1;
         }
     }
@@ -502,16 +518,38 @@ struct Sig {
     clk: Clk,
 }
 
+/// The outputs of `TIM0`, `TIM3`, and the clock block.
+struct Tim0;
+impl Producer<Bench> for Tim0 {
+    type Outputs = Outputs<Digital, 2>;
+    const BASE: Option<u32> = Some(0x0000);
+    const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.tim0.outs;
+}
+
+struct Tim3;
+impl Producer<Bench> for Tim3 {
+    type Outputs = Outputs<Digital, 2>;
+    const BASE: Option<u32> = Some(0x3000);
+    const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.tim3.outs;
+}
+
+struct Block;
+impl Producer<Bench> for Block {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(0x8000);
+    const OUTPUTS: fn(&mut Sig) -> &mut Self::Outputs = |s| &mut s.clk.clock;
+}
+
 /// The connections: `TIM0`'s update into the clock block, its output into `TIM1`; `TIM3`'s update into the clock
 /// block; the bus clock into `TIM0`.
 struct Tim0Update;
 impl Connect<Bench> for Tim0Update {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(0x0000);
+    type Value = Digital;
+    type From = Tim0;
+    const LINE: usize = UPDATE;
     const TO: Option<u32> = Some(0x8000);
-    const OUTPUT: fn(&Sig) -> &Output<Pulses> = |s| &s.tim0.update;
-    const INPUT: fn(&mut Sig) -> &mut Input<Pulses> = |s| &mut s.clk.tim0;
-    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Pulses>) = |s, _, _| {
+    const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.clk.tim0;
+    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| {
         if s.clk.sr & 1 != 0 && s.tim0.bus {
             s.clk.sr |= 0x100;
         }
@@ -520,12 +558,12 @@ impl Connect<Bench> for Tim0Update {
 
 struct Tim0Output;
 impl Connect<Bench> for Tim0Output {
-    type Value = Level;
-    const FROM: Option<u32> = Some(0x0000);
+    type Value = Digital;
+    type From = Tim0;
+    const LINE: usize = OUT;
     const TO: Option<u32> = Some(0x1000);
-    const OUTPUT: fn(&Sig) -> &Output<Level> = |s| &s.tim0.out;
-    const INPUT: fn(&mut Sig) -> &mut Input<Level> = |s| &mut s.tim1.input;
-    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Level>) = |s, _, _| {
+    const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.tim1.input;
+    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| {
         if s.tim1.on {
             if s.tim1.n == 32 {
                 s.tim1.sr |= 0x100;
@@ -538,22 +576,22 @@ impl Connect<Bench> for Tim0Output {
 
 struct Tim3Update;
 impl Connect<Bench> for Tim3Update {
-    type Value = Pulses;
-    const FROM: Option<u32> = Some(0x3000);
+    type Value = Digital;
+    type From = Tim3;
+    const LINE: usize = UPDATE;
     const TO: Option<u32> = Some(0x8000);
-    const OUTPUT: fn(&Sig) -> &Output<Pulses> = |s| &s.tim3.update;
-    const INPUT: fn(&mut Sig) -> &mut Input<Pulses> = |s| &mut s.clk.tim3;
-    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Pulses>) = |s, _, _| s.clk.switch();
+    const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.clk.tim3;
+    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) = |s, _, _| s.clk.switch();
 }
 
 struct BusClock;
 impl Connect<Bench> for BusClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(0x8000);
+    type Value = Digital;
+    type From = Block;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(0x0000);
-    const OUTPUT: fn(&Sig) -> &Output<Clock> = |s| &s.clk.clock;
-    const INPUT: fn(&mut Sig) -> &mut Input<Clock> = |s| &mut s.tim0.clock;
-    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Clock>) =
+    const INPUT: fn(&mut Sig) -> &mut Input<Digital> = |s| &mut s.tim0.clock;
+    const REACTION: fn(&mut Sig, &mut View<'_>, Change<Digital>) =
         |s, view, change| s.tim0.clocked(view, change);
 }
 
@@ -642,7 +680,7 @@ fn sig() -> Bus<Bench> {
             on: false,
             n: 0,
             sr: 0,
-            input: Input::new(Level::Low),
+            input: Input::new(Digital::LOW),
         },
         tim3: Timer::new(),
         clk: Clk {
@@ -650,9 +688,9 @@ fn sig() -> Bus<Bench> {
             src: 0,
             div: 0,
             sr: 0,
-            clock: Output::new(mhz48()),
-            tim3: Input::new(Pulses::ZERO),
-            tim0: Input::new(Pulses::ZERO),
+            clock: Outputs::new([Digital::clock(mhz48())]),
+            tim3: Input::new(Digital::LOW),
+            tim0: Input::new(Digital::LOW),
         },
     })
 }

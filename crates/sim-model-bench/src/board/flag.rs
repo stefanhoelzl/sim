@@ -2,7 +2,7 @@
 //! after a `START`, with eight more that set with it, and plain storage.
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::Edges;
+use sim::signal::{Digital, Edges};
 use sim::time::{AccessInstant, Instant};
 
 use super::{BENCH, BenchCycle, SLOT, WHOLE_SLOT, register};
@@ -47,7 +47,7 @@ impl Default for BenchFlag {
             delay: 0,
             data: 0,
             flags: Flags::Settled(0),
-            edges: Edges::new(BENCH, Instant::from_ps(0)),
+            edges: Edges::new(Digital::clock(BENCH), Instant::from_ps(0)),
         }
     }
 }

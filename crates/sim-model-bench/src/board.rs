@@ -11,7 +11,7 @@
 //! callback, wake-up, or reaction stores a byte, so `Bus::<BenchMachine>::READS_CHANGE` stays false.
 //!
 //! What the C model has as `next` and `fire` is a peripheral's slot in the agenda, [`View::wake_at`], and its wake-up;
-//! what one does to another is an `Output`, a connection of the bench machine, and a reaction. `BenchFlag` and
+//! what one does to another is a line of its `Outputs`, a connection of the bench machine, and a reaction. `BenchFlag` and
 //! `BenchPort` have neither, so their targets keep the bus's plain leaf (specs/architecture/agenda.md). `BenchDma` is a
 //! master of the bus: its wake-ups make its transfers.
 //!
@@ -41,7 +41,7 @@
 //! - **A timer** keeps one `Edges` of its source from its start, so `CNT` at `t` is the count less the period's base
 //!   over `PSC`+1. Its next event, the match at `CCR` or the update at `ARR`+1, is the bench edge of its tick, in its
 //!   slot; the wake-up fires the events due and sets the next. A switch of the bus clock reaches a timer on it as a
-//!   `Change<Clock>` (`Timer::on_bus`). `CMPOK` is the one event with no wake-up: only `SR`'s read sees it, so the
+//!   `Change<Digital>` (`Timer::on_bus`). `CMPOK` is the one event with no wake-up: only `SR`'s read sees it, so the
 //!   timer keeps up to four instants, each the source's third edge after a compare write, computed at the write with
 //!   the clock then (`FAILED_APPROACHES.md`, "A lazy value converted at read time with the current clock"), and settles
 //!   them at that read. While `ENR`'s bit of a timer is clear, its `gate` input is low, and its callbacks answer 0 and
@@ -49,7 +49,7 @@
 //! - **The converter** wakes at each conversion's end, 3 721 bench edges after its start, pushes the code, and starts
 //!   the next one back to back; its input's time τ counts from `TIM0`'s start, the change of its `origin` input (mode
 //!   1), or the `EN` write.
-//! - **The clock block** holds the bus clock as an `Output<Clock>`: the 48 MHz or 120 MHz source `divided` by `DIV`+1
+//! - **The clock block** holds the bus clock as a line, a `Digital` clock: the 48 MHz or 120 MHz source `divided` by `DIV`+1
 //!   at phase 0, so its edges are every (`DIV`+1)-th source edge from reset. Its switch is its reaction to `TIM3`'s
 //!   update.
 //! - **The events:** the models count each kind as the C model's `bench_board_events` does ([`BoardEvents`]).
@@ -98,10 +98,10 @@
 //! - **`reactions-are-local`** at `BenchDma` too: a wave can bring it several requests. Each channel has one `REQ`,
 //!   so two lines never meet in one channel, and arming the slot takes the earlier of two instants. Tests: every
 //!   hand-worked case of the DMA on `Swapped`, but those of a refusal by a target's state, which run on `Refusing`.
-//! - **The loops settle** (specs/architecture/signals.md, "Limits"): `BenchDma` drives `listens` into a counter, whose
-//!   `wrap` comes back, and the `BenchFifo`s drive each other by `sends`. The reaction to `listens` moves only the
-//!   counter's slot, the reactions to a request set no output, and the reaction to `sends` sets request lines and a slot
-//!   and never pulses `sends`. Exit: a wave that never ends, a hang at one instant. Tests: the traces, all lines at once.
+//! - **The loops settle** (specs/architecture/signals.md, "Limits"): `BenchDma` drives `LISTENS` into a counter, whose
+//!   `WRAP` comes back, and the `BenchFifo`s drive each other by `SENDS`. The reaction to `LISTENS` moves only the
+//!   counter's slot, the reactions to a request set no output, and the reaction to `SENDS` sets request lines and a slot
+//!   and never pulses `SENDS`. Exit: a wave that never ends, a hang at one instant. Tests: the traces, all lines at once.
 //!
 //! The type [`BenchCycle`] carries `on-the-bench-grid`, and an access's instant comes in order by `changes-in-order`
 //! (specs/architecture/signals.md, "Invariants not enforced by types"); the models add no debug assertion of their
@@ -125,22 +125,22 @@
 //! [`MemoryView`]: sim::memory::MemoryView
 //! [`View::wake_at`]: sim::memory::View::wake_at
 
-mod clock_block;
+pub(crate) mod clock_block;
 mod converter;
-mod counter;
-mod dma;
+pub(crate) mod counter;
+pub(crate) mod dma;
 mod dma_2d;
-mod fifo;
+pub(crate) mod fifo;
 mod flag;
 mod port;
 #[cfg(test)]
 mod tests;
-mod timer;
+pub(crate) mod timer;
 
 use core::num::NonZeroU64;
 
 use sim::memory::{Access, BusFault, CallbackRange, Width};
-use sim::signal::{Level, Output};
+use sim::signal::{Digital, Level, Outputs};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 
 pub(crate) use clock_block::ClockBlock;
@@ -222,6 +222,11 @@ impl BenchCycle {
         BENCH.edge(CycleAt::new(self.0)).unwrap_or(Instant::MAX)
     }
 
+    /// A trigger at the edge: high for the bench cycle it starts.
+    fn trigger(self) -> Digital {
+        Digital::pulse(BENCH, CycleAt::new(self.0))
+    }
+
     /// The slot of an event at the cycle: none for [`Self::NEVER`].
     pub(crate) fn slot(self) -> Option<Instant> {
         (self != Self::NEVER).then(|| self.instant())
@@ -271,12 +276,12 @@ impl LastCycle {
     }
 }
 
-/// Brings `line` to `high`; a line that is there already isn't set, so that nothing is delivered.
-pub(crate) fn drive(line: &mut Output<Level>, high: bool) {
-    let level = Level::from(high);
+/// Brings line `line` of `outs` to `high`; a line that is there already isn't set, so that nothing is delivered.
+pub(crate) fn drive<const N: usize>(outs: &mut Outputs<Digital, N>, line: usize, high: bool) {
+    let level = Digital::hold(Level::from(high));
     // #[gamma::skip(cond.always_true, reason = "a shortcut: an input takes no value that it holds, so a line set to its level delivers nothing")]
-    if line.value() != level {
-        line.set(level);
+    if outs.values()[line] != level {
+        outs.set(line, level);
     }
 }
 

@@ -4,10 +4,10 @@
 //! encodings were checked with the pinned `arm-none-eabi-as`.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Shape, Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Model, Producer, Shape,
+    Target, View,
 };
-use sim::signal::{Input, Level, Output};
-use sim::time::Clock;
+use sim::signal::{Digital, Input, Outputs};
 use sim_arch_armv8m::{Fpu, Stop};
 use sim_engine::Translator;
 use sim_model_bench::memory::Ram;
@@ -55,17 +55,25 @@ impl MemoryView for DeviceShape {
 struct Wired {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
     stores: Vec<(u32, u32)>,
     lines: Lines,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
+}
+
+struct FromDevice;
+
+impl Producer<Wired> for FromDevice {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(DEVICE);
+    const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.line;
 }
 
 struct DeviceLine;
 impl Interrupt<Wired> for DeviceLine {
     const NUMBER: u16 = 0;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.line;
+    type From = FromDevice;
+    const LINE: usize = 0;
 }
 
 impl Chip for Wired {
@@ -89,7 +97,7 @@ impl Chip for Wired {
             read: |_, view, access| sim::memory::read(&mut DeviceShape, view, access),
             write: |w, _, access, value| {
                 w.stores.push((access.offset(), value));
-                w.line.set(Level::High);
+                w.line.set(0, Digital::HIGH);
                 Ok(())
             },
         },
@@ -102,7 +110,7 @@ impl Chip for Wired {
 }
 
 impl CortexMChip for Wired {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |w| &w.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
     const INTERRUPTS: u16 = 1;
     const LINES: Option<fn(&mut Self) -> &mut Lines> = Some(|w| &mut w.lines);
@@ -129,7 +137,7 @@ fn machine() -> (CortexM<Wired>, u32) {
     let mut bus = Bus::<Wired>::new(Wired {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
-        line: Output::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
         stores: Vec::new(),
         lines: Lines::new(),
         clock: clock(),

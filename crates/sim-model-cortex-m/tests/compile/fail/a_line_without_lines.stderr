@@ -13,11 +13,22 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> $WORKSPACE/crates/sim/src/memory.rs
   |
-  |             from: W::FROM,
-  |                   ^^^^^^^
+  |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
+  |                 ^^^^^^^
 
 note: erroneous constant encountered
-  --> tests/compile/fail/a_line_without_lines.rs:33:54
+ --> $WORKSPACE/crates/sim/src/memory.rs
+  |
+  | /         const {
+  | |             assert!(
+  | |                 W::LINE < <<W::From as Producer<C>>::Outputs as OutputSet>::LINES,
+  | |                 "a connection's LINE is a line of its producer's outputs"
+  | |             );
+  | |         }
+  | |_________^
+
+note: erroneous constant encountered
+  --> tests/compile/fail/a_line_without_lines.rs:40:54
    |
-33 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
+40 |     const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<Line<Last>>()];
    |                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

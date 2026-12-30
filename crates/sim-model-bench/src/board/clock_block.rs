@@ -3,8 +3,8 @@
 use core::num::NonZeroU64;
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Change, Input, Level, Output, Pulses};
-use sim::time::{Clock, CycleAt};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
+use sim::time::CycleAt;
 
 use super::{BenchCycle, MHZ48, MHZ120, SLOT, WHOLE_SLOT, register};
 
@@ -12,6 +12,11 @@ const SRC: u32 = 0x00;
 const DIV: u32 = 0x04;
 const SR: u32 = 0x08;
 const ENR: u32 = 0x0C;
+
+/// The outputs, by line: the bus clock, the timers' source with `CKSEL` 3.
+pub(crate) const BUS: usize = 0;
+/// `ENR`'s bit of `TIM0`, its register interface on; the other timers' follow it.
+pub(crate) const ENR0: usize = 1;
 
 /// `SR`'s flags: `SWF`, the source in use at bit 1, and `OVR`.
 const SWF: u32 = 1;
@@ -21,12 +26,10 @@ const ENR_BITS: u32 = 0xF;
 
 /// The bus clock of the source `src` (0 48 MHz, 1 120 MHz) and the divider `div`: every (`div` + 1)-th tick of the
 /// source, counted from reset.
-fn bus_clock(src: u32, div: u32) -> Clock {
+fn bus_clock(src: u32, div: u32) -> Digital {
     let source = if src == 0 { MHZ48 } else { MHZ120 };
-    source.divided(
-        NonZeroU64::MIN.saturating_add(u64::from(div)),
-        CycleAt::ZERO,
-    )
+    let k = NonZeroU64::MIN.saturating_add(u64::from(div));
+    Digital::clock(source.divided(k, CycleAt::ZERO))
 }
 
 /// The clock block's registers, its bus clock, and its signals. It has no slot: it acts in its callbacks and in its
@@ -46,14 +49,12 @@ pub(crate) struct ClockBlock {
     switched: Option<BenchCycle>,
     /// The switches since reset.
     switches: u64,
-    /// The bus clock: the timers' source with `CKSEL` 3.
-    pub(crate) bus: Output<Clock>,
-    /// `ENR`'s bit of each timer: its register interface on.
-    pub(crate) enr_out: [Output<Level>; 4],
+    /// Its outputs: [`BUS`], and four from [`ENR0`] on.
+    pub(crate) outs: Outputs<Digital, 5>,
     /// Each timer's update while on the bus clock.
-    pub(crate) bus_updates: [Input<Pulses>; 4],
+    pub(crate) bus_updates: [Input<Digital>; 4],
     /// `TIM3`'s update: the switch.
-    pub(crate) switch: Input<Pulses>,
+    pub(crate) switch: Input<Digital>,
 }
 
 impl Default for ClockBlock {
@@ -68,10 +69,15 @@ impl Default for ClockBlock {
             // #[gamma::skip(option.none_to_some, reason = "a reset value that every start sets again before a read")]
             switched: None,
             switches: 0,
-            bus: Output::new(bus_clock(0, 0)),
-            enr_out: [Output::new(Level::High); 4],
-            bus_updates: [Input::new(Pulses::ZERO); 4],
-            switch: Input::new(Pulses::ZERO),
+            outs: Outputs::new([
+                bus_clock(0, 0),
+                Digital::HIGH,
+                Digital::HIGH,
+                Digital::HIGH,
+                Digital::HIGH,
+            ]),
+            bus_updates: [Input::new(Digital::LOW); 4],
+            switch: Input::new(Digital::LOW),
         }
     }
 }
@@ -108,8 +114,9 @@ impl ClockBlock {
             }
             ENR => {
                 self.enr = value & ENR_BITS;
-                for (n, out) in self.enr_out.iter_mut().enumerate() {
-                    out.set(Level::from((self.enr >> n) & 1 != 0));
+                for n in 0..4 {
+                    let on = Level::from((self.enr >> n) & 1 != 0);
+                    self.outs.set(ENR0 + n, on.into());
                 }
             }
             _ => {}
@@ -119,12 +126,12 @@ impl ClockBlock {
     /// The reaction to `TIM3`'s update: a write pending, the switch, `SWF`, and `OVR` where `SWF` was still set
     /// (`bench_board_clock_switch`). The bus clock counts the old source's ticks up to the switch and the new one's
     /// after it, which each timer on it takes as a change of its clock.
-    pub(crate) fn on_switch(&mut self, change: Change<Pulses>) {
-        if !self.pending {
+    pub(crate) fn on_switch(&mut self, change: Change<Digital>) {
+        if change.edge() != Some(Level::High) || !self.pending {
             return;
         }
         self.bus_src = self.src & 1;
-        self.bus.set(bus_clock(self.bus_src, self.div));
+        self.outs.set(BUS, bus_clock(self.bus_src, self.div));
         self.pending = false;
         if self.sr & SWF != 0 {
             self.sr |= OVR;
@@ -137,9 +144,12 @@ impl ClockBlock {
     /// The reaction to a bus timer's update at `t`: `OVR` where `SWF` was set before `t`. A switch at `t` doesn't count,
     /// so the result is the same in either order of the two changes of one wave (specs/architecture/bench-board.md,
     /// "Two changes in one wave").
-    pub(crate) fn on_bus_update(&mut self, change: Change<Pulses>) {
+    pub(crate) fn on_bus_update(&mut self, change: Change<Digital>) {
         let t = BenchCycle::of(change.at);
-        if self.sr & SWF != 0 && self.switched.is_some_and(|at| at < t) {
+        if change.edge() == Some(Level::High)
+            && self.sr & SWF != 0
+            && self.switched.is_some_and(|at| at < t)
+        {
             self.sr |= OVR;
         }
     }

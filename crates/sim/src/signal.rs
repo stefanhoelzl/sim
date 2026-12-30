@@ -1,106 +1,103 @@
 //! Signals: the values that one model of a chip produces and others consume.
 //!
-//! A signal is a value that changes at instants, of one of three value types ([`Value`]): a [`Level`], such as an
-//! interrupt line, an enable, or a reset; [`Pulses`], the running count of a trigger's pulses; or a
-//! [`Clock`]. Its producer holds it in an [`Output`] and sets its value during one of its
-//! operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
-//! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value the output holds when
+//! A signal is a value that changes at instants, of a value type ([`Value`]): [`Digital`], a line between two models,
+//! such as an interrupt line, an enable, a trigger, or a clock. Its producer holds its signals in its [`Outputs`] and
+//! sets one during one of its operations: a bus callback, its wake-up at the instant of its slot in the chip's agenda
+//! ([`Model`](crate::memory::Model)), or its reaction to a change of one of its inputs. The value a line holds when
 //! the operation ends is what the chip's connections deliver, at the operation's instant, to the [`Input`] of each
-//! consumer and to its reaction, as a [`Change`]: the instant, the value before, and the value after
-//! ([`Connect`](crate::memory::Connect)). A value equal to the input's is no change, and no reaction runs. A clock's
-//! edges are no changes; only another clock is. A reaction is an operation too: the values it sets are delivered at
-//! the same instant, once every reaction to the changes before them has run.
+//! consumer and to its reaction, as a [`Change`]: the instant, the signal before, and the signal after
+//! ([`Connect`](crate::memory::Connect)). A signal equal to the input's is no change, and no reaction runs. The edges
+//! that a signal has ahead, a clock's or a pulse's, are no changes; only another signal is. A reaction is an operation
+//! too: the values it sets are delivered at the same instant, once every reaction to the changes before them has run.
 //!
-//! A consumer of a clock counts its edges with [`Edges`], and wakes at them through its slot in the chip's agenda.
+//! A consumer of a clock counts its rises with [`Edges`], and wakes at them through its slot in the chip's agenda.
 //!
-//! A sample at an instant sees the value from just before it, as a flop samples the value from before its edge: a
+//! A sample at an instant sees the level from just before it, as a flop samples the value from before its edge: a
 //! change at `t` is seen from `t + 1 ps` on, so that the order in which models run at one instant changes no result.
 //! Every value is `Copy` and of a fixed size, so that a delivery allocates nothing.
 //!
 //! ```
-//! use sim::signal::{Change, Input, Level, Output, Pulses};
-//! use sim::time::Instant;
+//! use sim::signal::{Change, Digital, Input, Level, Outputs};
+//! use sim::time::{Clock, CycleAt, Freq, Instant};
 //!
-//! // A producer sets its output during an operation; the value at the operation's end is the one delivered.
-//! let mut line = Output::new(Level::Low);
-//! line.set(Level::High);
-//! line.set(!line.value());
-//! assert_eq!(Level::from(line), Level::Low);
+//! let ps = Instant::from_ps;
+//! // A producer sets a line during an operation; the value at the operation's end is the one delivered.
+//! let mut outs = Outputs::<Digital, 2>::new([Digital::LOW; 2]);
+//! outs.set(0, Digital::HIGH);
+//! outs.set(0, Digital::LOW);
+//! assert_eq!(outs.values(), [Digital::LOW, Digital::LOW]);
 //! // An input that took no change holds its value from instant 0.
-//! let input = Input::new(Level::Low);
-//! let reset = Change { at: Instant::from_ps(0), before: Level::Low, after: Level::Low };
-//! assert_eq!((input.value(), input.last()), (Level::Low, reset));
-//! // Two pulses in one operation are one change, which carries both.
-//! let mut trigger = Output::new(Pulses::ZERO);
-//! trigger.pulse();
-//! trigger.pulse();
-//! let change = Change { at: Instant::from_ps(0), before: Pulses::ZERO, after: trigger.value() };
-//! assert_eq!(change.pulses(), 2);
+//! let input = Input::new(Digital::LOW);
+//! let reset = Change { at: ps(0), before: Digital::LOW, after: Digital::LOW };
+//! assert_eq!((input.sample(ps(9)), input.last()), (Level::Low, reset));
+//! // A trigger is a pulse, high for one cycle: an edge for a consumer that takes the change at its start.
+//! let clock = Clock::new(Freq::from_hz(48_000_000)?, ps(0));
+//! let change = Change { at: ps(62_500), before: Digital::LOW, after: Digital::pulse(clock, CycleAt::new(3)) };
+//! assert_eq!(change.edge(), Some(Level::High));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+
+mod digital;
 
 use core::fmt::Debug;
 use core::hash::{Hash, Hasher};
+use core::num::NonZeroU64;
 use core::ops::Not;
 
-use core::num::NonZeroU64;
+pub use digital::{Digital, Rises, Word};
 
 use crate::time::{AccessInstant, Clock, CoreClock, CycleAt, Instant, Ratio};
+use digital::Counted;
 
-/// A value type of a signal: [`Level`], [`Pulses`], or [`Clock`], the three this trait is
-/// implemented for.
-pub trait Value: Copy + Debug + PartialEq + 'static + sealed::Sealed {}
+/// A value type of a signal: [`Digital`], which this trait is implemented for alone.
+pub trait Value:
+    Copy + Debug + PartialEq + 'static + sealed::Sealed<<Self as Value>::Sample>
+{
+    /// What a sample of the signal at an instant sees: a [`Level`] for [`Digital`].
+    type Sample;
+}
 
-/// The seals of [`Value`] and [`When`]: traits no other crate can name.
-mod sealed {
-    /// Implemented by the three value types alone.
-    pub trait Sealed {}
+/// What a producer's outputs are to the bus: [`Outputs`], which this trait is implemented for alone.
+pub trait OutputSet: 'static + sealed::Lines<<Self as OutputSet>::Value> {
+    /// The lines' value type.
+    type Value: Value;
+    /// How many lines it holds.
+    const LINES: usize;
+}
 
-    /// Implemented by [`Instant`](super::Instant) and [`AccessInstant`](super::AccessInstant) alone.
-    pub trait When: Copy + Into<super::Instant> {
+/// The seals of [`Value`], [`OutputSet`], and [`When`]: traits no other crate can name.
+pub(crate) mod sealed {
+    use super::Marks;
+    use crate::time::Instant;
+
+    /// Implemented by [`Instant`] and [`AccessInstant`](super::AccessInstant) alone.
+    pub trait When: Copy + Into<Instant> {
         /// The count of `edges` then.
         fn count(self, edges: &super::Edges) -> u64;
     }
+
+    /// A signal of samples `S`.
+    pub trait Sealed<S> {
+        /// The sample just before `t`.
+        fn before(&self, t: Instant) -> S;
+    }
+
+    /// The lines of a producer, of the values `T`.
+    pub trait Lines<T> {
+        /// The value of line `line`.
+        fn line(&self, line: usize) -> &T;
+        /// The marks of the lines set since the last delivery.
+        fn marked(&mut self) -> Marks<'_>;
+    }
 }
 
-/// A digital level: a line's between two models, such as an interrupt line, an enable, or a reset; a trigger is
-/// [`Pulses`]. `!` gives the other; `From<bool>` gives `High` for `true`.
+/// A digital level, a [`Digital`]'s at an instant. `!` gives the other; `From<bool>` gives `High` for `true`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Level {
     /// Low, 0.
     Low,
     /// High, 1.
     High,
-}
-
-/// A trigger's pulses, as a running count: a timer's update into another timer or into a converter, for example.
-///
-/// A pulse is no level set and cleared, which within one operation would be no change: the producer adds each pulse to
-/// its output's count ([`Output::pulse`]), and a change carries how many came since the input's last change
-/// ([`Change::pulses`]), two in one operation included. The count wraps at 2^32; fewer pulses than that come between
-/// two changes, since each operation that adds one delivers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Pulses {
-    /// The pulses since reset, wrapping.
-    count: u32,
-}
-
-impl Pulses {
-    /// No pulse: the count at reset.
-    pub const ZERO: Self = Self { count: 0 };
-
-    /// The count `n` pulses later, wrapping.
-    #[must_use]
-    pub const fn after(self, n: u32) -> Self {
-        Self {
-            count: self.count.wrapping_add(n),
-        }
-    }
-
-    /// The pulses from `earlier` to this count, wrapping.
-    #[must_use]
-    pub const fn since(self, earlier: Self) -> u32 {
-        self.count.wrapping_sub(earlier.count)
-    }
 }
 
 /// A change of a signal: its instant, the value before it, and the value after it.
@@ -114,103 +111,150 @@ pub struct Change<T> {
     pub after: T,
 }
 
-/// A producer's output: the value of the signal it produces, which it sets during its operations.
+impl Change<Digital> {
+    /// The level to which the change itself moves the line, `None` where it doesn't: how an edge input, such as a
+    /// trigger, a pin, or an interrupt line, sees a change.
+    ///
+    /// An edge of the signal before the change at its very instant is that signal's, and the change starts from the
+    /// level after it.
+    #[must_use]
+    #[inline]
+    pub fn edge(&self) -> Option<Level> {
+        let after = self.after.level_from(self.at);
+        (self.before.level_from(self.at) != after).then_some(after)
+    }
+}
+
+/// A model's outputs, `N` lines, with a mark per line set since the last delivery; `W` words of 64 marks hold `N`.
 ///
-/// A model holds one per signal it produces, in its state. The value it holds when an operation ends is the one the
-/// chip's connections deliver, at the operation's instant: a value set and set back within one operation is no
-/// change. Two outputs are equal where their values are.
-#[derive(Clone, Copy, Debug)]
-pub struct Output<T> {
-    value: T,
-    /// The sets since reset, wrapping: a callback that made none delivers nothing (specs/architecture/signals.md,
+/// A model holds one, in its state, for all the signals it produces, and sets its lines during its operations. The
+/// value a line holds when an operation ends is the one the chip's connections deliver, at the operation's instant: a
+/// value set and set back within one operation is no change. Two are equal where their values are, whatever their
+/// marks.
+#[derive(Clone, Debug)]
+pub struct Outputs<T, const N: usize, const W: usize = 1> {
+    values: [T; N],
+    /// Bit `k` of word `w`: line `64 w + k` was set since the last delivery (specs/architecture/signals.md,
     /// "Decisions").
-    sets: u32,
+    marks: [u64; W],
 }
 
-impl<T: PartialEq> PartialEq for Output<T> {
+/// The marks of a producer's outputs, a bit per line set since the last delivery: the bus's.
+#[derive(Debug)]
+pub struct Marks<'a>(&'a mut [u64]);
+
+impl Marks<'_> {
+    /// Whether a line of `mask` in word `word` is marked.
+    pub(crate) fn any(&self, word: usize, mask: u64) -> bool {
+        self.0.get(word).is_some_and(|marks| marks & mask != 0)
+    }
+
+    /// The marked lines of `mask` in word `word`, whose marks go.
+    pub(crate) fn take(&mut self, word: usize, mask: u64) -> u64 {
+        self.0.get_mut(word).map_or(0, |marks| {
+            let taken = *marks & mask;
+            *marks ^= taken;
+            taken
+        })
+    }
+
+    /// Every mark goes.
+    pub(crate) fn clear(&mut self) {
+        self.0.fill(0);
+    }
+
+    /// The address of the marks, by which two connections reach one producer's.
+    pub(crate) const fn address(&self) -> *const u64 {
+        self.0.as_ptr()
+    }
+}
+
+impl<T: PartialEq, const N: usize, const W: usize> PartialEq for Outputs<T, N, W> {
     fn eq(&self, other: &Self) -> bool {
-        self.value == other.value
+        self.values == other.values
     }
 }
 
-impl<T: Eq> Eq for Output<T> {}
+impl<T: Eq, const N: usize, const W: usize> Eq for Outputs<T, N, W> {}
 
-impl<T: Hash> Hash for Output<T> {
+impl<T: Hash, const N: usize, const W: usize> Hash for Outputs<T, N, W> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.value.hash(state);
+        self.values.hash(state);
     }
 }
 
-impl<T: Value> Output<T> {
-    /// The output of `value`, the model's at reset.
+impl<T: Value, const N: usize, const W: usize> Outputs<T, N, W> {
+    /// The outputs of `values`, the model's at reset, none marked. More lines than `W` words of 64 marks hold don't
+    /// compile.
     #[must_use]
-    pub const fn new(value: T) -> Self {
-        Self { value, sets: 0 }
+    pub const fn new(values: [T; N]) -> Self {
+        // compile-time: each line has a mark, so that a set line is delivered (specs/architecture/signals.md,
+        // "Decisions").
+        const {
+            assert!(
+                N <= 64 * W,
+                "a model's outputs have a mark each: 64 per word"
+            );
+        }
+        Self {
+            values,
+            marks: [0; W],
+        }
     }
 
-    /// Sets the value, during one of the model's operations.
-    pub const fn set(&mut self, value: T) {
-        self.value = value;
-        self.sets = self.sets.wrapping_add(1);
+    /// Sets line `line` to `value`, during one of the model's operations, and marks it.
+    ///
+    /// # Panics
+    ///
+    /// For a `line` at or past `N`.
+    #[inline]
+    pub const fn set(&mut self, line: usize, value: T) {
+        // invariant-not-enforced: output-changes-by-set (specs/architecture/signals.md): only this mark tells the bus
+        // that the line's value may have changed; an `Outputs` replaced in place has none.
+        self.values[line] = value;
+        self.marks[line / 64] |= 1 << (line % 64);
     }
 
-    /// The sets since reset, wrapping: the bus's, which delivers after a callback only where one came since the last
-    /// delivery.
-    pub(crate) const fn sets(&self) -> u32 {
-        self.sets
-    }
-
-    /// The value.
+    /// The values, by line.
     #[must_use]
-    pub const fn value(&self) -> T {
-        self.value
+    pub const fn values(&self) -> &[T] {
+        &self.values
+    }
+
+    /// The marks of the lines set since the last delivery: the bus's.
+    pub const fn marks(&mut self) -> Marks<'_> {
+        Marks(&mut self.marks)
     }
 }
 
-impl Output<Pulses> {
-    /// Adds one pulse to the count, during one of the model's operations.
-    pub const fn pulse(&mut self) {
-        self.set(self.value.after(1));
+impl<T: Value, const N: usize, const W: usize> sealed::Lines<T> for Outputs<T, N, W> {
+    #[inline]
+    fn line(&self, line: usize) -> &T {
+        &self.values[line]
+    }
+
+    #[inline]
+    fn marked(&mut self) -> Marks<'_> {
+        self.marks()
     }
 }
 
-impl Change<Pulses> {
-    /// How many pulses came with the change: `after` since `before`.
-    #[must_use]
-    pub const fn pulses(&self) -> u32 {
-        self.after.since(self.before)
-    }
+impl<T: Value, const N: usize, const W: usize> OutputSet for Outputs<T, N, W> {
+    type Value = T;
+    const LINES: usize = N;
 }
 
-/// A consumer's input: its producer's value as the chip's connection delivered it, and the last change it took.
+/// A consumer's input: its producer's signal as the chip's connection delivered it, and the last change it took.
 ///
 /// A model holds one per signal it consumes, in its state; only the chip's connections change it, and an input that no
-/// connection reaches keeps the value it was made with. It knows its past back to its last change. Two inputs are
-/// equal where their last changes and their values before it are.
-#[derive(Clone, Copy, Debug)]
+/// connection reaches keeps the value it was made with. It knows its past back to its last change, and the whole signal
+/// before that change. Two inputs are equal where their last changes and the signals before them are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Input<T> {
     /// The last change.
     last: Change<T>,
-    /// The value before every change at the last change's instant.
+    /// The signal before every change at the last change's instant.
     earlier: T,
-    /// The producer's output's sets at the last delivery along the connection: where they are its sets now, no
-    /// operation set it since, and the bus delivers nothing after a callback.
-    seen: u32,
-}
-
-impl<T: PartialEq> PartialEq for Input<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.last == other.last && self.earlier == other.earlier
-    }
-}
-
-impl<T: Eq> Eq for Input<T> {}
-
-impl<T: Hash> Hash for Input<T> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.last.hash(state);
-        self.earlier.hash(state);
-    }
 }
 
 impl<T: Value> Input<T> {
@@ -224,14 +268,19 @@ impl<T: Value> Input<T> {
                 after: value,
             },
             earlier: value,
-            seen: 0,
         }
     }
 
-    /// The value after the last change.
+    /// The signal after the last change, a copy; [`Input::signal`] is it in place.
     #[must_use]
     pub const fn value(&self) -> T {
         self.last.after
+    }
+
+    /// The signal after the last change, in place.
+    #[must_use]
+    pub const fn signal(&self) -> &T {
+        &self.last.after
     }
 
     /// The last change the input took; [`Input::new`]'s, where it took none.
@@ -240,69 +289,43 @@ impl<T: Value> Input<T> {
         self.last
     }
 
-    /// The value a sample at `t` sees, the value just before `t`: the value after the last change for a `t` after its
-    /// instant, else the value the input held before that instant, before every change at it.
+    /// What a sample at `t` sees, for [`Digital`] the [`Level`] just before `t`: of the signal after the last change
+    /// for a `t` after its instant, else of the signal the input held before that instant, before every change at it.
     #[must_use]
-    pub fn sample(&self, t: Instant) -> T {
+    pub fn sample(&self, t: Instant) -> T::Sample {
         if t > self.last.at {
-            self.last.after
+            self.last.after.before(t)
         } else {
-            self.earlier
+            self.earlier.before(t)
         }
-    }
-
-    /// The producer's output's sets at the last delivery.
-    pub(crate) const fn seen(&self) -> u32 {
-        self.seen
-    }
-
-    /// The delivery of the producer's output after its `sets`: the bus's, at each commit.
-    pub(crate) const fn saw(&mut self, sets: u32) {
-        self.seen = sets;
     }
 
     /// Takes `value` at `at` where it differs from the input's: whether it did. The bus's, through a connection
     /// (`changes-in-order`: `at` is at or after the last change's instant).
-    pub(crate) fn take(&mut self, value: T, at: Instant) -> bool {
-        let before = self.last.after;
-        if value == before {
+    pub(crate) fn take(&mut self, value: &T, at: Instant) -> bool {
+        // Compared and copied in place: a signal copied out first costs a move per field, twice.
+        let last = &mut self.last;
+        if *value == last.after {
             return false;
         }
-        if at != self.last.at {
-            self.earlier = before;
+        if at != last.at {
+            self.earlier = last.after;
         }
-        self.last = Change {
-            at,
-            before,
-            after: value,
-        };
+        last.before = last.after;
+        last.after = *value;
+        last.at = at;
         true
     }
 }
 
-impl sealed::Sealed for Level {}
-impl sealed::Sealed for Pulses {}
-impl sealed::Sealed for Clock {}
-impl Value for Level {}
-impl Value for Pulses {}
-impl Value for Clock {}
-
-impl From<Output<Self>> for Level {
-    fn from(output: Output<Self>) -> Self {
-        output.value
+impl sealed::Sealed<Level> for Digital {
+    fn before(&self, t: Instant) -> Level {
+        self.level_before(t)
     }
 }
 
-impl From<Output<Self>> for Pulses {
-    fn from(output: Output<Self>) -> Self {
-        output.value
-    }
-}
-
-impl From<Output<Self>> for Clock {
-    fn from(output: Output<Self>) -> Self {
-        output.value
-    }
+impl Value for Digital {
+    type Sample = Level;
 }
 
 /// The other level.
@@ -324,22 +347,25 @@ impl From<bool> for Level {
     }
 }
 
-/// The edges of a clock input counted from a start, across the clock's changes: how a consumer of a clock wakes at
-/// edge `n` of the count ([`Edges::at`]) or every `k` edges ([`Edges::every`]), through its slot in the chip's agenda.
+/// The rises of a clock input counted from a start, across the clock's changes.
 ///
-/// The count is of the edges whose instants lie after the start. A change of the clock at `c` ([`Edges::change`])
-/// keeps the edges counted at or before `c` on the clock before it, and counts the edges after `c` on the clock after
-/// it, on that clock's own grid: a timer on a switched clock counts the old clock's edges up to the switch and the new
-/// one's after it. An instant is its edge's instant, the exact value rounded up ([`Clock`]). A
-/// change divides once; the instant of an edge of the count multiplies.
+/// By them a consumer of a clock wakes at edge `n` of the count ([`Edges::at`]) or every `k` edges ([`Edges::every`]),
+/// through its slot in the chip's agenda.
+///
+/// An edge here is a rise of the signal: a level has none, and a signal that ends has as many as it says. The count is
+/// of the edges whose instants lie after the start. A change of the clock at `c` ([`Edges::change`]) keeps the edges
+/// counted at or before `c` on the clock before it, and counts the edges after `c` on the clock after it, on that
+/// clock's own grid: a timer on a switched clock counts the old clock's edges up to the switch and the new one's after
+/// it. A jump of the level at the change is no edge. An instant is its edge's instant, the exact value rounded up
+/// ([`Clock`]). A change divides once; the instant of an edge of the count multiplies.
 ///
 /// ```
 /// use core::num::NonZeroU64;
-/// use sim::signal::{Change, Edges};
+/// use sim::signal::{Change, Digital, Edges};
 /// use sim::time::{Clock, Freq, Instant};
 ///
 /// let ps = Instant::from_ps;
-/// let mhz48 = Clock::new(Freq::from_hz(48_000_000)?, ps(0));
+/// let mhz48 = Digital::clock(Clock::new(Freq::from_hz(48_000_000)?, ps(0)));
 /// // A timer started at 1 000 ps on 48 MHz, an edge every 20 833 1/3 ps from 0: its first edge at 20 834 ps.
 /// let mut edges = Edges::new(mhz48, ps(1_000));
 /// assert_eq!((edges.at(1), edges.at(3)), (Some(ps(20_834)), Some(ps(62_500))));
@@ -349,7 +375,7 @@ impl From<bool> for Level {
 /// assert_eq!(edges.every(two, ps(41_667)), Some(ps(83_334)));
 /// // At 50 000 ps the clock switches to 120 MHz, an edge every 8 333 1/3 ps from 0: two edges counted on 48 MHz, then
 /// // 120 MHz's after 50 000 ps, its edge 6 at 50 000 ps not among them.
-/// let mhz120 = Clock::new(Freq::from_hz(120_000_000)?, ps(0));
+/// let mhz120 = Digital::clock(Clock::new(Freq::from_hz(120_000_000)?, ps(0)));
 /// edges.change(Change { at: ps(50_000), before: mhz48, after: mhz120 });
 /// assert_eq!((edges.count(ps(50_000)), edges.at(2), edges.at(3)), (2, None, Some(ps(58_334))));
 /// assert_eq!(edges.every(two, ps(50_000)), Some(ps(66_667)));
@@ -361,10 +387,10 @@ impl From<bool> for Level {
 )]
 #[derive(Clone, Copy)]
 pub struct Edges {
-    /// The clock since the last change, or since the start.
-    clock: Clock,
-    /// The number on `clock` of its first edge after the last change, or after the start.
-    first: CycleAt,
+    /// The rises of the signal since the last change, or since the start.
+    rises: Counted,
+    /// How many of `rises` lie at or before the last change, or the start: the number of the first one counted.
+    first: u64,
     /// The edges counted at or before the last change.
     counted: u64,
     /// The instant of the last change, or of the start.
@@ -451,7 +477,7 @@ impl Eq for Edges {}
 impl Debug for Edges {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Edges")
-            .field("clock", &self.clock)
+            .field("rises", &self.rises)
             .field("first", &self.first)
             .field("counted", &self.counted)
             .field("since", &self.since)
@@ -467,14 +493,20 @@ impl Hash for Edges {
 }
 
 impl Edges {
-    /// The edges of `clock` after `start`, none counted.
+    /// The edges of `signal` after `start`, none counted.
     #[must_use]
-    pub fn new(clock: Clock, start: Instant) -> Self {
+    pub fn new(signal: Digital, start: Instant) -> Self {
+        Self::on(&signal, start, 0)
+    }
+
+    /// The edges of `signal` after `since`, `counted` before them.
+    fn on(signal: &Digital, since: Instant, counted: u64) -> Self {
+        let rises = Counted::of(signal);
         Self {
-            clock,
-            first: first_after(clock, start),
-            counted: 0,
-            since: start,
+            first: rises.through(since),
+            rises,
+            counted,
+            since,
             constants: Constants::NONE,
         }
     }
@@ -497,7 +529,7 @@ impl Edges {
 
     /// The count at the instant `t`.
     fn count_at(&self, t: Instant) -> u64 {
-        self.counted + (first_after(self.clock, t) - self.first).get()
+        self.counted + (self.rises.through(t) - self.first)
     }
 
     /// The count at an access of any core: by the constants where their stretch is the access's, the whole value
@@ -560,16 +592,18 @@ impl Edges {
     /// Makes the constants of the stretch `core`. A crate interface.
     ///
     /// Before edge 0 of the count's clock the count stands still and the ratio doesn't, so the constants must hold for
-    /// every access of the stretch, on whatever core: only a clock whose edge 0 lies at or before the stretch's has any.
+    /// every access of the stretch, on whatever core: only a clock whose edge 0 lies at or before the stretch's has any,
+    /// and only an endless one. The rises of a level, a word, or a clock that ends are counted by the instant.
     /// A count whose clock starts in the middle of a stretch goes by the instant until the core's clock next changes; on
     /// a chip that starts a peripheral's clock source after the core's last change, for good.
     #[doc(hidden)]
     pub fn follow(&mut self, core: &CoreClock) {
-        let zero = self.clock.edge(CycleAt::ZERO);
-        let started = zero.is_some_and(|zero| zero.as_ps() <= core.edge_0());
-        let ratio = started
-            .then(|| Ratio::of(core.clock(), self.clock))
-            .flatten();
+        let started = |clock: &Clock| {
+            let zero = clock.edge(CycleAt::ZERO);
+            zero.is_some_and(|zero| zero.as_ps() <= core.edge_0())
+        };
+        let clock = self.rises.endless().filter(started);
+        let ratio = clock.and_then(|clock| Ratio::of(core.clock(), clock));
         self.constants = match ratio {
             None => Constants::none(core.edge_0()),
             Some((ratio, whole)) => Constants {
@@ -582,7 +616,7 @@ impl Edges {
                 // whose number is `whole` and the ratio's; so many, and one.
                 base: (self.counted.wrapping_add(whole))
                     .wrapping_add(1)
-                    .wrapping_sub(self.first.get()),
+                    .wrapping_sub(self.first),
                 ratio,
                 core: Some(*core),
             },
@@ -596,72 +630,47 @@ impl Edges {
     }
 
     /// What the count is, without the constants that derive from it and a core's clock.
-    const fn counting(&self) -> (Clock, CycleAt, u64, Instant) {
-        (self.clock, self.first, self.counted, self.since)
+    const fn counting(&self) -> (Counted, u64, u64, Instant) {
+        (self.rises, self.first, self.counted, self.since)
     }
 
     /// The instant of edge `n` of the count, the `n`-th edge after the start: at edge `n`. `None` for an edge counted
-    /// at or before the last change, edge 0 among them, or past the last instant.
+    /// at or before the last change, edge 0 among them, or past the last instant or the last edge.
     #[must_use]
     pub fn at(&self, n: u64) -> Option<Instant> {
         let after = n.checked_sub(self.counted)?.checked_sub(1)?;
-        let edge = self.first.get().checked_add(after)?;
-        self.clock.edge(CycleAt::new(edge))
+        self.rises.at(self.first.checked_add(after)?)
     }
 
     /// The instant of the first edge after `t` whose number in the count is a multiple of `k`: every `k` edges. `None`
-    /// past the last instant.
+    /// past the last instant or the last edge.
     #[must_use]
     pub fn every(&self, k: NonZeroU64, t: Instant) -> Option<Instant> {
         let k = k.get();
         self.at((self.count(t) / k).saturating_add(1).saturating_mul(k))
     }
 
-    /// The clock changed as `change` says: the edges at or before its instant stay counted on the clock before it,
-    /// and the count goes on with the edges of the clock after it whose instants lie after it.
-    pub fn change(&mut self, change: Change<Clock>) {
-        *self = Self {
-            clock: change.after,
-            first: first_after(change.after, change.at),
-            counted: self.count(change.at),
-            since: change.at,
-            constants: Constants::NONE,
-        };
+    /// Goes on with the rises of the signal after the change that lie after its instant: a switch of clocks makes none.
+    /// The edges at or before the instant stay counted on the signal before it.
+    pub fn change(&mut self, change: Change<Digital>) {
+        *self = Self::on(&change.after, change.at, self.count(change.at));
     }
-}
-
-/// The number on `clock` of its first edge whose instant lies after `t`: at the last instant, the edges at or before it
-/// counted past edge 0.
-fn first_after(clock: Clock, t: Instant) -> CycleAt {
-    t.as_ps().checked_add(1).map_or_else(
-        || CycleAt::new(clock.edges_through(t).get().saturating_add(1)),
-        |after| clock.first_at_or_after(Instant::from_ps(after)),
-    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Input, Level};
+    use super::{Digital, Input, Level, Outputs};
     use crate::time::Instant;
 
-    /// Two outputs, and two inputs, are equal where their values are, and hash alike: the count of sets, and of the
-    /// sets an input saw, take no part.
+    /// Two outputs are equal where their values are, and hash alike: the marks of the lines set take no part.
     #[test]
     fn equal_values_are_equal_and_hash_alike_whatever_their_sets() {
-        use core::hash::{Hash, Hasher};
-        fn hash_of(value: &impl Hash) -> u64 {
-            let mut hasher = std::hash::DefaultHasher::new();
-            value.hash(&mut hasher);
-            hasher.finish()
-        }
-        let mut set = super::Output::new(Level::Low);
-        set.set(Level::Low);
-        let fresh = super::Output::new(Level::Low);
-        assert_eq!((set, hash_of(&set)), (fresh, hash_of(&fresh)));
-        let mut seen = Input::new(Level::Low);
-        seen.saw(3);
-        let new = Input::new(Level::Low);
-        assert_eq!((seen, hash_of(&seen)), (new, hash_of(&new)));
+        let mut set = Outputs::<Digital, 1>::new([Digital::LOW]);
+        set.set(0, Digital::LOW);
+        let fresh = Outputs::<Digital, 1>::new([Digital::LOW]);
+        assert_eq!((&set, hash_of(&set)), (&fresh, hash_of(&fresh)));
+        assert!(set.marks().any(0, 1) && !set.marks().any(0, 2));
+        assert_eq!((set.marks().take(0, 3), set.marks().take(0, 3)), (1, 0));
     }
 
     /// The hash of `value` by the standard hasher.
@@ -676,8 +685,8 @@ mod tests {
     #[test]
     fn outputs_of_other_values_are_unequal_and_hash_apart() {
         let (low, high) = (
-            super::Output::new(Level::Low),
-            super::Output::new(Level::High),
+            Outputs::<Digital, 1>::new([Digital::LOW]),
+            Outputs::<Digital, 1>::new([Digital::HIGH]),
         );
         assert_ne!(low, high);
         assert_ne!(hash_of(&low), hash_of(&high));
@@ -688,17 +697,17 @@ mod tests {
     #[test]
     fn inputs_of_other_changes_are_unequal_and_hash_apart() {
         let ps = Instant::from_ps;
-        let new = Input::new(Level::Low);
-        let mut changed = Input::new(Level::Low);
-        assert!(changed.take(Level::High, ps(10)));
+        let new = Input::new(Digital::LOW);
+        let mut changed = Input::new(Digital::LOW);
+        assert!(changed.take(&Digital::HIGH, ps(10)));
         let mut back = changed;
-        assert!(back.take(Level::Low, ps(20)));
+        assert!(back.take(&Digital::LOW, ps(20)));
         // The same last change, High at 20, after Low and after High: their earlier values differ.
-        let mut from_low = Input::new(Level::Low);
-        assert!(from_low.take(Level::High, ps(20)));
-        let mut from_high = Input::new(Level::High);
-        assert!(from_high.take(Level::Low, ps(20)));
-        assert!(from_high.take(Level::High, ps(20)));
+        let mut from_low = Input::new(Digital::LOW);
+        assert!(from_low.take(&Digital::HIGH, ps(20)));
+        let mut from_high = Input::new(Digital::HIGH);
+        assert!(from_high.take(&Digital::LOW, ps(20)));
+        assert!(from_high.take(&Digital::HIGH, ps(20)));
         let pairs = [
             (new, changed),
             (new, back),
@@ -717,18 +726,18 @@ mod tests {
     #[test]
     fn a_sample_at_an_instant_of_changes_sees_the_value_before_them() {
         let ps = Instant::from_ps;
-        let mut input = Input::new(Level::Low);
-        assert!(input.take(Level::High, ps(10)));
+        let mut input = Input::new(Digital::LOW);
+        assert!(input.take(&Digital::HIGH, ps(10)));
         assert_eq!(
             (input.sample(ps(10)), input.sample(ps(11))),
             (Level::Low, Level::High)
         );
-        assert!(input.take(Level::Low, ps(20)));
+        assert!(input.take(&Digital::LOW, ps(20)));
         assert_eq!(
             (input.sample(ps(20)), input.sample(ps(21))),
             (Level::High, Level::Low)
         );
-        assert!(input.take(Level::High, ps(20)));
+        assert!(input.take(&Digital::HIGH, ps(20)));
         assert_eq!(
             (input.sample(ps(20)), input.sample(ps(21))),
             (Level::High, Level::High)

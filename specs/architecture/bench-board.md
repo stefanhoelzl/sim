@@ -201,11 +201,11 @@ access](signals.md#a-count-at-an-access)). The models' design is in the rustdoc 
 `BenchDma` is the machine's one master beside the core. No model reads the state of another: a request is a line.
 
 ```text
- BenchFifo 0, 1 ── item: Level ───┐                                 ┌─ a rise: a beat 4 cycles on, for each idle channel
-                ── place: Level ──┼─► BenchDma's inputs: reactions ─┤  a fall: takes back a request of its own cycle
- BenchCounter 0, 1, 2 ── wrap: ───┘                                 └─ a pulse: the same beat, or held, or `OVR`
-          ▲          Pulses
-          └── listens: Level ── BenchDma: a channel that is on has this counter as its request
+ BenchFifo 0, 1 ── ITEM: a level ─┐                                 ┌─ a rise: a beat 4 cycles on, for each idle channel
+                ── PLACE: a level ┼─► BenchDma's inputs: reactions ─┤  a fall: takes back a request of its own cycle
+ BenchCounter 0, 1, 2 ── WRAP: ───┘                                 └─ a pulse: the same beat, or held, or `OVR`
+          ▲          a pulse
+          └── LISTENS: a level ── BenchDma: a channel that is on has this counter as its request
 ```
 - **Lazy between plain bytes** ([lazy transfers](interceptors.md#lazy-transfers)): the framework moves these units where
   something looks, and the wake-ups are those of the flags. The rest is eager, each beat and each pixel at its own
@@ -258,31 +258,32 @@ are in [the kernels' README](../../bench/firmware/sigbench/README.md#one-call-of
 `Chip::CONNECTIONS` holds 43, in the order of their producers' bases; a reaction acts as the C model acts inside the
 source event, at its instant.
 
-| Producer's output | Consumer's input | Type | The consumer's reaction |
+| Producer's line | Consumer's input | Signal | The consumer's reaction |
 |---|---|---|---|
-| `TIM0`..`TIM2` `update` | `TIM1`..`TIM3` `trigger` | `Pulses` | `EN` and `TRGEN`: a start; with `CAPSEL` 2, in a wake-up at the instant ([Two changes in one wave](#two-changes-in-one-wave)) |
-| `TIM0` `update` | `ADC` `trigger` | `Pulses` | `EN` and mode 1: a conversion |
-| `TIM0` `start` | `ADC` `origin` | `Pulses` | none: mode 1's τ counts from the input's last change |
-| `TIM0`..`TIM2` `output` | `TIM1`..`TIM3` `edge` | `Level` | counting with `CAPSEL` 2: a capture of `CNT` |
-| `TIM0`..`TIM3` `bus_update` | `CLK` `bus_updates` | `Pulses` | `SWF` set before the instant: `OVR` |
-| `TIM3` `update` | `CLK` `switch` | `Pulses` | a write pending: the switch, `SWF`, the bus clock set |
-| `CLK` `bus` | `TIM0`..`TIM3` `bus` | `Clock` | on `CKSEL` 3: the edges after the switch on the new clock, the slot again |
-| `CLK` `enr_out[n]` | `TIMn` `gate` | `Level` | none: the timer's callbacks read the input |
-| `BenchFifo` 0, 1 `item`, `place` | `BenchDma` `levels` | `Level` | a rise is a request, and a fall takes back one of its own cycle |
-| `BenchCounter` 0 to 2 `wrap` | `BenchDma` `wraps` | `Pulses` | a request, held by a busy channel |
-| `BenchDma` `listens` | `BenchCounter` 0 to 2 `listened` | `Level` | the counter's slot: its next wrap, or none |
-| `BenchFifo` 0, 1 `sends` | the other's `sent_to` | `Pulses` | that end's slot, where it waits for an arrival |
-| `BenchDma` `lines`, `BenchFifo` 1 `idle` | the core's interrupts 100 to 109 | `Level` | [the record of the core's lines](interrupts.md#interrupt-lines) |
+| `TIM0`..`TIM2` `UPDATE` | `TIM1`..`TIM3` `trigger` | a pulse | `EN` and `TRGEN`: a start; with `CAPSEL` 2, in a wake-up at the instant ([Two changes in one wave](#two-changes-in-one-wave)) |
+| `TIM0` `UPDATE` | `ADC` `trigger` | a pulse | `EN` and mode 1: a conversion |
+| `TIM0` `START` | `ADC` `origin` | a pulse | none: mode 1's τ counts from the input's last change |
+| `TIM0`..`TIM2` `OUTPUT` | `TIM1`..`TIM3` `edge` | a level | counting with `CAPSEL` 2: a capture of `CNT` |
+| `TIM0`..`TIM3` `BUS_UPDATE` | `CLK` `bus_updates` | a pulse | `SWF` set before the instant: `OVR` |
+| `TIM3` `UPDATE` | `CLK` `switch` | a pulse | a write pending: the switch, `SWF`, the bus clock set |
+| `CLK` `BUS` | `TIM0`..`TIM3` `bus` | a clock | on `CKSEL` 3: the edges after the switch on the new clock, the slot again |
+| `CLK` `ENR0` + n | `TIMn` `gate` | a level | none: the timer's callbacks read the input |
+| `BenchFifo` 0, 1 `ITEM`, `PLACE` | `BenchDma` `levels` | a level | a rise is a request, and a fall takes back one of its own cycle |
+| `BenchCounter` 0 to 2 `WRAP` | `BenchDma` `wraps` | a pulse | a request, held by a busy channel |
+| `BenchDma` `LISTENS` + n | `BenchCounter` n `listened` | a level | the counter's slot: its next wrap, or none |
+| `BenchFifo` 0, 1 `SENDS` | the other's `sent_to` | a pulse | that end's slot, where it waits for an arrival |
+| `BenchDma` `LINE0` + n, `BenchFifo` 1 `IDLE_LINE` | the core's interrupts 100 to 109 | a level | [the record of the core's lines](interrupts.md#interrupt-lines) |
 
-A timer pulses `bus_update` at an update only while `CKSEL` is 3.
+A pulse is high for one bench cycle from its event's instant (`BenchCycle::trigger`), and a reaction to one acts on the
+pulse's rise (`Change::edge`). A timer pulses `BUS_UPDATE` at an update only while `CKSEL` is 3.
 
 ## Two changes in one wave
 A consumer that takes two changes in one wave takes them in the list's order, which `reactions-are-local`
 ([signals](signals.md#invariants-not-enforced-by-types)) makes invisible only where its reactions commute. The C
 model fires one event at a time in a fixed order, so two of its rules hear the order; the Rust models state each so
 that its result is the same in either order:
-- **`CLK`'s bus update and switch at one instant.** When `TIM3` runs on the bus clock, its update pulses `bus_update`
-  and `update` in one wave. The C model checks `OVR` before the switch, and fires `TIM0` to `TIM3` in order at one
+- **`CLK`'s bus update and switch at one instant.** When `TIM3` runs on the bus clock, its update pulses `BUS_UPDATE`
+  and `UPDATE` in one wave. The C model checks `OVR` before the switch, and fires `TIM0` to `TIM3` in order at one
   instant, so a bus timer's update sees `SWF` from before the instant. The rule: a bus update at `t` sets `OVR` only
   where `SWF` rose before `t`; `CLK` keeps the instant of its last switch, and a switch at `t` doesn't count.
 - **A trigger and an edge at one instant.** A timer with `TRGEN` and `CAPSEL` 2 gets both at the previous timer's
@@ -363,7 +364,7 @@ of the filled slots, unaligned offsets, a write to an empty slot, and `bench_boa
   one.
 - Two rules of the timers that no kernel reaches stay open, in both models:
   - A `CTRL` write that changes `CKSEL` or `TRGEN` while `EN` holds 1 stops and restarts in one operation in the C
-    model, two edges that sim's `Level` delivers as none.
+    model, two edges that sim's `OUTPUT`, a level set twice, delivers as none.
   - A trigger that restarts a counting timer at the instant of its own event: the C model drops it by its fixed order
     (converter, `TIM0` to `TIM3`), and sim fires it, since the wake-ups of an instant come before its waves.
 - The C model and the Rust models are two models of one behavior; the competitors share the C model, so their

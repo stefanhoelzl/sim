@@ -40,7 +40,7 @@ mod systick;
 mod transfers;
 
 use sim::memory::{Bus, Shape, Target};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -97,10 +97,15 @@ fn config(vtor: u32, halting_debug: bool) -> CortexMConfig {
     }
 }
 
-/// The core's clock input at 160 MHz.
-fn clock() -> Input<Clock> {
+/// The 160 MHz clock, edge 0 at instant 0.
+fn grid() -> Clock {
     let freq = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
-    Input::new(Clock::new(freq, Instant::from_ps(0)))
+    Clock::new(freq, Instant::from_ps(0))
+}
+
+/// The core's clock input at 160 MHz.
+fn clock() -> Input<Digital> {
+    Input::new(Digital::clock(grid()))
 }
 
 /// The flash's bytes: zero, with `words` and `code` at their addresses.
@@ -158,7 +163,7 @@ impl Flash {
 struct Chip {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The test chip: the flash at [`FLASH`] and the RAM at [`RAM`], both executable.
@@ -209,7 +214,7 @@ impl sim::memory::Chip for Chip {
 }
 
 impl CortexMChip for Chip {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 

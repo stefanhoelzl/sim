@@ -5,7 +5,7 @@
 //! own; at 48 MHz and 120 MHz, and at 160 MHz, whose period is whole.
 
 use sim::memory::{Access, Bus, BusFault, CallbackRange, MemoryView, Shape, Target, View};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::Translator;
@@ -59,7 +59,7 @@ struct Chip {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
     seen: Vec<Instant>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 const CHIP: &[Target<Chip>] = &[
@@ -93,7 +93,7 @@ impl sim::memory::Chip for Chip {
 }
 
 impl CortexMChip for Chip {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 
@@ -171,7 +171,7 @@ fn check(hz: u64) {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
         seen: Vec::new(),
-        clock: Input::new(Clock::new(freq, Instant::from_ps(0))),
+        clock: Input::new(Digital::clock(Clock::new(freq, Instant::from_ps(0)))),
     });
     bus.view_mut(FLASH)
         .expect("the flash has a view")

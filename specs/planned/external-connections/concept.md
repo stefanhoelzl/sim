@@ -62,6 +62,8 @@ pub enum Digital {
 }
 ```
 
+The forms are private to the type; its constructors are in [feature 1's note](digital-signals.md#public-api).
+
 - **Two questions** are all a reader asks: the level just before `t`, and the next edge after `t`, with its level. Both
   are functions of the framework, in `sim::time` where they convert between edges and instants. No model computes them.
 - **A change at `t`** replaces the signal after `t`. A frame cut short by a disable is a `Hold` at that instant.
@@ -69,15 +71,20 @@ pub enum Digital {
   for it at `t` has acted on it: wake-ups at an instant come before the core's accesses at it. A model that didn't
   wake takes that edge when it takes the change, so both see the same.
 - **An edge at the change** is the difference between the old signal's level at `t` and the new one's from `t` on. A
-  GPIO write that raises SCK is such an edge.
+  GPIO write that raises SCK is such an edge. Only an edge input counts it ([Clocks and
+  triggers](#clocks-and-triggers)).
 - **Any digital signal** is a sequence of `Hold`s, so the forms limit no protocol. `Clock` and `Bits` make the common
   cases cheap. A replayed capture is published piece by piece by the model that replays it.
 
 ### Clocks and triggers
 - **A clock** is an endless `Clock`, and its consumer counts rising edges. A stopped or gated clock is a `Hold`, which
-  has none. A timer so counts the edges of the clock tree, of another timer, or of a bit-banged pin in one way.
+  has none.
+- **A clock input** counts only the rises that a signal has itself, so that a switch from one clock to another makes no
+  tick that neither has. **An edge input**, such as a trigger, a pin, or an interrupt line, also counts the edge at a
+  change. A timer that counts a bit-banged pin does so at an edge input.
 - **The core** takes its clock as a digital signal too. A `Hold` stops it until the next change; a run then has no edge
-  to end at, which the run loop has to handle.
+  to end at, and the core stands still while the chip's time goes on. The core takes no bit-banged clock and no `Bits`,
+  since a run's budget holds one periodic clock.
 - **A trigger** is a line that is active for one cycle of its producer and idle again. Two triggers at one instant are
   one, as on a real line. A periodic trigger is one endless `Clock`, for which its consumer wakes itself. The vendor
   documents don't state the width of a timer's trigger ([signals.md](../../hardware/stm32u585/ref/signals.md), 5).
@@ -173,11 +180,10 @@ the board one per pin, in place of one per pair of a pin and its alternate funct
 estimates above `MAX_CONNECTIONS`.
 
 ### Only what changed
-After a callback, the bus asks each connection of the target whether its output was set, and where one was, it compares
-the values of all of them (`delivered`, `deliver`). A GPIO model with hundreds of outputs would pay for each on every
-write. The delivery instead visits only the connections of outputs that were set. An output is a plain value in its
-model's state today and doesn't know its connections, so this needs a mark that leads from an output to them, which the
-[spike](README.md#features) finds.
+A model keeps its outputs together (`Outputs`), numbered, with a mark per output that an operation set. After the
+operation, the bus visits only the connections of marked outputs, through const tables that lead from an output to them.
+One changed output of 300 costs 535 host instructions, against 15 534 where the bus compares every output
+([spike](spike-report.md)).
 
 ### Boards
 The board is the unit that a bus runs: one state with the chip's models, the external models, and the nets; one
@@ -207,13 +213,14 @@ Host code drives a net between runs through a model of the board, by `Bus::drive
 - A chip with no net pays nothing for nets.
 
 ## Performance
-Nothing is measured. What decides the design:
+The [spike](spike-report.md) measured the first two on toys and `./x bench`; the pads and `IDR` aren't measured.
 - **A `Digital` for every signal.** It holds a `Clock`, 48 bytes alone, where a `Level` is one byte, and each input
-  keeps three values. Interrupt lines are a hot path.
-- **A bit-banged edge.** A change costs about 130 host instructions per consumer for a `Level`, and about 52 where the
-  value didn't change ([signals](../../architecture/signals.md#performance)). An edge changes at least three inputs, the
-  net's, the external pad's, and the GPIO pad's, so about 390 before the larger value. The target is about 85 per
-  changed connected pin ([targets](../targets.md), pattern E).
+  keeps three values. Alone it costs `sigbench` 4.8 %; with marks on the set outputs and levels read in place,
+  `sigbench` is 2.4 % below the base.
+- **A bit-banged edge** costs 867 host instructions through a net to two readers, about 273 per changed input, without
+  pads, supplies, and pulls; with a `Level` it is 652. The target of about 85 per changed connected pin
+  ([targets](../targets.md), pattern E) is out of reach of this delivery. Feature 4 measures it with pads, and the human
+  then relaxes the target or asks for a faster path.
 - **A read of GPIO's `IDR`.** The level at a read's instant changes with no change event while a signal runs. Either
   the read has a callback, far above the target of a flag poll (pattern A), or the pad wakes at each edge and stores
   the byte. The second costs at every edge of a running clock that nobody reads, and `FAILED_APPROACHES.md` ("Lone

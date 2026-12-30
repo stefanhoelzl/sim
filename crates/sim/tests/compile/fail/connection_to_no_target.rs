@@ -1,23 +1,30 @@
 // A connection's TO names a target's base: a base that no target has doesn't compile once a bus reads the chip
 // (specs/architecture/signals.md, "Decisions").
-use sim::memory::{Bus, Chip, Connect, Connection, Shape, Target};
-use sim::signal::{Input, Level, Output};
+use sim::memory::{Bus, Chip, Connect, Connection, Producer, Shape, Target};
+use sim::signal::{Digital, Input, Outputs};
 use sim_model_bench::memory::Ram;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Pair {
     ram: Ram<4>,
-    line: Output<Level>,
-    seen: Input<Level>,
+    line: Outputs<Digital, 1>,
+    seen: Input<Digital>,
+}
+
+struct FromLine;
+impl Producer<Wired> for FromLine {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(0x100);
+    const OUTPUTS: fn(&mut Pair) -> &mut Self::Outputs = |p| &mut p.line;
 }
 
 struct Line;
 impl Connect<Wired> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(0x100);
+    type Value = Digital;
+    type From = FromLine;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(0x300);
-    const OUTPUT: fn(&Pair) -> &Output<Level> = |p| &p.line;
-    const INPUT: fn(&mut Pair) -> &mut Input<Level> = |p| &mut p.seen;
+    const INPUT: fn(&mut Pair) -> &mut Input<Digital> = |p| &mut p.seen;
 }
 
 struct Wired;
@@ -33,6 +40,6 @@ impl Chip for Wired {
 }
 
 fn main() {
-    let state = Pair { ram: Ram, line: Output::new(Level::Low), seen: Input::new(Level::Low) };
+    let state = Pair { ram: Ram, line: Outputs::new([Digital::LOW]), seen: Input::new(Digital::LOW) };
     let _ = Bus::<Wired>::new(state);
 }

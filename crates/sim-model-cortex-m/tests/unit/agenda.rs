@@ -6,10 +6,10 @@
 //! `n × 20 833 1/3` ps rounded up: the core's reads at or after a wake-up's instant see it, and those before it don't.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Shape,
-    Target, View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
+    Shape, Target, View,
 };
-use sim::signal::{Change, Edges, Input, Level, Output};
+use sim::signal::{Change, Digital, Edges, Input, Outputs};
 use sim::time::{Clock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState};
 use sim_arch_armv8m::{Armv8m, Armv8mConfig, Fpu, PriorityBits, Stop as Reason};
@@ -20,7 +20,9 @@ use sim_model_cortex_m::__private::translator;
 use sim_model_cortex_m::{CortexM, CortexMChip, costs};
 use sim_test_support::allocations;
 
-use crate::{BKPT, ENTRY, FLASH, Flash, HARD_FAULT, RAM, RAM_SIZE, at, clock, config, handler};
+use crate::{
+    BKPT, ENTRY, FLASH, Flash, HARD_FAULT, RAM, RAM_SIZE, at, clock, config, grid, handler,
+};
 
 /// The probe in Device memory, and the one at the end of the SRAM region, Normal memory, whose window ends where Device
 /// memory starts [DDI0553 rB.z §B7.1.2 p.211, the default memory map].
@@ -110,10 +112,10 @@ struct Toy {
     seen: Vec<Seen>,
     fired: u32,
     word: u32,
-    line: Output<Level>,
-    mirror: Input<Level>,
+    line: Outputs<Digital, 1>,
+    mirror: Input<Digital>,
     mirrored: u32,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The 48 MHz clock, edge 0 at instant 0.
@@ -164,7 +166,7 @@ fn probe_write(
 ) -> Result<(), BusFault> {
     let recorded = match access.offset() {
         ARM_EDGES => {
-            let edges = Edges::new(mhz48(), access.instant().into());
+            let edges = Edges::new(Digital::clock(mhz48()), access.instant().into());
             view.wake_at(edges.at(u64::from(value)));
             value
         }
@@ -173,7 +175,8 @@ fn probe_write(
             value
         }
         LINE => {
-            toy.line.set(!toy.line.value());
+            let level = toy.line.values()[0].level_from(access.instant());
+            toy.line.set(0, (!level).into());
             value
         }
         MIRRORED => toy.mirrored,
@@ -229,16 +232,25 @@ fn fire(toy: &mut Toy, _: &mut View<'_>, at: Instant) {
     toy.seen.push(Seen::Wake(at));
 }
 
+/// The probe's output, its line.
+struct FromProbe;
+
+impl Producer<Probed> for FromProbe {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(DEVICE);
+    const OUTPUTS: fn(&mut Toy) -> &mut Self::Outputs = |t| &mut t.line;
+}
+
 /// The probe's line into the mirror, whose reaction wakes the mirror's model at the change's own instant.
 struct Line;
 
 impl Connect<Probed> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(DEVICE);
+    type Value = Digital;
+    type From = FromProbe;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(MIRROR);
-    const OUTPUT: fn(&Toy) -> &Output<Level> = |t| &t.line;
-    const INPUT: fn(&mut Toy) -> &mut Input<Level> = |t| &mut t.mirror;
-    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Level>) = |_, view, change| {
+    const INPUT: fn(&mut Toy) -> &mut Input<Digital> = |t| &mut t.mirror;
+    const REACTION: fn(&mut Toy, &mut View<'_>, Change<Digital>) = |_, view, change| {
         view.wake_at(Some(change.at));
     };
 }
@@ -270,7 +282,7 @@ impl Chip for Probed {
 }
 
 impl CortexMChip for Probed {
-    const CLOCK: fn(&Toy) -> &Input<Clock> = |t| &t.clock;
+    const CLOCK: fn(&Toy) -> &Input<Digital> = |t| &t.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 
@@ -311,8 +323,8 @@ fn machine(code: &[u16], word: u32) -> CortexM<Probed> {
         seen: Vec::new(),
         fired: 0,
         word,
-        line: Output::new(Level::Low),
-        mirror: Input::new(Level::Low),
+        line: Outputs::new([Digital::LOW]),
+        mirror: Input::new(Digital::LOW),
         mirrored: 0,
         clock: clock(),
     };
@@ -580,7 +592,7 @@ pub(crate) fn first_run<C: Chip>(bus: &Bus<C>) -> (u64, CoreState<Reason>) {
 /// A budget of `cycles` at 160 MHz.
 pub(crate) fn budget(cycles: u64) -> Budget {
     Budget {
-        clock: sim::time::CoreClock::new(clock().value()),
+        clock: sim::time::CoreClock::new(grid()),
         first: CycleAt::ZERO,
         cycles: CycleCount::new(cycles),
     }
@@ -711,11 +723,11 @@ fn wake_ups_and_runs_ended_early_allocate_nothing() {
 struct Switching {
     flash: sim_model_bench::memory::Flash<0x1000>,
     edges: Edges,
-    timer: Input<Clock>,
-    update: Output<sim::signal::Pulses>,
-    updates: Input<sim::signal::Pulses>,
-    clock: Output<Clock>,
-    core: Input<Clock>,
+    timer: Input<Digital>,
+    update: Outputs<Digital, 1>,
+    updates: Input<Digital>,
+    clock: Outputs<Digital, 1>,
+    core: Input<Digital>,
     reads: Vec<Seen>,
 }
 
@@ -731,29 +743,47 @@ fn mhz160() -> Clock {
     )
 }
 
+/// The timer's output, its update.
+struct FromTimer;
+
+impl Producer<Switch> for FromTimer {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(TIMER);
+    const OUTPUTS: fn(&mut Switching) -> &mut Self::Outputs = |s| &mut s.update;
+}
+
+/// The clock block's output, its clock.
+struct FromBlock;
+
+impl Producer<Switch> for FromBlock {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(CLK);
+    const OUTPUTS: fn(&mut Switching) -> &mut Self::Outputs = |s| &mut s.clock;
+}
+
 /// The timer's update into the clock block.
 struct Update;
 
 impl Connect<Switch> for Update {
-    type Value = sim::signal::Pulses;
-    const FROM: Option<u32> = Some(TIMER);
+    type Value = Digital;
+    type From = FromTimer;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(CLK);
-    const OUTPUT: fn(&Switching) -> &Output<sim::signal::Pulses> = |s| &s.update;
-    const INPUT: fn(&mut Switching) -> &mut Input<sim::signal::Pulses> = |s| &mut s.updates;
-    const REACTION: fn(&mut Switching, &mut View<'_>, Change<sim::signal::Pulses>) =
-        |s, _, _| s.clock.set(mhz48());
+    const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.updates;
+    const REACTION: fn(&mut Switching, &mut View<'_>, Change<Digital>) =
+        |s, _, _| s.clock.set(0, Digital::clock(mhz48()));
 }
 
 /// The clock block's clock into the timer, whose count goes on across the switch.
 struct TimerClock;
 
 impl Connect<Switch> for TimerClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(CLK);
+    type Value = Digital;
+    type From = FromBlock;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(TIMER);
-    const OUTPUT: fn(&Switching) -> &Output<Clock> = |s| &s.clock;
-    const INPUT: fn(&mut Switching) -> &mut Input<Clock> = |s| &mut s.timer;
-    const REACTION: fn(&mut Switching, &mut View<'_>, Change<Clock>) =
+    const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.timer;
+    const REACTION: fn(&mut Switching, &mut View<'_>, Change<Digital>) =
         |s, _, change| s.edges.change(change);
 }
 
@@ -761,10 +791,10 @@ impl Connect<Switch> for TimerClock {
 struct CoreClock;
 
 impl Connect<Switch> for CoreClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(CLK);
-    const OUTPUT: fn(&Switching) -> &Output<Clock> = |s| &s.clock;
-    const INPUT: fn(&mut Switching) -> &mut Input<Clock> = |s| &mut s.core;
+    type Value = Digital;
+    type From = FromBlock;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Switching) -> &mut Input<Digital> = |s| &mut s.core;
 }
 
 /// The switch chip: the flash, the timer, whose write of its word at 4 arms its update at that edge of its count and
@@ -816,14 +846,15 @@ impl Chip for Switch {
     const MODELS: &'static [Model<Switching>] = &[Model {
         target: TIMER,
         wake: |s, _, at| {
-            s.update.pulse();
+            let cycle = mhz160().first_at_or_after(at);
+            s.update.set(0, Digital::pulse(mhz160(), cycle));
             s.reads.push(Seen::Wake(at));
         },
     }];
 }
 
 impl CortexMChip for Switch {
-    const CLOCK: fn(&Switching) -> &Input<Clock> = |s| &s.core;
+    const CLOCK: fn(&Switching) -> &Input<Digital> = |s| &s.core;
     const FPU: Fpu = Fpu::NONE;
 }
 
@@ -839,12 +870,12 @@ fn a_switch_at_a_timer_s_update_moves_the_timer_and_the_core_to_the_new_clock() 
     program.extend([0x2014, str(0, 2, 4), ldr(1, 2, 0), 0xE7FD]);
     let state = Switching {
         flash: sim_model_bench::memory::Flash,
-        edges: Edges::new(mhz160(), Instant::from_ps(0)),
-        timer: Input::new(mhz160()),
-        update: Output::new(sim::signal::Pulses::ZERO),
-        updates: Input::new(sim::signal::Pulses::ZERO),
-        clock: Output::new(mhz160()),
-        core: Input::new(mhz160()),
+        edges: Edges::new(Digital::clock(mhz160()), Instant::from_ps(0)),
+        timer: Input::new(Digital::clock(mhz160())),
+        update: Outputs::new([Digital::LOW]),
+        updates: Input::new(Digital::LOW),
+        clock: Outputs::new([Digital::clock(mhz160())]),
+        core: Input::new(Digital::clock(mhz160())),
         reads: Vec::new(),
     };
     let mut bus = Bus::<Switch>::new(state);

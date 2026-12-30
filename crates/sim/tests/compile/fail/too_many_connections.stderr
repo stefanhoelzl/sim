@@ -19,10 +19,10 @@ note: erroneous constant encountered
   |                 ^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<Crowded>::new`
-  --> tests/compile/fail/too_many_connections.rs:28:13
+  --> tests/compile/fail/too_many_connections.rs:35:13
    |
-28 |     let _ = Bus::<Crowded>::new(Pair { line: Output::new(Level::Low), seen: Input::new(Level::Low) });
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+35 |     let _ = Bus::<Crowded>::new(Pair { line: Outputs::new([Digital::LOW]), seen: Input::new(Digital::LOW) });
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/memory.rs

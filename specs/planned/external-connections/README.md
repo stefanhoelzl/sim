@@ -1,8 +1,7 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike
-done ([report](spike-report.md)), the human's decision on its numbers open.
+findings settled below, the spike done ([report](spike-report.md)) and decided, feature 1 done.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -27,9 +26,9 @@ Proposed; each design note may split or merge them.
 | # | Feature | Builds on | Status |
 |---|---|---|---|
 | 0 | Spike, a report: `Digital` in place of `Level`, `Pulses`, and `Clock` on the existing benchmarks; interrupt lines and a clock that stops as `Digital` into the core; a delivery that visits only the outputs that were set; one bit-banged edge. Over 2 %, the human decides on the numbers | | done ([report](spike-report.md)) |
-| 1 | `Digital` in place of `Level`, `Pulses`, and `Clock`: its two questions, against a brute-force oracle that lists every edge, and the rule for an edge at the instant of a change | 0 | open |
-| 2 | [Only what changed](concept.md#only-what-changed): the delivery visits only the connections of outputs that were set | 0 | open |
-| 3 | The [board](concept.md#boards): a spike of the merged lists on the benchmarks first; models with no target, a model of several targets, the chip's lists over the board's state, and one external model | 1, 2 | open |
+| 1 | [Digital signals](digital-signals.md): `Digital` in place of `Level`, `Pulses`, and `Clock`, against a brute-force oracle that lists every edge; the delivery that visits only the outputs that were set; the core on a clock that stops | 0 | done |
+| 2 | The delivery that visits only the outputs that were set | | in feature 1 |
+| 3 | The [board](concept.md#boards): a spike of the merged lists on the benchmarks first; models with no target, a model of several targets, the chip's lists over the board's state, and one external model | 1 | open |
 | 4 | Pads and nets, `Waveform` without its analog form, supplies and thresholds, with a bench GPIO model of 16 pins and its mux; the [measurements](concept.md#performance) of a bit-banged edge and of a read of `IDR`; the human decides on them | 3 | open |
 | 5 | The bench protocol: a bench peripheral that shifts a word out and in by a select, a clock, and two data lines, an external model that answers, and the decoder of both; the same exchange by GPIO writes, cut at every edge | 4 | open |
 | 6 | A bench UART with its decoder, and `sigbench`'s kernel K3 `serial` | 4 | open |
@@ -73,3 +72,11 @@ The human's, 2026-12-30, on the milestone review:
   signal is high or low and nothing more.
 - A pad's output names its supply, and the net passes it on. Why: a pad finds an output too weak for it, and an ADC
   reads the driver's voltage, not its own chip's.
+
+The human's, 2026-12-30, on the spike:
+- `Digital` replaces all three types, with the marks and the levels read in place from the start, so features 1 and 2
+  are one. Why: alone it costs over 2 %, with both it is below the base.
+- A clock input counts only the ticks a signal has itself; an edge input also counts the jump at a change. Why: a switch
+  of clocks would otherwise give a tick that neither clock has.
+- The core takes no bit-banged clock. Why: a run's budget holds one periodic clock.
+- The milestone goes on with a bit-banged edge above its target; feature 4 measures it with pads, and the human decides.

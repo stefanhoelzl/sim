@@ -8,10 +8,10 @@
 //! instruction.
 
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Shape,
-    Target, View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
+    Shape, Target, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Level, Outputs};
 use sim::time::{Instant, SimDuration};
 use sim_arch_armv8m::{Armv8m, Armv8mState};
 use sim_engine::__private::stats;
@@ -78,8 +78,8 @@ struct Device {
     /// Whether a read of [`MOVE`] moves the slot: the device with a model only.
     moves: bool,
     seen: Seen,
-    line: Output<Level>,
-    input: Input<Level>,
+    line: Outputs<Digital, 1>,
+    input: Input<Digital>,
 }
 
 impl Device {
@@ -87,8 +87,8 @@ impl Device {
         Self {
             moves,
             seen: Vec::new(),
-            line: Output::new(Level::Low),
-            input: Input::new(Level::Low),
+            line: Outputs::new([Digital::LOW]),
+            input: Input::new(Digital::LOW),
         }
     }
 
@@ -126,7 +126,7 @@ impl MemoryView for Device {
         access: Access,
         value: u32,
     ) -> Result<(), BusFault> {
-        self.line.set(Level::from(value != 0));
+        self.line.set(0, Level::from(value != 0).into());
         self.record(&access)
     }
 }
@@ -210,15 +210,24 @@ struct Four {
     exec: Exec,
 }
 
+/// The wired device's output, its line.
+struct FromWired;
+
+impl Producer<FourChip> for FromWired {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(WIRED);
+    const OUTPUTS: fn(&mut Four) -> &mut Self::Outputs = |f| &mut f.devices[2].line;
+}
+
 /// The wired device's line into the consuming one, with no reaction.
 struct Line;
 
 impl Connect<FourChip> for Line {
-    type Value = Level;
-    const FROM: Option<u32> = Some(WIRED);
+    type Value = Digital;
+    type From = FromWired;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(CONSUMING);
-    const OUTPUT: fn(&Four) -> &Output<Level> = |f| &f.devices[2].line;
-    const INPUT: fn(&mut Four) -> &mut Input<Level> = |f| &mut f.devices[3].input;
+    const INPUT: fn(&mut Four) -> &mut Input<Digital> = |f| &mut f.devices[3].input;
 }
 
 /// The device `N` at its base.
@@ -371,7 +380,7 @@ fn the_wired_device_s_store_delivers_at_its_instant() {
     let input = machine.bus().state().devices[3].input;
     assert_eq!(
         (input.value(), input.last().at.as_ps()),
-        (Level::High, 4 * PERIOD)
+        (Digital::HIGH, 4 * PERIOD)
     );
 }
 

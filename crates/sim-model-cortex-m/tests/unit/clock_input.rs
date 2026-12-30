@@ -7,11 +7,13 @@
 //! on, its exact value rounded up to a picosecond, from a `u128` reference of the test's own; so are the instants the
 //! runs reach and the core's cycles.
 
+use core::num::NonZeroU32;
+
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
-    View,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Model, Producer,
+    Shape, Target, View,
 };
-use sim::signal::{Input, Output};
+use sim::signal::{Digital, Input, Level, Outputs, Word};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::Translator;
@@ -46,7 +48,7 @@ fn clock(hz: u64, anchor: u64) -> Clock {
 /// a read answers 0. One callback range both ways over its window, no bytes.
 struct Recorder<'a> {
     seen: &'a mut Vec<Instant>,
-    clock: &'a mut Output<Clock>,
+    clock: &'a mut Outputs<Digital, 1>,
 }
 
 impl MemoryView for Recorder<'_> {
@@ -73,7 +75,7 @@ impl MemoryView for Recorder<'_> {
     ) -> Result<(), BusFault> {
         self.seen.push(access.instant().into());
         if access.offset() == SWITCH {
-            self.clock.set(clock(SLOW, 0));
+            self.clock.set(0, Digital::clock(clock(SLOW, 0)));
         }
         Ok(())
     }
@@ -86,9 +88,9 @@ struct Clocked {
     flash: sim_model_bench::memory::Flash<0x1000>,
     ram: Ram<RAM_SIZE>,
     seen: Vec<Instant>,
-    device: Output<Clock>,
-    source: Output<Clock>,
-    clock: Input<Clock>,
+    device: Outputs<Digital, 1>,
+    source: Outputs<Digital, 1>,
+    clock: Input<Digital>,
 }
 
 /// The test chip's targets, for either chip.
@@ -131,14 +133,32 @@ const fn targets() -> [Target<Clocked>; 3] {
 
 const TARGETS: [Target<Clocked>; 3] = targets();
 
+/// Host code's output, its clock source.
+struct Source;
+
+impl<C: Chip<State = Clocked>> Producer<C> for Source {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = None;
+    const OUTPUTS: fn(&mut Clocked) -> &mut Self::Outputs = |c| &mut c.source;
+}
+
+/// The recorder's output, its clock.
+struct Device;
+
+impl<C: Chip<State = Clocked>> Producer<C> for Device {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(DEVICE);
+    const OUTPUTS: fn(&mut Clocked) -> &mut Self::Outputs = |c| &mut c.device;
+}
+
 /// Host code's clock source into the core's clock input: a producer with no target.
 struct HostClock;
 
 impl Connect<Hosted> for HostClock {
-    type Value = Clock;
-    const FROM: Option<u32> = None;
-    const OUTPUT: fn(&Clocked) -> &Output<Clock> = |c| &c.source;
-    const INPUT: fn(&mut Clocked) -> &mut Input<Clock> = |c| &mut c.clock;
+    type Value = Digital;
+    type From = Source;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
 /// The chip whose core's clock host code sets.
@@ -151,7 +171,7 @@ impl Chip for Hosted {
 }
 
 impl CortexMChip for Hosted {
-    const CLOCK: fn(&Clocked) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Clocked) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 
@@ -166,10 +186,10 @@ fn reads_change_no_code_where_no_consumer_backs_bytes() {
 struct DeviceClock;
 
 impl Connect<Switched> for DeviceClock {
-    type Value = Clock;
-    const FROM: Option<u32> = Some(DEVICE);
-    const OUTPUT: fn(&Clocked) -> &Output<Clock> = |c| &c.device;
-    const INPUT: fn(&mut Clocked) -> &mut Input<Clock> = |c| &mut c.clock;
+    type Value = Digital;
+    type From = Device;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
 }
 
 /// The chip whose core's clock the recorder's write callback sets.
@@ -182,7 +202,7 @@ impl Chip for Switched {
 }
 
 impl CortexMChip for Switched {
-    const CLOCK: fn(&Clocked) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Clocked) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 
@@ -263,13 +283,18 @@ fn core<C: CortexMChip<State = Clocked>>(hz: u64, anchor: u64) -> CortexM<C> {
 
 /// The core of the chip `C` with `code` at `ENTRY`, its clock source and its clock input `(hz, anchor)`.
 fn core_running<C: CortexMChip<State = Clocked>>(hz: u64, anchor: u64, code: &[u16]) -> CortexM<C> {
+    core_on(Digital::clock(clock(hz, anchor)), code)
+}
+
+/// The core of the chip `C` with `code` at `ENTRY`, its clock source and its clock input `source`.
+fn core_on<C: CortexMChip<State = Clocked>>(source: Digital, code: &[u16]) -> CortexM<C> {
     let mut bus = Bus::<C>::new(Clocked {
         flash: sim_model_bench::memory::Flash,
         ram: Ram,
         seen: Vec::new(),
-        device: Output::new(clock(hz, anchor)),
-        source: Output::new(clock(hz, anchor)),
-        clock: Input::new(clock(hz, anchor)),
+        device: Outputs::new([source]),
+        source: Outputs::new([source]),
+        clock: Input::new(source),
     });
     bus.view_mut(FLASH)
         .expect("the flash has a view")
@@ -312,7 +337,7 @@ fn host_code_switches_the_core_s_clock_between_runs() {
         let reached = core.run_until(Instant::from_ps(until));
         assert_eq!(core.cycles().get(), cycles, "until {until}");
         assert_eq!(reached, edge_of(&segments, cycles), "until {until}");
-        core.drive(|c| c.source.set(clock(next, 0)));
+        core.drive(|c| c.source.set(0, Digital::clock(clock(next, 0))));
         segments.push(Segment::from(cycles, (next, 0), reached.as_ps()));
     }
     assert_eq!(
@@ -334,7 +359,7 @@ fn host_code_switches_the_core_s_clock_between_runs() {
 fn a_drive_changes_an_input_at_the_core_s_now() {
     let mut core = core::<Hosted>(FAST, 0);
     let reached = core.run_until(Instant::from_ps(56_250));
-    core.drive(|c| c.source.set(clock(SLOW, 0)));
+    core.drive(|c| c.source.set(0, Digital::clock(clock(SLOW, 0))));
     assert_eq!(core.bus().state().clock.last().at, reached);
 }
 
@@ -405,7 +430,7 @@ fn runs_across_changes_of_the_core_s_clock_allocate_nothing() {
         until += 100_000;
         core.run_until(Instant::from_ps(until));
         let next = if k.is_multiple_of(2) { SLOW } else { FAST };
-        core.drive(|c| c.source.set(clock(next, 0)));
+        core.drive(|c| c.source.set(0, Digital::clock(clock(next, 0))));
     };
     for k in 0..2 {
         step(&mut core, k);
@@ -417,5 +442,287 @@ fn runs_across_changes_of_the_core_s_clock_allocate_nothing() {
     });
     assert_eq!(counted, 0);
     assert!(core.stop().is_none());
-    assert_eq!(core.bus().state().clock.value(), clock(FAST, 0));
+    assert_eq!(
+        core.bus().state().clock.value(),
+        Digital::clock(clock(FAST, 0))
+    );
+}
+
+// ---- a clock that stops, ends, or hasn't started ----
+
+/// The clock of `hz` anchored at 0 for its first `rises` rises, low after.
+fn ending(hz: u64, rises: u32) -> Digital {
+    let one = NonZeroU32::MIN;
+    Digital::periodic(
+        clock(2 * hz, 0),
+        one,
+        one,
+        NonZeroU32::new(rises),
+        Level::Low,
+    )
+}
+
+/// Host code stops the clock at cycle 9, by either level, and starts another at 300 001 ps: between them the core
+/// reaches every instant it is given and uses no cycle, and its next cycle is the new clock's first edge at or after the
+/// start.
+#[test]
+fn a_level_stops_the_core_and_a_clock_starts_it_again() {
+    for level in [Digital::LOW, Digital::HIGH] {
+        let mut core = core::<Hosted>(FAST, 0);
+        core.run_until(Instant::from_ps(56_250));
+        core.drive(|c| c.source.set(0, level));
+        for until in [60_000, 300_001] {
+            let until = Instant::from_ps(until);
+            assert_eq!(core.run_until(until), until);
+            assert_eq!(core.cycles().get(), 9);
+        }
+        core.drive(|c| c.source.set(0, Digital::clock(clock(SLOW, 0))));
+        assert_eq!(
+            core.bus().state().clock.last().at,
+            Instant::from_ps(300_001)
+        );
+        core.run_until(Instant::from_ps(2_000_000));
+        let fast = Segment::from(0, (FAST, 0), 0);
+        check_accesses(&core, &[fast, Segment::from(9, (SLOW, 0), 300_001)]);
+    }
+}
+
+/// A core whose clock input is a level at its reset uses no cycle until a clock starts, in one run or in many: its cycle
+/// 0 is then that clock's first edge at or after the start.
+#[test]
+fn a_reset_on_a_level_waits_for_the_first_clock() {
+    for level in [Digital::LOW, Digital::HIGH] {
+        for step in [1_000, 100_001] {
+            let mut core = core_on::<Hosted>(level, &program());
+            let mut until = 0;
+            while until < 100_001 {
+                until = 100_001.min(until + step);
+                let until = Instant::from_ps(until);
+                assert_eq!((core.run_until(until), core.cycles().get()), (until, 0));
+            }
+            assert_eq!(core.stop(), None);
+            core.drive(|c| c.source.set(0, Digital::clock(clock(FAST, 0))));
+            core.run_until(Instant::from_ps(2_000_000));
+            check_accesses(&core, &[Segment::from(0, (FAST, 0), 100_001)]);
+        }
+    }
+}
+
+/// A clock of 10 rises stops the core by itself after the instruction at its last, cycle 9, with no change delivered, in
+/// one run or in many: the load at cycle 10 waits for the next clock.
+#[test]
+fn a_clock_that_ends_stops_the_core_with_no_change() {
+    for step in [1_000, 6_250, 1_000_000] {
+        let mut core = core_on::<Hosted>(ending(FAST, 10), &program());
+        for until in (step..=1_000_000).step_by(step) {
+            core.run_until(Instant::from_ps(until as u64));
+        }
+        assert_eq!(core.cycles().get(), 10, "{step}");
+        assert_eq!(core.bus().state().clock.last().at, Instant::from_ps(0));
+        let later = Instant::from_ps(1_000_001);
+        assert_eq!(core.run_until(later), later);
+        core.drive(|c| c.source.set(0, Digital::clock(clock(SLOW, 0))));
+        core.run_until(Instant::from_ps(3_000_000));
+        let fast = Segment::from(0, (FAST, 0), 0);
+        check_accesses(&core, &[fast, Segment::from(10, (SLOW, 0), 1_000_001)]);
+    }
+}
+
+/// `rises` rises of 10 kHz from 0, endless for `None`, each high for one tick of 160 MHz: 100 us from one to the next.
+fn sparse(rises: Option<u32>) -> Digital {
+    let rest = NonZeroU32::new(15_999).expect("not 0");
+    let count = rises.and_then(NonZeroU32::new);
+    Digital::periodic(clock(FAST, 0), NonZeroU32::MIN, rest, count, Level::Low)
+}
+
+/// After the last rise of a signal the core's now is the chip's time, however long the signal's period: a run ends at the
+/// instant it is given, and a clock that host code starts there gives the next cycle. The last instruction is the MOVS at
+/// cycle 0, of 1 cycle, or the LDR at cycle 2, of 2.
+#[test]
+fn a_clock_that_ends_with_a_long_rest_leaves_the_core_at_the_run_s_end() {
+    for (rises, cycles, last) in [(1, 1, 0), (3, 4, 200_000_000)] {
+        for after in [1, 6_250, 10_000, 99_999_999, 100_000_001] {
+            let mut core = core_on::<Hosted>(sparse(Some(rises)), &program());
+            let until = last + after;
+            let end = Instant::from_ps(until);
+            assert_eq!(core.run_until(end), end, "{rises} {after}");
+            assert_eq!(core.cycles().get(), cycles, "{rises} {after}");
+            core.drive(|c| c.source.set(0, Digital::clock(clock(SLOW, 0))));
+            assert_eq!(core.bus().state().clock.last().at, end);
+            core.run_until(Instant::from_ps(until + 2_000_000));
+            let sparse = Segment::from(0, (10_000, 0), 0);
+            check_accesses(&core, &[sparse, Segment::from(cycles, (SLOW, 0), until)]);
+        }
+    }
+}
+
+/// Runs cut anywhere around the last rise, at 200 us, never take the core's now back, and from there on each ends at the
+/// instant it is given.
+#[test]
+fn the_core_s_now_never_goes_back_at_the_end_of_its_clock() {
+    for step in [7_001, 1_000_000, 33_333_333] {
+        let mut core = core_on::<Hosted>(sparse(Some(3)), &program());
+        let mut now = Instant::from_ps(0);
+        for k in 0..100 {
+            let until = Instant::from_ps(199_990_000 + k * step);
+            let reached = core.run_until(until);
+            assert!(reached >= now.max(until), "{until:?}");
+            if until > Instant::from_ps(200_000_000) {
+                assert_eq!(reached, until);
+            }
+            core.drive(|_| ());
+            assert!(core.bus().now() >= now);
+            now = reached;
+        }
+        assert_eq!(core.cycles().get(), 4, "{step}");
+    }
+}
+
+/// A signal of 1 Hz ticks with the longest rest has its next rise past the last instant: one cycle, and every run ends at
+/// its own instant.
+#[test]
+fn a_clock_with_one_rise_in_the_range_leaves_the_core_at_the_run_s_end() {
+    let slow = Digital::periodic(
+        clock(1, 0),
+        NonZeroU32::MIN,
+        NonZeroU32::MAX,
+        None,
+        Level::Low,
+    );
+    let mut core = core_on::<Hosted>(slow, &program());
+    for until in [1, 10_000, u64::MAX - 1, u64::MAX] {
+        let until = Instant::from_ps(until);
+        assert_eq!((core.run_until(until), core.cycles().get()), (until, 1));
+    }
+}
+
+/// The chip whose recorder's store of [`SWITCH`] has its model start 48 MHz `AFTER` ps later, the core's clock left as it
+/// is.
+struct Armed<const AFTER: u64>;
+
+/// The recorder's clock into the core's clock input, on any chip.
+struct ArmedClock;
+
+impl<const AFTER: u64> Connect<Armed<AFTER>> for ArmedClock {
+    type Value = Digital;
+    type From = Device;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
+}
+
+impl<const AFTER: u64> Chip for Armed<AFTER> {
+    type State = Clocked;
+    const TARGETS: &'static [Target<Clocked>] = &{
+        let mut targets = targets();
+        targets[2].write = |c, view, access, _| {
+            c.seen.push(access.instant());
+            if access.offset() == SWITCH {
+                let start = access.instant().as_ps() + AFTER;
+                view.wake_at(Some(Instant::from_ps(start)));
+            }
+            Ok(())
+        };
+        targets
+    };
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<ArmedClock>()];
+    const MODELS: &'static [Model<Clocked>] = &[Model {
+        target: Some(DEVICE),
+        wake: |c, _, _| c.device.set(0, Digital::clock(clock(SLOW, 0))),
+    }];
+}
+
+impl<const AFTER: u64> CortexMChip for Armed<AFTER> {
+    const CLOCK: fn(&Clocked) -> &Input<Digital> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
+}
+
+/// The store at cycle 4, of 2 cycles, falls on the clock's last rise, at 400 us, and arms the model `AFTER` ps later: the
+/// model wakes at its instant, and the core's cycle 6 is the first edge of the model's clock at or after it.
+fn check_armed<const AFTER: u64>() {
+    let mut core = core_on::<Armed<AFTER>>(sparse(Some(5)), &program());
+    core.run_until(Instant::from_ps(400_000_000 + AFTER + 2_000_000));
+    let slow = Segment::from(6, (SLOW, 0), 400_000_000 + AFTER);
+    check_accesses(&core, &[Segment::from(0, (10_000, 0), 0), slow]);
+}
+
+#[test]
+fn a_wake_up_near_the_last_cycle_of_a_clock_that_ends_is_at_its_instant() {
+    check_armed::<1>();
+    check_armed::<6_250>();
+    check_armed::<6_251>();
+    check_armed::<99_999_999>();
+}
+
+/// The chip whose recorder's store of [`SWITCH`] stops the core's own clock, and whose model starts 48 MHz 1 us after
+/// it.
+struct Gated;
+
+/// The recorder's clock into the core's clock input.
+struct GatedClock;
+
+impl Connect<Gated> for GatedClock {
+    type Value = Digital;
+    type From = Device;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Clocked) -> &mut Input<Digital> = |c| &mut c.clock;
+}
+
+/// [`TARGETS`] with the recorder's gating write.
+const GATED: [Target<Clocked>; 3] = {
+    let mut targets = targets();
+    targets[2].write = |c, view, access, _| {
+        c.seen.push(access.instant());
+        if access.offset() == SWITCH {
+            c.device.set(0, Digital::LOW);
+            let start = access.instant().as_ps() + 1_000_000;
+            view.wake_at(Some(Instant::from_ps(start)));
+        }
+        Ok(())
+    };
+    targets
+};
+
+impl Chip for Gated {
+    type State = Clocked;
+    const TARGETS: &'static [Target<Clocked>] = &GATED;
+    const CONNECTIONS: &'static [Connection<Self>] = &[Connection::of::<GatedClock>()];
+    const MODELS: &'static [Model<Clocked>] = &[Model {
+        target: Some(DEVICE),
+        wake: |c, _, _| c.device.set(0, Digital::clock(clock(SLOW, 0))),
+    }];
+}
+
+impl CortexMChip for Gated {
+    const CLOCK: fn(&Clocked) -> &Input<Digital> = |c| &c.clock;
+    const FPU: Fpu = Fpu::NONE;
+}
+
+/// Each store at cycles 4, 12, 20, and 28 stops the core's clock at the boundary after it, 2 cycles later; the chip's
+/// time goes on to its model, which starts the clock 1 us after the store, all in one `run_until`.
+#[test]
+fn a_store_that_stops_its_core_s_clock_waits_for_the_model_that_starts_it() {
+    let mut core = core::<Gated>(FAST, 0);
+    core.run_until(Instant::from_ps(20_000_000));
+    let mut segments = vec![Segment::from(0, (FAST, 0), 0)];
+    for store in [4, 12, 20, 28] {
+        let start = edge_of(&segments, store).as_ps() + 1_000_000;
+        segments.push(Segment::from(store + 2, (SLOW, 0), start));
+    }
+    check_accesses(&core, &segments);
+}
+
+/// The bits of a word are no clock's edges, and the core counts a clock's: it panics on them
+/// (`core-clock-is-periodic`).
+#[test]
+#[should_panic(expected = "a core's clock is a level or periodic")]
+fn a_core_on_the_bits_of_a_word_panics() {
+    let word = Word::new(0b101, 3).expect("3 bits");
+    let bits = Digital::bits(
+        clock(FAST, 0),
+        NonZeroU32::MIN,
+        word,
+        Level::Low,
+        Level::Low,
+    );
+    let _ = core_on::<Hosted>(bits, &program());
 }
