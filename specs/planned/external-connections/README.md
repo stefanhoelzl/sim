@@ -1,7 +1,8 @@
 # Milestone: external-connections
 
 Status: planning; the [concept](concept.md) agreed with the human (2026-12-30), the milestone review done and its
-findings settled below, the spike in progress.
+findings settled below, the spike
+done ([report](spike-report.md)), the human's decision on its numbers open.
 
 ## Goal
 Models outside the MCU connect to its pins: a flash, a sensor, a display, a test partner. Every digital
@@ -25,7 +26,7 @@ Proposed; each design note may split or merge them.
 
 | # | Feature | Builds on | Status |
 |---|---|---|---|
-| 0 | Spike, a report: `Digital` in place of `Level`, `Pulses`, and `Clock` on the existing benchmarks; interrupt lines and a clock that stops as `Digital` into the core; a delivery that visits only the outputs that were set; one bit-banged edge. Over 2 %, the human decides on the numbers | | in progress |
+| 0 | Spike, a report: `Digital` in place of `Level`, `Pulses`, and `Clock` on the existing benchmarks; interrupt lines and a clock that stops as `Digital` into the core; a delivery that visits only the outputs that were set; one bit-banged edge. Over 2 %, the human decides on the numbers | | done ([report](spike-report.md)) |
 | 1 | `Digital` in place of `Level`, `Pulses`, and `Clock`: its two questions, against a brute-force oracle that lists every edge, and the rule for an edge at the instant of a change | 0 | open |
 | 2 | [Only what changed](concept.md#only-what-changed): the delivery visits only the connections of outputs that were set | 0 | open |
 | 3 | The [board](concept.md#boards): a spike of the merged lists on the benchmarks first; models with no target, a model of several targets, the chip's lists over the board's state, and one external model | 1, 2 | open |
