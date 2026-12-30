@@ -68,9 +68,12 @@ pub(crate) trait Unit: Sync {
 - **An effect, `fp_check`,** says that an instruction has the check, as `stack_limit` does for its own
   (`translate/effects.rs`): it may leave the block, keeps the flags before it live, and counts the exception's cycles in
   the block's most.
-- **Every FP word makes the check first,** also one that doesn't execute, since the decode checks CP10 before it tests
-  for UNPREDICTABLE [§C2.4.362 p.1154-1155]. So `Fpv5Single` never answers with a bare decode error: an UNDEFINED word
-  and an UNPREDICTABLE one are instances with the check, and the block code writes it before their resolution. Lists
+- **Every FP word makes a check first.** One that executes makes the whole check. One that doesn't, UNDEFINED or
+  UNPREDICTABLE, checks CP10 alone, NOCP where it is refused: the decode's `CheckDecodeFaults` [§E2.1.46 p.1941] comes
+  before the tests for both [§C2.4.362 p.1154-1155], and `ExecuteFPCheck`, which saves and makes a context, is the
+  operation's [§C2.4.397 p.1235]. It doesn't set `ready`, and the next FP instruction makes its own check. So
+  `Fpv5Single` never answers with a bare decode error: an UNDEFINED word and an UNPREDICTABLE one are instances with the
+  check, and the block code writes it before their resolution, also before an empty list's, a NOP on the M33. Lists
   past S31 and VMOV to two equal core registers raise UNDEFINSTR [100230 r1p0-08 §C.4 p.122, §C.11 p.127]; VSEL in an
   IT block executes as conditional [§C.7 p.123-124].
 - **When a block tests again:** the emitter tracks that the check holds. The writers of what `ready` mirrors:
@@ -79,14 +82,16 @@ pub(crate) trait Unit: Sync {
 |---|---|
 | a store to CPACR or FPCCR | its setter clears `ready`; `write_own` answers `Some(true)`, which ends the block after the instruction |
 | MSR CONTROL (nPRIV, FPCA) | `check_again`; the next FP instruction tests |
-| an exception's entry, a return (the mode) | `check_again`, and in the Rust decisions the setter; feature 3 adds FPCA |
+| an exception's entry (the mode) | with FPCA 1 or as a tail chain, the setter in the Rust decisions; else nothing, since the word still holds ([feature 3](fp-context.md#how)) |
+| an exception's return (the mode, FPCA) | `check_again`, and in the Rust decisions the setter |
 | a reset | `ready` 0 |
 | a conditional FP instruction | the tracking is dropped where the two paths join |
 | a stepping version, a cold copy | each FP instruction tests |
 
 - **The invariant `fp-ready`** isn't enforced by types for the mode and nPRIV, whose words stay where they are. It gets
   an entry beside `limit-larger`'s, with the sites above and their tests.
-- **LSPACT 1,** which firmware can write to FPCCR, has no effect on the check until feature 3.
+- **LSPACT 1,** which firmware can write to FPCCR too, makes the check start the lazy save
+  ([feature 3](fp-context.md#how)).
 - **Loads and stores** move each word between memory and its S register's place in the state, with no stage. They check
   alignment to 4 bytes, and those that write SP check its limit before any access. After a fault in the middle, the
   registers loaded before it keep their new values and the base its old one [§B3.27.2 p.129, p.131].

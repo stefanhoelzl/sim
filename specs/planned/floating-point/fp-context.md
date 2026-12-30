@@ -1,7 +1,7 @@
 # Feature 3: the FP context across exceptions
 
-Status: drafted from a spike ([lazy-save.md](spikes/lazy-save.md)), its [decision](#decisions) the human's
-(2026-12-30); its design read done, the nine findings folded in. Milestone: [floating point](README.md#the-fp-frame).
+Status: built (2026-12-30), after a spike ([lazy-save.md](spikes/lazy-save.md)), its [decision](#decisions) the
+human's. The deviations of the code from the agreed design are in the text below, marked "as built". Milestone: [floating point](README.md#the-fp-frame).
 Builds on features 1 ([fp-state.md](fp-state.md)) and 2a ([call.md](call.md)).
 
 Oracle tests: the manual's pseudocode, until feature 5 records the board's programs; the exception tests of today, but
@@ -27,7 +27,10 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
   With LSPEN 0 it instead checks CP10 and stores S0 to S15 and FPSCR behind the basic frame [§E2.1.335 p.2061-2062], a
   fault as STKERR, a refused CP10 as NOCP. The word at 0x64 isn't written. Below the stack limit nothing is stored,
   and a refused CP10 records NOCP before STKOF does, both in UFSR [§E2.1.335 p.2062].
-- **`ActivateException`** clears FPCA with SPSEL, in one instruction.
+- **`ActivateException`** clears FPCA with SPSEL, in one instruction. As built, it leaves the FP check's word: an entry
+  with FPCA 1 clears it in `reserve_fp_frame`, a tail chain in `exception_return`, and an entry with FPCA 0 has no
+  need to, since the word is 1 there only with ASPEN 0, and the privilege only rises at an entry. Why: an instruction
+  less on the entry's common path.
 - **The check** meets LSPACT 1 in `execute_fp_check`: CP10 refused for the privilege in FPCCR.USER is a fault of the
   save, NOCP, in `derived`; SPLIMVIOL clears LSPACT, with no store; else the save runs. In the first and the last case
   the state's `exception` is `SAVING`, a value beside `TAKING`, and the check's cold path leaves for the save block, the
@@ -40,10 +43,14 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
   end the run, drop changed code, and ask what the core does. Its word says that ITSTATE is in the state.
 - **The return** gets the frame's size from its key's FType. With FType 0 and LSPACT 1 it clears LSPACT and loads
   nothing, since the registers still hold the context; else it checks CP10 for the mode returned to and loads the
-  17 words [§E2.1.330 p.2057-2058]. FPCA becomes NOT FType, also where a fault of the return locks the core
-  up, by `return_fault` [§E2.1.196 p.2012]. The tail chain's LR keeps FType [§E2.1.400 p.2079].
-- **CLRONRET** with FPCA 1 clears S0 to S15 and FPSCR behind `DeActivate`, before the test of what pends, once: not
-  where the return raises INVPC for an exception that isn't active, and not when the block comes back with a fault.
+  17 words [§E2.1.330 p.2057-2058], FPSCR's reserved bits as 0. FPCA becomes NOT FType, also where a fault of the
+  return locks the core up [§E2.1.196 p.2012]: as built, the block writes it with SPSEL, before the frame's loads, by
+  the same instruction where it can, and `return_fault` has no part in it. A frame whose FP words reach the System
+  Control Space is refused only where the return loads them, so not with LSPACT 1. The tail
+  chain's LR keeps FType [§E2.1.400 p.2079].
+- **CLRONRET** with FPCA 1 clears S0 to S15 and FPSCR, as built right before `DeActivate` and the write of FPCA, which
+  no program can tell from the pseudocode's order, so before the test of what pends, once: not where the return
+  raises INVPC for an exception that isn't active, and not when the block comes back with a fault.
 - **No question about the kind of FPU:** `Unit` gains what an FPU writes or answers, and `NoFpu` gives today's code:
   - the code that chooses the entry's frame, and the code of a return's FP part and of CLRONRET: nothing;
   - the most that the entry costs: the basic frame's;
@@ -86,19 +93,32 @@ None. Crate interface: `CostClass` gains `ExceptionEntryFp` and `ExceptionReturn
 - Two threads with FP contexts switched by PendSV, and by an interrupt inside FP code, each keeping S0 to S31.
 - The blocks of `Fpu::NONE` against today's bytes, once, in the report; and that the benchmark tests' cycles stay.
 - One run of `./x memcheck` on these tests.
-- **Tests of feature 1 that change,** since an entry now stacks and clears the context: eight of
-  `crates/sim-arch-armv8m/tests/exceptions/fp.rs`, which the spike's report names, and the count of exceptions in
-  `tests/unit/kinds.rs`. Each keeps its rule; only the frame, FPCCR, or LSPACT that it expects changes, by the manual.
+- **Tests of feature 1 that change,** since an entry now stacks and clears the context, as built: seven of
+  `crates/sim-arch-armv8m/tests/exceptions/fp.rs`, `a_store_to_cpacr_…`, `a_store_to_fpccr_…`, `msr_of_npriv_…`,
+  `an_entry_clears_…`, `an_entry_without_its_vector_…`, `a_list_below_the_limit_…`, and `an_entry_and_a_return_…`; and
+  the count of exceptions in `tests/unit/kinds.rs`. Each keeps its rule; only the frame, FPCCR, or LSPACT that it
+  expects changes, by the manual.
+  - `an_entry_and_a_return_…` sets ASPEN 0 and is now `a_return_to_an_unprivileged_thread_…`. Why: with a context, the
+    return's own check of CP10 raises NOCP before the thread's next FP instruction can, whose check it tests.
+  - `a_list_of_no_register_…` changes too, by a correction of feature 1: a word that doesn't execute makes no context
+    ([fp-state.md](fp-state.md#how)). For the same reason `a_word_that_does_not_execute_…`, which the spike's report
+    names, keeps its basic frame, as do feature 2b's tests of words that raise UNDEFINSTR.
+- **Test of feature 2b that changes:** `each_kind_of_arithmetic_makes_the_check_first`, whose NOCP comes in an active
+  context, so on an FP frame.
 
 ## Risks
-- **The 2 % on `irqbench`:** with an FPU and a basic frame the entry has 4 more host instructions than without one, and
-  the return 4, by a count of the spike's code and the design read. The author measures `irqbench-svc-call` on the bench
-  machine first; over 2 %, the human decides.
+- **The 2 % on `irqbench`:** with an FPU and a basic frame the entry has 2 more host instructions than without one, and
+  the return 3 on the main stack. The highest rise is `irqbench-svc-number`'s, 1.7 %, so one or two further
+  instructions on these paths pass the limit.
 - **The outcomes have no oracle but the manual** until feature 5.
 - **An FP instruction that its own save overwrites** runs as the new bytes, where a core has fetched the old ones. No
   known firmware does it.
 - **Feature 2b changes `fpu.rs` and `descriptions/fp.rs` beside this.** It adds instructions and touches no exception
   code; the lead merges.
+
+## The machines with the FPU
+As built, `BenchMachine` and `CpuOnly`, the machine of its memories alone, both have `Fpu::FPV5_SINGLE`. Why: both are the
+U585's Cortex-M33.
 
 ## Mechanisms added, each with what it replaces
 - The save block, `SAVING`, and `take_preserve_fp_exception`: replace the check's disregard of LSPACT.

@@ -20,6 +20,7 @@ mod coded;
 mod costs;
 mod debug;
 mod end_to_end;
+mod fp_lines;
 mod instants;
 mod lines;
 mod machine;

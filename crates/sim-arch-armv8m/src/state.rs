@@ -79,11 +79,13 @@ pub struct Armv8mState {
     execution_state: u32,
     /// The exception being taken, 0 for none: the [`Exception`] an instruction or a fault raised, until the exception
     /// block decides what its entry takes; or the number of the exception decided, with [`TAKING`] or
-    /// [`TAKING_NO_FRAME`], by that block, by a return for its tail chain, or where the engine asks what the core does.
+    /// [`TAKING_NO_FRAME`], by that block, by a return for its tail chain, or where the engine asks what the core does;
+    /// or [`SAVING`], while the lazy save of the FP context runs.
     exception: u32,
     /// The [`Exception`] of a fault of the exception being taken or returned from, 0 for none: of a store of its frame,
-    /// STKOF of its frame, or of its vector's load, which the exception block takes as a derived exception
-    /// [DDI0553 rB.z §E2.1.103 p.1962-1963]; or of a load of a frame, which the return block takes [§E2.1.196 p.2012].
+    /// STKOF of its frame, NOCP of its FP words, or of its vector's load, which the exception block takes as a derived
+    /// exception [DDI0553 rB.z §E2.1.103 p.1962-1963]; of a load of a frame, which the return block takes [§E2.1.196
+    /// p.2012]; or of the lazy save, which the save block takes [§E2.1.401 p.2079-2080].
     derived: u32,
     /// `DHCSR.C_DEBUGEN`, 1 if halting debug is enabled: BKPT halts only then [DDI0553 rB.z §B13.4.4 p.334]. The
     /// debugger's, which `Armv8m::reset` takes; a warm reset doesn't change it [DDI0553 rB.z §D1.2.39 p.1537].
@@ -208,6 +210,12 @@ impl StackLimits {
     pub(crate) const MSPLIM_AT: usize = core::mem::offset_of!(Armv8mState, limits.msplim);
     pub(crate) const PSPLIM_AT: usize = core::mem::offset_of!(Armv8mState, limits.psplim);
     pub(crate) const LARGER_AT: usize = core::mem::offset_of!(Armv8mState, limits.larger);
+
+    /// The limit of the process stack if `process`, else of the main one (`LookUpSPLim` [DDI0553 rB.z §E2.1.278
+    /// p.2036]).
+    pub(crate) const fn of(&self, process: bool) -> u32 {
+        if process { self.psplim } else { self.msplim }
+    }
 
     #[cfg(test)]
     /// MSPLIM's word, for the crate's unit tests, which set and compare the state word by word (`runs::Field`).
@@ -365,6 +373,9 @@ enum Exception {
     /// `HardFault`, `HFSR.VECTTBL`: a bus error on the load of an entry's vector, terminal [DDI0553 rB.z §E2.1.294 p.2040
     /// lines 42-44] [DDI0553 rB.z §E2.1.426 p.2091].
     VectorTable,
+    /// `BusFault`, `BFSR.LSPERR`: a bus error on a store of the FP context's lazy save [DDI0553 rB.z §D1.2.7 p.1468]
+    /// [DDI0553 rB.z §E2.1.331 p.2059].
+    LazyStackingError,
 }
 }
 
@@ -375,6 +386,9 @@ enum Exception {
 /// [`Exception`], is below both.
 pub(crate) const TAKING: u32 = 1 << 16;
 pub(crate) const TAKING_NO_FRAME: u32 = 1 << 17;
+/// The state's word `exception` while the lazy save of the FP context runs (`PreserveFPState` [DDI0553 rB.z §E2.1.331
+/// p.2058-2060]), the FP instruction that needs it at `ret`: the key of the save block. A fault of it is in `derived`.
+pub(crate) const SAVING: u32 = 1 << 18;
 
 seam_or_crate! {
 /// A fault status register.
@@ -413,7 +427,7 @@ pub(crate) const PEND_SV: u32 = 14;
 pub(crate) const SYS_TICK: u32 = 15;
 
 impl Exception {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::None,
         Self::Svc,
         Self::UndefInstr,
@@ -430,6 +444,7 @@ impl Exception {
         Self::StackingError,
         Self::UnstackingError,
         Self::VectorTable,
+        Self::LazyStackingError,
     ];
 
     seam_or_crate! {
@@ -449,7 +464,8 @@ impl Exception {
             Self::InstructionBusError
             | Self::PreciseBusError
             | Self::StackingError
-            | Self::UnstackingError => BUS_FAULT,
+            | Self::UnstackingError
+            | Self::LazyStackingError => BUS_FAULT,
             Self::InstructionAccessViolation => MEM_MANAGE,
             Self::DebugEvent => DEBUG_MONITOR,
             Self::VectorTable => HARD_FAULT,
@@ -476,6 +492,7 @@ impl Exception {
             Self::PreciseBusError => (StatusRegister::Bfsr, 1),
             Self::UnstackingError => (StatusRegister::Bfsr, 3),
             Self::StackingError => (StatusRegister::Bfsr, 4),
+            Self::LazyStackingError => (StatusRegister::Bfsr, 5),
             Self::InstructionAccessViolation => (StatusRegister::Mmfsr, 0),
             Self::VectorTable => (StatusRegister::Hfsr, 1),
             Self::DebugEvent => (StatusRegister::Hfsr, 31),

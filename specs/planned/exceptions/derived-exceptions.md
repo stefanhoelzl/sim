@@ -123,17 +123,22 @@ lockup the pseudocode gives:
   limit writes the larger in the same step, and no writer can reach a limit without it. Its exit: a state the
   generated code reaches through typed accessors. The tests that check it from outside: `limits::` of
   tests/exceptions, the seam's setters, reset, MSR to each limit, and a lowered limit at the next write of SP.
-- **`fp-ready`** (specs/planned/floating-point/fp-state.md, "How"): the state's word `ready` is 1 only where CPACR.CP10
-  lets the current privilege run FP instructions and no FP context is to be made, FPCCR.ASPEN 0 or CONTROL.FPCA 1. In
-  Rust a type carries it for CPACR and FPCCR: `FpState`'s fields are private, and their setters clear the word. No type
+- **`fp-ready`** (specs/planned/floating-point/fp-state.md, "How"; fp-context.md): the state's word `ready` is 1 only
+  where CPACR.CP10 lets the current privilege run FP instructions, no FP context is to be saved, FPCCR.LSPACT 0, and none
+  is to be made, FPCCR.ASPEN 0 or CONTROL.FPCA 1. In Rust a type carries it for CPACR and FPCCR: `FpState`'s fields are
+  private, and their setters clear the word; the end of a lazy save (`FpState::saved`) finds it 0. No type
   carries it for the mode and for CONTROL, whose words stay among the state's own. Their writers clear it: MSR CONTROL
-  (`write_control`), an entry and a return in the generated code (`Emitter::exception_taken`, `Emitter::restore`) and in
-  Rust (`activate_exception`, `return_fault`), and the reset, which builds the state anew. `field!` refuses `fp`, and
-  only `translate::fp` reads the offsets. Its exit: a type that holds IPSR and CONTROL behind setters, if another writer
-  of either appears. The tests that check it from outside, in tests/exceptions/fp.rs: those whose names end in
-  `check_again`; `an_unprivileged_thread_raises_nocp_behind_a_handler_that_ran_an_fp_instruction`; and those whose names
-  end in `clears_the_check`, which compare the state's word after an entry, an entry without its vector, and a return
-  that locks up, where no instruction shows it until the milestone's feature 3 clears FPCA at an entry.
+  (`write_control`); an entry with an FP context, which may also set LSPACT, in Rust before its stores
+  (`reserve_fp_frame`); a tail chain and a return's fault in Rust (`exception_return`, `return_fault`); a return in the generated code (`Emitter::restore`); and the reset, which builds the
+  state anew. An entry without an FP context, FPCA 0, leaves the word, for two reasons: by the invariant, 1 with
+  FPCA 0 implies ASPEN 0, so the handler has no context to make either; and the privilege only rises at an entry, so
+  CP10, allowed to the code before, is allowed to the handler. In the generated code LSPACT is set by no block, and
+  cleared by the save block and by a return whose registers still hold the context, both with the word 0. `field!`
+  refuses `fp`, and only `translate::fp` reads the offsets. Its exit: a type that holds IPSR and CONTROL behind
+  setters, if another writer of either appears. The tests that check it from outside: in tests/exceptions/fp.rs, those
+  whose names end in `check_again` or `clears_the_check`, and
+  `an_unprivileged_thread_raises_nocp_behind_a_handler_that_ran_an_fp_instruction`; and the saves of
+  tests/exceptions/lazy.rs, which the check starts.
 
 ## Risks
 - The limit check adds code before PUSH's and POP's accesses, which the windows measure.

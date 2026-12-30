@@ -88,6 +88,8 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::Refill => 60,
         CostClass::ExceptionEntry => 61,
         CostClass::ExceptionReturn => 62,
+        CostClass::ExceptionEntryFp => 68,
+        CostClass::ExceptionReturnFp => 69,
         CostClass::FpMove => 63,
         CostClass::FpTransfer => 64,
         CostClass::FpArithmetic => 65,

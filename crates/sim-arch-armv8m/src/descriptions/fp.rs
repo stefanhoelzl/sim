@@ -4,9 +4,10 @@
 //! to VSQRT, the multiply-accumulates, VCMP, VCVT, VRINT, VMAXNM, and VMINNM. The core's own list holds none of them, so
 //! a core without an FPU decodes their words as NOCP.
 //!
-//! Every word of CP10 and CP11 makes the FP check before anything else, also one that doesn't execute, since the decode
-//! checks the coprocessor before it tests for UNDEFINED and UNPREDICTABLE [DDI0553 rB.z §C2.4.362 p.1154-1155]: such a
-//! word is an instance too, [`Refused`]. VLLDM and VLSTM alone are UNDEFINED without it ([`decode`]). The emitters
+//! Every word of CP10 and CP11 makes the FP check before anything else. One that doesn't execute checks CP10 alone,
+//! since the decode checks the coprocessor before it tests for UNDEFINED and UNPREDICTABLE [DDI0553 rB.z §C2.4.362
+//! p.1154-1155], and only the operation behind it saves and makes a context: such a word is an instance too,
+//! [`Refused`]. VLLDM and VLSTM alone are UNDEFINED without it ([`decode`]). The emitters
 //! write their code behind the check, which the block code writes for the effect `fp_check`.
 //!
 //! A register is an S register by its number: `D[n]` is S`2n`, its low word, and S`2n + 1`, and a double register above
@@ -38,7 +39,7 @@ use crate::{Armv8m, CostClass, Exception, Unpredictable};
 
 /// The bits of FPSCR that VMSR writes: N, Z, C, V, AHP, DN, FZ, `RMode`, and the cumulative flags [DDI0553 rB.z
 /// §C2.4.407 p.1254]; the others are RES0.
-const FPSCR_BITS: i32 = 0xF7C0_009F_u32.cast_signed();
+pub(crate) const FPSCR_BITS: i32 = 0xF7C0_009F_u32.cast_signed();
 
 /// The effects of every FP instruction: the check.
 fn checked() -> Effects {
@@ -1166,7 +1167,7 @@ impl Refused {
     fn effects(&self) -> Effects {
         Effects {
             case: self.case,
-            mark: Some(Mark::EndsBlock),
+            mark: Some(Mark::RefusedFp),
             ..checked()
         }
     }
@@ -1272,7 +1273,7 @@ const fn is_lazy_multiple(hw1: u16, hw2: u16) -> bool {
     hw1 & 0xFFA0 == 0xEC20 && hw2 & 0x0F00 == 0x0A00
 }
 
-/// The instance of the word `hw1:hw2` of CP10 or CP11: each makes the check, also a word that doesn't execute
+/// The instance of the word `hw1:hw2` of CP10 or CP11: each makes the check, one that doesn't execute CP10's alone
 /// ([`Refused`]), but VLLDM and VLSTM. From Non-secure state these are UNDEFINED before they check CP10 [DDI0553 rB.z
 /// §C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178], the exceptions to NOCP's precedence [§B3.19 p.111 IGGMG].
 pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {

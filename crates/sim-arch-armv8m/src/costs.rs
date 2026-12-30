@@ -66,20 +66,26 @@ pub enum CostClass {
     FpTransfer,
     /// `VLDM`, `VPOP`, `VLDR` of `n` words, `n` in 0..=32.
     FpLoadMultiple(u8),
-    /// `VSTM`, `VPUSH`, `VSTR` of `n` words, `n` in 0..=32.
+    /// `VSTM`, `VPUSH`, `VSTR` of `n` words, `n` in 0..=32; the lazy save of the FP context, 17 words.
     FpStoreMultiple(u8),
     /// `SVC`, `BKPT`, `UDF`, and every instruction that raises UNDEFINSTR, NOCP, or INVSTATE.
     Exception,
     /// Taking an exception: its frame stacked, its vector read, and the jump to its handler, the exception block's.
+    /// Also where the frame reserves the FP context's words, which the lazy save stores, and where a word of it faults.
     ExceptionEntry,
-    /// Returning from an exception: its frame unstacked and the jump back, the return block's.
+    /// [`CostClass::ExceptionEntry`] with S0 to S15 and FPSCR stored in the frame, FPCCR.LSPEN 0.
+    ExceptionEntryFp,
+    /// Returning from an exception: its frame unstacked and the jump back, the return block's. Also where the registers
+    /// still hold the FP context of the frame.
     ExceptionReturn,
+    /// [`CostClass::ExceptionReturn`] with S0 to S15 and FPSCR loaded from the frame.
+    ExceptionReturnFp,
     /// The pipeline refill after a taken branch or a write of the pc, charged on top of the instruction's class.
     Refill,
 }
 
 /// The classes without a register count, in table order: the table's one statement of their order.
-const FIXED: [CostClass; 27] = [
+const FIXED: [CostClass; 29] = [
     CostClass::Alu,
     CostClass::Multiply,
     CostClass::MultiplyAccumulate,
@@ -105,7 +111,9 @@ const FIXED: [CostClass; 27] = [
     CostClass::FpTransfer,
     CostClass::Exception,
     CostClass::ExceptionEntry,
+    CostClass::ExceptionEntryFp,
     CostClass::ExceptionReturn,
+    CostClass::ExceptionReturnFp,
     CostClass::Refill,
 ];
 /// The most registers of a load or store multiple: the bits of a register list.

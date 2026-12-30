@@ -95,7 +95,8 @@ pub(crate) struct Effects {
     /// before it: an exit of the block (`RSPCheck` [DDI0553 rB.z §E2.1.356 p.2067]).
     pub(crate) stack_limit: bool,
     /// Whether it makes the FP check before anything else, which may raise NOCP in place of completing, the state as
-    /// before it: an exit of the block (`ExecuteFPCheck` [DDI0553 rB.z §E2.1.127 p.1977]).
+    /// before it: an exit of the block (`CheckDecodeFaults` [DDI0553 rB.z §E2.1.46 p.1941], and, where the instruction
+    /// executes, `ExecuteFPCheck` [§E2.1.127 p.1977]).
     pub(crate) fp_check: bool,
     /// The ITSTATE it sets, if it sets one.
     pub(crate) sets_itstate: Option<u8>,
@@ -120,6 +121,9 @@ pub(crate) enum Mark {
     Unconditional,
     /// It ends its block though it writes no pc (UDF): nothing after it is compiled.
     EndsBlock,
+    /// A word of CP10 or CP11 that doesn't execute: it ends its block too, and its FP check is CP10's alone
+    /// (`Emitter::cp10_check`).
+    RefusedFp,
     /// It writes GE (MSR of the APSR with `mask` bit 0), which without the DSP extension is the case
     /// [`Unpredictable::GeWithoutDsp`] [DDI0553 rB.z §C2.4.126 p.762].
     Ge,
@@ -158,7 +162,10 @@ impl Effects {
 
     /// Whether it ends its block though it writes no pc.
     pub(crate) fn ends_block(self) -> bool {
-        matches!(self.mark, Some(Mark::Unconditional | Mark::EndsBlock))
+        matches!(
+            self.mark,
+            Some(Mark::Unconditional | Mark::EndsBlock | Mark::RefusedFp)
+        )
     }
 
     /// The flags it writes whatever their earlier values, outside an IT block: the liveness pass's kills.

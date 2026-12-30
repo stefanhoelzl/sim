@@ -15,8 +15,8 @@ use sim_engine::{Core, Translator};
 use sim_model_bench::memory::{Flash, Ram};
 
 /// The RAM below the System Control Space, which begins at its end [DDI0553 rB.z §B8.2 p.266].
-const BELOW: u32 = 0xE000_D000;
-const BELOW_SIZE: u32 = 0x1000;
+pub(super) const BELOW: u32 = 0xE000_D000;
+pub(super) const BELOW_SIZE: u32 = 0x1000;
 /// `BusFault` [§B3.9 p.80], its enable in SHCSR [§D1.2.233 p.1836], and UNSTKERR in CFSR [§D1.2.7 p.1467-1469].
 const BUS_FAULT: u32 = 5;
 const BUSFAULTENA: u32 = 1 << 17;
@@ -24,7 +24,7 @@ const UNSTKERR: u32 = 1 << 11;
 
 /// The test chip's memories with the RAM below the space.
 #[derive(Clone, Debug, PartialEq)]
-struct Memories {
+pub(super) struct Memories {
     flash: Flash<FLASH_SIZE>,
     ram: Ram<RAM_SIZE>,
     below: Ram<BELOW_SIZE>,
@@ -56,7 +56,7 @@ impl Chip for Memories {
 
 /// `SVCall`'s handler at its return by BX LR to Thread mode on the process stack, whose frame is at `frame` in the RAM
 /// below the space, of the values 1 to 6, the BKPT behind the BX, and the xPSR's T; `BusFault` enabled.
-fn returning(frame: u32) -> Core<Armv8m, Bus<Memories>> {
+pub(super) fn returning(frame: u32) -> Core<Armv8m, Bus<Memories>> {
     // The flash of the other tests' machine: its vectors and its handlers.
     let flash = machine(&[BX_LR, BKPT], &[]);
     let flash = flash.core.bus().view(FLASH).expect("the flash has a view");
@@ -89,13 +89,21 @@ fn returning(frame: u32) -> Core<Armv8m, Bus<Memories>> {
 
 /// The state and the cycles once the return of the frame at `frame` halts, by runs of `step` cycles at most.
 fn halted(frame: u32, fast: bool, step: u64) -> (Armv8mState, u64) {
+    run_to_halt(&mut returning(frame), fast, step)
+}
+
+/// The state and the cycles once `core` halts, by runs of `step` cycles at most.
+pub(super) fn run_to_halt(
+    core: &mut Core<Armv8m, Bus<Memories>>,
+    fast: bool,
+    step: u64,
+) -> (Armv8mState, u64) {
     let translator = if fast {
         Translator::new()
     } else {
         without_fast_path()
     };
     let mut translator = translator.expect("the translator builds");
-    let mut core = returning(frame);
     let freq = Freq::from_hz(160_000_000).expect("a nonzero frequency");
     let clock = Clock::new(freq, Instant::from_ps(0));
     let mut cycles = 0;
@@ -105,7 +113,7 @@ fn halted(frame: u32, fast: bool, step: u64) -> (Armv8mState, u64) {
             clock: clock.renumbered(CycleAt::new(cycles)),
             cycles: CycleCount::new(step),
         };
-        let progress = translator.run(&mut core, budget);
+        let progress = translator.run(core, budget);
         cycles += progress.cycles.get();
         if let CoreState::Stopped { stop, .. } = progress.core {
             assert_eq!(stop, Stop::Halted);

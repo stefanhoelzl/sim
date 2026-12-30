@@ -60,6 +60,11 @@ pub fn m4(class: CostClass) -> Cycles1 {
         // capture gives the M33's (specs/hardware/capture-queue.md).
         CostClass::ExceptionEntry => 12,
         CostClass::ExceptionReturn => 10,
+        // The same where they store or load an FP context: 17 more, a cycle a word (p.3-48). The M4 table has no row for
+        // an entry that reserves the words, a return that loads none, or an entry with a fault, which take the basic
+        // frame's, nor for the lazy save, an FP store of 17 words below: estimates.
+        CostClass::ExceptionEntryFp => 29,
+        CostClass::ExceptionReturnFp => 27,
         CostClass::Refill => P,
         // The FP rows [100166 r0p1-04 §7.2.3 p.7-67]: VMOV of an immediate, of a register, and of half a doubleword
         // register, VABS, VNEG, VMRS, VMSR: 1. VSEL, which the M4 doesn't have, as VMOV (`approx:m4`).

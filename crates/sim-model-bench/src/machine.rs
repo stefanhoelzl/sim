@@ -599,7 +599,7 @@ impl Chip for BenchMachine {
 
 impl CortexMChip for BenchMachine {
     const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.memories.clock;
-    const FPU: Fpu = Fpu::NONE;
+    const FPU: Fpu = Fpu::FPV5_SINGLE;
 }
 
 impl TestMachine for BenchMachine {

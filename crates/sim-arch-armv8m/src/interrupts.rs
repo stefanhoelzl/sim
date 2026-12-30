@@ -315,16 +315,25 @@ impl Armv8mState {
     }
 
     /// Names to `each` the exceptions that pend and are enabled [DDI0553 rB.z §E2.1.118 p.1970], by their numbers: the
-    /// system exceptions' bits, and the interrupts' where their count isn't 0.
+    /// system exceptions' bits, and the interrupts' where their count isn't 0. A disabled fault pends where a fault of
+    /// the lazy save left it so (`TakePreserveFPException` [§E2.1.401 p.2080 line 67]).
     #[inline]
     pub(crate) fn each_takeable(&self, mut each: impl FnMut(u32)) {
         // #[gamma::skip(call_result.default, reason = "it returns nothing; and bit 0 of the word is no exception's")]
         // #[gamma::skip(literal.int_increment, reason = "it returns nothing; and bit 0 of the word is no exception's")]
-        each_bit(self.pending & (ONE - 1), &mut each);
+        each_bit(self.enabled_pending(), &mut each);
         // #[gamma::skip(cond.always_true, reason = "a shortcut: with a count of 0 the words hold no bit")]
         if self.pending >= ONE {
             self.interrupts.each(Interrupts::counted_pending, &mut each);
         }
+    }
+
+    /// The system exceptions of the state's word `pending` but `MemManage`, `BusFault`, and `UsageFault`, 4 to 6, whose
+    /// enable, bit 16 to 18 of SHCSR, is 0.
+    #[inline]
+    const fn enabled_pending(&self) -> u32 {
+        const FAULTS: u32 = 0b111_0000;
+        self.pending & (ONE - 1) & (self.shcsr >> 12 | !FAULTS)
     }
 
     /// Names to `each` the active exceptions, as [`Self::each_takeable`].

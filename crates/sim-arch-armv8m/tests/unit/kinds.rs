@@ -51,7 +51,7 @@ fn the_kinds_read_back_from_their_words() {
     for (kind, ..) in KINDS {
         assert_eq!(Exception::try_from(u32::from(kind)), Ok(kind));
     }
-    assert_eq!(Exception::try_from(16), Err(InvalidStateValue(16)));
+    assert_eq!(Exception::try_from(17), Err(InvalidStateValue(17)));
     let states = [
         ExecutionState::Running,
         ExecutionState::Sleeping,
