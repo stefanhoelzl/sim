@@ -7,9 +7,13 @@
 //!  enc=T2,i=0c5,insn=f102 0301,r0=24,r15=2000a5ac,xpsr=1000000,msplim=2001b848,mem=f2/sp
 //! ```
 //!
+//! A line of an FP class has the FP keys after them, `s0` to `s31`, `fpscr`, `fpdscr`, `cp10`, and `fpca`, each where it
+//! isn't [`FP_DEFAULT`]'s; no other class's line has one.
+//!
 //! A row's name may hold `,` and `=` (a triple's does): it runs to `,insn=`, which no name holds. The hash of an input
-//! is that of its filled state: of its full line, every key written, its default too, and R13. R13 has no key of the
-//! line: it is the stack pointer CONTROL.SPSEL selects, which the reader derives and the writer rejects another of.
+//! is that of its filled state: of its full line, every key written, its default too, and R13, and of an FP class every FP
+//! key, so that an FP default is in no other class's hash. R13 has no key of the line: it is the stack pointer
+//! CONTROL.SPSEL selects, which the reader derives and the writer rejects another of.
 
 use alloc::format;
 use alloc::string::String;
@@ -18,7 +22,7 @@ use core::fmt::Write as _;
 
 use super::text::{number, parse_exclusive, parse_insn, plain};
 use super::{Exclusive, FormatError, Input, State};
-use crate::{Memory, Pattern, input_hash, layout};
+use crate::{FP_DEFAULT, FPDSCR_BITS, FPSCR_BITS, Fp, Memory, Pattern, input_hash, layout};
 
 /// The registers a row sets nothing of, R0 to R14; the default state's but R13, the stack pointer.
 ///
@@ -79,6 +83,7 @@ pub const DEFAULT: State = State {
     psplim: 0,
     mem: Vec::new(),
     exclusive: None,
+    fp: None,
 };
 
 /// The default memory of a line: every word 0.
@@ -117,6 +122,24 @@ const KEYS: [&str; 27] = [
     "mem",
     "mon",
 ];
+
+/// The keys of the FP state, after those of [`KEYS`].
+const FP_KEYS: [&str; 36] = [
+    "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12", "s13", "s14",
+    "s15", "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27",
+    "s28", "s29", "s30", "s31", "fpscr", "fpdscr", "cp10", "fpca",
+];
+
+/// The number of the key `k` of [`FP_KEYS`] in `fp`.
+const fn fp_slot(fp: &mut Fp, k: usize) -> &mut u32 {
+    match k {
+        0..32 => &mut fp.s[k],
+        32 => &mut fp.fpscr,
+        33 => &mut fp.fpdscr,
+        34 => &mut fp.cp10,
+        _ => &mut fp.fpca,
+    }
+}
 
 /// The numbers of `s` in the order of [`KEYS`], up to the limits.
 const fn numbers(s: &State) -> [u32; 25] {
@@ -215,6 +238,15 @@ fn line(input: &Input, full: bool) -> Result<String, FormatError> {
     if full || input.state.exclusive.is_some() {
         let _ = write!(out, ",mon={}", monitor(input.state.exclusive));
     }
+    if let Some(mut fp) = input.state.fp {
+        let mut was = FP_DEFAULT;
+        for (k, key) in FP_KEYS.iter().enumerate() {
+            let (v, d) = (*fp_slot(&mut fp, k), *fp_slot(&mut was, k));
+            if full || v != d {
+                let _ = write!(out, ",{key}={v:x}");
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -231,6 +263,16 @@ impl Input {
 
 /// The input of a line.
 pub(super) fn parse_input(line: &str) -> Result<Input, String> {
+    parse(line, None)
+}
+
+/// The input of a line of an FP class.
+pub(super) fn parse_fp_input(line: &str) -> Result<Input, String> {
+    parse(line, Some(FP_DEFAULT))
+}
+
+/// The input of a line whose FP state, if it has one, is `fp` but for its FP keys.
+fn parse(line: &str, mut fp: Option<Fp>) -> Result<Input, String> {
     let rest = line.strip_prefix("enc=").ok_or("no enc= first")?;
     let (encoding, rest) = rest.split_once(",i=").ok_or("no i= after enc=")?;
     let (row, rest) = rest.split_once(",insn=").ok_or("no insn= after i=")?;
@@ -248,18 +290,24 @@ pub(super) fn parse_input(line: &str) -> Result<Input, String> {
             .ok_or_else(|| format!("{field:?}: no value"))?;
         let k = KEYS
             .iter()
+            .chain(FP_KEYS.iter().filter(|_| fp.is_some()))
             .position(|&n| n == key && n != "r13")
             .ok_or_else(|| format!("{key:?}: no such key"))?;
         if k < next {
             return Err(format!("{key:?} repeated or out of order"));
         }
         next = k + 1;
+        if let Some(fp) = fp.as_mut().filter(|_| k >= KEYS.len()) {
+            *fp_slot(fp, k - KEYS.len()) = number(value)?;
+            continue;
+        }
         match key {
             "mem" => pattern = value.parse()?,
             "mon" => state.exclusive = parse_exclusive(value)?,
             _ => *slot(&mut state, k) = number(value)?,
         }
     }
+    state.fp = fp;
     check(&state)?;
     state.regs[13] = state.selected_sp();
     Ok(Input {
@@ -271,11 +319,25 @@ pub(super) fn parse_input(line: &str) -> Result<Input, String> {
     })
 }
 
-/// Fails for a limit not a multiple of 8 [DDI0553 rB.z §D1.2.177 p.1757].
+/// Fails for a limit not a multiple of 8 [DDI0553 rB.z §D1.2.177 p.1757], and for a bit or a value the FP registers don't
+/// hold: a reserved bit of FPSCR or FPDSCR, CP10 10, which is UNPREDICTABLE [§D1.2.14 p.1483], or an FPCA above 1.
 fn check(state: &State) -> Result<(), String> {
     for (name, limit) in [("msplim", state.msplim), ("psplim", state.psplim)] {
         if !limit.is_multiple_of(8) {
             return Err(format!("{name} {limit:x}: not a multiple of 8"));
+        }
+    }
+    let Some(fp) = &state.fp else {
+        return Ok(());
+    };
+    for (name, v, held) in [
+        ("fpscr", fp.fpscr, fp.fpscr & !FPSCR_BITS == 0),
+        ("fpdscr", fp.fpdscr, fp.fpdscr & !FPDSCR_BITS == 0),
+        ("cp10", fp.cp10, matches!(fp.cp10, 0 | 1 | 3)),
+        ("fpca", fp.fpca, fp.fpca <= 1),
+    ] {
+        if !held {
+            return Err(format!("{name} {v:x}: no value of the register"));
         }
     }
     Ok(())

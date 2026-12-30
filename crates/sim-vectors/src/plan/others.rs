@@ -5,12 +5,10 @@
 //! and in an IT block one that has an effect, so that a skipped one shows. An encoding with an UNDEFINED word has it last in
 //! a block, where it raises UNDEFINSTR, and skipped, where it raises nothing [DDI0553 rB.z §C1.3.3 p.463 RPCJZ, §C1.2.6 p.458 RCRWM].
 
-use sim::desc::Isa as _;
-use sim_arch_armv8m::Armv8m;
-
 use super::{Column, Monitor, Plan, Row};
 use crate::cases::{Left, Position, condition_passed};
 use crate::format::XPSR_T;
+use crate::tables::entry;
 
 /// The word a row asks for.
 #[derive(Clone, Copy, Debug)]
@@ -76,8 +74,8 @@ impl Plan {
     /// Its place among the encodings of the tables, in their order.
     pub(super) fn place(&self) -> usize {
         let (i, e) = self.at;
-        let before = Armv8m::INSTRUCTIONS[..i].iter();
-        before.map(|entry| entry.encodings().len()).sum::<usize>() + e
+        let before = (0..i).map(|i| entry(i).encodings().len());
+        before.sum::<usize>() + e
     }
 
     /// The row `name` at `position`, the `k`-th of the other rows: of the first combination, from the row's number on,

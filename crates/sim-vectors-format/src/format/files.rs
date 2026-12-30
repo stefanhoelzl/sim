@@ -3,6 +3,7 @@
 //!
 //! ```text
 //!  I|<class>|<isa>         enc=<encoding>,i=<row>,insn=<insn>[,<key>=<value>]... (the fields not at their default)
+//!  I|<class>|<isa>+fp      the same of an FP class, with the FP keys after them
 //!  R|<class>|stm32u575     <id>|<hash>|<outcome, masks 0>|<outcome, the case's masks, or ->
 //!  E|<class>|stm32u575     <id>|<primask faultmask>|<outcome>
 //! ```
@@ -16,9 +17,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::line::{input_line, parse_input};
+use super::line::{input_line, parse_fp_input, parse_input};
 use super::text::{header, header_fields, numbers, outcome, parse_outcome};
-use super::{Block, FormatError, ISA, Insn, Outcome, State};
+use super::{Block, FormatError, ISA, ISA_FP, Insn, Outcome, State};
 use crate::{Pattern, regions};
 
 /// The oracle of every result and expected outcome: the STM32U575 of the NUCLEO-U575ZI-Q.
@@ -105,12 +106,24 @@ pub struct InputFile {
 }
 
 impl InputFile {
-    /// The file's text.
+    /// The file's text, an FP class's where its cases have an FP state.
     ///
     /// # Errors
-    /// [`FormatError::Text`] for a class, an encoding, or a row with a separator or a line break.
+    /// [`FormatError::Text`] for a class, an encoding, or a row with a separator or a line break;
+    /// [`FormatError::Inputs`] where some cases have an FP state and some haven't.
     pub fn to_text(&self) -> Result<String, FormatError> {
-        let mut out = header('I', &[&self.class, ISA])?;
+        let fp = self.inputs.iter().filter(|i| i.state.fp.is_some()).count();
+        let isa = match fp {
+            0 => ISA,
+            n if n == self.inputs.len() => ISA_FP,
+            n => {
+                return Err(FormatError::Inputs(format!(
+                    "{n} of {} inputs with an FP state",
+                    self.inputs.len()
+                )));
+            }
+        };
+        let mut out = header('I', &[&self.class, isa])?;
         for i in &self.inputs {
             out.push_str(&input_line(i)?);
             out.push('\n');
@@ -127,16 +140,18 @@ impl InputFile {
     pub fn parse(text: &str) -> Result<Self, FormatError> {
         let mut lines = text.lines();
         let fields = header_fields("inputs", 'I', lines.next().unwrap_or_default(), 2)?;
-        if fields[1] != ISA {
+        let fp = fields[1] == ISA_FP;
+        if !fp && fields[1] != ISA {
             return Err(FormatError::Header(
                 "inputs",
                 text.lines().next().unwrap_or_default().into(),
             ));
         }
+        let read = if fp { parse_fp_input } else { parse_input };
         let mut inputs: Vec<Input> = Vec::new();
         let mut ids = BTreeSet::new();
         for (n, line) in (2..).zip(lines) {
-            let input = parse_input(line).map_err(|e| FormatError::Line(n, e))?;
+            let input = read(line).map_err(|e| FormatError::Line(n, e))?;
             if !ids.insert(input.id()) {
                 return Err(FormatError::Line(n, format!("{} twice", input.id())));
             }

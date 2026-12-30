@@ -2,42 +2,53 @@
 //! undefined words: those the tables don't decode, and the outcome each must have.
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 
 use sim::desc::__private::Encoding;
-use sim::desc::Isa as _;
-use sim::time::Cycles1;
-use sim_arch_armv8m::__private::{Verdict, verdict};
-use sim_arch_armv8m::descriptions::TABLES;
-use sim_arch_armv8m::{Armv8m, Armv8mConfig, PriorityBits};
+use sim_arch_armv8m::__private::Verdict;
+#[cfg(test)]
+use {
+    sim::desc::Isa as _,
+    sim_arch_armv8m::{Armv8m, descriptions::TABLES},
+};
 
 use crate::design::{design, pairs_of};
 use crate::format::{Insn, State, layout};
 use crate::items::Pair;
+use crate::tables::{Set, entry};
 
 /// A class: a described instruction, one vector file, or the words the tables don't decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Class {
-    /// The instruction of `Isa::INSTRUCTIONS` at this index.
+    /// The instruction at this index, the core's of `Isa::INSTRUCTIONS` first, then the FPU's ([`crate::tables`]).
     Described(usize),
     /// Words no encoding of the tables matches: UNDEFINSTR, NOCP in the coprocessor space.
     Undefined,
+    /// Words of CP10 and CP11 that the FPU doesn't execute, each with CP10 off and on.
+    UndefinedFp,
 }
 
 impl Class {
-    /// Every class: the described instructions in the tables' order, then the undefined words.
+    /// Every class of the core: the described instructions in the tables' order, then the undefined words.
     pub(crate) fn all() -> Vec<Self> {
-        (0..Armv8m::INSTRUCTIONS.len())
-            .map(Self::Described)
-            .chain([Self::Undefined])
-            .collect()
+        Self::of(Set::Core)
+    }
+
+    /// Every class of `set`, its undefined words last.
+    pub(crate) fn of(set: Set) -> Vec<Self> {
+        let undefined = match set {
+            Set::Core => Self::Undefined,
+            Set::Fpu => Self::UndefinedFp,
+        };
+        let described = set.instructions().map(Self::Described);
+        described.chain([undefined]).collect()
     }
 
     /// The name: the instruction's, or `undefined`.
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Described(i) => Armv8m::INSTRUCTIONS[i].name(),
+            Self::Described(i) => entry(i).name(),
             Self::Undefined => "undefined",
+            Self::UndefinedFp => "undefined-fp",
         }
     }
 
@@ -54,18 +65,17 @@ impl Class {
 
     /// The class of `slug`.
     pub(crate) fn find(slug: &str) -> Option<Self> {
-        Self::all().into_iter().find(|c| c.slug() == slug)
+        let all = [Set::Core, Set::Fpu].map(Self::of);
+        all.into_iter().flatten().find(|c| c.slug() == slug)
     }
 
-    /// The names of its encodings: the instruction's, or `T16` and `T32` for the undefined words.
+    /// The names of its encodings: the instruction's, or `T16` and `T32` for the undefined words, of the FPU `DESCRIBED`,
+    /// words of an instruction's encoding or its double-precision form, and `OTHER`.
     pub(crate) fn encodings(self) -> Vec<&'static str> {
         match self {
-            Self::Described(i) => Armv8m::INSTRUCTIONS[i]
-                .encodings()
-                .iter()
-                .map(Encoding::name)
-                .collect(),
+            Self::Described(i) => entry(i).encodings().iter().map(Encoding::name).collect(),
             Self::Undefined => vec!["T16", "T32"],
+            Self::UndefinedFp => vec!["DESCRIBED", "OTHER"],
         }
     }
 }
@@ -107,7 +117,7 @@ impl Left {
     }
 }
 
-/// Whether `insn`, whose verdict at its place is `verdict` ([`verdict_at`]), stands there, as the plan asks (the one
+/// Whether `insn`, whose verdict at its place is `verdict` ([`Set::verdict_at`]), stands there, as the plan asks (the one
 /// predicate, which a row of an UNPREDICTABLE word bypasses): no instruction of another extension the board implements
 /// ([`foreign`]), and not UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an
 /// IT block of EQ. An UNDEFINED word stands: it raises UNDEFINSTR. A plan asks the verdict once per word and place.
@@ -115,7 +125,7 @@ pub(crate) fn stands_by(insn: Insn, verdict: Verdict) -> bool {
     !foreign(insn) && !matches!(verdict, Verdict::Unpredictable(_))
 }
 
-/// Whether `insn`, whose verdict at its place is `verdict` ([`verdict_at`]), is UNPREDICTABLE there, as a plan of
+/// Whether `insn`, whose verdict at its place is `verdict` ([`Set::verdict_at`]), is UNPREDICTABLE there, as a plan of
 /// UNPREDICTABLE words asks (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"): no instruction of
 /// another extension the board implements ([`foreign`]), and UNPREDICTABLE by the translator's verdict at a pc that is a multiple of 4 and that place in an IT
 /// block of EQ.
@@ -123,7 +133,7 @@ pub(crate) fn unpredictable_by(insn: Insn, verdict: Verdict) -> bool {
     !foreign(insn) && matches!(verdict, Verdict::Unpredictable(_))
 }
 
-/// Whether `insn`, whose verdict outside an IT block is `verdict` ([`verdict_at`]), executes there at a pc that is a
+/// Whether `insn`, whose verdict outside an IT block is `verdict` ([`Set::verdict_at`]), executes there at a pc that is a
 /// multiple of 4: an instruction by the translator's verdict, neither UNDEFINED nor UNPREDICTABLE, and of no other
 /// extension.
 pub(crate) fn executes_by(insn: Insn, verdict: Verdict) -> bool {
@@ -141,47 +151,40 @@ pub(crate) const PLACES: [Position; 3] = [
 /// Whether `insn`, which stands outside an IT block, needs a pc that is a multiple of 4: UNPREDICTABLE at the pc plus 2
 /// (LDRD (literal)).
 pub(crate) fn needs_aligned_pc(insn: Insn) -> bool {
-    unpredictable(insn, layout::CODE + 2, Position::Outside)
+    let verdict = Set::Core.verdict(insn, layout::CODE + 2, itstate(Position::Outside));
+    matches!(verdict, Verdict::Unpredictable(_))
 }
 
-/// Whether the translator's verdict on `insn` at `pc` and `position` is UNPREDICTABLE.
-fn unpredictable(insn: Insn, pc: u32, position: Position) -> bool {
-    matches!(verdict_of(insn, pc, position), Verdict::Unpredictable(_))
-}
-
-/// The translator's verdict on `insn` at a pc that is a multiple of 4 and `position`: its UNPREDICTABLE case, if any,
-/// and what [`stands_by`], [`unpredictable_by`], and [`executes_by`] read.
+/// The translator's verdict on `insn`, of the core's set, at a pc that is a multiple of 4 and `position`: its UNPREDICTABLE
+/// case, if any, and what [`stands_by`], [`unpredictable_by`], and [`executes_by`] read.
+#[cfg(test)]
 pub(crate) fn verdict_at(insn: Insn, position: Position) -> Verdict {
-    verdict_of(insn, layout::CODE, position)
+    Set::Core.verdict_at(insn, position)
 }
 
-/// The translator's verdict on `insn` at `pc` and `position`.
-fn verdict_of(insn: Insn, pc: u32, position: Position) -> Verdict {
-    let halfwords = match insn {
-        Insn::Narrow(hw) => [hw, 0],
-        Insn::Wide(hw1, hw2) => [hw1, hw2],
-    };
-    let itstate = match position {
+impl Set {
+    /// The translator's verdict on `insn`, of the set, at a pc that is a multiple of 4 and `position`.
+    pub(crate) fn verdict_at(self, insn: Insn, position: Position) -> Verdict {
+        self.verdict(insn, layout::CODE, itstate(position))
+    }
+
+    /// Whether `insn`, whose verdict at its place is `verdict`, stands there as a plan of the set asks: a word of the core's
+    /// as [`stands_by`] says; one of the FPU's where it executes, since the class `undefined-fp` has the UNDEFINED ones.
+    pub(crate) fn stands(self, insn: Insn, verdict: Verdict) -> bool {
+        match self {
+            Self::Core => stands_by(insn, verdict),
+            Self::Fpu => executes_by(insn, verdict),
+        }
+    }
+}
+
+/// ITSTATE of `position`, in a block of the condition EQ.
+const fn itstate(position: Position) -> u8 {
+    match position {
         Position::Outside => 0,
-        // The condition EQ, with `left` instructions left.
         Position::Left(left) => left.mark(),
-    };
-    verdict(&ARCH, halfwords, pc, itstate)
+    }
 }
-
-/// The architecture of the verdict: the board's, with the DSP extension and four priority bits.
-static ARCH: LazyLock<Armv8m> = LazyLock::new(|| {
-    let config = Armv8mConfig {
-        priority_bits: PriorityBits::Four,
-        dsp: true,
-    };
-    let arch = Armv8m::new(config, |_| Cycles1::ONE);
-    #[expect(
-        clippy::expect_used,
-        reason = "invariant-not-enforced: one-cycle-costs a refill of one cycle per class fits a block's charge"
-    )]
-    arch.expect("one cycle per class")
-});
 
 /// An instruction the board implements and the decode tables leave out: no case of an encoding and no undefined word
 /// has it.
@@ -245,12 +248,9 @@ pub(crate) struct Case {
     pub(crate) state: State,
 }
 
-/// What the tables find for `insn`.
+/// What the core's tables find for `insn`.
 pub(crate) fn found(insn: Insn) -> Option<(usize, usize)> {
-    match insn {
-        Insn::Narrow(hw) => TABLES.find16(hw),
-        Insn::Wide(hw1, hw2) => TABLES.find32(hw1, hw2),
-    }
+    Set::Core.found(insn)
 }
 
 /// The words the tables don't decode, 16 or 32 bits, and no instruction the board implements ([`foreign`]): a covering of
@@ -268,23 +268,107 @@ pub(crate) fn undefined(wide: bool) -> Vec<Insn> {
         let new = words.filter(|&w| pairs_of(&nibbles(w)).filter(|p| shown.insert(*p)).count() > 0);
         return new.map(|w| Insn::from_word(w, false)).collect();
     }
-    let rows = design(&WIDE);
+    covering(&WIDE, wide_word, free)
+}
+
+/// The words `word` makes of the rows of the design of `counts` that `free` takes; for a pair no such row shows, the
+/// first of the design's rows that it takes once it has the pair.
+fn covering(
+    counts: &[usize],
+    word: fn(&[usize]) -> Insn,
+    free: impl Fn(&Insn) -> bool,
+) -> Vec<Insn> {
+    let mut shown: BTreeSet<Pair> = BTreeSet::new();
+    let rows = design(counts);
     let mut out: Vec<Insn> = Vec::new();
     for row in &rows {
-        if free(&wide_word(row)) {
+        if free(&word(row)) {
             shown.extend(pairs_of(row));
-            out.push(wide_word(row));
+            out.push(word(row));
         }
     }
     for pair in rows.iter().flat_map(|row| pairs_of(row)) {
-        if !shown.contains(&pair)
-            && let Some(other) = with(&rows, pair).find(|r| free(&wide_word(r)))
+        // Taken as shown also where no row can show it, so that its next row doesn't search again.
+        if shown.insert(pair)
+            && let Some(other) = with(&rows, pair).find(|r| free(&word(r)))
         {
             shown.extend(pairs_of(&other));
-            out.push(wide_word(&other));
+            out.push(word(&other));
         }
     }
     out
+}
+
+/// The double-precision forms of the data-processing instructions that no word of the covering is, a word each, in the
+/// order of the encodings.
+#[rustfmt::skip]
+const DOUBLES: [u32; 42] = [
+    // VMLS, VNMUL, and VFMS.
+    0xEE00_0B40, 0xEE20_0B40, 0xEEA0_0B40,
+    // VMOV (register), VABS, VNEG, and VSQRT; VCVTB and VCVTT from half precision and to it.
+    0xEEB0_0B40, 0xEEB0_0BC0, 0xEEB1_0B40, 0xEEB1_0BC0, 0xEEB2_0B40, 0xEEB2_0BC0, 0xEEB3_0B40, 0xEEB3_0BC0,
+    // VCMP; VCMP and VCMPE with zero; VRINTR, VRINTZ, and VRINTX.
+    0xEEB4_0B40, 0xEEB5_0B40, 0xEEB5_0BC0, 0xEEB6_0B40, 0xEEB6_0BC0, 0xEEB7_0B40,
+    // VCVT from an integer, and from fixed point of 16 and 32 bits.
+    0xEEB8_0B40, 0xEEB8_0BC0, 0xEEBA_0B40, 0xEEBA_0BC0, 0xEEBB_0B40,
+    // VCVTR and VCVT to an integer, unsigned and signed, and to fixed point.
+    0xEEBC_0B40, 0xEEBC_0BC0, 0xEEBD_0B40, 0xEEBD_0BC0, 0xEEBE_0B40, 0xEEBE_0BC0, 0xEEBF_0B40, 0xEEBF_0BC0,
+    // VMAXNM; VRINTA, VRINTN, VRINTP, and VRINTM; VCVTA, VCVTN, VCVTP, and VCVTM, unsigned and signed.
+    0xFE80_0B00, 0xFEB8_0B40, 0xFEB9_0B40, 0xFEBA_0B40, 0xFEBB_0B40, 0xFEBC_0B40, 0xFEBC_0BC0, 0xFEBD_0BC0,
+    0xFEBE_0B40, 0xFEBE_0BC0, 0xFEBF_0B40, 0xFEBF_0BC0,
+];
+
+/// The words of CP10 and CP11 that the FPU doesn't execute, UNDEFINED by the translator's verdict: those of an
+/// instruction's encoding or its double-precision form (`described`), whose decode may check CP10, else the others. The
+/// words of the spike on the board first (specs/planned/floating-point/spikes/fp-vectors.md, "The words"), then a
+/// covering of the free fields ([`covering`]), and behind it, so that no row before moves, the [`DOUBLES`].
+pub(crate) fn undefined_fp(described: bool) -> Vec<Insn> {
+    // VADD.F64, VCVT.F64.F32, and VMOV of D16; VLLDM, VLSTM, VDIV with op 1, a word beside VMAXNM's, and one of LDC2.
+    let first: &[u32] = if described {
+        &[0xEE30_0B00, 0xEEB7_0AC0, 0xEC43_2B30]
+    } else {
+        &[
+            0xEC30_0A00,
+            0xEC20_0A00,
+            0xEE80_0A40,
+            0xFEB0_0A40,
+            0xFC10_0A00,
+        ]
+    };
+    let single = |insn: &Insn| Insn::from_word(insn.word() & !(1 << 8), true);
+    let of_an_encoding = |insn: &Insn| {
+        Set::Fpu.found(*insn).is_some()
+            || Set::Fpu.found(single(insn)).is_some()
+            || *insn == Insn::from_word(first[1], true)
+    };
+    let free = |insn: &Insn| {
+        let verdict = Set::Fpu.verdict_at(*insn, Position::Outside);
+        verdict == Verdict::Undefined && of_an_encoding(insn) == described
+    };
+    let mut out: Vec<Insn> = first.iter().map(|&w| Insn::from_word(w, true)).collect();
+    let covering = covering(&FP_WIDE, fp_word, free);
+    out.extend(covering.into_iter().filter(|w| !first.contains(&w.word())));
+    if described {
+        out.extend(DOUBLES.map(|w| Insn::from_word(w, true)));
+    }
+    out
+}
+
+/// The values of the free fields of a word of CP10 or CP11: the first halfword's bits 12 and 9:8, 6 values (`111x1111` is
+/// no coprocessor space), and its two low nibbles; the second's highest nibble, bit 8, and its two low nibbles. Of the
+/// highest and the lowest nibble, a register's or a list's alone, four values, a multiple of 5 each.
+const FP_WIDE: [usize; 7] = [6, 16, 16, 4, 2, 16, 4];
+
+/// The word of the values of [`FP_WIDE`].
+fn fp_word(row: &[usize]) -> Insn {
+    // Bits 25:24 of the word 00, 01, or 10, and bit 28.
+    let kind = row[0] % 3 + 16 * (row[0] / 3);
+    let values = [kind, row[1], row[2], 5 * row[3], row[4], row[5], 5 * row[6]];
+    let fields = values.into_iter().zip([24, 20, 16, 12, 8, 4, 0]);
+    let word = fields.fold(0xEC00_0A00, |w, (v, at)| {
+        w + (u32::try_from(v).unwrap_or(0) << at)
+    });
+    Insn::from_word(word, true)
 }
 
 /// The values of the free fields of an undefined word of 32 bits.

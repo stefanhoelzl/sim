@@ -35,14 +35,22 @@ use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi};
 use sim::{Arg, ColdLabel, FpForm};
 
 use super::emitter::{Emitter, asm};
-use super::fp::{FPSCR, s_arg, s_field};
+use super::fp::{FPSCR, s_arg, s_field, s_number};
 use super::memory::{Cold, Path};
+use crate::Unpredictable;
+use crate::facts::{Facts, State};
 use crate::softfloat::{self, AHP, FZ, IXC, SIGN, TOWARDS_ZERO};
 
 /// FPSCR.RMode, 0 to nearest.
 const RMODE: u32 = 0b11 << softfloat::RMODE;
 /// What an operation needs that rounds by `RMode`.
 const ROUNDED: u32 = RMODE | IXC | FZ;
+
+/// The bits of FPSCR that an operation reads: one that rounds by `RMode` a number that may be subnormal or a NaN, one
+/// that takes such a number and gives one, and one that only takes it.
+pub(crate) const ROUNDS: State = State::RMODE.or(NUMBERS);
+const NUMBERS: State = State::FZ.or(State::DN);
+const TAKES: State = State::FZ;
 
 /// Infinity's bits, shifted left by one, the sign out.
 const INFINITY: u32 = 0xFF00_0000;
@@ -112,33 +120,39 @@ enum Unary {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fixed(Unary, [u32; 2]);
 
-/// A row of the table: the soft float's operation, the native one, and the bits of FPSCR that its path needs, IXC 1 and
-/// the others 0.
+/// A row of the table: the soft float's operation, the native one, the bits of FPSCR that its path needs, IXC 1 and the
+/// others 0, and those that the operation reads.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Row<K> {
     soft: softfloat::Operation,
     native: K,
     fpscr: u32,
+    reads: State,
 }
 
-const fn row<K>(soft: softfloat::Operation, native: K, fpscr: u32) -> Row<K> {
+const fn row<K>(soft: softfloat::Operation, native: K, fpscr: u32, reads: State) -> Row<K> {
     Row {
         soft,
         native,
         fpscr,
+        reads,
     }
 }
 
 // ---- the table ----
 
-pub(crate) const ADD: Row<Binary> = row(softfloat::fp_add, Binary::Add, ROUNDED);
-pub(crate) const SUBTRACT: Row<Binary> = row(softfloat::fp_sub, Binary::Subtract, ROUNDED);
-pub(crate) const MULTIPLY: Row<Binary> = row(softfloat::fp_mul, Binary::Multiply, ROUNDED);
-pub(crate) const NEGATED_MULTIPLY: Row<Binary> =
-    row(softfloat::fp_neg_mul, Binary::NegatedMultiply, ROUNDED);
-pub(crate) const DIVIDE: Row<Binary> = row(softfloat::fp_div, Binary::Divide, ROUNDED);
-pub(crate) const MAXIMUM: Row<Binary> = row(softfloat::fp_max_num, Binary::Maximum, FZ);
-pub(crate) const MINIMUM: Row<Binary> = row(softfloat::fp_min_num, Binary::Minimum, FZ);
+pub(crate) const ADD: Row<Binary> = row(softfloat::fp_add, Binary::Add, ROUNDED, ROUNDS);
+pub(crate) const SUBTRACT: Row<Binary> = row(softfloat::fp_sub, Binary::Subtract, ROUNDED, ROUNDS);
+pub(crate) const MULTIPLY: Row<Binary> = row(softfloat::fp_mul, Binary::Multiply, ROUNDED, ROUNDS);
+pub(crate) const NEGATED_MULTIPLY: Row<Binary> = row(
+    softfloat::fp_neg_mul,
+    Binary::NegatedMultiply,
+    ROUNDED,
+    ROUNDS,
+);
+pub(crate) const DIVIDE: Row<Binary> = row(softfloat::fp_div, Binary::Divide, ROUNDED, ROUNDS);
+pub(crate) const MAXIMUM: Row<Binary> = row(softfloat::fp_max_num, Binary::Maximum, FZ, NUMBERS);
+pub(crate) const MINIMUM: Row<Binary> = row(softfloat::fp_min_num, Binary::Minimum, FZ, NUMBERS);
 
 /// VFMA, VFMS, VFNMA, and VFNMS, by the signs of the product and the addend.
 pub(crate) const fn fused<const PRODUCT: bool, const ADDEND: bool>() -> Row<Accumulate> {
@@ -147,7 +161,12 @@ pub(crate) const fn fused<const PRODUCT: bool, const ADDEND: bool>() -> Row<Accu
         negated_product: PRODUCT,
         negated_addend: ADDEND,
     };
-    row(softfloat::fp_mul_add::<PRODUCT, ADDEND>, native, ROUNDED)
+    row(
+        softfloat::fp_mul_add::<PRODUCT, ADDEND>,
+        native,
+        ROUNDED,
+        ROUNDS,
+    )
 }
 
 /// VMLA, VMLS, VNMLA, and VNMLS, likewise.
@@ -161,6 +180,7 @@ pub(crate) const fn chained<const PRODUCT: bool, const ADDEND: bool>() -> Row<Ac
         softfloat::fp_mul_then_add::<PRODUCT, ADDEND>,
         native,
         ROUNDED,
+        ROUNDS,
     )
 }
 
@@ -168,6 +188,7 @@ pub(crate) const SQUARE_ROOT: Row<Fixed> = row(
     softfloat::fp_sqrt,
     Fixed(Unary::SquareRoot, [0, 0]),
     ROUNDED,
+    ROUNDS,
 );
 
 /// VRINTR.
@@ -175,18 +196,20 @@ pub(crate) const ROUND: Row<Fixed> = row(
     softfloat::fp_round_int,
     Fixed(Unary::Round(TIES_EVEN), [0, 0]),
     RMODE | FZ,
+    ROUNDS,
 );
 /// VRINTX, which sets IXC.
 pub(crate) const ROUND_EXACT: Row<Fixed> = row(
     softfloat::fp_round_int,
     Fixed(Unary::Round(TIES_EVEN), [1, 0]),
     ROUNDED,
+    ROUNDS,
 );
 
 /// VRINTZ, VRINTA, VRINTN, VRINTP, and VRINTM, by the rounding's number.
 pub(crate) const fn round_directed(rounding: u32) -> Row<Fixed> {
     let native = Fixed(Unary::Round(rounding), [rounding, 0]);
-    row(softfloat::fp_round_int_directed, native, FZ)
+    row(softfloat::fp_round_int_directed, native, FZ, NUMBERS)
 }
 
 /// VCVTR.
@@ -197,7 +220,7 @@ pub(crate) const fn to_integer(signed: bool) -> Row<Fixed> {
         (softfloat::fp_to_int::<true>, Integer::U32)
     };
     let native = Fixed(Unary::ToInteger(to, 0, TIES_EVEN), [0, 0]);
-    row(soft, native, ROUNDED)
+    row(soft, native, ROUNDED, State::RMODE.or(TAKES))
 }
 
 /// VCVT to an integer or to fixed point, VCVTA, VCVTN, VCVTP, and VCVTM, by the rounding's number.
@@ -212,7 +235,7 @@ pub(crate) const fn to_fixed(to: Integer, fraction: u32, rounding: u32) -> Row<F
         Unary::ToInteger(to, fraction, rounding),
         [fraction, rounding],
     );
-    row(soft, native, IXC | FZ)
+    row(soft, native, IXC | FZ, TAKES)
 }
 
 /// VCVT from an integer.
@@ -223,7 +246,7 @@ pub(crate) const fn from_integer(signed: bool) -> Row<Fixed> {
         (softfloat::int_to_fp::<true>, Integer::U32)
     };
     let native = Fixed(Unary::FromInteger(from, 0), [0, 0]);
-    row(soft, native, RMODE | IXC)
+    row(soft, native, RMODE | IXC, State::RMODE)
 }
 
 /// VCVT from fixed point, to nearest whatever `RMode` says.
@@ -235,13 +258,18 @@ pub(crate) const fn from_fixed(from: Integer, fraction: u32) -> Row<Fixed> {
         Integer::U32 => softfloat::fixed_to_fp::<32, true>,
     };
     let native = Fixed(Unary::FromInteger(from, fraction), [fraction, 0]);
-    row(soft, native, IXC)
+    row(soft, native, IXC, State::NONE)
 }
 
 /// VCVTB from half precision, VCVTT with `top` 1.
 pub(crate) const fn widen(top: u32) -> Row<Fixed> {
     let native = Fixed(Unary::Widen(top), [top, 0]);
-    row(softfloat::fp_half_to_single, native, AHP)
+    row(
+        softfloat::fp_half_to_single,
+        native,
+        AHP,
+        State::DN.or(State::AHP),
+    )
 }
 
 // ---- an operation with its registers ----
@@ -286,6 +314,33 @@ pub(crate) struct FpOperation {
     d: Option<u32>,
     native: Native,
     fpscr: u32,
+    /// The UNPREDICTABLE case it is.
+    case: Option<Unpredictable>,
+    /// The bits of FPSCR it reads.
+    reads: State,
+}
+
+impl FpOperation {
+    /// The operation, `case` the UNPREDICTABLE case it is.
+    pub(crate) const fn with_case(self, case: Option<Unpredictable>) -> Self {
+        Self { case, ..self }
+    }
+
+    /// The UNPREDICTABLE case it is.
+    pub(crate) const fn case(&self) -> Option<Unpredictable> {
+        self.case
+    }
+
+    /// The bits of FPSCR it reads, and the S registers, which are its arguments that are fields of the state.
+    pub(crate) fn facts(&self) -> Facts {
+        let singles = self.args.into_iter().filter_map(|arg| match arg {
+            Arg::Field(at) => Some(s_number(at)),
+            Arg::Imm(_) => None,
+        });
+        singles.fold(Facts::reading(self.reads), |facts, s| {
+            facts.with_singles(s, 1)
+        })
+    }
 }
 
 impl Row<Binary> {
@@ -297,6 +352,8 @@ impl Row<Binary> {
             d: Some(d),
             native: Native::Binary(self.native, [s_field(d), s_field(n), s_field(m)]),
             fpscr: self.fpscr,
+            case: None,
+            reads: self.reads,
         }
     }
 }
@@ -310,6 +367,8 @@ impl Row<Accumulate> {
             d: Some(d),
             native: Native::Accumulate(self.native, [s_field(d), s_field(n), s_field(m)]),
             fpscr: self.fpscr,
+            case: None,
+            reads: self.reads,
         }
     }
 }
@@ -324,6 +383,8 @@ impl Row<Fixed> {
             d: Some(d),
             native: Native::Unary(native, [s_field(d), s_field(m)]),
             fpscr: self.fpscr,
+            case: None,
+            reads: self.reads,
         }
     }
 }
@@ -340,6 +401,8 @@ pub(crate) const fn compare(d: u32, m: Option<u32>, quiet_nan_exc: bool) -> FpOp
         d: None,
         native: Native::Compare(s_field(d), field),
         fpscr: FZ,
+        case: None,
+        reads: TAKES,
     }
 }
 
@@ -357,6 +420,8 @@ pub(crate) const fn narrow([d, m]: [u32; 2], top: u32) -> FpOperation {
             [s_field(d) + 2 * top.cast_signed(), s_field(m)],
         ),
         fpscr: RMODE | IXC,
+        case: None,
+        reads: ROUNDS.or(State::AHP),
     }
 }
 

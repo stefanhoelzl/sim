@@ -506,6 +506,9 @@ mod tests {
             (U::StatusOverlap, R::Execute),
             // pld-pldw-register T1 unpredictable-Rm-sameRn: a PLDW completes [DDI0553 rB.z §C1.4.3 p.468 RWMVJ].
             (U::Preload, R::Execute),
+            // vcvt-between-floating-point-and-fixed-point T1 unpredictable-imm4-*: 16 bits with 32 less `imm4:i`
+            // fraction bits [DDI0553 rB.z §C2.4.324 p.1076].
+            (U::NegativeFractionBits, R::Execute),
         ] {
             assert_eq!(unpredictable::m33(case), resolution, "{case:?}");
         }

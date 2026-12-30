@@ -89,8 +89,6 @@ sim-vectors-format = { path = "crates/sim-vectors-format" }
 # The ELF loader, `sim::elf`, reused from legacy; its tests write their files with the writer.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 thiserror = "=2.0.21"
-serde = { version = "1", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "1", default-features = false, features = ["std"] }
 trybuild = "1"
 # The tests' support (crates/sim-test-support/README.md, specs/architecture/testing.md "Unit tests"): the unit tests'
 # watchdog, the counting allocator of the allocation tests, which counts per thread and passes zeroed allocations and

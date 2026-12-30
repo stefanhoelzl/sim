@@ -103,6 +103,7 @@ impl Plan {
         }
         state.exclusive = self.monitor(row, w, &state.regs);
         state.xpsr = self.xpsr(row, state.xpsr);
+        state.fp = self.fp_state(row);
         let case = Case {
             encoding: self.described.name(),
             insn,
@@ -134,7 +135,7 @@ impl Plan {
     }
 
     /// The level of the column `c` in `row`.
-    fn level(&self, row: &Row, c: Column) -> Option<usize> {
+    pub(super) fn level(&self, row: &Row, c: Column) -> Option<usize> {
         let place = self.columns.iter().position(|&x| x == c);
         place.map(|i| row.levels[i])
     }

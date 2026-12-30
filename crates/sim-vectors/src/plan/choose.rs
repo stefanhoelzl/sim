@@ -9,6 +9,7 @@
 use super::typed::{Bits, Field};
 use super::{Plan, memo};
 use sim_arch_armv8m::facts::Facts;
+use sim_arch_armv8m::fields::FieldKind;
 
 use crate::cases::Position;
 
@@ -25,27 +26,38 @@ pub(crate) enum Group {
     Lr,
     /// The pc.
     Pc,
+    /// S0 to S15, which an exception's frame holds.
+    S0To15,
+    /// S16 to S31.
+    S16To31,
+    /// D0 to D7.
+    D0To7,
+    /// D8 to D15.
+    D8To15,
 }
 
 impl Group {
-    /// Every group.
+    /// Every group of the core's registers.
     const ALL: [Self; 5] = [Self::Low, Self::High, Self::Sp, Self::Lr, Self::Pc];
 
     /// Its registers.
     pub(crate) const fn registers(self) -> std::ops::RangeInclusive<u32> {
         match self {
-            Self::Low => 0..=7,
+            Self::Low | Self::D0To7 => 0..=7,
             Self::High => 8..=12,
             Self::Sp => 13..=13,
             Self::Lr => 14..=14,
             Self::Pc => 15..=15,
+            Self::S0To15 => 0..=15,
+            Self::S16To31 => 16..=31,
+            Self::D8To15 => 8..=15,
         }
     }
 
     /// Its registers, a bit each.
-    const fn set(self) -> u16 {
+    const fn set(self) -> u32 {
         let (first, last) = (*self.registers().start(), *self.registers().end());
-        u16::MAX >> (15 - (last - first)) << first
+        u32::MAX >> (31 - (last - first)) << first
     }
 
     /// The group of the register `r`: whose [`Group::registers`] hold it, by a match that restates them; any other
@@ -58,6 +70,62 @@ impl Group {
             14 => Self::Lr,
             _ => Self::Pc,
         }
+    }
+}
+
+/// The registers a register field names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bank {
+    /// R0 to R7, by a field of 3 bits.
+    Low,
+    /// The core's, by one of 4.
+    Core,
+    /// S0 to S31.
+    Single,
+    /// D0 to D31, of which the FPU has the first 16: a word of another is UNDEFINED, the class `undefined-fp`'s.
+    Double,
+}
+
+impl Bank {
+    /// The bank of `field`.
+    fn of(field: &Field) -> Self {
+        match field.kind {
+            FieldKind::Single(_) => Self::Single,
+            FieldKind::Double(_) => Self::Double,
+            _ if field.bits.len() == 4 => Self::Core,
+            _ => Self::Low,
+        }
+    }
+
+    /// The groups of its registers that a plan's words name.
+    const fn groups(self) -> &'static [Group] {
+        match self {
+            Self::Low => &[Group::Low],
+            Self::Core => &Group::ALL,
+            Self::Single => &[Group::S0To15, Group::S16To31],
+            Self::Double => &[Group::D0To7, Group::D8To15],
+        }
+    }
+
+    /// The group of its register `r`.
+    fn group(self, r: u32) -> Group {
+        match (self, r) {
+            (Self::Low | Self::Core, _) => Group::of(r),
+            (Self::Single, 0..=15) => Group::S0To15,
+            (Self::Single, _) => Group::S16To31,
+            (Self::Double, 0..=7) => Group::D0To7,
+            (Self::Double, _) => Group::D8To15,
+        }
+    }
+
+    /// Whether a field of the bank may name the register that one of `other` names.
+    const fn shares(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Low | Self::Core, Self::Low | Self::Core)
+                | (Self::Single, Self::Single)
+                | (Self::Double, Self::Double)
+        )
     }
 }
 
@@ -145,7 +213,7 @@ enum Role {
 impl Role {
     /// The role of `field`.
     fn of(field: &Field) -> Self {
-        if field.is_register() {
+        if field.is_register() || field.is_fp() {
             Self::Register
         } else if field.is_number() {
             Self::Number
@@ -163,6 +231,8 @@ impl Role {
 #[derive(Clone, Debug)]
 pub(crate) struct Chooser {
     role: Role,
+    /// The registers it names, where it names one.
+    bank: Bank,
     bits: Bits,
     /// The bits of a shift's amount.
     amount: Bits,
@@ -170,7 +240,7 @@ pub(crate) struct Chooser {
     before: u32,
     /// The fields after it at their first test values, and at their last: the rests of a word it probes.
     later: [u32; 2],
-    /// The register fields before it, in pattern order.
+    /// The register fields before it that may name the same register, in pattern order.
     earlier: Vec<(&'static str, Bits)>,
     /// Its type's test values, with a shift's amount.
     patterns: Vec<(u32, u32)>,
@@ -189,12 +259,15 @@ pub(crate) fn choosers(fields: &[Field]) -> Vec<Chooser> {
         let (v, a) = level.copied().unwrap_or((0, 0));
         f.bits.deposit(v) | amount_of(f).deposit(a)
     };
-    let mut earlier = Vec::new();
+    let mut earlier: Vec<(Bank, (&'static str, Bits))> = Vec::new();
     let mut before = 0;
     let mut out = Vec::new();
     for (k, field) in slots.iter().enumerate() {
+        let bank = Bank::of(field);
+        let shared = earlier.iter().filter(|(b, _)| bank.shares(*b));
         out.push(Chooser {
             role: Role::of(field),
+            bank,
             bits: field.bits,
             amount: amount_of(field),
             before,
@@ -206,13 +279,13 @@ pub(crate) fn choosers(fields: &[Field]) -> Vec<Chooser> {
                     .iter()
                     .fold(0, |w, f| w | at(f, f.levels.last())),
             ],
-            earlier: earlier.clone(),
+            earlier: shared.map(|&(_, field)| field).collect(),
             patterns: field.levels.clone(),
             values: sorted_values(&field.levels),
             last: k + 1 == slots.len(),
         });
-        if field.is_register() {
-            earlier.push((field.name, field.bits));
+        if field.is_register() || field.is_fp() {
+            earlier.push((bank, (field.name, field.bits)));
         }
         before |= field.bits.deposit(u32::MAX) | amount_of(field).deposit(u32::MAX);
     }
@@ -463,7 +536,9 @@ impl Plan {
             Role::Register => {
                 let mut earlier = c.earlier.iter();
                 let same = earlier.find(|(_, bits)| bits.extract(word) == v);
-                let class = same.map_or(Class::Group(Group::of(v)), |&(name, _)| Class::Same(name));
+                let class = same.map_or(Class::Group(c.bank.group(v)), |&(name, _)| {
+                    Class::Same(name)
+                });
                 out.push(class);
                 return;
             }
@@ -514,20 +589,15 @@ fn bisect((mut low, mut high): (u32, u32), from: bool, unpredictable: impl Fn(u3
 
 /// A register field's choices: a register of each group, the one `rotation` names of those that fit the field and no
 /// earlier register field holds, in order; and the same as each earlier register field, the first that holds it. The
-/// registers are bit sets of 16: a register field has at most 4 bits (`every_register_field_has_at_most_4_bits`).
+/// registers are bit sets of 32, the most a bank has.
 fn registers(c: &Chooser, word: u32, rotation: usize, out: &mut Vec<Choice>) {
     let held = c
         .earlier
         .iter()
         .map(|&(name, bits)| (name, bits.extract(word)));
-    let fits = u16::MAX >> (16 - (1 << c.bits.len()));
+    let fits = u32::MAX >> (32 - (1 << c.bits.len()));
     let taken = held.clone().fold(0, |set, (_, r)| set | register(r));
-    let groups = if c.bits.len() == 4 {
-        &Group::ALL[..]
-    } else {
-        &Group::ALL[..1]
-    };
-    for &g in groups {
+    for &g in c.bank.groups() {
         let free = g.set() & fits & !taken;
         if free != 0 {
             out.push(Choice {
@@ -551,12 +621,12 @@ fn registers(c: &Chooser, word: u32, rotation: usize, out: &mut Vec<Choice>) {
 }
 
 /// The register `r` as a bit of a set of registers.
-const fn register(r: u32) -> u16 {
+const fn register(r: u32) -> u32 {
     1 << r
 }
 
 /// The `n`-th of the bits set in `set`, the lowest the 0-th.
-fn nth_bit(set: u16, n: usize) -> u32 {
+fn nth_bit(set: u32, n: usize) -> u32 {
     let mut left = set;
     for _ in 0..n {
         left &= left - 1;

@@ -1,28 +1,25 @@
 //! The ISA vector runner (specs/architecture/testing.md "ISA tests: an instruction set and a core"): every case of
 //! `tests/vectors/inputs/` with an outcome in `tests/vectors/expected/` (the files: tests/vectors/README.md) runs one
-//! instruction and gives that outcome. One test per class and encoding on the translator (a JSON file of format 2 in
-//! `tests/vectors/thumb/`: per file; the undefined words of 32 bits: per pc), each instruction a block of its own; each
-//! test has vectors, and each vector decodes to its class's instruction and the test's encoding. Tests check
-//! that every file is run, that every encoding of a class has its test, and that the tests of an encoding split by pc
-//! hold each of its vectors. Unit tests, counted for coverage.
+//! instruction and gives that outcome. One test per class and encoding on the translator (the undefined words of 32
+//! bits, the FPU's too: per pc), each instruction a block of its own; each test has vectors, and each vector decodes to
+//! its class's instruction and the test's encoding. The FP classes run in more ways ([`fp`]). Tests check that every
+//! file is run, that every encoding of a class has its test, and that the tests of an encoding split by pc hold each of
+//! its vectors. Unit tests, counted for coverage.
 //!
 //! A test's vectors share one memory and one translator, flushed before a vector whose pc it holds a block at, so that
 //! no block of an earlier vector runs in its place. Before a vector runs, only the regions that differ from the last
 //! vector's and the bytes its instruction and writes changed are written: its memory is all zero but the three regions
-//! around its pc, which its pattern fills, and its instruction at the pc (format 2: its blocks and its instruction).
-//! After a completed run the memory must be the one before it with the outcome's writes: a store the outcome doesn't
-//! name diverges.
+//! around its pc, which its pattern fills, and its instruction at the pc. After a completed run the memory must be the
+//! one before it with the outcome's writes: a store the outcome doesn't name diverges.
 //!
 //! The memory is the vector windows (crates/sim-vectors-format/src/lib.rs `regions`): the code window `0x2000_0000 +
 //! 64K`, read-only, since code runs only from read-only regions, the data window `0x2001_8000 + 12K` and the stack
-//! window `0x2001_B000 + 8K`, read-write, the rest unmapped. A JSON file of format 2 keeps the AN505 map its generator
-//! had: RAM `0x1000_0000..0x1040_0000`, read-write but the code window `0x1010_0000 + 128K`, read-only. Thread mode; a
-//! case of the inputs sets CONTROL, PRIMASK, FAULTMASK (those its expected line holds with), BASEPRI, both stack
-//! pointers, and their limits, and compares them after the instruction, a JSON file of format 2 runs privileged on the main stack with
-//! them 0. The board runs with TZEN 0, so the PE is Non-secure; an `_NS` register of MRS and MSR, which the decoder
-//! rejects, is among the rows of UNPREDICTABLE words, as every forbidden value of a field
-//! (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"). A WFI that sleeps on the board is `!sleep`,
-//! which a sleeping PE matches.
+//! window `0x2001_B000 + 8K`, read-write, the rest unmapped. Thread mode; a case sets CONTROL, PRIMASK, FAULTMASK
+//! (those its expected line holds with), BASEPRI, both stack pointers, and their limits, and compares them after the
+//! instruction; an FP case the FP registers and their context too. The board runs with TZEN 0, so the PE is Non-secure;
+//! an `_NS` register of MRS and MSR, which the decoder rejects, is among the rows of UNPREDICTABLE words, as every
+//! forbidden value of a field (specs/architecture/isa-vectors.md, "The rows of UNPREDICTABLE words"). A WFI that sleeps
+//! on the board is `!sleep`, which a sleeping PE matches.
 
 #![expect(
     clippy::expect_used,
@@ -37,12 +34,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use serde::Deserialize;
 use sim::desc::Isa as _;
 use sim::memory::{Bus, Chip, Shape, Target, Width};
 use sim::time::{Clock, CycleCount, Cycles1, Freq, Instant};
 use sim::{Budget, CoreState, FaultKind, Transfers};
-use sim_arch_armv8m::descriptions::TABLES;
+use sim_arch_armv8m::descriptions::{FP_TABLES, TABLES};
 use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, FpState, Fpu,
     PriorityBits, Stop,
@@ -58,35 +54,21 @@ mod scattered;
 /// The windows of the inputs: code, data, and stack (`sim_vectors_format::layout`).
 use sim_vectors_format::layout::{CODE, CODE_SIZE, DATA, DATA_SIZE, STACK, STACK_SIZE};
 use sim_vectors_format::{self as format, Pattern, regions};
-/// The AN505 map of format 2: its RAM and, inside it, its code window.
-const AN505_RAM: u32 = 0x1000_0000;
-const AN505_RAM_END: u32 = 0x1040_0000;
-const AN505_CODE: u32 = 0x1010_0000;
-const AN505_CODE_END: u32 = AN505_CODE + 0x2_0000;
-/// The 64 KiB parts of its RAM that the vectors' data and stacks lie in ([`Used`]).
-const AN505_DATA: u32 = 0x1020_0000;
-const AN505_STACK: u32 = 0x1030_0000;
-const AN505_USED: u32 = 0x1_0000;
-
-/// The classes and files this feature runs, [`RUN`]: a class per described instruction and the undefined words, each
-/// with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`), and the vectors of an FPU
-/// (format 2), each file with a test of its own. An encoding listed with its pcs
+/// The classes the tests run, [`RUN`]: a class per described instruction and the undefined words, of the core and of the
+/// FPU, each with a test per encoding that runs its vectors of that encoding (`str_immediate::t4`). An encoding listed
+/// with its pcs
 /// (`t32 { pc_20002000 = 0x2000_2000, ... }`) has a test per pc instead, which runs its vectors at that pc
 /// (`undefined::t32::pc_20002000`): each test keeps the unit tests' limits where the encoding's vectors together
 /// would pass them, and [`SHARDS`] lists the pcs, which together hold each of the encoding's vectors.
 macro_rules! run_files {
     (
-        text {
-            $($test:ident => $file:literal [
-                $($encoding:ident $({ $($shard:ident = $pc:literal),+ $(,)? })?),+
-            ],)*
-        }
-        json { $($json:ident => $json_file:literal,)* }
+        $($test:ident => $file:literal [
+            $($encoding:ident $({ $($shard:ident = $pc:literal),+ $(,)? })?),+
+        ],)*
     ) => {
-        /// The classes this feature runs, each with its encodings, in lower case, then the JSON files.
+        /// The classes this feature runs, each with its encodings, in lower case.
         const RUN: &[(&str, &[&str])] = &[
             $(($file, &[$(stringify!($encoding)),+]),)*
-            $(($json_file, &[]),)*
         ];
 
         /// The encodings with a test per pc: the class, the encoding, and the pcs.
@@ -106,51 +88,6 @@ macro_rules! run_files {
                 /// With the fast path off.
                 mod off {
                     $(run_files!(@test $file, crate::Variant::Off, $encoding $({ $($shard = $pc),+ })?);)+
-                }
-            }
-        )*
-
-        $(
-            /// The file's vectors in eighths, so that each test keeps the unit tests' limits.
-            mod $json {
-                #[test]
-                fn first() {
-                    crate::run_eighth($json_file, 0);
-                }
-
-                #[test]
-                fn second() {
-                    crate::run_eighth($json_file, 1);
-                }
-
-                #[test]
-                fn third() {
-                    crate::run_eighth($json_file, 2);
-                }
-
-                #[test]
-                fn fourth() {
-                    crate::run_eighth($json_file, 3);
-                }
-
-                #[test]
-                fn fifth() {
-                    crate::run_eighth($json_file, 4);
-                }
-
-                #[test]
-                fn sixth() {
-                    crate::run_eighth($json_file, 5);
-                }
-
-                #[test]
-                fn seventh() {
-                    crate::run_eighth($json_file, 6);
-                }
-
-                #[test]
-                fn eighth() {
-                    crate::run_eighth($json_file, 7);
                 }
             }
         )*
@@ -174,315 +111,331 @@ macro_rules! run_files {
 }
 
 run_files! {
-    text {
-        adc_immediate => "adc-immediate" [t1],
-        adc_register => "adc-register" [t1, t2],
-        add_immediate => "add-immediate" [t1, t2, t3, t4],
-        add_register => "add-register" [t1, t2, t3],
-        add_sp_plus_immediate => "add-sp-plus-immediate" [t1, t2, t3, t4],
-        add_sp_plus_register => "add-sp-plus-register" [t1, t2, t3],
-        adr => "adr" [t1, t2, t3],
-        and_immediate => "and-immediate" [t1],
-        and_register => "and-register" [t1, t2],
-        b => "b" [t1, t2, t3, t4],
-        bfc => "bfc" [t1],
-        bfi => "bfi" [t1],
-        bic_immediate => "bic-immediate" [t1],
-        bic_register => "bic-register" [t1, t2],
-        bkpt => "bkpt" [t1],
-        bl => "bl" [t1],
-        blx_blxns => "blx-blxns" [t1],
-        bx_bxns => "bx-bxns" [t1],
-        cbnz_cbz => "cbnz-cbz" [t1],
-        clrex => "clrex" [t1],
-        clz => "clz" [t1],
-        cmn_immediate => "cmn-immediate" [t1],
-        cmn_register => "cmn-register" [t1, t2],
-        cmp_immediate => "cmp-immediate" [t1, t2],
-        cmp_register => "cmp-register" [t1, t2, t3],
-        cps => "cps" [t1],
-        csdb => "csdb" [t1],
-        dmb => "dmb" [t1],
-        dsb => "dsb" [t1],
-        eor_immediate => "eor-immediate" [t1],
-        eor_register => "eor-register" [t1, t2],
-        isb => "isb" [t1],
-        it => "it" [t1],
-        lda => "lda" [t1],
-        ldab => "ldab" [t1],
-        ldaex => "ldaex" [t1],
-        ldaexb => "ldaexb" [t1],
-        ldaexh => "ldaexh" [t1],
-        ldah => "ldah" [t1],
-        ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd" [t1, t2, t3],
-        ldmdb_ldmea => "ldmdb-ldmea" [t1],
-        ldr_immediate => "ldr-immediate" [t1, t2, t3, t4],
-        ldr_literal => "ldr-literal" [t1, t2],
-        ldr_register => "ldr-register" [t1, t2],
-        ldrb_immediate => "ldrb-immediate" [t1, t2, t3],
-        ldrb_literal => "ldrb-literal" [t1],
-        ldrb_register => "ldrb-register" [t1, t2],
-        ldrbt => "ldrbt" [t1],
-        ldrd_immediate => "ldrd-immediate" [t1],
-        ldrd_literal => "ldrd-literal" [t1],
-        ldrex => "ldrex" [t1],
-        ldrexb => "ldrexb" [t1],
-        ldrexh => "ldrexh" [t1],
-        ldrh_immediate => "ldrh-immediate" [t1, t2, t3],
-        ldrh_literal => "ldrh-literal" [t1],
-        ldrh_register => "ldrh-register" [t1, t2],
-        ldrht => "ldrht" [t1],
-        ldrsb_immediate => "ldrsb-immediate" [t1, t2],
-        ldrsb_literal => "ldrsb-literal" [t1],
-        ldrsb_register => "ldrsb-register" [t1, t2],
-        ldrsbt => "ldrsbt" [t1],
-        ldrsh_immediate => "ldrsh-immediate" [t1, t2],
-        ldrsh_literal => "ldrsh-literal" [t1],
-        ldrsh_register => "ldrsh-register" [t1, t2],
-        ldrsht => "ldrsht" [t1],
-        ldrt => "ldrt" [t1],
-        mla => "mla" [t1],
-        mls => "mls" [t1],
-        mov_immediate => "mov-immediate" [t1, t2, t3],
-        mov_movs_register_shifted_register => "mov-movs-register-shifted-register" [t1, t2],
-        mov_register => "mov-register" [t1, t2, t3],
-        movt => "movt" [t1],
-        mrs => "mrs" [t1],
-        msr_register => "msr-register" [t1],
-        mul => "mul" [t1, t2],
-        mvn_immediate => "mvn-immediate" [t1],
-        mvn_register => "mvn-register" [t1, t2],
-        nocp => "nocp" [t1, t2],
-        nop => "nop" [t1, t2],
-        orn_immediate => "orn-immediate" [t1],
-        orn_register => "orn-register" [t1],
-        orr_immediate => "orr-immediate" [t1],
-        orr_register => "orr-register" [t1, t2],
-        pkhbt_pkhtb => "pkhbt-pkhtb" [t1],
-        pld_literal => "pld-literal" [t1],
-        pld_pldw_immediate => "pld-pldw-immediate" [t1, t2],
-        pld_pldw_register => "pld-pldw-register" [t1],
-        pli_immediate_literal => "pli-immediate-literal" [t1, t2, t3],
-        pli_register => "pli-register" [t1],
-        pssbb => "pssbb" [t1],
-        qadd => "qadd" [t1],
-        qadd16 => "qadd16" [t1],
-        qadd8 => "qadd8" [t1],
-        qasx => "qasx" [t1],
-        qdadd => "qdadd" [t1],
-        qdsub => "qdsub" [t1],
-        qsax => "qsax" [t1],
-        qsub => "qsub" [t1],
-        qsub16 => "qsub16" [t1],
-        qsub8 => "qsub8" [t1],
-        rbit => "rbit" [t1],
-        reserved_hint => "reserved-hint" [literal, negative, positive, register, t1, t2],
-        rev => "rev" [t1, t2],
-        rev16 => "rev16" [t1, t2],
-        revsh => "revsh" [t1, t2],
-        rsb_immediate => "rsb-immediate" [t1, t2],
-        rsb_register => "rsb-register" [t1],
-        sadd16 => "sadd16" [t1],
-        sadd8 => "sadd8" [t1],
-        sasx => "sasx" [t1],
-        sbc_immediate => "sbc-immediate" [t1],
-        sbc_register => "sbc-register" [t1, t2],
-        sbfx => "sbfx" [t1],
-        sdiv => "sdiv" [t1],
-        sel => "sel" [t1],
-        sev => "sev" [t1, t2],
-        shadd16 => "shadd16" [t1],
-        shadd8 => "shadd8" [t1],
-        shasx => "shasx" [t1],
-        shsax => "shsax" [t1],
-        shsub16 => "shsub16" [t1],
-        shsub8 => "shsub8" [t1],
-        smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt" [t1],
-        smlad_smladx => "smlad-smladx" [t1],
-        smlal => "smlal" [t1],
-        smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt" [t1],
-        smlald_smlaldx => "smlald-smlaldx" [t1],
-        smlawb_smlawt => "smlawb-smlawt" [t1],
-        smlsd_smlsdx => "smlsd-smlsdx" [t1],
-        smlsld_smlsldx => "smlsld-smlsldx" [t1],
-        smmla_smmlar => "smmla-smmlar" [t1],
-        smmls_smmlsr => "smmls-smmlsr" [t1],
-        smmul_smmulr => "smmul-smmulr" [t1],
-        smuad_smuadx => "smuad-smuadx" [t1],
-        smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt" [t1],
-        smull => "smull" [t1],
-        smulwb_smulwt => "smulwb-smulwt" [t1],
-        smusd_smusdx => "smusd-smusdx" [t1],
-        ssat => "ssat" [t1],
-        ssat16 => "ssat16" [t1],
-        ssax => "ssax" [t1],
-        ssbb => "ssbb" [t1],
-        ssub16 => "ssub16" [t1],
-        ssub8 => "ssub8" [t1],
-        stl => "stl" [t1],
-        stlb => "stlb" [t1],
-        stlex => "stlex" [t1],
-        stlexb => "stlexb" [t1],
-        stlexh => "stlexh" [t1],
-        stlh => "stlh" [t1],
-        stm_stmia_stmea => "stm-stmia-stmea" [t1, t2],
-        stmdb_stmfd => "stmdb-stmfd" [t1, t2],
-        str_immediate => "str-immediate" [t1, t2, t3, t4],
-        str_register => "str-register" [t1, t2],
-        strb_immediate => "strb-immediate" [t1, t2, t3],
-        strb_register => "strb-register" [t1, t2],
-        strbt => "strbt" [t1],
-        strd_immediate => "strd-immediate" [t1],
-        strex => "strex" [t1],
-        strexb => "strexb" [t1],
-        strexh => "strexh" [t1],
-        strh_immediate => "strh-immediate" [t1, t2, t3],
-        strh_register => "strh-register" [t1, t2],
-        strht => "strht" [t1],
-        strt => "strt" [t1],
-        sub_immediate => "sub-immediate" [t1, t2, t3, t4],
-        sub_register => "sub-register" [t1, t2],
-        sub_sp_minus_immediate => "sub-sp-minus-immediate" [t1, t2, t3],
-        sub_sp_minus_register => "sub-sp-minus-register" [t1],
-        svc => "svc" [t1],
-        sxtab => "sxtab" [t1],
-        sxtab16 => "sxtab16" [t1],
-        sxtah => "sxtah" [t1],
-        sxtb => "sxtb" [t1, t2],
-        sxtb16 => "sxtb16" [t1],
-        sxth => "sxth" [t1, t2],
-        tbb_tbh => "tbb-tbh" [t1],
-        teq_immediate => "teq-immediate" [t1],
-        teq_register => "teq-register" [t1],
-        tst_immediate => "tst-immediate" [t1],
-        tst_register => "tst-register" [t1, t2],
-        uadd16 => "uadd16" [t1],
-        uadd8 => "uadd8" [t1],
-        uasx => "uasx" [t1],
-        ubfx => "ubfx" [t1],
-        udf => "udf" [t1, t2],
-        udiv => "udiv" [t1],
-        uhadd16 => "uhadd16" [t1],
-        uhadd8 => "uhadd8" [t1],
-        uhasx => "uhasx" [t1],
-        uhsax => "uhsax" [t1],
-        uhsub16 => "uhsub16" [t1],
-        uhsub8 => "uhsub8" [t1],
-        umaal => "umaal" [t1],
-        umlal => "umlal" [t1],
-        umull => "umull" [t1],
-        // 1,621 words of 32 bits, each raising its exception: a test per pc of the code window.
-        undefined => "undefined" [t16, t32 {
-            pc_20002000 = 0x2000_2000,
-            pc_20002002 = 0x2000_2002,
-            pc_20006ffc = 0x2000_6FFC,
-            pc_20006ffe = 0x2000_6FFE,
-            pc_2000a5ac = 0x2000_A5AC,
-            pc_2000a5ae = 0x2000_A5AE,
-            pc_2000dffc = 0x2000_DFFC,
-            pc_2000dffe = 0x2000_DFFE,
-        }],
-        uqadd16 => "uqadd16" [t1],
-        uqadd8 => "uqadd8" [t1],
-        uqasx => "uqasx" [t1],
-        uqsax => "uqsax" [t1],
-        uqsub16 => "uqsub16" [t1],
-        uqsub8 => "uqsub8" [t1],
-        usad8 => "usad8" [t1],
-        usada8 => "usada8" [t1],
-        usat => "usat" [t1],
-        usat16 => "usat16" [t1],
-        usax => "usax" [t1],
-        usub16 => "usub16" [t1],
-        usub8 => "usub8" [t1],
-        uxtab => "uxtab" [t1],
-        uxtab16 => "uxtab16" [t1],
-        uxtah => "uxtah" [t1],
-        uxtb => "uxtb" [t1, t2],
-        uxtb16 => "uxtb16" [t1],
-        uxth => "uxth" [t1, t2],
-        wfe => "wfe" [t1, t2],
-        wfi => "wfi" [t1, t2],
-        r#yield => "yield" [t1, t2],
-    }
-    json {
-        fp_arith => "fp_arith.json",
-        fp_cmp => "fp_cmp.json",
-        fp_context => "fp_context.json",
-        fp_cvt => "fp_cvt.json",
-        fp_cvt_dir => "fp_cvt_dir.json",
-        fp_cvt_fixed => "fp_cvt_fixed.json",
-        fp_cvt_half => "fp_cvt_half.json",
-        fp_ldst => "fp_ldst.json",
-        fp_mac => "fp_mac.json",
-        fp_move => "fp_move.json",
-        fp_nocp => "fp_nocp.json",
-        fp_nocp2 => "fp_nocp2.json",
-        fp_rint => "fp_rint.json",
-        fp_sqrt => "fp_sqrt.json",
-        fp_v8 => "fp_v8.json",
-    }
+    adc_immediate => "adc-immediate" [t1],
+    adc_register => "adc-register" [t1, t2],
+    add_immediate => "add-immediate" [t1, t2, t3, t4],
+    add_register => "add-register" [t1, t2, t3],
+    add_sp_plus_immediate => "add-sp-plus-immediate" [t1, t2, t3, t4],
+    add_sp_plus_register => "add-sp-plus-register" [t1, t2, t3],
+    adr => "adr" [t1, t2, t3],
+    and_immediate => "and-immediate" [t1],
+    and_register => "and-register" [t1, t2],
+    b => "b" [t1, t2, t3, t4],
+    bfc => "bfc" [t1],
+    bfi => "bfi" [t1],
+    bic_immediate => "bic-immediate" [t1],
+    bic_register => "bic-register" [t1, t2],
+    bkpt => "bkpt" [t1],
+    bl => "bl" [t1],
+    blx_blxns => "blx-blxns" [t1],
+    bx_bxns => "bx-bxns" [t1],
+    cbnz_cbz => "cbnz-cbz" [t1],
+    clrex => "clrex" [t1],
+    clz => "clz" [t1],
+    cmn_immediate => "cmn-immediate" [t1],
+    cmn_register => "cmn-register" [t1, t2],
+    cmp_immediate => "cmp-immediate" [t1, t2],
+    cmp_register => "cmp-register" [t1, t2, t3],
+    cps => "cps" [t1],
+    csdb => "csdb" [t1],
+    dmb => "dmb" [t1],
+    dsb => "dsb" [t1],
+    eor_immediate => "eor-immediate" [t1],
+    eor_register => "eor-register" [t1, t2],
+    isb => "isb" [t1],
+    it => "it" [t1],
+    lda => "lda" [t1],
+    ldab => "ldab" [t1],
+    ldaex => "ldaex" [t1],
+    ldaexb => "ldaexb" [t1],
+    ldaexh => "ldaexh" [t1],
+    ldah => "ldah" [t1],
+    ldm_ldmia_ldmfd => "ldm-ldmia-ldmfd" [t1, t2, t3],
+    ldmdb_ldmea => "ldmdb-ldmea" [t1],
+    ldr_immediate => "ldr-immediate" [t1, t2, t3, t4],
+    ldr_literal => "ldr-literal" [t1, t2],
+    ldr_register => "ldr-register" [t1, t2],
+    ldrb_immediate => "ldrb-immediate" [t1, t2, t3],
+    ldrb_literal => "ldrb-literal" [t1],
+    ldrb_register => "ldrb-register" [t1, t2],
+    ldrbt => "ldrbt" [t1],
+    ldrd_immediate => "ldrd-immediate" [t1],
+    ldrd_literal => "ldrd-literal" [t1],
+    ldrex => "ldrex" [t1],
+    ldrexb => "ldrexb" [t1],
+    ldrexh => "ldrexh" [t1],
+    ldrh_immediate => "ldrh-immediate" [t1, t2, t3],
+    ldrh_literal => "ldrh-literal" [t1],
+    ldrh_register => "ldrh-register" [t1, t2],
+    ldrht => "ldrht" [t1],
+    ldrsb_immediate => "ldrsb-immediate" [t1, t2],
+    ldrsb_literal => "ldrsb-literal" [t1],
+    ldrsb_register => "ldrsb-register" [t1, t2],
+    ldrsbt => "ldrsbt" [t1],
+    ldrsh_immediate => "ldrsh-immediate" [t1, t2],
+    ldrsh_literal => "ldrsh-literal" [t1],
+    ldrsh_register => "ldrsh-register" [t1, t2],
+    ldrsht => "ldrsht" [t1],
+    ldrt => "ldrt" [t1],
+    mla => "mla" [t1],
+    mls => "mls" [t1],
+    mov_immediate => "mov-immediate" [t1, t2, t3],
+    mov_movs_register_shifted_register => "mov-movs-register-shifted-register" [t1, t2],
+    mov_register => "mov-register" [t1, t2, t3],
+    movt => "movt" [t1],
+    mrs => "mrs" [t1],
+    msr_register => "msr-register" [t1],
+    mul => "mul" [t1, t2],
+    mvn_immediate => "mvn-immediate" [t1],
+    mvn_register => "mvn-register" [t1, t2],
+    nocp => "nocp" [t1, t2],
+    nop => "nop" [t1, t2],
+    orn_immediate => "orn-immediate" [t1],
+    orn_register => "orn-register" [t1],
+    orr_immediate => "orr-immediate" [t1],
+    orr_register => "orr-register" [t1, t2],
+    pkhbt_pkhtb => "pkhbt-pkhtb" [t1],
+    pld_literal => "pld-literal" [t1],
+    pld_pldw_immediate => "pld-pldw-immediate" [t1, t2],
+    pld_pldw_register => "pld-pldw-register" [t1],
+    pli_immediate_literal => "pli-immediate-literal" [t1, t2, t3],
+    pli_register => "pli-register" [t1],
+    pssbb => "pssbb" [t1],
+    qadd => "qadd" [t1],
+    qadd16 => "qadd16" [t1],
+    qadd8 => "qadd8" [t1],
+    qasx => "qasx" [t1],
+    qdadd => "qdadd" [t1],
+    qdsub => "qdsub" [t1],
+    qsax => "qsax" [t1],
+    qsub => "qsub" [t1],
+    qsub16 => "qsub16" [t1],
+    qsub8 => "qsub8" [t1],
+    rbit => "rbit" [t1],
+    reserved_hint => "reserved-hint" [literal, negative, positive, register, t1, t2],
+    rev => "rev" [t1, t2],
+    rev16 => "rev16" [t1, t2],
+    revsh => "revsh" [t1, t2],
+    rsb_immediate => "rsb-immediate" [t1, t2],
+    rsb_register => "rsb-register" [t1],
+    sadd16 => "sadd16" [t1],
+    sadd8 => "sadd8" [t1],
+    sasx => "sasx" [t1],
+    sbc_immediate => "sbc-immediate" [t1],
+    sbc_register => "sbc-register" [t1, t2],
+    sbfx => "sbfx" [t1],
+    sdiv => "sdiv" [t1],
+    sel => "sel" [t1],
+    sev => "sev" [t1, t2],
+    shadd16 => "shadd16" [t1],
+    shadd8 => "shadd8" [t1],
+    shasx => "shasx" [t1],
+    shsax => "shsax" [t1],
+    shsub16 => "shsub16" [t1],
+    shsub8 => "shsub8" [t1],
+    smlabb_smlabt_smlatb_smlatt => "smlabb-smlabt-smlatb-smlatt" [t1],
+    smlad_smladx => "smlad-smladx" [t1],
+    smlal => "smlal" [t1],
+    smlalbb_smlalbt_smlaltb_smlaltt => "smlalbb-smlalbt-smlaltb-smlaltt" [t1],
+    smlald_smlaldx => "smlald-smlaldx" [t1],
+    smlawb_smlawt => "smlawb-smlawt" [t1],
+    smlsd_smlsdx => "smlsd-smlsdx" [t1],
+    smlsld_smlsldx => "smlsld-smlsldx" [t1],
+    smmla_smmlar => "smmla-smmlar" [t1],
+    smmls_smmlsr => "smmls-smmlsr" [t1],
+    smmul_smmulr => "smmul-smmulr" [t1],
+    smuad_smuadx => "smuad-smuadx" [t1],
+    smulbb_smulbt_smultb_smultt => "smulbb-smulbt-smultb-smultt" [t1],
+    smull => "smull" [t1],
+    smulwb_smulwt => "smulwb-smulwt" [t1],
+    smusd_smusdx => "smusd-smusdx" [t1],
+    ssat => "ssat" [t1],
+    ssat16 => "ssat16" [t1],
+    ssax => "ssax" [t1],
+    ssbb => "ssbb" [t1],
+    ssub16 => "ssub16" [t1],
+    ssub8 => "ssub8" [t1],
+    stl => "stl" [t1],
+    stlb => "stlb" [t1],
+    stlex => "stlex" [t1],
+    stlexb => "stlexb" [t1],
+    stlexh => "stlexh" [t1],
+    stlh => "stlh" [t1],
+    stm_stmia_stmea => "stm-stmia-stmea" [t1, t2],
+    stmdb_stmfd => "stmdb-stmfd" [t1, t2],
+    str_immediate => "str-immediate" [t1, t2, t3, t4],
+    str_register => "str-register" [t1, t2],
+    strb_immediate => "strb-immediate" [t1, t2, t3],
+    strb_register => "strb-register" [t1, t2],
+    strbt => "strbt" [t1],
+    strd_immediate => "strd-immediate" [t1],
+    strex => "strex" [t1],
+    strexb => "strexb" [t1],
+    strexh => "strexh" [t1],
+    strh_immediate => "strh-immediate" [t1, t2, t3],
+    strh_register => "strh-register" [t1, t2],
+    strht => "strht" [t1],
+    strt => "strt" [t1],
+    sub_immediate => "sub-immediate" [t1, t2, t3, t4],
+    sub_register => "sub-register" [t1, t2],
+    sub_sp_minus_immediate => "sub-sp-minus-immediate" [t1, t2, t3],
+    sub_sp_minus_register => "sub-sp-minus-register" [t1],
+    svc => "svc" [t1],
+    sxtab => "sxtab" [t1],
+    sxtab16 => "sxtab16" [t1],
+    sxtah => "sxtah" [t1],
+    sxtb => "sxtb" [t1, t2],
+    sxtb16 => "sxtb16" [t1],
+    sxth => "sxth" [t1, t2],
+    tbb_tbh => "tbb-tbh" [t1],
+    teq_immediate => "teq-immediate" [t1],
+    teq_register => "teq-register" [t1],
+    tst_immediate => "tst-immediate" [t1],
+    tst_register => "tst-register" [t1, t2],
+    uadd16 => "uadd16" [t1],
+    uadd8 => "uadd8" [t1],
+    uasx => "uasx" [t1],
+    ubfx => "ubfx" [t1],
+    udf => "udf" [t1, t2],
+    udiv => "udiv" [t1],
+    uhadd16 => "uhadd16" [t1],
+    uhadd8 => "uhadd8" [t1],
+    uhasx => "uhasx" [t1],
+    uhsax => "uhsax" [t1],
+    uhsub16 => "uhsub16" [t1],
+    uhsub8 => "uhsub8" [t1],
+    umaal => "umaal" [t1],
+    umlal => "umlal" [t1],
+    umull => "umull" [t1],
+    // 1,621 words of 32 bits, each raising its exception: a test per pc of the code window.
+    undefined => "undefined" [t16, t32 {
+        pc_20002000 = 0x2000_2000,
+        pc_20002002 = 0x2000_2002,
+        pc_20006ffc = 0x2000_6FFC,
+        pc_20006ffe = 0x2000_6FFE,
+        pc_2000a5ac = 0x2000_A5AC,
+        pc_2000a5ae = 0x2000_A5AE,
+        pc_2000dffc = 0x2000_DFFC,
+        pc_2000dffe = 0x2000_DFFE,
+    }],
+    uqadd16 => "uqadd16" [t1],
+    uqadd8 => "uqadd8" [t1],
+    uqasx => "uqasx" [t1],
+    uqsax => "uqsax" [t1],
+    uqsub16 => "uqsub16" [t1],
+    uqsub8 => "uqsub8" [t1],
+    usad8 => "usad8" [t1],
+    usada8 => "usada8" [t1],
+    usat => "usat" [t1],
+    usat16 => "usat16" [t1],
+    usax => "usax" [t1],
+    usub16 => "usub16" [t1],
+    usub8 => "usub8" [t1],
+    uxtab => "uxtab" [t1],
+    uxtab16 => "uxtab16" [t1],
+    uxtah => "uxtah" [t1],
+    uxtb => "uxtb" [t1, t2],
+    uxtb16 => "uxtb16" [t1],
+    uxth => "uxth" [t1, t2],
+    wfe => "wfe" [t1, t2],
+    wfi => "wfi" [t1, t2],
+    r#yield => "yield" [t1, t2],
+    undefined_fp => "undefined-fp" [described {
+        pc_20002000 = 0x2000_2000,
+        pc_20002002 = 0x2000_2002,
+        pc_20006ffc = 0x2000_6FFC,
+        pc_20006ffe = 0x2000_6FFE,
+        pc_2000a5ac = 0x2000_A5AC,
+        pc_2000a5ae = 0x2000_A5AE,
+        pc_2000dffc = 0x2000_DFFC,
+        pc_2000dffe = 0x2000_DFFE,
+    }, other {
+        pc_20002000 = 0x2000_2000,
+        pc_20002002 = 0x2000_2002,
+        pc_20006ffc = 0x2000_6FFC,
+        pc_20006ffe = 0x2000_6FFE,
+        pc_2000a5ac = 0x2000_A5AC,
+        pc_2000a5ae = 0x2000_A5AE,
+        pc_2000dffc = 0x2000_DFFC,
+        pc_2000dffe = 0x2000_DFFE,
+    }],
+    vabs => "vabs" [t2],
+    vadd => "vadd" [t2],
+    vcmp => "vcmp" [t1, t2],
+    vcmpe => "vcmpe" [t1, t2],
+    vcvt_between_floating_point_and_fixed_point => "vcvt-between-floating-point-and-fixed-point" [t1],
+    vcvt_floating_point_to_integer => "vcvt-floating-point-to-integer" [t1],
+    vcvt_integer_to_floating_point => "vcvt-integer-to-floating-point" [t1],
+    vcvta => "vcvta" [t1],
+    vcvtb => "vcvtb" [t1],
+    vcvtm => "vcvtm" [t1],
+    vcvtn => "vcvtn" [t1],
+    vcvtp => "vcvtp" [t1],
+    vcvtr => "vcvtr" [t1],
+    vcvtt => "vcvtt" [t1],
+    vdiv => "vdiv" [t1],
+    vfma => "vfma" [t2],
+    vfms => "vfms" [t2],
+    vfnma => "vfnma" [t1],
+    vfnms => "vfnms" [t1],
+    vldm => "vldm" [t1, t2],
+    vldr => "vldr" [t1, t2],
+    vmaxnm => "vmaxnm" [t2],
+    vminnm => "vminnm" [t2],
+    vmla => "vmla" [t2],
+    vmls => "vmls" [t2],
+    vmov_between_general_purpose_register_and_single_precision_register => "vmov-between-general-purpose-register-and-single-precision-register" [t1, t2],
+    vmov_between_two_general_purpose_registers_and_two_single_precision_registers => "vmov-between-two-general-purpose-registers-and-two-single-precision-registers" [t1, t2],
+    vmov_immediate => "vmov-immediate" [t2],
+    vmov_register => "vmov-register" [t2],
+    vmrs => "vmrs" [t1],
+    vmsr => "vmsr" [t1],
+    vmul => "vmul" [t2],
+    vneg => "vneg" [t2],
+    vnmla => "vnmla" [t1],
+    vnmls => "vnmls" [t1],
+    vnmul => "vnmul" [t2],
+    vrinta => "vrinta" [t1],
+    vrintm => "vrintm" [t1],
+    vrintn => "vrintn" [t1],
+    vrintp => "vrintp" [t1],
+    vrintr => "vrintr" [t1],
+    vrintx => "vrintx" [t1],
+    vrintz => "vrintz" [t1],
+    vsel => "vsel" [t1],
+    vsqrt => "vsqrt" [t1],
+    vstm => "vstm" [t1, t2],
+    vstr => "vstr" [t1, t2],
+    vsub => "vsub" [t2],
 }
 
-/// A JSON file of format 2.
-#[derive(Deserialize)]
-struct File {
-    tests: Vec<Vector>,
-}
-
-/// A vector: a case of the inputs with its expected outcome, or one of a JSON file of format 2.
-#[derive(Deserialize)]
+/// A vector: a case of the inputs with its expected outcome.
 struct Vector {
     name: String,
     insn: String,
     initial: Initial,
     outcome: Outcome,
-    /// What the three regions around the pc hold, of a case of the inputs; format 2 has blocks instead.
-    #[serde(skip)]
-    pattern: Option<Pattern>,
+    /// What the three regions around the pc hold.
+    pattern: Pattern,
+    /// The FP registers the run leaves, of a case of an FP class, also behind an exception but a lockup.
+    fp: Option<format::FpEnd>,
 }
 
-/// The state before the instruction. The inputs add the special registers and both stack pointers; a file of format 2
-/// has CONTROL, the masks, and the inactive stack pointer 0, and adds the FP registers and the context they stand in,
-/// with which its core has the FPU.
-#[derive(Deserialize)]
+/// The state before the instruction.
 struct Initial {
     regs: [u32; 16],
     xpsr: u32,
-    #[serde(flatten)]
-    special: Option<Special>,
-    #[serde(default)]
-    mem: Vec<Block>,
-    exclusive: Option<serde_json::Value>,
-    fp: Option<Box<FpRegisters>>,
-    #[serde(default)]
-    fixed: FpContext,
+    special: Special,
+    exclusive: Option<format::Exclusive>,
+    /// Of an FP case, with which its core has the FPU.
+    fp: Option<format::Fp>,
 }
-
-/// S0 to S31 and FPSCR of a vector of format 2.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-struct FpRegisters {
-    s: [u32; 32],
-    fpscr: u32,
-}
-
-/// The FP context of a vector of format 2 where it differs from the others': CP10 and CP11 on, a context active, and
-/// FPDSCR 0.
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
-struct FpContext {
-    cpacr: Option<u32>,
-    fpdscr: Option<u32>,
-    control_fpca: Option<bool>,
-}
-
-/// CPACR with CP10 and CP11 on for both privileges [DDI0553 rB.z §D1.2.14 p.1483].
-const CP10_CP11: u32 = 0xF << 20;
 
 /// CONTROL.FPCA: an FP context is active [DDI0553 rB.z §D1.2.29 p.1517].
 const FPCA: u32 = 1 << 2;
 
 /// The special registers, both stack pointers, and their limits of a case of the inputs.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Special {
     msp: u32,
     psp: u32,
@@ -497,28 +450,22 @@ struct Special {
 /// CONTROL.SPSEL: the process stack is R13 in Thread mode.
 const SPSEL: u32 = 1 << 1;
 
-#[derive(Deserialize)]
 struct Block {
     addr: u32,
     data: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
 enum Outcome {
     Final(Final),
-    Exception(serde_json::Value),
+    /// The exception's name, as [`exception`] gives it.
+    Exception(String),
 }
 
-#[derive(Deserialize)]
 struct Final {
     regs: [u32; 16],
     xpsr: u32,
-    #[serde(flatten)]
-    special: Option<Special>,
-    #[serde(default)]
+    special: Special,
     writes: Vec<Block>,
-    fp: Option<Box<FpRegisters>>,
 }
 
 /// The encoding of an id `<encoding> <row>`, in lower case.
@@ -527,10 +474,19 @@ fn encoding(id: &str) -> String {
 }
 
 /// The name the runs give an exception ([`exception`]): the format's.
-fn exception_name(e: &format::Exception) -> serde_json::Value {
+fn exception_name(e: &format::Exception) -> String {
     match e {
-        format::Exception::Other(other) => serde_json::json!({ "other": other }),
-        named => named.name().unwrap_or_default().into(),
+        format::Exception::Other(other) => format!("other {other}"),
+        named => named.name().unwrap_or_default().to_owned(),
+    }
+}
+
+/// The FP registers `outcome` names.
+fn fp_after(outcome: &format::Outcome) -> Option<format::FpEnd> {
+    match outcome {
+        format::Outcome::Exception(_) => None,
+        format::Outcome::FpException(_, fp) => Some(**fp),
+        format::Outcome::Final(end) => end.fp,
     }
 }
 
@@ -541,7 +497,7 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
     let initial = Initial {
         regs: s.regs,
         xpsr: s.xpsr,
-        special: Some(Special {
+        special: Special {
             msp: s.msp,
             psp: s.psp,
             primask: s.primask,
@@ -550,29 +506,28 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
             control: s.control,
             msplim: s.msplim,
             psplim: s.psplim,
-        }),
-        mem: Vec::new(),
-        exclusive: s
-            .exclusive
-            .map(|x| serde_json::json!({ "addr": x.addr, "size": x.size })),
-        fp: None,
-        fixed: FpContext::default(),
+        },
+        exclusive: s.exclusive,
+        fp: s.fp,
     };
+    let fp = fp_after(&e.outcome);
     let outcome = match &e.outcome {
-        format::Outcome::Exception(x) => Outcome::Exception(exception_name(x)),
+        format::Outcome::Exception(x) | format::Outcome::FpException(x, _) => {
+            Outcome::Exception(exception_name(x))
+        }
         format::Outcome::Final(end) => Outcome::Final(Final {
             regs: end.regs,
             xpsr: end.xpsr,
-            special: Some(Special {
+            special: Special {
                 msp: end.msp,
                 psp: end.psp,
                 primask: end.primask,
                 faultmask: end.faultmask,
                 basepri: end.basepri,
-                control: end.control,
+                control: end.control | fp.map_or(0, |fp| fp.fpca * FPCA),
                 msplim: end.msplim,
                 psplim: end.psplim,
-            }),
+            },
             writes: end
                 .writes
                 .iter()
@@ -581,7 +536,6 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
                     data: format::to_hex(&b.data),
                 })
                 .collect(),
-            fp: None,
         }),
     };
     Vector {
@@ -589,7 +543,8 @@ fn vector(slug: &str, input: &format::Input, e: &format::Expected) -> Vector {
         insn: input.insn.to_string(),
         initial,
         outcome,
-        pattern: Some(input.pattern),
+        pattern: input.pattern,
+        fp,
     }
 }
 
@@ -613,9 +568,7 @@ fn instruction(insn: &str) -> Vec<u8> {
 
 /// The memory is the windows to the byte (`sim_vectors_format::layout`): the code window's 64 KiB from `0x2000_0000`,
 /// a flash, which keeps its bytes under a write, the data window's 12 KiB from `0x2001_8000` and the stack window's
-/// 8 KiB after it, RAMs; nothing mapped around them, 32 KiB unmapped after the code window. Format 2 keeps the AN505
-/// map: the RAM's 4 MiB from `0x1000_0000`, a RAM but the code window's 128 KiB from `0x1010_0000`, a flash; nothing
-/// mapped on either side.
+/// 8 KiB after it, RAMs; nothing mapped around them, 32 KiB unmapped after the code window.
 #[test]
 fn the_memory_is_the_windows_layout() {
     fn check<C: Format>(cases: &[(u32, Result<(), FaultKind>, Option<u8>)]) {
@@ -639,19 +592,9 @@ fn the_memory_is_the_windows_layout() {
         (0x2001_CFFF, Ok(()), Some(1)),
         (0x2001_D000, Err(FaultKind::Bus), None),
     ]);
-    check::<An505>(&[
-        (0x0FFF_FFFF, Err(FaultKind::Bus), None),
-        (0x1000_0000, Ok(()), Some(1)),
-        (0x100F_FFFF, Ok(()), Some(1)),
-        (0x1010_0000, Ok(()), Some(0)),
-        (0x1011_FFFF, Ok(()), Some(0)),
-        (0x1012_0000, Ok(()), Some(1)),
-        (0x103F_FFFF, Ok(()), Some(1)),
-        (0x1040_0000, Err(FaultKind::Bus), None),
-    ]);
 }
 
-/// The memory of a format as a chip: its windows, all zero on a new bus, and the vector table.
+/// A memory of the vectors as a chip: its windows, all zero on a new bus, and the vector table.
 trait Format: Chip + Sized {
     /// The chip's bus, every window all zero, the vector table at [`TABLE`].
     fn zeros() -> Bus<Self>;
@@ -837,102 +780,9 @@ fn the_second_memory_chip_holds_each_window_s_bytes_of_its_model_s_shape() {
     );
 }
 
-/// The AN505 map of format 2 as a chip's state: the RAM below the code window, the code window's flash, and the RAM
-/// above.
-#[derive(Clone, Debug, PartialEq)]
-struct An505 {
-    table: Flash<TABLE_SIZE>,
-    below: Ram<{ AN505_CODE - AN505_RAM }>,
-    code: Flash<{ AN505_CODE_END - AN505_CODE }>,
-    above: Ram<{ AN505_RAM_END - AN505_CODE_END }>,
-}
-
-impl Chip for An505 {
-    type State = Self;
-    const TARGETS: &'static [Target<Self>] = &[
-        table!(An505),
-        Target {
-            base: AN505_RAM,
-            shape: Shape::of::<Ram<{ AN505_CODE - AN505_RAM }>>(),
-            read: |m, view, access| sim::memory::read(&mut m.below, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.below, view, access, value),
-        },
-        Target {
-            base: AN505_CODE,
-            shape: Shape::of::<Flash<{ AN505_CODE_END - AN505_CODE }>>(),
-            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
-        },
-        Target {
-            base: AN505_CODE_END,
-            shape: Shape::of::<Ram<{ AN505_RAM_END - AN505_CODE_END }>>(),
-            read: |m, view, access| sim::memory::read(&mut m.above, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.above, view, access, value),
-        },
-    ];
-}
-
-impl Format for An505 {
-    fn zeros() -> Bus<Self> {
-        with_table(Bus::new(Self {
-            table: Flash,
-            below: Ram,
-            code: Flash,
-            above: Ram,
-        }))
-    }
-}
-
-/// The parts of the AN505 map that the vectors of format 2 use: the code window, and the 64 KiB of the RAM at each of
-/// [`AN505_DATA`] and [`AN505_STACK`]. An access anywhere else faults, and the comparison of the memory after each
-/// completion reads 256 KiB in place of [`An505`]'s 4 MiB, which keeps the unit tests' limits on a busy machine.
-#[derive(Clone, Debug, PartialEq)]
-struct Used {
-    table: Flash<TABLE_SIZE>,
-    code: Flash<{ AN505_CODE_END - AN505_CODE }>,
-    data: Ram<AN505_USED>,
-    stack: Ram<AN505_USED>,
-}
-
-impl Chip for Used {
-    type State = Self;
-    const TARGETS: &'static [Target<Self>] = &[
-        table!(Used),
-        Target {
-            base: AN505_CODE,
-            shape: Shape::of::<Flash<{ AN505_CODE_END - AN505_CODE }>>(),
-            read: |m, view, access| sim::memory::read(&mut m.code, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.code, view, access, value),
-        },
-        Target {
-            base: AN505_DATA,
-            shape: Shape::of::<Ram<AN505_USED>>(),
-            read: |m, view, access| sim::memory::read(&mut m.data, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.data, view, access, value),
-        },
-        Target {
-            base: AN505_STACK,
-            shape: Shape::of::<Ram<AN505_USED>>(),
-            read: |m, view, access| sim::memory::read(&mut m.stack, view, access),
-            write: |m, view, access, value| sim::memory::write(&mut m.stack, view, access, value),
-        },
-    ];
-}
-
-impl Format for Used {
-    fn zeros() -> Bus<Self> {
-        with_table(Bus::new(Self {
-            table: Flash,
-            code: Flash,
-            data: Ram,
-            stack: Ram,
-        }))
-    }
-}
-
-/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window of both formats' chips.
+/// Sorted and apart, checked at compile time; the bus holds bytes over each whole window.
 #[test]
-fn each_format_s_bus_holds_each_window_s_bytes() {
+fn the_bus_holds_each_window_s_bytes() {
     fn lengths_and_sizes<C: Format>() -> (Vec<usize>, Vec<usize>) {
         let bus = C::zeros();
         let lengths = C::TARGETS.iter().map(|t| {
@@ -943,8 +793,6 @@ fn each_format_s_bus_holds_each_window_s_bytes() {
         (lengths.collect(), sizes.collect())
     }
     let (lengths, sizes) = lengths_and_sizes::<Windows>();
-    assert_eq!(lengths, sizes);
-    let (lengths, sizes) = lengths_and_sizes::<An505>();
     assert_eq!(lengths, sizes);
 }
 
@@ -973,7 +821,7 @@ fn poke<C: Chip>(bus: &mut Bus<C>, addr: u32, bytes: &[u8]) {
 type Filled = (u32, u32, Pattern);
 
 /// What a test keeps from vector to vector: the bytes of each region and pattern it met, and what the last vector put
-/// into the memory: the regions its pattern filled, and the bytes its blocks, its instruction, and its outcome's
+/// into the memory: the regions its pattern filled, and the bytes its instruction and its outcome's
 /// writes changed, each with the byte to put back.
 #[derive(Default)]
 struct Memory {
@@ -1015,17 +863,17 @@ impl Memory {
     /// The memory of `vector` before its run from `space`, the memory the last vector's run left (none for the first
     /// and after a run that didn't complete: all zero): the last vector's instruction and writes put back, then only
     /// the regions that differ from the last vector's written, a region it no longer has zeroed, and the vector's
-    /// blocks (format 2) and instruction.
+    /// instruction.
     fn before<C: Format>(&mut self, space: Option<Bus<C>>, vector: &Vector) -> Bus<C> {
         let mut b = space.unwrap_or_else(C::zeros);
         for (addr, byte) in std::mem::take(&mut self.points).into_iter().rev() {
             poke(&mut b, addr, &[byte]);
         }
         let pc = vector.initial.regs[15];
-        let filled: Vec<Filled> = vector.pattern.map_or_else(Vec::new, |p| {
-            let all = regions(pc).into_iter().filter(|(start, end)| start < end);
-            all.map(|(start, end)| (start, end, p)).collect()
-        });
+        let all = regions(pc).into_iter().filter(|(start, end)| start < end);
+        let filled: Vec<Filled> = all
+            .map(|(start, end)| (start, end, vector.pattern))
+            .collect();
         let last = std::mem::take(&mut self.regions);
         for &(start, end, _) in last.iter().filter(|r| !filled.contains(r)) {
             poke(&mut b, start, &vec![0; (end - start) as usize]);
@@ -1034,19 +882,11 @@ impl Memory {
             poke(&mut b, region.0, self.region(region));
         }
         let mut points = Vec::new();
-        for (addr, byte) in bytes_of(&vector.initial.mem) {
-            poke(&mut b, addr, &[byte]);
-            points.push((addr, 0));
-        }
-        let blocks: BTreeMap<u32, u8> = bytes_of(&vector.initial.mem).collect();
         let fill = |memory: &mut Self, addr: u32| {
             let region = filled
                 .iter()
                 .find(|(start, end, _)| (*start..*end).contains(&addr));
-            match region {
-                Some(&r) => memory.region(r)[(addr - r.0) as usize],
-                None => blocks.get(&addr).copied().unwrap_or(0),
-            }
+            region.map_or(0, |&r| memory.region(r)[(addr - r.0) as usize])
         };
         for (addr, byte) in (pc..).zip(instruction(&vector.insn)) {
             points.push((addr, fill(self, addr)));
@@ -1090,14 +930,15 @@ fn core_on<C: Chip>(vector: &Vector, bus: Bus<C>) -> Core<Armv8m, Bus<C>> {
 
 /// The FP state of `vector`: that of a core with the FPU where the vector has FP registers, else of one without.
 fn fp_state(initial: &Initial) -> FpState {
-    let Some(fp) = &initial.fp else {
+    let Some(fp) = initial.fp else {
         return FpState::new(Fpu::NONE);
     };
     let mut state = FpState::new(Fpu::FPV5_SINGLE);
     state.set_s(fp.s);
     state.set_fpscr(fp.fpscr);
-    state.set_cpacr(initial.fixed.cpacr.unwrap_or(CP10_CP11));
-    state.set_fpdscr(initial.fixed.fpdscr.unwrap_or(0));
+    // CP11's access is CP10's.
+    state.set_cpacr(fp.cp10 << 20 | fp.cp10 << 22);
+    state.set_fpdscr(fp.fpdscr);
     state
 }
 
@@ -1125,19 +966,15 @@ fn core_costing<C: Chip>(
         ..Armv8mState::default()
     };
     state.r.copy_from_slice(&regs[..13]);
-    if initial.fp.is_some() && initial.fixed.control_fpca != Some(false) {
-        state.control = FPCA;
-    }
-    if let Some(s) = initial.special {
-        state.other_sp = if s.control & SPSEL == 0 { s.psp } else { s.msp };
-        state.primask = s.primask;
-        state.faultmask = s.faultmask;
-        state.basepri = s.basepri;
-        state.control = s.control;
-        // The stack limits, which the instructions that write SP and the exception entry check.
-        state.limits.set_msplim(s.msplim);
-        state.limits.set_psplim(s.psplim);
-    }
+    let s = initial.special;
+    state.other_sp = if s.control & SPSEL == 0 { s.psp } else { s.msp };
+    state.primask = s.primask;
+    state.faultmask = s.faultmask;
+    state.basepri = s.basepri;
+    state.control = s.control | initial.fp.map_or(0, |fp| fp.fpca * FPCA);
+    // The stack limits, which the instructions that write SP and the exception entry check.
+    state.limits.set_msplim(s.msplim);
+    state.limits.set_psplim(s.psplim);
     state.ge = (xpsr >> 16) & 0xF;
     state.itstate = itstate(xpsr);
     state.exclusive = u32::from(initial.exclusive.is_some());
@@ -1224,7 +1061,6 @@ enum Ran {
         regs: [u32; 16],
         xpsr: u32,
         special: Special,
-        fp: Box<FpRegisters>,
     },
 }
 
@@ -1233,6 +1069,23 @@ enum Ran {
 struct Run<C: Chip = Windows> {
     ran: Ran,
     memory: Option<Bus<C>>,
+    fp: format::FpEnd,
+}
+
+/// The FP registers `state` has after its instruction, `raised` where that raised an exception, whose entry clears FPCA
+/// and leaves its inverse in LR's `FType` [DDI0553 rB.z §B3.19]; a BKPT halts before any entry.
+fn fp_end(state: &Armv8mState, raised: Option<&str>) -> format::FpEnd {
+    let entered = raised.is_some_and(|name| name != "bkpt");
+    let active = if entered {
+        state.lr >> 4 & 1 == 0
+    } else {
+        state.control & FPCA != 0
+    };
+    format::FpEnd {
+        s: state.fp.s(),
+        fpscr: state.fp.fpscr(),
+        fpca: active.into(),
+    }
 }
 
 /// The memory a completed `run` left.
@@ -1325,7 +1178,9 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
         end = runner.translator.run(&mut core, budget(1)).core;
     }
     let state = core.arch().state();
-    let ran = if let Some(name) = exception(end, pc, state) {
+    let raised = exception(end, pc, state);
+    let fp = fp_end(state, raised);
+    let ran = if let Some(name) = raised {
         Ran::Exception(name)
     } else if state.execution_state == u32::from(ExecutionState::Sleeping) {
         Ran::Sleeping
@@ -1337,14 +1192,10 @@ fn ran_on<C: Chip>(runner: &mut Runner<C>, mut core: Core<Armv8m, Bus<C>>) -> Ru
             regs,
             xpsr: xpsr(state),
             special: special(state),
-            fp: Box::new(FpRegisters {
-                s: state.fp.s(),
-                fpscr: state.fp.fpscr(),
-            }),
         }
     };
     let memory = matches!(ran, Ran::Final { .. }).then(|| core.bus().clone());
-    Run { ran, memory }
+    Run { ran, memory, fp }
 }
 
 /// The instruction's halfwords, the first at the lower address.
@@ -1354,22 +1205,41 @@ fn halfwords(insn: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The first difference of `run`, a run of `vector`, from `outcome`.
+/// The first difference of `run`, a run of `vector`, from `outcome`, then of the FP registers of a case that has them.
 fn verdict<C: Chip>(vector: &Vector, outcome: &Outcome, run: &Run<C>) -> Result<(), String> {
+    core_verdict(outcome, run)?;
+    match &vector.fp {
+        Some(want) if *want != run.fp => Err(fp_difference(want, &run.fp)),
+        _ => Ok(()),
+    }
+}
+
+/// The first FP register of `got` that isn't `want`'s.
+fn fp_difference(want: &format::FpEnd, got: &format::FpEnd) -> String {
+    let registers = |fp: &format::FpEnd| fp.s.into_iter().chain([fp.fpscr, fp.fpca]);
+    let names = (0..32).map(|n| format!("s{n}"));
+    let names = names.chain(["fpscr".to_owned(), "fpca".to_owned()]);
+    let mut each = names.zip(registers(want).zip(registers(got)));
+    let (name, (want, got)) = each.find(|(_, (w, g))| w != g).expect("they differ");
+    format!("{name}: expected {want:#010x}, got {got:#010x}")
+}
+
+/// The first difference of `run`, from `outcome` but for a case's FP registers.
+fn core_verdict<C: Chip>(outcome: &Outcome, run: &Run<C>) -> Result<(), String> {
     match (outcome, &run.ran) {
-        (Outcome::Exception(kind), Ran::Sleeping) if kind.as_str() == Some("sleep") => Ok(()),
-        (Outcome::Exception(kind), Ran::Sleeping) => {
-            Err(format!("expected the exception {kind}, got a sleeping PE"))
-        }
+        (Outcome::Exception(kind), Ran::Sleeping) if kind == "sleep" => Ok(()),
+        (Outcome::Exception(kind), Ran::Sleeping) => Err(format!(
+            "expected the exception {kind:?}, got a sleeping PE"
+        )),
         (Outcome::Final(_), Ran::Sleeping) => {
             Err("expected completion, got a sleeping PE".to_owned())
         }
-        (Outcome::Exception(kind), Ran::Exception(name)) if kind.as_str() == Some(name) => Ok(()),
+        (Outcome::Exception(kind), Ran::Exception(name)) if kind == name => Ok(()),
         (Outcome::Exception(kind), Ran::Exception(name)) => {
-            Err(format!("expected the exception {kind}, got {name}"))
+            Err(format!("expected the exception {kind:?}, got {name}"))
         }
         (Outcome::Exception(kind), Ran::Final { .. }) => {
-            Err(format!("expected the exception {kind}, got completion"))
+            Err(format!("expected the exception {kind:?}, got completion"))
         }
         (Outcome::Final(_), Ran::Exception(name)) => {
             Err(format!("expected completion, got the exception {name}"))
@@ -1380,28 +1250,24 @@ fn verdict<C: Chip>(vector: &Vector, outcome: &Outcome, run: &Run<C>) -> Result<
                 regs,
                 xpsr,
                 special,
-                fp,
             },
-        ) => match (expected.special, &expected.fp) {
-            (Some(want), _) if want != *special => Err(format!(
-                "special registers: expected {want:x?}, got {special:x?}"
-            )),
-            (_, Some(want)) if want != fp => {
-                Err(format!("FP registers: expected {want:x?}, got {fp:x?}"))
+        ) => {
+            if expected.special != *special {
+                let want = expected.special;
+                return Err(format!(
+                    "special registers: expected {want:x?}, got {special:x?}"
+                ));
             }
-            _ => {
-                let left = run.memory.as_ref();
-                let left = left.expect("a completed run keeps its memory");
-                compare(vector, expected, (regs, *xpsr, left))
-            }
-        },
+            let left = run.memory.as_ref();
+            let left = left.expect("a completed run keeps its memory");
+            compare(expected, (regs, *xpsr, left))
+        }
     }
 }
 
-/// The registers, the xPSR, and the memory a completed run left against `expected`: each byte of the outcome's writes,
-/// and each byte of format 2's blocks the outcome doesn't write, as before the run.
+/// The registers, the xPSR, and the memory a completed run left against `expected`: each byte of the outcome's
+/// writes.
 fn compare<C: Chip>(
-    vector: &Vector,
     expected: &Final,
     (regs, xpsr, memory): (&[u32; 16], u32, &Bus<C>),
 ) -> Result<(), String> {
@@ -1417,10 +1283,7 @@ fn compare<C: Chip>(
             expected.xpsr
         ));
     }
-    let blocks: BTreeMap<u32, u8> = bytes_of(&vector.initial.mem).collect();
-    let mut bytes: BTreeMap<u32, u8> = blocks;
-    bytes.extend(bytes_of(&expected.writes));
-    bytes.into_iter().try_for_each(|(addr, byte)| {
+    bytes_of(&expected.writes).try_for_each(|(addr, byte)| {
         let actual = byte_at(memory, addr);
         if actual == Some(byte) {
             Ok(())
@@ -1442,20 +1305,8 @@ fn read(dir: &str, name: &str) -> String {
     std::fs::read_to_string(root().join(dir).join(name)).expect("the vector file reads")
 }
 
-/// Whether `file` is a JSON file of format 2.
-fn json(file: &str) -> bool {
-    std::path::Path::new(file)
-        .extension()
-        .is_some_and(|x| x == "json")
-}
-
-/// The vectors of `file`, a class's slug or a JSON file of format 2; of a class, those of `encoding` alone, where given.
+/// The vectors of the class of the slug `file`, those of `encoding` alone, where given.
 fn load(file: &str, encoding: Option<&str>) -> Vec<Vector> {
-    if json(file) {
-        return serde_json::from_str::<File>(&read("thumb", file))
-            .expect("the JSON vector file parses")
-            .tests;
-    }
     let name = format!("{file}.txt");
     parse(
         file,
@@ -1509,31 +1360,18 @@ fn an_input_and_its_expected_line_are_read_as_the_readme_says() {
     let v = &vectors[0];
     assert_eq!(v.name, "add-immediate/T3 0c5");
     assert_eq!(v.initial.regs[13], 0x2001_B840);
-    let special = v
-        .initial
-        .special
-        .expect("the input sets the special registers");
+    let special = v.initial.special;
     assert_eq!(
         (special.basepri, special.primask, special.faultmask),
         (0x20, 1, 0)
     );
-    assert_eq!(
-        v.pattern,
-        Some("w78563412".parse().expect("the file parses"))
-    );
+    assert_eq!(v.pattern, "w78563412".parse().expect("the file parses"));
     assert!(v.initial.exclusive.is_some() && vectors[1].initial.exclusive.is_none());
     assert_eq!(
         vectors[1].pattern,
-        Some("f2/sp".parse().expect("the file parses"))
+        "f2/sp".parse().expect("the file parses")
     );
-    assert_eq!(
-        vectors[2]
-            .initial
-            .special
-            .expect("the vector has a special state")
-            .faultmask,
-        1
-    );
+    assert_eq!(vectors[2].initial.special.faultmask, 1);
 }
 
 /// An expected line's outcome holds with its masks; a line of an id `keep` leaves out isn't read.
@@ -1546,15 +1384,7 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
         panic!("a completion")
     };
     assert_eq!((end.regs[3], end.regs[15]), (2, 0x2000_a5b0));
-    assert_eq!(
-        (
-            end.xpsr,
-            end.special
-                .expect("the outcome has the special registers")
-                .basepri
-        ),
-        (0x8100_0000, 0x40)
-    );
+    assert_eq!((end.xpsr, end.special.basepri), (0x8100_0000, 0x40));
     assert_eq!(
         (end.writes[0].addr, end.writes[0].data.as_str()),
         (0x2001_8001, "aa")
@@ -1562,11 +1392,11 @@ fn an_expected_lines_outcome_is_read_as_the_readme_says() {
     let Outcome::Exception(kind) = &vectors[1].outcome else {
         panic!("an exception")
     };
-    assert_eq!(kind.as_str(), Some("undef_instr"));
+    assert_eq!(kind, "undef_instr");
     let Outcome::Exception(kind) = &vectors[2].outcome else {
         panic!("a lockup")
     };
-    assert_eq!(kind.as_str(), Some("lockup"));
+    assert_eq!(kind, "lockup");
     let only = parse("add-immediate", INPUTS, EXPECTED, |id| id.ends_with("0c6"))
         .expect("the kept vector parses");
     assert_eq!(only.len(), 1);
@@ -1582,17 +1412,17 @@ fn a_stack_overflow_row_and_the_limits_are_read() {
     let Outcome::Exception(kind) = &vectors[1].outcome else {
         panic!("an exception")
     };
-    assert_eq!(kind.as_str(), Some("stack_overflow"));
+    assert_eq!(kind, "stack_overflow");
     let inputs = INPUTS.replacen("basepri=20", "basepri=20,msplim=2001b000,psplim=8", 1);
     let expected = EXPECTED.replacen("basepri=40", "basepri=40 msplim=0", 1);
     let vectors =
         parse("add-immediate", &inputs, &expected, |_| true).expect("the example vectors parse");
-    let limits = |s: Option<Special>| s.map(|s| (s.msplim, s.psplim));
-    assert_eq!(limits(vectors[0].initial.special), Some((0x2001_B000, 8)));
+    let limits = |s: Special| (s.msplim, s.psplim);
+    assert_eq!(limits(vectors[0].initial.special), (0x2001_B000, 8));
     let Outcome::Final(end) = &vectors[0].outcome else {
         panic!("a completion")
     };
-    assert_eq!(limits(end.special), Some((0, 8)));
+    assert_eq!(limits(end.special), (0, 8));
 }
 
 /// A malformed line is an error with its line's number, as are files of another format or of other lengths.
@@ -1711,18 +1541,16 @@ fn run_on(file: &str, encoding: Option<&str>, variant: Variant, pc: Option<u32>)
     if let Some(encoding) = encoding {
         let class = class(file);
         let expected = (class != "undefined").then(|| (class.as_str(), encoding.to_owned()));
-        for v in &vectors {
-            assert_eq!(decoded(&v.insn), expected, "{}: decodes to", v.name);
+        // The words of `undefined-fp` lie at instructions' encodings too.
+        let named = vectors.iter().filter(|_| class != "undefined-fp");
+        for v in named {
+            assert_eq!(decoded(v), expected, "{}: decodes to", v.name);
         }
     }
-    assert_none_diverges(&vectors, variant, &format!("{file} {encoding:?} {pc:x?}"));
-}
-
-/// Every eighth vector of the JSON file `file` from its vector `first`, 0 to 7, as [`run_on`] runs them.
-fn run_eighth(file: &str, first: usize) {
-    let vectors = eighth(load(file, None), first);
-    assert!(!vectors.is_empty(), "{file} {first}: no vector");
-    assert_none_diverges(&vectors, Variant::Map, &format!("{file} {first}"));
+    assert_none(
+        &divergences(vectors.iter(), variant),
+        &format!("{file} {encoding:?} {pc:x?}"),
+    );
 }
 
 /// Every eighth of `vectors` from the one at `first`, 0 to 7.
@@ -1730,44 +1558,32 @@ fn eighth(vectors: Vec<Vector>, first: usize) -> Vec<Vector> {
     vectors.into_iter().skip(first).step_by(8).collect()
 }
 
-/// Fails with the first few divergences of `vectors`, those of `source`, on `variant`.
-fn assert_none_diverges(vectors: &[Vector], variant: Variant, source: &str) {
-    let failures = divergences(vectors.iter(), variant);
+/// Fails with the first few of `failures`, the divergences of the vectors of `source`.
+fn assert_none(failures: &[String], source: &str) {
     let mut report = String::new();
     for failure in failures.iter().take(10) {
         writeln!(report, "{failure}").expect("writing to a String succeeds");
     }
     assert!(
         failures.is_empty(),
-        "{} of {} vectors of {source} diverge; the first ones:\n{report}",
-        failures.len(),
-        vectors.len()
+        "{} vectors of {source} diverge; the first ones:\n{report}",
+        failures.len()
     );
 }
 
-/// The first difference of each of `vectors` from its outcome, run in order on one memory of their format, each
-/// vector's bytes written where they differ from what the last run left, and on one translator, flushed between them;
-/// the oracles' windows' vectors on `variant`.
+/// The first difference of each of `vectors` from its outcome, run in order on one memory, each
+/// vector's bytes written where they differ from what the last run left, and on one translator, flushed between them,
+/// on `variant`.
 fn divergences<'v>(vectors: impl Iterator<Item = &'v Vector>, variant: Variant) -> Vec<String> {
     let vectors: Vec<&Vector> = vectors.collect();
-    match vectors.first() {
-        Some(v) if v.pattern.is_none() => {
-            let completes = |v: &&Vector| matches!(v.outcome, Outcome::Final(_));
-            if vectors.iter().any(completes) {
-                divergences_on(&vectors, Runner::<Used>::new())
-            } else {
-                divergences_on(&vectors, Runner::<An505>::new())
-            }
-        }
-        _ => match variant {
-            Variant::Map => divergences_on(&vectors, Runner::<Windows>::new()),
-            Variant::Second => divergences_on(&vectors, Runner::<Second>::new()),
-            Variant::Off => divergences_on(&vectors, Runner::<Windows>::off()),
-        },
+    match variant {
+        Variant::Map => divergences_on(&vectors, Runner::<Windows>::new()),
+        Variant::Second => divergences_on(&vectors, Runner::<Second>::new()),
+        Variant::Off => divergences_on(&vectors, Runner::<Windows>::off()),
     }
 }
 
-/// The same, on the chip `C` of the vectors' format, on `runner`.
+/// The same, on the chip `C`, on `runner`.
 fn divergences_on<C: Format>(vectors: &[&Vector], mut runner: Runner<C>) -> Vec<String> {
     let mut memory = Memory::default();
     let mut space = None;
@@ -1916,12 +1732,18 @@ fn a_write_the_run_does_not_make_diverges() {
     );
 }
 
-/// The described instruction and its encoding, in lower case, the tables decode the instruction `insn` to, if any.
-fn decoded(insn: &str) -> Option<(&'static str, String)> {
-    let halfwords = halfwords(insn);
+/// The described instruction and its encoding, in lower case, that the core's tables decode the instruction of `vector`
+/// to, or, of an FP case, the FPU's, if any.
+fn decoded(vector: &Vector) -> Option<(&'static str, String)> {
+    let halfwords = halfwords(&vector.insn);
+    let wide = if vector.initial.fp.is_some() {
+        &FP_TABLES
+    } else {
+        &TABLES
+    };
     let found = match Armv8m::length(halfwords[0]) {
         Width::W16 => TABLES.lookup16(halfwords[0]),
-        _ => TABLES.lookup32(halfwords[0], *halfwords.get(1)?),
+        _ => wide.lookup32(halfwords[0], *halfwords.get(1)?),
     };
     found.map(|(entry, encoding)| (entry.name(), encoding.name().to_lowercase()))
 }
@@ -1937,7 +1759,7 @@ fn class(slug: &str) -> String {
 /// its vectors.
 #[test]
 fn each_encoding_of_a_class_has_its_test() {
-    for (slug, listed) in RUN.iter().filter(|(file, _)| !json(file)) {
+    for (slug, listed) in RUN {
         let expected = read("expected", &format!("{slug}.txt"));
         let with_outcome = expected.lines().skip(1).filter(|l| !l.contains("|-"));
         let found: BTreeSet<String> = with_outcome
@@ -2038,21 +1860,10 @@ fn names(dir: &str) -> Vec<String> {
     found
 }
 
-/// Every class of `inputs/` and every JSON file of `thumb/` is run, and every class has its expected file.
+/// Every class of `inputs/` is run, and has its expected file.
 #[test]
 fn every_vector_file_is_run() {
-    let mut listed: Vec<String> = RUN
-        .iter()
-        .filter(|(file, _)| json(file))
-        .map(|(file, _)| (*file).to_owned())
-        .collect();
-    listed.sort();
-    assert_eq!(names("thumb"), listed);
-    let mut classes: Vec<String> = RUN
-        .iter()
-        .filter(|(file, _)| !json(file))
-        .map(|(slug, _)| format!("{slug}.txt"))
-        .collect();
+    let mut classes: Vec<String> = RUN.iter().map(|(slug, _)| format!("{slug}.txt")).collect();
     classes.sort();
     assert_eq!(names("inputs"), classes);
     assert_eq!(names("expected"), classes);

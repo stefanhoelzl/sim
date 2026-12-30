@@ -30,6 +30,7 @@ fn end(input: &Input, masks: (u32, u32), r0: u32) -> Outcome {
         msplim: s.msplim,
         psplim: s.psplim,
         writes: Vec::new(),
+        fp: None,
     }))
 }
 

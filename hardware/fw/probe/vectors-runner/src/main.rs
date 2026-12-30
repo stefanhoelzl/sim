@@ -11,6 +11,17 @@
 //!  Bkpt:    the BKPT itself, halting debug and DebugMonitor off ──► HardFault (HFSR.DEBUGEVT) ──► fault
 //! ```
 //!
+//! A case of an FP class ([`vectors_protocol::FP`]) has its FP registers loaded last before it is entered, and captured
+//! first at the collect's or the fault's entry, on each mechanism alike. FPCCR has its reset value while it runs, so that
+//! a new context shows, and an entry with one active reserves the FP words of its frame, which nothing writes, since the
+//! capture ends the lazy save before the runner's first FP instruction:
+//!
+//! ```text
+//!  S0 to S31, FPSCR, FPDSCR, FPCCR, CPACR ──► Halting, Bkpt: MSR CONTROL with FPCA ──► the case
+//!                                         └──► Monitor: LSPACT and FType say FPCA, the return loads no FP word ──► the case
+//!  the case ──► NMI, DebugMonitor, a fault ──► FPCCR 0, then FPSCR and S0 to S31, FPCA NOT EXC_RETURN.FType ──► CPACR 0
+//! ```
+//!
 //! The collect reads the registers, compares the data and stack windows with the baseline, reads back the MPU and the
 //! SCB, and appends the outcome record; a fault or an SVC of the case goes to `fault`, which records it. Both return
 //! into the runner in Thread mode.
@@ -21,11 +32,11 @@
 mod hw;
 
 use hw::{r32, w8, w16, w32};
-use sim_vectors_format::layout;
+use sim_vectors_format::{Fp, FpEnd, layout};
 use vectors_protocol::{
-    BKPT_IN_HARDFAULT, COMPARED, COMPARED_WORDS, Fault, Filler, Mode, NO_CLOSE, Out, RECORD_WORDS,
-    Record, SETUP_CHANGED, Status, Values, WILD_SP, compare, end_final, header, map, msg,
-    write_final, write_other,
+    BKPT_IN_HARDFAULT, COMPARED, COMPARED_WORDS, FP, FP_WORDS, Fault, Filler, Mode, NO_CLOSE, Out,
+    RECORD_WORDS, Record, SETUP_CHANGED, Status, Values, WILD_SP, compare, end_final, fp_at, fp_of,
+    header, map, msg, write_final, write_fp, write_other,
 };
 
 const VTOR: u32 = 0xE000_ED08;
@@ -40,6 +51,8 @@ const DFSR: u32 = 0xE000_ED30;
 const MMFAR: u32 = 0xE000_ED34;
 const BFAR: u32 = 0xE000_ED38;
 const CPACR: u32 = 0xE000_ED88;
+const FPCCR: u32 = 0xE000_EF34;
+const FPDSCR: u32 = 0xE000_EF3C;
 const MPU_CTRL: u32 = 0xE000_ED94;
 const MPU_RNR: u32 = 0xE000_ED98;
 const MPU_RBAR: u32 = 0xE000_ED9C;
@@ -58,6 +71,14 @@ const MON_EN: u32 = 1 << 16;
 const MON_PEND: u32 = 1 << 17;
 const MON_STEP: u32 = 1 << 18;
 const TRCENA: u32 = 1 << 24;
+
+/// FPCCR after a reset, ASPEN and LSPEN 1, and its LSPACT [DDI0553 rB.z §D1.2.100 p.1633-1638].
+const FPCCR_RESET: u32 = 0xC000_0000;
+const LSPACT: u32 = 1;
+/// CONTROL.FPCA [DDI0553 rB.z §D1.2.29 p.1517].
+const FPCA: u32 = 1 << 2;
+/// `EXC_RETURN.FType`: 0 where the frame has the FP words, those of an active context [DDI0553 rB.z §B3.19].
+const FTYPE: u32 = 1 << 4;
 
 /// The launch record's words (`hw::launch`).
 const L_MSG: usize = 0;
@@ -105,13 +126,15 @@ struct State {
     options: u32,
     /// The record under way.
     rec: Option<Record>,
+    /// Its FP state, of a batch with FP parts.
+    fp: Option<Fp>,
     /// The windows hold the baseline of `filler`'s pattern and the code region `rs..re`.
     filler: Option<Filler>,
     rs: u32,
     re: u32,
     /// The instruction written in the code region: its address, bytes, and size.
     insn: (u32, u32, u32),
-    /// The `DebugMonitor` run's launch frame: its first byte and the case's SP.
+    /// The `DebugMonitor` run's launch frame: its first byte and the end of what is written, the case's SP of a basic one.
     launch_frame: (u32, u32),
     setup: [u32; 32],
     setup_len: usize,
@@ -125,6 +148,7 @@ impl State {
         mode: Mode::Halting,
         options: 0,
         rec: None,
+        fp: None,
         filler: None,
         rs: layout::CODE,
         re: layout::CODE,
@@ -169,6 +193,43 @@ fn record(i: u32) -> Option<Record> {
         *x = r32(at + 4 * n);
     }
     Record::from_words(&w)
+}
+
+/// The FP state of the record `i`, of a batch with FP parts.
+fn fp_part(i: u32) -> Option<Fp> {
+    if st().options & FP == 0 {
+        return None;
+    }
+    let mut w = [0; FP_WORDS];
+    for (n, x) in (0u32..).zip(w.iter_mut()) {
+        *x = r32(fp_at(i) + 4 * n);
+    }
+    Some(fp_of(&w))
+}
+
+/// Gives the case its FP state, if it has one: the last thing before it is entered.
+fn load_fp() {
+    let Some(fp) = st().fp else {
+        return;
+    };
+    hw::load_fp(&hw::FpLoad {
+        s: fp.s,
+        fpscr: fp.fpscr,
+        fpdscr: fp.fpdscr,
+        fpccr: FPCCR_RESET,
+        // CP10 in bits 21:20, CP11 in 23:22 [DDI0553 rB.z §D1.2.14 p.1483].
+        cpacr: fp.cp10 << 20 | fp.cp10 << 22,
+    });
+}
+
+/// Whether the case starts in an active FP context.
+fn starts_with_fpca() -> bool {
+    st().fp.is_some_and(|fp| fp.fpca == 1)
+}
+
+/// The size of the frame that `exc_return` names: with the FP words, written or reserved, where its `FType` is 0.
+const fn frame_size(exc_return: u32) -> u32 {
+    if exc_return & FTYPE == 0 { 0x68 } else { 0x20 }
 }
 
 /// The outcome records.
@@ -377,6 +438,7 @@ pub(crate) fn runner_main() -> ! {
     set_hdr(header::PROGRESS, s.i);
     let Some(rec) = record(s.i) else { fail(1) };
     s.rec = Some(rec);
+    s.fp = fp_part(s.i);
     prepare(&rec);
     w32(CFSR, r32(CFSR));
     w32(HFSR, r32(HFSR));
@@ -387,6 +449,7 @@ pub(crate) fn runner_main() -> ! {
     s.phase = Phase::Stepping;
     if s.mode == Mode::Monitor {
         dm_prepare(&rec);
+        load_fp();
         hw::barrier();
         w32(DEMCR, r32(DEMCR) | MON_PEND);
         hw::barrier();
@@ -402,11 +465,12 @@ pub(crate) fn runner_main() -> ! {
     l[L_FAULTMASK] = rec.faultmask;
     l[L_APSR] = rec.xpsr;
     l[L_MSP] = rec.msp;
-    l[L_CONTROL] = rec.control;
+    l[L_CONTROL] = rec.control | if starts_with_fpca() { FPCA } else { 0 };
     l[L_REGS..L_REGS + 13].copy_from_slice(&rec.regs[..13]);
     l[L_REGS + 13] = rec.regs[14];
     l[L_PC] = rec.regs[15] | 1;
     hw::barrier();
+    load_fp();
     hw::enter_case()
 }
 
@@ -465,22 +529,26 @@ fn prepare(rec: &Record) {
     code_window(false);
 }
 
-/// The `DebugMonitor` run of `rec`: its exception frame under its SP, and the gate's record.
+/// The `DebugMonitor` run of `rec`: its exception frame under its SP, and the gate's record. With an FP context active the
+/// frame has the FP words too, which nobody writes: the return with LSPACT 1 loads none [DDI0553 rB.z §E2.1.330
+/// p.2057-2058], so the run excludes only the words written.
 fn dm_prepare(rec: &Record) {
     let s = st();
     let psp_used = rec.control & 2 != 0;
     let sp = if psp_used { rec.psp } else { rec.msp };
     let pad = sp & 4 != 0;
-    let frame = sp - 0x20 - if pad { 4 } else { 0 };
+    let ftype = if starts_with_fpca() { 0 } else { FTYPE };
+    let frame = sp - frame_size(ftype) - if pad { 4 } else { 0 };
     let xpsr = rec.xpsr | if pad { 1 << 9 } else { 0 };
     let r = &rec.regs;
     for (n, v) in (0u32..).zip([r[0], r[1], r[2], r[3], r[12], r[14], r[15] & !1, xpsr]) {
         w32(frame + 4 * n, v);
     }
-    s.launch_frame = (frame, sp);
+    let written = if ftype == 0 { frame + 0x20 } else { sp };
+    s.launch_frame = (frame, written);
     let d = hw::dmrec();
     d[D_DEMCR] = r32(DEMCR) & !MON_PEND | MON_STEP | MON_EN;
-    d[D_EXC] = 0xFFFF_FFB8 | u32::from(psp_used) << 2;
+    d[D_EXC] = 0xFFFF_FFA8 | ftype | u32::from(psp_used) << 2;
     d[D_MSP] = if psp_used { rec.msp } else { frame };
     d[D_PSP] = if psp_used { frame } else { rec.psp };
     d[D_R4..D_R4 + 8].copy_from_slice(&r[4..12]);
@@ -492,6 +560,10 @@ fn dm_prepare(rec: &Record) {
 pub(crate) fn dm_launch() {
     let s = st();
     let Some(rec) = s.rec else { fail(3) };
+    if starts_with_fpca() {
+        // The return with FType 0 clears it, sets FPCA, and leaves S0 to S15 and FPSCR as they are.
+        w32(FPCCR, FPCCR_RESET | LSPACT);
+    }
     hw::dm_specials(rec.basepri, rec.control, rec.exclusive);
 }
 
@@ -540,6 +612,10 @@ fn restore_windows() {
 
 /// Ends a run: the windows restored, the setup checked, the outcome's flags.
 fn finish(flags: u32) -> u32 {
+    if st().fp.is_some() {
+        w32(FPCCR, FPCCR_RESET);
+        w32(FPDSCR, 0);
+    }
     w32(CFSR, r32(CFSR));
     w32(HFSR, r32(HFSR));
     w32(DFSR, 0x1F);
@@ -550,6 +626,24 @@ fn push_other(status: Status, flags: u32, f: Option<&Fault>) {
     let mut o = out();
     if write_other(&mut o, tag(flags), status, f).is_err() {
         fail(5);
+    }
+    st().out = o.len();
+}
+
+/// Appends the record of the FP registers the case left, if it has an FP state, behind the run's own.
+fn push_fp() {
+    let Some(fp) = st().fp else {
+        return;
+    };
+    let (s, fpscr, exc_return) = hw::captured();
+    let after = FpEnd {
+        s,
+        fpscr,
+        fpca: u32::from(exc_return & FTYPE == 0),
+    };
+    let mut o = out();
+    if write_fp(&mut o, st().i, &FpEnd::from(fp), &after).is_err() {
+        fail(10);
     }
     st().out = o.len();
 }
@@ -635,6 +729,7 @@ fn push_final(s: &mut State, after: &Values, frame: u32, wild: bool, flags: u32)
         }
     }
     s.out = o.len();
+    push_fp();
 }
 
 /// A fault, an SVC, or a BKPT's `HardFault` of the case: `ipsr`, the frame's address, `EXC_RETURN`. Entered from the gate's
@@ -705,6 +800,7 @@ pub(crate) fn fault(ipsr: u32, frame: u32) {
         push_other(Status::Redo, flags, None);
     } else {
         push_other(Status::Exception, flags, Some(&f));
+        push_fp();
     }
 }
 
@@ -736,7 +832,7 @@ fn values_after(sv: &[u32; 16], wild: Option<u32>) -> Values {
     let (frame, exc) = (sv[8], sv[9]);
     let word = |n: u32| r32(frame + 4 * n);
     let xpsr = word(7);
-    let sp = wild.unwrap_or(frame + 0x20 + if xpsr & (1 << 9) != 0 { 4 } else { 0 });
+    let sp = wild.unwrap_or(frame + frame_size(exc) + if xpsr & (1 << 9) != 0 { 4 } else { 0 });
     let psp_used = exc & 4 != 0;
     let mut v = [0; vectors_protocol::VALUES];
     v[..4].copy_from_slice(&[word(0), word(1), word(2), word(3)]);

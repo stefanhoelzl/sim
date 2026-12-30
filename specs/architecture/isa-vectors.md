@@ -41,6 +41,9 @@ by files.
 - **Class**, **input**, **result**, and **expected outcome**: a described instruction (or `undefined`), one case of
   it, the board's outcome of a case, and the outcome the ISA tests check;
   [the vector files](../../tests/vectors/README.md#the-files) define their formats.
+- **FP class**, **FP case**: an instruction of the FPU, or `undefined-fp`, the words of CP10 and CP11 that the FPU
+  doesn't execute; a case of one, whose state also has the FP registers, S0 to S31, FPSCR, FPDSCR, CP10's access, and
+  FPCA ([the files](../../tests/vectors/README.md#an-fp-class)).
 - **Standing word**: a word the plan tests as itself. The decode tables give it an encoding, it's no instruction of
   another extension the board implements, and the translator's verdict at its place in an IT block isn't
   UNPREDICTABLE. An UNDEFINED word stands.
@@ -52,21 +55,23 @@ by files.
 - **Stepping mechanism**: how the board runs the one instruction of a run, a `Mode` of the format crate: the
   `DebugMonitor` step (`Monitor`), the debugger's halting step (`Halting`), or no step at all (`Bkpt`).
 - **Route**: the stepping mechanism of an unmasked run, decided from the input alone (`route`).
-- **Careful path**: a halting run on which the debugger also reads SP and the 0x24 bytes under it.
+- **Careful path**: a halting run on which the debugger also reads SP and the bytes under it that the frames of the
+  run take: 0x24, of an FP case 0x6C.
 
 ## How it works
 
 ### What the ISA gives the generator
 The generator takes the instruction set from `sim-arch-armv8m` alone, through three interfaces, and holds the test
-design itself.
+design itself. It has two sets of decode tables (`sim_vectors::tables`): the core's, on a core without an FPU, and the
+FPU's, on a core with it, whose instructions come after the core's, so that no row of the core's depends on them.
 - **Typed fields.** Each field of an `#[encoding]` pattern has a type that implements `Field` for the ISA; its `KIND`
   is an `Isa::FieldKind`, which the ISA names, so `sim` names no kind. `Encoding::fields()` gives each field's name,
   bits, and kind. The plan has a column per field. Its levels are the type's test values, from a trait that
   `sim-vectors` implements for each Armv8-M type (`sim_vectors::plan::typed`), so the architecture's crate holds no test
   knowledge. Armv8-M's types are [`sim_arch_armv8m::fields`](../../crates/sim-arch-armv8m/src/fields.rs).
 - **Facts.** What a word does that its fields don't say: its memory access, an operand relative to its own address, a
-  load of the PC, a write of SP, the exclusive monitor, the implicit state it reads, and whether its privilege
-  matters. An instruction states them with `Translation::facts`, whose type is `Isa::Facts`; `Encoding::facts`
+  load of the PC, a write of SP, the exclusive monitor, the implicit state it reads, FPSCR's modes and flags among it,
+  the S registers it reads, and whether its privilege matters. An instruction states them with `Translation::facts`, whose type is `Isa::Facts`; `Encoding::facts`
   decodes a word again to give them. The translator reads none. The plan's columns of memory, the monitor, the
   privilege, the state read, and the stack limit come from them (`sim_vectors::plan::facts`). Armv8-M's facts are
   [`sim_arch_armv8m::facts`](../../crates/sim-arch-armv8m/src/facts.rs).
@@ -74,7 +79,8 @@ design itself.
   an instruction, UNDEFINED, or an UNPREDICTABLE case. The standing predicate (`stands_by`) and the UNPREDICTABLE
   edges of a field's values read it; an edge is a value that stands next to one that doesn't, found by bisecting
   between the type's test values.
-- **Test design.** The hints hold the operand value lists, the corners, the monitor addresses, and the column choices.
+- **Test design.** The hints hold the operand value lists, the corners, the monitor addresses, the column choices, and
+  the fixed words of an FP encoding that no row of its plan shows.
   No hint states what a word reads or accesses: the facts do.
 
 A test checks the facts by experiment (`rules/reads.rs` in `sim-vectors`): it runs the words of each encoding on the
@@ -84,10 +90,11 @@ facts say the word reads it. The generator itself never runs the translator.
 ### The files between the steps
 `sim-vectors-format` has two parts. The runner and `vectors-protocol` build its `core` part for the target: the
 windows (`layout`), a case's regions (`regions`), the patterns' bytes (`Pattern::byte`), the input hash
-(`input_hash`), and `Mode`. Behind the feature `alloc`, it holds the three files, the state, the outcome, and
+(`input_hash`), an FP case's state (`Fp`, `FpEnd`), and `Mode`. Behind the feature `alloc`, it holds the three files, the state, the outcome, and
 `route`. The generator, the runner, and the ISA tests share one definition of the memory map and the patterns.
 
-A result line carries the hash of its input's filled state. `record` runs only the inputs without a line of their
+A result line carries the hash of its input's filled state, of an FP case with the FP registers; no other hash has
+them. `record` runs only the inputs without a line of their
 id and hash, so a changed input runs again and an unchanged one keeps its result.
 
 ### A run on the board
@@ -113,7 +120,7 @@ window. The runner then enters the case by the batch's mechanism:
 | a BKPT | `Bkpt`: it escalates to a HardFault with `HFSR.DEBUGEVT`, as on a device without a debugger |
 | a WFI its IT block doesn't skip | `Bkpt`: with no interrupt pending the core sleeps; the host sees `DHCSR.S_SLEEP` and ends it with a halt |
 | unmasked, with an open monitor | `Halting`: the exception return into the case would clear the monitor |
-| unmasked, an access that may reach the 0x24 bytes under SP | `Halting`, on the careful path: the launch frame lies there |
+| unmasked, an access that may reach the 0x24 bytes under SP, of an FP case the 0x6C | `Halting`, on the careful path: the launch frame lies there |
 | unmasked, an MSR or `CPSID` that may set PRIMASK, FAULTMASK, a stack pointer, or a limit | `Halting`: a raised execution priority blocks the `DebugMonitor` step, and an MSR to a stack pointer or a limit may not return from it |
 | unmasked, a stack limit other than 0 | `Halting`: the core would stack the `DebugMonitor` frame against it |
 | every other unmasked run | `Monitor` |
@@ -137,6 +144,30 @@ one lockup the host sees alone.
 `--verify` runs each run twice, an unmasked `DebugMonitor` run once on each mechanism. `vectors-oracle selftest`,
 which `record` runs first, steps a case of each kind with its expected line, and a BKPT inside the HardFault handler,
 which must lock the core up.
+
+### An FP case on the board
+A bit of a batch's mode word says that each record has an FP part, in a table behind the baseline; a batch of
+integer cases has none, and its runs use nothing of the FPU. Behind the record of each completed run and each
+exception, the runner appends one of the FP registers that changed. Such a batch holds at most 160 cases, whose outcomes
+fit the outcome records.
+
+```text
+ load:    CPACR on, FPCCR 0 ──► S0 to S31, FPSCR, FPDSCR ──► FPCCR's reset value, the case's CPACR
+ enter:   Halting, Bkpt: MSR CONTROL with FPCA │ Monitor: LSPACT and EXC_RETURN.FType say FPCA
+ collect: keep EXC_RETURN ──► FPCCR 0 ──► CPACR on ──► FPSCR, S0 to S31 ──► CPACR 0 ──► the runner's Rust code
+```
+
+- **The load** is the last step before the entry of the case, and **the capture** the first at the entry of the
+  collect or the fault handler, the same on each mechanism; the runner's Rust code uses no FP register, since CPACR is
+  0 while it runs, and an FP instruction there would raise NOCP.
+- **FPCCR has its reset value in the case,** so a case with FPCA 0 shows a new context. The capture clears FPCCR before
+  its first FP instruction, so the lazy save writes nothing into the case's stack, and no context starts that would
+  replace FPSCR.
+- **The frames** of the launch and the collect have the FP words where FPCA is 1. They stay reserved and unwritten, so
+  the comparison leaves out the basic frame's 0x20 bytes alone, which then lie 0x68 bytes under SP. The `DebugMonitor`
+  return with LSPACT 1 sets FPCA and loads no FP word.
+- **FPCA after the run** is the inverse of `EXC_RETURN.FType`, also behind an exception, so an outcome of one names
+  the FP registers too.
 
 ### The rows of UNPREDICTABLE words
 The rows after the plan of an encoding ([the list](../../tests/vectors/README.md#isa-vectors)) test the
@@ -174,12 +205,15 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
   (`A-vectors-unaligned-pc-load`).
 - Some hints still state rules of Armv8-M: `msr_value`, `MSR_WRITES`, the MSR and CPS state columns, and the value
   `SSAT` takes without its shift (`A-vectors-hints-to-facts`).
+- A VLDM or VSTM that faults in the middle has no input, since `record` fails on a memory fault; the board's answers
+  are the spike's (`specs/planned/floating-point/spikes/fp-vectors.md`).
+- `undefined-fp` covers the pairs of values of the words' free fields, a register's by four values, not every word.
 - The `DebugMonitor` step can't keep an open monitor, the bytes under SP, or a case that sets PRIMASK or FAULTMASK:
   the route gives those to the debugger.
 
 ## Invariants not enforced by types
-- **`one-cycle-costs`**: the architecture's value the standing predicate asks (`ARCH` in
-  `crates/sim-vectors/src/cases.rs`) has one cycle per cost class, which `Armv8m::new` always accepts: its
+- **`one-cycle-costs`**: the architecture's value the standing predicate asks (`Set::arch` in
+  `crates/sim-vectors/src/tables.rs`) has one cycle per cost class, which `Armv8m::new` always accepts: its
   `RefillTooLarge` comes only of a refill over one charge of a block, 2^23 - 1 cycles (`sim::BlockCycles::MAX`). No type
   carries it: `Armv8m::new` takes any cost function and checks the refill at run time, and the verdict, which reads no
   cost, has no constructor without costs. Its exit: a constructor of the verdict's value of the architecture from its
@@ -197,6 +231,12 @@ A `DebugMonitor` run costs about 0.45 ms of chip time and a run on the debugger 
   runs.
 - A test checks the reads by experiment, and the generator never runs the translator. Why: the inputs stay a
   function of the decode tables, and the experiment catches a declared read the code doesn't make.
+- The FPU's words are classes of their own, beside the core's, whose files they don't change. Why: the core's vectors run
+  on a core without an FPU, and the board gives them the same outcomes with CP10 off and on.
+- The plan of an FP encoding holds only words that execute, and `undefined-fp` the UNDEFINED ones. Why: a row of an UNDEFINED
+  word shows none of its operands.
+- An FP operand has 16 values, the most that the arrays take, and `RMode` with FZ, DN, and `AHP` is one column of 16. Why: 256
+  rows then show every two operands' values and each with every level of the modes.
 - `BarrierOption` is a type of values of its own. Why: every option the decoder accepts gets a row.
 - The debugger writes the runner into RAM and never flashes it. Why: the board's flash and option bytes stay as
   they're.

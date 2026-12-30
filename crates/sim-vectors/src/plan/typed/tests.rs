@@ -231,3 +231,20 @@ fn a_barriers_options_are_every_value_the_decoder_accepts() {
     let dsb: Vec<u32> = (1..16).filter(|&v| v != 4).collect();
     assert_eq!(kept("DSB", "T1", "option"), dsb);
 }
+
+/// Depositing and extracting an FP register's five bits are inverses for each rotation, where the bits lie apart and where
+/// they lie next to each other.
+#[test]
+fn a_rotated_value_is_extracted_as_it_was_deposited() {
+    for mask in [1 << 22 | 0xF << 12, 0b1_1111 << 3] {
+        for turn in 0..5 {
+            let bits = Bits { mask, turn };
+            for v in 0..32 {
+                let word = bits.deposit(v);
+                assert_eq!(word & !mask, 0);
+                assert_eq!(bits.extract(word), v, "{mask:08x} turned by {turn}");
+                assert_eq!(bits.deposit(bits.extract(word)), word);
+            }
+        }
+    }
+}

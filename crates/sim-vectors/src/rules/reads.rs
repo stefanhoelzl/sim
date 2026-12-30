@@ -32,6 +32,9 @@ use crate::format::layout;
 use crate::plan::typed::{FieldAt, values};
 use crate::rng::{Rng, hash};
 
+// The FPU's encodings.
+mod fp;
+
 /// The words of an encoding at least: more where they don't yet show each value of a field of values of its own.
 const WORDS: usize = 12;
 

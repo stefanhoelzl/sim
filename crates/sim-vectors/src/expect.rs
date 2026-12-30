@@ -80,7 +80,7 @@ pub(crate) fn expect(
     for e in 0..class.encodings().len() {
         match class {
             Class::Described(i) => run.encoding(&Plan::new((i, e)))?,
-            Class::Undefined => run.undefined(class.encodings()[e]),
+            Class::Undefined | Class::UndefinedFp => run.undefined(class.encodings()[e]),
         }
     }
     if let Some(input) = inputs.inputs.get(run.at) {

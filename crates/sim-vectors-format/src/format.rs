@@ -20,12 +20,15 @@ use core::str::FromStr;
 
 pub use files::{Expected, ExpectedFile, Fills, Input, InputFile, ORACLE, Recorded, ResultFile};
 pub use line::{DEFAULT, DEFAULT_MEMORY, MARKERS, input_line};
-pub use route::{is_bkpt, is_executed_wfi, near_sp, route};
+pub use route::{frame_bytes, is_bkpt, is_executed_wfi, near_sp, route};
 
-use crate::{Memory, Pattern};
+use crate::{Fp, FpEnd, Memory, Pattern};
 
 /// The architecture profile of the vectors.
 pub const ISA: &str = "armv8m.main+dsp";
+
+/// The architecture profile of the FP classes, whose cases have an FP state ([`State::fp`]).
+pub const ISA_FP: &str = "armv8m.main+dsp+fp";
 
 /// xPSR.T, bit 24.
 pub const XPSR_T: u32 = 1 << 24;
@@ -57,6 +60,9 @@ pub enum FormatError {
     /// An input whose R13, the input's id, isn't the stack pointer CONTROL.SPSEL selects, which a line can't hold.
     #[error("{0}: R13 isn't the stack pointer SPSEL selects")]
     Stack(String),
+    /// An outcome with FP registers of a case without an FP state, or one without them of a case with one.
+    #[error("an outcome's FP registers and its case's FP state: one without the other")]
+    Fp,
 }
 
 /// One instruction: a 16-bit one, or the two halfwords of a 32-bit one, the first at the lower address.
@@ -201,6 +207,8 @@ pub struct State {
     pub mem: Vec<Block>,
     /// The monitor; absent, Open Access.
     pub exclusive: Option<Exclusive>,
+    /// The FP state, of a case of an FP class.
+    pub fp: Option<Fp>,
 }
 
 /// The state after an instruction that completed.
@@ -228,6 +236,8 @@ pub struct Final {
     pub psplim: u32,
     /// The bytes of the initial blocks whose value changed, as runs.
     pub writes: Vec<Block>,
+    /// The FP registers, of a case of an FP class.
+    pub fp: Option<FpEnd>,
 }
 
 /// The exception an instruction raised, as raised, before any escalation.
@@ -272,6 +282,20 @@ pub enum Outcome {
     Final(Box<Final>),
     /// It raised an exception; the state after the exception entry isn't compared.
     Exception(Exception),
+    /// A case of an FP class raised an exception, which left these FP registers; a lockup, whose registers no handler
+    /// reads, is an [`Outcome::Exception`] there too.
+    FpException(Exception, Box<FpEnd>),
+}
+
+impl Outcome {
+    /// The exception it raised, if any.
+    #[must_use]
+    pub const fn exception(&self) -> Option<&Exception> {
+        match self {
+            Self::Final(_) => None,
+            Self::Exception(e) | Self::FpException(e, _) => Some(e),
+        }
+    }
 }
 
 impl State {
@@ -396,5 +420,8 @@ pub fn from_hex(text: &str) -> Result<Vec<u8>, FormatError> {
         .ok_or_else(|| FormatError::Hex(text.to_owned()))
 }
 
+// The files of the FP classes.
+#[cfg(test)]
+mod fp_tests;
 #[cfg(test)]
 mod tests;

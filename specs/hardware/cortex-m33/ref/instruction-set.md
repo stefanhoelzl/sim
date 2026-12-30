@@ -255,7 +255,8 @@ Harness rule: avoid or flag every encoding below (compare against the M33 rule o
 - Answered on the board: an IT with firstcond == 1111. ARM allows UNDEFINED, NOP, or treat as AL [DDI0553 rB.z §C2.4.66
   p.644]; TRM C.7 lists only nested IT [100230 r1p0-08 §C.7 p.123]. The board sets ITSTATE, 1111 as AL ([capture-queue
   item 4](../../capture-queue.md)).
-- UNCLEAR: whether DP-only FP ops (VCVT F64<->F32, F64 arithmetic) raise NOCP before UNDEFINSTR when CP10 is disabled.
-  Pseudocode order suggests NOCP first [DDI0553 rB.z §E2.1.46 p.1941]; TRM C.1 says UNDEFINSTR without stating the order
-  [100230 r1p0-08 §C.1 p.121]. Simulator choice: NOCP first for every CP10/CP11 encoding that is then UNDEFINED
-  (crates/sim-isa-thumb/README.md "Floating point"); QEMU 11 agrees (specs/archive/reviews/2026-10-30-fp-p0-probes.md at 922dd838 finding 3).
+- Answered on the board: which FP words raise NOCP before UNDEFINSTR with CP10 disabled. Pseudocode order suggests NOCP
+  first [DDI0553 rB.z §E2.1.46 p.1941]; TRM C.1 says UNDEFINSTR without stating the order [100230 r1p0-08 §C.1 p.121].
+  The board raises NOCP first for every word that the encoding tables of Armv8.0-M allocate, the double-precision forms
+  among them, and UNDEFINSTR for every other word of CP10 and CP11 (tests/vectors/results/undefined-fp.txt;
+  [the spike's differences](../../../planned/floating-point/spikes/fp-vectors.md#the-differences)).

@@ -1,0 +1,26 @@
+I|SELFTEST FP|armv8m.main+dsp+fp
+enc=V,i=000,insn=ee30 1a20,r15=20008000,xpsr=1000000,s0=3f800000,s1=40000000
+enc=V,i=001,insn=ee30 1a20,r15=20008000,xpsr=1000000,s0=3f800000,s1=33800000,fpscr=400000
+enc=V,i=002,insn=eeb0 1a40,r15=20008000,xpsr=1000000,fpscr=f000009f,fpdscr=6400000,fpca=0
+enc=V,i=003,insn=bf00,r15=20008000,xpsr=1000000,fpscr=f000009f,fpdscr=6400000,fpca=0
+enc=V,i=004,insn=bf00,r15=20008000,xpsr=1000000,fpscr=f7c0009f,cp10=0
+enc=V,i=005,insn=eef1 0a10,r15=20008000,xpsr=1000000,fpscr=f7c0009f
+enc=V,i=006,insn=eeb0 1a40,r15=20008000,xpsr=1000800,fpca=0
+enc=V,i=007,insn=eeb0 1a40,r15=20008000,xpsr=1000000,mon=20018100:4
+enc=N,i=000,insn=eeb0 1a40,r15=20008000,xpsr=1000000,cp10=0
+enc=N,i=001,insn=eeb0 1a40,r15=20008000,xpsr=1000000,control=1,cp10=1
+enc=N,i=002,insn=eeb0 1a40,r15=20008000,xpsr=1000000,cp10=1
+enc=N,i=003,insn=feb0 0a40,r15=20008000,xpsr=1000000,cp10=0,fpca=0
+enc=N,i=004,insn=df00,r15=20008000,xpsr=1000000
+enc=N,i=005,insn=df00,r15=20008000,xpsr=1000000,fpscr=f000009f,fpca=0
+enc=B,i=000,insn=be00,r15=20008000,xpsr=1000000,fpscr=f000009f
+enc=K,i=000,insn=ee30 1a20,r15=20008000,xpsr=1000000,primask=1,faultmask=1,s0=3f800000,s1=40000000
+enc=K,i=001,insn=ee30 1a20,r15=20008000,xpsr=1000000,primask=1,basepri=40,control=3,s0=3f800000,s1=40000000
+enc=K,i=002,insn=eeb0 1a40,r15=20008000,xpsr=1000000,faultmask=1,fpdscr=2000000,fpca=0
+enc=L,i=000,insn=ed2d 8a02,r15=20008000,xpsr=1000000,msplim=2001b838
+enc=L,i=001,insn=ed2d 8a02,r15=20008000,xpsr=1000000,msplim=2001b840
+enc=L,i=002,insn=ecbd 8a02,r15=20008000,xpsr=1000000,control=2,psplim=2001b980,mem=w3f800000,fpca=0
+enc=W,i=000,insn=ed0d 0a1a,r15=20008000,xpsr=1000000
+enc=W,i=001,insn=ed0d 0a1a,r15=20008000,xpsr=1000000,fpca=0
+enc=W,i=002,insn=eca0 0a20,r0=20018100,r15=20008000,xpsr=1000000
+enc=W,i=003,insn=ec90 0a20,r0=20018100,r15=20008000,xpsr=1000000,mem=w3f800000

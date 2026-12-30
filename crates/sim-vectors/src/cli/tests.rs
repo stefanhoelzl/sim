@@ -95,6 +95,7 @@ fn write_results(root: &Path, slug: &str, skip: usize) {
                     msplim: s.msplim,
                     psplim: s.psplim,
                     writes: Vec::new(),
+                    fp: None,
                 }))
             }),
         })
@@ -160,6 +161,17 @@ fn list_names_every_class_with_its_encodings() {
     assert!(out.contains("adr: ADR, 3 encodings\n"), "{out}");
     assert!(out.contains("undefined: undefined, 2 encodings\n"), "{out}");
     assert_eq!(out.lines().count(), Class::all().len());
+}
+
+/// `--class fp` is every class of the FPU, and an unknown class an error of `list` too.
+#[test]
+fn list_names_the_fp_classes() {
+    let (code, out) = cli("list --class fp");
+    assert_eq!(code, 0);
+    assert!(out.contains("vadd: VADD, 1 encodings\n"), "{out}");
+    let classes = Class::of(crate::tables::Set::Fpu);
+    assert_eq!(out.lines().count(), classes.len());
+    assert_eq!(cli("list --class fp,nope").0, 2);
 }
 
 #[test]

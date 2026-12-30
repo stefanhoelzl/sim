@@ -3,8 +3,10 @@
 //! A word's [`Facts`] are its memory access and the access's shape ([`Access`]: a load, a store, or a preload, its
 //! size, exclusivity, alignment, base, offset, writeback, and indexing), a pc-relative operand ([`PcRelative`]), a
 //! load of the pc and the alignment it needs, a write of SP and its source ([`SpSource`]), what it does to the
-//! exclusive monitor ([`Monitor`]), the implicit state it reads ([`State`]), and whether its privilege matters. They
-//! are a decoded word's, not an instruction's: MSR's reads follow its `SYSm`.
+//! exclusive monitor ([`Monitor`]), the implicit state it reads ([`State`]), the S registers it reads, and whether its
+//! privilege matters. They are a decoded word's, not an instruction's: MSR's reads follow its `SYSm`. What every FP
+//! instruction reads by its check, CPACR, the privilege it is compared with, FPCCR, CONTROL.FPCA, and FPDSCR, is no
+//! fact of a word.
 //!
 //! ```text
 //!  word ──► decode ──► emit                                   the translator: reads no fact
@@ -45,6 +47,8 @@ pub struct Facts {
     pub monitor: Option<Monitor>,
     /// The state it reads besides its registers' fields and memory.
     pub reads: State,
+    /// The registers S0 to S31 whose values it reads, a bit each.
+    pub singles: u32,
     /// Whether CONTROL.nPRIV changes what it does.
     pub privileged: bool,
 }
@@ -60,6 +64,7 @@ impl Facts {
             sp_write: None,
             monitor: None,
             reads,
+            singles: 0,
             privileged: false,
         }
     }
@@ -68,6 +73,14 @@ impl Facts {
     /// its fields don't say: a condition's, the carry of ADC, SBC, and RRX.
     pub(crate) fn reading_flags(reads: Flags) -> Self {
         Self::reading(State::flags(reads))
+    }
+
+    /// The facts, reading S`first` and the registers after it, `count` in all.
+    #[must_use]
+    pub(crate) fn with_singles(self, first: u32, count: u8) -> Self {
+        let end = first.saturating_add(count.into());
+        let singles = (first..end).fold(self.singles, |all, s| all | 1 << (s & 31));
+        Self { singles, ..self }
     }
 
     /// The facts of a word whose only fact is `access`.
@@ -256,8 +269,21 @@ impl State {
     pub const MASKS: Self = Self(1 << 7);
     /// CONTROL.SPSEL, which chooses the stack pointer.
     pub const SPSEL: Self = Self(1 << 8);
-    /// Each, in the order N, Z, C, V, Q, GE, BASEPRI, the masks, SPSEL.
-    pub const EACH: [Self; 9] = [
+    /// FPSCR's `RMode`, of an instruction that rounds by it.
+    pub const RMODE: Self = Self(1 << 9);
+    /// FPSCR.FZ.
+    pub const FZ: Self = Self(1 << 10);
+    /// FPSCR.DN.
+    pub const DN: Self = Self(1 << 11);
+    /// FPSCR.AHP.
+    pub const AHP: Self = Self(1 << 12);
+    /// FPSCR's N, Z, C, and V.
+    pub const FP_FLAGS: Self = Self(1 << 13);
+    /// FPSCR's cumulative bits, of an instruction that reads them: one that only sets some keeps the others.
+    pub const CUMULATIVE: Self = Self(1 << 14);
+    /// Each, in the order N, Z, C, V, Q, GE, BASEPRI, the masks, SPSEL, FPSCR's `RMode`, FZ, DN, AHP, flags, and
+    /// cumulative bits.
+    pub const EACH: [Self; 15] = [
         Self::N,
         Self::Z,
         Self::C,
@@ -267,6 +293,12 @@ impl State {
         Self::BASEPRI,
         Self::MASKS,
         Self::SPSEL,
+        Self::RMODE,
+        Self::FZ,
+        Self::DN,
+        Self::AHP,
+        Self::FP_FLAGS,
+        Self::CUMULATIVE,
     ];
 
     /// The flags of `flags`.

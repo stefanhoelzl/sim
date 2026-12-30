@@ -453,8 +453,10 @@ impl<'t> Cover<'t> {
     /// number another row has too takes it, where its word with it stands and holds the row's levels.
     fn spread(&mut self) {
         let plan = self.plan;
-        let registers =
-            (0..plan.slots.len()).filter(|&k| plan.slots[k].register || plan.slots[k].number);
+        let registers = (0..plan.slots.len()).filter(|&k| {
+            let slot = &plan.slots[k];
+            slot.register || slot.fp || slot.number
+        });
         for k in registers.collect::<Vec<_>>() {
             let bits = plan.slots[k].bits;
             let mut counts = vec![0usize; 1 << bits.len()];

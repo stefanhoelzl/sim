@@ -323,7 +323,10 @@ impl<'o> Emitter<'o> {
 
     /// Writes the instruction of `effects` at `site` as `resolution` says, other than to execute it: UNDEFINSTR
     /// whatever the condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED
-    /// encoding), or a NOP; each behind CP10's check where it makes the FP check: the word doesn't execute.
+    /// encoding), or a NOP. Where it makes the FP check, a raise is behind CP10's alone, since the word doesn't execute,
+    /// and a NOP behind the whole one, a pending save included: the M33's empty VLDM and VSTM make a context
+    /// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
+    /// differences"].
     pub(crate) fn resolved(&mut self, resolution: Resolution, effects: &Effects, site: &Site) {
         self.begin(site);
         let check = |x: &mut Self| {
@@ -340,7 +343,9 @@ impl<'o> Emitter<'o> {
                 check(x);
                 x.raise(Exception::UndefInstr);
             }),
-            Resolution::Nop | Resolution::Execute if effects.fp_check => self.conditional(check),
+            Resolution::Nop | Resolution::Execute if effects.fp_check => {
+                self.conditional(Self::fp_check);
+            }
             Resolution::Nop | Resolution::Execute => {}
         }
         self.advance();

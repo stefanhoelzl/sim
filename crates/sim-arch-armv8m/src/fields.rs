@@ -7,7 +7,7 @@
 //!
 //! - Registers by role: [`Src`], [`Dst`], [`SrcDst`], [`Base`], [`WbBase`], and [`Index`] of 3 or 4 bits, and
 //!   [`DstPc`], [`SrcDstPc`], and [`Target`], which may be the pc;
-//!   [`FpReg`], four bits of an FP register's number.
+//!   [`Single`] and [`Double`], an FP register.
 //! - Conditions: [`Cond`], and IT's [`FirstCond`] and [`ItMask`].
 //! - Immediates and shifts: [`Imm`], [`ModImm`], [`BranchOffset`], [`ShiftType`], [`ShiftAmount`], [`RegShiftType`],
 //!   and [`Rotate`]; a register list, [`RegList`].
@@ -48,6 +48,10 @@ pub enum FieldKind {
     SrcDstPc,
     /// [`Target`]: the register a branch goes to.
     Target,
+    /// [`Single`]: an S register, its number the field's bits rotated left by this.
+    Single(u32),
+    /// [`Double`]: a D register, its number the field's bits rotated left by this.
+    Double(u32),
     /// [`Cond`]: a branch's condition.
     Cond,
     /// [`FirstCond`]: IT's first condition.
@@ -234,31 +238,57 @@ impl BaseNotPc {
     }
 }
 
-/// Four bits of the number of an FP register, `Vd`, `Vn`, or `Vm`.
-///
-/// The fifth bit is a [`Flag`]: the lowest of an S register's, the highest of a D register's. Its kind is
-/// [`FieldKind::Src`], since the generator plans no FP instruction yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FpReg(u32);
+/// The five bits `v` rotated left by `r`, below 5.
+const fn rotated(v: u32, r: u32) -> u32 {
+    (v << r | v >> (5 - r)) & 0b1_1111
+}
 
-impl Field<Armv8m, 4> for FpReg {
-    const KIND: FieldKind = FieldKind::Src;
+/// The number of an S register, `Vd:D`, `Vn:N`, or `Vm:M`.
+///
+/// `R` is the rotation to the left that makes the number of the field's bits, joined in pattern order: 1 where the lowest
+/// bit comes first (`D` and `M` before `Vd` and `Vm`), 0 where it comes last (`N` after `Vn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Single<const R: u32>(u32);
+
+impl<const R: u32> Field<Armv8m, 5> for Single<R> {
+    const KIND: FieldKind = FieldKind::Single(R);
 
     fn from_bits(bits: u32) -> Self {
-        Self(bits)
+        Self(rotated(bits, R))
     }
 }
 
-impl FpReg {
-    /// The number of the S register, `Vx:X`.
-    pub(crate) const fn single(self, low: Flag) -> u32 {
-        self.0 << 1 | low.value()
+impl<const R: u32> Single<R> {
+    /// The register's number, 0 to 31.
+    pub(crate) const fn number(self) -> u32 {
+        self.0
+    }
+}
+
+/// The number of a D register, `D:Vd`, `N:Vn`, or `M:Vm`.
+///
+/// `R` is as [`Single`]'s: 0 where the highest bit comes first (`D`, `M`), 4 where it comes last (`N`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Double<const R: u32>(u32);
+
+impl<const R: u32> Field<Armv8m, 5> for Double<R> {
+    const KIND: FieldKind = FieldKind::Double(R);
+
+    fn from_bits(bits: u32) -> Self {
+        Self(rotated(bits, R))
+    }
+}
+
+impl<const R: u32> Double<R> {
+    /// The register's number, 0 to 31.
+    pub(crate) const fn number(self) -> u32 {
+        self.0
     }
 
-    /// The S register that holds the low word of the D register `X:Vx`: UNDEFINED above D15, which an FPU of 16 D
-    /// registers doesn't have (`VFPSmallRegisterBank`).
-    pub(crate) const fn double(self, high: Flag) -> Decoded<u32> {
-        if high.is_set() {
+    /// The S register that holds its low word: UNDEFINED above D15, which an FPU of 16 D registers doesn't have
+    /// (`VFPSmallRegisterBank`).
+    pub(crate) const fn first(self) -> Decoded<u32> {
+        if self.0 > 15 {
             Err(Decode::Undefined)
         } else {
             Ok(self.0 << 1)

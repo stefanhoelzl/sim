@@ -8,8 +8,7 @@ pub enum Unpredictable {
     /// An encoding the decoding rejects: R13 or R15 where they are UNPREDICTABLE [DDI0553 rB.z §C1.4.3 p.468]
     /// [DDI0553 rB.z §C1.4.4 p.469] but the cases of their own below, a modified immediate that is UNPREDICTABLE
     /// [DDI0553 rB.z §C1.5 p.473], a 32-bit load or store multiple that lists the SP, or a store multiple that lists the
-    /// pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905], or a VCVT of fixed point with
-    /// a negative count of fraction bits [DDI0553 rB.z §C2.4.324 p.1076]. It has no instance to execute.
+    /// pc, in their (0) bits [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.222 p.905]. It has no instance to execute.
     Encoding,
     /// A load or store multiple of no register [DDI0553 rB.z §C2.4.76 p.660] [DDI0553 rB.z §C2.4.223 p.908]
     /// [DDI0553 rB.z §C2.4.222 p.905].
@@ -102,6 +101,9 @@ pub enum Unpredictable {
     /// [§C2.4.334 p.1096] [§C2.4.335 p.1098], and VRINTA, VRINTM, VRINTN, and VRINTP [§C2.4.456 p.1356] [§C2.4.457
     /// p.1358] [§C2.4.458 p.1360] [§C2.4.459 p.1362]. Its instance is conditional.
     UnconditionalFpInItBlock,
+    /// A VCVT between floating point and 16 bits of fixed point whose `imm4:i` is above 16, a negative count of fraction
+    /// bits [DDI0553 rB.z §C2.4.324 p.1076]. Its instance converts 16 bits with 32 less `imm4:i` fraction bits.
+    NegativeFractionBits,
 }
 
 /// What an implementation does in an UNPREDICTABLE case.

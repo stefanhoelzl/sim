@@ -1,8 +1,7 @@
 # Feature 4: the FP vectors on the board
 
-Status: drafted from a spike ([fp-vectors.md](spikes/fp-vectors.md)), its [decision](#decisions) the human's
-(2026-12-30); its design read done, the fifteen findings folded
-in. Milestone: [floating point](README.md). Builds on features 2b
+Status: built (2026-12-30; [report](fp-vectors-report.md)), after a spike ([fp-vectors.md](spikes/fp-vectors.md)), its
+[decision](#decisions) the human's. Milestone: [floating point](README.md). Builds on features 2b
 ([soft-float.md](soft-float.md)) and 3 ([fp-context.md](fp-context.md)). The design it extends is
 [ISA vectors](../../architecture/isa-vectors.md).
 
@@ -82,13 +81,28 @@ FP register, and a case of `Unpredictable`.
   differs from the outcome diverges, on an FP input; FZ, DN, AHP, and RMode crossed with the operands, by the columns
   above.
 - **Tests that change,** each keeping its rule but for the board's outcome:
-  - `translate/tests/fp.rs`: `vlldm_and_vlstm_alone_have_no_instance`, `every_fp_word_makes_the_check`,
+  - `translate/tests/fp.rs`: `vlldm_and_vlstm_alone_have_no_instance` (now
+    `vlldm_and_vlstm_and_the_unallocated_words_have_no_instance`), `every_fp_word_makes_the_check`,
     `each_fp_instance_does_what_its_effects_say_and_writes_the_cold_paths_counted`, and
     `a_resolved_fp_word_writes_the_check_first`;
   - `tests/exceptions/fp.rs`: `a_list_of_no_register_is_a_nop_behind_the_check` and
-    `a_negative_count_of_fraction_bits_is_undefined`;
+    `a_negative_count_of_fraction_bits_is_undefined` (now `a_negative_count_of_fraction_bits_converts_16_bits`);
   - `tests/exceptions/lazy.rs`: `an_fp_instruction_behind_an_empty_list_makes_its_check`;
-  - the test of the resolutions in `crates/sim-model-cortex-m/src/`.
+  - the test of the resolutions in `crates/sim-model-cortex-m/src/`;
+  - `a_batch_waits_for_its_runner` in `hardware/fw/host/vectors-oracle/src/tests.rs`: a batch of 30 records waits at least
+    180 ms in place of 60, 30 ms and 5 ms a record;
+  - `outcomes()` in `translate/tests/native.rs`, whose core resolves `NegativeFractionBits` to `Execute`, and
+    `tests/isa/scattered.rs`, which runs VLDM, VLDR, VSTM, and VSTR too and gives `decoded()` the vector;
+  - the tests of `tests/isa/main.rs` that read format 2's optional fields: `an_input_and_its_expected_line_are_read_as_the_readme_says`,
+    `an_expected_lines_outcome_is_read_as_the_readme_says`, and `a_stack_overflow_row_and_the_limits_are_read`, the same
+    values without the `Option`; `the_memory_is_the_windows_layout`, `each_format_s_bus_holds_each_window_s_bytes` (now
+    `the_bus_holds_each_window_s_bytes`), and `every_vector_file_is_run`, without format 2's half;
+  - `every_committed_word_of_the_inputs_classifies` in `crates/sim-vectors/src/items/tests.rs`, which leaves the files of
+    an FP header to `inputs/fp_tests.rs`.
+- **Literals that take `fp: None`,** so that they compile, with no other value and no assertion changed: `state()` in
+  `crates/sim-vectors-format/src/format/tests.rs`, `ended()` in `crates/sim-vectors-format/src/programs/tests.rs`, two in
+  `crates/sim-model-cortex-m/tests/programs/machine.rs`, and one each in `crates/sim-vectors/src/cli/tests.rs` and
+  `crates/sim-vectors/src/expect/tests.rs`.
 
 ## Risks
 - **More differences may show:** each is mended in the soft float or the decoder, and feature 7's paths are tested
@@ -106,8 +120,7 @@ FP register, and a case of `Unpredictable`.
 - The FP columns of the plan: none replaced.
 
 ## What it deletes
-`tests/vectors/thumb/` with its 15 files; format 2's reader, its chips, and `serde` in the ISA tests, with the exemption
-in `tools/gate/test_limits.py`. The texts that become false change with it: `tests/vectors/README.md`;
+`tests/vectors/thumb/` with its 15 files; format 2's reader, its chips, and `serde` in the ISA tests. The texts that become false change with it: `tests/vectors/README.md`;
 `specs/architecture/isa-vectors.md` and `testing.md`, whose new text the human agrees; line 258 of
 `specs/hardware/cortex-m33/ref/instruction-set.md`; and the docs of `descriptions/fp.rs` and `unpredictable.rs`.
 

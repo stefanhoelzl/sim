@@ -407,7 +407,9 @@ mod committed {
         words_classify = crate::items::tests::every_committed_word_classifies,
     ]);
 
-    /// The list names every committed inputs file but the undefined words', and their words are more than 10 000.
+    /// The list names every committed inputs file but the undefined words' and those whose header is an FP class's, and
+    /// their words are more than 10 000. The FP classes' half of the rule is `inputs::fp_tests`'s: its list names every file
+    /// of an FP header, and their words classify there. A file whose header is neither is on neither list and fails here.
     #[test]
     fn every_committed_word_of_the_inputs_classifies() {
         let dir =
@@ -424,6 +426,7 @@ mod committed {
                     .to_owned()
             })
             .filter(|slug| super::committed(slug).0 != crate::cases::Class::Undefined.name())
+            .filter(|slug| !crate::routes::is_fp_class(slug))
             .collect();
         files.sort_unstable();
         let mut listed: Vec<&str> = CLASSES.to_vec();

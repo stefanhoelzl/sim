@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use sim_vectors_format::programs::{ResultFile as ProgramResults, hash, with_accesses};
 use vectors_oracle::programs::{Group, How, Program, Programs, selftest_names, session};
-use vectors_oracle::{Board, Error, Image, Request, Since, selftest};
+use vectors_oracle::{Board, Error, Image, Request, Since, classes_of, selftest, selftest_fp};
 
 /// The options.
 struct Opts {
@@ -24,7 +24,7 @@ struct Opts {
     runner: PathBuf,
 }
 
-const USAGE: &str = "usage: vectors-oracle record [--class <slug|a,b|all>] [--all] [--verify] --root DIR --runner ELF
+const USAGE: &str = "usage: vectors-oracle record [--class <slug|a,b|all|fp>] [--all] [--verify] --root DIR --runner ELF
        vectors-oracle selftest --root DIR --runner ELF
        vectors-oracle programs record [--group <name|a,b|all>] [--all] [--verify] --root DIR --images DIR
        vectors-oracle programs selftest --root DIR --images DIR";
@@ -56,11 +56,8 @@ fn opts() -> Result<Opts, String> {
     Ok(o)
 }
 
-/// The classes: those of `--class`, or every inputs file.
+/// The classes of `--class`: every inputs file without it.
 fn classes(o: &Opts) -> Result<Vec<String>, String> {
-    if let Some(c) = o.class.as_deref().filter(|c| *c != "all") {
-        return Ok(c.split(',').map(str::to_owned).collect());
-    }
     let dir = o.root.join("inputs");
     let mut all: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -73,7 +70,8 @@ fn classes(o: &Opts) -> Result<Vec<String>, String> {
         })
         .collect();
     all.sort();
-    Ok(all)
+    let text = |class: &str| read(&dir.join(format!("{class}.txt")));
+    classes_of(o.class.as_deref(), all, text)
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -124,9 +122,12 @@ fn record(board: &mut Board<'_, adapter::Stlink>, o: &Opts) -> Result<(), String
     Ok(())
 }
 
-/// The self-test on `board`: each case that differs, then the count.
+/// The self-test on `board`, then that of the FP cases, which starts where the first passes: each case that differs,
+/// then the count.
 fn self_test(board: &mut Board<'_, adapter::Stlink>) -> Result<(), String> {
-    verdict(&selftest(board).map_err(|e| e.to_string())?)
+    verdict(&selftest(board).map_err(|e| e.to_string())?)?;
+    println!("the FP cases:");
+    verdict(&selftest_fp(board).map_err(|e| format!("the FP cases: {e}"))?)
 }
 
 /// The self-test's verdict: the cases `wrong` that differ, then their count.
