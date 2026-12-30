@@ -21,7 +21,7 @@ use super::choose::{Choice, Class};
 use super::others::Word;
 use super::typed;
 use super::{Column, Monitor, Plan, Row, memo};
-use crate::cases::{Left, Position, foreign, found};
+use crate::cases::{Left, Position, foreign};
 use crate::format::Insn;
 
 impl Plan {
@@ -389,7 +389,7 @@ impl Plan {
         let flipped = |insn: Insn| self.insn(insn.word() ^ mask);
         let found_here = |insn: Insn| {
             let insn = flipped(insn);
-            found(insn) == Some(self.at) && !foreign(insn)
+            self.set.found(insn) == Some(self.at) && !foreign(insn)
         };
         let pins = vec![None; self.counts.len()];
         let row = self.chosen_word_row((name, number), &pins, Position::Outside, found_here);
@@ -438,9 +438,8 @@ pub(super) const fn case_name(case: Unpredictable) -> Option<&'static str> {
         Unpredictable::CpsInItBlock => Some("cps"),
         Unpredictable::BarrierInItBlock => Some("barrier"),
         Unpredictable::UnshiftedMovInItBlock => Some("unshifted-mov"),
-        // Of an FP instruction, which the generator plans no row of.
-        Unpredictable::UnconditionalFpInItBlock
-        | Unpredictable::Encoding
+        Unpredictable::UnconditionalFpInItBlock => Some("unconditional-fp"),
+        Unpredictable::Encoding
         | Unpredictable::EmptyList
         | Unpredictable::OneRegister
         | Unpredictable::BaseInList
@@ -460,7 +459,8 @@ pub(super) const fn case_name(case: Unpredictable) -> Option<&'static str> {
         | Unpredictable::BranchSpPc
         | Unpredictable::LoadPcAndLr
         | Unpredictable::StatusOverlap
-        | Unpredictable::Preload => None,
+        | Unpredictable::Preload
+        | Unpredictable::NegativeFractionBits => None,
     }
 }
 

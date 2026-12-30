@@ -28,6 +28,9 @@ mod system;
 #[cfg(test)]
 mod tests;
 
+/// The decode tables of the FPU's instructions, which a core with the FPU has beside [`TABLES`].
+pub use fp::TABLES as FP_TABLES;
+
 use sim::desc::__private::{Group, HALFWORDS, Lowered, Plan, Tables, Wide, table16};
 use sim::desc::{Instruction, InstructionEntry, Isa};
 use sim::memory::Width;

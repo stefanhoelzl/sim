@@ -46,7 +46,9 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         // rest of the mask written (the mask treated as UNKNOWN, a CONSTRAINED UNPREDICTABLE behavior [DDI0553 rB.z
         // §C2.4.126 p.760]). The FP
         // instructions without a condition, VSEL among them, execute as conditional in an IT block [100230 r1p0-08 §C.7
-        // p.123-124].
+        // p.123-124]. A VCVT of 16 bits of fixed point with a negative count of fraction bits, which the TRM doesn't
+        // name, converts them with 32 less `imm4:i` fraction bits on the board, for each of the 15 counts in each of the
+        // four forms (specs/planned/floating-point/spikes/fp-vectors.md, "The differences").
         Unpredictable::OneRegister
         | Unpredictable::BaseInList
         | Unpredictable::BaseIsTransfer
@@ -65,7 +67,8 @@ pub const fn m33(case: Unpredictable) -> Resolution {
         | Unpredictable::LoadPcAndLr
         | Unpredictable::StatusOverlap
         | Unpredictable::Preload
-        | Unpredictable::UnconditionalFpInItBlock => Resolution::Execute,
+        | Unpredictable::UnconditionalFpInItBlock
+        | Unpredictable::NegativeFractionBits => Resolution::Execute,
         // A pc write but as the last instruction of an IT block, a conditional branch, a compare and branch, an IT,
         // and a CPS in an IT block raise UNDEFINSTR unconditionally [100230 r1p0-08 §C.7 p.123-124].
         Unpredictable::PcWriteInItBlock

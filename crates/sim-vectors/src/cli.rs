@@ -18,11 +18,13 @@ use crate::format::{FormatError, InputFile, ResultFile};
 use crate::inputs::inputs;
 use crate::parallel::each_class;
 use crate::programs;
+use crate::tables::Set;
 
 /// The usage.
-pub const USAGE: &str = "usage: sim-vectors inputs --class <slug|a,b|all> [--root DIR] [--jobs N]
-       sim-vectors expect --class <slug|a,b|all> [--root DIR]
-       sim-vectors list
+pub const USAGE: &str = "usage: sim-vectors inputs --class <slug|a,b|all|fp> [--root DIR] [--jobs N]
+       sim-vectors expect --class <slug|a,b|all|fp> [--root DIR]
+       sim-vectors list [--class all|fp]
+`all` is every class of the core, `fp` every class of the FPU.
 `record` and `gen` run on the board: ./x vectors record [--class C] [--all] [--verify], ./x vectors gen [--class C]";
 
 /// Runs the command `args`, writing to `out`; the exit code: 0 done, 2 a usage or host error.
@@ -107,7 +109,7 @@ fn dispatch(args: &[String], out: &mut dyn Write) -> Result<i32, String> {
     let opts = Opts::parse(rest)?;
     match cmd.as_str() {
         "list" => {
-            for class in Class::all() {
+            for class in classes(opts.class.as_deref().unwrap_or("all"))? {
                 let n = class.encodings().len();
                 say(
                     out,
@@ -132,10 +134,12 @@ fn message(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// The classes of `spec`: `all`, every class, or slugs separated by commas.
+/// The classes of `spec`: `all`, every class of the core, `fp`, every class of the FPU, or slugs separated by commas.
 fn classes(spec: &str) -> Result<Vec<Class>, String> {
-    if spec == "all" {
-        return Ok(Class::all());
+    match spec {
+        "all" => return Ok(Class::all()),
+        "fp" => return Ok(Class::of(Set::Fpu)),
+        _ => {}
     }
     spec.split(',')
         .map(|s| Class::find(s).ok_or_else(|| format!("unknown class {s} (see `list`)")))

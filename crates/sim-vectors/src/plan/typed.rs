@@ -9,14 +9,16 @@
 
 use sim::desc::__private::{Encoding, EncodingField};
 use sim_arch_armv8m::Armv8m;
+#[cfg(test)]
 use sim_arch_armv8m::descriptions::TABLES;
 use sim_arch_armv8m::fields::{
-    BarrierOption, Base, BranchOffset, Cond, Dst, DstPc, FieldKind, FirstCond, Flag, Hint, Imm,
-    Index, ItMask, ModImm, MsrMask, Op, Opaque, RegList, RegShiftType, Rotate, SBit, ShiftAmount,
-    ShiftType, Src, SrcDst, SrcDstPc, SysM, Target, WbBase,
+    BarrierOption, Base, BranchOffset, Cond, Double, Dst, DstPc, FieldKind, FirstCond, Flag, Hint,
+    Imm, Index, ItMask, ModImm, MsrMask, Op, Opaque, RegList, RegShiftType, Rotate, SBit,
+    ShiftAmount, ShiftType, Single, Src, SrcDst, SrcDstPc, SysM, Target, WbBase,
 };
 
 use super::values::patterns;
+use crate::tables;
 
 /// A field of an encoding: the column whose values its type gives.
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +34,7 @@ impl FieldAt {
     /// The field `field`, its index in [`Encoding::fields`], of the encoding `e` of the instruction `i` of the tables.
     pub(crate) fn new((i, e): (usize, usize), field: usize) -> Self {
         Self {
-            encoding: &TABLES.instructions()[i].encodings()[e],
+            encoding: tables::encoding((i, e)),
             field,
         }
     }
@@ -67,12 +69,16 @@ impl FieldAt {
     }
 }
 
-/// The bits of `field` in a word.
+/// The bits of `field` in a word; an FP register's value is its number.
 pub(crate) fn bits(field: &EncodingField<Armv8m>) -> Bits {
     let parts = field.parts().iter();
-    Bits::new(parts.fold(0, |mask, &(lowest, width)| {
+    let bits = Bits::new(parts.fold(0, |mask, &(lowest, width)| {
         mask | (u32::MAX >> (32 - width)) << lowest
-    }))
+    }));
+    match field.kind() {
+        FieldKind::Single(turn) | FieldKind::Double(turn) => Bits { turn, ..bits },
+        _ => bits,
+    }
 }
 
 /// The fixed bits of `encoding`'s words: its pattern's, and its should-be fields' at their values.
@@ -101,35 +107,44 @@ fn distinct(levels: impl Iterator<Item = Level>) -> Vec<Level> {
 }
 
 /// The bits of a field in the word, as a mask; its value's bits are the mask's, the lowest first, as the decoder joins
-/// a field's parts in pattern order.
+/// a field's parts in pattern order. The value of an FP register's five bits is their rotation to the left by `turn`, the
+/// register's number; the others' `turn` is 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Bits(u32);
+pub(crate) struct Bits {
+    mask: u32,
+    turn: u32,
+}
 
 impl Bits {
     /// No bit: a field the encoding hasn't.
-    pub(crate) const NONE: Self = Self(0);
+    pub(crate) const NONE: Self = Self::new(0);
 
     /// The bits of `mask`.
     pub(crate) const fn new(mask: u32) -> Self {
-        Self(mask)
+        Self { mask, turn: 0 }
     }
 
     /// The number of them.
     pub(crate) const fn len(self) -> usize {
-        self.0.count_ones() as usize
+        self.mask.count_ones() as usize
     }
 
     /// The word of the field's value `v`: its bits at these.
     pub(crate) const fn deposit(self, v: u32) -> u32 {
-        if self.0 == 0 {
+        if self.mask == 0 {
             return 0;
         }
+        let v = if self.turn == 0 {
+            v
+        } else {
+            rotated(v, 5 - self.turn)
+        };
         // Bits next to each other: the value shifted there, as `extract` reads them.
-        let low = self.0 >> self.0.trailing_zeros();
+        let low = self.mask >> self.mask.trailing_zeros();
         if low & low.wrapping_add(1) == 0 {
-            return v << self.0.trailing_zeros() & self.0;
+            return v << self.mask.trailing_zeros() & self.mask;
         }
-        let (mut mask, mut v, mut word) = (self.0, v, 0);
+        let (mut mask, mut v, mut word) = (self.mask, v, 0);
         while mask != 0 {
             word |= (v & 1) << mask.trailing_zeros();
             mask &= mask - 1;
@@ -140,21 +155,31 @@ impl Bits {
 
     /// The field's value in `word`: its bits there, the inverse of [`Bits::deposit`].
     pub(crate) const fn extract(self, word: u32) -> u32 {
-        if self.0 == 0 {
+        if self.mask == 0 {
             return 0;
         }
-        let low = self.0 >> self.0.trailing_zeros();
+        let low = self.mask >> self.mask.trailing_zeros();
+        let (mut mask, mut v, mut weight) = (self.mask, 0, 0);
         if low & low.wrapping_add(1) == 0 {
-            return word >> self.0.trailing_zeros() & low;
+            (mask, v) = (0, word >> self.mask.trailing_zeros() & low);
         }
-        let (mut mask, mut v, mut weight) = (self.0, 0, 0);
         while mask != 0 {
             v |= (word >> mask.trailing_zeros() & 1) << weight;
             mask &= mask - 1;
             weight += 1;
         }
-        v
+        if self.turn == 0 {
+            v
+        } else {
+            rotated(v, self.turn)
+        }
     }
+}
+
+/// The five low bits of `v` rotated to the left by `turn`, below 5.
+const fn rotated(v: u32, turn: u32) -> u32 {
+    let v = v & 0b1_1111;
+    (v << turn | v >> (5 - turn)) & 0b1_1111
 }
 
 /// The field values of one instruction word, read by the decoder's names.
@@ -244,6 +269,18 @@ impl TestValues for SrcDstPc {
 }
 
 impl TestValues for Target {
+    fn values(column: &FieldAt) -> Vec<Level> {
+        column.every()
+    }
+}
+
+impl<const R: u32> TestValues for Single<R> {
+    fn values(column: &FieldAt) -> Vec<Level> {
+        column.every()
+    }
+}
+
+impl<const R: u32> TestValues for Double<R> {
     fn values(column: &FieldAt) -> Vec<Level> {
         column.every()
     }
@@ -401,6 +438,8 @@ pub(crate) fn values(column: &FieldAt) -> Option<Vec<Level>> {
         FieldKind::DstPc => DstPc::values,
         FieldKind::SrcDstPc => SrcDstPc::values,
         FieldKind::Target => Target::values,
+        FieldKind::Single(_) => Single::<0>::values,
+        FieldKind::Double(_) => Double::<0>::values,
         FieldKind::Cond => Cond::values,
         FieldKind::FirstCond => FirstCond::values,
         FieldKind::ItMask => ItMask::values,
@@ -453,6 +492,11 @@ impl Field {
                 | FieldKind::SrcDstPc
                 | FieldKind::Target
         )
+    }
+
+    /// Whether it names an FP register.
+    pub(crate) const fn is_fp(&self) -> bool {
+        matches!(self.kind, FieldKind::Single(_) | FieldKind::Double(_))
     }
 
     /// Whether it is a register whose value the instruction reads, a value column's: a source, of an address but a
@@ -509,6 +553,7 @@ impl Field {
     /// shift, a type of values of its own, or one bit.
     pub(crate) fn is_probed(&self) -> bool {
         !(self.is_register()
+            || self.is_fp()
             || self.is_shift()
             || self.is_amount()
             || self.is_own()
@@ -524,8 +569,7 @@ impl Field {
 /// The fields of the encoding `at` of the tables in pattern order, by their first bits, but the should-be ones: each
 /// with its name, its type's kind, its bits, and its type's values.
 pub(crate) fn fields(at: (usize, usize)) -> Vec<Field> {
-    let (i, e) = at;
-    let encoding = &TABLES.instructions()[i].encodings()[e];
+    let encoding = tables::encoding(at);
     let all = encoding.fields().iter().enumerate();
     all.filter_map(|(k, field)| {
         let levels = values(&FieldAt::new(at, k))?;

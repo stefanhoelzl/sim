@@ -5,11 +5,12 @@
 //! VRINT, VMAXNM, and VMINNM. The core's own list holds none of them, so a core without an FPU decodes their words as
 //! NOCP.
 //!
-//! Every word of CP10 and CP11 makes the FP check before anything else. One that doesn't execute checks CP10 alone,
-//! since the decode checks the coprocessor before it tests for UNDEFINED and UNPREDICTABLE [DDI0553 rB.z §C2.4.362
-//! p.1154-1155], and only the operation behind it saves and makes a context: such a word is an instance too,
-//! [`Refused`]. VLLDM and VLSTM alone are UNDEFINED without it ([`decode`]). The emitters
-//! write their code behind the check, which the block code writes for the effect `fp_check`.
+//! Every word of CP10 and CP11 that the encoding tables of Armv8.0-M allocate makes the FP check before anything else.
+//! One that doesn't execute checks CP10 alone, since its decode checks the coprocessor before it tests for UNDEFINED
+//! and UNPREDICTABLE [DDI0553 rB.z §C2.4.362 p.1154-1155], and only the operation behind it saves and makes a context:
+//! such a word is an instance too, [`Refused`]. A word that they don't allocate has no decode that could check, and is
+//! UNDEFINED without an instance ([`is_allocated`]). The emitters write their code behind the check, which the block
+//! code writes for the effect `fp_check`.
 //!
 //! A register is an S register by its number: `D[n]` is S`2n`, its low word, and S`2n + 1`, and a double register above
 //! D15 doesn't exist (`VFPSmallRegisterBank` [§E2.1.424 p.2090]).
@@ -28,7 +29,10 @@ use sim::memory::Width;
 use super::helpers::SP;
 use super::memory::{SEVERAL, signed};
 use super::{described, entries};
-use crate::fields::{Base, Dst, Flag, FpReg, Imm, Opaque, Register, ShouldBe, Src, WbBase};
+use crate::facts::{self, Access, Facts, Size, State, Transfer};
+use crate::fields::{
+    Base, Double, Dst, Flag, Imm, Opaque, Register, ShouldBe, Single, Src, WbBase,
+};
 use crate::it::Cond;
 use crate::softfloat::TOWARDS_ZERO;
 use crate::translate::native::{self, FpOperation, Integer};
@@ -91,6 +95,38 @@ impl Words {
         }
     }
 
+    /// The facts of its load or, if `store`, its store, which reads the registers: the base adds `offset`, after the
+    /// access if `post`, and takes the sum if `writeback`.
+    fn facts(self, store: bool, offset: i32, (post, writeback): (bool, bool)) -> Facts {
+        let size = match self.count {
+            1 => Size::Bytes(4),
+            words => Size::Words(words.into()),
+        };
+        let base = match self.from {
+            Address::Reg(n, _) => facts::Base::Register(n.number()),
+            Address::Address(_) => facts::Base::Pc,
+        };
+        let facts = Facts::accessing(Access {
+            transfer: if store {
+                Transfer::Store(size)
+            } else {
+                Transfer::Load(size)
+            },
+            exclusive: false,
+            align: SEVERAL,
+            base,
+            offset: facts::Offset::Immediate(offset),
+            writeback,
+            post,
+        })
+        .with_stack();
+        if store {
+            facts.with_singles(self.d, self.count)
+        } else {
+            facts
+        }
+    }
+
     /// Each register into its word.
     fn store(self, x: &mut Emitter) {
         for k in 0..u32::from(self.count) {
@@ -116,14 +152,12 @@ pub(crate) struct Vldr {
 impl Vldr {
     /// The literal's base is `Align(PC, 4)`.
     fn emit(&self, x: &mut Emitter<'_>) {
-        let pc = x.pc().wrapping_add(4) & !3;
-        let literal = Address::Address(pc.wrapping_add_signed(self.offset));
-        Words {
-            d: self.d,
-            count: self.count,
-            from: self.n.map_or(literal, |n| Address::Reg(n, self.offset)),
-        }
-        .load(x);
+        self.words(x.pc().wrapping_add(4) & !3).load(x);
+    }
+
+    /// The facts don't read the literal's address, which a word's own doesn't give.
+    fn facts(&self) -> Facts {
+        self.words(0).facts(false, self.offset, (false, false))
     }
 
     fn effects(&self) -> Effects {
@@ -138,10 +172,10 @@ impl Vldr {
     }
 
     /// The double-precision form.
-    #[encoding(0b11101101, U: Flag[1], D: Flag[1], 0b01, Rn: Base<4>[4], Vd: FpReg[4], 0b1011, imm8: Imm<8>[8])]
-    fn t1(U: Flag, D: Flag, Rn: Base<4>, Vd: FpReg, imm8: Imm<8>) -> Decoded<Self> {
+    #[encoding(0b11101101, U: Flag[1], Vd: Double<0>[1], 0b01, Rn: Base<4>[4], Vd[4], 0b1011, imm8: Imm<8>[8])]
+    fn t1(U: Flag, Vd: Double<0>, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
         Ok(Self {
-            d: Vd.double(D)?,
+            d: Vd.first()?,
             count: 2,
             n: RegNotPc::new(Rn.number()),
             offset: signed(imm8.value() << 2, U.is_set()),
@@ -149,10 +183,10 @@ impl Vldr {
     }
 
     /// The single-precision form.
-    #[encoding(0b11101101, U: Flag[1], D: Flag[1], 0b01, Rn: Base<4>[4], Vd: FpReg[4], 0b1010, imm8: Imm<8>[8])]
-    fn t2(U: Flag, D: Flag, Rn: Base<4>, Vd: FpReg, imm8: Imm<8>) -> Decoded<Self> {
+    #[encoding(0b11101101, U: Flag[1], Vd: Single<1>[1], 0b01, Rn: Base<4>[4], Vd[4], 0b1010, imm8: Imm<8>[8])]
+    fn t2(U: Flag, Vd: Single<1>, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
         Ok(Self {
-            d: Vd.single(D),
+            d: Vd.number(),
             count: 1,
             n: RegNotPc::new(Rn.number()),
             offset: signed(imm8.value() << 2, U.is_set()),
@@ -160,15 +194,36 @@ impl Vldr {
     }
 }
 
+impl Vldr {
+    /// Its words, `pc` the literal's base.
+    fn words(&self, pc: u32) -> Words {
+        let literal = Address::Address(pc.wrapping_add_signed(self.offset));
+        Words {
+            d: self.d,
+            count: self.count,
+            from: self.n.map_or(literal, |n| Address::Reg(n, self.offset)),
+        }
+    }
+}
+
 /// VSTR.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Vstr(Words);
+pub(crate) struct Vstr {
+    d: u32,
+    count: u8,
+    n: RegNotPc,
+    offset: i32,
+}
 
 /// VSTR [DDI0553 rB.z §C2.4.483 p.1413]
 #[instruction(isa = Armv8m)]
 impl Vstr {
     fn emit(&self, x: &mut Emitter<'_>) {
-        self.0.store(x);
+        self.words().store(x);
+    }
+
+    fn facts(&self) -> Facts {
+        self.words().facts(true, self.offset, (false, false))
     }
 
     fn effects(&self) -> Effects {
@@ -180,27 +235,39 @@ impl Vstr {
     }
 
     fn cost(&self) -> CostClass {
-        CostClass::FpStoreMultiple(self.0.count)
+        CostClass::FpStoreMultiple(self.count)
     }
 
     /// The double-precision form; `n == 15` is UNPREDICTABLE.
-    #[encoding(0b11101101, U: Flag[1], D: Flag[1], 0b00, Rn: Base<4>[4], Vd: FpReg[4], 0b1011, imm8: Imm<8>[8])]
-    fn t1(U: Flag, D: Flag, Rn: Base<4>, Vd: FpReg, imm8: Imm<8>) -> Decoded<Self> {
-        Ok(Self(Words {
-            d: Vd.double(D)?,
+    #[encoding(0b11101101, U: Flag[1], Vd: Double<0>[1], 0b00, Rn: Base<4>[4], Vd[4], 0b1011, imm8: Imm<8>[8])]
+    fn t1(U: Flag, Vd: Double<0>, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self {
+            d: Vd.first()?,
             count: 2,
-            from: Address::Reg(Rn.not_pc()?, signed(imm8.value() << 2, U.is_set())),
-        }))
+            n: Rn.not_pc()?,
+            offset: signed(imm8.value() << 2, U.is_set()),
+        })
     }
 
     /// The single-precision form; `n == 15` is UNPREDICTABLE.
-    #[encoding(0b11101101, U: Flag[1], D: Flag[1], 0b00, Rn: Base<4>[4], Vd: FpReg[4], 0b1010, imm8: Imm<8>[8])]
-    fn t2(U: Flag, D: Flag, Rn: Base<4>, Vd: FpReg, imm8: Imm<8>) -> Decoded<Self> {
-        Ok(Self(Words {
-            d: Vd.single(D),
+    #[encoding(0b11101101, U: Flag[1], Vd: Single<1>[1], 0b00, Rn: Base<4>[4], Vd[4], 0b1010, imm8: Imm<8>[8])]
+    fn t2(U: Flag, Vd: Single<1>, Rn: Base<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Ok(Self {
+            d: Vd.number(),
             count: 1,
-            from: Address::Reg(Rn.not_pc()?, signed(imm8.value() << 2, U.is_set())),
-        }))
+            n: Rn.not_pc()?,
+            offset: signed(imm8.value() << 2, U.is_set()),
+        })
+    }
+}
+
+impl Vstr {
+    fn words(&self) -> Words {
+        Words {
+            d: self.d,
+            count: self.count,
+            from: Address::Reg(self.n, self.offset),
+        }
     }
 }
 
@@ -248,16 +315,15 @@ impl Several {
 
     /// The doubleword form: `imm8` DIV 2 registers, 2 words each, from `D[D:Vd]` on, whose D16 to D31 lie past S31:
     /// UNPREDICTABLE, not UNDEFINED, in a list [DDI0553 rB.z §C2.4.362 p.1153] [§C2.4.482 p.1409].
-    fn double(mode: Mode, n: WbBase<4>, (vd, d): (FpReg, Flag), imm8: Imm<8>) -> Decoded<Self> {
+    fn double(mode: Mode, n: WbBase<4>, d: Double<0>, imm8: Imm<8>) -> Decoded<Self> {
         let imm8 = imm8.value();
-        let first = u32::from(d.is_set()) << 5 | vd.single(d) & !1;
-        Self::new(mode, n, first, (imm8 & !1, imm8))
+        Self::new(mode, n, d.number() << 1, (imm8 & !1, imm8))
     }
 
     /// The single-precision form: `imm8` registers.
-    fn single(mode: Mode, n: WbBase<4>, (vd, d): (FpReg, Flag), imm8: Imm<8>) -> Decoded<Self> {
+    fn single(mode: Mode, n: WbBase<4>, d: Single<1>, imm8: Imm<8>) -> Decoded<Self> {
         let imm8 = imm8.value();
-        Self::new(mode, n, vd.single(d), (imm8, imm8))
+        Self::new(mode, n, d.number(), (imm8, imm8))
     }
 
     fn words(self) -> Words {
@@ -267,6 +333,12 @@ impl Several {
             count: self.count,
             from: Address::Reg(self.n, offset),
         }
+    }
+
+    /// The facts of its load or, if `store`, its store.
+    fn facts(self, store: bool) -> Facts {
+        self.words()
+            .facts(store, self.step, (!self.before, self.wback))
     }
 
     /// Whether it writes SP back, with the stack limit's check.
@@ -321,6 +393,10 @@ impl Vldm {
         self.0.write_back(x);
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(false)
+    }
+
     fn effects(&self) -> Effects {
         self.0.effects()
     }
@@ -329,30 +405,14 @@ impl Vldm {
         CostClass::FpLoadMultiple(self.0.count)
     }
 
-    #[encoding(0b1110110, P: Flag[1], U: Flag[1], D: Flag[1], W: Flag[1], 0b1, Rn: WbBase<4>[4], Vd: FpReg[4], 0b1011, imm8: Imm<8>[8])]
-    fn t1(
-        P: Flag,
-        U: Flag,
-        D: Flag,
-        W: Flag,
-        Rn: WbBase<4>,
-        Vd: FpReg,
-        imm8: Imm<8>,
-    ) -> Decoded<Self> {
-        Several::double((P, U, W), Rn, (Vd, D), imm8).map(Self)
+    #[encoding(0b1110110, P: Flag[1], U: Flag[1], Vd: Double<0>[1], W: Flag[1], 0b1, Rn: WbBase<4>[4], Vd[4], 0b1011, imm8: Imm<8>[8])]
+    fn t1(P: Flag, U: Flag, Vd: Double<0>, W: Flag, Rn: WbBase<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Several::double((P, U, W), Rn, Vd, imm8).map(Self)
     }
 
-    #[encoding(0b1110110, P: Flag[1], U: Flag[1], D: Flag[1], W: Flag[1], 0b1, Rn: WbBase<4>[4], Vd: FpReg[4], 0b1010, imm8: Imm<8>[8])]
-    fn t2(
-        P: Flag,
-        U: Flag,
-        D: Flag,
-        W: Flag,
-        Rn: WbBase<4>,
-        Vd: FpReg,
-        imm8: Imm<8>,
-    ) -> Decoded<Self> {
-        Several::single((P, U, W), Rn, (Vd, D), imm8).map(Self)
+    #[encoding(0b1110110, P: Flag[1], U: Flag[1], Vd: Single<1>[1], W: Flag[1], 0b1, Rn: WbBase<4>[4], Vd[4], 0b1010, imm8: Imm<8>[8])]
+    fn t2(P: Flag, U: Flag, Vd: Single<1>, W: Flag, Rn: WbBase<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Several::single((P, U, W), Rn, Vd, imm8).map(Self)
     }
 }
 
@@ -369,6 +429,10 @@ impl Vstm {
         self.0.write_back(x);
     }
 
+    fn facts(&self) -> Facts {
+        self.0.facts(true)
+    }
+
     fn effects(&self) -> Effects {
         let effects = self.0.effects();
         Effects {
@@ -381,30 +445,14 @@ impl Vstm {
         CostClass::FpStoreMultiple(self.0.count)
     }
 
-    #[encoding(0b1110110, P: Flag[1], U: Flag[1], D: Flag[1], W: Flag[1], 0b0, Rn: WbBase<4>[4], Vd: FpReg[4], 0b1011, imm8: Imm<8>[8])]
-    fn t1(
-        P: Flag,
-        U: Flag,
-        D: Flag,
-        W: Flag,
-        Rn: WbBase<4>,
-        Vd: FpReg,
-        imm8: Imm<8>,
-    ) -> Decoded<Self> {
-        Several::double((P, U, W), Rn, (Vd, D), imm8).map(Self)
+    #[encoding(0b1110110, P: Flag[1], U: Flag[1], Vd: Double<0>[1], W: Flag[1], 0b0, Rn: WbBase<4>[4], Vd[4], 0b1011, imm8: Imm<8>[8])]
+    fn t1(P: Flag, U: Flag, Vd: Double<0>, W: Flag, Rn: WbBase<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Several::double((P, U, W), Rn, Vd, imm8).map(Self)
     }
 
-    #[encoding(0b1110110, P: Flag[1], U: Flag[1], D: Flag[1], W: Flag[1], 0b0, Rn: WbBase<4>[4], Vd: FpReg[4], 0b1010, imm8: Imm<8>[8])]
-    fn t2(
-        P: Flag,
-        U: Flag,
-        D: Flag,
-        W: Flag,
-        Rn: WbBase<4>,
-        Vd: FpReg,
-        imm8: Imm<8>,
-    ) -> Decoded<Self> {
-        Several::single((P, U, W), Rn, (Vd, D), imm8).map(Self)
+    #[encoding(0b1110110, P: Flag[1], U: Flag[1], Vd: Single<1>[1], W: Flag[1], 0b0, Rn: WbBase<4>[4], Vd[4], 0b1010, imm8: Imm<8>[8])]
+    fn t2(P: Flag, U: Flag, Vd: Single<1>, W: Flag, Rn: WbBase<4>, imm8: Imm<8>) -> Decoded<Self> {
+        Several::single((P, U, W), Rn, Vd, imm8).map(Self)
     }
 }
 
@@ -433,11 +481,15 @@ pub(crate) struct VmovCore {
     class: CostClass,
 }
 
-/// VMOV [DDI0553 rB.z §C2.4.390 p.1223]
+/// VMOV (between general-purpose register and single-precision register) [DDI0553 rB.z §C2.4.390 p.1223]
 #[instruction(isa = Armv8m)]
 impl VmovCore {
     fn emit(&self, x: &mut Emitter<'_>) {
         transfer(x, self.to_core, self.t, self.n);
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::default().with_singles(self.n, self.to_core.into())
     }
 
     fn effects(&self) -> Effects {
@@ -448,33 +500,26 @@ impl VmovCore {
         self.class
     }
 
-    #[encoding(0b11101110000, op: Flag[1], Vn: FpReg[4], Rt: Src<4>[4], 0b1010, N: Flag[1], z1: ShouldBe<0>[2], 0b1, z2: ShouldBe<0>[4])]
-    fn t1(
-        op: Flag,
-        Vn: FpReg,
-        Rt: Src<4>,
-        N: Flag,
-        z1: ShouldBe<0>,
-        z2: ShouldBe<0>,
-    ) -> Decoded<Self> {
+    #[encoding(0b11101110000, op: Flag[1], Vn: Single<0>[4], Rt: Src<4>[4], 0b1010, Vn[1], z1: ShouldBe<0>[2], 0b1, z2: ShouldBe<0>[4])]
+    fn t1(op: Flag, Vn: Single<0>, Rt: Src<4>, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
         let _ = (z1, z2);
         Ok(Self {
             to_core: op.is_set(),
             t: Rt.not_sp_or_pc()?,
-            n: Vn.single(N),
+            n: Vn.number(),
             class: CostClass::FpTransfer,
         })
     }
 
     /// A word of a D register, the high one if `H`: the lane forms of 32 bits [DDI0553 rB.z §C2.4.393 p.1228, §C2.4.402
     /// p.1243], the only ones of an FPU without the vector extension.
-    #[encoding(0b1110111000, H: Flag[1], op: Flag[1], Vn: FpReg[4], Rt: Src<4>[4], 0b1011, N: Flag[1], 0b001, z1: ShouldBe<0>[4])]
-    fn t2(H: Flag, op: Flag, Vn: FpReg, Rt: Src<4>, N: Flag, z1: ShouldBe<0>) -> Decoded<Self> {
+    #[encoding(0b1110111000, H: Flag[1], op: Flag[1], Vn: Double<4>[4], Rt: Src<4>[4], 0b1011, Vn[1], 0b001, z1: ShouldBe<0>[4])]
+    fn t2(H: Flag, op: Flag, Vn: Double<4>, Rt: Src<4>, z1: ShouldBe<0>) -> Decoded<Self> {
         let _ = z1;
         Ok(Self {
             to_core: op.is_set(),
             t: Rt.not_sp_or_pc()?,
-            n: Vn.double(N)? + H.value(),
+            n: Vn.first()? + H.value(),
             class: CostClass::FpMove,
         })
     }
@@ -506,13 +551,18 @@ impl VmovTwoCore {
     }
 }
 
-/// VMOV [DDI0553 rB.z §C2.4.391 p.1224, §C2.4.392 p.1226]
+/// VMOV (between two general-purpose registers and two single-precision registers) [DDI0553 rB.z §C2.4.391 p.1224,
+/// §C2.4.392 p.1226]
 #[instruction(isa = Armv8m)]
 impl VmovTwoCore {
     fn emit(&self, x: &mut Emitter<'_>) {
         for (t, m) in self.t.into_iter().zip(self.m..) {
             transfer(x, self.to_core, t, m);
         }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts::default().with_singles(self.m, if self.to_core { 2 } else { 0 })
     }
 
     fn effects(&self) -> Effects {
@@ -524,15 +574,15 @@ impl VmovTwoCore {
     }
 
     /// A D register.
-    #[encoding(0b11101100010, op: Flag[1], Rt2: Src<4>[4], Rt: Src<4>[4], 0b101100, M: Flag[1], 0b1, Vm: FpReg[4])]
-    fn t1(op: Flag, Rt2: Src<4>, Rt: Src<4>, M: Flag, Vm: FpReg) -> Decoded<Self> {
-        Self::new(op, [Rt, Rt2], Vm.double(M)?)
+    #[encoding(0b11101100010, op: Flag[1], Rt2: Src<4>[4], Rt: Src<4>[4], 0b101100, Vm: Double<0>[1], 0b1, Vm[4])]
+    fn t1(op: Flag, Rt2: Src<4>, Rt: Src<4>, Vm: Double<0>) -> Decoded<Self> {
+        Self::new(op, [Rt, Rt2], Vm.first()?)
     }
 
     /// Two S registers, the second after the first: S31 as the first is UNPREDICTABLE.
-    #[encoding(0b11101100010, op: Flag[1], Rt2: Src<4>[4], Rt: Src<4>[4], 0b101000, M: Flag[1], 0b1, Vm: FpReg[4])]
-    fn t2(op: Flag, Rt2: Src<4>, Rt: Src<4>, M: Flag, Vm: FpReg) -> Decoded<Self> {
-        let m = Vm.single(M);
+    #[encoding(0b11101100010, op: Flag[1], Rt2: Src<4>[4], Rt: Src<4>[4], 0b101000, Vm: Single<1>[1], 0b1, Vm[4])]
+    fn t2(op: Flag, Rt2: Src<4>, Rt: Src<4>, Vm: Single<1>) -> Decoded<Self> {
+        let m = Vm.number();
         if m == 31 {
             return Err(Decode::Unpredictable);
         }
@@ -564,18 +614,17 @@ impl VmovImm {
         CostClass::FpMove
     }
 
-    #[encoding(0b111011101, D: Flag[1], 0b11, imm4H: Imm<4>[4], Vd: FpReg[4], 0b1010, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[1], 0b0, imm4L: Imm<4>[4])]
+    #[encoding(0b111011101, Vd: Single<1>[1], 0b11, imm4H: Imm<4>[4], Vd[4], 0b1010, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[1], 0b0, imm4L: Imm<4>[4])]
     fn t2(
-        D: Flag,
+        Vd: Single<1>,
         imm4H: Imm<4>,
-        Vd: FpReg,
         z1: ShouldBe<0>,
         z2: ShouldBe<0>,
         imm4L: Imm<4>,
     ) -> Decoded<Self> {
         let _ = (z1, z2);
         Ok(Self {
-            d: Vd.single(D),
+            d: Vd.number(),
             imm32: vfp_expand_imm(imm4H.value() << 4 | imm4L.value()),
         })
     }
@@ -630,6 +679,10 @@ macro_rules! sign_moves {
                 move_s(x, (self.d, self.m), $sign);
             }
 
+            fn facts(&self) -> Facts {
+                Facts::default().with_singles(self.m, 1)
+            }
+
             fn effects(&self) -> Effects {
                 checked()
             }
@@ -638,11 +691,11 @@ macro_rules! sign_moves {
                 CostClass::FpMove
             }
 
-            #[encoding(0b111011101, D: Flag[1], $opc, Vd: FpReg[4], 0b1010, $bits, M: Flag[1], 0b0, Vm: FpReg[4])]
-            fn t2(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            #[encoding(0b111011101, Vd: Single<1>[1], $opc, Vd[4], 0b1010, $bits, Vm: Single<1>[1], 0b0, Vm[4])]
+            fn t2(Vd: Single<1>, Vm: Single<1>) -> Decoded<Self> {
                 Ok(Self {
-                    d: Vd.single(D),
-                    m: Vm.single(M),
+                    d: Vd.number(),
+                    m: Vm.number(),
                 })
             }
         }
@@ -679,6 +732,12 @@ impl Vsel {
         x.write_s(self.d, s);
     }
 
+    fn facts(&self) -> Facts {
+        Facts::reading_flags(cond_reads(self.cond))
+            .with_singles(self.n, 1)
+            .with_singles(self.m, 1)
+    }
+
     /// In an IT block it is UNPREDICTABLE; the M33 executes it as conditional [100230 r1p0-08 §C.7 p.123-124].
     fn effects(&self) -> Effects {
         Effects {
@@ -693,14 +752,14 @@ impl Vsel {
     }
 
     /// The conditions EQ, VS, GE, and GT, `cc:(cc<1> EOR cc<0>):'0'`.
-    #[encoding(0b111111100, D: Flag[1], cc: Imm<2>[2], Vn: FpReg[4], Vd: FpReg[4], 0b1010, N: Flag[1], 0b0, M: Flag[1], 0b0, Vm: FpReg[4])]
-    fn t1(D: Flag, cc: Imm<2>, Vn: FpReg, Vd: FpReg, N: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
+    #[encoding(0b111111100, Vd: Single<1>[1], cc: Imm<2>[2], Vn: Single<0>[4], Vd[4], 0b1010, Vn[1], 0b0, Vm: Single<1>[1], 0b0, Vm[4])]
+    fn t1(Vd: Single<1>, cc: Imm<2>, Vn: Single<0>, Vm: Single<1>) -> Decoded<Self> {
         let cc = cc.value();
         Ok(Self {
             cond: Cond::new(cc << 2 | ((cc >> 1 ^ cc) & 1) << 1),
-            d: Vd.single(D),
-            n: Vn.single(N),
-            m: Vm.single(M),
+            d: Vd.number(),
+            n: Vn.number(),
+            m: Vm.number(),
         })
     }
 }
@@ -726,8 +785,13 @@ macro_rules! operations {
                 x.fp_operation(&self.0);
             }
 
+            fn facts(&self) -> Facts {
+                self.0.facts()
+            }
+
             fn effects(&self) -> Effects {
                 Effects {
+                    case: self.0.case(),
                     in_it_block: $case,
                     ..checked()
                 }
@@ -748,9 +812,9 @@ macro_rules! three_registers {
         operations!($(
             $(#[$doc])+
             $name, $class, $case, {
-                #[encoding($opc0, D: Flag[1], $opc1, Vn: FpReg[4], Vd: FpReg[4], 0b1010, N: Flag[1], $op, M: Flag[1], 0b0, Vm: FpReg[4])]
-                fn $encoding(D: Flag, Vn: FpReg, Vd: FpReg, N: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
-                    let registers = [Vd.single(D), Vn.single(N), Vm.single(M)];
+                #[encoding($opc0, Vd: Single<1>[1], $opc1, Vn: Single<0>[4], Vd[4], 0b1010, Vn[1], $op, Vm: Single<1>[1], 0b0, Vm[4])]
+                fn $encoding(Vd: Single<1>, Vn: Single<0>, Vm: Single<1>) -> Decoded<Self> {
+                    let registers = [Vd.number(), Vn.number(), Vm.number()];
                     Ok(Self($row.of(registers)))
                 }
             }
@@ -797,9 +861,9 @@ macro_rules! two_registers {
         operations!($(
             $(#[$doc])+
             $name, $class, $case, {
-                #[encoding($opc0, D: Flag[1], $opc1, Vd: FpReg[4], 0b1010, $op, M: Flag[1], 0b0, Vm: FpReg[4])]
-                fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-                    let registers = [Vd.single(D), Vm.single(M)];
+                #[encoding($opc0, Vd: Single<1>[1], $opc1, Vd[4], 0b1010, $op, Vm: Single<1>[1], 0b0, Vm[4])]
+                fn t1(Vd: Single<1>, Vm: Single<1>) -> Decoded<Self> {
+                    let registers = [Vd.number(), Vm.number()];
                     Ok(Self($row.of(registers)))
                 }
             }
@@ -841,9 +905,9 @@ macro_rules! directed_conversions {
         operations!($(
             $(#[$doc])+
             $name, FpArithmetic, UNCONDITIONAL, {
-                #[encoding(0b111111101, D: Flag[1], $opc1, Vd: FpReg[4], 0b1010, op: Flag[1], 0b1, M: Flag[1], 0b0, Vm: FpReg[4])]
-                fn t1(D: Flag, Vd: FpReg, op: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
-                    let registers = [Vd.single(D), Vm.single(M)];
+                #[encoding(0b111111101, Vd: Single<1>[1], $opc1, Vd[4], 0b1010, op: Flag[1], 0b1, Vm: Single<1>[1], 0b0, Vm[4])]
+                fn t1(Vd: Single<1>, op: Flag, Vm: Single<1>) -> Decoded<Self> {
+                    let registers = [Vd.number(), Vm.number()];
                     Ok(Self(native::to_fixed(word(op), 0, $rm).of(registers)))
                 }
             }
@@ -863,39 +927,45 @@ directed_conversions!(
 );
 
 operations!(
-    /// VCVT (floating-point to integer), towards zero [DDI0553 rB.z §C2.4.328 p.1084]
+    /// VCVT (floating-point to integer) [DDI0553 rB.z §C2.4.328 p.1084]
+    ///
+    /// Towards zero.
     VcvtToInt, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b11110, opc2: Flag[1], Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, opc2: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            let registers = [Vd.single(D), Vm.single(M)];
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b11110, opc2: Flag[1], Vd[4], 0b1010, 0b11, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, opc2: Flag, Vm: Single<1>) -> Decoded<Self> {
+            let registers = [Vd.number(), Vm.number()];
             Ok(Self(native::to_fixed(word(opc2), 0, TOWARDS_ZERO).of(registers)))
         }
     }
 
     /// VCVTR [DDI0553 rB.z §C2.4.336 p.1100]
     Vcvtr, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b11110, opc2: Flag[1], Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, opc2: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(native::to_integer(opc2.is_set()).of([Vd.single(D), Vm.single(M)])))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b11110, opc2: Flag[1], Vd[4], 0b1010, 0b01, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, opc2: Flag, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(native::to_integer(opc2.is_set()).of([Vd.number(), Vm.number()])))
         }
     }
 
     /// VCVT (integer to floating-point) [DDI0553 rB.z §C2.4.330 p.1088]
     VcvtFromInt, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b111000, Vd: FpReg[4], 0b1010, op: Flag[1], 0b1, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, Vd: FpReg, op: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(native::from_integer(op.is_set()).of([Vd.single(D), Vm.single(M)])))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b111000, Vd[4], 0b1010, op: Flag[1], 0b1, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, op: Flag, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(native::from_integer(op.is_set()).of([Vd.number(), Vm.number()])))
         }
     }
 
     /// VCVT (between floating-point and fixed-point) [DDI0553 rB.z §C2.4.324 p.1075]
     VcvtFixed, FpArithmetic, None, {
-        /// A count of fraction bits below 0 is UNPREDICTABLE, which the TRM doesn't name: UNDEFINED, one of the
-        /// behaviors that the manual permits [§C2.4.324 p.1076].
-        #[encoding(0b111011101, D: Flag[1], 0b111, op: Flag[1], 0b1, U: Flag[1], Vd: FpReg[4], 0b1010, sx: Flag[1], 0b1, i: Flag[1], 0b0, imm4: Imm<4>[4])]
-        fn t1(D: Flag, op: Flag, U: Flag, Vd: FpReg, sx: Flag, i: Flag, imm4: Imm<4>) -> Decoded<Self> {
+        /// A count of fraction bits below 0 is UNPREDICTABLE [§C2.4.324 p.1076]; its instance converts 16 bits with 32
+        /// less `imm4:i` fraction bits, as the M33 does.
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b111, op: Flag[1], 0b1, U: Flag[1], Vd[4], 0b1010, sx: Flag[1], 0b1, i: Flag[1], 0b0, imm4: Imm<4>[4])]
+        fn t1(Vd: Single<1>, op: Flag, U: Flag, sx: Flag, i: Flag, imm4: Imm<4>) -> Decoded<Self> {
             let esize = if sx.is_set() { 32_u32 } else { 16 };
-            let fract = esize.checked_sub(imm4.value() << 1 | i.value()).ok_or(Decode::Unpredictable)?;
+            let taken = imm4.value() << 1 | i.value();
+            let (fract, case) = match esize.checked_sub(taken) {
+                Some(fract) => (fract, None),
+                None => (32 - taken, Some(Unpredictable::NegativeFractionBits)),
+            };
             let integer = match (sx.is_set(), U.is_set()) {
                 (false, false) => Integer::S16,
                 (false, true) => Integer::U16,
@@ -907,54 +977,54 @@ operations!(
             } else {
                 native::from_fixed(integer, fract)
             };
-            let d = Vd.single(D);
-            Ok(Self(row.of([d, d])))
+            let d = Vd.number();
+            Ok(Self(row.of([d, d]).with_case(case)))
         }
     }
 
     /// VCVTB [DDI0553 rB.z §C2.4.332 p.1092]
     Vcvtb, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b11001, op: Flag[1], Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, op: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(half_precision(op, [Vd.single(D), Vm.single(M)], 0)))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b11001, op: Flag[1], Vd[4], 0b1010, 0b01, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, op: Flag, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(half_precision(op, [Vd.number(), Vm.number()], 0)))
         }
     }
 
     /// VCVTT [DDI0553 rB.z §C2.4.337 p.1102]
     Vcvtt, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b11001, op: Flag[1], Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, op: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(half_precision(op, [Vd.single(D), Vm.single(M)], 1)))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b11001, op: Flag[1], Vd[4], 0b1010, 0b11, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, op: Flag, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(half_precision(op, [Vd.number(), Vm.number()], 1)))
         }
     }
 
     /// VCMP [DDI0553 rB.z §C2.4.317 p.1057]
     Vcmp, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b110100, Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(native::compare(Vd.single(D), Some(Vm.single(M)), false)))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b110100, Vd[4], 0b1010, 0b01, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(native::compare(Vd.number(), Some(Vm.number()), false)))
         }
 
         /// With zero.
-        #[encoding(0b111011101, D: Flag[1], 0b110101, Vd: FpReg[4], 0b1010, 0b01, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
-        fn t2(D: Flag, Vd: FpReg, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b110101, Vd[4], 0b1010, 0b01, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
+        fn t2(Vd: Single<1>, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
             let _ = (z1, z2);
-            Ok(Self(native::compare(Vd.single(D), None, false)))
+            Ok(Self(native::compare(Vd.number(), None, false)))
         }
     }
 
     /// VCMPE [DDI0553 rB.z §C2.4.320 p.1067]
     Vcmpe, FpArithmetic, None, {
-        #[encoding(0b111011101, D: Flag[1], 0b110100, Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
-        fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
-            Ok(Self(native::compare(Vd.single(D), Some(Vm.single(M)), true)))
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b110100, Vd[4], 0b1010, 0b11, Vm: Single<1>[1], 0b0, Vm[4])]
+        fn t1(Vd: Single<1>, Vm: Single<1>) -> Decoded<Self> {
+            Ok(Self(native::compare(Vd.number(), Some(Vm.number()), true)))
         }
 
         /// With zero.
-        #[encoding(0b111011101, D: Flag[1], 0b110101, Vd: FpReg[4], 0b1010, 0b11, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
-        fn t2(D: Flag, Vd: FpReg, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
+        #[encoding(0b111011101, Vd: Single<1>[1], 0b110101, Vd[4], 0b1010, 0b11, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
+        fn t2(Vd: Single<1>, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
             let _ = (z1, z2);
-            Ok(Self(native::compare(Vd.single(D), None, true)))
+            Ok(Self(native::compare(Vd.number(), None, true)))
         }
     }
 );
@@ -1003,6 +1073,13 @@ impl Vmrs {
             });
             x.flags_from_words();
         }
+    }
+
+    /// FPSCR whole, or its flags alone into APSR's.
+    fn facts(&self) -> Facts {
+        let whole = native::ROUNDS.or(State::AHP).or(State::CUMULATIVE);
+        let rest = self.t.map_or(State::NONE, |_| whole);
+        Facts::reading(State::FP_FLAGS.or(rest))
     }
 
     fn effects(&self) -> Effects {
@@ -1185,18 +1262,37 @@ static GROUPS: [Group; PLAN.group_count()] = PLAN.groups();
 static POOL: [u16; PLAN.pool_len()] = PLAN.pool(&ENTRIES);
 
 /// The decoder of the described FP instructions.
-static TABLES: Tables<Armv8m> =
+pub static TABLES: Tables<Armv8m> =
     Tables::new(&ENTRIES, &TABLE16, Wide::new(&PLAN, &FIRST, &GROUPS, &POOL));
 
-/// Whether `hw1:hw2` is VLLDM or VLSTM, P, U, and W 001 of CP10 [DDI0553 rB.z §C2.3.1.2.3 p.501], whose D and register
-/// list are should-be bits.
-const fn is_lazy_multiple(hw1: u16, hw2: u16) -> bool {
-    hw1 & 0xFFA0 == 0xEC20 && hw2 & 0x0F00 == 0x0A00
+/// Whether the encoding tables of Armv8.0-M allocate the word `hw1:hw2` of CP10 or CP11 [DDI0553 rB.z §C2.3.1 p.489-501]
+/// to an instruction whose decode checks CP10: a word of the tables here, but one of VLDM or VSTM with P equal to U,
+/// which are no addressing mode of theirs [§C2.3.1.2.3 p.500-501]; the double-precision form of a data-processing one,
+/// bit 8 of `hw2` set and bit 4 clear [§C2.3.1.1.3 p.491]; and VCVT between the two precisions [§C2.4.323]. VLLDM and
+/// VLSTM, P, U, and W 001 of CP10, are none: from Non-secure state they are UNDEFINED before they check CP10
+/// [§C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178]. Nor is VMOV of a lane of 8 or 16 bits, the vector extension's
+/// [§C2.4.393 p.1228, §C2.4.402 p.1243].
+///
+/// With CP10 off, the board raises NOCP for the allocated words alone, and UNDEFINSTR for each other one
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
+/// differences"], the M33's choice where the architecture leaves it to the implementation [§E2.1.229 p.2021-2022].
+fn is_allocated(hw1: u16, hw2: u16) -> bool {
+    const DOUBLE: u16 = 1 << 8;
+    const TRANSFER: u16 = 1 << 4;
+    let lists =
+        [&<Vldm as Instruction>::ENTRY, &<Vstm as Instruction>::ENTRY].map(InstructionEntry::name);
+    let no_mode = hw1 >> 8 & 1 == hw1 >> 7 & 1;
+    let found = |hw2: u16| {
+        let entry = TABLES.lookup32(hw1, hw2).map(|(entry, _)| entry.name());
+        entry.is_some_and(|name| !(no_mode && lists.contains(&name)))
+    };
+    let between_precisions = hw1 & 0xFFBF == 0xEEB7 && hw2 & 0x0ED0 == 0x0AC0;
+    let double = hw2 & (DOUBLE | TRANSFER) == DOUBLE && found(hw2 & !DOUBLE);
+    found(hw2) || double || between_precisions
 }
 
-/// The instance of the word `hw1:hw2` of CP10 or CP11: each makes the check, one that doesn't execute CP10's alone
-/// ([`Refused`]), but VLLDM and VLSTM. From Non-secure state these are UNDEFINED before they check CP10 [DDI0553 rB.z
-/// §C2.4.367 p.1174-1175, §C2.4.368 p.1177-1178], the exceptions to NOCP's precedence [§B3.19 p.111 IGGMG].
+/// The instance of the word `hw1:hw2` of CP10 or CP11: each allocated one ([`is_allocated`]) makes the check, one that
+/// doesn't execute CP10's alone ([`Refused`]); any other is UNDEFINED.
 pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
     let word = u32::from(hw1) << 16 | u32::from(hw2);
     let decoded = TABLES
@@ -1206,8 +1302,8 @@ pub(crate) fn decode(hw1: u16, hw2: u16) -> Decoded<Instance> {
     // The encodings t1 and t2.
     let refused = <Refused as Lowered<Emit, Effects, CostClass>>::LOWERINGS;
     match decoded {
-        Err(Decode::Undefined) if is_lazy_multiple(hw1, hw2) => Err(Decode::Undefined),
-        Err(Decode::Undefined) => refused[0](word),
+        Err(Decode::Undefined) if is_allocated(hw1, hw2) => refused[0](word),
+        Err(Decode::Undefined) => Err(Decode::Undefined),
         Err(Decode::Unpredictable) => refused[1](word),
         instance => instance,
     }

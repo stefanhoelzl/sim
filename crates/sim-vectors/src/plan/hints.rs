@@ -6,6 +6,8 @@
 //! rules of Armv8-M (specs/architecture/isa-vectors.md, "Limits").
 
 use super::Column;
+use super::fp::{Fixed, NUMBERS, Singles};
+use super::fp_hints::FP_HINTS;
 use super::values::{
     BITS, BOUNDED, DIVISION, GENERAL, HALVES, IMMEDIATE, LANES, Listed, SATURATING, STATUS,
 };
@@ -64,10 +66,16 @@ pub(crate) struct Hint {
     /// The UNPREDICTABLE cases, each with its name, of which a class of an UNPREDICTABLE field gets a row where its first
     /// row hasn't the case: a case whose resolution the class's first row doesn't show.
     pub(crate) cases: &'static [(Unpredictable, &'static str)],
+    /// The values of the S registers it reads, of `Vd`, `Vn`, and `Vm`.
+    pub(crate) singles: Singles,
+    /// A field with test values besides its type's: a list's count, whose type's values pass 32 registers.
+    more: Option<(&'static str, &'static [u32])>,
+    /// Words with a row of their own, which the plan's rows don't show.
+    pub(crate) fixed: &'static [Fixed],
 }
 
 /// The hint of `instruction`'s `encoding` of nothing but the general values.
-const fn h(instruction: &'static str, encoding: &'static str) -> Hint {
+pub(super) const fn h(instruction: &'static str, encoding: &'static str) -> Hint {
     Hint {
         instruction,
         encoding,
@@ -80,12 +88,15 @@ const fn h(instruction: &'static str, encoding: &'static str) -> Hint {
         writes: None,
         conditions: false,
         cases: &[],
+        singles: NUMBERS,
+        more: None,
+        fixed: &[],
     }
 }
 
 impl Hint {
     /// The hint, its operands' irregular values those of `values`.
-    const fn values(self, values: &'static [Listed]) -> Self {
+    pub(super) const fn values(self, values: &'static [Listed]) -> Self {
         Self { values, ..self }
     }
 
@@ -98,7 +109,7 @@ impl Hint {
     }
 
     /// The hint, with a row for each of `corners`.
-    const fn corners(self, corners: &'static [Corner]) -> Self {
+    pub(super) const fn corners(self, corners: &'static [Corner]) -> Self {
         Self { corners, ..self }
     }
 
@@ -136,6 +147,31 @@ impl Hint {
         Self { cases, ..self }
     }
 
+    /// The hint, the S registers it reads with the values `singles`.
+    pub(super) const fn singles(self, singles: Singles) -> Self {
+        Self { singles, ..self }
+    }
+
+    /// The hint, the field `name` with the test values `values` too.
+    pub(super) const fn more(self, name: &'static str, values: &'static [u32]) -> Self {
+        Self {
+            more: Some((name, values)),
+            ..self
+        }
+    }
+
+    /// The hint, with a row for each of `fixed`.
+    pub(super) const fn fixed(self, fixed: &'static [Fixed]) -> Self {
+        Self { fixed, ..self }
+    }
+
+    /// The test values of the field `name` besides its type's.
+    pub(crate) fn more_of(&self, name: &str) -> impl Iterator<Item = (u32, u32)> + use<> {
+        let more = self.more.filter(|(n, _)| *n == name);
+        let values = more.map_or(&[][..], |(_, values)| values);
+        values.iter().map(|&v| (v, 0))
+    }
+
     /// The hint, its rows holding every condition and ITSTATE.
     const fn conditions(self) -> Self {
         Self {
@@ -145,11 +181,13 @@ impl Hint {
     }
 }
 
-/// The hint of the encoding `encoding` of `instruction`: its entry of [`HINTS`], or the general values alone.
+/// The hint of the encoding `encoding` of `instruction`: its entry of [`HINTS`] or, of the FPU's, of [`FP_HINTS`], or the
+/// general values alone.
 pub(crate) fn of(instruction: &str, encoding: &str) -> &'static Hint {
     const PLAIN: Hint = h("", "");
     let found = HINTS
         .iter()
+        .chain(&FP_HINTS)
         .find(|h| (h.instruction, h.encoding) == (instruction, encoding));
     found.unwrap_or(&PLAIN)
 }

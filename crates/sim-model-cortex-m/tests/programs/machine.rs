@@ -227,6 +227,7 @@ fn registers_of(from: &State) -> Final {
         msplim: from.msplim,
         psplim: from.psplim,
         writes: Vec::new(),
+        fp: None,
     }
 }
 
@@ -255,6 +256,7 @@ fn registers(state: &Armv8mState) -> Final {
         msplim: state.limits.msplim(),
         psplim: state.limits.psplim(),
         writes: Vec::new(),
+        fp: None,
     }
 }
 

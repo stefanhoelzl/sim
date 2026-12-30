@@ -73,6 +73,22 @@ pub const SELFTEST_INPUTS: &str = include_str!("../selftest/inputs.txt");
 /// Their expected outcomes, worked by hand.
 pub const SELFTEST_EXPECTED: &str = include_str!("../selftest/expected.txt");
 
+/// The self-test's inputs with an FP state.
+///
+/// Each stepping mechanism, a new context and none, CP10's refusals, the masks, BASEPRI, the process stack, the monitor,
+/// the stack limits, the bytes under SP that a frame with an FP context covers, and every S register stored and loaded.
+pub const SELFTEST_FP_INPUTS: &str = include_str!("../selftest/fp-inputs.txt");
+/// Their expected outcomes, worked by hand.
+pub const SELFTEST_FP_EXPECTED: &str = include_str!("../selftest/fp-expected.txt");
+
+/// Runs the self-test of the FP cases on `board`, as [`selftest`]: the lines of the cases that differ.
+///
+/// # Errors
+/// As [`selftest`].
+pub fn selftest_fp<T: Target>(board: &mut Board<'_, T>) -> Result<Vec<String>, Error> {
+    selftest_of(board, SELFTEST_FP_INPUTS, SELFTEST_FP_EXPECTED)
+}
+
 /// Runs the self-test on `board`.
 ///
 /// Each case's outcome against its expected line, and a BKPT inside the `HardFault`
@@ -132,11 +148,43 @@ pub(crate) fn selftest_of<T: Target>(
     Ok(wrong)
 }
 
+/// The classes that `--class` names by `spec`, of `all`, those with an inputs file, whose text `text` gives.
+///
+/// Every one without it or for `all`, for `fp` every FP class by its file's header, else the slugs between the commas.
+///
+/// # Errors
+/// `text`'s, for `fp`.
+pub fn classes_of(
+    spec: Option<&str>,
+    all: Vec<String>,
+    text: impl Fn(&str) -> Result<String, String>,
+) -> Result<Vec<String>, String> {
+    match spec {
+        None | Some("all") => return Ok(all),
+        Some("fp") => {}
+        Some(slugs) => return Ok(slugs.split(',').map(str::to_owned).collect()),
+    }
+    let mut fp = Vec::new();
+    for class in all {
+        let is_fp = |text: String| {
+            let header = text.lines().next();
+            header.is_some_and(|h| h.split('|').nth(2) == Some(sim_vectors_format::ISA_FP))
+        };
+        if is_fp(text(&class)?) {
+            fp.push(class);
+        }
+    }
+    Ok(fp)
+}
+
 /// Whether an outcome is a lockup.
 #[must_use]
 pub fn is_lockup(o: &Outcome) -> bool {
     *o == Outcome::Exception(Exception::Lockup)
 }
 
+// The runs of FP cases.
+#[cfg(test)]
+mod fp_tests;
 #[cfg(test)]
 mod tests;

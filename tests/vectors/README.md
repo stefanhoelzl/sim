@@ -27,7 +27,7 @@ others, and the limit's levels no row holds, with their reasons.
 Protected paths: `inputs/` and `expected/` change only by the human's decision on each change (the integer vectors,
 vectors-and-speed features 3 and 17, fast-tests features 8 and 12b, vector-pipeline features 2 and 3, and hw-oracle
 features 2, 3c1, 3c2, and 4; BKPT's, in
-place, vectors-and-speed feature 4), and so do `programs/inputs/`, `programs/common.inc`, `programs/link.ld`, and
+place, vectors-and-speed feature 4; the FP classes', which changed no other file, floating-point feature 4), and so do `programs/inputs/`, `programs/common.inc`, `programs/link.ld`, and
 `programs/expected/`; any `record` may rewrite `results/`, the evidence of each expected outcome, where a
 change of the oracle's setup shows as the diff, and `programs/results/` alike. Each command overwrites its files, and
 the git diff is the review.
@@ -36,10 +36,9 @@ the git diff is the review.
 
 | Path | Content |
 |---|---|
-| `inputs/<class>.txt` | the cases of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`) or `undefined`, from the plan |
+| `inputs/<class>.txt` | the cases of one class, a described instruction (`add-immediate.txt` for `ADD (immediate)`), `undefined`, or an [FP class](#an-fp-class), from the plan |
 | `results/<class>.txt` | the board's results of a class's inputs, each with its input's hash |
 | `expected/<class>.txt` | the outcome each input is tested for |
-| `thumb/fp_*.json` | format 2: the vectors of the FP classes of the legacy generator, kept until a feature that describes those instructions regenerates them |
 | `programs/` | the board's programs, short assembly programs with their handlers ([the programs](#the-programs)) |
 
 ## The files
@@ -85,6 +84,22 @@ differs from the state before, separated by spaces, each once: `r<n>=` (R0 to R1
 instruction's address, `xpsr=`, `msp=`, `psp=`, `primask=`, `faultmask=`, `basepri=`, `control=`, `msplim=`,
 `psplim=`, and a `w=<addr>:<bytes>` per run of changed bytes of the regions; empty where only the pc moved on.
 
+### An FP class
+
+A described instruction of the FPU (`vadd.txt` for `VADD`), or `undefined-fp`, words of CP10 and CP11 that the FPU
+doesn't execute, is an FP class. Its files are those above but for:
+- **The header** of its inputs, `I|<class name>|armv8m.main+dsp+fp`: each of its cases has an FP state, and no case of
+  another class has one.
+- **An input's line** has the FP keys after `mon`, each where it isn't its default: `s0` to `s31`, `fpscr`, `fpdscr`,
+  `cp10` (CPACR.CP10, which CP11 equals: 0 off, 1 on for privileged code alone, 3 on), and `fpca` (CONTROL.FPCA). The
+  defaults, `sim_vectors_format::FP_DEFAULT`: S0 to S31 the markers `FP_MARKERS`, whose bytes go on where those of the
+  core registers' end, so that no two bytes of all are equal; CP10 on, and a context active; the rest 0. FPCCR has its
+  reset value, so with `fpca` 0 the first FP instruction makes a context, whose FPSCR is FPDSCR.
+- **The hash** holds every FP key too, its default included, and no other class's hash holds one.
+- **An outcome** names the FP registers that changed after the others, `s<n>=`, `fpscr=`, and `fpca=`; behind an
+  exception too, `!no_cp fpca=1`, but a lockup's, whose registers nobody reads. FPCA is the one before the exception's
+  entry, which clears it.
+
 ### An input's state
 
 - `<id>`: the encoding's name in the decode tables (`T3`, or `T16` and `T32` for an undefined word) and the row's
@@ -112,7 +127,7 @@ The byte at the address `a` of each pattern, before a `/sp` suffix clears its lo
 - `s`: the high nibble `(a mod 16) × 5 + 3` mod 16, the low nibble 6.
 
 Fixed context (not stored): Thread mode, Non-secure state (an STM32U575 with TZEN = 0), the event register set, no FP
-context, CCR at reset (`UNALIGN_TRP` and `DIV_0_TRP` 0), the MPU confining the case to the windows, the code window
+context and CPACR 0 but in an FP class, CCR at reset (`UNALIGN_TRP` and `DIV_0_TRP` 0), the MPU confining the case to the windows, the code window
 read-only; Memory map (RAM on the STM32U575): code window `0x2000_0000 + 64K`, data window `0x2001_8000 + 12K`, stack
 window `0x2001_B000 + 8K`; the oracle's runner and vector table lie outside them
 (`sim_vectors_format::layout`).
@@ -122,10 +137,6 @@ stack pointers, and their limits; fill the three regions from the pattern, the r
 set the monitor; run exactly one instruction; compare the registers, the xPSR, the special registers, the stack
 pointers and their limits, and the outcome's writes, or the exception's kind.
 
-Formats 1 and 2, the legacy generator's JSON, have no special registers and no stack pointers but R13 (privileged, on
-the main stack, CONTROL 0); format 2 adds a state's FP registers and fixed context
-(specs/architecture/fp-and-stack-limit.md §9.1 at 922dd838). This generator reads neither.
-
 ## Generator
 
 `crates/sim-vectors` (the plan, the steps `inputs` and `expect`, the commands), `crates/sim-vectors-format` (the files,
@@ -134,15 +145,17 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side); their design is
 [ISA vectors](../../specs/architecture/isa-vectors.md):
 
 ```text
-./x vectors inputs --class <slug|a,b|all> [--root DIR] [--jobs N]
-./x vectors record [--class C] [--all] [--verify]     on the board under ./x hw
-./x vectors expect --class <slug|a,b|all> [--root DIR]
+./x vectors inputs --class <slug|a,b|all|fp> [--root DIR] [--jobs N]
+./x vectors record [--class C] [--all] [--verify]     on the board under ./x hw, C as for inputs
+./x vectors expect --class <slug|a,b|all|fp> [--root DIR]
 ./x vectors gen [--class C]                            inputs, the board's self-test, record, expect
-./x vectors list
+./x vectors list [--class all|fp]
 ```
 
-- The classes are the decode tables' instructions (`Isa::INSTRUCTIONS`), and `undefined`, the words no encoding
-  matches; `--class all` is every class.
+- The classes are the core's decode tables' instructions (`Isa::INSTRUCTIONS`), and `undefined`, the words no encoding
+  matches; and the [FP classes](#an-fp-class), the instructions of the FPU's tables, and `undefined-fp`. For `inputs`,
+  `expect`, and `list`, `--class all` is every class of the core and `--class fp` every FP class; for `record`, `all`
+  or no `--class` is every inputs file and `fp` those of an FP header.
 - Which words stand: the decode tables give each word its encoding, its fields (by the decoder's names, which the
   columns, the levels, and the triple rows' ids take), and their types; a word stands where it is no instruction of
   another extension the board implements and the translator's verdict at a word-aligned pc and its place in an IT
@@ -185,6 +198,19 @@ STM32U575's SRAM2), and `vectors-oracle` (the debugger's side); their design is
   store-exclusive's executed ones also with its monitor open), of words that aren't UNDEFINED and have an effect, and
   an encoding with an UNDEFINED word gets it last in a block, executed and skipped; MOV (immediate) T1 gets each
   condition with each NZCV and every ITSTATE an IT instruction makes, passed and failed.
+- An encoding of the FPU has a plan of the same kind, by the FPU's tables and the verdicts of a core with it
+  (`sim_vectors::plan::fp`). A word stands there only where it executes. Its columns are its fields, an S register's
+  groups S0 to S15 and S16 to S31, a D register's D0 to D7 and D8 to D15; for each S register that its words read 16
+  values, of a calculation, of a conversion to or from integers, of fixed point, or of half precision; the flags of
+  VSEL; nPRIV; FPSCR's modes, `RMode` with FZ and DN, AHP the parity of their bits, or for VMRS FPSCR whole; FPCA; and
+  CP10's access, on, on for privileged code alone, or off. A row that CP10 refuses shows no pair of other columns. The
+  triples are each `RMode` with two operands' first 5 values, and three operands with 5 values each. The hint adds a
+  list's counts and rows of fixed words that the plan doesn't show, such as each negative count of fraction bits. A
+  case with a context has the modes in FPSCR and others in FPDSCR, one without them the other way round; FPSCR's
+  condition flags are a function of the row's number, and its cumulative bits 0 but in every eighth row.
+- `undefined-fp` has the words of CP10 and CP11 that the FPU doesn't execute, each with CP10 off and on: a covering of
+  their free fields, apart for the words of an instruction's encoding or its double-precision form (`DESCRIBED`) and
+  the others (`OTHER`).
 - The plan fixes everything else of a case: R0 to R14 but the values the row sets hold their markers (no two
   bytes alike); the state an instruction preserves (NZCV, Q, GE, SPSEL, nPRIV, BASEPRI, whether MSP and PSP are the
   same, the pc) is a function of the row's number in which every two bits take all four values in 32 rows; ITSTATE

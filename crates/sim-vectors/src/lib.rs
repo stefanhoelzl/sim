@@ -43,6 +43,7 @@ mod parallel;
 mod plan;
 mod programs;
 pub mod rng;
+mod tables;
 // The routes of the committed inputs the board routes by their encoding (specs/architecture/isa-vectors.md, "A run on
 // the board"), with their test; its `committed` reads the committed inputs for `expect`'s tests too.
 #[cfg(test)]

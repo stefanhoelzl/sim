@@ -3,7 +3,7 @@
 //! inputs, results, and expected files, the state an instruction runs from, and its outcome.
 //!
 //! ```text
-//!  core:   layout (the windows), regions(pc), Memory, Pattern::byte, input_hash
+//!  core:   layout (the windows), regions(pc), Memory, Pattern::byte, input_hash, Fp and FpEnd (an FP case's state)
 //!  alloc:  Insn, State, Outcome, InputFile (I), ResultFile (R), ExpectedFile (E)
 //!          programs: the start state, Outcome, ResultFile (R), ExpectedFile (E) of the board's programs
 //! ```
@@ -24,6 +24,9 @@ extern crate alloc;
 // The unit tests' watchdog: 300 ms of CPU and 30 s of wall time per test (sim-test-support).
 #[cfg(test)]
 use sim_test_support as _;
+
+mod fp;
+pub use fp::{FP_DEFAULT, FP_MARKERS, FPDSCR_BITS, FPSCR_BITS, Fp, FpEnd};
 
 #[cfg(feature = "alloc")]
 mod format;

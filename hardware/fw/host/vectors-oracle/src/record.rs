@@ -6,7 +6,7 @@
 //! on its own route.
 
 use crate::Error;
-use crate::board::{Board, Got, Owned, Step, outcome, record_of};
+use crate::board::{Batch, Board, Got, Owned, Step, outcome, record_of};
 use fw_host::hardware_test::swd::Target;
 use sim_vectors_format::{
     Exception, Input, InputFile, Outcome, Recorded, ResultFile, is_bkpt, is_executed_wfi, near_sp,
@@ -55,7 +55,14 @@ impl<T: Target> Board<'_, T> {
                 limits: (inputs[j].state.msplim, inputs[j].state.psplim),
             })
             .collect();
-        self.batch(&records, mode, 0, &steps)
+        let parts: Vec<_> = r.idx.iter().filter_map(|&j| inputs[j].state.fp).collect();
+        self.batch_of(&Batch {
+            records: &records,
+            parts: &parts,
+            steps: &steps,
+            mode,
+            options: 0,
+        })
     }
 
     /// The unmasked or masked (`masked`) runs of `idx`: each on its route, a redo or a lost one again on the careful
@@ -130,7 +137,7 @@ impl<T: Target> Board<'_, T> {
         let masked_idx: Vec<usize> = todo
             .iter()
             .zip(&plain)
-            .filter(|(j, o)| inputs[**j].masks() != (0, 0) && matches!(o, Outcome::Final(_)))
+            .filter(|(j, o)| inputs[**j].masks() != (0, 0) && o.exception().is_none())
             .map(|(j, _)| *j)
             .collect();
         let masked = self.checked(inputs, &masked_idx, true, req.verify)?;
@@ -173,7 +180,7 @@ impl<T: Target> Board<'_, T> {
             self.reset_load()?;
         }
         for (k, (o, _)) in first.iter().enumerate() {
-            if let Outcome::Exception(Exception::MemManage | Exception::BusFault) = o {
+            if let Some(Exception::MemManage | Exception::BusFault) = o.exception() {
                 return Err(Error::Case(
                     inputs[idx[k]].id(),
                     format!("an access outside the windows: {o:?}"),

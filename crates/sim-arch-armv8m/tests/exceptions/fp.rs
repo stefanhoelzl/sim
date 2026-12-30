@@ -379,9 +379,17 @@ fn vlldm_and_vlstm_raise_undefinstr_without_the_check() {
 
 /// A list of no register, which is UNPREDICTABLE, also from D16 on, which the FPU lacks [§C2.4.362 p.1153, §C2.4.482
 /// p.1409], is a NOP behind the check [100230 r1p0-08 §C.4 p.122]: VLDM r1! of no S register, VLDM r1! from d16 of an
-/// `imm8` of 0 and of 1, and VSTM r1! from d16. It makes no context.
+/// `imm8` of 0 and of 1, and VSTM r1! from d16. The check is the whole one: it makes a context, FPCA 1 and FPSCR FPDSCR
+/// [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`, specs/planned/floating-point/spikes/fp-vectors.md, "The
+/// differences"]; one that its IT block skips makes none.
 #[test]
 fn a_list_of_no_register_is_a_nop_behind_the_check() {
+    let default = 1 << 25;
+    let with_default = |s: &mut Armv8mState| {
+        at(RAM, 0)(s);
+        s.fp.set_fpscr(0xF000_009F);
+        s.fp.set_fpdscr(default);
+    };
     for empty in [
         [0xECB1, 0x0A00],
         [0xECF1, 0x0B00],
@@ -389,9 +397,13 @@ fn a_list_of_no_register_is_a_nop_behind_the_check() {
         [0xECE1, 0x0B00],
     ] {
         raised(&[&empty], (0, NOCP), |_| {});
-        let m = completed(&[&empty], at(RAM, 0));
+        let m = completed(&[&empty], with_default);
         assert_eq!(m.state().r[1], RAM, "{empty:04x?}");
-        assert_eq!((s0_s1(&m), m.state().control), ([0, 0], 0));
+        assert_eq!((s0_s1(&m), m.state().control), ([0, 0], FPCA));
+        assert_eq!(m.state().fp.fpscr(), default, "{empty:04x?}");
+        let skipped = completed(&[&[CMP_EQUAL, IT_NE], &empty], with_default);
+        let s = skipped.state();
+        assert_eq!((s.control, s.fp.fpscr()), (0, 0xF000_009F), "{empty:04x?}");
     }
 }
 
@@ -594,19 +606,32 @@ fn each_double_precision_form_is_undefined_behind_the_check() {
 }
 
 /// VCVT of fixed point of 16 bits with 17 or 31 taken from them, a negative count of fraction bits, is UNPREDICTABLE
-/// [§C2.4.324 p.1076]: UNDEFINSTR, the simulator's choice, behind the check and where its condition passes. To S16, from
-/// S16, and to U16; with 16 taken, no fraction bit, it executes.
+/// [§C2.4.324 p.1076]; the M33 converts the 16-bit value with 32 less those, 15 or 1, fraction bits, behind the check and
+/// where its condition passes [NUCLEO-U575ZI-Q, `DBGMCU_IDCODE` `0x2001_6482`,
+/// specs/planned/floating-point/spikes/fp-vectors.md, "The words"]: S0 from S16, from U16, and to S16, which saturates.
+/// With 16 taken it has no fraction bit.
 #[test]
-fn a_negative_count_of_fraction_bits_is_undefined() {
-    for hw1 in [0xEEBE, 0xEEBA, 0xEEBF] {
-        for hw2 in [0x0A68, 0x0A6F] {
-            let word: &[u16] = &[hw1, hw2];
-            raised(&[word], (0, NOCP), |_| {});
-            raised(&[word], (0, UNDEFINSTR), on);
-            raised(&[&[CMP_EQUAL, IT_EQ], word], (4, UNDEFINSTR), on);
-            completed(&[&[CMP_EQUAL, IT_NE], word], on);
-        }
-        completed(&[&[hw1, 0x0A48]], on);
+fn a_negative_count_of_fraction_bits_converts_16_bits() {
+    let value = |s: &mut Armv8mState| {
+        on(s);
+        let mut words = [0; 32];
+        words[0] = 0x4011_2233;
+        s.fp.set_s(words);
+    };
+    for (word, s0, flags) in [
+        ([0xEEBA, 0x0A68], 0x3E88_CC00, 0),
+        ([0xEEBB, 0x0A6F], 0x4588_CC00, 0),
+        ([0xEEBE, 0x0A68], 0x0000_7FFF, 1),
+        ([0xEEBA, 0x0A48], 0x4608_CC00, 0),
+    ] {
+        raised(&[&word], (0, NOCP), |_| {});
+        let after = |m: &Machine| (m.state().fp.s()[0], m.state().fp.fpscr());
+        let m = completed(&[&word], value);
+        assert_eq!(after(&m), (s0, flags), "{word:04x?}");
+        let taken = completed(&[&[CMP_EQUAL, IT_EQ], &word], value);
+        assert_eq!(after(&taken), (s0, flags), "{word:04x?}");
+        let skipped = completed(&[&[CMP_EQUAL, IT_NE], &word], value);
+        assert_eq!(after(&skipped), (0x4011_2233, 0), "{word:04x?}");
     }
 }
 

@@ -1,6 +1,6 @@
 //! The route of an input's unmasked run on the board (specs/architecture/isa-vectors.md, "A run on the board"): a
 //! BKPT its own, and a WFI its IT block doesn't skip the BKPT's, where it sleeps; to the debugger an open monitor, which the exception return
-//! into the case clears, an access within 0x24 bytes under SP, where the step's frame lies, a case that sets `PRIMASK` or
+//! into the case clears, an access within 0x24 bytes under SP (0x6C in an FP case), where the step's frame lies, a case that sets `PRIMASK` or
 //! `FAULTMASK` (MSR, CPSID), an MSR to MSP, PSP, `MSPLIM`, or `PSPLIM`, and a case with a limit other than 0, since the
 //! `DebugMonitor` step's frame would be stacked against it; the `DebugMonitor` step the rest. The
 //! encodings are told by their fixed bits alone, whatever their should-be bits hold [DDI0553 rB.z §C2.4.126 p.760,
@@ -37,7 +37,14 @@ fn sets_a_mask_or_sp(input: &Input) -> bool {
     }
 }
 
-/// Whether the access of `input` may reach the 0x24 bytes under SP or at it.
+/// The bytes under SP that the frames of the launch and the collect take, with the word that aligns them: of an FP case
+/// those of a frame with an FP context, 0x68 bytes.
+#[must_use]
+pub const fn frame_bytes(fp: bool) -> u32 {
+    if fp { 0x6C } else { 0x24 }
+}
+
+/// Whether the access of `input` may reach the bytes under SP that a frame takes ([`frame_bytes`]), or at it.
 ///
 /// SP its base, or a base register holding an address in the stack window. The collect's frame lies there, so its run
 /// reads SP and those bytes (the careful path) on the debugger's step, and doesn't take the `DebugMonitor` step.
@@ -48,7 +55,8 @@ pub fn near_sp(input: &Input) -> bool {
     match input.insn {
         Insn::Wide(hw1, _) => {
             let (hw1, rn) = (u32::from(hw1), usize::from(hw1 & 0xF));
-            matches!(hw1 >> 8, 0xE8 | 0xE9 | 0xF8 | 0xF9)
+            let fp = input.state.fp.is_some() && matches!(hw1 >> 8, 0xEC | 0xED);
+            (fp || matches!(hw1 >> 8, 0xE8 | 0xE9 | 0xF8 | 0xF9))
                 && (rn == 13 || (rn != 15 && in_stack(rn)))
         }
         Insn::Narrow(h) => {

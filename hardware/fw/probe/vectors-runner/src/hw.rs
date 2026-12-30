@@ -1,5 +1,10 @@
 //! The runner's hardware: the memory and the system control space by volatile accesses, the special registers, and
-//! the assembly of the gate, the collect entries, and the compare's loop. Every `unsafe` of the runner is here.
+//! the assembly of the gate, the collect entries, the FP registers' load and capture, and the compare's loop. Every
+//! `unsafe` of the runner is here.
+//!
+//! The FP registers are a case's from [`load_fp`] on until the capture at the collect's or the fault's entry: no Rust code
+//! of the runner uses one, since CPACR is 0 but in those two and in the case, so that an FP instruction elsewhere would
+//! raise NOCP.
 #![expect(
     unsafe_code,
     reason = "the runner writes the core's registers and memory directly"
@@ -87,6 +92,7 @@ unsafe extern "C" {
     static mut LAUNCH: [u32; 32];
     static mut DMREC: [u32; 16];
     fn trampoline() -> !;
+    fn fp_load(from: *const FpLoad);
     fn fast_equal(a: *const u32, b: *const u32, n: usize) -> usize;
 }
 
@@ -121,6 +127,53 @@ pub(crate) fn saved() -> [u32; 16] {
     unsafe { *(&raw const SAVE) }
 }
 
+/// What [`load_fp`] loads, in the order that the assembly reads.
+#[repr(C)]
+pub(crate) struct FpLoad {
+    /// S0 to S31.
+    pub(crate) s: [u32; 32],
+    pub(crate) fpscr: u32,
+    pub(crate) fpdscr: u32,
+    /// FPCCR while the case runs.
+    pub(crate) fpccr: u32,
+    /// CPACR while the case runs, written last.
+    pub(crate) cpacr: u32,
+}
+
+/// The FP registers the capture saves, and whether it is to run.
+#[repr(C)]
+struct FpSave {
+    /// S0 to S31.
+    s: [u32; 32],
+    fpscr: u32,
+    /// `EXC_RETURN` of the entry that captured them: its `FType` is NOT the case's FPCA.
+    exc_return: u32,
+    /// 1 from the load on until the first capture, which alone finds the case's registers.
+    wanted: u32,
+}
+
+/// Loads the FP registers of a case and gives it the FPU, and has the next collect or fault capture them.
+pub(crate) fn load_fp(from: &FpLoad) {
+    // SAFETY: the word is written while no case runs, and `from` is whole; the FP registers are the case's alone from
+    // here on.
+    unsafe {
+        write_volatile(&raw mut FPSAVE.wanted, 1);
+        fp_load(from);
+    }
+}
+
+/// S0 to S31, FPSCR, and `EXC_RETURN` as the capture found them.
+pub(crate) fn captured() -> ([u32; 32], u32, u32) {
+    // SAFETY: written by the capture before it calls the runner, read after.
+    unsafe {
+        (
+            read_volatile(&raw const FPSAVE.s),
+            read_volatile(&raw const FPSAVE.fpscr),
+            read_volatile(&raw const FPSAVE.exc_return),
+        )
+    }
+}
+
 /// Branches to the case through the trampoline in the gate.
 pub(crate) fn enter_case() -> ! {
     // SAFETY: the launch record is set; the trampoline never returns, the case's collect enters the runner again.
@@ -138,6 +191,7 @@ global_asm!(
     r#"
     .syntax unified
     .thumb
+    .fpu fpv5-sp-d16
 
     .section .vectors,"a"
     .p2align 10
@@ -173,6 +227,36 @@ VECTORS:
     str r1, [r0]
     dsb
     isb
+    .endm
+
+    // The FP registers a case left, into FPSAVE, where they are wanted: before any other use of the FPU, with ASPEN and
+    // LSPACT 0, so that the capture's own FP instructions save nothing into the reserved words of the frame and start no
+    // context, which would replace FPSCR. CPACR is 0 after it. Clobbers R0 to R3, which the frame holds, and the flags.
+    .macro FP_CAPTURE
+    movw r0, #:lower16:FPSAVE
+    movt r0, #:upper16:FPSAVE
+    ldr r1, [r0, #136]
+    cmp r1, #0
+    beq 9f
+    movs r3, #0
+    str r3, [r0, #136]
+    str lr, [r0, #132]
+    movw r2, #0xEF34
+    movt r2, #0xE000
+    str r3, [r2]
+    movw r1, #0xED88
+    movt r1, #0xE000
+    mov.w r2, #0xF00000
+    str r2, [r1]
+    dsb
+    isb
+    vmrs r2, fpscr
+    str r2, [r0, #128]
+    vstmia r0, {{s0-s31}}
+    str r3, [r1]
+    dsb
+    isb
+9:
     .endm
 
     .global fault_stub
@@ -292,7 +376,8 @@ LAUNCH:
 LAUNCH_PC:
     .space 32
     .global SCRATCH_TOP
-    .space 64
+    // A frame with an FP context, 0x68 bytes, and the word that aligns it.
+    .space 128
 SCRATCH_TOP:
     .global DMREC
 DMREC:
@@ -325,6 +410,7 @@ nmi_collect:
     bne 1f
     bx lr
 1:
+    FP_CAPTURE
     tst lr, #4
     ite eq
     mrseq r0, msp
@@ -359,6 +445,7 @@ nmi_collect:
     .type fault_entry,%function
     .thumb_func
 fault_entry:
+    FP_CAPTURE
     movs r2, #0
     msr msplim, r2
     msr psplim, r2
@@ -433,6 +520,37 @@ reset_entry:
     bl runner_init
     b thread_entry
 
+    // fp_load(r0: an FpLoad): with ASPEN 0, so that the runner's own FP instructions start no context, S0 to S31, FPSCR,
+    // and FPDSCR; then the case's FPCCR and, last, its CPACR.
+    .section .text.fp_load,"ax"
+    .p2align 2
+    .global fp_load
+    .type fp_load,%function
+    .thumb_func
+fp_load:
+    movw r1, #0xED88
+    movt r1, #0xE000
+    movw r2, #0xEF34
+    movt r2, #0xE000
+    movs r3, #0
+    str r3, [r2]
+    mov.w r3, #0xF00000
+    str r3, [r1]
+    dsb
+    isb
+    vldmia r0, {{s0-s31}}
+    ldr r3, [r0, #128]
+    vmsr fpscr, r3
+    ldr r3, [r0, #132]
+    str r3, [r2, #8]
+    ldr r3, [r0, #136]
+    str r3, [r2]
+    ldr r3, [r0, #140]
+    str r3, [r1]
+    dsb
+    isb
+    bx lr
+
     .section .text.fast_equal,"ax"
     .p2align 2
     .global fast_equal
@@ -466,6 +584,15 @@ fast_equal:
 /// The words the collect entry saves, written by its assembly.
 #[unsafe(no_mangle)]
 static mut SAVE: [u32; 16] = [0; 16];
+
+/// The FP registers the capture saves, written by its assembly.
+#[unsafe(no_mangle)]
+static mut FPSAVE: FpSave = FpSave {
+    s: [0; 32],
+    fpscr: 0,
+    exc_return: 0,
+    wanted: 0,
+};
 
 /// The assembly's entries into the runner: the reset's init, Thread mode's main loop, the `DebugMonitor` launch, the
 /// collect, and a fault.

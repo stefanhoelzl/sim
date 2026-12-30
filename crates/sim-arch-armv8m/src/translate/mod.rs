@@ -404,13 +404,15 @@ impl Armv8m {
 
     /// The verdict on an instance with `effects` at `pc` and `itstate`: UNDEFINED for an instruction of the DSP
     /// extension without it, whose decode tests the extension first [DDI0553 rB.z §C2.4.138 p.785 to §C2.4.293
-    /// p.1010], whatever case of its own it has; else its UNPREDICTABLE case: of its place, its own, of its address,
-    /// or of the absent DSP extension (MSR writing GE). A quiet instance outside an IT block is in none of them.
+    /// p.1010], whatever case of its own it has, and for a word of the FPU's that it refuses without a case; else its
+    /// UNPREDICTABLE case: of its place, its own, of its address, or of the absent DSP extension (MSR writing GE). A
+    /// quiet instance outside an IT block is in none of them.
     fn instance_verdict(&self, effects: &Effects, pc: u32, itstate: ItState) -> Verdict {
         if !itstate.in_block() && effects.quiet() {
             return Verdict::Instruction;
         }
-        if effects.dsp() && !self.dsp {
+        let refused = effects.mark == Some(Mark::RefusedFp) && effects.case.is_none();
+        if refused || effects.dsp() && !self.dsp {
             return Verdict::Undefined;
         }
         let unaligned = effects.unaligned.filter(|_| pc & 3 != 0);

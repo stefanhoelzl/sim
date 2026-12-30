@@ -20,6 +20,7 @@ fn state(n: u32) -> State {
         psplim: 0,
         mem: vec![],
         exclusive: None,
+        fp: None,
     }
 }
 

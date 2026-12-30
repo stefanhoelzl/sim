@@ -4,7 +4,10 @@
 
 use std::collections::BTreeSet;
 
+use sim_arch_armv8m::facts::State;
+
 use super::choose::Class;
+use super::fp::{FP_EDGES, ROUNDINGS};
 use super::{Column, EDGES, Plan, Row};
 use crate::cases::Position;
 
@@ -57,6 +60,7 @@ impl Plan {
             out.extend(all.map(|(x, y)| (op, level, value, x, state, y)));
         }
         out.extend(self.corners());
+        out.extend(self.fp_triples());
         for op in self.operations() {
             for &(first, second) in &values {
                 let edges = (0..self.counts[op]).flat_map(edges);
@@ -66,11 +70,58 @@ impl Plan {
         out
     }
 
+    /// The columns of the S registers it reads, of a plan that has triples: none of a store.
+    fn singles(&self) -> Vec<usize> {
+        if self.summary.access.store {
+            return Vec::new();
+        }
+        (0..self.columns.len())
+            .filter(|&c| matches!(self.columns[c], Column::Single(_)))
+            .collect()
+    }
+
+    /// The triples of an encoding of the FPU: each `RMode` with every two operands' edges, and every three operands'.
+    fn fp_triples(&self) -> Vec<Triple> {
+        let singles = self.singles();
+        let mode = self.columns.iter().position(|&c| c == Column::FpMode);
+        let mode = mode.filter(|_| self.summary.fp.contains(State::RMODE));
+        let mut out = Vec::new();
+        for (a, b) in two(&singles) {
+            let each = mode
+                .into_iter()
+                .flat_map(|m| (0..ROUNDINGS).map(move |l| (m, l)));
+            let each = each.flat_map(|(m, l)| edges(l).map(move |(l, x, y)| (m, l, a, x, b, y)));
+            out.extend(each);
+        }
+        if let [a, b, c] = singles[..] {
+            let each = (0..FP_EDGES).flat_map(edges);
+            out.extend(each.map(|(x, y, z)| (a, x, b, y, c, z)));
+        }
+        out
+    }
+
+    /// The triples of [`Plan::fp_triples`]'s columns that a row of `levels` shows, whose columns `held` says it holds.
+    fn fp_triples_of(&self, held: &[bool], levels: &[usize]) -> Vec<Triple> {
+        let holds = |c: &usize| held[*c];
+        let singles: Vec<usize> = self.singles().into_iter().filter(holds).collect();
+        let mode = self.columns.iter().position(|&c| c == Column::FpMode);
+        let mode = mode.filter(holds);
+        let at = |c: usize| levels[c];
+        let mut out = Vec::new();
+        for (a, b) in two(&singles) {
+            out.extend(mode.map(|m| (m, at(m), a, at(a), b, at(b))));
+        }
+        if let [a, b, c] = singles[..] {
+            out.push((a, at(a), b, at(b), c, at(c)));
+        }
+        out
+    }
+
     /// The hint's corners as triples: each operand's column with its value's level.
     pub(super) fn corners(&self) -> Vec<Triple> {
         let at = |&(name, value): &(&'static str, u32)| {
-            let column = Column::Value(name);
-            let c = self.columns.iter().position(|&x| x == column);
+            let named = [Column::Value(name), Column::Single(name)];
+            let c = self.columns.iter().position(|x| named.contains(x));
             let values = self.listed(name);
             c.zip(values.iter().position(|v| v.value == value))
         };
@@ -146,6 +197,7 @@ impl Plan {
             })
             .chain(of_state)
             .chain(of_corners)
+            .chain(self.fp_triples_of(&held, levels))
             .collect()
     }
 

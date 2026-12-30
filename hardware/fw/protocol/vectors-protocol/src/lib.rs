@@ -18,6 +18,9 @@ use sim_test_support as _;
 
 use sim_vectors_format::{Memory, Pattern, layout};
 
+mod fp;
+pub use fp::{FP, FP_MAX_INPUTS, FP_WORDS, fp_at, fp_end, fp_of, fp_words, write_fp};
+
 /// Where things lie: the runner in SRAM2 (its gate first), the batch in SRAM3 [RM0456 r7 §2.3.2 Figure 4 p.142].
 pub mod map {
     /// The gate: the NMI's and the faults' stubs, the trampoline, the launch record; open to the case.
@@ -36,6 +39,8 @@ pub mod map {
     pub const OUT_END: u32 = 0x200A_0000;
     /// The baseline of the data and stack windows, a copy of what they hold before a run.
     pub const SHADOW: u32 = 0x200A_4000;
+    /// The FP part of each record of a batch that has them ([`super::FP`]), behind the baseline.
+    pub const FP: u32 = 0x200A_9000;
     /// The runner's cycle counters.
     pub const STATS: u32 = 0x200B_F000;
     /// The end of the batch's part of SRAM3.
@@ -52,7 +57,8 @@ pub mod header {
     pub const N: u32 = 1;
     /// The core clock: [`super::Clock`].
     pub const CLOCK: u32 = 2;
-    /// The mode and its options: [`super::Mode`] in bits 7:0, [`super::NO_CLOSE`], [`super::BKPT_IN_HARDFAULT`].
+    /// The mode and its options: [`super::Mode`] in bits 7:0, [`super::NO_CLOSE`], [`super::BKPT_IN_HARDFAULT`],
+    /// and [`super::FP`].
     pub const MODE: u32 = 3;
     /// The outcome words, when done.
     pub const OUT_WORDS: u32 = 4;
@@ -411,6 +417,8 @@ pub enum Status {
     Bkpt = 3,
     /// The collect's own exception couldn't stack: the host runs it again on the debugger's careful path.
     Redo = 4,
+    /// The FP registers that the run of the record before this one left ([`write_fp`]).
+    Fp = 5,
 }
 
 /// A flag of a record: the runner found its MPU or SCB setup changed, and wrote it again.
@@ -561,6 +569,14 @@ pub enum Body<'a> {
     Bkpt,
     /// Run again on the careful path.
     Redo,
+    /// The FP registers that the run of the record before this one left: which of S0 to S31, FPSCR, and FPCA differ, a bit
+    /// each, and their values, in order ([`fp_end`]).
+    Fp {
+        /// Which differ.
+        mask: [u32; 2],
+        /// Their values.
+        values: &'a [u32],
+    },
 }
 
 /// Why outcome words aren't records.
@@ -633,10 +649,22 @@ fn decode_one<'a>(words: &'a [u32], at: &mut usize) -> Result<Run<'a>, DecodeErr
         2 => Body::Lockup(fault(at)?),
         3 => Body::Bkpt,
         4 => Body::Redo,
+        5 => {
+            let m = take(at, 2)?;
+            let mask = [m[0], m[1] & 0b11];
+            let n = mask.iter().map(|m| m.count_ones() as usize).sum();
+            Body::Fp {
+                mask,
+                values: take(at, n)?,
+            }
+        }
         _ => return Err(DecodeError::Header(start)),
     };
     Ok(Run { index, flags, body })
 }
 
+// The FP parts and the FP registers' records.
+#[cfg(test)]
+mod fp_tests;
 #[cfg(test)]
 mod tests;

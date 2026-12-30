@@ -6,15 +6,17 @@
 use super::*;
 use crate::fpu::{Fpu, execute_fp_check, is_fp};
 use crate::state::Armv8mState;
+use crate::translate::{Mark, Verdict};
 use crate::{CostClass, Resolution, Resolutions};
-use sim::desc::Decode;
 
-/// The instance of the FP word `hw1:hw2` on the FPU.
-fn instance([hw1, hw2]: [u16; 2]) -> Instance {
-    Fpu::FPV5_SINGLE
-        .unit()
-        .decode(hw1, hw2)
-        .expect("the FPU gives every word of CP10 and CP11 an instance")
+/// The instance of the FP word `hw1:hw2` on the FPU, none of a word that the encoding tables don't allocate.
+fn decoded([hw1, hw2]: [u16; 2]) -> Option<Instance> {
+    Fpu::FPV5_SINGLE.unit().decode(hw1, hw2).ok()
+}
+
+/// The instance of the allocated FP word `hw1:hw2` on the FPU.
+fn instance(word: [u16; 2]) -> Instance {
+    decoded(word).expect("the FPU gives every allocated word of CP10 and CP11 an instance")
 }
 
 /// Every first halfword of CP10 and CP11.
@@ -24,15 +26,13 @@ fn first_halfwords() -> impl Iterator<Item = u16> {
 
 /// Every first halfword of CP10 and CP11, each with samples of the second.
 fn words() -> impl Iterator<Item = [u16; 2]> {
-    first_halfwords()
-        .flat_map(|hw1| {
-            (0..24_u32).map(move |k| {
-                let random = (u32::from(hw1) << 8 | k).wrapping_mul(0x9E37_79B9) >> 16;
-                let hw2 = u16::try_from(random).expect("a halfword");
-                [hw1, hw2 & !0x0E00 | 0x0A00]
-            })
+    first_halfwords().flat_map(|hw1| {
+        (0..24_u32).map(move |k| {
+            let random = (u32::from(hw1) << 8 | k).wrapping_mul(0x9E37_79B9) >> 16;
+            let hw2 = u16::try_from(random).expect("a halfword");
+            [hw1, hw2 & !0x0E00 | 0x0A00]
         })
-        .filter(|&word| !lazy(word))
+    })
 }
 
 /// Whether the word is VLLDM's or VLSTM's, op1 `00x1` of CP10 with T 0 [DDI0553 rB.z §C2.3.1.2.3 p.501].
@@ -40,24 +40,68 @@ fn lazy([hw1, hw2]: [u16; 2]) -> bool {
     hw1 & 0xFFA0 == 0xEC20 && hw2 & 0x0F00 == 0x0A00
 }
 
-/// VLLDM and VLSTM, UNDEFINED before their check of CP10 [DDI0553 rB.z §C2.4.367 p.1174-1175], have no instance; the
-/// words beside theirs do: CP11's, and those with T, U, or P 1 or with W 0.
+/// The words that the board ran with CP10 off (specs/planned/floating-point/spikes/fp-vectors.md, "The differences"):
+/// every first halfword of the coprocessor space with its low four bits 0, or any where they are part of the opcode,
+/// with each of the second's bits 8 and 7:4.
+fn on_the_board() -> impl Iterator<Item = [u16; 2]> {
+    let first = (0xEC00..=0xEFFF_u16).chain(0xFC00..=0xFFFF);
+    let opcode = |hw1: u16| hw1 & 0x0FB0 == 0x0EB0 || hw1 & 0x0FE0 == 0x0EE0;
+    let first = first.filter(move |&hw1| hw1.trailing_zeros() >= 4 || opcode(hw1));
+    first.flat_map(|hw1| {
+        let second = (0..32_u16).map(|k| 0x2A00 | (k >> 4) << 8 | (k & 0xF) << 4);
+        second.map(move |hw2| [hw1, hw2])
+    })
+}
+
+/// VLLDM and VLSTM, UNDEFINED before their check of CP10 [DDI0553 rB.z §C2.4.367 p.1174-1175], have no instance, nor has
+/// any other word that the encoding tables of Armv8.0-M don't allocate, whose decode checks no coprocessor. The board
+/// raised UNDEFINSTR with CP10 off for 3 824 of its 6 976 words besides those two
+/// (specs/planned/floating-point/spikes/fp-vectors.md, "The differences"), for all of `1111110x`.
 #[test]
-fn vlldm_and_vlstm_alone_have_no_instance() {
-    let unit = Fpu::FPV5_SINGLE.unit();
+fn vlldm_and_vlstm_and_the_unallocated_words_have_no_instance() {
     for hw1 in [0xEC20, 0xEC3F, 0xEC60, 0xEC7E] {
         for hw2 in [0x0A00, 0xFAFF] {
-            assert_eq!(unit.decode(hw1, hw2).err(), Some(Decode::Undefined));
+            assert!(decoded([hw1, hw2]).is_none(), "{hw1:04x} {hw2:04x}");
         }
     }
+    // A VDIV with op 1, a word beside VMAXNM's, an LDC2 of CP10, VLLDM's in CP11, VLDM's with P, U, and W 000, VMOV of a
+    // lane of 8 bits, and VMRS's in CP11.
     for word in [
+        [0xEE80, 0x0A40],
+        [0xFEB0, 0x0A40],
+        [0xFC10, 0x0A00],
         [0xEC20, 0x0B00],
-        [0xFC20, 0x0A00],
-        [0xECA0, 0x0A00],
-        [0xED20, 0x0A00],
-        [0xEC00, 0x0A00],
+        [0xEC10, 0x0A00],
+        [0xEE40, 0x2B10],
+        [0xEEF1, 0x2B10],
     ] {
-        assert!(unit.decode(word[0], word[1]).is_ok(), "{word:04x?}");
+        assert!(decoded(word).is_none(), "{word:04x?}");
+    }
+    assert_eq!(on_the_board().count(), 6976);
+    let refused: Vec<[u16; 2]> = on_the_board()
+        .filter(|&[hw1, hw2]| is_fp(hw1, hw2))
+        .filter(|&w| decoded(w).is_none())
+        .collect();
+    assert_eq!(refused.iter().filter(|&&w| !lazy(w)).count(), 3824);
+    let mut complex = on_the_board().filter(|[hw1, _]| hw1 & 0xFE00 == 0xFC00);
+    assert!(complex.all(|w| refused.contains(&w)));
+}
+
+/// A word that the tables allocate and this FPU doesn't execute has an instance, which checks CP10: the
+/// double-precision forms, VADD, and VCVT from single precision and to it, VMRS of MVFR0, a VLDM past S31, and VMOV of
+/// D16.
+#[test]
+fn an_allocated_word_that_does_not_execute_has_an_instance() {
+    for word in [
+        [0xEE30, 0x0B00],
+        [0xEEB7, 0x0AC0],
+        [0xEEB7, 0x0BC0],
+        [0xEEF7, 0x0A10],
+        [0xEC90, 0xFA04],
+        [0xEC43, 0x2B30],
+    ] {
+        let effects = instance(word).effects();
+        assert_eq!(effects.mark, Some(Mark::RefusedFp), "{word:04x?}");
     }
 }
 
@@ -77,13 +121,14 @@ fn the_fp_words_are_the_coprocessor_words_of_cp10_and_cp11() {
     }
 }
 
-/// Every word of CP10 and CP11 but VLLDM's and VLSTM's has an instance that makes the check, also one that doesn't
-/// execute; a core without an FPU gives each the core's own NOCP, or its UNDEFINED.
+/// Every word of CP10 and CP11 that has an instance makes the check, also one that doesn't execute; a core without an
+/// FPU gives each word the core's own NOCP, or its UNDEFINED.
 #[test]
 fn every_fp_word_makes_the_check() {
+    assert_ne!(words().filter_map(decoded).count(), 0);
     for [hw1, hw2] in words() {
-        let effects = instance([hw1, hw2]).effects();
-        assert!(effects.fp_check, "{hw1:04x} {hw2:04x}");
+        let checks = decoded([hw1, hw2]).is_none_or(|i| i.effects().fp_check);
+        assert!(checks, "{hw1:04x} {hw2:04x}");
         let without = Fpu::NONE.unit().decode(hw1, hw2);
         let core = super::super::decode(hw1, hw2);
         assert_eq!(
@@ -124,8 +169,7 @@ fn written_with_the_fpu(instance: &Instance, out: &mut BlockOut) -> (Effects, us
 fn each_fp_instance_does_what_its_effects_say_and_writes_the_cold_paths_counted() {
     // One buffer for all: a new one per word gives its memory back each time, which takes most of the test's time.
     let mut out = BlockOut::new(layout());
-    for word in words() {
-        let instance = instance(word);
+    for (word, instance) in words().filter_map(|word| Some((word, decoded(word)?))) {
         let said = instance.effects();
         let (did, colds) = written_with_the_fpu(&instance, &mut out);
         assert_eq!(did.reads, said.reads, "{word:04x?}: the flags read");
@@ -177,21 +221,41 @@ fn a_block_ends_before_the_accesses_it_has_no_room_for() {
     }
 }
 
-/// The resolutions of a word that doesn't execute write the check before them: a raise after the condition test, and a
-/// NOP.
+/// The resolutions of a word write the check before them: a raise CP10's alone, with which the next FP instruction makes
+/// its own, and a NOP the whole check, which holds for the next.
 #[test]
 fn a_resolved_fp_word_writes_the_check_first() {
     // VLDMIA r1!, {} of no register.
     let empty = instance([0xECB1, 0x0A00]);
-    for resolution in [
-        Resolution::UndefinedAfterCondition,
-        Resolution::UndefinedFirst,
-        Resolution::Nop,
+    for (resolution, checks) in [
+        (Resolution::UndefinedAfterCondition, 2),
+        (Resolution::UndefinedFirst, 2),
+        (Resolution::Nop, 1),
     ] {
         let (mut out, mut cold) = (BlockOut::new(layout()), Colds::new());
         let mut x = emitter_in(&mut out, &mut cold);
         x.resolved(resolution, &empty.effects(), &Site::default());
         assert_eq!(x.cold.len(), 1, "{resolution:?}");
+        x.fp_check();
+        assert_eq!(x.cold.len(), checks, "{resolution:?}");
+    }
+}
+
+/// VCVT of fixed point of 16 bits with a negative count of fraction bits is a case of its own; one of a count of 0, and
+/// one of 32 bits, whose count is never negative, are none [DDI0553 rB.z §C2.4.324 p.1076].
+#[test]
+fn a_negative_count_of_fraction_bits_is_a_case() {
+    for hw1 in [0xEEBA, 0xEEBB, 0xEEBE, 0xEEBF] {
+        for (hw2, negative) in [
+            (0x0A68, true),
+            (0x0A6F, true),
+            (0x0A48, false),
+            (0x0AEF, false),
+        ] {
+            let expected = negative.then_some(Unpredictable::NegativeFractionBits);
+            let case = instance([hw1, hw2]).effects().case;
+            assert_eq!(case, expected, "{hw1:04x} {hw2:04x}");
+        }
     }
 }
 
@@ -411,5 +475,29 @@ fn an_fp_instruction_without_a_condition_has_a_case_in_an_it_block() {
     }
     for word in [[0xEE30, 0x0A81], [0xEEBD, 0x0AE0], [0xEEB6, 0x0AE0]] {
         assert_eq!(case(word), None, "{word:04x?}");
+    }
+}
+
+/// The verdict on an FP word: UNDEFINED of one that the tables don't allocate, VLLDM, of a double-precision form, and of
+/// VMOV of D16; the case of an UNPREDICTABLE one, a VLDM past S31 and an empty one; else an instruction, VADD.
+#[test]
+fn the_verdict_on_an_fp_word_is_the_fpu_s() {
+    let arch = arch().with_fpu(Fpu::FPV5_SINGLE);
+    for (word, verdict) in [
+        ([0xEC30, 0x0A00], Verdict::Undefined),
+        ([0xEE30, 0x0B00], Verdict::Undefined),
+        ([0xEC43, 0x2B30], Verdict::Undefined),
+        (
+            [0xEC90, 0xFA04],
+            Verdict::Unpredictable(Unpredictable::Encoding),
+        ),
+        (
+            [0xEC90, 0x0A00],
+            Verdict::Unpredictable(Unpredictable::EmptyList),
+        ),
+        ([0xEE30, 0x0A81], Verdict::Instruction),
+    ] {
+        let given = arch.verdict(word, CODE, ItState::new(0));
+        assert_eq!(given, verdict, "{word:04x?}");
     }
 }

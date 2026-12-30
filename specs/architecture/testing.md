@@ -106,9 +106,14 @@ workspace that the change against `main` can't reach; `./x gate --full` runs eve
   board, an STM32U575 (`vectors-oracle` in hardware/fw, its runner in SRAM, under `./x hw`), and writes its results;
   `expect` takes the expected outcomes from those results alone. A case compares the registers, the flags, the special
   registers and both stack pointers, and the memory writes.
+- An instruction of the FPU has its cases by the same plan, from the FPU's decode tables: every two operands' values,
+  each with FPSCR's modes, an FP context or none, and CP10's access. Such a case compares S0 to S31, FPSCR, and
+  CONTROL.FPCA too, also behind an exception ([ISA vectors](isa-vectors.md#an-fp-case-on-the-board)). TestFloat checks
+  the soft float beside them, over many more operands.
 - The board's outcomes are the expected outcomes, a line per input; the inputs and the expected outcomes change only
   by the human's decision (the integer vectors, vectors-and-speed features 3 and 17, fast-tests features 8 and 12b,
-  vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, 3c2, and 4). The ISA tests replay them.
+  vector-pipeline features 2 and 3, hw-oracle features 2, 3c1, 3c2, and 4; the FP vectors, floating-point feature 4).
+  The ISA tests replay them, the FP cases in their blocks' stepping versions too.
 
 ### Model tests: a core and a peripheral
 A model test runs one model without firmware: a core and its machine against the manual's pseudocode, a

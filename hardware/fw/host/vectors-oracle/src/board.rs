@@ -8,15 +8,20 @@ use crate::debug::{
 };
 use crate::wall::Deadline;
 use fw_host::hardware_test::swd::Target;
-use sim_vectors_format::{Block, Exception, Final, Input, Insn, Outcome, changed_runs, layout};
+use sim_vectors_format::{
+    Block, Exception, Final, Fp, FpEnd, Input, Insn, Outcome, changed_runs, frame_bytes, layout,
+};
+use std::ops::Range;
 use std::time::Duration;
-use vectors_protocol::{Body, Clock, Fault, Mode, Record, decode, header, map, msg};
+use vectors_protocol::{
+    Body, Clock, FP, FP_MAX_INPUTS, Fault, Mode, Record, decode, fp_end, fp_words, header, map, msg,
+};
 
 /// What the host saw of a halting run: on the careful path the bytes under SP the collect's frame covers, and MSPLIM and
 /// PSPLIM after the step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Seen {
-    /// The first address and the 0x24 bytes from it.
+    /// The first address and the bytes from it, [`frame_bytes`].
     pub(crate) frame: Option<(u32, Vec<u8>)>,
     /// MSPLIM and PSPLIM after the step; none of a run the debugger didn't step.
     pub(crate) limits: Option<(u32, u32)>,
@@ -58,6 +63,42 @@ pub(crate) enum Owned {
     Lockup(Fault),
     Bkpt,
     Redo,
+    /// The record of a run of an FP case, a completion or an exception, with the FP registers it left.
+    Fp(Box<Owned>, Box<FpEnd>),
+}
+
+/// Records to run on one mechanism, each with the debugger's part of its halting run, and of an FP class its FP state.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Batch<'a> {
+    pub(crate) records: &'a [Record],
+    /// One per record, or none.
+    pub(crate) parts: &'a [Fp],
+    pub(crate) steps: &'a [Step],
+    pub(crate) mode: Mode,
+    /// The mode word's options beside the mode ([`vectors_protocol::BKPT_IN_HARDFAULT`]) and the FP parts'.
+    pub(crate) options: u32,
+}
+
+impl Batch<'_> {
+    /// The most of its records the runner takes at once.
+    fn most(&self) -> usize {
+        let most = batch_size(self.mode);
+        if self.parts.is_empty() {
+            most
+        } else {
+            most.min(FP_MAX_INPUTS)
+        }
+    }
+
+    /// Its records `at`.
+    fn part(&self, at: Range<usize>) -> Self {
+        Self {
+            records: &self.records[at.clone()],
+            parts: self.parts.get(at.clone()).unwrap_or_default(),
+            steps: &self.steps[at],
+            ..*self
+        }
+    }
 }
 
 /// A batch's results, or none and the run it lost (its index and what it gave).
@@ -172,12 +213,23 @@ impl<'t, T: Target> Board<'t, T> {
         options: u32,
         steps: &[Step],
     ) -> Result<Vec<Got>, Error> {
-        let mut got = Vec::with_capacity(records.len());
+        self.batch_of(&Batch {
+            records,
+            parts: &[],
+            steps,
+            mode,
+            options,
+        })
+    }
+
+    /// Runs `b`; one result per record, in order.
+    pub(crate) fn batch_of(&mut self, b: &Batch<'_>) -> Result<Vec<Got>, Error> {
+        let mut got = Vec::with_capacity(b.records.len());
         let mut start = 0;
-        while start < records.len() {
-            let end = (start + batch_size(mode)).min(records.len());
-            let part = &records[start..end];
-            let (done, lost) = self.one_batch(part, mode, options, &steps[start..end])?;
+        while start < b.records.len() {
+            let end = (start + b.most()).min(b.records.len());
+            let part = b.part(start..end);
+            let (done, lost) = self.one_batch(&part)?;
             let Some((at, g)) = lost else {
                 got.extend(done);
                 start = end;
@@ -186,7 +238,7 @@ impl<'t, T: Target> Board<'t, T> {
             // The records of a batch that lost a run are lost with it: those before the run again, then on after it.
             self.reset_load()?;
             if at > 0 {
-                got.extend(self.batch(&part[..at], mode, options, &steps[start..start + at])?);
+                got.extend(self.batch_of(&part.part(0..at))?);
             }
             got.push(g);
             start += at + 1;
@@ -194,41 +246,42 @@ impl<'t, T: Target> Board<'t, T> {
         Ok(got)
     }
 
-    /// One batch of at most [`batch_size`]: its results, or none and the run it lost with what that run gave.
-    fn one_batch(
-        &mut self,
-        records: &[Record],
-        mode: Mode,
-        options: u32,
-        steps: &[Step],
-    ) -> Result<Partial, Error> {
+    /// One batch of at most [`Batch::most`]: its results, or none and the run it lost with what that run gave.
+    fn one_batch(&mut self, batch: &Batch<'_>) -> Result<Partial, Error> {
         self.counts.batches += 1;
-        let words: Vec<u32> = records.iter().flat_map(Record::to_words).collect();
+        let words: Vec<u32> = batch.records.iter().flat_map(Record::to_words).collect();
         self.d.write_words(map::INPUTS, &words)?;
+        let parts: Vec<u32> = batch.parts.iter().flat_map(fp_words).collect();
+        if !parts.is_empty() {
+            self.d.write_words(map::FP, &parts)?;
+        }
+        let fp = if parts.is_empty() { 0 } else { FP };
         #[expect(
             clippy::cast_possible_truncation,
             reason = "a batch holds at most batch_size records, 1024"
         )]
-        let n = records.len() as u32;
+        let n = batch.records.len() as u32;
         self.d.write_words(
             map::BATCH,
             &[
                 header::START,
                 n,
                 Clock::Mhz160 as u32,
-                mode as u32 | options,
+                batch.mode as u32 | batch.options | fp,
                 0,
                 0,
             ],
         )?;
         self.d.reg_write(reg::PC, self.image.thread_entry)?;
         self.d.reg_write(reg::XPSR, 1 << 24)?;
-        if mode == Mode::Halting {
-            return self.halting(records, steps);
+        if batch.mode == Mode::Halting {
+            return self.halting(batch);
         }
-        // Halting debug off: the runner steps or escalates each run alone; the host polls the header.
+        // Halting debug off: the runner steps or escalates each run alone; the host polls the header. A run whose pattern
+        // isn't the one before it fills the windows anew, which takes the runner 1.5 to 1.9 ms
+        // (specs/planned/floating-point/spikes/fp-vectors.md, "Repeats and time").
         self.d.w32(DHCSR, DBGKEY)?;
-        let limit = Duration::from_millis(30 + records.len() as u64);
+        let limit = Duration::from_millis(30 + 5 * batch.records.len() as u64);
         let t = Deadline::after(limit);
         let mut h = self.d.words(map::BATCH, 6)?;
         while h[0] != header::DONE && h[0] >> 20 != msg::ERROR && !t.passed() {
@@ -250,19 +303,20 @@ impl<'t, T: Target> Board<'t, T> {
             } else if status & S_SLEEP != 0 {
                 Got::Sleep
             } else {
-                Got::Lost(format!("{mode:?} run stuck, record {at}"))
+                Got::Lost(format!("{:?} run stuck, record {at}", batch.mode))
             };
 
             return Ok((Vec::new(), Some((at, g))));
         }
-        Ok((self.outcomes(records, h[4], &[])?, None))
+        Ok((self.outcomes(batch, h[4], &[])?, None))
     }
 
     /// The halting batch: each run at its BKPT, stepped, and collected by the NMI. A run after which the runner doesn't
     /// halt again (the core locked up, as when the NMI can't stack under `FAULTMASK`) is lost, with those before it.
-    fn halting(&mut self, records: &[Record], steps: &[Step]) -> Result<Partial, Error> {
+    fn halting(&mut self, b: &Batch<'_>) -> Result<Partial, Error> {
         self.d.w32(DHCSR, DBGKEY | C_DEBUGEN | C_MASKINTS)?;
-        let mut seen = vec![Seen::default(); records.len()];
+        let mut seen = vec![Seen::default(); b.records.len()];
+        let under = frame_bytes(!b.parts.is_empty());
         let mut last = 0;
         loop {
             let Some(m) = self.wait_halt()? else {
@@ -276,21 +330,23 @@ impl<'t, T: Target> Board<'t, T> {
                 msg::CASE => {
                     let i = msg::arg(m) as usize;
                     last = i;
-                    let r = records
+                    let r = b
+                        .records
                         .get(i)
                         .ok_or_else(|| Error::Board(format!("no record {i}")))?;
-                    seen[i] = self.step(r, steps.get(i).copied().unwrap_or_default())?;
+                    let step = b.steps.get(i).copied().unwrap_or_default();
+                    seen[i] = self.step(r, step, under)?;
                 }
-                msg::DONE => return Ok((self.outcomes(records, msg::arg(m), &seen)?, None)),
+                msg::DONE => return Ok((self.outcomes(b, msg::arg(m), &seen)?, None)),
                 _ => return Err(Error::Board(format!("runner message {m:#010x}"))),
             }
         }
     }
 
     /// The debugger's part of a halting run, the core at the BKPT on the case's pc: the instruction, the xPSR where
-    /// `ITSTATE` isn't 0, MSPLIM and PSPLIM, the step, SP and the bytes under it on the careful path, MSPLIM and PSPLIM
-    /// read and set to 0, so that the NMI stacks, the NMI, the resume.
-    fn step(&mut self, r: &Record, step: Step) -> Result<Seen, Error> {
+    /// `ITSTATE` isn't 0, MSPLIM and PSPLIM, the step, SP and the `under` bytes under it on the careful path, MSPLIM and
+    /// PSPLIM read and set to 0, so that the NMI stacks, the NMI, the resume.
+    fn step(&mut self, r: &Record, step: Step, under: u32) -> Result<Seen, Error> {
         self.counts.steps += 1;
         let pc = r.regs[15];
         let bytes = r.insn.to_le_bytes();
@@ -309,9 +365,9 @@ impl<'t, T: Target> Board<'t, T> {
         let mut seen = Seen::default();
         if step.careful {
             let sp = self.halted_read(reg::SP)?;
-            if (layout::DATA + 0x24..=layout::STACK_TOP).contains(&sp) {
-                let w = self.d.words(sp - 0x24, 9)?;
-                seen.frame = Some((sp - 0x24, w.iter().flat_map(|x| x.to_le_bytes()).collect()));
+            if (layout::DATA + under..=layout::STACK_TOP).contains(&sp) {
+                let w = self.d.words(sp - under, under as usize / 4)?;
+                seen.frame = Some((sp - under, w.iter().flat_map(|x| x.to_le_bytes()).collect()));
             } else {
                 // SP left the windows: the case's SP in the mailbox, the current SP into the gate's scratch.
                 self.d.write_words(self.image.launch + 108, &[1, sp])?;
@@ -343,11 +399,19 @@ impl<'t, T: Target> Board<'t, T> {
     }
 
     /// The `n` outcome words, one result per record.
-    fn outcomes(&mut self, records: &[Record], n: u32, seen: &[Seen]) -> Result<Vec<Got>, Error> {
+    fn outcomes(&mut self, b: &Batch<'_>, n: u32, seen: &[Seen]) -> Result<Vec<Got>, Error> {
         let words = self.d.words(map::OUT, n as usize)?;
-        let mut out = vec![None; records.len()];
+        let mut out = vec![None; b.records.len()];
         for run in decode(&words) {
             let run = run.map_err(|e| Error::Board(format!("outcome records: {e:?}")))?;
+            let i = run.index as usize;
+            let slot = out.get_mut(i).ok_or_else(|| {
+                Error::Board(format!(
+                    "an outcome record of record {i} in a batch of {}",
+                    b.records.len()
+                ))
+            })?;
+            let no_run = || Error::Board(format!("FP registers of no FP run: record {i}"));
             let body = match run.body {
                 Body::Final {
                     frame,
@@ -364,21 +428,26 @@ impl<'t, T: Target> Board<'t, T> {
                 Body::Lockup(f) => Owned::Lockup(f),
                 Body::Bkpt => Owned::Bkpt,
                 Body::Redo => Owned::Redo,
+                Body::Fp { mask, values } => {
+                    let part = b.parts.get(i).copied().map(FpEnd::from);
+                    let end = part.and_then(|before| fp_end(&before, mask, values));
+                    with_fp(slot.take(), end).ok_or_else(no_run)?
+                }
             };
-            let i = run.index as usize;
-            let slot = out.get_mut(i).ok_or_else(|| {
-                Error::Board(format!(
-                    "an outcome record of record {i} in a batch of {}",
-                    records.len()
-                ))
-            })?;
-            *slot = Some(Got::Run(body, seen.get(i).cloned().unwrap_or_default()));
+            *slot = Some(body);
         }
-        Ok(out
-            .into_iter()
-            .map(|g| g.unwrap_or_else(|| Got::Lost("no record".into())))
-            .collect())
+        let mut seen = seen.iter().cloned();
+        let got = out.into_iter().map(|run| {
+            let seen = seen.next().unwrap_or_default();
+            run.map_or_else(|| Got::Lost("no record".into()), |run| Got::Run(run, seen))
+        });
+        Ok(got.collect())
     }
+}
+
+/// The run `run` with the FP registers `end` it left; none without either.
+fn with_fp(run: Option<Owned>, end: Option<FpEnd>) -> Option<Owned> {
+    Some(Owned::Fp(Box::new(run?), Box::new(end?)))
 }
 
 /// The record of `input` with the masks `masks`.
@@ -444,22 +513,51 @@ pub fn classify(f: &Fault, insn: Insn) -> Result<Exception, String> {
 }
 
 /// The outcome of `input` with `masks` from the runner's record `o` and what the host `seen`: MSPLIM and PSPLIM the
-/// debugger read after its step, else the input's, which a run it didn't step leaves.
+/// debugger read after its step, else the input's, which a run it didn't step leaves; of an FP case with the FP
+/// registers it left, but of a lockup.
 ///
 /// # Errors
-/// A fault of no known kind, a redo (the caller runs it again), or a completion with fewer values than its mask names.
+/// A fault of no known kind, a redo (the caller runs it again), a completion with fewer values than its mask names, or
+/// an FP case's record without its FP registers.
 pub(crate) fn outcome(
     input: &Input,
     masks: (u32, u32),
     o: &Owned,
     seen: &Seen,
 ) -> Result<Outcome, String> {
+    let Owned::Fp(run, end) = o else {
+        let missing = input.state.fp.is_some() && !matches!(o, Owned::Lockup(_) | Owned::Redo);
+        return if missing {
+            Err("a run of an FP case without its FP registers".into())
+        } else {
+            core_outcome(input, masks, o, seen).map(|ended| match ended {
+                Ok(state) => Outcome::Final(state),
+                Err(e) => Outcome::Exception(e),
+            })
+        };
+    };
+    Ok(match core_outcome(input, masks, run, seen)? {
+        Ok(mut state) => {
+            state.fp = Some(**end);
+            Outcome::Final(state)
+        }
+        Err(e) => Outcome::FpException(e, end.clone()),
+    })
+}
+
+/// [`outcome`] without the FP registers: the state after a run that completed, or its exception.
+fn core_outcome(
+    input: &Input,
+    masks: (u32, u32),
+    o: &Owned,
+    seen: &Seen,
+) -> Result<Result<Box<Final>, Exception>, String> {
     let state = input.filled(masks);
     let (frame, mask, values, bytes) = match o {
-        Owned::Exception(f) => return Ok(Outcome::Exception(classify(f, input.insn)?)),
-        Owned::Lockup(_) => return Ok(Outcome::Exception(Exception::Lockup)),
-        Owned::Bkpt => return Ok(Outcome::Exception(Exception::Bkpt)),
-        Owned::Redo => return Err("a redo, not an outcome".into()),
+        Owned::Exception(f) => return Ok(Err(classify(f, input.insn)?)),
+        Owned::Lockup(_) => return Ok(Err(Exception::Lockup)),
+        Owned::Bkpt => return Ok(Err(Exception::Bkpt)),
+        Owned::Redo | Owned::Fp(..) => return Err("a redo, not an outcome".into()),
         Owned::Final {
             frame,
             mask,
@@ -482,7 +580,7 @@ pub(crate) fn outcome(
     let (msplim, psplim) = seen.limits.unwrap_or((state.msplim, state.psplim));
     let mut regs = [0; 16];
     regs.copy_from_slice(&v[..16]);
-    Ok(Outcome::Final(Box::new(Final {
+    Ok(Ok(Box::new(Final {
         regs,
         xpsr: v[16],
         msp: v[17],
@@ -494,6 +592,7 @@ pub(crate) fn outcome(
         msplim,
         psplim,
         writes: changed_runs(&state.mem, &after),
+        fp: None,
     })))
 }
 

@@ -1687,7 +1687,7 @@ fn an_sp_too_near_the_windows_start_goes_to_the_mailbox() {
     );
 }
 
-/// A batch with halting debug off waits 30 ms and 1 ms a record for the runner before it calls a run stuck; a runner
+/// A batch with halting debug off waits 30 ms and 5 ms a record for the runner before it calls a run stuck; a runner
 /// still running is polled until it's done.
 #[test]
 fn a_batch_waits_for_its_runner() {
@@ -1726,7 +1726,7 @@ fn a_batch_waits_for_its_runner() {
         .expect("the key write is logged");
     let waited = Duration::from_secs_f64(log[off].2.seconds() - log[off + 1].2.seconds());
     assert!(
-        waited >= Duration::from_millis(60) && waited < Duration::from_millis(600),
+        waited >= Duration::from_millis(180) && waited < Duration::from_millis(600),
         "{waited:?}"
     );
     let mut fake = Fake::new(Rc::new(adds));

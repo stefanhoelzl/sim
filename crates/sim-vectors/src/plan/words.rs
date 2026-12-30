@@ -13,13 +13,13 @@ use sim_arch_armv8m::Unpredictable;
 use super::Plan;
 use super::choose::Probe;
 use super::memo::Map;
-use crate::cases::{self, Left, PLACES, Position, found};
+use crate::cases::{self, Left, PLACES, Position};
 use crate::format::Insn;
 
 /// Where a plan's words stand.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Standing {
-    /// Where [`cases::stands_by`] says: a plan's.
+    /// Where [`Set::stands`](crate::tables::Set::stands) says: a plan's.
     Stands,
     /// Where [`cases::unpredictable_by`] says: a plan of UNPREDICTABLE words'.
     Unpredictable,
@@ -59,7 +59,7 @@ impl Plan {
         let said = words.entry(word).or_default();
         *said
             .found
-            .get_or_insert_with(|| found(self.insn(word)) == Some(self.at))
+            .get_or_insert_with(|| self.set.found(self.insn(word)) == Some(self.at))
     }
 
     /// Whether `word` needs a pc that is a multiple of 4 ([`cases::needs_aligned_pc`]), asked once per word.
@@ -71,15 +71,15 @@ impl Plan {
             .get_or_insert_with(|| cases::needs_aligned_pc(self.insn(word)))
     }
 
-    /// The translator's verdict on `word` at `position` ([`cases::verdict_at`]), asked once per word and place of the
+    /// The translator's verdict on `word` at `position` ([`Set::verdict_at`](crate::tables::Set::verdict_at)), asked once per word and place of the
     /// [`PLACES`].
     pub(super) fn verdict_at(&self, word: u32, position: Position) -> Verdict {
         let Some(p) = place(position) else {
-            return cases::verdict_at(self.insn(word), position);
+            return self.set.verdict_at(self.insn(word), position);
         };
         let mut words = self.words.borrow_mut();
         let said = words.entry(word).or_default();
-        *said.verdicts[p].get_or_insert_with(|| cases::verdict_at(self.insn(word), position))
+        *said.verdicts[p].get_or_insert_with(|| self.set.verdict_at(self.insn(word), position))
     }
 
     /// The UNPREDICTABLE case of `word` at `position`, by the translator's verdict.
@@ -93,7 +93,10 @@ impl Plan {
     /// Whether `insn` stands at `position` as the plan's standing says.
     pub(super) fn stands_at(&self, insn: Insn, position: Position) -> bool {
         match self.standing {
-            Standing::Stands => cases::stands_by(insn, self.verdict_at(insn.word(), position)),
+            Standing::Stands => {
+                let verdict = self.verdict_at(insn.word(), position);
+                self.set.stands(insn, verdict)
+            }
             Standing::Unpredictable => {
                 cases::unpredictable_by(insn, self.verdict_at(insn.word(), position))
             }
@@ -105,7 +108,7 @@ impl Plan {
     /// Whether `word` stands outside an IT block as [`cases::stands_by`] says, whatever the plan's standing.
     pub(super) fn stands_outside(&self, word: u32) -> bool {
         let verdict = self.verdict_at(word, Position::Outside);
-        cases::stands_by(self.insn(word), verdict)
+        self.set.stands(self.insn(word), verdict)
     }
 
     /// Whether `word` executes outside an IT block: the tables find this encoding, and the translator's verdict is an

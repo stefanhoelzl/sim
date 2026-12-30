@@ -53,6 +53,14 @@ fn state(count: usize) -> crate::Armv8mState {
     state
 }
 
+/// VCVT with a negative count of fraction bits executes, as on the M33; no other case does.
+const fn resolved(case: crate::Unpredictable) -> crate::Resolution {
+    match case {
+        crate::Unpredictable::NegativeFractionBits => crate::Resolution::Execute,
+        _ => crate::Resolution::UndefinedAfterCondition,
+    }
+}
+
 /// The outcomes of the instruction `word` on `cases`, its FP operation in the form `form`.
 pub(crate) fn outcomes(form: FpForm, word: [u16; 2], cases: &[Case]) -> Vec<Outcome> {
     let translator = with_arena(512 << 10).expect("a translator of the least arena");
@@ -84,7 +92,9 @@ pub(crate) fn outcomes(form: FpForm, word: [u16; 2], cases: &[Case]) -> Vec<Outc
             let view = bus.view_mut(base).expect("each window has a view");
             view[..bytes.len()].copy_from_slice(bytes);
         }
-        let mut arch = arch().with_fpu(Fpu::FPV5_SINGLE);
+        let mut arch = arch()
+            .with_fpu(Fpu::FPV5_SINGLE)
+            .with_unpredictable(resolved);
         arch.state = state(cases.len());
         let mut core = Core::new(arch, bus);
         let budget = Budget {
@@ -931,6 +941,85 @@ fn each_condition_of_the_guard_refuses_a_case_that_it_alone_does() {
             let refused = refused(form, word, &[(operands, fpscr)]);
             assert_eq!(refused, 1, "{condition}, {form:?}");
         }
+    }
+}
+
+// ---- a negative count of fraction bits ----
+
+/// VCVT with fixed point of 16 bits whose `imm4:i` is 17 to 31: 32 less it are the fraction bits that the M33 takes.
+mod negative_fraction_bits {
+    use super::*;
+
+    /// The word of the first halfword `hw1` with `taken` as `imm4:i`.
+    const fn word(hw1: u16, taken: u16) -> [u16; 2] {
+        [hw1, 0x0A40 | (taken & 1) << 5 | taken >> 1]
+    }
+
+    /// The words of `hw1` with five counts from `first` on.
+    const fn five(hw1: u16, first: u16) -> [[u16; 2]; 5] {
+        [
+            word(hw1, first),
+            word(hw1, first + 1),
+            word(hw1, first + 2),
+            word(hw1, first + 3),
+            word(hw1, first + 4),
+        ]
+    }
+
+    /// The 15 counts of a conversion, in three.
+    const fn counts(hw1: u16) -> [[[u16; 2]; 5]; 3] {
+        [five(hw1, 17), five(hw1, 22), five(hw1, 27)]
+    }
+
+    static TO_S16: [[[u16; 2]; 5]; 3] = counts(0xEEBE);
+    static TO_U16: [[[u16; 2]; 5]; 3] = counts(0xEEBF);
+    static FROM_S16: [[[u16; 2]; 5]; 3] = counts(0xEEBA);
+    static FROM_U16: [[[u16; 2]; 5]; 3] = counts(0xEEBB);
+
+    /// The path of each word leaves what the soft float leaves, with the FPSCR that it serves and with any other, and
+    /// takes ordinary operands.
+    fn check(
+        (words, operands): (&'static [[[u16; 2]; 5]; 3], Operands),
+        (part, form): (usize, FpForm),
+    ) {
+        let operation = operation(&words[part], operands);
+        let operands = cases(operands);
+        let every = |fpscr| operands.iter().map(move |&s| (s, fpscr));
+        let few = operands.iter().step_by((operands.len() / 40) | 1);
+        let modes =
+            (0..16_u32).map(|bits| (bits & 0b11) << 22 | (bits >> 2 & 1) << 4 | (bits >> 3) << 24);
+        let cases: Vec<Case> = every(IXC)
+            .chain(modes.flat_map(|fpscr| few.clone().map(move |&s| (s, fpscr))))
+            .collect();
+        agree(operation, form, &cases);
+        let cases: Vec<Case> = ordinary(operation.operands)
+            .into_iter()
+            .map(|s| (s, IXC))
+            .collect();
+        for &word in operation.words {
+            assert_eq!(refused(form, word, &cases), 0, "{word:04x?}");
+        }
+    }
+
+    sim_test_support::test_each!(check; [
+        to_s16 = (&super::TO_S16, crate::translate::tests::native::Operands::One),
+        to_u16 = (&super::TO_U16, crate::translate::tests::native::Operands::One),
+        from_s16 = (&super::FROM_S16, crate::translate::tests::native::Operands::Integer),
+        from_u16 = (&super::FROM_U16, crate::translate::tests::native::Operands::Integer),
+    ]; [
+        fma_first = (0, sim::FpForm::Fma), fma_second = (1, sim::FpForm::Fma), fma_third = (2, sim::FpForm::Fma),
+        no_fma_first = (0, sim::FpForm::NoFma), no_fma_second = (1, sim::FpForm::NoFma),
+        no_fma_third = (2, sim::FpForm::NoFma),
+    ]);
+
+    /// The words are those of the 15 counts, each once.
+    #[test]
+    fn the_words_are_the_fifteen_counts() {
+        let taken = TO_S16
+            .concat()
+            .into_iter()
+            .map(|[_, hw2]| (hw2 & 0xF) << 1 | hw2 >> 5 & 1);
+        assert!(taken.eq(17..32));
     }
 }
 

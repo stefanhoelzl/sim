@@ -133,7 +133,7 @@ fn run(file: &str, encoding: &str) {
     let class = crate::class(file);
     for v in &vectors {
         let expected = Some((class.as_str(), encoding.to_owned()));
-        assert_eq!(crate::decoded(&v.insn), expected, "{}: decodes to", v.name);
+        assert_eq!(crate::decoded(v), expected, "{}: decodes to", v.name);
     }
     let refs: Vec<&crate::Vector> = vectors.iter().collect();
     let failures = crate::divergences_on(&refs, Runner::<Scattered>::new());
@@ -218,4 +218,8 @@ scattered! {
     strht => "strht" [t1],
     strt => "strt" [t1],
     tbb_tbh => "tbb-tbh" [t1],
+    vldm => "vldm" [t1, t2],
+    vldr => "vldr" [t1, t2],
+    vstm => "vstm" [t1, t2],
+    vstr => "vstr" [t1, t2],
 }

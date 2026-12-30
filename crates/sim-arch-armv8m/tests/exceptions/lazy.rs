@@ -683,8 +683,9 @@ fn a_word_that_does_not_execute_saves_nothing() {
     }
 }
 
-/// VLDM r1!, {} of no register, a NOP on the M33, saves nothing either and makes no context; the VMOV behind it, in the
-/// same block, makes its check, which saves. Also in an IT block, as its first instruction and the VMOV as its second.
+/// VLDM r1!, {} of no register, a NOP on the M33, makes the whole check: it saves the pending context and makes its own,
+/// and the VMOV behind it, in the same block, saves nothing more. Also in an IT block, as its first instruction and the
+/// VMOV as its second.
 #[test]
 fn an_fp_instruction_behind_an_empty_list_makes_its_check() {
     let empty = [0xECB1, 0x0A00];
@@ -699,8 +700,8 @@ fn an_fp_instruction_behind_an_empty_list_makes_its_check() {
         CODE + 4,
     );
     let s = m.state();
-    assert_eq!((s.fp.fpccr(), s.control), (ENABLED | HFRDY | LSPACT, 0));
-    assert_eq!((saved(&m, RAM), m.cycles), ([0; 17], 1 + 3));
+    assert_eq!((s.fp.fpccr(), s.control), (ENABLED | HFRDY, FPCA));
+    assert_eq!((saved(&m, RAM), m.cycles), (frame_words(), 17 + 1 + 3));
     for before in [&[][..], &[CMP_EQUAL, 0xBF04]] {
         let code = [before, &empty, &VMOV, &[BKPT]].concat();
         let length = u32::try_from(before.len()).expect("small");

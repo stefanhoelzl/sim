@@ -404,6 +404,7 @@ impl<T: Target> Programs<'_, T> {
             msplim: self.reg(reg::MSPLIM)?,
             psplim: self.reg(reg::PSPLIM)?,
             writes: Vec::new(),
+            fp: None,
         };
         let mut system = BTreeMap::new();
         for bank in SYSTEM {

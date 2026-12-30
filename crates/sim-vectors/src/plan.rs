@@ -30,7 +30,9 @@ mod case;
 mod choose;
 mod cover;
 mod facts;
-mod hints;
+pub(crate) mod fp;
+mod fp_hints;
+pub(crate) mod hints;
 mod limits;
 mod memo;
 mod others;
@@ -43,17 +45,18 @@ mod words;
 
 use sim::desc::__private::Encoding;
 use sim_arch_armv8m::Armv8m;
-use sim_arch_armv8m::descriptions::TABLES;
-use sim_arch_armv8m::facts::Facts;
+use sim_arch_armv8m::facts::{Facts, State};
 use sim_arch_armv8m::fields::FieldKind;
 
 use crate::cases::{Case, Position};
 use crate::format::Insn;
 use crate::items::{Pair, pairs};
+use crate::tables::{Set, entry};
 pub(crate) use case::{masks, preserved_state};
 use cover::Cover;
 pub(crate) use facts::Monitor;
 use facts::Summary;
+pub(crate) use fp::undefined_state;
 use hints::Hint;
 pub(crate) use limits::Limits;
 use tree::{Combo, FieldColumn, Slot};
@@ -72,6 +75,8 @@ pub(crate) enum Column {
     Field(&'static str),
     /// The value of the register of the field of this name.
     Value(&'static str),
+    /// The value of the S register of the field of this name.
+    Single(&'static str),
     /// The words of memory a load reads.
     Memory,
     /// The carry flag.
@@ -102,6 +107,14 @@ pub(crate) enum Column {
     Masks,
     /// NZCVQ and GE, of MRS.
     Apsr,
+    /// FPSCR's `RMode`, FZ, DN, and AHP.
+    FpMode,
+    /// FPSCR whole, of VMRS.
+    Fpscr,
+    /// Whether an FP context is active, CONTROL.FPCA.
+    Fpca,
+    /// CP10's access.
+    Cp10,
 }
 
 /// A row: its name in the file, its word, a level of each column, where it stands, and its case's own parts.
@@ -201,6 +214,8 @@ impl Forbidden {
 pub(crate) struct Plan {
     /// The indices of the instruction in the tables and of the encoding in its entry.
     at: (usize, usize),
+    /// The tables it is of.
+    set: Set,
     /// The instruction's name.
     instruction: &'static str,
     /// The decoder's encoding.
@@ -282,18 +297,25 @@ impl Plan {
         (standing, words): (Standing, Words),
         pairs: Pairs,
     ) -> Self {
-        let entry = &TABLES.instructions()[i];
+        let entry = entry(i);
         let described = &entry.encodings()[e];
-        let fields = typed::fields((i, e));
+        let hint = hints::of(entry.name(), described.name());
+        let mut fields = typed::fields((i, e));
+        for field in &mut fields {
+            let mut more: Vec<_> = hint.more_of(field.name).collect();
+            more.retain(|level| !field.levels.contains(level));
+            field.levels.append(&mut more);
+        }
         let pattern = described.pattern();
         let mut plan = Self {
             at: (i, e),
+            set: Set::of(i),
             instruction: entry.name(),
             described,
             standing,
             words,
             pairs,
-            hint: hints::of(entry.name(), described.name()),
+            hint,
             slots: tree::slots(&fields),
             fields,
             summary: Summary::default(),
@@ -415,10 +437,13 @@ impl Plan {
     /// of other columns: a condition that fails, a store-exclusive without its monitor [DDI0553 rB.z §C1.3.3 RPCJZ,
     /// §C2.4.230], and the unprivileged level of a word whose privilege changes what it does (the facts' `privileged`:
     /// MSR of another register than the APSR or its views, MRS of MSP to CONTROL, CPS).
+    /// Of the FPU's, the level of CP10's access that refuses the word.
     fn without_effect(&self, levels: &[usize], f: Fields) -> Option<usize> {
         let store = matches!(self.summary.monitor, Monitor::Store { .. });
         let masks = |&(c, l): &(usize, &usize)| match self.columns[c] {
+            Column::Flags if self.is_fp() => false,
             Column::Flags => !holds(self.condition(f), *l),
+            Column::Cp10 => self.refuses(levels, *l),
             Column::Monitor => *l == 0 && store,
             Column::Unprivileged if *l == 1 => self.privileged(f),
             _ => false,
@@ -466,7 +491,10 @@ impl Plan {
         let roles = self.role_registers(f);
         // Decoded once, where a column reads them: the memory, a value where a word writes SP from a register.
         let sp = self.summary.words.sp_register;
-        let reads = |c: &Column| matches!(c, Column::Memory) || sp && matches!(c, Column::Value(_));
+        let reads = |c: &Column| {
+            matches!(c, Column::Memory | Column::Single(_) | Column::FpMode)
+                || sp && matches!(c, Column::Value(_))
+        };
         let facts = self
             .columns
             .iter()
@@ -483,6 +511,8 @@ impl Plan {
                 Column::Offset | Column::Crossing => register(0) && roles[0] != roles[1],
                 Column::Index => register(1) && roles[0] != roles[1],
                 Column::Target => register(2),
+                Column::Single(name) => self.holds_single(c, name, f, facts.as_ref()),
+                Column::FpMode => facts.is_some_and(|facts| fp::reads_a_mode(facts.reads)),
                 Column::Pc if self.needs_aligned_pc(f.word()) => {
                     let aligned = PCS
                         .iter()
@@ -577,7 +607,7 @@ impl Plan {
     pub(crate) fn level_name(&self, c: usize, l: usize) -> String {
         match self.columns[c] {
             Column::Field(name) => format!("{name}={}", self.class_name(c, l)),
-            Column::Value(name) => {
+            Column::Value(name) | Column::Single(name) => {
                 let listed = self.listed(name);
                 listed.get(l).map_or_else(
                     || format!("{name}:rel{}", l - listed.len()),
@@ -602,6 +632,10 @@ impl Plan {
             Column::Pc => format!("pc{l}"),
             Column::Masks => format!("M{l}"),
             Column::Apsr => format!("A{l}"),
+            Column::FpMode => format!("mode{l:x}"),
+            Column::Fpscr => format!("fpscr{l}"),
+            Column::Fpca => format!("context{l}"),
+            Column::Cp10 => format!("cp{l}"),
         }
     }
 }
@@ -620,12 +654,16 @@ impl Plan {
                 (Column::Value(c), self.listed(c).len() + count)
             })
             .collect();
+        out.extend(self.single_columns());
         // A load's, and a table branch's table.
         if s.access.load {
             out.push((Column::Memory, EDGES.len() + FUNCTIONS.len()));
         }
         out.extend(self.address_columns());
         if self.fields.iter().any(Field::is_condition) {
+            out.push((Column::Flags, 16));
+        } else if s.fp.contains(State::Z) {
+            // VSEL's condition, which either way chooses an operand.
             out.push((Column::Flags, 16));
         } else if !s.state.iter().any(|(c, _)| *c == Column::Apsr) {
             out.push((Column::Carry, 2));
@@ -635,10 +673,11 @@ impl Plan {
             Monitor::Store { .. } => out.push((Column::Monitor, 2)),
             Monitor::Anywhere => out.push((Column::Monitor, 7)),
         }
-        if s.words.privileged {
+        if s.words.privileged || self.is_fp() {
             out.push((Column::Unprivileged, 2));
         }
         out.extend(s.state.iter().copied());
+        out.extend(self.fp_columns());
         out.retain(|&(_, n)| n > 1);
         out.into_iter().unzip()
     }
@@ -665,8 +704,11 @@ impl Plan {
         !self.combos.is_empty() && registers.any(same)
     }
 
-    /// The edges and the list of the register of `name`: a shift's amount's, or its operands'.
+    /// The edges and the list of the register of `name`: a shift's amount's, or its operands'; an S register's list.
     fn listed(&self, name: &str) -> Vec<&'static Listed> {
+        if let Some(singles) = self.singles_of(name) {
+            return singles.iter().collect();
+        }
         let (edges, list): (&[Listed], _) = if self.hint.amounts == Some(name) {
             (&AMOUNTS, AMOUNT)
         } else {

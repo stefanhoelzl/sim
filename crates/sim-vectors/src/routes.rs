@@ -9,12 +9,25 @@ use std::path::PathBuf;
 
 use crate::format::{Input, InputFile, Mode, condition_passed, route};
 
+/// The text of the committed inputs file of the class `slug`.
+fn text(slug: &str) -> String {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
+    std::fs::read_to_string(dir.join(format!("{slug}.txt"))).expect("the inputs file reads")
+}
+
 /// The committed inputs of the class `slug`, which `inputs::tests::committed` compares with the plan's, byte for byte.
 pub(crate) fn committed(slug: &str) -> InputFile {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/inputs");
-    let text =
-        std::fs::read_to_string(dir.join(format!("{slug}.txt"))).expect("the inputs file reads");
-    InputFile::parse(&text).expect("the inputs file parses")
+    InputFile::parse(&text(slug)).expect("the inputs file parses")
+}
+
+/// Whether the header of the committed inputs of the class `slug` is an FP class's.
+pub(crate) fn is_fp_class(slug: &str) -> bool {
+    let text = text(slug);
+    let isa = text
+        .lines()
+        .next()
+        .and_then(|header| header.split('|').nth(2));
+    isa == Some(crate::format::ISA_FP)
 }
 
 /// The route of an input of its class's own, if any, by the input's fields.

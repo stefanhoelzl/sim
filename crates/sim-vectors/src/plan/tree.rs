@@ -22,6 +22,8 @@ pub(super) struct Slot {
     pub(super) amount: Bits,
     /// Whether it names a register.
     pub(super) register: bool,
+    /// Whether it names an FP register.
+    pub(super) fp: bool,
     /// Whether it is a number of its own kind, whose value rotates over the rows.
     pub(super) number: bool,
     /// Its chooser.
@@ -147,6 +149,7 @@ pub(super) fn slots(fields: &[Field]) -> Vec<Slot> {
             bits: field.bits,
             amount: amount.filter(|_| field.is_shift()).unwrap_or(Bits::NONE),
             register: field.is_register(),
+            fp: field.is_fp(),
             number: field.is_number(),
             chooser,
             classes: Vec::new(),
@@ -565,7 +568,7 @@ impl Plan {
     pub(super) fn effects(&self, c: usize) -> bool {
         matches!(
             self.columns[c],
-            Column::Flags | Column::Monitor | Column::Unprivileged
+            Column::Flags | Column::Monitor | Column::Unprivileged | Column::Cp10
         )
     }
 

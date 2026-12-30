@@ -81,6 +81,11 @@ pub(super) const fn s_field(n: u32) -> i32 {
     S0 + 4 * n.cast_signed()
 }
 
+/// The `n` of S`n` at the displacement `at`: the inverse of [`s_field`].
+pub(super) const fn s_number(at: i32) -> u32 {
+    ((at - S0) / 4).cast_unsigned()
+}
+
 /// S`n` as an argument of a soft-float operation.
 pub(crate) const fn s_arg(n: u32) -> Arg {
     Arg::Field(s_field(n))

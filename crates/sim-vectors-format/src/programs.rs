@@ -202,6 +202,7 @@ pub const START: State = State {
     psplim: 0,
     mem: Vec::new(),
     exclusive: None,
+    fp: None,
 };
 
 /// The state the program of `image` starts from: [`START`], with the main stack pointer and the entry of the table's

@@ -29,6 +29,7 @@ fn ended(s: &State) -> Final {
         msplim: s.msplim,
         psplim: s.psplim,
         writes: Vec::new(),
+        fp: None,
     }
 }
 
