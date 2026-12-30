@@ -15,14 +15,12 @@ when the human moves it under a goal milestone.
 - `B-riscv` (hold: concept): RISC-V as a second ISA front end (sim-arch-rv)
 - `B-armv6v7-machines` (hold: concept): Armv6-M and Armv7-M machines (M0/M3/M4 boards) on the same CortexMSpec
 - `B-multi-mcu` (hold: concept): two MCUs that both run firmware, connected by wires: each core can change a pin at any instruction, so neither may run far ahead of the other (out of the external-connections milestone, human 2026-12-30)
-- `B-clock-gating` (hold: concept): a `Clock` signal inside a chip whose edges stop while its gate is off (out of the external-connections milestone, human 2026-12-30)
 - `B-conformance` (hold: concept): Arm conformance beyond what boot needs (A-hw-checks only collects spec deviations)
 
 ## Topic: host-io
-- `B-offchip-devices` (hold: concept): off-chip devices (sensors, external flash) as endpoints on the interface nets
 - `B-zephyr-console` (hold: concept): Zephyr shell, an interactive console on a UART through a host bridge
 - `B-host-bridges` (hold: concept): host I/O adapters: virtual COM, Ethernet TAP, USB/IP, GPIO UI (4aadb1006:legacy/specs/planned/usage.md)
-- `B-streaming` (hold: concept): streaming additions: waveform signals, lazy regions, bulk DMA, analog sources (4aadb1006:legacy/specs/planned/pins-and-streaming.md)
+- `B-streaming` (hold: concept): streaming additions: lazy regions and bulk DMA (4aadb1006:legacy/specs/planned/pins-and-streaming.md)
 - `B-pacing` (hold: concept): real-time pacing modes and lag policies (A-machine-2 S4, dropped from v1.1)
 - `B-fmi-hdl` (hold: concept): FMI export and HDL co-simulation
 
