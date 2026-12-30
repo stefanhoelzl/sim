@@ -196,7 +196,10 @@ pub trait Fetch {
 /// [`BlockOut::call_state`], whose function is one of the architecture's own [`Translate::State`] and reads and writes
 /// only the state: before the call the code stores into the state what the function reads of the registers of the map,
 /// and after it loads what the function wrote of them, and [`BlockOut::call_value`], whose function reads and writes
-/// neither the state nor guest memory; and it leaves the block only through the exits of [`BlockOut`].
+/// neither the state nor guest memory; it uses the host CPU's features SSE4.1 and BMI2, and FMA and F16C only where
+/// [`Layout::fp`] is [`FpForm::Fma`]; it finds MXCSR's control bits at the default, 0x1F80, round to nearest, no flush to
+/// zero, and every exception masked, and changes none of them, while the sticky flags may hold anything; and it leaves
+/// the block only through the exits of [`BlockOut`].
 /// Every label it jumps to is defined in the block. [`Translate::translate_stepping`] keeps the same rules. The engine
 /// enters a block at its start, and a stepping version at the code of one of its [`Boundary`]s, with the rest of the
 /// version's charge taken off the budget: there the stack pointer is the context's base, no stage open, the scratch registers, the
@@ -629,6 +632,22 @@ pub struct Layout {
     pub map: Vec<MapRange>,
     /// The context's words of the routines of the chip's small plain ranges, none where it has none.
     pub routines: Option<RoutineSlots>,
+    /// How the code writes an FP operation.
+    pub fp: FpForm,
+}
+
+/// How the translator writes an FP operation, by what it asks of the host's CPU, the most first.
+///
+/// A native path is an SSE operation behind a guard, with the architecture's soft float behind the guard
+/// (specs/planned/floating-point/native-paths.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FpForm {
+    /// Native, with FMA and F16C.
+    Fma,
+    /// Native, without them: a fused operation in double precision, a half-precision one by the soft float.
+    NoFma,
+    /// By the soft float alone: the tests' form.
+    Soft,
 }
 
 /// A memory of the chip as the code tests it: its guest addresses, its access, and where its host address lies.
@@ -998,6 +1017,12 @@ impl BlockOut {
     #[must_use]
     pub const fn reads_change(&self) -> bool {
         self.layout.reads_change
+    }
+
+    /// How the code writes an FP operation, as the layout says ([`Layout::fp`]).
+    #[must_use]
+    pub const fn fp(&self) -> FpForm {
+        self.layout.fp
     }
 
     /// Whether an access may end the core's run or ask for the engine, as the layout says ([`Layout::ends_runs`]):
@@ -1736,6 +1761,7 @@ mod tests {
             saved: vec![map(HostReg::Rsi)],
             map: Vec::new(),
             routines: None,
+            fp: FpForm::Fma,
         }
     }
 

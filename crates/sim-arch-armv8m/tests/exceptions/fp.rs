@@ -31,7 +31,7 @@ const ASPEN_LSPEN: u32 = 0xC000_0000;
 /// CONTROL's nPRIV, SPSEL, and FPCA [§D1.2.29 p.1517].
 const NPRIV: u32 = 1;
 const SPSEL: u32 = 2;
-const FPCA: u32 = 4;
+pub(super) const FPCA: u32 = 4;
 /// UFSR's STKOF, CFSR bit 20.
 const STKOF: u32 = 1 << 20;
 
@@ -456,7 +456,7 @@ fn a_new_context_takes_fpscr_from_fpdscr() {
 // ---- arithmetic, comparisons, and conversions (specs/planned/floating-point/soft-float.md, "Tests that decide done") ----
 
 /// An instruction of each kind that calls the soft float, with a condition in an IT block.
-const ARITHMETIC: [[u16; 2]; 35] = [
+pub(super) const ARITHMETIC: [[u16; 2]; 35] = [
     [0xEE30, 0x0A81], // vadd.f32 s0, s1, s2
     [0xEE30, 0x0AC1], // vsub.f32 s0, s1, s2
     [0xEE20, 0x0A81], // vmul.f32 s0, s1, s2
@@ -495,7 +495,7 @@ const ARITHMETIC: [[u16; 2]; 35] = [
 ];
 
 /// Those without a condition.
-const UNCONDITIONAL: [[u16; 2]; 10] = [
+pub(super) const UNCONDITIONAL: [[u16; 2]; 10] = [
     [0xFEBC, 0x0AE0], // vcvta.s32.f32 s0, s1
     [0xFEBD, 0x0AE0], // vcvtn.s32.f32 s0, s1
     [0xFEBE, 0x0A60], // vcvtp.u32.f32 s0, s1

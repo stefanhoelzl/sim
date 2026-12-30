@@ -2,10 +2,12 @@
 //! done"): each vector in the stepping version of its block, and the NOCP vectors on a core without an FPU.
 
 use super::{
-    CostClass, Cycles1, Expected, Fpu, Memory, Outcome, Runner, Used, Vector, core_costing, eighth,
-    json, load, ran_on, strays, verdict,
+    CostClass, Cycles1, Expected, Fpu, Memory, Outcome, Runner, Used, Vector, core_costing,
+    divergences_on, eighth, json, load, ran_on, strays, verdict,
 };
+use sim::FpForm;
 use sim_arch_armv8m::FpState;
+use sim_engine::__private::with_fp_form;
 
 /// The costs of a stepping run: with an exception of 5 cycles, the most expensive exit of an FP instruction's block, a
 /// budget of one cycle is below the block's most, so that the run takes its stepping version.
@@ -82,6 +84,45 @@ mod stepping_version {
         assert_eq!(FILES, run);
     }
 }
+
+/// Every eighth vector of `file` from its vector `first`, 0 to 7, in the form `form` of the FP operations: the host's
+/// own form is that of the files' own tests.
+fn eighth_in(form: FpForm, file: &str, first: usize) {
+    let vectors = eighth(load(file, None), first);
+    let mut runner = Runner::<Used>::new();
+    runner.translator = with_fp_form(runner.translator, form);
+    let vectors: Vec<&Vector> = vectors.iter().collect();
+    let failures = divergences_on(&vectors, runner);
+    assert_eq!(failures, Vec::<String>::new(), "{file} {form:?}");
+}
+
+/// The files of the instructions that compute, in eighths, in the form of `$form`.
+macro_rules! in_form {
+    ($name:ident, $form:expr) => {
+        mod $name {
+            fn check(file: &str, first: usize) {
+                super::eighth_in($form, file, first);
+            }
+
+            sim_test_support::test_each!(check; [
+                fp_arith = "fp_arith.json",
+                fp_cmp = "fp_cmp.json",
+                fp_cvt = "fp_cvt.json",
+                fp_cvt_dir = "fp_cvt_dir.json",
+                fp_cvt_fixed = "fp_cvt_fixed.json",
+                fp_cvt_half = "fp_cvt_half.json",
+                fp_mac = "fp_mac.json",
+                fp_rint = "fp_rint.json",
+                fp_sqrt = "fp_sqrt.json",
+                fp_v8 = "fp_v8.json",
+            ]; [first = 0, second = 1, third = 2, fourth = 3, fifth = 4, sixth = 5, seventh = 6, eighth = 7]);
+        }
+    };
+}
+
+// Without FMA, and by the soft float alone (specs/planned/floating-point/native-paths.md, "Tests that decide done").
+in_form!(without_fma, sim::FpForm::NoFma);
+in_form!(by_the_soft_float, sim::FpForm::Soft);
 
 /// Every eighth vector that raises NOCP, from the one at `first`, on a core without an FPU.
 fn without_an_fpu(first: usize) {

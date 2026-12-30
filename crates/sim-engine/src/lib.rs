@@ -96,8 +96,8 @@ use sim::Fault;
 use sim::memory::{Bus, Chip, Code as BusCode};
 use sim::time::CycleCount;
 use sim::{
-    BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, Layout, Moved,
-    Progress, RoutineSlots, Translate,
+    BlockCycles, BlockKey, BlockOut, Budget, CoreState, Execution, ExitReason, FpForm, Layout,
+    Moved, Progress, RoutineSlots, Translate,
 };
 
 use __private::Stats;
@@ -218,9 +218,9 @@ pub mod __private {
     use core::ops::Range;
     use std::io;
 
-    use sim::Translate;
     use sim::memory::{Bus, BusFault, Chip, Transfer};
     use sim::time::Instant;
+    use sim::{FpForm, Translate};
 
     use crate::{Core, Translator, code};
 
@@ -283,6 +283,29 @@ pub mod __private {
     /// As [`Translator::new`].
     pub fn without_fast_path<I: Translate, C: Chip>() -> io::Result<Translator<I, C>> {
         Translator::with_chipset(crate::ARENA, false)
+    }
+
+    /// `translator`, which hasn't run yet, with the FP operations in the form `form`, or the host's if it can't run it.
+    ///
+    /// The seam of the tests of the native FP paths, whose oracle is [`FpForm::Soft`]
+    /// (specs/planned/floating-point/native-paths.md, "Tests that decide done").
+    #[must_use]
+    pub fn with_fp_form<I: Translate, C: Chip>(
+        mut translator: Translator<I, C>,
+        form: FpForm,
+    ) -> Translator<I, C> {
+        translator.engine.fp = form.max(translator.engine.fp);
+        translator
+    }
+
+    /// The form of the FP operations on a host with FMA if `fma` and with F16C if `f16c`.
+    #[must_use]
+    pub const fn fp_form(fma: bool, f16c: bool) -> FpForm {
+        if fma && f16c {
+            FpForm::Fma
+        } else {
+            FpForm::NoFma
+        }
     }
 
     /// Flushes `translator`: it forgets every block, so that a test may run other code at the same addresses on it.
@@ -364,18 +387,18 @@ pub mod __private {
             .collect()
     }
 
-    /// The check [`Translator::new`] makes of the host, which has BMI2 if `bmi2`: the generated code uses its
-    /// shifts and `mulx`.
+    /// The check [`Translator::new`] makes of the host, which has BMI2 and SSE4.1 if `both`: the generated code uses the
+    /// shifts and `mulx` of the first and `roundss` of the second, which every CPU with BMI2 has.
     ///
     /// # Errors
-    /// [`io::ErrorKind::Unsupported`] without BMI2.
-    pub fn require_bmi2(bmi2: bool) -> io::Result<()> {
-        if bmi2 {
+    /// [`io::ErrorKind::Unsupported`] without them.
+    pub fn require_features(both: bool) -> io::Result<()> {
+        if both {
             Ok(())
         } else {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "the translator needs an x86-64 host with BMI2",
+                "the translator needs an x86-64 host with BMI2 and SSE4.1",
             ))
         }
     }
@@ -403,7 +426,7 @@ impl<I: Translate, C: Chip> Translator<I, C> {
     /// `0xE000_E000..0xE000_F000`. A build shows the error; `cargo check` doesn't.
     ///
     /// # Errors
-    /// [`io::ErrorKind::Unsupported`] on a host without BMI2; the error of the mapping of the arena, of the translation
+    /// [`io::ErrorKind::Unsupported`] on a host without BMI2 or SSE4.1; the error of the mapping of the arena, of the translation
     /// cache's tables, or of the code's stack.
     pub fn new() -> io::Result<Self> {
         // invariant-not-enforced: space-is-the-core (bus.md): the engine's code calls the access of `I` and `C` alone.
@@ -489,6 +512,10 @@ struct Engine<I: Translate> {
     table: usize,
     /// The write limits the translator's code holds, and where they lie in the routines.
     limits: Limits,
+    /// How the code writes an FP operation, by the host's CPU.
+    fp: FpForm,
+    /// The offset in the arena of the stub that the run being made enters through, by its thread's MXCSR.
+    entry: usize,
     /// The cycles of the run being made.
     spend: Spend,
     arch: PhantomData<fn() -> I>,
@@ -497,7 +524,12 @@ struct Engine<I: Translate> {
 impl<I: Translate> Engine<I> {
     /// An engine whose arena holds `bytes`, its tables in proportion, and whose code calls the access of `chipset`.
     fn with_arena(bytes: usize, chipset: Chipset) -> io::Result<Self> {
-        __private::require_bmi2(std::arch::is_x86_feature_detected!("bmi2"))
+        let both = is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("sse4.1");
+        let (fma, f16c) = (
+            is_x86_feature_detected!("fma"),
+            is_x86_feature_detected!("f16c"),
+        );
+        __private::require_features(both)
             .and_then(|()| Arena::new(bytes))
             .and_then(|arena| CodeStack::new(miss(&arena)).map(|stack| (arena, stack)))
             .and_then(|made| tables(bytes).map(|tables| (made, tables)))
@@ -515,6 +547,8 @@ impl<I: Translate> Engine<I> {
                 chipset,
                 refreshed: None,
                 table: 0,
+                fp: __private::fp_form(fma, f16c),
+                entry: 0,
                 spend: Spend::default(),
                 arch: PhantomData,
             })
@@ -565,6 +599,7 @@ impl<I: Translate> Engine<I> {
                 .filter(|r| !r.host().callee_saved())
                 .collect(),
             map: self.chipset.map.ranges(),
+            fp: self.fp,
             routines: self.chipset.routines.as_ref().map(|_| RoutineSlots {
                 read: core::array::from_fn(native::routine_at),
                 write: core::array::from_fn(|w| native::routine_at(3 + w)),
@@ -992,9 +1027,7 @@ impl<I: Translate> Engine<I> {
                       instruction, which the block's numbers alike)"
         )]
         let after = entry.expect("the copy has an entry after the access");
-        let stub = self
-            .stubs
-            .map_or(core::ptr::null(), |stubs| self.arena.at(stubs.entry));
+        let stub = self.arena.at(self.entry);
         let at = self.arena.base() + after as usize;
         let reason = self.execute(core, At::resumed(stub, at));
         self.exited(core, out, reason)
@@ -1220,7 +1253,12 @@ impl<I: Translate> Engine<I> {
         self.arena.memory().arm();
         let stubs = self.stubs(&core.arch);
         let mut out = self.out(&core.arch, stubs);
-        let entry = self.arena.at(stubs.entry);
+        self.entry = if native::has_default_mxcsr() {
+            stubs.entry
+        } else {
+            stubs.holding
+        };
+        let entry = self.arena.at(self.entry);
         self.spend = Spend::new(budget.cycles);
         let context = self.stack.context_mut();
         context.clock = budget.clock;

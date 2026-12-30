@@ -7,8 +7,10 @@
 //!    it on, in its output, the core's state, the chip, and its cycles.
 //! 4. The same splits with the fast path off, each equal to the one run with it on.
 //!
-//! The four share one pool of `available_parallelism` threads, so that the test harness running them at once runs one
-//! pool's worth of benchmarks, not four.
+//! And the FP kernels whole in the other forms of the FP operations, without FMA and by the soft float alone, as check 1.
+//!
+//! They share one pool of `available_parallelism` threads, so that the test harness running them at once runs one
+//! pool's worth of benchmarks, not one each.
 
 use std::any::Any;
 use std::io;
@@ -18,8 +20,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
+use sim::FpForm;
 use sim_arch_armv8m::Armv8m;
-use sim_engine::__private::without_fast_path;
+use sim_engine::__private::{with_fp_form, without_fast_path};
 use sim_engine::Translator;
 use sim_model_bench::BenchMachine;
 
@@ -88,7 +91,11 @@ fn message(payload: &(dyn Any + Send)) -> String {
 
 /// Runs `check` on every entry of the list on the pool; fails with each failing entry's message, in the list's order.
 fn each(check: fn(&'static str, [u64; 3])) {
-    let entries = list::entries();
+    each_of(&list::entries(), check);
+}
+
+/// Runs `check` on each of `entries`, as [`each`].
+fn each_of(entries: &[(&'static str, [u64; 3])], check: fn(&'static str, [u64; 3])) {
     let (done, results) = mpsc::channel();
     for (k, &(name, stored)) in entries.iter().enumerate() {
         let done = done.clone();
@@ -182,4 +189,33 @@ fn each_benchmark_split_into_slices_ends_as_one_run() {
 #[test]
 fn each_benchmark_split_into_slices_with_the_fast_path_off_ends_as_one_run_with_it_on() {
     each(|name, _| split(name, without_fast_path));
+}
+
+/// The FP kernels, whose verdict and stored cycles hold in every form of the FP operations
+/// (specs/planned/floating-point/native-paths.md, "Tests that decide done").
+fn each_fp_kernel(check: fn(&'static str, [u64; 3])) {
+    let mut kernels = list::entries();
+    kernels.retain(|(name, _)| name.starts_with("fpbench"));
+    assert_eq!(kernels.len(), 4, "{kernels:?}");
+    each_of(&kernels, check);
+}
+
+/// Each FP kernel whole without FMA.
+#[test]
+fn each_fp_kernel_passes_its_verdict_at_its_stored_cycles_without_fma() {
+    each_fp_kernel(|name, stored| {
+        whole(name, stored, || {
+            Translator::new().map(|translator| with_fp_form(translator, FpForm::NoFma))
+        });
+    });
+}
+
+/// Each FP kernel whole with the native paths off.
+#[test]
+fn each_fp_kernel_passes_its_verdict_at_its_stored_cycles_by_the_soft_float() {
+    each_fp_kernel(|name, stored| {
+        whole(name, stored, || {
+            Translator::new().map(|translator| with_fp_form(translator, FpForm::Soft))
+        });
+    });
 }

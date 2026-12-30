@@ -53,13 +53,14 @@ use std::os::unix::fs::FileExt;
 use sim::memory::{Bus, BusFault, Chip, Shape, Target, Transfer};
 use sim::time::{Clock, CycleAt, CycleCount, Cycles1, Freq, Instant};
 use sim::{AccessKind, Fault, FaultKind};
-use sim::{Budget, CoreState, Progress};
+use sim::{Budget, CoreState, FpForm, Progress};
 use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Armv8mState, CostClass, Exception, ExecutionState, PriorityBits,
     Resolution, Resolutions, StatusRegister, Stop, Unpredictable,
 };
 use sim_engine::__private::{
-    Stats, blocks, cache_range, code_range, code_stack, flush, require_bmi2, stats, with_arena,
+    Stats, blocks, cache_range, code_range, code_stack, flush, fp_form, require_features, stats,
+    with_arena,
 };
 use sim_engine::Core;
 use sim_engine::Translator;
@@ -906,10 +907,19 @@ fn a_load_of_the_pc_from_an_unaligned_address_raises_or_skips_where_a_core_says_
 }
 
 #[test]
-fn a_host_without_bmi2_has_no_translator() {
-    let error = require_bmi2(false).expect_err("a host without BMI2 has no translator");
+fn a_host_without_bmi2_or_sse4_1_has_no_translator() {
+    let error = require_features(false).expect_err("a host without one of them has no translator");
     assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
-    assert!(require_bmi2(true).is_ok());
+    assert!(require_features(true).is_ok());
+}
+
+/// The FP operations use FMA and F16C only on a host with both.
+#[test]
+fn a_host_without_fma_or_f16c_has_the_form_without_them() {
+    assert_eq!(fp_form(true, true), FpForm::Fma);
+    for (fma, f16c) in [(false, false), (true, false), (false, true)] {
+        assert_eq!(fp_form(fma, f16c), FpForm::NoFma);
+    }
 }
 
 /// `CMP r0, #0` (T1, §C2.4.40), a cycle; `BEQ` 2 past the pc (T1, §C2.4.19) to `MOVS r2, #2`; else `MOVS r1, #1`. A

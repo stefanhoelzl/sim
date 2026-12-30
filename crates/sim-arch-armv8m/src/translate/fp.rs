@@ -2,9 +2,8 @@
 //! module knows their offsets (`field!` refuses `fp`). The check tests the state's word `ready` and calls
 //! [`execute_fp_check`] where it is 0, on a cold path, which raises NOCP where the word is 0 after it too. The emitter
 //! tracks that the check holds, so the FP instructions behind it have no test, until a writer of what the word mirrors,
-//! a boundary of a stepping version, or a path that joins without it. An instruction that rounds, compares, or converts
-//! calls the soft float with the words of its registers and FPSCR ([`Emitter::soft_float`],
-//! specs/planned/floating-point/soft-float.md, "How").
+//! a boundary of a stepping version, or a path that joins without it. The code of an instruction that rounds, compares,
+//! or converts is `translate::native`'s.
 //!
 //! ```text
 //!        cmp [ready], 0 ; je cold       the first FP instruction of a block
@@ -36,12 +35,11 @@ use super::{MAP, Site};
 use crate::descriptions::fp::FPSCR_BITS;
 use crate::exceptions::take_preserve_fp_exception;
 use crate::fpu::{CLRONRET, FPCA, FpState, LSPACT, LSPEN, execute_fp_check};
-use crate::softfloat::Operation;
 use crate::{Armv8m, CostClass, Exception};
 
 /// The displacements of S0, FPSCR, and the check's word from the state register.
 const S0: i32 = BlockOut::field(FpState::S_AT);
-const FPSCR: i32 = BlockOut::field(FpState::FPSCR_AT);
+pub(super) const FPSCR: i32 = BlockOut::field(FpState::FPSCR_AT);
 pub(super) const READY: i32 = BlockOut::field(FpState::READY_AT);
 /// And of CPACR, FPCCR, and FPCAR.
 const CPACR: i32 = BlockOut::field(FpState::CPACR_AT);
@@ -79,7 +77,7 @@ pub(super) enum Mode {
 }
 
 /// The displacement of S`n`, `n` below 32.
-const fn s_field(n: u32) -> i32 {
+pub(super) const fn s_field(n: u32) -> i32 {
     S0 + 4 * n.cast_signed()
 }
 
@@ -401,18 +399,6 @@ impl Emitter<'_> {
     /// FPSCR into `into`.
     pub(crate) fn read_fpscr(&mut self, into: Rd) {
         asm!(self; mov Rd(into.id()), DWORD [r14 + FPSCR]);
-    }
-
-    /// Calls the soft float's `operation` with `args` and FPSCR; its result into S`d`, where there is one, and the new
-    /// FPSCR. No scratch register is held: the call clobbers them all.
-    pub(crate) fn soft_float(&mut self, operation: Operation, args: [Arg; 3], d: Option<u32>) {
-        self.clobber();
-        let [a, b, c] = args;
-        self.out.call_value(operation, [a, b, c, Arg::Field(FPSCR)]);
-        if let Some(d) = d {
-            asm!(self; mov DWORD [r14 + s_field(d)], eax);
-        }
-        asm!(self; shr rax, 32 ; mov DWORD [r14 + FPSCR], eax);
     }
 
     /// Writes `value` into FPSCR.

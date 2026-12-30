@@ -15,6 +15,8 @@ use std::process::{Child, Command, Stdio};
 
 use super::super::*;
 
+mod generated;
+
 /// The generator's exceptions, inexact, underflow, overflow, infinite, and invalid, and FPSCR's flag of each.
 const FLAGS: [(u32, u32); 5] = [(1, IXC), (2, UFC), (4, OFC), (8, DZC), (16, IOC)];
 /// FPSCR's N, Z, C, and V.
@@ -216,6 +218,17 @@ impl Check {
         rmode: Option<u32>,
         op: impl Fn(&[u32; 3], u32) -> u64,
     ) {
+        let mut ran = 0;
+        let mut mismatches = Vec::new();
+        self.each(fz, rounding, rmode, |case, start| {
+            ran += 1;
+            mismatches.extend(self.mismatch(&op, &case, start));
+        });
+        self.assert_none((rounding, fz), ran, &mismatches);
+    }
+
+    /// Hands each of the cases with FZ `fz` to `run`, with its FPSCR.
+    fn each(&self, fz: u32, rounding: &str, rmode: Option<u32>, mut run: impl FnMut(Case, u32)) {
         let (stride, lines) = match self.cases {
             Cases::All | Cases::Sample => (1, usize::MAX),
             Cases::Sparse => (13, 1_000_000),
@@ -224,8 +237,7 @@ impl Check {
         let output = generator.stdout.take().expect("the output is a pipe");
         let mut output = BufReader::with_capacity(1 << 16, output);
         let half = self.kind == Kind::Half || self.function == "f16_to_f32";
-        let (mut line, mut read_lines, mut ran) = (String::new(), 0, 0);
-        let mut mismatches = Vec::new();
+        let (mut line, mut read_lines) = (String::new(), 0);
         for index in 0..lines {
             line.clear();
             let read = if index % stride == 0 {
@@ -244,10 +256,9 @@ impl Check {
             if fz != 0 && self.flushes(&case) {
                 continue;
             }
-            ran += 1;
             let index = u32::try_from(index).expect("a million cases at most");
             let start = fpscr(index, half) | rmode.unwrap_or(index % 4) << RMODE | fz;
-            mismatches.extend(self.mismatch(&op, &case, start));
+            run(case, start);
         }
         // The rest of a sparse check's cases isn't read: the generator ends by the closed pipe, so its status says
         // nothing, but the lines read do.
@@ -257,6 +268,10 @@ impl Check {
             read_lines == lines || status.success() && lines == usize::MAX,
             "{self:?}: {read_lines} lines, {status}"
         );
+    }
+
+    /// Fails with the first of `mismatches`, of the `ran` cases with the generator's option `rounding` and FZ `fz`.
+    fn assert_none(&self, (rounding, fz): (&str, u32), ran: usize, mismatches: &[String]) {
         assert!(ran > 10_000, "{self:?}: {ran} cases");
         let first = &mismatches[..mismatches.len().min(5)];
         assert!(

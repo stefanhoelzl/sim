@@ -38,16 +38,16 @@ const IOC: u32 = 1 << 0;
 const DZC: u32 = 1 << 1;
 const OFC: u32 = 1 << 2;
 const UFC: u32 = 1 << 3;
-const IXC: u32 = 1 << 4;
+pub(crate) const IXC: u32 = 1 << 4;
 const IDC: u32 = 1 << 7;
 /// FPSCR.FZ, DN, and AHP, the alternative half precision, and the lowest bit of `RMode`.
-const FZ: u32 = 1 << 24;
+pub(crate) const FZ: u32 = 1 << 24;
 const DN: u32 = 1 << 25;
-const AHP: u32 = 1 << 26;
-const RMODE: u32 = 22;
+pub(crate) const AHP: u32 = 1 << 26;
+pub(crate) const RMODE: u32 = 22;
 
 /// The sign bit of a single-precision value: `FPNeg` inverts it, also a NaN's [DDI0553 rB.z §E2.1.163 p.1991].
-const SIGN: u32 = 1 << 31;
+pub(crate) const SIGN: u32 = 1 << 31;
 /// `FPDefaultNaN(32)` [DDI0553 rB.z §E2.1.148 p.1985].
 const DEFAULT_NAN: u32 = 0x7FC0_0000;
 /// The top fraction bit, 1 in a quiet NaN.
@@ -80,8 +80,27 @@ impl Fpscr {
     }
 }
 
-/// The result of `operation` with FPSCR `fpscr`, as [`Operation`] returns it.
+#[cfg(test)]
+thread_local! {
+    /// The operations that ran on this thread: the read-only seam of the tests that the code of an instruction calls
+    /// one, or not (`translate::tests::native`).
+    pub(crate) static CALLS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// Counts an operation ([`CALLS`]).
+#[cfg(test)]
+fn called() {
+    CALLS.set(CALLS.get() + 1);
+}
+
+/// Nothing outside the tests.
+#[cfg(not(test))]
+#[inline]
+const fn called() {}
+
+/// The result of `operation` with FPSCR `fpscr`, as [`Operation`] returns it: every operation's, once.
 fn with_fpscr(fpscr: u32, operation: impl FnOnce(&mut Fpscr) -> u32) -> u64 {
+    called();
     let mut fpscr = Fpscr(fpscr);
     let result = operation(&mut fpscr);
     u64::from(result) | u64::from(fpscr.0) << 32

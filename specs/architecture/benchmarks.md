@@ -128,8 +128,8 @@ each kernel runs).
   L552 has no Security Extension.
 - **Who runs them:** sim, QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel,
   as it takes no exception.
-- **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim computes the arithmetic in soft float,
-  whose share of a window [the report on sim](../planned/floating-point/fp-benchmarks-report.md) gives.
+- **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim runs the arithmetic in SSE behind a guard,
+  and the soft float where the guard refuses.
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
