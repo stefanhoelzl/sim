@@ -1,7 +1,8 @@
-//! The FP instructions that only move bits, and the decode tables of `Fpv5Single`
-//! (specs/planned/floating-point/fp-state.md, "How"): VLDR, VSTR, VLDM, and VSTM with VPOP and VPUSH; VMOV, VABS, and
-//! VNEG; VSEL; VMRS and VMSR. The core's own list holds none of them, so a core without an FPU decodes their words as
-//! NOCP.
+//! The FP instructions, and the decode tables of `Fpv5Single` (specs/planned/floating-point/fp-state.md, "How"). Those
+//! that only move bits: VLDR, VSTR, VLDM, and VSTM with VPOP and VPUSH; VMOV, VABS, and VNEG; VSEL; VMRS and VMSR. Those
+//! that round, compare, or convert call the soft float ([`SoftFloat`], specs/planned/floating-point/soft-float.md): VADD
+//! to VSQRT, the multiply-accumulates, VCMP, VCVT, VRINT, VMAXNM, and VMINNM. The core's own list holds none of them, so
+//! a core without an FPU decodes their words as NOCP.
 //!
 //! Every word of CP10 and CP11 makes the FP check before anything else, also one that doesn't execute, since the decode
 //! checks the coprocessor before it tests for UNDEFINED and UNPREDICTABLE [DDI0553 rB.z §C2.4.362 p.1154-1155]: such a
@@ -16,6 +17,7 @@
     reason = "the registers are the pseudocode's d, n, m, t; the emitter is x"
 )]
 
+use sim::Arg;
 use sim::desc::__private::{Group, HALFWORDS, Lowered, Plan, Tables, Wide, table16};
 use sim::desc::{
     Decode, Decoded, Instruction, InstructionEntry, RegNotPc, encoding, instruction, x86,
@@ -27,9 +29,10 @@ use super::memory::{SEVERAL, signed};
 use super::{described, entries};
 use crate::fields::{Base, Dst, Flag, FpReg, Imm, Opaque, Register, ShouldBe, Src, WbBase};
 use crate::it::Cond;
+use crate::softfloat::{self, Operation, TOWARDS_ZERO};
 use crate::translate::{
     Base as Address, Effects, Emit, Emitter, Extend, FlagWord, Flags, Instance, Lowering, Mark,
-    Offset, Rd, Writes, cond_reads,
+    Offset, Rd, Writes, cond_reads, s_arg,
 };
 use crate::{Armv8m, CostClass, Exception, Unpredictable};
 
@@ -678,7 +681,7 @@ impl Vsel {
     fn effects(&self) -> Effects {
         Effects {
             reads: cond_reads(self.cond),
-            in_it_block: Some(Unpredictable::SelectInItBlock),
+            in_it_block: Some(Unpredictable::UnconditionalFpInItBlock),
             ..checked()
         }
     }
@@ -697,6 +700,349 @@ impl Vsel {
             n: Vn.single(N),
             m: Vm.single(M),
         })
+    }
+}
+
+// ---- arithmetic, comparisons, and conversions ----
+
+/// What an instruction of the soft float calls: an operation with its arguments before FPSCR, and the S register of the
+/// result, none for a comparison, which writes FPSCR alone.
+#[derive(Clone, Copy, Debug)]
+struct SoftFloat {
+    operation: Operation,
+    args: [Arg; 3],
+    d: Option<u32>,
+}
+
+impl SoftFloat {
+    /// `S[d]` of `S[n]` and `S[m]`.
+    const fn binary(operation: Operation, [d, n, m]: [u32; 3]) -> Self {
+        Self {
+            operation,
+            args: [s_arg(n), s_arg(m), Arg::Imm(0)],
+            d: Some(d),
+        }
+    }
+
+    /// `S[d]` of itself, `S[n]`, and `S[m]`.
+    const fn accumulate(operation: Operation, [d, n, m]: [u32; 3]) -> Self {
+        Self {
+            operation,
+            args: [s_arg(d), s_arg(n), s_arg(m)],
+            d: Some(d),
+        }
+    }
+
+    /// `S[d]` of `S[m]` and what the instruction fixes.
+    const fn unary(operation: Operation, [d, m]: [u32; 2], fixed: [u32; 2]) -> Self {
+        Self {
+            operation,
+            args: [s_arg(m), Arg::Imm(fixed[0]), Arg::Imm(fixed[1])],
+            d: Some(d),
+        }
+    }
+
+    /// The comparison of `S[d]` with `m`, VCMPE's if `quiet_nan_exc`.
+    const fn compare(d: u32, m: Arg, quiet_nan_exc: bool) -> Self {
+        Self {
+            operation: softfloat::fp_compare,
+            args: [s_arg(d), m, Arg::Imm(quiet_nan_exc as u32)],
+            d: None,
+        }
+    }
+}
+
+/// The case of an instruction that has no condition, in an IT block: the M33 executes it as conditional [100230
+/// r1p0-08 §C.7 p.123-124].
+const UNCONDITIONAL: Option<Unpredictable> = Some(Unpredictable::UnconditionalFpInItBlock);
+
+/// The instructions that call the soft float, each with its cost class, its case in an IT block, and its encodings. The
+/// double-precision forms are UNDEFINED.
+macro_rules! soft_float {
+    ($($(#[$doc:meta])+ $name:ident, $class:ident, $case:expr, { $($encodings:tt)+ })*) => {$(
+        $(#[$doc])+
+        #[derive(Clone, Copy, Debug)]
+        pub(crate) struct $name(SoftFloat);
+
+        $(#[$doc])+
+        #[instruction(isa = Armv8m)]
+        impl $name {
+            fn emit(&self, x: &mut Emitter<'_>) {
+                x.soft_float(self.0.operation, self.0.args, self.0.d);
+            }
+
+            fn effects(&self) -> Effects {
+                Effects {
+                    in_it_block: $case,
+                    ..checked()
+                }
+            }
+
+            fn cost(&self) -> CostClass {
+                CostClass::$class
+            }
+
+            $($encodings)+
+        }
+    )*};
+}
+
+/// The instructions of three registers: the encoding's name, its bits 31:23, 21:20, and 6, and the operation with how
+/// it takes the registers.
+macro_rules! three_registers {
+    ($($(#[$doc:meta])+ $name:ident, $class:ident, $case:expr, $encoding:ident [$opc0:literal, $opc1:literal, $op:literal], $takes:ident($operation:expr);)*) => {
+        soft_float!($(
+            $(#[$doc])+
+            $name, $class, $case, {
+                #[encoding($opc0, D: Flag[1], $opc1, Vn: FpReg[4], Vd: FpReg[4], 0b1010, N: Flag[1], $op, M: Flag[1], 0b0, Vm: FpReg[4])]
+                fn $encoding(D: Flag, Vn: FpReg, Vd: FpReg, N: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
+                    let registers = [Vd.single(D), Vn.single(N), Vm.single(M)];
+                    Ok(Self(SoftFloat::$takes($operation, registers)))
+                }
+            }
+        )*);
+    };
+}
+
+three_registers!(
+    /// VADD [DDI0553 rB.z §C2.4.302 p.1027]
+    Vadd, FpArithmetic, None, t2 [0b111011100, 0b11, 0b0], binary(softfloat::fp_add);
+    /// VSUB [DDI0553 rB.z §C2.4.487 p.1429]
+    Vsub, FpArithmetic, None, t2 [0b111011100, 0b11, 0b1], binary(softfloat::fp_sub);
+    /// VMUL [DDI0553 rB.z §C2.4.408 p.1256]
+    Vmul, FpArithmetic, None, t2 [0b111011100, 0b10, 0b0], binary(softfloat::fp_mul);
+    /// VNMUL [DDI0553 rB.z §C2.4.421 p.1281]
+    Vnmul, FpArithmetic, None, t2 [0b111011100, 0b10, 0b1], binary(softfloat::fp_neg_mul);
+    /// VDIV [DDI0553 rB.z §C2.4.345 p.1119]
+    Vdiv, FpDivide, None, t1 [0b111011101, 0b00, 0b0], binary(softfloat::fp_div);
+    /// VMAXNM [DDI0553 rB.z §C2.4.370 p.1183]
+    Vmaxnm, FpArithmetic, UNCONDITIONAL, t2 [0b111111101, 0b00, 0b0], binary(softfloat::fp_max_num);
+    /// VMINNM [DDI0553 rB.z §C2.4.375 p.1194]
+    Vminnm, FpArithmetic, UNCONDITIONAL, t2 [0b111111101, 0b00, 0b1], binary(softfloat::fp_min_num);
+    /// VMLA [DDI0553 rB.z §C2.4.379 p.1202]
+    Vmla, FpMultiplyAccumulate, None, t2 [0b111011100, 0b00, 0b0], accumulate(softfloat::fp_mul_then_add::<false, false>);
+    /// VMLS [DDI0553 rB.z §C2.4.386 p.1215]
+    Vmls, FpMultiplyAccumulate, None, t2 [0b111011100, 0b00, 0b1], accumulate(softfloat::fp_mul_then_add::<true, false>);
+    /// VNMLA [DDI0553 rB.z §C2.4.419 p.1277]
+    Vnmla, FpMultiplyAccumulate, None, t1 [0b111011100, 0b01, 0b1], accumulate(softfloat::fp_mul_then_add::<true, true>);
+    /// VNMLS [DDI0553 rB.z §C2.4.420 p.1279]
+    Vnmls, FpMultiplyAccumulate, None, t1 [0b111011100, 0b01, 0b0], accumulate(softfloat::fp_mul_then_add::<false, true>);
+    /// VFMA [DDI0553 rB.z §C2.4.348 p.1125]
+    Vfma, FpMultiplyAccumulate, None, t2 [0b111011101, 0b10, 0b0], accumulate(softfloat::fp_mul_add::<false, false>);
+    /// VFMS [DDI0553 rB.z §C2.4.352 p.1133]
+    Vfms, FpMultiplyAccumulate, None, t2 [0b111011101, 0b10, 0b1], accumulate(softfloat::fp_mul_add::<true, false>);
+    /// VFNMA [DDI0553 rB.z §C2.4.353 p.1135]
+    Vfnma, FpMultiplyAccumulate, None, t1 [0b111011101, 0b01, 0b1], accumulate(softfloat::fp_mul_add::<true, true>);
+    /// VFNMS [DDI0553 rB.z §C2.4.354 p.1137]
+    Vfnms, FpMultiplyAccumulate, None, t1 [0b111011101, 0b01, 0b0], accumulate(softfloat::fp_mul_add::<false, true>);
+);
+
+/// The instructions of two registers that have no other field: bits 31:23, 21:16, and 7:6 of T1, the operation, and what
+/// the instruction fixes of its arguments.
+macro_rules! two_registers {
+    ($($(#[$doc:meta])+ $name:ident, $class:ident, $case:expr, [$opc0:literal, $opc1:literal, $op:literal], $operation:expr, $fixed:expr;)*) => {
+        soft_float!($(
+            $(#[$doc])+
+            $name, $class, $case, {
+                #[encoding($opc0, D: Flag[1], $opc1, Vd: FpReg[4], 0b1010, $op, M: Flag[1], 0b0, Vm: FpReg[4])]
+                fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+                    let registers = [Vd.single(D), Vm.single(M)];
+                    Ok(Self(SoftFloat::unary($operation, registers, $fixed)))
+                }
+            }
+        )*);
+    };
+}
+
+two_registers!(
+    /// VSQRT [DDI0553 rB.z §C2.4.478 p.1402]
+    Vsqrt, FpDivide, None, [0b111011101, 0b110001, 0b11], softfloat::fp_sqrt, [0, 0];
+    /// VRINTR [DDI0553 rB.z §C2.4.460 p.1364]
+    Vrintr, FpArithmetic, None, [0b111011101, 0b110110, 0b01], softfloat::fp_round_int, [0, 0];
+    /// VRINTX [DDI0553 rB.z §C2.4.461 p.1366]
+    Vrintx, FpArithmetic, None, [0b111011101, 0b110111, 0b01], softfloat::fp_round_int, [1, 0];
+    /// VRINTZ [DDI0553 rB.z §C2.4.462 p.1368]
+    Vrintz, FpArithmetic, None, [0b111011101, 0b110110, 0b11], softfloat::fp_round_int_directed, [TOWARDS_ZERO, 0];
+    /// VRINTA [DDI0553 rB.z §C2.4.456 p.1356]
+    Vrinta, FpArithmetic, UNCONDITIONAL, [0b111111101, 0b111000, 0b01], softfloat::fp_round_int_directed, [0b00, 0];
+    /// VRINTN [DDI0553 rB.z §C2.4.458 p.1360]
+    Vrintn, FpArithmetic, UNCONDITIONAL, [0b111111101, 0b111001, 0b01], softfloat::fp_round_int_directed, [0b01, 0];
+    /// VRINTP [DDI0553 rB.z §C2.4.459 p.1362]
+    Vrintp, FpArithmetic, UNCONDITIONAL, [0b111111101, 0b111010, 0b01], softfloat::fp_round_int_directed, [0b10, 0];
+    /// VRINTM [DDI0553 rB.z §C2.4.457 p.1358]
+    Vrintm, FpArithmetic, UNCONDITIONAL, [0b111111101, 0b111011, 0b01], softfloat::fp_round_int_directed, [0b11, 0];
+);
+
+/// The conversion to an integer of 32 bits, rounded as a number says.
+fn to_int(signed: Flag) -> Operation {
+    if signed.is_set() {
+        softfloat::fp_to_fixed_directed::<32, false>
+    } else {
+        softfloat::fp_to_fixed_directed::<32, true>
+    }
+}
+
+/// VCVTA, VCVTN, VCVTP, and VCVTM: bits 21:16 of T1, whose last two are `RM`, the number of the rounding.
+macro_rules! directed_conversions {
+    ($($(#[$doc:meta])+ $name:ident, $opc1:literal, $rm:literal;)*) => {
+        soft_float!($(
+            $(#[$doc])+
+            $name, FpArithmetic, UNCONDITIONAL, {
+                #[encoding(0b111111101, D: Flag[1], $opc1, Vd: FpReg[4], 0b1010, op: Flag[1], 0b1, M: Flag[1], 0b0, Vm: FpReg[4])]
+                fn t1(D: Flag, Vd: FpReg, op: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
+                    let registers = [Vd.single(D), Vm.single(M)];
+                    Ok(Self(SoftFloat::unary(to_int(op), registers, [0, $rm])))
+                }
+            }
+        )*);
+    };
+}
+
+directed_conversions!(
+    /// VCVTA [DDI0553 rB.z §C2.4.331 p.1090]
+    Vcvta, 0b111100, 0b00;
+    /// VCVTN [DDI0553 rB.z §C2.4.334 p.1096]
+    Vcvtn, 0b111101, 0b01;
+    /// VCVTP [DDI0553 rB.z §C2.4.335 p.1098]
+    Vcvtp, 0b111110, 0b10;
+    /// VCVTM [DDI0553 rB.z §C2.4.333 p.1094]
+    Vcvtm, 0b111111, 0b11;
+);
+
+soft_float!(
+    /// VCVT (floating-point to integer), towards zero [DDI0553 rB.z §C2.4.328 p.1084]
+    VcvtToInt, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b11110, opc2: Flag[1], Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, opc2: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            let registers = [Vd.single(D), Vm.single(M)];
+            Ok(Self(SoftFloat::unary(to_int(opc2), registers, [0, TOWARDS_ZERO])))
+        }
+    }
+
+    /// VCVTR [DDI0553 rB.z §C2.4.336 p.1100]
+    Vcvtr, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b11110, opc2: Flag[1], Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, opc2: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            let operation: Operation = if opc2.is_set() {
+                softfloat::fp_to_int::<false>
+            } else {
+                softfloat::fp_to_int::<true>
+            };
+            let registers = [Vd.single(D), Vm.single(M)];
+            Ok(Self(SoftFloat::unary(operation, registers, [0, 0])))
+        }
+    }
+
+    /// VCVT (integer to floating-point) [DDI0553 rB.z §C2.4.330 p.1088]
+    VcvtFromInt, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b111000, Vd: FpReg[4], 0b1010, op: Flag[1], 0b1, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, Vd: FpReg, op: Flag, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            let operation: Operation = if op.is_set() {
+                softfloat::int_to_fp::<false>
+            } else {
+                softfloat::int_to_fp::<true>
+            };
+            let registers = [Vd.single(D), Vm.single(M)];
+            Ok(Self(SoftFloat::unary(operation, registers, [0, 0])))
+        }
+    }
+
+    /// VCVT (between floating-point and fixed-point) [DDI0553 rB.z §C2.4.324 p.1075]
+    VcvtFixed, FpArithmetic, None, {
+        /// A count of fraction bits below 0 is UNPREDICTABLE, which the TRM doesn't name: UNDEFINED, one of the
+        /// behaviors that the manual permits [§C2.4.324 p.1076].
+        #[encoding(0b111011101, D: Flag[1], 0b111, op: Flag[1], 0b1, U: Flag[1], Vd: FpReg[4], 0b1010, sx: Flag[1], 0b1, i: Flag[1], 0b0, imm4: Imm<4>[4])]
+        fn t1(D: Flag, op: Flag, U: Flag, Vd: FpReg, sx: Flag, i: Flag, imm4: Imm<4>) -> Decoded<Self> {
+            let esize = if sx.is_set() { 32_u32 } else { 16 };
+            let fract = esize.checked_sub(imm4.value() << 1 | i.value()).ok_or(Decode::Unpredictable)?;
+            let (operation, rounding) = if op.is_set() {
+                (to_fixed(sx, U), TOWARDS_ZERO)
+            } else {
+                (from_fixed(sx, U), 0)
+            };
+            let d = Vd.single(D);
+            Ok(Self(SoftFloat::unary(operation, [d, d], [fract, rounding])))
+        }
+    }
+
+    /// VCVTB [DDI0553 rB.z §C2.4.332 p.1092]
+    Vcvtb, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b11001, op: Flag[1], Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, op: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            Ok(Self(half_precision(op, [Vd.single(D), Vm.single(M)], 0)))
+        }
+    }
+
+    /// VCVTT [DDI0553 rB.z §C2.4.337 p.1102]
+    Vcvtt, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b11001, op: Flag[1], Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, op: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            Ok(Self(half_precision(op, [Vd.single(D), Vm.single(M)], 1)))
+        }
+    }
+
+    /// VCMP [DDI0553 rB.z §C2.4.317 p.1057]
+    Vcmp, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b110100, Vd: FpReg[4], 0b1010, 0b01, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            Ok(Self(SoftFloat::compare(Vd.single(D), s_arg(Vm.single(M)), false)))
+        }
+
+        /// With zero.
+        #[encoding(0b111011101, D: Flag[1], 0b110101, Vd: FpReg[4], 0b1010, 0b01, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
+        fn t2(D: Flag, Vd: FpReg, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
+            let _ = (z1, z2);
+            Ok(Self(SoftFloat::compare(Vd.single(D), Arg::Imm(0), false)))
+        }
+    }
+
+    /// VCMPE [DDI0553 rB.z §C2.4.320 p.1067]
+    Vcmpe, FpArithmetic, None, {
+        #[encoding(0b111011101, D: Flag[1], 0b110100, Vd: FpReg[4], 0b1010, 0b11, M: Flag[1], 0b0, Vm: FpReg[4])]
+        fn t1(D: Flag, Vd: FpReg, M: Flag, Vm: FpReg) -> Decoded<Self> {
+            Ok(Self(SoftFloat::compare(Vd.single(D), s_arg(Vm.single(M)), true)))
+        }
+
+        /// With zero.
+        #[encoding(0b111011101, D: Flag[1], 0b110101, Vd: FpReg[4], 0b1010, 0b11, z1: ShouldBe<0>[1], 0b0, z2: ShouldBe<0>[4])]
+        fn t2(D: Flag, Vd: FpReg, z1: ShouldBe<0>, z2: ShouldBe<0>) -> Decoded<Self> {
+            let _ = (z1, z2);
+            Ok(Self(SoftFloat::compare(Vd.single(D), Arg::Imm(0), true)))
+        }
+    }
+);
+
+/// The conversion to fixed point of 32 bits, else 16, unsigned or signed.
+fn to_fixed(sx: Flag, unsigned: Flag) -> Operation {
+    match (sx.is_set(), unsigned.is_set()) {
+        (false, false) => softfloat::fp_to_fixed_directed::<16, false>,
+        (false, true) => softfloat::fp_to_fixed_directed::<16, true>,
+        (true, false) => softfloat::fp_to_fixed_directed::<32, false>,
+        (true, true) => softfloat::fp_to_fixed_directed::<32, true>,
+    }
+}
+
+/// The conversion from fixed point, as [`to_fixed`].
+fn from_fixed(sx: Flag, unsigned: Flag) -> Operation {
+    match (sx.is_set(), unsigned.is_set()) {
+        (false, false) => softfloat::fixed_to_fp::<16, false>,
+        (false, true) => softfloat::fixed_to_fp::<16, true>,
+        (true, false) => softfloat::fixed_to_fp::<32, false>,
+        (true, true) => softfloat::fixed_to_fp::<32, true>,
+    }
+}
+
+/// VCVTB's conversion, or VCVTT's with `top` 1: to half precision, which keeps the other half of `S[d]`, if `to_half`,
+/// else from it.
+const fn half_precision(to_half: Flag, [d, m]: [u32; 2], top: u32) -> SoftFloat {
+    if to_half.is_set() {
+        SoftFloat {
+            operation: softfloat::fp_single_to_half,
+            args: [s_arg(d), s_arg(m), Arg::Imm(top)],
+            d: Some(d),
+        }
+    } else {
+        SoftFloat::unary(softfloat::fp_half_to_single, [d, m], [top, 0])
     }
 }
 
@@ -849,7 +1195,7 @@ impl Refused {
 // ---- the tables ----
 
 /// The number of described FP instructions.
-const COUNT: usize = 13;
+const COUNT: usize = 48;
 
 /// Every described FP instruction, as [`super::DESCRIBED`].
 const DESCRIBED: [(&InstructionEntry<Armv8m>, &[Lowering]); COUNT] = described![
@@ -866,6 +1212,41 @@ const DESCRIBED: [(&InstructionEntry<Armv8m>, &[Lowering]); COUNT] = described![
     Vsel,
     Vmrs,
     Vmsr,
+    Vadd,
+    Vsub,
+    Vmul,
+    Vnmul,
+    Vdiv,
+    Vmaxnm,
+    Vminnm,
+    Vmla,
+    Vmls,
+    Vnmla,
+    Vnmls,
+    Vfma,
+    Vfms,
+    Vfnma,
+    Vfnms,
+    Vsqrt,
+    Vrintr,
+    Vrintx,
+    Vrintz,
+    Vrinta,
+    Vrintn,
+    Vrintp,
+    Vrintm,
+    Vcvta,
+    Vcvtn,
+    Vcvtp,
+    Vcvtm,
+    VcvtToInt,
+    Vcvtr,
+    VcvtFromInt,
+    VcvtFixed,
+    Vcvtb,
+    Vcvtt,
+    Vcmp,
+    Vcmpe,
 ];
 
 /// The entries of [`DESCRIBED`].

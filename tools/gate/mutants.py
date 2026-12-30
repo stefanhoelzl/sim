@@ -33,7 +33,7 @@ import contextlib, json, os, pathlib, posixpath, shutil, signal, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
-import tool.gamma, tool.mold  # noqa: E402
+import tool.gamma, tool.mold, tool.testfloat  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 import workspace  # noqa: E402
 
@@ -239,7 +239,7 @@ def main(argv):
     base, survivors = parsed
     try:
         program = tool.gamma.path()
-        path = [*tool.gamma.env(), *tool.mold.env()]
+        path = [*tool.gamma.env(), *tool.mold.env(), *tool.testfloat.env()]
     except ToolError as e:
         print(f"x mutants: {e}", file=sys.stderr)
         return 1

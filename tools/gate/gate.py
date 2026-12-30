@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools/gate"))
 sys.path.insert(0, str(ROOT / "tools/bench"))
 import build as bench_build, change, docs, scope, speed, workspace  # noqa: E402
-from tool import deny, llvm_cov, machete, mold, nextest  # noqa: E402
+from tool import deny, llvm_cov, machete, mold, nextest, testfloat  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 TARGET = ROOT / "target"
@@ -330,10 +330,12 @@ def tree_state():
     return git("rev-parse", "HEAD").strip(), git("status", "--porcelain", "--untracked-files=normal")
 
 
-def tool_path(cargo_tools):
-    """The PATH of the checks: mold's, and where CARGO_TOOLS (the gate's workspace checks run) cargo's nextest,
-    llvm-cov, deny, and machete, each installed first where needed, before this one's."""
-    tools = [mold, *([nextest, llvm_cov, deny, machete] if cargo_tools else [])]
+def tool_path(kind, tested):
+    """The PATH of the checks of the KIND "gate" or "check": mold's, and where TESTED (a workspace's checks run)
+    TestFloat's, whose generator the unit tests start, and in the gate cargo's nextest, llvm-cov, deny, and machete,
+    each installed first where needed, before this one's."""
+    cargo_tools = [nextest, llvm_cov, deny, machete] if kind == "gate" else []
+    tools = [mold, *([testfloat, *cargo_tools] if tested else [])]
     return os.pathsep.join([*(e for t in tools for e in t.env()), *filter(None, [os.environ.get("PATH")])])
 
 
@@ -360,8 +362,7 @@ def main(argv):
     state = tree_state()
     wss, scoped = load()
     try:  # before the checks, which take the PATH into their environment
-        os.environ["PATH"] = tool_path(kind == "gate" and any(scoped.runs(scope.workspace_group(ws.dir), paths)
-                                                             for ws in wss))
+        os.environ["PATH"] = tool_path(kind, any(scoped.runs(scope.workspace_group(ws.dir), paths) for ws in wss))
     except ToolError as e:
         sys.exit(f"x {kind}: {e}")
     checks, skipped = all_checks(kind, paths, wss, scoped)

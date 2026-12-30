@@ -9,7 +9,7 @@ pub use access::{AccessKind, Align, Alignment, Fault, FaultKind, Transfers};
 #[doc(hidden)]
 pub use block::__private;
 pub use block::{
-    AccessForm, AccessTable, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
+    AccessForm, AccessTable, Arg, Assembler, BlockCycles, BlockKey, BlockOut, Boundary, ColdLabel,
     Direction, EndAt, EndTo, ExitReason, FaultExit, Fetch, HostReg, InvalidExitReason, Layout,
     MapRange, MapReg, Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Translate,
 };

@@ -23,7 +23,7 @@ pub use budget::{Budget, CoreState, Progress};
 #[doc(hidden)]
 pub use exec::__private;
 pub use exec::{
-    AccessForm, AccessKind, AccessTable, Align, Alignment, Assembler, BlockCycles, BlockKey,
+    AccessForm, AccessKind, AccessTable, Align, Alignment, Arg, Assembler, BlockCycles, BlockKey,
     BlockOut, Boundary, ColdLabel, Direction, EndAt, EndTo, Execution, ExitReason, Fault,
     FaultExit, FaultKind, Fetch, HostReg, InvalidExitReason, Layout, MapRange, MapReg, Moved,
     Raise, Resume, RoutineSlots, SLOW_ENDED, SLOW_FAULT, Stage, Transfers, Translate,

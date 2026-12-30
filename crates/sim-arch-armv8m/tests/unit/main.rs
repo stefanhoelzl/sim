@@ -90,6 +90,9 @@ fn cost(class: CostClass) -> Cycles1 {
         CostClass::ExceptionReturn => 62,
         CostClass::FpMove => 63,
         CostClass::FpTransfer => 64,
+        CostClass::FpArithmetic => 65,
+        CostClass::FpMultiplyAccumulate => 66,
+        CostClass::FpDivide => 67,
         CostClass::FpLoadMultiple(n) => 70 + u64::from(n),
         CostClass::FpStoreMultiple(n) => 110 + u64::from(n),
     };

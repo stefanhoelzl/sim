@@ -376,7 +376,7 @@ sha256 = "21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746"
 size_bytes = 729637
 cache_path = "~/.cache/sim-dev/sources/berkeley-softfloat-3e/SoftFloat-3e.zip"
 terms = "BSD 3-clause (COPYING.txt, The Regents of the University of California): redistribution with the notice allowed"
-notes = "Its pin in env/versions.toml and its build in the image (env/Containerfile, with SPECIALIZE_TYPE=ARM-VFPv2 as the library under testfloat_gen) were removed (2026-12-09): no user in the tree. The FPU feature that wants the TestFloat oracle brings them back (specs/backlog/soc-boot.md:10, A-thumb-fp-move). Never vendored, never linked into a crate of ours; the zip is untrusted data."
+notes = "Pinned in env/versions.toml (berkeley-softfloat): tools/tool/testfloat.py compiles it with its ARM-VFPv2 specialization under testfloat_gen. Never vendored, never linked into a crate of ours; the zip is untrusted data."
 
 [[source]]
 id = "berkeley-testfloat-3e"
@@ -393,7 +393,7 @@ sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
 size_bytes = 429806
 cache_path = "~/.cache/sim-dev/sources/berkeley-testfloat-3e/TestFloat-3e.zip"
 terms = "BSD 3-clause (COPYING.txt, The Regents of the University of California)"
-notes = "Its pin in env/versions.toml and the image build of `testfloat_gen` (env/Containerfile) were removed (2026-12-09): no user in the tree. The FPU feature that wants the TestFloat oracle brings them back (specs/backlog/soc-boot.md:10, A-thumb-fp-move); legacy generated the f32/f16/i32/ui32 test vectors at test time (legacy sim-isa-thumb tests/thumb/props/testfloat.rs, fp-and-stack-limit.md §9.1), not committed: level 1 is about 46 000 cases per binary operation and 6.1 million for the multiply-add."
+notes = "Pinned in env/versions.toml (berkeley-testfloat): tools/tool/testfloat.py compiles `testfloat_gen`, which the soft float's unit tests start (crates/sim-arch-armv8m/src/softfloat/tests/testfloat.rs); the cases aren't committed: level 1 is about 46 000 cases per binary operation and 6.1 million for the multiply-add."
 
 [[source]]
 id = "pico-sdk-2.2.0-git"

@@ -64,6 +64,13 @@ pub fn m4(class: CostClass) -> Cycles1 {
         // The FP rows [100166 r0p1-04 §7.2.3 p.7-67]: VMOV of an immediate, of a register, and of half a doubleword
         // register, VABS, VNEG, VMRS, VMSR: 1. VSEL, which the M4 doesn't have, as VMOV (`approx:m4`).
         CostClass::FpMove => 1,
+        // VADD, VSUB, VMUL, VNMUL, VCMP, VCMPE, and VCVT: 1, and the instructions that the M4 doesn't have, VCVTA,
+        // VCVTM, VCVTN, VCVTP, the VRINT ones, VMAXNM, and VMINNM, as VCVT (`approx:m4`).
+        CostClass::FpArithmetic => 1,
+        // VMLA, VMLS, VNMLA, VNMLS, VFMA, VFMS, VFNMA, VFNMS: 3.
+        CostClass::FpMultiplyAccumulate => 3,
+        // VDIV, VSQRT: 14.
+        CostClass::FpDivide => 14,
         // VMOV of a core register and a single, and of two core registers: 2.
         CostClass::FpTransfer => 2,
         // VLDM, VPOP, VSTM, VPUSH: 1+N words; VLDR, VSTR: 2 of a single, 3 of a double.

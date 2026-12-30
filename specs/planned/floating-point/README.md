@@ -1,8 +1,8 @@
 # Milestone: floating point
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
-eleven findings folded in; the design notes of features [0](fpbench.md), [1](fp-state.md), and [2a](call.md) read; the
-three built. Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
+eleven findings folded in; features 0, 1, 2a, and 2b built, 3 in work.
+Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
 `A-thumb-fp-move` ([soc-boot](../../backlog/soc-boot.md)) and `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
 ## Goal
@@ -55,10 +55,10 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 | 0 | Hard-float benchmarks on the competitors: kernels of open firmware's patterns, such as a filter, a control loop, a matrix product, and a context switch between two threads with FP contexts, built with `-mfpu=fpv5-sp-d16 -mfloat-abi=hard`; their output agreed on the competitors; the existing ELFs keep their bytes; nothing of sim | | [built](fpbench.md) |
 | 1 | FP state, registers, and moves: [the type `Fpu`](#the-fpu) over a trait, with its implementations `NoFpu` and `Fpv5Single`; S0 to S31, FPSCR, and CONTROL.FPCA in the state; CPACR, FPCCR, FPCAR, FPDSCR, and MVFR0 to MVFR2; [the FP check](#the-fp-check); VMOV, VLDR, VSTR, VLDM, VSTM, VPUSH, VPOP, VABS, VNEG, VSEL, VMRS, and VMSR; the FP cost classes | 2a | [built](fp-state.md) |
 | 2a | [One call from generated code into Rust](#the-call-into-rust) in place of `rare`, the exception decisions moved onto it; no change of behavior | | [built](call.md) |
-| 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back | 1 | open |
-| 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | open |
+| 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back | 1 | [built](soft-float.md) |
+| 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | [in work](fp-context.md) |
 | 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | open |
-| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed | 3 | open |
+| 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3 | open |
 | 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | open |
 | 7 | [Native paths](#native-paths) for the operations that feature 6 shows to be worth it | 4, 6 | open |
 
@@ -161,18 +161,20 @@ One call, which a block writes with a Rust function and its arguments, and which
   exception and the return block:
 
 ```text
- FP check ──LSPACT──► save block ──► check CP10 as recorded, SPLIMVIOL ──► stores ──► LSPACT 0 ──► the instruction
-                         ▲                                                   │ fault
-                         └── the state holds the fault ◄── Translate::fault ─┘
-                               └──► decide ──► taken now | lockup | pended, LSPACT 0 ──► the instruction
+ FP check ──LSPACT──► CP10 as recorded, SPLIMVIOL ──► save block ──► stores ──► LSPACT 0 ──► the instruction
+                                                      ▲                │ fault
+                                                      └── the state holds the fault ◄── Translate::fault
+                                                            └──► decide ──► taken now | lockup
+                                                                       └──► pended, LSPACT 0 ──► the instruction
 ```
 
-  - A word of the state says that a save runs. It gives the block's key, and `Translate::fault` records LSPERR by it,
-    where today it would record a precise data bus error (`crates/sim-arch-armv8m/src/translate/mod.rs:807`).
+  - A value of the state's `exception`, `SAVING`, says that a save runs. It gives the block's key, and
+    `Translate::fault` records LSPERR by it, where today it would record a precise data bus error.
+  - The check's Rust function decides the refused CP10, a fault that the block finds at its start, and SPLIMVIOL, which
+    needs no block [DDI0553 rB.z §E2.1.331 p.2058-2060].
   - The block comes back to its start after a fault and tests for it first, as the exception block does, so it never
-    stores again after one. The three outcomes are `TakePreserveFPException`'s [DDI0553 rB.z §E2.1.401 p.2079-2080].
-  - A refused CP10 check and SPLIMVIOL skip the stores [§E2.1.331 p.2058-2060].
-  - A spike builds the block before feature 3's note is agreed, with each outcome.
+    stores again after one. The three outcomes are `TakePreserveFPException`'s [§E2.1.401 p.2079-2080].
+  - A spike built the block with each outcome ([its report](spikes/lazy-save.md)).
 - **UNKNOWN values** keep the old ones, as the entry's do.
 
 ### Native paths
@@ -207,12 +209,14 @@ clear of the underflow range, or an exact zero. Everything else calls the soft f
   (`BlockOut::STAGE`), an instruction writes at most 14 cold paths (`COLDS_PER_INSTRUCTION`), the frame's loop has the
   basic frame's size in its code, and the cost classes `LoadMultiple` and `StoreMultiple` end at 16. The S registers
   live in the state, so their loads and stores may need no stage.
-- **The soft float's cost is unknown here.** Legacy's 550 to 750 host instructions per operation include its engine's
-  call, which the translator doesn't have.
+- **The soft float is slow:** an operation takes 89 to 664 host instructions, its call included
+  ([measured](soft-float.md#the-cost)), where a VMOV takes 2. Feature 6 measures its share of a benchmark.
 - **Cycles are estimates:** the FP classes take the Cortex-M4's values, as the others do, and the instructions that
   the Cortex-M4 lacks take 1 cycle.
 
 ## Decisions
+- The lazy save's mark is a value of the state's `exception`, and the check decides CP10 and SPLIMVIOL (the human,
+  2026-12-30), not a word of its own and three tests in the block. Why: the spike needed two changed places, not five.
 - A chip names its FPU by `Fpu`, an opaque struct over the crate's own trait `Unit` (the human, 2026-12-29), not by
   `&'static dyn Fpu`. Why: a public trait whose methods name private types fails the lints, and other crates could call
   it. The trait holds the logic as before.

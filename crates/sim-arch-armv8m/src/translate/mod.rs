@@ -129,6 +129,7 @@ use exception::EXCEPTION_KEY;
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
+pub(crate) use fp::s_arg;
 pub(crate) use limit::{read_limit, write_limit};
 use memory::Cold;
 pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
@@ -796,7 +797,9 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // besides those it calls Rust only through `BlockOut::call_state`: in `Emitter::decide`, which stores every register of
 // the map into the state before the call and loads every one from it after, and in `Emitter::write_fp_check`, whose
 // function, `execute_fp_check`, reads and writes no word that the map holds; the functions, that one, `take_exception`,
-// and `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; it leaves
+// and `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; and through
+// `BlockOut::call_value` in `Emitter::soft_float`, whose functions are the soft float's operations (`softfloat`), which
+// compute on their arguments alone; it leaves
 // only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold paths written before
 // `BlockOut::finish`. The end of an instruction whose access may change code, where the access patches its exit, is
 // where the next instruction's code starts, in a stepping version its boundary's stores and check: a jump lands there

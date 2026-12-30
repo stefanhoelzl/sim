@@ -105,6 +105,21 @@ version = "0.9.0"
 url = "https://static.crates.io/crates/cargo-gamma/cargo-gamma-0.9.0.crate"
 sha256 = "01d5cf0a613ca9e002c4f0eda2b49e2696cee5256e0c444cf3e68ae11ed47a8f"
 
+# Berkeley TestFloat's generator on SoftFloat, the oracle of the soft float's unit tests (tools/tool/testfloat.py
+# compiles it natively): the archives berkeley-softfloat-3e and berkeley-testfloat-3e of sources/manifest.toml, BSD
+# 3-clause, never linked into a crate.
+[[download]]
+name = "berkeley-softfloat"
+version = "3e"
+url = "https://www.jhauser.us/arithmetic/SoftFloat-3e.zip"
+sha256 = "21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746"
+
+[[download]]
+name = "berkeley-testfloat"
+version = "3e"
+url = "https://www.jhauser.us/arithmetic/TestFloat-3e.zip"
+sha256 = "6d4bdf0096b48a653aa59fc203a9e5fe18b5a58d7a1b715107c7146776a0aad6"
+
 # Vale (./x gate, tools/gate/docs.py): the prose linter, the Google style package and the Hunspell en_US
 # dictionary for Vale.Spelling. The dictionary is LibreOffice's en_US (pinned by commit). Nothing is fetched at run time.
 [[download]]

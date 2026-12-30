@@ -1,25 +1,27 @@
 # /// script
 # requires-python = ">=3.13"
 # ///
-"""`./x cargo ARGS` and `./x fuzz SECONDS`: native cargo with mold, and with the pinned tool of a cargo subcommand
-(SUBCOMMANDS) first on PATH, each installed on first use. A tool that can't be installed is one line,
+"""`./x cargo ARGS` and `./x fuzz SECONDS`: native cargo with mold, with the pinned tool of a cargo subcommand
+(SUBCOMMANDS), and for one that runs the tests (TESTS) with TestFloat first on PATH, each installed on first use. A tool that can't be installed is one line,
 `x <command>: <tool>: <reason>`, and exit 1."""
 import os, pathlib, signal, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from tool import deny, gamma, llvm_cov, machete, mold, nextest  # noqa: E402
+from tool import deny, gamma, llvm_cov, machete, mold, nextest, testfloat  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 
 # The cargo subcommands that are pinned tools, which cargo finds by name on PATH.
 SUBCOMMANDS = {"nextest": nextest, "llvm-cov": llvm_cov, "deny": deny, "machete": machete, "gamma": gamma}
+# Those that run the unit tests, some of which start TestFloat's generator.
+TESTS = {"test", "t", "nextest", "llvm-cov", "gamma"}
 
 
 def env(argv, base):
-    """A copy of the environment `base` with mold, and the tool of the subcommand of `argv` (cargo's first argument
-    that isn't an option), first on PATH."""
+    """A copy of the environment `base` with mold, the tool of the subcommand of `argv` (cargo's first argument that
+    isn't an option), and TestFloat where it runs the tests, first on PATH."""
     sub = next((a for a in argv if not a.startswith("-")), None)
-    tools = [mold, *([SUBCOMMANDS[sub]] if sub in SUBCOMMANDS else [])]
+    tools = [mold, *([SUBCOMMANDS[sub]] if sub in SUBCOMMANDS else []), *([testfloat] if sub in TESTS else [])]
     return {**base, "PATH": os.pathsep.join([*(e for t in tools for e in t.env()), *filter(None, [base.get("PATH")])])}
 
 

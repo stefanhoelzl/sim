@@ -5,7 +5,7 @@
 
 `cargo nextest run` in the profile `memcheck` of nextest.toml (a timeout of 300 s per test), a process per test, as many
 test threads as cargo has build jobs (CARGO_BUILD_JOBS where it is set, else every core), with valgrind and
-VALGRIND_OPTS as the target's runner, mold and nextest from their tool modules first on PATH. The runner also sets
+VALGRIND_OPTS as the target's runner, mold, nextest, and TestFloat from their tool modules first on PATH. The runner also sets
 SWITCH, so the watchdog of sim-test-support holds no limit in the test processes only. Without `-p` the packages
 are `sim-engine` and every package of the root workspace that depends on it (`dependents`): memcheck's job is the
 generated code, which runs only through sim-engine's entry. The other arguments, the FILTERs among them, go to
@@ -16,7 +16,7 @@ import json, os, pathlib, resource, signal, subprocess, sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from tool import mold, nextest  # noqa: E402
+from tool import mold, nextest, testfloat  # noqa: E402
 from tool.install import ToolError  # noqa: E402
 # The variable that lifts the watchdog's limits (crates/sim-test-support/src/watchdog.rs). Only the runner sets it;
 # `x` clears it for every command, so no other test run can have it.
@@ -86,7 +86,8 @@ if __name__ == "__main__":
     for sig in (signal.SIGINT, signal.SIGHUP):  # as SIGTERM: this process ends, its group gets the signal too
         signal.signal(sig, signal.SIG_DFL)
     try:
-        os.environ["PATH"] = os.pathsep.join([*mold.env(), *nextest.env(), *filter(None, [os.environ.get("PATH")])])
+        os.environ["PATH"] = os.pathsep.join([*mold.env(), *nextest.env(), *testfloat.env(),
+                                              *filter(None, [os.environ.get("PATH")])])
     except ToolError as e:
         sys.exit(f"x memcheck: {e}")
     sys.exit(main(sys.argv[2:]))
