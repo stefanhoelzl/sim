@@ -14,28 +14,28 @@ model, which can't tell them apart. The scope is one MCU and any number of exter
 ```text
  MCU                                               wire               external model
  SPI ───┐
- UART ──┼── Digital ──► GPIO model: mux ─► pad ◄── Waveform ──► pad ◄── Digital ──► decoder
+ UART ──┼── Digital ──► GPIO model: mux ─► pad ◄── PadInput ──► pad ◄── Digital ──► decoder
  timer ─┘                                  │ ▲
- ADC, DAC ◄─────────── Waveform ───────────┘ └── each pad to the wire: PadOutput
+ ADC, DAC ◄── PadInput, PadOutput ─────────┘ └── each pad to the wire: PadOutput
 ```
 
 - **SPI, UART, timer**: protocol models. Each has one connection per signal to the GPIO model and knows no pin.
 - **GPIO model**: the one model of all ports. It muxes the protocol models' signals to pins and holds a pad per pin.
 - **pad**: the one converter between a digital signal and what the wire carries, the same code at both ends.
-- **ADC, DAC**: models of a voltage. Their connection to the pad carries what the wire carries, unconverted.
+- **ADC, DAC**: models of a voltage. They connect to the pad by the types of the wire, unconverted.
 
 ## Concepts
 - **Digital signal** (`Digital`): high and low over time, known ahead as far as its producer knows it. It is the value
   type of every digital signal inside a model or between the models of a chip, in place of `Level`, `Pulses`, and
   `Clock`. High and low stay as the values in it.
 - **Analog signal** (`Analog`): a voltage over time, constant or linear.
-- **Waveform** (`Waveform`): a digital or an analog signal. A wire carries it, and so does a line of an ADC, a DAC, or a
-  comparator.
+- **Waveform** (`Waveform`): a digital or an analog signal, as a wire carries it.
+- **Supply**: the voltage of a digital high, that of the pad that drives the wire or pulls it up. Low is 0 V.
 - **Pad output** (`PadOutput`): what one pad does to its wire: it drives a waveform, or it releases the wire, with a
-  pull-up, a pull-down, or none.
-- **Pad**: the part of a model that turns a digital signal into a pad output and the wire's waveform into a digital
-  signal.
-- **Wire**: the model of one external line. It takes the output of each of its pads and gives a waveform.
+  pull-up, a pull-down, or none. It names the pad's supply.
+- **Pad input** (`PadInput`): what the wire gives each of its pads: its waveform and the supply behind it.
+- **Pad**: the part of a model that turns a digital signal into a pad output and a pad input into a digital signal.
+- **Wire**: the model of one external line. It takes the output of each of its pads and gives them one input.
 - **Decoder**: a type that a model owns to read a protocol from digital signals.
 - **External model**: a model of the board outside the chip. It is a model like every other, with inputs, outputs, and
   a slot in the agenda; it only has no target on the chip's bus.
@@ -122,14 +122,16 @@ its output keeps no earlier value.
 ### Pads and wires
 ```rust
 pub enum Waveform { Digital(Digital), Analog(Analog) }
-pub enum PadOutput { Released(Pull), Driven(Waveform) }
+pub struct PadOutput { supply: MicroVolts, state: PadState }
+pub enum PadState { Released(Pull), Driven(Waveform) }
+pub struct PadInput { supply: MicroVolts, waveform: Waveform }
 pub enum Pull { None, Up, Down }
 ```
 
-- **The wire** adds no time. It gives the waveform of the pad that drives. Where none drives, a pull decides, a pad's or
-  the board's, which is a parameter of the wire.
+- **The wire** adds no time. It gives the waveform and the supply of the pad that drives. Where none drives, a pull
+  decides, a pad's or the board's, which is a parameter of the wire, with its supply.
 - **A released wire with no pull** keeps the level or voltage that it had at the release, an edge at that instant
-  included. Every reader sees the same, whenever it reads.
+  included, and its supply. Every reader sees the same, whenever it reads.
 - **The pad reads the wire**, not its own output, so that firmware sees the level the wire has.
 - **A pin with no wire** has a pad that reads its own output.
 - **An external model** has a pad per pin, so that its decoders and its logic see only digital signals.
@@ -142,17 +144,19 @@ For example, a button pulls its line to ground, and the MCU's pin is an input wi
 | pressed | `Driven`, low | `Released(Up)` | low |
 
 ### Conversions between digital and analog
-A digital signal has no voltage. Only a conversion needs one, and its parameters belong to the reader's side:
+A digital signal has no voltage. Only a conversion needs one: the supply comes with the wire's input, and the thresholds
+are parameters of the reading pad.
 
 | Reader | Wire carries `Digital` | Wire carries `Analog` |
 |---|---|---|
-| a pad, for the digital signals behind it | the signal, unconverted | high above the upper threshold, low below the lower one, the last level in between |
-| an ADC, a comparator | the reader's supply voltage for high, 0 V for low | the voltage |
+| a pad, for the digital signals behind it | the signal, where the supply is above the upper threshold | high above the upper threshold, low below the lower one, the last level in between |
+| an ADC, a comparator | the supply for high, 0 V for low | the voltage |
 
-- **The thresholds** are parameters of the pad. On an analog signal, a pad computes the next crossing, wakes there, and
-  gives a `Hold`.
-- **The supply voltage** is a parameter of the model that reads a voltage. It computes the voltage just before an
-  instant from either form, so a running clock on the wire costs no change per edge.
+- **A supply too weak for a pad**, such as a 1.8 V output at a 3.3 V input, never reads as high: between the thresholds,
+  the pad keeps its last level, and below the lower one, it reads low. The pad compares once per change.
+- **On an analog signal**, a pad computes the next crossing of a threshold, wakes there, and gives a `Hold`.
+- **An ADC** computes the voltage just before an instant from either form, so a running clock on the wire costs no
+  change per edge.
 - A comparator or an analog watchdog computes its crossing ahead and wakes once.
 - A pad in analog mode gives low to the digital models whatever the wire carries [RM0456 r7 §13.3.12 p.629].
 
@@ -223,8 +227,7 @@ Nothing is measured. What decides the design:
 - One pad drives a wire at a time. Open drain and pads that drive against each other come with the first protocol that
   needs them, I2C. Until then the wire gives one fixed result, the same on every run.
 - A wire that changes twice at one instant shows its readers both changes, a pulse of no width.
-- A digital signal is high or low for every pad, whatever the supplies of its two ends are: a 1.8 V output that is too
-  weak for a 3.3 V input isn't found.
+- A voltage above what a pin tolerates reads as high. No damage is modeled.
 - No circuit simulation: loading, resistor dividers, and rise times belong to an external model, or aren't modeled.
 - No trace of a wire's changes. It is a debugging feature that must cost nothing while off.
 
