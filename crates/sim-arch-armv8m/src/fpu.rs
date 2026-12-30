@@ -1,7 +1,8 @@
 //! The FPU of a core, and its state (specs/planned/floating-point/fp-state.md): the FPUs a chip can pick ([`Fpu`]),
 //! what each does ([`Unit`]), the registers S0 to S31, FPSCR, and those of the System Control Space ([`FpState`]), and
 //! the FP check ([`execute_fp_check`]), whose result the state's word `ready` holds until something it depends on
-//! changes.
+//! changes. And the record of an interrupted FP context in FPCCR and FPCAR (fp-context.md), which an entry makes
+//! ([`reserve_fp_frame`]) and by which the check starts the lazy save.
 //!
 //! ```text
 //!  a word of CP10 or CP11 ──► the FPU's decode ──► NoFpu: the core's tables, NOCP
@@ -11,15 +12,19 @@
 
 use core::mem::offset_of;
 
+use dynasmrt::DynamicLabel;
 use sim::desc::Decoded;
 
-use crate::Armv8mState;
 use crate::descriptions::fp;
+use crate::exceptions::{Frame, could_take, record};
 use crate::scs::privileged;
-use crate::translate::{self, Emitter, Instance};
+use crate::state::{BUS_FAULT, Exception, HARD_FAULT, MEM_MANAGE, SAVING, USAGE_FAULT};
+use crate::translate::{self, Emitter, FpEntry, Instance};
+use crate::{Armv8mState, CostClass};
 
-/// CONTROL.FPCA: an FP context is active [DDI0553 rB.z §D1.2.29 p.1517].
-const FPCA: u32 = 1 << 2;
+/// CONTROL's SPSEL and FPCA, an FP context is active [DDI0553 rB.z §D1.2.29 p.1517].
+const SPSEL: u32 = 1 << 1;
+pub(crate) const FPCA: u32 = 1 << 2;
 
 /// The FPU's registers [DDI0553 rB.z §D1.2.14 p.1483, §D1.2.100 p.1633, §D1.2.99 p.1632, §D1.2.102, §D1.2.178 to
 /// §D1.2.180].
@@ -33,9 +38,25 @@ const MVFR2: u32 = 0xE000_EF48;
 
 /// The lowest bit of CPACR.CP10, bits 21:20.
 const CP10: u32 = 20;
-/// FPCCR.ASPEN, which makes the check create a context, and its reset value, ASPEN and LSPEN.
+/// FPCCR.ASPEN, which makes the check create a context; LSPEN, which makes an entry reserve the FP words of its frame,
+/// not store them; and its reset value, both. CLRONRET, which makes a return clear the handler's context.
 const ASPEN: u32 = 1 << 31;
+pub(crate) const LSPEN: u32 = 1 << 30;
+pub(crate) const CLRONRET: u32 = 1 << 28;
 const FPCCR_RESET: u32 = 0xC000_0000;
+/// FPCCR's record of the context whose words an entry reserved, which the lazy save reads [DDI0553 rB.z §D1.2.100
+/// p.1633-1638]: LSPACT, the save is to be made; USER and THREAD, the context's privilege and mode; whether it could
+/// have taken a fault, by HFRDY, MMRDY, BFRDY, MONRDY, and UFRDY; and SPLIMVIOL, its frame below the stack limit.
+pub(crate) const LSPACT: u32 = 1;
+const USER: u32 = 1 << 1;
+const THREAD: u32 = 1 << 3;
+const HFRDY: u32 = 1 << 4;
+const MMRDY: u32 = 1 << 5;
+const BFRDY: u32 = 1 << 6;
+const MONRDY: u32 = 1 << 8;
+const SPLIMVIOL: u32 = 1 << 9;
+const UFRDY: u32 = 1 << 10;
+const RECORD: u32 = LSPACT | USER | THREAD | HFRDY | MMRDY | BFRDY | MONRDY | SPLIMVIOL | UFRDY;
 /// The bits a store writes: FPCCR's but LSPENS, CLRONRETS, TS, SFRDY, and S, which are RAZ/WI from Non-secure state
 /// [DDI0553 rB.z §D1.2.100 p.1633-1638]; FPCAR's address, bits 31:3 [§D1.2.99 p.1632]; and FPDSCR's AHP, DN, FZ, and
 /// `RMode` [§D1.2.102].
@@ -92,6 +113,16 @@ pub(crate) trait Unit: Sync {
     fn control_bits(&self) -> u32;
     /// Writes the code after a change of the mode or of CONTROL: the FP check runs again.
     fn check_again(&self, x: &mut Emitter<'_>);
+    /// The class of the most expensive entry.
+    fn entry_class(&self) -> CostClass;
+    /// Writes the jump of an entry that stacks an FP context to `fp`, where [`Self::fp_entry`] writes its code.
+    fn choose_frame(&self, x: &mut Emitter<'_>, fp: DynamicLabel);
+    /// Writes the code of an entry that stacks an FP context, behind the exception block's.
+    fn fp_entry(&self, x: &mut Emitter<'_>, entry: FpEntry);
+    /// The frame that `exc_return` names.
+    fn frame(&self, exc_return: u32) -> Frame;
+    /// Writes the end of the returning handler's FP context: CLRONRET.
+    fn clear_on_return(&self, x: &mut Emitter<'_>);
     /// The word of the FPU's register at `addr`, `None` where it has none.
     fn read(&self, state: &Armv8mState, addr: u32) -> Option<u32>;
     /// Writes the lanes `lanes` of `word` to it; `None` is a bus fault.
@@ -118,6 +149,22 @@ impl Unit for NoFpu {
     }
 
     fn check_again(&self, _: &mut Emitter<'_>) {}
+
+    fn entry_class(&self) -> CostClass {
+        CostClass::ExceptionEntry
+    }
+
+    fn choose_frame(&self, _: &mut Emitter<'_>, _: DynamicLabel) {}
+
+    fn fp_entry(&self, _: &mut Emitter<'_>, _: FpEntry) {}
+
+    /// The basic one: `FType` 0 is UNPREDICTABLE without an FPU [DDI0553 rB.z §E2.1.420 p.2089 lines 8-15], ignored,
+    /// the simulator's choice (specs/hardware/cortex-m33/ref/tzen0.md, section 2).
+    fn frame(&self, _: u32) -> Frame {
+        Frame::Basic
+    }
+
+    fn clear_on_return(&self, _: &mut Emitter<'_>) {}
 
     fn read(&self, _: &Armv8mState, _: u32) -> Option<u32> {
         None
@@ -148,6 +195,26 @@ impl Unit for Fpv5Single {
 
     fn check_again(&self, x: &mut Emitter<'_>) {
         x.clear_ready();
+    }
+
+    fn entry_class(&self) -> CostClass {
+        CostClass::ExceptionEntryFp
+    }
+
+    fn choose_frame(&self, x: &mut Emitter<'_>, fp: DynamicLabel) {
+        x.if_fp_context(fp);
+    }
+
+    fn fp_entry(&self, x: &mut Emitter<'_>, entry: FpEntry) {
+        x.write_fp_entry(entry);
+    }
+
+    fn frame(&self, exc_return: u32) -> Frame {
+        Frame::named(exc_return)
+    }
+
+    fn clear_on_return(&self, x: &mut Emitter<'_>) {
+        x.write_clear_on_return();
     }
 
     fn read(&self, state: &Armv8mState, addr: u32) -> Option<u32> {
@@ -185,9 +252,9 @@ impl Unit for Fpv5Single {
 seam_or_crate! {
 /// The FPU of the core and its registers, the last field of [`Armv8mState`].
 ///
-/// Its fields are private: in Rust its setters clear the check's word where they change what it mirrors; the generated
-/// code writes the registers and that word only in `translate::fp`, the one module that reads their offsets, as
-/// `field!` refuses them (the invariant `fp-ready`).
+/// Its fields are private: in Rust its setters clear the check's word where they change what it mirrors, but for the
+/// end of a lazy save, whose word is 0; the generated code writes the registers and that word only in `translate::fp`,
+/// the one module that reads their offsets, as `field!` refuses them (the invariant `fp-ready`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FpState {
@@ -203,8 +270,8 @@ struct FpState {
     fpcar: u32,
     /// FPDSCR.
     fpdscr: u32,
-    /// Whether the FP check holds, 0 or 1: CP10 lets the current privilege run FP instructions, and no context is to be
-    /// made. 0 makes the next FP instruction run the check.
+    /// Whether the FP check holds, 0 or 1: CP10 lets the current privilege run FP instructions, no context is to be
+    /// saved, and none is to be made. 0 makes the next FP instruction run the check.
     ready: u32,
     /// The FPU.
     fpu: Fpu,
@@ -220,10 +287,13 @@ impl Default for FpState {
 }
 
 impl FpState {
-    /// The offsets in [`Armv8mState`] of S0, FPSCR, and the check's word: the generated code's, which only
-    /// `translate::fp` reads (the invariant `fp-ready`).
+    /// The offsets in [`Armv8mState`] of S0, FPSCR, CPACR, FPCCR, FPCAR, and the check's word: the generated code's,
+    /// which only `translate::fp` reads (the invariant `fp-ready`).
     pub(crate) const S_AT: usize = offset_of!(Armv8mState, fp.s);
     pub(crate) const FPSCR_AT: usize = offset_of!(Armv8mState, fp.fpscr);
+    pub(crate) const CPACR_AT: usize = offset_of!(Armv8mState, fp.cpacr);
+    pub(crate) const FPCCR_AT: usize = offset_of!(Armv8mState, fp.fpccr);
+    pub(crate) const FPCAR_AT: usize = offset_of!(Armv8mState, fp.fpcar);
     pub(crate) const READY_AT: usize = offset_of!(Armv8mState, fp.ready);
 
     seam_or_crate! {
@@ -254,6 +324,32 @@ impl FpState {
         self.ready = 0;
     }
 
+    /// Whether CP10 lets code of the privilege `privileged` run FP instructions (`IsCPEnabled` [DDI0553 rB.z §E2.1.242
+    /// p.2025]); CP10 10, which is UNPREDICTABLE, refuses as 00.
+    const fn cp10_lets(&self, privileged: bool) -> bool {
+        match self.cpacr >> CP10 & 0b11 {
+            0b01 => privileged,
+            0b11 => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the code of the context whose words an entry reserved could take `fault`, `HardFault`, `BusFault`, or
+    /// `UsageFault`, those a fault of the save takes: FPCCR's *RDY bit.
+    pub(crate) const fn was_ready(&self, fault: u32) -> bool {
+        let bit = match fault {
+            HARD_FAULT => HFRDY,
+            BUS_FAULT => BFRDY,
+            _ => UFRDY,
+        };
+        self.fpccr & bit != 0
+    }
+
+    /// The end of the lazy save, LSPACT 0. The check's word stays 0: the instruction runs the check again.
+    pub(crate) const fn saved(&mut self) {
+        self.fpccr &= !LSPACT;
+    }
+
     seam_or_crate! {
         /// Sets CPACR to `value`: CP10, which CP11 follows where they differ, an UNPREDICTABLE value; the other fields
         /// are RAZ/WI [DDI0553 rB.z §D1.2.14 p.1483].
@@ -264,7 +360,7 @@ impl FpState {
     }
 
     seam_or_crate! {
-        /// Sets FPCCR to `value`, its writable bits. LSPACT has no effect until the lazy save is built.
+        /// Sets FPCCR to `value`, its writable bits.
         const fn set_fpccr(&mut self, value: u32) {
             self.fpccr = value & FPCCR_BITS;
             self.ready = 0;
@@ -304,6 +400,26 @@ impl FpState {
         self.fpscr = fpscr;
     }
 
+    #[cfg(feature = "testing")]
+    /// FPCCR.
+    #[must_use]
+    pub const fn fpccr(&self) -> u32 {
+        self.fpccr
+    }
+
+    #[cfg(feature = "testing")]
+    /// FPCAR.
+    #[must_use]
+    pub const fn fpcar(&self) -> u32 {
+        self.fpcar
+    }
+
+    #[cfg(feature = "testing")]
+    /// Sets FPCAR to `fpcar`, its writable bits.
+    pub const fn set_fpcar(&mut self, fpcar: u32) {
+        self.fpcar = fpcar & FPCAR_BITS;
+    }
+
     #[cfg(test)]
     /// Whether the check holds, for the unit test of [`execute_fp_check`].
     pub(crate) const fn ready(&self) -> bool {
@@ -313,21 +429,68 @@ impl FpState {
 
 /// The FP check: whether CP10 lets the current privilege run FP instructions (`IsCPEnabled` [DDI0553 rB.z §E2.1.242
 /// p.2025]), and `ExecuteFPCheck` [§E2.1.127 p.1977-1978]: with ASPEN 1 and no context active, a new one, FPCA 1 and
-/// FPSCR FPDSCR, its condition flags and cumulative bits 0. CP10 10, which is UNPREDICTABLE, refuses as 00. Where CP10
-/// refuses, it changes nothing, and the code that called it raises NOCP. The generated code calls it, by
-/// `Emitter::fp_check`.
+/// FPSCR FPDSCR, its condition flags and cumulative bits 0. Where CP10 refuses, it changes nothing, and the code that
+/// called it raises NOCP. With a context to save, LSPACT 1, `PreserveFPState` [§E2.1.331 p.2058-2060] comes before the
+/// new one: its save block's work, which [`SAVING`] in the state's `exception` asks for, with NOCP in `derived` where
+/// CP10 refuses the context's privilege, which wins over SPLIMVIOL; but SPLIMVIOL, which stores nothing, needs no
+/// block. The generated code calls it, by `Emitter::fp_check`.
 pub(crate) extern "C" fn execute_fp_check(state: &mut Armv8mState, _: u32) {
-    let enabled = match state.fp.cpacr >> CP10 & 0b11 {
-        0b01 => privileged(state),
-        0b11 => true,
-        _ => false,
-    };
-    if !enabled {
+    if !state.fp.cp10_lets(privileged(state)) {
         return;
+    }
+    if state.fp.fpccr & LSPACT != 0 {
+        if !state.fp.cp10_lets(state.fp.fpccr & USER == 0) {
+            (state.exception, state.derived) = (SAVING, Exception::NoCp.into());
+            return;
+        }
+        if state.fp.fpccr & SPLIMVIOL == 0 {
+            state.exception = SAVING;
+            return;
+        }
+        state.fp.saved();
     }
     if state.fp.fpccr & ASPEN != 0 && state.control & FPCA == 0 {
         state.control |= FPCA;
         state.fp.fpscr = state.fp.fpdscr;
     }
     state.fp.ready = 1;
+}
+
+/// What an entry with an FP context, CONTROL.FPCA 1, does before its frame's stores, SP still the interrupted code's:
+/// it ends the context for the handler, whose first FP instruction runs the check. With LSPEN 1 `UpdateFPCCR` [DDI0553
+/// rB.z §E2.1.418 p.2086-2087], which a fault of a store doesn't skip [§E2.1.335 p.2061-2062]: FPCAR the FP words'
+/// address, LSPACT 1, and what the save needs of the context, over an earlier record, if any; SPLIMVIOL where the words
+/// start below the active stack's limit, so not where the limit lies in the frame at or below their first one, as the
+/// pseudocode has it and rule RVBHY reads otherwise [§B3.19 p.109]; MONRDY 0, since `DEMCR.MON_EN` is 0. With LSPEN 0
+/// nothing is reserved: the block stores the words, but for a frame below the limit, where no store is made and CP10's
+/// check alone is left, whose NOCP goes into UFSR beside the STKOF that the block finds [§E2.1.335 p.2062 lines 55-57,
+/// 95-96]. The exception block's code calls it, with an argument it has no use for.
+pub(crate) extern "C" fn reserve_fp_frame(state: &mut Armv8mState, _: u32) {
+    let frame = state.sp.wrapping_sub(Frame::Fp.size()) & !4;
+    let process = state.ipsr == 0 && state.control & SPSEL != 0;
+    let limit = state.limits.of(process);
+    state.fp.check_again();
+    if state.fp.fpccr & LSPEN == 0 {
+        if frame < limit && !state.fp.cp10_lets(privileged(state)) {
+            record(state, Exception::NoCp);
+        }
+        return;
+    }
+    let words = frame.wrapping_add(Frame::Basic.size());
+    let now = reserved(state) | if words < limit { SPLIMVIOL } else { 0 };
+    state.fp.fpcar = words & FPCAR_BITS;
+    state.fp.fpccr = state.fp.fpccr & !RECORD | now;
+}
+
+/// What `UpdateFPCCR` records of the code that an entry interrupts, with LSPACT.
+fn reserved(state: &Armv8mState) -> u32 {
+    let bit = |set: bool, bit: u32| if set { bit } else { 0 };
+    let could_take = could_take(state);
+    LSPACT
+        | bit(!privileged(state), USER)
+        | bit(state.ipsr == 0, THREAD)
+        | bit(could_take(HARD_FAULT), HFRDY)
+        | bit(could_take(MEM_MANAGE), MMRDY)
+        | bit(could_take(BUS_FAULT), BFRDY)
+        | bit(could_take(USAGE_FAULT), UFRDY)
 }

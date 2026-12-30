@@ -127,8 +127,9 @@ each kernel runs).
   call's first entry with FType 1. Why: a constant names a security state, and QEMU's AN505 runs Secure where Renode's
   L552 has no Security Extension.
 - **Who runs them:** QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel, as it
-  takes no exception. The list, `build.FPBENCH`, isn't in `common.BENCHMARKS`: sim has no FPU, so an FP instruction
-  raises NOCP.
+  takes no exception. The list, `build.FPBENCH`, isn't in `common.BENCHMARKS`: sim runs the FP
+  instructions, and `fpbench` enters `./x bench` with feature 6 of the
+  [floating-point milestone](../planned/floating-point/README.md#features).
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test

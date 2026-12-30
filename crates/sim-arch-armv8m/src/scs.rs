@@ -4,8 +4,8 @@
 //! `SYST_RVR`, and `SYST_CVR` (the crate's `systick` module); and the NVIC's `NVIC_ISERn`, `NVIC_ICERn`, `NVIC_ISPRn`,
 //! `NVIC_ICPRn`, and `NVIC_IPRn`, the words that hold an interrupt of the core; and at the addresses of none of them,
 //! the registers of the FPU (the crate's `fpu` module). An access to another address of the space, an unprivileged
-//! access, a frame's store, and a vector's load are bus faults. A frame's load never arrives: the return block refuses
-//! it (`translate::exception`).
+//! access, a store of a frame or of the FP context's lazy save, and a vector's load are bus faults. A frame's load
+//! never arrives: the return block refuses it (`translate::exception`).
 //!
 //! ```text
 //!  LDR, STR ──► the core's alignment ──► no target ──► privileged? built?
@@ -167,7 +167,8 @@ pub(crate) fn read(state: &mut Armv8mState, transfer: Transfer, at: CycleCount) 
 /// which the core takes there, where it moved `SysTick`'s wrap, which bounds the run, or where it wrote an FPU's
 /// register, since the block's next FP instruction may have no check. `None`, a bus fault that leaves the register as
 /// it was [DDI0553 rB.z §B8.2 p.267, RNSWG], for an unprivileged one, where no register is built or it takes no such
-/// write, and for the store of an exception's frame, one of the outcomes that [§B8.2 p.267, RRJHJ] allows.
+/// write, and for the store of an exception's frame or of the lazy save, one of the outcomes that [§B8.2 p.267, RRJHJ]
+/// allows.
 pub(crate) fn write(
     state: &mut Armv8mState,
     transfer: Transfer,
@@ -181,7 +182,7 @@ pub(crate) fn write(
 }
 
 /// The register that `transfer` of an instruction reaches in its mode. Only in the exception block, at a store of a
-/// frame or the load of a vector, does the state's `exception` hold a cause or a decision.
+/// frame or the load of a vector, and in the save block, at a store of the FP context, isn't the state's `exception` 0.
 #[inline]
 fn reached(state: &Armv8mState, transfer: Transfer) -> Option<Register> {
     let entering = state.exception != u32::from(Exception::None);

@@ -21,7 +21,9 @@ mod below_scs;
 mod derived;
 mod fault_address;
 mod fp;
+mod fp_frame;
 mod interrupts;
+mod lazy;
 mod limits;
 mod nvic;
 mod registers;
@@ -96,8 +98,12 @@ fn cost(class: CostClass) -> Cycles1 {
     let cycles = match class {
         CostClass::Exception => 3,
         CostClass::ExceptionEntry => 12,
+        CostClass::ExceptionEntryFp => 40,
         CostClass::ExceptionReturn => 10,
+        CostClass::ExceptionReturnFp => 35,
         CostClass::Refill => 2,
+        // The lazy save.
+        CostClass::FpStoreMultiple(17) => 17,
         _ => 1,
     };
     Cycles1::new(cycles).expect("a nonzero cost")

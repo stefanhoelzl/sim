@@ -1,8 +1,8 @@
 # Milestone: floating point
 
 Status: in planning; the design [decided](#decisions) with the human and the milestone read done (2026-12-29), its
-eleven findings folded in; features 0, 1, 2a, and 2b built, 3 in work.
-Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
+eleven findings folded in; features 0 to 3 built; 4 and 5 wait
+for the board. Builds on `main` at ef3676ad8, after the interrupts milestone. It takes the backlog's
 `A-thumb-fp-move` ([soc-boot](../../backlog/soc-boot.md)) and `A-fp-P4` ([ideas](../../backlog/ideas.md)).
 
 ## Goal
@@ -56,10 +56,10 @@ entry would lose the FP context. The tests of features 1 and 2b turn it on thems
 | 1 | FP state, registers, and moves: [the type `Fpu`](#the-fpu) over a trait, with its implementations `NoFpu` and `Fpv5Single`; S0 to S31, FPSCR, and CONTROL.FPCA in the state; CPACR, FPCCR, FPCAR, FPDSCR, and MVFR0 to MVFR2; [the FP check](#the-fp-check); VMOV, VLDR, VSTR, VLDM, VSTM, VPUSH, VPOP, VABS, VNEG, VSEL, VMRS, and VMSR; the FP cost classes | 2a | [built](fp-state.md) |
 | 2a | [One call from generated code into Rust](#the-call-into-rust) in place of `rare`, the exception decisions moved onto it; no change of behavior | | [built](call.md) |
 | 2b | Arithmetic in soft float: legacy's `fp.rs` ported, and every instruction that rounds, compares, or converts; the TestFloat oracle back | 1 | [built](soft-float.md) |
-| 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | [in work](fp-context.md) |
+| 3 | The FP context across exceptions: [the FP frame](#the-fp-frame), lazy preservation with its faults, FType, the tail chain, and CLRONRET; then the bench machine turns the FPU on | 1 | [built](fp-context.md) |
 | 4 | FP vectors on the board: S registers and FPSCR in the vector format, the protocol, the runner, and the plan; recorded on the STM32U575; the FP JSON files go | 2b | open |
 | 5 | FP programs on the board: the sweep of the new registers, NOCP, the frames, lazy preservation, its faults, and a context switch, recorded and replayed; among them the choices that [feature 3's note](fp-context.md#how) lists | 3 | open |
-| 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | open |
+| 6 | The benchmarks of feature 0 in `./x bench` and against the competitors, and a profiling run that gives the soft float's share of the host time | 0, 2b, 3 | [designed](fp-benchmarks.md) |
 | 7 | [Native paths](#native-paths) for the operations that feature 6 shows to be worth it | 4, 6 | open |
 
 Feature 2a comes first, then 1, then 2b and 3 in parallel, and feature 0 beside them all. Features 4 and 5 each need a
@@ -91,8 +91,8 @@ has. The chip picks it with a constant of `CortexMChip`, beside its count of int
 - **Closed to other crates:** a chip picks an implementation and can't write one, since the methods work on the
   translator's internals. `Fpu`, an opaque struct over the trait, and `CortexMChip::FPU` are crate interfaces, as
   `CortexMChip` is until the public API for building machines.
-- **No default:** each chip names its FPU, and one that doesn't fails to compile. The bench machine has `Fpu::NONE`
-  until feature 3 gives it `Fpu::FPV5_SINGLE`.
+- **No default:** each chip names its FPU, and one that doesn't fails to compile. The bench machine and the
+  CPU-only one have `Fpu::FPV5_SINGLE`.
 - **How a register access reaches it:** `Translate::read_own` and `write_own` get the state and no architecture
   (`crates/sim/src/exec/block.rs:264`), and so does a state function. The state carries the FPU, written at
   reset as `priority_mask` is, in a small type of its own that gives the state its `Copy`, `Eq`, and `Default`.

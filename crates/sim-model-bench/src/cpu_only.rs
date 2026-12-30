@@ -115,7 +115,7 @@ impl Chip for CpuOnly {
 
 impl CortexMChip for CpuOnly {
     const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.clock;
-    const FPU: Fpu = Fpu::NONE;
+    const FPU: Fpu = Fpu::FPV5_SINGLE;
 }
 
 impl TestMachine for CpuOnly {

@@ -52,6 +52,12 @@ const CMP_EQUAL: u16 = 0x4280;
 const IT_EQ: u16 = 0xBF08;
 const IT_NE: u16 = 0xBF18;
 
+/// The frame of an exception from an active FP context, at the main stack's top.
+const FP_FRAME: u32 = MSP - 0x68;
+/// What an entry from a privileged thread's context records in FPCCR: LSPACT, THREAD, and HFRDY [§E2.1.418
+/// p.2086-2087].
+const RESERVED: u32 = 0x19;
+
 /// Where no memory is, and the end of a locked-up run.
 const NOWHERE: u32 = 0x7000_0000;
 const LOCKED_UP: CoreState<Stop> = CoreState::Stopped {
@@ -60,7 +66,11 @@ const LOCKED_UP: CoreState<Stop> = CoreState::Stopped {
 };
 
 /// The machine of `code` and `handlers` on a core with the FPU, in the state `setup` leaves.
-fn built(code: &[u16], handlers: &[(u32, &[u16])], setup: impl Fn(&mut Armv8mState)) -> Machine {
+pub(super) fn built(
+    code: &[u16],
+    handlers: &[(u32, &[u16])],
+    setup: impl Fn(&mut Armv8mState),
+) -> Machine {
     let mut m = machine(code, handlers);
     let arch = m.core.arch().clone().with_fpu(Fpu::FPV5_SINGLE);
     *m.core.arch_mut() = arch;
@@ -69,7 +79,7 @@ fn built(code: &[u16], handlers: &[(u32, &[u16])], setup: impl Fn(&mut Armv8mSta
 }
 
 /// The machine of `build` once it halts, and the pc: in one run, and by runs cut at every cycle, which end the same.
-fn halted(build: impl Fn() -> Machine) -> (Machine, u32) {
+pub(super) fn halted(build: impl Fn() -> Machine) -> (Machine, u32) {
     let mut whole = build();
     let pc = whole.halt();
     let mut cut = build();
@@ -108,18 +118,37 @@ fn completed(parts: &[&[u16]], setup: impl Fn(&mut Armv8mState)) -> Machine {
 }
 
 /// [`ran`] where the instruction at `CODE + at` raises the fault of CFSR's `cause`, `HardFault`'s by escalation, on a
-/// frame at the main stack's top.
-fn raised(parts: &[&[u16]], (at, cause): (u32, u32), setup: impl Fn(&mut Armv8mState)) -> Machine {
+/// basic frame at the main stack's top, no FP context active.
+fn raised(parts: &[&[u16]], cause: (u32, u32), setup: impl Fn(&mut Armv8mState)) -> Machine {
+    raised_on(MSP - 0x20, parts, cause, setup)
+}
+
+/// As [`raised`], an FP context active, so on a frame with room for it, 0x68 bytes [§E2.1.335 p.2061 lines 9-22].
+fn raised_in_a_context(
+    parts: &[&[u16]],
+    cause: (u32, u32),
+    setup: impl Fn(&mut Armv8mState),
+) -> Machine {
+    raised_on(FP_FRAME, parts, cause, setup)
+}
+
+/// As [`raised`], on the frame at `frame`.
+fn raised_on(
+    frame: u32,
+    parts: &[&[u16]],
+    (at, cause): (u32, u32),
+    setup: impl Fn(&mut Armv8mState),
+) -> Machine {
     let (m, pc) = ran(parts, setup);
     let what = format!("{parts:04x?}");
     assert_eq!(pc, handler(HARD_FAULT), "{what}");
     assert_eq!((m.state().cfsr, m.state().hfsr), (cause, FORCED), "{what}");
-    assert_eq!(m.frame(MSP - 0x20)[6], CODE + at, "{what}");
+    assert_eq!(m.frame(frame)[6], CODE + at, "{what}");
     m
 }
 
 /// CP10 and CP11 on.
-fn on(s: &mut Armv8mState) {
+pub(super) fn on(s: &mut Armv8mState) {
     s.fp.set_cpacr(ON);
 }
 
@@ -309,7 +338,8 @@ fn an_fp_instruction_with_cp10_on_runs() {
     }
 }
 
-/// The words that don't execute, each checked first: NOCP with CP10 off, else UNDEFINSTR. UNDEFINED: VMOV.F64 d0, d1,
+/// The words that don't execute, the coprocessor checked first: NOCP with CP10 off, else UNDEFINSTR, with no new context,
+/// since the decode raises it [§E2.1.46 p.1941], before the operation's `ExecuteFPCheck` [§C2.4.397 p.1235]. UNDEFINED: VMOV.F64 d0, d1,
 /// whose double precision the FPU lacks, and VMOV.F64 d16 of two core registers. UNPREDICTABLE: a
 /// VLDM past S31 and one from the pc, VMOV r2, r2, s0, s1, VMOV sp, s0, VMSR FPSCR, sp, VMSR of another register than
 /// FPSCR, and VMOV of S31 and the register after it [100230 r1p0-08 §C.2 p.121 to §C.11 p.127].
@@ -349,7 +379,7 @@ fn vlldm_and_vlstm_raise_undefinstr_without_the_check() {
 
 /// A list of no register, which is UNPREDICTABLE, also from D16 on, which the FPU lacks [§C2.4.362 p.1153, §C2.4.482
 /// p.1409], is a NOP behind the check [100230 r1p0-08 §C.4 p.122]: VLDM r1! of no S register, VLDM r1! from d16 of an
-/// `imm8` of 0 and of 1, and VSTM r1! from d16.
+/// `imm8` of 0 and of 1, and VSTM r1! from d16. It makes no context.
 #[test]
 fn a_list_of_no_register_is_a_nop_behind_the_check() {
     for empty in [
@@ -361,7 +391,7 @@ fn a_list_of_no_register_is_a_nop_behind_the_check() {
         raised(&[&empty], (0, NOCP), |_| {});
         let m = completed(&[&empty], at(RAM, 0));
         assert_eq!(m.state().r[1], RAM, "{empty:04x?}");
-        assert_eq!((s0_s1(&m), m.state().control), ([0, 0], FPCA));
+        assert_eq!((s0_s1(&m), m.state().control), ([0, 0], 0));
     }
 }
 
@@ -541,7 +571,7 @@ fn value(k: usize) -> u32 {
 #[test]
 fn each_kind_of_arithmetic_makes_the_check_first() {
     for word in ARITHMETIC.iter().chain(&UNCONDITIONAL) {
-        let m = raised(&[word], (0, NOCP), |s| {
+        let m = raised_in_a_context(&[word], (0, NOCP), |s| {
             with_values(0x9000_0000)(s);
             s.fp.set_cpacr(0);
         });
@@ -687,7 +717,7 @@ fn a_branch_reads_a_comparison_s_flags() {
 fn a_store_to_cpacr_makes_the_next_fp_instruction_check_again() {
     let vstr: [u16; 2] = [0xED81, 0x1A00];
     for (store, after) in [(&[STR][..], 6), (&vstr, 8)] {
-        let m = raised(&[&S0_ONE, store, &S1_TWO], (after, NOCP), at(CPACR, 0));
+        let m = raised_in_a_context(&[&S0_ONE, store, &S1_TWO], (after, NOCP), at(CPACR, 0));
         assert_eq!(s0_s1(&m), [ONE, 0]);
     }
     let m = completed(&[&S0_ONE, &[STR], &S1_TWO], at(CPACR, ON));
@@ -695,7 +725,7 @@ fn a_store_to_cpacr_makes_the_next_fp_instruction_check_again() {
 }
 
 /// A store that sets ASPEN, after an FP instruction that made no context, ASPEN 0: the next one makes it. LSPACT 1,
-/// which the store sets too, changes nothing until the lazy save is built. MRS r6, CONTROL; STR; VMOV; MRS r5, CONTROL.
+/// which the store sets too, makes it save the registers first, at FPCAR. MRS r6, CONTROL; STR; VMOV; MRS r5, CONTROL.
 #[test]
 fn a_store_to_fpccr_makes_the_next_fp_instruction_check_again() {
     let mrs_r5: [u16; 2] = [0xF3EF, 0x8514];
@@ -703,8 +733,11 @@ fn a_store_to_fpccr_makes_the_next_fp_instruction_check_again() {
     let m = completed(code, |s| {
         at(FPCCR, ASPEN_LSPEN | 1)(s);
         s.fp.set_fpccr(0);
+        s.fp.set_fpcar(RAM);
         s.fp.set_fpscr(0xF000_0000);
     });
+    assert_eq!((m.word(RAM), m.word(RAM + 0x40)), (ONE, 0xF000_0000));
+    assert_eq!(m.state().fp.fpccr(), ASPEN_LSPEN);
     assert_eq!((m.state().r[6], m.state().r[5]), (0, FPCA));
     assert_eq!((s0_s1(&m), m.state().fp.fpscr()), ([ONE, TWO], 0));
 }
@@ -728,23 +761,25 @@ fn msr_of_fpca_makes_the_next_fp_instruction_check_again() {
 #[test]
 fn msr_of_npriv_makes_the_next_fp_instruction_check_again() {
     let code: &[&[u16]] = &[&S0_ONE, &MSR_CONTROL, &S1_TWO];
-    let m = raised(code, (8, NOCP), |s| {
+    let m = raised_in_a_context(code, (8, NOCP), |s| {
         s.fp.set_cpacr(PRIVILEGED);
         s.r[0] = NPRIV | FPCA;
     });
     assert_eq!(s0_s1(&m), [ONE, 0]);
 }
 
-/// The mode, CP10 on for privileged code alone: SVC's handler runs its FP instruction, after one the thread ran
-/// privileged; it sets nPRIV and returns, and the thread's next one raises NOCP.
+/// The return's change of the privilege, CP10 on for privileged code alone: SVC's handler runs its FP instruction, after one the thread ran
+/// privileged; it sets nPRIV and returns, and the thread's next one raises NOCP. ASPEN 0, so that no context is active
+/// and the return has none to load, whose own check of CP10 would raise NOCP before the thread's.
 #[test]
-fn an_entry_and_a_return_make_the_next_fp_instruction_check_again() {
+fn a_return_to_an_unprivileged_thread_makes_the_next_fp_instruction_check_again() {
     // MSR CONTROL, r0 in the handler, SPSEL 0 there.
     let handler_code = [&S1_TWO[..], &MSR_CONTROL, &[BX_LR]].concat();
     let code = [&S0_ONE[..], &[SVC], &S0_ONE, &[BKPT]].concat();
     let (m, pc) = halted(|| {
         built(&code, &[(SV_CALL, &handler_code)], |s| {
             s.fp.set_cpacr(PRIVILEGED);
+            s.fp.set_fpccr(0);
             s.r[0] = NPRIV | FPCA;
         })
     });
@@ -780,12 +815,20 @@ fn to_check_again() -> FpState {
     fp
 }
 
+/// [`to_check_again`] with the context reserved in the frame of an entry.
+fn reserved() -> FpState {
+    let mut fp = to_check_again();
+    fp.set_fpccr(ASPEN_LSPEN | RESERVED);
+    fp.set_fpcar(FP_FRAME + 0x20);
+    fp
+}
+
 /// An entry makes the check run again: VMOV s0; SVC.
 #[test]
 fn an_entry_clears_the_check() {
     let code = [&S0_ONE[..], &[SVC, BKPT]].concat();
     let (m, pc) = halted(|| built(&code, &[], on));
-    assert_eq!((pc, m.state().fp), (handler(SV_CALL), to_check_again()));
+    assert_eq!((pc, m.state().fp), (handler(SV_CALL), reserved()));
 }
 
 /// The entry of an exception whose vector faults too, which locks up: VMOV s0; SVC with VTOR where no memory is.
@@ -795,10 +838,7 @@ fn an_entry_without_its_vector_clears_the_check() {
     let mut m = built(&code, &[], on);
     m.state_mut().vtor = NOWHERE;
     assert_eq!(m.run(10_000), LOCKED_UP);
-    assert_eq!(
-        (m.state().ipsr, m.state().fp),
-        (HARD_FAULT, to_check_again())
-    );
+    assert_eq!((m.state().ipsr, m.state().fp), (HARD_FAULT, reserved()));
 }
 
 /// A return that locks up: VMOV s0; BX LR from `SVCall`, which isn't active, to Thread mode, where INVPC's `UsageFault`
@@ -988,17 +1028,18 @@ fn an_address_that_is_no_multiple_of_4_raises_unaligned() {
 }
 
 /// STKOF before any access where the value written to SP is below the limit: VPUSH {s0-s31} and VLDMDB sp!, {s0-s31},
-/// from SP at the main stack's top, the entry's frame at the limit [§C2.4.482, §C2.4.362 p.1155-1156].
+/// from SP at the main stack's top, the entry's frame, with room for the context, at the limit [§C2.4.482, §C2.4.362
+/// p.1155-1156]. The words below the frame and its reserved ones, from the 15th on, stay.
 #[test]
 fn a_list_below_the_limit_raises_stkof_with_no_access() {
-    let limit = MSP - 0x20;
+    let limit = FP_FRAME;
     for code in [[0xED2D, 0x0A20], [0xED3D, 0x0A20]] {
         let (m, pc) = with_words(&code, MSP - 0x80, |s| s.limits.set_msplim(limit));
         let s = m.state();
         assert_eq!((pc, s.cfsr), (handler(HARD_FAULT), STKOF), "{code:04x?}");
         assert_eq!((s.sp, s.fp.s()), (limit, registers(0)), "{code:04x?}");
         assert_eq!(m.frame(limit)[6], CODE, "{code:04x?}");
-        for k in 0..24 {
+        for k in (0..6).chain(14..32) {
             assert_eq!(m.word(MSP - 0x80 + 4 * k), loaded(k), "{code:04x?}");
         }
     }

@@ -11,10 +11,12 @@ use sim::__private::{Assemble, AssembleFlags, Assembler};
 use sim::desc::{Reg, RegNotPc};
 use sim::{BlockCycles, BlockKey, BlockOut, EndAt, EndTo, HostReg, Raise};
 
-use super::effects::{Effects, Flags, Writes};
+use super::effects::{Effects, Flags, Mark, Writes};
 use super::flags::{Keep, Tracker};
+use super::fp::IT_IN_STATE;
 use super::{Colds, Emit, MAP, Site, T_BIT};
 use crate::exceptions::EXC_RETURN_PREFIX;
+use crate::fpu::Unit;
 use crate::it::{Cond, ItState};
 use crate::{Armv8mState, Exception, ExecutionState, Fpu, Resolution, Resolutions};
 
@@ -106,11 +108,15 @@ struct Skip {
     fp_ready: bool,
 }
 
-/// Completes `state` where a store that changed code left, at the word [`Emitter::code_changed`] gave its exit: ITSTATE,
-/// whose state word the code may not have written. Every flag is in its state word there: the access stored them all
-/// (`before_access`), and both paths of a conditional one join with them stored.
+/// Completes `state` where a store that changed code left, at the word [`Emitter::code_changed`] gave its exit:
+/// ITSTATE, whose state word the code may not have written. Every flag is in its state word there: the access stored
+/// them all (`before_access`), and both paths of a conditional one join with them stored.
+///
+/// The save block's exit, at [`IT_IN_STATE`], has it in its state word already, from the instruction it goes back to.
 pub(super) fn stopped(state: &mut Armv8mState, word: u32) {
-    state.itstate = word & 0xFF;
+    if word != IT_IN_STATE {
+        state.itstate = word & 0xFF;
+    }
 }
 
 /// The emitter of one block.
@@ -246,7 +252,9 @@ impl<'o> Emitter<'o> {
     /// unconditional, behind the FP check where it makes one.
     fn body(&mut self, word: u32, emit: Emit, effects: &Effects) {
         let checked = |x: &mut Self| {
-            if effects.fp_check {
+            if effects.mark == Some(Mark::RefusedFp) {
+                x.cp10_check();
+            } else if effects.fp_check {
                 x.fp_check();
             }
             emit(word, x);
@@ -315,12 +323,12 @@ impl<'o> Emitter<'o> {
 
     /// Writes the instruction of `effects` at `site` as `resolution` says, other than to execute it: UNDEFINSTR
     /// whatever the condition, UNDEFINSTR after the condition test [DDI0553 rB.z §E2.1.229 p.2020] (also an UNDEFINED
-    /// encoding), or a NOP; each behind the FP check where it makes one.
+    /// encoding), or a NOP; each behind CP10's check where it makes the FP check: the word doesn't execute.
     pub(crate) fn resolved(&mut self, resolution: Resolution, effects: &Effects, site: &Site) {
         self.begin(site);
         let check = |x: &mut Self| {
             if effects.fp_check {
-                x.fp_check();
+                x.cp10_check();
             }
         };
         match resolution {
@@ -675,15 +683,19 @@ impl<'o> Emitter<'o> {
 
     // ---- exits ----
 
+    /// The logic of the FPU.
+    pub(super) const fn unit(&self) -> &'static dyn Unit {
+        self.fpu.unit()
+    }
+
     /// The bits of CONTROL that MRS reads and MSR writes: the FPU's.
     pub(crate) fn control_bits(&self) -> i32 {
-        self.fpu.unit().control_bits().cast_signed()
+        self.unit().control_bits().cast_signed()
     }
 
     /// After a change of the mode or of CONTROL: the next FP instruction runs the check; no code without an FPU.
     pub(crate) fn check_again(&mut self) {
-        let fpu = self.fpu;
-        fpu.unit().check_again(self);
+        self.unit().check_again(self);
     }
 
     /// Before an exit or an access: every flag and ITSTATE `itstate` in the state words.

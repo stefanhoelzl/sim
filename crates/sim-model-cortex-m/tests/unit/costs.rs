@@ -85,6 +85,15 @@ fn the_fp_classes_take_their_rows() {
     }
 }
 
+/// An exception's entry takes 12 cycles and its return 10, and 17 more each where they store or load the FP context
+/// (p.3-48).
+#[test]
+fn an_entry_and_a_return_with_an_fp_context_take_17_more() {
+    let basic = (cycles(C::ExceptionEntry), cycles(C::ExceptionReturn));
+    let fp = (cycles(C::ExceptionEntryFp), cycles(C::ExceptionReturnFp));
+    assert_eq!((basic, fp), ((12, 10), (12 + 17, 10 + 17)));
+}
+
 /// P "ranges from 1 to 3" (p.3-30); the stated choice is 2, legacy's (4aadb1006:legacy/crates/sim-isa-thumb/src/costs.rs:7).
 #[test]
 fn the_refill_is_the_stated_choice_of_2() {

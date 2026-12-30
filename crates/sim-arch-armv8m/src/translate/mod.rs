@@ -126,10 +126,12 @@ pub(crate) use emitter::{
     Emitter, FlagScope, Interworking, Offset, Options, Rd, lea_index, mov, mov_imm,
 };
 use exception::EXCEPTION_KEY;
+pub(crate) use exception::FpEntry;
 pub(crate) use flag_word::{FlagWord, HostFlag};
 use flags::Keep;
 pub(crate) use flags::{Carry, FlagKind, cond_reads};
 pub(crate) use fp::s_arg;
+use fp::{SAVE_CLASS, SAVE_KEY};
 pub(crate) use limit::{read_limit, write_limit};
 use memory::Cold;
 pub(crate) use memory::{Base, Extend, PC_LOAD_ALIGNMENT};
@@ -150,9 +152,10 @@ use crate::exceptions::{BFARVALID, EXC_RETURN_PREFIX};
 use crate::it::ItState;
 use crate::memory_map::{self, execute_never};
 use crate::scs;
-use crate::state::SYS_TICK;
+use crate::state::{SAVING, SYS_TICK};
 use crate::{
-    Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Resolution, Stop, Unpredictable, fpu,
+    Armv8m, Armv8mState, CostClass, Exception, ExecutionState, Fpu, Resolution, Stop,
+    Unpredictable, fpu,
 };
 
 /// The function that writes an instance's code: its encoding's, which decodes the word again.
@@ -487,9 +490,9 @@ impl Armv8m {
             exception: self.cycles(CostClass::Exception),
             ..Site::default()
         };
-        if let Some(class) = exception_class(entry) {
+        if let Some((class, fp_class)) = exception_class(entry, options.fpu) {
             site.cost = self.cycles(class);
-            write_exception(&mut x, (entry, form, class), &site);
+            write_exception(&mut x, (entry, form), &site, self.cycles(fp_class));
             x.into_out();
             return Ok(());
         }
@@ -722,33 +725,42 @@ fn max(items: &Items, site: &Site) -> u32 {
     max
 }
 
-/// The cost class of the block the architecture emits at `entry` in place of instructions: the exception block's at its
-/// key, the return block's at an address with the prefix of `EXC_RETURN`; none for a block of instructions.
-fn exception_class(entry: BlockKey) -> Option<CostClass> {
+/// The cost classes of the block the architecture emits at `entry` in place of instructions, on a core with `fpu`: of
+/// an exit that moves no word of an FP context, and of one that does. The exception block's at its key, the save
+/// block's at its own, which has one exit, and the return block's at an address with the prefix of `EXC_RETURN`; none
+/// for a block of instructions.
+fn exception_class(entry: BlockKey, fpu: Fpu) -> Option<(CostClass, CostClass)> {
     if entry == EXCEPTION_KEY {
-        Some(CostClass::ExceptionEntry)
+        Some((CostClass::ExceptionEntry, fpu.unit().entry_class()))
+    } else if entry == SAVE_KEY {
+        Some((SAVE_CLASS, SAVE_CLASS))
     } else if entry.pc >= EXC_RETURN_PREFIX {
-        Some(CostClass::ExceptionReturn)
+        let frame = fpu.unit().frame(entry.pc);
+        Some((CostClass::ExceptionReturn, frame.return_class()))
     } else {
         None
     }
 }
 
-/// Writes the exception block, or the return block, of `class` at `entry` in `form` and `site`: in a stepping version,
-/// one boundary, at its start, where the state is whole, every flag and ITSTATE in their words.
+/// Writes the exception block, the save block, or the return block at `entry` in `form` and `site`, `fp_cost` the
+/// cycles of an exit that moved an FP context: in a stepping version, one boundary, at its start, where the state is
+/// whole, every flag and ITSTATE in their words.
 fn write_exception(
     x: &mut Emitter<'_>,
-    (entry, form, class): (BlockKey, Form, CostClass),
+    (entry, form): (BlockKey, Form),
     site: &Site,
+    fp_cost: u32,
 ) {
-    form.begin(x, entry.pc, site.cost);
+    form.begin(x, entry.pc, site.cost.max(fp_cost));
     if form == Form::Stepping {
         x.out.step(entry.pc, 0, entry.word);
     }
-    if class == CostClass::ExceptionEntry {
-        x.exception_block(site);
+    if entry == EXCEPTION_KEY {
+        x.exception_block(site, fp_cost);
+    } else if entry == SAVE_KEY {
+        x.save_block(site);
     } else {
-        x.return_block(entry.pc, site);
+        x.return_block(entry.pc, site, fp_cost);
     }
 }
 
@@ -795,9 +807,11 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // the state only at the offsets of its fields (`field!`, `FlagWord`, `reg_field`, `MAP_FIELDS`, all from
 // `offset_of!`), within `size_of::<Armv8mState>()`, and guest memory only through `BlockOut::read` and `BlockOut::write`;
 // besides those it calls Rust only through `BlockOut::call_state`: in `Emitter::decide`, which stores every register of
-// the map into the state before the call and loads every one from it after, and in `Emitter::write_fp_check`, whose
-// function, `execute_fp_check`, reads and writes no word that the map holds; the functions, that one, `take_exception`,
-// and `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; and through
+// the map into the state before the call and loads every one from it after; in `Emitter::write_fp_entry`, whose function,
+// `reserve_fp_frame`, reads SP alone of the map, which the code stores before the call, and writes none; and in
+// `Emitter::write_fp_check` and `Emitter::save_block`, whose functions, `execute_fp_check` and
+// `take_preserve_fp_exception`, read and write no word that the map holds; the functions, those, `take_exception`, and
+// `exception_return`, take `Armv8mState`, this implementation's state, and read and write nothing else; and through
 // `BlockOut::call_value` in `Emitter::soft_float`, whose functions are the soft float's operations (`softfloat`), which
 // compute on their arguments alone; it leaves
 // only through `BlockOut`'s exits; and every label it jumps to it defines, the emitter's cold paths written before
@@ -814,7 +828,7 @@ fn write(x: &mut Emitter<'_>, item: &Item, site: &Site) {
 // `BlockOut::exit_ended`, its cold paths written with the copy's flag (`Cold::copy`). `read_own` and `write_own` read
 // and write only IPSR, CONTROL, the masks, the exception state, `SysTick`, and the FPU's registers with its check's
 // word, none of which the map holds, so the code keeps them in the state across an access; the word `exception` is 0
-// there but in the exception block.
+// there but in the exception and the save block.
 unsafe impl Translate for Armv8m {
     type State = Armv8mState;
     type Stop = Stop;
@@ -850,16 +864,19 @@ unsafe impl Translate for Armv8m {
     }
 
     /// The fault's exception (`Armv8m::exception_for`), raised at the state's pc, its return address; BFAR the address
-    /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466], but where BFARVALID holds an earlier one's, which stays:
-    /// IMPLEMENTATION DEFINED [§B3.12 p.88, RTSCP], and the M33's choice (specs/hardware/cortex-m33/ref/system-registers.md,
-    /// "SCB", MMFAR/BFAR). A data access with an exception raised is the exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address with the
-    /// prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z §E2.1.294
-    /// p.2040-2041]. Each goes into `derived`, which the block, at the same key, takes by its call into Rust.
+    /// of a precise data bus fault [DDI0553 rB.z §D1.2.6 p.1466], but where BFARVALID holds an earlier one's, which
+    /// stays: IMPLEMENTATION DEFINED [§B3.12 p.88, RTSCP], and the M33's choice
+    /// (specs/hardware/cortex-m33/ref/system-registers.md, "SCB", MMFAR/BFAR). A data access with an exception raised
+    /// is the exception block's: a store of the frame, STKERR, or the load of the vector, VECTTBL; one at an address
+    /// with the prefix 0xFF, where no instruction runs, the return block's: a load of the frame, UNSTKERR [DDI0553 rB.z
+    /// §E2.1.294 p.2040-2041]; one while the lazy save runs, a store of the save block, LSPERR [§E2.1.331 p.2059]. Each
+    /// goes into `derived`, which the block, at the same key, takes by its call into Rust.
     fn fault(&mut self, fault: Fault) {
         let state = &mut self.state;
         let raised = state.exception != u32::from(Exception::None);
         if fault.access != AccessKind::Fetch && (raised || state.pc >= EXC_RETURN_PREFIX) {
             let derived = match (raised, fault.access) {
+                _ if state.exception == SAVING => Exception::LazyStackingError,
                 (true, AccessKind::Write) => Exception::StackingError,
                 (true, _) => Exception::VectorTable,
                 (false, _) => Exception::UnstackingError,
@@ -991,10 +1008,15 @@ unsafe impl Translate for Armv8m {
         emitter::stopped(&mut self.state, word);
     }
 
-    /// The exception block's key while the state holds a raised exception; else the pc's, with ITSTATE and EPSR.T.
+    /// The exception block's key while the state holds a raised exception, the save block's while it asks for the lazy
+    /// save; else the pc's, with ITSTATE and EPSR.T.
     fn key(&self) -> BlockKey {
         if self.state.exception != u32::from(Exception::None) {
-            return EXCEPTION_KEY;
+            return if self.state.exception == SAVING {
+                SAVE_KEY
+            } else {
+                EXCEPTION_KEY
+            };
         }
         BlockKey {
             pc: self.state.pc,
