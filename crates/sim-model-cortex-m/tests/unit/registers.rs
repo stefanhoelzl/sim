@@ -15,7 +15,7 @@ use sim_engine::{Core, TrackedBus, Translator};
 use sim_model_bench::memory::Ram;
 use sim_model_cortex_m::costs;
 
-use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, STACK, clock, handler};
+use crate::{BKPT, ENTRY, FLASH, Flash, RAM, RAM_SIZE, STACK, grid, handler};
 
 /// The alarm, in Device memory: a store to it arms its model 1 ps later.
 const ALARM: u32 = 0x4000_0000;
@@ -141,7 +141,7 @@ impl Machine {
     /// The models due woken, then a run of at most `cycles` at 160 MHz from the cycles it ran, as `CortexM`'s loop
     /// does.
     fn run(&mut self, cycles: u64) -> CoreState<Stop> {
-        let clock = clock().value().renumbered(CycleAt::new(self.cycles));
+        let clock = grid().renumbered(CycleAt::new(self.cycles));
         let now = crate::at(self.cycles);
         self.bus.wake(now, crate::at(self.cycles + cycles));
         let budget = Budget {

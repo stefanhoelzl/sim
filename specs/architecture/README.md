@@ -23,7 +23,7 @@ Read them in this order: the coding guidelines first, since the testing guidelin
   between the steps, a run on the board, and the rows of UNPREDICTABLE words
 - [translator.md](translator.md): the translator across crates: descriptions to blocks, the code's registers, the
   budget, the exits and chaining, exactness, and the invariants that span crates
-- [signals.md](signals.md): signals and the wiring across crates: the value types, the chip's connections, the
+- [signals.md](signals.md): signals and the wiring across crates: the digital signal, the chip's connections, the
   delivery in waves, a reaction's stores, host code's changes, and the core's clock as an input
 - [agenda.md](agenda.md): the agenda and timed events across crates: one slot per model and per master, the run loop, a
   sleeping core, the check on the callback path, the early end at an instruction boundary, and the timed filters

@@ -3,10 +3,11 @@
 //! the compiler runs on a chip's list.
 
 use super::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, Shape, Target,
-    TargetId, Transfer, View, Width, extended, index_of, placed, rank_of,
+    Access, Bus, BusFault, CallbackRange, Chip, Connect, Connection, MemoryView, NO_CONNECTION,
+    Producer, Shape, Target, TargetId, Transfer, View, Width, Wiring, extended, index_of, placed,
+    rank_of,
 };
-use crate::signal::{Change, Input, Level, Output};
+use crate::signal::{Change, Digital, Input, Level, Outputs};
 use crate::time::Instant;
 
 /// The lever's base and the lamp's.
@@ -18,7 +19,7 @@ const LAMP: u32 = 0x200;
 /// where its bit 1 is set, and a read turns the line over and refuses; from 8, plain bytes.
 #[derive(Clone, Debug, PartialEq)]
 struct Lever {
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
 }
 
 impl MemoryView for Lever {
@@ -32,7 +33,10 @@ impl MemoryView for Lever {
     }];
 
     fn read(&mut self, _: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
-        self.line.set(!self.line.value());
+        self.line.set(
+            0,
+            (!self.line.values()[0].level_from(access.instant())).into(),
+        );
         if access.offset() == 4 {
             return Err(BusFault::new());
         }
@@ -47,12 +51,12 @@ impl MemoryView for Lever {
         value: u32,
     ) -> Result<(), BusFault> {
         if access.offset() == 0 {
-            self.line.set(Level::from(value != 0));
+            self.line.set(0, Level::from(value != 0).into());
             return Ok(());
         }
         view.store(8, Width::W32, value)
             .expect("the word lies in the view");
-        self.line.set(Level::from(value & 1 != 0));
+        self.line.set(0, Level::from(value & 1 != 0).into());
         if value & 2 != 0 {
             return Err(BusFault::new());
         }
@@ -63,7 +67,7 @@ impl MemoryView for Lever {
 /// A consumer of a word of plain bytes, which holds the count of its reactions, and a word whose callbacks refuse.
 #[derive(Clone, Debug, PartialEq)]
 struct Lamp {
-    line: Input<Level>,
+    line: Input<Digital>,
     count: u32,
 }
 
@@ -91,19 +95,28 @@ impl MemoryView for Lamp {
 struct Rig {
     lever: Lever,
     lamp: Lamp,
-    tap: Input<Level>,
+    tap: Input<Digital>,
+}
+
+/// The lever's outputs: its line.
+struct FromLever;
+
+impl Producer<RigChip> for FromLever {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(LEVER);
+    const OUTPUTS: fn(&mut Rig) -> &mut Self::Outputs = |r| &mut r.lever.line;
 }
 
 /// The lever's line into the lamp, whose reaction counts in its word.
 struct ToLamp;
 
 impl Connect<RigChip> for ToLamp {
-    type Value = Level;
-    const FROM: Option<u32> = Some(LEVER);
+    type Value = Digital;
+    type From = FromLever;
+    const LINE: usize = 0;
     const TO: Option<u32> = Some(LAMP);
-    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
-    const INPUT: fn(&mut Rig) -> &mut Input<Level> = |r| &mut r.lamp.line;
-    const REACTION: fn(&mut Rig, &mut View<'_>, Change<Level>) = |r, view, _| {
+    const INPUT: fn(&mut Rig) -> &mut Input<Digital> = |r| &mut r.lamp.line;
+    const REACTION: fn(&mut Rig, &mut View<'_>, Change<Digital>) = |r, view, _| {
         r.lamp.count += 1;
         let _ = view.store(0, Width::W32, r.lamp.count);
     };
@@ -113,10 +126,10 @@ impl Connect<RigChip> for ToLamp {
 struct ToTap;
 
 impl Connect<RigChip> for ToTap {
-    type Value = Level;
-    const FROM: Option<u32> = Some(LEVER);
-    const OUTPUT: fn(&Rig) -> &Output<Level> = |r| &r.lever.line;
-    const INPUT: fn(&mut Rig) -> &mut Input<Level> = |r| &mut r.tap;
+    type Value = Digital;
+    type From = FromLever;
+    const LINE: usize = 0;
+    const INPUT: fn(&mut Rig) -> &mut Input<Digital> = |r| &mut r.tap;
 }
 
 /// The rig: the lever at [`LEVER`], the lamp at [`LAMP`].
@@ -150,13 +163,13 @@ impl Chip for RigChip {
 fn rig() -> Bus<RigChip> {
     Bus::new(Rig {
         lever: Lever {
-            line: Output::new(Level::Low),
+            line: Outputs::new([Digital::LOW]),
         },
         lamp: Lamp {
-            line: Input::new(Level::Low),
+            line: Input::new(Digital::LOW),
             count: 0,
         },
-        tap: Input::new(Level::Low),
+        tap: Input::new(Digital::LOW),
     })
 }
 
@@ -242,11 +255,11 @@ fn over_a_region_shorter_than_the_layout_nothing_is_delivered() {
     bus.region = Box::new([0; 3]);
     assert_eq!(bus.write(word(LEVER), 1, ps(10)), Err(BusFault::new()));
     assert_eq!(bus.read(word(LEVER), ps(10)), Err(BusFault::new()));
-    bus.drive(|r| r.lever.line.set(Level::High));
+    bus.drive(|r| r.lever.line.set(0, Digital::HIGH));
     let state = bus.state();
     assert_eq!(
         (state.lamp.line.value(), state.tap.value(), state.lamp.count),
-        (Level::Low, Level::Low, 0)
+        (Digital::LOW, Digital::LOW, 0)
     );
 }
 
@@ -284,6 +297,33 @@ fn the_wiring_s_helpers_find_rank_and_extend() {
     assert_eq!(
         format!("{copy:?}"),
         "Connection { from: Some(256), to: Some(512), .. }"
+    );
+}
+
+/// The marks of a target whose connections go from lines of two words, the higher word first in the list: the words in
+/// their order, each with its lines and the place of its first head; the heads by line; and each line's connections
+/// chained in the list's order. A target after it with no connection has no word.
+#[test]
+fn the_wiring_s_marks_hold_each_line_s_connections() {
+    let lamp = Connection::<RigChip>::of::<ToLamp>();
+    let list = [130, 3, 130, 1, 3].map(|line| Connection { line, ..lamp });
+    let mut wiring = Wiring::EMPTY;
+    wiring.from[0] = (0, 5);
+    let (wiring, places) = wiring.with_marks(&list, 0, (0, 0));
+    let (wiring, after) = wiring.with_marks(&list, 1, places);
+    assert_eq!((places, after), ((2, 3), (2, 3)));
+    assert_eq!(wiring.marked[..2], [(0, 2), (2, 2)]);
+    assert_eq!(
+        [0, 1].map(|k: usize| {
+            let entry = wiring.words[k];
+            (entry.word, entry.lines, entry.heads)
+        }),
+        [(0, 0b1010, 0), (2, 0b100, 2)]
+    );
+    assert_eq!(wiring.heads[..3], [3, 1, 0]);
+    assert_eq!(
+        wiring.next[..5],
+        [2, 4, NO_CONNECTION, NO_CONNECTION, NO_CONNECTION]
     );
 }
 

@@ -19,9 +19,9 @@ note: erroneous constant encountered
   |                 ^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<Producers>::new`
-  --> tests/compile/fail/connections_out_of_order.rs:52:13
+  --> tests/compile/fail/connections_out_of_order.rs:60:13
    |
-52 |     let _ = Bus::<Producers>::new(state.clone());
+60 |     let _ = Bus::<Producers>::new(state.clone());
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
@@ -51,7 +51,7 @@ error[E0080]: evaluation panicked: a chip's connections are in the order of thei
   | |_____________- in this macro invocation
 
 note: the above error was encountered while instantiating `fn sim::memory::Bus::<HostLast>::new`
-  --> tests/compile/fail/connections_out_of_order.rs:53:13
+  --> tests/compile/fail/connections_out_of_order.rs:61:13
    |
-53 |     let _ = Bus::<HostLast>::new(state);
+61 |     let _ = Bus::<HostLast>::new(state);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^

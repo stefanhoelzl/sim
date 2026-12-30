@@ -371,6 +371,9 @@ impl Clock {
     /// their edges' instants are equal, none: edge 0 at `2^64 - 1/2` ps, its period that of [`Clock::saturated`].
     const PAST: Self = Self::of(Instant::MAX, 1, (u64::MAX, 1), 2);
 
+    /// The whole picoseconds, the part, and the denominator of a period past the range ([`Clock::saturated`]).
+    const SATURATED: (u64, u64, u64) = (u64::MAX, 1, 2);
+
     /// The clock of frequency `freq` whose edge 0 falls at `anchor`.
     #[must_use]
     pub const fn new(freq: Freq, anchor: Instant) -> Self {
@@ -462,6 +465,58 @@ impl Clock {
             },
             _ => Self::PAST,
         }
+    }
+
+    /// The instant half a period after edge `n`, the exact value rounded up: where a signal that rises at each edge
+    /// falls again. `None` past the last instant, and for a period past the range, whose length [`Clock::saturated`]
+    /// dropped.
+    pub(crate) fn half_after(self, n: CycleAt) -> Option<Instant> {
+        if (self.whole, self.rem, self.den) == Self::SATURATED {
+            return None;
+        }
+        // anchor + (offset + num / 2) / den, over the denominator 2 × den.
+        let start = self.renumbered(n);
+        let num = u128::from(self.whole) * u128::from(self.den) + u128::from(self.rem);
+        let ps = (num + 2 * u128::from(start.offset)).div_ceil(2 * u128::from(self.den));
+        u64::try_from(u128::from(start.anchor.0) + ps)
+            .ok()
+            .map(Instant)
+    }
+
+    /// The first edge from edge `n` on after which the signal that rises at each edge and falls half a period later is
+    /// low for a picosecond, where it is high from edge `n` on; `None` where it stays high for ever.
+    ///
+    /// From 2 ps on, each period shows its fall. Below, with a period of `1 + rem / den` ps, an edge `u / den` ps
+    /// before the instant it rounds up to is followed by a fall 1 ps after that instant, where the next edge rounds up
+    /// to the same one unless `u < rem`; and each edge has `rem` less to its instant than the one before it.
+    pub(crate) fn shown_fall(self, n: CycleAt) -> Option<CycleAt> {
+        if self.whole > 1 {
+            return Some(n);
+        }
+        let skipped = self
+            .renumbered(n)
+            .short_of_instant()
+            .checked_div(self.rem)?;
+        n.0.checked_add(skipped).map(CycleAt)
+    }
+
+    /// The first edge from edge `n` on from which that signal is high, where it is low before edge `n`; past the last
+    /// number, that one, which has no instant. Below a period of 2 ps, a fall rounds up to its edge's own instant where
+    /// `u` is half a period or more; each edge of a period of 1 ps falls at its instant, so `u` is 0.
+    pub(crate) fn shown_rise(self, n: CycleAt) -> CycleAt {
+        if self.whole > 1 || self.rem == 0 {
+            return n;
+        }
+        let past = 2 * self.renumbered(n).short_of_instant();
+        let skipped = past
+            .checked_sub(self.den + self.rem)
+            .map_or(0, |past| past / (2 * self.rem) + 1);
+        CycleAt(n.0.saturating_add(skipped))
+    }
+
+    /// The time from edge 0's exact value to its instant, in `den`ths of a picosecond.
+    const fn short_of_instant(self) -> u64 {
+        (self.den - self.offset) % self.den
     }
 
     /// The clock of edge 0 at `anchor + offset / den` ps and a period of `whole + rem / den` ps, with the reciprocal

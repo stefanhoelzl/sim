@@ -28,7 +28,7 @@
 use sim::memory::{
     Access, BusFault, CallbackRange, MemoryView, Step, Transfer, Transfers, View, Width,
 };
-use sim::signal::{Change, Input, Level, Output, Pulses};
+use sim::signal::{Change, Digital, Input, Level, Outputs};
 use sim::time::Instant;
 
 use super::dma_2d::Unit;
@@ -44,6 +44,11 @@ pub(super) use lazy::span;
 
 /// The channels.
 const CHANNELS: usize = 8;
+/// The outputs, by line: whether a channel that is on has `BenchCounter` 0 as its request; the other two counters' follow
+/// it.
+pub(crate) const LISTENS: usize = 0;
+/// The interrupt line of channel 0; the other channels' and the 2D unit's follow it.
+pub(crate) const LINE0: usize = 3;
 /// The bytes of a channel's registers, and the 2D unit's first one.
 const CHANNEL: u32 = 0x20;
 const UNIT: u32 = 0x100;
@@ -257,13 +262,11 @@ pub(crate) struct BenchDma {
     events: DmaEvents,
     cycle: LastCycle,
     /// The request lines of `REQ` 1 to 4: `BenchFifo` 0 and 1 hold an item, and have a free place.
-    pub(crate) levels: [Input<Level>; 4],
+    pub(crate) levels: [Input<Digital>; 4],
     /// Those of `REQ` 5 to 7: the wraps of `BenchCounter` 0 to 2.
-    pub(crate) wraps: [Input<Pulses>; 3],
-    /// Whether a channel that is on has the `BenchCounter` as its request.
-    pub(crate) listens: [Output<Level>; 3],
-    /// The interrupt lines: a channel's each, and the 2D unit's.
-    pub(crate) lines: [Output<Level>; CHANNELS + 1],
+    pub(crate) wraps: [Input<Digital>; 3],
+    /// Its outputs: three from [`LISTENS`] on, and nine from [`LINE0`] on.
+    pub(crate) outs: Outputs<Digital, { LINE0 + CHANNELS + 1 }>,
     /// The transfers as the framework has them: a channel's each, and the 2D unit's.
     transfers: Transfers<{ CHANNELS + 1 }>,
     /// What a wake-up does at its end beside its slot, one word so that an eager beat tests it once: a bit for each
@@ -282,10 +285,9 @@ impl Default for BenchDma {
             waiting: [0; 16],
             events: DmaEvents::default(),
             cycle: LastCycle::default(),
-            levels: [Input::new(Level::Low); 4],
-            wraps: [Input::new(Pulses::ZERO); 3],
-            listens: [Output::new(Level::Low); 3],
-            lines: [Output::new(Level::Low); CHANNELS + 1],
+            levels: [Input::new(Digital::LOW); 4],
+            wraps: [Input::new(Digital::LOW); 3],
+            outs: Outputs::new([Digital::LOW; LINE0 + CHANNELS + 1]),
             transfers: Transfers::default(),
             // #[gamma::skip(literal.int_increment, reason = "the framework is told once more that channel 0 is in no block")]
             left: 0,
@@ -435,16 +437,17 @@ impl BenchDma {
 
     /// The request line `k`, of `REQ` k + 1, changed: a rise is a request of its cycle to each idle channel on it, and a
     /// fall takes back a request of its own cycle.
-    pub(crate) fn on_level(&mut self, k: usize, view: &mut View<'_>, change: Change<Level>) {
+    pub(crate) fn on_level(&mut self, k: usize, view: &mut View<'_>, change: Change<Digital>) {
         let waiting = self.waiting[k + 1];
         // #[gamma::skip(cond.always_false, reason = "a shortcut: the loop over no channel does nothing")]
         if waiting == 0 {
             return;
         }
-        let t = self.cycle.of(change.at);
+        // The request lines carry levels alone, so each change of one is an edge.
+        let (t, level) = (self.cycle.of(change.at), change.after.level_from(change.at));
         for i in channels(waiting) {
             let channel = &mut self.channels[i];
-            match (channel.phase, change.after) {
+            match (channel.phase, level) {
                 (Phase::Idle, Level::High) => {
                     channel.raise(t);
                     arm(view, t.after(BEAT));
@@ -464,7 +467,8 @@ impl BenchDma {
 
     /// The `BenchCounter` `n` wrapped: a request to an idle channel; one that is busy or waits at a descriptor holds it,
     /// or loses it where it holds one already.
-    pub(crate) fn on_wrap(&mut self, n: usize, view: &mut View<'_>, change: Change<Pulses>) {
+    pub(crate) fn on_wrap(&mut self, n: usize, view: &mut View<'_>, change: Change<Digital>) {
+        // Every change of a wrap line is a pulse at its instant.
         let t = self.cycle.of(change.at);
         for i in channels(self.waiting[n + 5]) {
             let channel = &mut self.channels[i];
@@ -490,7 +494,7 @@ impl BenchDma {
             *mask = *mask & !(1 << i) | u8::from(on) << i;
         }
         if let 5..=7 = req {
-            drive(&mut self.listens[req - 5], self.waiting[req] != 0);
+            drive(&mut self.outs, LISTENS + req - 5, self.waiting[req] != 0);
         }
     }
 
@@ -514,7 +518,8 @@ impl BenchDma {
     fn show(&mut self, i: usize) {
         let channel = &self.channels[i];
         drive(
-            &mut self.lines[i],
+            &mut self.outs,
+            LINE0 + i,
             channel.status & (channel.ctrl & ENABLES) >> 1 != 0,
         );
     }
@@ -543,7 +548,7 @@ impl BenchDma {
         let channel = &mut self.channels[i];
         let asks = match channel.req() {
             0 => true,
-            req @ 1..=4 => self.levels[req - 1].value() == Level::High,
+            req @ 1..=4 => *self.levels[req - 1].signal() == Digital::HIGH,
             _ => core::mem::take(&mut channel.held),
         };
         if asks {
@@ -730,7 +735,7 @@ impl BenchDma {
 
     /// The line of the 2D unit.
     fn show_unit(&mut self) {
-        drive(&mut self.lines[CHANNELS], self.unit.line());
+        drive(&mut self.outs, LINE0 + CHANNELS, self.unit.line());
     }
 }
 

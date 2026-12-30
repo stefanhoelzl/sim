@@ -10,8 +10,8 @@ use sim::CoreState;
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width,
 };
-use sim::signal::Input;
-use sim::time::{Clock, Instant};
+use sim::signal::{Digital, Input};
+use sim::time::Instant;
 use sim_arch_armv8m::{
     Armv8m, Armv8mConfig, Fpu, PriorityBits, Resolution, Stop as Reason, Unpredictable,
 };
@@ -58,7 +58,7 @@ struct Coded {
     patch_end: u32,
     wake_patch: Option<u32>,
     woken: Vec<Instant>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The scratch window: 4 KiB of bytes, the registers a callback range both ways.
@@ -177,7 +177,7 @@ impl Chip for Patched {
 }
 
 impl CortexMChip for Patched {
-    const CLOCK: fn(&Coded) -> &Input<Clock> = |s| &s.clock;
+    const CLOCK: fn(&Coded) -> &Input<Digital> = |s| &s.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 

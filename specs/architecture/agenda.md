@@ -35,7 +35,7 @@ connection into the core compiles every check of its targets' accesses out.
 
 - `sim::memory` holds the agenda in the bus, `Model` and `Chip::MODELS`, `Master`, `Step`, and `Chip::MASTERS`, the slot
   in each operation's `View`, and the bus's wake-ups, run's end, and end flag.
-- `sim::signal::Edges` counts a clock's edges across its changes, for a model that wakes at edge `n` or every `k`
+- `sim::signal::Edges` counts a clock input's rises across its changes, for a model that wakes at edge `n` or every `k`
   edges.
 - `sim::exec` holds the end's contract between the architecture and the engine: `SLOW_ENDED`, `EndTo`, `Resume`,
   `ExitReason::Resume`, `ExitReason::Ended`, and `Translate::translate_copy`.
@@ -231,20 +231,21 @@ run ends at the exception's entry. On a chip with connections, models, or master
 record against the translated code (`Code::faulted`), where a reaction or a wake-up of the faulting access stored.
 
 ### The timed filters
-A consumer of a clock holds an `Edges` per subscription beside its `Input<Clock>`, and puts the earliest instant of its
-subscriptions and its other timers into its slot. `Edges::new(clock, start)` counts the edges whose instants lie after
-`start`. "At edge `n`" is `Edges::at(n)`, the `n`-th edge after the start; "every `k` edges" is `Edges::every(k, t)`,
-the first edge after `t` whose number is a multiple of `k`. `Edges::count(t)` is the edges at or before `t`, an
-instant or an access's, which it answers from the core's cycle ([a count at an
-access](signals.md#a-count-at-an-access)).
+A consumer of a clock holds an `Edges` per subscription beside its `Input<Digital>`, and puts the earliest instant of
+its subscriptions and its other timers into its slot. `Edges::new(signal, start)` counts the rises whose instants lie
+after `start`: none of a level, and as many as it has of a signal that ends. "At edge `n`" is `Edges::at(n)`, the
+`n`-th edge after the start; "every `k` edges" is `Edges::every(k, t)`, the first edge after `t` whose number is a
+multiple of `k`. `Edges::count(t)` is the edges at or before `t`, an instant or an access's, which it answers from the
+core's cycle ([a count at an access](signals.md#a-count-at-an-access)).
 
 Its reaction to a change of the clock calls `Edges::change` and sets its slot again. The count across a change at `c`
 keeps the old clock's edges at or before `c`, then counts the new clock's after `c`, on its own grid: a timer on a
-switched clock counts the old clock's edges up to the switch and the new one's after it. `Edges` keeps the next
-edge's number on its clock, so an instant is one `Clock::edge`, a multiplication; a change costs one
-`Clock::edges_through` and one `Clock::first_at_or_after`, its divisions once per change. It keeps the count at the
-change, never the clock to convert at a later read. Two changes at one instant, a bounce from A to B and back, count
-A's edges to that instant once. Every conversion is `sim::time`'s.
+switched clock counts the old clock's edges up to the switch and the new one's after it. A jump of the level at the
+switch is no edge ([signals](signals.md#edge-inputs-and-clock-inputs)). `Edges` keeps the signal's rises, for a
+periodic signal a clock and their count, for a word a bit per rise, and how many lie at or before the last change, so
+an instant is one `Clock::edge`, a multiplication; a change computes the rises and two counts of them, its divisions
+once per change. It keeps the count at the change, never the clock to convert at a later read. Two changes at one
+instant, a bounce from A to B and back, count A's edges to that instant once. Every conversion is `sim::time`'s.
 
 ## Guarantees
 - A model's wake-up runs at its exact instant, before every access of the core at that instant and after every one

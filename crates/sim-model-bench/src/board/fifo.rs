@@ -7,7 +7,7 @@
 //! low.
 
 use sim::memory::{Access, BusFault, CallbackRange, MemoryView, View};
-use sim::signal::{Input, Level, Output, Pulses};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::Instant;
 
 use super::{BenchCycle, Kept, LastCycle, SLOT, WHOLE_SLOT, drive, register};
@@ -17,6 +17,14 @@ const PERIOD: u32 = 0x04;
 const RX: u32 = 0x08;
 const STATUS: u32 = 0x0C;
 const TX: u32 = 0x10;
+
+/// An end's outputs, by line: its request lines, "holds an item" and "has a free place".
+pub(crate) const ITEM: usize = 0;
+pub(crate) const PLACE: usize = 1;
+/// A pulse per item on its way that the other end's slot may wait for.
+pub(crate) const SENDS: usize = 2;
+/// The idle event with its enable: `BenchFifo` 1's is the interrupt line 9; `BenchFifo` 0's stays low.
+pub(crate) const IDLE_LINE: usize = 3;
 
 // `CTRL`'s bits.
 const SRC: u32 = 1;
@@ -102,14 +110,10 @@ pub(crate) struct End {
     idle_at: BenchCycle,
     /// The idle events since reset.
     idles: u64,
-    /// The request lines: it holds an item; a place is free to send.
-    pub(crate) item: Output<Level>,
-    pub(crate) place: Output<Level>,
-    /// An item on its way that the other end's slot may wait for, and the other end's into this one.
-    pub(crate) sends: Output<Pulses>,
-    pub(crate) sent_to: Input<Pulses>,
-    /// The idle event with its enable: `BenchFifo` 1's is the interrupt line 9; `BenchFifo` 0's stays low.
-    pub(crate) idle: Output<Level>,
+    /// Its outputs: [`ITEM`], [`PLACE`], [`SENDS`], and [`IDLE_LINE`].
+    pub(crate) outs: Outputs<Digital, 4>,
+    /// The other end's [`SENDS`].
+    pub(crate) sent_to: Input<Digital>,
 }
 
 impl Default for End {
@@ -125,11 +129,8 @@ impl Default for End {
             flags: 0,
             idle_at: BenchCycle::NEVER,
             idles: 0,
-            item: Output::new(Level::Low),
-            place: Output::new(Level::Low),
-            sends: Output::new(Pulses::ZERO),
-            sent_to: Input::new(Pulses::ZERO),
-            idle: Output::new(Level::Low),
+            outs: Outputs::new([Digital::LOW; 4]),
+            sent_to: Input::new(Digital::LOW),
         }
     }
 }
@@ -350,7 +351,7 @@ impl Fifos {
                 end.send(value, t);
                 // #[gamma::skip(logical.and_to_or, logical.and_remove_right, logical.and_remove_left, cond.always_true, reason = "only costs: an end that waits for no arrival finds its lines and its slot as they are")]
                 if end.sent.len == 1 && self.awaits_arrivals(1 - i) {
-                    self.ends[i].sends.pulse();
+                    self.ends[i].outs.set(SENDS, t.trigger());
                 }
             }
             _ => {}
@@ -380,8 +381,8 @@ impl Fifos {
         let end = &mut self.ends[i];
         let arrival = if end.is_wired() { wire } else { end.source.0 };
         let requests = end.is_requesting();
-        drive(&mut end.item, requests && end.held.len > 0);
-        drive(&mut end.place, requests && !end.sent.is_full());
+        drive(&mut end.outs, ITEM, requests && end.held.len > 0);
+        drive(&mut end.outs, PLACE, requests && !end.sent.is_full());
         let mut next = BenchCycle::NEVER;
         if requests && end.held.len == 0 {
             next = arrival;
@@ -390,7 +391,7 @@ impl Fifos {
             next = next.min(end.sent.at(0).0);
         }
         let enabled = i == 1 && end.ctrl & IE != 0;
-        drive(&mut end.idle, enabled && end.flags & IDLE != 0);
+        drive(&mut end.outs, IDLE_LINE, enabled && end.flags & IDLE != 0);
         if enabled {
             // Early at worst: a later item moves the event later, and the wake-up then finds the next one.
             let idle = arrival.after(2 * end.step()).min(end.idle_at);

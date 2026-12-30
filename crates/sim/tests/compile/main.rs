@@ -16,11 +16,12 @@
 /// trybuild build every case, not only check it, so that the errors that come at
 /// monomorphization show. No crate outside the architecture's reads, writes, or makes a field of its state (`state_*`):
 /// the fields are its crate's, but behind the `testing` seam, which this crate's tests don't enable. A connection
-/// (`connection*`, `too_many_connections`) of an output and an input of two value types doesn't compile, nor, once a bus
-/// reads the chip, does a list whose `FROM` or `TO` is no target's base, whose producers are out of order or one with no
-/// target comes after one with a target, or of more than `MAX_CONNECTIONS` connections. Nor does a chip's list of
-/// models (`model*`, `too_many_models`) whose target is no target's base, with two models of one target, or of more
-/// than `MAX_TARGETS` models (specs/architecture/agenda.md, "Decisions"). Nor does a chip's list of counts (`count*`) with
+/// (`connection*`, `line_past_the_outputs`, `too_many_connections`) of a line past its producer's outputs doesn't
+/// compile, nor, once a bus reads the chip, does a list whose producer or `TO` is at no target's base, whose producers
+/// are out of order or one with no target comes after one with a target, or of more than `MAX_CONNECTIONS` connections;
+/// nor do more outputs than marks (`more_outputs_than_marks`). Nor does a chip's list of models (`model*`,
+/// `too_many_models`) whose target is no target's base, with two models of one target, or of more than `MAX_TARGETS`
+/// models (specs/architecture/agenda.md, "Decisions"). Nor does a chip's list of counts (`count*`) with
 /// a target that is no target's base, or with two counts of one target (specs/architecture/signals.md, "Decisions").
 /// A delivery that a quick access left (`undelivered*`) can't be handed to the bus twice, nor made by hand
 /// (specs/architecture/route.md, `rare-from-scratch`). A master doesn't describe the transfers of 65 channels

@@ -32,8 +32,8 @@ pub mod __private {
 }
 
 use sim::memory::{Bus, Chip};
-use sim::signal::Input;
-use sim::time::{Clock, CoreClock, CycleAt, Instant};
+use sim::signal::{Digital, Input, Rises};
+use sim::time::{Clock, CoreClock, CycleAt, CycleCount, Freq, Instant};
 use sim::{Budget, CoreState, Execution, Translate};
 #[cfg(feature = "testing")]
 use sim_arch_armv8m::Armv8mState;
@@ -54,8 +54,10 @@ pub struct CortexMConfig {
 ///
 /// A temporary crate interface, until the public API for building machines.
 pub trait CortexMChip: Chip {
-    /// The core's clock input in the chip's state: the core runs on the clock it holds.
-    const CLOCK: fn(&Self::State) -> &Input<Clock>;
+    /// The core's clock input in the chip's state: the core uses a cycle at each rise of the signal it holds, and none
+    /// while that has none ahead, on a level or after the last period of one that ends. A signal whose rises are no
+    /// clock's, the bits of a word, is no core's clock: the core panics on it.
+    const CLOCK: fn(&Self::State) -> &Input<Digital>;
     /// The core's count of interrupts, which the chip gives, as the real chip fixes it: none by default.
     ///
     /// A core of a chip with more than 480, the Cortex-M33's most [100230 r1p0-08 §1.3 p.11], doesn't compile:
@@ -92,7 +94,7 @@ pub struct Stop {
 ///
 /// ```
 /// use sim::memory::{Bus, Chip, Shape, Target};
-/// use sim::signal::Input;
+/// use sim::signal::{Digital, Input};
 /// use sim::time::{Clock, Freq, Instant};
 /// use sim_engine::Translator;
 /// use sim_arch_armv8m::{Fpu, Stop};
@@ -103,7 +105,7 @@ pub struct Stop {
 /// struct MyChip {
 ///     flash: Flash<12>,
 ///     ram: Ram<0x400>,
-///     clock: Input<Clock>,
+///     clock: Input<Digital>,
 /// }
 ///
 /// impl Chip for MyChip {
@@ -125,7 +127,7 @@ pub struct Stop {
 /// }
 ///
 /// impl CortexMChip for MyChip {
-///     const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+///     const CLOCK: fn(&Self) -> &Input<Digital> = |c| &c.clock;
 ///     const FPU: Fpu = Fpu::NONE;
 /// }
 ///
@@ -133,7 +135,7 @@ pub struct Stop {
 /// let mut flash: Vec<u8> = [0x2000_0400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
 /// flash.extend([0x2A, 0x20, 0x00, 0xBE]);
 /// // The core's clock, 160 MHz from instant 0, an input that no connection reaches.
-/// let clock = Input::new(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0)));
+/// let clock = Input::new(Digital::clock(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0))));
 /// let mut bus = Bus::<MyChip>::new(MyChip { flash: Flash, ram: Ram, clock });
 /// bus.view_mut(0).expect("the flash has a view").copy_from_slice(&flash);
 /// let config = CortexMConfig { vtor: 0, halting_debug: true };
@@ -147,10 +149,14 @@ pub struct CortexM<C: CortexMChip> {
     core: Core<Armv8m>,
     bus: TrackedBus<C>,
     translator: Translator<Armv8m, C>,
-    /// The clock the core runs on: its clock input's value at the start of the segment, the runs since the last change.
-    clock: Clock,
-    /// The segment: the same clock, numbered from its first edge there, the segment's first cycle.
+    /// The signal of the core's clock input at the start of the segment, the runs since the last change.
+    clock: Digital,
+    /// The clock of its rises, numbered from the segment's first one, the segment's first cycle.
     segment: CoreClock,
+    /// How many rises the segment has, each a cycle that an instruction may start at: 0 on a level.
+    edges: u64,
+    /// The core's now while no rise is left, which the chip's time moves; `None` while one is.
+    still: Option<Instant>,
     /// The cycles the core used before the segment.
     start: CycleAt,
     /// The cycles the core used since the machine's start: now is the segment's edge of those since its start.
@@ -158,7 +164,7 @@ pub struct CortexM<C: CortexMChip> {
     stop: Option<Stop>,
 }
 
-/// The core, its bus, its translator, its clock, the segment's clock and first cycle, its cycles, and its stop.
+/// The core, its bus, its translator, its clock, the segment's clock, rises, and first cycle, its cycles, and its stop.
 impl<C: CortexMChip> core::fmt::Debug for CortexM<C> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CortexM")
@@ -167,6 +173,8 @@ impl<C: CortexMChip> core::fmt::Debug for CortexM<C> {
             .field("translator", &self.translator)
             .field("clock", &self.clock)
             .field("segment", &self.segment)
+            .field("edges", &self.edges)
+            .field("still", &self.still)
             .field("start", &self.start)
             .field("cycles", &self.cycles)
             .field("stop", &self.stop)
@@ -179,10 +187,11 @@ impl<C: CortexMChip> CortexM<C> {
     /// debug as `config` says. A faulting vector read leaves the core locked up, stopped at instant 0. The translator
     /// runs the core with the cycles of `costs::m4` and the M33's resolutions of the UNPREDICTABLE cases.
     /// The core starts on the clock its clock input holds, from that clock's first edge at or after instant 0, its
-    /// cycle count 0. It has the chip's [`CortexMChip::INTERRUPTS`].
+    /// cycle count 0; on a level, it waits for a clock. It has the chip's [`CortexMChip::INTERRUPTS`].
     ///
     /// # Panics
-    /// Never: the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits), and the
+    /// For a clock input that holds the bits of a word (invariant-not-enforced: core-clock-is-periodic). Else never:
+    /// the cost table's refill fits a block exit's charge (invariant-not-enforced: m4-refill-fits), and the
     /// architecture takes the Cortex-M33's interrupts (invariant-not-enforced: interrupts-bound).
     pub fn new(config: CortexMConfig, bus: Bus<C>, translator: Translator<Armv8m, C>) -> Self {
         // compile-time: the chip's core is one that a Cortex-M33 can be (specs/architecture/interrupts.md, "The
@@ -193,7 +202,9 @@ impl<C: CortexMChip> CortexM<C> {
                 "the Cortex-M33 has at most 480 interrupts"
             );
         }
+        let zero = Instant::from_ps(0);
         let clock = (C::CLOCK)(bus.state()).value();
+        let (segment, edges) = segment_of(&clock, zero);
         let arch_config = Armv8mConfig {
             priority_bits: PRIORITY_BITS,
             // The U585's M33 has the DSP extension [100230 r1p0-08 §C.1 p.121]
@@ -223,7 +234,9 @@ impl<C: CortexMChip> CortexM<C> {
             bus: TrackedBus::new(bus),
             translator,
             clock,
-            segment: segment_from(clock, Instant::from_ps(0)),
+            segment,
+            edges,
+            still: (edges == 0).then_some(zero),
             start: CycleAt::ZERO,
             cycles: CycleAt::ZERO,
             stop,
@@ -237,17 +250,19 @@ impl<C: CortexMChip> CortexM<C> {
     /// line, where the exception that either pends wakes it. With nothing that wakes it, it sleeps to `t`.
     ///
     /// Every model of the chip due at or before the core's now wakes, at its instant, before the core's instructions at
-    /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first instruction
-    /// that starts at or after the head not included, and again. So a model's event at an instant is visible to the
-    /// core's accesses at it: an access whose callback finds a model due at or before its instant wakes it first. An
-    /// access whose callback moves a wake-up before the run's end, sets a range of an interceptor
+    /// it; then the core runs to the head of the chip's agenda, the earliest wake-up of its models, the first
+    /// instruction that starts at or after the head not included, and again. So a model's event at an instant is
+    /// visible to the core's accesses at it: an access whose callback finds a model due at or before its instant wakes
+    /// it first. An access whose callback moves a wake-up before the run's end, sets a range of an interceptor
     /// ([`View::intercept`](sim::memory::View::intercept)), or changes an input of the core, ends the run at the
-    /// boundary after its instruction, the loaded pc for one that loads the pc, and the core runs on from there. A run is
-    /// on the clock the core's clock input holds when it starts; on another clock than the last run's, its first cycle is
-    /// that clock's first edge at or after the run's start, so a clock changed during a run switches the core at the
-    /// boundary after the access that changed it. When it returns, every model due at or before the core's now has
-    /// woken, also where the core stopped in this run: its now is then the stop's instant, [`Stop::at`], so the chip
-    /// shows what happened up to the halt. A call on a stopped core wakes none and takes no line.
+    /// boundary after its instruction, the loaded pc for one that loads the pc, and the core runs on from there. A run
+    /// is on the clock the core's clock input holds when it starts; on another clock than the last run's, its first
+    /// cycle is that clock's first edge at or after the run's start, so a clock changed during a run switches the core
+    /// at the boundary after the access that changed it. While the clock input has no rise ahead, on a level or past
+    /// the end of a signal that ends, the core uses no cycle, and the chip's time goes on without it, its now with it:
+    /// from wake-up to wake-up, until one starts a clock, or to `t`. When it returns, every model due at or before the
+    /// core's now has woken, also where the core stopped in this run: its now is then the stop's instant, [`Stop::at`],
+    /// so the chip shows what happened up to the halt. A call on a stopped core wakes none and takes no line.
     ///
     /// A master of the chip ([`Master`](sim::memory::Master)) wakes as a model does, after the models due at its
     /// instant, and its transfers run there. One that an access of the core starts at the access's own instant runs
@@ -256,13 +271,14 @@ impl<C: CortexMChip> CortexM<C> {
     ///
     /// Before each run and before a call in which the core ran returns, the core takes the lines of
     /// [`CortexMChip::LINES`] that moved since the last time, so an interrupt that they pend is taken at the first
-    /// instruction boundary at or after the change where it is due. One that pends at a stop is taken after the resume,
-    /// and so is one of a line that host code moves while the core is stopped. A sleeping core wakes where the interrupt
-    /// they pend wakes it.
+    /// instruction boundary at or after the change where it is due. An edge that a line's signal has ahead ends the run
+    /// as a change does, and is taken as one. One that pends at a stop is taken after the resume, and so is one of a
+    /// line that host code moves while the core is stopped. A sleeping core wakes where the interrupt they pend wakes
+    /// it.
     ///
     /// ```
     /// use sim::memory::{Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Model, Shape, Target, View, Width};
-    /// use sim::signal::Input;
+    /// use sim::signal::{Digital, Input};
     /// use sim::time::{Clock, Freq, Instant, SimDuration};
     /// use sim_arch_armv8m::Fpu;
     /// use sim_engine::Translator;
@@ -292,7 +308,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// struct Board {
     ///     flash: Flash<20>,
     ///     timer: OneShot,
-    ///     clock: Input<Clock>,
+    ///     clock: Input<Digital>,
     /// }
     ///
     /// impl Chip for Board {
@@ -322,7 +338,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// }
     ///
     /// impl CortexMChip for Board {
-    ///     const CLOCK: fn(&Self) -> &Input<Clock> = |b| &b.clock;
+    ///     const CLOCK: fn(&Self) -> &Input<Digital> = |b| &b.clock;
     ///     const FPU: Fpu = Fpu::NONE;
     /// }
     ///
@@ -330,7 +346,7 @@ impl<C: CortexMChip> CortexM<C> {
     /// let mut flash: Vec<u8> = [0x400_u32, 9].iter().flat_map(|w| w.to_le_bytes()).collect();
     /// flash.extend([0x2064_u16, 0x4901, 0x6008, 0xE7FE].iter().flat_map(|h| h.to_le_bytes()));
     /// flash.extend(0x4000_0000_u32.to_le_bytes());
-    /// let clock = Input::new(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0)));
+    /// let clock = Input::new(Digital::clock(Clock::new(Freq::from_hz(160_000_000)?, Instant::from_ps(0))));
     /// let mut bus = Bus::<Board>::new(Board { flash: Flash, timer: OneShot, clock });
     /// bus.view_mut(0).ok_or("the flash has a view")?.copy_from_slice(&flash);
     /// let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: true }, bus, Translator::new()?);
@@ -346,11 +362,12 @@ impl<C: CortexMChip> CortexM<C> {
         loop {
             let now = self.now();
             let mut end = self.bus.wake(now, t);
-            // A constant: no code on a chip without lines.
-            let lines = C::LINES.into_iter();
+            // The first edge that a line's signal has ahead, before `t`. A constant: no code on a chip without lines.
+            let (mut through, lines) = (t, C::LINES.into_iter());
             self.core.hand_over(&mut self.bus, |state, input| {
-                lines.for_each(|lines| lines(state).hand_over(input));
+                lines.for_each(|lines| through = through.min(lines(state).hand_over(now, input)));
             });
+            end = end.min(through);
             if self.stop.is_some() {
                 self.bus.settle(now);
                 return t;
@@ -359,22 +376,27 @@ impl<C: CortexMChip> CortexM<C> {
                 self.bus.settle(now);
                 return now;
             }
-            let clock = (C::CLOCK)(self.bus.bus().state()).value();
             // #[gamma::skip(cond.always_true, reason = "the switch to the same clock changes nothing")]
-            if clock != self.clock {
-                self.switch(clock);
+            if *(C::CLOCK)(self.bus.bus().state()).signal() != self.clock {
+                self.switch();
             }
-            let done = CycleAt::new((self.cycles - self.start).get());
+            let done = (self.cycles - self.start).get();
+            if done >= self.edges {
+                self.still = Some(end);
+                continue;
+            }
+            let first = CycleAt::new(done);
             // Asked only where a wake-up is due before `t`: with none, one run spends the time as it is.
             // #[gamma::skip(cond.always_true, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
             // #[gamma::skip(relational.lt_to_le, reason = "a shortcut: where the end is `t`, the bus wakes at most what is due at `t` itself, which the loop's next turn wakes at the same instant")]
             if end < t {
-                end = self.beside(done, (end, t));
+                end = self.beside(first, (end, through));
             }
+            let last = self.segment.clock().first_at_or_after(end).get();
             let budget = Budget {
                 clock: self.segment,
-                first: done,
-                cycles: self.segment.clock().first_at_or_after(end) - done,
+                first,
+                cycles: CycleCount::new(last.min(self.edges) - done),
             };
             let progress = self.translator.run(&mut self.core, &mut self.bus, budget);
             self.cycles = self.cycles + progress.cycles;
@@ -385,25 +407,36 @@ impl<C: CortexMChip> CortexM<C> {
         }
     }
 
-    /// The end of a run from the segment's cycle `done` that has a wake-up due at `end`, before `t`: `end` where the core
-    /// runs. Where it sleeps, it needs no run per wake-up: the bus makes them up to the first that changes an input of
-    /// the core, before the core's own next event, and one run spends the time to the instant they reached. Out of the
-    /// loop's line, where a turn with nothing due pays nothing for it (measured: in the line, `irqbench-systick-wfi`
-    /// rose by 0.18 %).
+    /// The end of a run from the segment's cycle `done` that has a wake-up or a line's edge at `end`, before the run's
+    /// bound `t`, the first edge that a line has ahead or the call's end: `end` where the core runs. Where it sleeps,
+    /// it needs no run per wake-up: the bus makes them up to the first that changes an input of the core, before the
+    /// core's own next event, and one run spends the time to the instant they reached. Out of the loop's line, where a
+    /// turn with nothing due pays nothing for it (measured: in the line, `irqbench-systick-wfi` rose by 0.18 %).
     #[inline(never)]
     fn beside(&mut self, done: CycleAt, (end, t): (Instant, Instant)) -> Instant {
         match self.core.asleep() {
             None => end,
-            Some(asleep) => self.beside_asleep(asleep, done, t),
+            Some(asleep) => self.beside_asleep(asleep, done, (end, t)),
         }
     }
 
-    /// [`CortexM::beside`] of a core that sleeps as `asleep` says. Out of its line, so that a running core's turn pays no
-    /// frame for it (measured: 8 host instructions a turn).
+    /// [`CortexM::beside`] of a core that sleeps as `asleep` says. Out of its line, so that a running core's turn pays
+    /// no frame for it (measured: 8 host instructions a turn). Where the clock ends before the bound, so that the
+    /// core's now can't follow the chip's, a run per wake-up: `end`.
     #[inline(never)]
-    fn beside_asleep(&mut self, asleep: Asleep, done: CycleAt, t: Instant) -> Instant {
-        let own = (asleep.event).and_then(|event| self.segment.clock().edge(done + event));
-        self.bus.wake_asleep(own.map_or(t, |own| own.min(t)))
+    fn beside_asleep(
+        &mut self,
+        asleep: Asleep,
+        done: CycleAt,
+        (end, t): (Instant, Instant),
+    ) -> Instant {
+        let clock = self.segment.clock();
+        let own = (asleep.event).and_then(|event| clock.edge(done + event));
+        let through = own.map_or(t, |own| own.min(t));
+        if clock.first_at_or_after(through).get() >= self.edges {
+            return end;
+        }
+        self.bus.wake_asleep(through)
     }
 
     /// Host code's operation on the chip at the core's now, between runs ([`Bus::drive`]): the core advances its bus's
@@ -470,26 +503,51 @@ impl<C: CortexMChip> CortexM<C> {
         self.bus.bus()
     }
 
-    /// The instant of the core's cycle count, the segment's edge of the cycles since its start; past the instants'
-    /// range, the last instant.
+    /// The instant of the core's cycle count, the segment's edge of the cycles since its start. Once the last rise is
+    /// used, that rise's instant, also where its instruction took more cycles than the clock has: no edge follows.
+    /// Then, while no rise is left, the chip's time.
     fn now(&self) -> Instant {
-        let done = CycleAt::new((self.cycles - self.start).get());
-        self.segment.clock().edge(done).unwrap_or(Instant::MAX)
+        if let Some(still) = self.still {
+            return still;
+        }
+        let done = (self.cycles - self.start).get();
+        let edge = done.min(self.edges.saturating_sub(1));
+        let clock = self.segment.clock();
+        clock.edge(CycleAt::new(edge)).unwrap_or(Instant::MAX)
     }
 
-    /// Starts a segment on `clock` at the core's now: its first cycle the clock's first edge at or after now, the wait
-    /// for it no cycle.
+    /// Starts a segment at the core's now on the signal of its clock input: its first cycle the signal's first rise at
+    /// or after now, the wait for it no cycle.
     #[cold]
     #[inline(never)]
-    fn switch(&mut self, clock: Clock) {
-        let segment = segment_from(clock, self.now());
-        (self.clock, self.segment, self.start) = (clock, segment, self.cycles);
+    fn switch(&mut self) {
+        let now = self.now();
+        self.clock = (C::CLOCK)(self.bus.bus().state()).value();
+        (self.segment, self.edges) = segment_of(&self.clock, now);
+        self.still = (self.edges == 0).then_some(now);
+        self.start = self.cycles;
     }
 }
 
-/// The segment of a core that runs on `clock` from `now`: numbered from the clock's first edge at or after it.
-fn segment_from(clock: Clock, now: Instant) -> CoreClock {
-    CoreClock::new(clock.renumbered(clock.first_at_or_after(now)))
+/// The segment of a core on `signal` from `now` on: the clock of its rises, numbered from the first at or after `now`,
+/// and how many there are before the last instant.
+fn segment_of(signal: &Digital, now: Instant) -> (CoreClock, u64) {
+    let (clock, count) = match signal.rises() {
+        // A level: no rise, whatever the clock.
+        Rises::None => return (CoreClock::new(Clock::new(Freq::MIN, now)), 0),
+        Rises::Clock { clock, count } => (clock, count),
+        #[expect(
+            clippy::panic,
+            reason = "invariant-not-enforced: core-clock-is-periodic (specs/architecture/signals.md): a budget holds one \
+                      clock, whose edges the rises of a word's bits are not"
+        )]
+        Rises::Irregular => panic!("a core's clock is a level or periodic"),
+    };
+    let first = clock.first_at_or_after(now);
+    let edges = clock.first_at_or_after(Instant::MAX).get();
+    let edges = count.map_or(edges, |count| edges.min(count.get().into()));
+    let segment = CoreClock::new(clock.renumbered(first));
+    (segment, edges.saturating_sub(first.get()))
 }
 
 /// The stop of `arch` after its reset, at instant 0: locked up where a vector read faulted; `None` for a running core.

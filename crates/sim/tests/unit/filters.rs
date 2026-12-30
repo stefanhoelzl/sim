@@ -3,9 +3,9 @@
 //! reference of the test's own: edge `n` of a clock whose exact edges fall at `anchor + (o + n × p) / d` ps lies at that
 //! value rounded up, so the edges at or before `x` ps are the `n` with `o + n × p <= (x - anchor) × d`.
 
-use core::num::NonZeroU64;
+use core::num::{NonZeroU32, NonZeroU64};
 
-use sim::signal::{Change, Edges};
+use sim::signal::{Change, Digital, Edges, Level};
 use sim::time::{AccessInstant, Clock, CoreClock, CycleAt, Freq, Instant};
 
 /// Picoseconds per second.
@@ -108,12 +108,13 @@ impl Case {
     /// `Edges` after the case's changes, and the reference.
     fn build(&self) -> (Edges, Reference) {
         let ((clock, exact), start) = self.start;
-        let mut edges = Edges::new(clock, Instant::from_ps(start));
+        let mut edges = Edges::new(Digital::clock(clock), Instant::from_ps(start));
         let mut reference = Reference {
             segments: vec![(exact, u128::from(start))],
         };
-        let mut before = clock;
+        let mut before = Digital::clock(clock);
         for &(at, (after, exact)) in &self.changes {
+            let after = Digital::clock(after);
             edges.change(Change {
                 at: Instant::from_ps(at),
                 before,
@@ -266,7 +267,10 @@ fn sigbench_s_switch_and_divider_count_their_table_s_values() {
 #[test]
 #[should_panic(expected = "Edges::count takes an instant at or after the last change")]
 fn a_count_before_the_last_change_panics() {
-    let (mhz48, mhz120) = (clock(48_000_000, 0).0, clock(120_000_000, 0).0);
+    let (mhz48, mhz120) = (
+        Digital::clock(clock(48_000_000, 0).0),
+        Digital::clock(clock(120_000_000, 0).0),
+    );
     let mut edges = Edges::new(mhz48, Instant::from_ps(0));
     edges.change(Change {
         at: Instant::from_ps(50_000),
@@ -566,6 +570,23 @@ fn a_count_asked_from_another_stretch_is_the_count_at_its_instant() {
             asked(160_000_000, made, at);
             asked(48_000_000, made, at);
         }
+    }
+}
+
+/// The rises of a level and of a clock that ends are counted by the instant, whatever core the count
+/// followed: 0 of a level, and of the 3 of 16 MHz, at 0, 62 500, and 125 000 ps, the 2 after the start of the count
+/// at 0.
+#[test]
+fn a_count_of_rises_that_end_is_the_count_at_its_instant() {
+    let core = CoreClock::new(clock(160_000_000, 0).0);
+    let (one, three) = (NonZeroU32::MIN, NonZeroU32::new(3));
+    let ending = Digital::periodic(clock(32_000_000, 0).0, one, one, three, Level::Low);
+    for (signal, counts) in [(Digital::HIGH, [0, 0, 0]), (ending, [0, 1, 2])] {
+        let mut edges = Edges::new(signal, Instant::from_ps(0));
+        edges.follow(&core);
+        // At 56 250, 62 500, and 10 000 000 ps.
+        let asked = [9, 10, 1_600].map(|n| edges.count(AccessInstant::new(&core, CycleAt::new(n))));
+        assert_eq!(asked, counts, "{signal:?}");
     }
 }
 

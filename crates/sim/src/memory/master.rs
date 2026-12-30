@@ -8,7 +8,7 @@ use super::table;
 use super::{
     Access, AddressRange, All, BusFault, Chip, Delivered, Hull, Leaf, MAX_TARGETS, ROUTES, Reach,
     Slot, Transfer, View, Width, Wired, Woke, access_at, delivered, due, intercepting, mask,
-    model_at, set_of, walk, watched_general,
+    marked, model_at, walk, watched_general,
 };
 use crate::time::Instant;
 
@@ -280,15 +280,14 @@ fn called<C: Chip, const S: usize>(
         agenda.slots().get(S) == before || !due(agenda.slots().get(S), at),
         "a master sets its own slot after its instant, or empties it"
     );
-    let from = Slot::<C, S>::FROM;
-    let set = set_of::<C>(state, from);
+    let target = Slot::<C, S>::TARGET;
     // What the delivery reaches is put together only where there is one, before the same test in `delivered`: without
     // this one, the compiler stores the three references at each call (measured: 2.7 % of `dmabench-copy`).
     // #[gamma::skip(cond.always_false, reason = "`delivered` makes the same test again: it only costs")]
-    let delivered = if set == 0 {
-        Delivered::NONE
+    let delivered = if marked::<C>(state, target) {
+        delivered::<C>((state, region, agenda), target, at, now)
     } else {
-        delivered::<C>((state, region, agenda), (from, set), at, now)
+        Delivered::NONE
     };
     let woke = Woke {
         stored: own.join(delivered.stored),

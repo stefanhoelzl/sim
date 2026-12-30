@@ -9,10 +9,10 @@ use core::ops::RangeInclusive;
 
 use sim::Translate as _;
 use sim::memory::{
-    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Shape, Target, Transfer,
-    View, Width,
+    Access, Bus, BusFault, CallbackRange, Chip, Connection, MemoryView, Producer, Shape, Target,
+    Transfer, View, Width,
 };
-use sim::signal::{Input, Level, Output};
+use sim::signal::{Digital, Input, Level, Outputs};
 use sim::time::{Clock, CycleCount, Freq, Instant};
 use sim_arch_armv8m::{Armv8m, Armv8mState, ExecutionState, Fpu, Stop};
 use sim_engine::Translator;
@@ -58,7 +58,7 @@ const TIM6: u32 = 0x4000_1000;
 #[derive(Clone, Debug, PartialEq)]
 struct Tim6 {
     dier: u32,
-    line: Output<Level>,
+    line: Outputs<Digital, 1>,
 }
 
 impl MemoryView for Tim6 {
@@ -85,7 +85,7 @@ impl MemoryView for Tim6 {
     ) -> Result<(), BusFault> {
         dier(access)?;
         self.dier = value;
-        self.line.set(Level::from(value & 1 == 1));
+        self.line.set(0, Level::from(value & 1 == 1).into());
         Ok(())
     }
 }
@@ -99,13 +99,22 @@ fn dier(access: Access) -> Result<(), BusFault> {
     }
 }
 
+/// TIM6's output, its line.
+struct FromTim6;
+
+impl Producer<Windows> for FromTim6 {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = Some(TIM6);
+    const OUTPUTS: fn(&mut Windows) -> &mut Self::Outputs = |w| &mut w.tim6.line;
+}
+
 /// The line of interrupt 49, TIM6's.
 struct Tim6Line;
 
 impl Interrupt<Windows> for Tim6Line {
     const NUMBER: u16 = 49;
-    const FROM: Option<u32> = Some(TIM6);
-    const OUTPUT: fn(&Windows) -> &Output<Level> = |w| &w.tim6.line;
+    type From = FromTim6;
+    const LINE: usize = 0;
 }
 
 /// The windows as a chip's state, with TIM6 and the core's clock and lines: the code window a flash, since the board's
@@ -116,7 +125,7 @@ struct Windows {
     data: Ram<DATA_SIZE>,
     stack: Ram<STACK_SIZE>,
     tim6: Tim6,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
     lines: Lines,
 }
 
@@ -152,7 +161,7 @@ impl Chip for Windows {
 }
 
 impl CortexMChip for Windows {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |w| &w.clock;
     const FPU: Fpu = Fpu::FPV5_SINGLE;
     // The board's count (specs/architecture/board-programs.md, "The replay").
     const INTERRUPTS: u16 = 126;
@@ -188,10 +197,10 @@ fn started(image: &[u8]) -> Result<CortexM<Windows>, String> {
         stack: Ram,
         tim6: Tim6 {
             dier: 0,
-            line: Output::new(Level::Low),
+            line: Outputs::new([Digital::LOW]),
         },
         lines: Lines::new(),
-        clock: Input::new(Clock::new(clock, Instant::from_ps(0))),
+        clock: Input::new(Digital::clock(Clock::new(clock, Instant::from_ps(0)))),
     });
     let window = bus.view_mut(CODE).expect("the code window has a view");
     window[..image.len()].copy_from_slice(image);

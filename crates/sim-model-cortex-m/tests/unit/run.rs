@@ -6,8 +6,8 @@
 use sim::memory::{
     Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, View, Width,
 };
-use sim::signal::Input;
-use sim::time::{Clock, CycleAt, Instant};
+use sim::signal::{Digital, Input};
+use sim::time::{CycleAt, Instant};
 
 use sim_arch_armv8m::{Fpu, Stop as Reason};
 use sim_engine::__private::blocks;
@@ -238,11 +238,11 @@ impl MemoryView for Status {
 struct WithStatus {
     flash: sim_model_bench::memory::Flash<0x1000>,
     status: Status,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 impl CortexMChip for WithStatus {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 

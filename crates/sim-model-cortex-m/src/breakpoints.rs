@@ -6,7 +6,7 @@
 
 use sim::Transfers;
 use sim::memory::{Bus, Shape, Target};
-use sim::signal::Input;
+use sim::signal::{Digital, Input};
 use sim::time::{Clock, CycleAt, Freq, Instant};
 use sim_arch_armv8m::{Exception, ExecutionState, Fpu, Stop as Reason};
 use sim_engine::Translator;
@@ -26,13 +26,13 @@ const BKPT: u16 = 0xBE00;
 struct Chip {
     flash: Flash<0x1000>,
     ram: Ram<0x800>,
-    clock: Input<Clock>,
+    clock: Input<Digital>,
 }
 
 /// The core's clock input at 160 MHz.
-fn clock() -> Input<Clock> {
+fn clock() -> Input<Digital> {
     let freq = Freq::from_hz(160_000_000).expect("160 MHz is a frequency");
-    Input::new(Clock::new(freq, Instant::from_ps(0)))
+    Input::new(Digital::clock(Clock::new(freq, Instant::from_ps(0))))
 }
 
 /// The test chip: 4 KiB of flash at [`FLASH`], 2 KiB of RAM at [`RAM`].
@@ -250,7 +250,7 @@ impl sim::memory::Chip for Chip {
 }
 
 impl CortexMChip for Chip {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |c| &c.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |c| &c.clock;
     const FPU: Fpu = Fpu::NONE;
 }
 

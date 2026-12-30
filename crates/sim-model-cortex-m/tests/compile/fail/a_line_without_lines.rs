@@ -1,6 +1,6 @@
 // A line of a chip that names no lines doesn't compile (specs/architecture/interrupts.md, "Interrupt lines").
-use sim::memory::{Bus, Chip, Connection, Shape, Target};
-use sim::signal::{Input, Level, Output};
+use sim::memory::{Bus, Chip, Connection, Producer, Shape, Target};
+use sim::signal::{Digital, Input, Outputs};
 use sim::time::{Clock, Freq, Instant};
 use sim_arch_armv8m::Fpu;
 use sim_engine::Translator;
@@ -10,16 +10,23 @@ use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig, Interrupt, Line, L
 #[derive(Clone, Debug, PartialEq)]
 struct Wired {
     ram: Ram<8>,
-    clock: Input<Clock>,
-    line: Output<Level>,
+    clock: Input<Digital>,
+    line: Outputs<Digital, 1>,
     lines: Lines,
+}
+
+struct Host;
+impl Producer<Wired> for Host {
+    type Outputs = Outputs<Digital, 1>;
+    const BASE: Option<u32> = None;
+    const OUTPUTS: fn(&mut Wired) -> &mut Self::Outputs = |w| &mut w.line;
 }
 
 struct Last;
 impl Interrupt<Wired> for Last {
     const NUMBER: u16 = 125;
-    const FROM: Option<u32> = None;
-    const OUTPUT: fn(&Wired) -> &Output<Level> = |w| &w.line;
+    type From = Host;
+    const LINE: usize = 0;
 }
 
 impl Chip for Wired {
@@ -34,14 +41,14 @@ impl Chip for Wired {
 }
 
 impl CortexMChip for Wired {
-    const CLOCK: fn(&Self) -> &Input<Clock> = |w| &w.clock;
+    const CLOCK: fn(&Self) -> &Input<Digital> = |w| &w.clock;
     const FPU: Fpu = Fpu::NONE;
     const INTERRUPTS: u16 = 126;
 }
 
 fn main() {
     let clock = Clock::new(Freq::from_hz(1).expect("a frequency"), Instant::from_ps(0));
-    let (ram, clock, line, lines) = (Ram, Input::new(clock), Output::new(Level::High), Lines::new());
+    let (ram, clock, line, lines) = (Ram, Input::new(Digital::clock(clock)), Outputs::new([Digital::HIGH]), Lines::new());
     let bus = Bus::<Wired>::new(Wired { ram, clock, line, lines });
     let translator = Translator::new().expect("the translator builds");
     let mut core = CortexM::new(CortexMConfig { vtor: 0, halting_debug: false }, bus, translator);
