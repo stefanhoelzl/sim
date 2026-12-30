@@ -1,15 +1,15 @@
 //! The benchmark tests on the bench machine (specs/architecture/benchmarks.md): every benchmark of the list,
 //! `bench/numbers.toml`'s `[elfs]` (`list.rs`), `CoreMark`, the 19 kernels of Embench-IoT 1.0, membench's data parts,
-//! membench-code, membench-registers, and irqbench, checked by one pattern (`pattern.rs`); and the tests of a mechanism
-//! on test firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core's clocks (`clocks.rs`), and the
-//! fast path's map on a chip of its own (`u585p.rs`). All built by `tools/bench/build.py` into the directory
-//! `SIM_BENCH` names, which `./x gate` sets. The test class `bench`, in the release profile, outside coverage and
-//! outside `./x check`.
+//! membench-code, membench-registers, irqbench, sigbench, and fpbench, checked by one pattern (`pattern.rs`); and the
+//! tests of a mechanism on test firmware: code in RAM (`code_in_ram.rs`, `flushes.rs`, `wipes.rs`), the core's clocks
+//! (`clocks.rs`), and the fast path's map on a chip of its own (`u585p.rs`). All built by `tools/bench/build.py` into
+//! the directory `SIM_BENCH` names, which `./x gate` sets. The test class `bench`, in the release profile, outside
+//! coverage and outside `./x check`.
 //!
 //! Each benchmark runs to its start trigger (`BKPT #1`), its stop trigger (`BKPT #2`), and its end (`BKPT #0`),
 //! resuming past each trigger as a debugger does, within twice its stored cycles at the end; the cycles at each
 //! trigger and at the end are the stored ones (`cycles.rs`, the cost oracle). The verdict is the
-//! benchmark's own: `r0` = 1, which the port sets from Embench's `verify_benchmark` and membench's and irqbench's
+//! benchmark's own: `r0` = 1, which the port sets from Embench's `verify_benchmark` and the other benchmarks'
 //! kernels' own checks, for `CoreMark` the lines of `bench/firmware/coremark-port/expected.txt` in its output, and for
 //! every other benchmark its output, exactly its lines of its build list's expected file.
 

@@ -123,18 +123,18 @@ SYSTICK_COUNTS = {"sim": (None, 1), "qemu-an505": (50, 1), "renode-l552": (100, 
 # from membench/main_kernel.c with {its name: (its entry points' prefix in sigbench.h, its calls per unit of its
 # MEMBENCH_SCALE)}, then the mix, built from main_sigbench.c with the repeat counts of its source (None). The calls size
 # each kernel's window in the gate's build to about 4 M bench cycles, a whole call at least, as membench's. In
-# common.BENCHMARKS, last, with sim's bench models (connections feature 7); common.verdict checks their lines, of
-# bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only sim, QEMU -icount,
-# and Renode run them.
+# common.BENCHMARKS, before fpbench's, with sim's bench models (connections feature 7); common.verdict checks their
+# lines, of bench/firmware/sigbench/expected.txt. Its bench blocks take their time from the guest's, so only sim, QEMU
+# -icount, and Renode run them.
 SIGBENCH = {**{f"sigbench-{k}": (f"sigbench_{k}", calls)
                for k, calls in {"periodic": 1, "deadline": 5, "sampling": 1, "chain": 4, "clocks": 1}.items()},
             "sigbench": None}
 # fpbench (specs/architecture/benchmarks.md, bench/firmware/fpbench/): the hard-float kernels, each built with FP_CFLAGS
 # from membench/main_kernel.c with {its name: (its entry points' prefix in fpbench.h, its calls in the gate's build, its
 # MEMBENCH_SCALE in the competitor build)}, as IRQBENCH_PENDSV's. The calls size a window in the gate's build to about
-# 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md). Not in
-# common.BENCHMARKS, since sim raises NOCP at an FP instruction; common.verdict checks their lines, of
-# bench/firmware/fpbench/expected.txt. Unicorn runs all but the switch kernel, as it takes no exception.
+# 4 M instructions, the scales to 0.5 s or more on QEMU (specs/planned/floating-point/fpbench-report.md). In
+# common.BENCHMARKS, last; common.verdict checks their lines, of bench/firmware/fpbench/expected.txt. Unicorn runs all
+# but the switch kernel, as it takes no exception.
 FPBENCH = {"fpbench-filter": ("fpbench_filter", 475, 80),
            "fpbench-control": ("fpbench_control", 830, 70),
            "fpbench-matrix": ("fpbench_matrix", 278, 180),

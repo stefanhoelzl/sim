@@ -16,7 +16,7 @@ LIST_RS = common.ROOT / "crates/sim-model-bench/tests/benchmarks/list.rs"
 LISTS = {"coremark": ["coremark"], "embench": list(build.EMBENCH_KERNELS),
          "membench": [*build.MEMBENCH, *build.MEMBENCH_CODE, *build.MEMBENCH_REGISTERS],
          "irqbench": [*build.IRQBENCH, *build.IRQBENCH_PENDSV, *build.IRQBENCH_SYSTICK],
-         "sigbench": list(build.SIGBENCH)}
+         "sigbench": list(build.SIGBENCH), "fpbench": list(build.FPBENCH)}
 
 
 def rust_files():

@@ -126,10 +126,10 @@ each kernel runs).
 - **The switch kernel's second thread** starts without an EXC_RETURN of its own: the handler gives it the LR of the
   call's first entry with FType 1. Why: a constant names a security state, and QEMU's AN505 runs Secure where Renode's
   L552 has no Security Extension.
-- **Who runs them:** QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel, as it
-  takes no exception. The list, `build.FPBENCH`, isn't in `common.BENCHMARKS`: sim runs the FP
-  instructions, and `fpbench` enters `./x bench` with feature 6 of the
-  [floating-point milestone](../planned/floating-point/README.md#features).
+- **Who runs them:** sim, QEMU, QEMU with `-icount`, and Renode run all four; Unicorn runs all but the switch kernel,
+  as it takes no exception.
+- **The list:** `build.FPBENCH`, in `common.BENCHMARKS` behind `sigbench`'s. sim computes the arithmetic in soft float,
+  whose share of a window [the report on sim](../planned/floating-point/fp-benchmarks-report.md) gives.
 
 ## The benchmark tests
 The test class `bench` runs the gate build on the bench machine: `crates/sim-model-bench/tests/benchmarks/`, the test
@@ -154,9 +154,9 @@ The list is `bench/numbers.toml`'s `[elfs]`, which the speed check holds current
 one line `"<name>" = "<sha256>"` per benchmark, up to the next blank line; a file without `[elfs]`, an empty list,
 or a line in another format fails the test, the line named. Each entry has its stored cycles in `cycles.rs` and its
 expected lines in the file of its build list, chosen by the word its name starts with (`embench-`, `membench-`,
-`irqbench-`, `sigbench-`; `coremark` is CoreMark's file), the rule `common.expected_file` follows by list membership;
-`tools/bench/test_expected.py` checks that each list's names carry their word alone. A name of the list without
-stored cycles fails, and so does a stored name not in the list.
+`irqbench-`, `sigbench-`, `fpbench-`; `coremark` is CoreMark's file), the rule `common.expected_file` follows by
+list membership; `tools/bench/test_expected.py` checks that each list's names carry their word alone. A name of the
+list without stored cycles fails, and so does a stored name not in the list.
 
 ### The checks
 Per entry, on the bench machine, each run within twice its stored end:
@@ -244,12 +244,12 @@ holds the window's instructions of the gate build at that measurement. A benchma
 ## `./x bench-reference`
 `./x bench-reference` measures wall time outside the container, each simulator alone on its own cores, and keeps one
 entry per simulator and benchmark in `bench/reference/reference.json`. sim's runner is the example `bench` of
-`sim-model-bench`, on the bench machine. Unicorn has no exception model and runs no `irqbench` benchmark.
-`irqbench`'s SysTick kernels run on sim, QEMU with `-icount`, and Renode alone, since plain QEMU's ticks are host time;
-`sigbench` runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and Unicorn have no instant for its
-bench blocks (`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)). Before any run, the command checks
-once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to `sigbench`'s window
-(`reference.sig_guard`). `./x` lists the options.
+`sim-model-bench`, on the bench machine. Unicorn has no exception model, so it runs neither an `irqbench` benchmark
+nor `fpbench-switch`. `irqbench`'s SysTick kernels run on sim, QEMU with `-icount`, and Renode alone, since plain
+QEMU's ticks are host time; `sigbench` runs on sim, QEMU with `-icount`, and Renode alone, since plain QEMU and
+Unicorn have no instant for its bench blocks (`reference.simulators_of`, [sigbench.md](sigbench.md#the-time-base)).
+Before any run, the command checks once that one call of `sigbench`'s K1 on plain QEMU stops at its first access to
+`sigbench`'s window (`reference.sig_guard`). `./x` lists the options.
 
 ### Entries and keys
 An entry holds its key, its date, its accepted run with what the gates saw, and for sim the guest cycles and the

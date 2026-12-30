@@ -78,6 +78,10 @@ valgrind = "valgrind-3.22.0"
 "sigbench-chain" = "59f33438030f1560710d51fa5b04f126b66fcc7f356b2d7cdee3cbd54d0b60e6"
 "sigbench-clocks" = "415f7f7842a81eda7a39fa1d74fc0de0aa66837ea05e2f67a6ca16953939cb08"
 "sigbench" = "fcaa1b696df2313eada578d3a0f82a31a73276f5e7beccfd65a8b4ae62926ef4"
+"fpbench-filter" = "587baed168df2e8f081725c97920974fcbecc98fb4318d6b6333ea3846d20088"
+"fpbench-control" = "b20ec837c6d36212ff8cad0f6a92789d7b09ed67cc22e362b6c40ea288f23394"
+"fpbench-matrix" = "2ebb52a0bbc3a9d593eff780534699df39f3fa0e45c999f9981da1050e5c1cd3"
+"fpbench-switch" = "c74a89b574b6fd920d3d5f4886d3b29e3e2d5ff27de829195864824d6dff2ba5"
 
 [benchmarks."coremark"]
 generated = 14509609
@@ -354,3 +358,19 @@ rust = 64109462
 [benchmarks."sigbench"]
 generated = 2900919607
 rust = 9702514694
+
+[benchmarks."fpbench-filter"]
+generated = 43578598
+rust = 525215781
+
+[benchmarks."fpbench-control"]
+generated = 46800546
+rust = 362603191
+
+[benchmarks."fpbench-matrix"]
+generated = 29611979
+rust = 155188016
+
+[benchmarks."fpbench-switch"]
+generated = 106930889
+rust = 313582804
