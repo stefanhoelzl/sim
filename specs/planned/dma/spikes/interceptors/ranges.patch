@@ -1,0 +1,1267 @@
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 4241118ad..37353f3f9 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -979,7 +979,9 @@ impl<C: Chip> Route<C> for Shared {
+ struct ReadTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+ 
+ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM, T> {
+-    const AT: Helper = if T < C::TARGETS.len() {
++    const AT: Helper = if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
++        && (T < sim::memory::MAX_TARGETS || ROUTES > 1024)
++    {
+         read_at::<I, C, FORM, To<T>, false>
+     } else {
+         read_at::<I, C, FORM, Gap, false>
+@@ -990,7 +992,9 @@ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM
+ struct WriteTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+ 
+ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> WriteTo<I, C, FORM, T> {
+-    const AT: Helper = if T < C::TARGETS.len() {
++    const AT: Helper = if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
++        && (T < sim::memory::MAX_TARGETS || ROUTES > 1024)
++    {
+         write_at::<I, C, FORM, To<T>>
+     } else {
+         write_at::<I, C, FORM, Gap>
+@@ -1012,6 +1016,7 @@ impl<I: Translate, C: Chip, const FORM: usize> Reads<I, C, FORM> {
+     const TO: [Helper; ROUTES] = sim::by_route!(
+         Helper;
+         sim::targets!(helpers!(ReadTo)),
++        sim::spike_changed!(helpers!(ReadTo)),
+         read_at::<I, C, FORM, Gap, false>,
+         read_at::<I, C, FORM, Shared, false>
+     );
+@@ -1025,6 +1030,7 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
+     const TO: [Helper; ROUTES] = sim::by_route!(
+         Helper;
+         sim::targets!(helpers!(WriteTo)),
++        sim::spike_changed!(helpers!(WriteTo)),
+         write_at::<I, C, FORM, Gap>,
+         write_at::<I, C, FORM, Shared>
+     );
+diff --git a/crates/sim-model-bench/examples/spike.rs b/crates/sim-model-bench/examples/spike.rs
+new file mode 100644
+index 000000000..16c063225
+--- /dev/null
++++ b/crates/sim-model-bench/examples/spike.rs
+@@ -0,0 +1,245 @@
++//! THROWAWAY: the spike's costs per access: `spike CASE [changed]` runs 40 000 accesses of one register through the
++//! helper, the fast path off, on a chip of a peripheral of eight callback registers with plain ones between, and one of
++//! a callback over its whole window. `spike check` shows that a changed range and an intercepted page take effect.
++use core::mem::offset_of;
++use sim::memory::{
++    Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, Transfer, View, Width,
++};
++use sim::signal::Input;
++use sim::time::{Clock, Freq, Instant};
++use sim_model_bench::cpu_only::{CpuOnly, FLASH, FLASH_SIZE, SRAM, SRAM_SIZE, TestMachine};
++use sim_model_bench::memory::{Flash, Ram};
++use sim_model_cortex_m::{CortexM, CortexMChip, CortexMConfig};
++
++const MIXED: u32 = 0x4000_0000;
++const WHOLE: u32 = 0x4000_0400;
++
++/// Eight callback registers, every other word from 0; the other words plain.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Mixed(u32);
++const fn register(start: u32) -> CallbackRange {
++    CallbackRange {
++        start,
++        end: start + 4,
++        read: true,
++        write: true,
++    }
++}
++const EIGHT: &[CallbackRange] = &[
++    register(0),
++    register(8),
++    register(16),
++    register(24),
++    register(32),
++    register(40),
++    register(48),
++    register(56),
++];
++impl MemoryView for Mixed {
++    const SIZE: u32 = 0x400;
++    const BACKED: u32 = 0x400;
++    const RANGES: &'static [CallbackRange] = EIGHT;
++    #[inline(always)]
++    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
++        self.0 = self.0.wrapping_add(1);
++        Ok(self.0)
++    }
++    #[inline(always)]
++    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, value: u32) -> Result<(), BusFault> {
++        self.0 = value;
++        Ok(())
++    }
++}
++/// A callback over the whole window, which backs nothing.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Whole(u32);
++impl MemoryView for Whole {
++    const SIZE: u32 = 0x400;
++    const BACKED: u32 = 0;
++    const RANGES: &'static [CallbackRange] = &[CallbackRange {
++        start: 0,
++        end: 0x400,
++        read: true,
++        write: true,
++    }];
++    #[inline(always)]
++    fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
++        self.0 = self.0.wrapping_add(1);
++        Ok(self.0)
++    }
++    #[inline(always)]
++    fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, value: u32) -> Result<(), BusFault> {
++        self.0 = value;
++        Ok(())
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Board {
++    memories: CpuOnly,
++    mixed: Mixed,
++    whole: Whole,
++}
++impl Chip for Board {
++    type State = Self;
++    const TARGETS: &'static [Target<Self>] = &[
++        Target {
++            base: FLASH,
++            shape: Shape::of::<Flash<FLASH_SIZE>>(),
++            read: |m: &mut Self, view, access| {
++                sim::memory::read(&mut m.memories.flash, view, access)
++            },
++            write: |m: &mut Self, view, access, value| {
++                sim::memory::write(&mut m.memories.flash, view, access, value)
++            },
++        },
++        Target {
++            base: SRAM,
++            shape: Shape::of::<Ram<SRAM_SIZE>>(),
++            read: |m: &mut Self, view, access| {
++                sim::memory::read(&mut m.memories.sram, view, access)
++            },
++            write: |m: &mut Self, view, access, value| {
++                sim::memory::write(&mut m.memories.sram, view, access, value)
++            },
++        },
++        Target {
++            base: MIXED,
++            shape: Shape::of::<Mixed>(),
++            read: |m: &mut Self, view, access| sim::memory::read(&mut m.mixed, view, access),
++            write: |m: &mut Self, view, access, value| {
++                sim::memory::write(&mut m.mixed, view, access, value)
++            },
++        },
++        Target {
++            base: WHOLE,
++            shape: Shape::of::<Whole>(),
++            read: |m: &mut Self, view, access| sim::memory::read(&mut m.whole, view, access),
++            write: |m: &mut Self, view, access, value| {
++                sim::memory::write(&mut m.whole, view, access, value)
++            },
++        },
++    ];
++}
++impl CortexMChip for Board {
++    const CLOCK: fn(&Self) -> &Input<Clock> = |m| &m.memories.clock;
++}
++
++fn mov32(rd: u16, v: u32) -> [u16; 4] {
++    let h = |top: u16, i: u32| {
++        [
++            top | (i >> 11 & 1) as u16 * 0x400 | (i >> 12) as u16,
++            ((i >> 8 & 7) as u16) << 12 | rd << 8 | (i & 0xFF) as u16,
++        ]
++    };
++    let ([a, b], [c, d]) = (h(0xF240, v & 0xFFFF), h(0xF2C0, v >> 16));
++    [a, b, c, d]
++}
++
++fn board() -> Bus<Board> {
++    let freq = Freq::from_hz(160_000_000).expect("a frequency");
++    Bus::new(Board {
++        memories: CpuOnly::reset(freq),
++        mixed: Mixed(0),
++        whole: Whole(0),
++    })
++}
++
++/// Ten thousand rounds of four accesses at `addr`.
++fn machine(addr: u32, store: bool, bus: Bus<Board>) -> CortexM<Board> {
++    let mut bus = bus;
++    let mut code = [mov32(0, addr), mov32(2, 10_000)].concat();
++    for _ in 0..4 {
++        code.extend(if store {
++            [0xF8C0, 0x1000]
++        } else {
++            [0xF8D0, 0x1000]
++        });
++    }
++    code.extend([0x3A01, 0xD1F5, 0xBE00, 0xE7FE]);
++    let flash = bus.view_mut(FLASH).expect("the flash");
++    let mut put = |at: usize, half: &[u16]| {
++        for (k, x) in half.iter().enumerate() {
++            flash[at + 2 * k..at + 2 * k + 2].copy_from_slice(&x.to_le_bytes());
++        }
++    };
++    put(0, &[0x1000, 0x2000, 0x0401, 0x0800]);
++    put(0x400, &code);
++    CortexM::new(
++        CortexMConfig {
++            vtor: FLASH,
++            halting_debug: true,
++        },
++        bus,
++        sim_engine::__private::without_fast_path().expect("a translator"),
++    )
++}
++
++#[inline(never)]
++fn window(core: &mut CortexM<Board>) {
++    core.run_until(Instant::from_ps(u64::MAX / 2));
++}
++
++fn main() {
++    let _ = offset_of!(Board, mixed);
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let changed = args.get(1).is_some_and(|a| a == "changed");
++    let case = args[0].as_str();
++    if case == "check" {
++        return check();
++    }
++    let (addr, store) = match case {
++        "whole-read" => (WHOLE + 4, false),
++        "whole-write" => (WHOLE + 4, true),
++        "first-read" => (MIXED, false),
++        "first-write" => (MIXED, true),
++        "last-read" => (MIXED + 56, false),
++        "last-write" => (MIXED + 56, true),
++        "plain-read" => (MIXED + 0x3F0, false),
++        "plain-write" => (MIXED + 0x3F0, true),
++        "between-read" => (MIXED + 28, false),
++        "between-write" => (MIXED + 28, true),
++        "sram-read" => (SRAM + 0x100, false),
++        "sram-write" => (SRAM + 0x100, true),
++        _ => panic!("a case"),
++    };
++    let mut bus = board();
++    if changed {
++        change(&mut bus);
++    }
++    let mut core = machine(addr, store, bus);
++    window(&mut core);
++    println!(
++        "{case} stop {} r1 {} mixed {} whole {} cycles {}",
++        core.stop().is_some(),
++        core.state().r[1],
++        core.bus().state().mixed.0,
++        core.bus().state().whole.0,
++        core.cycles().get()
++    );
++}
++fn change(bus: &mut Bus<Board>) {
++    for (k, ranges) in [
++        (0, Flash::<FLASH_SIZE>::RANGES),
++        (1, &[][..]),
++        (2, EIGHT),
++        (3, Whole::RANGES),
++    ] {
++        bus.spike_set_ranges(k, ranges);
++    }
++}
++fn check() {
++    use std::sync::atomic::Ordering::Relaxed;
++    let at = || Instant::from_ps(0);
++    let word = |a| Transfer::new(a, Width::W32).expect("aligned");
++    // A target's changed range: MIXED + 4, plain, becomes a callback; MIXED, a callback, becomes plain.
++    let mut bus = board();
++    let before = (bus.read(word(MIXED), at), bus.read(word(MIXED + 4), at));
++    bus.spike_set_ranges(2, &[register(4)]);
++    let after = (
++        bus.read(word(MIXED), at),
++        bus.read(word(MIXED + 4), at),
++        bus.read_quick(word(MIXED + 4), at),
++    );
++    println!("ranges: before {before:?}, after {after:?}");
++}
+diff --git a/crates/sim-model-bench/src/memory.rs b/crates/sim-model-bench/src/memory.rs
+index 9a8e681cd..c0a9ccfca 100644
+--- a/crates/sim-model-bench/src/memory.rs
++++ b/crates/sim-model-bench/src/memory.rs
+@@ -33,6 +33,10 @@ impl<const N: u32> MemoryView for Ram<N> {
+     const RANGES: &'static [CallbackRange] = &[];
+ 
+     fn read(&mut self, view: &mut View<'_>, _: usize, access: Access) -> Result<u32, BusFault> {
++        // SPIKE: a RAM runs no callback; the same code as the bus's own would hide the lookup from the count.
++        if sim::memory::SPIKE_DATA {
++            return Err(BusFault::new());
++        }
+         view.load(access.offset(), access.width())
+     }
+ 
+@@ -43,6 +47,9 @@ impl<const N: u32> MemoryView for Ram<N> {
+         access: Access,
+         value: u32,
+     ) -> Result<(), BusFault> {
++        if sim::memory::SPIKE_DATA {
++            return Err(BusFault::new());
++        }
+         view.store(access.offset(), access.width(), value)
+     }
+ }
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index 055fb2db7..e8bb8b833 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -110,6 +110,9 @@ mod master;
+ mod packed;
+ #[cfg(test)]
+ mod plain_counted;
++mod spike;
++#[doc(hidden)]
++pub use spike::DATA as SPIKE_DATA;
+ mod table;
+ mod tree;
+ mod view;
+@@ -1942,15 +1945,17 @@ fn wake_instant<C: Chip, const W: usize>(
+ struct Leaf<C, const I: usize>(PhantomData<C>);
+ 
+ impl<C: Chip, const I: usize> Leaf<C, I> {
++    /// SPIKE: the target's index, of its row and of its changed row.
++    const I: usize = I & (MAX_TARGETS - 1);
+     /// The target.
+-    const TARGET: Target<C::State> = C::TARGETS[I];
++    const TARGET: Target<C::State> = C::TARGETS[Self::I];
+     /// The target's id.
+-    const ID: TargetId = TargetId(ALL[I]);
++    const ID: TargetId = TargetId(ALL[Self::I]);
+     /// The offset of the target's bytes in the region, and their length.
+-    const AT: u32 = All::<C>::LAYOUT.at[I];
+-    const LEN: u32 = All::<C>::LAYOUT.len[I];
++    const AT: u32 = All::<C>::LAYOUT.at[Self::I];
++    const LEN: u32 = All::<C>::LAYOUT.len[Self::I];
+     /// The connections from the target, the first and past the last: a constant range of the list.
+-    const FROM: (u16, u16) = All::<C>::WIRING.from[I];
++    const FROM: (u16, u16) = All::<C>::WIRING.from[Self::I];
+     /// Whether the bus delivers after the target's callbacks: a target with no connection compiles to a leaf without.
+     const WIRED: bool = Self::FROM.0 < Self::FROM.1;
+     /// The end of a watched access after the target's callback, picked by the compiler: with a delivery where it has
+@@ -1961,16 +1966,16 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
+         ending::<C, I>
+     };
+     /// The slot of the target's model or master, [`NO_MODEL`] for none: the one its callbacks' views hold.
+-    const MODEL: u16 = All::<C>::MODELS.of_target[I];
++    const MODEL: u16 = All::<C>::MODELS.of_target[Self::I];
+     /// Whether the slot is a master's, which the target's callbacks may set at their own instant.
+     const MASTER: bool = Self::MODEL != NO_MODEL && Self::MODEL as usize >= C::MODELS.len();
+     /// The count the target's callbacks ask at an access, where the chip lists one.
+-    const COUNT: Option<fn(&mut C::State) -> &mut Edges> = All::<C>::COUNTS[I];
++    const COUNT: Option<fn(&mut C::State) -> &mut Edges> = All::<C>::COUNTS[Self::I];
+     /// Whether an access compares the agenda's head with its instant before its callback and checks for an end of the
+     /// run after it: on a chip whose accesses may end the run ([`Bus::ENDS_RUNS`]), a target with a model or a
+     /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
+     const WATCHED: bool = Bus::<C>::ENDS_RUNS
+-        && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
++        && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[Self::I]);
+     /// Whether an access answers on the quick path though it is watched: a target that backs no bytes, so that nothing it
+     /// changes but an output or a slot is left to do after its callback ([`General::Delivery`]).
+     const QUICK_WATCHED: bool = Self::WATCHED && Self::LEN == 0;
+@@ -2169,12 +2174,14 @@ fn read_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+         state,
+         region,
+         changed,
++        agenda,
+         ..
+     } = leaf.parts;
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let mut view = Leaf::<C, I>::view(region)?;
+-    let value = (target.read)(state, &mut view, access)? & mask(leaf.transfer.width);
++    let found = agenda.ranges.find::<C, I, false>(access.offset());
++    let mut view = Leaf::<C, I>::view(region)?.found(found);
++    let value = spike::read(target, state, &mut view, access)? & mask(leaf.transfer.width);
+     let change = answer(&view, access, (target.base, Leaf::<C, I>::ID), changed);
+     Ok((value, change))
+ }
+@@ -2198,9 +2205,9 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+     let parts = leaf.parts.wired::<C>()?;
+-    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
++    let (answer, _) = watched_general::<C, I, _, true>(parts, (access, false), |state, view| {
+         follow(state, Leaf::<C, I>::COUNT, access.instant());
+-        (target.read)(state, view, access)
++        spike::read(target, state, view, access)
+     });
+     answer.map(|(value, change)| (value & mask(leaf.transfer.width), change))
+ }
+@@ -2395,6 +2402,9 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWr
+ fn read_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>, const BY_CALL: bool>(
+     QuickRead(leaf): QuickRead<'_, C, A, BY_CALL>,
+ ) -> Result<Read, General> {
++    if leaf.parts.agenda.ranges.deferred::<C, I, false>() {
++        return Err(General::Whole);
++    }
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(read_plain::<C, I, A>(leaf))
+     } else {
+@@ -2422,13 +2432,20 @@ fn read_quick_watched<
+     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+     *leaf.parts.changed = 0..0;
+     let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
++    if agenda.ranges.deferred::<C, I, false>() {
++        return Err(General::Whole);
++    }
+     if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+-    let done = (target.read)(state, &mut view, access).map(|value| value & mask(access.width()));
++    let found = agenda.ranges.find::<C, I, false>(access.offset());
++    let mut view = View::in_region(&mut [], 0, 0)
++        .found(found)
++        .holding(agenda.slots(), Leaf::<C, I>::MODEL);
++    let done =
++        spike::read(target, state, &mut view, access).map(|value| value & mask(access.width()));
+     if is_left::<C, I>(state, agenda) {
+         return Err(General::Delivery(Undelivered::of(done)));
+     }
+@@ -2448,6 +2465,9 @@ fn is_left<C: Chip, const I: usize>(state: &mut C::State, agenda: &Agenda) -> bo
+ fn write_quick<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     QuickWrite(leaf): QuickWrite<'_, C, A>,
+ ) -> Result<Written, General> {
++    if leaf.parts.agenda.ranges.deferred::<C, I, true>() {
++        return Err(General::Whole);
++    }
+     if is_quick(leaf.parts.state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+         Ok(write_plain::<C, I, A>(leaf))
+     } else {
+@@ -2464,13 +2484,16 @@ fn write_quick_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>
+ ) -> Result<Written, General> {
+     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
+     *leaf.parts.changed = 0..0;
+-    if agenda.moved {
++    if agenda.moved || agenda.ranges.deferred::<C, I, true>() {
+         return Err(General::Whole);
+     }
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let mut view = View::in_region(&mut [], 0, 0).holding(agenda.slots(), Leaf::<C, I>::MODEL);
+-    let done = (target.write)(state, &mut view, access, leaf.bits);
++    let found = agenda.ranges.find::<C, I, true>(access.offset());
++    let mut view = View::in_region(&mut [], 0, 0)
++        .found(found)
++        .holding(agenda.slots(), Leaf::<C, I>::MODEL);
++    let done = spike::write(target, state, &mut view, access, leaf.bits);
+     if is_left::<C, I>(state, agenda) {
+         return Err(General::Delivery(Undelivered::of(done.map(|()| 0))));
+     }
+@@ -2554,12 +2577,14 @@ fn write_plain<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+         state,
+         region,
+         changed,
++        agenda,
+         ..
+     } = leaf.parts;
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+-    let mut view = Leaf::<C, I>::view(region)?;
+-    (target.write)(state, &mut view, access, leaf.bits)?;
++    let found = agenda.ranges.find::<C, I, true>(access.offset());
++    let mut view = Leaf::<C, I>::view(region)?.found(found);
++    spike::write(target, state, &mut view, access, leaf.bits)?;
+     Ok(answer(
+         &view,
+         access,
+@@ -2577,8 +2602,8 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let access = access_at(target, leaf.transfer, &leaf.at);
+     let parts = leaf.parts.wired::<C>()?;
+     let bits = leaf.bits;
+-    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
+-        (target.write)(state, view, access, bits)
++    let (answer, _) = watched_general::<C, I, _, true>(parts, (access, true), |state, view| {
++        spike::write(target, state, view, access, bits)
+     });
+     answer.map(|((), change)| change)
+ }
+@@ -2599,9 +2624,11 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let access = access_at(target, leaf.transfer, &leaf.at);
+     let parts = leaf.parts;
+     follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
+-    let mut view =
+-        Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+-    let done = (target.read)(parts.state, &mut view, access);
++    let found = parts.agenda.ranges.find::<C, I, false>(access.offset());
++    let mut view = Leaf::<C, I>::view(parts.region)?
++        .found(found)
++        .holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
++    let done = spike::read(target, parts.state, &mut view, access);
+     let own = view.changed();
+     let (value, change) = (Leaf::<C, I>::ENDING)(parts, done, own, access)?;
+     Ok((value & mask(leaf.transfer.width), change))
+@@ -2619,9 +2646,11 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
+     let target = &Leaf::<C, I>::TARGET;
+     let access = access_at(target, leaf.transfer, &leaf.at);
+     let parts = leaf.parts;
+-    let mut view =
+-        Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
+-    let done = (target.write)(parts.state, &mut view, access, leaf.bits).map(|()| 0);
++    let found = parts.agenda.ranges.find::<C, I, true>(access.offset());
++    let mut view = Leaf::<C, I>::view(parts.region)?
++        .found(found)
++        .holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
++    let done = spike::write(target, parts.state, &mut view, access, leaf.bits).map(|()| 0);
+     let own = view.changed();
+     (Leaf::<C, I>::ENDING)(parts, done, own, access).map(|(_, change)| change)
+ }
+@@ -2760,7 +2789,7 @@ fn ended(
+ #[inline]
+ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     parts: Wired<'_, C::State>,
+-    access: Access,
++    (access, write): (Access, bool),
+     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
+ ) -> (Result<(T, Option<Change>), BusFault>, bool) {
+     let Wired {
+@@ -2780,7 +2809,13 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
+     } else {
+         Woke::NONE
+     };
++    let found = if write {
++        agenda.ranges.find::<C, I, true>(access.offset())
++    } else {
++        agenda.ranges.find::<C, I, false>(access.offset())
++    };
+     let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN)
++        .found(found)
+         .holding(agenda.slots(), Leaf::<C, I>::MODEL);
+     let done = call(state, &mut view);
+     let own = view.changed();
+@@ -3021,7 +3056,7 @@ impl<C: Chip> Bus<C> {
+         let _ = All::<C>::COUNTS;
+         let mut bus = Self {
+             state,
+-            table: Table::of::<C>(),
++            table: Table::of_bus::<C>(),
+             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
+             // size is built on the stack.
+             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+@@ -3029,6 +3064,7 @@ impl<C: Chip> Bus<C> {
+             now: Instant::from_ps(0),
+             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
+         };
++        bus.agenda.ranges = spike::Ranges::of::<C>();
+         bus.deliver_all();
+         bus
+     }
+@@ -3413,6 +3449,17 @@ impl<C: Chip> Bus<C> {
+         table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
+     }
+ 
++    /// SPIKE: the target `k` configures `ranges` in place of those it has.
++    #[doc(hidden)]
++    pub fn spike_set_ranges(&mut self, k: usize, ranges: &[CallbackRange]) {
++        self.agenda.ranges.set::<C>(k, ranges);
++        if spike::ROWS {
++            let target = &C::TARGETS[k];
++            let row = 1024 + k as u16;
++            self.table = self.table.with(target.base, target.shape.size, |_| row);
++        }
++    }
++
+     /// The route of `addr` in the bus's page table: 0 for no window, `1 + i` for the target `i` of `C`'s description,
+     /// whose window holds the address's whole page, [`SHARED`] for a page that a window edge splits. The engine's
+     /// helpers reach their target by it, through a table of functions. A crate interface.
+diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
+index 7611c9c0b..1a7280f8f 100644
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -3,6 +3,7 @@
+ //! the instant of its next wake-up, in a tournament tree allocated once, whose root is the head, the earliest slot; the
+ //! end of the core's run, whether a slot lies before it, and whether an operation ended the run.
+ 
++use super::spike::Ranges;
+ use crate::time::Instant;
+ 
+ /// The earlier of two slots, an empty one later than every instant.
+@@ -92,6 +93,8 @@ pub(super) struct Agenda {
+     pub(super) moved: bool,
+     /// Whether an operation ended the core's run since the last end was set or taken.
+     pub(super) ended: bool,
++    /// SPIKE: here only because every leaf reaches the agenda.
++    pub(super) ranges: Ranges,
+ }
+ 
+ impl Agenda {
+@@ -103,6 +106,7 @@ impl Agenda {
+             end: Instant::MAX,
+             moved: false,
+             ended: false,
++            ranges: Ranges::none(),
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index 27257b32a..dbc5e0783 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -4,6 +4,7 @@
+ use core::fmt::Debug;
+ use core::marker::PhantomData;
+ 
++use super::spike;
+ use super::table::{self, Table};
+ use super::{
+     All, BusFault, Chip, Hull, Leaf, MAX_TARGETS, Reach, Slot, Transfer, View, Width, Wired, Woke,
+@@ -340,13 +341,16 @@ impl<C: Chip> table::Visit<C> for StepLeaf<'_, C> {
+         let transfer = step.transfer();
+         let mask = mask(transfer.width);
+         let access = access_at(target, transfer, &|| at.into());
+-        let (answer, core) =
+-            watched_general::<C, I, _, false>(parts, access, |state, view| match step {
+-                Step::Read(_) => (target.read)(state, view, access).map(|value| value & mask),
++        let (answer, core) = watched_general::<C, I, _, false>(
++            parts,
++            (access, matches!(step, Step::Write(..))),
++            |state, view| match step {
++                Step::Read(_) => spike::read(target, state, view, access).map(|value| value & mask),
+                 Step::Write(_, value) => {
+-                    (target.write)(state, view, access, value & mask).map(|()| 0)
++                    spike::write(target, state, view, access, value & mask).map(|()| 0)
+                 }
+-            });
++            },
++        );
+         Answered {
+             value: answer.map_or(0, |(value, _)| value),
+             refused: answer.is_err(),
+diff --git a/crates/sim/src/memory/spike.rs b/crates/sim/src/memory/spike.rs
+new file mode 100644
+index 000000000..84a78566b
+--- /dev/null
++++ b/crates/sim/src/memory/spike.rs
+@@ -0,0 +1,330 @@
++//! THROWAWAY: the spike of the interceptors' general path (specs/planned/dma/spikes/interceptors/general-path.md).
++//! A target's callback ranges as data of the bus. The form is the build's `SPIKE_RANGES`: none or `constant`, `list`,
++//! `bitmap`, `tag-list`, `tag-bitmap`, `rows`.
++
++use core::fmt::{Debug, Formatter};
++
++use std::sync::Arc;
++
++use super::{Access, All, BusFault, CallbackRange, Chip, MAX_TARGETS, Target, View, tree};
++
++/// Whether the build's variable `value` is `name`.
++pub(super) const fn is(value: Option<&str>, name: &str) -> bool {
++    let Some(value) = value else { return false };
++    let (a, b) = (value.as_bytes(), name.as_bytes());
++    if a.len() != b.len() {
++        return false;
++    }
++    let mut k = 0;
++    while k < a.len() {
++        if a[k] != b[k] {
++            return false;
++        }
++        k += 1;
++    }
++    true
++}
++
++const FORM: Option<&str> = option_env!("SPIKE_RANGES");
++const LIST: bool = is(FORM, "list");
++const BITMAP: bool = is(FORM, "bitmap");
++const TAG_LIST: bool = is(FORM, "tag-list");
++const TAG_BITMAP: bool = is(FORM, "tag-bitmap");
++/// The tag decides; a target of mixed ranges leaves the quick path, and the general one scans its list.
++const TAG: bool = is(FORM, "tag");
++/// A byte per word of a window of up to 64 KB and direction: 0 for plain, else the range's index plus 1. A larger window
++/// as in `tag`.
++const BYTES: bool = is(FORM, "bytes");
++/// The tag, then the byte.
++const TAG_BYTES: bool = is(FORM, "tag-bytes");
++/// The declared ranges stay constants of a target's row; a target whose ranges changed has a second row, which reads
++/// the list.
++pub(super) const ROWS: bool = is(FORM, "rows");
++/// Whether every leaf looks its ranges up.
++#[doc(hidden)]
++pub const DATA: bool = LIST || BITMAP || TAG_LIST || TAG_BITMAP || TAG || BYTES || TAG_BYTES;
++const BITS: bool = BITMAP || TAG_BITMAP;
++
++// compile-time: the build names a form that exists.
++const _: () = assert!(
++    DATA || ROWS || FORM.is_none() || is(FORM, "constant"),
++    "SPIKE_RANGES"
++);
++
++/// The first index of a changed target's leaf: the form `rows`.
++pub(super) const CHANGED: usize = MAX_TARGETS;
++
++/// The largest window with a bitmap, 64 KB; a larger one scans its list.
++const MAPPED: u32 = 64 << 10;
++
++/// What the lookup of an access's range found, as the view hands it to `sim::memory::read` and `write`.
++#[derive(Clone, Copy, Debug)]
++pub(super) enum Found {
++    /// No lookup: the model's constant ranges decide.
++    Constant,
++    /// No callback of the direction.
++    Plain,
++    /// The callback of the range of this index.
++    Callback(usize),
++}
++
++/// A target's tag for a direction.
++const PLAIN: u8 = 0;
++const WHOLE: u8 = 1;
++const MIXED: u8 = 2;
++
++/// The ranges that every target of a bus configured.
++#[derive(Clone)]
++pub(super) struct Ranges {
++    /// Per target, its ranges, sorted and apart.
++    lists: Box<[Box<[CallbackRange]>; MAX_TARGETS]>,
++    /// Per target of a window of up to 64 KB, at its constant place, two bits a word: read, write.
++    bits: Box<[u64]>,
++    /// Per direction and target: the bytes of its words.
++    bytes: [[Arc<Words>; MAX_TARGETS]; 2],
++    /// Per direction and target: every access plain, every access the callback of range 0, or neither.
++    tags: [[u8; MAX_TARGETS]; 2],
++}
++
++impl Debug for Ranges {
++    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
++        f.debug_struct("Ranges").finish_non_exhaustive()
++    }
++}
++
++/// A byte per word of 64 KB: one array of zeros where every word is plain, shared.
++type Words = [u8; MAPPED as usize / 4];
++
++/// The words of a window's bitmap: 32 of its words each.
++const fn chunks(size: u32) -> usize {
++    if size > MAPPED {
++        0
++    } else {
++        size.div_ceil(128) as usize
++    }
++}
++
++impl<C: Chip> All<C> {
++    /// Where each target's bitmap starts, and the length of all.
++    const CHUNKS: ([u32; MAX_TARGETS], usize) = {
++        let _ = <Self as tree::List>::KEYS;
++        let (mut at, mut past, mut k) = ([0; MAX_TARGETS], 0, 0);
++        while k < C::TARGETS.len() {
++            at[k] = past as u32;
++            past += chunks(C::TARGETS[k].shape.size);
++            k += 1;
++        }
++        (at, past)
++    };
++}
++
++impl Ranges {
++    /// None.
++    pub(super) fn none() -> Self {
++        let plain: Arc<Words> = Arc::new([0; MAPPED as usize / 4]);
++        let bytes = || [const { () }; MAX_TARGETS].map(|()| Arc::clone(&plain));
++        Self {
++            bytes: [bytes(), bytes()],
++            lists: Box::new([const { Vec::new() }; MAX_TARGETS].map(Vec::into_boxed_slice)),
++            bits: Box::default(),
++            tags: [[PLAIN; MAX_TARGETS]; 2],
++        }
++    }
++
++    /// The declared ranges of `C`.
++    pub(super) fn of<C: Chip>() -> Self {
++        let mut all = Self::none();
++        if DATA || ROWS {
++            all.bits = vec![0; All::<C>::CHUNKS.1].into_boxed_slice();
++            for (k, target) in C::TARGETS.iter().enumerate() {
++                all.set::<C>(k, target.shape.ranges);
++            }
++        }
++        all
++    }
++
++    /// The target at the index `k` configures `ranges`.
++    pub(super) fn set<C: Chip>(&mut self, k: usize, ranges: &[CallbackRange]) {
++        let size = C::TARGETS[k].shape.size;
++        self.lists[k] = ranges.into();
++        for (tags, runs) in self
++            .tags
++            .iter_mut()
++            .zip([(|r| r.read) as fn(&CallbackRange) -> bool, |r| r.write])
++        {
++            tags[k] = match ranges {
++                _ if !ranges.iter().any(runs) => PLAIN,
++                [one] if one.start == 0 && one.end == size => WHOLE,
++                _ => MIXED,
++            };
++        }
++        if (BYTES || TAG_BYTES) && size <= MAPPED {
++            for (all, runs) in self
++                .bytes
++                .iter_mut()
++                .zip([(|r| r.read) as fn(&CallbackRange) -> bool, |r| r.write])
++            {
++                let words = Arc::make_mut(&mut all[k]);
++                words.fill(0);
++                for (n, range) in ranges.iter().enumerate().filter(|(_, range)| runs(range)) {
++                    words[range.start as usize / 4..range.end as usize / 4].fill(n as u8 + 1);
++                }
++            }
++        }
++        if BITS && size <= MAPPED {
++            let first = All::<C>::CHUNKS.0[k] as usize;
++            self.bits[first..first + chunks(size)].fill(0);
++            for range in ranges {
++                let bits = u64::from(range.read) | u64::from(range.write) << 1;
++                for word in range.start / 4..range.end / 4 {
++                    self.bits[first + word as usize / 32] |= bits << (word % 32 * 2);
++                }
++            }
++        }
++    }
++
++    /// The scan of the list of the target `k`.
++    #[inline(always)]
++    fn scan(&self, k: usize, offset: u32) -> Option<(usize, CallbackRange)> {
++        for (k, range) in self.lists[k].iter().enumerate() {
++            if offset < range.end {
++                return (offset >= range.start).then_some((k, *range));
++            }
++        }
++        None
++    }
++
++    #[inline(always)]
++    fn by_list<const WRITE: bool>(&self, k: usize, offset: u32) -> Found {
++        match self.scan(k, offset) {
++            Some((k, range)) if (if WRITE { range.write } else { range.read }) => {
++                Found::Callback(k)
++            }
++            _ => Found::Plain,
++        }
++    }
++
++    /// The bit decides; the range's index, which a model that ignores it drops, comes from the list.
++    #[inline(always)]
++    fn by_bits<C: Chip, const I: usize, const WRITE: bool>(&self, offset: u32) -> Found {
++        if const { C::TARGETS[I & (MAX_TARGETS - 1)].shape.size > MAPPED } {
++            return self.by_list::<WRITE>(I, offset);
++        }
++        let first = const { All::<C>::CHUNKS.0[I & (MAX_TARGETS - 1)] as usize };
++        let chunk = self.bits.get(first + (offset / 128) as usize).copied();
++        if chunk.unwrap_or(0) >> (offset / 4 % 32 * 2 + u32::from(WRITE)) & 1 == 0 {
++            Found::Plain
++        } else {
++            Found::Callback(self.scan(I, offset).map_or(0, |(k, _)| k))
++        }
++    }
++
++    #[inline(always)]
++    fn by_bytes<const I: usize, const WRITE: bool>(&self, offset: u32) -> Found {
++        let words = &self.bytes[WRITE as usize][I];
++        match words[(offset / 4) as usize % words.len()] {
++            0 => Found::Plain,
++            k => Found::Callback(usize::from(k) - 1),
++        }
++    }
++
++    /// Whether the quick path leaves an access of the leaf `I` to the general one: a target of mixed ranges that has no
++    /// bytes.
++    #[inline(always)]
++    pub(super) fn deferred<C: Chip, const I: usize, const WRITE: bool>(&self) -> bool {
++        let large = const { C::TARGETS[I & (MAX_TARGETS - 1)].shape.size > MAPPED };
++        (TAG || (BYTES || TAG_BYTES) && large) && self.tags[WRITE as usize][I] == MIXED
++    }
++
++    /// The range of an access at `offset` of the leaf `I`.
++    #[inline(always)]
++    pub(super) fn find<C: Chip, const I: usize, const WRITE: bool>(&self, offset: u32) -> Found {
++        if LIST {
++            self.by_list::<WRITE>(I, offset)
++        } else if BITMAP {
++            self.by_bits::<C, I, WRITE>(offset)
++        } else if BYTES && const { C::TARGETS[I & (MAX_TARGETS - 1)].shape.size <= MAPPED } {
++            self.by_bytes::<I, WRITE>(offset)
++        } else if TAG_LIST || TAG_BITMAP || TAG || BYTES || TAG_BYTES {
++            match self.tags[WRITE as usize][I] {
++                WHOLE => Found::Callback(0),
++                PLAIN => Found::Plain,
++                _ if TAG_BYTES
++                    && const { C::TARGETS[I & (MAX_TARGETS - 1)].shape.size <= MAPPED } =>
++                {
++                    self.by_bytes::<I, WRITE>(offset)
++                }
++                _ if !TAG_BITMAP => self.by_list::<WRITE>(I, offset),
++                _ => self.by_bits::<C, I, WRITE>(offset),
++            }
++        } else if ROWS && I >= CHANGED {
++            self.by_list::<WRITE>(I & (MAX_TARGETS - 1), offset)
++        } else {
++            Found::Constant
++        }
++    }
++}
++
++/// The read of `access` at `target`: its bytes where the lookup found no callback, else its function.
++#[inline(always)]
++pub(super) fn read<S>(
++    target: &Target<S>,
++    state: &mut S,
++    view: &mut View<'_>,
++    access: Access<'_>,
++) -> Result<u32, BusFault> {
++    match view.looked_up() {
++        Found::Plain => view.load(access.offset(), access.width()),
++        _ => (target.read)(state, view, access),
++    }
++}
++
++/// The write, as [`read`].
++#[inline(always)]
++pub(super) fn write<S>(
++    target: &Target<S>,
++    state: &mut S,
++    view: &mut View<'_>,
++    access: Access<'_>,
++    value: u32,
++) -> Result<(), BusFault> {
++    match view.looked_up() {
++        Found::Plain => view.store(access.offset(), access.width(), value),
++        _ => (target.write)(state, view, access, value),
++    }
++}
++
++/// What a view holds of the lookup: nothing in a build of the constant ranges, so that its code is the base's.
++pub(super) type Held = <Holds<{ DATA || ROWS }> as Hold>::Held;
++pub(super) struct Holds<const LOOKS: bool>;
++pub(super) trait Hold {
++    type Held: Holding;
++}
++pub(super) trait Holding: Copy + Debug {
++    fn of(found: Found) -> Self;
++    fn found(self) -> Found;
++}
++impl Hold for Holds<true> {
++    type Held = Found;
++}
++impl Hold for Holds<false> {
++    type Held = ();
++}
++impl Holding for Found {
++    #[inline(always)]
++    fn of(found: Found) -> Self {
++        found
++    }
++    #[inline(always)]
++    fn found(self) -> Found {
++        self
++    }
++}
++impl Holding for () {
++    #[inline(always)]
++    fn of(_: Found) -> Self {}
++    #[inline(always)]
++    fn found(self) -> Found {
++        Found::Constant
++    }
++}
+diff --git a/crates/sim/src/memory/table.rs b/crates/sim/src/memory/table.rs
+index f7f230fcc..e0be7e2a8 100644
+--- a/crates/sim/src/memory/table.rs
++++ b/crates/sim/src/memory/table.rs
+@@ -32,7 +32,7 @@ const PAGES: usize = 1 << (32 - PAGE);
+ pub const SHARED: usize = MAX_TARGETS + 1;
+ /// The rows of a table of functions by route, a power of two past [`SHARED`], so that a route masked to it needs no
+ /// bounds check.
+-pub const ROUTES: usize = 1 << 10;
++pub const ROUTES: usize = if super::spike::ROWS { 1 << 11 } else { 1 << 10 };
+ 
+ // compile-time: every route, a target's and SHARED, fits an entry and a table of functions.
+ const _: () = assert!(SHARED < ROUTES && ROUTES <= 1 << 16);
+@@ -76,6 +76,32 @@ impl Table {
+         table
+     }
+ 
++    /// SPIKE: a table of the bus's own in the form `rows`, else the type's.
++    pub(super) fn of_bus<C: Chip>() -> Self {
++        let table = Self::of::<C>();
++        if super::spike::ROWS {
++            table.with(0, 0, |route| route)
++        } else {
++            table
++        }
++    }
++
++    /// SPIKE: a new table, never freed, as this one, the entries of the whole pages of `len` bytes from `base` by `to`.
++    pub(super) fn with(self, base: u32, len: u32, to: impl Fn(u16) -> u16) -> Self {
++        let top = mapped();
++        // Only what isn't zero, so that the host backs no page more than this one's.
++        for (new, old) in top.iter_mut().zip(self.top) {
++            if *old != [0; 2] {
++                *new = *old;
++            }
++        }
++        let first = (base >> PAGE) as usize;
++        for entry in &mut top[first..first + (len >> PAGE) as usize] {
++            *entry = to(u16::from_le_bytes(*entry)).to_le_bytes();
++        }
++        Self { top }
++    }
++
+     /// The route of `addr`: 0 for no window, `1 + i` for the target `i`, [`SHARED`] for a page a window edge splits.
+     #[inline]
+     pub(super) fn route(self, addr: u32) -> usize {
+@@ -176,11 +202,12 @@ struct Arm<C, V, const I: usize>(PhantomData<(C, V)>);
+ impl<C: Chip, V: Visit<C>, const I: usize> Arm<C, V, I> {
+     /// The target's leaf for `I` below the description's length, else none: picked by the compiler, so that no leaf of
+     /// a target past the description is built.
+-    const LEAF: fn(V) -> V::Out = if I < C::TARGETS.len() {
+-        V::leaf::<I>
+-    } else {
+-        V::none
+-    };
++    const LEAF: fn(V) -> V::Out =
++        if I & (MAX_TARGETS - 1) < C::TARGETS.len() && (I < MAX_TARGETS || ROUTES > 1024) {
++            V::leaf::<I>
++        } else {
++            V::none
++        };
+ }
+ 
+ /// Whether a window edge of the chip `C` splits a page: where none does, no route is `SHARED`, and the tree isn't built.
+@@ -216,6 +243,7 @@ impl<C: Chip, V: Visit<C>> Arms<C, V> {
+         crate::by_route!(
+             fn(V) -> V::Out;
+             crate::targets!(leaves!(C, V)),
++            crate::spike_changed!(leaves!(C, V)),
+             V::none,
+             if Split::<C>::ANY { V::shared } else { V::none }
+         )
+@@ -257,7 +285,7 @@ impl<C: Chip, V: Visit<C>> tree::Visit for ByTree<C, V> {
+ #[doc(hidden)]
+ #[macro_export]
+ macro_rules! by_route {
+-    ($ty:ty; $targets:expr, $gap:expr, $shared:expr) => {{
++    ($ty:ty; $targets:expr, $changed:expr, $gap:expr, $shared:expr) => {{
+         let targets: [$ty; $crate::memory::MAX_TARGETS] = $targets;
+         let mut all: [$ty; $crate::memory::ROUTES] = [$gap; $crate::memory::ROUTES];
+         let mut k = 0;
+@@ -266,6 +294,14 @@ macro_rules! by_route {
+             k += 1;
+         }
+         all[$crate::memory::SHARED] = $shared;
++        if $crate::memory::ROUTES > 1024 {
++            let changed: [$ty; $crate::memory::MAX_TARGETS] = $changed;
++            let mut k = 0;
++            while k < $crate::memory::MAX_TARGETS {
++                all[($crate::memory::ROUTES - 1) & (1024 + k)] = changed[k];
++                k += 1;
++            }
++        }
+         all
+     }};
+ }
+@@ -298,6 +334,38 @@ macro_rules! targets {
+     };
+ }
+ 
++/// SPIKE: as [`targets!`](crate::targets!), the literals of the changed targets' rows, `512` to `1023`; the first
++/// target's own rows where the form `rows` isn't built, so that nothing more is.
++#[doc(hidden)]
++#[macro_export]
++macro_rules! spike_changed {
++    ($m:ident!($($args:tt)*)) => {
++        $m!($($args)*;
++            512 513 514 515 516 517 518 519 520 521 522 523 524 525 526 527 528 529 530 531 532 533 534 535
++            536 537 538 539 540 541 542 543 544 545 546 547 548 549 550 551 552 553 554 555 556 557 558 559
++            560 561 562 563 564 565 566 567 568 569 570 571 572 573 574 575 576 577 578 579 580 581 582 583
++            584 585 586 587 588 589 590 591 592 593 594 595 596 597 598 599 600 601 602 603 604 605 606 607
++            608 609 610 611 612 613 614 615 616 617 618 619 620 621 622 623 624 625 626 627 628 629 630 631
++            632 633 634 635 636 637 638 639 640 641 642 643 644 645 646 647 648 649 650 651 652 653 654 655
++            656 657 658 659 660 661 662 663 664 665 666 667 668 669 670 671 672 673 674 675 676 677 678 679
++            680 681 682 683 684 685 686 687 688 689 690 691 692 693 694 695 696 697 698 699 700 701 702 703
++            704 705 706 707 708 709 710 711 712 713 714 715 716 717 718 719 720 721 722 723 724 725 726 727
++            728 729 730 731 732 733 734 735 736 737 738 739 740 741 742 743 744 745 746 747 748 749 750 751
++            752 753 754 755 756 757 758 759 760 761 762 763 764 765 766 767 768 769 770 771 772 773 774 775
++            776 777 778 779 780 781 782 783 784 785 786 787 788 789 790 791 792 793 794 795 796 797 798 799
++            800 801 802 803 804 805 806 807 808 809 810 811 812 813 814 815 816 817 818 819 820 821 822 823
++            824 825 826 827 828 829 830 831 832 833 834 835 836 837 838 839 840 841 842 843 844 845 846 847
++            848 849 850 851 852 853 854 855 856 857 858 859 860 861 862 863 864 865 866 867 868 869 870 871
++            872 873 874 875 876 877 878 879 880 881 882 883 884 885 886 887 888 889 890 891 892 893 894 895
++            896 897 898 899 900 901 902 903 904 905 906 907 908 909 910 911 912 913 914 915 916 917 918 919
++            920 921 922 923 924 925 926 927 928 929 930 931 932 933 934 935 936 937 938 939 940 941 942 943
++            944 945 946 947 948 949 950 951 952 953 954 955 956 957 958 959 960 961 962 963 964 965 966 967
++            968 969 970 971 972 973 974 975 976 977 978 979 980 981 982 983 984 985 986 987 988 989 990 991
++            992 993 994 995 996 997 998 999 1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 1010 1011 1012 1013 1014 1015
++            1016 1017 1018 1019 1020 1021 1022 1023)
++    };
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::super::{
+diff --git a/crates/sim/src/memory/view.rs b/crates/sim/src/memory/view.rs
+index 549219443..9f5bfa7c2 100644
+--- a/crates/sim/src/memory/view.rs
++++ b/crates/sim/src/memory/view.rs
+@@ -4,6 +4,7 @@
+ use core::ops::Range;
+ 
+ use super::agenda::Slots;
++use super::spike::{self, Found, Held, Holding};
+ use super::{Access, BusFault, NO_MODEL, Width};
+ use crate::time::Instant;
+ 
+@@ -199,6 +200,8 @@ pub struct View<'a> {
+     hi: u32,
+     /// The slot of the view's model or master.
+     slot: Slot<'a>,
++    /// SPIKE: what the leaf's lookup found.
++    found: Held,
+ }
+ 
+ /// The slot a view holds: none, a model's test's, or a model's or a master's in the chip's agenda.
+@@ -324,7 +327,7 @@ impl<'a> View<'a> {
+ impl<'a> View<'a> {
+     /// The view of the target's bytes at `at` of the bus's region, `len` of them, nothing stored yet.
+     #[inline]
+-    pub(crate) const fn in_region(region: &'a mut [u8], at: u32, len: u32) -> Self {
++    pub(crate) fn in_region(region: &'a mut [u8], at: u32, len: u32) -> Self {
+         Self {
+             region,
+             at,
+@@ -332,9 +335,23 @@ impl<'a> View<'a> {
+             lo: u32::MAX,
+             hi: 0,
+             slot: Slot::None,
++            found: Held::of(Found::Constant),
+         }
+     }
+ 
++    /// SPIKE: what the leaf's lookup found.
++    #[inline]
++    pub(super) fn looked_up(&self) -> Found {
++        self.found.found()
++    }
++
++    /// SPIKE: with what the leaf's lookup found.
++    #[inline]
++    pub(super) fn found(mut self, found: Found) -> Self {
++        self.found = Held::of(found);
++        self
++    }
++
+     /// The same view, holding the slot of model `model` in `slots`; no slot for [`NO_MODEL`].
+     #[inline]
+     pub(super) fn holding(mut self, slots: Slots<'a>, model: u16) -> Self {
+@@ -419,6 +436,17 @@ pub fn read<M: MemoryView>(
+     view: &mut View<'_>,
+     access: Access,
+ ) -> Result<u32, BusFault> {
++    if spike::DATA {
++        return match view.looked_up() {
++            Found::Callback(k) => model.read(view, k, access),
++            _ => declared_read(model, view, access),
++        };
++    }
++    if spike::ROWS
++        && let Found::Callback(k) = view.looked_up()
++    {
++        return changed_read(model, view, k, access);
++    }
+     match range::<M>(access.offset()) {
+         Some((k, CallbackRange { read: true, .. })) => model.read(view, k, access),
+         _ => view.load(access.offset(), access.width()),
+@@ -448,12 +476,77 @@ pub fn write<M: MemoryView>(
+     access: Access,
+     value: u32,
+ ) -> Result<(), BusFault> {
++    if spike::DATA {
++        return match view.looked_up() {
++            Found::Callback(k) => model.write(view, k, access, value),
++            _ => declared_write(model, view, access, value),
++        };
++    }
++    if spike::ROWS
++        && let Found::Callback(k) = view.looked_up()
++    {
++        return changed_write(model, view, k, access, value);
++    }
+     match range::<M>(access.offset()) {
+         Some((k, CallbackRange { write: true, .. })) => model.write(view, k, access, value),
+         _ => view.store(access.offset(), access.width(), value),
+     }
+ }
+ 
++/// SPIKE: an access of host code over `View::of`, where the build's leaves look the range up themselves.
++#[cold]
++#[inline(never)]
++fn declared_read<M: MemoryView>(
++    model: &mut M,
++    view: &mut View<'_>,
++    access: Access,
++) -> Result<u32, BusFault> {
++    match range::<M>(access.offset()) {
++        Some((k, CallbackRange { read: true, .. })) => model.read(view, k, access),
++        _ => view.load(access.offset(), access.width()),
++    }
++}
++
++/// SPIKE: as [`declared_read`].
++#[cold]
++#[inline(never)]
++fn declared_write<M: MemoryView>(
++    model: &mut M,
++    view: &mut View<'_>,
++    access: Access,
++    value: u32,
++) -> Result<(), BusFault> {
++    match range::<M>(access.offset()) {
++        Some((k, CallbackRange { write: true, .. })) => model.write(view, k, access, value),
++        _ => view.store(access.offset(), access.width(), value),
++    }
++}
++
++/// SPIKE: the callback of a changed target's row.
++#[cold]
++#[inline(never)]
++fn changed_read<M: MemoryView>(
++    model: &mut M,
++    view: &mut View<'_>,
++    k: usize,
++    access: Access,
++) -> Result<u32, BusFault> {
++    model.read(view, k, access)
++}
++
++/// SPIKE: as [`changed_read`].
++#[cold]
++#[inline(never)]
++fn changed_write<M: MemoryView>(
++    model: &mut M,
++    view: &mut View<'_>,
++    k: usize,
++    access: Access,
++    value: u32,
++) -> Result<(), BusFault> {
++    model.write(view, k, access, value)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::{Access, BusFault, CallbackRange, MemoryView, View, Width};

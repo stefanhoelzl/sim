@@ -1,5 +1,5 @@
-//! The bus's route: the target of an address by a page table of a chip's windows, one per chip type
-//! (specs/architecture/route.md, "The page table").
+//! The bus's route: the target of an address by a page table of a chip's windows, one per chip type, and one more of its
+//! own for a bus whose interceptors configured a range (specs/architecture/route.md, "The page table").
 //!
 //! The table has an entry per 1 KB page of the 32-bit space, its route: 0 for no window, `1 + i` for the target `i` of
 //! the description, whose window holds the whole page, and [`SHARED`] for a page that a window edge splits, which the
@@ -10,6 +10,7 @@
 //!  find ──► top[addr >> 10] ──► Arms::<C, V>::ALL[route](visit): 0 ──► Visit::none; 1 + i ──► Visit::leaf::<i>
 //!                                                                   SHARED ──► the tree (out of line)
 //!  Table::of::<C>() ──► built once per chip type, under the registry's lock, kept to the process's end
+//!  Table::mark ──► the bus's own table, built at its first range, an entry's bit MARK for each page a range touches
 //! ```
 
 use core::any::TypeId;
@@ -20,7 +21,7 @@ use std::sync::{Mutex, PoisonError};
 
 use memmap2::MmapMut;
 
-use super::{All, Chip, MAX_TARGETS, Target, Width, tree};
+use super::{AddressRange, All, Chip, MAX_TARGETS, Target, Width, tree};
 
 mod unmapped;
 
@@ -34,65 +35,179 @@ pub const SHARED: usize = MAX_TARGETS + 1;
 /// bounds check.
 pub const ROUTES: usize = 1 << 10;
 
-// compile-time: every route, a target's and SHARED, fits an entry and a table of functions.
-const _: () = assert!(SHARED < ROUTES && ROUTES <= 1 << 16);
+// compile-time: every route, a target's and SHARED, fits a table of functions, and the mark above it an entry.
+const _: () = assert!(SHARED < ROUTES && 2 * ROUTES <= 1 << 16);
 
-/// An entry: a `u16`, little-endian.
+/// An entry: a `u16`, little-endian: the route, and [`MARK`] above it.
 type Entry = [u8; 2];
+/// The mark of a page that an interceptor's range touches: an entry of [`ROUTES`] or more.
+const MARK: u16 = 1 << ROUTES.trailing_zeros();
 /// The table: an entry per page.
 type Top = [Entry; PAGES];
 
-/// The page table of a chip type, in an anonymous mapping that lives to the process's end, zero where no window is.
-#[derive(Clone, Copy)]
+/// The page table of a bus: its chip type's, and from its first range on one of its own, with the marks.
 pub(super) struct Table {
+    /// The chip type's table, in an anonymous mapping that lives to the process's end, zero where no window is; no page
+    /// is marked in it.
     top: &'static Top,
+    /// What a bus reads whose chip lists an interceptor.
+    held: Held,
+    /// Writes the routes of the chip's windows into a table that is zero.
+    fill: fn(&mut Top),
+    /// The interceptor of each slot of the chip's agenda, [`All::INTERCEPTORS`]'s.
+    interceptors: &'static [u16; MAX_TARGETS],
+}
+
+/// The bytes of the table that a bus reads: the chip type's, or a mapping of the bus's own, which goes with it.
+///
+/// Both are an address and a length, at the same place in either, so that an access reads them without asking which it
+/// is. The length is a value, which the access compares: safe code gets no reference of a fixed size that lives as long
+/// as its owner (specs/architecture/route.md, "Decisions").
+enum Held {
+    Type(&'static [u8]),
+    Own(MmapMut),
 }
 
 /// The tables built, by chip type.
-static TABLES: Mutex<BTreeMap<TypeId, Table>> = Mutex::new(BTreeMap::new());
+static TABLES: Mutex<BTreeMap<TypeId, &'static Top>> = Mutex::new(BTreeMap::new());
 
 thread_local! {
     /// The table a thread took last, and its chip type: `TargetId::holding` on one chip takes no lock again, so that
     /// threads that ask it at once don't contend.
-    static LAST: Cell<Option<(TypeId, Table)>> = const { Cell::new(None) };
+    static LAST: Cell<Option<(TypeId, &'static Top)>> = const { Cell::new(None) };
 }
 
 impl Table {
-    /// The table of `C`, built at the first call in the process for `C` and kept to its end.
-    ///
-    /// The thread's last table where it is `C`'s; else the registry's, under its lock. The registry inserts a table only
-    /// once it is built, so a build that panicked left it as it was, and a poisoned lock is taken as it is.
+    /// The table of a bus of `C` with no range: the chip type's.
     pub(super) fn of<C: Chip>() -> Self {
-        let _ = <All<C> as tree::List>::KEYS;
-        let id = TypeId::of::<C>();
-        if let Some((last, table)) = LAST.get()
-            && last == id
-        {
-            return table;
+        let top = Self::shared::<C>();
+        Self {
+            top,
+            held: Held::Type(top.as_flattened()),
+            fill: fill::<C>,
+            interceptors: &All::<C>::INTERCEPTORS.of_slot,
         }
-        let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
-        let table = *tables.entry(id).or_insert_with(built::<C>);
-        LAST.set(Some((id, table)));
-        table
     }
 
-    /// The route of `addr`: 0 for no window, `1 + i` for the target `i`, [`SHARED`] for a page a window edge splits.
+    /// The table of the chip type `C`, built at the first call in the process for `C` and kept to its end.
+    ///
+    /// The thread's last table where it is `C`'s; else the registry's, under its lock. The registry inserts a table
+    /// only once it is built, so a build that panicked left it as it was, and a poisoned lock is taken as it is.
+    fn shared<C: Chip>() -> &'static Top {
+        let _ = <All<C> as tree::List>::KEYS;
+        let id = TypeId::of::<C>();
+        if let Some((last, top)) = LAST.get()
+            && last == id
+        {
+            return top;
+        }
+        let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
+        let top = *tables.entry(id).or_insert_with(built::<C>);
+        LAST.set(Some((id, top)));
+        top
+    }
+
+    /// The table of a bus of the same chip type with no range.
+    pub(super) const fn unmarked(&self) -> Self {
+        Self {
+            top: self.top,
+            held: Held::Type(self.top.as_flattened()),
+            fill: self.fill,
+            interceptors: self.interceptors,
+        }
+    }
+
+    /// The route of `addr` in the chip type's table: 0 for no window, `1 + i` for the target `i`, [`SHARED`] for a page
+    /// a window edge splits. What a bus reads whose chip lists no interceptor: one load.
     #[inline]
-    pub(super) fn route(self, addr: u32) -> usize {
-        usize::from(u16::from_le_bytes(self.top[(addr >> PAGE) as usize]))
+    pub(super) fn plain(&self, addr: u32) -> usize {
+        route_of(self.top[(addr >> PAGE) as usize]) & (ROUTES - 1)
+    }
+
+    /// The route of `addr` in the table that the bus holds, [`ROUTES`] more where the page is marked. A mapping of
+    /// another length, which nothing makes, marks every page.
+    #[inline]
+    pub(super) fn marked(&self, addr: u32) -> usize {
+        let bytes: &[u8] = match &self.held {
+            Held::Type(bytes) => bytes,
+            Held::Own(map) => map,
+        };
+        let page = (addr >> PAGE) as usize;
+        let top = bytes.first_chunk::<{ 2 * PAGES }>();
+        route_of(top.map_or(MARK.to_le_bytes(), |top| top.as_chunks::<2>().0[page]))
+    }
+
+    /// Whether the slot `slot` is that of a master with an interceptor.
+    pub(super) fn intercepts(&self, slot: usize) -> bool {
+        self.interceptors
+            .get(slot)
+            .is_some_and(|&k| k != super::NO_MODEL)
+    }
+
+    /// Marks the pages `first` to `past` of a range ([`touched`]), in a table of the bus's own, which the first range makes.
+    pub(super) fn mark(&mut self, pages: (u64, u64)) {
+        if let Held::Type(_) = self.held {
+            let mut map = mapped();
+            (self.fill)(top_of(&mut map));
+            self.held = Held::Own(map);
+        }
+        for entry in self.pages(pages) {
+            *entry = (u16::from_le_bytes(*entry) | MARK).to_le_bytes();
+        }
+    }
+
+    /// Takes the marks of the pages `first` to `past` away.
+    pub(super) fn unmark(&mut self, pages: (u64, u64)) {
+        for entry in self.pages(pages) {
+            *entry = (u16::from_le_bytes(*entry) & !MARK).to_le_bytes();
+        }
+    }
+
+    /// The entries of the pages `first` to `past` in the bus's own table, those of the space; none in the chip type's, which no bus
+    /// changes.
+    fn pages(&mut self, (first, past): (u64, u64)) -> impl Iterator<Item = &mut Entry> {
+        let entries = match &mut self.held {
+            Held::Type(_) => &mut [],
+            Held::Own(map) => map.as_chunks_mut::<2>().0,
+        };
+        entries
+            .iter_mut()
+            .take(page_index(past))
+            .skip(page_index(first))
     }
 }
 
+/// The pages that `range` touches: the first, and past the last.
+pub(super) const fn touched(range: &AddressRange) -> (u64, u64) {
+    (range.start >> PAGE, range.end.div_ceil(1 << PAGE))
+}
+
+/// The value of an entry.
+#[inline]
+fn route_of(entry: Entry) -> usize {
+    usize::from(u16::from_le_bytes(entry))
+}
+
+// Measured: with this function and the two after it in the crate's own object code, link-time optimization stops
+// inlining dynasmrt's `write_value` (FAILED_APPROACHES.md, "A `VecAssembler::finalize` instantiated with each engine"),
+// and CoreMark's window rises by 0.28 %; inline, they are built where a chip's table is.
 /// The mapping of a table, zero; a failed one aborts, as a failed allocation does ([`unmapped::aborted`]).
-fn mapped() -> &'static mut Top {
+#[inline]
+fn mapped() -> MmapMut {
     MmapMut::map_anon(size_of::<Top>())
         .ok()
-        .map(leaked)
-        .and_then(|bytes| bytes.as_chunks_mut::<2>().0.try_into().ok())
         .unwrap_or_else(unmapped::aborted)
 }
 
+/// The table in the bytes of a mapping of its size.
+#[inline]
+fn top_of(bytes: &mut [u8]) -> &mut Top {
+    let entries = bytes.as_chunks_mut::<2>().0;
+    entries.try_into().ok().unwrap_or_else(unmapped::aborted)
+}
+
 /// The bytes of `map`, kept to the process's end.
+#[inline]
 fn leaked(map: MmapMut) -> &'static mut [u8] {
     #[expect(
         clippy::disallowed_methods,
@@ -103,10 +218,16 @@ fn leaked(map: MmapMut) -> &'static mut [u8] {
     map
 }
 
-/// The table of `C`: each window's whole pages its route, each page a window edge splits [`SHARED`]. A window's end is
-/// clamped to 2^32, as its reach is.
-fn built<C: Chip>() -> Table {
-    let top = mapped();
+/// The table of `C`, in a mapping of its own that nothing frees.
+fn built<C: Chip>() -> &'static Top {
+    let top = top_of(leaked(mapped()));
+    fill::<C>(top);
+    top
+}
+
+/// Writes the routes of `C` into `top`, which is zero: each window's whole pages its route, each page a window edge
+/// splits [`SHARED`]. A window's end is clamped to 2^32, as its reach is.
+fn fill<C: Chip>(top: &mut Top) {
     let shared = u16::try_from(SHARED).unwrap_or(u16::MAX).to_le_bytes();
     let windows = (1_u16..)
         .zip(C::TARGETS)
@@ -131,7 +252,6 @@ fn built<C: Chip>() -> Table {
             top[page_index(edge >> PAGE) & (PAGES - 1)] = shared;
         }
     }
-    Table { top }
 }
 
 /// The first byte of `target`'s window and the byte past its last, clamped to 2^32, as its reach is.
@@ -222,12 +342,12 @@ impl<C: Chip, V: Visit<C>> Arms<C, V> {
     };
 }
 
-/// The leaf of the target of `C` whose window holds the page of `addr`, visited by `visit`, through the function of its
-/// route; [`Visit::none`] where no window holds it, the tree on a shared page. A page whose route names a window lies
-/// wholly in it (`page-in-window`).
+/// The leaf of the target of `C` whose window holds the page of `route`, marked or not, visited by `visit`, through the
+/// function of its route; [`Visit::none`] where no window holds it, the tree on a shared page. A page whose route names
+/// a window lies wholly in it (`page-in-window`).
 #[inline]
-pub(super) fn find<C: Chip, V: Visit<C>>(table: Table, addr: u32, visit: V) -> V::Out {
-    (Arms::<C, V>::ALL[table.route(addr) & (ROUTES - 1)])(visit)
+pub(super) fn find<C: Chip, V: Visit<C>>(route: usize, visit: V) -> V::Out {
+    (Arms::<C, V>::ALL[route & (ROUTES - 1)])(visit)
 }
 
 /// The tree's visitor of a shared page: the leaf of the window it finds, where the window holds the access.
@@ -300,10 +420,13 @@ macro_rules! targets {
 
 #[cfg(test)]
 mod tests {
+    use super::super::intercept::Ranges;
+    use super::super::intercept::tests::{IDLE, silent};
     use super::super::{
-        Access, Bus, BusFault, CallbackRange, Chip, MemoryView, Shape, Target, TargetId, Transfer,
-        View, Width,
+        Access, AddressRange, Bus, BusFault, CallbackRange, Chip, Interceptor, Master, MemoryView,
+        Shape, Target, TargetId, Transfer, View, Width,
     };
+    use super::{Held, ROUTES, Table};
     use crate::time::Instant;
 
     /// A page of 1 KB whose read answers 7 and whose write stores nothing, by its callbacks: its window holds its page whole.
@@ -397,19 +520,122 @@ mod tests {
             (clone.read(word, at), clone.write(word, 1, at)),
             (Ok((7, None)), Ok(None))
         );
-        assert!(core::ptr::eq(one.table.top, two.table.top));
-        assert!(core::ptr::eq(one.table.top, clone.table.top));
+        assert!(core::ptr::eq(one.agenda.table.top, two.agenda.table.top));
+        assert!(core::ptr::eq(one.agenda.table.top, clone.agenda.table.top));
     }
 
     /// Two threads that make the first bus of a chip type at once share one table, by address.
     #[test]
     fn two_threads_at_the_first_bus_of_a_chip_type_share_one_table() {
         let tops = std::thread::scope(|scope| {
-            let threads =
-                [(); 2].map(|()| scope.spawn(|| Bus::<Threads>::new(()).table.top.as_ptr().addr()));
+            let threads = [(); 2]
+                .map(|()| scope.spawn(|| Bus::<Threads>::new(()).agenda.table.top.as_ptr().addr()));
             threads.map(|thread| thread.join().ok())
         });
         assert!(tops[0].is_some());
         assert_eq!(tops[0], tops[1]);
+    }
+
+    /// The chip of the marks' tests: its page's master, slot 0, has an interceptor, and that of the page after it has
+    /// none.
+    struct Listed;
+
+    impl Chip for Listed {
+        type State = ();
+        const TARGETS: &'static [Target<()>] = &[
+            WORD,
+            Target {
+                base: 0x800,
+                ..WORD
+            },
+        ];
+        const MASTERS: &'static [Master<()>] = &[
+            IDLE,
+            Master {
+                target: 0x800,
+                ..IDLE
+            },
+        ];
+        const INTERCEPTORS: &'static [Interceptor<()>] = &[silent(0x400)];
+    }
+
+    /// The range `start` to `end`, of writes.
+    const fn writes(start: u64, end: u64) -> AddressRange {
+        AddressRange {
+            start,
+            end,
+            read: false,
+            write: true,
+        }
+    }
+
+    /// The routes of the first four pages and of the last in what a bus with `table` reads.
+    fn routes(table: &Table) -> [usize; 5] {
+        [0, 0x400, 0x800, 0xC00, 0xFFFF_FFFF].map(|addr| table.marked(addr))
+    }
+
+    /// Whether `table` is of the bus's own.
+    const fn is_own(table: &Table) -> bool {
+        matches!(table.held, Held::Own(_))
+    }
+
+    /// A bus reads the chip type's table until its first range, then one of its own with the same routes, marked where
+    /// the range touches a page; the type's takes no mark.
+    #[test]
+    fn a_bus_has_a_table_of_its_own_from_its_first_range_on() {
+        let (mut table, mut ranges) = (Table::of::<Listed>(), Ranges::default());
+        table.unmark((0, 4));
+        assert_eq!((is_own(&table), routes(&table)), (false, [0, 1, 2, 0, 0]));
+        assert!(ranges.add(&mut table, (0, writes(0x7FC, 0x804))));
+        let marked = [0, ROUTES + 1, ROUTES + 2, 0, 0];
+        assert_eq!((is_own(&table), routes(&table)), (true, marked));
+        assert_eq!((table.plain(0x400), table.plain(0x800)), (1, 2));
+        assert_eq!(routes(&Table::of::<Listed>()), [0, 1, 2, 0, 0]);
+    }
+
+    /// A release leaves the marks of the pages that another range touches; a range past the space marks to its end; and
+    /// a clone's table, built from the ranges, has the same marks.
+    #[test]
+    fn the_marks_are_the_ranges() {
+        let (mut table, mut ranges) = (Table::of::<Listed>(), Ranges::default());
+        for range in [
+            writes(0x7FC, 0x804),
+            writes(0xFFFF_FFFC, u64::MAX),
+            writes(0x800, 0x801),
+        ] {
+            assert!(ranges.add(&mut table, (0, range)));
+        }
+        ranges.remove(&mut table, (0, writes(0x7FC, 0x804)));
+        let mut own = table.unmarked();
+        assert_eq!(routes(&own), [0, 1, 2, 0, 0]);
+        ranges.mark(&mut own);
+        let marked = [0, 1, ROUTES + 2, 0, ROUTES];
+        assert_eq!([routes(&table), routes(&own)], [marked; 2]);
+    }
+
+    /// Two ranges that end at the last addresses of 64 bits, past the space: the release of one leaves the other's marks.
+    #[test]
+    fn a_release_leaves_the_marks_of_a_range_far_past_the_space() {
+        let (mut table, mut ranges) = (Table::of::<Listed>(), Ranges::default());
+        let far = [writes(0x800, u64::MAX), writes(0x800, u64::MAX - 1)];
+        for range in far {
+            assert!(ranges.add(&mut table, (0, range)));
+        }
+        let marked = [0, 1, ROUTES + 2, ROUTES, ROUTES];
+        ranges.remove(&mut table, (0, far[0]));
+        assert_eq!(routes(&table), marked);
+        ranges.remove(&mut table, (0, far[1]));
+        assert_eq!(routes(&table), [0, 1, 2, 0, 0]);
+    }
+
+    /// A slot of no interceptor, or of none at all, sets no range, as a release build's bus does where a debug build
+    /// panics; nor does an empty range.
+    #[test]
+    fn a_table_takes_a_range_of_an_interceptor_alone() {
+        let (mut table, mut ranges) = (Table::of::<Listed>(), Ranges::default());
+        assert!(!ranges.add(&mut table, (1, writes(0, 4))));
+        assert!(!ranges.add(&mut table, (usize::MAX, writes(0, 4))));
+        assert!(ranges.add(&mut table, (0, writes(4, 4))));
+        assert!(!ranges.stand() && !is_own(&table));
     }
 }

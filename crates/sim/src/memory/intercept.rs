@@ -1,0 +1,527 @@
+//! The interceptors of a chip (specs/architecture/memory.md, "Interceptors"): what a chip lists, the ranges that they
+//! configure at run time, and the bytes that a catch-up reaches.
+
+use core::fmt::Debug;
+
+use super::table::{self, Table};
+use super::view::load;
+use super::{BusFault, CallbackRange, MAX_TARGETS, TargetId, Transfer, View, Width, is_called};
+use crate::time::Instant;
+
+/// A master of a chip that stands in the way of accesses: it configures ranges at run time
+/// ([`View::intercept`]), and before an access that touches one the bus calls its catch-up. The access then passes. A
+/// master's own transfers don't call its interceptor.
+///
+/// ```
+/// use sim::memory::{
+///     Access, AddressRange, Bus, BusFault, Bytes, CallbackRange, Chip, Interceptor, Master, MemoryView, Shape, Target,
+///     Transfer, View, Width,
+/// };
+/// use sim::time::{Instant, SimDuration};
+///
+/// /// A lazy DMA: a write of its register starts the copy of four words from 0x200 to 0x300, one every 100 ps.
+/// #[derive(Clone, Debug, PartialEq)]
+/// struct Copier {
+///     start: Option<Instant>,
+///     moved: u32,
+/// }
+///
+/// /// The bytes that the copy writes, whose reads and writes call it, and those that it reads, whose writes do.
+/// const RANGES: [AddressRange; 2] = [
+///     AddressRange { start: 0x300, end: 0x310, read: true, write: true },
+///     AddressRange { start: 0x200, end: 0x210, read: false, write: true },
+/// ];
+///
+/// impl Copier {
+///     /// The instant of the unit `unit`, from 1 on.
+///     fn at(&self, unit: u32) -> Option<Instant> {
+///         self.start.map(|start| start + SimDuration::from_ps(100 * u64::from(unit)))
+///     }
+///
+///     /// The wake-up at the start, which sets the ranges, and at the last unit, which the bus has moved by then.
+///     fn wake(&mut self, view: &mut View<'_>, now: Instant) {
+///         // Lazy only where no other interceptor has a range over these bytes.
+///         if self.start.is_none() && !RANGES.into_iter().any(|range| view.is_intercepted(range)) {
+///             (self.start, self.moved) = (Some(now), 0);
+///             RANGES.into_iter().for_each(|range| view.intercept(range));
+///             view.wake_at(self.at(4));
+///         } else {
+///             RANGES.into_iter().for_each(|range| view.release(range));
+///             self.start = None;
+///         }
+///     }
+///
+///     /// Moves the units due at or before `through`.
+///     fn catch_up(&mut self, bytes: &mut Bytes<'_>, through: Instant) {
+///         while self.moved < 4 && self.at(self.moved + 1).is_some_and(|at| at <= through) {
+///             let word = bytes.load(0x200 + 4 * self.moved, Width::W32).unwrap_or(0);
+///             let _ = bytes.store(0x300 + 4 * self.moved, Width::W32, word);
+///             self.moved += 1;
+///         }
+///     }
+/// }
+///
+/// impl MemoryView for Copier {
+///     const SIZE: u32 = 4;
+///     const BACKED: u32 = 0;
+///     const RANGES: &'static [CallbackRange] = &[CallbackRange { start: 0, end: 4, read: true, write: true }];
+///
+///     /// The units moved: the bus caught the copy up before.
+///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+///         Ok(self.moved)
+///     }
+///
+///     fn write(&mut self, view: &mut View<'_>, _: usize, access: Access, _: u32) -> Result<(), BusFault> {
+///         view.wake_at(Some(access.instant().into()));
+///         Ok(())
+///     }
+/// }
+///
+/// /// A page of memory.
+/// struct Memory;
+///
+/// impl MemoryView for Memory {
+///     const SIZE: u32 = 0x400;
+///     const BACKED: u32 = 0x400;
+///     const RANGES: &'static [CallbackRange] = &[];
+///
+///     fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+///         Err(BusFault::new())
+///     }
+///
+///     fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+///         Err(BusFault::new())
+///     }
+/// }
+///
+/// struct Board;
+///
+/// impl Chip for Board {
+///     type State = Copier;
+///     const TARGETS: &'static [Target<Copier>] = &[
+///         Target {
+///             base: 0,
+///             shape: Shape::of::<Memory>(),
+///             read: |_, view, access| sim::memory::read(&mut Memory, view, access),
+///             write: |_, view, access, value| sim::memory::write(&mut Memory, view, access, value),
+///         },
+///         Target { base: 0x400, shape: Shape::of::<Copier>(), read: sim::memory::read, write: sim::memory::write },
+///     ];
+///     const MASTERS: &'static [Master<Copier>] = &[Master {
+///         target: 0x400,
+///         wake: |copier, view, now| {
+///             copier.wake(view, now);
+///             None
+///         },
+///         answer: |_, _, _, _| None,
+///     }];
+///     const INTERCEPTORS: &'static [Interceptor<Copier>] =
+///         &[Interceptor { target: 0x400, catch_up: Copier::catch_up }];
+/// }
+///
+/// let mut bus = Bus::<Board>::new(Copier { start: None, moved: 0 });
+/// let word = |addr| Transfer::new(addr, Width::W32).ok_or("aligned");
+/// let ps = Instant::from_ps;
+/// for k in 0..4 {
+///     bus.write(word(0x200 + 4 * k)?, 7 + k, || ps(0))?;
+/// }
+/// bus.write(word(0x400)?, 1, || ps(1_000))?;
+/// bus.wake(ps(1_000));
+/// // Nothing wakes before the end, and no unit has moved; a read of the output at the second unit's instant sees two.
+/// assert_eq!((bus.head(), bus.state().moved), (Some(ps(1_400)), 0));
+/// assert_eq!(bus.read(word(0x304)?, || ps(1_200))?.0, 8);
+/// assert_eq!(bus.state().moved, 2);
+/// // A write of the input comes after the units that read it; the count, asked at the third unit's instant, is 3.
+/// bus.write(word(0x200)?, 0, || ps(1_250))?;
+/// assert_eq!(bus.read(word(0x400)?, || ps(1_300))?.0, 3);
+/// // The end: the last unit moves, and the ranges go.
+/// bus.wake(ps(1_400));
+/// assert_eq!((bus.head(), bus.fetch(0x300, Width::W32), bus.fetch(0x30C, Width::W32)), (None, Ok(7), Ok(10)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[expect(
+    clippy::too_long_first_doc_paragraph,
+    reason = "the public text the human agreed word for word (specs/planned/dma/interceptors-bus.md, \"The public API\")"
+)]
+pub struct Interceptor<S> {
+    /// The base of its master's target in [`Chip::TARGETS`](super::Chip::TARGETS), whose views configure its ranges.
+    pub target: u32,
+    /// Brings the model's lazy state up to an instant: does everything due at or before it, nothing later. The model
+    /// never calls it. While the master has a range, the framework does: before each of its callbacks and reactions,
+    /// but not while its own wake-up runs; before its wake-up; before an access that touches one of its ranges; and
+    /// where [`Bus::wake`](super::Bus::wake) and `CortexM::run_until` return to host code. The instant may lie before
+    /// the last one's; then nothing is due. It sets no output, and what firmware can see beside bytes and registers,
+    /// such as a flag or a line, stays in the wake-ups. A read callback of the model answers from its state, never from
+    /// the access's instant.
+    pub catch_up: fn(&mut S, &mut Bytes<'_>, Instant),
+}
+
+// Clone, Copy, and Debug by hand, with no bound on `S`, as `Master`'s: the debug output names the target.
+impl<S> Clone for Interceptor<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Interceptor<S> {}
+
+impl<S> Debug for Interceptor<S> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Interceptor")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A range that an interceptor configures, addresses `start` to `end`, and the accesses that call it.
+///
+/// ```
+/// use sim::memory::AddressRange;
+///
+/// /// What a DMA reads: a write there would change what it hasn't read yet.
+/// const INPUT: AddressRange = AddressRange { start: 0x2000_0000, end: 0x2000_0100, read: false, write: true };
+/// assert!(INPUT.write && !INPUT.read);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AddressRange {
+    /// The first address.
+    pub start: u64,
+    /// The address past the last. No access reaches 2^32, so what lies past it calls nothing.
+    pub end: u64,
+    /// A read in the range calls the interceptor.
+    pub read: bool,
+    /// A write in the range calls the interceptor.
+    pub write: bool,
+}
+
+impl AddressRange {
+    /// The bytes of `transfer`, a write where `write`, else a read.
+    pub(super) fn of(transfer: Transfer, write: bool) -> Self {
+        let start = u64::from(transfer.addr());
+        Self {
+            start,
+            end: start + u64::from(transfer.width().bytes()),
+            read: !write,
+            write,
+        }
+    }
+
+    /// Its first address, of a transfer's bytes, which fits 32 bits.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a transfer's address, which fits 32 bits"
+    )]
+    pub(super) const fn first(&self) -> u32 {
+        self.start as u32
+    }
+
+    /// Whether an access of the kinds of `other` to one of its bytes lies in this range and is of its kinds.
+    const fn meets(&self, other: &Self) -> bool {
+        (self.read && other.read || self.write && other.write)
+            && self.start < other.end
+            && other.start < self.end
+    }
+
+    /// Its place in a list of ranges.
+    const fn key(&self) -> (u64, u64, bool, bool) {
+        (self.start, self.end, self.read, self.write)
+    }
+}
+
+/// The ranges of a bus's interceptors, each with its master's slot, sorted, so that two buses with the same ones are
+/// equal. The marks of the route's table follow from them (`marks-are-the-ranges`, specs/architecture/route.md): only
+/// [`Ranges::add`], [`Ranges::remove`], and a clone's [`Ranges::mark`] write either.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Ranges(Vec<(usize, AddressRange)>);
+
+impl Ranges {
+    /// Whether there is one.
+    #[inline]
+    pub(super) const fn stand(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    /// Whether the master whose slot is `slot` has one.
+    pub(super) fn of_slot(&self, slot: usize) -> bool {
+        self.0.iter().any(|(of, _)| *of == slot)
+    }
+
+    /// Whether an access of the kinds of `access` to one of its bytes calls the interceptor of the master at `slot`.
+    pub(super) fn meet(&self, slot: usize, access: &AddressRange) -> bool {
+        self.0
+            .iter()
+            .any(|(of, range)| *of == slot && range.meets(access))
+    }
+
+    /// Whether one of any interceptor meets an access of the kinds of `access` to one of its bytes.
+    pub(super) fn touch(&self, access: AddressRange) -> bool {
+        self.0.iter().any(|(_, range)| range.meets(&access))
+    }
+
+    /// The place of `of` in the list, or where it would go.
+    fn place(&self, (slot, range): &(usize, AddressRange)) -> Result<usize, usize> {
+        let key = |(slot, range): &(usize, AddressRange)| (*slot, range.key());
+        self.0.binary_search_by_key(&(*slot, range.key()), key)
+    }
+
+    /// Adds the range `of` a slot and marks its pages in `table`; whether the slot is an interceptor's, without which it
+    /// adds none. An empty range isn't added.
+    pub(super) fn add(&mut self, table: &mut Table, of: (usize, AddressRange)) -> bool {
+        let listed = table.intercepts(of.0);
+        if listed && of.1.start < of.1.end {
+            let (Ok(at) | Err(at)) = self.place(&of);
+            self.0.insert(at, of);
+            table.mark(table::touched(&of.1));
+        }
+        listed
+    }
+
+    /// Takes one range equal to that `of` a slot away, and the marks of its pages in `table` that no other touches.
+    pub(super) fn remove(&mut self, table: &mut Table, of: (usize, AddressRange)) {
+        let Ok(at) = self.place(&of) else { return };
+        self.0.remove(at);
+        let (first, past) = table::touched(&of.1);
+        table.unmark((first, past));
+        for (_, range) in &self.0 {
+            let (other, end) = table::touched(range);
+            let shared = (first.max(other), past.min(end));
+            if shared.0 < shared.1 {
+                table.mark(shared);
+            }
+        }
+    }
+
+    /// Marks the pages of every range in `table`.
+    pub(super) fn mark(&self, table: &mut Table) {
+        for (_, range) in &self.0 {
+            table.mark(table::touched(range));
+        }
+    }
+}
+
+/// The chip's bytes by address, as a catch-up reaches them: they run no callback and call no interceptor.
+///
+/// ```
+/// use sim::memory::{Bytes, Width};
+///
+/// /// Copies the word at 0x200 to 0x300, where both are plain bytes.
+/// fn copy(bytes: &mut Bytes<'_>) -> Result<(), sim::memory::BusFault> {
+///     let word = bytes.load(0x200, Width::W32)?;
+///     bytes.store(0x300, Width::W32, word)
+/// }
+/// ```
+pub struct Bytes<'a> {
+    /// The bus's region.
+    region: &'a mut [u8],
+    /// The bus's route.
+    table: &'a Table,
+    /// The chip's targets.
+    places: &'static Places,
+}
+
+impl Debug for Bytes<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Bytes")
+            .field("region", &self.region.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Bytes<'a> {
+    /// Those of the bus with `region` and `table`, whose targets are `places`.
+    pub(super) const fn new(
+        region: &'a mut [u8],
+        table: &'a Table,
+        places: &'static Places,
+    ) -> Self {
+        Self {
+            region,
+            table,
+            places,
+        }
+    }
+
+    /// The place in the region of the `width` at `addr`: none where the target's bytes don't hold all of it, or a
+    /// callback of a range runs there, by `of`.
+    #[inline]
+    fn place(&self, addr: u32, width: Width, of: fn(&CallbackRange) -> bool) -> Option<u32> {
+        let targets = &self.places.targets;
+        // The route 0 and SHARED name no target, and nor does the scan by address in a gap.
+        let named = targets.get(self.table.plain(addr).wrapping_sub(1));
+        let place =
+            named.or_else(|| (self.places.holding)(addr).map(|id| &targets[usize::from(id)]))?;
+        let offset = addr.wrapping_sub(place.base);
+        let end = u64::from(offset) + u64::from(width.bytes());
+        let plain = end <= u64::from(place.len) && !is_called(place.ranges, (offset, end), of);
+        plain.then_some(place.at.wrapping_add(offset))
+    }
+}
+
+impl Bytes<'_> {
+    /// The value of `width` at `addr`.
+    ///
+    /// # Errors
+    /// A [`BusFault`] where a read there runs a callback or finds no bytes.
+    pub fn load(&self, addr: u32, width: Width) -> Result<u32, BusFault> {
+        let at = self.place(addr, width, |range| range.read);
+        load(self.region, at.ok_or(BusFault::new())? as usize, width)
+    }
+
+    /// Writes the low bytes of `value`, of `width`, at `addr`.
+    ///
+    /// # Errors
+    /// A [`BusFault`] where a write there runs a callback or finds no bytes.
+    pub fn store(&mut self, addr: u32, width: Width, value: u32) -> Result<(), BusFault> {
+        let at = self.place(addr, width, |range| range.write);
+        let at = at.ok_or(BusFault::new())?;
+        View::in_region(self.region, at, width.bytes()).store(0, width, value)
+    }
+}
+
+/// A chip's targets as [`Bytes`] finds them, without the chip's type: the compiler computes them from the description.
+pub(super) struct Places {
+    /// Each target, by its index in the description; past the last, targets of no bytes.
+    pub(super) targets: [Place; MAX_TARGETS],
+    /// The target that holds an address, on a page that a window edge splits: [`TargetId::holding`].
+    pub(super) holding: fn(u32) -> Option<TargetId>,
+}
+
+/// A target's bytes: its window's base, their place in the region and their number, and its callback ranges.
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    pub(super) base: u32,
+    pub(super) at: u32,
+    pub(super) len: u32,
+    pub(super) ranges: &'static [CallbackRange],
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::super::{
+        Access, Bus, BusFault, Bytes, CallbackRange, Chip, Interceptor, MAX_TARGETS, Master,
+        MemoryView, NO_MODEL, Shape, Step, Target, Transfer, View, Width, interceptors,
+        interceptors_of,
+    };
+    use super::super::{AddressRange, All, Table};
+    use crate::time::Instant;
+
+    /// The master at 0x400 whose wake-up reads the word at 0x800 and is done.
+    pub(in crate::memory) const IDLE: Master<()> = Master {
+        target: 0x400,
+        wake: |(), _, _| Transfer::new(0x800, Width::W32).map(Step::Read),
+        answer: |(), _, _, _| None,
+    };
+
+    /// The interceptor of the master at `target` with nothing due.
+    pub(in crate::memory) const fn silent(target: u32) -> Interceptor<()> {
+        const fn catch_up((): &mut (), _: &mut Bytes<'_>, _: Instant) {}
+        Interceptor { target, catch_up }
+    }
+
+    /// A word whose read answers 7.
+    struct Seven;
+
+    impl MemoryView for Seven {
+        const SIZE: u32 = 4;
+        const BACKED: u32 = 0;
+        const RANGES: &'static [CallbackRange] = &[CallbackRange {
+            start: 0,
+            end: 4,
+            read: true,
+            write: true,
+        }];
+
+        fn read(&mut self, _: &mut View<'_>, _: usize, _: Access) -> Result<u32, BusFault> {
+            Ok(7)
+        }
+
+        fn write(&mut self, _: &mut View<'_>, _: usize, _: Access, _: u32) -> Result<(), BusFault> {
+            Err(BusFault::new())
+        }
+    }
+
+    /// Two words, the second of whose masters has an interceptor.
+    struct Two;
+
+    impl Chip for Two {
+        type State = ();
+        const TARGETS: &'static [Target<()>] = &[
+            SEVEN,
+            Target {
+                base: 0x800,
+                ..SEVEN
+            },
+        ];
+        const MASTERS: &'static [Master<()>] = &[
+            IDLE,
+            Master {
+                target: 0x800,
+                ..IDLE
+            },
+        ];
+        const INTERCEPTORS: &'static [Interceptor<()>] = &[silent(0x800)];
+    }
+
+    /// The word at 0x400.
+    const SEVEN: Target<()> = Target {
+        base: 0x400,
+        shape: Shape::of::<Seven>(),
+        read: |(), view, access| super::super::read(&mut Seven, view, access),
+        write: |(), view, access, value| super::super::write(&mut Seven, view, access, value),
+    };
+
+    /// The list by slot: the second master's.
+    #[test]
+    fn an_interceptor_has_its_master_s_slot() {
+        let table = interceptors::<Two>();
+        assert_eq!(table.slot[0], 1);
+        assert_eq!(table.of_slot[..3], [NO_MODEL, 0, NO_MODEL]);
+        assert_eq!(table.of_slot.len(), MAX_TARGETS);
+    }
+
+    /// The compile-time check, at run time.
+    #[test]
+    #[should_panic(expected = "an interceptor's target is the target of a master")]
+    fn an_interceptor_of_no_target_is_refused() {
+        interceptors_of(&[silent(0xC00)], Two::TARGETS, (All::<Two>::MODELS, 0));
+    }
+
+    /// A catch-up with nothing due changes no answer: of the core, and of a master on the marked page.
+    #[test]
+    fn a_catch_up_with_nothing_due_is_silent() {
+        let mut bus = Bus::<Two>::new(());
+        let range = AddressRange {
+            start: 0x800,
+            end: 0x804,
+            read: true,
+            write: true,
+        };
+        let (word, at) = (
+            Transfer::new(0x800, Width::W32).expect("an aligned word"),
+            Instant::from_ps(100),
+        );
+        let (ranges, table): (_, &mut Table) = (&mut bus.agenda.ranges, &mut bus.agenda.table);
+        assert!(ranges.add(table, (1, range)));
+        bus.agenda.slots().set(0, Some(at));
+        bus.wake(at);
+        assert_eq!((bus.head(), bus.now()), (None, at));
+        assert_eq!(bus.read(word, || at).map(|(value, _)| value), Ok(7));
+        assert_eq!(bus.write(word, 1, || at), Err(BusFault::new()));
+    }
+
+    /// An interceptor, a copy of it, and a catch-up's bytes show what they are of.
+    #[test]
+    fn an_interceptor_and_the_bytes_print_their_names() {
+        let shown = "Interceptor { target: 2048, .. }";
+        let interceptor = silent(0x800);
+        #[expect(clippy::clone_on_copy, reason = "the clone is what is tested")]
+        let clone = interceptor.clone();
+        assert_eq!(
+            [interceptor, clone].map(|one| format!("{one:?}")),
+            [shown; 2]
+        );
+        let (mut region, table) = ([0; 4], Table::of::<Two>());
+        let bytes = Bytes::new(&mut region, &table, All::<Two>::PLACES);
+        assert_eq!(format!("{bytes:?}"), "Bytes { region: 4, .. }");
+    }
+}

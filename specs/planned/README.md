@@ -13,7 +13,7 @@ The files of finished milestones, the spike reports, the [fact base](../facts/RE
 ## Files
 - [targets.md](targets.md): what "correct" means, and the targets
 - [benchmarks.md](benchmarks.md): the benchmark list the spikes measure against
-- [dma/](dma/README.md): bus masters beside the core, lazy transfers through watches, in planning
+- [dma/](dma/README.md): bus masters beside the core, lazy transfers through interceptors, building
 - [bench-board.md](bench-board.md): the bench board's peripherals not built and the bench firmware's images, beside
   those of the [architecture](../architecture/bench-peripherals.md)
 - [external-connections.md](external-connections.md): the external connections, pins, lines between chips, decoders,

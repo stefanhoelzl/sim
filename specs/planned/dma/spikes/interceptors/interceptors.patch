@@ -1,0 +1,740 @@
+diff --git a/crates/sim-engine/src/native.rs b/crates/sim-engine/src/native.rs
+index 37353f3f9..02f7d14a0 100644
+--- a/crates/sim-engine/src/native.rs
++++ b/crates/sim-engine/src/native.rs
+@@ -740,7 +740,12 @@ unsafe extern "C" fn read<I: Translate, C: Chip, const FORM: usize>(
+     // The budget and the word enter the instant only as their sum, `before`, stored for the general and the unaligned
+     // paths (specs/architecture/route.md, "The frameless helper").
+     context.before = budget.cast_unsigned().wrapping_add(word);
+-    let to = Reads::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
++    let (route, intercepted) = space.bus.spike_route(address);
++    if intercepted {
++        // SAFETY: the caller's contract.
++        return unsafe { read_intercepted::<I, C, FORM>(entry, address, word, other, budget) };
++    }
++    let to = Reads::<I, C, FORM>::TO[route & (ROUTES - 1)];
+     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `context` and `space` aren't used past
+     // the jump, which takes them anew from `entry`.
+     // SAFETY: the caller's contract, which is each route's function's.
+@@ -979,7 +984,9 @@ impl<C: Chip> Route<C> for Shared {
+ struct ReadTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+ 
+ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM, T> {
+-    const AT: Helper = if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
++    const AT: Helper = if T >= sim::memory::MAX_TARGETS && sim::memory::ROWS_GENERAL {
++        read_general::<I, C, FORM>
++    } else if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
+         && (T < sim::memory::MAX_TARGETS || ROUTES > 1024)
+     {
+         read_at::<I, C, FORM, To<T>, false>
+@@ -992,7 +999,9 @@ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> ReadTo<I, C, FORM
+ struct WriteTo<I, C, const FORM: usize, const T: usize>(PhantomData<(I, C)>);
+ 
+ impl<I: Translate, C: Chip, const FORM: usize, const T: usize> WriteTo<I, C, FORM, T> {
+-    const AT: Helper = if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
++    const AT: Helper = if T >= sim::memory::MAX_TARGETS && sim::memory::ROWS_GENERAL {
++        write_general::<I, C, FORM>
++    } else if T & (sim::memory::MAX_TARGETS - 1) < C::TARGETS.len()
+         && (T < sim::memory::MAX_TARGETS || ROUTES > 1024)
+     {
+         write_at::<I, C, FORM, To<T>>
+@@ -1008,6 +1017,46 @@ macro_rules! helpers {
+     };
+ }
+ 
++/// SPIKE: a read on a page on which an interceptor may have configured something: counted, then as [`read`].
++///
++/// # Safety
++/// As [`entered`]'s.
++#[cold]
++#[inline(never)]
++unsafe extern "C" fn read_intercepted<I: Translate, C: Chip, const FORM: usize>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    other: u32,
++    budget: i64,
++) -> u64 {
++    // SAFETY: the caller's contract, which is `entered`'s.
++    let (_, space) = unsafe { entered::<C>(entry) };
++    let to = Reads::<I, C, FORM>::TO[space.bus.spike_target(address) & (ROUTES - 1)];
++    // SAFETY: the caller's contract, which is each route's function's.
++    unsafe { to(entry, address, word, other, budget) }
++}
++
++/// SPIKE: a write on a page on which an interceptor may have configured something: counted, then as [`write`].
++///
++/// # Safety
++/// As [`entered`]'s.
++#[cold]
++#[inline(never)]
++unsafe extern "C" fn write_intercepted<I: Translate, C: Chip, const FORM: usize>(
++    entry: *mut Context,
++    address: u32,
++    word: u64,
++    other: u32,
++    budget: i64,
++) -> u64 {
++    // SAFETY: the caller's contract, which is `entered`'s.
++    let (_, space) = unsafe { entered::<C>(entry) };
++    let to = Writes::<I, C, FORM>::TO[space.bus.spike_target(address) & (ROUTES - 1)];
++    // SAFETY: the caller's contract, which is each route's function's.
++    unsafe { to(entry, address, word, other, budget) }
++}
++
+ /// The loads of the form `FORM` by route.
+ struct Reads<I, C, const FORM: usize>(PhantomData<(I, C)>);
+ 
+@@ -1018,6 +1067,7 @@ impl<I: Translate, C: Chip, const FORM: usize> Reads<I, C, FORM> {
+         sim::targets!(helpers!(ReadTo)),
+         sim::spike_changed!(helpers!(ReadTo)),
+         read_at::<I, C, FORM, Gap, false>,
++        if sim::memory::ROW && C::INTERCEPTORS > 0 { read_intercepted::<I, C, FORM> } else { read_at::<I, C, FORM, Gap, false> },
+         read_at::<I, C, FORM, Shared, false>
+     );
+ }
+@@ -1032,6 +1082,7 @@ impl<I: Translate, C: Chip, const FORM: usize> Writes<I, C, FORM> {
+         sim::targets!(helpers!(WriteTo)),
+         sim::spike_changed!(helpers!(WriteTo)),
+         write_at::<I, C, FORM, Gap>,
++        if sim::memory::ROW && C::INTERCEPTORS > 0 { write_intercepted::<I, C, FORM> } else { write_at::<I, C, FORM, Gap> },
+         write_at::<I, C, FORM, Shared>
+     );
+ }
+@@ -1230,7 +1281,12 @@ unsafe extern "C" fn write<I: Translate, C: Chip, const FORM: usize>(
+ ) -> u64 {
+     // SAFETY: the caller's contract, which is `entered`'s.
+     let (_, space) = unsafe { entered::<C>(entry) };
+-    let to = Writes::<I, C, FORM>::TO[space.bus.route(address) & (ROUTES - 1)];
++    let (route, intercepted) = space.bus.spike_route(address);
++    if intercepted {
++        // SAFETY: the caller's contract.
++        return unsafe { write_intercepted::<I, C, FORM>(entry, address, word, value, budget) };
++    }
++    let to = Writes::<I, C, FORM>::TO[route & (ROUTES - 1)];
+     // invariant-not-enforced: space-is-the-bus (specs/architecture/memory.md): `space` isn't used past the jump, which
+     // takes it anew from `entry`.
+     // SAFETY: the caller's contract, which is each route's function's.
+diff --git a/crates/sim-model-bench/examples/spike.rs b/crates/sim-model-bench/examples/spike.rs
+index 16c063225..ab7ce4d8f 100644
+--- a/crates/sim-model-bench/examples/spike.rs
++++ b/crates/sim-model-bench/examples/spike.rs
+@@ -82,6 +82,7 @@ struct Board {
+ }
+ impl Chip for Board {
+     type State = Self;
++    const INTERCEPTORS: usize = sim::memory::LISTED;
+     const TARGETS: &'static [Target<Self>] = &[
+         Target {
+             base: FLASH,
+@@ -242,4 +243,66 @@ fn check() {
+         bus.read_quick(word(MIXED + 4), at),
+     );
+     println!("ranges: before {before:?}, after {after:?}");
++    // Each interceptor's page, by the bus, the quick access, and the helper; another page.
++    for k in 0..sim::memory::LISTED {
++        let mut bus = board();
++        bus.spike_intercept(k, MIXED + 0x10);
++        let mut hits = |what: &str, make: &mut dyn FnMut(&mut Bus<Board>)| {
++            let h = sim::memory::HITS.load(Relaxed);
++            make(&mut bus);
++            println!(
++                "interceptor {k}, {what}: {} hits",
++                sim::memory::HITS.load(Relaxed) - h
++            );
++        };
++        hits("a read of the page", &mut |bus| {
++            drop(bus.read(word(MIXED), at))
++        });
++        hits("a write of the page", &mut |bus| {
++            drop(bus.write(word(MIXED + 0x3FC), 1, at))
++        });
++        hits("a read of the next page", &mut |bus| {
++            drop(bus.read(word(WHOLE), at))
++        });
++        let quick = bus.read_quick(word(MIXED), at);
++        println!("interceptor {k}, a quick read: {quick:?}");
++        for (what, addr) in [("the page", MIXED), ("the next page", WHOLE)] {
++            let mut core = machine(addr, false, bus.clone());
++            let h = sim::memory::HITS.load(Relaxed);
++            window(&mut core);
++            println!(
++                "interceptor {k}, 40000 loads of {what} by the helper: {} hits, r1 {}",
++                sim::memory::HITS.load(Relaxed) - h,
++                core.state().r[1]
++            );
++        }
++    }
++    // A step of a master: the bench machine's DMA copies four words, inside `Bus::wake`.
++    for k in 0..sim::memory::LISTED {
++        for marked in [SRAM, SRAM + 0x8000] {
++            use sim_model_bench::BenchMachine;
++            let mut bus = Bus::<BenchMachine>::new(BenchMachine::reset(
++                Freq::from_hz(160_000_000).expect("a frequency"),
++            ));
++            bus.view_mut(SRAM).expect("the SRAM")[..4].copy_from_slice(&[1, 2, 3, 4]);
++            bus.spike_intercept(k, marked);
++            for (register, value) in [
++                (4, SRAM),
++                (8, SRAM + 0x4000),
++                (12, 4),
++                (24, 0),
++                (0, 1 | 2 << 9 | 3 << 7),
++            ] {
++                bus.write(word(0x4040_B000 + register), value, at)
++                    .expect("a register");
++            }
++            let h = sim::memory::HITS.load(Relaxed);
++            bus.wake(Instant::from_ps(1_000_000));
++            println!(
++                "interceptor {k}, a DMA's copy with the page {marked:#x}: {} hits, {:?}",
++                sim::memory::HITS.load(Relaxed) - h,
++                &bus.view(SRAM).expect("the SRAM")[0x4000..0x4004]
++            );
++        }
++    }
+ }
+diff --git a/crates/sim-model-bench/src/machine.rs b/crates/sim-model-bench/src/machine.rs
+index 1e9cd63c3..8d432aa4b 100644
+--- a/crates/sim-model-bench/src/machine.rs
++++ b/crates/sim-model-bench/src/machine.rs
+@@ -939,6 +939,7 @@ impl BenchMachine {
+ 
+ impl Chip for BenchMachine {
+     type State = Self;
++    const INTERCEPTORS: usize = sim::memory::LISTED;
+     const TARGETS: &'static [Target<Self>] = &DESCRIPTION;
+     const CONNECTIONS: &'static [Connection<Self>] = &Wiring::<Self>::ALL;
+     const MODELS: &'static [Model<Self>] = &MODELS;
+diff --git a/crates/sim/src/memory.rs b/crates/sim/src/memory.rs
+index e8bb8b833..555247a15 100644
+--- a/crates/sim/src/memory.rs
++++ b/crates/sim/src/memory.rs
+@@ -112,7 +112,7 @@ mod packed;
+ mod plain_counted;
+ mod spike;
+ #[doc(hidden)]
+-pub use spike::DATA as SPIKE_DATA;
++pub const SPIKE_DATA: bool = spike::DATA && !spike::VERIFY;
+ mod table;
+ mod tree;
+ mod view;
+@@ -127,6 +127,8 @@ pub use view::{CallbackRange, MemoryView, View, read, write};
+ use agenda::{Agenda, due};
+ use index::{ALL, Index};
+ use packed::Packed;
++#[doc(hidden)]
++pub use spike::{HITS, INTERCEPTED, LISTED, ROW, ROWS_GENERAL};
+ use table::Table;
+ #[doc(hidden)]
+ pub use table::{ROUTES, SHARED};
+@@ -419,6 +421,8 @@ pub trait Chip: 'static {
+     /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
+     /// base that no target has, or two entries of one target, don't compile.
+     const COUNTS: &'static [Counted<Self::State>] = &[];
++    /// SPIKE: how many interceptors whose window is the whole address space the chip lists.
++    const INTERCEPTORS: usize = 0;
+ }
+ 
+ /// A count that a target's callbacks ask at an access, `edges.count(access.instant())`, in the chip's state `S`.
+@@ -1823,7 +1827,11 @@ fn wakes<C: Chip>(
+ #[inline(never)]
+ fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
+     let mut stored = Hull::EMPTY;
+-    let through = (through, WakeUntil::Due, Table::of::<C>());
++    let through = (
++        through,
++        WakeUntil::Due,
++        reach.2.table.unwrap_or_else(Table::of::<C>),
++    );
+     let (_, core) = wakes::<C>(reach, now, through, |one| stored = stored.join(one));
+     Woke { stored, core }
+ }
+@@ -2374,9 +2382,12 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize, const BY_CAL
+     /// The watched leaf's quick read where it backs no bytes; [`General::Whole`] where it backs some, or the leaf is
+     /// wired on a chip that ends no run; else the plain leaf's.
+     const QUICK: fn(QuickRead<'a, C, A, BY_CALL>) -> Result<Read, General> =
+-        if Leaf::<C, I>::QUICK_WATCHED {
++        if Leaf::<C, I>::QUICK_WATCHED && !(spike::ROWS_GENERAL && I >= MAX_TARGETS) {
+             read_quick_watched::<C, I, A, BY_CALL>
+-        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
++        } else if Leaf::<C, I>::WATCHED
++            || Leaf::<C, I>::WIRED
++            || spike::ROWS_GENERAL && I >= MAX_TARGETS
++        {
+             general
+         } else {
+             read_quick::<C, I, A, BY_CALL>
+@@ -2388,9 +2399,12 @@ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize, const BY_CAL
+ impl<'a, 'm, C: Chip, A: Fn() -> AccessInstant<'m>, const I: usize> Pick<QuickWrite<'a, C, A>, I> {
+     /// As a read's.
+     const QUICK: fn(QuickWrite<'a, C, A>) -> Result<Written, General> =
+-        if Leaf::<C, I>::QUICK_WATCHED {
++        if Leaf::<C, I>::QUICK_WATCHED && !(spike::ROWS_GENERAL && I >= MAX_TARGETS) {
+             write_quick_watched::<C, I, A>
+-        } else if Leaf::<C, I>::WATCHED || Leaf::<C, I>::WIRED {
++        } else if Leaf::<C, I>::WATCHED
++            || Leaf::<C, I>::WIRED
++            || spike::ROWS_GENERAL && I >= MAX_TARGETS
++        {
+             general
+         } else {
+             write_quick::<C, I, A>
+@@ -3056,7 +3070,7 @@ impl<C: Chip> Bus<C> {
+         let _ = All::<C>::COUNTS;
+         let mut bus = Self {
+             state,
+-            table: Table::of_bus::<C>(),
++            table: Table::of::<C>(),
+             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
+             // size is built on the stack.
+             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
+@@ -3065,6 +3079,8 @@ impl<C: Chip> Bus<C> {
+             agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
+         };
+         bus.agenda.ranges = spike::Ranges::of::<C>();
++        bus.agenda.marks = spike::Marks::none(C::INTERCEPTORS > 0);
++        bus.agenda.table = spike::owns_table::<C>().then_some(bus.table);
+         bus.deliver_all();
+         bus
+     }
+@@ -3267,6 +3283,9 @@ impl<C: Chip> Bus<C> {
+         at: impl Fn() -> M,
+     ) -> Result<(u32, Option<Change>), BusFault> {
+         let table = self.table;
++        if self.spike_route(transfer.addr).1 {
++            spike::hit();
++        }
+         let leaf = ReadLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+@@ -3294,6 +3313,9 @@ impl<C: Chip> Bus<C> {
+         at: impl Fn() -> M,
+     ) -> Result<Option<Change>, BusFault> {
+         let table = self.table;
++        if self.spike_route(transfer.addr).1 {
++            spike::hit();
++        }
+         let leaf = WriteLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+@@ -3368,6 +3390,9 @@ impl<C: Chip> Bus<C> {
+         at: impl Fn() -> M,
+     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
+         let table = self.table;
++        if self.spike_route(transfer.addr).1 {
++            return Err(General::Whole);
++        }
+         let leaf = ReadLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+@@ -3440,6 +3465,9 @@ impl<C: Chip> Bus<C> {
+         at: impl Fn() -> M,
+     ) -> Result<Result<Option<Change>, BusFault>, General> {
+         let table = self.table;
++        if self.spike_route(transfer.addr).1 {
++            return Err(General::Whole);
++        }
+         let leaf = WriteLeaf::<C, _> {
+             parts: self.parts(),
+             transfer,
+@@ -3449,6 +3477,36 @@ impl<C: Chip> Bus<C> {
+         table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
+     }
+ 
++    /// SPIKE: the interceptor `k` configures something on the page of `addr`.
++    #[doc(hidden)]
++    pub fn spike_intercept(&mut self, k: usize, addr: u32) {
++        self.agenda.marks.set(k, addr);
++        if spike::owns_table::<C>() {
++            self.table = self
++                .table
++                .with(addr & !1023, 1024, |entry| spike::with_mark(entry, k));
++            self.agenda.table = Some(self.table);
++        }
++    }
++
++    /// SPIKE: [`Bus::route`], and whether an interceptor may have configured something on the page.
++    #[doc(hidden)]
++    #[inline(always)]
++    pub fn spike_route(&self, addr: u32) -> (usize, bool) {
++        let entry = self.table.route(addr);
++        (
++            entry,
++            spike::marked::<C>(entry) || self.agenda.marks.hold::<C>(addr),
++        )
++    }
++
++    /// SPIKE: the route of an intercepted access's target, the type's, which the helper counts.
++    #[doc(hidden)]
++    pub fn spike_target(&self, addr: u32) -> usize {
++        spike::hit();
++        Table::of::<C>().route(addr)
++    }
++
+     /// SPIKE: the target `k` configures `ranges` in place of those it has.
+     #[doc(hidden)]
+     pub fn spike_set_ranges(&mut self, k: usize, ranges: &[CallbackRange]) {
+@@ -3457,6 +3515,7 @@ impl<C: Chip> Bus<C> {
+             let target = &C::TARGETS[k];
+             let row = 1024 + k as u16;
+             self.table = self.table.with(target.base, target.shape.size, |_| row);
++            self.agenda.table = Some(self.table);
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/agenda.rs b/crates/sim/src/memory/agenda.rs
+index 1a7280f8f..cf3f68e58 100644
+--- a/crates/sim/src/memory/agenda.rs
++++ b/crates/sim/src/memory/agenda.rs
+@@ -3,7 +3,8 @@
+ //! the instant of its next wake-up, in a tournament tree allocated once, whose root is the head, the earliest slot; the
+ //! end of the core's run, whether a slot lies before it, and whether an operation ended the run.
+ 
+-use super::spike::Ranges;
++use super::spike::{Marks, Ranges};
++use super::table::Table;
+ use crate::time::Instant;
+ 
+ /// The earlier of two slots, an empty one later than every instant.
+@@ -95,6 +96,9 @@ pub(super) struct Agenda {
+     pub(super) ended: bool,
+     /// SPIKE: here only because every leaf reaches the agenda.
+     pub(super) ranges: Ranges,
++    /// SPIKE: what the interceptors configured, and the bus's own page table for the wake-ups inside an access.
++    pub(super) marks: Marks,
++    pub(super) table: Option<Table>,
+ }
+ 
+ impl Agenda {
+@@ -107,6 +111,8 @@ impl Agenda {
+             moved: false,
+             ended: false,
+             ranges: Ranges::none(),
++            marks: Marks::none(false),
++            table: None,
+         }
+     }
+ 
+diff --git a/crates/sim/src/memory/master.rs b/crates/sim/src/memory/master.rs
+index dbc5e0783..b71f395be 100644
+--- a/crates/sim/src/memory/master.rs
++++ b/crates/sim/src/memory/master.rs
+@@ -288,6 +288,8 @@ fn made<C: Chip>(
+     now: &mut Instant,
+     (step, at): (Step, Instant),
+ ) -> (Result<u32, BusFault>, Woke) {
++    let addr = step.transfer().addr;
++    let marked = spike::marked::<C>(table.route(addr)) || agenda.marks.hold::<C>(addr);
+     let mut changed = 0..0;
+     let parts = Wired {
+         state,
+@@ -297,6 +299,9 @@ fn made<C: Chip>(
+         agenda,
+     };
+     let leaf = StepLeaf::<C> { parts, step, at };
++    if marked {
++        spike::hit();
++    }
+     let answered = table::find::<C, _>(table, step.transfer().addr, leaf);
+     let woke = Woke {
+         stored: Hull::over(&changed),
+diff --git a/crates/sim/src/memory/spike.rs b/crates/sim/src/memory/spike.rs
+index 84a78566b..5e0d20f73 100644
+--- a/crates/sim/src/memory/spike.rs
++++ b/crates/sim/src/memory/spike.rs
+@@ -39,10 +39,14 @@ const BYTES: bool = is(FORM, "bytes");
+ const TAG_BYTES: bool = is(FORM, "tag-bytes");
+ /// The declared ranges stay constants of a target's row; a target whose ranges changed has a second row, which reads
+ /// the list.
+-pub(super) const ROWS: bool = is(FORM, "rows");
++pub(super) const ROWS: bool = is(FORM, "rows") || ROWS_GENERAL;
++/// As `rows`, but a changed target's row of a helper is the general path, one function per form, whose lookup is the
++/// byte of `bytes`.
++#[doc(hidden)]
++pub const ROWS_GENERAL: bool = is(FORM, "rows-general");
+ /// Whether every leaf looks its ranges up.
+ #[doc(hidden)]
+-pub const DATA: bool = LIST || BITMAP || TAG_LIST || TAG_BITMAP || TAG || BYTES || TAG_BYTES;
++pub(super) const DATA: bool = LIST || BITMAP || TAG_LIST || TAG_BITMAP || TAG || BYTES || TAG_BYTES;
+ const BITS: bool = BITMAP || TAG_BITMAP;
+ 
+ // compile-time: the build names a form that exists.
+@@ -51,6 +55,10 @@ const _: () = assert!(
+     "SPIKE_RANGES"
+ );
+ 
++/// The build's `SPIKE_VERIFY`, for the existing tests, not for a count: a plain access calls the target's function, as in
++/// the base, which chips whose functions record each access rely on.
++pub(super) const VERIFY: bool = is(option_env!("SPIKE_VERIFY"), "1");
++
+ /// The first index of a changed target's leaf: the form `rows`.
+ pub(super) const CHANGED: usize = MAX_TARGETS;
+ 
+@@ -158,7 +166,7 @@ impl Ranges {
+                 _ => MIXED,
+             };
+         }
+-        if (BYTES || TAG_BYTES) && size <= MAPPED {
++        if (BYTES || TAG_BYTES || ROWS_GENERAL) && size <= MAPPED {
+             for (all, runs) in self
+                 .bytes
+                 .iter_mut()
+@@ -257,6 +265,16 @@ impl Ranges {
+                 _ if !TAG_BITMAP => self.by_list::<WRITE>(I, offset),
+                 _ => self.by_bits::<C, I, WRITE>(offset),
+             }
++        } else if ROWS_GENERAL
++            && I >= CHANGED
++            && const { C::TARGETS[I & (MAX_TARGETS - 1)].shape.size <= MAPPED }
++        {
++            // `I` less CHANGED, below MAX_TARGETS.
++            let words = &self.bytes[WRITE as usize][I & (MAX_TARGETS - 1)];
++            match words[(offset / 4) as usize % words.len()] {
++                0 => Found::Plain,
++                k => Found::Callback(usize::from(k) - 1),
++            }
+         } else if ROWS && I >= CHANGED {
+             self.by_list::<WRITE>(I & (MAX_TARGETS - 1), offset)
+         } else {
+@@ -274,7 +292,7 @@ pub(super) fn read<S>(
+     access: Access<'_>,
+ ) -> Result<u32, BusFault> {
+     match view.looked_up() {
+-        Found::Plain => view.load(access.offset(), access.width()),
++        Found::Plain if !VERIFY => view.load(access.offset(), access.width()),
+         _ => (target.read)(state, view, access),
+     }
+ }
+@@ -289,7 +307,7 @@ pub(super) fn write<S>(
+     value: u32,
+ ) -> Result<(), BusFault> {
+     match view.looked_up() {
+-        Found::Plain => view.store(access.offset(), access.width(), value),
++        Found::Plain if !VERIFY => view.store(access.offset(), access.width(), value),
+         _ => (target.write)(state, view, access, value),
+     }
+ }
+@@ -328,3 +346,149 @@ impl Holding for () {
+         Found::Constant
+     }
+ }
++
++// The test for interceptors whose window is the whole address space. The form is the build's `SPIKE_INTERCEPT`: `word`,
++// one word of the bus for all of them; `each`, a word each; `byte`, a table of the bus with a byte per page, a bit each;
++// `byte-each`, a table each; `field`, the bits of the page's entry above its route, in a table of the bus's own; `row`, a
++// route of its own there, whose function is the intercepted access's. `SPIKE_INTERCEPTORS` is how many the bench
++// machine lists.
++
++const TEST: Option<&str> = option_env!("SPIKE_INTERCEPT");
++const WORD: bool = is(TEST, "word");
++const EACH: bool = is(TEST, "each");
++const BYTE: bool = is(TEST, "byte");
++const BYTE_EACH: bool = is(TEST, "byte-each");
++const FIELD: bool = is(TEST, "field");
++/// The form `row`.
++#[doc(hidden)]
++pub const ROW: bool = is(TEST, "row");
++/// The route of a page on which an interceptor configured something: the form `row`.
++#[doc(hidden)]
++pub const INTERCEPTED: usize = super::SHARED + 1;
++
++/// The interceptors that the bench machine lists: the build's `SPIKE_INTERCEPTORS`, none, 1, or 2.
++#[doc(hidden)]
++pub const LISTED: usize = {
++    let n = option_env!("SPIKE_INTERCEPTORS");
++    if is(n, "1") {
++        1
++    } else if is(n, "2") {
++        2
++    } else {
++        0
++    }
++};
++// compile-time: listed interceptors need a form.
++const _: () = assert!(
++    LISTED == 0 || WORD || EACH || BYTE || BYTE_EACH || FIELD || ROW,
++    "SPIKE_INTERCEPT"
++);
++
++/// Whether the chip's bus gets a page table of its own, a copy of the type's, at its first change.
++pub(super) const fn owns_table<C: Chip>() -> bool {
++    ROWS || C::INTERCEPTORS > 0 && (FIELD || ROW)
++}
++
++/// The accesses that met a page with something configured.
++#[doc(hidden)]
++pub static HITS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
++
++/// Counts an intercepted access, which then goes on: the spike builds no result and no callback.
++#[doc(hidden)]
++#[cold]
++#[inline(never)]
++pub(super) fn hit() {
++    HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
++}
++
++/// A byte per 1 KB page.
++type Bytes = [u8; 1 << 22];
++static NOTHING: Bytes = [0; 1 << 22];
++
++/// An interceptor's word, among its other words, so that two aren't tested as one.
++#[derive(Clone, Copy, Default)]
++struct Own {
++    configured: u32,
++    _others: [u32; 7],
++}
++
++/// What the interceptors of a bus configured, as far as the test needs it.
++#[derive(Clone, Copy)]
++pub(super) struct Marks {
++    any: u32,
++    each: [Own; 2],
++    pages: [&'static Bytes; 2],
++}
++
++impl Debug for Marks {
++    fn fmt(&self, f: &mut Formatter<'_>) -> core::fmt::Result {
++        f.debug_struct("Marks").finish_non_exhaustive()
++    }
++}
++
++impl Marks {
++    /// Nothing configured; in the forms of a table, in memory of the bus's own.
++    pub(super) fn none(own: bool) -> Self {
++        let table = |used: bool| if own && used { bytes() } else { &NOTHING };
++        Self {
++            any: 0,
++            each: [Own::default(); 2],
++            pages: [table(BYTE || BYTE_EACH), table(BYTE_EACH)],
++        }
++    }
++
++    /// The interceptor `k` configures something on the page of `addr`; the tables are new ones, never freed.
++    pub(super) fn set(&mut self, k: usize, addr: u32) {
++        self.any = 1;
++        self.each[k].configured = 1;
++        let (table, bit) = if BYTE_EACH { (k, 1) } else { (0, 1 << k) };
++        let new = bytes();
++        new.copy_from_slice(self.pages[table]);
++        new[(addr >> 10) as usize] |= bit;
++        self.pages[table] = new;
++    }
++
++    /// Whether an interceptor of `C` may have configured something on the page of `addr`: the test, but for the forms of
++    /// the page table, whose entry decides.
++    #[inline(always)]
++    pub(super) fn hold<C: Chip>(&self, addr: u32) -> bool {
++        let n = C::INTERCEPTORS;
++        let page = (addr >> 10) as usize;
++        if WORD {
++            n > 0 && self.any != 0
++        } else if EACH {
++            n > 0 && self.each[0].configured != 0 || n > 1 && self.each[1].configured != 0
++        } else if BYTE {
++            n > 0 && self.pages[0][page] != 0
++        } else if BYTE_EACH {
++            n > 0 && self.pages[0][page] != 0 || n > 1 && self.pages[1][page] != 0
++        } else {
++            false
++        }
++    }
++}
++
++fn bytes() -> &'static mut Bytes {
++    let zeroed: Box<[u8]> = vec![0; 1 << 22].into_boxed_slice();
++    match Box::leak(zeroed).try_into() {
++        Ok(bytes) => bytes,
++        Err(_) => unreachable!("the length of the type"),
++    }
++}
++
++/// Whether the entry `entry` of a page table of `C` marks its page: the form `field`.
++#[inline(always)]
++pub(super) const fn marked<C: Chip>(entry: usize) -> bool {
++    FIELD && C::INTERCEPTORS > 0 && entry >= super::ROUTES
++}
++
++/// The entry `entry` with the mark of the interceptor `k`: the forms of the page table.
++pub(super) const fn with_mark(entry: u16, k: usize) -> u16 {
++    if FIELD {
++        entry | (super::ROUTES as u16) << k
++    } else if ROW {
++        INTERCEPTED as u16
++    } else {
++        entry
++    }
++}
+diff --git a/crates/sim/src/memory/table.rs b/crates/sim/src/memory/table.rs
+index e0be7e2a8..9bb9473ce 100644
+--- a/crates/sim/src/memory/table.rs
++++ b/crates/sim/src/memory/table.rs
+@@ -48,6 +48,12 @@ pub(super) struct Table {
+     top: &'static Top,
+ }
+ 
++impl core::fmt::Debug for Table {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        f.debug_struct("Table").finish_non_exhaustive()
++    }
++}
++
+ /// The tables built, by chip type.
+ static TABLES: Mutex<BTreeMap<TypeId, Table>> = Mutex::new(BTreeMap::new());
+ 
+@@ -76,16 +82,6 @@ impl Table {
+         table
+     }
+ 
+-    /// SPIKE: a table of the bus's own in the form `rows`, else the type's.
+-    pub(super) fn of_bus<C: Chip>() -> Self {
+-        let table = Self::of::<C>();
+-        if super::spike::ROWS {
+-            table.with(0, 0, |route| route)
+-        } else {
+-            table
+-        }
+-    }
+-
+     /// SPIKE: a new table, never freed, as this one, the entries of the whole pages of `len` bytes from `base` by `to`.
+     pub(super) fn with(self, base: u32, len: u32, to: impl Fn(u16) -> u16) -> Self {
+         let top = mapped();
+@@ -184,6 +180,13 @@ pub(super) trait Visit<C: Chip>: Sized {
+     fn leaf<const I: usize>(self) -> Self::Out;
+     /// No window.
+     fn none(self) -> Self::Out;
++    /// SPIKE: a page of the form `row` on which an interceptor configured something: counted, then the type's route.
++    #[cold]
++    #[inline(never)]
++    fn intercepted(self) -> Self::Out {
++        super::spike::hit();
++        find::<C, _>(Table::of::<C>(), self.access().0, self)
++    }
+     /// The address and the width of the access, which the tree's window check takes on a shared page.
+     fn access(&self) -> (u32, Width);
+ 
+@@ -245,6 +248,7 @@ impl<C: Chip, V: Visit<C>> Arms<C, V> {
+             crate::targets!(leaves!(C, V)),
+             crate::spike_changed!(leaves!(C, V)),
+             V::none,
++            if super::spike::ROW && C::INTERCEPTORS > 0 { V::intercepted } else { V::none },
+             if Split::<C>::ANY { V::shared } else { V::none }
+         )
+     };
+@@ -285,7 +289,7 @@ impl<C: Chip, V: Visit<C>> tree::Visit for ByTree<C, V> {
+ #[doc(hidden)]
+ #[macro_export]
+ macro_rules! by_route {
+-    ($ty:ty; $targets:expr, $changed:expr, $gap:expr, $shared:expr) => {{
++    ($ty:ty; $targets:expr, $changed:expr, $gap:expr, $intercepted:expr, $shared:expr) => {{
+         let targets: [$ty; $crate::memory::MAX_TARGETS] = $targets;
+         let mut all: [$ty; $crate::memory::ROUTES] = [$gap; $crate::memory::ROUTES];
+         let mut k = 0;
+@@ -294,6 +298,7 @@ macro_rules! by_route {
+             k += 1;
+         }
+         all[$crate::memory::SHARED] = $shared;
++        all[$crate::memory::INTERCEPTED] = $intercepted;
+         if $crate::memory::ROUTES > 1024 {
+             let changed: [$ty; $crate::memory::MAX_TARGETS] = $changed;
+             let mut k = 0;

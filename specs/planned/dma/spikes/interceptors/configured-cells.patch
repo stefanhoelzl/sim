@@ -1,0 +1,20 @@
+--- a/cells.rs
++++ b/cells.rs
+@@ -419,12 +419,12 @@
+     };
+     [false, true].into_iter().any(|looked| play(false, looked) != play(true, looked))
+ }
+-const FIXES: [(u32, &str); 21] = [
+-    (0, "an access marks its instant complete"), (20, "  before a flash's write callback"), (23, "  before a delivery"), (24, "  where it ends the run"), (25, "  on the general path"),
++const FIXES: [(u32, &str); 23] = [
++    (0, "an access marks its instant complete"), (19, "  in the walk"), (20, "  before the model's own callback"), (23, "  before a delivery"), (24, "  where it ends the run"), (25, "  on the general path"),
+     (27, "each wake-up marks its slot"), (1, "a catch-up goes by the turn, not always through the instant"),
+-    (2, "the catch-up before the master's own wake-up"), (7, "the catch-up before a master's transfer"),
+-    (3, "the watch over the master's own registers"), 
+-    (6, "the catch-up before a delivery's reactions"), (8, "the catch-up before a flash's write callback, run by the core or host code"), (10, "`Bus::wake` catches up"),
++    (2, "the catch-up before the master's own wake-up"), (22, "the walk before the core's and host code's access"), (7, "the walk before a master's transfer"), (21, "a master's own accesses don't catch it up"),
++    (3, "the catch-up before the model's own callbacks"), 
++    (6, "the catch-up before the model's own reactions"), (10, "`Bus::wake` catches up"),
+     (9, "a target with functions is refused"), (17, "an overlap with a watch is refused"), (18, "a set of a master that isn't listed is refused"),
+     (12, "conflicts by the ranges"), (13, "a conflict by the whole flash"), (14, "a conflict by the master's own target"), (15, "a stopped transfer moves nothing more"),
+     (31, "none left out"),

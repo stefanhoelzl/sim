@@ -106,6 +106,7 @@ mod agenda;
 #[cfg(test)]
 mod counted;
 mod index;
+mod intercept;
 mod master;
 mod packed;
 #[cfg(test)]
@@ -118,11 +119,13 @@ mod watched;
 #[cfg(test)]
 mod wired;
 
+pub use intercept::{AddressRange, Bytes, Interceptor};
 pub use master::{Master, Step};
 pub use view::{CallbackRange, MemoryView, View, read, write};
 
 use agenda::{Agenda, due};
 use index::{ALL, Index};
+use intercept::{Place, Places};
 use packed::Packed;
 use table::Table;
 #[doc(hidden)]
@@ -202,7 +205,8 @@ impl TargetId {
     /// The target of `C` whose window holds `addr`, by the bus's page table; none outside every window.
     #[must_use]
     pub fn holding<C: Chip>(addr: u32) -> Option<Self> {
-        table::find::<C, _>(Table::of::<C>(), addr, HoldingLeaf::<C>(addr, PhantomData))
+        let route = Table::of::<C>().plain(addr);
+        table::find::<C, _>(route, HoldingLeaf::<C>(addr, PhantomData))
     }
 }
 
@@ -416,6 +420,9 @@ pub trait Chip: 'static {
     /// The counts that the callbacks of the chip's targets ask at an access, at most one per target, none by default. A
     /// base that no target has, or two entries of one target, don't compile.
     const COUNTS: &'static [Counted<Self::State>] = &[];
+    /// The chip's interceptors, none by default, in the order in which an access meets them. One whose `target` isn't
+    /// the target of a master, and two of one target, don't compile.
+    const INTERCEPTORS: &'static [Interceptor<Self::State>] = &[];
 }
 
 /// A count that a target's callbacks ask at an access, `edges.count(access.instant())`, in the chip's state `S`.
@@ -1388,6 +1395,70 @@ impl<C: Chip> All<C> {
         table
     };
 
+    /// The interceptors of `C`, checked. On a chip that lists none it names no other constant of the description.
+    const INTERCEPTORS: &'static Interceptors = &if Self::INTERCEPTS {
+        interceptors::<C>()
+    } else {
+        Interceptors::NONE
+    };
+
+    /// Whether the chip lists an interceptor.
+    const INTERCEPTS: bool = !C::INTERCEPTORS.is_empty();
+
+    /// What the bus calls for the interceptors: none on a chip that lists none, so that every test of one folds away and
+    /// the compiler builds none of it.
+    const INTERCEPTING: Option<&'static Intercepting<C>> = if Self::INTERCEPTS {
+        Some(&Intercepting {
+            own: catch_up_slot::<C>,
+            walk: walk::<C>,
+            first: walk_first::<C>,
+            general: before_general::<C>,
+            settle: settle::<C>,
+        })
+    } else {
+        None
+    };
+
+    /// The route of an address, picked by the compiler: on a chip that lists an interceptor from the table that the bus
+    /// holds, with the marks; on every other from the chip type's, one load.
+    const ROUTE: fn(&Table, u32) -> usize = if Self::INTERCEPTS {
+        Table::marked
+    } else {
+        Table::plain
+    };
+
+    /// The targets of `C` as a catch-up's [`Bytes`] finds them.
+    const PLACES: &'static Places = &{
+        let (targets, layout) = (C::TARGETS, &Self::LAYOUT);
+        let none = Place {
+            base: 0,
+            at: 0,
+            len: 0,
+            ranges: &[],
+        };
+        let mut places = Places {
+            targets: [none; MAX_TARGETS],
+            holding: TargetId::holding::<C>,
+        };
+        let mut k = 0;
+        while k < targets.len() {
+            places.targets[k] = Place {
+                base: targets[k].base,
+                at: layout.at[k],
+                len: layout.len[k],
+                ranges: targets[k].shape.ranges,
+            };
+            k += 1;
+        }
+        places
+    };
+
+    /// The route of `addr` in `table` ([`All::ROUTE`]), [`ROUTES`] or more where its page is marked.
+    #[inline]
+    fn route(table: &Table, addr: u32) -> usize {
+        (Self::ROUTE)(table, addr)
+    }
+
     /// The counts of `C` per target, by the target's index in the description: each entry's `target` a target's base, no
     /// two of one target.
     const COUNTS: Counts<C::State> = {
@@ -1425,8 +1496,81 @@ impl<C: Chip> All<C> {
     };
 }
 
+/// The interceptors of `C`. A function, so that the masters' checks are part of it on a chip that lists one alone.
+const fn interceptors<C: Chip>() -> Interceptors {
+    let models = (All::<C>::MODELS, C::MODELS.len());
+    interceptors_of(C::INTERCEPTORS, C::TARGETS, models)
+}
+
+/// The interceptors of `list` on a chip of `targets` and of `models`, with the slot of its first master: each its
+/// master's slot, no two of one.
+const fn interceptors_of<S>(
+    list: &[Interceptor<S>],
+    targets: &[Target<S>],
+    (models, masters): (&Models, usize),
+) -> Interceptors {
+    let mut table = Interceptors::NONE;
+    let mut k = 0;
+    while k < list.len() {
+        let slot = match index_of(targets, list[k].target) {
+            Some(index) => models.of_target[index],
+            None => NO_MODEL,
+        };
+        // compile-time: an interceptor is a master, so that its slot, and by it its turn, is known
+        // (specs/architecture/agenda.md, "Decisions").
+        assert!(
+            slot != NO_MODEL && slot as usize >= masters,
+            "an interceptor's target is the target of a master"
+        );
+        // compile-time: a master has one catch-up (specs/architecture/agenda.md, "Decisions").
+        assert!(
+            table.of_slot[slot as usize] == NO_MODEL,
+            "a master has at most one interceptor"
+        );
+        table.slot[k] = slot as usize;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "at most a master each, below MAX_TARGETS, so it fits 16 bits"
+        )]
+        let interceptor = k as u16;
+        table.of_slot[slot as usize] = interceptor;
+        k += 1;
+    }
+    table
+}
+
 /// The count of each target of a chip of the state `S` that lists one, by the target's index in the description.
 type Counts<S> = [Option<fn(&mut S) -> &mut Edges>; MAX_TARGETS];
+
+/// The chip's interceptors, computed by the compiler from their list, which it checks.
+struct Interceptors {
+    /// Per interceptor, in the list's order: its master's slot.
+    slot: [usize; MAX_TARGETS],
+    /// Per slot: its interceptor, [`NO_MODEL`] for none.
+    of_slot: [u16; MAX_TARGETS],
+}
+
+impl Interceptors {
+    /// Of a chip that lists none.
+    const NONE: Self = Self {
+        slot: [0; MAX_TARGETS],
+        of_slot: [NO_MODEL; MAX_TARGETS],
+    };
+}
+
+/// What the bus calls on a chip that lists an interceptor, each out of the line of its caller.
+struct Intercepting<C: Chip> {
+    /// The catch-up of the master of a slot before a function of its own: [`catch_up_slot`].
+    own: for<'a> fn(Reach<'a, C::State>, usize, Instant),
+    /// The walk before an access: [`walk`].
+    walk: for<'a> fn(Reach<'a, C::State>, AddressRange, Instant),
+    /// The walk before an access of the core or host code: [`walk_first`].
+    first: for<'a> fn(Reach<'a, C::State>, (Transfer, bool), Instant),
+    /// What comes before a callback on the general path: [`before_general`].
+    general: for<'a> fn(Reach<'a, C::State>, Accessing, Instant),
+    /// The catch-ups before host code goes on: [`settle`].
+    settle: for<'a> fn(Reach<'a, C::State>, Instant),
+}
 
 /// The slot of no model and no master.
 const NO_MODEL: u16 = u16::MAX;
@@ -1725,6 +1869,13 @@ fn react_wave<C: Chip, const W: usize>(
             // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             // #[gamma::skip(expr.decrement, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
             let model = model.unwrap_or(NO_MODEL);
+            if All::<C>::INTERCEPTS
+                && let Some(on) = intercepting::<C>(agenda)
+            {
+                let through = agenda.through(usize::from(model), at);
+                let reach = (&mut *state, &mut *region, &mut *agenda);
+                (on.own)(reach, usize::from(model), through);
+            }
             let mut view = View::in_region(region, offset, len).holding(agenda.slots(), model);
             (connection.react)(state, &mut view, &mut next);
             // #[gamma::skip(literal.int_increment, reason = "the lookup always succeeds: the wiring's and the layout's tables have every target")]
@@ -1780,10 +1931,12 @@ pub enum WakeUntil {
 
 /// Wakes every model and every master of `C` due at or before `through`, in the order of their instants, the models of
 /// one before its masters, over the bus's `state`, `region`, the layout's bytes, and `agenda`; the bus's `now` each
-/// instant it woke one at; the chip's `table` leads the masters' transfers. The stores of each round of an instant's
-/// models and of each step of a master go to `stored`. Where `until` ends the wake-ups at a change of an input of the
-/// core, its instant is their bound from there on: what else is due at it still wakes. The instant they reached,
-/// `through` or that one, and whether an input of the core changed. Its callers differ in `until` and `stored`.
+/// instant it woke one at. The stores of each round of an instant's models and of each step of a master go to `stored`.
+/// Where `until` ends the wake-ups at a change of an input of the core, its instant is their bound from there on: what
+/// else is due at it still wakes. The instant they reached,
+/// `through` or that one, and whether an input of the core changed. Its callers differ in `until` and `stored`. While an
+/// interceptor has a range, each wake-up marks its slot's turn: asked before each, since the one before may have set the
+/// first range.
 #[expect(
     clippy::inline_always,
     reason = "measured: in its own line its answer goes through memory, and irqbench-systick-wfi rises by 1.3 %"
@@ -1792,17 +1945,18 @@ pub enum WakeUntil {
 fn wakes<C: Chip>(
     (state, region, agenda): Reach<'_, C::State>,
     now: &mut Instant,
-    (mut through, until, table): (Instant, WakeUntil, Table),
+    (mut through, until): (Instant, WakeUntil),
     mut stored: impl FnMut(Hull),
 ) -> (Instant, bool) {
     let mut core = false;
     // The one descent of an instant: its first slot, a model's where one is due.
     while let Some((slot, at)) = agenda.first_through(through) {
+        agenda.woken_at(All::<C>::INTERCEPTS, at, slot);
         let reach = (&mut *state, &mut *region, &mut *agenda);
         let changed = if slot < C::MODELS.len() {
             (All::<C>::WAKE_INSTANT)(reach, (slot, at)).noted(&mut stored)
         } else {
-            master::wake::<C, _>(slot, (reach, now), (at, table), &mut stored)
+            master::wake::<C, _>(slot, (reach, now), at, &mut stored)
         };
         // #[gamma::skip(logical.or_to_and, reason = "a wake-up due inside an access has its slot before the run's end, so `moved` already ends the run, or the access is past the end, where the budget ends it")]
         core = core || changed;
@@ -1820,9 +1974,119 @@ fn wakes<C: Chip>(
 #[inline(never)]
 fn wake_through<C: Chip>(reach: Reach<'_, C::State>, now: &mut Instant, through: Instant) -> Woke {
     let mut stored = Hull::EMPTY;
-    let through = (through, WakeUntil::Due, Table::of::<C>());
+    let through = (through, WakeUntil::Due);
     let (_, core) = wakes::<C>(reach, now, through, |one| stored = stored.join(one));
     Woke { stored, core }
+}
+
+/// What the bus calls while an interceptor of `C` has a range; a constant `None` on a chip that lists none.
+#[inline]
+fn intercepting<C: Chip>(agenda: &Agenda) -> Option<&'static Intercepting<C>> {
+    All::<C>::INTERCEPTING.filter(|_| agenda.ranges.stand())
+}
+
+/// The catch-up of the interceptor `interceptor`, by its place in the list, through `through`, where it has a range: the
+/// one call of it. None while its master's wake-up runs, before which it was caught up: the master may be in the middle
+/// of a unit.
+fn catch_up<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    interceptor: usize,
+    through: Instant,
+) {
+    let slot = All::<C>::INTERCEPTORS.slot[interceptor];
+    if !agenda.is_waking(slot) && agenda.ranges.of_slot(slot) {
+        let mut bytes = Bytes::new(region, &agenda.table, All::<C>::PLACES);
+        (C::INTERCEPTORS[interceptor].catch_up)(state, &mut bytes, through);
+    }
+}
+
+/// [`catch_up`] of the master whose slot is `slot`, before a function of its own; nothing for a slot of no interceptor.
+#[cold]
+#[inline(never)]
+fn catch_up_slot<C: Chip>(reach: Reach<'_, C::State>, slot: usize, through: Instant) {
+    let interceptor = All::<C>::INTERCEPTORS.of_slot.get(slot);
+    if let Some(&interceptor) = interceptor.filter(|&&k| k != NO_MODEL) {
+        catch_up::<C>(reach, usize::from(interceptor), through);
+    }
+}
+
+/// The walk before `access` at `at` on a marked page: each interceptor of the list, in its order, that has a range which
+/// the access touches is caught up as far as the turn says ([`Agenda::through`]).
+#[inline]
+fn walk<C: Chip>((state, region, agenda): Reach<'_, C::State>, access: AddressRange, at: Instant) {
+    for interceptor in 0..C::INTERCEPTORS.len() {
+        let slot = All::<C>::INTERCEPTORS.slot[interceptor];
+        if agenda.ranges.meet(slot, &access) {
+            let through = agenda.through(slot, at);
+            let reach = (&mut *state, &mut *region, &mut *agenda);
+            catch_up::<C>(reach, interceptor, through);
+        }
+    }
+}
+
+/// Before the access of `transfer` at `at`, a write where `write`, by the core or host code on a marked page: the walk,
+/// after which the access completes its instant. Where a slot due at or before `at` lies before the run's end and the
+/// target's leaf wakes it first, the walk is left to come after the wake-ups ([`before_general`]), so that a master
+/// woken at an earlier instant sees nothing of a later one.
+#[cold]
+#[inline(never)]
+fn walk_first<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    (transfer, write): (Transfer, bool),
+    at: Instant,
+) {
+    if agenda.moved && due(agenda.head(), at) && wakes_first::<C>(agenda, transfer.addr) {
+        return;
+    }
+    agenda.complete(at);
+    let access = AddressRange::of(transfer, write);
+    walk::<C>((state, region, agenda), access, at);
+}
+
+/// Whether an access at `addr` wakes what is due before it: one of a watched target ([`Leaf::WATCHED`]).
+fn wakes_first<C: Chip>(agenda: &Agenda, addr: u32) -> bool {
+    table::find::<C, _>(agenda.table.marked(addr), WakesLeaf::<C>(addr, PhantomData))
+}
+
+/// An access of the core, of host code, or of a master on the general path of a target, while an interceptor has a
+/// range.
+#[derive(Clone, Copy)]
+struct Accessing {
+    /// The slot of the target's model or master, [`NO_MODEL`] for none.
+    slot: usize,
+    /// Its bytes, where wake-ups came before it.
+    woken: Option<AddressRange>,
+    /// Whether a master makes it, whose wake-up runs.
+    by_master: bool,
+}
+
+/// Before the callback of an access at `at` on the general path of its target: the turn's mark, but for a master's; the
+/// walk where wake-ups came before it, which [`walk_first`] left to come after them; and the catch-up of the target's
+/// own master.
+#[cold]
+#[inline(never)]
+fn before_general<C: Chip>(
+    (state, region, agenda): Reach<'_, C::State>,
+    accessing: Accessing,
+    at: Instant,
+) {
+    if !accessing.by_master {
+        agenda.complete(at);
+    }
+    let marked = |access: &AddressRange| agenda.table.marked(access.first()) >= ROUTES;
+    if let Some(access) = accessing.woken.filter(marked) {
+        walk::<C>((&mut *state, &mut *region, &mut *agenda), access, at);
+    }
+    let through = agenda.through(accessing.slot, at);
+    catch_up_slot::<C>((state, region, agenda), accessing.slot, through);
+}
+
+/// The catch-up of each interceptor with a range through `at`.
+fn settle<C: Chip>((state, region, agenda): Reach<'_, C::State>, at: Instant) {
+    for interceptor in 0..C::INTERCEPTORS.len() {
+        let reach = (&mut *state, &mut *region, &mut *agenda);
+        catch_up::<C>(reach, interceptor, at);
+    }
 }
 
 /// The first model in the list whose slot is `at`: none where only masters are due there, or nothing; a constant `None`
@@ -1971,6 +2235,9 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     /// master, with connections, or that consumes a connection; a leaf without, picked by the compiler, on every other.
     const WATCHED: bool = Bus::<C>::ENDS_RUNS
         && (Self::MODEL != NO_MODEL || Self::WIRED || All::<C>::WIRING.consumed[I]);
+    /// Whether the slot is that of a master with an interceptor, which is caught up before the target's callbacks.
+    const INTERCEPTS: bool =
+        Self::MODEL != NO_MODEL && All::<C>::INTERCEPTORS.of_slot[Self::MODEL as usize] != NO_MODEL;
     /// Whether an access answers on the quick path though it is watched: a target that backs no bytes, so that nothing it
     /// changes but an output or a slot is left to do after its callback ([`General::Delivery`]).
     const QUICK_WATCHED: bool = Self::WATCHED && Self::LEN == 0;
@@ -1980,6 +2247,15 @@ impl<C: Chip, const I: usize> Leaf<C, I> {
     } else {
         All::<C>::LAYOUT.size
     };
+
+    /// The addresses of `access`, a write where `write`.
+    fn range(access: Access<'_>, write: bool) -> AddressRange {
+        let transfer = Transfer {
+            addr: Self::TARGET.base.wrapping_add(access.offset),
+            width: access.width,
+        };
+        AddressRange::of(transfer, write)
+    }
 
     /// The view of the target's bytes in `region`, the bus's: the whole layout, the target's bytes at their constant
     /// offset, so that the access's own bounds are its window's and the offset folds into the load's address. The
@@ -2018,6 +2294,26 @@ impl<C: Chip> table::Visit<C> for HoldingLeaf<C> {
 
     fn none(self) -> Self::Out {
         None
+    }
+}
+
+/// Whether an access of the target of `C` whose window holds the address wakes what is due before it, at its route's
+/// function: a watched one's ([`Leaf::WATCHED`]).
+struct WakesLeaf<C>(u32, PhantomData<C>);
+
+impl<C: Chip> table::Visit<C> for WakesLeaf<C> {
+    type Out = bool;
+
+    fn access(&self) -> (u32, Width) {
+        (self.0, Width::W8)
+    }
+
+    fn leaf<const I: usize>(self) -> bool {
+        Leaf::<C, I>::WATCHED
+    }
+
+    fn none(self) -> bool {
+        false
     }
 }
 
@@ -2198,7 +2494,7 @@ fn read_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
-    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
+    let (answer, _) = watched_general::<C, I, _, true>(parts, (access, false), |state, view| {
         follow(state, Leaf::<C, I>::COUNT, access.instant());
         (target.read)(state, view, access)
     });
@@ -2267,6 +2563,8 @@ pub enum General {
     ///   end a run ([`Bus::ENDS_RUNS`]): always where it backs bytes, and where it backs none, while a slot may lie
     ///   before the run's end;
     /// - a target with a connection from it on any other chip: always;
+    /// - an access on a page that a range of an interceptor touches ([`Interceptor`]), and one of the target of a master
+    ///   with an interceptor while a range stands: always;
     /// - a target with a listed count ([`Chip::COUNTS`]) that isn't one to one with the core's clock, but for a write
     ///   of a watched one, which doesn't depend on the count.
     #[default]
@@ -2422,7 +2720,8 @@ fn read_quick_watched<
     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
     *leaf.parts.changed = 0..0;
     let answers = Pick::<QuickRead<'_, C, A, BY_CALL>, I>::ANSWERS;
-    if agenda.moved || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)()) {
+    if (agenda.moved | is_own::<C, I>(agenda)) || !answers(state, Leaf::<C, I>::COUNT, (leaf.at)())
+    {
         return Err(General::Whole);
     }
     let target = &Leaf::<C, I>::TARGET;
@@ -2434,6 +2733,26 @@ fn read_quick_watched<
     }
     after_callback::<C, I>(agenda, access);
     Ok(done.map(|value| (value, None)))
+}
+
+/// Whether the target `I` is that of a master with an interceptor while a range stands, so that the general path
+/// catches it up before a callback: a constant `false` for every other target.
+#[inline]
+fn is_own<C: Chip, const I: usize>(agenda: &Agenda) -> bool {
+    Leaf::<C, I>::INTERCEPTS & agenda.ranges.stand()
+}
+
+/// The catch-up of the master of the target `I` through the instant of `access`, by the core or host code, where
+/// [`is_own`].
+#[inline]
+fn own_first<C: Chip, const I: usize>(parts: &mut Parts<'_, C::State>, access: Access<'_>) {
+    if Leaf::<C, I>::INTERCEPTS
+        && let Some(on) = intercepting::<C>(parts.agenda)
+    {
+        let reach = (&mut *parts.state, &mut **parts.region, &mut *parts.agenda);
+        let slot = usize::from(Leaf::<C, I>::MODEL);
+        (on.own)(reach, slot, access.instant().into());
+    }
 }
 
 /// Whether a callback of the watched leaf `I`, before which no slot lay before the run's end, left something to do: it set
@@ -2464,7 +2783,7 @@ fn write_quick_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>
 ) -> Result<Written, General> {
     let (state, agenda) = (leaf.parts.state, leaf.parts.agenda);
     *leaf.parts.changed = 0..0;
-    if agenda.moved {
+    if agenda.moved | is_own::<C, I>(agenda) {
         return Err(General::Whole);
     }
     let target = &Leaf::<C, I>::TARGET;
@@ -2577,7 +2896,7 @@ fn write_wired<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     let access = access_at(target, leaf.transfer, &leaf.at);
     let parts = leaf.parts.wired::<C>()?;
     let bits = leaf.bits;
-    let (answer, _) = watched_general::<C, I, _, true>(parts, access, |state, view| {
+    let (answer, _) = watched_general::<C, I, _, true>(parts, (access, true), |state, view| {
         (target.write)(state, view, access, bits)
     });
     answer.map(|((), change)| change)
@@ -2597,7 +2916,8 @@ fn read_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     }
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
-    let parts = leaf.parts;
+    let mut parts = leaf.parts;
+    own_first::<C, I>(&mut parts, access);
     follow(parts.state, Leaf::<C, I>::COUNT, access.instant());
     let mut view =
         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
@@ -2618,7 +2938,8 @@ fn write_watched<'m, C: Chip, const I: usize, A: Fn() -> AccessInstant<'m>>(
     }
     let target = &Leaf::<C, I>::TARGET;
     let access = access_at(target, leaf.transfer, &leaf.at);
-    let parts = leaf.parts;
+    let mut parts = leaf.parts;
+    own_first::<C, I>(&mut parts, access);
     let mut view =
         Leaf::<C, I>::view(parts.region)?.holding(parts.agenda.slots(), Leaf::<C, I>::MODEL);
     let done = (target.write)(parts.state, &mut view, access, leaf.bits).map(|()| 0);
@@ -2658,6 +2979,7 @@ fn delivering<C: Chip, const I: usize>(
     access: Access<'_>,
 ) -> Read {
     let set = set_of::<C>(parts.state, Leaf::<C, I>::FROM);
+    (parts.agenda).accessed_at(All::<C>::INTERCEPTS, access.instant());
     finished::<C, I, _>(parts.wired::<C>()?, (Woke::NONE, set), (done, own), access).0
 }
 
@@ -2676,6 +2998,7 @@ fn ending<C: Chip, const I: usize>(
     } = parts;
     after_callback::<C, I>(agenda, access);
     let ends = agenda.moved;
+    agenda.accessed_at(All::<C>::INTERCEPTS & ends, access.instant());
     agenda.ended |= ends;
     let value = done?;
     let id = Leaf::<C, I>::ID;
@@ -2760,7 +3083,7 @@ fn ended(
 #[inline]
 fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
     parts: Wired<'_, C::State>,
-    access: Access,
+    (access, write): (Access, bool),
     call: impl FnOnce(&mut C::State, &mut View<'_>) -> Result<T, BusFault>,
 ) -> (Result<(T, Option<Change>), BusFault>, bool) {
     let Wired {
@@ -2775,11 +3098,23 @@ fn watched_general<C: Chip, const I: usize, T, const WAKES: bool>(
     // #[gamma::skip(logical.and_remove_left, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
     // #[gamma::skip(logical.and_remove_right, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
     // #[gamma::skip(logical.and_to_or, reason = "a wake-up check with nothing due wakes nothing; a chip with no model and no master has no head")]
-    let woke = if WAKES && Bus::<C>::ENDS_RUNS && due(agenda.head(), at) {
+    let wakes = WAKES && Bus::<C>::ENDS_RUNS && due(agenda.head(), at);
+    let woke = if wakes {
         wake_through::<C>((&mut *state, &mut *region, &mut *agenda), now, at)
     } else {
         Woke::NONE
     };
+    if All::<C>::INTERCEPTS
+        && let Some(on) = intercepting::<C>(agenda)
+    {
+        let accessing = Accessing {
+            slot: usize::from(Leaf::<C, I>::MODEL),
+            woken: wakes.then(|| Leaf::<C, I>::range(access, write)),
+            by_master: !WAKES,
+        };
+        let reach = (&mut *state, &mut *region, &mut *agenda);
+        (on.general)(reach, accessing, at);
+    }
     let mut view = View::in_region(region, Leaf::<C, I>::AT, Leaf::<C, I>::LEN)
         .holding(agenda.slots(), Leaf::<C, I>::MODEL);
     let done = call(state, &mut view);
@@ -2917,13 +3252,23 @@ fn fetch_at(
     let offset = window.offset(addr, width).ok_or(BusFault(()))?;
     // A window can end at 2^32.
     let end = u64::from(offset) + u64::from(width.bytes());
-    let computed = ranges
-        .iter()
-        .any(|range| range.read && u64::from(range.start) < end && offset < range.end);
-    if computed {
+    if is_called(ranges, (offset, end), |range| range.read) {
         return Err(BusFault(()));
     }
     view::load(bytes, offset as usize, width)
+}
+
+/// Whether any of the bytes `offset` to `end` lies in a range of `ranges` with a callback, of the direction that `of`
+/// asks.
+#[inline]
+fn is_called(
+    ranges: &[CallbackRange],
+    (offset, end): (u32, u64),
+    of: impl Fn(&CallbackRange) -> bool,
+) -> bool {
+    ranges
+        .iter()
+        .any(|range| of(range) && u64::from(range.start) < end && offset < range.end)
 }
 
 /// The access of `transfer` at `at` in the window of `target`, which holds it: the page whose route led the transfer here
@@ -2949,7 +3294,8 @@ fn access_at<'m, S>(
 ///
 /// It holds the chip's state struct, which holds the models of its targets, and one region of every target's bytes.
 ///
-/// The route is a page table of `C`'s windows, one per chip type, which every bus of `C` shares. A
+/// The route is a page table of `C`'s windows, one per chip type, which every bus of `C` shares until an interceptor
+/// configures a range on it ([`Interceptor`]), which gives it one of its own. A
 /// transfer no window holds, or its target's refusal, is a bus fault. The region lays the targets' bytes out in
 /// guest-address order, at offsets the compiler computes from the description; it never moves while the bus lives. It
 /// holds nothing of the core that issues the transfers. A temporary crate interface, until the public API for building
@@ -2957,8 +3303,6 @@ fn access_at<'m, S>(
 pub struct Bus<C: Chip> {
     state: C::State,
     region: Box<[u8]>,
-    /// The page table of `C`'s windows, the route.
-    table: Table,
     /// The record: the addresses from the lowest to past the highest that the last access answered with a recorded
     /// [`Change`] stored, or the stores of the reactions of an access that faulted; written by each access to a target
     /// that delivers ([`read_wired`]).
@@ -2966,7 +3310,7 @@ pub struct Bus<C: Chip> {
     /// The latest instant the bus delivered a change at, woke a model or a master at, or was advanced to.
     now: Instant,
     /// The agenda: the slots of the chip's models and masters, the end of the core's run, and whether an operation
-    /// ended it.
+    /// ended it; the route; and the ranges of the chip's interceptors.
     agenda: Agenda,
 }
 
@@ -3019,15 +3363,15 @@ impl<C: Chip> Bus<C> {
         let _ = All::<C>::WIRING;
         let _ = All::<C>::MODELS;
         let _ = All::<C>::COUNTS;
+        let _ = All::<C>::INTERCEPTORS;
         let mut bus = Self {
             state,
-            table: Table::of::<C>(),
             // Zeroed by the allocator, so that pages no access touches cost nothing, and no value of the region's
             // size is built on the stack.
             region: vec![0; All::<C>::LAYOUT.size].into_boxed_slice(),
             changed: 0..0,
             now: Instant::from_ps(0),
-            agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len()),
+            agenda: Agenda::new(C::MODELS.len() + C::MASTERS.len(), Table::of::<C>()),
         };
         bus.deliver_all();
         bus
@@ -3083,12 +3427,14 @@ impl<C: Chip> Bus<C> {
     /// connections from all of them, in waves, at that instant, its now. The record ([`Bus::changed`]) holds every byte
     /// they stored. A wake-up at `w` sets its own slot after `w` or empties it; a debug build panics otherwise. After
     /// the models due at an instant wake the masters due at it, one after the other in the list's order, and the bus
-    /// makes each one's transfers there ([`Master`]), whose stores the record holds too.
+    /// makes each one's transfers there ([`Master`]), whose stores the record holds too. Then host code goes on, so each
+    /// interceptor with a range is caught up through `through` ([`Interceptor`]).
     pub fn wake(&mut self, through: Instant) {
         let mut all = Hull::EMPTY;
         let join = |stored: Range<u64>| all = all.join(Hull::over(&stored));
         self.wake_each(through, WakeUntil::Due, join);
         self.changed = all.range();
+        self.settle(through);
     }
 
     /// [`Bus::wake`] up to where `until` ends it: the stores of each transfer and of each instant's models go to
@@ -3113,9 +3459,19 @@ impl<C: Chip> Bus<C> {
             return through;
         };
         let reach = (&mut self.state, region, &mut self.agenda);
-        let through = (through, until, self.table);
-        let (reached, _) = wakes::<C>(reach, &mut self.now, through, |one| stored(one.range()));
+        let (reached, _) = wakes::<C>(reach, &mut self.now, (through, until), |one| {
+            stored(one.range());
+        });
         reached
+    }
+
+    /// The catch-up of each interceptor with a range through `at`, the instant that the wake-ups or the core reached,
+    /// before host code looks at the bus. It makes no wake-up, and keeps what was translated from the bytes that it
+    /// writes. A crate interface.
+    #[doc(hidden)]
+    pub fn settle(&mut self, at: Instant) {
+        let on = All::<C>::INTERCEPTING.into_iter();
+        on.for_each(|on| (on.settle)(self.reach(), at));
     }
 
     /// Sets the end of the core's next run and clears the end an access reported: an operation that moves a slot
@@ -3172,7 +3528,7 @@ impl<C: Chip> Bus<C> {
     /// The place in the region of the bytes of the target whose window holds `addr`, its layout's; none where no window
     /// holds it.
     fn bytes(&self, addr: u32) -> Option<Range<usize>> {
-        table::find::<C, _>(self.table, addr, BytesLeaf::<C>(addr, PhantomData))
+        table::find::<C, _>(self.route(addr), BytesLeaf::<C>(addr, PhantomData))
     }
 
     /// The region of every target's bytes: the translator's code reads and writes a plain range's bytes at their
@@ -3197,6 +3553,11 @@ impl<C: Chip> Bus<C> {
     #[must_use]
     pub const fn changed(&self) -> &Range<u64> {
         &self.changed
+    }
+
+    /// What a catch-up reaches.
+    fn reach(&mut self) -> Reach<'_, C::State> {
+        (&mut self.state, &mut self.region, &mut self.agenda)
     }
 
     /// The parts a leaf reaches. The record is as the last operation left it: an access to a target that delivers
@@ -3230,13 +3591,19 @@ impl<C: Chip> Bus<C> {
         transfer: Transfer,
         at: impl Fn() -> M,
     ) -> Result<(u32, Option<Change>), BusFault> {
-        let table = self.table;
+        let route = self.route(transfer.addr);
+        if All::<C>::INTERCEPTS
+            && route >= ROUTES
+            && let Some(on) = All::<C>::INTERCEPTING
+        {
+            (on.first)(self.reach(), (transfer, false), at().into().into());
+        }
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             at: || at().into(),
         };
-        table::find::<C, _>(table, transfer.addr, leaf)
+        table::find::<C, _>(route, leaf)
     }
 
     /// Writes the low bytes of `value`, of `transfer`'s width, at the instant `at`, in the bus's byte lanes: the byte at
@@ -3257,14 +3624,20 @@ impl<C: Chip> Bus<C> {
         value: u32,
         at: impl Fn() -> M,
     ) -> Result<Option<Change>, BusFault> {
-        let table = self.table;
+        let route = self.route(transfer.addr);
+        if All::<C>::INTERCEPTS
+            && route >= ROUTES
+            && let Some(on) = All::<C>::INTERCEPTING
+        {
+            (on.first)(self.reach(), (transfer, true), at().into().into());
+        }
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
             at: || at().into(),
         };
-        table::find::<C, _>(table, transfer.addr, leaf)
+        table::find::<C, _>(route, leaf)
     }
 
     /// The read that an engine's helper makes before [`Bus::read`]: finished here, in the caller's line,
@@ -3331,13 +3704,16 @@ impl<C: Chip> Bus<C> {
         transfer: Transfer,
         at: impl Fn() -> M,
     ) -> Result<Result<(u32, Option<Change>), BusFault>, General> {
-        let table = self.table;
+        let route = self.route(transfer.addr);
+        if route >= ROUTES {
+            return Err(General::Whole);
+        }
         let leaf = ReadLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             at: || at().into(),
         };
-        table::find::<C, _>(table, transfer.addr, QuickRead::<C, _, false>(leaf))
+        table::find::<C, _>(route, QuickRead::<C, _, false>(leaf))
     }
 
     /// The write that an engine's helper makes before [`Bus::write`], as [`Bus::read_quick`]: at [`General::Whole`]
@@ -3403,24 +3779,28 @@ impl<C: Chip> Bus<C> {
         value: u32,
         at: impl Fn() -> M,
     ) -> Result<Result<Option<Change>, BusFault>, General> {
-        let table = self.table;
+        let route = self.route(transfer.addr);
+        if route >= ROUTES {
+            return Err(General::Whole);
+        }
         let leaf = WriteLeaf::<C, _> {
             parts: self.parts(),
             transfer,
             bits: value & mask(transfer.width),
             at: || at().into(),
         };
-        table::find::<C, _>(table, transfer.addr, QuickWrite(leaf))
+        table::find::<C, _>(route, QuickWrite(leaf))
     }
 
     /// The route of `addr` in the bus's page table: 0 for no window, `1 + i` for the target `i` of `C`'s description,
-    /// whose window holds the address's whole page, [`SHARED`] for a page that a window edge splits. The engine's
-    /// helpers reach their target by it, through a table of functions. A crate interface.
+    /// whose window holds the address's whole page, [`SHARED`] for a page that a window edge splits; [`ROUTES`] more on
+    /// a page that a range of an interceptor touches, whose access takes the general path. The engine's helpers reach
+    /// their target by it, through a table of functions. A crate interface.
     #[doc(hidden)]
     #[inline]
     #[must_use]
     pub fn route(&self, addr: u32) -> usize {
-        self.table.route(addr)
+        All::<C>::route(&self.agenda.table, addr)
     }
 
     /// Whether the target `I` answers a read by a second function where its listed count isn't one to one with the
@@ -3486,14 +3866,14 @@ impl<C: Chip> Bus<C> {
         (addr, width, answer): (u32, Width, Undelivered),
         at: impl Fn() -> M,
     ) -> Result<(u32, Option<Change>), BusFault> {
-        let table = self.table;
+        let route = self.route(addr);
         let leaf = DeliverLeaf::<C, _> {
             parts: self.parts(),
             transfer: Transfer { addr, width },
             answer,
             at: || at().into(),
         };
-        table::find::<C, _>(table, addr, leaf)
+        table::find::<C, _>(route, leaf)
     }
 
     /// The answer of an access whose route is 0, which no window holds: a bus fault, the record emptied on a chip with
@@ -3524,7 +3904,7 @@ impl<C: Chip> Bus<C> {
             width,
             chip: PhantomData,
         };
-        table::find::<C, _>(self.table, addr, leaf)
+        table::find::<C, _>(self.route(addr), leaf)
     }
 }
 
@@ -3550,7 +3930,6 @@ impl<C: Chip> Clone for Bus<C> {
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
-            table: self.table,
             region: self.region.clone(),
             changed: self.changed.clone(),
             now: self.now,
@@ -3559,15 +3938,17 @@ impl<C: Chip> Clone for Bus<C> {
     }
 }
 
-/// Equal states, equal bytes, equal nows, which decide the instant of the next drive, and equal slots of the agenda; the
-/// windows are the type's. The end of the core's run and its flag are not compared: they are run state, not chip
-/// state, which the next run sets ([`Bus::end_run_at`]), so that runs split anywhere leave equal buses.
+/// Equal states, equal bytes, equal nows, which decide the instant of the next drive, equal slots of the agenda, and
+/// equal ranges of the interceptors; the windows are the type's, and the marks follow from the ranges. The end of the
+/// core's run and its flag are not compared: they are run state, not chip state, which the next run sets
+/// ([`Bus::end_run_at`]), so that runs split anywhere leave equal buses.
 impl<C: Chip> PartialEq for Bus<C> {
     fn eq(&self, other: &Self) -> bool {
         self.state == other.state
             && self.region == other.region
             && self.now == other.now
             && self.agenda.slots_eq(&other.agenda)
+            && self.agenda.ranges == other.agenda.ranges
     }
 }
 
